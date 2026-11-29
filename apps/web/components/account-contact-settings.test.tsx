@@ -20,17 +20,13 @@ afterEach(() => {
 });
 const base = {
   mode: 'messages',
-  phones: [{ id: 'p1', phone: '+79990000001', primary: true }],
+  phones: [{ id: 'p1', phone: '+79990000001', primary: true, verified: true }],
 };
-const added = { id: 'p2', phone: '+79990000002', primary: false };
+const added = { id: 'p2', phone: '+79990000002', primary: false, verified: false };
 
-test('verifies a separate number before showing it in the profile and can remove only the addition', async () => {
+test('saves a separate listing contact without an SMS and keeps the verified primary number', async () => {
   vi.mocked(api)
     .mockResolvedValueOnce(base)
-    .mockResolvedValueOnce({
-      delivery: 'accepted',
-      resendAfter: new Date(0).toISOString(),
-    })
     .mockResolvedValueOnce({ ...base, phones: [...base.phones, added] })
     .mockResolvedValueOnce(base);
   vi.spyOn(window, 'confirm').mockReturnValue(true);
@@ -41,32 +37,25 @@ test('verifies a separate number before showing it in the profile and can remove
     target: { value: '8 (999) 000-00-02' },
   });
   fireEvent.click(
-    screen.getByRole('button', { name: 'Получить код для номера' }),
-  );
-  const code = await screen.findByLabelText('Код для дополнительного номера');
-  expect(vi.mocked(api).mock.calls[1]).toEqual([
-    'v1/account/contact-phones/request',
-    'POST',
-    { phone: added.phone },
-  ]);
-  expect(screen.queryByRole('button', { name: /Удалить/ })).toBeNull();
-  fireEvent.change(code, { target: { value: '312810' } });
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Подтвердить дополнительный номер' }),
+    screen.getByRole('button', { name: 'Сохранить номер' }),
   );
   const remove = await screen.findByRole('button', {
     name: 'Удалить дополнительный номер ' + added.phone,
   });
-  expect(vi.mocked(api).mock.calls[2]).toEqual([
-    'v1/account/contact-phones/verify',
+  expect(vi.mocked(api).mock.calls[1]).toEqual([
+    'v1/account/contact-phones',
     'POST',
-    { phone: added.phone, code: '312810' },
+    { phone: added.phone },
   ]);
+  expect(api).toHaveBeenCalledTimes(2);
+  expect(screen.queryByLabelText('Код для дополнительного номера')).toBeNull();
+  expect(screen.getAllByText('Подтверждённый номер')).toHaveLength(1);
+  expect(remove.closest('li')?.textContent).not.toContain('Подтверждённый номер');
   fireEvent.click(remove);
   await waitFor(() =>
     expect(screen.queryByRole('button', { name: /Удалить/ })).toBeNull(),
   );
-  expect(vi.mocked(api).mock.calls[3]).toEqual([
+  expect(vi.mocked(api).mock.calls[2]).toEqual([
     'v1/account/contact-phones/p2',
     'DELETE',
   ]);
@@ -96,13 +85,14 @@ test('shows affected listings after a calls-only conflict and keeps the saved mo
   });
 });
 
-test('retry loads actual settings; a failed SMS request never adds an unverified phone', async () => {
+test('preserves the entered phone and lets the seller retry if saving fails', async () => {
   vi.mocked(api)
     .mockRejectedValueOnce(new Error('Связь прервана'))
     .mockResolvedValueOnce(base)
     .mockRejectedValueOnce(
-      new ApiError('Сейчас отправка SMS недоступна.', 503),
-    );
+      new ApiError('Не удалось сохранить номер.', 503),
+    )
+    .mockResolvedValueOnce({ ...base, phones: [...base.phones, added] });
   render(<AccountContactSettings onSessionExpired={vi.fn()} />);
   fireEvent.click(
     await screen.findByRole('button', { name: 'Обновить настройки связи' }),
@@ -111,8 +101,11 @@ test('retry loads actual settings; a failed SMS request never adds an unverified
     target: { value: added.phone },
   });
   fireEvent.click(
-    screen.getByRole('button', { name: 'Получить код для номера' }),
+    screen.getByRole('button', { name: 'Сохранить номер' }),
   );
-  await screen.findByText('Сейчас отправка SMS недоступна.');
+  await screen.findByText('Не удалось сохранить номер.');
+  expect(screen.getByLabelText<HTMLInputElement>('Дополнительный номер').value).toBe(added.phone);
   expect(screen.queryByLabelText('Код для дополнительного номера')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить номер' }));
+  expect(await screen.findByText(added.phone)).toBeTruthy();
 });

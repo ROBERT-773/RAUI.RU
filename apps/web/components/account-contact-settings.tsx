@@ -27,10 +27,7 @@ export default function AccountContactSettings({
   const busy = writing || loading;
   const [error, setError] = useState<Error | null>(null),
     [notice, setNotice] = useState('');
-  const [phone, setPhone] = useState('+7'),
-    [requested, setRequested] = useState(''),
-    [code, setCode] = useState('');
-  const [resendAt, setResendAt] = useState(0);
+  const [phone, setPhone] = useState('+7');
   const generation = useRef(0),
     locked = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -63,14 +60,6 @@ export default function AccountContactSettings({
       ref.current++;
     };
   }, [attempt, onSessionExpired]);
-  useEffect(() => {
-    if (!resendAt) return;
-    const timeout = window.setTimeout(
-      () => setResendAt(0),
-      Math.max(0, resendAt - Date.now()),
-    );
-    return () => window.clearTimeout(timeout);
-  }, [resendAt]);
 
   async function mutate<T>(
     request: () => Promise<T>,
@@ -101,29 +90,18 @@ export default function AccountContactSettings({
       }
     }
   }
-  function requestCode() {
+  function savePhone() {
     const normalized = normalizePhoneInput(phone);
     if (!normalized) {
       setError(new Error(invalidPhoneInput));
       return;
     }
     void mutate(
-      () =>
-        api<{ delivery: string; resendAfter: string }>(
-          phonesPath + '/request',
-          'POST',
-          { phone: normalized },
-        ),
+      () => api<ContactSettings>(phonesPath, 'POST', { phone: normalized }),
       (value) => {
-        setPhone(normalized);
-        setRequested(normalized);
-        setCode('');
-        setResendAt(Date.parse(value.resendAfter) || 0);
-        setNotice(
-          value.delivery === 'unknown'
-            ? 'Доставка пока не подтверждена. Если код пришёл, введите его.'
-            : 'Введите код из SMS для дополнительного номера.',
-        );
+        setSettings(value);
+        setPhone('+7');
+        setNotice('Дополнительный номер сохранён.');
       },
     );
   }
@@ -176,7 +154,12 @@ export default function AccountContactSettings({
           <ul>
             {settings.phones.map((p) => (
               <li key={p.id}>
-                {p.phone}
+                <strong>{p.phone}</strong>{' '}
+                {(p.verified ?? p.primary) ? (
+                  <small className="contact-state" data-verified="true"><span aria-hidden="true">✓</span>Подтверждённый номер</small>
+                ) : (
+                  <small>Для связи по объявлениям</small>
+                )}
                 {p.primary ? (
                   ' · Основной номер'
                 ) : (
@@ -218,7 +201,7 @@ export default function AccountContactSettings({
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  requestCode();
+                  savePhone();
                 }}
               >
                 <label>
@@ -226,65 +209,20 @@ export default function AccountContactSettings({
                   <input
                     type="tel"
                     autoComplete="tel"
+                    aria-describedby="additional-contact-hint"
                     required
                     value={phone}
                     disabled={busy}
                     onChange={(e) => {
                       setPhone(e.target.value);
-                      setRequested('');
-                      setCode('');
                       setNotice('');
                       setError(null);
                     }}
                   />
                 </label>
-                <button disabled={busy || Boolean(resendAt)}>
-                  {requested
-                    ? 'Запросить новый код'
-                    : 'Получить код для номера'}
-                </button>
+                <p id="additional-contact-hint">Сохраните номер и выберите его в нужном объявлении. СМС для этого не требуется.</p>
+                <button type="submit" disabled={busy}>Сохранить номер</button>
               </form>
-              {requested && (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (!/^\d{6}$/.test(code)) return;
-                    void mutate(
-                      () =>
-                        api<ContactSettings>(phonesPath + '/verify', 'POST', {
-                          phone: requested,
-                          code,
-                        }),
-                      (value) => {
-                        setSettings(value);
-                        setRequested('');
-                        setPhone('+7');
-                        setCode('');
-                        setResendAt(0);
-                        setNotice('Дополнительный номер подтверждён.');
-                      },
-                    );
-                  }}
-                >
-                  <label>
-                    Код для дополнительного номера
-                    <input
-                      type="text"
-                      autoComplete="one-time-code"
-                      inputMode="numeric"
-                      required
-                      maxLength={6}
-                      pattern="[0-9]{6}"
-                      disabled={busy}
-                      value={code}
-                      onChange={(e) => setCode(e.target.value)}
-                    />
-                  </label>
-                  <button disabled={busy || !/^\d{6}$/.test(code)}>
-                    Подтвердить дополнительный номер
-                  </button>
-                </form>
-              )}
             </>
           )}
         </>

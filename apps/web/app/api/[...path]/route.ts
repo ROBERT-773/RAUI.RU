@@ -60,10 +60,11 @@ async function proxy(
   const accountContactsRoute =
     path[2] === 'contact-settings'
       ? path.length === 3 && ['GET', 'PATCH'].includes(request.method)
-      : path.length === 4 &&
-        ((request.method === 'POST' &&
-          ['request', 'verify'].includes(path[3] ?? '')) ||
-          (request.method === 'DELETE' && isUuid(path[3])));
+      : (path.length === 3 && request.method === 'POST') ||
+        (path.length === 4 &&
+          ((request.method === 'POST' &&
+            ['request', 'verify'].includes(path[3] ?? '')) ||
+            (request.method === 'DELETE' && isUuid(path[3]))));
   const organizationFeeds =
     path[1] === 'organizations' && isUuid(path[2]) && path[3] === 'feeds';
   const tail = path.slice(personalFeeds ? 3 : 4);

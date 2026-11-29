@@ -25,7 +25,7 @@ afterEach(() => {
   cleanup();
   vi.resetAllMocks();
 });
-test('approved sellers can edit contact settings on the normal profile and a parent rerender preserves typed phone and pending proof', async () => {
+test('the profile preserves a typed listing contact on rerender and saves it directly', async () => {
   vi.mocked(api).mockImplementation(async (path) => {
     if (path === 'v1/auth/me')
       return {
@@ -40,8 +40,14 @@ test('approved sellers can edit contact settings on the normal profile and a par
         mode: 'messages',
         phones: [{ id: 'primary', phone: '+79990000001', primary: true }],
       };
-    if (path.endsWith('/request'))
-      return { delivery: 'accepted', resendAfter: new Date(0).toISOString() };
+    if (path === 'v1/account/contact-phones')
+      return {
+        mode: 'messages',
+        phones: [
+          { id: 'primary', phone: '+79990000001', primary: true, verified: true },
+          { id: 'extra', phone: '+79990000002', primary: false, verified: false },
+        ],
+      };
     return {};
   });
   const page = render(<AccountProfile onRefresh={() => {}} />);
@@ -51,21 +57,16 @@ test('approved sellers can edit contact settings on the normal profile and a par
   fireEvent.change(screen.getByLabelText('Дополнительный номер'), {
     target: { value: '+79990000002' },
   });
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Получить код для номера' }),
-  );
-  const code = await screen.findByLabelText<HTMLInputElement>(
-    'Код для дополнительного номера',
-  );
-  fireEvent.change(code, { target: { value: '123' } });
   page.rerender(<AccountProfile onRefresh={() => {}} />);
   expect(
     screen.getByLabelText<HTMLInputElement>('Дополнительный номер').value,
   ).toBe('+79990000002');
-  expect(
-    screen.getByLabelText<HTMLInputElement>('Код для дополнительного номера')
-      .value,
-  ).toBe('123');
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить номер' }));
+  expect(await screen.findByText('Дополнительный номер сохранён.')).toBeTruthy();
+  expect(api).toHaveBeenCalledWith('v1/account/contact-phones', 'POST', {
+    phone: '+79990000002',
+  });
+  expect(screen.queryByLabelText('Код для дополнительного номера')).toBeNull();
   expect(
     vi
       .mocked(api)
