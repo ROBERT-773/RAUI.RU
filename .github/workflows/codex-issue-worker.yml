@@ -1,0 +1,76 @@
+name: Codex issue worker (self-hosted)
+on:
+  issues:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: GitHub issue number
+        required: true
+        default: '159'
+permissions:
+  contents: write
+  issues: read
+  pull-requests: write
+concurrency:
+  group: codex-issue-worker
+  cancel-in-progress: false
+jobs:
+  codex:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.actor == 'ROBERT-773') ||
+      (github.event_name == 'issues' && github.event.label.name == 'codex-ready' &&
+       github.event.issue.user.login == 'ROBERT-773' && github.actor == 'ROBERT-773')
+    runs-on: self-hosted
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify local Codex and git tools
+        shell: bash
+        run: |
+          command -v codex
+          command -v gh
+          command -v git
+      - name: Resolve and validate issue
+        id: issue
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_ISSUE: ${{ inputs.issue_number }}
+          EVENT_ISSUE: ${{ github.event.issue.number }}
+        run: |
+          set -euo pipefail
+          NUMBER="${EVENT_ISSUE:-${INPUT_ISSUE:-}}"
+          [[ "$NUMBER" =~ ^[0-9]+$ ]]
+          AUTHOR=$(gh issue view "$NUMBER" --json author --jq '.author.login')
+          [[ "$AUTHOR" == 'ROBERT-773' ]]
+          gh issue view "$NUMBER" --json title,body --jq '"Title: " + .title + "\n\n" + .body' > "$RUNNER_TEMP/codex-issue.txt"
+          echo "number=$NUMBER" >> "$GITHUB_OUTPUT"
+      - name: Run local Codex
+        shell: bash
+        env:
+          ISSUE_NUMBER: ${{ steps.issue.outputs.number }}
+        run: |
+          set -euo pipefail
+          git config user.name "raui-codex-worker"
+          git config user.email "raui-codex-worker@users.noreply.github.com"
+          git switch -c "codex/issue-$ISSUE_NUMBER-$GITHUB_RUN_ID"
+          codex exec --full-auto "Implement GitHub issue #$ISSUE_NUMBER for RAUI.RU. Read the requirements from $RUNNER_TEMP/codex-issue.txt. Work only inside this repository. Run relevant tests. Do not deploy, print secrets, or change CI/security settings. Leave code changes in the working tree."
+          if [[ -z "$(git status --porcelain)" ]]; then
+            echo "Codex produced no file changes."
+            exit 1
+          fi
+          git add -A
+          git commit -m "fix: address issue #$ISSUE_NUMBER"
+      - name: Push changes and create PR
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ steps.issue.outputs.number }}
+        run: |
+          set -euo pipefail
+          BRANCH=$(git branch --show-current)
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" push "https://github.com/$GITHUB_REPOSITORY.git" "HEAD:refs/heads/$BRANCH"
+          gh pr create --head "$BRANCH" --base "$GITHUB_REF_NAME" --title "Codex: issue #$ISSUE_NUMBER" --body "Proposed automated implementation of #$ISSUE_NUMBER. Requires review, CI and manual acceptance testing. No deployment performed."
