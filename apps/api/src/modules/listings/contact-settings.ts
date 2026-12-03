@@ -51,15 +51,14 @@ function requirePhone() {
   throw new BadRequestException({
     statusCode: 400,
     code: 'LISTING_CONTACT_PHONE_REQUIRED',
-    message: 'Для звонков выберите хотя бы один подтверждённый номер.',
+    message: 'Для звонков выберите хотя бы один номер из профиля.',
   });
 }
 function invalidSelection(): never {
   throw new BadRequestException({
     statusCode: 400,
     code: 'INVALID_LISTING_CONTACT_PHONES',
-    message:
-      'Выберите до двух разных подтверждённых номеров из своего профиля.',
+    message: 'Выберите до двух разных номеров из своего профиля.',
   });
 }
 

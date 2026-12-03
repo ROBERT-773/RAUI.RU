@@ -111,7 +111,7 @@ export default function ListingContacts({
           })}
         </fieldset>
       ) : (
-        <p>Подтвердите контактный номер в профиле продавца.</p>
+        <p>Сохраните контактный номер в профиле продавца.</p>
       )}
       <button type="button" disabled={disabled} onClick={onRetry}>
         Обновить контакты

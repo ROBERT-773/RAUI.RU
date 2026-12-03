@@ -51,7 +51,12 @@ export const contactPhoneVerifySchema = z
 export const contactSettingsSchema = z.object({
   mode: contactModeSchema,
   phones: z.array(
-    z.object({ id: uuid, phone: canonicalPhone, primary: z.boolean() }),
+    z.object({
+      id: uuid,
+      phone: canonicalPhone,
+      primary: z.boolean(),
+      verified: z.boolean(),
+    }),
   ),
 });
 export const contactPhoneRequestResultSchema = z.object({
@@ -126,7 +131,7 @@ export class ContactSettingsService {
       rows: [settings],
     } = await sql.query<Settings>(
       `SELECT u.contact_mode AS mode, COALESCE((SELECT jsonb_agg(jsonb_build_object(
-        'id',p.id,'phone',p.phone,'primary',p.slot=0) ORDER BY p.slot)
+        'id',p.id,'phone',p.phone,'primary',p.slot=0,'verified',p.verified_at IS NOT NULL) ORDER BY p.slot)
         FROM seller_contact_phones p WHERE p.user_id=u.id),'[]'::jsonb) AS phones
        FROM users u WHERE u.id=$1`,
       [userId],
@@ -167,11 +172,38 @@ export class ContactSettingsService {
     if (rows.some((row) => row.phone === phone))
       throw new ConflictException({
         code: 'contact_phone_exists',
-        message: 'Этот номер уже подтверждён в вашем профиле.',
+        message: 'Этот номер уже сохранён в вашем профиле.',
       });
     const slot = [1, 2].find((slot) => !rows.some((row) => row.slot === slot));
     if (!slot) phoneLimit();
     return slot;
+  }
+  save(actor: Actor, body: unknown) {
+    seller(actor);
+    const phone = normalizePhone(parse(contactPhoneRequestSchema, body).phone);
+    return this.db.transaction(async (sql) => {
+      await this.lockSeller(sql, actor);
+      const current = await this.settings(sql, actor.id);
+      if (
+        current.phones.some((entry) => entry.phone === phone && !entry.primary)
+      )
+        return current;
+      const slot = await this.freeSlot(sql, actor.id, phone);
+      const {
+        rows: [added],
+      } = await sql.query<{ id: string }>(
+        'INSERT INTO seller_contact_phones(user_id,phone,slot,verified_at) VALUES($1,$2,$3,NULL) RETURNING id',
+        [actor.id, phone, slot],
+      );
+      await this.audit.record(
+        sql,
+        actor.id,
+        'account.contact_phone.added',
+        'seller_contact_phone',
+        added!.id,
+      );
+      return this.settings(sql, actor.id);
+    });
   }
   async request(actor: Actor, body: unknown): Promise<RequestResult> {
     seller(actor);
@@ -340,6 +372,11 @@ export class ContactSettingsController {
   @Header('Cache-Control', 'private, no-store')
   change(@CurrentActor() actor: Actor, @Body() body: unknown) {
     return this.service.change(actor, body);
+  }
+  @Post('contact-phones')
+  @Header('Cache-Control', 'private, no-store')
+  save(@CurrentActor() actor: Actor, @Body() body: unknown) {
+    return this.service.save(actor, body);
   }
   @Post('contact-phones/request')
   @Header('Cache-Control', 'private, no-store')

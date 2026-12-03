@@ -6,7 +6,12 @@ export const contactModes = {
   calls: 'Только звонки',
 } as const;
 export type ContactMode = keyof typeof contactModes;
-export type ContactPhone = { id: string; phone: string; primary?: boolean };
+export type ContactPhone = {
+  id: string;
+  phone: string;
+  primary?: boolean;
+  verified?: boolean;
+};
 export type ContactSettings = { mode: ContactMode; phones: ContactPhone[] };
 export type ListingContactSettings = ContactSettings & {
   selectedPhoneIds: string[];

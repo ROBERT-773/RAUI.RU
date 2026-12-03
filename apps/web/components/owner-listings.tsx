@@ -536,7 +536,7 @@ export default function OwnerListings({
     ) {
       setPreviewOpen(false);
       throw new Error(
-        'Выберите подтверждённый телефон в контактах объявления или включите только сообщения в профиле.',
+        'Выберите телефон для звонков в контактах объявления или включите только сообщения в профиле.',
       );
     }
     const recoveredProcessing =

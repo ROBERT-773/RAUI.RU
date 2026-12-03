@@ -151,6 +151,7 @@ const listingContactSettings = object({
 const contactResponses: Record<string, z.ZodType> = {
   'get /v1/account/contact-settings': contactSettingsSchema,
   'patch /v1/account/contact-settings': contactSettingsSchema,
+  'post /v1/account/contact-phones': contactSettingsSchema,
   'post /v1/account/contact-phones/request': contactPhoneRequestResultSchema,
   'post /v1/account/contact-phones/verify': contactSettingsSchema,
   'delete /v1/account/contact-phones/{id}': contactSettingsSchema,
@@ -160,6 +161,7 @@ const contactResponses: Record<string, z.ZodType> = {
 };
 const bodyContracts: Record<string, z.ZodType> = {
   'patch /v1/account/contact-settings': contactSettingsPatchSchema,
+  'post /v1/account/contact-phones': contactPhoneRequestSchema,
   'post /v1/account/contact-phones/request': contactPhoneRequestSchema,
   'post /v1/account/contact-phones/verify': contactPhoneVerifySchema,
   'put /v1/listings/{id}/contact-settings': listingContactSelectionSchema,
@@ -557,7 +559,7 @@ export function enrichOpenApi(document: OpenAPIObject) {
       if (contactResponses[operationId]) {
         operation.responses[method === 'post' ? '201' : '200'] = {
           description: path.endsWith('/public/contact')
-            ? 'Current message permission and explicitly selected verified phones in display order. A guest can read contacts only for a public listing.'
+            ? 'Current message permission and explicitly selected contact phones in display order. A guest can read contacts only for a public listing.'
             : 'Current contact settings for the authorized account or listing editor.',
           headers: {
             'Cache-Control': {
@@ -586,6 +588,12 @@ export function enrichOpenApi(document: OpenAPIObject) {
         operation.responses['409'] = {
           description:
             'Another edit changed the selection since expectedPhoneIds. Reload the current selection and confirm the intended numbers.',
+        };
+      }
+      if (operationId === 'post /v1/account/contact-phones') {
+        operation.responses['409'] = {
+          description:
+            'The number is already the primary phone or both additional contact slots are in use.',
         };
       }
       if (operationId === 'post /v1/account/inquiries/{id}') {

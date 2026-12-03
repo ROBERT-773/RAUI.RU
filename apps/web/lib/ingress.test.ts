@@ -602,6 +602,10 @@ test('seller contact proxy forwards precisely the supported routes and keeps CSR
     ['GET', selected, 200],
     ['GET', account, 200],
     ['PATCH', account, 200],
+    ['POST', 'account/contact-phones', 200],
+    ['POST', 'account/contact-phones', 403, 'https://other.example'],
+    ['GET', 'account/contact-phones', 404],
+    ['PUT', 'account/contact-phones', 404],
     ['POST', phones + 'request', 200],
     ['POST', phones + 'verify', 200],
     ['DELETE', phones + id, 200],
@@ -633,7 +637,9 @@ test('seller contact proxy forwards precisely the supported routes and keeps CSR
     if (expected === 200)
       expect(response.headers.get('cache-control')).toContain('no-store');
   }
-  expect(fetcher).toHaveBeenCalledTimes(7);
+  expect(fetcher).toHaveBeenCalledTimes(
+    cases.filter(([, , status]) => status === 200).length,
+  );
 });
 
 test('phone OTP proxy accepts only exact methods and forwards idempotency without caching', async () => {
