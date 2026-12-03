@@ -58,8 +58,7 @@ function invalidSelection(): never {
   throw new BadRequestException({
     statusCode: 400,
     code: 'INVALID_LISTING_CONTACT_PHONES',
-    message:
-      'Выберите до двух разных номеров из своего профиля.',
+    message: 'Выберите до двух разных номеров из своего профиля.',
   });
 }
 

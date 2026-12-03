@@ -156,7 +156,9 @@ export default function AccountContactSettings({
               <li key={p.id}>
                 <strong>{p.phone}</strong>{' '}
                 {(p.verified ?? p.primary) ? (
-                  <small className="contact-state" data-verified="true"><span aria-hidden="true">✓</span>Подтверждённый номер</small>
+                  <small className="contact-state" data-verified="true">
+                    <span aria-hidden="true">✓</span>Подтверждённый номер
+                  </small>
                 ) : (
                   <small>Для связи по объявлениям</small>
                 )}
@@ -220,8 +222,13 @@ export default function AccountContactSettings({
                     }}
                   />
                 </label>
-                <p id="additional-contact-hint">Сохраните номер и выберите его в нужном объявлении. СМС для этого не требуется.</p>
-                <button type="submit" disabled={busy}>Сохранить номер</button>
+                <p id="additional-contact-hint">
+                  Сохраните номер и выберите его в нужном объявлении. СМС для
+                  этого не требуется.
+                </p>
+                <button type="submit" disabled={busy}>
+                  Сохранить номер
+                </button>
               </form>
             </>
           )}

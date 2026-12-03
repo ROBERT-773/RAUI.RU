@@ -105,9 +105,16 @@ test('listing selection, visibility, and inquiries follow the seller contact pre
       return (await r.json()) as Settings;
     };
     const ownLogin = (await get(seller.secret)).phones[0]!;
-    const newContact = await call('/account/contact-phones', seller.secret, 'POST', { phone: '+79990000004' });
+    const newContact = await call(
+      '/account/contact-phones',
+      seller.secret,
+      'POST',
+      { phone: '+79990000004' },
+    );
     assert.equal(newContact.status, 201);
-    const saved = (await newContact.json()) as { phones: { id: string; phone: string; verified: boolean }[] };
+    const saved = (await newContact.json()) as {
+      phones: { id: string; phone: string; verified: boolean }[];
+    };
     const extra = saved.phones.find((item) => item.phone === '+79990000004')!;
     assert.equal(extra.verified, false);
     const addon = { id: extra.id, phone: extra.phone };
@@ -282,10 +289,15 @@ test('listing selection, visibility, and inquiries follow the seller contact pre
       status: 'draft',
     });
     assert.equal(withdraw.status, 201);
-    const processing = await call(path + '/transitions', seller.secret, 'POST', {
-      version: (await withdraw.json() as { version: number }).version,
-      status: 'processing',
-    });
+    const processing = await call(
+      path + '/transitions',
+      seller.secret,
+      'POST',
+      {
+        version: ((await withdraw.json()) as { version: number }).version,
+        status: 'processing',
+      },
+    );
     assert.equal(processing.status, 201);
     await pool.query(
       "INSERT INTO media(listing_id,uploaded_by,kind,original_key,mime,state) SELECT $1,$2,'photo','contact-test-' || n || '.jpg','image/jpeg','ready' FROM generate_series(1,5) AS n",
@@ -295,11 +307,14 @@ test('listing selection, visibility, and inquiries follow the seller contact pre
     const current = await call(path, seller.secret);
     assert.equal(current.status, 200);
     const submitted = await call(path + '/transitions', seller.secret, 'POST', {
-      version: (await current.json() as { version: number }).version,
+      version: ((await current.json()) as { version: number }).version,
       status: 'moderation',
     });
     assert.equal(submitted.status, 201, await submitted.clone().text());
-    assert.equal((await submitted.json() as {status: string}).status, 'moderation');
+    assert.equal(
+      ((await submitted.json()) as { status: string }).status,
+      'moderation',
+    );
     const log = await pool.query(
       "SELECT data FROM audit_events WHERE entity_id=$1 AND action='listing.contacts.changed'",
       [listing],

@@ -592,7 +592,8 @@ export function enrichOpenApi(document: OpenAPIObject) {
       }
       if (operationId === 'post /v1/account/contact-phones') {
         operation.responses['409'] = {
-          description: 'The number is already the primary phone or both additional contact slots are in use.',
+          description:
+            'The number is already the primary phone or both additional contact slots are in use.',
         };
       }
       if (operationId === 'post /v1/account/inquiries/{id}') {

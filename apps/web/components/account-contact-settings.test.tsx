@@ -22,7 +22,12 @@ const base = {
   mode: 'messages',
   phones: [{ id: 'p1', phone: '+79990000001', primary: true, verified: true }],
 };
-const added = { id: 'p2', phone: '+79990000002', primary: false, verified: false };
+const added = {
+  id: 'p2',
+  phone: '+79990000002',
+  primary: false,
+  verified: false,
+};
 
 test('saves a separate listing contact without an SMS and keeps the verified primary number', async () => {
   vi.mocked(api)
@@ -36,9 +41,7 @@ test('saves a separate listing contact without an SMS and keeps the verified pri
   fireEvent.change(screen.getByLabelText('Дополнительный номер'), {
     target: { value: '8 (999) 000-00-02' },
   });
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Сохранить номер' }),
-  );
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить номер' }));
   const remove = await screen.findByRole('button', {
     name: 'Удалить дополнительный номер ' + added.phone,
   });
@@ -50,7 +53,9 @@ test('saves a separate listing contact without an SMS and keeps the verified pri
   expect(api).toHaveBeenCalledTimes(2);
   expect(screen.queryByLabelText('Код для дополнительного номера')).toBeNull();
   expect(screen.getAllByText('Подтверждённый номер')).toHaveLength(1);
-  expect(remove.closest('li')?.textContent).not.toContain('Подтверждённый номер');
+  expect(remove.closest('li')?.textContent).not.toContain(
+    'Подтверждённый номер',
+  );
   fireEvent.click(remove);
   await waitFor(() =>
     expect(screen.queryByRole('button', { name: /Удалить/ })).toBeNull(),
@@ -89,9 +94,7 @@ test('preserves the entered phone and lets the seller retry if saving fails', as
   vi.mocked(api)
     .mockRejectedValueOnce(new Error('Связь прервана'))
     .mockResolvedValueOnce(base)
-    .mockRejectedValueOnce(
-      new ApiError('Не удалось сохранить номер.', 503),
-    )
+    .mockRejectedValueOnce(new ApiError('Не удалось сохранить номер.', 503))
     .mockResolvedValueOnce({ ...base, phones: [...base.phones, added] });
   render(<AccountContactSettings onSessionExpired={vi.fn()} />);
   fireEvent.click(
@@ -100,11 +103,11 @@ test('preserves the entered phone and lets the seller retry if saving fails', as
   fireEvent.change(await screen.findByLabelText('Дополнительный номер'), {
     target: { value: added.phone },
   });
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Сохранить номер' }),
-  );
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить номер' }));
   await screen.findByText('Не удалось сохранить номер.');
-  expect(screen.getByLabelText<HTMLInputElement>('Дополнительный номер').value).toBe(added.phone);
+  expect(
+    screen.getByLabelText<HTMLInputElement>('Дополнительный номер').value,
+  ).toBe(added.phone);
   expect(screen.queryByLabelText('Код для дополнительного номера')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Сохранить номер' }));
   expect(await screen.findByText(added.phone)).toBeTruthy();

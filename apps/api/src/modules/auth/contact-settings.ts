@@ -51,7 +51,12 @@ export const contactPhoneVerifySchema = z
 export const contactSettingsSchema = z.object({
   mode: contactModeSchema,
   phones: z.array(
-    z.object({ id: uuid, phone: canonicalPhone, primary: z.boolean(), verified: z.boolean() }),
+    z.object({
+      id: uuid,
+      phone: canonicalPhone,
+      primary: z.boolean(),
+      verified: z.boolean(),
+    }),
   ),
 });
 export const contactPhoneRequestResultSchema = z.object({
@@ -179,14 +184,24 @@ export class ContactSettingsService {
     return this.db.transaction(async (sql) => {
       await this.lockSeller(sql, actor);
       const current = await this.settings(sql, actor.id);
-      if (current.phones.some((entry) => entry.phone === phone && !entry.primary))
+      if (
+        current.phones.some((entry) => entry.phone === phone && !entry.primary)
+      )
         return current;
       const slot = await this.freeSlot(sql, actor.id, phone);
-      const { rows: [added] } = await sql.query<{ id: string }>(
+      const {
+        rows: [added],
+      } = await sql.query<{ id: string }>(
         'INSERT INTO seller_contact_phones(user_id,phone,slot,verified_at) VALUES($1,$2,$3,NULL) RETURNING id',
         [actor.id, phone, slot],
       );
-      await this.audit.record(sql, actor.id, 'account.contact_phone.added', 'seller_contact_phone', added!.id);
+      await this.audit.record(
+        sql,
+        actor.id,
+        'account.contact_phone.added',
+        'seller_contact_phone',
+        added!.id,
+      );
       return this.settings(sql, actor.id);
     });
   }
