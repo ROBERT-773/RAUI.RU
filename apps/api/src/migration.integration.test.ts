@@ -163,7 +163,7 @@ test('Populated current-master upgrade preserves facts, ledger, PostGIS and sequ
     const upgradedLedger = (
       await pool.query('SELECT * FROM schema_migrations ORDER BY name')
     ).rows;
-    assert.equal(upgradedLedger.length, 40);
+    assert.equal(upgradedLedger.length, 41);
     for (const [index, name] of [
       [13, '014_user_public_id.sql'],
       [14, '015_staff_permissions.sql'],
@@ -192,6 +192,7 @@ test('Populated current-master upgrade preserves facts, ledger, PostGIS and sequ
       [37, '038_trusted_xml_publication.sql'],
       [38, '039_listing_form_drafts.sql'],
       [39, '040_seller_contact_settings.sql'],
+      [40, '064_optional_contact_phone_verification.sql'],
     ] as const) {
       assert.equal(upgradedLedger[index].name, name);
       assert.equal(
