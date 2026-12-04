@@ -64,6 +64,11 @@
 .cards a {
   font-weight: 600;
 }
+.guideLink {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
 .regions a {
   display: inline-flex;
   align-items: center;

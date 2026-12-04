@@ -11,9 +11,9 @@ import { site } from '../../../lib/server';
 import styles from '../editorial.module.css';
 
 export const metadata: Metadata = {
-  title: 'Документы для сделки с квартирой',
+  title: 'Проверка недвижимости и документы для сделки',
   description:
-    'Как проверить квартиру и доверенность, оформить покупку или наём, принять ключи и составить опись имущества. Образцы для заполнения и ссылки на реестры.',
+    'Как проверить дом, участок, новостройку, квартиру и доверенность. Инструкции, официальные реестры и бланки для покупки или найма жилья.',
   alternates: { canonical: site + dealGuideHub },
 };
 
@@ -27,7 +27,7 @@ export default function DealGuidesPage() {
           { label: 'Документы для сделки', href: dealGuideHub },
         ]}
       />
-      <h1>Документы для сделки с квартирой</h1>
+      <h1>Проверка недвижимости и документы для сделки</h1>
       {dealGuideGroups.map((group) => (
         <section
           className={styles.collection}

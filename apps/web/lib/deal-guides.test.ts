@@ -13,6 +13,18 @@ import {
 import { editorialSitemap } from './sitemap';
 
 describe('transaction guides', () => {
+  test.each([
+    ['proverka-doma', 'gisHousing'],
+    ['proverka-uchastka', 'cadastreMap'],
+    ['proverka-novostroyki', 'newBuildProjects'],
+  ])('publishes the %s guide with its practical resource', (slug, source) => {
+    const guide = findDealGuide(slug);
+    expect(guide?.group).toBe('checks');
+    expect(
+      guide?.sections.flatMap((section) => section.sources ?? []),
+    ).toContain(source);
+  });
+
   test('every published guide has its own URL, related reading and supporting sources', () => {
     const sitemap = editorialSitemap('https://example.org');
     const paths = [dealGuideHub, ...dealGuides.map(dealGuidePath)];

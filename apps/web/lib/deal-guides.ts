@@ -6,6 +6,7 @@ type Guide = {
   group: string;
   title: string;
   summary: string;
+  publishedAt?: string;
   sections: Section[];
   related: string[];
   form?: { file: string; label: string };
@@ -15,6 +16,7 @@ export const dealGuideHub = '/articles/sdelka';
 export const dealGuideDate = '2026-11-26';
 export const dealGuides: Guide[] = articles;
 export const dealGuideGroups = [
+  { code: 'checks', label: 'Проверка недвижимости' },
   { code: 'purchase', label: 'Покупка квартиры' },
   { code: 'rent', label: 'Наём квартиры' },
 ];
@@ -41,6 +43,18 @@ export function guideForListing(
 
 const civil = 'https://www.consultant.ru/document/cons_doc_LAW_9027/';
 const sources: Record<string, { label: string; href: string }> = {
+  gisHousing: {
+    label: 'Проверить дом в ГИС ЖКХ',
+    href: 'https://dom.gosuslugi.ru/#!/houses',
+  },
+  cadastreMap: {
+    label: 'Открыть кадастровую карту НСПД',
+    href: 'https://nspd.gov.ru/map',
+  },
+  newBuildProjects: {
+    label: 'Проверить новостройку на наш.дом.рф',
+    href: 'https://наш.дом.рф/сервисы/проверка_новостроек',
+  },
   egrn: {
     label: 'Заказать выписку из ЕГРН на Госуслугах',
     href: 'https://www.gosuslugi.ru/600359/1/form',

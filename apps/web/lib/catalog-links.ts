@@ -16,7 +16,7 @@ export const catalogNavigation = [
   { label: 'Дома', href: catalogHref({ category: 'house' }) },
   { label: 'Участки', href: catalogHref({ category: 'land' }) },
   { label: 'Коммерческая', href: catalogHref({ category: 'commercial' }) },
-  { label: 'Журнал', href: '/news' },
+  { label: 'Новости', href: '/news' },
   { label: 'Полезное', href: '/articles' },
   { label: 'Сервисы', href: '/services' },
   { label: 'Мобильная версия', href: '/services#mobile' },
