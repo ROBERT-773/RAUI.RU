@@ -71,7 +71,7 @@ export class MediaWorker {
         );
         if (!result.rowCount) return;
         await sql.query(
-          "UPDATE media SET state='ready',variants=$2,content_sha256=$3 WHERE id=$1",
+          "UPDATE media SET state='ready',variants=$2,content_sha256=coalesce(content_sha256,$3) WHERE id=$1",
           [job.media_id, JSON.stringify(variants), hash(bytes)],
         );
         await this.audit.record(

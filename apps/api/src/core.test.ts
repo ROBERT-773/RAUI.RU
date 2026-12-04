@@ -7,7 +7,7 @@ import {
   ConflictException,
   ForbiddenException,
 } from '@nestjs/common';
-import { passwordHash, passwordMatches, type Actor } from './common/security';
+import { hash, passwordHash, passwordMatches, type Actor } from './common/security';
 import { Properties } from './modules/properties/properties';
 import {
   assertTransition,
@@ -1304,6 +1304,88 @@ test('images require genuine content, matching extensions and bounded input', as
     validateImage(Buffer.alloc(10 * 1024 * 1024 + 1), 'image/png', 'photo.png'),
     BadRequestException,
   );
+});
+test('listing uploads store a smaller oriented source and reuse the exact same file', async () => {
+  const listingId = '11111111-1111-4111-8111-111111111111';
+  const actor: Actor = {
+    id: listingId,
+    role: 'owner',
+    session_id: listingId,
+    email_verified_at: 'now',
+    phone_verified_at: 'now',
+  };
+  const source = await sharp({
+    create: { width: 3000, height: 1800, channels: 3, background: '#336699' },
+  })
+    .jpeg({ quality: 100 })
+    .withMetadata({ orientation: 6 })
+    .toBuffer();
+  const stored: { key: string; bytes: Buffer; mime: string }[] = [];
+  let photo: { id: string; state: string; fingerprint: unknown } | undefined;
+  const service = new Media(
+    {
+      rows: async (query: string, values: unknown[]) => {
+        if (query.startsWith('SELECT count(*)'))
+          return [{ count: photo ? '21' : '0' }];
+        if (query.startsWith('INSERT INTO media(')) {
+          photo = {
+            id: String(values[0]),
+            state: 'queued',
+            fingerprint: values[6],
+          };
+          return [photo];
+        }
+        assert.equal(values[0], listingId);
+        assert.equal(values[1], 'photo');
+        return photo?.fingerprint === values[2] ? [photo] : [];
+      },
+    } as never,
+    {
+      get: async () => ({ id: listingId, status: 'draft', version: 1 }),
+    } as never,
+    {
+      put: async (key: string, bytes: Buffer, mime: string) => {
+        stored.push({ key, bytes, mime });
+      },
+    } as never,
+    {} as never,
+    { history: async () => {} } as never,
+    {
+      run: async (
+        _actor: unknown,
+        _scope: unknown,
+        _key: unknown,
+        _body: unknown,
+        work: (sql: object) => unknown,
+      ) => work({ query: async () => {} }),
+    } as never,
+  );
+  const input = {
+    listingId,
+    filename: 'photo.jpg',
+    mime: 'image/jpeg',
+    base64: source.toString('base64'),
+  };
+  const first = await service.upload(actor, input, 'first-upload');
+  assert.equal(stored.length, 1);
+  const [optimized] = stored;
+  assert.match(optimized!.key, /\.webp$/);
+  assert.equal(optimized!.mime, 'image/webp');
+  assert.ok(optimized!.bytes.length < source.length);
+  const metadata = await sharp(optimized!.bytes).metadata();
+  assert.equal(metadata.format, 'webp');
+  assert.equal(metadata.height, 2560);
+  assert.equal(metadata.width, 1536);
+  assert.equal(metadata.orientation, undefined);
+  assert.equal(photo?.fingerprint, hash(source));
+  const second = await service.upload(
+    actor,
+    { ...input, filename: 'renamed.jpg' },
+    'second-upload',
+  );
+  assert.equal(second.id, first.id);
+  assert.equal(second.state, first.state);
+  assert.equal(stored.length, 1);
 });
 test('production refuses local verification/storage fallback', () => {
   assert.equal(

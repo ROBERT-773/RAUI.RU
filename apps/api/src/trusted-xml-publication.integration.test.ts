@@ -92,6 +92,8 @@ test(
     let xml = cian(9_500_000),
       bytes = await image('#334477');
     const planBytes = await image('#aaccff');
+    const photoObjectCount = 3; // Original, shared WebP and AVIF.
+    const planObjectCount = 5;
     const partnerLinks = new Map<string, string>(
       Object.entries(partnerFeeds).map(([provider, body]) => [
         `https://delivery.example.test/${provider}.xml`,
@@ -308,7 +310,7 @@ test(
       // Content can change while the supplier keeps its URL and all XML fields unchanged.
       bytes = await image('#116655');
       assert.deepEqual((await apply()).stats, stats(0, 1, 0));
-      assert.equal(puts.mock.callCount(), 5);
+      assert.equal(puts.mock.callCount(), photoObjectCount);
       const changed = await current();
       assert.notEqual(changed.id, initial.id);
       assert.equal(changed.content_sha256, hash(bytes));
@@ -317,7 +319,7 @@ test(
       assert.deepEqual((await apply()).stats, stats(0, 0, 1));
       assert.deepEqual(await current(), changed);
       const files = await storedKeys();
-      assert.equal(files.length, 5);
+      assert.equal(files.length, photoObjectCount);
       // A trust failure is raised after the replacement real image variants have been written to storage.
       xml = cian(7_000_000, 'Переведите деньги до просмотра квартиры.');
       bytes = await image('#992211');
@@ -554,7 +556,11 @@ test(
             const first = await delivery('created');
             assert.equal(
               puts.mock.callCount() - writesBeforeCreate,
-              first.media.length * 5,
+              {
+                avito: photoObjectCount,
+                domclick: photoObjectCount + planObjectCount,
+                yandex: 2 * photoObjectCount,
+              }[provider],
             );
             const writesAfterCreate = puts.mock.callCount();
             assert.deepEqual(await delivery('unchanged'), first);
@@ -599,9 +605,15 @@ test(
               await storage.delete(thumbnail!.key);
               const repaired = await delivery('updated');
               assert.notEqual(repaired.media[0], first.media[0]);
-              assert.equal(puts.mock.callCount() - writesAfterCreate, 5);
+              assert.equal(
+                puts.mock.callCount() - writesAfterCreate,
+                photoObjectCount,
+              );
               assert.deepEqual(await delivery('unchanged'), repaired);
-              assert.equal(puts.mock.callCount() - writesAfterCreate, 5);
+              assert.equal(
+                puts.mock.callCount() - writesAfterCreate,
+                photoObjectCount,
+              );
             }
             if (provider === 'yandex') {
               const original = yandexOffer(
@@ -673,7 +685,10 @@ test(
               });
               assert.equal(published[1]!.external_reference, 'Y43');
               assert.equal(published[1]!.seller_id, owner.id);
-              assert.equal(puts.mock.callCount() - writesAfterCreate, 5);
+              assert.equal(
+                puts.mock.callCount() - writesAfterCreate,
+                photoObjectCount,
+              );
               const [secondAsset] = await db.rows<{ id: string }>(
                 'SELECT id FROM media WHERE listing_id=$1',
                 [published[1]!.id],
@@ -704,7 +719,10 @@ test(
               );
               const swapped = await delivery('updated');
               assert.ok(swapped.media.every((id) => !first.media.includes(id)));
-              assert.equal(puts.mock.callCount() - writesAfterCreate, 10);
+              assert.equal(
+                puts.mock.callCount() - writesAfterCreate,
+                photoObjectCount + planObjectCount,
+              );
               const swappedRows = await db.rows<{
                 kind: string;
                 content_sha256: string;

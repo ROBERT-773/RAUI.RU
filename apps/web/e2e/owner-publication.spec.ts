@@ -16,10 +16,6 @@ const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWP4//8/AAX+Av5Y8msOAAAAAElFTkSuQmCC',
   'base64',
 );
-const bluePhoto = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGMQSlsvlLYeAAbeAk8I75H1AAAAAElFTkSuQmCC',
-  'base64',
-);
 function endpoint(response: Response, method: string, path: string) {
   return (
     response.request().method() === method &&
@@ -106,7 +102,21 @@ async function prepareDraftPreview(
   await expect(
     page.getByText('Изменения сохранены.', { exact: true }),
   ).toBeVisible();
-  for (let number = 1; number <= 5; number++) {
+  const photos = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 80;
+    canvas.height = 40;
+    const context = canvas.getContext('2d')!;
+    return ['#ddeeff', '#336699', '#663399', '#33aa66', '#bb6633'].map(
+      (color) => {
+        context.fillStyle = color;
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        return canvas.toDataURL('image/png').split(',')[1]!;
+      },
+    );
+  });
+  for (const [index, photo] of photos.entries()) {
+    const number = index + 1;
     await expect(photoInput).toBeEnabled();
     const uploaded = page.waitForResponse((value) =>
       endpoint(value, 'POST', '/api/v1/media'),
@@ -114,7 +124,7 @@ async function prepareDraftPreview(
     await photoInput.setInputFiles({
       name: `apartment-${number}.png`,
       mimeType: 'image/png',
-      buffer: number === 2 ? bluePhoto : png,
+      buffer: Buffer.from(photo, 'base64'),
     });
     expect((await uploaded).status()).toBe(201);
     await expect(

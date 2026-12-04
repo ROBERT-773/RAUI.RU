@@ -1271,18 +1271,23 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
           ).status,
           400,
         );
-        const uploaded = await ok<{ id: string }>(
-          '/media',
-          'POST',
-          {
-            listingId: listing.id,
-            filename: 'photo.jpg',
-            mime: 'image/jpeg',
-            base64: image.toString('base64'),
-          },
-          owner,
-          'upload-photo',
-        );
+        const upload = {
+          listingId: listing.id,
+          filename: 'photo.jpg',
+          mime: 'image/jpeg',
+          base64: image.toString('base64'),
+        };
+        const [uploaded, duplicate] = await Promise.all([
+          ok<{ id: string }>('/media', 'POST', upload, owner, 'upload-photo'),
+          ok<{ id: string }>(
+            '/media',
+            'POST',
+            { ...upload, filename: 'same-photo.jpg' },
+            owner,
+            'upload-photo-duplicate',
+          ),
+        ]);
+        assert.equal(duplicate.id, uploaded.id);
         mediaId = uploaded.id;
         assert.equal((await call(`/media/${mediaId}/thumb`)).status, 404);
         const claims = await Promise.all([worker.once(), worker.once()]);
@@ -1310,18 +1315,28 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
             .status,
           403,
         );
-        for (let number = 2; number <= 5; number++) {
+        for (const [index, background] of [
+          '#663399',
+          '#33aa66',
+          '#bb6633',
+          '#3366bb',
+        ].entries()) {
+          const next = await sharp({
+            create: { width: 300, height: 150, channels: 3, background },
+          })
+            .jpeg()
+            .toBuffer();
           await ok(
             '/media',
             'POST',
             {
               listingId: listing.id,
-              filename: `photo-${number}.jpg`,
+              filename: `photo-${index}.jpg`,
               mime: 'image/jpeg',
-              base64: image.toString('base64'),
+              base64: next.toString('base64'),
             },
             owner,
-            `upload-photo-${number}`,
+            `upload-photo-more-${index}`,
           );
           assert.ok(await worker.once());
         }

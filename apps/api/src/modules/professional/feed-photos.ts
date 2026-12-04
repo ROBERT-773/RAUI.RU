@@ -71,11 +71,10 @@ export class FeedPhotos {
 
   private async available(photo: StoredFeedPhoto): Promise<boolean> {
     const keys = storedVariantKeys(photo.id, photo.kind, photo.variants);
-    const stored = new Set(Object.values(photo.variants).map((v) => v.key));
     if (
+      !keys ||
       photo.original_key !==
-        'originals/' + photo.id + '.' + photo.mime.split('/')[1] ||
-      !keys.every((key) => stored.has(key))
+        'originals/' + photo.id + '.' + photo.mime.split('/')[1]
     )
       return false;
     return (
@@ -127,7 +126,7 @@ export class FeedPhotos {
         }
         const id = randomUUID(),
           originalKey = 'originals/' + id + '.' + extension;
-        // A committed reservation owns every key before any external write, including a partial PUT.
+        // Reserve all possible keys before any external write, including a partial PUT.
         await this.db.pool.query(
           "INSERT INTO professional_photo_cleanup(media_id,object_keys,available_at) VALUES($1,$2,clock_timestamp()+interval '1 day')",
           [id, [originalKey, ...variantKeys(id, kind === 'photo')]],
@@ -290,7 +289,9 @@ export class FeedPhotos {
         results.rows.slice(i, i + 6).map(async (row) => {
           try {
             const deletions = await Promise.allSettled(
-              row.object_keys.map((key) => this.storage.delete(key)),
+              [...new Set(row.object_keys)].map((key) =>
+                this.storage.delete(key),
+              ),
             );
             if (deletions.some((result) => result.status === 'rejected')) {
               console.error('feed_photo_cleanup_deferred');

@@ -125,7 +125,11 @@ test('real derivatives are reserved before writes; partial storage failures are 
     .toBuffer();
   const objects = new Map<string, Buffer>();
   const reservations = new Map<string, { keys: string[]; due: boolean }>();
+  const existing: unknown[] = [];
+  const existenceChecks: string[] = [];
+  const deletedKeys: string[] = [];
   const db = {
+    rows: async () => existing,
     pool: {
       query: async (sql: string, args: unknown[] = []) => {
         if (sql.startsWith('INSERT INTO professional_photo_cleanup'))
@@ -157,7 +161,10 @@ test('real derivatives are reserved before writes; partial storage failures are 
     failedDelete: string | undefined,
     payload = bytes;
   const storage = {
-    exists: async (key: string) => objects.has(key),
+    exists: async (key: string) => {
+      existenceChecks.push(key);
+      return objects.has(key);
+    },
     get: async (key: string) => objects.get(key)!,
     put: async (key: string, value: Buffer) => {
       assert.ok([...reservations.values()].some((r) => r.keys.includes(key)));
@@ -165,6 +172,7 @@ test('real derivatives are reserved before writes; partial storage failures are 
       if (key.endsWith(failAt ?? '!')) throw new Error('storage unavailable');
     },
     delete: async (key: string) => {
+      deletedKeys.push(key);
       if (key === failedDelete) throw new Error('delete unavailable');
       objects.delete(key);
     },
@@ -174,8 +182,17 @@ test('real derivatives are reserved before writes; partial storage failures are 
   });
   const input = { url: 'https://cdn.example/a.png', kind: 'photo' as const };
   const prepared = await photos.prepare([input]);
-  assert.equal(objects.size, 5);
-  for (const v of Object.values(prepared[0]!.variants)) {
+  const { variants } = prepared[0]!;
+  assert.deepEqual(Object.keys(variants).sort(), [
+    'avif',
+    'large',
+    'small',
+    'thumb',
+  ]);
+  assert.equal(objects.size, 3);
+  assert.equal(variants.small!.key, variants.thumb!.key);
+  assert.equal(variants.large!.key, variants.thumb!.key);
+  for (const v of Object.values(variants)) {
     const meta = await sharp(objects.get(v.key)).metadata();
     assert.equal(meta.width, 7);
     assert.equal(meta.height, 4);
@@ -191,7 +208,7 @@ test('real derivatives are reserved before writes; partial storage failures are 
   await photos.cleanup();
   assert.equal(objects.size, 0);
   assert.equal(reservations.size, 0);
-  failAt = 'small.webp';
+  failAt = 'avif.avif';
   await assert.rejects(photos.prepare([input]), /storage unavailable/);
   assert.equal(objects.size, 0);
   assert.equal(reservations.size, 0);
@@ -233,8 +250,48 @@ test('real derivatives are reserved before writes; partial storage failures are 
   assert.equal(writes[0]![0], media.id);
   assert.equal(reservations.size, 0);
   await photos.release(committed);
-  assert.equal(objects.size, 5);
+  assert.equal(objects.size, 3);
   assert.deepEqual(objects.get(media.originalKey), bytes);
+
+  existing.push({
+    id: media.id,
+    kind: media.kind,
+    content_sha256: media.sha256,
+    feed_photo_position: 0,
+    manual_photo_position: null,
+    mime: media.mime,
+    state: 'ready',
+    original_key: media.originalKey,
+    variants: media.variants,
+  });
+  const source = {
+    feedId: 'feed',
+    externalReference: 'a',
+    foldReference: false,
+  };
+  const replayed = await photos.prepare([input], undefined, source);
+  assert.deepEqual(replayed, [{ ...media, reused: true }]);
+  assert.deepEqual(existenceChecks, [
+    media.originalKey,
+    media.variants.thumb!.key,
+    media.variants.avif!.key,
+  ]);
+  assert.equal(objects.size, 3);
+  assert.equal(reservations.size, 0);
+
+  // The SQL deletion trigger queues the key from every logical variant.
+  reservations.set(media.id, {
+    keys: [
+      media.originalKey,
+      ...Object.values(media.variants).map((v) => v.key),
+    ],
+    due: true,
+  });
+  deletedKeys.length = 0;
+  await photos.cleanup();
+  assert.deepEqual(deletedKeys, existenceChecks);
+  assert.equal(objects.size, 0);
+  assert.equal(reservations.size, 0);
 });
 
 test('S3 checks existence using metadata; only missing or empty objects need replacing', async (t) => {
@@ -278,7 +335,7 @@ test('S3 checks existence using metadata; only missing or empty objects need rep
   await assert.rejects(storage.exists(key), /S3 403/);
 });
 
-test('the upload worker writes all four readable renditions to local object storage before marking a job done', async (t) => {
+test('the upload worker publishes four readable variants with one object per size and format', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'raui-media-worker-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const settings = config.envSchema.parse({
@@ -333,6 +390,9 @@ test('the upload worker writes all four readable renditions to local object stor
     'small',
     'thumb',
   ]);
+  assert.equal(variants.small!.key, variants.large!.key);
+  assert.notEqual(variants.small!.key, variants.thumb!.key);
+  assert.notEqual(variants.small!.key, variants.avif!.key);
   for (const [name, variant] of Object.entries(variants)) {
     const info = await sharp(await storage.get(variant.key)).metadata();
     assert.equal(info.format, name === 'avif' ? 'heif' : 'webp');

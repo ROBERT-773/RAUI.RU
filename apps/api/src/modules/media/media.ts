@@ -24,6 +24,7 @@ import {
   CurrentActor,
   Idempotency,
   Public,
+  hash,
   parse,
   listingSeller,
   uuid,
@@ -80,6 +81,26 @@ export async function validateImage(
     throw new BadRequestException('Invalid or unsafe image');
   }
 }
+async function photoSource(bytes: Buffer, mime: string) {
+  const optimized = await sharp(bytes, { limitInputPixels: 40_000_000 })
+    .rotate()
+    .resize({
+      width: 2560,
+      height: 2560,
+      fit: 'inside',
+      withoutEnlargement: true,
+    })
+    .webp({ quality: 90 })
+    .toBuffer()
+    .catch(() => {
+      throw new BadRequestException(
+        'Не удалось прочитать пиксели изображения.',
+      );
+    });
+  return optimized.length < bytes.length
+    ? { bytes: optimized, mime: 'image/webp' }
+    : { bytes, mime };
+}
 export interface MediaRow {
   kind: 'photo' | 'floor_plan';
   id: string;
@@ -109,6 +130,7 @@ export class Media {
     const input = parse(uploadSchema, body);
     const bytes = Buffer.from(input.base64, 'base64');
     await validateImage(bytes, input.mime, input.filename);
+    const fingerprint = hash(bytes);
     let uploaded: string | undefined;
     try {
       return await this.idem.run(
@@ -125,6 +147,15 @@ export class Media {
           );
           if (!['draft', 'paused', 'rejected'].includes(listing.status))
             throw new ConflictException('Listing must be editable');
+          const [existing] = await this.db.rows<Pick<MediaRow, 'id' | 'state'>>(
+            `SELECT id,state FROM media
+             WHERE listing_id=$1 AND kind=$2 AND content_sha256=$3
+               AND feed_photo_position IS NULL AND state IN ('queued','processing','ready')
+             ORDER BY created_at,id LIMIT 1`,
+            [listing.id, input.kind, fingerprint],
+            sql,
+          );
+          if (existing) return { id: existing.id, state: existing.state };
           if (input.kind === 'photo') {
             const [photos] = await this.db.rows<{ count: string }>(
               "SELECT count(*) AS count FROM media WHERE listing_id=$1 AND kind='photo'",
@@ -136,13 +167,25 @@ export class Media {
                 'A listing may have at most 21 photos',
               );
           }
-          const id = randomUUID(),
-            objectKey = `originals/${id}.${input.mime.split('/')[1]}`;
-          await this.storage.put(objectKey, bytes, input.mime);
+          const source =
+            input.kind === 'photo'
+              ? await photoSource(bytes, input.mime)
+              : { bytes, mime: input.mime };
+          const id = randomUUID();
+          const objectKey = `originals/${id}.${source.mime.split('/')[1]}`;
+          await this.storage.put(objectKey, source.bytes, source.mime);
           uploaded = objectKey;
           const [row] = await this.db.rows<MediaRow>(
-            'INSERT INTO media(id,listing_id,uploaded_by,kind,original_key,mime) VALUES($1,$2,$3,$4,$5,$6) RETURNING *',
-            [id, input.listingId, actor.id, input.kind, objectKey, input.mime],
+            'INSERT INTO media(id,listing_id,uploaded_by,kind,original_key,mime,content_sha256) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *',
+            [
+              id,
+              listing.id,
+              actor.id,
+              input.kind,
+              objectKey,
+              source.mime,
+              fingerprint,
+            ],
             sql,
           );
           await sql.query('INSERT INTO media_jobs(media_id) VALUES($1)', [id]);

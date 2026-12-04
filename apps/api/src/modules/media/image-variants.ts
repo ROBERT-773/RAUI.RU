@@ -40,7 +40,24 @@ export function storedVariantKeys(
 ) {
   const stamped =
     kind === 'photo' && isStampedKey(id, variants.small?.key ?? '');
-  return variantKeys(id, stamped);
+  const stored = new Map<string, MediaRow['variants'][string]>();
+  for (const [name, , format] of renditions) {
+    const variant = variants[name];
+    if (!variant || variant.mime !== 'image/' + format) return undefined;
+    if (variant.key === objectKey(id, name, format, stamped)) {
+      stored.set(variant.key, variant);
+      continue;
+    }
+    const shared = stored.get(variant.key);
+    if (
+      !stamped ||
+      shared?.mime !== variant.mime ||
+      shared.width !== variant.width ||
+      shared.height !== variant.height
+    )
+      return undefined;
+  }
+  return [...stored.keys()];
 }
 
 export async function storeImageVariants(
@@ -51,18 +68,25 @@ export async function storeImageVariants(
   heartbeat?: () => Promise<void>,
 ) {
   const variants: MediaRow['variants'] = {};
+  const stored = new Map<string, MediaRow['variants'][string]>();
   const stamped = kind === 'photo';
   const input = sharp(bytes, { limitInputPixels: 40_000_000 });
   const metadata = await input.metadata();
   const oriented = metadata.autoOrient;
   for (const [name, width, format] of renditions) {
     await heartbeat?.();
+    const outWidth = Math.min(width, oriented.width);
+    const rendition = format + ':' + outWidth;
+    const shared = stored.get(rendition);
+    if (shared) {
+      variants[name] = { ...shared };
+      continue;
+    }
     const image = input
       .clone()
       .rotate()
       .resize({ width, withoutEnlargement: true });
     if (stamped) {
-      const outWidth = Math.min(width, oriented.width);
       const outHeight = Math.max(
         1,
         Math.round((oriented.height * outWidth) / oriented.width),
@@ -81,6 +105,7 @@ export async function storeImageVariants(
       mime = 'image/' + format;
     await storage.put(key, data, mime);
     variants[name] = { key, width: info.width, height: info.height, mime };
+    if (stamped) stored.set(rendition, variants[name]);
   }
   return variants;
 }
