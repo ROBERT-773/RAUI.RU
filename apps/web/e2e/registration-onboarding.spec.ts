@@ -485,19 +485,24 @@ test('new owner registers, saves a draft and publishes after moderation', async 
         },
       );
     });
+    const photoInput = listing.getByLabel('Добавить фотографию', {
+      exact: true,
+    });
     for (const [index, photo] of photos.entries()) {
       const number = index + 1;
-      const upload = page.waitForResponse((response) =>
-        endpoint(response, 'POST', '/api/v1/media'),
-      );
-      await listing
-        .getByLabel('Добавить фотографию', { exact: true })
-        .setInputFiles({
+      // The count updates before the final refresh re-enables file selection.
+      await expect(photoInput).toBeEnabled();
+      const [upload] = await Promise.all([
+        page.waitForResponse((response) =>
+          endpoint(response, 'POST', '/api/v1/media'),
+        ),
+        photoInput.setInputFiles({
           name: `listing-${number}.png`,
           mimeType: 'image/png',
           buffer: Buffer.from(photo, 'base64'),
-        });
-      expect((await upload).status()).toBe(201);
+        }),
+      ]);
+      expect(upload.status()).toBe(201);
       await expect(
         listing.getByText(`Загружено фотографий: ${number} из 21.`),
       ).toBeVisible();
