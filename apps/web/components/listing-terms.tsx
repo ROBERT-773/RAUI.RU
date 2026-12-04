@@ -1,4 +1,5 @@
 import type { FieldIssues } from '../lib/listing-form-validation';
+import { saleTypeOption, saleTypeOptions } from '../lib/labels';
 import { supportsGuestTerms } from '../lib/rental-facts';
 import styles from './listing-checklist.module.css';
 import { useId } from 'react';
@@ -220,6 +221,21 @@ export default function ListingTermsFields({
   if (deal === 'sale') {
     return (
       <>
+        <label>
+          Тип продажи
+          <select
+            name="saleType"
+            value={saleTypeOption(terms.saleType)?.value ?? ''}
+            onChange={(event) => set('saleType', event.target.value)}
+          >
+            <option value="">Не указан</option>
+            {saleTypeOptions.map(({ value, label }) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
         {choices('ownershipPeriod', 'Срок владения', [
           'Менее 3 лет',
           'От 3 до 5 лет',

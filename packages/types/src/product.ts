@@ -24,7 +24,10 @@ export interface PublicRentalTerms {
   minimumNights?: number;
 }
 
+export type SaleType = 'direct' | 'alternative';
+
 export interface PublicSaleTerms {
+  saleType?: SaleType;
   ownershipPeriod?: string;
   ownerCount?: string;
   registeredResidents?: string;

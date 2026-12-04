@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { SearchDefinition } from '@raui/types/product';
 
-test('selects two stations on the scheme and restores the OR filter, walk limit and removable chips', async ({
+test('preserves selected metro stations and the walking limit on reload and between list and map', async ({
   page,
 }) => {
   const fixture = [
@@ -52,6 +52,11 @@ test('selects two stations on the scheme and restores the OR filter, walk limit 
       },
     });
   });
+  await page.route('**/api/v1/search/map', (route) =>
+    route.fulfill({
+      json: { markers: [], matched: 2, truncated: false, extent: null },
+    }),
+  );
   await page.goto('/search?region=moscow&deal=sale');
   await expect(page.locator('article.card')).toHaveCount(fixture.length);
   await page.getByRole('button', { name: 'По метро' }).click();
@@ -109,6 +114,40 @@ test('selects two stations on the scheme and restores the OR filter, walk limit 
     chips.getByRole('button', { name: 'Снять фильтр «Метро: Тверская»' }),
   ).toBeVisible();
   await expect(page.locator('article.card')).toHaveCount(2);
+  const expectedMetroFilters = {
+    regionCode: 'moscow',
+    dealType: 'sale',
+    metroStations: ['Сокол', 'Тверская'],
+    attributes: { metro_walk_minutes: { max: 12 } },
+  };
+  const map = page.getByLabel('Карта недвижимости');
+  for (const { button, mode, path } of [
+    { button: 'Карта', mode: 'map', path: '/api/v1/search/map' },
+    { button: 'Список', mode: 'list', path: '/api/v1/search' },
+  ]) {
+    const searchResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === path,
+    );
+    await page.getByRole('button', { name: button, exact: true }).click();
+    const response = await searchResponse;
+    expect(response.ok()).toBe(true);
+    expect(response.request().postDataJSON()).toMatchObject(
+      expectedMetroFilters,
+    );
+    await expect(map).toHaveCount(mode === 'map' ? 1 : 0);
+    await expect(sokol).toBeVisible();
+    await expect(
+      chips.getByRole('button', { name: 'Снять фильтр «Метро: Тверская»' }),
+    ).toBeVisible();
+    await expect(page.locator('article.card')).toHaveCount(2);
+    const params = new URL(page.url()).searchParams;
+    expect(params.get('mode')).toBe(mode);
+    expect(JSON.parse(params.get('definition')!)).toMatchObject(
+      expectedMetroFilters,
+    );
+  }
   const filtered = page.waitForResponse((response) => {
     const request = response.request();
     if (

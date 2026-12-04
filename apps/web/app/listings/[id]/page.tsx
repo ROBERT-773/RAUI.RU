@@ -17,6 +17,7 @@ import {
   attributeValue,
   dealLabel,
   formatListingPrice,
+  saleTypeOption,
 } from '../../../lib/labels';
 import { rentalFacts } from '../../../lib/rental-facts';
 import { displayPartnerCommission } from '../../../lib/partner-commission';
@@ -98,6 +99,7 @@ export default async function Page({
     rentCommission?.value === 'Без комиссии' ||
     (data.dealType === 'sale' && data.clientCommission?.amount === 0);
   const saleFacts = [
+    ['Тип продажи', saleTypeOption(data.saleTerms?.saleType)?.label],
     ['Срок владения', data.saleTerms?.ownershipPeriod],
     ['Собственников', data.saleTerms?.ownerCount],
     ['Зарегистрировано жильцов', data.saleTerms?.registeredResidents],

@@ -265,7 +265,6 @@ function OwnerListingsWorkspace({
   const refreshSummary = () => setSummaryRevision((value) => value + 1);
   const listGeneration = useRef(0);
   const listCursor = useRef('');
-  const [editingPublication, setEditingPublication] = useState(false);
   const [listing, setListing] = useState<Listing | null>(null),
     [media, setMedia] = useState<Media[]>([]),
     [reason, setReason] = useState('');
@@ -277,7 +276,10 @@ function OwnerListingsWorkspace({
   const explicitOpen = useRef<string | null>(null);
   const [creationListing, setCreationListing] = useState(initialListingId);
   const [resumeFormId, setResumeFormId] = useState(initialDraftId);
-  const correctionTarget = useRef<string | null>(null);
+  const correctionTarget = useRef<{
+    listingId: string;
+    section: string;
+  } | null>(null);
   const focusBeforeOpen = useRef<Element | null>(null);
   const [editOnOpen, setEditOnOpen] = useState<string | null>(null);
   useEffect(() => {
@@ -293,7 +295,7 @@ function OwnerListingsWorkspace({
         ['photos', 'price', 'contacts', 'description', 'property'].includes(
           section,
         )
-          ? section
+          ? { listingId: id, section }
           : null;
       openFromProfile(id, params.get('edit') === '1');
     }
@@ -313,6 +315,7 @@ function OwnerListingsWorkspace({
   const [editorSection, setEditorSection] = useState('description');
   const returnToField = useRef<HTMLElement | null>(null);
   const editorHeading = useRef<HTMLHeadingElement>(null);
+  const focusStartedEdit = useRef<string | null>(null);
   useLayoutEffect(() => {
     if (previewOpen) {
       restoreEditorFocus.current = true;
@@ -614,7 +617,7 @@ function OwnerListingsWorkspace({
     listGeneration.current++;
     focusBeforeOpen.current = document.activeElement;
     const request = ++epoch.current;
-    setEditingPublication(false);
+    focusStartedEdit.current = null;
     setEditorSection('description');
     setPreviewOpen(false);
     setLoading(true);
@@ -789,6 +792,20 @@ function OwnerListingsWorkspace({
     )
       await refreshQuota();
     return updated;
+  }
+  async function pauseListing(value: Listing, startEditing = false) {
+    const updated = await transition(value, 'paused');
+    if (!mounted.current) return;
+    if (startEditing && updated.status === 'paused') {
+      focusStartedEdit.current = updated.id;
+      setEditorSection('description');
+    }
+    assign(updated);
+    setNotice(
+      startEditing && updated.status === 'paused'
+        ? 'Редактор открыт. Выберите раздел и сохраните нужные изменения.'
+        : 'Размещение приостановлено.',
+    );
   }
   function updateRow(value: Listing) {
     if (!mounted.current) return;
@@ -1194,6 +1211,7 @@ function OwnerListingsWorkspace({
     epoch.current++;
     listGeneration.current++;
     focusSavedList.current = !creationOnly;
+    correctionTarget.current = null;
     setPropertyEdits(null);
     setListing(null);
     setNotice('');
@@ -1360,16 +1378,22 @@ function OwnerListingsWorkspace({
     ['queued', 'pending', 'processing'].includes(item.state),
   );
   const listingId = listing?.id;
+  const listingStatus = listing?.status;
   useLayoutEffect(() => {
+    const startedEditing =
+      listingStatus === 'paused' && focusStartedEdit.current === listingId;
     if (
       !loading &&
       listingId &&
-      (createdDraftToFocus.current === listingId ||
+      (startedEditing ||
+        createdDraftToFocus.current === listingId ||
         explicitOpen.current === listingId)
     ) {
+      focusStartedEdit.current = null;
       createdDraftToFocus.current = null;
       explicitOpen.current = null;
       if (
+        startedEditing ||
         document.activeElement === document.body ||
         document.activeElement === focusBeforeOpen.current
       ) {
@@ -1377,7 +1401,7 @@ function OwnerListingsWorkspace({
       }
       focusBeforeOpen.current = null;
     }
-  }, [listingId, loading]);
+  }, [listingId, listingStatus, loading]);
   useEffect(() => {
     if (
       !allowed ||
@@ -1603,6 +1627,10 @@ function OwnerListingsWorkspace({
       current={previewOpen ? 'preview' : editorSection}
       disabled={busy || creating || loading}
       onSelect={selectEditorSection}
+      {...(!creationOnly && {
+        heading: 'Разделы редактирования',
+        initiallyExpanded: true,
+      })}
     />
   );
   const feedTab = Boolean(initialFeedTab && feedIdentity);
@@ -1611,17 +1639,18 @@ function OwnerListingsWorkspace({
     selectEditorSection(section),
   );
   useEffect(() => {
+    const target = correctionTarget.current;
     if (
       !listing ||
+      !editable ||
+      busy ||
       loading ||
-      !correctionTarget.current ||
-      explicitOpen.current !== listing.id
+      target?.listingId !== listing.id
     )
       return;
-    const target = correctionTarget.current;
     correctionTarget.current = null;
-    applyCorrectionTarget(target);
-  }, [listing, loading]);
+    applyCorrectionTarget(target.section);
+  }, [busy, editable, listing, loading]);
   const inventoryQuery = {
     ...(organizationId && { agency: organizationId }),
     ...(initialStatus && { status: initialStatus }),
@@ -2131,14 +2160,9 @@ function OwnerListingsWorkspace({
                         disabled={busy || creating}
                         hasUnsavedChanges={hasUnsavedChanges}
                         onRenew={() => void run(() => renewListing(listing))}
-                        onPause={() =>
-                          void run(async () => {
-                            assign(await transition(listing, 'paused'));
-                            if (mounted.current) {
-                              setEditingPublication(true);
-                              setNotice('Размещение приостановлено.');
-                            }
-                          })
+                        onPause={() => void run(() => pauseListing(listing))}
+                        onStartEdit={() =>
+                          void run(() => pauseListing(listing, true))
                         }
                         onArchive={() => {
                           if (
@@ -2154,8 +2178,7 @@ function OwnerListingsWorkspace({
                           });
                         }}
                       />
-                      {(listing.status === 'published' ||
-                        editingPublication) && (
+                      {listing.status === 'published' && (
                         <SavedListingPreview
                           listing={listing}
                           property={property}
@@ -2300,187 +2323,6 @@ function OwnerListingsWorkspace({
                           />
                         </form>
                       )}
-                      <div
-                        data-listing-section="photos"
-                        tabIndex={-1}
-                        className={editorStyles.target}
-                      >
-                        {editable && (
-                          <p>
-                            Для публикации нужны 5–21 готовая фотография.
-                            Выберите файлы или перетащите их на плитку «Добавить
-                            фото». JPEG, PNG или WebP, до 10 МБ и 40
-                            мегапикселей на файл.
-                          </p>
-                        )}
-                        {uploadProgress && editable && (
-                          <ListingUploadProgress
-                            progress={uploadProgress}
-                            disabled={busy || creating || hasUnsavedChanges}
-                            onRetry={() => void run(sendPhoto)}
-                            onCancel={() =>
-                              void run(async () => {
-                                upload.current = [];
-                                setUploadProgress(null);
-                                setNotice('Оставшаяся загрузка отменена.');
-                                const result = await refresh(listing.id).catch(
-                                  () => null,
-                                );
-                                if (!mounted.current) return;
-                                setMediaRefreshNeeded(!result);
-                                if (!result) return;
-                                assign(result.value);
-                                setMedia(result.photos);
-                              })
-                            }
-                          />
-                        )}
-                        <ListingMediaGallery
-                          onAddPhotos={(files) =>
-                            queueImages(listing.id, 'photo', files)
-                          }
-                          onOrder={(ids) => void run(() => savePhotoOrder(ids))}
-                          onRotate={(photo, rotation) =>
-                            void run(async () => {
-                              const request = epoch.current;
-                              try {
-                                await api(
-                                  `v1/media/listing/${listing.id}/photo/${photo.id}/rotation`,
-                                  'PUT',
-                                  {
-                                    version: listing.version,
-                                    rotation,
-                                  },
-                                );
-                              } finally {
-                                if (
-                                  mounted.current &&
-                                  request === epoch.current
-                                ) {
-                                  setMediaRefreshNeeded(true);
-                                  const fresh = await refresh(listing.id);
-                                  if (
-                                    mounted.current &&
-                                    request === epoch.current
-                                  ) {
-                                    assign(fresh.value);
-                                    setMedia(fresh.photos);
-                                    setMediaRefreshNeeded(false);
-                                  }
-                                }
-                              }
-                            })
-                          }
-                          localFiles={localMedia}
-                          media={media}
-                          photoCount={photoCount}
-                          refreshNeeded={mediaRefreshNeeded}
-                          editable={Boolean(editable)}
-                          removalDisabled={
-                            busy ||
-                            creating ||
-                            hasUnsavedChanges ||
-                            uploadPending ||
-                            mediaRefreshNeeded
-                          }
-                          onRemove={(item) =>
-                            void run(async () => {
-                              await api(`v1/media/${item.id}`, 'DELETE');
-                              if (!mounted.current) return;
-                              setLocalMedia((previous) => {
-                                const next = { ...previous };
-                                delete next[item.id];
-                                return next;
-                              });
-                              setMedia((items) =>
-                                items.filter(({ id }) => id !== item.id),
-                              );
-                              const result = await refresh(listing.id).catch(
-                                () => null,
-                              );
-                              if (!mounted.current) return;
-                              if (!result) {
-                                setMediaRefreshNeeded(true);
-                                return;
-                              }
-                              assign(result.value);
-                              setMedia(result.photos);
-                              setNotice(
-                                item.kind === 'floor_plan'
-                                  ? 'Планировка удалена. Можно загрузить замену.'
-                                  : readyListingPhotos(media)[0]?.id ===
-                                        item.id &&
-                                      readyListingPhotos(result.photos).length
-                                    ? 'Фотография удалена. Следующий готовый снимок стал обложкой.'
-                                    : 'Фотография удалена. Можно загрузить замену.',
-                              );
-                            })
-                          }
-                        />
-                        {editable && (
-                          <section aria-label="Планировка объекта">
-                            <h3>Планировка</h3>
-                            <ListingUploadControl
-                              kind="floor_plan"
-                              disabled={
-                                busy ||
-                                creating ||
-                                hasUnsavedChanges ||
-                                uploadPending ||
-                                mediaRefreshNeeded
-                              }
-                              onFiles={(files) =>
-                                queueImages(listing.id, 'floor_plan', files)
-                              }
-                            />
-                          </section>
-                        )}
-                        {editable && (
-                          <ListingExternalMediaFields
-                            form={formId + '-offer'}
-                            value={externalMedia}
-                            onChange={setExternalMedia}
-                          />
-                        )}
-                        <button
-                          disabled={busy || creating || hasUnsavedChanges}
-                          onClick={() =>
-                            void run(async () => {
-                              const result = await refresh(listing.id);
-                              if (owner && mounted.current)
-                                await refreshQuota();
-                              assign(result.value);
-                              if (!mounted.current) return;
-                              setMedia(result.photos);
-                              setMediaRefreshNeeded(false);
-                              if (result.value.status === 'rejected') {
-                                setReason('');
-                                try {
-                                  const history = await api<History[]>(
-                                    `v1/listings/${listing.id}/history`,
-                                  );
-                                  if (!mounted.current) return;
-                                  setReason(lastModerationReason(history));
-                                } catch (failure) {
-                                  if (
-                                    failure instanceof ApiError &&
-                                    failure.status === 401
-                                  )
-                                    throw failure;
-                                  if (mounted.current)
-                                    setNotice(
-                                      'Статус обновлён. Причину отклонения загрузить не удалось. Нажмите «Обновить состояние» ещё раз.',
-                                    );
-                                  return;
-                                }
-                              }
-                              setNotice('Состояние обновлено.');
-                            })
-                          }
-                        >
-                          Обновить состояние
-                        </button>
-                      </div>
                       {editable && (
                         <form
                           onChange={clearFieldError}
@@ -2561,6 +2403,197 @@ function OwnerListingsWorkspace({
                           />
                         </form>
                       )}
+                      <div
+                        data-listing-section="photos"
+                        tabIndex={-1}
+                        className={editorStyles.target}
+                      >
+                        {editable && (
+                          <p>
+                            Чтобы заменить снимок, нажмите крестик на старом
+                            фото и выберите новое через «Добавить фото». Для
+                            публикации нужны 5–21 фотография. JPEG, PNG или
+                            WebP, до 10 МБ и 40 мегапикселей на файл.
+                          </p>
+                        )}
+                        {editable && hasUnsavedChanges && (
+                          <p>
+                            Сохраните изменения в описании, условиях или
+                            характеристиках, чтобы продолжить работу с фото.
+                          </p>
+                        )}
+                        {uploadProgress && editable && (
+                          <ListingUploadProgress
+                            progress={uploadProgress}
+                            disabled={busy || creating || hasUnsavedChanges}
+                            onRetry={() => void run(sendPhoto)}
+                            onCancel={() =>
+                              void run(async () => {
+                                upload.current = [];
+                                setUploadProgress(null);
+                                setNotice('Оставшаяся загрузка отменена.');
+                                const result = await refresh(listing.id).catch(
+                                  () => null,
+                                );
+                                if (!mounted.current) return;
+                                setMediaRefreshNeeded(!result);
+                                if (!result) return;
+                                assign(result.value);
+                                setMedia(result.photos);
+                              })
+                            }
+                          />
+                        )}
+                        {listing.status !== 'published' && (
+                          <ListingMediaGallery
+                            onAddPhotos={(files) =>
+                              queueImages(listing.id, 'photo', files)
+                            }
+                            onOrder={(ids) =>
+                              void run(() => savePhotoOrder(ids))
+                            }
+                            onRotate={(photo, rotation) =>
+                              void run(async () => {
+                                const request = epoch.current;
+                                try {
+                                  await api(
+                                    `v1/media/listing/${listing.id}/photo/${photo.id}/rotation`,
+                                    'PUT',
+                                    {
+                                      version: listing.version,
+                                      rotation,
+                                    },
+                                  );
+                                } finally {
+                                  if (
+                                    mounted.current &&
+                                    request === epoch.current
+                                  ) {
+                                    setMediaRefreshNeeded(true);
+                                    const fresh = await refresh(listing.id);
+                                    if (
+                                      mounted.current &&
+                                      request === epoch.current
+                                    ) {
+                                      assign(fresh.value);
+                                      setMedia(fresh.photos);
+                                      setMediaRefreshNeeded(false);
+                                    }
+                                  }
+                                }
+                              })
+                            }
+                            localFiles={localMedia}
+                            media={media}
+                            photoCount={photoCount}
+                            refreshNeeded={mediaRefreshNeeded}
+                            editable={Boolean(editable)}
+                            removalDisabled={
+                              busy ||
+                              creating ||
+                              hasUnsavedChanges ||
+                              uploadPending ||
+                              mediaRefreshNeeded
+                            }
+                            onRemove={(item) =>
+                              void run(async () => {
+                                await api(`v1/media/${item.id}`, 'DELETE');
+                                if (!mounted.current) return;
+                                setLocalMedia((previous) => {
+                                  const next = { ...previous };
+                                  delete next[item.id];
+                                  return next;
+                                });
+                                setMedia((items) =>
+                                  items.filter(({ id }) => id !== item.id),
+                                );
+                                const result = await refresh(listing.id).catch(
+                                  () => null,
+                                );
+                                if (!mounted.current) return;
+                                if (!result) {
+                                  setMediaRefreshNeeded(true);
+                                  return;
+                                }
+                                assign(result.value);
+                                setMedia(result.photos);
+                                setNotice(
+                                  item.kind === 'floor_plan'
+                                    ? 'Планировка удалена. Можно загрузить замену.'
+                                    : readyListingPhotos(media)[0]?.id ===
+                                          item.id &&
+                                        readyListingPhotos(result.photos).length
+                                      ? 'Фотография удалена. Следующий готовый снимок стал обложкой.'
+                                      : 'Фотография удалена. Можно загрузить замену.',
+                                );
+                              })
+                            }
+                          />
+                        )}
+                        {editable && (
+                          <section aria-label="Планировка объекта">
+                            <h3>Планировка</h3>
+                            <ListingUploadControl
+                              kind="floor_plan"
+                              disabled={
+                                busy ||
+                                creating ||
+                                hasUnsavedChanges ||
+                                uploadPending ||
+                                mediaRefreshNeeded
+                              }
+                              onFiles={(files) =>
+                                queueImages(listing.id, 'floor_plan', files)
+                              }
+                            />
+                          </section>
+                        )}
+                        {editable && (
+                          <ListingExternalMediaFields
+                            form={formId + '-offer'}
+                            value={externalMedia}
+                            onChange={setExternalMedia}
+                          />
+                        )}
+                        <button
+                          disabled={busy || creating || hasUnsavedChanges}
+                          onClick={() =>
+                            void run(async () => {
+                              const result = await refresh(listing.id);
+                              if (owner && mounted.current)
+                                await refreshQuota();
+                              assign(result.value);
+                              if (!mounted.current) return;
+                              setMedia(result.photos);
+                              setMediaRefreshNeeded(false);
+                              if (result.value.status === 'rejected') {
+                                setReason('');
+                                try {
+                                  const history = await api<History[]>(
+                                    `v1/listings/${listing.id}/history`,
+                                  );
+                                  if (!mounted.current) return;
+                                  setReason(lastModerationReason(history));
+                                } catch (failure) {
+                                  if (
+                                    failure instanceof ApiError &&
+                                    failure.status === 401
+                                  )
+                                    throw failure;
+                                  if (mounted.current)
+                                    setNotice(
+                                      'Статус обновлён. Причину отклонения загрузить не удалось. Нажмите «Обновить состояние» ещё раз.',
+                                    );
+                                  return;
+                                }
+                              }
+                              setNotice('Состояние обновлено.');
+                            })
+                          }
+                        >
+                          Обновить состояние
+                        </button>
+                      </div>
                       {editable && (
                         <button
                           type={hasUnsavedChanges ? 'submit' : 'button'}
@@ -2819,6 +2852,13 @@ function OwnerListingsWorkspace({
               <h2 id="listing-preview-title" tabIndex={-1} ref={previewHeading}>
                 Предпросмотр объявления
               </h2>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setPreviewOpen(false)}
+              >
+                Вернуться к редактированию
+              </button>
               <div className={editorStyles.layout}>
                 {checklist}
                 <div className={editorStyles.fields}>
@@ -2847,13 +2887,6 @@ function OwnerListingsWorkspace({
                     </Link>
                   </p>
                   <div className="actions">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => setPreviewOpen(false)}
-                    >
-                      Вернуться к редактированию
-                    </button>
                     <button
                       type="button"
                       disabled={busy}

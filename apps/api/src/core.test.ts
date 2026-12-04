@@ -17,8 +17,10 @@ import { Properties } from './modules/properties/properties';
 import {
   assertTransition,
   createListingSchema,
+  fields,
   Listings,
   publicRentalTerms,
+  publicSaleTerms,
 } from './modules/listings/listings';
 import { validateAttributes } from './modules/catalog/catalog';
 import {
@@ -252,6 +254,46 @@ test('public rental terms preserve explicit zero and false without exposing othe
   );
   assert.deepEqual(publicRentalTerms('sale', terms), {});
   assert.deepEqual(publicRentalTerms('short_rent', { guestCapacity: '4' }), {});
+});
+
+test('public sale terms expose only a recognized sale type and preserve older terms', () => {
+  const ownershipPeriod = 'Более 5 лет';
+  for (const saleType of ['direct', 'alternative']) {
+    const terms = fields.terms.parse({ saleType, ownershipPeriod });
+    const saved = listingTermsForWrite(undefined, terms, undefined);
+    assert.deepEqual(publicSaleTerms(saved), { saleType, ownershipPeriod });
+  }
+
+  const previous = fields.terms.parse({
+    saleType: 'legacy',
+    ownershipPeriod,
+  });
+  const saved = listingTermsForWrite(previous, previous, undefined);
+  assert.equal(saved.saleType, 'legacy');
+  assert.deepEqual(publicSaleTerms(saved), { ownershipPeriod });
+  assert.deepEqual(publicSaleTerms({ ownershipPeriod }), { ownershipPeriod });
+  assert.deepEqual(publicSaleTerms({ saleType: true }), {});
+});
+
+test('public listing OpenAPI documents an optional sale type without a default', () => {
+  const path = '/v1/listings/{id}/public';
+  const document: OpenAPIObject = {
+    openapi: '3.0.0',
+    info: { title: 'fixture', version: '1' },
+    paths: { [path]: { get: { responses: {} } } },
+  };
+  enrichOpenApi(document);
+  const response = document.paths[path]!.get!.responses!['200'];
+  assert.ok(response && 'content' in response);
+  const schema = response.content!['application/json']!.schema;
+  assert.ok(schema && 'properties' in schema);
+  const saleTerms = schema.properties?.saleTerms;
+  assert.ok(saleTerms && 'properties' in saleTerms);
+  assert.deepEqual(saleTerms.properties?.saleType, {
+    type: 'string',
+    enum: ['direct', 'alternative'],
+  });
+  assert.ok(!saleTerms.required?.includes('saleType'));
 });
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

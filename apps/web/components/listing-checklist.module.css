@@ -193,6 +193,23 @@
   outline: 2px solid #07537b;
   outline-offset: 3px;
 }
+.editorSection {
+  min-inline-size: 0;
+  margin-block-end: 1rem;
+  padding: clamp(0.75rem, 2vw, 1rem);
+  border: 1px solid var(--raui-line, #cfdee3);
+  border-radius: 0.75rem;
+  background: var(--raui-surface, #fff);
+}
+.editorSection h3 {
+  margin-block: 0 0.75rem;
+}
+.description {
+  box-sizing: border-box;
+  width: 100%;
+  min-block-size: 10rem;
+  resize: vertical;
+}
 @media (min-width: 850px) {
   .layout {
     grid-template-columns: minmax(0, 1fr) minmax(14rem, 19rem);
