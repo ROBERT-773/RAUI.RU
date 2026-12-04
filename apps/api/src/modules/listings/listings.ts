@@ -562,6 +562,7 @@ export class Listings {
       drafts: number;
       removed: number;
       archived: number;
+      needsAction: number;
     }>(
       `SELECT (count(*) FILTER (WHERE $2::text IS NULL OR status=$2 OR ($2='needs_action' AND needs_action)))::int AS total,
               (count(*) FILTER (WHERE deal='sale' AND ($2::text IS NULL OR status=$2 OR ($2='needs_action' AND needs_action))))::int AS sale,

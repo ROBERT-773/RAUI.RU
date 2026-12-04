@@ -820,6 +820,7 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
           drafts: 0,
           removed: 0,
           archived: 0,
+          needsAction: 0,
         });
         assert.equal(
           (await call(collection, 'GET', undefined, buyer)).status,
@@ -838,6 +839,7 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
           drafts: 1,
           removed: 0,
           archived: 0,
+          needsAction: 0,
         });
         assert.deepEqual(await list(author), [first.data]);
         assert.deepEqual(await list(other), []);
@@ -968,6 +970,7 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
           drafts: 1,
           removed: 0,
           archived: 0,
+          needsAction: 0,
         });
         assert.equal((revision.data as Saved).version, 3);
         assert.equal(
@@ -1020,6 +1023,7 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
           drafts: 1,
           removed: 0,
           archived: 0,
+          needsAction: 0,
         });
         assert.equal((await save(2, latest.form)).status, 409);
         assert.deepEqual(
@@ -1080,13 +1084,30 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
             key,
           );
         }
-        await offer(agent, 'counter-personal', 'sale');
+        const personal = await offer(agent, 'counter-personal', 'sale');
+        const accessibleIds = [personal.id];
+        // Move listings out of draft before creating the next one so this
+        // fixture covers all statuses within the per-seller draft limit.
+        const nonDraftStatuses = [
+          'archived',
+          'moderation',
+          'published',
+          'paused',
+          'rejected',
+          'processing',
+          'sold',
+          'published',
+          'rented',
+          'paused',
+        ];
         for (let i = 0; i < 20; i++) {
           const deal = i < 8 ? 'sale' : i < 15 ? 'long_rent' : 'short_rent';
           const row = await offer(manager, 'counter-org-' + i, deal, agency.id);
-          if (i < 2) {
+          accessibleIds.push(row.id);
+          const status = nonDraftStatuses[i];
+          if (status) {
             await pool.query('UPDATE listings SET status=$1 WHERE id=$2', [
-              i === 0 ? 'archived' : 'moderation',
+              status,
               row.id,
             ]);
           }
@@ -1099,9 +1120,16 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
           drafts: 1,
           removed: 0,
           archived: 0,
+          needsAction: 0,
         });
         await joinOrganization(agency.id, manager, agent);
-        await offer(agent, 'counter-org-member', 'short_rent', agency.id);
+        const memberOffer = await offer(
+          agent,
+          'counter-org-member',
+          'short_rent',
+          agency.id,
+        );
+        accessibleIds.push(memberOffer.id);
         await ok(
           '/account/listing-drafts/' + randomUUID(),
           'PUT',
@@ -1122,23 +1150,36 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
           agent,
         );
         assert.equal(firstPage.length, 20);
-        assert.deepEqual(await summary(manager), {
+        const nextPage = await ok<Entity[]>(
+          '/listings?after=' + firstPage.at(-1)!.id,
+          'GET',
+          undefined,
+          agent,
+        );
+        assert.deepEqual(
+          [...firstPage, ...nextPage].map(({ id }) => id),
+          accessibleIds.sort(),
+        );
+        const agencyCounts = {
           total: 21,
           sale: 8,
           rent: 13,
-          active: 0,
-          drafts: 19,
-          removed: 0,
+          active: 2,
+          drafts: 11,
+          removed: 2,
           archived: 1,
-        });
+          needsAction: 1,
+        };
+        assert.deepEqual(await summary(manager), agencyCounts);
         assert.deepEqual(await summary(agent), {
           total: 23,
           sale: 9,
           rent: 14,
-          active: 0,
-          drafts: 21,
-          removed: 0,
+          active: 2,
+          drafts: 13,
+          removed: 2,
           archived: 1,
+          needsAction: 1,
         });
         await membership(false);
         assert.deepEqual(await summary(agent), {
@@ -1149,16 +1190,9 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
           drafts: 2,
           removed: 0,
           archived: 0,
+          needsAction: 0,
         });
-        assert.deepEqual(await summary(manager), {
-          total: 21,
-          sale: 8,
-          rent: 13,
-          active: 0,
-          drafts: 19,
-          removed: 0,
-          archived: 1,
-        });
+        assert.deepEqual(await summary(manager), agencyCounts);
       },
     );
     await t.test(
@@ -2197,6 +2231,7 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
         'active',
         'archived',
         'drafts',
+        'needsAction',
         'removed',
         'rent',
         'sale',
@@ -2293,13 +2328,14 @@ get /v1/listings/{id}/public
 get /v1/listings/{id}/public/contact
 get /v1/media/{id}/{variant}
 post /v1/launch-interest
-post /v1/support/tickets
 post /v1/support/tickets/status
 get /v1/search/sitemap
 get /v1/search/sitemap/partitions
 get /v1/search/locations
 get /v1/search/recent
 post /v1/analytics/public-events
+post /v1/analytics/first-visit
+post /v1/analytics/apartment-prices
 get /v1/search/professionals/{id}/reviews
 get /v1/search/region-counts
 get /v1/search/countryside
@@ -2311,10 +2347,17 @@ post /v1/search
 post /v1/search/selection
 post /v1/search/map
 post /v1/geo/layers
+get /v1/geo/catalogue-addresses
+post /v1/geo/travel-time
 post /v1/commerce/webhook
 post /v1/auth/register
 post /v1/auth/login
+post /v1/auth/staff-sign-in/password
+post /v1/auth/staff-sign-in/sms
+post /v1/auth/staff-sign-in/sms/confirm
+post /v1/auth/staff-sign-in/confirm
 get /v1/auth/phone-sign-in/capabilities
+get /v1/auth/community-count
 get /v1/auth/email-sign-in/capabilities
 get /v1/auth/password-reset/capabilities
 post /v1/auth/email-sign-in
@@ -2333,6 +2376,7 @@ post /v1/partner/listings/bulk-pause`.split('\n'),
       );
       const keys = new Set(
         `post /v1/auth/verification/phone/otp
+post /v1/auth/staff-sign-in/sms
 post /v1/auth/phone-sign-in
 post /v1/auth/email-sign-in
 post /v1/organizations
@@ -2373,6 +2417,7 @@ post /v1/commerce/ads/campaigns
 post /v1/commerce/promotions
 patch /v1/commerce/promotions/{code}/{version}`.split('\n'),
       );
+      const optionalSession = 'post /v1/support/tickets';
       const optionalKey = 'post /v1/account/inquiries/{id}';
       const seen = new Set<string>();
       for (const [path, methods] of Object.entries(schema.paths)) {
@@ -2398,13 +2443,15 @@ patch /v1/commerce/promotions/{code}/{version}`.split('\n'),
           };
           assert.deepEqual(
             operation.security,
-            anonymous.has(id)
-              ? []
-              : partner.has(id)
-                ? [{ partner: [] }]
-                : id === 'get /v1/auth/csrf'
-                  ? [{ cookie: [] }]
-                  : [{ bearer: [] }, { cookie: [] }],
+            id === optionalSession
+              ? [{}, { bearer: [] }, { cookie: [] }]
+              : anonymous.has(id)
+                ? []
+                : partner.has(id)
+                  ? [{ partner: [] }]
+                  : id === 'get /v1/auth/csrf'
+                    ? [{ cookie: [] }]
+                    : [{ bearer: [] }, { cookie: [] }],
             id,
           );
           const headers = (operation.parameters ?? []).filter(
@@ -2434,6 +2481,7 @@ patch /v1/commerce/promotions/{code}/{version}`.split('\n'),
         ...anonymous,
         ...partner,
         ...keys,
+        optionalSession,
         optionalKey,
       ]))
         assert.ok(seen.has(id), `Missing operation ${id}`);

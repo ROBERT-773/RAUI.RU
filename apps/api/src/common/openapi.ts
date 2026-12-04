@@ -1370,6 +1370,7 @@ export function enrichOpenApi(document: OpenAPIObject) {
                   'drafts',
                   'removed',
                   'archived',
+                  'needsAction',
                 ],
                 properties: {
                   total: count,
@@ -1379,6 +1380,7 @@ export function enrichOpenApi(document: OpenAPIObject) {
                   drafts: count,
                   removed: count,
                   archived: count,
+                  needsAction: count,
                 },
                 additionalProperties: false,
               },
