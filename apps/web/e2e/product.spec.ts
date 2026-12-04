@@ -657,9 +657,24 @@ for (const delayed of [false, true]) {
       ).toBeVisible();
       expect((await page.request.get(messagesPath)).status()).toBe(401);
       // Stay in the mounted account component: navigation/reload would hide the regression.
+      const signedIn = page.waitForResponse((response) =>
+        endpoint(response, 'POST', '/api/v1/auth/login'),
+      );
       await enterPassword(page, 'outsider@e2e.test');
+      expect((await signedIn).status()).toBe(201);
+      const profile = await page.request.get('/api/v1/auth/me');
+      expect(profile.status()).toBe(200);
+      expect(await profile.json()).toMatchObject({
+        email: 'outsider@e2e.test',
+        role: 'buyer',
+      });
+      await expect(page).toHaveURL(/\/account\?tab=messages$/);
       await expect(
-        page.getByRole('heading', { name: 'Кабинет покупателя', exact: true }),
+        page.getByRole('heading', {
+          name: 'Сообщения',
+          exact: true,
+          level: 1,
+        }),
       ).toBeVisible();
       release?.();
       if (delivered) {
@@ -677,10 +692,6 @@ for (const delayed of [false, true]) {
         );
       }
       await expect(page.getByText(text, { exact: false })).toHaveCount(0);
-      const outsiderPersonal = await openDisclosure(page, 'Личное и настройки');
-      await outsiderPersonal
-        .getByRole('button', { name: 'Сообщения', exact: true })
-        .click();
       await expect(
         page.getByText('Напишите продавцу на странице объявления.'),
       ).toBeVisible();
@@ -857,26 +868,37 @@ test('Cookie session survives a fresh tab without CSRF storage and permits searc
   }
 });
 
-test('Password recovery reaches the API anonymously and removes invalid reset fragments', async ({
+test('Password recovery preserves anonymous responses and removes invalid reset fragments', async ({
   page,
 }) => {
   await page.goto('/account');
   await page.getByRole('link', { name: 'Забыли пароль?' }).click();
-  await page
-    .getByRole('link', { name: 'Получить ссылку на почту', exact: true })
-    .click();
+  await expect(page).toHaveURL(/\/account\/forgot-password$/);
   await expect(
-    page.getByRole('heading', { name: 'Восстановить пароль' }),
+    page.getByRole('heading', { name: 'Восстановить доступ', exact: true }),
   ).toBeVisible();
-  await page.getByLabel('Email', { exact: true }).fill('unknown@e2e.test');
-  const request = page.waitForResponse((response) =>
-    endpoint(response, 'POST', '/api/v1/auth/password-reset'),
+  await expect(
+    page.getByText(
+      'Отправка кодов и писем для восстановления временно недоступна.',
+      {
+        exact: false,
+      },
+    ),
+  ).toBeVisible();
+  expect((await page.request.get('/api/v1/auth/me')).status()).toBe(401);
+  const origin = new URL(page.url()).origin;
+  const requests = await Promise.all(
+    ['buyer@e2e.test', 'unknown@e2e.test'].map((email) =>
+      page.request.post('/api/v1/auth/password-reset', {
+        headers: { Origin: origin },
+        data: { email },
+      }),
+    ),
   );
-  await page.getByRole('button', { name: 'Отправить ссылку' }).click();
-  expect((await request).status()).toBe(201);
-  await expect(page.getByRole('status')).toContainText(
-    'Если аккаунт с этим email существует',
-  );
+  for (const response of requests) {
+    expect(response.status()).toBe(201);
+    expect(await response.json()).toEqual({ accepted: true });
+  }
   await page.goto('/account/reset-password#token=invalid');
   await expect(
     page.getByRole('alert').filter({ hasText: 'Ссылка недействительна' }),

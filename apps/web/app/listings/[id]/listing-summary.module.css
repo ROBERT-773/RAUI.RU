@@ -288,6 +288,20 @@
   }
 }
 
+@media (min-width: 52rem) and (max-height: 48rem) {
+  .summary {
+    padding-block: 0.875rem;
+  }
+
+  .pricing {
+    margin-block-start: 0.75rem;
+  }
+
+  .actions {
+    margin-top: 0.5rem;
+  }
+}
+
 @media (max-width: 32rem) {
   .action {
     width: 100%;

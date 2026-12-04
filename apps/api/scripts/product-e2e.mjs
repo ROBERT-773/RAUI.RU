@@ -232,6 +232,7 @@ async function run() {
           privacyAcknowledged: true,
         });
       });
+    const fixtureListingIds = [];
     for (const [price, lon, lat, rooms] of [
       [10000000, 37.61, 55.75, 2],
       [20000000, 37.7, 55.8, 3],
@@ -242,7 +243,7 @@ async function run() {
         listingSource = randomUUID();
       await monitor.run(async () =>
         pool.query(
-          "INSERT INTO addresses(id,formatted,locality,district,point) VALUES($1,'Москва, Тверская','Москва','Центр',ST_SetSRID(ST_MakePoint($2,$3),4326))",
+          "INSERT INTO addresses(id,formatted,locality,district,point,region_code) VALUES($1,'Москва, Тверская','Москва','Центр',ST_SetSRID(ST_MakePoint($2,$3),4326),'moscow')",
           [address, lon, lat],
         ),
       );
@@ -270,6 +271,7 @@ async function run() {
           ],
         ),
       );
+      fixtureListingIds.push(id);
     }
     stage = 'fixture-index';
     await monitor.run(() => index.initialize());
@@ -307,6 +309,28 @@ async function run() {
       await monitor.run(() => waitService(url, children));
     }
     if (!focusedSpecs.length) {
+      stage = 'fixture-regional-search';
+      await monitor.run(async () => {
+        const response = await fetch('http://127.0.0.1:3101/v1/search', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            regionCode: 'moscow',
+            category: 'apartment',
+            dealType: 'sale',
+            limit: 20,
+          }),
+          signal: AbortSignal.timeout(5000),
+        });
+        if (response.status !== 201)
+          throw new Error('Regional search fixture request failed');
+        const { items } = await readLoadJson(response);
+        if (
+          !Array.isArray(items) ||
+          !fixtureListingIds.every((id) => items.some((item) => item.id === id))
+        )
+          throw new Error('Seeded Moscow listings are missing from search');
+      });
       stage = 'load-authentication';
       const authentication = await monitor.run(async () => {
         const response = await fetch('http://127.0.0.1:3101/v1/auth/login', {

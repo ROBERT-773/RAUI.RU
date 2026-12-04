@@ -1,14 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
-import { continueWithIdentifier } from './sign-in';
 
-async function login(page: Page, email: string, heading: string) {
+async function login(
+  page: Page,
+  origin: string,
+  email: string,
+  heading: string,
+) {
+  const session = await page.request.post('/api/v1/auth/login', {
+    headers: { Origin: origin },
+    data: { email, password: 'E2E-only-password-42!', transport: 'cookie' },
+  });
+  expect(session.status()).toBe(201);
   await page.goto('/account');
-  await continueWithIdentifier(page, email);
-  await page
-    .getByLabel('Пароль', { exact: true })
-    .fill('E2E-only-password-42!');
-  await page.getByRole('button', { name: 'Войти', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: heading, exact: true }),
   ).toBeVisible();
@@ -22,8 +26,10 @@ for (const agency of [true, false]) {
     viewport,
   }, info) => {
     test.setTimeout(90000);
+    if (!baseURL) throw new Error('Invitations E2E requires a base URL');
+    const origin = new URL(baseURL).origin;
     const other = await browser.newContext({
-      ...(baseURL ? { baseURL } : {}),
+      baseURL,
       ...(viewport ? { viewport } : {}),
     });
     try {
@@ -31,11 +37,13 @@ for (const agency of [true, false]) {
       const heading = agency ? 'Кабинет застройщика' : 'Кабинет покупателя';
       await login(
         page,
+        origin,
         (agency ? 'agency-' : 'developer-') + info.project.name + '@e2e.test',
         agency ? 'Кабинет агентства' : 'Кабинет застройщика',
       );
       await login(
         receiver,
+        origin,
         agency
           ? 'developer-' + info.project.name + '@e2e.test'
           : 'buyer@e2e.test',
@@ -81,7 +89,11 @@ for (const agency of [true, false]) {
       const orgPath = '/api/v1/organizations/' + id + '/members';
       if (agency) {
         await page.goto('/account?section=team');
-        await page.getByLabel('Агентство', { exact: true }).selectOption(id);
+        const organizations = page
+          .locator('#agencies')
+          .getByRole('combobox', { name: /^(Агентство|Организация)/ });
+        await expect(organizations).toBeVisible();
+        await organizations.selectOption(id);
       }
       const outgoing = page.getByRole('region', {
         name: 'Исходящие приглашения',

@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { SearchPage } from '@raui/types/product';
 
 const password = 'E2E-only-password-42!';
 function endpoint(response: Response, method: string, path: string) {
@@ -561,19 +562,31 @@ test('new owner registers, saves a draft and publishes after moderation', async 
           category: 'apartment',
           dealType: 'sale',
           regionCode: 'moscow',
+          q: title,
         }),
       });
-    await expect(async () => {
-      await visitor.goto(search);
-      await expect(
-        visitor.getByRole('link', { name: title, exact: true }),
-      ).toBeVisible({ timeout: 2000 });
-    }).toPass({ timeout: 20000 });
+    async function searchContainsListing() {
+      const [response] = await Promise.all([
+        visitor.waitForResponse(
+          (entry) => endpoint(entry, 'POST', '/api/v1/search'),
+          { timeout: 5000 },
+        ),
+        visitor.goto(search, { waitUntil: 'domcontentloaded' }),
+      ]);
+      expect(response.status()).toBe(201);
+      const { items } = (await response.json()) as SearchPage;
+      return items.some((item) => item.id === id);
+    }
+    await expect.poll(searchContainsListing, { timeout: 20000 }).toBe(true);
+    await expect(
+      visitor.getByRole('link', { name: title, exact: true }),
+    ).toBeVisible();
 
     const mapSearch = search + '&mode=map';
     async function mapContainsListing() {
-      const result = visitor.waitForResponse((response) =>
-        endpoint(response, 'POST', '/api/v1/search/map'),
+      const result = visitor.waitForResponse(
+        (response) => endpoint(response, 'POST', '/api/v1/search/map'),
+        { timeout: 5000 },
       );
       await visitor.goto(mapSearch);
       const response = await result;
@@ -597,15 +610,13 @@ test('new owner registers, saves a draft and publishes after moderation', async 
     ).toBeVisible();
     expect((await visitor.request.get('/listings/' + id)).status()).toBe(404);
     await expect.poll(mapContainsListing, { timeout: 20000 }).toBe(false);
-    await expect(async () => {
-      await visitor.goto(search);
-      await expect(
-        visitor.getByRole('status', { name: 'Количество объявлений' }),
-      ).toBeVisible({ timeout: 3000 });
-      await expect(
-        visitor.getByRole('link', { name: title, exact: true }),
-      ).toHaveCount(0);
-    }).toPass({ timeout: 20000 });
+    await expect.poll(searchContainsListing, { timeout: 20000 }).toBe(false);
+    await expect(
+      visitor.getByRole('status', { name: 'Количество объявлений' }),
+    ).toBeVisible();
+    await expect(
+      visitor.getByRole('link', { name: title, exact: true }),
+    ).toHaveCount(0);
   } finally {
     await staffContext.close();
     await visitorContext.close();

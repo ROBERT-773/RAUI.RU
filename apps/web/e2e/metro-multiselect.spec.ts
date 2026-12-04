@@ -83,7 +83,23 @@ test('selects two stations on the scheme and restores the OR filter, walk limit 
   await expect(
     chips.getByRole('button', { name: 'Снять фильтр «Метро: Тверская»' }),
   ).toBeVisible();
+  await expect(page.locator('article.card')).toHaveCount(2);
+  const filtered = page.waitForResponse((response) => {
+    const request = response.request();
+    if (
+      request.method() !== 'POST' ||
+      new URL(response.url()).pathname !== '/api/v1/search'
+    )
+      return false;
+    const { metroStations } = request.postDataJSON() as SearchDefinition;
+    return metroStations?.length === 1 && metroStations[0] === 'Тверская';
+  });
   await sokol.click();
+  const response = await filtered;
+  expect(response.ok()).toBe(true);
+  expect(
+    (await response.json()).items.map(({ title }: { title: string }) => title),
+  ).toEqual(['Тестовый объект 2']);
   await expect(sokol).toHaveCount(0);
   await expect(page.locator('article.card')).toHaveCount(1);
   await expect(
