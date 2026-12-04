@@ -10,6 +10,11 @@ test('selects two stations on the scheme and restores the OR filter, walk limit 
     { station: 'Перово', minutes: 7 },
     { station: 'Сокол', minutes: 16 },
   ];
+  // The result fixture represents an anonymous visitor. Its session probe
+  // must be independent of rate limits and logins in the live E2E suite.
+  await page.route('**/api/v1/auth/csrf', (route) =>
+    route.fulfill({ status: 401, json: { message: 'Unauthorized' } }),
+  );
   await page.route('**/api/v1/search', async (route) => {
     const definition = route.request().postDataJSON() as SearchDefinition;
     const walk = definition.attributes?.metro_walk_minutes;
@@ -48,6 +53,7 @@ test('selects two stations on the scheme and restores the OR filter, walk limit 
     });
   });
   await page.goto('/search?region=moscow&deal=sale');
+  await expect(page.locator('article.card')).toHaveCount(fixture.length);
   await page.getByRole('button', { name: 'По метро' }).click();
   const dialog = page.getByRole('dialog', { name: 'Поиск по метро' });
   const diagram = dialog.getByRole('group', { name: 'Схема метро Москвы' });
@@ -65,7 +71,26 @@ test('selects two stations on the scheme and restores the OR filter, walk limit 
   await dialog
     .getByRole('spinbutton', { name: 'Пешком до метро, не более (мин)' })
     .fill('12');
+  const selectedSearch = page.waitForResponse((response) => {
+    const request = response.request();
+    if (
+      request.method() !== 'POST' ||
+      new URL(response.url()).pathname !== '/api/v1/search'
+    )
+      return false;
+    const { metroStations, attributes } =
+      request.postDataJSON() as SearchDefinition;
+    const walk = attributes?.metro_walk_minutes;
+    return (
+      metroStations?.length === 2 &&
+      metroStations.includes('Сокол') &&
+      metroStations.includes('Тверская') &&
+      typeof walk === 'object' &&
+      walk.max === 12
+    );
+  });
   await dialog.getByRole('button', { name: 'Применить' }).click();
+  expect((await selectedSearch).ok()).toBe(true);
   const chips = page.getByRole('group', { name: 'Применённые фильтры' });
   const sokol = chips.getByRole('button', {
     name: 'Снять фильтр «Метро: Сокол»',

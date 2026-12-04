@@ -1725,7 +1725,9 @@ for (const [
     await expect(area).toBeVisible();
     await next.click();
     await expect(area).toBeVisible();
-    await area.fill(size);
+    await area.pressSequentially(size);
+    await area.press('Tab');
+    await expect(area).toHaveValue(size);
     if (category === 'apartment')
       await form.getByLabel(/Площадь кухни, м²/).fill('9');
     await expect(form.locator('time')).toBeVisible();
@@ -1779,16 +1781,45 @@ for (const [
       }
       await expect(form.getByLabel(priceLabel, { exact: true })).toBeEmpty();
     }
-    await form.getByLabel(priceLabel, { exact: true }).fill(price);
-    await expect(form.locator('time')).toBeVisible();
-    const saving = page.waitForResponse((response) =>
-      endpoint(response, 'POST', '/api/v1/listings'),
-    );
-    await form
-      .getByRole('button', { name: 'Перейти к фотографиям', exact: true })
-      .click();
-    const saved = await saving;
-    expect(saved.status()).toBe(201);
+    const priceInput = form.getByLabel(priceLabel, { exact: true });
+    // The previous step's timestamp can still be visible before autosave starts.
+    const [persisted] = await Promise.all([
+      page.waitForResponse((response) => {
+        const request = response.request();
+        if (
+          request.method() !== 'PUT' ||
+          !new URL(response.url()).pathname.startsWith(
+            '/api/v1/account/listing-drafts/',
+          )
+        )
+          return false;
+        const draft = request.postDataJSON()?.form;
+        return draft?.title === title && draft?.price === price;
+      }, saveTimeout),
+      (async () => {
+        await priceInput.pressSequentially(price);
+        await priceInput.press('Tab');
+        await expect(priceInput).toHaveValue(price);
+      })(),
+    ]);
+    expect(persisted.status(), await persisted.text()).toBe(200);
+    const persistedDraft = await persisted.json();
+    expect(persistedDraft.form).toMatchObject({
+      step: 3,
+      title,
+      price,
+      attributes: { area: size },
+    });
+    await expect(form.locator('time')).toBeVisible(saveTimeout);
+    await expect(
+      form.getByRole('button', { name: 'Перейти к фотографиям', exact: true }),
+    ).toBeEnabled(saveTimeout);
+    const saved = await createListingDraft(page, form);
+    expect(saved.request().postDataJSON()).toMatchObject({
+      formDraft: { id: persistedDraft.id },
+      title,
+      price: Number(price),
+    });
     const { id } = (await saved.json()) as { id: string };
     const staff = await browser.newContext();
     const guest = await browser.newContext();

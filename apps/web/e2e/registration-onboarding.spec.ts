@@ -4,7 +4,11 @@ import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { SearchPage } from '@raui/types/product';
+import type {
+  SearchDefinition,
+  SearchMapResult,
+  SearchPage,
+} from '@raui/types/product';
 
 const password = 'E2E-only-password-42!';
 function endpoint(response: Response, method: string, path: string) {
@@ -215,6 +219,12 @@ test('new owner registers, saves a draft and publishes after moderation', async 
   const email = `approved-${namespace}@e2e.test`;
   const name = `Новый собственник ${namespace}`;
   const title = `Первый черновик ${namespace}`;
+  const searchDefinition = {
+    category: 'secondary',
+    dealType: 'sale',
+    regionCode: 'moscow',
+    q: title,
+  } satisfies SearchDefinition;
   const staffContext = await browser.newContext();
   const visitorContext = await browser.newContext();
   try {
@@ -370,6 +380,13 @@ test('new owner registers, saves a draft and publishes after moderation', async 
       .click();
     const saved = await save;
     expect(saved.status()).toBe(201);
+    expect(saved.request().postDataJSON()).toMatchObject({
+      dealType: searchDefinition.dealType,
+      property: {
+        category: searchDefinition.category,
+        address: { regionCode: searchDefinition.regionCode },
+      },
+    });
     const { id } = (await saved.json()) as { id: string };
     await expect(page).toHaveURL(
       (url) =>
@@ -558,45 +575,44 @@ test('new owner registers, saves a draft and publishes after moderation', async 
     const search =
       '/search?' +
       new URLSearchParams({
-        definition: JSON.stringify({
-          category: 'apartment',
-          dealType: 'sale',
-          regionCode: 'moscow',
-          q: title,
-        }),
+        definition: JSON.stringify(searchDefinition),
       });
+    const publicHeaders = { Origin: new URL(visitor.url()).origin };
     async function searchContainsListing() {
-      const [response] = await Promise.all([
-        visitor.waitForResponse(
-          (entry) => endpoint(entry, 'POST', '/api/v1/search'),
-          { timeout: 5000 },
-        ),
-        visitor.goto(search, { waitUntil: 'domcontentloaded' }),
-      ]);
+      const response = await visitor.request.post('/api/v1/search', {
+        headers: publicHeaders,
+        data: searchDefinition,
+      });
       expect(response.status()).toBe(201);
       const { items } = (await response.json()) as SearchPage;
       return items.some((item) => item.id === id);
     }
-    await expect.poll(searchContainsListing, { timeout: 20000 }).toBe(true);
-    await expect(
-      visitor.getByRole('link', { name: title, exact: true }),
-    ).toBeVisible();
-
-    const mapSearch = search + '&mode=map';
     async function mapContainsListing() {
-      const result = visitor.waitForResponse(
-        (response) => endpoint(response, 'POST', '/api/v1/search/map'),
-        { timeout: 5000 },
-      );
-      await visitor.goto(mapSearch);
-      const response = await result;
+      const response = await visitor.request.post('/api/v1/search/map', {
+        headers: publicHeaders,
+        data: { ...searchDefinition, bounds: [37.5, 55.65, 37.75, 55.85] },
+      });
       expect(response.status()).toBe(201);
-      const { markers } = (await response.json()) as {
-        markers: { listingIds: string[] }[];
-      };
+      const { markers } = (await response.json()) as SearchMapResult;
       return markers.some(({ listingIds }) => listingIds.includes(id));
     }
-    await expect.poll(mapContainsListing, { timeout: 20000 }).toBe(true);
+
+    // The search worker refreshes the index asynchronously after moderation.
+    await expect
+      .poll(searchContainsListing, {
+        intervals: [500, 1000, 2500, 4000],
+        timeout: 20000,
+      })
+      .toBe(true);
+    expect(await mapContainsListing()).toBe(true);
+
+    await visitor.goto(search, { waitUntil: 'domcontentloaded' });
+    const searchLink = visitor.getByRole('link', { name: title, exact: true });
+    await expect(searchLink).toHaveAttribute(
+      'href',
+      new RegExp('^/listings/' + id + '(?:[?#]|$)'),
+    );
+    await expect(searchLink).toBeVisible();
 
     await page.reload();
     await page.getByRole('button', { name: title, exact: true }).click();
@@ -609,14 +625,13 @@ test('new owner registers, saves a draft and publishes after moderation', async 
       listing.getByText('Статус: В архиве', { exact: true }),
     ).toBeVisible();
     expect((await visitor.request.get('/listings/' + id)).status()).toBe(404);
-    await expect.poll(mapContainsListing, { timeout: 20000 }).toBe(false);
-    await expect.poll(searchContainsListing, { timeout: 20000 }).toBe(false);
+    expect(await searchContainsListing()).toBe(false);
+    expect(await mapContainsListing()).toBe(false);
+    await visitor.reload({ waitUntil: 'domcontentloaded' });
     await expect(
       visitor.getByRole('status', { name: 'Количество объявлений' }),
     ).toBeVisible();
-    await expect(
-      visitor.getByRole('link', { name: title, exact: true }),
-    ).toHaveCount(0);
+    await expect(searchLink).toHaveCount(0);
   } finally {
     await staffContext.close();
     await visitorContext.close();

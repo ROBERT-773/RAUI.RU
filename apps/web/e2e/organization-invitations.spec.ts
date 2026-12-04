@@ -1,21 +1,33 @@
 import { randomUUID } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { expect, test, type Page } from '@playwright/test';
+import { continueWithIdentifier } from './sign-in';
 
-async function login(
-  page: Page,
-  origin: string,
-  email: string,
-  heading: string,
-) {
-  const session = await page.request.post('/api/v1/auth/login', {
-    headers: { Origin: origin },
-    data: { email, password: 'E2E-only-password-42!', transport: 'cookie' },
-  });
-  expect(session.status()).toBe(201);
+test.beforeEach(() => {
+  execFileSync(process.execPath, ['../api/scripts/e2e-reset-limits.mjs']);
+});
+
+async function login(page: Page, email: string, role: string, heading: string) {
   await page.goto('/account');
+  await continueWithIdentifier(page, email);
+  await page
+    .getByLabel('Пароль', { exact: true })
+    .fill('E2E-only-password-42!');
+  const signedIn = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' &&
+      new URL(response.url()).pathname === '/api/v1/auth/login',
+  );
+  await page.getByRole('button', { name: 'Войти', exact: true }).click();
+  const session = await signedIn;
+  expect(session.status()).toBe(201);
+  expect(await session.json()).toMatchObject({ user: { email, role } });
   await expect(
     page.getByRole('heading', { name: heading, exact: true }),
   ).toBeVisible();
+  const profile = await page.request.get('/api/v1/auth/me');
+  expect(profile.status()).toBe(200);
+  expect(await profile.json()).toMatchObject({ email, role });
 }
 
 for (const agency of [true, false]) {
@@ -27,7 +39,6 @@ for (const agency of [true, false]) {
   }, info) => {
     test.setTimeout(90000);
     if (!baseURL) throw new Error('Invitations E2E requires a base URL');
-    const origin = new URL(baseURL).origin;
     const other = await browser.newContext({
       baseURL,
       ...(viewport ? { viewport } : {}),
@@ -37,16 +48,16 @@ for (const agency of [true, false]) {
       const heading = agency ? 'Кабинет застройщика' : 'Кабинет покупателя';
       await login(
         page,
-        origin,
         (agency ? 'agency-' : 'developer-') + info.project.name + '@e2e.test',
+        agency ? 'agency' : 'developer',
         agency ? 'Кабинет агентства' : 'Кабинет застройщика',
       );
       await login(
         receiver,
-        origin,
         agency
           ? 'developer-' + info.project.name + '@e2e.test'
           : 'buyer@e2e.test',
+        agency ? 'developer' : 'buyer',
         heading,
       );
       await receiver.goto('/account?section=organizations');
@@ -56,7 +67,7 @@ for (const agency of [true, false]) {
       const code = await receiver
         .getByLabel('Ваш код для приглашения')
         .inputValue();
-      const name = 'Приглашения ' + randomUUID();
+      const name = `Приглашения ${info.project.name} ${randomUUID()}`;
       if (agency) {
         await page
           .getByRole('button', { name: 'Создать агентство', exact: true })
