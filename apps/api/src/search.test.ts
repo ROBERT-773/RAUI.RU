@@ -95,6 +95,42 @@ test('metro uses one exact OR on the public station attribute and preserves the 
       false,
     );
 });
+test('result ordering supports all public choices with a stable pagination tie-breaker', () => {
+  for (const [value, field, order] of [
+    ['price_m2_asc', 'price_per_m2', 'asc'],
+    ['price_m2_desc', 'price_per_m2', 'desc'],
+    ['oldest', 'published_at', 'asc'],
+    ['street_asc', 'street_sort', 'asc'],
+  ]) {
+    const sort = searchSchema.parse({ sort: value }).sort;
+    assert.deepEqual(sortSpec(sort), [
+      {
+        [field!]: {
+          order,
+          missing: '_last',
+          ...(field === 'street_sort' && { unmapped_type: 'keyword' }),
+        },
+      },
+      { id: 'asc' },
+    ]);
+  }
+  assert.deepEqual(
+    sortSpec(searchSchema.parse({ sort: 'metro_walk_asc' }).sort),
+    [
+      {
+        'attributes.number': {
+          order: 'asc',
+          missing: '_last',
+          nested: {
+            path: 'attributes',
+            filter: { term: { 'attributes.code': 'metro_walk_minutes' } },
+          },
+        },
+      },
+      { id: 'asc' },
+    ],
+  );
+});
 test('live metro selection passes one text array to PostgreSQL and an independent maximum', async () => {
   const calls: { sql: string; values: unknown[] }[] = [];
   const search = new Search(
@@ -144,7 +180,7 @@ test('public index projection excludes identities and arbitrary private attribut
     id: 'x',
     title: 'Квартира',
     description: '',
-    address: '',
+    address: 'Москва, набережная Шелепихинская, 34',
     category: 'apartment',
     deal_type: 'sale',
     price: 100,
@@ -167,6 +203,7 @@ test('public index projection excludes identities and arbitrary private attribut
   } as PublicRow);
   assert.doesNotMatch(JSON.stringify(doc), /secret|seller_id|private_note/);
   assert.deepEqual(doc.location, { lon: 37, lat: 55 });
+  assert.equal(doc.street_sort, 'шелепихинская');
   assert.ok(
     doc.attributes.some(
       (attribute) =>

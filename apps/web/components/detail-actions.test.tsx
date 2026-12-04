@@ -16,20 +16,31 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-test('a guest must sign in before composing a message to the seller', async () => {
+test('a guest can choose a question and sees why signing in is required', async () => {
   vi.mocked(api).mockImplementation(async (path) => {
     if (path === 'v1/auth/me') throw new ApiError('Гость', 401);
     return {};
   });
   render(<DetailActions id="listing" messagesAllowed callsAllowed={false} />);
-  const write = screen.getByRole('button', { name: 'Написать' });
+  const write = screen.getByRole('button', { name: 'Написать автору' });
   fireEvent.click(write);
+  await screen.findByText(
+    'Войдите на РАУИ, чтобы отправить вопрос и получить ответ автора в чате',
+  );
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Объявление актуально?' }),
+  );
+  const field =
+    screen.getByLabelText<HTMLTextAreaElement>('Сообщение продавцу');
+  expect(field.value).toBe('Объявление актуально?');
+  const signIn = screen.getByRole('button', { name: 'Войти' });
+  fireEvent.click(signIn);
   const prompt = await screen.findByRole('dialog', {
-    name: 'Войдите, чтобы написать продавцу',
+    name: 'Войдите на РАУИ, чтобы отправить вопрос и получить ответ автора в чате',
   });
-  expect(screen.queryByLabelText('Сообщение продавцу')).toBeNull();
+  expect(field.value).toBe('Объявление актуально?');
   fireEvent(prompt, new Event('cancel', { cancelable: true }));
-  await vi.waitFor(() => expect(document.activeElement).toBe(write));
+  await vi.waitFor(() => expect(document.activeElement).toBe(signIn));
   expect(
     vi
       .mocked(api)
@@ -48,21 +59,21 @@ test('an expired session keeps the draft when the user cancels sign-in', async (
     return {};
   });
   render(<DetailActions id="listing" messagesAllowed callsAllowed={false} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Написать' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Написать автору' }));
   const field =
     await screen.findByLabelText<HTMLTextAreaElement>('Сообщение продавцу');
   const send = screen.getByRole('button', { name: 'Отправить сообщение' });
   fireEvent.change(field, { target: { value: 'Когда можно посмотреть?' } });
   fireEvent.click(send);
   const prompt = await screen.findByRole('dialog', {
-    name: 'Войдите, чтобы написать продавцу',
+    name: 'Войдите на РАУИ, чтобы отправить вопрос и получить ответ автора в чате',
   });
   expect(field.value).toBe('Когда можно посмотреть?');
   fireEvent(prompt, new Event('cancel', { cancelable: true }));
   await vi.waitFor(() =>
     expect(
       screen.queryByRole('dialog', {
-        name: 'Войдите, чтобы написать продавцу',
+        name: 'Войдите на РАУИ, чтобы отправить вопрос и получить ответ автора в чате',
       }),
     ).toBeNull(),
   );
@@ -85,7 +96,7 @@ test('blocks a second send while the authenticated request is pending and clears
     return {};
   });
   render(<DetailActions id="listing" messagesAllowed callsAllowed={false} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Написать' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Написать автору' }));
   const field =
     await screen.findByLabelText<HTMLTextAreaElement>('Сообщение продавцу');
   const send = screen.getByRole('button', { name: 'Отправить сообщение' });
@@ -125,8 +136,8 @@ test('the price shortcut targets a focusable contact heading only for an availab
 
 test('messages-only listing offers a message without fetching telephone numbers', () => {
   render(<DetailActions id="listing" messagesAllowed callsAllowed={false} />);
-  expect(screen.getByRole('button', { name: 'Написать' })).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Позвонить' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Написать автору' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Показать телефон' })).toBeNull();
   expect(api).not.toHaveBeenCalledWith('v1/listings/listing/public/contact');
 });
 
@@ -141,16 +152,16 @@ test('a guest reveals both current numbers in order on a calls-only listing', as
     return {};
   });
   render(<DetailActions id="listing" messagesAllowed={false} callsAllowed />);
-  expect(screen.queryByRole('button', { name: 'Написать' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Написать автору' })).toBeNull();
   expect(screen.queryByLabelText('Сообщение продавцу')).toBeNull();
   expect(screen.queryByRole('link', { name: /Телефон/ })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Позвонить' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Показать телефон' }));
   const links = await screen.findAllByRole('link', { name: /Телефон [12]/ });
   expect(links.map((link) => link.getAttribute('href'))).toEqual([
     'tel:+74950000002',
     'tel:+74950000001',
   ]);
-  expect(screen.queryByRole('button', { name: 'Написать' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Написать автору' })).toBeNull();
   expect(api).toHaveBeenCalledWith('v1/listings/listing/public/contact');
   for (const kind of ['view', 'contact_reveal'])
     expect(api).toHaveBeenCalledWith(
@@ -171,8 +182,8 @@ test('when calls were disabled after opening the card, reveal offers the current
       ? { phones: [], messagesAllowed: true }
       : {},
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Позвонить' }));
-  await screen.findByRole('button', { name: 'Написать' });
+  fireEvent.click(screen.getByRole('button', { name: 'Показать телефон' }));
+  await screen.findByRole('button', { name: 'Написать автору' });
   expect(
     vi
       .mocked(api)
@@ -186,7 +197,7 @@ test('when calls were disabled after opening the card, reveal offers the current
       ),
   ).toBe(false);
   expect(screen.queryByRole('link', { name: /Телефон/ })).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Позвонить' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Показать телефон' })).toBeNull();
 });
 
 test.each([

@@ -31,6 +31,7 @@ import ListingExternalMediaLinks from '../../../components/listing-external-medi
 import PublicPhotoGallery from '../../../components/public-photo-gallery';
 import ListingSecondaryActions from './listing-secondary-actions';
 import { ListingAuthors } from '../../../components/professional-identity';
+import RecentlyViewedListings from '../../../components/recently-viewed-listings';
 import { catalogHref } from '../../../lib/catalog-links';
 import Breadcrumbs from '../../../components/breadcrumbs';
 import { nearbyHotels } from '../../../lib/hotels';
@@ -449,10 +450,6 @@ export default async function Page({
         </div>
         <aside className={styles.seller} aria-label="Продавец">
           {data.contactName && <p>Контактное лицо — {data.contactName}</p>}
-          <ListingAuthors
-            profiles={data.professionals}
-            sellerType={data.sellerType}
-          />
           <DetailActions
             key={id}
             id={id}
@@ -463,11 +460,13 @@ export default async function Page({
           />
         </aside>
       </div>
+      <ListingAuthors profiles={data.professionals} sellerType={data.sellerType} />
       {(locality || region_code) && (
         <Suspense fallback={null}>
           <SimilarListings id={id} filters={similarFilters} />
         </Suspense>
       )}
+      {!management && <RecentlyViewedListings listingId={id} />}
       {documentGuide && (
         <nav className="catalog-navigation" aria-label="Документы для сделки">
           <Link href={dealGuidePath(documentGuide)}>{documentGuide.title}</Link>

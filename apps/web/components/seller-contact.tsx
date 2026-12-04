@@ -24,12 +24,11 @@ export type ContactListing = {
 
 const questions: Record<string, string[]> = {
   sale: ['Когда можно посмотреть объект?', 'Возможна ли покупка в ипотеку?'],
-  long_rent: [
-    'Когда можно заселиться?',
-    'Какие коммунальные платежи входят в стоимость?',
-  ],
+  long_rent: ['Ещё сдаёте?', 'Хочу посмотреть', 'Свяжитесь со мной'],
   short_rent: ['Свободны ли нужные даты?', 'Во сколько заезд и выезд?'],
 };
+const signInMessage =
+  'Войдите на РАУИ, чтобы отправить вопрос и получить ответ автора в чате';
 
 export default function SellerContact({
   id,
@@ -52,6 +51,7 @@ export default function SellerContact({
   const [phoneNotice, setPhoneNotice] = useState('');
   const [open, setOpen] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [signedIn, setSignedIn] = useState(false);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState('');
@@ -89,29 +89,43 @@ export default function SellerContact({
     }
   }, [contact]);
 
+  function clearDraft() {
+    setDraft('');
+    setThread('');
+    attempt.current = null;
+  }
+
+  async function checkSession() {
+    const session = await api<{ id: string }>('v1/auth/me');
+    if (!session?.id)
+      throw new Error('Не удалось проверить вход. Попробуйте ещё раз.');
+    if (composerOwner.current && composerOwner.current !== session.id)
+      clearDraft();
+    composerOwner.current = session.id;
+    setSignedIn(true);
+  }
+
   async function openMessage() {
     const trigger = writeButton.current;
     setChecking(true);
     setNotice('');
     try {
-      const session = await api<{ id: string }>('v1/auth/me');
-      if (!session?.id)
-        throw new Error('Не удалось проверить вход. Попробуйте ещё раз.');
-      if (!trigger?.isConnected) return;
-      if (composerOwner.current !== session.id) {
-        setDraft('');
-        setThread('');
-        attempt.current = null;
-        composerOwner.current = session.id;
-      }
-      setOpen(true);
+      await checkSession();
+      if (trigger?.isConnected) setOpen(true);
     } catch (error) {
-      if (error instanceof TypeError)
-        throw new Error(
-          'Не удалось проверить вход. Проверьте соединение и попробуйте ещё раз.',
-          { cause: error },
+      if (!trigger?.isConnected) return;
+      if (error instanceof ApiError && error.status === 401) {
+        if (composerOwner.current) clearDraft();
+        composerOwner.current = '';
+        setSignedIn(false);
+        setOpen(true);
+      } else {
+        setNotice(
+          error instanceof TypeError
+            ? 'Не удалось проверить вход. Проверьте соединение и попробуйте ещё раз.'
+            : (error as Error).message,
         );
-      throw error;
+      }
     } finally {
       setChecking(false);
     }
@@ -140,10 +154,10 @@ export default function SellerContact({
 
   function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!submit.current || !draft.trim() || sending) return;
+    if (!signedIn || !submit.current || !draft.trim() || sending) return;
     void run(
       submit.current,
-      'Войдите, чтобы написать продавцу',
+      signInMessage,
       async () => {
         setSending(true);
         setNotice('');
@@ -176,7 +190,16 @@ export default function SellerContact({
         }
       },
       () => {
-        setNotice('Вы вошли. Проверьте текст и нажмите «Отправить сообщение».');
+        void checkSession().then(
+          () =>
+            setNotice(
+              'Вы вошли. Проверьте текст и нажмите «Отправить сообщение».',
+            ),
+          (error: Error) => {
+            setSignedIn(false);
+            setNotice(error.message);
+          },
+        );
         return input.current;
       },
     );
@@ -194,7 +217,7 @@ export default function SellerContact({
             void reveal();
           }}
         >
-          {revealing ? 'Загрузка…' : 'Позвонить'}
+          {revealing ? 'Загрузка…' : 'Показать телефон'}
         </button>
       )}
       {Boolean(contact?.phones.length) && (
@@ -231,11 +254,9 @@ export default function SellerContact({
           aria-controls={open ? popupId : undefined}
           aria-busy={checking}
           disabled={checking}
-          onClick={(event) =>
-            void run(event, 'Войдите, чтобы написать продавцу', openMessage)
-          }
+          onClick={() => void openMessage()}
         >
-          {checking ? 'Проверяем вход…' : 'Написать'}
+          {checking ? 'Проверяем вход…' : 'Написать автору'}
         </button>
       )}
       {!open && notice && <small role="status">{notice}</small>}
@@ -244,14 +265,14 @@ export default function SellerContact({
           ref={popup}
           id={popupId}
           className={styles.popup}
-          aria-label="Написать продавцу"
+          aria-label="Написать автору"
           onCancel={(event) => {
             event.preventDefault();
             if (!sending) setOpen(false);
           }}
         >
           <div className={styles.header}>
-            <strong>Написать продавцу</strong>
+            <strong>Написать автору</strong>
             <button
               type="button"
               disabled={sending}
@@ -269,6 +290,7 @@ export default function SellerContact({
             </div>
           )}
           <form onSubmit={send}>
+            {!signedIn && <p className={styles.signInHint}>{signInMessage}</p>}
             <div className={styles.questions}>
               {(
                 questions[listing?.dealType ?? ''] ?? ['Объявление актуально?']
@@ -298,14 +320,26 @@ export default function SellerContact({
                 onChange={(event) => setDraft(event.target.value)}
               />
             </label>
-            <button
-              className={styles.action}
-              ref={submit}
-              type="submit"
-              disabled={sending || !draft.trim()}
-            >
-              {sending ? 'Отправляем…' : 'Отправить сообщение'}
-            </button>
+            {signedIn ? (
+              <button
+                className={styles.action}
+                ref={submit}
+                type="submit"
+                disabled={sending || !draft.trim()}
+              >
+                {sending ? 'Отправляем…' : 'Отправить сообщение'}
+              </button>
+            ) : (
+              <button
+                className={styles.action}
+                type="button"
+                onClick={(event) =>
+                  void run(event, signInMessage, checkSession)
+                }
+              >
+                Войти
+              </button>
+            )}
           </form>
           {notice && <p role="status">{notice}</p>}
           {thread && (

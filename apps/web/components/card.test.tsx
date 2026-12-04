@@ -30,6 +30,29 @@ const listing = {
   media: [{ id: 'photo', url: '/v1/media/photo/small' }],
 };
 
+test('a home preview shows walking time and complex name with compact facts', () => {
+  render(
+    <Card
+      compactHome
+      listing={{
+        ...listing,
+        locality: 'Москва',
+        attributes: {
+          ...listing.attributes,
+          metro: 'Сокол',
+          metro_walk_minutes: 8,
+        },
+        overview: { complexName: 'Четвёртый квартал' },
+      }}
+      summary="Полное описание квартиры"
+    />,
+  );
+
+  expect(screen.getByText('8 мин пешком', { exact: false })).toBeTruthy();
+  expect(screen.getByText(/ЖК Четвёртый квартал/)).toBeTruthy();
+  expect(screen.queryByText('Полное описание квартиры')).toBeNull();
+});
+
 test.each(['home', 'list', 'map'] as const)(
   'keeps contact actions in the detailed card for %s previews',
   (mode) => {
@@ -48,7 +71,9 @@ test.each(['home', 'list', 'map'] as const)(
     );
     expect(screen.queryByRole('button', { name: 'Позвонить' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Написать' })).toBeNull();
-    expect(screen.getByRole('link', { name: listing.title })).toBeTruthy();
+    expect(
+      screen.getByRole('link', { name: new RegExp(listing.title) }),
+    ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'На карте' })).toBeTruthy();
   },
 );

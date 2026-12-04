@@ -196,11 +196,13 @@ export async function recentListings(regionCode?: string) {
           | 'price'
           | 'deal_type'
           | 'category'
+          | 'locality'
           | 'latitude'
           | 'longitude'
           | 'address'
           | 'attributes'
           | 'media'
+          | 'overview'
         > & { summary: string; metrics?: import('@raui/types/product').ListingMetrics; contact?: { callsAllowed: boolean; messagesAllowed: boolean } })[];
       };
   } catch {

@@ -23,6 +23,7 @@ import type {
 import { searchCategories } from '../lib/labels';
 import { encodeSearchDefinition } from '../lib/search-url-definition';
 import { searchHeading } from '../lib/search-heading';
+import { catalogHref } from '../lib/catalog-links';
 import { type ResultMapView, searchAreaDefinition } from '../lib/map-bounds';
 import { api, track } from '../lib/client';
 import { createRegionDirectory } from '../lib/search-region-directory';
@@ -52,6 +53,19 @@ function searchError(cause: unknown) {
 
 const listingNumber = new Intl.NumberFormat('ru-RU');
 const listingPlural = new Intl.PluralRules('ru-RU');
+const sortOptions = {
+  relevance: 'По умолчанию',
+  price_asc: 'По цене (сначала дешевле)',
+  price_desc: 'По цене (сначала дороже)',
+  price_m2_asc: 'По цене за м² (сначала дешевле)',
+  price_m2_desc: 'По цене за м² (сначала дороже)',
+  area_desc: 'По общей площади',
+  metro_walk_asc: 'По времени пешком до метро',
+  street_asc: 'По улице',
+  newest: 'По дате добавления (сначала новые)',
+  oldest: 'По дате добавления (сначала старые)',
+} satisfies Record<NonNullable<SearchDefinition['sort']>, string>;
+
 function resultCount(page: SearchPage) {
   const form = listingPlural.select(page.total);
   const noun =
@@ -661,14 +675,12 @@ function SearchView({
                 }),
               ),
             },
-            sort: String(data.get('sort')) as NonNullable<
-              SearchDefinition['sort']
-            >,
+            sort: definition.sort ?? 'relevance',
           });
         }}
       >
         <label className="search-query">
-          Поиск
+          <span className={resultStyles.visuallyHidden}>Поиск</span>
           <input
             ref={queryInput}
             name="q"
@@ -690,13 +702,10 @@ function SearchView({
           onClick={(event) => run(event, 'Войдите, чтобы сохранить поиск', save)}>
           <MapIcon name="heart" />{savedSearch?.id && savedSearch.key === urlDefinition ? 'Поиск сохранён' : 'Сохранить поиск'}
         </button>
-        <details
-          className="advanced-filters"
-          ref={filterPanel}
-          open={initialFiltersOpen}
-        >
-          <summary>Фильтры</summary>
-          <div className="filters">
+        <div className={resultStyles.quickFilters} role="group" aria-label="Быстрые фильтры">
+          <details className={resultStyles.quickOption} name="quick-search-filter">
+            <summary>Сделка</summary>
+            <div className={resultStyles.quickPanel}>
             <fieldset className="search-deal-choices">
               <legend>Сделка</legend>
               {(rural
@@ -720,8 +729,11 @@ function SearchView({
                 </label>
               ))}
             </fieldset>
-            <label>
-              Объект
+              <Button type="submit" className="primary">Применить</Button>
+            </div>
+          </details>
+            <label className={resultStyles.quickSelect}>
+              <span className={resultStyles.visuallyHidden}>Объект</span>
               <select
                 name="category"
                 defaultValue={definition.category ?? ''}
@@ -763,25 +775,9 @@ function SearchView({
                 )}
               </select>
             </label>
-            <label>
-              {dealDraft === 'short_rent' ? 'Цена за сутки от' : 'Цена от'}
-              <input
-                name="min"
-                defaultValue={definition.price?.min}
-                type="number"
-                min="0"
-              />
-            </label>
-            <label>
-              {dealDraft === 'short_rent' ? 'Цена за сутки до' : 'Цена до'}
-              <input
-                name="max"
-                data-range-start="min"
-                defaultValue={definition.price?.max}
-                type="number"
-                min="0"
-              />
-            </label>
+          <details className={resultStyles.quickOption} name="quick-search-filter">
+            <summary>Комнаты</summary>
+            <div className={resultStyles.quickPanel}>
             <label>
               Комнат от
               <input
@@ -811,68 +807,37 @@ function SearchView({
                 max="50"
               />
             </label>
-            {dealDraft === 'short_rent' && (
-              <>
-                <label>
-                  Заезд
-                  <input
-                    name="arrival"
-                    type="date"
-                    defaultValue={dateField(
-                      typeof definition.attributes?.rental_available_from ===
-                        'object'
-                        ? definition.attributes.rental_available_from.max
-                        : undefined,
-                    )}
-                  />
-                </label>
-                <label>
-                  Выезд
-                  <input
-                    name="departure"
-                    type="date"
-                    defaultValue={dateField(
-                      typeof definition.attributes?.rental_available_until ===
-                        'object'
-                        ? definition.attributes.rental_available_until.min
-                        : undefined,
-                    )}
-                  />
-                </label>
-                <label>
-                  Число гостей
-                  <input
-                    name="attribute:guest_capacity:min"
-                    type="number"
-                    min={1}
-                    max={9999}
-                    step={1}
-                    defaultValue={
-                      typeof definition.attributes?.guest_capacity === 'object'
-                        ? definition.attributes.guest_capacity.min
-                        : undefined
-                    }
-                  />
-                </label>
-              </>
-            )}
+              <Button type="submit" className="primary">Применить</Button>
+            </div>
+          </details>
+          <details className={resultStyles.quickOption} name="quick-search-filter">
+            <summary>Цена</summary>
+            <div className={resultStyles.quickPanel}>
             <label>
-              Сортировка
-              <select name="sort" defaultValue={definition.sort ?? 'relevance'}>
-                <option value="relevance">Сначала подходящие</option>
-                <option value="newest">Сначала новые</option>
-                <option value="price_asc">Дешевле</option>
-                <option value="price_desc">Дороже</option>
-                <option value="area_desc">Площадь</option>
-              </select>
+              {dealDraft === 'short_rent' ? 'Цена за сутки от' : 'Цена от'}
+              <input
+                name="min"
+                defaultValue={definition.price?.min}
+                type="number"
+                min="0"
+              />
             </label>
-            <details className="search-filter-section">
-              <summary>Расположение</summary>
-              <div className="section-fields">
-        {!rural && <DistrictSearch definition={definition} onApply={update} />}
-
-                <label>
-                  Регион
+            <label>
+              {dealDraft === 'short_rent' ? 'Цена за сутки до' : 'Цена до'}
+              <input
+                name="max"
+                data-range-start="min"
+                defaultValue={definition.price?.max}
+                type="number"
+                min="0"
+              />
+            </label>
+              <Button type="submit" className="primary">Применить</Button>
+            </div>
+          </details>
+          <div className={resultStyles.geography}>
+                <label className={resultStyles.quickSelect}>
+                  <span className={resultStyles.visuallyHidden}>Регион</span>
                   <select
                     name="regionCode"
                     value={definition.regionCode ?? ''}
@@ -920,6 +885,83 @@ function SearchView({
                     ))}
                   </select>
                 </label>
+            {!rural && (
+              <DistrictSearch
+                definition={definition}
+                onApply={update}
+                fallback={(
+                  <details className={resultStyles.quickOption} name="quick-search-filter">
+                    <summary>Район</summary>
+                    <div className={resultStyles.quickPanel}>
+                      <label>Название района<input name="district" defaultValue={definition.district} /></label>
+                      <Button type="submit" className="primary">Применить</Button>
+                    </div>
+                  </details>
+                )}
+              />
+            )}
+            <HomeMetroSearch
+              regionCode={definition.regionCode}
+              definition={definition}
+              onApply={update}
+            />
+          </div>
+        </div>
+        <details
+          className="advanced-filters"
+          ref={filterPanel}
+          open={initialFiltersOpen}
+        >
+          <summary>Ещё фильтры</summary>
+          <div className="filters">
+            {dealDraft === 'short_rent' && (
+              <>
+                <label>
+                  Заезд
+                  <input
+                    name="arrival"
+                    type="date"
+                    defaultValue={dateField(
+                      typeof definition.attributes?.rental_available_from ===
+                        'object'
+                        ? definition.attributes.rental_available_from.max
+                        : undefined,
+                    )}
+                  />
+                </label>
+                <label>
+                  Выезд
+                  <input
+                    name="departure"
+                    type="date"
+                    defaultValue={dateField(
+                      typeof definition.attributes?.rental_available_until ===
+                        'object'
+                        ? definition.attributes.rental_available_until.min
+                        : undefined,
+                    )}
+                  />
+                </label>
+                <label>
+                  Число гостей
+                  <input
+                    name="attribute:guest_capacity:min"
+                    type="number"
+                    min={1}
+                    max={9999}
+                    step={1}
+                    defaultValue={
+                      typeof definition.attributes?.guest_capacity === 'object'
+                        ? definition.attributes.guest_capacity.min
+                        : undefined
+                    }
+                  />
+                </label>
+              </>
+            )}
+            <details className="search-filter-section">
+              <summary>Расположение</summary>
+              <div className="section-fields">
                 <label>
                   {rural ? 'Населённый пункт' : 'Город'}
                   {rural?.cityName ? (
@@ -998,11 +1040,6 @@ function SearchView({
         >
           Карта
         </Button>
-        <HomeMetroSearch
-          regionCode={definition.regionCode}
-          definition={definition}
-          onApply={update}
-        />
         <div className={resultStyles.accountActions} role="group" aria-label="Личные разделы">
           <AccountEntryLink href="/account?tab=favorite">Избранное</AccountEntryLink>
           <AccountEntryLink href="/account">Аккаунт</AccountEntryLink>
@@ -1019,11 +1056,6 @@ function SearchView({
                 <MapIcon name={sidebarHidden ? 'expand' : 'collapse'} />
               </button>
               <button type="button" onClick={() => update(definition, 'list')}><MapIcon name="list" />Список</button>
-              <HomeMetroSearch
-                regionCode={definition.regionCode}
-                definition={definition}
-                onApply={update}
-              />
             </div>}
               highlighted={sidebarHidden || hoveredId === focusedListing?.id ? undefined : visiblePage?.items.find(item => item.id === hoveredId)}
               focusedListing={focusedListing}
@@ -1075,11 +1107,41 @@ function SearchView({
               Показать все в области
             </Button>
           )}
-          {!isLoading && !visibleError && visiblePage && (
-            <>
+          <div className={resultStyles.resultOrder}>
+            {!isLoading && !visibleError && visiblePage && (
               <p ref={pageHeading} tabIndex={-1} role="status" aria-label="Количество объявлений">
                 {resultCount(visiblePage)}
               </p>
+            )}
+            <label className={resultStyles.sortControl}>
+              <span aria-hidden="true">⇅</span>
+              <select
+                aria-label="Сортировка"
+                value={definition.sort ?? 'relevance'}
+                onChange={(event) => update({
+                  ...definition,
+                  sort: event.target.value as NonNullable<SearchDefinition['sort']>,
+                })}
+              >
+                {Object.entries(sortOptions).map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {!isLoading && !visibleError && visiblePage && (
+            <>
+              {mode === 'list' && visiblePage.total > 0 && definition.dealType === 'sale' &&
+                (!definition.category || definition.category === 'apartment') && (
+                  <nav className={resultStyles.relatedSearches} aria-label="Другие варианты поиска">
+                    <Link href={catalogHref({ ...definition, category: 'new_build', cursor: undefined })}>
+                      Квартиры в новостройках
+                    </Link>
+                    <Link href={catalogHref({ ...definition, category: 'secondary', cursor: undefined })}>
+                      Квартиры во вторичке
+                    </Link>
+                  </nav>
+                )}
               {visiblePage.items.length === 0 ? (
                 definition.dealType === 'short_rent' &&
                 definition.attributes?.rental_available_from &&

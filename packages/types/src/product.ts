@@ -82,7 +82,17 @@ export interface SearchDefinition {
   sellerType?: 'owner' | 'agent' | 'agency' | 'developer' | 'admin' | undefined;
   sourceType?: 'direct' | 'agency' | 'developer' | 'feed' | 'api' | undefined;
   publishedAfter?: string | undefined;
-  sort?: 'relevance' | 'newest' | 'price_asc' | 'price_desc' | 'area_desc';
+  sort?:
+    | 'relevance'
+    | 'newest'
+    | 'oldest'
+    | 'price_asc'
+    | 'price_desc'
+    | 'price_m2_asc'
+    | 'price_m2_desc'
+    | 'area_desc'
+    | 'metro_walk_asc'
+    | 'street_asc';
   bounds?: [number, number, number, number];
   polygon?: [number, number][] | undefined;
   limit?: number;

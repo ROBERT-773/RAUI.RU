@@ -104,7 +104,10 @@ export const searchSchema = z
       )
       .default({}),
     sort: z
-      .enum(['relevance', 'newest', 'price_asc', 'price_desc', 'area_desc'])
+      .enum([
+        'relevance', 'newest', 'oldest', 'price_asc', 'price_desc',
+        'price_m2_asc', 'price_m2_desc', 'area_desc', 'metro_walk_asc', 'street_asc',
+      ])
       .default('relevance'),
     limit: z.number().int().min(1).max(50).default(20),
     cursor: z.string().max(4000).optional(),
@@ -281,6 +284,19 @@ export function indexQuery(input: SearchInput) {
 export function effectiveSort(input: SearchInput): SearchInput['sort'] {
   return input.sort === 'relevance' && !input.q ? 'newest' : input.sort;
 }
+
+const sortFields = {
+  newest: ['published_at', 'desc'],
+  oldest: ['published_at', 'asc'],
+  price_asc: ['price', 'asc'],
+  price_desc: ['price', 'desc'],
+  price_m2_asc: ['price_per_m2', 'asc'],
+  price_m2_desc: ['price_per_m2', 'desc'],
+  area_desc: ['area', 'desc'],
+  metro_walk_asc: ['attributes.number', 'asc'],
+  street_asc: ['street_sort', 'asc'],
+} as const satisfies Record<Exclude<SearchInput['sort'], 'relevance'>, readonly [string, 'asc' | 'desc']>;
+
 export function sortSpec(sort: SearchInput['sort']) {
   if (sort === 'relevance') {
     return [
@@ -289,17 +305,19 @@ export function sortSpec(sort: SearchInput['sort']) {
       { id: 'asc' },
     ];
   }
-  const field =
-    sort === 'newest'
-      ? 'published_at'
-      : sort === 'area_desc'
-        ? 'area'
-        : 'price';
+  const [field, order] = sortFields[sort];
   return [
     {
       [field]: {
-        order: sort === 'price_asc' ? 'asc' : 'desc',
+        order,
         missing: '_last',
+        ...(sort === 'street_asc' && { unmapped_type: 'keyword' }),
+        ...(sort === 'metro_walk_asc' && {
+          nested: {
+            path: 'attributes',
+            filter: { term: { 'attributes.code': 'metro_walk_minutes' } },
+          },
+        }),
       },
     },
     { id: 'asc' },

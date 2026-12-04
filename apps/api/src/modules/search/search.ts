@@ -116,12 +116,24 @@ const contactActionFields = `'callsAllowed',(${effectiveMode}<>'messages' AND EX
     WHERE (pref.agent_id=l.seller_id OR pref.agency_id=l.organization_id) AND NOT pref.allow_chat))`;
 
 type MarkerRow = Pick<PublicRow, 'id' | 'price' | 'longitude' | 'latitude'>;
+
+const streetType = /(?:^|\s)(?:улица|ул\.?|переулок|пер\.?|проспект|пр-кт|пр-т|шоссе|ш\.|бульвар|бул\.|б-р|набережная|наб\.|проезд|пр-д|аллея|площадь|пл\.|тупик|тракт|линия)(?=\s|$)/iu;
+
+function streetSortKey(address: string, locality: string) {
+  const parts = address.split(',').map((part) => part.trim());
+  const localityIndex = parts.findIndex((part) => part === locality);
+  const street = parts.find((part) => streetType.test(part)) ??
+    (localityIndex !== -1 && parts.length > localityIndex + 2 ? parts.at(-2) : undefined);
+  return street?.replace(streetType, ' ').trim().toLowerCase().replaceAll('ё', 'е') || null;
+}
+
 export function documentOf(row: PublicRow) {
   return {
     id: row.id,
     title: row.title,
     description: row.description,
     address: row.address,
+    street_sort: streetSortKey(row.address, row.locality),
     category: row.category,
     deal_type: row.deal_type,
     price: row.price,
@@ -636,8 +648,9 @@ export class Search {
     const regionCode = parse(regionCodeSchema.optional(), region);
     if (regionCode) this.regions.assertConfigured(regionCode);
     const items = await this.db.rows(
-      `SELECT published.id,published.title,published.price,published.deal_type,published.address,published.category,published.attributes,published.longitude,published.latitude,
+      `SELECT published.id,published.title,published.price,published.deal_type,published.address,published.locality,published.category,published.attributes,published.longitude,published.latitude,
               flags.contact AS contact,
+              flags.overview AS overview,
               ${listingMetrics('published.id')} AS metrics,
               CASE WHEN char_length(btrim(published.description)) > 160
                 THEN left(btrim(published.description),157) || '…'
@@ -647,8 +660,13 @@ export class Search {
               )) AS media
        FROM public_search_listings published
        JOIN LATERAL (
-         SELECT jsonb_build_object(${contactActionFields}) AS contact
-         FROM listings l JOIN users u ON u.id=l.seller_id WHERE l.id=published.id
+         SELECT jsonb_build_object(${contactActionFields}) AS contact,
+                jsonb_strip_nulls(jsonb_build_object('complexName', complex.name)) AS overview
+         FROM listings l JOIN users u ON u.id=l.seller_id
+         JOIN properties prop ON prop.id=l.property_id
+         LEFT JOIN buildings building ON building.id=prop.building_id
+         LEFT JOIN residential_complexes complex ON complex.id=building.complex_id
+         WHERE l.id=published.id
        ) flags ON true
        JOIN LATERAL (
          SELECT m.id FROM media m

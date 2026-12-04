@@ -28,9 +28,14 @@ const sources: Record<string, string> = {
 const sorts: Record<string, string> = {
   relevance: 'Сначала подходящие',
   newest: 'Сначала новые',
+  oldest: 'Сначала старые',
   price_asc: 'Сначала дешевле',
   price_desc: 'Сначала дороже',
+  price_m2_asc: 'Дешевле за м²',
+  price_m2_desc: 'Дороже за м²',
   area_desc: 'Сначала больше площадь',
+  metro_walk_asc: 'Ближе к метро пешком',
+  street_asc: 'По улице',
 };
 const number = (value: number) => value.toLocaleString('ru-RU');
 function range(value: { min?: number; max?: number }, format = number): string {

@@ -5,6 +5,7 @@ import {
   screen,
   cleanup,
   fireEvent,
+  within,
 } from '@testing-library/react';
 import SearchProduct from './search';
 import { AccountEntryLink } from './account-entry-link';
@@ -114,8 +115,37 @@ test('submits the text query by relevance and retains explicit date sorting', as
     sort: 'relevance',
   });
   fireEvent.change(sort, { target: { value: 'newest' } });
-  await submitReadySearch();
-  expect(routedDefinition().definition.sort).toBe('newest');
+  expect(routedDefinition().definition).toMatchObject({ sort: 'newest' });
+});
+
+test('changing order applies to the whole result set and retains the search filters', () => {
+  captureSearch();
+  render(<SearchProduct initialDefinition={{ dealType: 'sale', district: 'Хамовники', cursor: 'old-page' }} />);
+
+  const sort = screen.getByRole('combobox', { name: 'Сортировка' });
+  expect(sort.closest('form')).toBeNull();
+  expect([...sort.querySelectorAll('option')]).toHaveLength(10);
+  fireEvent.change(sort, { target: { value: 'price_m2_desc' } });
+
+  expect(routedDefinition().definition).toEqual({
+    dealType: 'sale',
+    district: 'Хамовники',
+    sort: 'price_m2_desc',
+  });
+});
+
+test.each(['list', 'map'] as const)('shows the same quick filters in %s mode', (initialMode) => {
+  captureSearch();
+  render(<SearchProduct initialMode={initialMode} />);
+
+  const quick = within(screen.getByRole('group', { name: 'Быстрые фильтры' }));
+  expect(quick.getByText('Сделка', { selector: 'summary' })).toBeTruthy();
+  expect(quick.getByLabelText('Объект')).toBeTruthy();
+  expect(quick.getByText('Комнаты', { selector: 'summary' })).toBeTruthy();
+  expect(quick.getByText('Цена', { selector: 'summary' })).toBeTruthy();
+  expect(quick.getByLabelText('Регион')).toBeTruthy();
+  expect(quick.getByRole('button', { name: 'По метро' })).toBeTruthy();
+  expect(quick.getByRole('button', { name: 'Районы Москвы' })).toBeTruthy();
 });
 
 test.each<[SearchDefinition, string]>([
@@ -154,7 +184,7 @@ test.each<[SearchDefinition, string]>([
   },
 );
 
-test('keeps room limits in the collapsed filters and updates the heading only after applying the deal', async () => {
+test('keeps room limits in the quick filters and updates the heading only after applying the deal', async () => {
   captureSearch();
   const original: SearchDefinition = {
     dealType: 'sale',
@@ -162,7 +192,7 @@ test('keeps room limits in the collapsed filters and updates the heading only af
     attributes: { rooms: { min: 0, max: 2 } },
   };
   const view = render(<SearchProduct initialDefinition={original} />);
-  const toggle = screen.getByText('Фильтры', { exact: true });
+  const toggle = screen.getByText('Комнаты', { selector: 'summary' });
   expect(toggle.closest('details')?.open).toBe(false);
   fireEvent.click(toggle);
   for (const [label, value] of [
@@ -173,6 +203,7 @@ test('keeps room limits in the collapsed filters and updates the heading only af
     expect(input.closest('details')?.open).toBe(true);
     expect(input).toHaveProperty('value', value);
   }
+  fireEvent.click(screen.getByText('Сделка', { selector: 'summary' }));
   fireEvent.click(screen.getByRole('radio', { name: 'Посуточно' }));
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
     'Продажа квартир',
@@ -270,7 +301,7 @@ test('selecting a metro station preserves region and price when switching to the
       }}
     />,
   );
-  fireEvent.click(screen.getByText('Фильтры', { exact: true }));
+  fireEvent.click(screen.getByText('Ещё фильтры', { exact: true }));
   const metro = await screen.findByLabelText('Метро');
   fireEvent.focus(metro);
   fireEvent.change(metro, { target: { value: 'Авто' } });
@@ -304,7 +335,7 @@ test('exposes the metro diagram in map mode while filters are closed', () => {
       initialDefinition={{ regionCode: 'moscow', dealType: 'long_rent' }}
     />,
   );
-  expect(screen.getByText('Фильтры').closest('details')?.open).toBe(false);
+  expect(screen.getByText('Ещё фильтры').closest('details')?.open).toBe(false);
   const metro = screen.getByRole('button', { name: 'По метро' });
   expect(metro.closest('details')).toBeNull();
   expect(metro.getAttribute('aria-haspopup')).toBe('dialog');
@@ -318,7 +349,7 @@ test('short rental guest count uses a minimum capacity and clears on other deals
   expect(screen.getByLabelText('Число гостей').closest('details')?.open).toBe(
     false,
   );
-  fireEvent.click(screen.getByText('Фильтры', { exact: true }));
+  fireEvent.click(screen.getByText('Ещё фильтры', { exact: true }));
   fireEvent.change(screen.getByLabelText('Число гостей'), {
     target: { value: '3' },
   });

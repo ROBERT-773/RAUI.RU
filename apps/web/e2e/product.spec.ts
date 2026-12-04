@@ -39,6 +39,17 @@ function endpoint(response: PlaywrightResponse, method: string, path: string) {
     new URL(response.url()).pathname === path
   );
 }
+async function openFilter(page: Page, name: string) {
+  const summary = page
+    .locator('summary')
+    .and(page.getByText(name, { exact: true }));
+  if (
+    !(await summary.evaluate(
+      (node) => (node.parentElement as HTMLDetailsElement).open,
+    ))
+  )
+    await summary.click();
+}
 test('same-route navigation and history restore a saved search URL without reloading the document', async ({
   page,
 }) => {
@@ -142,7 +153,7 @@ test('bounded and maximum-only room/area ranges survive submit and intentional e
     const submitted = page.waitForResponse(
       (response) =>
         endpoint(response, 'POST', '/api/v1/search') &&
-        response.request().postDataJSON().sort === 'newest',
+        response.request().postDataJSON().sort === 'relevance',
     );
     await page.getByRole('button', { name: 'Найти', exact: true }).click();
     const response = await submitted;
@@ -156,7 +167,9 @@ test('bounded and maximum-only room/area ranges survive submit and intentional e
       )
       .toEqual(attributes);
   }
+  await openFilter(page, 'Комнаты');
   await page.getByLabel('Комнат от', { exact: true }).fill('0');
+  await openFilter(page, 'Ещё фильтры');
   await page.getByLabel('Площадь до, м²', { exact: true }).fill('');
   const changed = page.waitForResponse(
     (response) =>
@@ -245,6 +258,7 @@ test('search → filter → detail → favorite and comparison', async ({ page }
   await expect(
     page.getByRole('heading', { name: 'Квартира 2 комнаты' }),
   ).toBeVisible();
+  await openFilter(page, 'Цена');
   await page.getByLabel('Цена до', { exact: true }).fill('15000000');
   await page.getByRole('button', { name: 'Найти', exact: true }).click();
   await expect(
@@ -380,6 +394,7 @@ test('saved search create, rename, reopen and delete persist', async ({
 }, info) => {
   await login(page);
   await page.goto('/search');
+  await openFilter(page, 'Цена');
   await page.getByLabel('Цена до', { exact: true }).fill('15000000');
   await page.getByRole('button', { name: 'Найти', exact: true }).click();
   await expect(

@@ -83,8 +83,10 @@ test('cluster price has a separate count and a full accessible amount', () => {
   });
   expect(marker.getAttribute('data-count')).toBe('12');
   const amount = screen.getByText(/млрд/);
-  expect(amount.parentElement).toBe(marker);
-  expect(screen.getByText('12').parentElement).toBe(amount);
+  const count = screen.getByText('12');
+  expect(marker.contains(amount)).toBe(true);
+  expect(marker.contains(count)).toBe(true);
+  expect(amount.contains(count)).toBe(false);
   fireEvent.keyDown(marker, { key: ' ', keyCode: 32 });
   expect(onSelect).toHaveBeenCalledExactlyOnceWith(['first', 'second']);
 });

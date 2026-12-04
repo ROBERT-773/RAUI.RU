@@ -196,6 +196,8 @@
 .secondary {
   display: contents;
 }
+.metro { display: contents; }
+.homeCompact .metro p { overflow-wrap: anywhere; }
 
 .homeCompact {
   display: flex;
@@ -207,6 +209,15 @@
   flex: 1;
   flex-direction: column;
 }
+
+.homePrice {
+  display: block;
+  padding: 0.6rem 0.7rem 0;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.homeCompact .homePrice + .title { padding-block-start: 0.25rem; }
 
 .homeCompact :global(.deal-type) {
   display: none;

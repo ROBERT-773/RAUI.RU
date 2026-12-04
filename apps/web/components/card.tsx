@@ -81,12 +81,16 @@ export function Card({
 }) {
   const listResult = searchContext?.mode === 'list';
   const overview = listResult ? listing.overview : undefined;
+  const complexName = (listResult || compactHome) ? listing.overview?.complexName : undefined;
   const profiles = overview?.profiles ?? [];
   const video = mediaHref(overview?.videoUrl);
   const published = listing.published_at ? new Date(listing.published_at) : null;
   const [now] = useState(Date.now);
   const deal = dealLabel(listing.deal_type);
   const price = numericValue(listing.price);
+  const formattedPrice = price !== null && price > 0
+    ? money(price) + pricePeriod(listing.deal_type)
+    : null;
   const attributes = listing.attributes;
   const area = numericValue(attributes?.area);
   const rooms = numericValue(attributes?.rooms);
@@ -230,6 +234,7 @@ export function Card({
                 </span>
               )}
             </span>
+            {compactHome && formattedPrice && <span className={'price ' + styles.homePrice}>{formattedPrice}</span>}
             <span className={styles.title} title={listing.title}>{listing.title}</span>
           </Link>
         </h2>
@@ -270,13 +275,8 @@ export function Card({
       <div className="card-body">
         <ListingFavorite id={listing.id} onChange={onFavoriteChange} />
         <div className={styles.pricing}>
-        {price !== null && price > 0 && (
-          <p className="price">
-            {money(price)}
-            {pricePeriod(listing.deal_type)}
-          </p>
-        )}
-        <div className={styles.secondary}>{overview?.previousPrice && price !== null && overview.previousPrice > price && <p title={'Прежняя цена ' + money(overview.previousPrice)}>↓ Цена снижена · <s>{money(overview.previousPrice)}</s></p>}
+        {!compactHome && formattedPrice && <p className="price">{formattedPrice}</p>}
+        {!compactHome && <div className={styles.secondary}>{overview?.previousPrice && price !== null && overview.previousPrice > price && <p title={'Прежняя цена ' + money(overview.previousPrice)}>↓ Цена снижена · <s>{money(overview.previousPrice)}</s></p>}
         {commission !== null && commission >= 0 && commission <= 100 && (
           <p className={commission === 0 ? styles.noCommission : undefined}>
             {commission === 0
@@ -287,22 +287,23 @@ export function Card({
         {pricePerM2 !== null && Number.isFinite(pricePerM2) && (
           <p>{pricePerM2 < 1 ? 'Менее 1 ₽' : money(pricePerM2)}/м²</p>
         )}
-        </div>
+        </div>}
         {listResult && quickActions}
         </div>
         <div className={styles.details}>
-        {(metrics || deal) && <div className={styles.secondary}>{metrics && <ListingMetrics id={listing.id} counts={metrics} />}
+        {!compactHome && (metrics || deal) && <div className={styles.secondary}>{metrics && <ListingMetrics id={listing.id} counts={metrics} />}
         {deal && <p className="deal-type">{deal}</p>}</div>}
         {facts.length > 0 && <p className={styles.facts}>{facts.join(' · ')}</p>}
-        <p className={styles.address} title={listing.address}>{listing.address}</p>
-        <div className={styles.secondary}>{metroRows.map(({key,name,lines,walk,transit}) => <p key={key}>
+        <div className={styles.metro}>{(compactHome ? metroRows.slice(0, 1) : metroRows).map(({key,name,lines,walk,transit}) => <p key={key}>
           {lines.map(line => <span key={line.line} className="metro-line-dot" style={{backgroundColor:line.color}} title={line.line} />)}
           Метро {name}
           {walk !== null && walk > 0 && <span> · <span aria-hidden="true">🚶</span> {walk} мин пешком</span>}
-          {transit !== null && transit > 0 && <span> · <span aria-hidden="true">▣</span> {transit} мин на транспорте</span>}
-        </p>)}
+          {!compactHome && transit !== null && transit > 0 && <span> · <span aria-hidden="true">▣</span> {transit} мин на транспорте</span>}
+        </p>)}</div>
+        <p className={styles.address} title={listing.address}>{listing.address}</p>
+        {complexName && <p className={styles.address}>{/^ЖК\s/iu.test(complexName) ? complexName : 'ЖК ' + complexName}</p>}
+        <div className={styles.secondary}>
         {overview && listing.deal_type === 'sale' && price !== null && price > 0 && <ListingPaymentEstimate price={price} />}
-        {overview?.complexName && <p>ЖК {overview.complexName}</p>}
         {overview?.excerpt && <p className={styles.excerpt}>{overview.excerpt}</p>}
         {profiles.length > 0 ? <div className={styles.sellers}>{profiles.map(profile =>
           <div className={styles.sellerPreview} key={profile.id}>
@@ -318,9 +319,9 @@ export function Card({
         {listResult && published && Number.isFinite(published.getTime()) && (
           <time dateTime={published.toISOString()}>{publishedLabel(published, now)}</time>
         )}
-        {summary && <p className="card-summary">{summary}</p>}
+        {!compactHome && summary && <p className="card-summary">{summary}</p>}
         </div>
-        <div className={styles.secondary}><ListingComplaintLink listingId={listing.id} compact /></div>
+        {!compactHome && <div className={styles.secondary}><ListingComplaintLink listingId={listing.id} compact /></div>}
         </div>
         {compactHome || searchContext?.mode === 'map' ? quickActions : !searchContext && actions}
       </div>

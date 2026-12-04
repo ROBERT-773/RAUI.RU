@@ -207,14 +207,12 @@ export default function AdvancedFilters({
                 defaultValue={definition.pricePerM2?.max}
               />
             </label>
-            <label>
-              Район
-              {fixedDistrict ? (
+            {fixedDistrict && (
+              <label>
+                Район
                 <input readOnly value={fixedDistrict} />
-              ) : (
-                <input name="district" defaultValue={definition.district} />
-              )}
-            </label>
+              </label>
+            )}
             <label>
               Продавец
               <select

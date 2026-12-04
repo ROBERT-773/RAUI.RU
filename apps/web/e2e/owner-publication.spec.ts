@@ -230,11 +230,11 @@ async function checkPublishedContactModes(
     const setting = profile.getByLabel('Способ связи для всех объявлений');
     const card = '/listings/' + listingId;
     const reveal = guest.getByRole('button', {
-      name: 'Позвонить',
+      name: 'Показать телефон',
       exact: true,
     });
     const message = guest.getByRole('button', {
-      name: 'Написать',
+      name: 'Написать автору',
       exact: true,
     });
     for (const mode of ['both', 'calls', 'messages'] as const) {

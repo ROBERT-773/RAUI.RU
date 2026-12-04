@@ -1,7 +1,7 @@
 'use client';
 
 import type { SearchDefinition } from '@raui/types/product';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../lib/client';
 import catalogue from '../lib/moscow-district-groups.json';
@@ -12,7 +12,7 @@ import styles from './district-search.module.css';
 // https://www.mos.ru/upload/documents/docs/8217/256-RM-bngh4.pdf
 const fold=(text:string)=>text.trim().toLocaleLowerCase('ru').replaceAll('ё','е');
 const districtNames=new Map(Object.values(catalogue).flat().map(name=>[fold(name),name]));
-type Props={definition:SearchDefinition;onApply?:(next:SearchDefinition)=>void};
+type Props={definition:SearchDefinition;onApply?:(next:SearchDefinition)=>void;fallback?:ReactNode};
 
 function DistrictDialog({definition,onApply,onClose}:Props&{onClose:()=>void}) {
   const dialog=useRef<HTMLDialogElement>(null);
@@ -73,7 +73,8 @@ export default function DistrictSearch(props:Props) {
   const [open,setOpen]=useState(false);
   const trigger=useRef<HTMLButtonElement>(null);
   if(props.definition.ruralPath || (props.definition.regionCode && props.definition.regionCode!=='moscow') ||
-    (props.definition.locality && fold(props.definition.locality)!=='москва'))return null;
-  return <><button type="button" ref={trigger} aria-haspopup="dialog" onClick={()=>setOpen(true)}>Районы Москвы</button>
+    (props.definition.locality && fold(props.definition.locality)!=='москва'))return props.fallback ?? null;
+  return <><input type="hidden" name="district" value={props.definition.district ?? ''} readOnly />
+    <button type="button" ref={trigger} aria-label="Районы Москвы" aria-haspopup="dialog" onClick={()=>setOpen(true)}>Район</button>
     {open && <DistrictDialog {...props} onClose={()=>{setOpen(false);trigger.current?.focus();}}/>}</>;
 }
