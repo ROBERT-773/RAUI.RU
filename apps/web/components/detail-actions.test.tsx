@@ -141,6 +141,7 @@ test('a guest reveals both current numbers in order on a calls-only listing', as
     return {};
   });
   render(<DetailActions id="listing" messagesAllowed={false} callsAllowed />);
+  expect(screen.queryByRole('button', { name: 'Написать' })).toBeNull();
   expect(screen.queryByLabelText('Сообщение продавцу')).toBeNull();
   expect(screen.queryByRole('link', { name: /Телефон/ })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Позвонить' }));
@@ -149,6 +150,7 @@ test('a guest reveals both current numbers in order on a calls-only listing', as
     'tel:+74950000002',
     'tel:+74950000001',
   ]);
+  expect(screen.queryByRole('button', { name: 'Написать' })).toBeNull();
   expect(api).toHaveBeenCalledWith('v1/listings/listing/public/contact');
   for (const kind of ['view', 'contact_reveal'])
     expect(api).toHaveBeenCalledWith(

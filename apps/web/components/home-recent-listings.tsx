@@ -66,7 +66,7 @@ export default function HomeRecentListings({ initialRegion, initialListings }: {
         if (!offers.length) return null;
         return <section key={deal} aria-label={title}>
           <h4>{title}</h4>
-          <div className="cards">{offers.map(item => <Card compactHome key={item.id} listing={item} summary={item.summary} contact={item.contact} metrics={item.metrics} actions={
+          <div className="cards">{offers.map(item => <Card compactHome key={item.id} listing={item} summary={item.summary} metrics={item.metrics} actions={
             Number.isFinite(item.latitude) && Number.isFinite(item.longitude) &&
               <Link
                 className={styles.compactMapAction}

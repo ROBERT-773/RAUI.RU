@@ -20,23 +20,6 @@
   background: #19593f;
   color: white;
 }
-.inline {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 0.375rem;
-  max-inline-size: 100%;
-}
-.inline > .action {
-  min-width: 2.75rem;
-  max-inline-size: 100%;
-  padding: 0.35rem;
-  font-size: 0.8125rem;
-  line-height: 1.25;
-}
-.inline > small {
-  flex-basis: 100%;
-}
 .stack :is(button, a, textarea):focus-visible {
   outline: 3px solid #257d61;
   outline-offset: 2px;

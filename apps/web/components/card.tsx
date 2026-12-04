@@ -7,7 +7,6 @@ import type { ListingCard } from '@raui/types/product';
 import { money, track } from '../lib/client';
 import { dealLabel, pricePeriod } from '../lib/labels';
 import { mediaHref } from '../lib/listing-external-media';
-import SellerContact from './seller-contact';
 import ListingMetrics from './listing-metrics';
 import ListingPaymentEstimate from './listing-payment-estimate';
 import { ProfessionalIdentity } from './professional-identity';
@@ -48,7 +47,6 @@ export function Card({
   actions,
   compactHome = false,
   summary,
-  contact = listing.overview,
   metrics = listing.overview?.metrics,
   searchContext,
   onFavoriteChange,
@@ -72,7 +70,6 @@ export function Card({
   onFavoriteChange?: ((saved: boolean) => void) | undefined;
   summary?: string;
   metrics?: NonNullable<ListingCard['overview']>['metrics'];
-  contact?: { callsAllowed?: boolean; messagesAllowed?: boolean } | undefined;
   searchContext?: {
     definition: string;
     mode: 'list' | 'map';
@@ -138,24 +135,8 @@ export function Card({
     searchContext && current && (multiple || listing.photoCount !== undefined)
       ? { photo: current.id }
       : {};
-  const sellerContact = contact && (
-    <SellerContact
-      key={listing.id}
-      id={listing.id}
-      callsAllowed={contact.callsAllowed === true}
-      messagesAllowed={contact.messagesAllowed === true}
-      inline={compactHome || Boolean(searchContext)}
-      listing={{
-        title: listing.title,
-        address: listing.address,
-        price: listing.price,
-        dealType: listing.deal_type,
-      }}
-    />
-  );
-  const quickActions = (sellerContact || actions) && (
+  const quickActions = actions && (
     <div className={compactHome ? styles.homeActions : styles.resultActions}>
-      {sellerContact}
       {actions}
     </div>
   );
@@ -337,7 +318,6 @@ export function Card({
         {listResult && published && Number.isFinite(published.getTime()) && (
           <time dateTime={published.toISOString()}>{publishedLabel(published, now)}</time>
         )}
-        {!compactHome && !searchContext && sellerContact}
         {summary && <p className="card-summary">{summary}</p>}
         </div>
         <div className={styles.secondary}><ListingComplaintLink listingId={listing.id} compact /></div>

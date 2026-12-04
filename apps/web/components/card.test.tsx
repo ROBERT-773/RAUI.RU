@@ -30,6 +30,29 @@ const listing = {
   media: [{ id: 'photo', url: '/v1/media/photo/small' }],
 };
 
+test.each(['home', 'list', 'map'] as const)(
+  'keeps contact actions in the detailed card for %s previews',
+  (mode) => {
+    render(
+      <Card
+        listing={{
+          ...listing,
+          overview: { callsAllowed: true, messagesAllowed: true },
+        }}
+        compactHome={mode === 'home'}
+        {...(mode === 'home'
+          ? {}
+          : { searchContext: { definition: '{}', mode } })}
+        actions={<button>На карте</button>}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: 'Позвонить' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Написать' })).toBeNull();
+    expect(screen.getByRole('link', { name: listing.title })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'На карте' })).toBeTruthy();
+  },
+);
+
 test.each(['map', 'list'] as const)(
   'cover and title share one %s result link and one tracking event per click',
   async (mode) => {
