@@ -82,7 +82,8 @@ export function Card({
   initialPhotoId?: string | undefined;
   onHighlight?: ((id: string | null) => void) | undefined;
 }) {
-  const overview = searchContext?.mode === 'list' ? listing.overview : undefined;
+  const listResult = searchContext?.mode === 'list';
+  const overview = listResult ? listing.overview : undefined;
   const profiles = overview?.profiles ?? [];
   const video = mediaHref(overview?.videoUrl);
   const published = listing.published_at ? new Date(listing.published_at) : null;
@@ -137,6 +138,27 @@ export function Card({
     searchContext && current && (multiple || listing.photoCount !== undefined)
       ? { photo: current.id }
       : {};
+  const sellerContact = contact && (
+    <SellerContact
+      key={listing.id}
+      id={listing.id}
+      callsAllowed={contact.callsAllowed === true}
+      messagesAllowed={contact.messagesAllowed === true}
+      inline={compactHome || Boolean(searchContext)}
+      listing={{
+        title: listing.title,
+        address: listing.address,
+        price: listing.price,
+        dealType: listing.deal_type,
+      }}
+    />
+  );
+  const quickActions = (sellerContact || actions) && (
+    <div className={compactHome ? styles.homeActions : styles.resultActions}>
+      {sellerContact}
+      {actions}
+    </div>
+  );
   function move(by: number) {
     const photo =
       listing.media[(index + by + listing.media.length) % listing.media.length];
@@ -158,7 +180,7 @@ export function Card({
   }
   return (
     <article
-      className={searchContext ? ['card', styles.resultCard, searchContext.mode === 'list' && styles.listCard].filter(Boolean).join(' ') : ['card', styles.standalone, compactHome && styles.homeCompact].filter(Boolean).join(' ')}
+      className={searchContext ? ['card', styles.resultCard, listResult && styles.listCard].filter(Boolean).join(' ') : ['card', styles.standalone, compactHome && styles.homeCompact].filter(Boolean).join(' ')}
       onPointerEnter={() => onHighlight?.(listing.id)}
       onPointerLeave={() => onHighlight?.(null)}
       onFocus={() => onHighlight?.(listing.id)}
@@ -266,8 +288,6 @@ export function Card({
       </div>
       <div className="card-body">
         <ListingFavorite id={listing.id} onChange={onFavoriteChange} />
-        {(metrics || deal) && <div className={styles.secondary}>{metrics && <ListingMetrics id={listing.id} counts={metrics} />}
-        {deal && <p className="deal-type">{deal}</p>}</div>}
         <div className={styles.pricing}>
         {price !== null && price > 0 && (
           <p className="price">
@@ -287,7 +307,11 @@ export function Card({
           <p>{pricePerM2 < 1 ? 'Менее 1 ₽' : money(pricePerM2)}/м²</p>
         )}
         </div>
+        {listResult && quickActions}
         </div>
+        <div className={styles.details}>
+        {(metrics || deal) && <div className={styles.secondary}>{metrics && <ListingMetrics id={listing.id} counts={metrics} />}
+        {deal && <p className="deal-type">{deal}</p>}</div>}
         {facts.length > 0 && <p className={styles.facts}>{facts.join(' · ')}</p>}
         <p className={styles.address} title={listing.address}>{listing.address}</p>
         <div className={styles.secondary}>{metroRows.map(({key,name,lines,walk,transit}) => <p key={key}>
@@ -310,15 +334,15 @@ export function Card({
             </div>
           </div>
         )}</div> : overview && <p>{[overview.contactName, overview.organizationName].filter(Boolean).join(' · ') || ({owner:'Собственник',agent:'Риелтор',agency:'Агентство',developer:'Застройщик'} as Record<string,string>)[listing.seller_type ?? '']}</p>}
-        {searchContext?.mode === 'list' && published && Number.isFinite(published.getTime()) && (
+        {listResult && published && Number.isFinite(published.getTime()) && (
           <time dateTime={published.toISOString()}>{publishedLabel(published, now)}</time>
         )}
-        {contact && <SellerContact key={listing.id} id={listing.id} callsAllowed={contact.callsAllowed === true} messagesAllowed={contact.messagesAllowed === true}
-          listing={{ title: listing.title, address: listing.address, price: listing.price, dealType: listing.deal_type }} />}
+        {!compactHome && !searchContext && sellerContact}
         {summary && <p className="card-summary">{summary}</p>}
         </div>
-        {compactHome ? <div className={styles.homeActions}>{actions}</div> : actions}
         <div className={styles.secondary}><ListingComplaintLink listingId={listing.id} compact /></div>
+        </div>
+        {compactHome || searchContext?.mode === 'map' ? quickActions : !searchContext && actions}
       </div>
     </article>
   );

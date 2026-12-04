@@ -13,7 +13,7 @@ test('shows the public questions and real recovery and publication links', async
     '/account/forgot-password',
   );
   expect(screen.getByText('Разместить объявление').getAttribute('href')).toBe(
-    '/account/listings#new-listing',
+    '/account/listings/new',
   );
   expect(screen.getByText('Все вопросы').getAttribute('href')).toBe(
     '/support?all=1',

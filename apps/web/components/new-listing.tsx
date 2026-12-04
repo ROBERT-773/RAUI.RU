@@ -1,7 +1,7 @@
 'use client';
 import { nearestMetro } from '../lib/nearby-metro';
 import { recordStatisticsGoal } from '../lib/metrika';
-import ListingLocationMap, { ListingPointPicker } from './listing-location-map';
+import { ListingPointPicker } from './listing-location-map';
 import {
   useCallback,
   useEffect,
@@ -45,6 +45,7 @@ import {
 import ListingChecklist from './listing-checklist';
 import ListingPropertyFields from './listing-property-fields';
 import styles from './listing-checklist.module.css';
+import wizardStyles from './new-listing.module.css';
 import ListingTermsFields, {
   defaultRentalGuestPolicies,
   type ListingTerms,
@@ -218,6 +219,8 @@ export default function NewListing({
   onCreated,
   children,
   inventory = false,
+  hideComposer = false,
+  standalone = false,
   readOnly = false,
   onDirtyChange,
   draftFilters = '',
@@ -227,12 +230,15 @@ export default function NewListing({
   sellerRole,
   accountUserId,
   initialAgencyId = '',
+  initialDraftId = '',
   regions = defaultRegions,
   disabled = false,
 }: {
   onCreated: (id: string) => void;
   children?: ReactNode;
   inventory?: boolean;
+  hideComposer?: boolean;
+  standalone?: boolean;
   readOnly?: boolean;
   onDirtyChange?: (dirty: boolean) => void;
   draftFilters?: string;
@@ -243,6 +249,7 @@ export default function NewListing({
   sellerRole?: string;
   accountUserId?: string | undefined;
   initialAgencyId?: string;
+  initialDraftId?: string;
   regions?: { code: string; name: string }[];
 }) {
   const canRepresentAgency = !readOnly && mayPublishForAgency(sellerRole);
@@ -386,6 +393,7 @@ export default function NewListing({
   const [completed, setCompleted] = useState(false);
   const [step, setStep] = useState(0);
   const form = useRef<HTMLFormElement>(null);
+  const [draftOpening, setDraftOpening] = useState(Boolean(initialDraftId));
   const hintId = useId();
   const [attemptedStep, setAttemptedStep] = useState<number | null>(null);
   const focusAfterStep = useRef<string | undefined>(undefined);
@@ -407,6 +415,10 @@ export default function NewListing({
     focusField(focusAfterStep.current);
     focusAfterStep.current = undefined;
   }, [step]);
+  useEffect(() => {
+    if (standalone && !draftOpening)
+      form.current?.querySelector<HTMLElement>('fieldset:not([hidden]) > legend')?.focus();
+  }, [standalone, draftOpening]);
   const mounted = useRef(false);
   const allowed = useRef(!disabled);
   useEffect(() => {
@@ -549,8 +561,8 @@ export default function NewListing({
       });
   }, []);
   const reloadDrafts = useCallback(
-    () => readDraftPage(draftFilters),
-    [draftFilters, readDraftPage],
+    () => standalone ? Promise.resolve() : readDraftPage(draftFilters),
+    [draftFilters, readDraftPage, standalone],
   );
   function loadMoreDrafts() {
     if (!draftCursor || draftFilters !== loadedDraftFilters)
@@ -1043,6 +1055,18 @@ export default function NewListing({
   ];
   const activeIssues: FieldIssues =
     attemptedStep === step ? stepIssues[step]! : {};
+  const firstStepHint =
+    step === 0 && !locked && !sessionExpired
+      ? Object.values(choiceIssues)[0] ||
+        (autoSaving ? 'Сохраняем изменения…' : undefined)
+      : undefined;
+  const advanceDisabled =
+    busy ||
+    autoSaving ||
+    (Boolean(category) && !definitions) ||
+    disabled ||
+    sessionExpired ||
+    (!locked && (needsAgencyChoice || (step === 0 && Boolean(firstStepHint))));
   function fieldAttrs(name: string) {
     return {
       name,
@@ -1398,16 +1422,17 @@ export default function NewListing({
   }
   function openServerDraft(
     summary: Pick<ListingDraftSummary, 'id' | 'updated_at'>,
+    localDrafts = recoverableDrafts,
   ) {
     if (saving.current || disabled || (locked && !completed) || !mayLeaveForm())
       return;
-    void runDraftAction(async () => {
+    return runDraftAction(async () => {
       const record = await api<AccountListingDraft>(
         'v1/account/listing-drafts/' + summary.id,
       );
       if (mounted.current) {
-        const conflicting = recoverableDrafts.find(
-          ({ id, conflict }) => id === summary.id && conflict,
+        const conflicting = localDrafts.find(
+          (draft) => draft.id === summary.id && draft.conflict && canRecoverBrowserDraft(draft),
         );
         if (conflicting && !archiveBrowserDraft(conflicting)) {
           setDraftListMessage(
@@ -1525,13 +1550,32 @@ export default function NewListing({
     if (!accountUserId || readOnly || inspectedLocalDraft.current) return;
     const records = readLocalListingDrafts(accountUserId);
     if (
-      records.some((draft) => draft.form.organizationId) &&
+      (Boolean(initialDraftId) || records.some((draft) => draft.form.organizationId)) &&
       canRepresentAgency &&
       agencyStatus === 'loading'
     )
       return;
     inspectedLocalDraft.current = true;
     setRecoverableDrafts(records);
+    if (hideComposer) return;
+    if (initialDraftId) {
+      const local = records.find((draft) => (
+        (draft.conflict ? 'browser-' + draft.id : draft.id) === initialDraftId &&
+        canRecoverBrowserDraft(draft)
+      ));
+      if (local) {
+        restoreBrowserDraft(local);
+      } else if (initialDraftId.startsWith('browser-')) {
+        setDraftListMessage('Черновик недоступен в этом браузере. Проверьте раздел «Мои объявления».');
+      } else {
+        void Promise.resolve(openServerDraft({ id: initialDraftId }, records)).finally(() => {
+          if (mounted.current) setDraftOpening(false);
+        });
+        return;
+      }
+      setDraftOpening(false);
+      return;
+    }
     const saved = records.find(
       (draft) =>
         canRecoverBrowserDraft(draft) &&
@@ -1547,13 +1591,14 @@ export default function NewListing({
     return () => {
       active = false;
     };
-  }, [accountUserId, readOnly, agencyStatus, initialAgencyId]);
+  }, [accountUserId, readOnly, agencyStatus, initialAgencyId, initialDraftId, hideComposer]);
 
   const saveInBackground = useEffectEvent(async (reconnected = false) => {
     if (reconnected && canRepresentAgency && agencyStatus === 'error') {
       setAgencyStatus('loading');
       setAgencyRequest((value) => value + 1);
     }
+    if (hideComposer || draftOpening) return;
     if (reconnected && definitionsFailed && category)
       void chooseCategory(category, attributes);
     if (
@@ -1604,7 +1649,7 @@ export default function NewListing({
   });
   const localFormSignature = JSON.stringify(formData);
   useEffect(() => {
-    if (!accountUserId) return;
+    if (!accountUserId || hideComposer || draftOpening) return;
     writeLocalDraft();
     if (!hasUnsavedChanges || autoSavePaused || autoSaving) return;
     const timer = window.setTimeout(() => void saveInBackground(), 700);
@@ -1617,6 +1662,8 @@ export default function NewListing({
     autoSaving,
     disabled,
     readOnly,
+    hideComposer,
+    draftOpening,
   ]);
   useEffect(() => {
     if (!accountUserId) return;
@@ -1693,7 +1740,8 @@ export default function NewListing({
         setAutoSavePaused(false);
       }}
     >
-      <h2>Новое объявление</h2>
+      {standalone ? <h1>Новое объявление</h1> : <h2>Новое объявление</h2>}
+      {standalone && draftListMessage && <p role="status">{draftListMessage}</p>}
       {!completed && !locked && !canRepresentAgency && organizationId && (
         <div>
           <p>
@@ -2231,43 +2279,27 @@ export default function NewListing({
                 </a>
               </p>
             )}
-            {step === 1 &&
-              longitude.trim() &&
-              latitude.trim() &&
-              Number.isFinite(Number(latitude)) &&
-              Number.isFinite(Number(longitude)) &&
-              Math.abs(Number(latitude)) <= 90 &&
-              Math.abs(Number(longitude)) <= 180 && (
-                <ListingLocationMap
-                  key={coordinatesFromSuggestion ? 'address' : 'manual'}
-                  initiallyOpen={coordinatesFromSuggestion}
-                  latitude={Number(latitude)}
-                  longitude={Number(longitude)}
-                />
-              )}
-            <p>
-              {coordinatesFromSuggestion
-                ? 'Проверьте, что метка стоит на нужном доме.'
-                : 'Для ручного ввода скопируйте координаты дома из карты.'}
-            </p>
-            <ListingPointPicker
-              key={region}
-              region={region}
-              {...(longitude.trim() &&
-                latitude.trim() &&
-                Math.abs(Number(latitude)) <= 90 &&
-                Math.abs(Number(longitude)) <= 180 && {
-                  point: {
-                    longitude: Number(longitude),
-                    latitude: Number(latitude),
-                  },
-                })}
-              onConfirm={(p) => {
-                clearAddressSuggestion();
-                setLatitude(String(p.latitude));
-                setLongitude(String(p.longitude));
-              }}
-            />
+            {step === 1 && !completed && (
+              <ListingPointPicker
+                key={region}
+                region={region}
+                disabled={locked || busy || disabled || sessionExpired}
+                {...(longitude.trim() &&
+                  latitude.trim() &&
+                  Math.abs(Number(latitude)) <= 90 &&
+                  Math.abs(Number(longitude)) <= 180 && {
+                    point: {
+                      longitude: Number(longitude),
+                      latitude: Number(latitude),
+                    },
+                  })}
+                onConfirm={(p) => {
+                  clearAddressSuggestion();
+                  setLatitude(String(p.latitude));
+                  setLongitude(String(p.longitude));
+                }}
+              />
+            )}
             {Object.keys(houseAutofill).length > 0 && (
               <p role="status">
                 Из адресной подсказки заполнены характеристики (
@@ -2433,63 +2465,72 @@ export default function NewListing({
             </p>
           )}
           {!completed && (category || step > 0) && (
-            <div className="actions">
+            <div className={wizardStyles.footer}>
+              <div className={wizardStyles.navigation}>
+                {step > 0 && !locked && (
+                  <button
+                    type="button"
+                    disabled={busy || disabled}
+                    onClick={() => {
+                      setError('');
+                      setStep(step - 1);
+                    }}
+                  >
+                    Назад
+                  </button>
+                )}
+                <button
+                  className={`primary ${wizardStyles.advance}`}
+                  disabled={advanceDisabled}
+                  aria-describedby={
+                    firstStepHint ? hintId + '-continue' : undefined
+                  }
+                  type="submit"
+                >
+                  {busy
+                    ? 'Сохраняем…'
+                    : locked
+                      ? 'Повторить сохранение'
+                      : step < steps.length - 1
+                        ? step === 0
+                          ? 'Указать адрес'
+                          : 'Далее'
+                        : 'Перейти к фотографиям'}
+                </button>
+              </div>
+              {firstStepHint && (
+                <p
+                  id={hintId + '-continue'}
+                  className={wizardStyles.actionHint}
+                  role="status"
+                >
+                  {firstStepHint}
+                </p>
+              )}
               {!locked && !sessionExpired && (
-                <button
-                  type="button"
-                  disabled={busy || autoSaving || disabled}
-                  onClick={() => void saveIncomplete(draftConflict)}
-                >
-                  {draftConflict
-                    ? 'Сохранить отдельным черновиком'
-                    : 'Сохранить в черновики'}
-                </button>
+                <div className={wizardStyles.draftActions}>
+                  <button
+                    type="button"
+                    disabled={busy || autoSaving || disabled}
+                    onClick={() => void saveIncomplete(draftConflict)}
+                  >
+                    {draftConflict
+                      ? 'Сохранить отдельным черновиком'
+                      : 'Сохранить в черновики'}
+                  </button>
+                  {(activeDraft || locallySaved) && (
+                    <button
+                      type="button"
+                      disabled={busy || autoSaving || disabled}
+                      onClick={() => {
+                        if (mayLeaveForm()) reset();
+                      }}
+                    >
+                      Начать другое объявление
+                    </button>
+                  )}
+                </div>
               )}
-              {(activeDraft || locallySaved) && !locked && !sessionExpired && (
-                <button
-                  type="button"
-                  disabled={busy || autoSaving || disabled}
-                  onClick={() => {
-                    if (mayLeaveForm()) reset();
-                  }}
-                >
-                  Начать другое объявление
-                </button>
-              )}
-              {step > 0 && !locked && (
-                <button
-                  type="button"
-                  disabled={busy || disabled}
-                  onClick={() => {
-                    setError('');
-                    setStep(step - 1);
-                  }}
-                >
-                  Назад
-                </button>
-              )}
-              <button
-                className="primary"
-                disabled={
-                  busy ||
-                  autoSaving ||
-                  (Boolean(category) && !definitions) ||
-                  disabled ||
-                  sessionExpired ||
-                  (!locked && needsAgencyChoice)
-                }
-                type="submit"
-              >
-                {busy
-                  ? 'Сохраняем…'
-                  : locked
-                    ? 'Повторить сохранение'
-                    : step < steps.length - 1
-                      ? step === 0
-                        ? 'Далее: адрес'
-                        : 'Далее'
-                      : 'Перейти к фотографиям'}
-              </button>
             </div>
           )}
           {completed && (
@@ -2512,8 +2553,9 @@ export default function NewListing({
       <ListingDraftContext value={draftResults}>
         {children ?? <ListingFormDrafts {...draftResults} />}
       </ListingDraftContext>
-      {!inventory && !readOnly && wizard}
-      {inventory && !readOnly && (
+      {standalone && draftOpening && <p role="status">Открываем черновик…</p>}
+      {!hideComposer && !inventory && !readOnly && !draftOpening && wizard}
+      {!hideComposer && inventory && !readOnly && (
         <details id="new-listing" ref={composer}>
           <summary>Новое объявление</summary>
           {wizard}

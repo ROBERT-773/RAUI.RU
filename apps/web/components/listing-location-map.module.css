@@ -15,18 +15,14 @@
     0 2px 6px #19334d80;
 }
 .picker {
-  position: relative;
+  grid-column: 1 / -1;
+  min-width: 0;
 }
-.crosshair {
-  position: absolute;
-  z-index: 500;
-  inset: 50% auto auto 50%;
-  transform: translate(-50%, -50%);
-  width: 1.15rem;
-  height: 1.15rem;
-  border: 3px solid white;
-  box-shadow: 0 0 0 2px #183e63;
-  border-radius: 50%;
-  background: #155da1;
-  pointer-events: none;
+.pickerPin {
+  background: var(--raui-action, #155642);
+  cursor: grab;
+}
+.picker .map:focus-visible {
+  outline: 3px solid var(--raui-focus, #07537b);
+  outline-offset: 3px;
 }

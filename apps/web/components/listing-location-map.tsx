@@ -1,8 +1,8 @@
 'use client';
 
 import { Button } from '@raui/ui';
-import type { Map as LeafletMap } from 'leaflet';
-import { useEffect, useId, useRef, useState } from 'react';
+import type { LatLng, Map as LeafletMap, Marker } from 'leaflet';
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import { mapZoomTitles } from '../lib/labels';
 import MapIcon from './map-icon';
 import actionStyles from './listing-icon-actions.module.css';
@@ -22,29 +22,43 @@ export function ListingPointPicker({
   region,
   point,
   onConfirm,
+  disabled = false,
 }: {
   region: string;
   point?: Point;
   onConfirm: (point: Point) => void;
+  disabled?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
-  const [selection, setSelection] = useState<Point>();
   const [failed, setFailed] = useState(false);
+  const [canvas, setCanvas] = useState<{ map: LeafletMap; marker: Marker }>();
   const element = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const id = useId();
-  const tileUrl = process.env.NEXT_PUBLIC_MAP_TILE_URL;
+  const instructions = useId();
+  const yandexTileUrl = usePublicYandexTiles();
+  const tileUrl = yandexTileUrl ?? process.env.NEXT_PUBLIC_MAP_TILE_URL;
   const latitude = point?.latitude;
   const longitude = point?.longitude;
 
+  function choose(position: LatLng, marker: Marker) {
+    if (disabled) return;
+    const wrapped = position.wrap();
+    const next = {
+      latitude: Number(wrapped.lat.toFixed(6)),
+      longitude: Number(wrapped.lng.toFixed(6)),
+    };
+    marker.setLatLng([next.latitude, next.longitude]).setOpacity(1);
+    onConfirm(next);
+  }
+  const applyPoint = useEffectEvent(choose);
+  const getInitialPoint = useEffectEvent(() => point);
+
   useEffect(() => {
     const container = element.current;
-    if (!open || !tileUrl || !container) return;
+    if (!container) return;
     let active = true;
     let map: LeafletMap | undefined;
     async function initialize() {
       const { default: L } = await import('leaflet');
-      if (!active || !container || !tileUrl) return;
+      if (!active || !container) return;
       const view = initialViews[region] ?? {
         center: [61, 90] as [number, number],
         zoom: 3,
@@ -57,34 +71,41 @@ export function ListingPointPicker({
       });
       map = instance;
       L.control.zoom(mapZoomTitles).addTo(instance);
-      if (latitude !== undefined && longitude !== undefined) {
-        instance.setView([latitude, longitude], 16);
-      } else {
-        instance.setView(view.center, view.zoom);
-      }
-      function choose() {
-        const position = instance.getCenter().wrap();
-        setSelection({
-          latitude: Number(position.lat.toFixed(6)),
-          longitude: Number(position.lng.toFixed(6)),
+      const current = getInitialPoint();
+      const center: [number, number] = current
+        ? [current.latitude, current.longitude]
+        : view.center;
+      instance.setView(center, current ? 16 : view.zoom);
+      const marker = L.marker(center, {
+        draggable: true,
+        keyboard: false,
+        opacity: current ? 1 : 0.65,
+        title: 'Метка объекта',
+        icon: L.divIcon({
+          className: `${styles.pin} ${styles.pickerPin}`,
+          iconSize: [26, 26],
+          iconAnchor: [13, 13],
+        }),
+      }).addTo(instance);
+      marker.on('dragend', () => applyPoint(marker.getLatLng(), marker));
+      instance.on('click', (event) => applyPoint(event.latlng, marker));
+      if (tileUrl) {
+        const tiles = L.tileLayer(tileUrl, {
+          attribution: yandexTileUrl
+            ? ''
+            : (process.env.NEXT_PUBLIC_MAP_ATTRIBUTION ?? ''),
+          maxZoom: 19,
         });
+        tiles.on('tileerror', () => {
+          if (active) setFailed(true);
+        });
+        tiles.on('tileload', () => {
+          if (active) setFailed(false);
+        });
+        tiles.addTo(instance);
+        if (yandexTileUrl) addYandexMapAttribution(L, instance);
       }
-      instance.on('moveend', choose);
-      instance.on('click', (event) => {
-        instance.panTo(event.latlng, { animate: false });
-        choose();
-      });
-      const tile = L.tileLayer(tileUrl, {
-        attribution: process.env.NEXT_PUBLIC_MAP_ATTRIBUTION ?? '',
-        maxZoom: 19,
-      });
-      tile.on('tileerror', () => {
-        if (active) setFailed(true);
-      });
-      tile.on('tileload', () => {
-        if (active) setFailed(false);
-      });
-      tile.addTo(instance);
+      setCanvas({ map: instance, marker });
     }
     void initialize().catch(() => {
       if (active) setFailed(true);
@@ -93,62 +114,56 @@ export function ListingPointPicker({
       active = false;
       map?.remove();
     };
-  }, [open, region, latitude, longitude, tileUrl]);
+  }, [region, tileUrl, yandexTileUrl]);
 
-  if (!tileUrl) return null;
+  useEffect(() => {
+    if (!canvas) return;
+    const { map, marker } = canvas;
+    if (latitude === undefined || longitude === undefined) {
+      marker.setLatLng(map.getCenter()).setOpacity(0.65);
+      return;
+    }
+    const position: [number, number] = [latitude, longitude];
+    marker.setOpacity(1);
+    if (marker.getLatLng().equals(position)) return;
+    marker.setLatLng(position);
+    map.setView(position, 16, { animate: false });
+  }, [canvas, latitude, longitude]);
+
+  useEffect(() => {
+    if (!canvas) return;
+    if (disabled) canvas.marker.dragging?.disable();
+    else canvas.marker.dragging?.enable();
+  }, [canvas, disabled]);
+
   return (
-    <div>
-      <button
-        type="button"
-        ref={trigger}
-        aria-expanded={open}
-        aria-controls={id}
-        onClick={() => {
-          setSelection(point);
-          setFailed(false);
-          setOpen(!open);
+    <div className={styles.picker}>
+      <p id={instructions}>
+        Нажмите на дом на карте или перетащите метку, чтобы уточнить место.
+        С клавиатуры передвиньте карту стрелками и нажмите Enter.
+      </p>
+      <div
+        ref={element}
+        className={styles.map}
+        role="group"
+        aria-label="Выберите дом на карте"
+        aria-describedby={instructions}
+        onKeyDown={(event) => {
+          if (
+            event.key !== 'Enter' ||
+            event.target !== event.currentTarget ||
+            !canvas
+          )
+            return;
+          event.preventDefault();
+          choose(canvas.map.getCenter(), canvas.marker);
         }}
-      >
-        {open ? 'Закрыть выбор точки' : 'Указать место на карте'}
-      </button>
-      <div hidden={!open} id={id}>
-        {open && (
-          <>
-            <p>
-              Нажмите на нужный дом или передвиньте карту стрелками, чтобы метка
-              оказалась на доме.
-            </p>
-            <div className={styles.picker}>
-              <div
-                ref={element}
-                className={styles.map}
-                role="group"
-                aria-label="Выберите дом на карте"
-              />
-              <span aria-hidden="true" className={styles.crosshair} />
-            </div>
-            {failed && (
-              <p role="status">
-                Не удалось загрузить часть карты. Координаты можно ввести под
-                картой.
-              </p>
-            )}
-            <Button
-              type="button"
-              disabled={!selection}
-              onClick={() => {
-                if (selection) {
-                  onConfirm(selection);
-                  setOpen(false);
-                  trigger.current?.focus();
-                }
-              }}
-            >
-              Сохранить точку
-            </Button>
-          </>
-        )}
-      </div>
+      />
+      {(!tileUrl || failed) && (
+        <p role="status">
+          Подложка карты недоступна. Координаты можно ввести под картой.
+        </p>
+      )}
     </div>
   );
 }

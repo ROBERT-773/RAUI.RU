@@ -252,7 +252,7 @@ export default function PartnerDesk({
 
         </nav>
         {access !== 'rejected' && <div className={s.actions}>
-          {role !== 'buyer' && <Link className={s.post} href={fullAccess && canPost ? '/account/listings#new-listing' : '/account?action=publish'}>
+          {role !== 'buyer' && <Link className={s.post} href={fullAccess && canPost ? '/account/listings/new' : '/account?action=publish'}>
             <Icon name="plus" /> {fullAccess && canPost ? 'Разместить объявление' : 'Подготовиться к размещению'}
           </Link>}
           {fullAccess && <div className={s.shortcuts}>

@@ -37,12 +37,14 @@ export default function SellerContact({
   callsAllowed,
   messagesAllowed,
   countReveal = true,
+  inline = false,
 }: {
   id: string;
   listing?: ContactListing | undefined;
   callsAllowed: boolean;
   messagesAllowed: boolean;
   countReveal?: boolean;
+  inline?: boolean;
 }) {
   const [contact, setContact] = useState<{
     phones: string[];
@@ -183,7 +185,7 @@ export default function SellerContact({
   }
 
   return (
-    <div className={styles.stack}>
+    <div className={inline ? `${styles.stack} ${styles.inline}` : styles.stack}>
       {callsAllowed && !contact && (
         <button
           className={styles.action}

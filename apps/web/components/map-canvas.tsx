@@ -17,7 +17,6 @@ import { type ResultMapView, constrainViewport, priceMarkerWidth } from '../lib/
 import { usePublicYandexTiles } from './public-yandex-tiles';
 import { addYandexMapAttribution } from './yandex-map-attribution';
 
-const priceMarkerHeight = 76;
 const compactPrice = new Intl.NumberFormat('ru-RU', {
   style: 'currency',
   currency: 'RUB',
@@ -313,9 +312,17 @@ export default function MapCanvas({
         styles.priceLabel,
         shortenPrice && styles.priceLabelCompact,
       ].filter(Boolean).join(' ');
-      amount.textContent = shortenPrice
-        ? compactPrice.format(marker.minPrice)
-        : fullPrice;
+      if (shortenPrice) {
+        const parts = compactPrice.formatToParts(marker.minPrice);
+        const unit = parts.findIndex(({ type }) => type === 'compact');
+        const value = document.createElement('span');
+        value.textContent = parts.slice(0, unit).map(({ value }) => value).join('').trim();
+        const suffix = document.createElement('span');
+        suffix.textContent = parts.slice(unit).map(({ value }) => value).join('');
+        amount.append(value, suffix);
+      } else {
+        amount.textContent = fullPrice;
+      }
       if (cluster) {
         const count = document.createElement('span');
         count.className = styles.priceCount ?? '';
@@ -325,8 +332,8 @@ export default function MapCanvas({
       const icon = L.divIcon({
         className: 'price-marker ' + styles.priceMarker,
         html: amount,
-        iconSize: [priceMarkerWidth, priceMarkerHeight],
-        iconAnchor: [priceMarkerWidth / 2, priceMarkerHeight / 2],
+        iconSize: [priceMarkerWidth, priceMarkerWidth],
+        iconAnchor: [priceMarkerWidth / 2, priceMarkerWidth / 2],
       });
       const item = L.marker([marker.latitude, marker.longitude], {
         icon,

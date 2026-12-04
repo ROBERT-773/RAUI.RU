@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -7,7 +8,7 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
-import ListingLocationMap from './listing-location-map';
+import ListingLocationMap, { ListingPointPicker } from './listing-location-map';
 import { PublicYandexTiles } from './public-yandex-tiles';
 
 afterEach(() => {
@@ -21,6 +22,35 @@ const buttonName = 'Показать на карте';
 const externalMap = 'Открыть в Яндекс Картах';
 const unavailable =
   'Фон карты недоступен. Местоположение указано координатами.';
+
+test('opens the address map before a point is set and applies clicks and marker drags', async () => {
+  vi.stubEnv('NEXT_PUBLIC_MAP_TILE_URL', '');
+  const { default: L } = await import('leaflet');
+  const mapPositioned = vi.spyOn(L.Map.prototype, 'setView');
+  const markerAdded = vi.spyOn(L.Marker.prototype, 'onAdd');
+  const onConfirm = vi.fn();
+  render(<ListingPointPicker region="moscow" onConfirm={onConfirm} />);
+
+  const canvas = screen.getByRole('group', { name: 'Выберите дом на карте' });
+  await waitFor(() => expect(canvas.classList.contains('leaflet-container')).toBe(true));
+  const map = mapPositioned.mock.instances[0];
+  if (!(map instanceof L.Map)) throw new Error('Missing address map');
+  expect(onConfirm).not.toHaveBeenCalled();
+  const marker = markerAdded.mock.instances[0];
+  if (!(marker instanceof L.Marker)) throw new Error('Missing address pin');
+  expect(marker.dragging?.enabled()).toBe(true);
+
+  act(() => map.fire('click', { latlng: L.latLng(55.76, 37.62) }));
+  expect(onConfirm).toHaveBeenLastCalledWith({
+    latitude: 55.76,
+    longitude: 37.62,
+  });
+  act(() => marker.setLatLng([55.76123456, 37.62123456]).fire('dragend'));
+  expect(onConfirm).toHaveBeenLastCalledWith({
+    latitude: 55.761235,
+    longitude: 37.621235,
+  });
+});
 
 test('opens the exact listing position on demand without a tile provider', async () => {
   vi.stubEnv('NEXT_PUBLIC_MAP_TILE_URL', '');

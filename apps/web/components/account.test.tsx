@@ -1377,13 +1377,13 @@ test('the listing link follows the selected agency in the cabinet', async () => 
     name: 'Перейти к подаче объявления',
   });
   expect(link.getAttribute('href')).toBe(
-    '/account/listings?agency=agency-1#new-listing',
+    '/account/listings/new?agency=agency-1',
   );
   fireEvent.change(screen.getByRole('combobox', { name: 'Агентство' }), {
     target: { value: 'agency-2' },
   });
   expect(link.getAttribute('href')).toBe(
-    '/account/listings?agency=agency-2#new-listing',
+    '/account/listings/new?agency=agency-2',
   );
   expect(screen.queryByText('XML-выгрузки организации')).toBeNull();
 });

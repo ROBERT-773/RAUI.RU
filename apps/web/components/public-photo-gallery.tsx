@@ -272,7 +272,6 @@ export default function PublicPhotoGallery({
           }}
         >
           <div className={styles.toolbar}>
-            {navigation}
             {waiting && <span role="status">Загружаем фото…</span>}
             <button
               type="button"
@@ -286,42 +285,45 @@ export default function PublicPhotoGallery({
               Закрыть
             </button>
           </div>
-          <div
-            ref={viewport}
-            className={styles.viewport}
-            onTouchStart={startSwipe}
-            onTouchEnd={endSwipe}
-            onTouchCancel={() => {
-              touch.current = null;
-            }}
-          >
-            {failed ? (
-              <div className={styles.failure}>
-                <p>Не удалось загрузить фото</p>
-                <button
-                  type="button"
-                  aria-label="Повторить загрузку фотографии"
-                  onClick={retry}
-                >
-                  Повторить загрузку
-                </button>
-              </div>
-            ) : (
-              <Image
-                key={src}
-                className={zoomed ? styles.zoomed : styles.fullPhoto}
-                src={photo.src}
-                width={photo.width}
-                height={photo.height}
-                sizes="100vw"
-                unoptimized
-                onLoad={() => setLoadedSrc(src)}
-                onError={fail}
-                alt={
-                  'Фото недвижимости ' + (index + 1) + ' из ' + photos.length
-                }
-              />
-            )}
+          <div className={styles.viewerStage}>
+            <div
+              ref={viewport}
+              className={styles.viewport}
+              onTouchStart={startSwipe}
+              onTouchEnd={endSwipe}
+              onTouchCancel={() => {
+                touch.current = null;
+              }}
+            >
+              {failed ? (
+                <div className={styles.failure}>
+                  <p>Не удалось загрузить фото</p>
+                  <button
+                    type="button"
+                    aria-label="Повторить загрузку фотографии"
+                    onClick={retry}
+                  >
+                    Повторить загрузку
+                  </button>
+                </div>
+              ) : (
+                <Image
+                  key={src}
+                  className={zoomed ? styles.zoomed : styles.fullPhoto}
+                  src={photo.src}
+                  width={photo.width}
+                  height={photo.height}
+                  sizes="100vw"
+                  unoptimized
+                  onLoad={() => setLoadedSrc(src)}
+                  onError={fail}
+                  alt={
+                    'Фото недвижимости ' + (index + 1) + ' из ' + photos.length
+                  }
+                />
+              )}
+            </div>
+            {navigation}
           </div>
         </dialog>
       )}

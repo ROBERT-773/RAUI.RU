@@ -1,4 +1,5 @@
 import CabinetListingsTable from './cabinet-listings-table';
+import Link from 'next/link';
 import styles from './cabinet-listings-table.module.css';
 import { useContext, useState, type Ref } from 'react';
 import CabinetListingFilters from './cabinet-listing-filters';
@@ -43,6 +44,7 @@ type Props = {
   onSearch?: (filters: string, reloadDrafts?: () => Promise<void>) => void;
   retryDisabled: boolean;
   openDisabled: boolean;
+  draftHref?: (id: string) => string;
   loadMoreDisabled: boolean;
   onRetry: (reloadDrafts?: () => Promise<void>) => void;
   onOpen: (id: string, edit?: boolean) => void;
@@ -70,6 +72,7 @@ export default function SavedListingsList({
   onSearch,
   retryDisabled,
   openDisabled,
+  draftHref,
   loadMoreDisabled,
   onRetry,
   onOpen,
@@ -90,6 +93,7 @@ export default function SavedListingsList({
       const name = draftName(form, drafts.categories, index);
       const address = form.address.trim() || form.locality.trim();
       const stepLabel = drafts.steps[form.step] ?? drafts.steps[0];
+      const continueDisabled = openDisabled || drafts.disabled;
       return {
         id: 'form-' + id,
         dealType: form.deal,
@@ -120,16 +124,25 @@ export default function SavedListingsList({
         ),
         actions: !readOnly && (
           <>
-            <button
+            {draftHref && !continueDisabled ? (
+              <Link
+                href={draftHref(id)}
+                className={styles.continueDraft}
+                aria-label={`Продолжить: ${name}`}
+                aria-describedby={'form-step-' + id}
+              >
+                Продолжить
+              </Link>
+            ) : <button
               type="button"
               className={styles.continueDraft}
-              disabled={openDisabled || drafts.disabled}
+              disabled={continueDisabled}
               aria-label={`Продолжить: ${name}`}
               aria-describedby={'form-step-' + id}
               onClick={() => drafts.onResume(record)}
             >
               Продолжить
-            </button>
+            </button>}
             <RowAction
               icon="remove"
               title="Удалить черновик"

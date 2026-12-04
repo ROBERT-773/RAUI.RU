@@ -296,6 +296,20 @@ test('selecting a metro station preserves region and price when switching to the
   });
 });
 
+test('exposes the metro diagram in map mode while filters are closed', () => {
+  captureSearch();
+  render(
+    <SearchProduct
+      initialMode="map"
+      initialDefinition={{ regionCode: 'moscow', dealType: 'long_rent' }}
+    />,
+  );
+  expect(screen.getByText('Фильтры').closest('details')?.open).toBe(false);
+  const metro = screen.getByRole('button', { name: 'По метро' });
+  expect(metro.closest('details')).toBeNull();
+  expect(metro.getAttribute('aria-haspopup')).toBe('dialog');
+});
+
 test('short rental guest count uses a minimum capacity and clears on other deals', async () => {
   captureSearch();
   render(<SearchProduct initialDefinition={{ dealType: 'short_rent' }} />);

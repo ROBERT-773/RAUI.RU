@@ -358,8 +358,14 @@ h2 {
   display: none;
 }
 .home-preview .cards {
-  grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
-  gap: 0.7rem;
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(min(100%, max(165px, calc((100% - 1.5rem) / 3))), 1fr)
+  );
+  gap: 0.75rem;
+}
+.home-preview .cards > .card:only-child {
+  width: min(100%, 25rem);
 }
 .home-preview .card-body {
   padding: 0.7rem;
@@ -386,6 +392,7 @@ h2 {
   width: 100%;
   height: auto;
   aspect-ratio: 16 / 9;
+  max-height: 12.5rem;
   object-fit: cover;
 }
 @media (max-width: 420px) {

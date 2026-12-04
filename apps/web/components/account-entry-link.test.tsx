@@ -27,7 +27,7 @@ test('opens immediately on the current URL, and one Back dismisses a double-clic
   window.history.replaceState(null, '', '/search?city=77#map');
   const length = history.length;
   render(
-    <AccountEntryLink href="/account/listings#new-listing" intent="publish">
+    <AccountEntryLink href="/account/listings/new" intent="publish">
       Разместить объявление
     </AccountEntryLink>,
   );

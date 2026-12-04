@@ -68,8 +68,13 @@ export default function HomeRecentListings({ initialRegion, initialListings }: {
           <h4>{title}</h4>
           <div className="cards">{offers.map(item => <Card compactHome key={item.id} listing={item} summary={item.summary} contact={item.contact} metrics={item.metrics} actions={
             Number.isFinite(item.latitude) && Number.isFinite(item.longitude) &&
-              <Link className={styles.mapAction} href={'/listings/' + item.id + '?showMap=1#object-map'}>
-                <MapIcon name="pin" />Показать на карте
+              <Link
+                className={styles.compactMapAction}
+                href={'/listings/' + item.id + '?showMap=1#object-map'}
+                aria-label="Показать на карте"
+                data-tip="Показать на карте"
+              >
+                <MapIcon name="pin" />
               </Link>
           } />)}</div>
         </section>;

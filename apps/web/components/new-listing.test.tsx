@@ -25,7 +25,7 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 async function advanceStep(
-  button = screen.getByRole('button', { name: /^Далее/ }),
+  button = screen.getByRole('button', { name: /^(Указать адрес|Далее)/ }),
 ) {
   await act(async () => {
     fireEvent.click(button);
@@ -246,15 +246,35 @@ test('requires a deal and the apartment market type before showing the address a
   expect(screen.queryByRole('radio', { name: 'Квартира' })).toBeNull();
   await chooseApartment();
   expect(screen.queryByRole('radio', { name: 'Дом' })).toBeNull();
-  expect(screen.queryByRole('button', { name: /^Далее/ })).toBeNull();
+  expect(
+    screen.queryByRole('button', { name: /^(Указать адрес|Далее)/ }),
+  ).toBeNull();
   expect(screen.getByRole('radio', { name: 'Новостройка' })).toBeTruthy();
   fireEvent.click(screen.getByRole('radio', { name: 'Вторичное жильё' }));
   const next = screen.getByRole<HTMLButtonElement>('button', {
-    name: 'Далее: адрес',
+    name: 'Указать адрес',
   });
   await waitFor(() => expect(next.disabled).toBe(false));
+  expect(screen.queryByRole('textbox', { name: 'Адрес' })).toBeNull();
+  const draft = screen.getByRole('button', { name: 'Сохранить в черновики' });
+  expect(
+    next.compareDocumentPosition(draft) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
   await advanceStep(next);
-  expect(screen.getByRole('textbox', { name: 'Адрес' })).toBeTruthy();
+  const address = screen.getByRole<HTMLInputElement>('textbox', {
+    name: 'Адрес',
+  });
+  expect(address.value).toBe('');
+  expect(address.disabled).toBe(false);
+  const map = screen.getByRole('group', { name: 'Выберите дом на карте' });
+  expect(
+    address.compareDocumentPosition(map) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  fireEvent.change(address, { target: { value: 'Тверская, 1' } });
+  expect(address.value).toBe('Тверская, 1');
+  expect(screen.getByRole('group', { name: 'Выберите дом на карте' })).toBe(
+    map,
+  );
   expect([...drafts.values()]).toMatchObject([
     { form: { deal: 'sale', category: 'secondary', step: 1 } },
   ]);
@@ -480,7 +500,7 @@ test('opening a conflicting server version preserves a separate local copy witho
   await chooseApartment();
   await waitFor(() =>
     expect(
-      screen.getByRole<HTMLButtonElement>('button', { name: 'Далее: адрес' })
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Указать адрес' })
         .disabled,
     ).toBe(false),
   );
@@ -530,7 +550,7 @@ test('switching from personal to agency placement keeps both browser drafts', as
   await chooseApartment();
   await waitFor(() =>
     expect(
-      screen.getByRole<HTMLButtonElement>('button', { name: 'Далее: адрес' })
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Указать адрес' })
         .disabled,
     ).toBe(false),
   );
@@ -737,7 +757,7 @@ test('an incomplete address and its step return from the account after a remount
   const view = render(<NewListing onCreated={saved} />);
   await chooseApartment();
   const next = screen.getByRole<HTMLButtonElement>('button', {
-    name: /^Далее/,
+    name: /^(Указать адрес|Далее)/,
   });
   await waitFor(() => expect(next.disabled).toBe(false));
   await advanceStep(next);
@@ -783,7 +803,9 @@ test('an incomplete address and its step return from the account after a remount
   expect(screen.getByLabelText<HTMLInputElement>('Адрес').value).toBe(
     'Москва, Тверская',
   );
-  expect(screen.getByRole('button', { name: /^Далее/ })).toBeTruthy();
+  expect(
+    screen.getByRole('button', { name: /^(Указать адрес|Далее)/ }),
+  ).toBeTruthy();
 });
 
 test('protects unsaved address edits on reload and releases the warning after saving', async () => {
@@ -794,7 +816,7 @@ test('protects unsaved address edits on reload and releases the warning after sa
   expect(canLeave()).toBe(true);
   await chooseApartment();
   const next = screen.getByRole<HTMLButtonElement>('button', {
-    name: /^Далее/,
+    name: /^(Указать адрес|Далее)/,
   });
   await waitFor(() => expect(next.disabled).toBe(false));
   await advanceStep(next);
@@ -1165,11 +1187,13 @@ test.each([
       await screen.findByRole('button', { name: /Продолжить.*Квартира рядом/ }),
     );
     const advance = () =>
-      screen.getByRole<HTMLButtonElement>('button', { name: /^Далее/ });
+      screen.getByRole<HTMLButtonElement>('button', {
+        name: /^(Указать адрес|Далее)/,
+      });
     expect(
       (
         await screen.findByRole<HTMLButtonElement>('button', {
-          name: step === 3 ? 'Перейти к фотографиям' : /^Далее/,
+          name: step === 3 ? 'Перейти к фотографиям' : /^(Указать адрес|Далее)/,
         })
       ).disabled,
     ).toBe(true);
@@ -1273,8 +1297,11 @@ test('an agency without an organization can open its setup section', async () =>
   expect(link.getAttribute('href')).toBe('/account#agencies');
   await chooseApartment();
   expect(
-    (screen.getByRole('button', { name: /^Далее/ }) as HTMLButtonElement)
-      .disabled,
+    (
+      screen.getByRole('button', {
+        name: /^(Указать адрес|Далее)/,
+      }) as HTMLButtonElement
+    ).disabled,
   ).toBe(true);
 });
 test('a revoked agency selection refreshes choices and keeps entered fields', async () => {
@@ -1304,7 +1331,9 @@ test('a revoked agency selection refreshes choices and keeps entered fields', as
     ).toHaveLength(2),
   );
   expect(
-    screen.getByRole<HTMLButtonElement>('button', { name: /^Далее/ }).disabled,
+    screen.getByRole<HTMLButtonElement>('button', {
+      name: /^(Указать адрес|Далее)/,
+    }).disabled,
   ).toBe(true);
   const personal = await screen.findByRole<HTMLOptionElement>('option', {
     name: 'От своего имени',
@@ -1349,8 +1378,11 @@ test('an agency account with multiple organizations submits the explicitly selec
   await chooseApartment();
   await screen.findByLabelText('Площадь *');
   expect(
-    (screen.getByRole('button', { name: /^Далее/ }) as HTMLButtonElement)
-      .disabled,
+    (
+      screen.getByRole('button', {
+        name: /^(Указать адрес|Далее)/,
+      }) as HTMLButtonElement
+    ).disabled,
   ).toBe(true);
   await fill('sale', 'agency-3');
   expect(screen.getByText('Агентство: Квартал', { exact: true })).toBeTruthy();
@@ -1399,7 +1431,7 @@ test('an old agency link requires a personal choice before a developer continues
   await chooseApartment();
   await screen.findByLabelText('Площадь *');
   const next = screen.getByRole<HTMLButtonElement>('button', {
-    name: /^Далее/,
+    name: /^(Указать адрес|Далее)/,
   });
   expect(next.disabled).toBe(true);
   fireEvent.click(
@@ -2165,6 +2197,7 @@ test('owner finds an unfinished form in the same paginated table and resumes the
   vi.mocked(api).mockImplementation(async (path, ...args) => {
     if (path === 'v1/auth/me')
       return {
+        id: 'seller-with-paginated-drafts',
         role: 'owner',
         email_verified_at: 'now',
         phone_verified_at: 'now',
@@ -2176,18 +2209,18 @@ test('owner finds an unfinished form in the same paginated table and resumes the
       return records.has(draftId) ? [] : [finished];
     return fallback(path, ...args);
   });
-  render(<OwnerListings />);
+  const inventory = render(<OwnerListings />);
   const table = () =>
     within(
       screen.getByRole('table', { name: /^(Список объявлений|Черновики)$/ }),
     );
   const resume = () =>
-    table().getByRole('button', { name: 'Продолжить: Уютная студия' });
+    table().getByRole('link', { name: 'Продолжить: Уютная студия' });
   await screen.findByRole('table', { name: 'Список объявлений' });
   await waitFor(() => expect(resume()).toBeTruthy());
   expect(table().getAllByRole('row')).toHaveLength(21);
   expect(
-    screen.getAllByRole('button', { name: 'Продолжить: Уютная студия' }),
+    screen.getAllByRole('link', { name: 'Продолжить: Уютная студия' }),
   ).toHaveLength(1);
   fireEvent.click(
     screen.getByRole('button', { name: 'Показать ещё объявления' }),
@@ -2227,13 +2260,7 @@ test('owner finds an unfinished form in the same paginated table and resumes the
   expect(earlyRow?.textContent).toContain('Продолжить с шага «Расположение»');
   expect(earlyRow?.querySelector('time')?.dateTime).toBe(savedAt);
   await filter(draftId.toUpperCase(), 'rent', 'draft');
-  fireEvent.click(resume());
-  expect(
-    await screen.findByRole('group', { name: 'Расположение' }),
-  ).toBeTruthy();
-  expect(
-    screen.getByLabelText<HTMLInputElement>('Адрес', { exact: true }).value,
-  ).toBe(form.address);
+  expect(resume().getAttribute('href')).toBe(`/account/listings/new?draft=${draftId}`);
   await filter(draftId, 'rent', 'published');
   expect(screen.queryByRole('table', { name: 'Список объявлений' })).toBeNull();
   expect(screen.getByText('По этим фильтрам объявлений нет.')).toBeTruthy();
@@ -2242,8 +2269,15 @@ test('owner finds an unfinished form in the same paginated table and resumes the
   expect(table().getAllByRole('row')).toHaveLength(2);
   expect(table().getByRole('button', { name: form.title })).toBeTruthy();
   expect(
-    screen.getByRole('button', { name: 'Продолжить: Уютная студия' }),
-  ).toBeTruthy();
+    screen.queryByRole('link', { name: 'Продолжить: Уютная студия' }),
+  ).toBeNull();
+  inventory.unmount();
+
+  records.set(draftId, { id: draftId, version: 2, updated_at: savedAt, form });
+  render(<OwnerListings creationOnly initialDraftId={draftId} />);
+  await screen.findByRole('group', { name: 'Расположение' });
+  expect(screen.getByLabelText<HTMLInputElement>('Адрес', { exact: true }).value).toBe(form.address);
+  expect(screen.queryByRole('table')).toBeNull();
 });
 
 test('saved forms paginate, require confirmation to remove, and survive a failed or stale deletion', async () => {

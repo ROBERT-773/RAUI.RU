@@ -153,7 +153,7 @@
   place-items: center;
   box-sizing: border-box;
   aspect-ratio: 1;
-  height: 100%;
+  height: calc(100% - 4px);
   border: 2px solid var(--price-outline);
   border-radius: 50%;
   background: var(--price-face);
@@ -167,7 +167,12 @@
 }
 
 .priceLabelCompact {
-  font-size: 0.75rem;
+  align-content: center;
+  line-height: 1.1;
+}
+
+.priceLabelCompact > span:nth-child(2) {
+  font-size: 0.6875rem;
 }
 
 .priceCount {

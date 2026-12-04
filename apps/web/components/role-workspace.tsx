@@ -78,7 +78,7 @@ export default function RoleWorkspace({ role, user, page, tab, profile, collecti
     {((home && role !== 'owner') || (page === 'analytics' && (role === 'owner' || role === 'developer'))) &&
       seller && !rejected && <ListingSummary key={user.id} />}
     {home && continueListing && approved && seller && <p>{canPublish
-      ? <Link href="/account/listings#new-listing">Продолжить подачу объявления</Link>
+      ? <Link href="/account/listings/new">Продолжить подачу объявления</Link>
       : <button type="button" onClick={onContacts}>Подтвердить контакты для подачи</button>}</p>}
     {page === 'organizations' && seller && (approved
       ? <AgencyPublicProfiles key={user.id} userId={user.id} kind={role === 'developer' ? 'developer' : 'agency'}

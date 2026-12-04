@@ -179,8 +179,17 @@
     max(0.5rem, env(safe-area-inset-left));
 }
 
-.toolbar .controls {
-  margin-right: auto;
+.viewerStage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.viewerStage .controls {
+  position: absolute;
+  inset-inline-end: max(0.75rem, env(safe-area-inset-right));
+  inset-block-end: max(0.75rem, env(safe-area-inset-bottom));
 }
 
 .toolbar > button {
@@ -196,6 +205,7 @@
 
 .viewport {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;

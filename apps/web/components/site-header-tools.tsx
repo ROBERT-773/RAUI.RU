@@ -225,7 +225,7 @@ export function SiteHeaderTools({
         <Entry
           href={
             signedIn
-              ? '/account/listings#new-listing'
+              ? '/account/listings/new'
               : '/account?action=publish'
           }
           intent="publish"

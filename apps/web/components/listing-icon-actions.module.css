@@ -56,3 +56,11 @@
 .mapAction:is(:hover, :focus-visible) { background: #e6f4eb; }
 .mapAction:focus-visible { outline: 3px solid #196a48; outline-offset: -2px; }
 .mapAction:active { background: #cbe8d6; }
+
+.compactMapAction {
+  composes: action;
+}
+.compactMapAction svg {
+  width: 20px;
+  height: 20px;
+}

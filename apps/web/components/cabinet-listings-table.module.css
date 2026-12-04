@@ -304,7 +304,7 @@
   background: #e5f0fa;
   border-color: #174e84;
 }
-.rowActions button.continueDraft {
+.rowActions :is(button, a).continueDraft {
   min-height: 2.75rem;
   padding-inline: 0.75rem;
   border-color: var(--raui-action, #155642);

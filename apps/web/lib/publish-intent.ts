@@ -1,5 +1,14 @@
 const publishIntentKey = 'raui-publish-intent';
 
+export const listingCreationPath = '/account/listings/new';
+
+export function listingCreationHref({ agency, draft }: { agency?: string; draft?: string } = {}) {
+  const query = new URLSearchParams();
+  if (agency) query.set('agency', agency);
+  if (draft) query.set('draft', draft);
+  return query.size ? `${listingCreationPath}?${query}` : listingCreationPath;
+}
+
 // Store only the requesting account. The editor destination is fixed in code.
 export function rememberPublishIntent(userId: string) {
   if (!userId) return;

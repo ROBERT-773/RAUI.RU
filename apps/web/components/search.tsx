@@ -869,11 +869,6 @@ function SearchView({
             <details className="search-filter-section">
               <summary>Расположение</summary>
               <div className="section-fields">
-        <HomeMetroSearch
-          regionCode={definition.regionCode}
-          definition={definition}
-          onApply={update}
-        />
         {!rural && <DistrictSearch definition={definition} onApply={update} />}
 
                 <label>
@@ -1003,6 +998,11 @@ function SearchView({
         >
           Карта
         </Button>
+        <HomeMetroSearch
+          regionCode={definition.regionCode}
+          definition={definition}
+          onApply={update}
+        />
         <div className={resultStyles.accountActions} role="group" aria-label="Личные разделы">
           <AccountEntryLink href="/account?tab=favorite">Избранное</AccountEntryLink>
           <AccountEntryLink href="/account">Аккаунт</AccountEntryLink>
@@ -1019,6 +1019,11 @@ function SearchView({
                 <MapIcon name={sidebarHidden ? 'expand' : 'collapse'} />
               </button>
               <button type="button" onClick={() => update(definition, 'list')}><MapIcon name="list" />Список</button>
+              <HomeMetroSearch
+                regionCode={definition.regionCode}
+                definition={definition}
+                onApply={update}
+              />
             </div>}
               highlighted={sidebarHidden || hoveredId === focusedListing?.id ? undefined : visiblePage?.items.find(item => item.id === hoveredId)}
               focusedListing={focusedListing}

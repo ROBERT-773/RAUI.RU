@@ -316,7 +316,7 @@ export default function AgencyPublicProfiles({
             selected.kind === 'agency' &&
             canList && (
               <Link
-                href={`/account/listings?agency=${encodeURIComponent(selected.id)}#new-listing`}
+                href={`/account/listings/new?agency=${encodeURIComponent(selected.id)}`}
               >
                 Перейти к подаче объявления
               </Link>

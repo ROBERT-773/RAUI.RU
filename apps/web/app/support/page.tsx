@@ -33,7 +33,7 @@ const commonQuestions: Question[] = [
     keywords: 'подача публикация разместить продажа аренда добавить объект',
     action: {
       label: 'Разместить объявление',
-      href: '/account/listings#new-listing',
+      href: '/account/listings/new',
     },
   },
   {
@@ -43,7 +43,7 @@ const commonQuestions: Question[] = [
     keywords: 'подача местоположение карта координаты адрес дома',
     action: {
       label: 'Открыть форму подачи',
-      href: '/account/listings#new-listing',
+      href: '/account/listings/new',
     },
   },
   {

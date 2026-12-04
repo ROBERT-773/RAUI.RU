@@ -1565,7 +1565,7 @@ export default function Account({
         {continueListing && !(page === 'home' && onboarding) && (
           <section>
             {canContinueListing ? (
-              <Link href="/account/listings#new-listing">
+              <Link href="/account/listings/new">
                 Продолжить подачу объявления
               </Link>
             ) : (
@@ -1711,7 +1711,7 @@ export default function Account({
       {continueListing &&
         canList &&
         (canContinueListing ? (
-          <Link href="/account/listings#new-listing">
+          <Link href="/account/listings/new">
             Продолжить подачу объявления
           </Link>
         ) : (

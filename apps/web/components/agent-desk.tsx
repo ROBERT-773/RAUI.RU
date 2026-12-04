@@ -68,7 +68,7 @@ export default function AgentDesk({ user, page, tab, verified, listingReady, con
       : 'Регистрация отклонена. Подробности доступны в профиле.'}</p>}
     {canReadOwn && (current === 'home' || current === 'analytics') && <AgentPersonalStats detailed={current === 'analytics'} />}
     {approved && current === 'home' && (!listingReady || continueListing) && <section aria-label="Контакты для публикации">
-      {listingReady ? <Link href="/account/listings#new-listing">Продолжить подачу объявления</Link> : <>
+      {listingReady ? <Link href="/account/listings/new">Продолжить подачу объявления</Link> : <>
         <h2>Контакты для публикации</h2>
         {contactTarget === 'additional-contact-phone' && <p>Сохраните номер для связи по объявлениям. СМС для этого не требуется.</p>}
         <Link href={'/account?section=contacts#' + contactTarget}>{contactLabel}</Link>
