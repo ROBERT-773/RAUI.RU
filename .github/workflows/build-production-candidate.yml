@@ -1,0 +1,78 @@
+name: Build RAUI production candidate
+on:
+  push:
+    branches: [build/production-editor-754bec5c2e4b]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SITE_URL: https://raui.ru
+      SOURCE_REVISION: 754bec5c2e4b2fddf191d58a069184fb0973df15
+      IMAGE_TAG: raui-runtime:portal-work-754bec5c2e4b
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 754bec5c2e4b2fddf191d58a069184fb0973df15
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Build exact source for the live origin
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_REVISION"
+          node scripts/runtime-image-build.mjs --site-url "$SITE_URL" --environment production --tag "$IMAGE_TAG"
+      - name: Verify and restore the image archive
+        run: |
+          set -euo pipefail
+          mkdir -p .cache/production-image
+          image="$(docker image inspect --format '{{.Id}}' "$IMAGE_TAG")"
+          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = "$SOURCE_REVISION"
+          test "$(docker image inspect --format '{{index .Config.Labels "raui.source-state"}}' "$image")" = committed
+          test "$(docker image inspect --format '{{index .Config.Labels "raui.deployment-env"}}' "$image")" = production
+          test "$(docker image inspect --format '{{index .Config.Labels "raui.site-url"}}' "$image")" = "$SITE_URL"
+          docker run --rm --network=none --entrypoint node "$image" scripts/runtime-image-check.mjs
+          docker save "$IMAGE_TAG" | gzip -1 > .cache/production-image/runtime-image.tar.gz
+          docker image rm "$IMAGE_TAG"
+          gzip -dc .cache/production-image/runtime-image.tar.gz | docker load
+          test "$(docker image inspect --format '{{.Id}}' "$IMAGE_TAG")" = "$image"
+          docker run --rm --network=none --entrypoint node "$image" scripts/runtime-image-check.mjs
+          cd .cache/production-image
+          printf 'revision=%s\nimage=%s\nsite=%s\nenvironment=production\n' "$SOURCE_REVISION" "$image" "$SITE_URL" > receipt.txt
+          sha256sum runtime-image.tar.gz receipt.txt > sha256sums.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raui-production-754bec5c2e4b2fddf191d58a069184fb0973df15
+          path: .cache/production-image/
+          include-hidden-files: true
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+  publication:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 754bec5c2e4b2fddf191d58a069184fb0973df15
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: cp .env.example .env && pnpm infra:up
+      - run: pnpm --filter @raui/web exec playwright install --with-deps chromium firefox webkit
+      - name: Check publication and editing in five browser profiles
+        run: pnpm test:e2e --publication-only
+      - name: Safe failure summary
+        if: failure()
+        run: cat .cache/phase4d-e2e-summary.json 2>/dev/null || true
