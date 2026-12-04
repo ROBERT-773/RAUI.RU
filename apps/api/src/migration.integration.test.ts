@@ -14,7 +14,7 @@ import { Pool } from 'pg';
 import { migrate } from './modules/database/migrate';
 const baseline = 'ff0094589a2835304ff994053e69daca276bb3ed';
 const quote = (value: string) => '"' + value.replaceAll('"', '""') + '"';
-test('Populated upgrade from the pinned historical commit through 061 preserves facts, ledger, PostGIS and sequence identity', async () => {
+test('Populated upgrade from the pinned historical commit through current migrations preserves facts, ledger, PostGIS and sequence identity', async () => {
   assert.ok(process.env.TEST_DATABASE_URL?.includes('/raui_test_'));
   const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
   try {
@@ -108,8 +108,8 @@ test('Populated upgrade from the pinned historical commit through 061 preserves 
     );
     const thread = randomUUID();
     await pool.query(
-      'INSERT INTO inquiry_threads(id,listing_id,buyer_id,seller_id) VALUES($1,$2,$3,$3)',
-      [thread, listing, user],
+      'INSERT INTO inquiry_threads(id,listing_id,buyer_id,seller_id) VALUES($1,$2,$3,$4)',
+      [thread, listing, applicant, user],
     );
     const oldMessages = (
       await pool.query(
@@ -117,10 +117,57 @@ test('Populated upgrade from the pinned historical commit through 061 preserves 
         [user, thread],
       )
     ).rows;
+    const emptyAdditiveTables = [
+      'account_placement_packages',
+      'account_wallet_entries',
+      'admin_visitor_first_seen',
+      'early_participant_keys',
+      'early_participants',
+      'email_sign_in_challenges',
+      'email_sign_in_failures',
+      'launch_interest',
+      'legacy_registration_accounts',
+      'listing_contact_phones',
+      'listing_daily_candidates',
+      'listing_daily_items',
+      'listing_daily_runs',
+      'listing_form_drafts',
+      'listing_notes',
+      'listing_subscriptions',
+      'organization_invitations',
+      'organization_offices',
+      'phone_otp_challenges',
+      'phone_otp_send_events',
+      'phone_sign_in_challenges',
+      'portal_feedback',
+      'professional_certificates',
+      'professional_feed_link_drafts',
+      'professional_photo_cleanup',
+      'professional_reviews',
+      'public_professional_profiles',
+      'public_professional_regions',
+      'registration_document_acceptances',
+      'seller_contact_phone_challenges',
+      'staff_permission_grants',
+      'staff_totp_factors',
+      'support_tickets',
+    ];
     const snapshot = async () => {
       const tables = (
-        await pool.query(
-          "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename NOT IN ('attribute_definitions','schema_migrations','staff_permission_grants','registration_approval_requests','phone_otp_challenges','phone_otp_send_events','phone_sign_in_challenges','email_sign_in_challenges','email_sign_in_failures','listing_subscriptions','listing_daily_candidates','listing_daily_runs','listing_daily_items','subscription_visibility_generations','public_professional_profiles','public_professional_regions','staff_totp_factors','professional_photo_cleanup','listing_form_drafts','seller_contact_phones','seller_contact_phone_challenges','listing_contact_phones','portal_feedback','launch_interest','support_tickets','early_participants','early_participant_keys','organization_invitations','professional_reviews','organization_offices','professional_feed_link_drafts','registration_document_acceptances','legacy_registration_accounts','professional_certificates') ORDER BY tablename",
+        await pool.query<{ tablename: string }>(
+          "SELECT tablename FROM pg_tables WHERE schemaname='public' AND NOT (tablename = ANY($1::text[])) ORDER BY tablename",
+          [
+            [
+              ...emptyAdditiveTables,
+              'attribute_definitions',
+              'realtor_client_objects',
+              'realtor_client_profiles',
+              'registration_approval_requests',
+              'schema_migrations',
+              'seller_contact_phones',
+              'subscription_visibility_generations',
+            ],
+          ],
         )
       ).rows;
       const legacyRows: Record<string, string> = {
@@ -132,6 +179,7 @@ test('Populated upgrade from the pinned historical commit through 061 preserves 
           "to_jsonb(t)-'public_id'-'registration_approval_state'-'phone_sign_in_enrolled_at'-'contact_mode'",
         notifications:
           "to_jsonb(t)-'listing_id'-'subscription_version'-'listing_version'-'dedupe_key'-'payload'-'captured_frequency'-'daily_run_id'-'ticket_id'",
+        notification_preferences: "to_jsonb(t)-'inquiry_cities'",
         memberships:
           "to_jsonb(t)-'first_name'-'last_name'-'work_phone'-'work_email'-'office_id'",
         professional_feed_definitions:
@@ -184,7 +232,7 @@ test('Populated upgrade from the pinned historical commit through 061 preserves 
           name: string;
           required: boolean;
           kind: string;
-          options: unknown;
+          options: string[];
         }>('SELECT * FROM attribute_definitions ORDER BY category_code, code')
       ).rows;
     const baselineAttributes = await attributes();
@@ -222,9 +270,17 @@ test('Populated upgrade from the pinned historical commit through 061 preserves 
     const allMigrations = (await readdir('migrations'))
       .filter((name) => /^\d+_.+\.sql$/.test(name))
       .sort();
+    const expectedLedger = await Promise.all(
+      allMigrations.map(async (name) => ({
+        name,
+        checksum: createHash('sha256')
+          .update(await readFile(resolve('migrations', name)))
+          .digest('hex'),
+      })),
+    );
     assert.deepEqual(
-      upgradedLedger.map((entry) => entry.name),
-      allMigrations,
+      upgradedLedger.map(({ name, checksum }) => ({ name, checksum })),
+      expectedLedger,
     );
     for (const [index, name] of [
       [13, '014_user_public_id.sql'],
@@ -278,44 +334,6 @@ test('Populated upgrade from the pinned historical commit through 061 preserves 
       [61, '062_professional_about.sql'],
     ] as const) {
       assert.equal(upgradedLedger[index].name, name);
-      assert.equal(
-        upgradedLedger[index].checksum,
-        createHash('sha256')
-          .update(await readFile('migrations/' + name))
-          .digest('hex'),
-      );
-    }
-    for (const table of [
-      'phone_otp_challenges',
-      'phone_otp_send_events',
-      'phone_sign_in_challenges',
-      'email_sign_in_challenges',
-      'email_sign_in_failures',
-      'listing_subscriptions',
-      'listing_daily_candidates',
-      'listing_daily_runs',
-      'listing_daily_items',
-      'professional_photo_cleanup',
-      'listing_form_drafts',
-      'seller_contact_phone_challenges',
-      'listing_contact_phones',
-      'portal_feedback',
-      'launch_interest',
-      'support_tickets',
-      'early_participants',
-      'early_participant_keys',
-      'organization_invitations',
-      'professional_reviews',
-      'organization_offices',
-      'professional_feed_link_drafts',
-      'registration_document_acceptances',
-    ]) {
-      assert.equal(
-        (await pool.query(`SELECT count(*)::int AS count FROM ${quote(table)}`))
-          .rows[0].count,
-        0,
-        `Additive table ${table} starts empty`,
-      );
     }
     assert.deepEqual(
       (
@@ -420,37 +438,61 @@ test('Populated upgrade from the pinned historical commit through 061 preserves 
       ),
       /registration_approval_state_check/,
     );
-    assert.equal(
-      (
-        await pool.query(
-          'SELECT count(*)::int AS count FROM staff_permission_grants',
-        )
-      ).rows[0].count,
-      0,
-    );
     assert.equal(upgradedLedger[12].name, '013_region_search.sql');
-    assert.equal(
-      upgradedLedger[12].checksum,
-      createHash('sha256')
-        .update(await readFile('migrations/013_region_search.sql'))
-        .digest('hex'),
-    );
     assert.equal(upgradedLedger[11].name, '012_search_queue_observability.sql');
-    assert.equal(
-      upgradedLedger[11].checksum,
-      createHash('sha256')
-        .update(await readFile('migrations/012_search_queue_observability.sql'))
-        .digest('hex'),
-    );
     await migrate(pool);
     assert.deepEqual(
       (await pool.query('SELECT * FROM schema_migrations ORDER BY name')).rows,
       upgradedLedger,
     );
     assert.deepEqual(await snapshot(), before);
-    assert.equal(
-      (await pool.query('SELECT 1 FROM staff_totp_factors LIMIT 1')).rowCount,
-      0,
+    for (const table of emptyAdditiveTables) {
+      assert.equal(
+        (await pool.query(`SELECT count(*)::int AS count FROM ${quote(table)}`))
+          .rows[0].count,
+        0,
+        `Additive table ${table} starts empty`,
+      );
+    }
+    const profiles = (
+      await pool.query<{
+        id: string;
+        agent_id: string;
+        buyer_id: string;
+        manual_name: string | null;
+      }>('SELECT id,agent_id,buyer_id,manual_name FROM realtor_client_profiles')
+    ).rows;
+    assert.equal(profiles.length, 1);
+    assert.deepEqual(profiles, [
+      {
+        id: profiles[0]!.id,
+        agent_id: user,
+        buyer_id: applicant,
+        manual_name: null,
+      },
+    ]);
+    assert.deepEqual(
+      (
+        await pool.query(
+          'SELECT profile_id,listing_id,status,version FROM realtor_client_objects',
+        )
+      ).rows,
+      [
+        {
+          profile_id: profiles[0]!.id,
+          listing_id: listing,
+          status: 'new',
+          version: 1,
+        },
+      ],
+    );
+    assert.deepEqual(
+      (
+        await pool.query(
+          'SELECT user_id,inquiry_cities FROM notification_preferences',
+        )
+      ).rows,
+      [{ user_id: user, inquiry_cities: [] }],
     );
     assert.equal(
       (
@@ -461,30 +503,82 @@ test('Populated upgrade from the pinned historical commit through 061 preserves 
       0,
     );
     const upgradedAttributes = await attributes();
-    const expectedAttributes = [...attributesAt053];
-    for (const category_code of [
+    const apartments = [
       'apartment',
       'room',
       'aparthotel',
       'new_build',
       'secondary',
-      'house',
-      'townhouse',
-    ]) {
-      for (const [code, name, kind] of [
-        ['window_view', 'Вид из окон', 'string'],
-        ['security', 'Охрана', 'boolean'],
-      ] as const) {
-        expectedAttributes.push({
-          category_code,
-          code,
-          name,
-          kind,
-          required: false,
-          options: [],
-        });
+    ];
+    const houses = ['house', 'townhouse'];
+    const land = [...houses, 'land'];
+    const residential = [...apartments, ...houses];
+    const expectedAttributes = attributesAt053.map((row) => {
+      if (row.code !== 'land_status' || !land.includes(row.category_code))
+        return row;
+      return { ...row, options: [...row.options, 'Фермерское хозяйство'] };
+    });
+    const addAttributes = (
+      categories: string[],
+      fields: [code: string, name: string, kind: string][],
+    ) => {
+      for (const category_code of categories) {
+        for (const [code, name, kind] of fields) {
+          expectedAttributes.push({
+            category_code,
+            code,
+            name,
+            kind,
+            required: false,
+            options: [],
+          });
+        }
       }
-    }
+    };
+    addAttributes(residential, [
+      ['window_view', 'Вид из окон', 'string'],
+      ['security', 'Охрана', 'boolean'],
+      ['kitchen_furniture', 'Мебель на кухне', 'boolean'],
+      ['room_furniture', 'Мебель в комнатах', 'boolean'],
+      ['air_conditioning', 'Кондиционер', 'boolean'],
+      ['dishwasher', 'Посудомоечная машина', 'boolean'],
+    ]);
+    addAttributes(apartments, [
+      ['intercom', 'Домофон', 'boolean'],
+      ['concierge', 'Консьерж', 'boolean'],
+      ['gated_territory', 'Закрытая территория', 'boolean'],
+    ]);
+    addAttributes(land, [
+      ['electricity', 'Электричество', 'boolean'],
+      ['gas_supply', 'Газ', 'boolean'],
+      ['water_supply', 'Водоснабжение', 'boolean'],
+      ['sewerage', 'Канализация', 'boolean'],
+    ]);
+    addAttributes(houses, [
+      ['heating', 'Отопление', 'boolean'],
+      ['garage_on_site', 'Гараж', 'boolean'],
+      ['bathhouse', 'Баня', 'boolean'],
+      ['swimming_pool', 'Бассейн', 'boolean'],
+    ]);
+    addAttributes(
+      attributesAt053
+        .filter((row) => row.code === 'metro')
+        .map((row) => row.category_code),
+      [
+        ['metro_transit_minutes', 'До метро на транспорте, мин', 'number'],
+        ['additional_metro', 'Дополнительная станция метро', 'string'],
+        [
+          'additional_metro_walk_minutes',
+          'До дополнительной станции пешком, мин',
+          'number',
+        ],
+        [
+          'additional_metro_transit_minutes',
+          'До дополнительной станции на транспорте, мин',
+          'number',
+        ],
+      ],
+    );
     const keyed = (rows: typeof upgradedAttributes) =>
       new Map(rows.map((row) => [row.category_code + '.' + row.code, row]));
     assert.deepEqual(keyed(upgradedAttributes), keyed(expectedAttributes));
