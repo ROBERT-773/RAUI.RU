@@ -665,7 +665,9 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
     const edited = await savedEdit;
     expect(edited.status()).toBe(200);
     expect((await edited.json()).description).toBe(correctedDescription);
-    await expect(draft.getByText('Изменения сохранены.')).toBeVisible();
+    await expect(
+      page.getByText('Изменения сохранены.', { exact: true }),
+    ).toBeVisible();
     const files = draft.getByRole('region', { name: 'Файлы объявления' });
     page.once('dialog', (dialog) => void dialog.accept());
     const removed = page.waitForResponse(
@@ -681,16 +683,16 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
     await expect(
       files.getByText('Загружено фотографий: 4 из 21.'),
     ).toBeVisible();
+    const photoInput = files.getByLabel('Добавить фотографию', { exact: true });
+    await expect(photoInput).toBeEnabled();
     const replacement = page.waitForResponse((response) =>
       endpoint(response, 'POST', '/api/v1/media'),
     );
-    await files
-      .getByLabel('Добавить фотографию', { exact: true })
-      .setInputFiles({
-        name: 'replacement.png',
-        mimeType: 'image/png',
-        buffer: png,
-      });
+    await photoInput.setInputFiles({
+      name: 'replacement.png',
+      mimeType: 'image/png',
+      buffer: png,
+    });
     expect((await replacement).status()).toBe(201);
     await expect(
       files.getByText('Загружено фотографий: 5 из 21.'),
@@ -1433,9 +1435,12 @@ test('independent agent reopens an apartment sale draft, revises its preview and
   const title = `Объявление риелтора ${randomUUID()}`;
   await form.getByLabel('Заголовок', { exact: true }).fill(title);
   await form.getByLabel('Цена, ₽', { exact: true }).fill('11000000');
-  await form
-    .getByLabel('Тип продажи', { exact: true })
-    .selectOption('alternative');
+  const initialSaleType = form.getByRole('combobox', {
+    name: 'Тип продажи',
+    exact: true,
+  });
+  await expect(initialSaleType).toBeEnabled();
+  await initialSaleType.selectOption('alternative');
   const saved = await createListingDraft(page, form);
   const unfinished = await page.request.get('/api/v1/account/listing-drafts');
   expect(unfinished.ok()).toBe(true);
@@ -1504,7 +1509,10 @@ test('independent agent reopens an apartment sale draft, revises its preview and
     ).toHaveCount(0);
     const revisedDescription =
       'Светлая квартира с отдельной кухней и окнами во двор.';
-    const saleType = editor.getByLabel('Тип продажи', { exact: true });
+    const saleType = editor.getByRole('combobox', {
+      name: 'Тип продажи',
+      exact: true,
+    });
     await expect(saleType).toHaveValue('alternative');
     await saleType.selectOption('direct');
     await editor.getByLabel('Цена, ₽', { exact: true }).fill('10650000');
