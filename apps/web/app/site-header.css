@@ -279,6 +279,9 @@
   z-index: 30;
   inset: auto 1rem 1rem auto;
   width: min(24rem, calc(100% - 2rem));
+  max-block-size: calc(100vh - 2rem);
+  max-block-size: calc(100dvh - 2rem);
+  overflow-y: auto;
   box-sizing: border-box;
   padding: 1rem;
   background: var(--raui-surface);
@@ -293,7 +296,14 @@
 }
 .visitor-statistics-choice div {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
+}
+.visitor-statistics-choice div + p {
+  margin-top: 0.75rem;
+}
+.visitor-statistics-preferences {
+  margin-top: 0.75rem;
 }
 .visitor-statistics-choice button,
 .visitor-statistics-link {

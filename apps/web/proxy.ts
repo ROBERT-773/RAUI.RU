@@ -1,10 +1,14 @@
 import { randomBytes } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
+import { googleStatisticsFramePath } from './lib/ga4';
 import { statisticsFramePath } from './lib/metrika';
 import { contentSecurityPolicy } from './lib/security';
 export function proxy(request: NextRequest) {
   // The isolated statistics document supplies its own, narrower CSP.
-  if (request.nextUrl.pathname === statisticsFramePath)
+  if (
+    request.nextUrl.pathname === statisticsFramePath ||
+    request.nextUrl.pathname === googleStatisticsFramePath
+  )
     return NextResponse.next();
   const nonce = randomBytes(16).toString('base64');
   const csp = contentSecurityPolicy(nonce, {

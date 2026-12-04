@@ -6,6 +6,7 @@ import './site-header.css';
 import Link from 'next/link';
 import BrandLogo from '../components/brand-logo';
 import CompactNavigation from '../components/compact-navigation';
+import { googleMeasurementId } from '../lib/ga4';
 import { statisticsDeployment } from '../lib/metrika';
 import SiteFooter from '../components/site-footer';
 import SiteFrame from '../components/site-frame';
@@ -99,7 +100,11 @@ export default async function Layout({ children }: { children: ReactNode }) {
           process.env.SITE_URL,
         ) && (
           <Suspense fallback={null}>
-            <VisitorStatistics />
+            <VisitorStatistics
+              googleEnabled={Boolean(
+                googleMeasurementId(process.env.GA4_MEASUREMENT_ID),
+              )}
+            />
           </Suspense>
         )}
       </body>
