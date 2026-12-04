@@ -1,0 +1,53 @@
+name: Build RAUI production candidate
+on:
+  push:
+    branches: [build/production-editor-cf50dede76df]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SITE_URL: https://raui.ru
+      SOURCE_REVISION: cf50dede76df07b82c138387cd8dd3ab93bd1e04
+      IMAGE_TAG: raui-runtime:portal-work-cf50dede76df
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cf50dede76df07b82c138387cd8dd3ab93bd1e04
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Build exact source for the live origin
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_REVISION"
+          node scripts/runtime-image-build.mjs --site-url "$SITE_URL" --environment production --tag "$IMAGE_TAG"
+      - name: Verify and restore the image archive
+        run: |
+          set -euo pipefail
+          mkdir -p .cache/production-image
+          image="$(docker image inspect --format '{{.Id}}' "$IMAGE_TAG")"
+          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = "$SOURCE_REVISION"
+          test "$(docker image inspect --format '{{index .Config.Labels "raui.source-state"}}' "$image")" = committed
+          test "$(docker image inspect --format '{{index .Config.Labels "raui.deployment-env"}}' "$image")" = production
+          test "$(docker image inspect --format '{{index .Config.Labels "raui.site-url"}}' "$image")" = "$SITE_URL"
+          docker run --rm --network=none --entrypoint node "$image" scripts/runtime-image-check.mjs
+          docker save "$IMAGE_TAG" | gzip -1 > .cache/production-image/runtime-image.tar.gz
+          docker image rm "$IMAGE_TAG"
+          gzip -dc .cache/production-image/runtime-image.tar.gz | docker load
+          test "$(docker image inspect --format '{{.Id}}' "$IMAGE_TAG")" = "$image"
+          docker run --rm --network=none --entrypoint node "$image" scripts/runtime-image-check.mjs
+          cd .cache/production-image
+          printf 'revision=%s\nimage=%s\nsite=%s\nenvironment=production\n' "$SOURCE_REVISION" "$image" "$SITE_URL" > receipt.txt
+          sha256sum runtime-image.tar.gz receipt.txt > sha256sums.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raui-production-cf50dede76df07b82c138387cd8dd3ab93bd1e04
+          path: .cache/production-image/
+          include-hidden-files: true
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
