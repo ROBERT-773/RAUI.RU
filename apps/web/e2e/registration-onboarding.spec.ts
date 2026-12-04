@@ -1,3 +1,4 @@
+import { continueWithIdentifier } from './sign-in';
 import { test, expect, type Page, type Response } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -21,7 +22,7 @@ async function login(
   heading = 'Кабинет собственника',
 ) {
   await page.goto('/account');
-  await page.getByLabel('Email', { exact: true }).fill(email);
+  await continueWithIdentifier(page, email);
   await page.getByLabel('Пароль', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Войти', exact: true }).click();
   await expect(
@@ -49,12 +50,15 @@ test('pending owner verifies onboarding boundaries and staff rejection revokes e
     await page
       .getByRole('button', { name: 'Регистрация', exact: true })
       .click();
-    await page
-      .getByRole('combobox', { name: 'Кто вы?', exact: true })
-      .selectOption('owner');
+    const role = page.getByRole('combobox', { name: 'Кто вы?', exact: true });
+    await expect(role).toBeFocused();
+    await role.selectOption('owner');
     await page.getByLabel('Имя', { exact: true }).fill(name);
     await page.getByLabel('Email', { exact: true }).fill(email);
     await page.getByLabel('Пароль', { exact: true }).fill(password);
+    await page
+      .getByRole('checkbox', { name: /Принимаю Пользовательское соглашение/ })
+      .check();
     const registration = page.waitForResponse((response) =>
       endpoint(response, 'POST', '/api/v1/auth/register'),
     );
@@ -100,15 +104,14 @@ test('pending owner verifies onboarding boundaries and staff rejection revokes e
       endpoint(response, 'POST', '/api/v1/auth/verification/phone'),
     );
     await profile
+      .getByRole('region', { name: 'Подтверждение телефона', exact: true })
       .getByRole('button', {
-        name: 'Запросить подтверждение телефона',
+        name: 'Отправить код',
         exact: true,
       })
       .click();
     expect((await phoneRequest).status()).toBe(201);
-    await expect(profile.getByRole('status')).toContainText(
-      'принятие запроса не подтверждает доставку',
-    );
+    await expect(profile.getByRole('status')).toContainText('Запрос принят');
     // No token or local delivery spool is read: neither contact is verified by this test.
     await login(secondOwner, email);
     await expect(
@@ -156,7 +159,7 @@ test('pending owner verifies onboarding boundaries and staff rejection revokes e
       .click();
     expect((await refreshed).status()).toBe(401);
     await expect(
-      page.getByRole('heading', { name: 'Войти в аккаунт', exact: true }),
+      page.getByRole('dialog', { name: 'Вход или регистрация', exact: true }),
     ).toBeVisible();
     await expect(page.getByText(name, { exact: true })).toHaveCount(0);
     // Another already-open onboarding session can exit after the same revocation.
@@ -168,12 +171,12 @@ test('pending owner verifies onboarding boundaries and staff rejection revokes e
       .click();
     expect((await logout).status()).toBe(401);
     await expect(
-      secondOwner.getByRole('heading', {
-        name: 'Войти в аккаунт',
+      secondOwner.getByRole('dialog', {
+        name: 'Вход или регистрация',
         exact: true,
       }),
     ).toBeVisible();
-    await page.getByLabel('Email', { exact: true }).fill(email);
+    await continueWithIdentifier(page, email);
     await page.getByLabel('Пароль', { exact: true }).fill(password);
     const rejectedLogin = page.waitForResponse((response) =>
       endpoint(response, 'POST', '/api/v1/auth/login'),
@@ -181,7 +184,7 @@ test('pending owner verifies onboarding boundaries and staff rejection revokes e
     await page.getByRole('button', { name: 'Войти', exact: true }).click();
     expect((await rejectedLogin).status()).toBe(401);
     await expect(
-      page.getByRole('heading', { name: 'Войти в аккаунт', exact: true }),
+      page.getByRole('heading', { name: 'Введите пароль', exact: true }),
     ).toBeVisible();
   } finally {
     await staffContext.close();
@@ -206,12 +209,15 @@ test('new owner registers, saves a draft and publishes after moderation', async 
     await page
       .getByRole('button', { name: 'Регистрация', exact: true })
       .click();
-    await page
-      .getByRole('combobox', { name: 'Кто вы?', exact: true })
-      .selectOption('owner');
+    const role = page.getByRole('combobox', { name: 'Кто вы?', exact: true });
+    await expect(role).toBeFocused();
+    await role.selectOption('owner');
     await page.getByLabel('Имя', { exact: true }).fill(name);
     await page.getByLabel('Email', { exact: true }).fill(email);
     await page.getByLabel('Пароль', { exact: true }).fill(password);
+    await page
+      .getByRole('checkbox', { name: /Принимаю Пользовательское соглашение/ })
+      .check();
     const registration = page.waitForResponse((response) =>
       endpoint(response, 'POST', '/api/v1/auth/register'),
     );
@@ -251,25 +257,28 @@ test('new owner registers, saves a draft and publishes after moderation', async 
     const emailConfirmation = page.waitForResponse((response) =>
       endpoint(response, 'POST', '/api/v1/auth/verification/email/confirm'),
     );
-    await page
-      .getByLabel('Код подтверждения email из сообщения')
-      .fill(await confirmationToken(email, 'email'));
+    await page.goto(
+      '/account/verify-email#token=' +
+        (await confirmationToken(email, 'email')),
+    );
     await page
       .getByRole('button', { name: 'Подтвердить email', exact: true })
       .click();
     expect((await emailConfirmation).status()).toBe(201);
+    await page.goto('/account?section=contacts');
     const phone =
-      '+120255501' + String(test.info().project.name.length).padStart(2, '0');
-    await expect(
-      page.getByLabel('Номер телефона', { exact: true }),
-    ).toBeEnabled();
-    await page.getByLabel('Номер телефона', { exact: true }).fill(phone);
+      '+700000000' + String(test.info().project.name.length).padStart(2, '0');
+    const phoneInput = page.getByLabel('Номер телефона', { exact: true });
+    await expect(phoneInput).toBeEnabled();
+    await expect(phoneInput).toHaveValue('+7');
+    await phoneInput.fill('8 ' + phone.slice(2));
     const phoneRequest = page.waitForResponse((response) =>
       endpoint(response, 'POST', '/api/v1/auth/verification/phone'),
     );
     await page
+      .getByRole('region', { name: 'Подтверждение телефона', exact: true })
       .getByRole('button', {
-        name: 'Запросить подтверждение телефона',
+        name: 'Отправить код',
         exact: true,
       })
       .click();
@@ -278,7 +287,7 @@ test('new owner registers, saves a draft and publishes after moderation', async 
       endpoint(response, 'POST', '/api/v1/auth/verification/phone/confirm'),
     );
     await page
-      .getByLabel('Код подтверждения телефона из сообщения')
+      .getByLabel('Код из сообщения')
       .fill(await confirmationToken(phone, 'phone'));
     await page
       .getByRole('button', { name: 'Подтвердить телефон', exact: true })
@@ -347,7 +356,7 @@ test('new owner registers, saves a draft and publishes after moderation', async 
       endpoint(response, 'POST', '/api/v1/listings'),
     );
     await form
-      .getByRole('button', { name: 'Сохранить черновик', exact: true })
+      .getByRole('button', { name: 'Перейти к фотографиям', exact: true })
       .click();
     const saved = await save;
     expect(saved.status()).toBe(201);
@@ -414,6 +423,15 @@ test('new owner registers, saves a draft and publishes after moderation', async 
       .getByRole('button', { name: 'Обновить состояние', exact: true })
       .click();
     await listing
+      .getByRole('button', { name: 'Перейти к предпросмотру', exact: true })
+      .click();
+    await expect(
+      page.getByRole('heading', {
+        name: 'Предпросмотр объявления',
+        exact: true,
+      }),
+    ).toBeVisible();
+    await page
       .getByRole('button', { name: 'Отправить на модерацию', exact: true })
       .click();
     await expect(
@@ -466,6 +484,16 @@ test('new owner registers, saves a draft and publishes after moderation', async 
       .click();
     expect((await update).status()).toBe(200);
     await listing
+      .getByRole('button', { name: 'Перейти к предпросмотру', exact: true })
+      .click();
+    const correctedPreview = page.getByRole('region', {
+      name: 'Сохранённые данные объявления',
+      exact: true,
+    });
+    await expect(
+      correctedPreview.getByText(correctedDescription, { exact: true }),
+    ).toBeVisible();
+    await page
       .getByRole('button', { name: 'Отправить на модерацию', exact: true })
       .click();
     await expect(
@@ -544,7 +572,7 @@ test('new owner registers, saves a draft and publishes after moderation', async 
     await expect(async () => {
       await visitor.goto(search);
       await expect(
-        visitor.getByRole('status').filter({ hasText: 'Найдено около' }),
+        visitor.getByRole('status', { name: 'Количество объявлений' }),
       ).toBeVisible({ timeout: 3000 });
       await expect(
         visitor.getByRole('link', { name: title, exact: true }),

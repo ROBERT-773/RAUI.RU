@@ -1,0 +1,45 @@
+.tool {
+  margin-block: 0.6rem;
+}
+.tool button,
+.choices label {
+  min-height: 2.75rem;
+}
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.85rem;
+  border: 0;
+  padding: 0;
+  margin: 0.5rem 0;
+}
+.choices label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  cursor: pointer;
+}
+.choices input {
+  width: 1.15rem;
+  height: 1.15rem;
+}
+.credit,
+.status {
+  margin: 0.25rem 0;
+}
+.point {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 2px solid #305967;
+  background: #fff;
+  color: #183e47;
+  box-sizing: border-box;
+  font:
+    700 13px/1 system-ui,
+    sans-serif;
+}
+.point:focus-visible {
+  outline: 3px solid #07537b;
+  outline-offset: 2px;
+}

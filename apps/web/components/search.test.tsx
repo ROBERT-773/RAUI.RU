@@ -7,6 +7,7 @@ import {
   fireEvent,
 } from '@testing-library/react';
 import SearchProduct from './search';
+import { AccountEntryLink } from './account-entry-link';
 import type { SearchDefinition } from '@raui/types/product';
 const navigation = vi.hoisted(() => ({ replace: vi.fn() }));
 const { replace } = navigation;
@@ -16,10 +17,23 @@ vi.mock('next/link', () => ({
   default: ({
     children,
     href,
-  }: {
-    children: React.ReactNode;
-    href: string;
-  }) => <a href={href}>{children}</a>,
+    onClick,
+  }: Pick<
+    React.ComponentProps<typeof import('next/link').default>,
+    'children' | 'href' | 'onClick'
+  >) => {
+    const url =
+      typeof href === 'string'
+        ? href
+        : String(href.pathname) +
+          '?' +
+          new URLSearchParams(href.query as Record<string, string>);
+    return (
+      <a href={url} onClick={onClick}>
+        {children}
+      </a>
+    );
+  },
 }));
 function stubFetch(
   name: string,
@@ -73,12 +87,213 @@ async function submitReadySearch() {
   await vi.waitFor(() => expect(submit).toHaveProperty('disabled', false));
   fireEvent.click(submit);
 }
+test('submits the text query by relevance and retains explicit date sorting', async () => {
+  captureSearch();
+  render(<SearchProduct />);
+  const sort = screen.getByRole('combobox', { name: 'Сортировка' });
+  expect(sort).toHaveProperty('value', 'relevance');
+  fireEvent.change(screen.getByPlaceholderText('Квартира, район, адрес'), {
+    target: { value: 'Тверская 16' },
+  });
+  await submitReadySearch();
+  expect(routedDefinition().definition).toMatchObject({
+    q: 'Тверская 16',
+    sort: 'relevance',
+  });
+  fireEvent.change(sort, { target: { value: 'newest' } });
+  await submitReadySearch();
+  expect(routedDefinition().definition.sort).toBe('newest');
+});
+
+test.each<[SearchDefinition, string]>([
+  [
+    { dealType: 'long_rent', category: 'apartment', locality: 'Москва' },
+    'Аренда квартир в Москве на длительный срок',
+  ],
+  [
+    { dealType: 'short_rent', category: 'apartment', regionCode: 'moscow' },
+    'Посуточная аренда квартир в Москве',
+  ],
+  [
+    { dealType: 'sale', category: 'apartment', district: 'Хамовники' },
+    'Продажа квартир в районе Хамовники',
+  ],
+  [
+    {
+      dealType: 'sale',
+      category: 'apartment',
+      attributes: { metro: 'Тверская' },
+    },
+    'Продажа квартир рядом с метро «Тверская»',
+  ],
+  [{ category: 'house', regionCode: 'tatarstan' }, 'Дома в Татарстане'],
+  [
+    { category: 'house', locality: 'Нижний Тагил', regionCode: 'sverdlovsk' },
+    'Дома · Нижний Тагил',
+  ],
+  [{ q: 'улица Мира' }, 'Недвижимость по запросу «улица Мира»'],
+])(
+  'shows the applied search in the heading for %o',
+  async (definition, heading) => {
+    captureSearch();
+    render(<SearchProduct initialDefinition={definition} />);
+    await screen.findByRole('heading', { level: 1, name: heading });
+  },
+);
+
+test('keeps room limits in the collapsed filters and updates the heading only after applying the deal', async () => {
+  captureSearch();
+  const original: SearchDefinition = {
+    dealType: 'sale',
+    category: 'apartment',
+    attributes: { rooms: { min: 0, max: 2 } },
+  };
+  const view = render(<SearchProduct initialDefinition={original} />);
+  const toggle = screen.getByText('Фильтры', { exact: true });
+  expect(toggle.closest('details')?.open).toBe(false);
+  fireEvent.click(toggle);
+  for (const [label, value] of [
+    ['Комнат от', '0'],
+    ['Комнат до', '2'],
+  ] as const) {
+    const input = screen.getByLabelText(label);
+    expect(input.closest('details')?.open).toBe(true);
+    expect(input).toHaveProperty('value', value);
+  }
+  fireEvent.change(screen.getByRole('combobox', { name: 'Сделка' }), {
+    target: { value: 'short_rent' },
+  });
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
+    'Продажа квартир',
+  );
+  await submitReadySearch();
+  const { definition } = routedDefinition();
+  expect(definition.attributes?.rooms).toEqual({ min: 0, max: 2 });
+  view.rerender(
+    <SearchProduct initialDefinition={definition} initialMode="map" />,
+  );
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
+    'Посуточная аренда квартир',
+  );
+  view.rerender(<SearchProduct initialDefinition={original} />);
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
+    'Продажа квартир',
+  );
+});
+
+test.each([
+  ['min', 'max', 'Цена до'],
+  ['roomsMin', 'roomsMax', 'Комнат до'],
+  ['areaMin', 'areaMax', 'Площадь до, м²'],
+  ['m2min', 'm2max', 'Цена за м² до'],
+])(
+  'keeps the current results and focuses an inverted range %s / %s',
+  async (from, to, label) => {
+    captureSearch();
+    const { container } = render(<SearchProduct />);
+    const min = container.querySelector<HTMLInputElement>(
+      'input[name="' + from + '"]',
+    )!;
+    const max = container.querySelector<HTMLInputElement>(
+      'input[name="' + to + '"]',
+    )!;
+    fireEvent.change(min, { target: { value: '3' } });
+    fireEvent.change(max, { target: { value: '2' } });
+    await submitReadySearch();
+    expect(replace).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(max);
+    expect(max.validity.customError).toBe(true);
+    expect(max.closest('details')?.open ?? true).toBe(true);
+    expect(screen.getByRole('alert').textContent).toContain(label);
+    fireEvent.change(min, { target: { value: '2' } });
+    expect(max.validity.customError).toBe(false);
+    await submitReadySearch();
+    expect(replace).toHaveBeenCalledTimes(1);
+  },
+);
+
+test('uses the archived search heading and preserves the title for a regional catalog', () => {
+  captureSearch();
+  const view = render(<SearchProduct />);
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
+    'Расширенный поиск',
+  );
+  view.rerender(<SearchProduct title="Квартиры в Москве" />);
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
+    'Квартиры в Москве',
+  );
+});
+
+test('keeps unsaved search filters and returns focus when a guest closes favorites', async () => {
+  captureSearch();
+  window.history.replaceState({}, '', '/search?mode=list');
+  render(<SearchProduct />);
+  const price = screen.getByLabelText('Цена от') as HTMLInputElement;
+  fireEvent.change(price, { target: { value: '2500000' } });
+  const link = screen.getByRole('link', { name: 'Избранное и аккаунт' });
+  fireEvent.click(link);
+  expect(
+    screen.getByRole('dialog', { name: 'Вход или регистрация' }),
+  ).toBeTruthy();
+  expect(window.location.search).toBe('?mode=list');
+  fireEvent.click(screen.getByRole('button', { name: 'Закрыть' }));
+  await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(document.activeElement).toBe(link);
+  expect(price.value).toBe('2500000');
+});
+
+test('selecting a metro station preserves region and price when switching to the map', async () => {
+  stubFetch('fetch', async (url) => ({
+    ok: true,
+    json: async () =>
+      url.includes('/attributes')
+        ? [{ code: 'metro', name: 'Метро', kind: 'string', options: [] }]
+        : { items: [], total: 0, cursor: null, facets: {} },
+  }));
+  const view = render(
+    <SearchProduct
+      initialDefinition={{
+        category: 'apartment',
+        regionCode: 'saint_petersburg',
+        price: { max: 8500000 },
+      }}
+    />,
+  );
+  fireEvent.click(screen.getByText('Фильтры', { exact: true }));
+  const metro = await screen.findByLabelText('Метро');
+  fireEvent.focus(metro);
+  fireEvent.change(metro, { target: { value: 'Авто' } });
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Автово · Кировско-Выборгская' }),
+  );
+  await submitReadySearch();
+  const list = routedDefinition();
+  expect(list.definition).toMatchObject({
+    regionCode: 'saint_petersburg',
+    price: { max: 8500000 },
+    attributes: { metro: 'Автово' },
+  });
+  window.history.replaceState({}, '', list.url);
+  view.rerender(<SearchProduct initialDefinition={list.definition} />);
+  fireEvent.click(screen.getByRole('button', { name: /^Карта$/ }));
+  const map = routedDefinition();
+  expect(map.url.searchParams.get('mode')).toBe('map');
+  expect(map.definition).toMatchObject({
+    regionCode: 'saint_petersburg',
+    price: { max: 8500000 },
+    attributes: { metro: 'Автово' },
+  });
+});
+
 test('short rental guest count uses a minimum capacity and clears on other deals', async () => {
   captureSearch();
   render(<SearchProduct initialDefinition={{ dealType: 'short_rent' }} />);
   expect(screen.getByLabelText('Цена за сутки от')).toBeTruthy();
   expect(screen.getByLabelText('Цена за сутки до')).toBeTruthy();
-  expect(screen.getByLabelText('Число гостей').closest('details')).toBeNull();
+  expect(screen.getByLabelText('Число гостей').closest('details')?.open).toBe(
+    false,
+  );
+  fireEvent.click(screen.getByText('Фильтры', { exact: true }));
   fireEvent.change(screen.getByLabelText('Число гостей'), {
     target: { value: '3' },
   });
@@ -481,8 +696,187 @@ test('a late previous-search response cannot replace the new route or finish its
   );
   expect(screen.queryByText(/999/)).toBeNull();
   replies[1]!({ items: [], total: 7, facets: {} });
-  expect(await screen.findByText('Найдено около 7 объявлений')).toBeTruthy();
+  expect(await screen.findByText('Примерно 7 объявлений')).toBeTruthy();
 });
+
+test('removes one applied filter while keeping the map, zero price and other attributes', async () => {
+  captureSearch();
+  render(
+    <SearchProduct
+      initialMode="map"
+      initialDefinition={{
+        regionCode: 'moscow',
+        price: { min: 0, max: 4000000 },
+        attributes: { rooms: { min: 2 }, utilities_included: false },
+        cursor: 'previous',
+      }}
+    />,
+  );
+  const remove = screen.getByRole('button', {
+    name: /Снять фильтр.*Комнаты.*от 2/,
+  });
+  expect(remove.closest('details')).toBeNull();
+  expect(
+    screen.getByRole('button', {
+      name: /Снять фильтр.*Коммунальные платежи включены.*Нет/,
+    }),
+  ).toBeTruthy();
+  fireEvent.click(remove);
+  const { url, definition } = routedDefinition();
+  expect(url.searchParams.get('mode')).toBe('map');
+  expect(definition).toEqual({
+    regionCode: 'moscow',
+    price: { min: 0, max: 4000000 },
+    attributes: { utilities_included: false },
+  });
+});
+
+test.each([3, 1])(
+  'clears the requested stay as one filter and preserves independent night limits (%i)',
+  async (nights) => {
+    captureSearch();
+    render(
+      <SearchProduct
+        initialDefinition={{
+          dealType: 'short_rent',
+          attributes: {
+            rental_available_from: { max: 20270102 },
+            rental_available_until: { min: 20270105 },
+            rental_minimum_nights: { max: nights },
+            guest_capacity: { min: 2 },
+          },
+        }}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /Снять фильтр.*Даты поездки.*02.01.2027.*05.01.2027/,
+      }),
+    );
+    expect(routedDefinition().definition.attributes).toEqual({
+      guest_capacity: { min: 2 },
+      ...(nights === 1 && { rental_minimum_nights: { max: 1 } }),
+    });
+  },
+);
+
+test('a list opened from a previous polygon link requests and saves the entire ring', async () => {
+  const fetch = captureSearch();
+  const polygon: [number, number][] = [
+    [36, 54],
+    [38, 54],
+    [38, 56],
+    [36, 54],
+  ];
+  render(
+    <SearchProduct
+      initialDefinition={{
+        locality: 'Москва',
+        polygon,
+        bounds: [37, 55, 37.1, 55.1],
+      }}
+    />,
+  );
+  await vi.waitFor(() => {
+    const search = fetch.mock.calls.find(([url]) => url === '/api/v1/search');
+    expect(search).toBeTruthy();
+    expect(JSON.parse(String(search?.[1]?.body))).toEqual({
+      locality: 'Москва',
+      polygon,
+    });
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить поиск' }));
+  await vi.waitFor(() => {
+    const saved = fetch.mock.calls.find(
+      ([url]) => url === '/api/v1/account/saved-searches',
+    );
+    expect(saved).toBeTruthy();
+    expect(JSON.parse(String(saved?.[1]?.body)).definition).toEqual({
+      locality: 'Москва',
+      polygon,
+    });
+  });
+});
+
+test('clears the drawn area and its enclosing bounds together without removing the city', () => {
+  captureSearch();
+  render(
+    <SearchProduct
+      initialMode="map"
+      initialDefinition={{
+        locality: 'Москва',
+        bounds: [36, 54, 38, 57],
+        polygon: [
+          [36, 54],
+          [37, 54],
+          [37, 55],
+          [36, 54],
+        ],
+      }}
+    />,
+  );
+  fireEvent.click(
+    screen.getByRole('button', { name: /Снять фильтр.*Нарисованный контур/ }),
+  );
+  expect(routedDefinition().definition).toEqual({ locality: 'Москва' });
+});
+
+test('catalogue constraints stay fixed while the visitor can remove the applied price', () => {
+  captureSearch();
+  render(
+    <SearchProduct
+      rural={{ category: 'house', cityName: 'Истра', areaName: 'Истринский' }}
+      initialDefinition={{
+        ruralPath: '/moskva/istra',
+        regionCode: 'moscow',
+        dealType: 'sale',
+        category: 'house',
+        price: { max: 5000000 },
+      }}
+    />,
+  );
+  expect(
+    screen.queryByRole('button', {
+      name: /Снять фильтр.*(?:Сделка|Объект|Регион)/,
+    }),
+  ).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /Снять фильтр.*Цена/ }));
+  expect(routedDefinition().definition).toEqual({
+    ruralPath: '/moskva/istra',
+    regionCode: 'moscow',
+    dealType: 'sale',
+    category: 'house',
+  });
+});
+
+test.each([
+  [0, false, '0 объявлений'],
+  [1, false, '1 объявление'],
+  [2, false, '2 объявления'],
+  [11, false, '11 объявлений'],
+  [21, true, 'Примерно 21 объявление'],
+  [112, true, 'Примерно 112 объявлений'],
+] as const)(
+  'labels %i results (estimate %s) with the correct Russian form',
+  (total, totalIsEstimate, label) => {
+    captureSearch();
+    render(
+      <SearchProduct
+        initialPage={{
+          items: [],
+          cursor: null,
+          facets: {},
+          total,
+          totalIsEstimate,
+        }}
+      />,
+    );
+    expect(
+      screen.getByRole('status', { name: 'Количество объявлений' }).textContent,
+    ).toBe(label);
+  },
+);
+
 test('loading → empty results and accessible filters', async () => {
   stubFetch(
     'fetch',
@@ -513,6 +907,74 @@ test('loading → empty results and accessible filters', async () => {
       .hasAttribute('disabled'),
   ).toBe(false);
 });
+test('a network failure explains how to retry without losing the search filters', async () => {
+  const attempts: unknown[] = [];
+  const definition = { dealType: 'sale', price: { max: 4000000 } } as const;
+  stubFetch('fetch', async (url, init) => {
+    if (url.includes('/categories/')) return { ok: true, json: async () => [] };
+    if (url === '/api/v1/search') {
+      attempts.push(JSON.parse(String(init?.body)));
+      if (attempts.length === 1) throw new TypeError('Failed to fetch');
+    }
+    return {
+      ok: true,
+      json: async () => ({ items: [], total: 0, facets: {}, cursor: null }),
+    };
+  });
+  render(<SearchProduct initialDefinition={definition} />);
+  expect((await screen.findByRole('alert')).textContent).toContain(
+    'Проверьте подключение к интернету',
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
+  await screen.findByText(/Объявления не найдены/);
+  expect(attempts).toEqual([definition, definition]);
+});
+
+test('retrying the next page keeps visible offers and uses the same cursor', async () => {
+  const requests: (string | null)[] = [];
+  stubFetch('fetch', async (url, init) => {
+    if (url.includes('/categories/')) return { ok: true, json: async () => [] };
+    if (url !== '/api/v1/search')
+      return { ok: true, json: async () => ({ items: [] }) };
+    const { cursor } = JSON.parse(String(init?.body));
+    requests.push(cursor ?? null);
+    if (requests.length === 2) throw new TypeError('Failed to fetch');
+    const title = cursor ? 'Квартира у парка' : 'Квартира у метро';
+    return {
+      ok: true,
+      json: async () => ({
+        items: [
+          {
+            id: cursor ? 'second' : 'first',
+            title,
+            media: [],
+            attributes: {},
+            price: 1000000,
+            deal_type: 'sale',
+          },
+        ],
+        total: 2,
+        facets: {},
+        cursor: cursor ? null : 'next-page',
+      }),
+    };
+  });
+  render(<SearchProduct />);
+  await screen.findByRole('heading', { name: 'Квартира у метро' });
+  fireEvent.click(screen.getByRole('button', { name: 'Показать ещё' }));
+  await screen.findByRole('alert');
+  expect(
+    screen.getByRole('heading', { name: 'Квартира у метро' }),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Показать ещё' }));
+  await screen.findByRole('heading', { name: 'Квартира у парка' });
+  expect(
+    screen.getAllByRole('heading', { name: 'Квартира у метро' }),
+  ).toHaveLength(1);
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(requests).toEqual([null, 'next-page', 'next-page']);
+});
+
 test('API error is actionable and retry reissues the request', async () => {
   const fetch = vi.fn(async (url: string) =>
     url === '/api/v1/regions'
@@ -656,6 +1118,67 @@ test('catalogue region change clears geographic criteria and survives submit and
   expect(saved.attributes.rooms.min).toBe(2);
 });
 
+test('retries the region directory in place and keeps the chosen region and unsubmitted price', async () => {
+  let regionRequests = 0;
+  const calls: string[] = [];
+  stubFetch('fetch', async (url) => {
+    calls.push(url);
+    if (url === '/api/v1/regions') {
+      const ok = ++regionRequests !== 1;
+      return {
+        ok,
+        status: ok ? 200 : 503,
+        json: async () => ({
+          items: ok ? [{ code: 'moscow', name: 'Москва' }] : [],
+        }),
+      };
+    }
+    return {
+      ok: true,
+      json: async () =>
+        url.includes('/attributes')
+          ? []
+          : { items: [], total: 0, cursor: null, facets: {} },
+    };
+  });
+  render(<SearchProduct initialDefinition={{ regionCode: 'moscow' }} />);
+  const region = screen.getByRole('combobox', { name: 'Регион' });
+  const price = screen.getByLabelText('Цена до');
+  fireEvent.change(price, { target: { value: '5400000' } });
+  const retry = await screen.findByRole('button', {
+    name: 'Повторить загрузку регионов',
+  });
+  expect(region).toHaveProperty('disabled', true);
+  expect(region).toHaveProperty('value', 'moscow');
+  fireEvent.click(retry);
+  await vi.waitFor(() => expect(region).toHaveProperty('disabled', false));
+  expect(region).toHaveProperty('value', 'moscow');
+  expect(screen.getByRole('option', { name: 'Москва' })).toBeTruthy();
+  expect(price).toHaveProperty('value', '5400000');
+  expect(calls.filter((url) => url === '/api/v1/search')).toHaveLength(1);
+  expect(replace).not.toHaveBeenCalled();
+});
+
+test('an empty region directory after retry finishes loading', async () => {
+  let reads = 0;
+  stubFetch('fetch', async (url) => ({
+    ok: url !== '/api/v1/regions' || ++reads > 1,
+    status: 503,
+    json: async () =>
+      url.includes('/attributes')
+        ? []
+        : { items: [], total: 0, cursor: null, facets: {} },
+  }));
+  render(<SearchProduct />);
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Повторить загрузку регионов' }),
+  );
+  expect(
+    await screen.findByText('В справочнике пока нет регионов.'),
+  ).toBeTruthy();
+  expect(screen.queryByText('Загрузка регионов…')).toBeNull();
+});
+
 test('catalogue failure is explicit and offers no invented regions', async () => {
   stubFetch(
     'fetch',
@@ -700,4 +1223,164 @@ test('empty short rental results clear only the stay dates', async () => {
     district: 'Арбат',
   });
   expect(definition.attributes).toEqual({ guest_capacity: { min: 3 } });
+});
+
+test('opens login for a guest saving the applied definition and keeps the current price draft on cancel', async () => {
+  const submitted: unknown[] = [];
+  stubFetch('fetch', async (url, init) => {
+    if (url === '/api/v1/account/saved-searches') {
+      submitted.push(JSON.parse(String(init?.body)));
+      return { ok: false, status: 401, json: async () => ({}) };
+    }
+    return {
+      ok: true,
+      json: async () =>
+        url.includes('/attributes') ? [] : { items: [], total: 0 },
+    };
+  });
+  const definition = { dealType: 'sale', price: { max: 4000000 } } as const;
+  render(<SearchProduct initialDefinition={definition} />);
+  const trigger = screen.getByRole('button', { name: 'Сохранить поиск' });
+  await vi.waitFor(() => expect(trigger).toHaveProperty('disabled', false));
+  const price = screen.getByLabelText<HTMLInputElement>('Цена до', {
+    exact: true,
+  });
+  fireEvent.change(price, { target: { value: '5700000' } });
+  fireEvent.click(trigger);
+  await screen.findByRole('dialog', { name: 'Войдите, чтобы сохранить поиск' });
+  expect(submitted).toEqual([{ name: 'Мой поиск', definition }]);
+  fireEvent.click(screen.getByRole('button', { name: 'Закрыть' }));
+  await vi.waitFor(() =>
+    expect(history.state?.rauiAccountAction).toBeUndefined(),
+  );
+  expect(price.value).toBe('5700000');
+  expect(document.activeElement).toBe(trigger);
+});
+
+test.each([true, false])(
+  'a late guest 401 cannot take over the cabinet dialog or invalidate a fresh save (finishes while open: %s)',
+  async (finishesWhileOpen) => {
+    const responses: (() => void)[] = [];
+    stubFetch('fetch', async (url) => {
+      if (url === '/api/v1/account/saved-searches') {
+        return new Promise((resolve) => {
+          responses.push(() =>
+            resolve({ ok: false, status: 401, json: async () => ({}) }),
+          );
+        });
+      }
+      return {
+        ok: true,
+        json: async () =>
+          url.includes('/attributes') ? [] : { items: [], total: 0 },
+      };
+    });
+    render(
+      <>
+        <AccountEntryLink href="/account">Войти в кабинет</AccountEntryLink>
+        <SearchProduct />
+      </>,
+    );
+    const trigger = screen.getByRole('button', { name: 'Сохранить поиск' });
+    const cabinet = screen.getByRole('link', { name: 'Войти в кабинет' });
+    await vi.waitFor(() => expect(trigger).toHaveProperty('disabled', false));
+    const url = location.href;
+    fireEvent.click(trigger);
+    await vi.waitFor(() => expect(responses).toHaveLength(1));
+    fireEvent.click(cabinet);
+    await screen.findByRole('dialog', { name: 'Вход или регистрация' });
+    const cabinetState = history.state;
+    if (finishesWhileOpen) {
+      await act(async () => responses[0]!());
+      expect(screen.getAllByRole('dialog')).toHaveLength(1);
+      expect(history.state).toEqual(cabinetState);
+    }
+    expect(location.href).toBe(url);
+    fireEvent.click(screen.getByRole('button', { name: 'Закрыть' }));
+    await vi.waitFor(() =>
+      expect(history.state?.rauiAccountEntry).toBeUndefined(),
+    );
+    expect(document.activeElement).toBe(cabinet);
+    fireEvent.click(trigger);
+    await vi.waitFor(() => expect(responses).toHaveLength(2));
+    if (!finishesWhileOpen) {
+      await act(async () => responses[0]!());
+      expect(screen.queryByRole('dialog')).toBeNull();
+      fireEvent.click(trigger);
+      await act(async () => {});
+      expect(responses).toHaveLength(2);
+    }
+    await act(async () => responses[1]!());
+    await screen.findByRole('dialog', {
+      name: 'Войдите, чтобы сохранить поиск',
+    });
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Закрыть' }));
+    await vi.waitFor(() =>
+      expect(history.state?.rauiAccountAction).toBeUndefined(),
+    );
+    expect(location.href).toBe(url);
+    expect(document.activeElement).toBe(trigger);
+  },
+);
+
+test('returning from a later result restores fresh pages, the selected frame and the list position', async () => {
+  const requests: (string | null)[] = [];
+  const photos = ['p1', 'p2'].map((id) => ({
+    id,
+    url: '/v1/media/' + id + '/small',
+  }));
+  stubFetch('fetch', async (url, init) => {
+    if (url.includes('/categories/')) return { ok: true, json: async () => [] };
+    if (url !== '/api/v1/search')
+      return { ok: true, json: async () => ({ items: [] }) };
+    const { cursor } = JSON.parse(String(init?.body));
+    requests.push(cursor ?? null);
+    return {
+      ok: true,
+      json: async () => ({
+        items: [
+          {
+            id: cursor ? 'b' : 'a',
+            title: cursor ? 'Вторая' : 'Первая',
+            media: photos,
+            photoCount: 2,
+            attributes: {},
+            price: 1,
+            deal_type: 'sale',
+          },
+        ],
+        total: 2,
+        facets: {},
+        cursor: cursor ? null : 'more',
+      }),
+    };
+  });
+  const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+  try {
+    const view = render(
+      <div onClick={(e) => e.preventDefault()}>
+        <SearchProduct initialDefinition={{ regionCode: 'moscow' }} />
+      </div>,
+    );
+    await screen.findByRole('link', { name: 'Первая' });
+    fireEvent.click(screen.getByRole('button', { name: 'Показать ещё' }));
+    const item = await screen.findByRole('link', { name: 'Вторая' });
+    const article = item.closest('article')!;
+    fireEvent.click(
+      article.querySelector('button[aria-label="Следующее фото"]')!,
+    );
+    fireEvent.click(item);
+    view.unmount();
+    window.history.replaceState({}, '', '/search#result-b');
+    render(<SearchProduct initialDefinition={{ regionCode: 'moscow' }} />);
+    const restored = await screen.findByRole('link', { name: 'Вторая' });
+    await vi.waitFor(() =>
+      expect(restored.getAttribute('href')).toContain('photo=p2'),
+    );
+    expect(requests).toEqual([null, 'more', null, 'more']);
+    expect(scroll).toHaveBeenCalled();
+  } finally {
+    scroll.mockRestore();
+  }
 });

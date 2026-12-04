@@ -1,0 +1,88 @@
+.overview {
+  color: #1c313c;
+  margin-inline: auto;
+  max-width: 72rem;
+}
+.overview h1 {
+  margin: 0 0 1.25rem;
+  line-height: 1.13;
+  font-size: clamp(1.65rem, 3vw, 2.6rem);
+  letter-spacing: -0.035em;
+}
+.groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+.group,
+.operations {
+  background: #fff;
+  border: 1px solid #dce4e8;
+  border-radius: 1rem;
+  padding: clamp(1rem, 2vw, 1.6rem);
+  min-width: 0;
+}
+.group h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.2rem;
+}
+.links {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.links li {
+  display: flex;
+  align-items: center;
+  border-top: 1px solid #e6edef;
+  gap: 0.25rem;
+}
+.links li:hover,
+.links li:focus-within {
+  background: #eff7f4;
+}
+.links a {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  min-height: 3.1rem;
+  padding: 0.55rem 0.5rem;
+  font-weight: 600;
+  color: #15594d;
+  text-decoration: none;
+}
+.links a:focus-visible,
+.links a:hover {
+  text-decoration: underline;
+}
+.operations dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.5rem 1rem;
+}
+.operations dd {
+  margin: 0;
+  font-weight: 600;
+}
+.operations ul {
+  padding-left: 1.25rem;
+}
+.back {
+  display: inline-block;
+  padding: 0.5rem 0;
+}
+.header {
+  padding: 0.65rem max(1rem, calc((100% - 72rem) / 2));
+  align-items: center;
+}
+.header nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+.header nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}

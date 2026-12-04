@@ -2,13 +2,19 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import {
+  copyFile,
+  mkdir,
+  readdir,
+  readFile,
+  writeFile,
+} from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { Pool } from 'pg';
 import { migrate } from './modules/database/migrate';
 const baseline = 'ff0094589a2835304ff994053e69daca276bb3ed';
 const quote = (value: string) => '"' + value.replaceAll('"', '""') + '"';
-test('Populated current-master upgrade preserves facts, ledger, PostGIS and sequence identity', async () => {
+test('Populated upgrade from the pinned historical commit through 061 preserves facts, ledger, PostGIS and sequence identity', async () => {
   assert.ok(process.env.TEST_DATABASE_URL?.includes('/raui_test_'));
   const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
   try {
@@ -40,7 +46,7 @@ test('Populated current-master upgrade preserves facts, ledger, PostGIS and sequ
       source = randomUUID(),
       listing = randomUUID();
     await pool.query(
-      "INSERT INTO users(id,email,password_hash,display_name,role,email_verified_at,phone_verified_at) VALUES($1,'upgrade@example.test','fixture-only','RC upgrade','owner',now(),now())",
+      "INSERT INTO users(id,email,password_hash,display_name,role,email_verified_at,phone,phone_verified_at) VALUES($1,'upgrade@example.test','fixture-only','RC upgrade','owner',now(),'+70000000001',now())",
       [user],
     );
     await pool.query(
@@ -81,6 +87,25 @@ test('Populated current-master upgrade preserves facts, ledger, PostGIS and sequ
       'INSERT INTO notification_preferences(user_id,in_app,email,sms,push,transactional) VALUES($1,false,true,false,true,false)',
       [user],
     );
+    const organization = randomUUID(),
+      feed = randomUUID(),
+      applicant = randomUUID();
+    await pool.query(
+      "INSERT INTO organizations(id,name,kind,created_by) VALUES($1,'Upgrade agency','agency',$2)",
+      [organization, user],
+    );
+    await pool.query(
+      "INSERT INTO memberships(organization_id,user_id,role) VALUES($1,$2,'owner')",
+      [organization, user],
+    );
+    await pool.query(
+      "INSERT INTO professional_feed_definitions(id,organization_id,name,format,mapping,created_by) VALUES($1,$2,'Legacy export','xml','{\"sku\":\"id\"}',$3)",
+      [feed, organization, user],
+    );
+    await pool.query(
+      "INSERT INTO users(id,email,password_hash,display_name,role,email_verified_at) VALUES($1,'email-upgrade@example.test','fixture-only','Email upgrade','buyer',now())",
+      [applicant],
+    );
     const thread = randomUUID();
     await pool.query(
       'INSERT INTO inquiry_threads(id,listing_id,buyer_id,seller_id) VALUES($1,$2,$3,$3)',
@@ -95,23 +120,28 @@ test('Populated current-master upgrade preserves facts, ledger, PostGIS and sequ
     const snapshot = async () => {
       const tables = (
         await pool.query(
-          "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename NOT IN ('attribute_definitions','schema_migrations','staff_permission_grants','registration_approval_requests','phone_otp_challenges','phone_otp_send_events','listing_subscriptions','listing_daily_candidates','listing_daily_runs','listing_daily_items','subscription_visibility_generations','public_professional_profiles','public_professional_regions','staff_totp_factors') ORDER BY tablename",
+          "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename NOT IN ('attribute_definitions','schema_migrations','staff_permission_grants','registration_approval_requests','phone_otp_challenges','phone_otp_send_events','phone_sign_in_challenges','email_sign_in_challenges','email_sign_in_failures','listing_subscriptions','listing_daily_candidates','listing_daily_runs','listing_daily_items','subscription_visibility_generations','public_professional_profiles','public_professional_regions','staff_totp_factors','professional_photo_cleanup','listing_form_drafts','seller_contact_phones','seller_contact_phone_challenges','listing_contact_phones','portal_feedback','launch_interest','support_tickets','early_participants','early_participant_keys','organization_invitations','professional_reviews','organization_offices','professional_feed_link_drafts','registration_document_acceptances','legacy_registration_accounts','professional_certificates') ORDER BY tablename",
         )
       ).rows;
+      const legacyRows: Record<string, string> = {
+        listings: "to_jsonb(t)-'deleted_at'",
+        search_jobs: "to_jsonb(t)-'enqueued_at'",
+        addresses: "to_jsonb(t)-'region_code'",
+        listing_sources: "to_jsonb(t)-'personal_feed_owner_id'",
+        users:
+          "to_jsonb(t)-'public_id'-'registration_approval_state'-'phone_sign_in_enrolled_at'-'contact_mode'",
+        notifications:
+          "to_jsonb(t)-'listing_id'-'subscription_version'-'listing_version'-'dedupe_key'-'payload'-'captured_frequency'-'daily_run_id'-'ticket_id'",
+        memberships:
+          "to_jsonb(t)-'first_name'-'last_name'-'work_phone'-'work_email'-'office_id'",
+        professional_feed_definitions:
+          "to_jsonb(t)-'publication_approved_at'-'publication_approved_by'-'last_apply_run_id'-'cabinet_name'",
+        sessions:
+          "to_jsonb(t)-'staff_totp_factor_id'-'staff_assured_until'-'password_change_until'",
+      };
       const facts = [];
       for (const { tablename } of tables) {
-        const data =
-          tablename === 'search_jobs'
-            ? "to_jsonb(t)-'enqueued_at'"
-            : tablename === 'addresses'
-              ? "to_jsonb(t)-'region_code'"
-              : tablename === 'users'
-                ? "to_jsonb(t)-'public_id'-'registration_approval_state'"
-                : tablename === 'notifications'
-                  ? "to_jsonb(t)-'listing_id'-'subscription_version'-'listing_version'-'dedupe_key'-'payload'-'captured_frequency'-'daily_run_id'"
-                  : tablename === 'sessions'
-                    ? "to_jsonb(t)-'staff_totp_factor_id'-'staff_assured_until'"
-                    : 'to_jsonb(t)';
+        const data = legacyRows[tablename] ?? 'to_jsonb(t)';
         const rows = (
           await pool.query(
             `SELECT ${data} AS data FROM public.${quote(tablename)} t ORDER BY (${data})::text`,
@@ -153,6 +183,8 @@ test('Populated current-master upgrade preserves facts, ledger, PostGIS and sequ
           code: string;
           name: string;
           required: boolean;
+          kind: string;
+          options: unknown;
         }>('SELECT * FROM attribute_definitions ORDER BY category_code, code')
       ).rows;
     const baselineAttributes = await attributes();
@@ -160,11 +192,40 @@ test('Populated current-master upgrade preserves facts, ledger, PostGIS and sequ
     const ledger = (
       await pool.query('SELECT * FROM schema_migrations ORDER BY name')
     ).rows;
+    const through053 = (await readdir('migrations')).filter(
+      (name) =>
+        /^\d{3}_.*\.sql$/.test(name) &&
+        Number(name.slice(0, 3)) > 11 &&
+        Number(name.slice(0, 3)) <= 53,
+    );
+    assert.equal(through053.length, 42);
+    for (const name of through053)
+      await copyFile(resolve('migrations', name), resolve(directory, name));
+    await migrate(pool, directory);
+    assert.deepEqual(await snapshot(), before);
+
+    await pool.query(
+      "UPDATE users SET registration_approval_state='pending' WHERE id=$1",
+      [applicant],
+    );
+    const request = (
+      await pool.query(
+        'INSERT INTO registration_approval_requests(user_id) VALUES($1) RETURNING *',
+        [applicant],
+      )
+    ).rows[0];
+    const attributesAt053 = await attributes();
     await migrate(pool);
     const upgradedLedger = (
       await pool.query('SELECT * FROM schema_migrations ORDER BY name')
     ).rows;
-    assert.equal(upgradedLedger.length, 34);
+    const allMigrations = (await readdir('migrations'))
+      .filter((name) => /^\d+_.+\.sql$/.test(name))
+      .sort();
+    assert.deepEqual(
+      upgradedLedger.map((entry) => entry.name),
+      allMigrations,
+    );
     for (const [index, name] of [
       [13, '014_user_public_id.sql'],
       [14, '015_staff_permissions.sql'],
@@ -187,6 +248,34 @@ test('Populated current-master upgrade preserves facts, ledger, PostGIS and sequ
       [31, '032_required_commercial_type.sql'],
       [32, '033_commercial_automatic_gates.sql'],
       [33, '034_staff_totp.sql'],
+      [34, '035_phone_sign_in.sql'],
+      [35, '036_phone_sign_in_enrollment.sql'],
+      [36, '037_personal_xml_sources.sql'],
+      [37, '038_trusted_xml_publication.sql'],
+      [38, '039_listing_form_drafts.sql'],
+      [39, '040_seller_contact_settings.sql'],
+      [40, '041_portal_feedback.sql'],
+      [41, '042_professional_profile_image.sql'],
+      [42, '043_email_sign_in.sql'],
+      [43, '044_session_password_change.sql'],
+      [44, '045_launch_interest.sql'],
+      [45, '046_support_tickets.sql'],
+      [46, '047_early_participants.sql'],
+      [47, '048_organization_invitations.sql'],
+      [48, '049_listing_publication_term.sql'],
+      [49, '050_cabinet_listing_removal.sql'],
+      [50, '051_professional_directory.sql'],
+      [51, '052_public_listing_events.sql'],
+      [52, '053_professional_reviews.sql'],
+      [53, '054_automatic_email_registration.sql'],
+      [54, '055_agency_offices.sql'],
+      [55, '056_listing_building_features.sql'],
+      [56, '057_support_ticket_notifications.sql'],
+      [57, '058_professional_feed_link_drafts.sql'],
+      [58, '059_registration_document_acceptances.sql'],
+      [59, '060_legacy_registration_accounts.sql'],
+      [60, '061_community_registration_count.sql'],
+      [61, '062_professional_about.sql'],
     ] as const) {
       assert.equal(upgradedLedger[index].name, name);
       assert.equal(
@@ -199,10 +288,27 @@ test('Populated current-master upgrade preserves facts, ledger, PostGIS and sequ
     for (const table of [
       'phone_otp_challenges',
       'phone_otp_send_events',
+      'phone_sign_in_challenges',
+      'email_sign_in_challenges',
+      'email_sign_in_failures',
       'listing_subscriptions',
       'listing_daily_candidates',
       'listing_daily_runs',
       'listing_daily_items',
+      'professional_photo_cleanup',
+      'listing_form_drafts',
+      'seller_contact_phone_challenges',
+      'listing_contact_phones',
+      'portal_feedback',
+      'launch_interest',
+      'support_tickets',
+      'early_participants',
+      'early_participant_keys',
+      'organization_invitations',
+      'professional_reviews',
+      'organization_offices',
+      'professional_feed_link_drafts',
+      'registration_document_acceptances',
     ]) {
       assert.equal(
         (await pool.query(`SELECT count(*)::int AS count FROM ${quote(table)}`))
@@ -213,11 +319,47 @@ test('Populated current-master upgrade preserves facts, ledger, PostGIS and sequ
     }
     assert.deepEqual(
       (
+        await pool.query('SELECT contact_mode,phone FROM users WHERE id=$1', [
+          user,
+        ])
+      ).rows,
+      [{ contact_mode: 'messages', phone: '+70000000001' }],
+    );
+    assert.deepEqual(
+      (
+        await pool.query(
+          'SELECT phone FROM seller_contact_phones WHERE user_id=$1',
+          [user],
+        )
+      ).rows,
+      [{ phone: '+70000000001' }],
+    );
+    assert.deepEqual(
+      (
         await pool.query(
           'SELECT kind,identity,generation::text FROM subscription_visibility_generations ORDER BY kind,identity',
         )
       ).rows,
-      [{ kind: 'seller', identity: user, generation: '0' }],
+      [
+        {
+          kind: 'membership',
+          identity: organization + ':' + user,
+          generation: '0',
+        },
+        { kind: 'organization', identity: organization, generation: '0' },
+        ...[user, applicant]
+          .sort()
+          .map((identity) => ({ kind: 'seller', identity, generation: '0' })),
+      ],
+    );
+    assert.deepEqual(
+      (
+        await pool.query(
+          'SELECT kind, organization_id, personal_feed_owner_id FROM listing_sources WHERE id=$1',
+          [source],
+        )
+      ).rows,
+      [{ kind: 'direct', organization_id: null, personal_feed_owner_id: null }],
     );
     const identity = (
       await pool.query('SELECT public_id::text FROM users WHERE id=$1', [user])
@@ -232,13 +374,44 @@ test('Populated current-master upgrade preserves facts, ledger, PostGIS and sequ
       ).rows[0].registration_approval_state,
       'approved',
     );
+    assert.deepEqual(
+      (await pool.query('SELECT * FROM registration_approval_requests')).rows,
+      [{ ...request, approved_by_email: false }],
+    );
     assert.equal(
       (
         await pool.query(
-          'SELECT count(*)::int AS count FROM registration_approval_requests',
+          'SELECT registration_approval_state FROM users WHERE id=$1',
+          [applicant],
         )
-      ).rows[0].count,
-      0,
+      ).rows[0].registration_approval_state,
+      'pending',
+    );
+    assert.deepEqual(
+      (
+        await pool.query(
+          'SELECT first_name,last_name,work_phone,work_email,office_id FROM memberships WHERE organization_id=$1 AND user_id=$2',
+          [organization, user],
+        )
+      ).rows,
+      [
+        {
+          first_name: null,
+          last_name: null,
+          work_phone: null,
+          work_email: null,
+          office_id: null,
+        },
+      ],
+    );
+    assert.equal(
+      (
+        await pool.query(
+          'SELECT cabinet_name FROM professional_feed_definitions WHERE id=$1',
+          [feed],
+        )
+      ).rows[0].cabinet_name,
+      null,
     );
     await assert.rejects(
       pool.query(
@@ -288,6 +461,33 @@ test('Populated current-master upgrade preserves facts, ledger, PostGIS and sequ
       0,
     );
     const upgradedAttributes = await attributes();
+    const expectedAttributes = [...attributesAt053];
+    for (const category_code of [
+      'apartment',
+      'room',
+      'aparthotel',
+      'new_build',
+      'secondary',
+      'house',
+      'townhouse',
+    ]) {
+      for (const [code, name, kind] of [
+        ['window_view', 'Вид из окон', 'string'],
+        ['security', 'Охрана', 'boolean'],
+      ] as const) {
+        expectedAttributes.push({
+          category_code,
+          code,
+          name,
+          kind,
+          required: false,
+          options: [],
+        });
+      }
+    }
+    const keyed = (rows: typeof upgradedAttributes) =>
+      new Map(rows.map((row) => [row.category_code + '.' + row.code, row]));
+    assert.deepEqual(keyed(upgradedAttributes), keyed(expectedAttributes));
     for (const field of baselineAttributes) {
       const expected = { ...field };
       if (
@@ -315,7 +515,7 @@ test('Populated current-master upgrade preserves facts, ledger, PostGIS and sequ
     }
     const preserved = (
       await pool.query(
-        'SELECT id::text,read_at,listing_id,subscription_version,listing_version,dedupe_key,payload FROM notifications WHERE user_id=$1 ORDER BY id',
+        'SELECT id::text,read_at,ticket_id,listing_id,subscription_version,listing_version,dedupe_key,payload FROM notifications WHERE user_id=$1 ORDER BY id',
         [user],
       )
     ).rows;
@@ -325,6 +525,7 @@ test('Populated current-master upgrade preserves facts, ledger, PostGIS and sequ
     );
     for (const row of preserved)
       for (const field of [
+        'ticket_id',
         'listing_id',
         'subscription_version',
         'listing_version',
@@ -496,6 +697,56 @@ test('Populated current-master upgrade preserves facts, ledger, PostGIS and sequ
       )
     ).rows[0];
     assert.ok(BigInt(next.id) > 1n);
+
+    const approve = async () =>
+      (
+        await pool.query(
+          'SELECT approve_registration_by_email($1) AS changed',
+          [applicant],
+        )
+      ).rows[0].changed;
+    assert.equal(await approve(), true);
+    assert.equal(await approve(), false);
+    const decided = (
+      await pool.query(
+        'SELECT * FROM registration_approval_requests WHERE id=$1',
+        [request.id],
+      )
+    ).rows[0];
+    assert.ok(decided.resolved_at instanceof Date);
+    assert.deepEqual(decided, {
+      ...request,
+      state: 'approved',
+      approved_by_email: true,
+      resolved_at: decided.resolved_at,
+    });
+    assert.equal(
+      (
+        await pool.query(
+          'SELECT registration_approval_state FROM users WHERE id=$1',
+          [applicant],
+        )
+      ).rows[0].registration_approval_state,
+      'approved',
+    );
+    assert.equal(
+      (
+        await pool.query(
+          'SELECT 1 FROM registration_document_acceptances WHERE user_id=$1',
+          [applicant],
+        )
+      ).rowCount,
+      0,
+    );
+    assert.deepEqual(
+      (
+        await pool.query(
+          "SELECT actor_id,data FROM audit_events WHERE action='auth.registration.approved_by_email' AND entity_id=$1",
+          [applicant],
+        )
+      ).rows,
+      [{ actor_id: null, data: { requestId: request.id } }],
+    );
   } finally {
     await pool.end();
   }

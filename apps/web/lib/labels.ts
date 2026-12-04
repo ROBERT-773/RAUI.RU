@@ -1,3 +1,25 @@
+export const searchCategories = [
+  { code: 'apartment', label: 'Квартиры', genitive: 'квартир' },
+  { code: 'room', label: 'Комнаты', genitive: 'комнат' },
+  { code: 'aparthotel', label: 'Апартаменты', genitive: 'апартаментов' },
+  { code: 'new_build', label: 'Новостройки', genitive: 'новостроек' },
+  { code: 'secondary', label: 'Вторичное жильё', genitive: 'вторичного жилья' },
+  { code: 'house', label: 'Дома', genitive: 'домов' },
+  { code: 'townhouse', label: 'Таунхаусы', genitive: 'таунхаусов' },
+  { code: 'land', label: 'Участки', genitive: 'участков' },
+  {
+    code: 'commercial',
+    label: 'Коммерческая недвижимость',
+    genitive: 'коммерческой недвижимости',
+  },
+  { code: 'parking', label: 'Паркинг', genitive: 'машино-мест' },
+];
+
+export const mapZoomTitles = {
+  zoomInTitle: 'Увеличить масштаб',
+  zoomOutTitle: 'Уменьшить масштаб',
+};
+
 export const attributeLabels: Record<string, string> = {
   area: 'Площадь, м²',
   rooms: 'Комнаты',
@@ -5,6 +27,21 @@ export const attributeLabels: Record<string, string> = {
   floors: 'Этажей в доме',
   building_year: 'Год постройки',
   building_type: 'Тип дома',
+  window_view: 'Вид из окон',
+  security: 'Охрана',
+  land_area: 'Площадь участка, м²',
+  land_status: 'Статус земли',
+  intercom: 'Домофон',
+  concierge: 'Консьерж',
+  gated_territory: 'Закрытая территория',
+  electricity: 'Электричество',
+  gas_supply: 'Газ',
+  water_supply: 'Водоснабжение',
+  sewerage: 'Канализация',
+  heating: 'Отопление',
+  garage_on_site: 'Гараж',
+  bathhouse: 'Баня',
+  swimming_pool: 'Бассейн',
   renovation: 'Ремонт',
   bathroom: 'Санузел',
   balcony: 'Балкон',
@@ -37,6 +74,13 @@ export const attributeLabels: Record<string, string> = {
   commercial_finish: 'Отделка помещения',
   automatic_gates: 'Автоматические ворота',
   separate_entrance: 'Отдельный вход',
+  rent_deposit: 'Залог, ₽',
+  rent_commission: 'Комиссия, %',
+  utilities_included: 'Коммунальные платежи включены',
+  guest_capacity: 'Вместимость, человек',
+  rental_available_from: 'Начало доступности',
+  rental_available_until: 'Конец доступности',
+  rental_minimum_nights: 'Минимальный срок аренды, ночей',
 };
 export const attributeValue = (value: unknown) =>
   typeof value === 'boolean' ? (value ? 'Да' : 'Нет') : String(value ?? '—');

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import 'reflect-metadata';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { acceptance } from './test-helpers/registration-acceptance';
 import { Test } from '@nestjs/testing';
 import { Pool } from 'pg';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
@@ -12,6 +13,7 @@ import { AppModule } from './app.module';
 import { configure } from './bootstrap';
 import { Database } from './modules/database/database';
 import { migrate } from './modules/database/migrate';
+import { assertAppliedMigrations } from './test-helpers/migration-ledger';
 import {
   VerificationDelivery,
   VerificationMessage,
@@ -41,7 +43,7 @@ class CaptureDelivery extends VerificationDelivery {
 interface Session {
   sessionToken: string;
   csrfToken: string;
-  user: { id: string };
+  user: { id: string; public_id: string };
 }
 interface Entity {
   id: string;
@@ -123,6 +125,24 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
     );
     return response.data as T;
   }
+  async function joinOrganization(
+    id: string,
+    manager: Session,
+    member: Session,
+  ) {
+    const invitation = await ok<{ id: string }>(
+      `/organizations/${id}/invitations`,
+      'POST',
+      { userId: member.user.id, role: 'member' },
+      manager,
+    );
+    await ok(
+      `/me/organization-invitations/${invitation.id}/accept`,
+      'POST',
+      {},
+      member,
+    );
+  }
   let phoneCounter = 0;
   async function account(name: string, role = 'owner'): Promise<Session> {
     const email = `${name}@example.test`;
@@ -131,6 +151,7 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
       password: 'correct-long-password',
       displayName: name,
       role,
+      acceptance,
     });
     await ok('/auth/verification/email/confirm', 'POST', {
       token: delivery.latest(email, 'email'),
@@ -175,6 +196,29 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
       key,
     );
   }
+  const summary = (session: Session) =>
+    ok<{ total: number; sale: number; rent: number }>(
+      '/listings/summary',
+      'GET',
+      undefined,
+      session,
+    );
+  const incompleteForm = {
+    step: 1,
+    category: 'apartment',
+    deal: 'sale',
+    region: 'moscow',
+    organizationId: '',
+    locality: '',
+    address: 'Москва, ул.',
+    longitude: '-',
+    latitude: '',
+    coordinatesFromSuggestion: false,
+    attributes: { area: '1,' },
+    title: '',
+    price: '',
+    terms: {},
+  };
   let owner: Session, other: Session, admin: Session, buyer: Session;
   let listing: Entity, physical: Entity;
   try {
@@ -184,11 +228,7 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
     await t.test(
       'migrations are clean, repeatable, checksum-protected and atomic',
       async () => {
-        assert.equal(
-          (await pool.query('SELECT count(*) FROM schema_migrations')).rows[0]
-            .count,
-          '34',
-        );
+        await assertAppliedMigrations(pool);
         const directory = resolve(
           process.env.LOCAL_PRIVATE_DIR!,
           'migration-fixtures',
@@ -287,6 +327,7 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
               email: 'root@example.test',
               password: 'correct-long-password',
               displayName: 'root',
+              acceptance,
               role: 'admin',
             })
           ).status,
@@ -297,6 +338,7 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
           email: 'unverified@example.test',
           password: 'correct-long-password',
           displayName: 'unverified',
+          acceptance,
           role: 'owner',
         });
         // Keep this assertion about missing contact verification specifically.
@@ -349,6 +391,38 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
           (await call('/admin/users', 'GET', undefined, owner)).status,
           403,
         );
+      },
+    );
+    await t.test(
+      'password login by public ID shares the email attempt limit',
+      async () => {
+        const email = 'id-login@example.test';
+        const password = 'correct-long-password';
+        const initial = await account('id-login', 'buyer');
+        const login = await ok<Session>('/auth/login', 'POST', {
+          publicId: initial.user.public_id,
+          password,
+          transport: 'bearer',
+        });
+        assert.equal(login.user.id, initial.user.id);
+        await pool.query('UPDATE rate_limits SET count=15 WHERE key=$1', [
+          'login:' + hash(email),
+        ]);
+        for (const identifier of [
+          { email },
+          { publicId: initial.user.public_id },
+        ]) {
+          const refused = await call('/auth/login', 'POST', {
+            ...identifier,
+            password,
+          });
+          assert.equal(refused.status, 401);
+        }
+        const invalid = await call('/auth/login', 'POST', {
+          publicId: '9223372036854775808',
+          password,
+        });
+        assert.equal(invalid.status, 400);
       },
     );
     await t.test(
@@ -718,6 +792,373 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
           ).address.longitude,
           37.6,
         );
+      },
+    );
+    await t.test(
+      'an incomplete manual form is private, versioned and consumed once by listing creation',
+      async () => {
+        const author = await account('form-author', 'agent');
+        const id = randomUUID(),
+          collection = '/account/listing-drafts',
+          path = collection + '/' + id;
+        const form = { ...incompleteForm, deal: 'short_rent' };
+        type Saved = { id: string; version: number; form: typeof form };
+        const list = (session: Session) =>
+          ok<Saved[]>(collection, 'GET', undefined, session);
+        const save = (
+          version: number,
+          data: typeof form = form,
+          session: Session = author,
+        ) => call(path, 'PUT', { version, form: data }, session);
+        assert.equal((await call(collection)).status, 401);
+        assert.equal((await call('/listings/summary')).status, 401);
+        assert.deepEqual(await summary(author), {
+          total: 0,
+          sale: 0,
+          rent: 0,
+          active: 0,
+          drafts: 0,
+          removed: 0,
+          archived: 0,
+        });
+        assert.equal(
+          (await call(collection, 'GET', undefined, buyer)).status,
+          403,
+        );
+        assert.equal((await save(0, form, buyer)).status, 403);
+        const first = await save(0);
+        assert.equal(first.status, 200);
+        assert.deepEqual(first.data, { id, version: 1, form });
+        assert.deepEqual((await save(0)).data, first.data);
+        assert.deepEqual(await summary(author), {
+          total: 1,
+          sale: 0,
+          rent: 1,
+          active: 0,
+          drafts: 1,
+          removed: 0,
+          archived: 0,
+        });
+        assert.deepEqual(await list(author), [first.data]);
+        assert.deepEqual(await list(other), []);
+        assert.equal((await save(1, form, other)).status, 404);
+        assert.equal((await save(0, form, other)).status, 404);
+        assert.equal(
+          (await save(1, { ...form, title: 'x'.repeat(2001) })).status,
+          400,
+        );
+        assert.equal(
+          (
+            await pool.query(
+              'SELECT count(*)::int AS n FROM properties WHERE created_by=$1',
+              [author.user.id],
+            )
+          ).rows[0].n,
+          0,
+        );
+        assert.equal(
+          (
+            await pool.query(
+              'SELECT count(*)::int AS n FROM listings WHERE seller_id=$1',
+              [author.user.id],
+            )
+          ).rows[0].n,
+          0,
+        );
+        const edits = await Promise.all(
+          ['А', 'Б'].map((title) => save(1, { ...form, title })),
+        );
+        assert.deepEqual(edits.map(({ status }) => status).sort(), [200, 409]);
+        const latest = edits.find(({ status }) => status === 200)!
+          .data as Saved;
+        assert.equal(latest.version, 2);
+        assert.deepEqual((await save(1, latest.form)).data, latest);
+        assert.deepEqual((await save(2, latest.form)).data, latest);
+        const firstAddress = 'Проверка черновика, старая улица';
+        const finalAddress = 'Проверка черновика, новый адрес';
+        const firstAttempt = {
+          property: {
+            category: 'apartment',
+            address: { ...address, formatted: firstAddress },
+            attributes: { area: 55, kitchen_area: 10 },
+          },
+          dealType: 'sale',
+          title: 'Квартира у парка',
+          price: 1000000,
+          formDraft: { id, version: 2 },
+        };
+        assert.equal(
+          (
+            await call(
+              '/listings',
+              'POST',
+              { ...firstAttempt, formDraft: { id, version: 1 } },
+              author,
+              'old-form-completion',
+            )
+          ).status,
+          409,
+        );
+        assert.equal(
+          (
+            await call(
+              '/listings',
+              'POST',
+              firstAttempt,
+              other,
+              'wrong-form-owner',
+            )
+          ).status,
+          404,
+        );
+        assert.deepEqual(await list(author), [latest]);
+        // Fail the listing insert after the new address and property have been written.
+        await pool.query(
+          "ALTER TABLE listings ADD CONSTRAINT form_draft_late_failure CHECK (title <> 'Квартира у парка') NOT VALID",
+        );
+        try {
+          assert.ok(
+            (
+              await call(
+                '/listings',
+                'POST',
+                firstAttempt,
+                author,
+                'late-form-failure',
+              )
+            ).status >= 400,
+          );
+          assert.deepEqual(await list(author), [latest]);
+          assert.equal(
+            (
+              await pool.query(
+                'SELECT count(*)::int AS n FROM properties WHERE created_by=$1',
+                [author.user.id],
+              )
+            ).rows[0].n,
+            0,
+          );
+          assert.equal(
+            (
+              await pool.query(
+                'SELECT count(*)::int AS n FROM addresses WHERE formatted=$1',
+                [firstAddress],
+              )
+            ).rows[0].n,
+            0,
+          );
+        } finally {
+          await pool.query(
+            'ALTER TABLE listings DROP CONSTRAINT form_draft_late_failure',
+          );
+        }
+        const revision = await save(2, {
+          ...latest.form,
+          deal: 'sale',
+          price: '1250000',
+          address: finalAddress,
+          coordinatesFromSuggestion: true,
+        });
+        assert.equal(revision.status, 200);
+        assert.deepEqual(await summary(author), {
+          total: 1,
+          sale: 1,
+          rent: 0,
+          active: 0,
+          drafts: 1,
+          removed: 0,
+          archived: 0,
+        });
+        assert.equal((revision.data as Saved).version, 3);
+        assert.equal(
+          (await list(author))[0]!.form.coordinatesFromSuggestion,
+          true,
+        );
+        const completeBody = {
+          ...firstAttempt,
+          property: {
+            ...firstAttempt.property,
+            address: { ...address, formatted: finalAddress },
+          },
+          price: 1250000,
+          formDraft: { id, version: 3 },
+        };
+        const keys = ['finish-form-intent-a', 'finish-form-intent-b'];
+        const done = await Promise.all(
+          keys.map((key) =>
+            call('/listings', 'POST', completeBody, author, key),
+          ),
+        );
+        assert.deepEqual(done.map(({ status }) => status).sort(), [201, 409]);
+        const winner = done.findIndex(({ status }) => status === 201);
+        const saved = done[winner]!.data as Entity;
+        assert.equal(saved.status, 'draft');
+        assert.deepEqual(
+          (
+            await pool.query(
+              'SELECT p.id,a.formatted FROM properties p JOIN addresses a ON a.id=p.address_id WHERE p.created_by=$1',
+              [author.user.id],
+            )
+          ).rows,
+          [{ id: saved.property_id, formatted: finalAddress }],
+        );
+        assert.deepEqual(
+          (await call('/listings', 'POST', completeBody, author, keys[winner]))
+            .data,
+          saved,
+        );
+        assert.equal(
+          (await call('/listings/' + saved.id + '/public')).status,
+          404,
+        );
+        assert.deepEqual(await list(author), []);
+        assert.deepEqual(await summary(author), {
+          total: 1,
+          sale: 1,
+          rent: 0,
+          active: 0,
+          drafts: 1,
+          removed: 0,
+          archived: 0,
+        });
+        assert.equal((await save(2, latest.form)).status, 409);
+        assert.deepEqual(
+          (
+            await pool.query(
+              'SELECT form,listing_id FROM listing_form_drafts WHERE id=$1',
+              [id],
+            )
+          ).rows,
+          [{ form: null, listing_id: saved.id }],
+        );
+        assert.equal(
+          (
+            await pool.query(
+              'SELECT count(*)::int AS n FROM listings WHERE seller_id=$1',
+              [author.user.id],
+            )
+          ).rows[0].n,
+          1,
+        );
+      },
+    );
+    await t.test(
+      'listing counters include every status and page within current personal and agency access',
+      async () => {
+        const manager = await account('counter-manager', 'agency');
+        const agent = await account('counter-agent', 'agent');
+        const agency = await ok<{ id: string }>(
+          '/organizations',
+          'POST',
+          { name: 'Агентство для проверки счётчиков', kind: 'agency' },
+          manager,
+          'counter-agency',
+        );
+        const membership = (active: boolean) =>
+          ok(
+            `/organizations/${agency.id}/members`,
+            'PATCH',
+            {
+              userId: agent.user.id,
+              role: 'member',
+              active,
+            },
+            manager,
+          );
+        async function offer(
+          actor: Session,
+          key: string,
+          dealType: string,
+          organizationId?: string,
+        ) {
+          const p = await property(actor, key + '-property', organizationId);
+          return ok<Entity>(
+            '/listings',
+            'POST',
+            { propertyId: p.id, dealType },
+            actor,
+            key,
+          );
+        }
+        await offer(agent, 'counter-personal', 'sale');
+        for (let i = 0; i < 20; i++) {
+          const deal = i < 8 ? 'sale' : i < 15 ? 'long_rent' : 'short_rent';
+          const row = await offer(manager, 'counter-org-' + i, deal, agency.id);
+          if (i < 2) {
+            await pool.query('UPDATE listings SET status=$1 WHERE id=$2', [
+              i === 0 ? 'archived' : 'moderation',
+              row.id,
+            ]);
+          }
+        }
+        assert.deepEqual(await summary(agent), {
+          total: 1,
+          sale: 1,
+          rent: 0,
+          active: 0,
+          drafts: 1,
+          removed: 0,
+          archived: 0,
+        });
+        await joinOrganization(agency.id, manager, agent);
+        await offer(agent, 'counter-org-member', 'short_rent', agency.id);
+        await ok(
+          '/account/listing-drafts/' + randomUUID(),
+          'PUT',
+          {
+            version: 0,
+            form: {
+              ...incompleteForm,
+              organizationId: agency.id,
+              deal: 'long_rent',
+            },
+          },
+          agent,
+        );
+        const firstPage = await ok<Entity[]>(
+          '/listings',
+          'GET',
+          undefined,
+          agent,
+        );
+        assert.equal(firstPage.length, 20);
+        assert.deepEqual(await summary(manager), {
+          total: 21,
+          sale: 8,
+          rent: 13,
+          active: 0,
+          drafts: 19,
+          removed: 0,
+          archived: 1,
+        });
+        assert.deepEqual(await summary(agent), {
+          total: 23,
+          sale: 9,
+          rent: 14,
+          active: 0,
+          drafts: 21,
+          removed: 0,
+          archived: 1,
+        });
+        await membership(false);
+        assert.deepEqual(await summary(agent), {
+          total: 2,
+          sale: 1,
+          rent: 1,
+          active: 0,
+          drafts: 2,
+          removed: 0,
+          archived: 0,
+        });
+        assert.deepEqual(await summary(manager), {
+          total: 21,
+          sale: 8,
+          rent: 13,
+          active: 0,
+          drafts: 19,
+          removed: 0,
+          archived: 1,
+        });
       },
     );
     await t.test(
@@ -1186,12 +1627,7 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
           ).status,
           403,
         );
-        await ok(
-          `/organizations/${organization.id}/members`,
-          'PATCH',
-          { userId: other.user.id, role: 'member', active: true },
-          developer,
-        );
+        await joinOrganization(organization.id, developer, other);
         const complex = await ok<{ id: string }>(
           '/structures/complexes',
           'POST',
@@ -1308,12 +1744,7 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
             [other.user.id],
           );
           if (ineligible.reactivate)
-            await ok(
-              `/organizations/${organization.id}/members`,
-              'PATCH',
-              { userId: other.user.id, role: 'member', active: true },
-              developer,
-            );
+            await joinOrganization(organization.id, developer, other);
         }
         assert.equal(
           (await call(`/listings/${offer.id}`, 'GET', undefined, other)).status,
@@ -1697,7 +2128,98 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
       };
       assert.ok(schema.paths['/v1/auth/register']);
       assert.ok(schema.paths['/v1/properties']);
+      for (const collection of ['users', 'listings']) {
+        const search = schema.paths['/v1/admin/search/' + collection] as {
+          post: {
+            security: unknown[];
+            requestBody: {
+              content: Record<string, { schema: { required: string[] } }>;
+            };
+            responses: Record<
+              string,
+              { content?: Record<string, { schema: { required: string[] } }> }
+            >;
+          };
+        };
+        assert.ok(search.post.security.length > 0);
+        assert.deepEqual(
+          search.post.requestBody.content['application/json']!.schema.required,
+          ['query'],
+        );
+        assert.deepEqual(
+          search.post.responses['200']?.content?.[
+            'application/json'
+          ]?.schema.required
+            ?.slice()
+            .sort(),
+          ['items', 'nextCursor'],
+        );
+        assert.equal(search.post.responses['201'], undefined);
+      }
+      const summaryContract = schema.paths['/v1/listings/summary'] as {
+        get: {
+          responses: {
+            '200': {
+              content: {
+                'application/json': {
+                  schema: {
+                    required: string[];
+                    properties: Record<
+                      string,
+                      { type: string; minimum: number }
+                    >;
+                    additionalProperties: boolean;
+                  };
+                };
+              };
+            };
+          };
+        };
+      };
+      const counts =
+        summaryContract.get.responses['200'].content['application/json'].schema;
+      assert.deepEqual(counts.required.sort(), [
+        'active',
+        'archived',
+        'drafts',
+        'removed',
+        'rent',
+        'sale',
+        'total',
+      ]);
+      assert.equal(counts.additionalProperties, false);
+      for (const key of counts.required) {
+        assert.equal(counts.properties[key]?.type, 'integer');
+        assert.equal(counts.properties[key]?.minimum, 0);
+      }
       assert.ok(schema.paths['/v1/auth/verification/phone/capabilities']);
+      const publicContact = schema.paths[
+        '/v1/listings/{id}/public/contact'
+      ] as {
+        get: {
+          responses: {
+            '200': {
+              content: {
+                'application/json': {
+                  schema: {
+                    required: string[];
+                    properties: { phones: { maxItems: number } };
+                    additionalProperties: boolean;
+                  };
+                };
+              };
+            };
+          };
+        };
+      };
+      const contactResponse =
+        publicContact.get.responses['200'].content['application/json'].schema;
+      assert.deepEqual(contactResponse.required.sort(), [
+        'messagesAllowed',
+        'phones',
+      ]);
+      assert.equal(contactResponse.additionalProperties, false);
+      assert.equal(contactResponse.properties.phones.maxItems, 2);
       assert.ok(schema.paths['/v1/auth/verification/phone/otp']);
       assert.ok(schema.paths['/v1/auth/verification/phone/otp/confirm']);
       const propertyContract = schema.paths['/v1/properties'] as {
@@ -1753,14 +2275,23 @@ get /health/ready
 get /v1/categories
 get /v1/categories/{code}/attributes
 get /v1/listings/{id}/public
+get /v1/listings/{id}/public/contact
 get /v1/media/{id}/{variant}
+post /v1/launch-interest
+post /v1/support/tickets
+post /v1/support/tickets/status
 get /v1/search/sitemap
 get /v1/search/sitemap/partitions
 get /v1/search/locations
 get /v1/search/recent
+post /v1/analytics/public-events
+get /v1/search/professionals/{id}/reviews
 get /v1/search/region-counts
+get /v1/search/countryside
+get /v1/search/countryside/inventory
 get /v1/search/professionals
 get /v1/search/professionals/{id}
+get /v1/search/professionals/{id}/image/{imageId}
 post /v1/search
 post /v1/search/selection
 post /v1/search/map
@@ -1768,6 +2299,14 @@ post /v1/geo/layers
 post /v1/commerce/webhook
 post /v1/auth/register
 post /v1/auth/login
+get /v1/auth/phone-sign-in/capabilities
+get /v1/auth/email-sign-in/capabilities
+get /v1/auth/password-reset/capabilities
+post /v1/auth/email-sign-in
+post /v1/auth/email-sign-in/confirm
+post /v1/auth/phone-sign-in
+post /v1/auth/phone-sign-in/confirm
+post /v1/auth/phone-sign-in/register
 post /v1/auth/verification/email/confirm
 post /v1/auth/password-reset
 post /v1/auth/password-reset/confirm`.split('\n'),
@@ -1779,9 +2318,14 @@ post /v1/partner/listings/bulk-pause`.split('\n'),
       );
       const keys = new Set(
         `post /v1/auth/verification/phone/otp
+post /v1/auth/phone-sign-in
+post /v1/auth/email-sign-in
 post /v1/organizations
 post /v1/properties
 post /v1/listings
+post /v1/listings/{id}/renew
+patch /v1/listings/{id}/price
+delete /v1/listings/{id}
 post /v1/listings/{id}/transitions
 post /v1/media
 post /v1/structures/complexes
@@ -1795,6 +2339,8 @@ post /v1/trust/listings/{id}/scan
 post /v1/admin/trust/listings/{id}/decision
 post /v1/admin/trust/candidates/{id}/decision
 post /v1/organizations/{organizationId}/feeds
+post /v1/organizations/{organizationId}/feeds/link
+post /v1/account/feeds/link
 post /v1/organizations/{organizationId}/feeds/{feedId}/dry-run
 post /v1/organizations/{organizationId}/feeds/{feedId}/apply
 post /v1/organizations/{organizationId}/professional/portfolios
@@ -1812,6 +2358,7 @@ post /v1/commerce/ads/campaigns
 post /v1/commerce/promotions
 patch /v1/commerce/promotions/{code}/{version}`.split('\n'),
       );
+      const optionalKey = 'post /v1/account/inquiries/{id}';
       const seen = new Set<string>();
       for (const [path, methods] of Object.entries(schema.paths)) {
         for (const [method, raw] of Object.entries(
@@ -1849,9 +2396,10 @@ patch /v1/commerce/promotions/{code}/{version}`.split('\n'),
             (p) =>
               p.in === 'header' && p.name?.toLowerCase() === 'idempotency-key',
           );
-          assert.equal(headers.length, keys.has(id) ? 1 : 0, id);
-          if (keys.has(id)) {
-            assert.equal(headers[0]!.required, true, id);
+          const hasKey = keys.has(id) || id === optionalKey;
+          assert.equal(headers.length, hasKey ? 1 : 0, id);
+          if (hasKey) {
+            assert.equal(headers[0]!.required, id !== optionalKey, id);
             assert.equal(headers[0]!.schema?.minLength, 8, id);
             const commerce = path.startsWith('/v1/commerce/');
             assert.equal(
@@ -1867,7 +2415,12 @@ patch /v1/commerce/promotions/{code}/{version}`.split('\n'),
           }
         }
       }
-      for (const id of new Set([...anonymous, ...partner, ...keys]))
+      for (const id of new Set([
+        ...anonymous,
+        ...partner,
+        ...keys,
+        optionalKey,
+      ]))
         assert.ok(seen.has(id), `Missing operation ${id}`);
       const geo = await fetch(`${base}/v1/geo/layers`, {
         method: 'POST',

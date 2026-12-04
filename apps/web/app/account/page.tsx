@@ -1,5 +1,8 @@
 import type { Metadata } from 'next';
-import Account from '../../components/account';
+import { redirect } from 'next/navigation';
+import { parseAccountTab } from '../../lib/account-tabs';
+import AccountPageEntry from '../../components/account-page-entry';
+import { signInCapabilities } from '../../lib/sign-in-capabilities';
 export const metadata: Metadata = {
   title: 'Аккаунт — RAUI.RU',
   robots: { index: false, follow: false },
@@ -7,12 +10,68 @@ export const metadata: Metadata = {
 export default async function Page({
   searchParams,
 }: {
-  searchParams: Promise<{ action?: string | string[] }>;
+  searchParams: Promise<{
+    action?: string | string[];
+    thread?: string | string[];
+    tab?: string | string[];
+    direction?: string | string[];
+    section?: string | string[];
+  }>;
 }) {
-  const { action } = await searchParams;
+  const [{ action, tab, section, direction, thread }, channels] =
+    await Promise.all([searchParams, signInCapabilities()]);
+  if (
+    action === 'recover' &&
+    !channels.smsAvailable &&
+    !channels.emailAvailable
+  )
+    redirect('/account/forgot-password');
+  const initialTab = parseAccountTab(tab);
+  const agentSection = section === 'work' || section === 'card' || section === 'clients' || section === 'organizations' || section === 'feeds' || section === 'wallet' ? section : undefined;
+  const deskPage =
+    section === 'company' ||
+    section === 'team' ||
+    section === 'clients' ||
+    section === 'wallet' ||
+    section === 'activity' ||
+    section === 'projects' ||
+    section === 'organizations' ||
+    section === 'analytics'
+      ? section
+      : section === 'contacts'
+        ? 'contact'
+        : tab
+          ? 'activity'
+          : 'home';
+  const initialThread =
+    typeof thread === 'string' &&
+    /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(thread)
+      ? thread
+      : '';
+  const initialIncoming = initialTab === 'messages' && direction === 'incoming';
   return (
-    <main id="content">
-      <Account continueListing={action === 'publish'} />
+    <main id="content" className="account-page">
+      <AccountPageEntry
+        key={[
+          initialTab,
+          initialIncoming,
+          deskPage,
+          agentSection,
+          initialThread,
+          action,
+        ].join('-')}
+        initialContacts={section === 'contacts'}
+        {...(agentSection && { agentSection })}
+        deskPage={deskPage}
+        initialThread={initialThread}
+        initialTab={initialTab}
+        initialIncoming={initialIncoming}
+        {...channels}
+        initialRegister={action === 'register'}
+        recoverAccess={action === 'recover'}
+        continueListing={action === 'publish'}
+        continueFeedback={action === 'feedback'}
+      />
     </main>
   );
 }

@@ -39,7 +39,8 @@ test.each([
     const newListing = { ...listing, id: 'new', title: 'Новый черновик' };
     let listRequests = 0;
     let draftReads = 0;
-    vi.mocked(api).mockImplementation(async (path, method) => {
+    let formVersion = 0;
+    vi.mocked(api).mockImplementation(async (path, method, body) => {
       if (path === 'v1/auth/me')
         return {
           role: 'owner',
@@ -61,7 +62,13 @@ test.each([
       if (path === 'v1/categories')
         return [{ code: 'apartment', name: 'Квартира' }];
       if (path.endsWith('/attributes')) return [];
-      if (path === 'v1/properties') return { id: 'property' };
+      if (path.startsWith('v1/account/listing-drafts/page?'))
+        return { items: [], next: null };
+      if (path.startsWith('v1/account/listing-drafts/') && method === 'PUT') {
+        const { version, form } = body as { version: number; form: unknown };
+        expect(version).toBe(formVersion);
+        return { id: path.split('/').at(-1), version: ++formVersion, form };
+      }
       if (path === 'v1/listings' && method === 'POST') return pending;
       throw new Error(path);
     });
@@ -73,15 +80,17 @@ test.each([
     fireEvent.change(screen.getByLabelText('Категория'), {
       target: { value: 'apartment' },
     });
-    const next = () =>
+    const next = async (group: string) => {
       fireEvent.click(screen.getByRole('button', { name: 'Далее' }));
+      await screen.findByRole('group', { name: group });
+    };
     await vi.waitFor(() =>
       expect(
         (screen.getByRole('button', { name: 'Далее' }) as HTMLButtonElement)
           .disabled,
       ).toBe(false),
     );
-    next();
+    await next('Расположение');
     for (const [name, value] of [
       ['Адрес', 'Москва, дом 1'],
       ['Населённый пункт', 'Москва'],
@@ -89,8 +98,8 @@ test.each([
       ['Широта', '55.7'],
     ] as const)
       fireEvent.change(screen.getByLabelText(name), { target: { value } });
-    next();
-    next();
+    await next('Характеристики объекта');
+    await next('Цена и условия');
     fireEvent.change(screen.getByLabelText('Заголовок'), {
       target: { value: 'Новое объявление' },
     });
@@ -104,13 +113,13 @@ test.each([
       expect(
         (
           within(creation).getByRole('button', {
-            name: 'Сохранить черновик',
+            name: 'Перейти к фотографиям',
           }) as HTMLButtonElement
         ).disabled,
       ).toBe(false),
     );
     fireEvent.click(
-      within(creation).getByRole('button', { name: 'Сохранить черновик' }),
+      within(creation).getByRole('button', { name: 'Перейти к фотографиям' }),
     );
     await vi.waitFor(() =>
       expect(api).toHaveBeenCalledWith(

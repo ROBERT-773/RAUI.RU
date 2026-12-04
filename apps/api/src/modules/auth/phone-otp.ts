@@ -19,6 +19,17 @@ import { loadConfig, phoneOtpCapability } from '../../config';
 import { Audit } from '../audit/audit';
 import { Database, Sql } from '../database/database';
 import { PhoneOtpDelivery, PhoneOtpDispatch } from './phone-otp-delivery';
+import { guardLoginPhoneChange } from './contact-guards';
+export const phoneOtpValidityMinutes = 10;
+export const phoneOtpResendMinutes = 5;
+const phoneSignInResendMinutes = 1;
+
+export function phoneOtpResendAfter(createdAt: Date): string {
+  return new Date(
+    createdAt.getTime() + phoneOtpResendMinutes * 60_000,
+  ).toISOString();
+}
+
 export interface PhoneOtpRequestResult {
   challengeId: string;
   expiresAt: string;
@@ -87,9 +98,56 @@ export async function invalidatePhoneChallenges(sql: Sql, userId: string) {
     [userId],
   );
 }
+async function phoneOtpSendWindow(
+  sql: Sql,
+  userId: string | null,
+  digest: string,
+) {
+  const {
+    rows: [window],
+  } = await sql.query<{ opens_at: Date | null; retry: number; hourly: boolean }>(
+    `WITH moment AS (SELECT clock_timestamp() AS t),
+     recent AS (
+       SELECT e.* FROM phone_otp_send_events e CROSS JOIN moment m
+       WHERE e.created_at > m.t - interval '1 hour' AND (e.user_id=$1 OR e.destination_digest=$2)
+     ), limits AS (
+       SELECT max(created_at + CASE WHEN user_id IS NULL THEN interval '${phoneSignInResendMinutes} minute'
+           ELSE interval '${phoneOtpResendMinutes} minutes' END)
+           FILTER (WHERE user_id=$1 OR ($1 IS NULL AND destination_digest=$2)) AS cooldown,
+         count(*) FILTER (WHERE user_id=$1) AS own_count, count(*) FILTER (WHERE destination_digest=$2) AS dest_count,
+         min(created_at) FILTER (WHERE user_id=$1) AS own_first, min(created_at) FILTER (WHERE destination_digest=$2) AS dest_first
+       FROM recent
+     ), availability AS (
+       SELECT greatest(cooldown,
+         CASE WHEN own_count>=5 THEN own_first+interval '1 hour' END,
+         CASE WHEN dest_count>=5 THEN dest_first+interval '1 hour' END) AS opens_at,
+         (own_count>=5 OR dest_count>=5) AS hourly
+       FROM limits
+     )
+     SELECT opens_at, hourly, ceil(greatest(0,extract(epoch FROM opens_at-t)))::integer AS retry
+     FROM availability CROSS JOIN moment`,
+    [userId, digest],
+  );
+  return window!;
+}
+
+export async function phoneSignInResendAfter(
+  sql: Sql,
+  digest: string,
+  createdAt: Date,
+) {
+  const { opens_at } = await phoneOtpSendWindow(sql, null, digest);
+  return new Date(
+    Math.max(
+      createdAt.getTime() + phoneSignInResendMinutes * 60_000,
+      opens_at?.getTime() ?? 0,
+    ),
+  ).toISOString();
+}
+
 export async function reservePhoneOtpSend(
   sql: Sql,
-  userId: string,
+  userId: string | null,
   destination: string,
 ) {
   const cfg = loadConfig();
@@ -101,22 +159,12 @@ export async function reservePhoneOtpSend(
   await sql.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
     'phone-otp-destination:' + digest,
   ]);
-  const { rows } = await sql.query<{ retry: number }>(
-    `WITH moment AS (SELECT clock_timestamp() AS t),
- recent AS (SELECT e.*,m.t FROM phone_otp_send_events e CROSS JOIN moment m WHERE e.created_at>m.t-interval '1 hour' AND (e.user_id=$1 OR e.destination_digest=$2)),
- limits AS (SELECT max(created_at) FILTER (WHERE user_id=$1) AS latest,
- count(*) FILTER (WHERE user_id=$1) AS own_count, count(*) FILTER (WHERE destination_digest=$2) AS dest_count,
- min(created_at) FILTER (WHERE user_id=$1) AS own_first, min(created_at) FILTER (WHERE destination_digest=$2) AS dest_first FROM recent)
- SELECT ceil(greatest(0,extract(epoch FROM latest+interval '60 seconds'-t),
- CASE WHEN own_count>=5 THEN extract(epoch FROM own_first+interval '1 hour'-t) ELSE 0 END,
- CASE WHEN dest_count>=5 THEN extract(epoch FROM dest_first+interval '1 hour'-t) ELSE 0 END))::integer AS retry FROM limits CROSS JOIN moment`,
-    [userId, digest],
-  );
-  const retry = rows[0]?.retry ?? 0;
+  const { retry, hourly } = await phoneOtpSendWindow(sql, userId, digest);
   if (retry > 0)
     throw new HttpException(
       {
         code: 'phone_otp_rate_limited',
+        limitReason: hourly ? 'hourly' : 'cooldown',
         retryAfterSeconds: retry,
         message: 'Phone verification temporarily unavailable',
       },
@@ -138,7 +186,9 @@ export class PhoneOtpService {
     await this.db.transaction((sql) => lockPhoneOtpActor(sql, actor));
     return {
       numericOtp: phoneOtpCapability(loadConfig()),
-      legacyToken: { available: true as const },
+      legacyToken: {
+        available: loadConfig().PHONE_LEGACY_TOKEN_ENABLED === 'true',
+      },
     };
   }
   private async keyLock(sql: Sql, actor: Actor, key: string) {
@@ -180,6 +230,7 @@ export class PhoneOtpService {
           );
         return prior.response;
       }
+      await guardLoginPhoneChange(sql, actor.id, input.phone);
       await reservePhoneOtpSend(sql, actor.id, input.phone);
       await invalidatePhoneChallenges(sql, actor.id);
       code = randomInt(0, 1_000_000).toString().padStart(6, '0');
@@ -194,14 +245,14 @@ export class PhoneOtpService {
       const row = (
         await sql.query<{ expires_at: Date; created_at: Date }>(
           `INSERT INTO phone_otp_challenges(id,user_id,destination,code_digest,created_at,expires_at)
- SELECT $1,$2,$3,$4,t,t+interval '5 minutes' FROM (SELECT clock_timestamp() t) m RETURNING expires_at,created_at`,
+ SELECT $1,$2,$3,$4,t,t+interval '${phoneOtpValidityMinutes} minutes' FROM (SELECT clock_timestamp() t) m RETURNING expires_at,created_at`,
           [id, actor.id, input.phone, digest],
         )
       ).rows[0]!;
       const result: PhoneOtpRequestResult = {
         challengeId: id,
         expiresAt: row.expires_at.toISOString(),
-        resendAfter: new Date(row.created_at.getTime() + 60_000).toISOString(),
+        resendAfter: phoneOtpResendAfter(row.created_at),
         delivery: 'unknown',
       };
       await sql.query(
@@ -307,6 +358,7 @@ export class PhoneOtpService {
         );
         return 'invalid';
       }
+      await guardLoginPhoneChange(sql, actor.id, row.destination);
       await sql.query('SAVEPOINT phone_otp_contact');
       try {
         await sql.query(

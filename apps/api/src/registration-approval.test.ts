@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { acceptance } from './test-helpers/registration-acceptance';
 import {
   ForbiddenException,
   ServiceUnavailableException,
@@ -83,6 +84,7 @@ test('registration reports created account when provider is unavailable', async 
     role: 'buyer',
     password: 'password-long-enough',
     displayName: 'New user',
+    acceptance,
   });
   assert.equal(result.verificationDelivery, 'unavailable');
   assert.equal(result.registration_approval_state, 'pending');
@@ -125,6 +127,7 @@ test('registration does not hide programming errors as delivery outages', async 
       role: 'buyer',
       password: 'password-long-enough',
       displayName: 'New user',
+      acceptance,
     }),
     TypeError,
   );
@@ -183,7 +186,9 @@ for (const [method, url, allowed] of [
   test(`pending OTP onboarding method boundary: ${method} ${url}`, async () => {
     const guard = new SessionGuard(
       {
-        rows: async () => [{ registration_approval_state: 'pending' }],
+        rows: async () => [
+          { registration_approval_state: 'pending', documentsAccepted: true },
+        ],
       } as unknown as Database,
       { getAllAndOverride: () => undefined } as unknown as Reflector,
     );

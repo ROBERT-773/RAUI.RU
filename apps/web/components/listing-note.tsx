@@ -1,0 +1,72 @@
+'use client';
+import { useEffect, useRef, useState } from 'react';
+import MapIcon from './map-icon';
+import styles from './listing-icon-actions.module.css';
+import { useListingMark } from './use-listing-mark';
+import { api } from '../lib/client';
+import { useAccountAction } from './use-account-action';
+
+export default function ListingNote({ listingId, initialNote, compact }: { listingId: string; initialNote?: string; compact?: boolean }) {
+  const [saved, setSaved] = useState(initialNote);
+  const [draft, setDraft] = useState('');
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const { run, dialog } = useAccountAction(setMessage);
+  const identity = useRef(0);
+  useEffect(() => {
+    const changed = () => {
+      identity.current++;
+      setSaved(undefined);
+      setEditing(false);
+      setDraft('');
+      setBusy(false);
+      setMessage('');
+    };
+    window.addEventListener('raui-session-changed', changed);
+    return () => { identity.current++; window.removeEventListener('raui-session-changed', changed); };
+  }, []);
+  const path = 'v1/account/listing-notes/' + listingId;
+
+  async function load() {
+    const epoch = identity.current;
+    setBusy(true);
+    try {
+      const result = await api<{note: string}>(path);
+      if (epoch !== identity.current) return;
+      setSaved(result.note);
+      setDraft(result.note);
+      setEditing(true);
+      setMessage('');
+    } finally { setBusy(false); }
+  }
+  async function store(text: string) {
+    const epoch = identity.current;
+    setBusy(true);
+    try {
+      const result = await api<{note: string}>(path, 'PATCH', { note: text });
+      if (epoch !== identity.current) return;
+      setSaved(result.note);
+      setEditing(false);
+      setMessage(result.note ? 'Заметка сохранена' : 'Заметка удалена');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Не удалось сохранить заметку');
+    } finally { setBusy(false); }
+  }
+  return <div>
+    {saved && !editing && <p style={{whiteSpace: 'pre-wrap', overflowWrap: 'anywhere'}}>{saved}</p>}
+    {editing ? <>
+      <label>Личная заметка<textarea maxLength={2000} value={draft} onChange={event => setDraft(event.target.value)} /></label>
+      <button type="button" disabled={busy || !draft.trim()} onClick={() => void store(draft)}>Сохранить</button>
+      <button type="button" disabled={busy} onClick={() => setEditing(false)}>Отмена</button>
+    </> : <button type="button" className={compact ? styles.action : undefined} aria-label={compact ? 'Личная заметка' : undefined} data-tip="Личная заметка" disabled={busy} onClick={event => run(event, 'Войдите, чтобы сделать личную заметку', load)}>{compact ? <MapIcon name="pencil" /> : saved ? 'Изменить заметку' : 'Заметка'}</button>}
+    {saved && <button type="button" aria-label="Удалить заметку" disabled={busy} onClick={() => void store('')}>Удалить заметку</button>}
+    {message && <small role="status">{message}</small>}
+    {dialog}
+  </div>;
+}
+
+export function ListingRowNote({ listingId }: { listingId: string }) {
+  const { actor, note } = useListingMark(listingId);
+  return <ListingNote key={actor + ':' + note} listingId={listingId} initialNote={note} compact />;
+}

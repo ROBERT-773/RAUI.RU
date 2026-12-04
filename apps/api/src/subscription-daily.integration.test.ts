@@ -7,11 +7,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Database } from './modules/database/database';
 import { migrate } from './modules/database/migrate';
+import { assertAppliedMigrations } from './test-helpers/migration-ledger';
 import { ListingAccess } from './modules/listings/access';
 import { Organizations } from './modules/organizations/organizations';
 import { Product } from './modules/product/product';
 import { Search } from './modules/search/search';
-import { Actor } from './common/security';
+import { Actor, Idempotency } from './common/security';
 import {
   dailyReleaseSlot,
   dailySubscriptionSettings,
@@ -24,7 +25,7 @@ test('Daily in-app real PostgreSQL acceptance: immutable release, late commits a
   assert.ok(process.env.TEST_DATABASE_URL?.includes('/raui_test_'));
   const db = new Database();
   const access = new ListingAccess(db, {} as Organizations);
-  const product = new Product(db, access, {} as Search);
+  const product = new Product(db, access, {} as Search, new Idempotency(db));
   const original = {
     zone: process.env.LISTING_DAILY_TIMEZONE,
     hour: process.env.LISTING_DAILY_RELEASE_HOUR,
@@ -114,10 +115,7 @@ test('Daily in-app real PostgreSQL acceptance: immutable release, late commits a
       );
       await migrate(db.pool);
       await migrate(db.pool);
-      assert.equal(
-        (await db.rows('SELECT * FROM schema_migrations')).length,
-        34,
-      );
+      await assertAppliedMigrations(db.pool);
       assert.deepEqual(
         (await db.rows('SELECT * FROM schema_migrations ORDER BY name')).slice(
           0,

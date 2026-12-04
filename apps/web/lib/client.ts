@@ -8,14 +8,53 @@ export class ApiError extends Error {
     message: string,
     readonly status: number,
     readonly retryAfterSeconds?: number,
+    readonly limitReason?: 'cooldown' | 'hourly',
   ) {
     super(message);
     this.name = 'ApiError';
   }
 }
+export class ContactPhoneRequiredError extends ApiError {
+  constructor(
+    readonly listings: { id: string; title: string }[],
+    readonly total: number,
+  ) {
+    super(
+      'Чтобы по объявлению можно было позвонить, выберите номер из профиля.',
+      409,
+    );
+  }
+}
+export class OwnListingComplaintError extends ApiError {
+  constructor() {
+    super('Это ваше объявление. Жалобу можно подать только на чужое объявление.', 403);
+  }
+}
+export class ListingContactSelectionChangedError extends ApiError {
+  constructor() {
+    super(
+      'Контакты изменились в другой вкладке. Проверьте номера и подтвердите выбор ещё раз.',
+      409,
+    );
+  }
+}
+export const feedHostApprovalHint =
+  'Домен выгрузки ещё не разрешён. Попросите администратора RAUI разрешить загрузку с этого домена.';
 const publicMutations = new Set([
+  'v1/analytics/public-events',
+  'v1/analytics/apartment-prices',
+  'v1/support/tickets/status',
   'v1/auth/register',
   'v1/auth/login',
+  'v1/auth/staff-sign-in/password',
+  'v1/auth/staff-sign-in/sms',
+  'v1/auth/staff-sign-in/sms/confirm',
+  'v1/auth/staff-sign-in/confirm',
+  'v1/auth/phone-sign-in',
+  'v1/auth/phone-sign-in/confirm',
+  'v1/auth/phone-sign-in/register',
+  'v1/auth/email-sign-in',
+  'v1/auth/email-sign-in/confirm',
   'v1/auth/verification/email/confirm',
   'v1/auth/password-reset',
   'v1/auth/password-reset/confirm',
@@ -51,13 +90,27 @@ export async function api<T>(
   path: string,
   method = 'GET',
   body?: unknown,
-  options?: { idempotencyKey?: string },
+  options?: { idempotencyKey?: string; requireSession?: boolean },
 ): Promise<T> {
-  const token =
+  let token: string | undefined;
+  if (
     !['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase()) &&
     !publicMutations.has(path)
-      ? await recoverCsrf()
-      : undefined;
+  ) {
+    try {
+      token = await recoverCsrf();
+    } catch (error) {
+      // A blocked account can still contact support as a guest.
+      if (
+        path !== 'v1/support/tickets' ||
+        !(error instanceof ApiError) ||
+        error.status !== 403
+      )
+        throw error;
+    }
+  }
+  if (options?.requireSession && !token)
+    throw new ApiError('Войдите в аккаунт, чтобы продолжить.', 401);
   const response = await fetch('/api/' + path, {
     method,
     headers: {
@@ -71,16 +124,112 @@ export async function api<T>(
     cache: 'no-store',
   });
   if (!response.ok) {
-    if ([400, 409, 429, 503].includes(response.status)) {
+    if (response.status === 428) {
+      const body = await response.json().catch(() => null);
+      if (body?.code === 'account_documents_required') {
+        window.dispatchEvent(new Event('raui-documents-required'));
+        throw new ApiError(
+          'Для продолжения подтвердите документы аккаунта.',
+          428,
+        );
+      }
+    }
+    if ([400, 403, 409, 429, 503].includes(response.status)) {
       const failure: unknown = await response.json().catch(() => null);
+      if (path === 'v1/support/tickets' && response.status === 403 && failure &&
+          typeof failure === 'object' && 'code' in failure && failure.code === 'OWN_LISTING_COMPLAINT')
+        throw new OwnListingComplaintError();
       if (
-        path.startsWith('v1/auth/verification/phone/otp') &&
+        failure &&
+        typeof failure === 'object' &&
+        'code' in failure &&
+        typeof failure.code === 'string' &&
+        (/^v1\/(?:account\/(?:contact-|inquiries\/)|listings\/[^/]+\/(?:contact-settings|transitions))/.test(
+          path,
+        ) ||
+          (failure.code === 'contact_phone_required' &&
+            /^v1\/auth\/verification\/phone(?:\/|$)/.test(path)))
+      ) {
+        if (
+          failure.code === 'contact_phone_required' &&
+          response.status === 409
+        ) {
+          const listings =
+            'listings' in failure && Array.isArray(failure.listings)
+              ? failure.listings.filter(
+                  (row): row is { id: string; title: string } =>
+                    row &&
+                    typeof row.id === 'string' &&
+                    /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(
+                      row.id,
+                    ) &&
+                    typeof row.title === 'string',
+                )
+              : [];
+          throw new ContactPhoneRequiredError(
+            listings,
+            'total' in failure && typeof failure.total === 'number'
+              ? failure.total
+              : listings.length,
+          );
+        }
+        if (
+          failure.code === 'LISTING_CONTACT_SELECTION_CHANGED' &&
+          response.status === 409
+        )
+          throw new ListingContactSelectionChangedError();
+        const messages: Record<string, string> = {
+          contact_phone_invalid_code:
+            'Код недействителен или срок его действия истёк.',
+          contact_phone_limit:
+            'Можно добавить не более двух дополнительных номеров.',
+          contact_phone_exists: 'Этот номер уже добавлен в профиль.',
+          contact_phone_primary:
+            'Основной номер меняется в разделе подтверждения телефона.',
+          LISTING_MESSAGES_DISABLED: 'Автор принимает только звонки.',
+          INVALID_LISTING_CONTACT_PHONES:
+            'Выберите до двух разных номеров из своего профиля.',
+          LISTING_CONTACT_PHONE_REQUIRED:
+            'Выберите номер из профиля в контактах объявления.',
+          phone_otp_unavailable:
+            'Сейчас отправка SMS недоступна. Попробуйте позже.',
+          phone_otp_rate_limited: 'Слишком много запросов. Попробуйте позже.',
+        };
+        if (Object.hasOwn(messages, failure.code))
+          throw new ApiError(messages[failure.code]!, response.status);
+      }
+      if (
+        response.status === 400 &&
+        /^v1\/(?:account|organizations\/[^/]+)\/feeds\/link$/.test(path)
+      ) {
+        const unapproved =
+          failure &&
+          typeof failure === 'object' &&
+          'code' in failure &&
+          failure.code === 'feed_host_not_approved';
+        throw new ApiError(
+          unapproved
+            ? feedHostApprovalHint
+            : 'Проверьте ссылку HTTPS на XML-файл.',
+          response.status,
+        );
+      }
+      if (
+        (path.startsWith('v1/auth/verification/phone/otp') ||
+          path === 'v1/auth/phone-sign-in' ||
+          path === 'v1/auth/email-change' ||
+          path === 'v1/auth/email-change/resend' ||
+          path === 'v1/auth/email-sign-in') &&
         failure &&
         typeof failure === 'object' &&
         'code' in failure
       ) {
         const safeErrors: Record<string, { status: number; message: string }> =
           {
+            registration_email_rate_limited: {
+              status: 429,
+              message: 'Слишком много писем. Попробуйте позже.',
+            },
             phone_otp_invalid: {
               status: 400,
               message: 'Код недействителен или срок его действия истёк.',
@@ -97,6 +246,10 @@ export async function api<T>(
             phone_otp_rate_limited: {
               status: 429,
               message: 'Слишком много запросов SMS. Повторите запрос позже.',
+            },
+            email_sign_in_rate_limited: {
+              status: 429,
+              message: 'Слишком много запросов кода. Попробуйте позже.',
             },
           };
         const safe =
@@ -117,6 +270,12 @@ export async function api<T>(
               seconds > 0 &&
               seconds <= 3600
               ? seconds
+              : undefined,
+            failure.code === 'phone_otp_rate_limited' &&
+              'limitReason' in failure &&
+              (failure.limitReason === 'hourly' ||
+                failure.limitReason === 'cooldown')
+              ? failure.limitReason
               : undefined,
           );
         }

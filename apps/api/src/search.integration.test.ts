@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { acceptFixtureDocuments } from './test-helpers/registration-acceptance';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Operations } from './modules/operations/operations';
@@ -60,11 +61,12 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
       [seller, 'owner'],
       [buyer, 'buyer'],
       [stranger, 'buyer'],
-    ]) {
+    ] as const) {
       await pool.query(
         'INSERT INTO users(id,email,password_hash,display_name,role,email_verified_at,phone_verified_at) VALUES($1,$2,$3,$4,$5,now(),now())',
         [id, id + '@example.test', 'fixture-only', 'Phase3', role],
       );
+      await acceptFixtureDocuments(pool, id);
       await pool.query(
         "INSERT INTO sessions(user_id,token_hash,csrf_hash,expires_at) VALUES($1,$2,$3,now()+interval '1 day')",
         [id, hash(secrets.get(id!)!), hash('csrf')],
@@ -79,20 +81,43 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
         property = randomUUID(),
         source = randomUUID();
       await pool.query(
-        "INSERT INTO addresses(id,formatted,locality,district,point) VALUES($1,'Москва, Тверская','Москва','Центр',ST_SetSRID(ST_MakePoint($2,$3),4326))",
-        [address, lon, lat],
+        "INSERT INTO addresses(id,formatted,locality,district,point) VALUES($1,$4,'Москва','Центр',ST_SetSRID(ST_MakePoint($2,$3),4326))",
+        [address, lon, lat, 'Москва, Тверская, ' + (14 + rooms)],
       );
       await pool.query(
         "INSERT INTO properties(id,created_by,category_code,address_id,attributes) VALUES($1,$2,'apartment',$3,$4)",
-        [property, seller, address, { area: 50, rooms, elevator: true }],
+        [
+          property,
+          seller,
+          address,
+          {
+            area: 50,
+            rooms,
+            elevator: true,
+            metro:
+              id === first ? 'Тверская' : id === second ? 'Сокол' : 'Перово',
+            metro_walk_minutes: rooms * 3,
+          },
+        ],
       );
       await pool.query(
         "INSERT INTO listing_sources(id,kind) VALUES($1,'direct')",
         [source],
       );
       await pool.query(
-        "INSERT INTO listings(id,property_id,source_id,seller_id,deal_type,price,title,description,status,published_at) VALUES($1,$2,$3,$4,'sale',$5,'Квартира на Тверской','Светлая квартира','published',now())",
-        [id, property, source, seller, price],
+        "INSERT INTO listings(id,property_id,source_id,seller_id,deal_type,price,title,description,status,published_at) VALUES($1,$2,$3,$4,'sale',$5,$6,$7,'published',now() - $8 * interval '1 hour')",
+        [
+          id,
+          property,
+          source,
+          seller,
+          price,
+          id === first ? 'Квартира в ЖК «Речной парк»' : 'Квартира на Тверской',
+          id === second
+            ? 'Светлая квартира рядом с ЖК Речной парк и остановкой Тверская 16'
+            : 'Светлая квартира',
+          5 - rooms,
+        ],
       );
     }
     // Exercise upgrading a pre-region strict index, not only clean index creation.
@@ -120,6 +145,316 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
     while (await search.sync()) {
       /* Drain durable batch. */
     }
+    await t.test(
+      'restored countryside URLs filter live sale stock by district, place, exact address and declared offer',
+      async () => {
+        const ids: string[] = [];
+        const burla = '/altayskiy-kray/burlinskiy-rayon/selo-burla';
+        const rubtsovsk =
+          '/altayskiy-kray/gorodskoy-okrug-rubtsovsk/rubtsovsk/revolyutsionnaya-ulitsa';
+        const shuya = '/ivanovskaya-oblast/gorodskoy-okrug-shuya';
+        const bounds = [15, 35, 160, 75];
+        const insert = async (
+          region: string,
+          district: string,
+          city: string,
+          address: string,
+          category = 'house',
+          offer?: 'part' | 'whole',
+          deal = 'sale',
+        ) => {
+          const aid = randomUUID(),
+            pid = randomUUID(),
+            sid = randomUUID(),
+            id = randomUUID();
+          await pool.query(
+            'INSERT INTO addresses(id,region_code,district,locality,formatted,point) VALUES($1,$2,$3,$4,$5,ST_SetSRID(ST_MakePoint(79,53),4326))',
+            [aid, region, district, city, address],
+          );
+          await pool.query(
+            'INSERT INTO properties(id,created_by,category_code,address_id,attributes) VALUES($1,$2,$3,$4,$5)',
+            [pid, seller, category, aid, { area: 82 }],
+          );
+          await pool.query(
+            "INSERT INTO listing_sources(id,kind) VALUES($1,'direct')",
+            [sid],
+          );
+          await pool.query(
+            "INSERT INTO listings(id,property_id,source_id,seller_id,deal_type,price,title,description,status,published_at,terms) VALUES($1,$2,$3,$4,$5,1000000,'Тестовый загородный объект','Описание тестового объекта','published',now(),$6)",
+            [id, pid, sid, seller, deal, offer ? { houseOffer: offer } : {}],
+          );
+          ids.push(id);
+          return id;
+        };
+        const sync = async () => {
+          while (await search.sync()) {
+            // Drain every batch before refreshing the index for these assertions.
+          }
+          await index.request('/' + index.alias + '/_refresh', 'POST');
+        };
+        const searchIds = async (key: string) => {
+          const r = await call('search', 'POST', { ruralPath: key, limit: 50 });
+          assert.equal(r.status, 201, JSON.stringify(r.data));
+          return (r.data.items as { id: string }[]).map((x) => x.id).sort();
+        };
+        try {
+          const one = await insert(
+            'altai_krai',
+            'Бурлинский р-н',
+            'Бурла',
+            'с. Бурла, ул. Северная, 7',
+          );
+          const two = await insert(
+            'altai_krai',
+            'БУРЛИНСКИЙ РАЙОН',
+            'с. Бурла',
+            'с. Бурла, улица Жуковского, дом 4',
+            'land',
+          );
+          const town = await insert(
+            'altai_krai',
+            'Бурлинский район',
+            'село Бурла',
+            'село Бурла, ул. Новая, д. 8',
+            'townhouse',
+          );
+          await insert(
+            'altai_krai',
+            'Другой район',
+            'Бурла',
+            'село Бурла, ул. Северная, 9',
+          );
+          await insert(
+            'amur',
+            'Бурлинский район',
+            'Бурла',
+            'село Бурла, ул. Северная, 8',
+          );
+          await insert(
+            'altai_krai',
+            'Бурлинский район',
+            'Бурла',
+            'село Бурла, ул. Северная, 6',
+            'apartment',
+          );
+          await insert(
+            'altai_krai',
+            'Бурлинский район',
+            'Бурла',
+            'село Бурла, ул. Северная, 6',
+            'house',
+            undefined,
+            'long_rent',
+          );
+          const rub = (address: string) =>
+            insert(
+              'altai_krai',
+              'городской округ Рубцовск',
+              'Рубцовск',
+              address,
+            );
+          const house = await rub('г. Рубцовск, ул. Революционная, д. 37');
+          const neighbor = await rub('г. Рубцовск, Революционная улица, 370');
+          const variant = await rub('г. Рубцовск, ул. Революционная, 37А');
+          const building = await rub(
+            'г. Рубцовск, ул. Революционная, 37, корпус 2',
+          );
+          await rub('г. Рубцовск, Малая Революционная улица, 37');
+          const part = await insert(
+            'ivanovo',
+            'городской округ Шуя',
+            'Шуя',
+            'ул. Школьная, 1',
+            'house',
+            'part',
+          );
+          const whole = await insert(
+            'ivanovo',
+            'городской округ Шуя',
+            'Шуя',
+            'ул. Школьная, 2',
+            'house',
+            'whole',
+          );
+          await sync();
+          assert.deepEqual(await searchIds(burla), [one, two, town].sort());
+          assert.deepEqual(await searchIds(burla + '/severnaya-ulitsa'), [one]);
+          assert.deepEqual(
+            await searchIds(rubtsovsk),
+            [house, neighbor, variant, building].sort(),
+          );
+          assert.deepEqual(await searchIds(rubtsovsk + '/37'), [house]);
+          assert.deepEqual(await searchIds(shuya + '/chast_doma'), [part]);
+          assert.deepEqual(await searchIds(shuya + '/dom'), [whole]);
+          const selection = await call('search/selection', 'POST', {
+            ids: [house, neighbor, two],
+            definition: { ruralPath: rubtsovsk + '/37' },
+          });
+          assert.equal(selection.status, 201);
+          assert.deepEqual(
+            (selection.data.items as { id: string }[]).map((x) => x.id),
+            [house],
+          );
+          const map = await call('search/map', 'POST', {
+            ruralPath: burla,
+            bounds,
+          });
+          assert.equal(map.status, 201);
+          assert.deepEqual(
+            (map.data.markers as { listingIds: string[] }[])
+              .flatMap((x) => x.listingIds)
+              .sort(),
+            [one, two, town].sort(),
+          );
+          const folder = await call(
+            'search/countryside?path=' +
+              encodeURIComponent(shuya + '/chast_doma'),
+            'GET',
+          );
+          assert.equal(folder.status, 200);
+          assert.equal(
+            (folder.data.breadcrumbs as { name: string }[]).at(-1)?.name,
+            'Часть дома',
+          );
+          const saved = await call(
+            'account/saved-searches',
+            'POST',
+            {
+              name: 'Поиск загородного дома',
+              definition: { ruralPath: rubtsovsk + '/37' },
+            },
+            buyer,
+          );
+          assert.equal(saved.status, 201);
+          assert.deepEqual(
+            await searchIds(
+              (saved.data.definition as { ruralPath: string }).ruralPath,
+            ),
+            [house],
+          );
+          await call(
+            'account/saved-searches/' + saved.data.id,
+            'DELETE',
+            undefined,
+            buyer,
+          );
+          const inventory = async () =>
+            (await call('search/countryside/inventory', 'GET')).data
+              .paths as string[];
+          const paths = await inventory();
+          assert.ok(paths.includes(burla));
+          assert.ok(paths.includes(rubtsovsk + '/37'));
+          assert.ok(paths.includes(shuya + '/chast_doma'));
+          assert.equal(
+            (await call('search/countryside?path=/unknown-section', 'GET'))
+              .status,
+            404,
+          );
+          assert.equal(
+            (await call('search', 'POST', { ruralPath: '/unknown-section' }))
+              .status,
+            400,
+          );
+          await pool.query(
+            "UPDATE listings SET status='paused' WHERE id=ANY($1::uuid[])",
+            [[house, part]],
+          );
+          assert.deepEqual(await searchIds(shuya + '/chast_doma'), []);
+          assert.deepEqual(await searchIds(rubtsovsk + '/37'), []);
+          const updated = await inventory();
+          assert.ok(!updated.includes(rubtsovsk + '/37'));
+          assert.ok(!updated.includes(shuya + '/chast_doma'));
+          assert.ok(updated.includes(shuya + '/dom'));
+        } finally {
+          if (ids.length)
+            await pool.query(
+              "UPDATE listings SET status='archived' WHERE id=ANY($1::uuid[])",
+              [ids],
+            );
+          await sync();
+        }
+      },
+    );
+
+    await t.test(
+      'regional catalog inventory follows publication, apartment type, tenancy and region',
+      async () => {
+        const inventory = async () => {
+          const response = await call('search/region-counts', 'GET');
+          assert.equal(response.status, 200);
+          return response.data as unknown as {
+            items: {
+              code: string;
+              count: number;
+              apartmentsForSale: number;
+              apartmentsForRent: number;
+            }[];
+            totals: { sale: number; longRent: number };
+          };
+        };
+        const before = await inventory();
+        const baseRegion = before.items.find((item) => item.code === 'moscow')!;
+        assert.ok(baseRegion.apartmentsForSale > 0);
+        assert.equal(before.totals.sale, 3);
+        const state = async () => {
+          const current = await inventory();
+          return {
+            row: current.items.find((item) => item.code === 'moscow')!,
+            totals: current.totals,
+          };
+        };
+        try {
+          await pool.query(
+            "UPDATE listings SET deal_type='long_rent' WHERE id=$1",
+            [first],
+          );
+          let current = await state();
+          assert.equal(current.row.count, baseRegion.count);
+          assert.equal(
+            current.row.apartmentsForSale,
+            baseRegion.apartmentsForSale - 1,
+          );
+          assert.equal(
+            current.row.apartmentsForRent,
+            baseRegion.apartmentsForRent + 1,
+          );
+          assert.deepEqual(current.totals, {
+            sale: before.totals.sale - 1,
+            longRent: before.totals.longRent + 1,
+          });
+          await pool.query(
+            "UPDATE listings SET deal_type='short_rent' WHERE id=$1",
+            [first],
+          );
+          current = await state();
+          assert.equal(
+            current.row.apartmentsForRent,
+            baseRegion.apartmentsForRent,
+          );
+          assert.equal(current.row.count, baseRegion.count);
+          await pool.query("UPDATE listings SET status='paused' WHERE id=$1", [
+            first,
+          ]);
+          current = await state();
+          assert.equal(current.row.count, baseRegion.count - 1);
+          assert.deepEqual(current.totals, {
+            sale: before.totals.sale - 1,
+            longRent: before.totals.longRent,
+          });
+          const detail = await call('listings/' + second + '/public', 'GET');
+          assert.equal(detail.status, 200);
+          assert.equal(
+            (detail.data.property as { region_code: string }).region_code,
+            'moscow_oblast',
+          );
+        } finally {
+          await pool.query(
+            "UPDATE listings SET status='published',deal_type='sale' WHERE id=$1",
+            [first],
+          );
+        }
+      },
+    );
     await t.test(
       'Restored cookie session recovers CSRF for authenticated public search',
       async () => {
@@ -187,21 +522,30 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
           regionCode: 'moscow_oblast',
           bounds: [37, 55, 39, 57],
         });
+        assert.deepEqual(map.data.extent, [37.7, 55.8, 37.7, 55.8]);
+        const broad = await call('search/map', 'POST', {
+          bounds: [-180, -90, 180, 90],
+          limit: 1,
+        });
+        assert.deepEqual(broad.data.extent, [37.61, 55.75, 38.5, 56.5]);
         assert.deepEqual(
           (map.data.markers as { listingIds: string[] }[]).flatMap(
             (x) => x.listingIds,
           ),
           [second],
         );
-        assert.deepEqual(
-          ids(
-            await call('search/selection', 'POST', {
-              ids: [first, second, third],
-              definition: { regionCode: 'moscow' },
-            }),
-          ),
-          [first],
-        );
+        const selection = await call('search/selection', 'POST', {
+          ids: [first, second, third],
+          definition: { regionCode: 'moscow' },
+        });
+        assert.deepEqual(ids(selection), [first]);
+        assert.equal(selection.data.total, 1);
+        const emptySelection = await call('search/selection', 'POST', {
+          ids: [second, third],
+          definition: { regionCode: 'moscow' },
+        });
+        assert.deepEqual(ids(emptySelection), []);
+        assert.equal(emptySelection.data.total, 0);
         for (const regionCode of ['unknown', '../secret'])
           assert.equal(
             (await call('search', 'POST', { regionCode })).status,
@@ -229,6 +573,11 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
           ids(await call('search', 'POST', { regionCode: 'moscow' })),
           [],
         );
+        const hidden = await call('search/map', 'POST', {
+          regionCode: 'moscow',
+          bounds: [-180, -90, 180, 90],
+        });
+        assert.equal(hidden.data.extent, null);
         while (await search.sync()) {
           /* replay changed address */
         }
@@ -243,6 +592,64 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
         while (await search.sync()) {
           /* restore fixture */
         }
+      },
+    );
+    await t.test(
+      'metro selection matches either station once, paginates and keeps walking and map filters',
+      async () => {
+        const definition = {
+          metroStations: ['Тверская', 'Сокол', 'Сокол'],
+          sort: 'price_asc',
+        };
+        const ids = (result: Awaited<ReturnType<typeof call>>) => {
+          assert.equal(result.status, 201, JSON.stringify(result.data));
+          return (result.data.items as { id: string }[]).map(({ id }) => id);
+        };
+        assert.deepEqual(ids(await call('search', 'POST', definition)), [
+          first,
+          second,
+        ]);
+        const page = await call('search', 'POST', { ...definition, limit: 1 });
+        assert.deepEqual(ids(page), [first]);
+        assert.ok(page.data.cursor);
+        assert.deepEqual(
+          ids(
+            await call('search', 'POST', {
+              ...definition,
+              limit: 1,
+              cursor: page.data.cursor,
+            }),
+          ),
+          [second],
+        );
+        assert.deepEqual(
+          ids(
+            await call('search', 'POST', {
+              ...definition,
+              attributes: { metro_walk_minutes: { max: 7 } },
+            }),
+          ),
+          [first],
+        );
+        assert.deepEqual(
+          ids(
+            await call('search', 'POST', {
+              metroStations: ['Новокосино', 'Таганская'],
+            }),
+          ),
+          [],
+        );
+        assert.deepEqual(
+          ids(
+            await call('search', 'POST', { attributes: { metro: 'Тверская' } }),
+          ),
+          [first],
+        );
+        const selection = await call('search/selection', 'POST', {
+          ids: [first, second, third],
+          definition,
+        });
+        assert.deepEqual(ids(selection).sort(), [first, second].sort());
       },
     );
     await t.test(
@@ -281,6 +688,90 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
       },
     );
     await t.test(
+      'exact addresses and complex titles outrank mentions; manual sorting, cluster selection and pagination agree',
+      async () => {
+        const ids = (response: Awaited<ReturnType<typeof call>>) => {
+          assert.equal(response.status, 201);
+          return (response.data.items as { id: string }[]).map((row) => row.id);
+        };
+        const address = { q: 'Тверская 16' };
+        for (const q of [
+          address.q,
+          'Твеская 16',
+          'ЖК Речной парк',
+          'Квартира Тверская 16',
+        ]) {
+          assert.equal(ids(await call('search', 'POST', { q }))[0], first, q);
+        }
+        const result = await call('search', 'POST', { ...address, limit: 1 });
+        assert.deepEqual(ids(result), [first]);
+        assert.ok(result.data.cursor);
+        assert.deepEqual(
+          ids(
+            await call('search', 'POST', {
+              ...address,
+              limit: 1,
+              cursor: result.data.cursor,
+            }),
+          ),
+          [second],
+        );
+        assert.deepEqual(
+          ids(await call('search', 'POST', { ...address, sort: 'newest' })),
+          [second, first],
+        );
+        assert.deepEqual(
+          ids(await call('search', 'POST', { ...address, sort: 'price_desc' })),
+          [second, first],
+        );
+        const oldPage = await call('search', 'POST', {
+          ...address,
+          sort: 'newest',
+          limit: 1,
+        });
+        assert.deepEqual(
+          ids(
+            await call('search', 'POST', {
+              ...address,
+              limit: 1,
+              cursor: oldPage.data.cursor,
+            }),
+          ),
+          [first],
+        );
+        assert.equal(
+          (
+            await call('search', 'POST', {
+              ...address,
+              sort: 'relevance',
+              limit: 1,
+              cursor: oldPage.data.cursor,
+            })
+          ).status,
+          400,
+        );
+        assert.deepEqual(ids(await call('search', 'POST', {})), [
+          third,
+          second,
+          first,
+        ]);
+        const onMap = (definition: Record<string, unknown>) =>
+          call('search/selection', 'POST', {
+            ids: [third, second, first],
+            definition,
+          });
+        assert.deepEqual(ids(await onMap(address)), [first, second]);
+        assert.deepEqual(ids(await onMap({ ...address, sort: 'newest' })), [
+          second,
+          first,
+        ]);
+        assert.deepEqual(
+          ids(await onMap({ ...address, regionCode: 'moscow' })),
+          [first],
+        );
+      },
+    );
+    await t.test(
       'map/list bounds, polygon and correct manual coordinates',
       async () => {
         const bounds = [37.5, 55.6, 37.8, 55.9];
@@ -288,6 +779,16 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
         assert.equal((list.data.items as unknown[]).length, 2);
         const map = await call('search/map', 'POST', { bounds });
         assert.equal(map.data.matched, 2);
+        const grouped = await call('search/map', 'POST', {
+          bounds: [-179, -85, 179, 85],
+        });
+        const sameCell = (
+          grouped.data.markers as { id: string; listingIds: string[] }[]
+        ).find((marker) => marker.listingIds.includes(first));
+        assert.ok(sameCell);
+        assert.ok(sameCell.listingIds.includes(second));
+        assert.deepEqual(sameCell.listingIds, [...sameCell.listingIds].sort());
+        assert.equal(sameCell.id, sameCell.listingIds[0]);
         const ids = (map.data.markers as { listingIds: string[] }[]).flatMap(
           (m) => m.listingIds,
         );
@@ -309,6 +810,69 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
           1,
         );
         assert.equal((await call('search', 'POST', { polygon })).data.total, 1);
+      },
+    );
+    await t.test(
+      'list and map selection expose only ordered small public photos',
+      async () => {
+        const ids = Array.from({ length: 5 }, () => randomUUID());
+        try {
+          for (let i = 0; i < ids.length; i++) {
+            await pool.query(
+              `INSERT INTO media(id,listing_id,uploaded_by,kind,original_key,mime,state,variants,feed_photo_position)
+             VALUES ($1,$2,$3,$4,$5,'image/webp',$6,$7,$8)`,
+              [
+                ids[i],
+                first,
+                seller,
+                i === 2 ? 'floor_plan' : 'photo',
+                'private-original/' + ids[i],
+                i === 3 ? 'queued' : 'ready',
+                i === 4
+                  ? {}
+                  : {
+                      small: {
+                        width: 100,
+                        height: 80,
+                        mime: 'image/webp',
+                        key: 'private-small',
+                      },
+                    },
+                i === 0 ? 1 : i === 1 ? 0 : null,
+              ],
+            );
+          }
+          for (const res of [
+            await call('search', 'POST', {}),
+            await call('search/selection', 'POST', {
+              ids: [first],
+              definition: {},
+            }),
+          ]) {
+            assert.equal(res.status, 201);
+            const row = (
+              res.data.items as {
+                id: string;
+                media: { id: string; url: string }[];
+                photoCount: number;
+              }[]
+            ).find((x) => x.id === first)!;
+            assert.equal(row.photoCount, 2);
+            assert.deepEqual(
+              row.media,
+              [ids[1], ids[0]].map((id) => ({
+                id,
+                url: '/v1/media/' + id + '/small',
+              })),
+            );
+            assert.doesNotMatch(
+              JSON.stringify(row),
+              /private-small|private-original/,
+            );
+          }
+        } finally {
+          await pool.query('DELETE FROM media WHERE id=ANY($1::uuid[])', [ids]);
+        }
       },
     );
     await t.test(

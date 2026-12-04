@@ -1,0 +1,99 @@
+import { expect, test } from '@playwright/test';
+import type { SearchDefinition } from '@raui/types/product';
+
+test('selects two stations on the scheme and restores the OR filter, walk limit and removable chips', async ({
+  page,
+}) => {
+  const fixture = [
+    { station: 'Сокол', minutes: 5 },
+    { station: 'Тверская', minutes: 10 },
+    { station: 'Перово', minutes: 7 },
+    { station: 'Сокол', minutes: 16 },
+  ];
+  await page.route('**/api/v1/search', async (route) => {
+    const definition = route.request().postDataJSON() as SearchDefinition;
+    const walk = definition.attributes?.metro_walk_minutes;
+    const items = fixture.flatMap(({ station, minutes }, index) => {
+      if (
+        definition.metroStations &&
+        !definition.metroStations.includes(station)
+      )
+        return [];
+      if (
+        typeof walk === 'object' &&
+        walk.max !== undefined &&
+        minutes > walk.max
+      )
+        return [];
+      return [
+        {
+          id: '12345678-1234-4123-8123-' + String(index + 1).padStart(12, '0'),
+          title: 'Тестовый объект ' + (index + 1),
+          address: station,
+          price: 1000000 + index,
+          deal_type: 'sale',
+          attributes: { metro: station, metro_walk_minutes: minutes },
+          media: [],
+        },
+      ];
+    });
+    await route.fulfill({
+      json: {
+        items,
+        total: items.length,
+        totalIsEstimate: false,
+        facets: {},
+        cursor: null,
+      },
+    });
+  });
+  await page.goto('/search?region=moscow&deal=sale');
+  await page.getByRole('button', { name: 'По метро' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Поиск по метро' });
+  const diagram = dialog.getByRole('group', { name: 'Схема метро Москвы' });
+  await dialog
+    .getByRole('combobox', { name: 'Линия метро' })
+    .selectOption({ label: 'Замоскворецкая' });
+  for (const station of ['Сокол', 'Тверская']) {
+    const button = diagram.getByRole('button', {
+      name: station + ', Замоскворецкая',
+      exact: true,
+    });
+    await button.click();
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+  }
+  await dialog
+    .getByRole('spinbutton', { name: 'Пешком до метро, не более (мин)' })
+    .fill('12');
+  await dialog.getByRole('button', { name: 'Применить' }).click();
+  const chips = page.getByRole('group', { name: 'Применённые фильтры' });
+  const sokol = chips.getByRole('button', {
+    name: 'Снять фильтр «Метро: Сокол»',
+  });
+  await expect(sokol).toBeVisible();
+  await expect(page.locator('article.card')).toHaveCount(2);
+  await expect(
+    page.getByRole('link', { name: 'Тестовый объект 1', exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('link', { name: 'Тестовый объект 2', exact: true }),
+  ).toBeVisible();
+  await page.reload();
+  await expect(sokol).toBeVisible();
+  await expect(
+    chips.getByRole('button', { name: 'Снять фильтр «Метро: Тверская»' }),
+  ).toBeVisible();
+  await sokol.click();
+  await expect(sokol).toHaveCount(0);
+  await expect(page.locator('article.card')).toHaveCount(1);
+  await expect(
+    page.getByRole('link', { name: 'Тестовый объект 2', exact: true }),
+  ).toBeVisible();
+  const query = JSON.parse(new URL(page.url()).searchParams.get('definition')!);
+  expect(query).toMatchObject({
+    regionCode: 'moscow',
+    dealType: 'sale',
+    metroStations: ['Тверская'],
+    attributes: { metro_walk_minutes: { max: 12 } },
+  });
+});

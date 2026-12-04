@@ -54,6 +54,8 @@ export function contentSecurityPolicy(
   }
   return [
     "default-src 'self'",
+    "media-src 'self' https:",
+    "frame-src 'self' https://rutube.ru https://www.youtube.com",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${options.development ? " 'unsafe-eval'" : ''}`,
     "style-src 'self' 'unsafe-inline'",
     `img-src 'self' data: blob:${tileOrigin ? ' ' + tileOrigin : ''}`,

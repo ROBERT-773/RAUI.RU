@@ -1,0 +1,167 @@
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react';
+import { HeaderAccountLinks, SiteHeaderTools } from './site-header-tools';
+import SiteFooter from './site-footer';
+import SiteFrame from './site-frame';
+
+const { refresh, selectedSegment } = vi.hoisted(() => ({
+  refresh: vi.fn(),
+  selectedSegment: vi.fn<() => string | null>(),
+}));
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ refresh }),
+  useSelectedLayoutSegment: selectedSegment,
+}));
+const regions = [
+  { code: 'moscow', name: 'Москва' },
+  { code: 'kazan', name: 'Татарстан' },
+];
+beforeEach(() => {
+  localStorage.clear();
+  document.cookie = 'raui_search_region=; Path=/; Max-Age=0';
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  refresh.mockClear();
+});
+
+test('guest links retain sign-in and publishing dialogs, and signed-in utilities link to the real account routes', () => {
+  const { rerender } = render(
+    <SiteHeaderTools signedIn={false} regions={regions} preferred="" />,
+  );
+  expect(
+    screen
+      .getByRole('link', { name: 'Войти в кабинет' })
+      .getAttribute('aria-haspopup'),
+  ).toBe('dialog');
+  expect(
+    screen
+      .getByRole('link', { name: 'Разместить объявление' })
+      .getAttribute('aria-haspopup'),
+  ).toBe('dialog');
+  rerender(<SiteHeaderTools signedIn regions={regions} preferred="" />);
+  expect(screen.queryByRole('link', { name: 'Войти в кабинет' })).toBeNull();
+  expect(
+    screen.getByRole('link', { name: 'Сообщения' }).getAttribute('href'),
+  ).toBe('/account?tab=messages');
+  expect(
+    screen
+      .getByRole('link', { name: 'Избранное' })
+      .getAttribute('aria-haspopup'),
+  ).toBeNull();
+  fireEvent.click(screen.getByText('Личный кабинет'));
+  expect(
+    screen
+      .getByRole('link', { name: 'Профиль и контакты' })
+      .getAttribute('href'),
+  ).toBe('/account?section=contacts');
+  fireEvent.keyDown(screen.getByText('Личный кабинет'), { key: 'Escape' });
+  expect(screen.getByText('Личный кабинет').closest('details')?.open).toBe(
+    false,
+  );
+  window.dispatchEvent(new Event('raui-session-changed'));
+  expect(refresh).toHaveBeenCalledOnce();
+});
+
+test('region selection and search use the public catalog, remember the selection and focus the requested field', () => {
+  const { container } = render(
+    <SiteHeaderTools signedIn={false} regions={regions} preferred="moscow" />,
+  );
+  const nativeDialog = container.querySelector('dialog')!;
+  Object.assign(nativeDialog, {
+    showModal: () => {
+      nativeDialog.open = true;
+    },
+    close: () => {
+      nativeDialog.open = false;
+    },
+  });
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Выбрать регион: Москва' }),
+  );
+  const dialog = screen.getByRole('dialog', { name: 'Выбрать регион' });
+  const region = within(dialog).getByRole('combobox', { name: 'Регион' });
+  expect(document.activeElement).toBe(region);
+  fireEvent.change(region, { target: { value: 'kazan' } });
+  expect(within(dialog).queryByRole('searchbox')).toBeNull();
+  fireEvent.submit(region.closest('form')!);
+  expect(document.cookie).toContain('raui_search_region=kazan');
+  expect(refresh).toHaveBeenCalled();
+  expect(localStorage.getItem('raui-search-region')).toBe('kazan');
+  expect(
+    screen.getByRole('button', { name: 'Выбрать регион: Татарстан' }),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Поиск недвижимости' }));
+  const query = within(dialog).getByRole('searchbox', { name: 'Что ищете?' });
+  expect(document.activeElement).toBe(query);
+  fireEvent.change(query, { target: { value: 'парк' } });
+  expect(Object.fromEntries(new FormData(query.closest('form')!))).toEqual({
+    region: 'kazan',
+    q: 'парк',
+  });
+  fireEvent.change(region, { target: { value: '' } });
+  fireEvent.submit(query.closest('form')!);
+  expect(document.cookie).toContain('raui_search_region=all');
+  expect(
+    screen.getByRole('button', { name: 'Выбрать регион: Все регионы' }),
+  ).toBeTruthy();
+});
+
+test('account routes only show the home return and the open workspace; public navigation is restored on exit', () => {
+  const frame = () => (
+    <SiteFrame header={<header>Каталог</header>} footer={<SiteFooter />}>
+      <main>Раздел</main>
+    </SiteFrame>
+  );
+  selectedSegment.mockReturnValue('account');
+  const { rerender } = render(frame());
+  expect(screen.queryByRole('banner')).toBeNull();
+  expect(screen.queryByRole('contentinfo')).toBeNull();
+  expect(screen.queryByRole('img', { name: 'РАУИ' })).toBeNull();
+  expect(
+    screen.getByRole('link', { name: 'На главную' }).getAttribute('href'),
+  ).toBe('/#page-top');
+  expect(screen.getByRole('main').textContent).toBe('Раздел');
+  for (const segment of [null, 'professionals']) {
+    selectedSegment.mockReturnValue(segment);
+    rerender(frame());
+    expect(screen.getByRole('banner')).toBeTruthy();
+    const footer = screen.getByRole('contentinfo');
+    expect(within(footer).queryByRole('img')).toBeNull();
+    expect(within(footer).queryByText('RAUI.RU')).toBeNull();
+    expect(within(footer).getAllByRole('navigation')).toHaveLength(3);
+    expect(screen.queryByRole('link', { name: 'На главную' })).toBeNull();
+  }
+});
+
+test('the public mobile menu keeps its gated account links', () => {
+  render(<HeaderAccountLinks signedIn={false} />);
+  expect(
+    screen
+      .getByRole('link', { name: 'Уведомления' })
+      .getAttribute('aria-haspopup'),
+  ).toBe('dialog');
+});
+
+test('footer groups existing catalog, editorial and support routes', () => {
+  render(<SiteFooter />);
+  const footer = screen.getByRole('contentinfo');
+  expect(within(footer).getAllByRole('navigation')).toHaveLength(3);
+  for (const [name, href] of [
+    ['Агенты и агентства', '/professionals'],
+    ['Документы для сделки', '/articles/sdelka'],
+    ['Статус обращения', '/support/status'],
+    ['Правила размещения', '/support/placement-rules'],
+  ] as const) {
+    expect(
+      within(footer).getByRole('link', { name }).getAttribute('href'),
+    ).toBe(href);
+  }
+});

@@ -476,3 +476,60 @@ test('stale material failure can recover through explicit queue refresh', async 
   await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
   await select();
 });
+
+test('paginates in queue order and starts address searches from page one', async () => {
+  const rows = Array.from({ length: 26 }, (_, index) => ({
+    id: 'case-' + (index + 1),
+    listing_id: 'listing-' + (index + 1),
+    listing_version: 1,
+    title: 'Квартира ' + (index + 1),
+    address: 'Тестовый переулок, ' + (index + 1),
+    created_at: '2026-11-26T10:00:00Z',
+  }));
+  vi.mocked(api).mockImplementation(async (path) => {
+    const params = new URL(path, 'https://example.test').searchParams;
+    if (params.has('q')) return [rows[25]];
+    return params.has('after') ? [rows[25]] : rows;
+  });
+  render(<ModerationWorkbench />);
+  await screen.findByText('Квартира 25');
+  expect(screen.queryByText('Квартира 26')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Далее' }));
+  await screen.findByText('Квартира 26');
+  expect(screen.getByText('Страница 2')).toBeTruthy();
+  expect(api).toHaveBeenCalledWith(
+    'v1/admin/moderation?limit=26&after=case-25',
+  );
+  fireEvent.change(screen.getByRole('searchbox'), {
+    target: { value: 'переулок' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Найти' }));
+  await screen.findByRole('button', { name: 'Сбросить поиск' });
+  const request = String(vi.mocked(api).mock.calls.at(-1)?.[0]);
+  const params = new URL(request, 'https://example.test').searchParams;
+  expect(params.get('q')).toBe('переулок');
+  expect(params.has('after')).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Сбросить поиск' }));
+  await screen.findByText('Квартира 25');
+});
+
+test('external media in moderation belongs to the selected listing version', async () => {
+  setup();
+  const fallback = vi.mocked(api).getMockImplementation()!;
+  vi.mocked(api).mockImplementation(async (path, ...args) => {
+    if (path.endsWith('/materials'))
+      return {
+        ...material,
+        listing: {
+          ...material.listing,
+          externalMedia: { videoUrl: 'https://video.example/flat' },
+        },
+      };
+    return fallback(path, ...args);
+  });
+  await select();
+  expect(
+    screen.getByRole('link', { name: /Смотреть видео/ }).getAttribute('href'),
+  ).toBe('https://video.example/flat');
+  expect(screen.queryByRole('link', { name: /3D-тур/ })).toBeNull();
+});

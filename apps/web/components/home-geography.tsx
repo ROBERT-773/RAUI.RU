@@ -1,4 +1,8 @@
 import Link from 'next/link';
+import {
+  catalogRegionByCode,
+  regionalCatalogPath,
+} from '../lib/region-catalog';
 import type { SearchDefinition } from '@raui/types/product';
 import geography from '../lib/archived-geography.json';
 import districts from '../lib/moscow-districts.json';
@@ -12,17 +16,23 @@ function Collection({
     name: string;
     filters: SearchDefinition;
     count?: number | undefined;
+    href?: string | undefined;
   }[];
 }) {
   const renderLinks = (entries: typeof items) => (
     <ul className="home-geography-links">
-      {entries.map(({ name, filters, count }) => (
+      {entries.map(({ name, filters, count, href }) => (
         <li key={name}>
           <Link
-            href={{
-              pathname: '/search',
-              query: { definition: JSON.stringify({ limit: 20, ...filters }) },
-            }}
+            prefetch={false}
+            href={
+              href ?? {
+                pathname: '/search',
+                query: {
+                  definition: JSON.stringify({ limit: 20, ...filters }),
+                },
+              }
+            }
           >
             {name}
             {count !== undefined && ` (${count.toLocaleString('ru-RU')})`}
@@ -104,11 +114,15 @@ export function HomeGeography({
       {sortedRegions.length > 0 && (
         <Collection
           title="Объявления по всей России"
-          items={sortedRegions.map(({ name, code: regionCode }) => ({
-            name,
-            filters: { regionCode },
-            count: counts[regionCode],
-          }))}
+          items={sortedRegions.map(({ name, code: regionCode }) => {
+            const region = catalogRegionByCode(regionCode);
+            return {
+              name,
+              filters: { regionCode },
+              count: counts[regionCode],
+              href: region && regionalCatalogPath(region),
+            };
+          })}
         />
       )}
     </nav>

@@ -1,3 +1,4 @@
+import { continueWithIdentifier } from './sign-in';
 import {
   test,
   expect,
@@ -7,10 +8,15 @@ import {
 } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { checkProfessionalImage } from './professional-image';
 
 const password = 'E2E-only-password-42!';
 const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWP4//8/AAX+Av5Y8msOAAAAAElFTkSuQmCC',
+  'base64',
+);
+const bluePhoto = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGMQSlsvlLYeAAbeAk8I75H1AAAAAElFTkSuQmCC',
   'base64',
 );
 function endpoint(response: Response, method: string, path: string) {
@@ -25,15 +31,45 @@ async function login(
   heading = 'Кабинет собственника',
 ) {
   await page.goto('/account');
-  await page.getByLabel('Email', { exact: true }).fill(email);
+  await continueWithIdentifier(page, email);
   await page.getByLabel('Пароль', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Войти', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: heading, exact: true }),
   ).toBeVisible();
 }
-async function submitDraft(page: Page, draft: Locator, listingId: string) {
+async function prepareDraftPreview(
+  page: Page,
+  draft: Locator,
+  listingId: string,
+  { withFloorPlan = false } = {},
+) {
   const photoInput = draft.getByLabel('Добавить фотографию', { exact: true });
+  await expect(
+    page.getByRole('button', { name: 'Отправить на модерацию', exact: true }),
+  ).toHaveCount(0);
+  const savedDescription =
+    'Тестовое объявление для проверки публикации и поиска.';
+  const descriptionField = draft.getByRole('textbox', {
+    name: 'Описание',
+    exact: true,
+  });
+  await expect(descriptionField).toBeEnabled();
+  await descriptionField.fill(savedDescription);
+  const descriptionSaved = page.waitForResponse((value) =>
+    endpoint(value, 'PATCH', `/api/v1/listings/${listingId}`),
+  );
+  await draft
+    .getByRole('button', { name: 'Сохранить изменения', exact: true })
+    .click();
+  const persistedDescription = await descriptionSaved;
+  expect(persistedDescription.status()).toBe(200);
+  expect((await persistedDescription.json()).description).toBe(
+    savedDescription,
+  );
+  await expect(
+    page.getByText('Изменения сохранены.', { exact: true }),
+  ).toBeVisible();
   for (let number = 1; number <= 5; number++) {
     await expect(photoInput).toBeEnabled();
     const uploaded = page.waitForResponse((value) =>
@@ -42,12 +78,32 @@ async function submitDraft(page: Page, draft: Locator, listingId: string) {
     await photoInput.setInputFiles({
       name: `apartment-${number}.png`,
       mimeType: 'image/png',
-      buffer: png,
+      buffer: number === 2 ? bluePhoto : png,
     });
     expect((await uploaded).status()).toBe(201);
     await expect(
       draft.getByText(`Загружено фотографий: ${number} из 21.`),
     ).toBeVisible();
+    if (number < 5)
+      await expect(
+        draft.getByRole('button', {
+          name: 'Перейти к предпросмотру',
+          exact: true,
+        }),
+      ).toBeDisabled();
+  }
+  if (withFloorPlan) {
+    const planInput = draft.getByLabel('Добавить планировку', { exact: true });
+    await expect(planInput).toBeEnabled();
+    const uploaded = page.waitForResponse((response) =>
+      endpoint(response, 'POST', '/api/v1/media'),
+    );
+    await planInput.setInputFiles({
+      name: 'plan.png',
+      mimeType: 'image/png',
+      buffer: png,
+    });
+    expect((await uploaded).status()).toBe(201);
   }
   await expect
     .poll(
@@ -58,37 +114,131 @@ async function submitDraft(page: Page, draft: Locator, listingId: string) {
         expect(media.status()).toBe(200);
         const items = (await media.json()) as { state: string }[];
         return (
-          items.length === 5 && items.every((item) => item.state === 'ready')
+          items.length === (withFloorPlan ? 6 : 5) &&
+          items.every((item) => item.state === 'ready')
         );
       },
       { timeout: 30000 },
     )
     .toBe(true);
   await draft
-    .getByLabel('Описание', { exact: true })
-    .fill('Тестовое объявление для проверки публикации и поиска.');
-  const descriptionSaved = page.waitForResponse((value) =>
-    endpoint(value, 'PATCH', `/api/v1/listings/${listingId}`),
-  );
-  await draft
-    .getByRole('button', { name: 'Сохранить изменения', exact: true })
-    .click();
-  expect((await descriptionSaved).status()).toBe(200);
-  await draft
     .getByRole('button', { name: 'Обновить состояние', exact: true })
     .click();
   await expect(
-    draft.getByRole('button', {
-      name: 'Отправить на модерацию',
+    page.getByText('Состояние обновлено.', { exact: true }),
+  ).toBeVisible();
+  const openPreview = draft.getByRole('button', {
+    name: 'Перейти к предпросмотру',
+    exact: true,
+  });
+  await expect(descriptionField).toHaveValue(savedDescription);
+  await expect(
+    draft.locator('p').filter({
+      hasText:
+        /Для отправки нужно|Сохраните изменения перед отправкой|Перед отправкой сохраните описание|Заполните обязательные характеристики/,
+    }),
+  ).toHaveText([]);
+  await expect(openPreview).toBeEnabled();
+  await openPreview.click();
+  const preview = page.getByRole('region', {
+    name: 'Сохранённые данные объявления',
+    exact: true,
+  });
+  await expect(
+    page.getByRole('heading', {
+      name: 'Предпросмотр объявления',
       exact: true,
     }),
-  ).toBeEnabled();
-  await draft
+  ).toBeVisible();
+  await expect(
+    preview.getByRole('img', { name: 'Фото в предпросмотре', exact: true }),
+  ).toHaveCount(5);
+  return preview;
+}
+
+async function submitReviewedDraft(
+  page: Page,
+  draft: Locator,
+  listingId: string,
+) {
+  await page
     .getByRole('button', { name: 'Отправить на модерацию', exact: true })
     .click();
   await expect(
     draft.getByText('Статус: На модерации', { exact: true }),
   ).toBeVisible();
+  expect(
+    (
+      await page.request.get('/api/v1/listings/' + listingId + '/public')
+    ).status(),
+  ).toBe(404);
+}
+
+async function checkPublishedContactModes(
+  owner: Page,
+  guest: Page,
+  listingId: string,
+  phone: string,
+) {
+  const profile = await owner.context().newPage();
+  try {
+    await profile.goto('/account');
+    await profile
+      .getByRole('button', { name: 'Профиль и подтверждение контактов' })
+      .click();
+    const setting = profile.getByLabel('Способ связи для всех объявлений');
+    const card = '/listings/' + listingId;
+    const reveal = guest.getByRole('button', { name: 'Показать телефон' });
+    const message = guest.getByLabel('Сообщение продавцу');
+    for (const mode of ['both', 'calls', 'messages'] as const) {
+      const saving = profile.waitForResponse((response) =>
+        endpoint(response, 'PATCH', '/api/v1/account/contact-settings'),
+      );
+      await setting.selectOption(mode);
+      expect((await saving).status()).toBe(200);
+      const response = await guest.goto(card);
+      expect(response?.status()).toBe(200);
+      expect(await response!.text()).not.toContain(phone);
+      const shortcut = guest.getByRole('link', {
+        name: 'Связаться с продавцом',
+        exact: true,
+      });
+      await expect(shortcut).toBeInViewport();
+      await shortcut.focus();
+      await shortcut.press('Enter');
+      await expect(
+        guest.getByRole('heading', {
+          name: 'Связаться с продавцом',
+          exact: true,
+        }),
+      ).toBeFocused();
+      await expect(
+        guest.getByRole('link', { name: 'Пожаловаться на объявление' }),
+      ).toHaveAttribute(
+        'href',
+        '/support?write=1&topic=complaint&listing=' + listingId,
+      );
+      if (mode === 'calls') await expect(message).toHaveCount(0);
+      else await expect(message).toBeVisible();
+      if (mode === 'messages') {
+        await expect(reveal).toHaveCount(0);
+        const contact = await guest.request.get(
+          '/api/v1' + card + '/public/contact',
+        );
+        expect(await contact.json()).toEqual({
+          messagesAllowed: true,
+          phones: [],
+        });
+      } else {
+        await reveal.click();
+        await expect(
+          guest.getByRole('link', { name: /Телефон 1/ }),
+        ).toHaveAttribute('href', 'tel:' + phone);
+      }
+    }
+  } finally {
+    await profile.close();
+  }
 }
 
 async function approveListing(staff: Page, listingId: string, title: string) {
@@ -155,9 +305,21 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
       limit: number;
       publishedObjects: number;
       remaining: number;
+      monthly: {
+        limit: number;
+        used: number;
+        remaining: number;
+        resetsAt: string;
+      };
     };
     expect(baseline.applies).toBe(true);
     expect(baseline.limit).toBe(1);
+    expect(baseline.monthly.limit).toBe(3);
+    const afterPublication = {
+      ...baseline.monthly,
+      used: baseline.monthly.used + 1,
+      remaining: baseline.monthly.remaining - 1,
+    };
     expect(baseline.publishedObjects).toBeLessThan(baseline.limit);
     const quotaPanel = page.getByRole('region', {
       name: 'Лимит публикации объектов',
@@ -203,14 +365,14 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
     await creation.getByLabel('Цена, ₽ в месяц', { exact: true }).fill('50000');
     await creation.getByLabel('Залог, ₽', { exact: true }).fill('0');
     await creation.getByLabel('Комиссия, %', { exact: true }).fill('0');
-    const utilities = creation.getByLabel('Коммунальные платежи включены');
-    await utilities.check();
-    await utilities.uncheck();
+    await creation
+      .getByRole('combobox', { name: 'Коммунальные платежи', exact: true })
+      .selectOption({ label: 'Оплачиваются отдельно' });
     const saved = page.waitForResponse((response) =>
       endpoint(response, 'POST', '/api/v1/listings'),
     );
     await creation
-      .getByRole('button', { name: 'Сохранить черновик', exact: true })
+      .getByRole('button', { name: 'Перейти к фотографиям', exact: true })
       .click();
     const response = await saved;
     expect(response.status()).toBe(201);
@@ -223,7 +385,7 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
     ).toBeVisible();
     await expect(
       draft.getByRole('button', {
-        name: 'Отправить на модерацию',
+        name: 'Перейти к предпросмотру',
         exact: true,
       }),
     ).toBeDisabled();
@@ -235,7 +397,25 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
     // A reload proves the draft was persisted rather than held only in component state.
     await page.reload();
     await page.getByRole('button', { name: title, exact: true }).click();
-    await submitDraft(page, draft, listingId);
+    const contactSettings = draft.getByRole('region', {
+      name: 'Контакты объявления',
+    });
+    const number = contactSettings.getByRole('checkbox');
+    await expect(number).not.toBeChecked();
+    const phone = (await number.locator('..').innerText()).trim();
+    expect(phone).toMatch(/^\+7\d{10}$/);
+    const selecting = page.waitForResponse((response) =>
+      endpoint(
+        response,
+        'PUT',
+        '/api/v1/listings/' + listingId + '/contact-settings',
+      ),
+    );
+    await number.click();
+    expect((await selecting).status()).toBe(200);
+    await expect(number).toBeChecked();
+    await prepareDraftPreview(page, draft, listingId);
+    await submitReviewedDraft(page, draft, listingId);
     expect((await visitor.request.get(`/listings/${listingId}`)).status()).toBe(
       404,
     );
@@ -243,6 +423,7 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
     // Public visibility is checked through an independent visitor with no seller session.
     const publicResponse = await visitor.goto(`/listings/${listingId}`);
     expect(publicResponse?.status()).toBe(200);
+    await checkPublishedContactModes(page, visitor, listingId, phone);
     await expect(
       visitor.getByRole('heading', { name: title, exact: true }),
     ).toBeVisible();
@@ -252,6 +433,9 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
         exact: true,
       }),
     });
+    await expect(
+      visitor.getByRole('link', { name: 'Редактировать объявление' }),
+    ).toHaveCount(0);
     await expect(rentalTerms.getByText('0 ₽', { exact: true })).toBeVisible();
     await expect(rentalTerms.getByText('0 %', { exact: true })).toBeVisible();
     await expect(rentalTerms.getByText('Нет', { exact: true })).toBeVisible();
@@ -287,12 +471,23 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
       ...baseline,
       publishedObjects: baseline.publishedObjects + 1,
       remaining: baseline.remaining - 1,
+      monthly: afterPublication,
     });
     await page.reload();
     await expect(quotaPanel).toContainText(
+      `Публикаций за месяц: ${afterPublication.used} из 3. Осталось: ${afterPublication.remaining}.`,
+    );
+    await expect(quotaPanel).toContainText(
       `Активных объявлений: ${baseline.publishedObjects + 1} из 1. Свободных мест: ${baseline.remaining - 1}.`,
     );
-    await page.getByRole('button', { name: title, exact: true }).click();
+    await page.goto('/listings/' + listingId);
+    await expect(
+      page.getByRole('link', { name: 'Связаться с продавцом' }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole('link', { name: 'Редактировать объявление' }),
+    ).toBeInViewport();
+    await page.getByRole('link', { name: 'Редактировать объявление' }).click();
     await expect(
       draft.getByText('Статус: Опубликовано', { exact: true }),
     ).toBeVisible();
@@ -300,7 +495,10 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
       endpoint(value, 'POST', `/api/v1/listings/${listingId}/transitions`),
     );
     await draft
-      .getByRole('button', { name: 'Приостановить', exact: true })
+      .getByRole('button', {
+        name: 'Приостановить и редактировать',
+        exact: true,
+      })
       .click();
     expect((await paused).status()).toBe(201);
     await expect(
@@ -313,7 +511,10 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
       '/api/v1/account/publication-quota',
     );
     expect(releasedQuota.status()).toBe(200);
-    expect(await releasedQuota.json()).toEqual(baseline);
+    expect(await releasedQuota.json()).toEqual({
+      ...baseline,
+      monthly: afterPublication,
+    });
     await quotaPanel
       .getByRole('button', { name: 'Обновить лимит публикации', exact: true })
       .click();
@@ -345,7 +546,7 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
     await creation.getByLabel('Заголовок', { exact: true }).fill(secondTitle);
     await creation.getByLabel('Цена, ₽', { exact: true }).fill('11000000');
     const saveDraft = creation.getByRole('button', {
-      name: 'Сохранить черновик',
+      name: 'Перейти к фотографиям',
       exact: true,
     });
     await expect(saveDraft).toBeEnabled();
@@ -364,7 +565,13 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
       '/api/v1/account/publication-quota',
     );
     expect(finalQuota.status()).toBe(200);
-    expect(await finalQuota.json()).toEqual(baseline);
+    expect(await finalQuota.json()).toEqual({
+      ...baseline,
+      monthly: afterPublication,
+    });
+    await expect(quotaPanel).toContainText(
+      `Публикаций за месяц: ${afterPublication.used} из 3. Осталось: ${afterPublication.remaining}.`,
+    );
     await expect(quotaPanel).toContainText(
       `Активных объявлений: ${baseline.publishedObjects} из 1. Свободных мест: ${baseline.remaining}.`,
     );
@@ -403,13 +610,24 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
   }
 });
 
-async function fillApartmentDetails(form: ReturnType<Page['locator']>) {
+async function fillApartmentDetails(
+  form: Locator,
+  savePartialAddress?: (address: string) => Promise<void>,
+) {
   await form.getByLabel('Категория').selectOption('apartment');
   const next = form.getByRole('button', { name: 'Далее', exact: true });
   await next.click();
   await form
     .getByRole('combobox', { name: 'Регион', exact: true })
     .selectOption('moscow');
+  if (savePartialAddress) {
+    const partialAddress = `Москва, Тверская улица ${randomUUID()}`;
+    await form.getByLabel('Адрес', { exact: true }).fill(partialAddress);
+    await savePartialAddress(partialAddress);
+    await expect(form.getByLabel('Адрес', { exact: true })).toHaveValue(
+      partialAddress,
+    );
+  }
   for (const [label, value] of [
     ['Адрес', 'Москва, Тверская улица, 19'],
     ['Населённый пункт', 'Москва'],
@@ -434,11 +652,17 @@ test('agency creates its first organization and publishes a listing after modera
     'Кабинет агентства',
   );
   const agencyName = `Агентство ${randomUUID()}`;
-  await page.getByLabel('Название агентства').fill(agencyName);
+  await page
+    .getByRole('button', { name: 'Создать агентство', exact: true })
+    .click();
+  const agencyForm = page
+    .locator('form')
+    .filter({ has: page.getByLabel('Название агентства') });
+  await agencyForm.getByLabel('Название агентства').fill(agencyName);
   const creating = page.waitForResponse((response) =>
     endpoint(response, 'POST', '/api/v1/organizations'),
   );
-  await page.getByRole('button', { name: 'Создать агентство' }).click();
+  await agencyForm.getByRole('button', { name: 'Создать агентство' }).click();
   const created = await creating;
   expect(created.status()).toBe(201);
   const { id: agencyId } = (await created.json()) as { id: string };
@@ -454,7 +678,7 @@ test('agency creates its first organization and publishes a listing after modera
     endpoint(response, 'POST', '/api/v1/listings'),
   );
   await form
-    .getByRole('button', { name: 'Сохранить черновик', exact: true })
+    .getByRole('button', { name: 'Перейти к фотографиям', exact: true })
     .click();
   const saved = await saving;
   expect(saved.status()).toBe(201);
@@ -475,24 +699,45 @@ test('agency creates its first organization and publishes a listing after modera
     );
     const privatePath = `/api/v1/listings/${draft.id}`;
     expect((await agent.request.get(privatePath)).status()).toBe(403);
-    const agentCode = agent
-      .getByRole('region', { name: 'Агентства' })
-      .locator('code');
+    const agentCode = agent.getByLabel('Ваш код для приглашения');
     await agent
-      .getByText('Мой код для добавления в агентство', { exact: true })
+      .getByText('Мой код для приглашения в организацию', { exact: true })
       .click();
     const management = await page.context().newPage();
     try {
-      await management.goto('/account');
+      await management.goto('/account?section=team');
+      await management
+        .getByLabel('Агентство', { exact: true })
+        .selectOption(agencyId);
       const members = management.getByRole('region', {
         name: 'Сотрудники агентства',
       });
       await members
         .getByLabel('Код пользователя')
-        .fill(await agentCode.innerText());
+        .fill(await agentCode.inputValue());
       await members
-        .getByRole('button', { name: 'Добавить сотрудника' })
+        .getByRole('button', { name: 'Пригласить сотрудника' })
         .click();
+      await expect(
+        members.getByRole('button', { name: 'Отозвать' }),
+      ).toBeVisible();
+      expect((await agent.request.get(privatePath)).status()).toBe(403);
+      const inbox = agent.getByRole('region', {
+        name: 'Приглашения в организации',
+      });
+      await inbox.getByRole('button', { name: 'Обновить приглашения' }).click();
+      await inbox
+        .getByRole('listitem')
+        .filter({ hasText: agencyName })
+        .getByRole('button', { name: 'Принять' })
+        .click();
+      await expect(
+        inbox.getByText('Вы вступили в организацию «' + agencyName + '».'),
+      ).toBeVisible();
+      await management.reload();
+      await management
+        .getByLabel('Агентство', { exact: true })
+        .selectOption(agencyId);
       await expect(
         members.getByRole('button', { name: 'Отключить доступ' }),
       ).toBeVisible();
@@ -502,8 +747,9 @@ test('agency creates its first organization and publishes a listing after modera
       ).toBeVisible();
       expect((await agent.request.get(privatePath)).status()).toBe(200);
       await members.getByRole('button', { name: 'Отключить доступ' }).click();
+      await members.getByRole('tab', { name: /Бывшие/ }).click();
       await expect(
-        members.getByRole('button', { name: 'Восстановить доступ сотрудника' }),
+        members.getByRole('button', { name: 'Пригласить снова' }),
       ).toBeVisible();
       expect((await agent.request.get(privatePath)).status()).toBe(403);
     } finally {
@@ -515,13 +761,15 @@ test('agency creates its first organization and publishes a listing after modera
     const editor = page.locator('article.panel').filter({
       has: page.getByRole('heading', { name: title, exact: true }),
     });
-    await submitDraft(page, editor, draft.id);
+    await prepareDraftPreview(page, editor, draft.id);
+    await submitReviewedDraft(page, editor, draft.id);
     expect((await visitor.request.get(listingPath)).status()).toBe(404);
     await approveListing(await staffContext.newPage(), draft.id, title);
     expect((await visitor.goto(listingPath))?.status()).toBe(200);
     await expect(
       visitor.getByRole('heading', { name: title, exact: true }),
     ).toBeVisible();
+    await checkProfessionalImage(page, visitor, draft.id, agencyId);
     const searchPath =
       '/search?' +
       new URLSearchParams({
@@ -543,15 +791,178 @@ test('agency creates its first organization and publishes a listing after modera
     await visitorContext.close();
   }
 });
-test('independent agent publishes from the agent cabinet and a guest finds the listing', async ({
+async function filterOwnerListings(
+  page: Page,
+  query: string,
+  deal: 'sale' | 'rent',
+  status: 'draft' | 'published' = 'draft',
+) {
+  const filters = page.getByRole('form', { name: 'Фильтры моих объявлений' });
+  await filters.getByRole('searchbox').fill(query);
+  await filters.getByLabel('Фильтр по сделке').selectOption(deal);
+  await filters.getByLabel('Фильтр по статусу').selectOption(status);
+  await filters.getByRole('button', { name: 'Найти объявления' }).click();
+}
+
+for (const committed of [false, true]) {
+  test(`seller resumes one draft after losing the transition to photos ${committed ? 'after' : 'before'} the server saves the listing`, async ({
+    page,
+  }, info) => {
+    test.setTimeout(90000);
+    await login(
+      page,
+      `agent-${info.project.name}@e2e.test`,
+      'Кабинет риелтора',
+    );
+    await page
+      .getByRole('link', { name: 'Мои объявления', exact: true })
+      .click();
+    const form = page.locator('#new-listing');
+    const title = `Квартира у парка ${randomUUID()}`;
+    await fillApartmentDetails(form);
+    await form.getByLabel('Заголовок', { exact: true }).fill(title);
+    await form.getByLabel('Цена, ₽', { exact: true }).fill('8200000');
+    let listingId: string | undefined;
+    const route = '**/api/v1/listings';
+    await page.route(route, async (request) => {
+      if (request.request().method() !== 'POST') return request.continue();
+      if (committed) {
+        const response = await request.fetch();
+        expect(response.status()).toBe(201);
+        listingId = (await response.json()).id;
+      }
+      await request.abort('failed');
+    });
+    await form.getByRole('button', { name: 'Перейти к фотографиям' }).click();
+    await expect(form.getByRole('alert')).toBeVisible();
+    await page.unroute(route);
+    await page.reload();
+    await filterOwnerListings(page, title, 'sale');
+    const table = page.getByRole('table', { name: 'Список объявлений' });
+    if (committed) {
+      await table.getByRole('button', { name: title, exact: true }).click();
+    } else {
+      await table
+        .getByRole('button', { name: `Продолжить: ${title}`, exact: true })
+        .click();
+      await expect(form.getByLabel('Цена, ₽', { exact: true })).toHaveValue(
+        '8200000',
+      );
+      await expect(form.getByLabel('Заголовок', { exact: true })).toHaveValue(
+        title,
+      );
+      const created = page.waitForResponse((r) =>
+        endpoint(r, 'POST', '/api/v1/listings'),
+      );
+      await form.getByRole('button', { name: 'Перейти к фотографиям' }).click();
+      const response = await created;
+      expect(response.status()).toBe(201);
+      listingId = (await response.json()).id;
+    }
+    const editor = page.locator('#listing-editor');
+    await expect(
+      editor.getByRole('heading', { name: title, exact: true }),
+    ).toBeVisible();
+    await expect(
+      editor.getByLabel('Добавить фотографию', { exact: true }),
+    ).toBeVisible();
+    const search = new URLSearchParams({ q: title });
+    const listings = await page.request.get('/api/v1/listings?' + search);
+    expect(listings.ok()).toBe(true);
+    expect(await listings.json()).toMatchObject([
+      { id: listingId, status: 'draft' },
+    ]);
+    const partial = await page.request.get(
+      '/api/v1/account/listing-drafts/page?' + search,
+    );
+    expect(partial.ok()).toBe(true);
+    expect((await partial.json()).items).toEqual([]);
+  });
+}
+
+async function dashboardCounts(page: Page) {
+  const summary = page.getByRole('region', {
+    name: 'Мои объявления',
+    exact: true,
+  });
+  const rows = summary.getByRole('definition');
+  await expect(rows).toHaveCount(3);
+  await expect(summary.getByRole('term')).toHaveText([
+    'Всего',
+    'Продажа',
+    'Аренда',
+  ]);
+  async function countAt(index: number) {
+    const value = await rows.nth(index).innerText();
+    expect(value).toMatch(/^\d[\d\s]*$/);
+    return Number(value.replace(/\s/g, ''));
+  }
+  return Promise.all([countAt(0), countAt(1), countAt(2)] as const);
+}
+
+test('independent agent reopens an apartment sale draft, revises its preview and publishes it for guests', async ({
   page,
   browser,
 }, info) => {
   test.setTimeout(90000);
   await login(page, `agent-${info.project.name}@e2e.test`, 'Кабинет риелтора');
+  const [total, sale, rent] = await dashboardCounts(page);
+  const withNewDraft = [total + 1, sale + 1, rent];
   await page.getByRole('link', { name: 'Мои объявления', exact: true }).click();
   const form = page.locator('#new-listing');
-  await fillApartmentDetails(form);
+  let partialId: string | undefined;
+  await fillApartmentDetails(form, async (partialAddress) => {
+    const savingForm = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        new URL(response.url()).pathname.startsWith(
+          '/api/v1/account/listing-drafts/',
+        ),
+    );
+    await form
+      .getByRole('button', { name: 'Сохранить в черновики', exact: true })
+      .click();
+    const stored = await savingForm;
+    expect(stored.ok()).toBe(true);
+    partialId = ((await stored.json()) as { id: string }).id;
+    const otherSession = await browser.newContext();
+    try {
+      const otherPage = await otherSession.newPage();
+      await login(
+        otherPage,
+        `agent-${info.project.name}@e2e.test`,
+        'Кабинет риелтора',
+      );
+      expect(await dashboardCounts(otherPage)).toEqual(withNewDraft);
+      await otherPage
+        .getByRole('link', { name: 'Мои объявления', exact: true })
+        .click();
+      await filterOwnerListings(otherPage, partialAddress, 'sale', 'published');
+      await expect(
+        otherPage.getByText('По этим фильтрам объявлений нет.'),
+      ).toBeVisible();
+      await filterOwnerListings(otherPage, partialAddress, 'sale');
+      const results = otherPage.getByRole('table', {
+        name: 'Список объявлений',
+      });
+      await expect(results.locator('tbody tr')).toHaveCount(1);
+      await results
+        .getByRole('button', { name: new RegExp(partialAddress) })
+        .click();
+      await expect(
+        otherPage.locator('#new-listing').getByLabel('Адрес', { exact: true }),
+      ).toHaveValue(partialAddress);
+    } finally {
+      await otherSession.close();
+    }
+    await page.reload();
+    await filterOwnerListings(page, partialId, 'sale');
+    const drafts = page.getByRole('table', { name: 'Список объявлений' });
+    await expect(drafts.locator('tbody tr')).toHaveCount(1);
+    await drafts
+      .getByRole('button', { name: new RegExp(partialAddress) })
+      .click();
+  });
   const title = `Объявление риелтора ${randomUUID()}`;
   await form.getByLabel('Заголовок', { exact: true }).fill(title);
   await form.getByLabel('Цена, ₽', { exact: true }).fill('11000000');
@@ -559,10 +970,22 @@ test('independent agent publishes from the agent cabinet and a guest finds the l
     endpoint(response, 'POST', '/api/v1/listings'),
   );
   await form
-    .getByRole('button', { name: 'Сохранить черновик', exact: true })
+    .getByRole('button', { name: 'Перейти к фотографиям', exact: true })
     .click();
   const saved = await saving;
   expect(saved.status()).toBe(201);
+  const unfinished = await page.request.get('/api/v1/account/listing-drafts');
+  expect(unfinished.ok()).toBe(true);
+  expect(
+    ((await unfinished.json()) as { id: string }[]).map(({ id }) => id),
+  ).not.toContain(partialId);
+  const dashboard = await page.context().newPage();
+  try {
+    await dashboard.goto('/account');
+    expect(await dashboardCounts(dashboard)).toEqual(withNewDraft);
+  } finally {
+    await dashboard.close();
+  }
   const draft = (await saved.json()) as {
     id: string;
     organization_id: string | null;
@@ -580,13 +1003,216 @@ test('independent agent publishes from the agent cabinet and a guest finds the l
     const editor = page.locator('article.panel').filter({
       has: page.getByRole('heading', { name: title, exact: true }),
     });
-    await submitDraft(page, editor, draft.id);
+    await page.reload();
+    await page.getByRole('button', { name: title, exact: true }).click();
+    const preview = await prepareDraftPreview(page, editor, draft.id, {
+      withFloorPlan: true,
+    });
+    await expect(
+      preview.getByText('11 000 000 ₽', { exact: true }),
+    ).toBeVisible();
+    await expect(
+      preview.getByText('Москва, Тверская улица, 19', { exact: true }),
+    ).toBeVisible();
+    const beforeSubmit = await page.request.get(`/api/v1/listings/${draft.id}`);
+    expect(beforeSubmit.status()).toBe(200);
+    expect((await beforeSubmit.json()).status).toBe('draft');
+    expect((await visitor.request.get(listingPath)).status()).toBe(404);
+    await page
+      .getByRole('button', { name: 'Сохранить в черновики', exact: true })
+      .click();
+    await expect(
+      page.getByText(/Черновик сохранён. Продолжить заполнение/),
+    ).toBeVisible();
+    await page.reload();
+    await page.getByRole('button', { name: title, exact: true }).click();
+    await editor
+      .getByRole('button', { name: 'Перейти к предпросмотру', exact: true })
+      .click();
+    await expect(
+      preview.getByText('11 000 000 ₽', { exact: true }),
+    ).toBeVisible();
+    await page
+      .getByRole('button', { name: 'Вернуться к редактированию', exact: true })
+      .click();
+    await expect(preview).toBeHidden();
+    await expect(
+      page.getByRole('button', { name: 'Отправить на модерацию', exact: true }),
+    ).toHaveCount(0);
+    const revisedDescription =
+      'Светлая квартира с отдельной кухней и окнами во двор.';
+    await editor.getByLabel('Цена, ₽', { exact: true }).fill('10650000');
+    await editor
+      .getByRole('textbox', { name: 'Описание', exact: true })
+      .fill(revisedDescription);
+    await expect(
+      editor.getByRole('button', {
+        name: 'Перейти к предпросмотру',
+        exact: true,
+      }),
+    ).toBeDisabled();
+    const savedChanges = page.waitForResponse((response) =>
+      endpoint(response, 'PATCH', `/api/v1/listings/${draft.id}`),
+    );
+    await editor
+      .getByRole('button', { name: 'Сохранить изменения', exact: true })
+      .click();
+    expect((await savedChanges).status()).toBe(200);
+    await editor
+      .getByRole('button', { name: 'Перейти к предпросмотру', exact: true })
+      .click();
+    await expect(
+      preview.getByText('10 650 000 ₽', { exact: true }),
+    ).toBeVisible();
+    await expect(
+      preview.getByText(revisedDescription, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      preview.getByRole('img', { name: 'Фото в предпросмотре', exact: true }),
+    ).toHaveCount(5);
+    await submitReviewedDraft(page, editor, draft.id);
     expect((await visitor.request.get(listingPath)).status()).toBe(404);
     await approveListing(await staffContext.newPage(), draft.id, title);
     expect((await visitor.goto(listingPath))?.status()).toBe(200);
     await expect(
       visitor.getByRole('heading', { name: title, exact: true }),
     ).toBeVisible();
+    const gallery = visitor.getByRole('region', {
+      name: 'Фотографии',
+      exact: true,
+    });
+    const visiblePhoto = gallery.getByRole('img', {
+      name: 'Фото недвижимости',
+      exact: true,
+    });
+    const price = visitor.getByText('10 650 000 ₽', { exact: true }).first();
+    const address = visitor
+      .getByText('Москва, Тверская улица, 19', { exact: true })
+      .first();
+    const characteristics = visitor.getByRole('heading', {
+      name: 'Характеристики',
+      exact: true,
+    });
+    const plans = visitor.getByRole('region', {
+      name: 'Планировки',
+      exact: true,
+    });
+    const description = visitor.getByText(revisedDescription, { exact: true });
+    await expect(
+      gallery
+        .or(price)
+        .or(address)
+        .or(characteristics)
+        .or(plans)
+        .or(description),
+    ).toHaveText([
+      /1 из 5/,
+      '10 650 000 ₽',
+      'Москва, Тверская улица, 19',
+      'Характеристики',
+      /Планировки/,
+      revisedDescription,
+    ]);
+    await expect(
+      plans.getByRole('img', { name: 'Планировка объекта' }),
+    ).toBeVisible();
+    await expect(
+      gallery.getByRole('img', { name: 'Планировка объекта' }),
+    ).toHaveCount(0);
+    await expect(visiblePhoto).toHaveAttribute('src', /\/api\/v1\/media\//);
+    const firstPhoto = (await visiblePhoto.getAttribute('src'))!;
+    await gallery
+      .getByRole('button', { name: 'Следующее фото', exact: true })
+      .click();
+    await expect(gallery.getByText('2 из 5', { exact: true })).toBeVisible();
+    await expect(visiblePhoto).not.toHaveAttribute('src', firstPhoto);
+    await expect
+      .poll(() =>
+        visiblePhoto.evaluate(
+          (el: HTMLImageElement) => el.complete && el.naturalWidth > 0,
+        ),
+      )
+      .toBe(true);
+    await gallery
+      .getByRole('button', { name: 'Предыдущее фото', exact: true })
+      .click();
+    await expect(gallery.getByText('1 из 5', { exact: true })).toBeVisible();
+    await expect(visiblePhoto).toHaveAttribute('src', firstPhoto);
+    if (
+      info.project.use.hasTouch &&
+      browser.browserType().name() === 'chromium'
+    ) {
+      await visiblePhoto.scrollIntoViewIfNeeded();
+      const box = await visiblePhoto.boundingBox();
+      if (!box)
+        throw new Error('The guest photo is not visible for a touch gesture.');
+      const touch = await visitorContext.newCDPSession(visitor);
+      const y = box.y + box.height / 2;
+      try {
+        for (const [event, fraction] of [
+          ['touchStart', 0.72],
+          ['touchMove', 0.5],
+          ['touchMove', 0.28],
+        ] as const) {
+          await touch.send('Input.dispatchTouchEvent', {
+            type: event,
+            touchPoints: [{ x: box.x + box.width * fraction, y }],
+          });
+        }
+        await touch.send('Input.dispatchTouchEvent', {
+          type: 'touchEnd',
+          touchPoints: [],
+        });
+      } finally {
+        await touch.detach();
+      }
+      await expect(gallery.getByText('2 из 5', { exact: true })).toBeVisible();
+      await expect(visiblePhoto).not.toHaveAttribute('src', firstPhoto);
+    }
+    const showLocation = visitor.getByRole('button', {
+      name: 'Показать объект на карте',
+      exact: true,
+    });
+    await expect(showLocation).toHaveAttribute('aria-expanded', 'false');
+    await showLocation.click();
+    const locationMap = visitor.getByRole('region', {
+      name: 'Карта объекта',
+      exact: true,
+    });
+    await expect(
+      locationMap.getByText('Широта 55.76, долгота 37.62', { exact: true }),
+    ).toBeVisible();
+    await expect(
+      locationMap.getByRole('img', { name: 'Метка объекта', exact: true }),
+    ).toBeVisible();
+    const requests = await visitor.requests();
+    expect(
+      requests.some((request) =>
+        new URL(request.url()).pathname.endsWith('/v1/search/map'),
+      ),
+    ).toBe(false);
+    const mapLink = visitor.getByRole('link', {
+      name: 'Объявления рядом на карте',
+      exact: true,
+    });
+    const mapUrl = new URL(
+      await mapLink.evaluate((link: HTMLAnchorElement) => link.href),
+    );
+    expect(mapUrl.origin).toBe(new URL(visitor.url()).origin);
+    expect(mapUrl.pathname).toBe('/search');
+    expect(mapUrl.searchParams.get('mode')).toBe('map');
+    const { bounds } = JSON.parse(
+      mapUrl.searchParams.get('definition') ?? '{}',
+    ) as {
+      bounds: [number, number, number, number];
+    };
+    expect(bounds).toHaveLength(4);
+    const [west, south, east, north] = bounds;
+    expect(west).toBeLessThan(37.62);
+    expect(east).toBeGreaterThan(37.62);
+    expect(south).toBeLessThan(55.76);
+    expect(north).toBeGreaterThan(55.76);
+    await checkProfessionalImage(page, visitor, draft.id);
     const searchPath =
       '/search?' +
       new URLSearchParams({
@@ -607,6 +1233,49 @@ test('independent agent publishes from the agent cabinet and a guest finds the l
     await visitorContext.close();
   }
 });
+const apartmentRentals = {
+  long_rent: {
+    price: '50 000 ₽ / мес.',
+    fields: [
+      ['Залог, ₽', '25000'],
+      ['Комиссия, %', '35'],
+    ],
+    facts: [
+      ['Залог', '25 000 ₽'],
+      ['Комиссия', '35 %'],
+      ['Коммунальные платежи включены', 'Нет'],
+    ],
+  },
+  short_rent: {
+    price: '4 500 ₽ / сутки',
+    fields: [
+      ['Залог, ₽', '3000'],
+      ['Минимум ночей', '2'],
+      ['Максимум гостей', '4'],
+      ['Доступно с', '2030-06-28'],
+      ['Доступно до (дата выезда)', '2030-07-03'],
+    ],
+    facts: [
+      ['Залог', '3 000 ₽'],
+      ['Минимум ночей', '2'],
+      ['Максимум гостей', '4'],
+      ['Даты заезда и выезда', /28\s+июня.*3\s+июля\s+2030/u],
+    ],
+  },
+} as const;
+
+async function expectRentalFacts(
+  container: Locator,
+  facts: readonly (readonly [string, string | RegExp])[],
+) {
+  for (const [label, value] of facts) {
+    const row = container.locator('dl > div').filter({
+      has: container.page().getByText(label, { exact: true }),
+    });
+    await expect(row.locator('dd')).toHaveText(value);
+  }
+}
+
 const publicationCases = [
   ['land', 'sale', 'Площадь участка, м² *', '750', '3500000', 'Цена, ₽'],
   ['house', 'sale', 'Площадь дома, м² *', '120', '9500000', 'Цена, ₽'],
@@ -675,12 +1344,53 @@ for (const [
     await next.click();
     const title = `Проверка публикации ${randomUUID()}`;
     await form.getByLabel('Заголовок', { exact: true }).fill(title);
+    const rental = dealType === 'sale' ? undefined : apartmentRentals[dealType];
+    if (rental) {
+      for (const [label, value] of rental.fields) {
+        await form.getByLabel(label, { exact: true }).fill(value);
+      }
+      const utilities = form.getByRole('combobox', {
+        name: 'Коммунальные платежи',
+        exact: true,
+      });
+      if (dealType === 'long_rent') {
+        await utilities.selectOption({ label: 'Оплачиваются отдельно' });
+      }
+      const stored = page.waitForResponse(
+        (response) =>
+          response.request().method() === 'PUT' &&
+          new URL(response.url()).pathname.startsWith(
+            '/api/v1/account/listing-drafts/',
+          ),
+      );
+      await form
+        .getByRole('button', { name: 'Сохранить в черновики', exact: true })
+        .click();
+      expect((await stored).ok()).toBe(true);
+      await page.reload();
+      await filterOwnerListings(page, title, 'rent');
+      await page
+        .getByRole('table', { name: 'Список объявлений' })
+        .getByRole('button', { name: `Продолжить: ${title}`, exact: true })
+        .click();
+      for (const [label, value] of rental.fields) {
+        await expect(form.getByLabel(label, { exact: true })).toHaveValue(
+          value,
+        );
+      }
+      if (dealType === 'long_rent') {
+        await expect(utilities.locator('option:checked')).toHaveText(
+          'Оплачиваются отдельно',
+        );
+      }
+      await expect(form.getByLabel(priceLabel, { exact: true })).toBeEmpty();
+    }
     await form.getByLabel(priceLabel, { exact: true }).fill(price);
     const saving = page.waitForResponse((response) =>
       endpoint(response, 'POST', '/api/v1/listings'),
     );
     await form
-      .getByRole('button', { name: 'Сохранить черновик', exact: true })
+      .getByRole('button', { name: 'Перейти к фотографиям', exact: true })
       .click();
     const saved = await saving;
     expect(saved.status()).toBe(201);
@@ -693,13 +1403,30 @@ for (const [
       const draft = page.locator('article.panel').filter({
         has: page.getByRole('heading', { name: title, exact: true }),
       });
-      await submitDraft(page, draft, id);
+      const preview = await prepareDraftPreview(page, draft, id);
+      if (rental) {
+        await expect(
+          preview.getByText(rental.price, { exact: true }),
+        ).toBeVisible();
+        await expectRentalFacts(preview, rental.facts);
+      }
+      await submitReviewedDraft(page, draft, id);
       expect((await visitor.request.get(path)).status()).toBe(404);
       await approveListing(await staff.newPage(), id, title);
       expect((await visitor.goto(path))?.status()).toBe(200);
       await expect(
         visitor.getByRole('heading', { name: title, exact: true }),
       ).toBeVisible();
+      if (rental) {
+        await expect(visitor.locator('main > .price')).toHaveText(rental.price);
+        const terms = visitor.locator('section').filter({
+          has: visitor.getByRole('heading', {
+            name: 'Условия аренды',
+            exact: true,
+          }),
+        });
+        await expectRentalFacts(terms, rental.facts);
+      }
       const search =
         '/search?' +
         new URLSearchParams({
@@ -730,7 +1457,7 @@ for (const [
       await expect(async () => {
         await visitor.goto(search);
         await expect(
-          visitor.getByRole('status').filter({ hasText: 'Найдено около' }),
+          visitor.getByRole('status', { name: 'Количество объявлений' }),
         ).toBeVisible({ timeout: 3000 });
         await expect(
           visitor.getByRole('link', { name: title, exact: true }),
@@ -748,7 +1475,7 @@ test('guest and unverified seller cannot use publication controls', async ({
 }) => {
   await page.goto('/account/listings');
   await expect(
-    page.getByRole('button', { name: 'Сохранить черновик', exact: true }),
+    page.getByRole('button', { name: 'Перейти к фотографиям', exact: true }),
   ).toHaveCount(0);
   expect((await page.request.get('/api/v1/listings')).status()).toBe(401);
   await login(page, 'unverified@e2e.test');
@@ -757,6 +1484,6 @@ test('guest and unverified seller cannot use publication controls', async ({
     'Подтвердите email и телефон',
   );
   await expect(
-    page.getByRole('button', { name: 'Сохранить черновик', exact: true }),
+    page.getByRole('button', { name: 'Перейти к фотографиям', exact: true }),
   ).toHaveCount(0);
 });

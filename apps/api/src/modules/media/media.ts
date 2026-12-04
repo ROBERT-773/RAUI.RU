@@ -8,6 +8,7 @@ import {
   Module,
   Param,
   Post,
+  Put,
   Res,
   BadRequestException,
   ConflictException,
@@ -24,13 +25,19 @@ import {
   Idempotency,
   Public,
   parse,
-  seller,
+  listingSeller,
   uuid,
 } from '../../common/security';
 import { Database, Sql } from '../database/database';
 import { Audit } from '../audit/audit';
 import { ListingAccess, ListingAccessModule } from '../listings/access';
 import { ObjectStorage, StorageModule, MediaDelivery } from './storage';
+import { listingPhotoOrder, photoOrderInput } from './photo-order';
+import {
+  brandLegacyRendition,
+  isStampedKey,
+  LegacyPhotoCache,
+} from './listing-watermark';
 export const uploadSchema = z
   .object({
     listingId: uuid,
@@ -74,9 +81,11 @@ export async function validateImage(
   }
 }
 export interface MediaRow {
+  kind: 'photo' | 'floor_plan';
   id: string;
   listing_id: string;
   original_key: string;
+  rotation?: number;
   mime: string;
   state: string;
   variants: Record<
@@ -86,6 +95,7 @@ export interface MediaRow {
 }
 @Injectable()
 export class Media {
+  private readonly legacyPhotos = new LegacyPhotoCache();
   constructor(
     private readonly db: Database,
     private readonly access: ListingAccess,
@@ -95,7 +105,7 @@ export class Media {
     private readonly idem: Idempotency,
   ) {}
   async upload(actor: Actor, body: unknown, key: unknown) {
-    seller(actor);
+    listingSeller(actor);
     const input = parse(uploadSchema, body);
     const bytes = Buffer.from(input.base64, 'base64');
     await validateImage(bytes, input.mime, input.filename);
@@ -163,12 +173,120 @@ export class Media {
   async list(actor: Actor, listingId: string) {
     await this.access.get(actor, listingId);
     return this.db.rows(
-      'SELECT id,kind,state,variants,created_at FROM media WHERE listing_id=$1 ORDER BY created_at LIMIT 100',
+      `SELECT id,kind,state,rotation,variants,created_at FROM media m WHERE listing_id=$1 ORDER BY ${listingPhotoOrder} LIMIT 100`,
       [listingId],
     );
   }
+  async setPhotoOrder(actor: Actor, listingId: string, body: unknown) {
+    listingSeller(actor);
+    const { version, photoIds } = parse(photoOrderInput, body);
+    return this.db.transaction(async (sql) => {
+      const listing = await this.access.get(actor, listingId, sql, true);
+      if (!['draft', 'paused', 'rejected'].includes(listing.status))
+        throw new ConflictException('Listing must be editable');
+      const photos = await this.db.rows<{
+        id: string;
+        manual_photo_position: number | null;
+      }>(
+        `SELECT m.id,m.manual_photo_position FROM media m
+         WHERE m.listing_id=$1 AND m.kind='photo' AND m.state='ready' AND m.variants ? 'small'
+         ORDER BY ${listingPhotoOrder} FOR UPDATE`,
+        [listing.id],
+        sql,
+      );
+      const eligible = new Set(photos.map((photo) => photo.id));
+      if (
+        photos.length !== photoIds.length ||
+        photoIds.some((id) => !eligible.has(id))
+      )
+        throw new ConflictException('Список готовых фотографий изменился.');
+      if (
+        photos.every(
+          (photo, i) =>
+            photo.id === photoIds[i] && photo.manual_photo_position === i,
+        )
+      )
+        return { version: listing.version };
+      if (listing.version !== version)
+        throw new ConflictException(
+          'Объявление изменилось. Проверьте текущий порядок фотографий.',
+        );
+      await sql.query(
+        `UPDATE media m SET manual_photo_position=(p.position-1)::smallint
+         FROM unnest($2::uuid[]) WITH ORDINALITY AS p(id,position)
+         WHERE m.listing_id=$1 AND m.id=p.id`,
+        [listing.id, photoIds],
+      );
+      await sql.query(
+        'UPDATE listings SET version=version+1,updated_at=now() WHERE id=$1',
+        [listing.id],
+      );
+      await this.audit.history(
+        sql,
+        actor.id,
+        listing.id,
+        'listing.media.reordered',
+        { version, photoIds: photos.map((photo) => photo.id) },
+        { version: version + 1, photoIds },
+      );
+      return { version: version + 1 };
+    });
+  }
+  async setRotation(
+    actor: Actor,
+    listingId: string,
+    mediaId: string,
+    body: unknown,
+  ) {
+    listingSeller(actor);
+    const { version, rotation } = parse(
+      z
+        .object({
+          version: z.number().int().positive(),
+          rotation: z.union([
+            z.literal(0),
+            z.literal(90),
+            z.literal(180),
+            z.literal(270),
+          ]),
+        })
+        .strict(),
+      body,
+    );
+    return this.db.transaction(async (sql) => {
+      const listing = await this.access.get(actor, listingId, sql, true);
+      if (!['draft', 'paused', 'rejected'].includes(listing.status))
+        throw new ConflictException('Listing must be editable');
+      const [photo] = await this.db.rows<{ rotation: number }>(
+        "SELECT rotation FROM media WHERE listing_id=$1 AND id=$2 AND kind='photo' AND state='ready' FOR UPDATE",
+        [listing.id, mediaId],
+        sql,
+      );
+      if (!photo) throw new NotFoundException();
+      if (photo.rotation === rotation) return { version: listing.version };
+      if (listing.version !== version)
+        throw new ConflictException('Объявление изменилось.');
+      await sql.query('UPDATE media SET rotation=$2 WHERE id=$1', [
+        mediaId,
+        rotation,
+      ]);
+      await sql.query(
+        'UPDATE listings SET version=version+1,updated_at=now() WHERE id=$1',
+        [listing.id],
+      );
+      await this.audit.history(
+        sql,
+        actor.id,
+        listing.id,
+        'listing.media.rotated',
+        { mediaId, rotation: photo.rotation },
+        { mediaId, rotation },
+      );
+      return { version: version + 1 };
+    });
+  }
   async removeImage(actor: Actor, mediaId: string) {
-    seller(actor);
+    listingSeller(actor);
     const id = parse(uuid, mediaId);
     const keys = await this.db.transaction(async (sql) => {
       const [media] = await this.db.rows<MediaRow>(
@@ -227,7 +345,8 @@ export class Media {
   }
   async publicAssets(sql: Sql, listingId: string) {
     const rows = await this.db.rows<MediaRow & { kind: string }>(
-      "SELECT id,kind,variants FROM media WHERE listing_id=$1 AND state='ready' ORDER BY (kind='photo') DESC, created_at, id LIMIT 100",
+      `SELECT id,kind,rotation,variants FROM media m WHERE listing_id=$1 AND state='ready' AND variants ? 'small'
+       ORDER BY (kind='photo') DESC, ${listingPhotoOrder} LIMIT 100`,
       [listingId],
       sql,
     );
@@ -238,28 +357,30 @@ export class Media {
         Object.entries(row.variants).map(([name, value]) => [
           name,
           {
-            width: value.width,
-            height: value.height,
+            width: (row.rotation ?? 0) % 180 ? value.height : value.width,
+            height: (row.rotation ?? 0) % 180 ? value.width : value.height,
             mime: value.mime,
-            url: this.delivery.url(row.id, name),
+            url:
+              this.delivery.url(row.id, name) +
+              (row.rotation ? '?rotation=' + row.rotation : ''),
           },
         ]),
       ),
     }));
   }
-  async ready(sql: Sql, listingId: string) {
+  async ready(sql: Sql, listingId: string, minimumPhotos: 1 | 5 = 5) {
     const [row] = await this.db.rows<{ ready: string; pending: string }>(
       "SELECT count(*) FILTER(WHERE state='ready' AND kind='photo') AS ready,count(*) FILTER(WHERE state<>'ready') AS pending FROM media WHERE listing_id=$1",
       [listingId],
       sql,
     );
     if (
-      Number(row!.ready) < 5 ||
+      Number(row!.ready) < minimumPhotos ||
       Number(row!.ready) > 21 ||
       Number(row!.pending) > 0
     )
       throw new ConflictException(
-        '5 to 21 ready photos and no pending/failed media required',
+        `${minimumPhotos} to 21 ready photos and no pending/failed media required`,
       );
   }
   async content(
@@ -281,7 +402,25 @@ export class Media {
     if (row.state !== 'ready' || !item) throw new NotFoundException();
     res.setHeader('Content-Type', item.mime);
     res.setHeader('Cache-Control', 'private, no-store');
-    res.send(await this.storage.get(item.key));
+    const bytes =
+      row.kind === 'photo' && !isStampedKey(row.id, item.key)
+        ? await this.legacyPhotos.get(item.key, async () =>
+            brandLegacyRendition(await this.storage.get(item.key), item.mime),
+          )
+        : await this.storage.get(item.key);
+    if (row.rotation) {
+      const rotation = row.rotation;
+      const rotated = await this.legacyPhotos.get(
+        item.key + ':rotation:' + rotation,
+        async () => {
+          const image = sharp(bytes).rotate(rotation);
+          return item.mime === 'image/avif'
+            ? image.avif().toBuffer()
+            : image.toBuffer();
+        },
+      );
+      res.send(rotated);
+    } else res.send(bytes);
   }
 }
 @Controller('v1/media')
@@ -299,6 +438,31 @@ export class MediaController {
     @Param('id') id: string,
   ) {
     return this.media.list(actor, parse(uuid, id));
+  }
+  @ApiOperation({
+    summary: 'Set the cover and display order of ready listing photos',
+  })
+  @Put('listing/:id/photo-order')
+  setPhotoOrder(
+    @CurrentActor() actor: Actor,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    return this.media.setPhotoOrder(actor, parse(uuid, id), body);
+  }
+  @Put('listing/:id/photo/:photoId/rotation')
+  setRotation(
+    @CurrentActor() actor: Actor,
+    @Param('id') id: string,
+    @Param('photoId') photoId: string,
+    @Body() body: unknown,
+  ) {
+    return this.media.setRotation(
+      actor,
+      parse(uuid, id),
+      parse(uuid, photoId),
+      body,
+    );
   }
   @ApiOperation({
     summary: 'Remove a processed photo or floor plan from an editable listing',

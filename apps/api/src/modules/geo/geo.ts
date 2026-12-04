@@ -7,7 +7,9 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { z } from 'zod';
-import { parse } from '../../common/security';
+import { Public, parse } from '../../common/security';
+import { TravelAreas, TravelTimeController } from './travel-time';
+import { lookupOfflineAddresses, type OfflineAddressScope } from './offline-addresses';
 import { Database, Sql } from '../database/database';
 import { loadConfig } from '../../config';
 import { join } from 'node:path';
@@ -28,12 +30,22 @@ export const addressSchema = z
   })
   .strict();
 export type AddressInput = z.infer<typeof addressSchema>;
+type AddressScope = OfflineAddressScope;
 export abstract class Geocoder {
-  abstract lookup(query: string): Promise<AddressInput[]>;
+  abstract lookup(query: string,scope?:AddressScope): Promise<AddressInput[]>;
 }
 @Injectable()
 export class HttpGeocoder extends Geocoder {
-  async lookup(query: string) {
+  async lookup(query: string,scope?:AddressScope) {
+    const index = process.env.OSM_ADDRESS_DB?.trim();
+    if (index) {
+      try {
+        const hits = lookupOfflineAddresses(index, query, scope);
+        if (hits.length) return hits;
+      } catch {
+        // An unavailable optional index leaves the configured providers available.
+      }
+    }
     const config = loadConfig();
     if (!config.GEOCODER_URL)
       throw new ServiceUnavailableException(
@@ -41,8 +53,11 @@ export class HttpGeocoder extends Geocoder {
       );
     const url = new URL(config.GEOCODER_URL);
     url.searchParams.set('q', query);
+    if(scope?.regionCode)url.searchParams.set('regionCode',scope.regionCode);
+    if(scope?.locality)url.searchParams.set('locality',scope.locality);
     const response = await fetch(url, {
       signal: AbortSignal.timeout(3000),
+      redirect:'error',
       headers: config.GEOCODER_TOKEN
         ? { Authorization: `Bearer ${config.GEOCODER_TOKEN}` }
         : {},
@@ -84,19 +99,114 @@ export class Geo {
     return row;
   }
 }
-@Controller('v1/geo')
-export class GeoController {
-  constructor(private readonly provider: Geocoder) {}
-  @Get('geocode') lookup(@Query('q') query: string) {
-    return this.provider.lookup(
-      parse(z.string().trim().min(3).max(300), query),
+@Injectable()
+export class AddressSuggestions {
+  constructor(
+    private readonly provider: Geocoder,
+    private readonly db: Database,
+  ) {}
+  async lookup(params: unknown, publicReference = false) {
+    const query = parse(
+      z.object({
+        q: z.string().trim().min(3).max(300),
+        address: z.string().trim().min(3).max(300).optional(),
+        locality: z.string().trim().max(100).optional(),
+        regionCode: regionCodeSchema.optional(),
+      }),
+      params,
+    );
+    try {
+      const matches = await this.provider.lookup(query.q, query);
+      const city = (value: string) =>
+        value.trim().toLocaleLowerCase('ru').replaceAll('ё', 'е');
+      const scoped = matches.filter(
+        (match) =>
+          (!query.regionCode ||
+            match.regionCode === query.regionCode ||
+            (!publicReference && !match.regionCode)) &&
+          (!publicReference ||
+            !query.locality ||
+            city(match.locality) === city(query.locality)),
+      );
+      if (scoped.length) return scoped;
+    } catch {
+      /* The public inventory can still provide known house coordinates. */
+    }
+    return this.catalogue(query);
+  }
+  async catalogue(query: {
+    q: string;
+    address?: string | undefined;
+    regionCode?: string | undefined;
+    locality?: string | undefined;
+  }) {
+    // Suggestions are drawn exclusively from the current public search projection.
+    // Match house numbers as full tokens, so house 2 never selects house 22.
+    const terms = [
+      ...new Set(
+        (query.address ?? query.q)
+          .toLocaleLowerCase('ru')
+          .replaceAll('ё', 'е')
+          .match(/[а-яa-z0-9]+/gu) ?? [],
+      ),
+    ];
+    if (!terms.length) return [];
+    return this.db.rows<{
+      formatted: string;
+      locality: string;
+      longitude: number;
+      latitude: number;
+    }>(
+      `SELECT DISTINCT ON (v.region_code,v.locality,v.address)
+      v.address AS formatted,v.locality,v.region_code AS "regionCode", v.longitude,v.latitude,
+      'catalogue' AS source, jsonb_strip_nulls(jsonb_build_object(
+        'building_year',v.attributes->'building_year','building_type',v.attributes->'building_type',
+        'floors',v.attributes->'floors','metro',v.attributes->'metro',
+        'metro_walk_minutes',v.attributes->'metro_walk_minutes')) AS "houseHints"
+      FROM public_search_listings v
+      WHERE ($1::text IS NULL OR v.region_code=$1)
+        AND ($2::text='' OR lower(replace(v.locality,'ё','е'))=lower(replace($2,'ё','е')))
+        AND regexp_split_to_array(replace(lower(v.address || ' ' || v.locality),'ё','е'),'[^а-яa-z0-9]+') @> $3::text[]
+        AND v.latitude IS NOT NULL AND v.longitude IS NOT NULL
+      ORDER BY v.region_code,v.locality,v.address,v.published_at DESC,v.id LIMIT 12`,
+      [query.regionCode ?? null, query.locality ?? '', terms],
     );
   }
 }
+@Controller('v1/geo')
+export class GeoController {
+  constructor(private readonly suggestions: AddressSuggestions) {}
+  @Public() @Get('catalogue-addresses') async publicAddresses(
+    @Query() params: unknown,
+  ) {
+    const query = parse(
+      z
+        .object({
+          q: z.string().trim().min(3).max(150),
+          regionCode: regionCodeSchema.optional(),
+          locality: z.string().trim().max(100).optional(),
+        })
+        .strict(),
+      params,
+    );
+    const matches = (await this.suggestions.lookup(query, true)).slice(0, 12);
+    return matches.map(({ formatted, locality, latitude, longitude }) => ({
+      formatted,
+      locality,
+      latitude,
+      longitude,
+    }));
+  }
+  @Get('geocode') lookup(@Query() params: unknown) {
+    return this.suggestions.lookup(params);
+  }
+}
 @Module({
-  controllers: [GeoController, RegionsController],
+  controllers: [GeoController, RegionsController, TravelTimeController],
   providers: [
     Geo,
+    AddressSuggestions,
+    TravelAreas,
     { provide: Geocoder, useClass: HttpGeocoder },
     {
       provide: RegionCatalogue,
@@ -106,6 +216,6 @@ export class GeoController {
         ),
     },
   ],
-  exports: [Geo, RegionCatalogue],
+  exports: [Geo, RegionCatalogue, Geocoder, TravelAreas],
 })
 export class GeoModule {}

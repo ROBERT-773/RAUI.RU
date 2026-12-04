@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import sharp from 'sharp';
+import versions from '@raui/config/registration-documents.json' with { type: 'json' };
 import { Pool } from 'pg';
 const api = process.env.SMOKE_API_URL ?? 'http://127.0.0.1:3001';
 const database = new URL(process.env.DATABASE_URL ?? '');
@@ -59,6 +60,7 @@ async function user(prefix) {
     email,
     password,
     displayName: 'Local core smoke',
+    acceptance: { termsAccepted: true, privacyAcknowledged: true, ...versions },
     role: 'owner',
   });
   await call('/auth/verification/email/confirm', 'POST', {

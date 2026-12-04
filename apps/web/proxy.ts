@@ -1,7 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
+import { statisticsFramePath } from './lib/metrika';
 import { contentSecurityPolicy } from './lib/security';
 export function proxy(request: NextRequest) {
+  // The isolated statistics document supplies its own, narrower CSP.
+  if (request.nextUrl.pathname === statisticsFramePath)
+    return NextResponse.next();
   const nonce = randomBytes(16).toString('base64');
   const csp = contentSecurityPolicy(nonce, {
     ...(process.env.NEXT_PUBLIC_MAP_TILE_URL

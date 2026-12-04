@@ -1,0 +1,56 @@
+'use client';
+
+import { useSelectedLayoutSegment } from 'next/navigation';
+import type { ReactNode } from 'react';
+import Link from 'next/link';
+import BrandLogo from './brand-logo';
+import StaffLogout from './staff-logout';
+import styles from './staff-overview.module.css';
+
+export default function SiteFrame({
+  header,
+  footer,
+  children,
+}: {
+  header: ReactNode;
+  footer: ReactNode;
+  children: ReactNode;
+}) {
+  const segment = useSelectedLayoutSegment();
+  if (segment === 'admin') {
+    return (
+      <>
+        <header className={styles.header}>
+          <Link href="/admin" aria-label="РАУИ — служебный кабинет">
+            <BrandLogo />
+          </Link>
+          <nav aria-label="Навигация сотрудника">
+            <Link href="/admin">Обзор</Link>
+            <Link href="/">На сайт</Link>
+            <StaffLogout />
+          </nav>
+        </header>
+        {children}
+      </>
+    );
+  }
+  if (segment === 'account') {
+    return (
+      <>
+        <div className="account-home-return">
+          <a href="/#page-top">
+            <span aria-hidden="true">←</span> На главную
+          </a>
+        </div>
+        {children}
+      </>
+    );
+  }
+  return (
+    <>
+      {header}
+      {children}
+      {footer}
+    </>
+  );
+}

@@ -1,0 +1,241 @@
+.directory {
+  max-width: 73rem;
+  padding-block: 1.2rem 3rem;
+  color: #102f40;
+}
+.directory h1 {
+  line-height: 1.09;
+  letter-spacing: -0.035em;
+  max-width: 27ch;
+  margin: 1.2rem 0 1.5rem;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.directory h2 {
+  font-size: clamp(1.15rem, 2vw, 1.5rem);
+  line-height: 1.25;
+  margin: 0.25rem 0 0.7rem;
+}
+.directory a {
+  text-underline-offset: 0.18em;
+}
+.search {
+  display: block;
+  max-width: 53rem;
+  padding: 1rem 1.15rem;
+  background: #fff;
+  border: 1px solid #c7d7de;
+  border-radius: 0.85rem;
+}
+.search label {
+  display: block;
+  font-weight: 650;
+  margin: 0 0 0.45rem;
+}
+.search div {
+  display: flex;
+  gap: 0.55rem;
+}
+.search input {
+  margin: 0;
+  min-width: 0;
+  flex: 1;
+  font: inherit;
+  min-height: 2.9rem;
+  border: 1px solid #8fa7b3;
+  border-radius: 0.55rem;
+  padding: 0.55rem 0.8rem;
+  color: inherit;
+}
+.search button,
+.primary {
+  background: #045d7f;
+  border: 1px solid #045d7f;
+  color: #fff;
+  font: inherit;
+  font-weight: 650;
+  min-height: 2.75rem;
+  align-content: center;
+  border-radius: 0.55rem;
+  padding: 0.5rem 1.1rem;
+}
+.search button {
+  cursor: pointer;
+}
+.search input:focus-visible,
+.directory :focus-visible {
+  outline: 3px solid #1386a9;
+  outline-offset: 3px;
+}
+.destinations {
+  margin: 1rem 0;
+}
+.destinations summary {
+  cursor: pointer;
+  color: #075b76;
+  font-weight: 600;
+  width: fit-content;
+  padding: 0.4rem 0.05rem;
+}
+.destinations ul {
+  padding: 0.9rem 0;
+  list-style: none;
+  display: grid;
+  gap: 0.65rem 1.25rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+  margin: 0;
+}
+.destinations small,
+.meta,
+.total,
+.locality {
+  color: #47616e;
+}
+.total {
+  margin: 1.4rem 0 0.7rem;
+  font-size: 0.95rem;
+}
+.results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  align-items: start;
+}
+.card,
+.contact,
+.empty {
+  min-width: 0;
+  background: #fff;
+  border: 1px solid #cddbe0;
+  border-radius: 0.9rem;
+}
+.card {
+  overflow: hidden;
+}
+.cardBody {
+  padding: 1rem 1.1rem 1.15rem;
+}
+.card h2 {
+  font-size: 1.22rem;
+  margin: 0.35rem 0 0.45rem;
+}
+.card h2 a {
+  color: #075875;
+}
+.card p,
+.contact p {
+  line-height: 1.55;
+  margin: 0.45rem 0;
+}
+.locality {
+  font-size: 0.9rem;
+}
+.cardPhoto,
+.heroPhoto {
+  margin: 0;
+}
+.cardPhoto img,
+.heroPhoto img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.cardPhoto img {
+  aspect-ratio: 1.9;
+  object-fit: cover;
+}
+.cardPhoto figcaption,
+.heroPhoto figcaption {
+  font-size: 0.77rem;
+  line-height: 1.35;
+  color: #435d6c;
+  padding: 0.35rem 0.65rem 0;
+  overflow-wrap: anywhere;
+}
+.cardPhoto figcaption a,
+.heroPhoto figcaption a {
+  color: inherit;
+}
+.pagination,
+.areaLinks {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.7rem 1.15rem;
+  margin: 1.4rem 0;
+}
+.pagination a,
+.areaLinks a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.65rem;
+  border-radius: 0.6rem;
+  border: 1px solid #bed2dc;
+  background: white;
+  padding: 0.45rem 0.9rem;
+}
+.empty,
+.contact {
+  padding: 1.15rem 1.3rem;
+}
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(15rem, 1fr);
+  gap: 1.35rem;
+  align-items: start;
+}
+.heroPhoto img {
+  border-radius: 0.8rem;
+}
+.contactOnly {
+  max-width: 40rem;
+}
+.contact {
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+.contact .primary {
+  color: #fff;
+  text-decoration: none;
+}
+.meta {
+  font-size: 0.9rem;
+}
+.neighbourhood {
+  border-block-start: 1px solid #cbd9df;
+  margin-top: 1.65rem;
+  padding-top: 1.25rem;
+}
+@media (max-width: 43rem) {
+  .split {
+    grid-template-columns: 100%;
+  }
+  .results {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  }
+  .search {
+    padding: 0.85rem;
+  }
+  .search button {
+    padding: 0.5rem 0.8rem;
+  }
+}
+@media (max-width: 32rem) {
+  .directory {
+    padding-inline: 1rem;
+  }
+  .directory h1 {
+    max-width: 100%;
+  }
+  .areaLinks {
+    align-items: stretch;
+  }
+  .contact {
+    padding: 1rem;
+  }
+}

@@ -1,6 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import {
   cleanup,
+  within,
   fireEvent,
   render,
   screen,
@@ -8,7 +9,14 @@ import {
 } from '@testing-library/react';
 import AccountProfile from './account-profile';
 import { api } from '../lib/client';
-vi.mock('../lib/client', () => ({ api: vi.fn() }));
+vi.mock('../lib/client', async (original) => ({
+  ...(await original<typeof import('../lib/client')>()),
+  api: vi.fn(),
+}));
+const emailRow = () =>
+  within(screen.getByRole('region', { name: 'Подтверждение email' }));
+const phoneRow = () =>
+  within(screen.getByRole('region', { name: 'Подтверждение телефона' }));
 const user = {
   email: 'owner@example.test',
   phone: null,
@@ -18,10 +26,180 @@ const user = {
   registration_approval_state: 'pending',
   registration_approval_reason: null,
 };
+
+test('email-only onboarding finishes the contact step without a phone', async () => {
+  vi.mocked(api).mockImplementation(async (path) =>
+    path === 'v1/auth/me'
+      ? { ...user, email_verified_at: 'now', registrationPhoneRequired: false }
+      : { numericOtp: { available: false }, legacyToken: { available: false } },
+  );
+  render(<AccountProfile />);
+  await screen.findByText(user.email);
+  expect(
+    screen.getByRole('region', { name: 'Подтверждение телефона' }).id,
+  ).toBe('verify-primary-phone');
+  expect(screen.queryByText(/Подтвердите телефон/)).toBeNull();
+});
+
+test('sends a password change link to the verified email of the current profile on request', async () => {
+  vi.mocked(api).mockImplementation(async (path) =>
+    path === 'v1/auth/me'
+      ? { ...user, email_verified_at: 'now' }
+      : { accepted: true },
+  );
+  render(<AccountProfile resetLinkAvailable />);
+  const action = await screen.findByRole('button', {
+    name: 'Установить или сменить пароль',
+  });
+  expect(api).not.toHaveBeenCalledWith(
+    'v1/auth/password-reset',
+    'POST',
+    expect.anything(),
+  );
+  fireEvent.click(action);
+  expect(
+    await screen.findByText(/Откройте письмо для смены пароля/),
+  ).toBeTruthy();
+  expect(api).toHaveBeenCalledWith('v1/auth/password-reset', 'POST', {
+    email: user.email,
+  });
+});
+test('saves a regular cabinet role for the current profile and refreshes its permissions', async () => {
+  const id = '83c04d19-7531-44db-9ba2-7e776cb202bd';
+  let role = 'owner';
+  const refresh = vi.fn();
+  vi.mocked(api).mockImplementation(async (path) => {
+    if (path === 'v1/auth/me')
+      return {
+        ...user,
+        id,
+        role,
+        canChangeRole: true,
+        registration_approval_state: 'approved',
+      };
+    if (path === 'v1/auth/role') role = 'agent';
+    return {};
+  });
+  render(<AccountProfile onRefresh={refresh} />);
+  const select = await screen.findByRole('combobox', { name: 'Тип кабинета' });
+  expect(within(select).queryByText('Администратор')).toBeNull();
+  fireEvent.change(select, { target: { value: 'agent' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить роль' }));
+  await screen.findByText('Тип кабинета сохранён.');
+  expect(api).toHaveBeenCalledWith('v1/auth/role', 'POST', {
+    expectedUserId: id,
+    previousRole: 'owner',
+    role: 'agent',
+  });
+  expect(refresh).toHaveBeenCalled();
+});
+
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
 });
+
+test('a profile using recovery links does not offer to send mail when delivery is off', async () => {
+  vi.mocked(api).mockResolvedValue({
+    ...user,
+    email_verified_at: 'now',
+    passwordChangeMode: 'recovery-link',
+  });
+  render(<AccountProfile />);
+  await screen.findByText(
+    'Отправка ссылки для смены пароля временно недоступна.',
+  );
+  expect(
+    screen.queryByRole('button', { name: 'Установить или сменить пароль' }),
+  ).toBeNull();
+});
+
+test('a recently verified buyer sets a password in the cabinet without requesting another email', async () => {
+  vi.mocked(api).mockImplementation(async (path) =>
+    path === 'v1/auth/me'
+      ? {
+          ...user,
+          role: 'buyer',
+          email_verified_at: 'now',
+          passwordChangeMode: 'recent-code',
+        }
+      : path === 'v1/auth/password'
+        ? { csrfToken: 'new-session' }
+        : {},
+  );
+  render(<AccountProfile />);
+  fireEvent.click(
+    await screen.findByRole('button', {
+      name: 'Установить или сменить пароль',
+    }),
+  );
+  expect(screen.queryByLabelText('Текущий пароль')).toBeNull();
+  fireEvent.change(screen.getByLabelText('Новый пароль'), {
+    target: { value: 'Test-password-42!' },
+  });
+  fireEvent.change(screen.getByLabelText('Повторите новый пароль'), {
+    target: { value: 'Test-password-42!' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить пароль' }));
+  expect(await screen.findByText('Пароль сохранён.')).toBeTruthy();
+  expect(api).toHaveBeenCalledWith('v1/auth/password', 'POST', {
+    password: 'Test-password-42!',
+  });
+  expect(api).not.toHaveBeenCalledWith(
+    'v1/auth/password-reset',
+    'POST',
+    expect.anything(),
+  );
+});
+test('the profile preserves a typed listing contact on rerender and saves it directly', async () => {
+  vi.mocked(api).mockImplementation(async (path) => {
+    if (path === 'v1/auth/me')
+      return {
+        ...user,
+        phone: '+79990000001',
+        email_verified_at: 'now',
+        phone_verified_at: 'now',
+        registration_approval_state: 'approved',
+      };
+    if (path === 'v1/account/contact-settings')
+      return {
+        mode: 'messages',
+        phones: [{ id: 'primary', phone: '+79990000001', primary: true }],
+      };
+    if (path === 'v1/account/contact-phones')
+      return {
+        mode: 'messages',
+        phones: [
+          { id: 'primary', phone: '+79990000001', primary: true, verified: true },
+          { id: 'extra', phone: '+79990000002', primary: false, verified: false },
+        ],
+      };
+    return {};
+  });
+  const page = render(<AccountProfile onRefresh={() => {}} />);
+  await screen.findByRole('combobox', {
+    name: 'Способ связи для всех объявлений',
+  });
+  fireEvent.change(screen.getByLabelText('Дополнительный номер'), {
+    target: { value: '+79990000002' },
+  });
+  page.rerender(<AccountProfile onRefresh={() => {}} />);
+  expect(
+    screen.getByLabelText<HTMLInputElement>('Дополнительный номер').value,
+  ).toBe('+79990000002');
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить номер' }));
+  expect(await screen.findByText('Дополнительный номер сохранён.')).toBeTruthy();
+  expect(api).toHaveBeenCalledWith('v1/account/contact-phones', 'POST', {
+    phone: '+79990000002',
+  });
+  expect(screen.queryByLabelText('Код для дополнительного номера')).toBeNull();
+  expect(
+    vi
+      .mocked(api)
+      .mock.calls.filter(([path]) => path === 'v1/account/contact-settings'),
+  ).toHaveLength(1);
+});
+
 test('shows persisted contact and independent pending approval states', async () => {
   vi.mocked(api).mockResolvedValue(user);
   render(<AccountProfile />);
@@ -29,6 +207,29 @@ test('shows persisted contact and independent pending approval states', async ()
   expect(screen.getByText('owner@example.test')).toBeTruthy();
   expect(screen.getAllByText('Не подтверждён').length).toBe(2);
 });
+test.each([
+  ['now', null, 'Телефон', 'Подтвердите телефон.'],
+  [null, 'now', 'Email', 'Подтвердите email.'],
+] as const)(
+  'opens the outstanding verification step from the listings page',
+  async (email, phone, heading, instruction) => {
+    vi.mocked(api).mockResolvedValue({
+      ...user,
+      id: 'test-seller',
+      email_verified_at: email,
+      phone_verified_at: phone,
+    });
+    render(<AccountProfile focusContacts />);
+    const next = await screen.findByRole('heading', {
+      name: heading,
+    });
+    expect(document.activeElement).toBe(next);
+    expect(
+      screen.getByText(instruction + ' Затем сотрудник проверит заявку.'),
+    ).toBeTruthy();
+  },
+);
+
 test('tells an applicant with both contacts verified to wait for a decision', async () => {
   vi.mocked(api).mockResolvedValue({
     ...user,
@@ -49,13 +250,13 @@ test('provider failure leaves request controls usable without claiming delivery'
   render(<AccountProfile />);
   await screen.findByText('owner@example.test');
   fireEvent.click(
-    screen.getByRole('button', { name: 'Запросить подтверждение email' }),
+    emailRow().getByRole('button', { name: 'Подтвердить email' }),
   );
   await screen.findByRole('alert');
   expect(
     (
-      screen.getByRole('button', {
-        name: 'Запросить подтверждение email',
+      emailRow().getByRole('button', {
+        name: 'Подтвердить email',
       }) as HTMLButtonElement
     ).disabled,
   ).toBe(false);
@@ -72,10 +273,12 @@ test('phone confirmation refreshes persisted state before notifying parent', asy
   );
   render(<AccountProfile onRefresh={refresh} />);
   await screen.findByText('owner@example.test');
-  fireEvent.change(
-    screen.getByLabelText('Код подтверждения телефона из сообщения'),
-    { target: { value: 'a'.repeat(43) } },
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'У меня есть код из сообщения' }),
   );
+  fireEvent.change(screen.getByLabelText('Код из сообщения'), {
+    target: { value: 'a'.repeat(43) },
+  });
   fireEvent.click(screen.getByRole('button', { name: 'Подтвердить телефон' }));
   await screen.findByText('+79991234567');
   expect(refresh).toHaveBeenCalledTimes(1);
@@ -91,16 +294,20 @@ test('unmounted confirmation cannot refresh parent or start another profile requ
   vi.mocked(api).mockImplementation(async (path) =>
     path === 'v1/auth/me'
       ? user
-      : new Promise((resolve) => {
-          finish = resolve;
-        }),
+      : path.endsWith('/capabilities')
+        ? { numericOtp: { available: false } }
+        : new Promise((resolve) => {
+            finish = resolve;
+          }),
   );
   const view = render(<AccountProfile onRefresh={refresh} />);
   await screen.findByText('owner@example.test');
-  fireEvent.change(
-    screen.getByLabelText('Код подтверждения телефона из сообщения'),
-    { target: { value: 'a'.repeat(43) } },
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'У меня есть код из сообщения' }),
   );
+  fireEvent.change(screen.getByLabelText('Код из сообщения'), {
+    target: { value: 'a'.repeat(43) },
+  });
   fireEvent.click(screen.getByRole('button', { name: 'Подтвердить телефон' }));
   view.unmount();
   await act(async () => finish({ ok: true }));
@@ -114,22 +321,27 @@ test('busy action prevents duplicate requests and reports acceptance only', asyn
   vi.mocked(api).mockImplementation(async (path) =>
     path === 'v1/auth/me'
       ? user
-      : new Promise((resolve) => {
-          finish = resolve;
-        }),
+      : path.endsWith('/capabilities')
+        ? { numericOtp: { available: false } }
+        : new Promise((resolve) => {
+            finish = resolve;
+          }),
   );
   render(<AccountProfile />);
   await screen.findByText('owner@example.test');
-  const button = screen.getByRole('button', {
-    name: 'Запросить подтверждение email',
-  });
+  const button = emailRow().getByRole('button', { name: 'Подтвердить email' });
   fireEvent.click(button);
   fireEvent.click(button);
   expect(
     vi.mocked(api).mock.calls.filter(([path]) => path.endsWith('/email')),
   ).toHaveLength(1);
   await act(async () => finish({ accepted: true }));
-  await screen.findByText(/Запрос принят/);
+  await screen.findByText(/Ссылка действует 24 часа/);
+  expect(emailRow().queryByLabelText('Код из письма')).toBeNull();
+  expect(
+    emailRow().getByRole('button', { name: 'Отправить ссылку повторно' }),
+  ).toBeTruthy();
+  expect(screen.queryByLabelText('Код из сообщения')).toBeNull();
 });
 test('rejected profile displays its own reason', async () => {
   vi.mocked(api).mockResolvedValue({
@@ -153,27 +365,27 @@ test('failed persisted refresh does not tell parent that confirmation state chan
   });
   render(<AccountProfile onRefresh={refresh} />);
   await screen.findByText('owner@example.test');
-  fireEvent.change(
-    screen.getByLabelText('Код подтверждения email из сообщения'),
-    { target: { value: 'b'.repeat(43) } },
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'У меня есть код из сообщения' }),
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Подтвердить email' }));
+  fireEvent.change(screen.getByLabelText('Код из сообщения'), {
+    target: { value: 'b'.repeat(43) },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Подтвердить телефон' }));
   await screen.findByText('Обновление недоступно');
   expect(refresh).not.toHaveBeenCalled();
   expect(screen.getAllByText('Не подтверждён')).toHaveLength(2);
 });
-test('requests verification for the exact E164 phone and does not mark it verified', async () => {
+test('normalizes domestic numbers in the fallback form without marking them verified', async () => {
   vi.mocked(api).mockImplementation(async (path) =>
     path === 'v1/auth/me' ? user : { accepted: true },
   );
   render(<AccountProfile />);
   await screen.findByText('owner@example.test');
   fireEvent.change(screen.getByLabelText('Номер телефона'), {
-    target: { value: '+79991234567' },
+    target: { value: '8 (999) 123-45-67' },
   });
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Запросить подтверждение телефона' }),
-  );
+  fireEvent.click(phoneRow().getByRole('button', { name: 'Отправить код' }));
   await screen.findByText(/Запрос принят/);
   expect(api).toHaveBeenCalledWith('v1/auth/verification/phone', 'POST', {
     phone: '+79991234567',
@@ -228,23 +440,25 @@ test('provider unavailability never expires the current session', async () => {
   render(<AccountProfile onSessionExpired={expired} />);
   await screen.findByText('owner@example.test');
   fireEvent.click(
-    screen.getByRole('button', { name: 'Запросить подтверждение email' }),
+    emailRow().getByRole('button', { name: 'Подтвердить email' }),
   );
   await screen.findByRole('alert');
   expect(expired).not.toHaveBeenCalled();
   expect(screen.getByText('owner@example.test')).toBeTruthy();
 });
-test('accepted email token does not claim this profile is verified when refreshed contact is unverified', async () => {
+test('accepted legacy phone token does not claim this profile is verified when refreshed contact is unverified', async () => {
   vi.mocked(api).mockImplementation(async (path) =>
     path === 'v1/auth/me' ? user : { ok: true },
   );
   render(<AccountProfile />);
   await screen.findByText('owner@example.test');
-  fireEvent.change(
-    screen.getByLabelText('Код подтверждения email из сообщения'),
-    { target: { value: 'c'.repeat(43) } },
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'У меня есть код из сообщения' }),
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Подтвердить email' }));
+  fireEvent.change(screen.getByLabelText('Код из сообщения'), {
+    target: { value: 'c'.repeat(43) },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Подтвердить телефон' }));
   await screen.findByText(
     'Запрос обработан. Проверьте статус контакта в профиле.',
   );
@@ -264,14 +478,13 @@ for (const reason of ['disabled', 'unconfigured'])
         : user,
     );
     render(<AccountProfile />);
-    await screen.findByText('Подтверждение коротким кодом пока недоступно.');
+    await screen.findByLabelText('Номер телефона');
+    expect(screen.queryByLabelText('Код из сообщения')).toBeNull();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'У меня есть код из сообщения' }),
+    );
     expect(
-      screen.getByText('Подтверждение телефона длинным токеном'),
-    ).toBeTruthy();
-    expect(
-      screen
-        .getByLabelText('Код подтверждения телефона из сообщения')
-        .getAttribute('minlength'),
+      screen.getByLabelText('Код из сообщения').getAttribute('minlength'),
     ).toBe('43');
     expect(screen.queryByLabelText('SMS-код из 6 цифр')).toBeNull();
   });
@@ -298,12 +511,12 @@ test('numeric phone confirmation refreshes timestamps without approving pending 
   fireEvent.change(screen.getByLabelText('Номер телефона для SMS'), {
     target: { value: '+79991234567' },
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Запросить SMS-код' }));
+  fireEvent.click(phoneRow().getByRole('button', { name: 'Отправить код' }));
   await screen.findByLabelText('SMS-код из 6 цифр');
   fireEvent.change(screen.getByLabelText('SMS-код из 6 цифр'), {
     target: { value: '000123' },
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Подтвердить SMS-код' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Подтвердить телефон' }));
   await screen.findByText('Контакт подтверждён.');
   expect(screen.getByText('Ожидает одобрения сотрудника')).toBeTruthy();
   expect(screen.getByText('Подтверждён')).toBeTruthy();
@@ -332,9 +545,7 @@ test('late capability for old identity cannot replace new identity fallback', as
   await screen.findByText('new@example.test');
   await act(async () => finish(numericCapability));
   expect(screen.queryByLabelText('Номер телефона для SMS')).toBeNull();
-  expect(
-    screen.getByText('Подтверждение коротким кодом пока недоступно.'),
-  ).toBeTruthy();
+  expect(screen.getByLabelText('Номер телефона')).toBeTruthy();
 });
 
 test('seeker profile uses approved role wording and explains available actions', async () => {
@@ -342,4 +553,73 @@ test('seeker profile uses approved role wording and explains available actions',
   render(<AccountProfile />);
   expect(await screen.findByText('Роль: Ищу недвижимость')).toBeTruthy();
   expect(screen.getByText(/Сохраняйте интересные объекты/)).toBeTruthy();
+});
+
+test.each([
+  ['pending', null, 'Email'],
+  ['approved', 'now', 'Связь по объявлениям'],
+] as const)(
+  'a late %s profile preserves focus the user moved while details were loading',
+  async (approval, verified, heading) => {
+    let release: (value: unknown) => void = () => {};
+    vi.mocked(api).mockImplementation(async (path) => {
+      if (path === 'v1/auth/me')
+        return new Promise((resolve) => {
+          release = resolve;
+        });
+      return {};
+    });
+    render(
+      <>
+        <button>Меню кабинета</button>
+        <AccountProfile focusContacts />
+      </>,
+    );
+    const menu = screen.getByRole('button', { name: 'Меню кабинета' });
+    menu.focus();
+    await act(async () =>
+      release({
+        ...user,
+        id: 'test-seller',
+        registration_approval_state: approval,
+        email_verified_at: verified,
+        phone_verified_at: verified,
+      }),
+    );
+    await screen.findByRole('heading', { name: heading });
+    expect(document.activeElement).toBe(menu);
+  },
+);
+
+test('a background profile does not move focus when the missing contact step loads', async () => {
+  const visibility = vi
+    .spyOn(document, 'visibilityState', 'get')
+    .mockReturnValue('hidden');
+  try {
+    vi.mocked(api).mockResolvedValue({ ...user, id: 'test-seller' });
+    render(<AccountProfile focusContacts />);
+    await screen.findByRole('heading', { name: 'Email' });
+    await act(async () => {});
+    expect(document.activeElement).toBe(document.body);
+  } finally {
+    visibility.mockRestore();
+  }
+});
+
+test('automatic registration explains that verifying email opens the cabinet', async () => {
+  vi.mocked(api).mockImplementation(async (path) =>
+    path === 'v1/auth/me'
+      ? {
+          ...user,
+          email_verified_at: null,
+          registrationPhoneRequired: false,
+          registrationAutoApproveEmail: true,
+        }
+      : { numericOtp: { available: false }, legacyToken: { available: false } },
+  );
+  render(<AccountProfile />);
+  await screen.findByText(
+    'После подтверждения почты кабинет откроется автоматически.',
+  );
+  expect(screen.queryByText(/сотрудник/i)).toBeNull();
 });

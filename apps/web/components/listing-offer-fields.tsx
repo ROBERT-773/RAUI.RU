@@ -1,25 +1,39 @@
+import type { FieldIssues } from '../lib/listing-form-validation';
+import styles from './listing-checklist.module.css';
+import { useId, useState, type ReactNode } from 'react';
+import { api } from '../lib/client';
 import ListingTermsFields, { type ListingTerms } from './listing-terms';
 
 export default function ListingOfferFields({
+  listingId,
   deal,
+  category,
+  sellerRole,
   title,
   price,
   description,
   terms,
   dirty,
+  issues = {},
   disabled,
   onTitleChange,
   onPriceChange,
   onDescriptionChange,
   onTermsChange,
   onReset,
+  children,
 }: {
+  listingId?: string;
+  children?: ReactNode;
   deal: string;
+  category?: string | undefined;
+  sellerRole?: string | undefined;
   title: string;
   price: string;
   description: string;
   terms: ListingTerms;
   dirty: boolean;
+  issues?: FieldIssues;
   disabled: boolean;
   onTitleChange: (value: string) => void;
   onPriceChange: (value: string) => void;
@@ -27,49 +41,142 @@ export default function ListingOfferFields({
   onTermsChange: (value: ListingTerms) => void;
   onReset: () => void;
 }) {
+  const hintId = useId();
+  const [generating, setGenerating] = useState(false);
+  const [suggestion, setSuggestion] = useState('');
+  const [generationError, setGenerationError] = useState('');
+  async function generateDescription() {
+    if (!listingId || generating) return;
+    setGenerating(true);
+    setGenerationError('');
+    try {
+      const response = await api<{
+        advice?: string;
+        result?: { text?: string };
+      }>('v1/ai/assist', 'POST', { capability: 'description', listingId });
+      const draft = response.advice?.trim() || response.result?.text?.trim();
+      if (draft) setSuggestion(draft);
+      else setGenerationError('Для описания не хватило данных об объекте.');
+    } catch {
+      setGenerationError(
+        'Не удалось составить описание. Можно повторить попытку.',
+      );
+    } finally {
+      setGenerating(false);
+    }
+  }
   return (
     <fieldset disabled={disabled}>
       <legend>Условия предложения</legend>
-      <label>
-        Название
-        <input
-          required
-          minLength={3}
-          maxLength={200}
-          value={title}
-          onChange={(e) => onTitleChange(e.target.value)}
+      <p>Название и цена обязательны. Описание можно дополнить в черновике.</p>
+      <div
+        data-listing-section="description"
+        tabIndex={-1}
+        className={styles.target}
+      >
+        <label>
+          Название
+          <input
+            name="title"
+            aria-invalid={issues.title ? true : undefined}
+            aria-describedby={issues.title ? hintId + '-title' : undefined}
+            required
+            minLength={3}
+            maxLength={200}
+            value={title}
+            onChange={(e) => onTitleChange(e.target.value)}
+          />
+        </label>
+        {issues.title && (
+          <small id={hintId + '-title'} className={styles.help}>
+            {issues.title}
+          </small>
+        )}
+        <label>
+          Описание
+          <textarea
+            name="description"
+            maxLength={10000}
+            aria-describedby="listing-description-length"
+            value={description}
+            onChange={(e) => onDescriptionChange(e.target.value)}
+          />
+        </label>
+        <small id="listing-description-length">
+          Символов в описании: {description.trim().length}. Лимит с пробелами: {description.length} / 10 000. Для отправки нужно
+          не менее 15.
+        </small>
+        {listingId && (
+          <div>
+            <button
+              type="button"
+              disabled={generating}
+              onClick={() => void generateDescription()}
+            >
+              {generating
+                ? 'Составляем описание…'
+                : 'Составить описание по данным объекта'}
+            </button>
+            {generationError && <p role="alert">{generationError}</p>}
+            {suggestion && (
+              <section aria-label="Предложенное описание">
+                <p>{suggestion}</p>
+                <button
+                  type="button"
+                  disabled={generating}
+                  onClick={() => {
+                    onDescriptionChange(suggestion);
+                    setSuggestion('');
+                  }}
+                >
+                  {description.trim()
+                    ? 'Заменить описание этим текстом'
+                    : 'Вставить описание'}
+                </button>
+                <button type="button" onClick={() => setSuggestion('')}>
+                  Закрыть вариант
+                </button>
+              </section>
+            )}
+          </div>
+        )}
+      </div>
+      <div data-listing-section="price" tabIndex={-1} className={styles.target}>
+        <label>
+          {deal === 'long_rent'
+            ? 'Цена, ₽ в месяц'
+            : deal === 'short_rent'
+              ? 'Цена, ₽ за сутки'
+              : 'Цена, ₽'}
+          <input
+            name="price"
+            aria-invalid={issues.price ? true : undefined}
+            aria-describedby={issues.price ? hintId + '-price' : undefined}
+            required
+            type="number"
+            min="0.01"
+            max="99999999999999"
+            step="0.01"
+            value={price}
+            onChange={(e) => onPriceChange(e.target.value)}
+          />
+        </label>
+        {issues.price && (
+          <small id={hintId + '-price'} className={styles.help}>
+            {issues.price}
+          </small>
+        )}
+        <ListingTermsFields
+          category={category}
+          sellerRole={sellerRole}
+          price={Number(price)}
+          deal={deal}
+          terms={terms}
+          issues={issues}
+          onChange={onTermsChange}
         />
-      </label>
-      <label>
-        {deal === 'long_rent'
-          ? 'Цена, ₽ в месяц'
-          : deal === 'short_rent'
-            ? 'Цена, ₽ за сутки'
-            : 'Цена, ₽'}
-        <input
-          required
-          type="number"
-          min="0.01"
-          max="99999999999999"
-          step="0.01"
-          value={price}
-          onChange={(e) => onPriceChange(e.target.value)}
-        />
-      </label>
-      <label>
-        Описание
-        <textarea
-          maxLength={10000}
-          aria-describedby="listing-description-length"
-          value={description}
-          onChange={(e) => onDescriptionChange(e.target.value)}
-        />
-      </label>
-      <small id="listing-description-length">
-        Символов в описании: {description.trim().length}. Для отправки нужно не
-        менее 15.
-      </small>
-      <ListingTermsFields deal={deal} terms={terms} onChange={onTermsChange} />
+        {children}
+      </div>
       <button type="submit">Сохранить изменения</button>
       {dirty && (
         <button type="button" onClick={onReset}>

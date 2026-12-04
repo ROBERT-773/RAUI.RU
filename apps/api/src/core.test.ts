@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import { Geo, addressSchema } from './modules/geo/geo';
 import assert from 'node:assert/strict';
+import { acceptance } from './test-helpers/registration-acceptance';
 import {
   BadRequestException,
   ConflictException,
@@ -14,6 +15,12 @@ import {
   publicRentalTerms,
 } from './modules/listings/listings';
 import { validateAttributes } from './modules/catalog/catalog';
+import {
+  listingExternalMediaChanges,
+  listingTermsForWrite,
+  listingWithExternalMedia,
+  readListingExternalMedia,
+} from './modules/listings/external-media';
 import { Media, validateImage } from './modules/media/media';
 import { envSchema } from './config';
 import sharp from 'sharp';
@@ -24,6 +31,34 @@ import type { Pool } from 'pg';
 import { Database } from './modules/database/database';
 import { RegionCatalogue, loadRegionDocuments } from './modules/geo/regions';
 import { mkdtemp, rm } from 'node:fs/promises';
+
+test('listing links accept public HTTPS destinations and independent updates', () => {
+  const videoUrl = 'https://video.example.com/watch?v=43#t=10';
+  const virtualTourUrl = 'https://3d.example.com/tour/01';
+  const value = listingExternalMediaChanges.parse({ videoUrl: ' ' + videoUrl + ' ', virtualTourUrl });
+  assert.equal(value.videoUrl, videoUrl);
+  for (const unsafe of [
+    'javascript:alert(1)', '//video.example.com/v', 'http://video.example.com/v',
+    'https://person:secret@video.example.com/v', 'https://localhost/v',
+    'https://127.0.0.1/v', 'https://169.254.1.1/', 'https://[::1]/v',
+    'https://router.local/v', 'https://host.internal/v', 'https://user.home.arpa/v',
+    'https://video.example.com/with space', 'https://video.example.com/line\nfeed',
+    'https://video.example.com/\\path', 'https://video.example.com/' + 'x'.repeat(2000),
+  ]) assert.equal(listingExternalMediaChanges.safeParse({ videoUrl: unsafe }).success, false, unsafe);
+  const saved = listingTermsForWrite(undefined, { deposit: 500 }, value);
+  assert.deepEqual(saved, { deposit: 500, externalMedia: { videoUrl, virtualTourUrl } });
+  assert.deepEqual(listingWithExternalMedia({ id: 'one', terms: saved }), {
+    id: 'one', terms: { deposit: 500 }, externalMedia: { videoUrl, virtualTourUrl },
+  });
+  assert.deepEqual(listingTermsForWrite(saved, { deposit: 200 }, undefined), {
+    deposit: 200, externalMedia: { videoUrl, virtualTourUrl },
+  });
+  const one = listingTermsForWrite(saved, undefined, { videoUrl: null });
+  assert.deepEqual(one, { deposit: 500, externalMedia: { virtualTourUrl } });
+  assert.deepEqual(listingTermsForWrite(one, undefined, { virtualTourUrl: null }), { deposit: 500 });
+  assert.deepEqual(readListingExternalMedia({ videoUrl: true, virtualTourUrl, privateNote: 'private' }), { virtualTourUrl });
+  assert.deepEqual(readListingExternalMedia('legacy scalar'), {});
+});
 
 test('public rental terms preserve explicit zero and false without exposing other keys', () => {
   const terms = {
@@ -64,6 +99,8 @@ import {
 } from './modules/auth/auth';
 import { VerificationDelivery } from './modules/auth/delivery';
 import { PhoneOtpService } from './modules/auth/phone-otp';
+import { PhoneSignInService } from './modules/auth/phone-sign-in';
+import { EmailSignInService } from './modules/auth/email-sign-in';
 import { Audit } from './modules/audit/audit';
 import { Organizations } from './modules/organizations/organizations';
 import { ProfessionalPlatform } from './modules/professional/platform';
@@ -571,6 +608,8 @@ test('password reset HTTP acceptance is identical for known and unknown accounts
     providers: [
       AuthService,
       { provide: PhoneOtpService, useValue: {} },
+      { provide: PhoneSignInService, useValue: {} },
+      { provide: EmailSignInService, useValue: {} },
       { provide: Database, useValue: db },
       { provide: Audit, useValue: { record: async () => {} } },
       {
@@ -733,6 +772,7 @@ test('owner quota OpenAPI distinguishes owner capacity from nonowner null fields
       'limit',
       'publishedObjects',
       'remaining',
+      'monthly',
     ]);
   }
   assert.deepEqual(read.security, [{ bearer: [] }, { cookie: [] }]);
@@ -820,9 +860,13 @@ test('OpenAPI enrichment preserves path metadata and query parameters on repeate
     assert.equal(parameters.length, 2);
     assert.deepEqual(parameters[0], query);
   }
-  assert.equal(
-    document.paths['/v1/search/sitemap']!.get!.parameters!.length,
-    2,
+  const sitemapParameters =
+    document.paths['/v1/search/sitemap']!.get!.parameters!;
+  assert.equal(sitemapParameters.length, 3);
+  assert.ok(
+    sitemapParameters.some(
+      (parameter) => 'name' in parameter && parameter.name === 'scope',
+    ),
   );
 });
 
@@ -1078,7 +1122,9 @@ test('publication validates stored title, description and price before checking 
     description: 'A valid test description',
     price: '5000000',
   } as Parameters<Listings['validate']>[1];
-  const sql = {} as Parameters<Listings['validate']>[0];
+  const sql = {
+    query: async () => ({ rows: [{ missing: false }] }),
+  } as unknown as Parameters<Listings['validate']>[0];
   const actor = {} as Actor;
   await assert.rejects(
     () => service.validate(sql, { ...listing, description: '   ' }, actor),
@@ -1365,14 +1411,78 @@ test('phone OTP OpenAPI is authenticated, strict and keeps legacy confirmation s
 test('public registration requires an explicit supported role', () => {
   const input = {
     email: 'role@example.test',
-    password: 'long-enough-password',
+    password: 'x'.repeat(8),
     displayName: 'Role fixture',
+    acceptance,
   };
   assert.equal(registerSchema.safeParse(input).success, false);
+  for (const invalid of [
+    undefined,
+    { ...acceptance, termsAccepted: false },
+    { ...acceptance, privacyAcknowledged: false },
+    { ...acceptance, termsVersion: 'old' },
+    { ...acceptance, privacyVersion: 'old' },
+  ]) {
+    assert.equal(
+      registerSchema.safeParse({ ...input, role: 'buyer', acceptance: invalid })
+        .success,
+      false,
+    );
+  }
+  assert.equal(
+    registerSchema.safeParse({
+      ...input,
+      role: 'agency',
+      password: 'x'.repeat(7),
+    }).success,
+    false,
+  );
   for (const role of ['buyer', 'owner', 'agent', 'agency', 'developer']) {
     assert.equal(registerSchema.safeParse({ ...input, role }).success, true);
   }
   for (const role of ['admin', 'moderator', 'advertiser', '', 'unknown']) {
     assert.equal(registerSchema.safeParse({ ...input, role }).success, false);
   }
+});
+
+test('password recovery applies the account minimum before consuming the link', async () => {
+  let staff = false;
+  const updates: string[] = [];
+  const auth = new AuthService(
+    {
+      rows: async () => [
+        { id: 'link', user_id: 'account', staff_account: staff },
+      ],
+      transaction: async (work: (sql: unknown) => Promise<void>) =>
+        work({
+          query: async (query: string) => {
+            updates.push(query);
+          },
+        }),
+    } as unknown as Database,
+    { record: async () => {} } as unknown as Audit,
+    {} as VerificationDelivery,
+  );
+  const confirm = (length: number) =>
+    auth.confirm(
+      { token: 't'.repeat(43), password: 'x'.repeat(length) },
+      'reset',
+    );
+  await assert.rejects(confirm(7));
+  assert.equal(updates.length, 0);
+  assert.deepEqual(await confirm(8), { ok: true });
+  assert.ok(
+    updates.some(
+      (query) =>
+        /^UPDATE users(?: u)? SET password_hash=\$2\b/.test(query) &&
+        /WHERE (?:u\.)?id=\$1\b/.test(query),
+    ),
+  );
+  updates.length = 0;
+  staff = true;
+  await assert.rejects(confirm(11), {
+    message: 'Staff passwords require at least 12 characters',
+  });
+  assert.equal(updates.length, 0);
+  assert.deepEqual(await confirm(12), { ok: true });
 });

@@ -1,0 +1,112 @@
+.stack {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 0.45rem;
+}
+.action {
+  min-height: 2.75rem;
+  min-width: 9rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid #287052;
+  border-radius: 0.65rem;
+  background: #edf7f0;
+  color: #174e38;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+.action:is(:hover, :focus-visible) {
+  background: #19593f;
+  color: white;
+}
+.stack :is(button, a, textarea):focus-visible {
+  outline: 3px solid #257d61;
+  outline-offset: 2px;
+}
+.numbers {
+  display: grid;
+  justify-items: start;
+  gap: 0.25rem;
+}
+.numbers a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding-inline: 0.6rem;
+  border: 1px solid #aeccbc;
+  border-radius: 0.65rem;
+  color: #174e38;
+  background: #edf7f0;
+  font-weight: 650;
+  white-space: nowrap;
+  text-underline-offset: 0.16em;
+}
+.popup {
+  box-sizing: border-box;
+  width: min(25rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  margin: auto;
+  padding: 1.15rem;
+  color: #183229;
+  background: white;
+  border: 1px solid #c9dcd2;
+  border-radius: 1rem;
+  box-shadow: 0 12px 48px #132b233b;
+}
+.popup::backdrop {
+  background: #13382a55;
+}
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  font-size: 1.125rem;
+}
+.header button {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  background: transparent;
+  border: 0;
+  font-size: 1.5rem;
+  cursor: pointer;
+}
+.summary {
+  display: grid;
+  gap: 0.25rem;
+  margin-block: 0.65rem 1rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: 0.5rem;
+  background: #f0f6f2;
+  overflow-wrap: anywhere;
+}
+.popup form,
+.popup label {
+  display: grid;
+  gap: 0.6rem;
+}
+.popup textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  font: inherit;
+}
+.questions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.questions button {
+  min-height: 2.75rem;
+  padding: 0.35rem 0.65rem;
+  border: 1px solid #aeccbc;
+  border-radius: 1rem;
+  background: white;
+  color: #235d42;
+  cursor: pointer;
+}
+.questions button:hover {
+  background: #edf7f0;
+}

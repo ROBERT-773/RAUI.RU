@@ -1,68 +1,79 @@
 'use client';
+import SellerContact, { type ContactListing } from './seller-contact';
+import { reportListingEvent } from '../lib/listing-event';
 import { Button } from '@raui/ui';
+import ListingNote from './listing-note';
+import ListingFavorite from './listing-favorite';
+import { useListingMark } from './use-listing-mark';
 import ListingSubscription from './listing-subscription';
-import { useEffect, useState } from 'react';
+import { useAccountAction } from './use-account-action';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { api, track } from '../lib/client';
-export default function DetailActions({ id }: { id: string }) {
-  const [notice, setNotice] = useState(''),
-    [sending, setSending] = useState(false);
+import styles from './detail-actions.module.css';
+export function ListingCollectionActions({ id }: { id: string }) {
+  const [notice, setNotice] = useState('');
+  const { run, dialog } = useAccountAction(setNotice);
+  const { actor, note } = useListingMark(id);
+  async function compare() {
+    await api('v1/account/collections/compare', 'POST', { listingId: id });
+    setNotice('Добавлено в сравнение.');
+  }
+  return (
+    <>
+      {dialog}
+      <div className={styles.collection}>
+        <ListingFavorite id={id} />
+        <Button
+          onClick={(event) =>
+            run(event, 'Войдите, чтобы добавить в сравнение', compare)
+          }
+        >
+          Сравнить
+        </Button>
+      </div>
+      <ListingNote key={actor + ":" + note} listingId={id} initialNote={note} />
+      {notice && <p role="status">{notice}</p>}
+    </>
+  );
+}
+
+export default function DetailActions({
+  id,
+  messagesAllowed,
+  callsAllowed,
+  countVisit = true,
+  listing,
+}: {
+  id: string;
+  messagesAllowed: boolean;
+  callsAllowed: boolean;
+  countVisit?: boolean;
+  listing?: ContactListing;
+}) {
+  const view = useRef<{ listingId: string; key: string } | null>(null);
   useEffect(() => {
+    if (countVisit && view.current?.listingId !== id) {
+      view.current = { listingId: id, key: crypto.randomUUID() };
+      void reportListingEvent(id, 'view', view.current.key);
+    }
     track({ type: 'listing_viewed', listingId: id });
     void api('v1/account/collections/recent', 'POST', { listingId: id }).catch(
       () => {},
     );
-  }, [id]);
-  async function collect(kind: 'favorite' | 'compare') {
-    try {
-      await api('v1/account/collections/' + kind, 'POST', { listingId: id });
-      setNotice(
-        kind === 'favorite'
-          ? 'Добавлено в избранное.'
-          : 'Добавлено в сравнение.',
-      );
-      if (kind === 'favorite') track({ type: 'favorite_added', listingId: id });
-    } catch (e) {
-      setNotice((e as Error).message);
-    }
-  }
+  }, [id, countVisit]);
   return (
     <section className="panel" aria-label="Действия с объявлением">
+      {(messagesAllowed || callsAllowed) && (
+        <h2 id="seller-contact" className={styles.contactHeading} tabIndex={-1}>
+          Связаться с продавцом
+        </h2>
+      )}
+      <SellerContact key={'contact-' + id} id={id} listing={listing} callsAllowed={callsAllowed} messagesAllowed={messagesAllowed} countReveal={countVisit} />
       <div className="actions">
-        <Button onClick={() => collect('favorite')}>В избранное</Button>
-        <Button onClick={() => collect('compare')}>Сравнить</Button>
         <Link href="/account">Открыть аккаунт</Link>
       </div>
       <ListingSubscription key={id} id={id} />
-      <form
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (sending) return;
-          setSending(true);
-          const form = e.currentTarget;
-          try {
-            await api('v1/account/inquiries/' + id, 'POST', {
-              body: new FormData(form).get('message'),
-            });
-            setNotice('Сообщение отправлено. Переписка доступна в аккаунте.');
-            track({ type: 'contact_initiated', listingId: id });
-            form.reset();
-          } catch (error) {
-            setNotice((error as Error).message);
-          } finally {
-            setSending(false);
-          }
-        }}
-      >
-        <label>
-          Сообщение продавцу
-          <textarea name="message" required maxLength={4000} rows={4} />
-        </label>
-        <Button type="submit" disabled={sending}>
-          {sending ? 'Отправляем…' : 'Отправить сообщение'}
-        </Button>
-      </form>
-      {notice && <p role="status">{notice}</p>}
     </section>
   );
 }

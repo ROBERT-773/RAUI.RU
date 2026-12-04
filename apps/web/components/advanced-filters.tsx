@@ -59,12 +59,14 @@ export function advancedDefinition(
   };
 }
 export default function AdvancedFilters({
+  fixedDistrict,
   category,
   definition,
   dealDraft,
   localityDraft,
   onReadyCategory,
 }: {
+  fixedDistrict?: string | undefined;
   category: string;
   definition: SearchDefinition;
   dealDraft?: string;
@@ -138,106 +140,152 @@ export default function AdvancedFilters({
           Проверьте новые фильтры перед поиском.
         </p>
       )}
-      <details className="advanced-filters">
-        <summary>Все фильтры</summary>
-        {ready && (
-          <input type="hidden" name="advancedCategory" value={category} />
-        )}
-        <div className="filters">
-          <label>
-            Цена за м² от
-            <input
-              name="m2min"
-              type="number"
-              min="0"
-              defaultValue={definition.pricePerM2?.min}
-            />
-          </label>
-          <label>
-            Цена за м² до
-            <input
-              name="m2max"
-              type="number"
-              min="0"
-              defaultValue={definition.pricePerM2?.max}
-            />
-          </label>
-          <label>
-            Район
-            <input name="district" defaultValue={definition.district} />
-          </label>
-          <label>
-            Продавец
-            <select
-              name="sellerType"
-              defaultValue={definition.sellerType ?? ''}
-            >
-              <option value="">Любой</option>
-              <option value="owner">Собственник</option>
-              <option value="agent">Агент</option>
-              <option value="agency">Агентство</option>
-              <option value="developer">Застройщик</option>
-            </select>
-          </label>
-          <label>
-            Опубликовано после
-            <input
-              name="publishedAfter"
-              type="date"
-              defaultValue={definition.publishedAfter?.slice(0, 10)}
-            />
-          </label>
-          {[
-            ...fields,
-            ...rentalFields.filter(
-              ({ code }) =>
-                dealDraft === 'long_rent' ||
-                (dealDraft === 'short_rent' && code === 'rent_deposit'),
-            ),
-          ].map((f) => {
-            const v = sameCategory
-              ? definition.attributes?.[f.code]
-              : undefined;
-            return f.kind === 'number' ? (
-              <fieldset key={category + ':' + f.code}>
-                <legend>{f.name}</legend>
-                <label>
-                  От
-                  <input
-                    name={'attribute:' + f.code + ':min'}
-                    type="number"
-                    step="any"
-                    defaultValue={typeof v === 'object' ? v.min : undefined}
-                  />
-                </label>
-                <label>
-                  До
-                  <input
-                    name={'attribute:' + f.code + ':max'}
-                    type="number"
-                    step="any"
-                    defaultValue={typeof v === 'object' ? v.max : undefined}
-                  />
-                </label>
-              </fieldset>
-            ) : (
-              <label key={category + ':' + f.code}>
-                {f.name}
-                {f.kind === 'boolean' || f.kind === 'enum' ? (
-                  <select
-                    name={'attribute:' + f.code + ':' + f.kind}
-                    defaultValue={v === undefined ? '' : String(v)}
-                  >
-                    <option value="">Не важно</option>
-                    {f.kind === 'enum' &&
-                      v !== undefined &&
-                      !f.options.includes(String(v)) && (
-                        <option value={String(v)}>
-                          {String(v)} — сохранённое значение
-                        </option>
-                      )}
-                    {(f.kind === 'boolean' ? ['true', 'false'] : f.options).map(
-                      (option) => (
+
+      {ready && (
+        <input type="hidden" name="advancedCategory" value={category} />
+      )}
+      <>
+        <label>
+          Площадь от, м²
+          <input
+            name="areaMin"
+            defaultValue={
+              typeof definition.attributes?.area === 'object'
+                ? definition.attributes.area.min
+                : undefined
+            }
+            type="number"
+            step="any"
+            min="0"
+          />
+        </label>
+        <label>
+          Площадь до, м²
+          <input
+            name="areaMax"
+            data-range-start="areaMin"
+            defaultValue={
+              typeof definition.attributes?.area === 'object'
+                ? definition.attributes.area.max
+                : undefined
+            }
+            type="number"
+            step="any"
+            min="0"
+          />
+        </label>
+        <details className="search-filter-section">
+          <summary>Цена за метр и условия объявления</summary>
+          <div className="section-fields">
+            <label>
+              Цена за м² от
+              <input
+                name="m2min"
+                type="number"
+                min="0"
+                defaultValue={definition.pricePerM2?.min}
+              />
+            </label>
+            <label>
+              Цена за м² до
+              <input
+                name="m2max"
+                data-range-start="m2min"
+                type="number"
+                min="0"
+                defaultValue={definition.pricePerM2?.max}
+              />
+            </label>
+            <label>
+              Район
+              {fixedDistrict ? (
+                <input readOnly value={fixedDistrict} />
+              ) : (
+                <input name="district" defaultValue={definition.district} />
+              )}
+            </label>
+            <label>
+              Продавец
+              <select
+                name="sellerType"
+                defaultValue={definition.sellerType ?? ''}
+              >
+                <option value="">Любой</option>
+                <option value="owner">Собственник</option>
+                <option value="agent">Агент</option>
+                <option value="agency">Агентство</option>
+                <option value="developer">Застройщик</option>
+              </select>
+            </label>
+            <label>
+              Опубликовано после
+              <input
+                name="publishedAfter"
+                type="date"
+                defaultValue={definition.publishedAfter?.slice(0, 10)}
+              />
+            </label>
+          </div>
+        </details>
+        <details className="search-filter-section">
+          <summary>Характеристики и удобства</summary>
+          <div className="section-fields">
+            {[
+              ...fields,
+              ...rentalFields.filter(
+                ({ code }) =>
+                  dealDraft === 'long_rent' ||
+                  (dealDraft === 'short_rent' && code === 'rent_deposit'),
+              ),
+            ].map((f) => {
+              if (f.code === 'metro' && definition.metroStations?.length)
+                return null;
+              const v = sameCategory
+                ? definition.attributes?.[f.code]
+                : undefined;
+              return f.kind === 'number' ? (
+                <fieldset key={category + ':' + f.code}>
+                  <legend>{f.name}</legend>
+                  <label>
+                    От
+                    <input
+                      name={'attribute:' + f.code + ':min'}
+                      type="number"
+                      step="any"
+                      defaultValue={typeof v === 'object' ? v.min : undefined}
+                    />
+                  </label>
+                  <label>
+                    До
+                    <input
+                      name={'attribute:' + f.code + ':max'}
+                      data-range-start={'attribute:' + f.code + ':min'}
+                      type="number"
+                      step="any"
+                      defaultValue={typeof v === 'object' ? v.max : undefined}
+                    />
+                  </label>
+                </fieldset>
+              ) : (
+                <label key={category + ':' + f.code}>
+                  {f.name}
+                  {f.kind === 'boolean' || f.kind === 'enum' ? (
+                    <select
+                      name={'attribute:' + f.code + ':' + f.kind}
+                      defaultValue={v === undefined ? '' : String(v)}
+                    >
+                      <option value="">Не важно</option>
+                      {f.kind === 'enum' &&
+                        v !== undefined &&
+                        !f.options.includes(String(v)) && (
+                          <option value={String(v)}>
+                            {String(v)} — сохранённое значение
+                          </option>
+                        )}
+                      {(f.kind === 'boolean'
+                        ? ['true', 'false']
+                        : f.options
+                      ).map((option) => (
                         <option key={option} value={option}>
                           {option === 'true'
                             ? 'Да'
@@ -245,29 +293,29 @@ export default function AdvancedFilters({
                               ? 'Нет'
                               : option}
                         </option>
-                      ),
-                    )}
-                  </select>
-                ) : f.code === 'metro' ? (
-                  <LocationInput
-                    kind="metro"
-                    name="attribute:metro:string"
-                    initial={typeof v === 'string' ? v : ''}
-                    region={definition.regionCode}
-                    city={localityDraft}
-                  />
-                ) : (
-                  <input
-                    name={'attribute:' + f.code + ':string'}
-                    defaultValue={typeof v === 'string' ? v : ''}
-                    maxLength={150}
-                  />
-                )}
-              </label>
-            );
-          })}
-        </div>
-      </details>
+                      ))}
+                    </select>
+                  ) : f.code === 'metro' ? (
+                    <LocationInput
+                      kind="metro"
+                      name="attribute:metro:string"
+                      initial={typeof v === 'string' ? v : ''}
+                      region={definition.regionCode}
+                      city={localityDraft}
+                    />
+                  ) : (
+                    <input
+                      name={'attribute:' + f.code + ':string'}
+                      defaultValue={typeof v === 'string' ? v : ''}
+                      maxLength={150}
+                    />
+                  )}
+                </label>
+              );
+            })}
+          </div>
+        </details>
+      </>
     </>
   );
 }

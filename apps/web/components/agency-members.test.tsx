@@ -1,0 +1,203 @@
+import { afterEach, expect, test, vi } from 'vitest';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
+import { api } from '../lib/client';
+import AgencyMembers from './agency-members';
+
+vi.mock('../lib/client', async (original) => ({
+  ...(await original<object>()),
+  api: vi.fn(),
+}));
+afterEach(() => {
+  cleanup();
+  vi.resetAllMocks();
+});
+
+const path = 'v1/organizations/agency/members';
+const office = { id: 'office', name: 'Центральный', address: 'Улица Мира, 3' };
+const employees = [
+  {
+    user_id: 'lead',
+    display_name: 'Руководитель',
+    role: 'owner',
+    active: true,
+  },
+  {
+    user_id: 'anna',
+    display_name: 'Анна',
+    role: 'member',
+    active: true,
+    first_name: 'Анна',
+    last_name: 'Орлова',
+    work_phone: '+7 999 000-00-00',
+    work_email: 'anna@agency.ru',
+    office_id: office.id,
+  },
+  { user_id: 'guest', display_name: 'Николай', role: 'member', active: false },
+];
+function serve() {
+  vi.mocked(api).mockImplementation(async (url) =>
+    url === path ? employees : { items: [], nextCursor: null },
+  );
+}
+
+test('employee search matches name parts in either order, with total counts for active and former colleagues', async () => {
+  serve();
+  render(
+    <AgencyMembers
+      agencyId="agency"
+      userId="lead"
+      role="owner"
+      offices={[office]}
+    />,
+  );
+  const table = await screen.findByRole('table');
+  expect(
+    within(table)
+      .getAllByRole('columnheader')
+      .map((cell) => cell.textContent),
+  ).toEqual(['Сотрудник', 'Контакты', 'Офис', 'Действия']);
+  expect(within(table).getByText('Центральный')).toBeTruthy();
+  expect(
+    within(table)
+      .getByRole('link', { name: 'anna@agency.ru' })
+      .getAttribute('href'),
+  ).toBe('mailto:anna@agency.ru');
+  const search = screen.getByRole('searchbox', {
+    name: 'Поиск по имени и фамилии',
+  });
+  fireEvent.change(search, { target: { value: ' орЛ  АНН ' } });
+  expect(within(table).getByText('Анна Орлова')).toBeTruthy();
+  expect(within(table).queryByText('Руководитель')).toBeNull();
+  expect(screen.getByRole('tab', { name: 'Действующие 2' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('tab', { name: 'Бывшие 1' }));
+  expect(await screen.findByText('Сотрудники не найдены.')).toBeTruthy();
+  fireEvent.change(search, { target: { value: '' } });
+  expect(within(table).getByText('Николай')).toBeTruthy();
+  expect(within(table).queryByText('Анна Орлова')).toBeNull();
+});
+
+test('a member fills their own required corporate fields without reusing private login contacts', async () => {
+  const self = {
+    ...employees[0]!,
+    user_id: 'self',
+    role: 'member',
+    display_name: 'Профиль',
+    phone: '+79991112233',
+    email: 'personal@example.org',
+  };
+  let rows: Array<Record<string, unknown>> = [self, employees[1]!];
+  vi.mocked(api).mockImplementation(async (url, method, body) => {
+    if (url === path && !method) return rows;
+    if (url === path + '/self/profile' && method === 'PATCH') {
+      expect(body).toEqual({
+        firstName: 'Иван',
+        lastName: 'Петров',
+        phone: '+7 999 456-78-90',
+        email: 'ivan@agency.ru',
+        officeId: office.id,
+      });
+      rows = [
+        {
+          ...self,
+          first_name: 'Иван',
+          last_name: 'Петров',
+          work_phone: '+7 999 456-78-90',
+          work_email: 'ivan@agency.ru',
+          office_id: office.id,
+        },
+        employees[1]!,
+      ];
+      return { saved: true };
+    }
+    throw new Error('Unexpected request ' + url);
+  });
+  render(
+    <AgencyMembers
+      agencyId="agency"
+      userId="self"
+      role="member"
+      offices={[office]}
+    />,
+  );
+  await screen.findByText('Профиль');
+  expect(
+    screen.getAllByRole('button', { name: 'Редактировать карточку' }),
+  ).toHaveLength(1);
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Редактировать карточку' }),
+  );
+  const form = screen.getByRole('form', { name: 'Карточка сотрудника' });
+  for (const [label, value] of Object.entries({
+    Имя: 'Иван',
+    Фамилия: 'Петров',
+    'Рабочий телефон': '+7 999 456-78-90',
+    'Рабочая почта': 'ivan@agency.ru',
+  })) {
+    const field = within(form).getByLabelText(label) as HTMLInputElement;
+    expect(field.required).toBe(true);
+    expect(field.value).toBe('');
+    fireEvent.change(field, { target: { value } });
+  }
+  fireEvent.change(within(form).getByLabelText('Офис'), {
+    target: { value: office.id },
+  });
+  fireEvent.click(
+    within(form).getByRole('button', { name: 'Сохранить карточку' }),
+  );
+  await screen.findByText('Иван Петров');
+  expect(screen.queryByText('personal@example.org')).toBeNull();
+  expect(
+    screen.queryByRole('form', { name: 'Карточка сотрудника' }),
+  ).toBeNull();
+});
+
+test('admin edits members, preserves an assigned office in a legacy desk and can disable access', async () => {
+  let rows = [...employees];
+  vi.mocked(api).mockImplementation(async (url, method, body) => {
+    if (url === path && !method) return rows;
+    if (url === path + '/anna/profile' && method === 'PATCH')
+      return { saved: true };
+    if (url === path && method === 'PATCH') {
+      expect(body).toEqual({ userId: 'anna', role: 'member', active: false });
+      rows = rows.map((m) =>
+        m.user_id === 'anna' ? { ...m, active: false } : m,
+      );
+      return { saved: true };
+    }
+    return { items: [], nextCursor: null };
+  });
+  render(<AgencyMembers agencyId="agency" userId="admin" role="admin" />);
+  await screen.findByText('Анна Орлова');
+  expect(
+    screen.getAllByRole('button', { name: 'Редактировать карточку' }),
+  ).toHaveLength(1);
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Редактировать карточку' }),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить карточку' }));
+  await waitFor(() =>
+    expect(api).toHaveBeenCalledWith(
+      path + '/anna/profile',
+      'PATCH',
+      expect.objectContaining({ officeId: office.id }),
+    ),
+  );
+  await waitFor(() =>
+    expect(
+      screen.queryByRole('form', { name: 'Карточка сотрудника' }),
+    ).toBeNull(),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Отключить доступ' }));
+  fireEvent.click(await screen.findByRole('tab', { name: 'Бывшие 2' }));
+  expect(screen.getByText('Анна Орлова')).toBeTruthy();
+  expect(
+    screen.queryByRole('button', { name: 'Редактировать карточку' }),
+  ).toBeNull();
+});

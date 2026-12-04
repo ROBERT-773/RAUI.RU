@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { nearbySchema } from './nearby';
+import { travelTimeSchema } from '../geo/travel-time';
+import { ruralNode } from './rural-catalog';
 import { regionCodeSchema } from '../geo/regions';
 const range = z
   .object({
@@ -58,14 +61,29 @@ export const attributeFilters = [
 ] as const;
 export const searchSchema = z
   .object({
+    travelTime: travelTimeSchema.optional(),
+    nearby: nearbySchema.optional(),
+    ruralPath: z
+      .string()
+      .max(400)
+      .refine((key) => Boolean(ruralNode(key)), 'Unknown countryside area')
+      .optional(),
     q: z.string().trim().max(200).default(''),
     category: z.string().max(40).optional(),
     dealType: z.enum(['sale', 'long_rent', 'short_rent']).optional(),
     price: range.optional(),
     pricePerM2: range.optional(),
     regionCode: regionCodeSchema.optional(),
+    metroStations: z
+      .array(z.string().trim().min(1).max(150))
+      .min(1)
+      .max(300)
+      .transform((names) => [...new Set(names)].sort())
+      .optional(),
     locality: z.string().max(150).optional(),
     district: z.string().max(150).optional(),
+    districts: z.array(z.string().trim().min(1).max(150)).min(1).max(150)
+      .transform(names => [...new Set(names)].sort()).optional(),
     sellerType: z
       .enum(['owner', 'agent', 'agency', 'developer', 'admin'])
       .optional(),
@@ -80,8 +98,8 @@ export const searchSchema = z
       )
       .default({}),
     sort: z
-      .enum(['newest', 'price_asc', 'price_desc', 'area_desc'])
-      .default('newest'),
+      .enum(['relevance', 'newest', 'price_asc', 'price_desc', 'area_desc'])
+      .default('relevance'),
     limit: z.number().int().min(1).max(50).default(20),
     cursor: z.string().max(4000).optional(),
     bounds: z
@@ -110,18 +128,33 @@ export const searchSchema = z
   })
   .strict();
 export type SearchInput = z.infer<typeof searchSchema>;
+export function districtSelection(input: SearchInput) {
+  if (!input.districts) return undefined;
+  const names = [...input.districts, ...(input.district ? [input.district] : [])];
+  // Historical feed addresses spell e.g. «Соколиная гора» or «Теплый Стан».
+  const spellings=names.flatMap(name=>{
+    const lowerSecond=name.replace(/ ([А-ЯЁ])/gu,letter=>letter.toLocaleLowerCase('ru'));
+    return [name,lowerSecond,...[name,lowerSecond].map(text=>text.replace(/ё/gu,'е').replace(/Ё/gu,'Е'))];
+  });
+  return [...new Set(spellings)].sort();
+}
 export function indexQuery(input: SearchInput) {
-  const filter: unknown[] = [{ exists: { field: 'location' } }];
+  const filter: unknown[] = [
+    { exists: { field: 'location' } },
+    { range: { published_at: { gt: 'now-720h' } } },
+  ];
   for (const [key, value] of Object.entries({
     category: input.category,
     deal_type: input.dealType,
     region_code: input.regionCode,
     locality: input.locality,
-    district: input.district,
+    district: input.districts ? undefined : input.district,
     seller_type: input.sellerType,
     source_type: input.sourceType,
   }))
     if (value !== undefined) filter.push({ term: { [key]: value } });
+  const districts = districtSelection(input);
+  if (districts) filter.push({ terms: { district: districts } });
   for (const [key, value] of Object.entries({
     price: input.price,
     price_per_m2: input.pricePerM2,
@@ -137,7 +170,22 @@ export function indexQuery(input: SearchInput) {
       });
   if (input.publishedAfter)
     filter.push({ range: { published_at: { gte: input.publishedAfter } } });
+  if (input.metroStations)
+    filter.push({
+      nested: {
+        path: 'attributes',
+        query: {
+          bool: {
+            filter: [
+              { term: { 'attributes.code': 'metro' } },
+              { terms: { 'attributes.keyword': input.metroStations } },
+            ],
+          },
+        },
+      },
+    });
   for (const [key, value] of Object.entries(input.attributes)) {
+    if (key === 'metro' && input.metroStations) continue;
     const typed =
       typeof value === 'object'
         ? 'number'
@@ -164,6 +212,16 @@ export function indexQuery(input: SearchInput) {
       },
     });
   }
+  if (input.nearby) {
+    const { latitude: lat, longitude: lon, radiusMeters } = input.nearby;
+    // OpenSearch uses a sphere. Keep boundary candidates for the live WGS84 distance check.
+    filter.push({
+      geo_distance: {
+        distance: Math.ceil(radiusMeters * 1.01) + 'm',
+        location: { lat, lon },
+      },
+    });
+  }
   if (input.bounds) {
     const [west, south, east, north] = input.bounds;
     filter.push({
@@ -181,25 +239,50 @@ export function indexQuery(input: SearchInput) {
         location: { points: input.polygon.map(([lon, lat]) => ({ lon, lat })) },
       },
     });
+  if (!input.q) return { bool: { filter, must: [{ match_all: {} }] } };
+  const text = {
+    query: input.q,
+    fields: ['address^4', 'title^3', 'description'],
+  };
   return {
     bool: {
       filter,
-      must: input.q
-        ? [
-            {
-              multi_match: {
-                query: input.q,
-                fields: ['title^3', 'description', 'address'],
-                fuzziness: 'AUTO',
-                operator: 'and',
-              },
-            },
-          ]
-        : [{ match_all: {} }],
+      minimum_should_match: 1,
+      should: [
+        // An object type in the title and a street in the address may form one query.
+        {
+          multi_match: {
+            query: input.q,
+            fields: ['address^4', 'title^3'],
+            type: 'cross_fields',
+            operator: 'and',
+            boost: 4,
+          },
+        },
+        { multi_match: { ...text, type: 'cross_fields', operator: 'and' } },
+        { multi_match: { ...text, fuzziness: 'AUTO', operator: 'and' } },
+        {
+          multi_match: {
+            query: input.q,
+            type: 'phrase',
+            fields: ['address^8', 'title^5'],
+          },
+        },
+      ],
     },
   };
 }
+export function effectiveSort(input: SearchInput): SearchInput['sort'] {
+  return input.sort === 'relevance' && !input.q ? 'newest' : input.sort;
+}
 export function sortSpec(sort: SearchInput['sort']) {
+  if (sort === 'relevance') {
+    return [
+      { _score: 'desc' },
+      { published_at: { order: 'desc', missing: '_last' } },
+      { id: 'asc' },
+    ];
+  }
   const field =
     sort === 'newest'
       ? 'published_at'

@@ -1,0 +1,10 @@
+
+.row { display:flex; flex-wrap:wrap; gap:.3rem; align-items:center; color:#526259; font-size:.84rem; font-variant-numeric:tabular-nums; }
+.item { position:relative; }
+.item summary { display:inline-flex; gap:.3rem; align-items:center; min-height:32px; padding:0 .25rem; cursor:help; list-style:none; border-radius:.3rem; }
+.item summary::-webkit-details-marker { display:none; }
+.item summary:focus-visible { outline:2px solid #197253; }
+.item svg { width:16px; height:16px; }
+.tip { position:absolute; inset-inline-start:0; top:100%; width:max-content; max-width:155px; z-index:6; color:white; background:#24382d; padding:.35rem .5rem; border-radius:.4rem; pointer-events:none; }
+.item:not([open]) .tip { display:none; }
+.item:not([open]):is(:hover,:focus-within)::after { content:attr(data-tip); position:absolute; top:100%; left:0; width:max-content; max-width:155px; z-index:6; color:white; background:#24382d; padding:.35rem .5rem; border-radius:.4rem; pointer-events:none; }

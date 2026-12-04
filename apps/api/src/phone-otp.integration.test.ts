@@ -1,6 +1,10 @@
 import 'reflect-metadata';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import {
+  acceptance,
+  acceptFixtureDocuments,
+} from './test-helpers/registration-acceptance';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
@@ -9,8 +13,9 @@ import { Test } from '@nestjs/testing';
 import { AppModule } from './app.module';
 import { configure } from './bootstrap';
 import { PhoneOtpService, phoneOtpDigest } from './modules/auth/phone-otp';
+import { PhoneSignInService } from './modules/auth/phone-sign-in';
 import { migrate } from './modules/database/migrate';
-import { hash, token } from './common/security';
+import { hash, passwordHash, token } from './common/security';
 import {
   PhoneOtpDelivery,
   type PhoneOtpMessage,
@@ -36,6 +41,7 @@ interface Challenge {
 test('numeric phone OTP preserves committed security boundaries over real HTTP and PostgreSQL', async (t) => {
   assert.ok(process.env.TEST_DATABASE_URL?.includes('/raui_test_'));
   process.env.PHONE_OTP_ENABLED = 'true';
+  process.env.PHONE_SIGN_IN_ENABLED = 'true';
   process.env.PHONE_OTP_PEPPER = randomBytes(32).toString('base64url');
   process.env.PHONE_OTP_GATEWAY_URL = 'https://otp.example.test/dispatch';
   process.env.PHONE_OTP_GATEWAY_TOKEN = 'integration-test-only-token';
@@ -78,9 +84,10 @@ test('numeric phone OTP preserves committed security boundaries over real HTTP a
   await migrate(pool);
   assert.deepEqual(
     (
-      await pool.query('SELECT to_jsonb(u) data FROM users u WHERE id=$1', [
-        preservedUser,
-      ])
+      await pool.query(
+        "SELECT to_jsonb(u)-'phone_sign_in_enrolled_at'-'contact_mode' data FROM users u WHERE id=$1",
+        [preservedUser],
+      )
     ).rows[0].data,
     preservedBefore,
   );
@@ -146,6 +153,7 @@ test('numeric phone OTP preserves committed security boundaries over real HTTP a
       "INSERT INTO users(id,email,password_hash,display_name,role,registration_approval_state) VALUES($1,$2,'fixture','OTP fixture','owner',$3)",
       [id, id + '@example.test', state],
     );
+    await acceptFixtureDocuments(pool, id);
     await pool.query(
       "INSERT INTO sessions(user_id,token_hash,csrf_hash,expires_at) VALUES($1,$2,$3,now()+interval '1 day')",
       [id, hash(secret), hash(csrf)],
@@ -199,7 +207,7 @@ test('numeric phone OTP preserves committed security boundaries over real HTTP a
       challengeId: challenge.challengeId,
       code,
     });
-  async function age(user: Actor, interval = '61 seconds') {
+  async function age(user: Actor, interval = '301 seconds') {
     await pool.query(
       'UPDATE phone_otp_send_events SET created_at=clock_timestamp()-$2::interval WHERE user_id=$1',
       [user.id, interval],
@@ -215,6 +223,233 @@ test('numeric phone OTP preserves committed security boundaries over real HTTP a
   const code = (challenge: Challenge) =>
     messages.find((m) => m.challengeId === challenge.challengeId)!.code;
   try {
+    await t.test(
+      'phone codes live ten minutes and can be replaced after five',
+      async () => {
+        const user = await actor();
+        const destination = phone();
+        const first = await request(user, destination);
+        const stored = await row(first.challengeId);
+        assert.equal(
+          Date.parse(first.expiresAt) - stored.created_at.getTime(),
+          600_000,
+        );
+        assert.equal(
+          Date.parse(first.resendAfter) - stored.created_at.getTime(),
+          300_000,
+        );
+        await age(user);
+        const next = await request(user, destination);
+        assert.notEqual(next.challengeId, first.challengeId);
+        assert.equal((await confirm(user, first, code(first))).status, 400);
+        await pool.query(
+          "UPDATE phone_otp_challenges SET created_at=created_at-interval '9 minutes',expires_at=expires_at-interval '9 minutes' WHERE id=$1",
+          [next.challengeId],
+        );
+        assert.equal((await confirm(user, next, code(next))).status, 201);
+      },
+    );
+    await t.test(
+      'existing account enrolls with password and SMS before using SMS sign-in',
+      async () => {
+        const account = await actor();
+        const destination = phone();
+        const password = 'test-only-enrollment-password';
+        await pool.query(
+          'UPDATE users SET phone=$2,phone_verified_at=now(),password_hash=$3 WHERE id=$1',
+          [account.id, destination, await passwordHash(password)],
+        );
+        const capabilities = await call('/auth/phone-sign-in/capabilities');
+        assert.deepEqual(await capabilities.json(), { available: true });
+        const body = { phone: destination, browserKey: token() };
+        async function proof() {
+          const allocation = await call('/auth/phone-sign-in', undefined, body);
+          assert.equal(allocation.status, 201);
+          const { challengeId } = (await allocation.json()) as Challenge;
+          const { code } = messages.find(
+            (message) => message.challengeId === challengeId,
+          )!;
+          return { ...body, challengeId, code };
+        }
+        const ageSms = () =>
+          pool.query(
+            "UPDATE phone_otp_send_events SET created_at=clock_timestamp()-interval '5 minutes' WHERE user_id IS NULL",
+          );
+        const unbound = await proof();
+        assert.equal(
+          (await call('/auth/phone-sign-in/confirm', undefined, unbound))
+            .status,
+          401,
+        );
+        await ageSms();
+        const enrollment = await proof();
+        assert.equal(
+          (
+            await call('/auth/phone-sign-in/enroll', account, {
+              ...enrollment,
+              password: 'wrong-password',
+            })
+          ).status,
+          401,
+        );
+        assert.equal(
+          (
+            await call('/auth/phone-sign-in/enroll', account, {
+              ...enrollment,
+              password,
+            })
+          ).status,
+          201,
+        );
+        await ageSms();
+        const confirmation = await proof();
+        const signedIn = await call(
+          '/auth/phone-sign-in/confirm',
+          undefined,
+          confirmation,
+        );
+        assert.equal(signedIn.status, 201);
+        assert.equal(signedIn.headers.get('cache-control'), 'no-store');
+        const result = (await signedIn.json()) as {
+          kind: string;
+          user: { id: string };
+        };
+        assert.equal(result.kind, 'session');
+        assert.equal(result.user.id, account.id);
+        const cookie = signedIn.headers.get('set-cookie')!;
+        assert.match(cookie, /HttpOnly/i);
+        const me = await fetch(base + '/v1/auth/me', {
+          headers: { Cookie: cookie.split(';')[0]! },
+        });
+        assert.equal(me.status, 200);
+        assert.equal(((await me.json()) as { id: string }).id, account.id);
+        assert.equal(
+          (await call('/auth/phone-sign-in/confirm', undefined, confirmation))
+            .status,
+          401,
+        );
+        await pool.query('UPDATE users SET phone=$2 WHERE id=$1', [
+          account.id,
+          phone(),
+        ]);
+        const changed = await pool.query(
+          'SELECT phone_sign_in_enrolled_at FROM users WHERE id=$1',
+          [account.id],
+        );
+        assert.equal(changed.rows[0].phone_sign_in_enrolled_at, null);
+      },
+    );
+    await t.test(
+      'SMS sign-in allocates once and shares the destination budget',
+      async () => {
+        const signIn = module.get(PhoneSignInService);
+        const destination = phone();
+        const body = { phone: destination, browserKey: token() };
+        const key = randomUUID();
+        const first = await signIn.request(body, key);
+        assert.equal(first.delivery, 'accepted');
+        const stamp = (
+          await pool.query(
+            'SELECT created_at FROM phone_sign_in_challenges WHERE id=$1',
+            [first.challengeId],
+          )
+        ).rows[0].created_at.getTime();
+        assert.equal(Date.parse(first.expiresAt) - stamp, 600_000);
+        assert.equal(Date.parse(first.resendAfter) - stamp, 300_000);
+        assert.deepEqual(await signIn.request(body, key), first);
+        const delivered = messages.find(
+          (m) => m.challengeId === first.challengeId,
+        )!;
+        const confirmation = {
+          ...body,
+          challengeId: first.challengeId,
+          code: delivered.code,
+        };
+        const issueSession = async () =>
+          assert.fail('A new phone must not issue a session');
+        await assert.rejects(
+          signIn.confirm(
+            { ...confirmation, browserKey: token() },
+            issueSession,
+          ),
+          { status: 401 },
+        );
+        const signup = await signIn.confirm(confirmation, issueSession);
+        assert.equal(signup.kind, 'signup');
+        if (signup.kind !== 'signup')
+          assert.fail('Expected registration proof');
+        const profile = {
+          ...body,
+          signupToken: signup.signupToken,
+          email: 'from-sms@example.test',
+          password: 'integration-only-password',
+          displayName: 'SMS owner',
+          acceptance,
+          role: 'owner',
+        };
+        assert.equal(
+          (
+            await call('/auth/phone-sign-in/register', undefined, {
+              ...profile,
+              acceptance: undefined,
+            })
+          ).status,
+          400,
+        );
+        const registration = await call(
+          '/auth/phone-sign-in/register',
+          undefined,
+          profile,
+        );
+        assert.equal(registration.status, 201);
+        const registered = (await registration.json()) as {
+          user: {
+            phone: string;
+            phone_verified_at: string;
+            email_verified_at: string | null;
+            registration_approval_state: string;
+          };
+        };
+        const saved = await pool.query(
+          'SELECT a.terms_accepted_version,a.privacy_acknowledged_version FROM registration_document_acceptances a JOIN users u ON u.id=a.user_id WHERE u.email=$1',
+          [profile.email],
+        );
+        assert.deepEqual(saved.rows, [
+          {
+            terms_accepted_version: acceptance.termsVersion,
+            privacy_acknowledged_version: acceptance.privacyVersion,
+          },
+        ]);
+        assert.equal(registered.user.phone, destination);
+        assert.ok(registered.user.phone_verified_at);
+        assert.equal(registered.user.email_verified_at, null);
+        assert.equal(registered.user.registration_approval_state, 'pending');
+        assert.equal(
+          (await call('/auth/phone-sign-in/register', undefined, profile))
+            .status,
+          401,
+        );
+        await assert.rejects(signIn.confirm(confirmation, issueSession), {
+          status: 401,
+        });
+        assert.equal(
+          messages.filter((m) => m.destination === destination).length,
+          1,
+        );
+        await assert.rejects(signIn.request(body, randomUUID()), {
+          status: 429,
+        });
+        const account = await actor();
+        await pool.query(
+          "UPDATE phone_otp_send_events SET created_at=clock_timestamp()-interval '5 minutes' WHERE user_id IS NULL",
+        );
+        const verification = await request(account, destination);
+        assert.equal(verification.delivery, 'accepted');
+        await assert.rejects(signIn.request(body, randomUUID()), {
+          status: 429,
+        });
+      },
+    );
     await t.test(
       'pending capabilities are private; unauthenticated, rejected, inactive and cookie CSRF mutations are denied',
       async () => {
@@ -1057,7 +1292,15 @@ test('numeric phone OTP preserves committed security boundaries over real HTTP a
         }
         for (const message of messages) {
           assert.match(message.code, /^[0-9]{6}$/);
-          const stored = await row(message.challengeId);
+          const stored =
+            (await row(message.challengeId)) ??
+            (
+              await pool.query<{ code_digest: string }>(
+                'SELECT code_digest FROM phone_sign_in_challenges WHERE id=$1',
+                [message.challengeId],
+              )
+            ).rows[0];
+          assert.ok(stored);
           assert.notEqual(stored.code_digest, message.code);
           assert.equal(stored.code_digest.length, 64);
         }

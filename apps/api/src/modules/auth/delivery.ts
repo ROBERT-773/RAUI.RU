@@ -5,7 +5,7 @@ import { isProduction, loadConfig } from '../../config';
 import { sendResetSmtp } from './reset-smtp';
 export interface VerificationMessage {
   destination: string;
-  purpose: 'email' | 'phone' | 'reset';
+  purpose: 'email' | 'phone' | 'reset' | 'email_change';
   token: string;
 }
 export abstract class VerificationDelivery {
@@ -24,7 +24,12 @@ export class ConfiguredDelivery extends VerificationDelivery {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${config.VERIFICATION_GATEWAY_TOKEN}`,
           },
-          body: JSON.stringify(message),
+          // The gateway already builds the verification link for the email purpose.
+          body: JSON.stringify(
+            message.purpose === 'email_change'
+              ? { ...message, purpose: 'email' }
+              : message,
+          ),
           signal: AbortSignal.timeout(5000),
         });
         await response.body?.cancel();
@@ -36,7 +41,10 @@ export class ConfiguredDelivery extends VerificationDelivery {
       }
       return;
     }
-    if (message.purpose === 'reset' && config.RESET_SMTP_ENABLED === 'true') {
+    if (
+      (message.purpose === 'reset' || message.purpose === 'email_change') &&
+      config.RESET_SMTP_ENABLED === 'true'
+    ) {
       await sendResetSmtp(message, {
         WEB_ORIGIN: config.WEB_ORIGIN,
         RESET_SMTP_PASSWORD: config.RESET_SMTP_PASSWORD!,

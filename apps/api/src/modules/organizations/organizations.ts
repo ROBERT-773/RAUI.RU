@@ -8,6 +8,8 @@ import {
   Param,
   Body,
   Headers,
+  Query,
+  ConflictException,
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
@@ -22,6 +24,10 @@ import {
 } from '../../common/security';
 import { Database, Sql } from '../database/database';
 import { Audit, AuditModule } from '../audit/audit';
+const invitationInput = z
+  .object({ userId: uuid, role: z.enum(['admin', 'member']) })
+  .strict();
+
 @Injectable()
 export class Organizations {
   constructor(
@@ -30,7 +36,7 @@ export class Organizations {
     private readonly idem: Idempotency,
   ) {}
   async permission(
-    actor: Actor,
+    actor: Pick<Actor, 'id'> & Partial<Actor>,
     id: string,
     manage = false,
     sql: Sql = this.db.pool,
@@ -112,16 +118,371 @@ export class Organizations {
   }
   async mine(actor: Actor) {
     return this.db.rows(
-      'SELECT o.*,m.role AS membership_role,m.active AS membership_active FROM organizations o JOIN memberships m ON m.organization_id=o.id WHERE m.user_id=$1 ORDER BY o.created_at DESC LIMIT 100',
+      'SELECT o.*,m.role AS membership_role,m.active AS membership_active,p.public_inn, (SELECT count(*)::int FROM organization_offices f WHERE f.organization_id=o.id AND m.active AND o.active) AS office_count, (SELECT count(*)::int FROM memberships e WHERE e.organization_id=o.id AND e.active AND m.active AND o.active) AS employee_count FROM organizations o JOIN memberships m ON m.organization_id=o.id LEFT JOIN public_professional_profiles p ON p.agency_id=o.id WHERE m.user_id=$1 ORDER BY o.created_at DESC LIMIT 100',
       [actor.id],
     );
   }
-  async members(actor: Actor, id: string) {
-    await this.permission(actor, id);
-    return this.db.rows(
-      'SELECT m.user_id,m.role,m.active,u.display_name FROM memberships m JOIN users u ON u.id=m.user_id WHERE organization_id=$1 ORDER BY m.created_at LIMIT 100',
-      [id],
+  async rename(actor: Actor, id: string, body: unknown) {
+    const { name } = parse(
+      z.object({ name: z.string().trim().min(2).max(200) }).strict(),
+      body,
     );
+    return this.db.transaction(async (sql) => {
+      await this.permission(actor, id, true, sql);
+      const [row] = await this.db.rows(
+        'UPDATE organizations SET name=$2 WHERE id=$1 RETURNING id,name',
+        [id, name],
+        sql,
+      );
+      return row;
+    });
+  }
+  async workspace(actor: Actor, id: string) {
+    return this.db.transaction(async (sql) => {
+      await this.permission(actor, id, false, sql);
+      const offices = await this.db.rows(
+        'SELECT id,name,address FROM organization_offices WHERE organization_id=$1 ORDER BY name,address,id',
+        [id],
+        sql,
+      );
+      const [stats] = await this.db.rows(
+        `SELECT
+        (SELECT count(*)::int FROM memberships m WHERE m.organization_id=$1 AND m.active) AS employees,
+        (SELECT count(*)::int FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.organization_id=$1 AND m.active AND u.role='agent') AS agents,
+        (SELECT count(*)::int FROM listings WHERE organization_id=$1 AND deleted_at IS NULL) AS listings,
+        count(*) FILTER (WHERE e.kind='view')::int AS views,
+        count(*) FILTER (WHERE e.kind='contact_reveal')::int AS reveals
+        FROM analytics_events e JOIN listings l ON l.id=e.listing_id
+        WHERE l.organization_id=$1 AND l.deleted_at IS NULL AND e.day>=CURRENT_DATE-13`,
+        [id],
+        sql,
+      );
+      return { offices, stats };
+    });
+  }
+  async saveOffice(actor: Actor, id: string, body: unknown) {
+    const input = parse(
+      z
+        .object({
+          id: uuid.optional(),
+          name: z.string().trim().min(1).max(120),
+          address: z.string().trim().min(3).max(350),
+        })
+        .strict(),
+      body,
+    );
+    return this.db.transaction(async (sql) => {
+      await this.permission(actor, id, true, sql);
+      const values = [id, input.name, input.address];
+      const [row] = input.id
+        ? await this.db.rows(
+            'UPDATE organization_offices SET name=$2,address=$3 WHERE organization_id=$1 AND id=$4 RETURNING id,name,address',
+            [...values, input.id],
+            sql,
+          )
+        : await this.db.rows(
+            'INSERT INTO organization_offices(organization_id,name,address) VALUES($1,$2,$3) ON CONFLICT(organization_id,name,address) DO UPDATE SET name=EXCLUDED.name RETURNING id,name,address',
+            values,
+            sql,
+          );
+      if (!row) throw new NotFoundException('Офис не найден');
+      return row;
+    });
+  }
+  async saveEmployee(
+    actor: Actor,
+    id: string,
+    memberId: string,
+    body: unknown,
+  ) {
+    const input = parse(
+      z
+        .object({
+          firstName: z.string().trim().min(1).max(100),
+          lastName: z.string().trim().min(1).max(100),
+          phone: z
+            .string()
+            .trim()
+            .regex(/^\+?[\d ()-]{7,25}$/)
+            .refine(
+              (v) =>
+                v.replace(/\D/g, '').length >= 7 &&
+                v.replace(/\D/g, '').length <= 15,
+            ),
+          email: z.email().max(254),
+          officeId: uuid.nullable(),
+        })
+        .strict(),
+      body,
+    );
+    const target = parse(uuid, memberId);
+    return this.db.transaction(async (sql) => {
+      const permission = await this.permission(
+        actor,
+        id,
+        actor.id !== target,
+        sql,
+      );
+      if (
+        actor.id !== target &&
+        permission.role !== 'owner' &&
+        (await this.targetMembership(sql, id, target))?.role !== 'member'
+      )
+        throw new ForbiddenException('Недостаточно прав');
+      if (
+        input.officeId &&
+        !(
+          await this.db.rows(
+            'SELECT id FROM organization_offices WHERE organization_id=$1 AND id=$2',
+            [id, input.officeId],
+            sql,
+          )
+        ).length
+      )
+        throw new NotFoundException('Офис не найден');
+      const result = await sql.query(
+        'UPDATE memberships SET first_name=$3,last_name=$4,work_phone=$5,work_email=$6,office_id=$7 WHERE organization_id=$1 AND user_id=$2 AND active RETURNING user_id',
+        [
+          id,
+          target,
+          input.firstName,
+          input.lastName,
+          input.phone,
+          input.email,
+          input.officeId,
+        ],
+      );
+      if (!result.rowCount) throw new NotFoundException('Сотрудник не найден');
+      return { saved: true };
+    });
+  }
+  async members(actor: Actor, id: string) {
+    return this.db.transaction(async (sql) => {
+      await this.permission(actor, id, false, sql);
+      return this.db.rows(
+        'SELECT m.user_id,m.role,m.active,u.display_name,m.first_name,m.last_name,m.work_phone,m.work_email,m.office_id FROM memberships m JOIN users u ON u.id=m.user_id WHERE organization_id=$1 ORDER BY m.created_at,m.user_id',
+        [id],
+        sql,
+      );
+    });
+  }
+  private async lockOrganization(sql: Sql, id: string) {
+    await sql.query('SELECT id FROM organizations WHERE id=$1 FOR UPDATE', [
+      parse(uuid, id),
+    ]);
+  }
+  private async targetMembership(sql: Sql, orgId: string, userId: string) {
+    const [target] = await this.db.rows<{ role: string; active: boolean }>(
+      'SELECT role,active FROM memberships WHERE organization_id=$1 AND user_id=$2 FOR UPDATE',
+      [orgId, userId],
+      sql,
+    );
+    return target;
+  }
+  private checkRole(
+    managerRole: string,
+    newRole: string,
+    target?: { role: string },
+  ) {
+    if (
+      target?.role === 'owner' ||
+      (managerRole === 'admin' &&
+        (newRole === 'admin' || target?.role === 'admin'))
+    )
+      throw new ForbiddenException('Only owner may manage administrators');
+  }
+  private async requireVerifiedUser(sql: Sql, id: string) {
+    const [user] = await this.db.rows(
+      'SELECT id FROM users WHERE id=$1 AND active AND email_verified_at IS NOT NULL AND phone_verified_at IS NOT NULL FOR SHARE',
+      [id],
+      sql,
+    );
+    if (!user) throw new NotFoundException('Verified user required');
+  }
+  async invite(actor: Actor, id: string, body: unknown) {
+    const { userId, role } = parse(invitationInput, body);
+    if (userId === actor.id)
+      throw new ForbiddenException('Cannot invite yourself');
+    return this.db.transaction(async (sql) => {
+      await this.lockOrganization(sql, id);
+      const manager = await this.permission(actor, id, true, sql);
+      const target = await this.targetMembership(sql, id, userId);
+      this.checkRole(manager.role, role, target);
+      if (target?.active) throw new ConflictException('Already a member');
+      await this.requireVerifiedUser(sql, userId);
+      const [pending] = await this.db.rows<{ id: string; role: string }>(
+        "SELECT id,role FROM organization_invitations WHERE organization_id=$1 AND user_id=$2 AND status='pending'",
+        [id, userId],
+        sql,
+      );
+      if (pending) {
+        if (pending.role !== role)
+          throw new ConflictException(
+            'Revoke the pending invitation before changing its role',
+          );
+        return { id: pending.id, status: 'pending' };
+      }
+      const [invitation] = await this.db.rows<{ id: string }>(
+        'INSERT INTO organization_invitations(organization_id,user_id,invited_by,role) VALUES($1,$2,$3,$4) RETURNING id',
+        [id, userId, actor.id, role],
+        sql,
+      );
+      await this.audit.record(
+        sql,
+        actor.id,
+        'organization.invitation.created',
+        'organization_invitation',
+        invitation!.id,
+        { organizationId: id, role },
+      );
+      return { id: invitation!.id, status: 'pending' };
+    });
+  }
+  async invitations(actor: Actor, id: string | undefined, before?: string) {
+    const cursor = before === undefined ? null : parse(uuid, before);
+    const forManager = id !== undefined;
+    // Both lists restrict the anchor and all returned records to their authenticated scope.
+    const scope = forManager ? 'organization_id' : 'user_id';
+    const key = forManager ? parse(uuid, id) : actor.id;
+    return this.db.transaction(async (sql) => {
+      if (forManager) await this.permission(actor, key, true, sql);
+      const rows = await this.db.rows<{
+        id: string;
+        userId: string;
+        organizationId: string;
+        organizationName: string;
+        role: string;
+        createdAt: Date;
+      }>(
+        `SELECT i.id, i.organization_id AS "organizationId", o.name AS "organizationName",
+             i.user_id AS "userId", i.role, i.created_at AS "createdAt"
+           FROM organization_invitations i JOIN organizations o ON o.id=i.organization_id AND o.active
+           WHERE i.${scope}=$1 AND i.status='pending' AND
+             ($2::uuid IS NULL OR (i.created_at,i.id)<(SELECT a.created_at,a.id FROM organization_invitations a WHERE a.id=$2 AND a.${scope}=$1))
+           ORDER BY i.created_at DESC,i.id DESC LIMIT 26`,
+        [key, cursor],
+        sql,
+      );
+      const items = rows.slice(0, 25);
+      return { items, nextCursor: rows.length > 25 ? items[24]!.id : null };
+    });
+  }
+  async decideInvitation(
+    actor: Actor,
+    invitationId: string,
+    status: 'accepted' | 'declined' | 'revoked',
+    organizationId?: string,
+  ) {
+    const inviteId = parse(uuid, invitationId);
+    return this.db.transaction(async (sql) => {
+      const revoking = status === 'revoked';
+      const key = revoking ? parse(uuid, organizationId) : actor.id;
+      const condition = revoking ? 'organization_id' : 'user_id';
+      const [found] = await this.db.rows<{ organization_id: string }>(
+        `SELECT organization_id FROM organization_invitations WHERE id=$1 AND ${condition}=$2`,
+        [inviteId, key],
+        sql,
+      );
+      if (!found) throw new NotFoundException('Invitation not found');
+      const org = found.organization_id;
+      await this.lockOrganization(sql, org);
+      const [invite] = await this.db.rows<{
+        invited_by: string;
+        user_id: string;
+        role: 'admin' | 'member';
+        status: string;
+      }>(
+        'SELECT invited_by,user_id,role,status FROM organization_invitations WHERE id=$1 FOR UPDATE',
+        [inviteId],
+        sql,
+      );
+      if (!invite) throw new NotFoundException('Invitation not found');
+      if (revoking) {
+        const manager = await this.permission(actor, org, true, sql);
+        this.checkRole(manager.role, invite.role);
+      }
+      if (invite.status === status) return { status };
+      if (invite.status !== 'pending')
+        throw new ConflictException('Invitation is closed');
+      if (status === 'accepted') {
+        const [sender] = await this.db.rows(
+          'SELECT id FROM users WHERE id=$1 AND active FOR SHARE',
+          [invite.invited_by],
+          sql,
+        );
+        if (!sender)
+          throw new ForbiddenException('Inviting manager is unavailable');
+        const manager = await this.permission(
+          { id: invite.invited_by },
+          org,
+          true,
+          sql,
+        );
+        const member = await this.targetMembership(sql, org, actor.id);
+        this.checkRole(manager.role, invite.role, member);
+        if (member?.active) throw new ConflictException('Already a member');
+        await this.requireVerifiedUser(sql, actor.id);
+        await sql.query(
+          'INSERT INTO memberships(organization_id,user_id,role,active) VALUES($1,$2,$3,true) ON CONFLICT(organization_id,user_id) DO UPDATE SET role=$3,active=true',
+          [org, actor.id, invite.role],
+        );
+        if (member)
+          await this.revokePartnerClients(
+            sql,
+            actor.id,
+            org,
+            actor.id,
+            'membership_reconfigured',
+          );
+        await this.audit.record(
+          sql,
+          actor.id,
+          'membership.changed',
+          'organization',
+          org,
+          {
+            userId: actor.id,
+            role: invite.role,
+            active: true,
+            invitationId: inviteId,
+          },
+        );
+      }
+      await sql.query(
+        'UPDATE organization_invitations SET status=$2, decided_at=now() WHERE id=$1',
+        [inviteId, status],
+      );
+      await this.audit.record(
+        sql,
+        actor.id,
+        'organization.invitation.' + status,
+        'organization_invitation',
+        inviteId,
+        { organizationId: org },
+      );
+      return { status };
+    });
+  }
+  private async revokePartnerClients(
+    sql: Sql,
+    actorId: string,
+    id: string,
+    userId: string,
+    reason: string,
+  ) {
+    const revoked = await sql.query<{ id: string }>(
+      'UPDATE partner_clients SET active=false WHERE organization_id=$1 AND created_by=$2 AND active RETURNING id',
+      [id, userId],
+    );
+    for (const client of revoked.rows)
+      await this.audit.record(
+        sql,
+        actorId,
+        'partner.client.revoked',
+        'partner_client',
+        client.id,
+        { reason, organizationId: id, userId },
+      );
   }
   async setMember(actor: Actor, id: string, body: unknown) {
     const input = parse(
@@ -137,33 +498,21 @@ export class Organizations {
     if (input.userId === actor.id)
       throw new ForbiddenException('Cannot alter own membership');
     return this.db.transaction(async (sql) => {
-      await sql.query('SELECT id FROM organizations WHERE id=$1 FOR UPDATE', [
-        parse(uuid, id),
-      ]);
+      await this.lockOrganization(sql, id);
       const permission = await this.permission(actor, id, true, sql);
-      const [target] = await this.db.rows<{ role: string; active: boolean }>(
-        'SELECT role,active FROM memberships WHERE organization_id=$1 AND user_id=$2 FOR UPDATE',
-        [id, input.userId],
-        sql,
-      );
-      if (
-        target?.role === 'owner' ||
-        (permission.role === 'admin' &&
-          (input.role === 'admin' || target?.role === 'admin'))
-      )
-        throw new ForbiddenException('Only owner may manage administrators');
+      const target = await this.targetMembership(sql, id, input.userId);
+      this.checkRole(permission.role, input.role, target);
       if (!input.active && !target)
         throw new NotFoundException('Membership required');
       let effective = input;
       if (input.active) {
-        const [user] = await this.db.rows(
-          'SELECT id FROM users WHERE id=$1 AND active AND email_verified_at IS NOT NULL AND phone_verified_at IS NOT NULL',
-          [input.userId],
-          sql,
-        );
-        if (!user) throw new NotFoundException('Verified user required');
+        await this.requireVerifiedUser(sql, input.userId);
+        if (!target?.active)
+          throw new ConflictException(
+            'Invitation and recipient acceptance required',
+          );
         await sql.query(
-          'INSERT INTO memberships(organization_id,user_id,role,active) VALUES($1,$2,$3,true) ON CONFLICT(organization_id,user_id) DO UPDATE SET role=$3,active=true',
+          'UPDATE memberships SET role=$3 WHERE organization_id=$1 AND user_id=$2',
           [id, input.userId, input.role],
         );
       } else {
@@ -181,23 +530,23 @@ export class Organizations {
             : 'membership_reconfigured'
           : undefined;
       if (revocationReason) {
-        const revoked = await sql.query<{ id: string }>(
-          'UPDATE partner_clients SET active=false WHERE organization_id=$1 AND created_by=$2 AND active RETURNING id',
-          [id, input.userId],
+        await this.revokePartnerClients(
+          sql,
+          actor.id,
+          id,
+          input.userId,
+          revocationReason,
         );
-        for (const client of revoked.rows)
-          await this.audit.record(
-            sql,
-            actor.id,
-            'partner.client.revoked',
-            'partner_client',
-            client.id,
-            {
-              reason: revocationReason,
-              organizationId: id,
-              userId: input.userId,
-            },
+        // Invitations from a former manager cannot become valid again after reactivation.
+        if (
+          !input.active ||
+          (target?.role === 'admin' && input.role === 'member')
+        ) {
+          await sql.query(
+            "UPDATE organization_invitations SET status='revoked',decided_at=now() WHERE organization_id=$1 AND status='pending' AND (invited_by=$2 OR (user_id=$2 AND $3::boolean))",
+            [id, input.userId, !input.active],
           );
+        }
       }
       await this.audit.record(
         sql,
@@ -224,6 +573,60 @@ export class OrganizationController {
   @Get() mine(@CurrentActor() actor: Actor) {
     return this.organizations.mine(actor);
   }
+  @Get(':id/invitations') listInvitations(
+    @CurrentActor() actor: Actor,
+    @Param('id') id: string,
+    @Query('before') before?: string,
+  ) {
+    return this.organizations.invitations(actor, id, before);
+  }
+  @Post(':id/invitations') invite(
+    @CurrentActor() actor: Actor,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    return this.organizations.invite(actor, id, body);
+  }
+  @Post(':id/invitations/:invitationId/revoke') revoke(
+    @CurrentActor() actor: Actor,
+    @Param('id') id: string,
+    @Param('invitationId') invitationId: string,
+  ) {
+    return this.organizations.decideInvitation(
+      actor,
+      invitationId,
+      'revoked',
+      id,
+    );
+  }
+  @Patch(':id/name') rename(
+    @CurrentActor() actor: Actor,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    return this.organizations.rename(actor, id, body);
+  }
+  @Get(':id/workspace') workspace(
+    @CurrentActor() actor: Actor,
+    @Param('id') id: string,
+  ) {
+    return this.organizations.workspace(actor, id);
+  }
+  @Patch(':id/offices') saveOffice(
+    @CurrentActor() actor: Actor,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    return this.organizations.saveOffice(actor, id, body);
+  }
+  @Patch(':id/members/:memberId/profile') saveEmployee(
+    @CurrentActor() actor: Actor,
+    @Param('id') id: string,
+    @Param('memberId') member: string,
+    @Body() body: unknown,
+  ) {
+    return this.organizations.saveEmployee(actor, id, member, body);
+  }
   @Get(':id/members') members(
     @CurrentActor() actor: Actor,
     @Param('id') id: string,
@@ -238,9 +641,28 @@ export class OrganizationController {
     return this.organizations.setMember(actor, id, body);
   }
 }
+@Controller('v1/me/organization-invitations')
+export class InvitationInboxController {
+  constructor(private readonly organizations: Organizations) {}
+  @Get() inbox(@CurrentActor() actor: Actor, @Query('before') before?: string) {
+    return this.organizations.invitations(actor, undefined, before);
+  }
+  @Post(':invitationId/accept') accept(
+    @CurrentActor() actor: Actor,
+    @Param('invitationId') id: string,
+  ) {
+    return this.organizations.decideInvitation(actor, id, 'accepted');
+  }
+  @Post(':invitationId/decline') decline(
+    @CurrentActor() actor: Actor,
+    @Param('invitationId') id: string,
+  ) {
+    return this.organizations.decideInvitation(actor, id, 'declined');
+  }
+}
 @Module({
   imports: [AuditModule],
-  controllers: [OrganizationController],
+  controllers: [OrganizationController, InvitationInboxController],
   providers: [Organizations, Idempotency],
   exports: [Organizations],
 })

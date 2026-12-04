@@ -1,13 +1,20 @@
 import { cookies } from 'next/headers';
+import HomeRecentListings from '../components/home-recent-listings';
 import type { SearchDefinition } from '@raui/types/product';
 import Link from 'next/link';
 import Image from 'next/image';
 import type { Metadata } from 'next';
-import { Card } from '../components/card';
 import { HomeGeography } from '../components/home-geography';
+import HomePropertySearch from '../components/home-property-search';
+import BetaInvitation from '../components/beta-invitation';
+import {
+  preferredCatalogRegion,
+  regionalCatalogPath,
+} from '../lib/region-catalog';
 import {
   publicProfessionals,
   publicRegionCounts,
+  publicRegistrationCount,
   publicRegions,
   recentListings,
 } from '../lib/server';
@@ -17,37 +24,24 @@ export const metadata: Metadata = {
   description: 'Поиск квартир и другой недвижимости по городу, метро и карте.',
 };
 
-const regionCookie = 'raui_region';
-
-async function saveHomeRegion(form: FormData) {
-  'use server';
-  const code = form.get('region');
-  const regions = await publicRegions();
-  if (
-    !regions.some((region) => region.code === code) ||
-    typeof code !== 'string'
-  )
-    return;
-  const preferences = await cookies();
-  preferences.set(regionCookie, code, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: process.env.DEPLOYMENT_ENV === 'production',
-    path: '/',
-    maxAge: 60 * 60 * 24 * 365,
-  });
-}
-
-export default async function Home() {
-  const [listings, regions, regionCounts] = await Promise.all([
-    recentListings(),
+export default async function Home({
+  searchParams,
+}: {
+  searchParams: Promise<{ feedback?: string | string[] }>;
+}) {
+  const [regions, preferences] = await Promise.all([
     publicRegions(),
-    publicRegionCounts(),
+    cookies(),
   ]);
-  const preferred = (await cookies()).get(regionCookie)?.value;
-  const current = regions.find((region) => region.code === preferred);
-  const regionCode = current?.code ?? 'moscow';
-  const professionals = await publicProfessionals(regionCode);
+  const region = preferredCatalogRegion(preferences);
+  const regionCode = region?.code;
+  const [listings, regionCounts, professionals, registrations] =
+    await Promise.all([
+      recentListings(regionCode),
+      publicRegionCounts(),
+      publicProfessionals(regionCode),
+      publicRegistrationCount(),
+    ]);
   function regionalSearch(filters: SearchDefinition) {
     return {
       pathname: '/search',
@@ -58,96 +52,55 @@ export default async function Home() {
     <main id="content" className="home-page">
       <section className="home-hero" aria-labelledby="home-title">
         <div className="home-hero-content">
-          <h1 id="home-title">Найдите свою недвижимость</h1>
-          {regions.length > 0 && (
-            <details className="home-region-picker" key={regionCode}>
-              <summary
-                aria-label={'Регион поиска: ' + (current?.name ?? 'Москва')}
-              >
-                {current?.name ?? 'Москва'}
-              </summary>
-              <form action={saveHomeRegion}>
-                <label htmlFor="home-region">Регион поиска</label>
-                <select
-                  key={regionCode}
-                  id="home-region"
-                  name="region"
-                  defaultValue={regionCode}
-                >
-                  {regions.map(({ code, name }) => (
-                    <option key={code} value={code}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-                <button type="submit">Применить</button>
-              </form>
-            </details>
-          )}
-          <div className="home-search-panel">
-            <form
-              id="home-location-search"
-              action="/search"
-              method="get"
-              className="home-search"
-              aria-label="Поиск недвижимости"
-            >
-              <input type="hidden" name="region" value={regionCode} />
-              <span className="home-search-icon" aria-hidden="true" />
-              <input
-                name="q"
-                type="search"
-                aria-label="Район, метро или адрес"
-                placeholder="Район, метро или адрес"
-                maxLength={200}
-              />
-              <button
-                type="submit"
-                className="primary home-search-submit"
-                aria-label="Найти"
-                title="Найти"
-              >
-                Найти
-              </button>
-            </form>
-            <nav
-              className="home-shortcuts"
-              aria-label="Быстрый поиск недвижимости"
-            >
+          <h1 id="home-title">Недвижимость по всей России</h1>
+          <HomePropertySearch key={regionCode ?? 'all'} regionCode={regionCode}>
               <Link
-                href={regionalSearch({
-                  category: 'apartment',
-                  dealType: 'sale',
-                })}
+                href={
+                  region
+                    ? regionalCatalogPath(region, 'sale')
+                    : regionalSearch({
+                        category: 'apartment',
+                        dealType: 'sale',
+                      })
+                }
               >
                 Купить квартиру
               </Link>
               <Link
-                href={regionalSearch({
-                  category: 'apartment',
-                  dealType: 'long_rent',
-                })}
+                href={
+                  region
+                    ? regionalCatalogPath(region, 'long_rent')
+                    : regionalSearch({
+                        category: 'apartment',
+                        dealType: 'long_rent',
+                      })
+                }
               >
                 Снять надолго
               </Link>
               <Link href={regionalSearch({ dealType: 'short_rent' })}>
                 Снять посуточно
               </Link>
-              <Link href={regionalSearch({})}>Все фильтры</Link>
-              <button
-                className="home-map-action"
-                form="home-location-search"
-                type="submit"
-                name="mode"
-                value="map"
-              >
-                <span className="home-map-pin" aria-hidden="true" />
-                На карте
-              </button>
-            </nav>
+          </HomePropertySearch>
+          <div className="home-community">
+            {registrations !== null && (
+              <p>
+                <strong>
+                  {new Intl.NumberFormat('ru-RU').format(registrations)}
+                </strong>
+                <span>Зарегистрировались на РАУИ за всё время</span>
+              </p>
+            )}
+            <Link
+              className="home-community-join"
+              href="/account?action=register"
+              prefetch={false}
+            >
+              Присоединиться к РАУИ
+            </Link>
           </div>
         </div>
-        {regionCode === 'moscow' && (
+        {(!regionCode || regionCode === 'moscow') && (
           <div className="home-hero-image">
             <Image
               src="/raui-moscow-evening.webp"
@@ -159,26 +112,11 @@ export default async function Home() {
           </div>
         )}
       </section>
-      {listings && listings.items.length > 0 && (
-        <section
-          className="home-preview"
-          aria-labelledby="home-preview-heading"
-        >
-          <div className="home-preview-heading">
-            <h2 id="home-preview-heading">Свежие объявления</h2>
-            <Link href="/search">Все объявления</Link>
-          </div>
-          <div className="cards">
-            {listings.items.map((listing) => (
-              <Card
-                key={listing.id}
-                listing={listing}
-                summary={listing.summary}
-              />
-            ))}
-          </div>
-        </section>
-      )}
+      <BetaInvitation
+        initialDismissed={preferences.get('raui_beta_closed')?.value === '1'}
+        initialOpen={(await searchParams).feedback === '1'}
+      />
+      <HomeRecentListings initialRegion={regionCode ?? ''} initialListings={listings} />
       <section
         className="home-preview"
         aria-labelledby="home-professionals-heading"
@@ -222,7 +160,11 @@ export default async function Home() {
                     ))}
                   </ul>
                 ) : (
-                  <p>В этом регионе пока нет опубликованных профилей.</p>
+                  <p>
+                    {regionCode
+                      ? 'В этом регионе пока нет опубликованных профилей.'
+                      : 'Пока нет опубликованных профилей.'}
+                  </p>
                 )}
                 <Link href={regionalSearch({ sellerType: kind })}>{link}</Link>
               </section>
@@ -231,6 +173,12 @@ export default async function Home() {
         </div>
       </section>
       <HomeGeography regions={regions} counts={regionCounts} />
+      {region && (
+        <section className="home-geography">
+          <h2>О жилье в вашем регионе</h2>
+          <Link href={region.guidePath}>{region.guideTitle}</Link>
+        </section>
+      )}
     </main>
   );
 }

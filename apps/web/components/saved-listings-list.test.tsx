@@ -37,7 +37,7 @@ test('retries a failed load and opens a saved listing only when enabled', () => 
 
   rerender(list(false, false));
   fireEvent.click(screen.getByRole('button', { name: 'Без названия' }));
-  expect(onOpen).toHaveBeenCalledWith('draft');
+  expect(onOpen).toHaveBeenCalledWith('draft', true);
   fireEvent.click(
     screen.getByRole('button', { name: 'Показать ещё объявления' }),
   );

@@ -1,0 +1,46 @@
+.board {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.filters,
+.units {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.75rem;
+}
+
+.filters label {
+  min-width: 0;
+}
+
+.filters select {
+  display: block;
+  width: 100%;
+  min-height: 2.75rem;
+}
+
+.units,
+.units ul {
+  list-style: none;
+  padding: 0;
+}
+
+.units > li {
+  border: 1px solid #c9d5df;
+  border-radius: 0.5rem;
+  padding: 0.75rem;
+}
+
+.units ul > li {
+  margin-top: 0.5rem;
+}
+
+.units strong,
+.units small {
+  display: block;
+}
+
+.units p {
+  margin-bottom: 0;
+}

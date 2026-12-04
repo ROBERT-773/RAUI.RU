@@ -1,6 +1,11 @@
 import 'server-only';
 import type {
+  DirectoryFilters,
+  ProfessionalFields,
+} from './professional-directory';
+import type {
   ListingCard,
+  ListingExternalMedia,
   PublicRentalTerms,
   SearchDefinition,
   SearchPage,
@@ -13,6 +18,49 @@ export const site = publicOrigin(
   process.env.SITE_URL,
   process.env.DEPLOYMENT_ENV === 'production',
 );
+export async function publicListingManagement(id: string, incoming: Headers) {
+  const session = incoming
+    .get('cookie')
+    ?.match(/(?:^|;\s*)(raui_session=[A-Za-z0-9_-]{43})(?:;|$)/)?.[1];
+  if (!session || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id))
+    return null;
+  try {
+    const response = await backendFetch(
+      '/v1/listings/' + id + '/manage',
+      incoming,
+      {
+        headers: { cookie: session },
+      },
+    );
+    if (response.status !== 204) return null;
+    return response.headers.get('X-Raui-Listing-Owner') === 'true'
+      ? 'owner'
+      : 'manager';
+  } catch {
+    return null;
+  }
+}
+export type ProfessionalSummary = {
+  id: string;
+  name: string;
+  kind: 'agent' | 'agency';
+  imageId?: string | null;
+  registeredMonth?: string | null;
+};
+export type SellerType = 'owner' | 'agent' | 'agency' | 'developer' | 'other';
+export async function publicRegistrationCount(): Promise<number | null> {
+  try {
+    const response = await backendFetch(
+      '/v1/auth/community-count',
+      await headers(),
+    );
+    if (!response.ok) return null;
+    const { count } = await response.json();
+    return Number.isSafeInteger(count) && count >= 0 ? count : null;
+  } catch {
+    return null;
+  }
+}
 export async function publicRegions(): Promise<
   { code: string; name: string }[]
 > {
@@ -38,38 +86,66 @@ export async function publicProfessional(
   );
   if (response.status === 404 || response.status === 400) return null;
   if (!response.ok) throw new Error('Could not load professional profile');
-  return (await response.json()) as {
+  return (await response.json()) as ProfessionalSummary &
+    ProfessionalFields & {
+      regionCodes: string[];
+      listingCount: number;
+      listingPageCount: number;
+      listingCountsByRegion: Record<string, number>;
+      listings: Pick<
+        ListingCard,
+        | 'id'
+        | 'title'
+        | 'price'
+        | 'deal_type'
+        | 'address'
+        | 'attributes'
+        | 'media'
+      >[];
+    };
+}
+export type ProfessionalReviews = {
+  items: {
     id: string;
-    name: string;
-    kind: 'agent' | 'agency';
-    regionCodes: string[];
-    listingCount: number;
-    listingPageCount: number;
-    listingCountsByRegion: Record<string, number>;
-    listings: Pick<
-      ListingCard,
-      | 'id'
-      | 'title'
-      | 'price'
-      | 'deal_type'
-      | 'address'
-      | 'attributes'
-      | 'media'
-    >[];
-  };
+    rating: number;
+    text: string;
+    authorName: string;
+    createdAt: string;
+  }[];
+  rating: number | null;
+  reviewCount: number;
+  page: number;
+  hasMore: boolean;
+};
+export async function publicProfessionalReviews(
+  id: string,
+  page: number,
+): Promise<ProfessionalReviews | null> {
+  if (!/^[a-f0-9-]{36}$/i.test(id)) return null;
+  try {
+    const result = await backendFetch(
+      '/v1/search/professionals/' + id + '/reviews?page=' + page,
+      await headers(),
+    );
+    if (result.ok) return (await result.json()) as ProfessionalReviews;
+  } catch {
+    // Keep the profile and its active listings available if reviews are unavailable.
+  }
+  return null;
 }
 export async function publicProfessionals(
-  regionCode: string,
+  regionCode?: string,
   kind?: 'agent' | 'agency',
   page = 1,
-  name = '',
+  filters: DirectoryFilters = {},
 ) {
   try {
-    const query = new URLSearchParams({ regionCode });
+    const query = new URLSearchParams();
+    if (regionCode) query.set('regionCode', regionCode);
     if (kind) {
       query.set('kind', kind);
       query.set('page', String(page));
-      if (name) query.set('q', name);
+      for (const [key, value] of Object.entries(filters)) query.set(key, value);
     }
     const response = await backendFetch(
       '/v1/search/professionals?' + query,
@@ -77,7 +153,7 @@ export async function publicProfessionals(
     );
     if (response.ok)
       return (await response.json()) as {
-        items: { id: string; name: string; kind: 'agent' | 'agency' }[];
+        items: (ProfessionalSummary & ProfessionalFields)[];
         hasMore: boolean;
         counts: { agent: number; agency: number };
       };
@@ -103,9 +179,14 @@ export async function publicRegionCounts(): Promise<Record<string, number>> {
   }
   return {};
 }
-export async function recentListings() {
+export async function recentListings(regionCode?: string) {
   try {
-    const response = await backendFetch('/v1/search/recent', await headers());
+    const response = await backendFetch(
+      regionCode
+        ? '/v1/search/recent?' + new URLSearchParams({ regionCode })
+        : '/v1/search/recent',
+      await headers(),
+    );
     if (response.ok)
       return (await response.json()) as {
         items: (Pick<
@@ -114,10 +195,13 @@ export async function recentListings() {
           | 'title'
           | 'price'
           | 'deal_type'
+          | 'category'
+          | 'latitude'
+          | 'longitude'
           | 'address'
           | 'attributes'
           | 'media'
-        > & { summary: string })[];
+        > & { summary: string; metrics?: import('@raui/types/product').ListingMetrics; contact?: { callsAllowed: boolean; messagesAllowed: boolean } })[];
       };
   } catch {
     // The homepage search remains available when the feed is unavailable.
@@ -139,15 +223,26 @@ export async function searchCatalog(
   }
 }
 export interface Detail {
+  metrics?: import('@raui/types/product').ListingMetrics;
+  saleTerms?: import('@raui/types/product').PublicSaleTerms;
+  clientCommission?: { type: 'fixed' | 'percent'; amount: number };
+  partnerCommission?: import('@raui/types/product').PartnerCommission;
+  externalMedia?: ListingExternalMedia;
+  contactName?: string;
   id: string;
   title: string;
   description: string;
   price: string;
-  dealType: string;
+  dealType: NonNullable<SearchDefinition['dealType']>;
+  contact?: { messagesAllowed: boolean; phones: string[] };
+  houseOffer?: 'whole' | 'part';
   rentalTerms?: PublicRentalTerms;
-  professionals?: { id: string; name: string; kind: 'agent' | 'agency' }[];
+  professionals?: ProfessionalSummary[];
+  sellerType?: SellerType;
   property: {
     category_code: string;
+    region_code?: string | null;
+    district?: string | null;
     attributes: Record<string, unknown>;
     formatted: string;
     locality: string;

@@ -1,0 +1,115 @@
+import 'server-only';
+import type { SearchDefinition } from '@raui/types/product';
+import names from '../content/region-catalog-names.json';
+import { regionGuides } from './editorial';
+import { moscowPath } from './moscow-search';
+
+export type RegionIntent = 'all' | 'sale' | 'long_rent';
+const locations: Record<string, { slug: string; location: string }> = names;
+export const catalogRegions = regionGuides.map((guide) => {
+  const location = locations[guide.code];
+  if (!location) throw new Error('Missing catalog name for ' + guide.code);
+  return {
+    code: guide.code,
+    name: guide.name,
+    guidePath: guide.path,
+    guideTitle: guide.title,
+    ...location,
+  };
+});
+export type CatalogRegion = (typeof catalogRegions)[number];
+export function catalogRegionByCode(code: string | null | undefined) {
+  return catalogRegions.find((region) => region.code === code);
+}
+export function preferredCatalogRegion(cookies: { get(name: string): { value: string } | undefined }) {
+  const value = cookies.get('raui_search_region')?.value ?? cookies.get('raui_region')?.value;
+  if (value === 'all' || value === '') return undefined;
+  return catalogRegionByCode(value) ?? catalogRegionByCode('moscow');
+}
+export function catalogRegionBySlug(slug: string) {
+  return catalogRegions.find((region) => region.slug === slug);
+}
+export function regionalCatalogPath(
+  region: CatalogRegion,
+  intent: RegionIntent = 'all',
+) {
+  if (intent === 'all') return '/region/' + region.slug;
+  if (region.code === 'moscow') return moscowPath(intent)!;
+  return (
+    (intent === 'sale' ? '/kupit-kvartiru/' : '/snyat-kvartiru/') + region.slug
+  );
+}
+export function nationalCatalogPath(intent: Exclude<RegionIntent, 'all'>) {
+  return intent === 'sale' ? '/kupit' : '/snyat';
+}
+export function catalogTitle(
+  region: CatalogRegion | null,
+  intent: RegionIntent,
+) {
+  if (!region)
+    return intent === 'sale'
+      ? 'Продажа недвижимости в России'
+      : 'Долгосрочная аренда недвижимости в России';
+  const subject = {
+    all: 'Недвижимость',
+    sale: 'Купить квартиру',
+    long_rent: 'Снять квартиру',
+  }[intent];
+  return subject + ' ' + region.location;
+}
+export function catalogDefinition(
+  region: CatalogRegion | null,
+  intent: RegionIntent,
+): SearchDefinition {
+  return {
+    ...(region && { regionCode: region.code }),
+    ...(intent !== 'all' && { dealType: intent }),
+    ...(region && intent !== 'all' && { category: 'apartment' }),
+    limit: 20,
+  };
+}
+export type CatalogCounts = {
+  items: {
+    code: string;
+    count: number;
+    apartmentsForSale: number;
+    apartmentsForRent: number;
+  }[];
+  totals: { sale: number; longRent: number };
+};
+
+export function inventoryCatalogPaths(inventory: CatalogCounts) {
+  const number = (n: number) => Number.isSafeInteger(n) && n >= 0;
+  if (
+    !Array.isArray(inventory?.items) ||
+    !number(inventory.totals?.sale) ||
+    !number(inventory.totals?.longRent)
+  )
+    throw new Error('Invalid public catalog counts');
+  const paths: string[] = [];
+  if (inventory.totals.sale > 0) paths.push(nationalCatalogPath('sale'));
+  if (inventory.totals.longRent > 0)
+    paths.push(nationalCatalogPath('long_rent'));
+  const seen = new Set<string>();
+  for (const {
+    code,
+    count,
+    apartmentsForSale,
+    apartmentsForRent,
+  } of inventory.items) {
+    if (
+      seen.has(code) ||
+      ![count, apartmentsForSale, apartmentsForRent].every(number) ||
+      apartmentsForSale + apartmentsForRent > count
+    )
+      throw new Error('Invalid regional catalog counts');
+    seen.add(code);
+    const region = catalogRegionByCode(code);
+    if (!region || count === 0) continue;
+    paths.push(regionalCatalogPath(region));
+    if (apartmentsForSale > 0) paths.push(regionalCatalogPath(region, 'sale'));
+    if (apartmentsForRent > 0)
+      paths.push(regionalCatalogPath(region, 'long_rent'));
+  }
+  return paths;
+}

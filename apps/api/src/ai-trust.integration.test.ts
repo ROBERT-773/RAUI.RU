@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { acceptFixtureDocuments } from './test-helpers/registration-acceptance';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -10,6 +11,7 @@ import { Test } from '@nestjs/testing';
 import { AppModule } from './app.module';
 import { configure } from './bootstrap';
 import { migrate } from './modules/database/migrate';
+import { assertAppliedMigrations } from './test-helpers/migration-ledger';
 import { Database } from './modules/database/database';
 import { hash, token, Actor } from './common/security';
 import { AiService } from './modules/ai/ai';
@@ -99,6 +101,7 @@ test('Phase 4C real PostgreSQL/PostGIS HTTP acceptance', async (t) => {
         "INSERT INTO users(id,email,password_hash,display_name,role,email_verified_at,phone_verified_at) VALUES($1,$2,'test','Test',$3,now(),now())",
         [id, id + '@example.test', role],
       );
+      await acceptFixtureDocuments(pool, id);
       await pool.query(
         "INSERT INTO sessions(id,user_id,token_hash,csrf_hash,expires_at) VALUES($1,$2,$3,$4,now()+interval '1 day')",
         [session, id, hash(secret), hash(token())],
@@ -167,11 +170,7 @@ test('Phase 4C real PostgreSQL/PostGIS HTTP acceptance', async (t) => {
         const flags = (await pool.query('SELECT * FROM ai_feature_flags')).rows;
         assert.equal(flags.length, 10);
         assert.ok(flags.every((x) => !x.enabled));
-        assert.equal(
-          (await pool.query('SELECT count(*) FROM schema_migrations')).rows[0]
-            .count,
-          '34',
-        );
+        await assertAppliedMigrations(pool);
       },
     );
     await t.test(

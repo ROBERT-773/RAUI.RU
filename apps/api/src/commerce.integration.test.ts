@@ -3,6 +3,7 @@ import { DatabaseModule } from './modules/database/database';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import 'reflect-metadata';
+import { acceptFixtureDocuments } from './test-helpers/registration-acceptance';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID, createHmac } from 'node:crypto';
@@ -12,6 +13,7 @@ import { AppModule } from './app.module';
 import { configure } from './bootstrap';
 import { Database } from './modules/database/database';
 import { migrate } from './modules/database/migrate';
+import { assertAppliedMigrations } from './test-helpers/migration-ledger';
 import { Actor, hash, token } from './common/security';
 import {
   CommerceService,
@@ -136,6 +138,7 @@ test('Phase 4A real PostgreSQL and HTTP commercial acceptance', async (t) => {
         "INSERT INTO users(id,email,password_hash,display_name,role,email_verified_at,phone_verified_at) VALUES($1,$2,'not-a-login-hash','Test',$3,now(),now())",
         [id, id + '@example.test', role],
       );
+      await acceptFixtureDocuments(pool, id);
       await pool.query(
         "INSERT INTO sessions(id,user_id,token_hash,csrf_hash,expires_at) VALUES($1,$2,$3,$4,now()+interval '1 day')",
         [sessionId, id, hash(secret), hash(token())],
@@ -185,11 +188,7 @@ test('Phase 4A real PostgreSQL and HTTP commercial acceptance', async (t) => {
     await t.test(
       'migration 004 is repeatable and commercial flags default off',
       async () => {
-        assert.equal(
-          (await pool.query('SELECT count(*) FROM schema_migrations')).rows[0]
-            .count,
-          '34',
-        );
+        await assertAppliedMigrations(pool);
         assert.equal(
           (
             await pool.query(
