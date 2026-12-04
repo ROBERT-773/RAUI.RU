@@ -83,18 +83,21 @@ test('seller can search and page private draft summaries, resume and remove an u
       'ten drafts share one limit across routes and existing drafts remain editable',
       async () => {
         const owner = await account('+79999061103');
+        const property = await request('/v1/properties', owner, 'POST', {
+          category: 'apartment',
+          address: {
+            formatted: 'Москва Тверская 17',
+            locality: 'Москва',
+            longitude: 37.6,
+            latitude: 55.7,
+          },
+          attributes: { area: 55, kitchen_area: 10 },
+        });
+        assert.equal(property.status, 201, await property.clone().text());
+        const { id: propertyId } = (await property.json()) as { id: string };
         const listing = {
           accountUserId: owner.id,
-          property: {
-            category: 'apartment',
-            address: {
-              formatted: 'Москва Тверская 17',
-              locality: 'Москва',
-              longitude: 37.6,
-              latitude: 55.7,
-            },
-            attributes: { area: 55, kitchen_area: 10 },
-          },
+          propertyId,
           dealType: 'sale',
           title: 'Квартира на Тверской',
           price: 1000000,

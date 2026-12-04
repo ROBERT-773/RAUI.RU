@@ -802,7 +802,13 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
           collection = '/account/listing-drafts',
           path = collection + '/' + id;
         const form = { ...incompleteForm, deal: 'short_rent' };
-        type Saved = { id: string; version: number; form: typeof form };
+        type Saved = {
+          id: string;
+          version: number;
+          form: typeof form;
+          updated_at: string;
+        };
+        const utcTimestamp = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/;
         const list = (session: Session) =>
           ok<Saved[]>(collection, 'GET', undefined, session);
         const save = (
@@ -829,7 +835,10 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
         assert.equal((await save(0, form, buyer)).status, 403);
         const first = await save(0);
         assert.equal(first.status, 200);
-        assert.deepEqual(first.data, { id, version: 1, form });
+        const { updated_at: firstUpdatedAt, ...firstDraft } =
+          first.data as Saved;
+        assert.match(firstUpdatedAt, utcTimestamp);
+        assert.deepEqual(firstDraft, { id, version: 1, form });
         assert.deepEqual((await save(0)).data, first.data);
         assert.deepEqual(await summary(author), {
           total: 1,
@@ -874,6 +883,8 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
         const latest = edits.find(({ status }) => status === 200)!
           .data as Saved;
         assert.equal(latest.version, 2);
+        assert.match(latest.updated_at, utcTimestamp);
+        assert.ok(latest.updated_at >= firstUpdatedAt);
         assert.deepEqual((await save(1, latest.form)).data, latest);
         assert.deepEqual((await save(2, latest.form)).data, latest);
         const firstAddress = 'Проверка черновика, старая улица';
@@ -972,7 +983,10 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
           archived: 0,
           needsAction: 0,
         });
-        assert.equal((revision.data as Saved).version, 3);
+        const revised = revision.data as Saved;
+        assert.equal(revised.version, 3);
+        assert.match(revised.updated_at, utcTimestamp);
+        assert.ok(revised.updated_at >= latest.updated_at);
         assert.equal(
           (await list(author))[0]!.form.coordinatesFromSuggestion,
           true,

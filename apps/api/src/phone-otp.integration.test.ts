@@ -355,7 +355,7 @@ test('numeric phone OTP preserves committed security boundaries over real HTTP a
           )
         ).rows[0].created_at.getTime();
         assert.equal(Date.parse(first.expiresAt) - stamp, 600_000);
-        assert.equal(Date.parse(first.resendAfter) - stamp, 300_000);
+        assert.equal(Date.parse(first.resendAfter) - stamp, 60_000);
         assert.deepEqual(await signIn.request(body, key), first);
         const delivered = messages.find(
           (m) => m.challengeId === first.challengeId,

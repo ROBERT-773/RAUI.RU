@@ -98,7 +98,7 @@ test('Phase 4C real PostgreSQL/PostGIS HTTP acceptance', async (t) => {
         secret = token(),
         session = randomUUID();
       await pool.query(
-        "INSERT INTO users(id,email,password_hash,display_name,role,email_verified_at,phone_verified_at) VALUES($1,$2,'test','Test',$3,now(),now())",
+        "INSERT INTO users(id,email,password_hash,display_name,role,email_verified_at,phone_verified_at,contact_mode) VALUES($1,$2,'test','Test',$3,now(),now(),'messages')",
         [id, id + '@example.test', role],
       );
       await acceptFixtureDocuments(pool, id);
@@ -705,7 +705,8 @@ test('Phase 4C real PostgreSQL/PostGIS HTTP acceptance', async (t) => {
             token(),
           );
         assert.equal(process.env.AI_ENABLED, 'false');
-        assert.equal((await approve()).status, 409);
+        const blocked = await approve();
+        assert.equal(blocked.status, 409, await blocked.text());
         assert.equal(
           (
             await pool.query('SELECT state FROM moderation_cases WHERE id=$1', [
@@ -731,7 +732,7 @@ test('Phase 4C real PostgreSQL/PostGIS HTTP acceptance', async (t) => {
           201,
         );
         const published = await approve();
-        assert.equal(published.status, 201);
+        assert.equal(published.status, 201, await published.clone().text());
         assert.equal(
           ((await published.json()) as { status: string }).status,
           'published',

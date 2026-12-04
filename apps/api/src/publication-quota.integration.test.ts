@@ -41,7 +41,7 @@ test(
       const id = randomUUID(),
         secret = token();
       await pool.query(
-        "INSERT INTO users(id,email,password_hash,display_name,role,email_verified_at,phone_verified_at) VALUES($1,$2,'fixture','Quota fixture',$3,now(),now())",
+        "INSERT INTO users(id,email,password_hash,display_name,role,email_verified_at,phone_verified_at,contact_mode) VALUES($1,$2,'fixture','Quota fixture',$3,now(),now(),'messages')",
         [id, `${id}@example.test`, role],
       );
       await acceptFixtureDocuments(pool, id);
@@ -155,7 +155,7 @@ test(
     async function denied(item: Offer) {
       const before = await state(item),
         response = await approve(item);
-      assert.equal(response.status, 409);
+      assert.equal(response.status, 409, await response.clone().text());
       const body = (await response.json()) as { code: string; message: string };
       assert.equal(body.code, 'OWNER_PUBLICATION_QUOTA_EXCEEDED');
       assert.match(body.message, /одно активное объявление/);

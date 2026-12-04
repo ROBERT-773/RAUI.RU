@@ -216,10 +216,12 @@ test('delegated moderation permissions require explicit admin grants and respect
     );
     assert.equal(materials.status, 200);
     const materialData = (await materials.json()) as {
-      listing: { id: string };
+      complaints: string[] | null;
+      listing: { id: string; externalMedia: Record<string, string> };
     };
     assert.deepEqual(Object.keys(materialData).sort(), [
       'caseId',
+      'complaints',
       'listing',
       'listingVersion',
       'media',
@@ -228,11 +230,14 @@ test('delegated moderation permissions require explicit admin grants and respect
     assert.deepEqual(Object.keys(materialData.listing).sort(), [
       'deal_type',
       'description',
+      'externalMedia',
       'id',
       'price',
       'title',
       'version',
     ]);
+    assert.equal(materialData.complaints, null);
+    assert.deepEqual(materialData.listing.externalMedia, {});
     assert.equal(
       (await call(`/listings/${materialData.listing.id}`, staff)).status,
       403,
