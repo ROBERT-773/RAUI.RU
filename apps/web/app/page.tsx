@@ -51,7 +51,10 @@ export default async function Home({
   }
   return (
     <main id="content" className="home-page">
-      <section className={`home-hero ${styles.hero}`} aria-labelledby="home-title">
+      <section
+        className={`home-hero ${styles.hero}`}
+        aria-labelledby="home-title"
+      >
         <div className={`home-hero-content ${styles.heroContent}`}>
           <h1 id="home-title">Недвижимость по всей России</h1>
           <HomePropertySearch key={regionCode ?? 'all'} regionCode={regionCode}>

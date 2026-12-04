@@ -3,7 +3,11 @@ import { ListingSubscriptions } from './subscriptions';
 import { InquiryPreferences } from './inquiry-preferences';
 import { AccountWalletController } from '../commerce/account-wallet';
 import { FeedbackController } from './feedback';
-import { ownClientListing, RealtorClientController, RealtorClientWork } from './realtor-clients';
+import {
+  ownClientListing,
+  RealtorClientController,
+  RealtorClientWork,
+} from './realtor-clients';
 import {
   SupportController,
   SupportTickets,
@@ -194,10 +198,15 @@ export class Product {
       'SELECT listing_id, (SELECT note FROM listing_notes n WHERE n.user_id=account_listings.user_id AND n.listing_id=account_listings.listing_id) AS note FROM account_listings WHERE user_id=$1 AND kind=$2 AND ($3::uuid IS NULL OR listing_id>$3) ORDER BY listing_id LIMIT $4',
       [actor.id, k, q.after ?? null, q.limit],
     );
-    const items = await this.search.cards(await this.search.publicRows(ids.map((r) => r.listing_id)));
-    const notes = new Map(ids.map(row => [row.listing_id, row.note]));
+    const items = await this.search.cards(
+      await this.search.publicRows(ids.map((r) => r.listing_id)),
+    );
+    const notes = new Map(ids.map((row) => [row.listing_id, row.note]));
     return {
-      items: items.map(item => ({ ...item, privateNote: notes.get(item.id) ?? '' })),
+      items: items.map((item) => ({
+        ...item,
+        privateNote: notes.get(item.id) ?? '',
+      })),
       cursor: ids.length === q.limit ? ids.at(-1)!.listing_id : null,
     };
   }
@@ -259,7 +268,13 @@ export class Product {
     if (!row) throw new NotFoundException();
     return row;
   }
-  async send(actor: Actor, id: string, body: unknown, sql: Sql, fromListing = false) {
+  async send(
+    actor: Actor,
+    id: string,
+    body: unknown,
+    sql: Sql,
+    fromListing = false,
+  ) {
     const input = parse(message, body);
     const thread = await this.thread(actor, id, sql);
     const recipient =
@@ -290,8 +305,17 @@ export class Product {
         [recipient, fromListing, thread.listing_id],
         sql,
       )
-    )[0] ?? { in_app: true, email: false, sms: false, push: false, city_allowed: true };
-    if (prefs.city_allowed && (prefs.in_app || prefs.email || prefs.sms || prefs.push)) {
+    )[0] ?? {
+      in_app: true,
+      email: false,
+      sms: false,
+      push: false,
+      city_allowed: true,
+    };
+    if (
+      prefs.city_allowed &&
+      (prefs.in_app || prefs.email || prefs.sms || prefs.push)
+    ) {
       const [n] = await this.db.rows(
         "INSERT INTO notifications(user_id,thread_id,kind) VALUES($1,$2,'message') RETURNING id",
         [recipient, id],
@@ -318,8 +342,11 @@ export class Product {
       const listing = await this.access.visible(id, sql);
       if (!listing || listing.seller_id !== author.id)
         throw new NotFoundException();
-      const { rows: [preferences] } = await sql.query(
-        `SELECT NOT EXISTS (SELECT 1 FROM public_professional_profiles pref WHERE (pref.agent_id=l.seller_id OR pref.agency_id=l.organization_id) AND NOT pref.allow_chat) AS allowed FROM listings l WHERE l.id=$1`, [id],
+      const {
+        rows: [preferences],
+      } = await sql.query(
+        `SELECT NOT EXISTS (SELECT 1 FROM public_professional_profiles pref WHERE (pref.agent_id=l.seller_id OR pref.agency_id=l.organization_id) AND NOT pref.allow_chat) AS allowed FROM listings l WHERE l.id=$1`,
+        [id],
       );
       if (author.contact_mode === 'calls' || !preferences?.allowed)
         throw new ForbiddenException({
@@ -511,7 +538,8 @@ export class Product {
           sms: z.boolean().optional(),
           push: z.boolean().optional(),
         })
-        .strict().refine(changes => Object.keys(changes).length > 0),
+        .strict()
+        .refine((changes) => Object.keys(changes).length > 0),
       body,
     );
     return this.db.transaction(async (sql) => {
@@ -525,7 +553,13 @@ export class Product {
            ON CONFLICT(user_id) DO UPDATE SET in_app=COALESCE($2,notification_preferences.in_app),
              email=COALESCE($3,notification_preferences.email),sms=COALESCE($4,notification_preferences.sms),
              push=COALESCE($5,notification_preferences.push),updated_at=now() RETURNING in_app,email,sms,push`,
-          [actor.id, p.in_app ?? null, p.email ?? null, p.sms ?? null, p.push ?? null],
+          [
+            actor.id,
+            p.in_app ?? null,
+            p.email ?? null,
+            p.sms ?? null,
+            p.push ?? null,
+          ],
           sql,
         )
       )[0];
@@ -579,7 +613,11 @@ export class ProductController {
     return this.product.listingNote(actor, rawId);
   }
   @Patch('listing-notes/:id')
-  updateListingNote(@CurrentActor() actor: Actor, @Param('id') rawId: string, @Body() body: unknown) {
+  updateListingNote(
+    @CurrentActor() actor: Actor,
+    @Param('id') rawId: string,
+    @Body() body: unknown,
+  ) {
     return this.product.updateListingNote(actor, rawId, body);
   }
   @Get('collections/:kind') collections(

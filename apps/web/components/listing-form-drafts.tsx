@@ -15,7 +15,7 @@ export type ListingForm = {
   latitude: string;
   coordinatesFromSuggestion?: boolean;
   addressSource?: 'openstreetmap';
-  houseAutofill?: Record<string,string>;
+  houseAutofill?: Record<string, string>;
   attributes: Record<string, string>;
   title: string;
   price: string;
@@ -57,7 +57,13 @@ function sameFields(
 
 export function sameListingForm(a: ListingForm, b: ListingForm) {
   const { attributes, terms, externalMedia, houseAutofill, ...fields } = a;
-  const { attributes: otherAttributes, terms: otherTerms, externalMedia: otherMedia, houseAutofill: otherAutofill, ...otherFields } = b;
+  const {
+    attributes: otherAttributes,
+    terms: otherTerms,
+    externalMedia: otherMedia,
+    houseAutofill: otherAutofill,
+    ...otherFields
+  } = b;
   return (
     sameFields(fields, otherFields) &&
     sameFields(attributes, otherAttributes) &&

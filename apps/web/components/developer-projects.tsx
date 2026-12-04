@@ -218,7 +218,15 @@ function OrganizationProjects({
     )
       .then((data) => {
         if (!active) return;
-        if (![data?.complexes, data?.buildings, data?.sections, data?.floors, data?.units].every(Array.isArray)) {
+        if (
+          ![
+            data?.complexes,
+            data?.buildings,
+            data?.sections,
+            data?.floors,
+            data?.units,
+          ].every(Array.isArray)
+        ) {
           setFailed(true);
           return;
         }
@@ -262,7 +270,14 @@ export default function DeveloperProjects({
   expanded?: boolean;
 }) {
   const [requested, setRequested] = useState(false);
-  if (expanded) return <OrganizationProjects key={organizationId} organizationId={organizationId} canCreate={canCreate} />;
+  if (expanded)
+    return (
+      <OrganizationProjects
+        key={organizationId}
+        organizationId={organizationId}
+        canCreate={canCreate}
+      />
+    );
   return (
     <details
       onToggle={(event) => {

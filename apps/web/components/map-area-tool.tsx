@@ -169,8 +169,11 @@ export default function MapAreaTool({
         onPointerUp={(event) => {
           if (stroke.current?.pointer !== event.pointerId) return;
           const end = position(event);
-          const freehand = !measuring && stroke.current.start === 0 && points.length >= 4
-            && points[0]!.distanceTo(end) <= 24;
+          const freehand =
+            !measuring &&
+            stroke.current.start === 0 &&
+            points.length >= 4 &&
+            points[0]!.distanceTo(end) <= 24;
           add(end);
           stroke.current = null;
           if (freehand) {

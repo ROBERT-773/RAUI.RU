@@ -29,7 +29,7 @@ function publishedLabel(date: Date, now: number) {
   if (hours < 1) return 'Менее часа назад';
   if (hours < 24) return relative.format(-hours, 'hour');
   if (hours < 168) return relative.format(-Math.floor(hours / 24), 'day');
-  return date.toLocaleDateString('ru-RU', {timeZone:'Europe/Moscow'});
+  return date.toLocaleDateString('ru-RU', { timeZone: 'Europe/Moscow' });
 }
 function floorLabel(floorValue: unknown, floorsValue: unknown) {
   const floor = numericValue(floorValue);
@@ -64,7 +64,18 @@ export function Card({
     | 'attributes'
     | 'media'
     | 'photoCount'
-  > & Partial<Pick<ListingCard, 'locality' | 'latitude' | 'longitude' | 'overview' | 'seller_type' | 'published_at'>>;
+  > &
+    Partial<
+      Pick<
+        ListingCard,
+        | 'locality'
+        | 'latitude'
+        | 'longitude'
+        | 'overview'
+        | 'seller_type'
+        | 'published_at'
+      >
+    >;
   actions?: React.ReactNode;
   compactHome?: boolean;
   onFavoriteChange?: ((saved: boolean) => void) | undefined;
@@ -81,26 +92,46 @@ export function Card({
 }) {
   const listResult = searchContext?.mode === 'list';
   const overview = listResult ? listing.overview : undefined;
-  const complexName = (listResult || compactHome) ? listing.overview?.complexName : undefined;
+  const complexName =
+    listResult || compactHome ? listing.overview?.complexName : undefined;
   const profiles = overview?.profiles ?? [];
   const video = mediaHref(overview?.videoUrl);
-  const published = listing.published_at ? new Date(listing.published_at) : null;
+  const published = listing.published_at
+    ? new Date(listing.published_at)
+    : null;
   const [now] = useState(Date.now);
   const deal = dealLabel(listing.deal_type);
   const price = numericValue(listing.price);
-  const formattedPrice = price !== null && price > 0
-    ? money(price) + pricePeriod(listing.deal_type)
-    : null;
+  const formattedPrice =
+    price !== null && price > 0
+      ? money(price) + pricePeriod(listing.deal_type)
+      : null;
   const attributes = listing.attributes;
   const area = numericValue(attributes?.area);
   const rooms = numericValue(attributes?.rooms);
-  const commission = listing.deal_type === 'long_rent' ? numericValue(attributes?.rent_commission) : null;
-  const metroRows = ['metro', 'additional_metro'].flatMap(key => {
+  const commission =
+    listing.deal_type === 'long_rent'
+      ? numericValue(attributes?.rent_commission)
+      : null;
+  const metroRows = ['metro', 'additional_metro'].flatMap((key) => {
     const raw = attributes?.[key];
     if (typeof raw !== 'string' || !raw.trim()) return [];
     const name = raw.trim();
-    const lines = stationLines(name, listing.locality, listing.latitude, listing.longitude);
-    return [{ key, name, lines, walk: numericValue(attributes?.[key + '_walk_minutes']), transit: numericValue(attributes?.[key + '_transit_minutes']) }];
+    const lines = stationLines(
+      name,
+      listing.locality,
+      listing.latitude,
+      listing.longitude,
+    );
+    return [
+      {
+        key,
+        name,
+        lines,
+        walk: numericValue(attributes?.[key + '_walk_minutes']),
+        transit: numericValue(attributes?.[key + '_transit_minutes']),
+      },
+    ];
   });
   const facts = [];
   if (area !== null && area > 0)
@@ -165,11 +196,21 @@ export function Card({
   }
   return (
     <article
-      className={searchContext ? ['card', styles.resultCard, listResult && styles.listCard].filter(Boolean).join(' ') : ['card', styles.standalone, compactHome && styles.homeCompact].filter(Boolean).join(' ')}
+      className={
+        searchContext
+          ? ['card', styles.resultCard, listResult && styles.listCard]
+              .filter(Boolean)
+              .join(' ')
+          : ['card', styles.standalone, compactHome && styles.homeCompact]
+              .filter(Boolean)
+              .join(' ')
+      }
       onPointerEnter={() => onHighlight?.(listing.id)}
       onPointerLeave={() => onHighlight?.(null)}
       onFocus={() => onHighlight?.(listing.id)}
-      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) onHighlight?.(null); }}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) onHighlight?.(null);
+      }}
       id={searchContext ? 'result-' + listing.id : undefined}
     >
       <div className={styles.preview}>
@@ -234,11 +275,25 @@ export function Card({
                 </span>
               )}
             </span>
-            {compactHome && formattedPrice && <span className={'price ' + styles.homePrice}>{formattedPrice}</span>}
-            <span className={styles.title} title={listing.title}>{listing.title}</span>
+            {compactHome && formattedPrice && (
+              <span className={'price ' + styles.homePrice}>
+                {formattedPrice}
+              </span>
+            )}
+            <span className={styles.title} title={listing.title}>
+              {listing.title}
+            </span>
           </Link>
         </h2>
-        {video && <a className={styles.videoLink} href={'/listings/' + listing.id + '?video=1#listing-video'} aria-label="Смотреть видео об объекте">▶ Видео</a>}
+        {video && (
+          <a
+            className={styles.videoLink}
+            href={'/listings/' + listing.id + '?video=1#listing-video'}
+            aria-label="Смотреть видео об объекте"
+          >
+            ▶ Видео
+          </a>
+        )}
         {(multiple || (current && failed === current.id)) && (
           <div className={styles.previewControls}>
             {multiple && (
@@ -275,55 +330,153 @@ export function Card({
       <div className="card-body">
         <ListingFavorite id={listing.id} onChange={onFavoriteChange} />
         <div className={styles.pricing}>
-        {!compactHome && formattedPrice && <p className="price">{formattedPrice}</p>}
-        {!compactHome && <div className={styles.secondary}>{overview?.previousPrice && price !== null && overview.previousPrice > price && <p title={'Прежняя цена ' + money(overview.previousPrice)}>↓ Цена снижена · <s>{money(overview.previousPrice)}</s></p>}
-        {commission !== null && commission >= 0 && commission <= 100 && (
-          <p className={commission === 0 ? styles.noCommission : undefined}>
-            {commission === 0
-              ? 'Без комиссии'
-              : 'Комиссия агента ' + commission.toLocaleString('ru-RU') + '%'}
-          </p>
-        )}
-        {pricePerM2 !== null && Number.isFinite(pricePerM2) && (
-          <p>{pricePerM2 < 1 ? 'Менее 1 ₽' : money(pricePerM2)}/м²</p>
-        )}
-        </div>}
-        {listResult && quickActions}
+          {!compactHome && formattedPrice && (
+            <p className="price">{formattedPrice}</p>
+          )}
+          {!compactHome && (
+            <div className={styles.secondary}>
+              {overview?.previousPrice &&
+                price !== null &&
+                overview.previousPrice > price && (
+                  <p title={'Прежняя цена ' + money(overview.previousPrice)}>
+                    ↓ Цена снижена · <s>{money(overview.previousPrice)}</s>
+                  </p>
+                )}
+              {commission !== null && commission >= 0 && commission <= 100 && (
+                <p
+                  className={commission === 0 ? styles.noCommission : undefined}
+                >
+                  {commission === 0
+                    ? 'Без комиссии'
+                    : 'Комиссия агента ' +
+                      commission.toLocaleString('ru-RU') +
+                      '%'}
+                </p>
+              )}
+              {pricePerM2 !== null && Number.isFinite(pricePerM2) && (
+                <p>{pricePerM2 < 1 ? 'Менее 1 ₽' : money(pricePerM2)}/м²</p>
+              )}
+            </div>
+          )}
+          {listResult && quickActions}
         </div>
         <div className={styles.details}>
-        {!compactHome && (metrics || deal) && <div className={styles.secondary}>{metrics && <ListingMetrics id={listing.id} counts={metrics} />}
-        {deal && <p className="deal-type">{deal}</p>}</div>}
-        {facts.length > 0 && <p className={styles.facts}>{facts.join(' · ')}</p>}
-        <div className={styles.metro}>{(compactHome ? metroRows.slice(0, 1) : metroRows).map(({key,name,lines,walk,transit}) => <p key={key}>
-          {lines.map(line => <span key={line.line} className="metro-line-dot" style={{backgroundColor:line.color}} title={line.line} />)}
-          Метро {name}
-          {walk !== null && walk > 0 && <span> · <span aria-hidden="true">🚶</span> {walk} мин пешком</span>}
-          {!compactHome && transit !== null && transit > 0 && <span> · <span aria-hidden="true">▣</span> {transit} мин на транспорте</span>}
-        </p>)}</div>
-        <p className={styles.address} title={listing.address}>{listing.address}</p>
-        {complexName && <p className={styles.address}>{/^ЖК\s/iu.test(complexName) ? complexName : 'ЖК ' + complexName}</p>}
-        <div className={styles.secondary}>
-        {overview && listing.deal_type === 'sale' && price !== null && price > 0 && <ListingPaymentEstimate price={price} />}
-        {overview?.excerpt && <p className={styles.excerpt}>{overview.excerpt}</p>}
-        {profiles.length > 0 ? <div className={styles.sellers}>{profiles.map(profile =>
-          <div className={styles.sellerPreview} key={profile.id}>
-            <Link href={'/professionals/' + profile.id}>{profile.name}</Link>
-            <div className={styles.popover}>
-              <ProfessionalIdentity profile={profile} />
-              {profile.kind === 'agent' && <span className={styles.verified}>✓ Профиль подтверждён</span>}
-              {profile.listingCount !== undefined && <p>Активных объявлений: {profile.listingCount}</p>}
-              {profile.rating != null && <span>★ {profile.rating.toLocaleString('ru-RU')}</span>}
+          {!compactHome && (metrics || deal) && (
+            <div className={styles.secondary}>
+              {metrics && <ListingMetrics id={listing.id} counts={metrics} />}
+              {deal && <p className="deal-type">{deal}</p>}
             </div>
+          )}
+          {facts.length > 0 && (
+            <p className={styles.facts}>{facts.join(' · ')}</p>
+          )}
+          <div className={styles.metro}>
+            {(compactHome ? metroRows.slice(0, 1) : metroRows).map(
+              ({ key, name, lines, walk, transit }) => (
+                <p key={key}>
+                  {lines.map((line) => (
+                    <span
+                      key={line.line}
+                      className="metro-line-dot"
+                      style={{ backgroundColor: line.color }}
+                      title={line.line}
+                    />
+                  ))}
+                  Метро {name}
+                  {walk !== null && walk > 0 && (
+                    <span>
+                      {' '}
+                      · <span aria-hidden="true">🚶</span> {walk} мин пешком
+                    </span>
+                  )}
+                  {!compactHome && transit !== null && transit > 0 && (
+                    <span>
+                      {' '}
+                      · <span aria-hidden="true">▣</span> {transit} мин на
+                      транспорте
+                    </span>
+                  )}
+                </p>
+              ),
+            )}
           </div>
-        )}</div> : overview && <p>{[overview.contactName, overview.organizationName].filter(Boolean).join(' · ') || ({owner:'Собственник',agent:'Риелтор',agency:'Агентство',developer:'Застройщик'} as Record<string,string>)[listing.seller_type ?? '']}</p>}
-        {listResult && published && Number.isFinite(published.getTime()) && (
-          <time dateTime={published.toISOString()}>{publishedLabel(published, now)}</time>
-        )}
-        {!compactHome && summary && <p className="card-summary">{summary}</p>}
+          <p className={styles.address} title={listing.address}>
+            {listing.address}
+          </p>
+          {complexName && (
+            <p className={styles.address}>
+              {/^ЖК\s/iu.test(complexName) ? complexName : 'ЖК ' + complexName}
+            </p>
+          )}
+          <div className={styles.secondary}>
+            {overview &&
+              listing.deal_type === 'sale' &&
+              price !== null &&
+              price > 0 && <ListingPaymentEstimate price={price} />}
+            {overview?.excerpt && (
+              <p className={styles.excerpt}>{overview.excerpt}</p>
+            )}
+            {profiles.length > 0 ? (
+              <div className={styles.sellers}>
+                {profiles.map((profile) => (
+                  <div className={styles.sellerPreview} key={profile.id}>
+                    <Link href={'/professionals/' + profile.id}>
+                      {profile.name}
+                    </Link>
+                    <div className={styles.popover}>
+                      <ProfessionalIdentity profile={profile} />
+                      {profile.kind === 'agent' && (
+                        <span className={styles.verified}>
+                          ✓ Профиль подтверждён
+                        </span>
+                      )}
+                      {profile.listingCount !== undefined && (
+                        <p>Активных объявлений: {profile.listingCount}</p>
+                      )}
+                      {profile.rating != null && (
+                        <span>★ {profile.rating.toLocaleString('ru-RU')}</span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              overview && (
+                <p>
+                  {[overview.contactName, overview.organizationName]
+                    .filter(Boolean)
+                    .join(' · ') ||
+                    (
+                      {
+                        owner: 'Собственник',
+                        agent: 'Риелтор',
+                        agency: 'Агентство',
+                        developer: 'Застройщик',
+                      } as Record<string, string>
+                    )[listing.seller_type ?? '']}
+                </p>
+              )
+            )}
+            {listResult &&
+              published &&
+              Number.isFinite(published.getTime()) && (
+                <time dateTime={published.toISOString()}>
+                  {publishedLabel(published, now)}
+                </time>
+              )}
+            {!compactHome && summary && (
+              <p className="card-summary">{summary}</p>
+            )}
+          </div>
+          {!compactHome && (
+            <div className={styles.secondary}>
+              <ListingComplaintLink listingId={listing.id} compact />
+            </div>
+          )}
         </div>
-        {!compactHome && <div className={styles.secondary}><ListingComplaintLink listingId={listing.id} compact /></div>}
-        </div>
-        {compactHome || searchContext?.mode === 'map' ? quickActions : !searchContext && actions}
+        {compactHome || searchContext?.mode === 'map'
+          ? quickActions
+          : !searchContext && actions}
       </div>
     </article>
   );

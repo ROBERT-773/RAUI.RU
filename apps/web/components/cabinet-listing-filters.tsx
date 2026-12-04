@@ -48,7 +48,14 @@ export default function CabinetListingFilters({
         </label>
         <label>
           Тип недвижимости
-          <select name="category" defaultValue={current.get('category') ?? ''}><option value="">Все объекты</option>{searchCategories.map(item => <option key={item.code} value={item.code}>{item.label}</option>)}</select>
+          <select name="category" defaultValue={current.get('category') ?? ''}>
+            <option value="">Все объекты</option>
+            {searchCategories.map((item) => (
+              <option key={item.code} value={item.code}>
+                {item.label}
+              </option>
+            ))}
+          </select>
         </label>
         <label>
           Фильтр по статусу

@@ -10,7 +10,11 @@ test('a disabled photo control ignores drops while an enabled floor plan accepts
   render(
     <>
       <ListingUploadControl kind="photo" disabled onFiles={onPhotos} />
-      <ListingUploadControl kind="floor_plan" disabled={false} onFiles={onPlan} />
+      <ListingUploadControl
+        kind="floor_plan"
+        disabled={false}
+        onFiles={onPlan}
+      />
     </>,
   );
   const photo = screen.getByLabelText<HTMLInputElement>('Добавить фотографию');

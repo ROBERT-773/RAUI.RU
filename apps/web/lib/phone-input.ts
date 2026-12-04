@@ -2,7 +2,8 @@ export function normalizePhoneInput(value: string) {
   const compact = value.replace(/[\s()-]/g, '');
   if (/^[78]\d{10}$/.test(compact)) return '+7' + compact.slice(1);
   if (/^\d{10}$/.test(compact)) return '+7' + compact;
-  if (compact.startsWith('+7')) return /^\+7\d{10}$/.test(compact) ? compact : null;
+  if (compact.startsWith('+7'))
+    return /^\+7\d{10}$/.test(compact) ? compact : null;
   return /^\+[1-9]\d{7,14}$/.test(compact) ? compact : null;
 }
 
@@ -11,7 +12,9 @@ export function editPhoneInput(value: string, afterDefaultPrefix: boolean) {
   if (afterDefaultPrefix && value.startsWith('+7+')) return value.slice(2);
   if (value.startsWith('+')) return value;
   if (value === '8') return '+7';
-  return normalizePhoneInput(value) ?? (/^9\d*$/.test(value) ? '+7' + value : value);
+  return (
+    normalizePhoneInput(value) ?? (/^9\d*$/.test(value) ? '+7' + value : value)
+  );
 }
 
 export const invalidPhoneInput =

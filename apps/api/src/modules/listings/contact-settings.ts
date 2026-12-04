@@ -43,7 +43,6 @@ export const listingContactSelectionSchema = z
   })
   .strict();
 
-
 function sameSelection(current: string[], other: string[]) {
   return (
     current.length === other.length && current.every((id, i) => id === other[i])

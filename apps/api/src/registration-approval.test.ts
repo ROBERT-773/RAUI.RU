@@ -33,7 +33,12 @@ for (const state of ['pending', 'rejected']) {
   test(`${state} bearer session enforces private collection access`, async () => {
     const db = {
       rows: async () => [
-        { id: 'u', role: 'buyer', registration_approval_state: state, documentsAccepted: true },
+        {
+          id: 'u',
+          role: 'buyer',
+          registration_approval_state: state,
+          documentsAccepted: true,
+        },
       ],
     };
     const guard = new SessionGuard(
@@ -54,7 +59,10 @@ for (const state of ['pending', 'rejected']) {
       assert.equal(await guard.canActivate(context as never), true);
       req.method = 'POST';
     }
-    await assert.rejects(guard.canActivate(context as never), ForbiddenException);
+    await assert.rejects(
+      guard.canActivate(context as never),
+      ForbiddenException,
+    );
   });
 }
 test('pending bearer session can read onboarding profile', async () => {

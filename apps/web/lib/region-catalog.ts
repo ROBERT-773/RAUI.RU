@@ -21,8 +21,12 @@ export type CatalogRegion = (typeof catalogRegions)[number];
 export function catalogRegionByCode(code: string | null | undefined) {
   return catalogRegions.find((region) => region.code === code);
 }
-export function preferredCatalogRegion(cookies: { get(name: string): { value: string } | undefined }) {
-  const value = cookies.get('raui_search_region')?.value ?? cookies.get('raui_region')?.value;
+export function preferredCatalogRegion(cookies: {
+  get(name: string): { value: string } | undefined;
+}) {
+  const value =
+    cookies.get('raui_search_region')?.value ??
+    cookies.get('raui_region')?.value;
   if (value === 'all' || value === '') return undefined;
   return catalogRegionByCode(value) ?? catalogRegionByCode('moscow');
 }

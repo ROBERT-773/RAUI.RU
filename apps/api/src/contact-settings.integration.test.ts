@@ -128,31 +128,73 @@ test('seller contact channels preserve login identity, ownership and private/pub
     );
     const original = previous.phones[0]!;
     assert.equal(original.verified, true);
-    await t.test('saving a listing phone is idempotent without a gateway and preserves the login identity', async () => {
-      const number = '+79990000418';
-      const save = (phone: string) => call(phones, other, 'POST', { phone });
-      delivery = 'unavailable';
-      assert.equal((await call(phones, undefined, 'POST', { phone: number })).status, 401);
-      assert.equal((await call(phones, pending, 'POST', { phone: number })).status, 403);
-      assert.equal((await save('invalid')).status, 400);
-      assert.equal((await save('+79990000402')).status, 409);
-      const [first, repeat] = await Promise.all([save('8 (999) 000-04-18'), save(number)]);
-      assert.equal(first.status, 201);
-      assert.equal(repeat.status, 201);
-      const saved = (await first.json()) as Settings;
-      assert.deepEqual(await repeat.json(), saved);
-      const extra = saved.phones[1]!;
-      assert.deepEqual(saved.phones.map(({ phone, primary, verified }) => ({ phone, primary, verified })), [
-        { phone: '+79990000402', primary: true, verified: true },
-        { phone: number, primary: false, verified: false },
-      ]);
-      assert.equal((await pool.query('SELECT verified_at FROM seller_contact_phones WHERE id=$1', [extra.id])).rows[0].verified_at, null);
-      assert.equal((await pool.query('SELECT phone FROM users WHERE id=$1', [other.id])).rows[0].phone, '+79990000402');
-      assert.equal((await pool.query('SELECT count(*)::int AS n FROM seller_contact_phone_challenges WHERE user_id=$1', [other.id])).rows[0].n, 0);
-      assert.equal(sent.length, 0);
-      assert.equal((await call(phones + '/' + extra.id, other, 'DELETE')).status, 200);
-      delivery = 'accepted';
-    });
+    await t.test(
+      'saving a listing phone is idempotent without a gateway and preserves the login identity',
+      async () => {
+        const number = '+79990000418';
+        const save = (phone: string) => call(phones, other, 'POST', { phone });
+        delivery = 'unavailable';
+        assert.equal(
+          (await call(phones, undefined, 'POST', { phone: number })).status,
+          401,
+        );
+        assert.equal(
+          (await call(phones, pending, 'POST', { phone: number })).status,
+          403,
+        );
+        assert.equal((await save('invalid')).status, 400);
+        assert.equal((await save('+79990000402')).status, 409);
+        const [first, repeat] = await Promise.all([
+          save('8 (999) 000-04-18'),
+          save(number),
+        ]);
+        assert.equal(first.status, 201);
+        assert.equal(repeat.status, 201);
+        const saved = (await first.json()) as Settings;
+        assert.deepEqual(await repeat.json(), saved);
+        const extra = saved.phones[1]!;
+        assert.deepEqual(
+          saved.phones.map(({ phone, primary, verified }) => ({
+            phone,
+            primary,
+            verified,
+          })),
+          [
+            { phone: '+79990000402', primary: true, verified: true },
+            { phone: number, primary: false, verified: false },
+          ],
+        );
+        assert.equal(
+          (
+            await pool.query(
+              'SELECT verified_at FROM seller_contact_phones WHERE id=$1',
+              [extra.id],
+            )
+          ).rows[0].verified_at,
+          null,
+        );
+        assert.equal(
+          (await pool.query('SELECT phone FROM users WHERE id=$1', [other.id]))
+            .rows[0].phone,
+          '+79990000402',
+        );
+        assert.equal(
+          (
+            await pool.query(
+              'SELECT count(*)::int AS n FROM seller_contact_phone_challenges WHERE user_id=$1',
+              [other.id],
+            )
+          ).rows[0].n,
+          0,
+        );
+        assert.equal(sent.length, 0);
+        assert.equal(
+          (await call(phones + '/' + extra.id, other, 'DELETE')).status,
+          200,
+        );
+        delivery = 'accepted';
+      },
+    );
     assert.equal(
       (
         await pool.query(
@@ -283,7 +325,17 @@ test('seller contact channels preserve login identity, ownership and private/pub
     });
     assert.equal(listing.status, 201);
     const listingId = ((await listing.json()) as { id: string }).id;
-    assert.equal((await call('/listings/' + listingId + '/contact-settings', user, 'PUT', { phoneIds: [] })).status, 200);
+    assert.equal(
+      (
+        await call(
+          '/listings/' + listingId + '/contact-settings',
+          user,
+          'PUT',
+          { phoneIds: [] },
+        )
+      ).status,
+      200,
+    );
     await pool.query("UPDATE listings SET status='moderation' WHERE id=$1", [
       listingId,
     ]);

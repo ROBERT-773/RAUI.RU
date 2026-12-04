@@ -31,31 +31,60 @@ vi.mock('next/link', () => ({
     children,
     href,
     ...attributes
-  }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => <a href={href} {...attributes}>{children}</a>,
+  }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => (
+    <a href={href} {...attributes}>
+      {children}
+    </a>
+  ),
 }));
 test('a new agent sees their card and daily work without opening contact settings', async () => {
   const requested: string[] = [];
   stubFetch('fetch', async (url) => {
     requested.push(url);
-    return { ok: true, json: async () => url.endsWith('/auth/me')
-      ? { id: 'agent', public_id: '42', role: 'agent', display_name: 'Алексей', email_verified_at: 'now' }
-      : url.endsWith('/professional-profile') ? { profile: null } : { items: [], cursor: null } };
+    return {
+      ok: true,
+      json: async () =>
+        url.endsWith('/auth/me')
+          ? {
+              id: 'agent',
+              public_id: '42',
+              role: 'agent',
+              display_name: 'Алексей',
+              email_verified_at: 'now',
+            }
+          : url.endsWith('/professional-profile')
+            ? { profile: null }
+            : { items: [], cursor: null },
+    };
   });
   render(<Account />);
-  const card = within(await screen.findByRole('region', { name: 'Моя карточка' }));
-  expect(await card.findByRole('link', { name: 'Добавить фото' })).toHaveProperty('hash', '#agent-photo');
+  const card = within(
+    await screen.findByRole('region', { name: 'Моя карточка' }),
+  );
+  expect(
+    await card.findByRole('link', { name: 'Добавить фото' }),
+  ).toHaveProperty('hash', '#agent-photo');
   expect(
     screen.getByRole('heading', { name: 'Кабинет риелтора', level: 1 }),
   ).toBeTruthy();
-  expect(screen.getByRole('link', { name: 'Перейти к объектам' })).toHaveProperty(
-    'pathname',
-    '/account/listings',
-  );
+  expect(
+    screen.getByRole('link', { name: 'Перейти к объектам' }),
+  ).toHaveProperty('pathname', '/account/listings');
   expect(screen.queryByText('С чего начать в кабинете')).toBeNull();
-  expect(screen.queryByText('Мой код для приглашения в организацию')).toBeNull();
-  expect(requested.some(url => /organizations|collections\/favorite|feeds\/links/.test(url))).toBe(false);
-  const help = screen.getByRole('button', { name: 'Подсказка: Профиль и контакты' });
-  fireEvent.pointerEnter(help.parentElement!.parentElement!, { pointerType: 'mouse' });
+  expect(
+    screen.queryByText('Мой код для приглашения в организацию'),
+  ).toBeNull();
+  expect(
+    requested.some((url) =>
+      /organizations|collections\/favorite|feeds\/links/.test(url),
+    ),
+  ).toBe(false);
+  const help = screen.getByRole('button', {
+    name: 'Подсказка: Профиль и контакты',
+  });
+  fireEvent.pointerEnter(help.parentElement!.parentElement!, {
+    pointerType: 'mouse',
+  });
   expect((await screen.findByRole('tooltip')).textContent).toMatch(/телефон/i);
   fireEvent.keyDown(help, { key: 'Escape' });
   expect(screen.queryByRole('tooltip')).toBeNull();
@@ -184,7 +213,9 @@ test('opens the profile directly for contact settings and allows returning to th
     await screen.findByRole('button', { name: 'Обновить профиль' }),
   ).toBeTruthy();
   expect(
-    within(screen.getByRole('navigation', { name: 'Разделы кабинета партнёра' }))
+    within(
+      screen.getByRole('navigation', { name: 'Разделы кабинета партнёра' }),
+    )
       .getByRole('link', { name: 'Главная' })
       .getAttribute('href'),
   ).toBe('/account');
@@ -1020,13 +1051,19 @@ test.each([
 
     expect(await screen.findByRole('heading', { name: heading })).toBeTruthy();
     if (role === 'agency') {
-      expect(screen.getByRole('link', { name: 'Мои объявления' }).getAttribute('href')).toBe('/account/listings');
+      expect(
+        screen
+          .getByRole('link', { name: 'Мои объявления' })
+          .getAttribute('href'),
+      ).toBe('/account/listings');
       expect(screen.getByRole('region', { name: 'Агентства' })).toBeTruthy();
     } else {
       expect(
         screen.getByRole('link', { name: 'Моя карточка' }).getAttribute('href'),
       ).toBe('/account?section=card');
-      expect(await screen.findByRole('region', { name: 'Моя карточка' })).toBeTruthy();
+      expect(
+        await screen.findByRole('region', { name: 'Моя карточка' }),
+      ).toBeTruthy();
       expect(screen.queryByRole('region', { name: 'Агентства' })).toBeNull();
     }
     expect(
@@ -1050,38 +1087,53 @@ test('secondary agent destinations are discoverable without rendering profession
   const nav = await screen.findByRole('navigation', {
     name: 'Разделы кабинета партнёра',
   });
-  expect(screen.getByRole('heading', { level: 1, name: 'Кабинет риелтора' })).toBeTruthy();
-  expect(within(nav).getByRole('link', { name: 'Мои объявления' }).getAttribute('href')).toBe('/account/listings');
-  expect(within(nav).getByRole('link', { name: 'Мои клиенты' }).getAttribute('href')).toBe('/account?section=clients');
   expect(
-    within(nav).getByRole('link', { name: 'XML-выгрузки' }).getAttribute('href'),
+    screen.getByRole('heading', { level: 1, name: 'Кабинет риелтора' }),
+  ).toBeTruthy();
+  expect(
+    within(nav)
+      .getByRole('link', { name: 'Мои объявления' })
+      .getAttribute('href'),
+  ).toBe('/account/listings');
+  expect(
+    within(nav).getByRole('link', { name: 'Мои клиенты' }).getAttribute('href'),
+  ).toBe('/account?section=clients');
+  expect(
+    within(nav)
+      .getByRole('link', { name: 'XML-выгрузки' })
+      .getAttribute('href'),
   ).toBe('/account?section=feeds');
   expect(
-    within(nav).getByRole('link', { name: 'Мои организации' }).getAttribute('href'),
+    within(nav)
+      .getByRole('link', { name: 'Мои организации' })
+      .getAttribute('href'),
   ).toBe('/account?section=organizations');
   expect(screen.queryByText('Публичный профиль агента')).toBeNull();
 });
 
 test('the agent client section shows the listing and opens its existing conversation', async () => {
   const thread = '10000000-0000-4000-8000-000000000001';
-  stubFetch('fetch', async url => ({
+  stubFetch('fetch', async (url) => ({
     ok: true,
     json: async () => {
-      if (url.endsWith('/auth/me')) return { id: 'agent', role: 'agent', display_name: 'Риелтор' };
+      if (url.endsWith('/auth/me'))
+        return { id: 'agent', role: 'agent', display_name: 'Риелтор' };
       if (url.endsWith('/account/clients/work'))
         return {
-          items: [{
-            id: 'enquiry',
-            profile_id: 'buyer',
-            display_name: 'Клиент',
-            version: 1,
-            status: 'new',
-            listing_id: 'listing',
-            listing_title: 'Тестовая квартира',
-            address: null,
-            deal_type: 'sale',
-            thread_id: thread,
-          }],
+          items: [
+            {
+              id: 'enquiry',
+              profile_id: 'buyer',
+              display_name: 'Клиент',
+              version: 1,
+              status: 'new',
+              listing_id: 'listing',
+              listing_title: 'Тестовая квартира',
+              address: null,
+              deal_type: 'sale',
+              thread_id: thread,
+            },
+          ],
           cursor: null,
         };
       return { items: [], cursor: null };
@@ -1089,8 +1141,16 @@ test('the agent client section shows the listing and opens its existing conversa
   }));
   render(<Account agentSection="clients" />);
   expect(await screen.findByText('Тестовая квартира')).toBeTruthy();
-  expect(screen.getByRole('link', { name: 'Открыть переписку' }).getAttribute('href')).toBe('/account?tab=messages&thread=' + thread);
-  expect(screen.getByRole('link', { name: 'Мои клиенты' }).getAttribute('aria-current')).toBe('page');
+  expect(
+    screen
+      .getByRole('link', { name: 'Открыть переписку' })
+      .getAttribute('href'),
+  ).toBe('/account?tab=messages&thread=' + thread);
+  expect(
+    screen
+      .getByRole('link', { name: 'Мои клиенты' })
+      .getAttribute('aria-current'),
+  ).toBe('page');
 });
 
 test('an agent sees organization membership separately and keeps edits in their own card while opening field groups', async () => {
@@ -1423,7 +1483,9 @@ test.each(['agency', 'developer'])(
         },
       };
     });
-    render(<Account deskPage={role === 'agency' ? 'company' : 'organizations'} />);
+    render(
+      <Account deskPage={role === 'agency' ? 'company' : 'organizations'} />,
+    );
     fireEvent.click(await screen.findByText('XML-выгрузки организации'));
     expect(
       await screen.findByRole('textbox', { name: 'Домклик' }),
@@ -1614,7 +1676,9 @@ for (const state of ['pending', 'rejected']) {
     if (state === 'pending') {
       expect(listingLinks.length).toBeGreaterThan(0);
       expect(
-        listingLinks.every((link) => link.getAttribute('href') === '/account/listings'),
+        listingLinks.every(
+          (link) => link.getAttribute('href') === '/account/listings',
+        ),
       ).toBe(true);
       const clients = screen.getByRole('link', { name: 'Мои клиенты' });
       expect(clients.getAttribute('aria-disabled')).toBe('true');
@@ -1623,7 +1687,9 @@ for (const state of ['pending', 'rejected']) {
       expect(listingLinks).toHaveLength(0);
       expect(screen.queryByRole('link', { name: 'Мои клиенты' })).toBeNull();
     }
-    expect(screen.queryByRole('link', { name: 'Разместить объявление' })).toBeNull();
+    expect(
+      screen.queryByRole('link', { name: 'Разместить объявление' }),
+    ).toBeNull();
     expect(requests.some((url) => url.includes('/account/'))).toBe(false);
     expect(requests.some((url) => url.endsWith('/listings/summary'))).toBe(
       state === 'pending',
@@ -1721,10 +1787,13 @@ test.each([
       ),
     ).toBeTruthy();
     const nav = screen.getByRole('navigation', {
-      name: roleCode === 'owner' ? 'Разделы аккаунта' : 'Разделы кабинета партнёра',
+      name:
+        roleCode === 'owner' ? 'Разделы аккаунта' : 'Разделы кабинета партнёра',
     });
     expect(within(nav).getByRole('link', { name: 'Главная' })).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'Разместить объявление' })).toBeNull();
+    expect(
+      screen.queryByRole('link', { name: 'Разместить объявление' }),
+    ).toBeNull();
   },
 );
 
@@ -1733,23 +1802,39 @@ test('notification preference shows the pending choice and rolls back a failed w
   let finishPatch: (() => void) | undefined;
   const writes: unknown[] = [];
   stubFetch('fetch', async (url, init) => {
-    if (url.endsWith('/auth/me')) return { ok: true, json: async () => ({ id: 'buyer', role: 'buyer', display_name: 'Покупатель' }) };
+    if (url.endsWith('/auth/me'))
+      return {
+        ok: true,
+        json: async () => ({
+          id: 'buyer',
+          role: 'buyer',
+          display_name: 'Покупатель',
+        }),
+      };
     if (url.endsWith('/preferences')) {
       if (init?.method === 'PATCH') {
         writes.push(JSON.parse(String(init.body)));
         if (writes.length === 1) {
-          await new Promise<void>((resolve) => { finishPatch = resolve; });
+          await new Promise<void>((resolve) => {
+            finishPatch = resolve;
+          });
           throw new TypeError('Failed to fetch');
         }
         prefs.in_app = false;
       }
       return { ok: true, json: async () => prefs };
     }
-    return { ok: true, json: async () => url.endsWith('/organizations') ? [] : { items: [], cursor: null } };
+    return {
+      ok: true,
+      json: async () =>
+        url.endsWith('/organizations') ? [] : { items: [], cursor: null },
+    };
   });
   render(<Account initialTab="notifications" />);
   await screen.findByText('Новых уведомлений нет.');
-  const box = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Получать уведомления в аккаунте' });
+  const box = screen.getByRole<HTMLInputElement>('checkbox', {
+    name: 'Получать уведомления в аккаунте',
+  });
   expect(box.checked).toBe(true);
   fireEvent.click(box);
   expect(box.checked).toBe(false);
@@ -1759,7 +1844,9 @@ test('notification preference shows the pending choice and rolls back a failed w
   expect(screen.getByText('Сохраняем настройку…')).toBeTruthy();
   await waitFor(() => expect(finishPatch).toBeTypeOf('function'));
   await act(async () => finishPatch!());
-  expect((await screen.findByRole('alert')).textContent).toContain('Не удалось сохранить настройку');
+  expect((await screen.findByRole('alert')).textContent).toContain(
+    'Не удалось сохранить настройку',
+  );
   expect(box.checked).toBe(true);
   expect(box.getAttribute('aria-disabled')).toBeNull();
   fireEvent.click(box);

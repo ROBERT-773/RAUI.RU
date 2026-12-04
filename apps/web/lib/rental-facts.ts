@@ -6,7 +6,9 @@ export function supportsGuestTerms(category?: string) {
 }
 
 export function rentalFacts(
-  terms: PublicRentalTerms | Record<string, unknown>, deal?: string, category?: string,
+  terms: PublicRentalTerms | Record<string, unknown>,
+  deal?: string,
+  category?: string,
 ) {
   if (deal === 'sale') return [];
   const {
@@ -29,13 +31,15 @@ export function rentalFacts(
   return [
     [
       'Можно с детьми',
-      supportsGuestTerms(category) && (terms.childrenPolicy === 'Да' || terms.childrenPolicy === 'Нет')
+      supportsGuestTerms(category) &&
+      (terms.childrenPolicy === 'Да' || terms.childrenPolicy === 'Нет')
         ? terms.childrenPolicy
         : undefined,
     ],
     [
       'Можно с животными',
-      supportsGuestTerms(category) && (terms.petsPolicy === 'Да' || terms.petsPolicy === 'Нет')
+      supportsGuestTerms(category) &&
+      (terms.petsPolicy === 'Да' || terms.petsPolicy === 'Нет')
         ? terms.petsPolicy
         : undefined,
     ],
@@ -48,15 +52,22 @@ export function rentalFacts(
     ],
     [
       'Предоплата',
-      deal !== 'short_rent' && typeof terms.prepayment === 'string' ? terms.prepayment : undefined,
+      deal !== 'short_rent' && typeof terms.prepayment === 'string'
+        ? terms.prepayment
+        : undefined,
     ],
     [
       'Коммунальные платежи',
-      deal !== 'short_rent' && terms.utilitiesByMeter === true ? 'Отдельно по счётчикам' : undefined,
+      deal !== 'short_rent' && terms.utilitiesByMeter === true
+        ? 'Отдельно по счётчикам'
+        : undefined,
     ],
     [
-      supportsGuestTerms(category) ? 'Даты заезда и выезда' : 'Период доступности',
-      deal !== 'long_rent' && from &&
+      supportsGuestTerms(category)
+        ? 'Даты заезда и выезда'
+        : 'Период доступности',
+      deal !== 'long_rent' &&
+      from &&
       until &&
       Number.isFinite(from.getTime()) &&
       Number.isFinite(until.getTime()) &&
@@ -89,11 +100,19 @@ export function rentalFacts(
     ],
     [
       'Максимум гостей',
-      supportsGuestTerms(category) && deal !== 'long_rent' && typeof guestCapacity === 'number' ? guestCapacity : undefined,
+      supportsGuestTerms(category) &&
+      deal !== 'long_rent' &&
+      typeof guestCapacity === 'number'
+        ? guestCapacity
+        : undefined,
     ],
     [
       'Минимум ночей',
-      supportsGuestTerms(category) && deal !== 'long_rent' && typeof minimumNights === 'number' ? minimumNights : undefined,
+      supportsGuestTerms(category) &&
+      deal !== 'long_rent' &&
+      typeof minimumNights === 'number'
+        ? minimumNights
+        : undefined,
     ],
   ].flatMap(([label, value]) =>
     typeof label === 'string' && value !== undefined ? [{ label, value }] : [],

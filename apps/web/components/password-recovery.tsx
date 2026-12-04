@@ -77,8 +77,13 @@ function RecoveryForm({ confirm = false }: { confirm?: boolean }) {
               setError('Пароли не совпадают.');
               return;
             }
-            if (confirm && (password.length < minimum || password.length > 128)) {
-              setError(`Пароль должен содержать от ${minimum} до 128 символов.`);
+            if (
+              confirm &&
+              (password.length < minimum || password.length > 128)
+            ) {
+              setError(
+                `Пароль должен содержать от ${minimum} до 128 символов.`,
+              );
               return;
             }
             submitting.current = true;
@@ -128,7 +133,9 @@ function RecoveryForm({ confirm = false }: { confirm?: boolean }) {
         >
           {confirm ? (
             <NewPasswordFields busy={busy} minimum={minimum}>
-              <p>После смены пароля потребуется войти снова на всех устройствах.</p>
+              <p>
+                После смены пароля потребуется войти снова на всех устройствах.
+              </p>
               {error && <p role="alert">{error}</p>}
             </NewPasswordFields>
           ) : (
@@ -144,12 +151,14 @@ function RecoveryForm({ confirm = false }: { confirm?: boolean }) {
               />
             </label>
           )}
-          {!confirm && <>
-            <Button className="primary" type="submit" disabled={busy}>
-              {busy ? 'Отправляем…' : 'Отправить ссылку'}
-            </Button>
-            {error && <p role="alert">{error}</p>}
-          </>}
+          {!confirm && (
+            <>
+              <Button className="primary" type="submit" disabled={busy}>
+                {busy ? 'Отправляем…' : 'Отправить ссылку'}
+              </Button>
+              {error && <p role="alert">{error}</p>}
+            </>
+          )}
         </form>
       )}
       {confirm && !complete && (

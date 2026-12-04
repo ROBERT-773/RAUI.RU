@@ -59,7 +59,7 @@ export default function ModerationWorkbench() {
   const [cursors, setCursors] = useState<string[]>(['']);
   const [materials, setMaterials] = useState<Materials>();
   const [reason, setReason] = useState('');
-  const [section,setSection] = useState('');
+  const [section, setSection] = useState('');
   const [action, setAction] = useState<Action>();
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -165,7 +165,7 @@ export default function ModerationWorkbench() {
       caseId: materials.caseId,
       decision,
       reason: reason.trim(),
-      ...(decision==='reject' && section && {section}),
+      ...(decision === 'reject' && section && { section }),
       key: crypto.randomUUID(),
     });
   }
@@ -178,7 +178,11 @@ export default function ModerationWorkbench() {
       await api(
         `v1/admin/moderation/${action.caseId}/decision`,
         'POST',
-        { decision: action.decision, reason: action.reason, ...(action.section && {section:action.section}) },
+        {
+          decision: action.decision,
+          reason: action.reason,
+          ...(action.section && { section: action.section }),
+        },
         { idempotencyKey: action.key },
       );
       if (current !== generation.current) return;
@@ -358,7 +362,16 @@ export default function ModerationWorkbench() {
       )}
       {materials && (
         <article>
-          {materials.complaints?.length ? <section><h3>Жалобы на объявление</h3><ul>{materials.complaints.map((message, index) => <li key={index}>{message}</li>)}</ul></section> : null}
+          {materials.complaints?.length ? (
+            <section>
+              <h3>Жалобы на объявление</h3>
+              <ul>
+                {materials.complaints.map((message, index) => (
+                  <li key={index}>{message}</li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
           <h2>{materials.listing.title || 'Без названия'}</h2>
           <p>Версия {materials.listingVersion}</p>
           <p>{materials.property.address}</p>
@@ -441,11 +454,19 @@ export default function ModerationWorkbench() {
               onChange={(event) => setReason(event.target.value)}
             />
           </label>
-          <label>Где автору исправить замечание
-            <select value={section} disabled={busy || !!action} onChange={event=>setSection(event.target.value)}>
-              <option value="">Всё объявление</option><option value="property">Характеристики</option>
-              <option value="description">Заголовок и описание</option><option value="price">Цена и условия</option>
-              <option value="contacts">Контакты</option><option value="photos">Фотографии и планировка</option>
+          <label>
+            Где автору исправить замечание
+            <select
+              value={section}
+              disabled={busy || !!action}
+              onChange={(event) => setSection(event.target.value)}
+            >
+              <option value="">Всё объявление</option>
+              <option value="property">Характеристики</option>
+              <option value="description">Заголовок и описание</option>
+              <option value="price">Цена и условия</option>
+              <option value="contacts">Контакты</option>
+              <option value="photos">Фотографии и планировка</option>
             </select>
           </label>
           <button

@@ -35,7 +35,12 @@ type FeedPublication = {
   mediaChanged?: boolean;
 };
 type PublicationOrigin =
-  | { kind: 'moderation'; actorId: string | null; caseId: string; reason: string }
+  | {
+      kind: 'moderation';
+      actorId: string | null;
+      caseId: string;
+      reason: string;
+    }
   | { kind: 'feed'; actorId: string; feedId: string; runId: string };
 
 @Injectable()
@@ -234,7 +239,11 @@ export class ListingPublications {
       {
         status: 'published',
         ...(origin.kind === 'moderation'
-          ? { caseId: origin.caseId, reason: origin.reason, ...(origin.actorId === null && { automatic: true }) }
+          ? {
+              caseId: origin.caseId,
+              reason: origin.reason,
+              ...(origin.actorId === null && { automatic: true }),
+            }
           : { feedId: origin.feedId, runId: origin.runId }),
         ...(snapshot ? { publicPriceSnapshot: snapshot } : {}),
       },

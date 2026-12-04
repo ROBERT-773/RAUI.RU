@@ -28,12 +28,23 @@ export function searchHeading(definition: SearchDefinition): string {
     : Object.hasOwn(regionNames, region)
       ? regionNames[region as keyof typeof regionNames].location
       : '';
-  const selected = [...new Set([clean(definition.district),...(definition.districts ?? []).map(clean)].filter(Boolean))];
+  const selected = [
+    ...new Set(
+      [
+        clean(definition.district),
+        ...(definition.districts ?? []).map(clean),
+      ].filter(Boolean),
+    ),
+  ];
   const metro = clean(definition.attributes?.metro);
   const query = clean(definition.q);
   const geography = [
     location,
-    selected.length === 1 ? 'в районе ' + selected[0] : selected.length>1 ? 'в выбранных районах ('+selected.length+')' : '',
+    selected.length === 1
+      ? 'в районе ' + selected[0]
+      : selected.length > 1
+        ? 'в выбранных районах (' + selected.length + ')'
+        : '',
     metro && 'рядом с метро «' + metro + '»',
   ]
     .filter(Boolean)

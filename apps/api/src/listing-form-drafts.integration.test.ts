@@ -73,73 +73,113 @@ test('seller can search and page private draft summaries, resume and remove an u
       price: '12000000',
       title: 'Светлая квартира',
       terms: { details: 'private' },
-      externalMedia: { videoUrl: 'https://', virtualTourUrl: 'https://tour.example.com/draft' },
+      externalMedia: {
+        videoUrl: 'https://',
+        virtualTourUrl: 'https://tour.example.com/draft',
+      },
     };
     const limitError = { code: 'LISTING_DRAFT_LIMIT_EXCEEDED', limit: 10 };
-    await context.test('ten drafts share one limit across routes and existing drafts remain editable', async () => {
-      const owner = await account('+79999061103');
-      const listing = {
-        accountUserId: owner.id,
-        property: {
-          category: 'apartment',
-          address: {
-            formatted: 'Москва Тверская 17',
-            locality: 'Москва',
-            longitude: 37.6,
-            latitude: 55.7,
+    await context.test(
+      'ten drafts share one limit across routes and existing drafts remain editable',
+      async () => {
+        const owner = await account('+79999061103');
+        const listing = {
+          accountUserId: owner.id,
+          property: {
+            category: 'apartment',
+            address: {
+              formatted: 'Москва Тверская 17',
+              locality: 'Москва',
+              longitude: 37.6,
+              latitude: 55.7,
+            },
+            attributes: { area: 55, kitchen_area: 10 },
           },
-          attributes: { area: 55, kitchen_area: 10 },
-        },
-        dealType: 'sale',
-        title: 'Квартира на Тверской',
-        price: 1000000,
-      };
-      const direct = await request('/v1/listings', owner, 'POST', listing);
-      assert.equal(direct.status, 201, await direct.clone().text());
-      const listingDraft = (await direct.json()) as { id: string; version: number };
-      const savedForm = { accountUserId: owner.id, version: 0, form };
-      for (let i = 0; i < 8; i++) {
-        const saved = await request(route + '/' + randomUUID(), owner, 'PUT', savedForm);
-        assert.equal(saved.status, 200, await saved.clone().text());
-      }
+          dealType: 'sale',
+          title: 'Квартира на Тверской',
+          price: 1000000,
+        };
+        const direct = await request('/v1/listings', owner, 'POST', listing);
+        assert.equal(direct.status, 201, await direct.clone().text());
+        const listingDraft = (await direct.json()) as {
+          id: string;
+          version: number;
+        };
+        const savedForm = { accountUserId: owner.id, version: 0, form };
+        for (let i = 0; i < 8; i++) {
+          const saved = await request(
+            route + '/' + randomUUID(),
+            owner,
+            'PUT',
+            savedForm,
+          );
+          assert.equal(saved.status, 200, await saved.clone().text());
+        }
 
-      const attempts = await Promise.all(
-        [randomUUID(), randomUUID()].map(async (id) => ({
-          id,
-          response: await request(route + '/' + id, owner, 'PUT', savedForm),
-        })),
-      );
-      assert.deepEqual(attempts.map(({ response }) => response.status).sort(), [200, 409]);
-      const accepted = attempts.find(({ response }) => response.ok)!;
-      const rejected = attempts.find(({ response }) => !response.ok)!;
-      assert.deepEqual(await rejected.response.json(), limitError);
-      const extraListing = await request('/v1/listings', owner, 'POST', listing);
-      assert.equal(extraListing.status, 409, await extraListing.clone().text());
-      assert.deepEqual(await extraListing.json(), limitError);
+        const attempts = await Promise.all(
+          [randomUUID(), randomUUID()].map(async (id) => ({
+            id,
+            response: await request(route + '/' + id, owner, 'PUT', savedForm),
+          })),
+        );
+        assert.deepEqual(
+          attempts.map(({ response }) => response.status).sort(),
+          [200, 409],
+        );
+        const accepted = attempts.find(({ response }) => response.ok)!;
+        const rejected = attempts.find(({ response }) => !response.ok)!;
+        assert.deepEqual(await rejected.response.json(), limitError);
+        const extraListing = await request(
+          '/v1/listings',
+          owner,
+          'POST',
+          listing,
+        );
+        assert.equal(
+          extraListing.status,
+          409,
+          await extraListing.clone().text(),
+        );
+        assert.deepEqual(await extraListing.json(), limitError);
 
-      const acceptedDraft = await accepted.response.json() as { version: number };
-      const acceptedPath = route + '/' + accepted.id;
-      const replay = await request(acceptedPath, owner, 'PUT', savedForm);
-      assert.equal(replay.status, 200, await replay.clone().text());
-      assert.deepEqual(await replay.json(), acceptedDraft);
-      const edit = await request(acceptedPath, owner, 'PUT', {
-        ...savedForm,
-        version: acceptedDraft.version,
-        form: { ...form, title: 'Обновлённый черновик' },
-      });
-      assert.equal(edit.status, 200, await edit.clone().text());
-      const edited = (await edit.json()) as { version: number };
-      const listingEdit = await request('/v1/listings/' + listingDraft.id, owner, 'PATCH', {
-        version: listingDraft.version,
-        title: 'Обновлённая квартира',
-      });
-      assert.equal(listingEdit.status, 200, await listingEdit.clone().text());
+        const acceptedDraft = (await accepted.response.json()) as {
+          version: number;
+        };
+        const acceptedPath = route + '/' + accepted.id;
+        const replay = await request(acceptedPath, owner, 'PUT', savedForm);
+        assert.equal(replay.status, 200, await replay.clone().text());
+        assert.deepEqual(await replay.json(), acceptedDraft);
+        const edit = await request(acceptedPath, owner, 'PUT', {
+          ...savedForm,
+          version: acceptedDraft.version,
+          form: { ...form, title: 'Обновлённый черновик' },
+        });
+        assert.equal(edit.status, 200, await edit.clone().text());
+        const edited = (await edit.json()) as { version: number };
+        const listingEdit = await request(
+          '/v1/listings/' + listingDraft.id,
+          owner,
+          'PATCH',
+          {
+            version: listingDraft.version,
+            title: 'Обновлённая квартира',
+          },
+        );
+        assert.equal(listingEdit.status, 200, await listingEdit.clone().text());
 
-      const remove = await request(acceptedPath, owner, 'DELETE', { version: edited.version });
-      assert.equal(remove.status, 204, await remove.clone().text());
-      const retry = await request(route + '/' + rejected.id, owner, 'PUT', savedForm);
-      assert.equal(retry.status, 200, await retry.clone().text());
-    });
+        const remove = await request(acceptedPath, owner, 'DELETE', {
+          version: edited.version,
+        });
+        assert.equal(remove.status, 204, await remove.clone().text());
+        const retry = await request(
+          route + '/' + rejected.id,
+          owner,
+          'PUT',
+          savedForm,
+        );
+        assert.equal(retry.status, 200, await retry.clone().text());
+      },
+    );
     const rows = Array.from({ length: 47 }, (_, i) => ({
       id: randomUUID(),
       owner_id: me.id,
@@ -270,7 +310,11 @@ test('seller can search and page private draft summaries, resume and remove an u
       formDraft: { id: completed, version: 1 },
     });
     assert.equal(linked.status, 201, await linked.clone().text());
-    const publishedDraft = await linked.json() as { id: string; version: number; externalMedia: unknown };
+    const publishedDraft = (await linked.json()) as {
+      id: string;
+      version: number;
+      externalMedia: unknown;
+    };
     assert.deepEqual(publishedDraft.externalMedia, gallery);
     assert.equal(
       (await request(route + '/' + completed, me, 'DELETE', { version: 1 }))
@@ -288,25 +332,62 @@ test('seller can search and page private draft summaries, resume and remove an u
       request(listingPath, me, 'PATCH', { version, ...fields });
     assert.equal((await asPublic()).status, 404);
     assert.equal((await request(listingPath, other)).status, 403);
-    assert.equal((await edit(publishedDraft.version, { externalMedia: { videoUrl: 'http://invalid.test' } })).status, 400);
-    const adjusted = await edit(publishedDraft.version, { terms: { negotiable: false } });
+    assert.equal(
+      (
+        await edit(publishedDraft.version, {
+          externalMedia: { videoUrl: 'http://invalid.test' },
+        })
+      ).status,
+      400,
+    );
+    const adjusted = await edit(publishedDraft.version, {
+      terms: { negotiable: false },
+    });
     assert.equal(adjusted.status, 200);
-    const current = await adjusted.json() as { version: number; externalMedia: unknown; terms: unknown };
+    const current = (await adjusted.json()) as {
+      version: number;
+      externalMedia: unknown;
+      terms: unknown;
+    };
     assert.deepEqual(current.externalMedia, gallery);
     assert.deepEqual(current.terms, { negotiable: false });
-    assert.equal((await edit(publishedDraft.version, { externalMedia: { videoUrl: null } })).status, 409);
+    assert.equal(
+      (
+        await edit(publishedDraft.version, {
+          externalMedia: { videoUrl: null },
+        })
+      ).status,
+      409,
+    );
     // Set up a reviewed public version without manufacturing photos or sending the test listing through a feed.
-    await pool.query("UPDATE listings SET status='published',published_at=now(),version=version+1 WHERE id=$1", [publishedDraft.id]);
+    await pool.query(
+      "UPDATE listings SET status='published',published_at=now(),version=version+1 WHERE id=$1",
+      [publishedDraft.id],
+    );
     const pub = await asPublic();
     assert.equal(pub.status, 200);
-    const detailPublic = await pub.json() as { externalMedia: unknown; media: unknown[] };
+    const detailPublic = (await pub.json()) as {
+      externalMedia: unknown;
+      media: unknown[];
+    };
     assert.deepEqual(detailPublic.externalMedia, gallery);
     assert.equal(detailPublic.media.length, 0);
-    assert.equal((await edit(current.version + 1, { externalMedia: { videoUrl: null } })).status, 409);
-    assert.deepEqual((await (await asPublic()).json() as { externalMedia: unknown }).externalMedia, gallery);
-    const paused = await request(listingPath + '/transitions', me, 'POST', { version: current.version + 1, status: 'paused' });
+    assert.equal(
+      (await edit(current.version + 1, { externalMedia: { videoUrl: null } }))
+        .status,
+      409,
+    );
+    assert.deepEqual(
+      ((await (await asPublic()).json()) as { externalMedia: unknown })
+        .externalMedia,
+      gallery,
+    );
+    const paused = await request(listingPath + '/transitions', me, 'POST', {
+      version: current.version + 1,
+      status: 'paused',
+    });
     assert.equal(paused.status, 201, await paused.clone().text());
-    const { version } = await paused.json() as { version: number };
+    const { version } = (await paused.json()) as { version: number };
     const full = await edit(version, { externalMedia: { videoUrl: null } });
     assert.equal(full.status, 409);
     assert.deepEqual(await full.json(), limitError);
@@ -316,17 +397,29 @@ test('seller can search and page private draft summaries, resume and remove an u
     );
     const changed = await edit(version, { externalMedia: { videoUrl: null } });
     assert.equal(changed.status, 200);
-    const latest = await changed.json() as { version: number; externalMedia: unknown };
-    assert.deepEqual(latest.externalMedia, { virtualTourUrl: gallery.virtualTourUrl });
+    const latest = (await changed.json()) as {
+      version: number;
+      externalMedia: unknown;
+    };
+    assert.deepEqual(latest.externalMedia, {
+      virtualTourUrl: gallery.virtualTourUrl,
+    });
     assert.equal((await asPublic()).status, 404);
     const caseId = randomUUID();
-    await pool.query("UPDATE listings SET status='moderation' WHERE id=$1", [publishedDraft.id]);
-    await pool.query('INSERT INTO moderation_cases(id,listing_id,listing_version) VALUES($1,$2,$3)', [caseId,publishedDraft.id,latest.version]);
+    await pool.query("UPDATE listings SET status='moderation' WHERE id=$1", [
+      publishedDraft.id,
+    ]);
+    await pool.query(
+      'INSERT INTO moderation_cases(id,listing_id,listing_version) VALUES($1,$2,$3)',
+      [caseId, publishedDraft.id, latest.version],
+    );
     const administration = app.get(Administration);
     const materials = await administration.materials(caseId);
     assert.deepEqual(materials.listing.externalMedia, latest.externalMedia);
     assert.equal((await asPublic()).status, 404);
-    await pool.query('UPDATE listings SET version=version+1 WHERE id=$1', [publishedDraft.id]);
+    await pool.query('UPDATE listings SET version=version+1 WHERE id=$1', [
+      publishedDraft.id,
+    ]);
     await assert.rejects(administration.materials(caseId), { status: 404 });
   } finally {
     await app.close();

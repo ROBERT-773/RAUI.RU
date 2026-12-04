@@ -97,8 +97,12 @@ test('favorites and account are separate actions in search', () => {
   captureSearch();
   render(<SearchProduct />);
 
-  expect(screen.getByRole('link', { name: 'Избранное' }).getAttribute('href')).toBe('/account?tab=favorite');
-  expect(screen.getByRole('link', { name: 'Аккаунт' }).getAttribute('href')).toBe('/account');
+  expect(
+    screen.getByRole('link', { name: 'Избранное' }).getAttribute('href'),
+  ).toBe('/account?tab=favorite');
+  expect(
+    screen.getByRole('link', { name: 'Аккаунт' }).getAttribute('href'),
+  ).toBe('/account');
 });
 
 test('submits the text query by relevance and retains explicit date sorting', async () => {
@@ -120,7 +124,15 @@ test('submits the text query by relevance and retains explicit date sorting', as
 
 test('changing order applies to the whole result set and retains the search filters', () => {
   captureSearch();
-  render(<SearchProduct initialDefinition={{ dealType: 'sale', district: 'Хамовники', cursor: 'old-page' }} />);
+  render(
+    <SearchProduct
+      initialDefinition={{
+        dealType: 'sale',
+        district: 'Хамовники',
+        cursor: 'old-page',
+      }}
+    />,
+  );
 
   const sort = screen.getByRole('combobox', { name: 'Сортировка' });
   expect(sort.closest('form')).toBeNull();
@@ -134,26 +146,39 @@ test('changing order applies to the whole result set and retains the search filt
   });
 });
 
-test.each(['list', 'map'] as const)('shows the same quick filters in %s mode', (initialMode) => {
-  captureSearch();
-  render(<SearchProduct initialMode={initialMode} />);
+test.each(['list', 'map'] as const)(
+  'shows the same quick filters in %s mode',
+  (initialMode) => {
+    captureSearch();
+    render(<SearchProduct initialMode={initialMode} />);
 
-  const quick = within(screen.getByRole('group', { name: 'Быстрые фильтры' }));
-  expect(quick.getByText('Сделка', { selector: 'summary' })).toBeTruthy();
-  expect(quick.getByLabelText('Объект')).toBeTruthy();
-  expect(quick.getByText('Комнаты', { selector: 'summary' })).toBeTruthy();
-  expect(quick.getByText('Цена', { selector: 'summary' })).toBeTruthy();
-  expect(quick.getByLabelText('Регион')).toBeTruthy();
-  expect(quick.getByRole('button', { name: 'По метро' })).toBeTruthy();
-  expect(quick.getByRole('button', { name: 'Районы Москвы' })).toBeTruthy();
-});
+    const quick = within(
+      screen.getByRole('group', { name: 'Быстрые фильтры' }),
+    );
+    expect(quick.getByText('Сделка', { selector: 'summary' })).toBeTruthy();
+    expect(quick.getByLabelText('Объект')).toBeTruthy();
+    expect(quick.getByText('Комнаты', { selector: 'summary' })).toBeTruthy();
+    expect(quick.getByText('Цена', { selector: 'summary' })).toBeTruthy();
+    expect(quick.getByLabelText('Регион')).toBeTruthy();
+    expect(quick.getByRole('button', { name: 'По метро' })).toBeTruthy();
+    expect(quick.getByRole('button', { name: 'Районы Москвы' })).toBeTruthy();
+  },
+);
 
 test('shows just the property type on the applied filter while keeping its remove action', () => {
   captureSearch();
-  render(<SearchProduct initialDefinition={{ category: 'apartment', dealType: 'sale' }} />);
+  render(
+    <SearchProduct
+      initialDefinition={{ category: 'apartment', dealType: 'sale' }}
+    />,
+  );
 
-  const filters = within(screen.getByRole('group', { name: 'Применённые фильтры' }));
-  const property = filters.getByRole('button', { name: 'Снять фильтр «Объект: Квартиры»' });
+  const filters = within(
+    screen.getByRole('group', { name: 'Применённые фильтры' }),
+  );
+  const property = filters.getByRole('button', {
+    name: 'Снять фильтр «Объект: Квартиры»',
+  });
   expect(property.textContent).toBe('Квартиры×');
   fireEvent.click(property);
   expect(routedDefinition().definition).toEqual({ dealType: 'sale' });

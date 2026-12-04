@@ -3,8 +3,12 @@ import { useId, useRef, useState, type ReactNode } from 'react';
 import styles from './auth-dialog.module.css';
 
 export default function NewPasswordFields({
-  busy, minimum = 8, confirmationLabel = 'Повторите пароль',
-  allowSave = true, children, secondaryAction,
+  busy,
+  minimum = 8,
+  confirmationLabel = 'Повторите пароль',
+  allowSave = true,
+  children,
+  secondaryAction,
 }: {
   busy: boolean;
   minimum?: number;
@@ -27,32 +31,72 @@ export default function NewPasswordFields({
     setMatch(!repeated ? 'empty' : first === repeated ? 'same' : 'different');
   }
 
-  return <>
-    <label>Новый пароль
-      <input ref={password} type="password" name="password" autoComplete="new-password"
-        minLength={minimum} maxLength={128} required disabled={busy} aria-describedby={ruleId} onChange={check} />
-    </label>
-    <label>{confirmationLabel}
-      <input ref={confirmation} type="password" name="confirmation" autoComplete="new-password"
-        minLength={minimum} maxLength={128} required disabled={busy} aria-describedby={ruleId}
-        onChange={check} />
-    </label>
-    <ul className={styles.passwordRules} id={ruleId} aria-label="Требования к паролю" aria-live="polite">
-      <li data-done={longEnough}>
-        <span aria-hidden="true">{longEnough ? '✓' : '○'}</span>
-        <span>От {minimum} до 128 символов{longEnough && ' — выполнено'}</span>
-      </li>
-      <li data-done={match === 'same'}>
-        <span aria-hidden="true">{match === 'same' ? '✓' : '○'}</span>
-        <span>{match === 'same' ? 'Пароли совпадают' : match === 'different' ? 'Пароли пока не совпадают' : 'Введите пароль повторно'}</span>
-      </li>
-    </ul>
-    {children}
-    <div className="actions">
-      <Button type="submit" className="primary" disabled={busy || !allowSave || !longEnough || match !== 'same'}>
-        {busy ? 'Сохраняем…' : 'Сохранить пароль'}
-      </Button>
-      {secondaryAction}
-    </div>
-  </>;
+  return (
+    <>
+      <label>
+        Новый пароль
+        <input
+          ref={password}
+          type="password"
+          name="password"
+          autoComplete="new-password"
+          minLength={minimum}
+          maxLength={128}
+          required
+          disabled={busy}
+          aria-describedby={ruleId}
+          onChange={check}
+        />
+      </label>
+      <label>
+        {confirmationLabel}
+        <input
+          ref={confirmation}
+          type="password"
+          name="confirmation"
+          autoComplete="new-password"
+          minLength={minimum}
+          maxLength={128}
+          required
+          disabled={busy}
+          aria-describedby={ruleId}
+          onChange={check}
+        />
+      </label>
+      <ul
+        className={styles.passwordRules}
+        id={ruleId}
+        aria-label="Требования к паролю"
+        aria-live="polite"
+      >
+        <li data-done={longEnough}>
+          <span aria-hidden="true">{longEnough ? '✓' : '○'}</span>
+          <span>
+            От {minimum} до 128 символов{longEnough && ' — выполнено'}
+          </span>
+        </li>
+        <li data-done={match === 'same'}>
+          <span aria-hidden="true">{match === 'same' ? '✓' : '○'}</span>
+          <span>
+            {match === 'same'
+              ? 'Пароли совпадают'
+              : match === 'different'
+                ? 'Пароли пока не совпадают'
+                : 'Введите пароль повторно'}
+          </span>
+        </li>
+      </ul>
+      {children}
+      <div className="actions">
+        <Button
+          type="submit"
+          className="primary"
+          disabled={busy || !allowSave || !longEnough || match !== 'same'}
+        >
+          {busy ? 'Сохраняем…' : 'Сохранить пароль'}
+        </Button>
+        {secondaryAction}
+      </div>
+    </>
+  );
 }

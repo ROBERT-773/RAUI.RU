@@ -50,10 +50,11 @@ function buttonsFor(
     const key =
       field === 'metroStations'
         ? 'metro:' + part.value
-        : field === 'districts' ? 'district:' + part.value
-        : attributes
-          ? 'attribute:' + attributes[0]
-          : field;
+        : field === 'districts'
+          ? 'district:' + part.value
+          : attributes
+            ? 'attribute:' + attributes[0]
+            : field;
     const value =
       field === 'regionCode' ? regionName || part.value : part.value;
     buttons.set(key, { key, label: part.label + ': ' + value, part });
@@ -67,8 +68,9 @@ function removeFilter(definition: SearchDefinition, part: SearchFilterPart) {
     delete next.bounds;
     delete next.polygon;
   } else if (part.field === 'districts') {
-    const rest=next.districts?.filter(name=>name!==part.value);
-    if(rest?.length) next.districts=rest; else delete next.districts;
+    const rest = next.districts?.filter((name) => name !== part.value);
+    if (rest?.length) next.districts = rest;
+    else delete next.districts;
   } else if (part.field === 'metroStations') {
     const remaining = next.metroStations?.filter((name) => name !== part.value);
     if (remaining?.length) next.metroStations = remaining;
@@ -138,7 +140,11 @@ export default function AppliedSearchFilters({
           <span aria-hidden="true">×</span>
         </button>
       ))}
-      {!catalogue && <button type="button" onClick={() => onChange({})}>Очистить</button>}
+      {!catalogue && (
+        <button type="button" onClick={() => onChange({})}>
+          Очистить
+        </button>
+      )}
     </div>
   );
 }

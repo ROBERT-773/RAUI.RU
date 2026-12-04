@@ -27,7 +27,15 @@ export default async function Page({
   )
     redirect('/account/forgot-password');
   const initialTab = parseAccountTab(tab);
-  const agentSection = section === 'work' || section === 'card' || section === 'clients' || section === 'organizations' || section === 'feeds' || section === 'wallet' ? section : undefined;
+  const agentSection =
+    section === 'work' ||
+    section === 'card' ||
+    section === 'clients' ||
+    section === 'organizations' ||
+    section === 'feeds' ||
+    section === 'wallet'
+      ? section
+      : undefined;
   const deskPage =
     section === 'company' ||
     section === 'team' ||

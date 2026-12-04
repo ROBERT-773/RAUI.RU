@@ -11,5 +11,8 @@ export function hasListingContacts(profile: {
   phone_verified_at?: string | null;
   listing_contact_ready?: boolean;
 }) {
-  return Boolean(profile.email_verified_at && (profile.listing_contact_ready ?? profile.phone_verified_at));
+  return Boolean(
+    profile.email_verified_at &&
+    (profile.listing_contact_ready ?? profile.phone_verified_at),
+  );
 }

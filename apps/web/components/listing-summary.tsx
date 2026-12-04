@@ -51,7 +51,9 @@ export default function ListingSummary({
           (key) => Number.isSafeInteger(result?.[key]) && result[key] >= 0,
         );
         const hasGroups = groups.every(
-          ({ key }) => (key === 'needsAction' && result?.[key] == null) || (Number.isSafeInteger(result?.[key]) && result[key] >= 0),
+          ({ key }) =>
+            (key === 'needsAction' && result?.[key] == null) ||
+            (Number.isSafeInteger(result?.[key]) && result[key] >= 0),
         );
         setCounts(valid && (!inList || hasGroups) ? result : 'error');
       })

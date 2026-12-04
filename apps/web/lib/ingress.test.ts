@@ -873,7 +873,9 @@ test('seller contact proxy forwards precisely the supported routes and keeps CSR
     if (expected === 200)
       expect(response.headers.get('cache-control')).toContain('no-store');
   }
-  expect(fetcher).toHaveBeenCalledTimes(cases.filter(([, , status]) => status === 200).length);
+  expect(fetcher).toHaveBeenCalledTimes(
+    cases.filter(([, , status]) => status === 200).length,
+  );
 });
 
 test('profile pictures are written through the owner routes and read without caching at their versioned URLs', async () => {

@@ -34,7 +34,8 @@ export function NewSupportTicket({
   const [sessionActive, setSessionActive] = useState(signedIn);
   const [loginOpen, setLoginOpen] = useState(false);
   const requiresLogin = topic === 'complaint' && !sessionActive;
-  const complaintListing = topic === 'complaint' && sessionActive ? listingId : undefined;
+  const complaintListing =
+    topic === 'complaint' && sessionActive ? listingId : undefined;
   const { ownerStatus, retry } = useListingMark(complaintListing);
   const checkingOwner = Boolean(complaintListing) && ownerStatus !== 'other';
   const [message, setMessage] = useState('');
@@ -143,22 +144,24 @@ export function NewSupportTicket({
           }
         }}
       >
-        {!listingComplaint && <label>
-          Тема обращения
-          <select
-            value={topic}
-            disabled={busy}
-            onChange={(e) => {
-              if (isSupportTopic(e.target.value)) setTopic(e.target.value);
-            }}
-          >
-            {Object.entries(supportTopics).map(([key, name]) => (
-              <option value={key} key={key}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </label>}
+        {!listingComplaint && (
+          <label>
+            Тема обращения
+            <select
+              value={topic}
+              disabled={busy}
+              onChange={(e) => {
+                if (isSupportTopic(e.target.value)) setTopic(e.target.value);
+              }}
+            >
+              {Object.entries(supportTopics).map(([key, name]) => (
+                <option value={key} key={key}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {requiresLogin ? (
           <div>
             <p>Чтобы пожаловаться на объявление, войдите в аккаунт.</p>
@@ -171,10 +174,21 @@ export function NewSupportTicket({
             </button>
           </div>
         ) : checkingOwner ? (
-          ownerStatus === 'owner' ? <p role="status">Это ваше объявление. Жалобу можно подать только на чужое объявление.</p>
-            : ownerStatus === 'loading' ? <p role="status">Проверяем объявление…</p>
-            : <div><p role="alert">Не удалось проверить объявление.</p>
-                <button type="button" onClick={retry}>Повторить проверку</button></div>
+          ownerStatus === 'owner' ? (
+            <p role="status">
+              Это ваше объявление. Жалобу можно подать только на чужое
+              объявление.
+            </p>
+          ) : ownerStatus === 'loading' ? (
+            <p role="status">Проверяем объявление…</p>
+          ) : (
+            <div>
+              <p role="alert">Не удалось проверить объявление.</p>
+              <button type="button" onClick={retry}>
+                Повторить проверку
+              </button>
+            </div>
+          )
         ) : (
           <>
             {topic === 'complaint' && listingId && (
@@ -241,7 +255,11 @@ export function NewSupportTicket({
                 (complaintReason === 'Другое' && !message.trim())
               }
             >
-              {busy ? 'Отправляем…' : listingComplaint ? 'Отправить жалобу' : 'Отправить обращение'}
+              {busy
+                ? 'Отправляем…'
+                : listingComplaint
+                  ? 'Отправить жалобу'
+                  : 'Отправить обращение'}
             </button>
           </>
         )}

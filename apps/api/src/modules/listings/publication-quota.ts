@@ -5,7 +5,12 @@ import {
   Module,
   UnauthorizedException,
 } from '@nestjs/common';
-import { Actor, listingContactReadySql, listingSeller, seller } from '../../common/security';
+import {
+  Actor,
+  listingContactReadySql,
+  listingSeller,
+  seller,
+} from '../../common/security';
 import { Database, Sql } from '../database/database';
 
 export type PublicationQuota = {
@@ -22,7 +27,11 @@ export type PublicationQuota = {
 };
 export type PublicationSeller = Pick<
   Actor,
-  'id' | 'role' | 'email_verified_at' | 'phone_verified_at' | 'listing_contact_ready'
+  | 'id'
+  | 'role'
+  | 'email_verified_at'
+  | 'phone_verified_at'
+  | 'listing_contact_ready'
 > & {
   active: boolean;
   registration_approval_state: 'pending' | 'approved' | 'rejected';
@@ -95,7 +104,11 @@ export class PublicationQuotas {
     };
   }
 
-  async lockSeller(sql: Sql, sellerId: string, manual = false): Promise<PublicationSeller> {
+  async lockSeller(
+    sql: Sql,
+    sellerId: string,
+    manual = false,
+  ): Promise<PublicationSeller> {
     // Acquire before any property/listing/case locks. NO KEY UPDATE remains
     // compatible with audit/history/idempotency foreign-key KEY SHARE locks.
     const [current] = await this.db.rows<PublicationSeller>(

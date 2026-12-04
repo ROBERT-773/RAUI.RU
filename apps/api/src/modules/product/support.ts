@@ -80,10 +80,21 @@ export class SupportTickets {
 
   submit(input: z.infer<typeof ticketInput>, actor?: Actor) {
     if (input.topic === 'complaint' && !actor)
-      throw new UnauthorizedException('Войдите, чтобы пожаловаться на объявление.');
+      throw new UnauthorizedException(
+        'Войдите, чтобы пожаловаться на объявление.',
+      );
     const digest = hash(input.receipt);
     return this.db.transaction(async (sql) => {
-      let listing: { seller_id: string; title: string; description: string; price: string; version: number; published: boolean } | undefined;
+      let listing:
+        | {
+            seller_id: string;
+            title: string;
+            description: string;
+            price: string;
+            version: number;
+            published: boolean;
+          }
+        | undefined;
       if (input.topic === 'complaint' && input.listingId) {
         const result = await sql.query<NonNullable<typeof listing>>(
           `SELECT l.seller_id,l.title,l.description,l.price,l.version,
@@ -109,16 +120,28 @@ export class SupportTickets {
       const created = result.rows[0];
       if (created) {
         if (listing?.published) {
-            const findings = evaluateRules({ ...listing, price: Number(listing.price) });
-            // A clean description cannot disprove a report about a call, address or viewing.
-            const reason = findings.length ? 'Проверка обнаружила: ' + findings.map(item => item.code).join(', ') : 'Требуется проверка обстоятельств жалобы.';
-            const {rows:[review]} = await sql.query<{id:string}>(
-              `INSERT INTO moderation_cases(listing_id,listing_version,complaint_review,auto_checked_at,reason)
+          const findings = evaluateRules({
+            ...listing,
+            price: Number(listing.price),
+          });
+          // A clean description cannot disprove a report about a call, address or viewing.
+          const reason = findings.length
+            ? 'Проверка обнаружила: ' +
+              findings.map((item) => item.code).join(', ')
+            : 'Требуется проверка обстоятельств жалобы.';
+          const {
+            rows: [review],
+          } = await sql.query<{ id: string }>(
+            `INSERT INTO moderation_cases(listing_id,listing_version,complaint_review,auto_checked_at,reason)
                VALUES($1,$2,true,now(),$3)
                ON CONFLICT(listing_id) WHERE state='pending' DO UPDATE SET auto_checked_at=now()
-               RETURNING id`, [input.listingId, listing.version, reason],
-            );
-            await sql.query('UPDATE support_tickets SET moderation_case_id=$1 WHERE id=$2',[review!.id,created.id]);
+               RETURNING id`,
+            [input.listingId, listing.version, reason],
+          );
+          await sql.query(
+            'UPDATE support_tickets SET moderation_case_id=$1 WHERE id=$2',
+            [review!.id, created.id],
+          );
         }
         await sql.query(
           `INSERT INTO notifications(user_id,kind,ticket_id)

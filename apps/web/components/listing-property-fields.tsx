@@ -87,221 +87,273 @@ export default function ListingPropertyFields({
 }) {
   const hintId = useId();
   const [extraStationOpen, setExtraStationOpen] = useState(false);
-  const showExtraStation = extraStationOpen || Boolean(attributes.additional_metro);
-  const metroCodes = ['metro','metro_walk_minutes','metro_transit_minutes','additional_metro','additional_metro_walk_minutes','additional_metro_transit_minutes'];
-  const metroFields = metroCodes.flatMap(code => propertyFields.filter(field => field.code === code));
+  const showExtraStation =
+    extraStationOpen || Boolean(attributes.additional_metro);
+  const metroCodes = [
+    'metro',
+    'metro_walk_minutes',
+    'metro_transit_minutes',
+    'additional_metro',
+    'additional_metro_walk_minutes',
+    'additional_metro_transit_minutes',
+  ];
+  const metroFields = metroCodes.flatMap((code) =>
+    propertyFields.filter((field) => field.code === code),
+  );
   const [landUnit, setLandUnit] = useState<'m2' | 'sotka'>('m2');
   const isCommercialLand =
     category === 'commercial' && commercialType === commercialLand;
-  const elevatorCounts = propertyFields.filter(({ code }) =>
-    code === 'passenger_elevators' || code === 'freight_elevators',
+  const elevatorCounts = propertyFields.filter(
+    ({ code }) =>
+      code === 'passenger_elevators' || code === 'freight_elevators',
   );
   const orderedFields = propertyFields.some(({ code }) => code === 'elevator')
-    ? propertyFields.filter(field => !elevatorCounts.includes(field)).flatMap(field =>
-        field.code === 'elevator' ? [field, ...elevatorCounts] : [field],
-      )
+    ? propertyFields
+        .filter((field) => !elevatorCounts.includes(field))
+        .flatMap((field) =>
+          field.code === 'elevator' ? [field, ...elevatorCounts] : [field],
+        )
     : propertyFields;
   return (
     <fieldset disabled={disabled} hidden={hidden}>
       <legend tabIndex={-1}>Характеристики объекта</legend>
-      <datalist id={hintId + '-stations'}>{stationNames.map(name => <option key={name} value={name} />)}</datalist>
+      <datalist id={hintId + '-stations'}>
+        {stationNames.map((name) => (
+          <option key={name} value={name} />
+        ))}
+      </datalist>
       <p>Поля со звёздочкой обязательны.</p>
       <div className={styles.propertyGrid}>
-        {orderedFields.filter(field => !metroCodes.includes(field.code)).concat(metroFields).map((field) => {
-          if (field.code.startsWith('additional_metro') && !showExtraStation) return null;
-          const value = String(attributes[field.code] ?? '');
-          const landArea =
-            field.code === 'land_area' ||
-            (field.code === 'area' &&
-              (category === 'land' || isCommercialLand));
-          const changeArea = onFieldChange ?? onLandAreaChange;
-          const inSotkas = landArea && landUnit === 'sotka' && !!changeArea;
-          const suggestions =
-            field.kind === 'string'
-              ? suggestedValues(category, field.code)
-              : [];
-          const options = suggestions.length
-            ? [...new Set([...suggestions, ...(value ? [value] : [])])]
-            : field.options;
-          const show =
-            listingAttributeFields(category, [field], commercialType).length >
-            0;
-          const help = issues[field.code];
-          const valid = {
-            'aria-invalid': help ? (true as const) : undefined,
-            'aria-describedby': help ? hintId + field.code : undefined,
-          };
-          return (
-            <div
-              key={field.code}
-              data-compact={field.kind === 'number' || undefined}
-              hidden={!show}
-              style={show ? undefined : { display: 'none' }}
-            >
-              {field.kind === 'boolean' && !field.required && amenityCodes.has(field.code) ? (
-                <label className={styles.choice}>
-                  <input
-                    {...valid}
-                    type="checkbox"
-                    name={field.code}
-                    value="true"
-                    disabled={!show}
-                    {...(onFieldChange
-                      ? {
-                          checked: value === 'true',
-                          onChange: (event) =>
-                            onFieldChange(field.code, event.target.checked ? 'true' : ''),
-                        }
-                      : { defaultChecked: value === 'true' })}
-                  />
-                  <span>{field.name}</span>
-                  {!onFieldChange && (
+        {orderedFields
+          .filter((field) => !metroCodes.includes(field.code))
+          .concat(metroFields)
+          .map((field) => {
+            if (field.code.startsWith('additional_metro') && !showExtraStation)
+              return null;
+            const value = String(attributes[field.code] ?? '');
+            const landArea =
+              field.code === 'land_area' ||
+              (field.code === 'area' &&
+                (category === 'land' || isCommercialLand));
+            const changeArea = onFieldChange ?? onLandAreaChange;
+            const inSotkas = landArea && landUnit === 'sotka' && !!changeArea;
+            const suggestions =
+              field.kind === 'string'
+                ? suggestedValues(category, field.code)
+                : [];
+            const options = suggestions.length
+              ? [...new Set([...suggestions, ...(value ? [value] : [])])]
+              : field.options;
+            const show =
+              listingAttributeFields(category, [field], commercialType).length >
+              0;
+            const help = issues[field.code];
+            const valid = {
+              'aria-invalid': help ? (true as const) : undefined,
+              'aria-describedby': help ? hintId + field.code : undefined,
+            };
+            return (
+              <div
+                key={field.code}
+                data-compact={field.kind === 'number' || undefined}
+                hidden={!show}
+                style={show ? undefined : { display: 'none' }}
+              >
+                {field.kind === 'boolean' &&
+                !field.required &&
+                amenityCodes.has(field.code) ? (
+                  <label className={styles.choice}>
                     <input
-                      type="hidden"
+                      {...valid}
+                      type="checkbox"
                       name={field.code}
+                      value="true"
                       disabled={!show}
-                      value={value === 'false' ? 'false' : ''}
-                    />
-                  )}
-                </label>
-              ) : field.kind === 'enum' ||
-              field.kind === 'boolean' ||
-              suggestions.length > 0 ? (
-                <fieldset
-                  className={styles.choices}
-                  disabled={!show}
-                  {...valid}
-                >
-                  <legend>
-                    {listingAttributeName(field, isCommercialLand)}
-                    {field.required ? ' *' : ''}
-                  </legend>
-                  <div>
-                    {[
-                      ...(!field.required
-                        ? [{ value: '', label: 'Не указано' }]
-                        : []),
-                      ...(field.kind === 'boolean'
-                        ? [
-                            { value: 'true', label: 'Да' },
-                            { value: 'false', label: 'Нет' },
-                          ]
-                        : options.map((option) => ({
-                            value: option,
-                            label: option,
-                          }))),
-                    ].map((option) => (
-                      <label key={option.value} className={styles.choice}>
-                        <input
-                          type="radio"
-                          name={field.code}
-                          value={option.value}
-                          {...(onFieldChange
-                            ? { checked: value === option.value }
-                            : { defaultChecked: value === option.value })}
-                          required={field.required}
-                          onChange={
-                            onFieldChange
-                              ? (event) =>
-                                  onFieldChange(field.code, event.target.value)
-                              : field.code === 'commercial_property_type'
-                                ? (event) =>
-                                    onCommercialTypeChange?.(event.target.value)
-                                : undefined
-                          }
-                        />
-                        <span>{option.label}</span>
-                      </label>
-                    ))}
-                  </div>
-                </fieldset>
-              ) : (
-                <label>
-                  {inSotkas
-                    ? 'Площадь участка, сотки'
-                    : listingAttributeName(field, isCommercialLand)}
-                  {field.required ? ' *' : ''}{' '}
-                  <input
-                    {...valid}
-                    list={['metro','additional_metro'].includes(field.code) ? hintId + '-stations' : undefined}
-                    name={inSotkas ? undefined : field.code}
-                    disabled={!show}
-                    required={field.required}
-                    type={field.kind === 'number' ? 'number' : 'text'}
-                    step={metroCodes.includes(field.code) && field.kind === 'number' ? 1 : field.kind === 'number' ? 'any' : undefined}
-                    min={
-                      metroCodes.includes(field.code) && field.kind === 'number' ? 1 : ['area', 'land_area'].includes(field.code)
-                        ? inSotkas
-                          ? 0.0001
-                          : 0.01
-                        : field.code === 'kitchen_area'
-                          ? 0
-                          : undefined
-                    }
-                    maxLength={field.kind === 'string' ? 2000 : undefined}
-                    {...(landArea && changeArea
-                      ? {
-                          value:
-                            inSotkas && value !== ''
-                              ? Number((Number(value) / 100).toPrecision(15))
-                              : value,
-                          onChange: (
-                            event: React.ChangeEvent<HTMLInputElement>,
-                          ) => {
-                            const raw = event.target.value;
-                            changeArea(
-                              field.code,
-                              inSotkas && raw !== ''
-                                ? String(
-                                    Number((Number(raw) * 100).toPrecision(15)),
-                                  )
-                                : raw,
-                            );
-                          },
-                        }
-                      : onFieldChange
+                      {...(onFieldChange
                         ? {
-                            value,
+                            checked: value === 'true',
                             onChange: (event) =>
-                              onFieldChange(field.code, event.target.value),
+                              onFieldChange(
+                                field.code,
+                                event.target.checked ? 'true' : '',
+                              ),
                           }
-                        : { defaultValue: value })}
-                  />
-                  {field.code === 'kitchen_area' && (
-                    <small>Укажите 0, если отдельной кухни нет.</small>
-                  )}
-                </label>
-              )}
-              {landArea && changeArea && (
-                <>
-                  {inSotkas && (
-                    <input
-                      type="hidden"
-                      name={field.code}
-                      disabled={!show}
-                      value={value}
+                        : { defaultChecked: value === 'true' })}
                     />
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setLandUnit(inSotkas ? 'm2' : 'sotka')}
+                    <span>{field.name}</span>
+                    {!onFieldChange && (
+                      <input
+                        type="hidden"
+                        name={field.code}
+                        disabled={!show}
+                        value={value === 'false' ? 'false' : ''}
+                      />
+                    )}
+                  </label>
+                ) : field.kind === 'enum' ||
+                  field.kind === 'boolean' ||
+                  suggestions.length > 0 ? (
+                  <fieldset
+                    className={styles.choices}
+                    disabled={!show}
+                    {...valid}
                   >
-                    {inSotkas ? 'Ввести в м²' : 'Ввести в сотках'}
-                  </button>
-                </>
-              )}
-              {help && (
-                <small className={styles.help} id={hintId + field.code}>
-                  {help}
-                </small>
-              )}
-            </div>
-          );
-        })}
+                    <legend>
+                      {listingAttributeName(field, isCommercialLand)}
+                      {field.required ? ' *' : ''}
+                    </legend>
+                    <div>
+                      {[
+                        ...(!field.required
+                          ? [{ value: '', label: 'Не указано' }]
+                          : []),
+                        ...(field.kind === 'boolean'
+                          ? [
+                              { value: 'true', label: 'Да' },
+                              { value: 'false', label: 'Нет' },
+                            ]
+                          : options.map((option) => ({
+                              value: option,
+                              label: option,
+                            }))),
+                      ].map((option) => (
+                        <label key={option.value} className={styles.choice}>
+                          <input
+                            type="radio"
+                            name={field.code}
+                            value={option.value}
+                            {...(onFieldChange
+                              ? { checked: value === option.value }
+                              : { defaultChecked: value === option.value })}
+                            required={field.required}
+                            onChange={
+                              onFieldChange
+                                ? (event) =>
+                                    onFieldChange(
+                                      field.code,
+                                      event.target.value,
+                                    )
+                                : field.code === 'commercial_property_type'
+                                  ? (event) =>
+                                      onCommercialTypeChange?.(
+                                        event.target.value,
+                                      )
+                                  : undefined
+                            }
+                          />
+                          <span>{option.label}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                ) : (
+                  <label>
+                    {inSotkas
+                      ? 'Площадь участка, сотки'
+                      : listingAttributeName(field, isCommercialLand)}
+                    {field.required ? ' *' : ''}{' '}
+                    <input
+                      {...valid}
+                      list={
+                        ['metro', 'additional_metro'].includes(field.code)
+                          ? hintId + '-stations'
+                          : undefined
+                      }
+                      name={inSotkas ? undefined : field.code}
+                      disabled={!show}
+                      required={field.required}
+                      type={field.kind === 'number' ? 'number' : 'text'}
+                      step={
+                        metroCodes.includes(field.code) &&
+                        field.kind === 'number'
+                          ? 1
+                          : field.kind === 'number'
+                            ? 'any'
+                            : undefined
+                      }
+                      min={
+                        metroCodes.includes(field.code) &&
+                        field.kind === 'number'
+                          ? 1
+                          : ['area', 'land_area'].includes(field.code)
+                            ? inSotkas
+                              ? 0.0001
+                              : 0.01
+                            : field.code === 'kitchen_area'
+                              ? 0
+                              : undefined
+                      }
+                      maxLength={field.kind === 'string' ? 2000 : undefined}
+                      {...(landArea && changeArea
+                        ? {
+                            value:
+                              inSotkas && value !== ''
+                                ? Number((Number(value) / 100).toPrecision(15))
+                                : value,
+                            onChange: (
+                              event: React.ChangeEvent<HTMLInputElement>,
+                            ) => {
+                              const raw = event.target.value;
+                              changeArea(
+                                field.code,
+                                inSotkas && raw !== ''
+                                  ? String(
+                                      Number(
+                                        (Number(raw) * 100).toPrecision(15),
+                                      ),
+                                    )
+                                  : raw,
+                              );
+                            },
+                          }
+                        : onFieldChange
+                          ? {
+                              value,
+                              onChange: (event) =>
+                                onFieldChange(field.code, event.target.value),
+                            }
+                          : { defaultValue: value })}
+                    />
+                    {field.code === 'kitchen_area' && (
+                      <small>Укажите 0, если отдельной кухни нет.</small>
+                    )}
+                  </label>
+                )}
+                {landArea && changeArea && (
+                  <>
+                    {inSotkas && (
+                      <input
+                        type="hidden"
+                        name={field.code}
+                        disabled={!show}
+                        value={value}
+                      />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setLandUnit(inSotkas ? 'm2' : 'sotka')}
+                    >
+                      {inSotkas ? 'Ввести в м²' : 'Ввести в сотках'}
+                    </button>
+                  </>
+                )}
+                {help && (
+                  <small className={styles.help} id={hintId + field.code}>
+                    {help}
+                  </small>
+                )}
+              </div>
+            );
+          })}
       </div>
       {!onFieldChange && <button>Сохранить характеристики</button>}
       {dirty && <button type="reset">Отменить правки характеристик</button>}
-      {!showExtraStation && metroFields.some(field => field.code === 'additional_metro') && <button type="button" onClick={() => setExtraStationOpen(true)}>Добавить станцию метро</button>}
+      {!showExtraStation &&
+        metroFields.some((field) => field.code === 'additional_metro') && (
+          <button type="button" onClick={() => setExtraStationOpen(true)}>
+            Добавить станцию метро
+          </button>
+        )}
     </fieldset>
   );
 }

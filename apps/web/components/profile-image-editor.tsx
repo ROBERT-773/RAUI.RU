@@ -167,7 +167,13 @@ export default function ProfileImageEditor({
   return (
     <section className={styles.imageEditor} aria-labelledby={titleId}>
       <h3 id={titleId}>{label}</h3>
-      {!imageId && <p>{agency ? 'Добавьте логотип, чтобы клиенты узнавали ваше агентство.' : 'Добавьте своё фото, чтобы клиенты узнавали вас при встрече.'}</p>}
+      {!imageId && (
+        <p>
+          {agency
+            ? 'Добавьте логотип, чтобы клиенты узнавали ваше агентство.'
+            : 'Добавьте своё фото, чтобы клиенты узнавали вас при встрече.'}
+        </p>
+      )}
       {imageId && (
         <Image
           className={agency ? styles.logo : styles.portrait}

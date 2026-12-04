@@ -38,7 +38,10 @@ export default function ListingSubscription({ id }: { id: string }) {
     }
   }
   return (
-    <section className="listing-subscription" aria-label="Подписка на объявление">
+    <section
+      className="listing-subscription"
+      aria-label="Подписка на объявление"
+    >
       <Button
         onClick={() => {
           setOpen(!open);
@@ -181,7 +184,9 @@ export default function ListingSubscription({ id }: { id: string }) {
               required
               disabled={busy}
             />
-            <span>Согласен получать выбранные уведомления об этом объявлении</span>
+            <span>
+              Согласен получать выбранные уведомления об этом объявлении
+            </span>
           </label>
           <p>
             Подписка не включает рекламную рассылку. Для сохранения нужен вход в

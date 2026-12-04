@@ -69,17 +69,24 @@ test.each([false, true])(
     await screen.findByRole('group', { name: 'Сделка и объект' });
     expect(document.activeElement?.textContent).toBe('Сделка и объект');
     expect(screen.queryByRole('table')).toBeNull();
-    expect(screen.getByRole('link', { name: 'Мои объявления' }).getAttribute('href')).toBe('/account/listings');
+    expect(
+      screen.getByRole('link', { name: 'Мои объявления' }).getAttribute('href'),
+    ).toBe('/account/listings');
     fireEvent.click(await screen.findByRole('radio', { name: 'Продать' }));
     fireEvent.click(await screen.findByRole('radio', { name: 'Квартира' }));
     const next = async (group: string) => {
-      fireEvent.click(screen.getByRole('button', { name: /^(Далее|Указать адрес)$/ }));
+      fireEvent.click(
+        screen.getByRole('button', { name: /^(Далее|Указать адрес)$/ }),
+      );
       await screen.findByRole('group', { name: group });
     };
     await vi.waitFor(() =>
       expect(
-        (screen.getByRole('button', { name: 'Указать адрес' }) as HTMLButtonElement)
-          .disabled,
+        (
+          screen.getByRole('button', {
+            name: 'Указать адрес',
+          }) as HTMLButtonElement
+        ).disabled,
       ).toBe(false),
     );
     await next('Расположение');
@@ -136,7 +143,11 @@ test.each([false, true])(
     await waitFor(() => expect(document.activeElement).toBe(heading));
     expect(window.location.search).toBe(`?listing=${newListing.id}`);
     expect(screen.queryByRole('table')).toBeNull();
-    expect(vi.mocked(api).mock.calls.some(([path]) => path.startsWith('v1/listings?'))).toBe(false);
+    expect(
+      vi
+        .mocked(api)
+        .mock.calls.some(([path]) => path.startsWith('v1/listings?')),
+    ).toBe(false);
     expect(
       vi
         .mocked(api)
@@ -144,7 +155,9 @@ test.each([false, true])(
           ([path, method]) => path === 'v1/listings' && method === 'POST',
         ),
     ).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Создать ещё объявление' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Создать ещё объявление' }),
+    );
     await screen.findByRole('group', { name: 'Сделка и объект' });
     expect(window.location.search).toBe('');
   },
@@ -174,12 +187,24 @@ test.each(['server', 'browser', 'reload'] as const)(
     const userId = 'owner-on-creation-page';
     const record = { id: partialDraftId, form: partialForm, version: 1 };
     if (source !== 'server')
-      expect(saveLocalListingDraft(userId, { ...record, version: 0, updatedAt: Date.now() })).toBe(true);
+      expect(
+        saveLocalListingDraft(userId, {
+          ...record,
+          version: 0,
+          updatedAt: Date.now(),
+        }),
+      ).toBe(true);
     vi.mocked(api).mockImplementation(async (path) => {
       if (path === 'v1/auth/me')
-        return { id: userId, role: 'owner', email_verified_at: 'now', phone_verified_at: 'now' };
+        return {
+          id: userId,
+          role: 'owner',
+          email_verified_at: 'now',
+          phone_verified_at: 'now',
+        };
       if (path === 'v1/listings?limit=20') return [];
-      if (path === 'v1/categories') return [{ code: 'apartment', name: 'Квартира' }];
+      if (path === 'v1/categories')
+        return [{ code: 'apartment', name: 'Квартира' }];
       if (path.endsWith('/attributes')) return [];
       if (path === `v1/account/listing-drafts/${partialDraftId}`) return record;
       if (path.startsWith('v1/account/listing-drafts/page?'))
@@ -188,18 +213,33 @@ test.each(['server', 'browser', 'reload'] as const)(
       throw new Error(path);
     });
     const table = render(<OwnerListings />);
-    const continueLink = await screen.findByRole('link', { name: 'Продолжить: Черновик с адресом' });
-    expect(continueLink.getAttribute('href')).toBe(`/account/listings/new?draft=${partialDraftId}`);
+    const continueLink = await screen.findByRole('link', {
+      name: 'Продолжить: Черновик с адресом',
+    });
+    expect(continueLink.getAttribute('href')).toBe(
+      `/account/listings/new?draft=${partialDraftId}`,
+    );
     expect(screen.queryByRole('group', { name: 'Сделка и объект' })).toBeNull();
     table.unmount();
 
-    render(<OwnerListings creationOnly initialDraftId={source === 'reload' ? '' : partialDraftId} />);
+    render(
+      <OwnerListings
+        creationOnly
+        initialDraftId={source === 'reload' ? '' : partialDraftId}
+      />,
+    );
     await screen.findByRole('group', { name: 'Расположение' });
-    expect(screen.getByLabelText<HTMLInputElement>('Адрес').value).toBe(partialForm.address);
+    expect(screen.getByLabelText<HTMLInputElement>('Адрес').value).toBe(
+      partialForm.address,
+    );
     expect(screen.queryByRole('table')).toBeNull();
-    const draftReads = vi.mocked(api).mock.calls.filter(([path, method]) => (
-      path === `v1/account/listing-drafts/${partialDraftId}` && (!method || method === 'GET')
-    ));
+    const draftReads = vi
+      .mocked(api)
+      .mock.calls.filter(
+        ([path, method]) =>
+          path === `v1/account/listing-drafts/${partialDraftId}` &&
+          (!method || method === 'GET'),
+      );
     expect(draftReads).toHaveLength(source === 'server' ? 1 : 0);
   },
 );
@@ -207,7 +247,13 @@ test.each(['server', 'browser', 'reload'] as const)(
 test('a guest cannot open a draft directly by its id', async () => {
   vi.mocked(api).mockRejectedValue(new ApiError('Войдите в аккаунт', 401));
   render(<OwnerListings creationOnly initialDraftId={partialDraftId} />);
-  expect((await screen.findByRole('link', { name: 'Войти или зарегистрироваться' })).getAttribute('href')).toBe('/account?action=publish');
+  expect(
+    (
+      await screen.findByRole('link', { name: 'Войти или зарегистрироваться' })
+    ).getAttribute('href'),
+  ).toBe('/account?action=publish');
   expect(screen.queryByRole('group', { name: 'Сделка и объект' })).toBeNull();
-  expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(['v1/auth/me']);
+  expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual([
+    'v1/auth/me',
+  ]);
 });

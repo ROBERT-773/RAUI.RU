@@ -139,7 +139,8 @@ export default function MapInfrastructure({
     <div className={styles.tool} inert={disabled}>
       <button
         type="button"
-        title="Инфраструктура рядом" aria-label="Слои инфраструктуры"
+        title="Инфраструктура рядом"
+        aria-label="Слои инфраструктуры"
         aria-expanded={open}
         aria-controls={id}
         onClick={() => setOpen(!open)}

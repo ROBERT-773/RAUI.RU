@@ -183,25 +183,43 @@ export class TravelAreas {
     this.health = { url, until: Date.now() + 30000, value };
     return value;
   }
-  async walkMinutes(from: {lat:number;lon:number}, to: {lat:number;lon:number}) {
+  async walkMinutes(
+    from: { lat: number; lon: number },
+    to: { lat: number; lon: number },
+  ) {
     const base = providerUrl();
     const footprint = await this.coverage.load();
     if (!base || !footprint) throw unavailable();
-    const [scope] = await this.db.rows<{ok:boolean}>(
+    const [scope] = await this.db.rows<{ ok: boolean }>(
       `SELECT ST_Covers(area,a) AND ST_Covers(area,b) AND ST_DWithin(a::geography,b::geography,8000) AS ok
        FROM (SELECT ST_SetSRID(ST_GeomFromGeoJSON($1),4326) area,
          ST_SetSRID(ST_MakePoint($2,$3),4326) a, ST_SetSRID(ST_MakePoint($4,$5),4326) b) coords`,
-      [JSON.stringify(footprint.geometry),from.lon,from.lat,to.lon,to.lat],
+      [JSON.stringify(footprint.geometry), from.lon, from.lat, to.lon, to.lat],
     );
     if (!scope?.ok) throw uncovered();
-    const response = await fetch(new URL('route',base), {
-      method:'POST', headers:{'content-type':'application/json'}, redirect:'error', signal:AbortSignal.timeout(6000),
-      body:JSON.stringify({locations:[from,to],costing:'pedestrian',directions_type:'none'}),
+    const response = await fetch(new URL('route', base), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      redirect: 'error',
+      signal: AbortSignal.timeout(6000),
+      body: JSON.stringify({
+        locations: [from, to],
+        costing: 'pedestrian',
+        directions_type: 'none',
+      }),
     });
     if (!response.ok) throw uncovered();
-    const trip = z.object({trip:z.object({summary:z.object({time:z.number().min(0).max(14400)})})}).safeParse(await boundedJson(response, 512*1024));
+    const trip = z
+      .object({
+        trip: z.object({
+          summary: z.object({ time: z.number().min(0).max(14400) }),
+        }),
+      })
+      .safeParse(await boundedJson(response, 512 * 1024));
     if (!trip.success) throw unavailable();
-    return {minutes:Math.max(1,Math.ceil(trip.data.trip.summary.time/60))};
+    return {
+      minutes: Math.max(1, Math.ceil(trip.data.trip.summary.time / 60)),
+    };
   }
   async resolve(filter: TravelTimeFilter): Promise<TravelArea> {
     const base = providerUrl();
@@ -325,9 +343,15 @@ export class TravelAreas {
 export class TravelTimeController {
   constructor(private readonly areas: TravelAreas) {}
   @Post('walk-to-station') walk(@Body() body: unknown) {
-    const point = z.strictObject({lat:z.number().min(-90).max(90),lon:z.number().min(-180).max(180)});
-    const {from,to} = parse(z.strictObject({from:point,to:point}),body);
-    return this.areas.walkMinutes(from,to);
+    const point = z.strictObject({
+      lat: z.number().min(-90).max(90),
+      lon: z.number().min(-180).max(180),
+    });
+    const { from, to } = parse(
+      z.strictObject({ from: point, to: point }),
+      body,
+    );
+    return this.areas.walkMinutes(from, to);
   }
   @Public() @Post() preview(@Body() body: unknown) {
     return this.areas.resolve(parse(travelTimeSchema, body));

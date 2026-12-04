@@ -26,9 +26,21 @@ const residentialFields = new Set([
 ]);
 
 const parkingFields = new Set([
-  'area', 'building_type', 'building_year', 'ceiling_height', 'floor', 'floors',
-  'elevator', 'equipment', 'highway', 'highway_distance', 'metro', 'mortgage',
-  'okrug', 'parking', 'renovation',
+  'area',
+  'building_type',
+  'building_year',
+  'ceiling_height',
+  'floor',
+  'floors',
+  'elevator',
+  'equipment',
+  'highway',
+  'highway_distance',
+  'metro',
+  'mortgage',
+  'okrug',
+  'parking',
+  'renovation',
 ]);
 
 const commercialLandFields = new Set([
@@ -64,15 +76,22 @@ export function listingAreaError(
   return `Укажите значение больше нуля в поле «${listingAttributeName(field, isCommercialLand)}».`;
 }
 
-export function dealAttributeFields<T extends { code: string }>(fields: T[], deal: string): T[] {
-  return deal === 'sale' ? fields : fields.filter(({ code }) => code !== 'mortgage' && code !== 'market');
+export function dealAttributeFields<T extends { code: string }>(
+  fields: T[],
+  deal: string,
+): T[] {
+  return deal === 'sale'
+    ? fields
+    : fields.filter(({ code }) => code !== 'mortgage' && code !== 'market');
 }
 
 export function listingAttributeFields<
   T extends { code: string; required: boolean },
 >(category: string, fields: T[], commercialType?: unknown): T[] {
   if (category === 'parking')
-    return fields.filter(field => field.required || parkingFields.has(field.code));
+    return fields.filter(
+      (field) => field.required || parkingFields.has(field.code),
+    );
   if (category === 'land')
     return fields.filter(
       (field) => field.required || landFields.has(field.code),

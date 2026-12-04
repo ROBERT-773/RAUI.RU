@@ -116,16 +116,29 @@ export default function AccountPassword({
                 type="password"
                 autoComplete="current-password"
                 name="currentPassword"
-                onChange={(event) => setCurrentEntered(Boolean(event.currentTarget.value))}
+                onChange={(event) =>
+                  setCurrentEntered(Boolean(event.currentTarget.value))
+                }
                 maxLength={128}
                 disabled={busy}
                 required
               />
             </label>
           )}
-          <NewPasswordFields busy={busy} confirmationLabel="Повторите новый пароль"
+          <NewPasswordFields
+            busy={busy}
+            confirmationLabel="Повторите новый пароль"
             allowSave={!needsCurrent || currentEntered}
-            secondaryAction={<Button type="button" disabled={busy} onClick={() => setEditing(false)}>Отмена</Button>}>
+            secondaryAction={
+              <Button
+                type="button"
+                disabled={busy}
+                onClick={() => setEditing(false)}
+              >
+                Отмена
+              </Button>
+            }
+          >
             <p>На других устройствах потребуется войти снова.</p>
             {error && <p role="alert">{error}</p>}
           </NewPasswordFields>

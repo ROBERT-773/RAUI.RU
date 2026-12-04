@@ -49,7 +49,11 @@ test('opens immediately on the current URL, and one Back dismisses a double-clic
   expect(help.open).toBe(false);
   fireEvent.click(screen.getByText('Не могу войти'));
   expect(help.open).toBe(true);
-  expect(screen.getByRole('link', { name: 'Восстановить доступ' }).getAttribute('href')).toBe('/account/forgot-password');
+  expect(
+    screen
+      .getByRole('link', { name: 'Восстановить доступ' })
+      .getAttribute('href'),
+  ).toBe('/account/forgot-password');
   const support = screen.getByRole('link', { name: 'Написать в поддержку' });
   expect(support.getAttribute('href')).toBe('/support?write=1&topic=login');
   expect(support.getAttribute('target')).toBe('_blank');

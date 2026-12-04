@@ -52,9 +52,7 @@ export default async function Layout({ children }: { children: ReactNode }) {
                 <div className="site-utility-inner">
                   <SiteHeaderTools
                     signedIn={signedIn}
-                    preferred={
-                      preferredCatalogRegion(preferences)?.code ?? ''
-                    }
+                    preferred={preferredCatalogRegion(preferences)?.code ?? ''}
                     regions={catalogRegions.map(({ code, name }) => ({
                       code,
                       name,

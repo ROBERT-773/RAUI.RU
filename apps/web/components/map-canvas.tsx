@@ -13,7 +13,11 @@ import MapInfrastructure from './map-infrastructure';
 import styles from './map-area-tool.module.css';
 import { money } from '../lib/client';
 import { mapZoomTitles } from '../lib/labels';
-import { type ResultMapView, constrainViewport, priceMarkerWidth } from '../lib/map-bounds';
+import {
+  type ResultMapView,
+  constrainViewport,
+  priceMarkerWidth,
+} from '../lib/map-bounds';
 import { usePublicYandexTiles } from './public-yandex-tiles';
 import { addYandexMapAttribution } from './yandex-map-attribution';
 
@@ -96,15 +100,27 @@ export default function MapCanvas({
       setLocated(event.latlng);
       readyMap.setView(event.latlng, Math.max(14, readyMap.getZoom()));
     };
-    const failed = () => setLocationError('Не удалось определить местоположение. Проверьте разрешение в браузере.');
+    const failed = () =>
+      setLocationError(
+        'Не удалось определить местоположение. Проверьте разрешение в браузере.',
+      );
     readyMap.on('locationfound', found).on('locationerror', failed);
-    return () => { readyMap.off('locationfound', found).off('locationerror', failed); };
+    return () => {
+      readyMap.off('locationfound', found).off('locationerror', failed);
+    };
   }, [readyMap]);
   useEffect(() => {
     if (!readyMap || !located) return;
-    const dot = L.circleMarker(located, {radius: 8, color: '#fff', fillColor: '#1466bc', fillOpacity: 1}).addTo(readyMap);
+    const dot = L.circleMarker(located, {
+      radius: 8,
+      color: '#fff',
+      fillColor: '#1466bc',
+      fillOpacity: 1,
+    }).addTo(readyMap);
     dot.bindTooltip('Моё местоположение');
-    return () => { dot.remove(); };
+    return () => {
+      dot.remove();
+    };
   }, [readyMap, located]);
   const yandexTileUrl = usePublicYandexTiles();
   const tileUrl = yandexTileUrl ?? process.env.NEXT_PUBLIC_MAP_TILE_URL;
@@ -134,7 +150,11 @@ export default function MapCanvas({
   const firstView = useRef(initialView);
   const reportView = useEffectEvent((instance: L.Map) => {
     const center = instance.getCenter();
-    onViewChange?.({center: [center.lat,center.lng], zoom: instance.getZoom(), bounds: viewport(instance)});
+    onViewChange?.({
+      center: [center.lat, center.lng],
+      zoom: instance.getZoom(),
+      bounds: viewport(instance),
+    });
   });
   const selected = useEffectEvent((ids: string[]) => onSelect(ids));
 
@@ -147,13 +167,17 @@ export default function MapCanvas({
       minZoom: 0,
       maxZoom: 19,
     });
-    L.control.zoom({...mapZoomTitles, position: 'bottomright'}).addTo(instance);
+    L.control
+      .zoom({ ...mapZoomTitles, position: 'bottomright' })
+      .addTo(instance);
     map.current = instance;
     instance.whenReady(() => setReadyMap(instance));
     if (tileUrl) {
       const failed = new Set<HTMLElement>();
       const overlay = L.tileLayer(tileUrl, {
-        attribution: yandexTileUrl ? '' : (process.env.NEXT_PUBLIC_MAP_ATTRIBUTION ?? ''),
+        attribution: yandexTileUrl
+          ? ''
+          : (process.env.NEXT_PUBLIC_MAP_ATTRIBUTION ?? ''),
         maxZoom: 19,
       });
       tiles.current = overlay;
@@ -231,16 +255,32 @@ export default function MapCanvas({
     };
   }, [travelPoint, scrollWheelZoom, tileUrl]);
   useEffect(() => {
-    if (!readyMap || !highlighted || !Number.isFinite(highlighted.latitude) || !Number.isFinite(highlighted.longitude)) return;
+    if (
+      !readyMap ||
+      !highlighted ||
+      !Number.isFinite(highlighted.latitude) ||
+      !Number.isFinite(highlighted.longitude)
+    )
+      return;
     const pin = L.circleMarker([highlighted.latitude, highlighted.longitude], {
-      radius: 11, color: 'white', weight: 3, fillColor: '#073d32', fillOpacity: 1,
-      pane: 'tooltipPane', interactive: false,
+      radius: 11,
+      color: 'white',
+      weight: 3,
+      fillColor: '#073d32',
+      fillOpacity: 1,
+      pane: 'tooltipPane',
+      interactive: false,
     }).addTo(readyMap);
-    return () => { pin.remove(); };
+    return () => {
+      pin.remove();
+    };
   }, [readyMap, highlighted]);
   useEffect(() => {
-    if (!readyMap || !element.current || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => readyMap.invalidateSize({pan: false, debounceMoveend: true}));
+    if (!readyMap || !element.current || typeof ResizeObserver === 'undefined')
+      return;
+    const observer = new ResizeObserver(() =>
+      readyMap.invalidateSize({ pan: false, debounceMoveend: true }),
+    );
     observer.observe(element.current);
     return () => observer.disconnect();
   }, [readyMap]);
@@ -262,39 +302,56 @@ export default function MapCanvas({
       if (firstView.current) {
         const view = firstView.current;
         firstView.current = undefined;
-        instance.setView(view.center, view.zoom, {animate:false});
-      } else instance.fitBounds(
-        [
-          [south, west],
-          [north, east],
-        ],
-        { animate: false },
-      );
+        instance.setView(view.center, view.zoom, { animate: false });
+      } else
+        instance.fitBounds(
+          [
+            [south, west],
+            [north, east],
+          ],
+          { animate: false },
+        );
     } finally {
       applyingBounds.current = false;
     }
   }, [west, south, east, north, scrollWheelZoom]);
   useEffect(() => {
     if (!readyMap || !focusedListing) return;
-    const position: [number, number] = [focusedListing.latitude, focusedListing.longitude];
+    const position: [number, number] = [
+      focusedListing.latitude,
+      focusedListing.longitude,
+    ];
     const label = document.createElement('span');
     label.textContent = focusedListing.title;
     const pin = L.circleMarker(position, {
-      radius: 11, color: '#fff', weight: 3, fillColor: '#073d32', fillOpacity: 1,
-      pane: 'tooltipPane', interactive: false,
+      radius: 11,
+      color: '#fff',
+      weight: 3,
+      fillColor: '#073d32',
+      fillOpacity: 1,
+      pane: 'tooltipPane',
+      interactive: false,
     }).addTo(readyMap);
-    pin.bindTooltip(label, { permanent: true, direction: 'top', offset: [0, -12] });
+    pin.bindTooltip(label, {
+      permanent: true,
+      direction: 'top',
+      offset: [0, -12],
+    });
     // This click inspects a sidebar result within its original search.
     applyingBounds.current = true;
     try {
-      readyMap.setView(position, Math.max(15, readyMap.getZoom()), { animate: false });
+      readyMap.setView(position, Math.max(15, readyMap.getZoom()), {
+        animate: false,
+      });
     } finally {
       applyingBounds.current = false;
     }
     const canvas = readyMap.getContainer();
     canvas.focus({ preventScroll: true });
     canvas.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-    return () => { pin.remove(); };
+    return () => {
+      pin.remove();
+    };
   }, [readyMap, focusedListing]);
   useEffect(() => {
     const group = layer.current;
@@ -311,14 +368,23 @@ export default function MapCanvas({
       amount.className = [
         styles.priceLabel,
         shortenPrice && styles.priceLabelCompact,
-      ].filter(Boolean).join(' ');
+      ]
+        .filter(Boolean)
+        .join(' ');
       if (shortenPrice) {
         const parts = compactPrice.formatToParts(marker.minPrice);
         const unit = parts.findIndex(({ type }) => type === 'compact');
         const value = document.createElement('span');
-        value.textContent = parts.slice(0, unit).map(({ value }) => value).join('').trim();
+        value.textContent = parts
+          .slice(0, unit)
+          .map(({ value }) => value)
+          .join('')
+          .trim();
         const suffix = document.createElement('span');
-        suffix.textContent = parts.slice(unit).map(({ value }) => value).join('');
+        suffix.textContent = parts
+          .slice(unit)
+          .map(({ value }) => value)
+          .join('');
         amount.append(value, suffix);
       } else {
         amount.textContent = fullPrice;
@@ -350,7 +416,11 @@ export default function MapCanvas({
       function activate() {
         const instance = map.current;
         if (instance && marker.count > 1 && instance.getZoom() < 15) {
-          instance.setView(item.getLatLng(), Math.min(15, instance.getZoom() + 3), {animate: false});
+          instance.setView(
+            item.getLatLng(),
+            Math.min(15, instance.getZoom() + 3),
+            { animate: false },
+          );
         } else selected(marker.listingIds);
       }
       item.on('click', activate);
@@ -432,10 +502,24 @@ export default function MapCanvas({
         />
         {navigation}
         {onPolygon && !drawing && !pickingTravelPoint && (
-          <button type="button" className={styles.locate} aria-label="Моё местоположение" title="Моё местоположение"
-            onClick={() => {setLocationError(''); readyMap?.locate({setView: false, timeout: 10000});}}><MapIcon name="locate" /></button>
+          <button
+            type="button"
+            className={styles.locate}
+            aria-label="Моё местоположение"
+            title="Моё местоположение"
+            onClick={() => {
+              setLocationError('');
+              readyMap?.locate({ setView: false, timeout: 10000 });
+            }}
+          >
+            <MapIcon name="locate" />
+          </button>
         )}
-        {locationError && <p className={styles.locationError} role="status">{locationError}</p>}
+        {locationError && (
+          <p className={styles.locationError} role="status">
+            {locationError}
+          </p>
+        )}
         {pickingTravelPoint && (
           <div className={styles.controls}>
             <button
@@ -459,39 +543,43 @@ export default function MapCanvas({
           <>
             <div className={styles.controls}>
               {travelTool}
-      {infrastructureAvailable && readyMap && (
-        <MapInfrastructure
-          map={readyMap}
-          disabled={drawing || pickingTravelPoint}
-        />
-      )}
-              {onPolygon && !pickingTravelPoint && <>
-              <button
-                title="Выделить область" aria-label="Выделить область"
-                type="button"
-                ref={toolButton}
-                aria-pressed={drawing && tool === 'area'}
-                disabled={drawing ? tool !== 'area' : !ready}
-                onClick={() => startTool('area')}
-              >
-                <MapIcon name="area" />
-              </button>
-              <button
-                type="button"
-                title="Линейка" aria-label="Линейка"
-                ref={rulerButton}
-                aria-pressed={drawing && tool === 'ruler'}
-                disabled={drawing && tool !== 'ruler'}
-                onClick={() => startTool('ruler')}
-              >
-                <MapIcon name="ruler" />
-              </button>
-              {!drawing && polygon && (
-                <button type="button" onClick={() => apply()}>
-                  Сбросить область
-                </button>
+              {infrastructureAvailable && readyMap && (
+                <MapInfrastructure
+                  map={readyMap}
+                  disabled={drawing || pickingTravelPoint}
+                />
               )}
-              </>}
+              {onPolygon && !pickingTravelPoint && (
+                <>
+                  <button
+                    title="Выделить область"
+                    aria-label="Выделить область"
+                    type="button"
+                    ref={toolButton}
+                    aria-pressed={drawing && tool === 'area'}
+                    disabled={drawing ? tool !== 'area' : !ready}
+                    onClick={() => startTool('area')}
+                  >
+                    <MapIcon name="area" />
+                  </button>
+                  <button
+                    type="button"
+                    title="Линейка"
+                    aria-label="Линейка"
+                    ref={rulerButton}
+                    aria-pressed={drawing && tool === 'ruler'}
+                    disabled={drawing && tool !== 'ruler'}
+                    onClick={() => startTool('ruler')}
+                  >
+                    <MapIcon name="ruler" />
+                  </button>
+                  {!drawing && polygon && (
+                    <button type="button" onClick={() => apply()}>
+                      Сбросить область
+                    </button>
+                  )}
+                </>
+              )}
             </div>
             {drawing && draftMap && (
               <MapAreaTool

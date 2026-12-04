@@ -126,7 +126,15 @@ export interface ListingCard {
     videoUrl?: string;
     callsAllowed?: boolean;
     messagesAllowed?: boolean;
-    profiles?: { id: string; name: string; kind: 'agency' | 'agent'; imageId: string | null; registeredMonth: string | null; rating: number | null; listingCount?: number }[];
+    profiles?: {
+      id: string;
+      name: string;
+      kind: 'agency' | 'agent';
+      imageId: string | null;
+      registeredMonth: string | null;
+      rating: number | null;
+      listingCount?: number;
+    }[];
   };
   id: string;
   title: string;

@@ -9,7 +9,10 @@ import {
 import { z } from 'zod';
 import { Public, parse } from '../../common/security';
 import { TravelAreas, TravelTimeController } from './travel-time';
-import { lookupOfflineAddresses, type OfflineAddressScope } from './offline-addresses';
+import {
+  lookupOfflineAddresses,
+  type OfflineAddressScope,
+} from './offline-addresses';
 import { Database, Sql } from '../database/database';
 import { loadConfig } from '../../config';
 import { join } from 'node:path';
@@ -32,11 +35,11 @@ export const addressSchema = z
 export type AddressInput = z.infer<typeof addressSchema>;
 type AddressScope = OfflineAddressScope;
 export abstract class Geocoder {
-  abstract lookup(query: string,scope?:AddressScope): Promise<AddressInput[]>;
+  abstract lookup(query: string, scope?: AddressScope): Promise<AddressInput[]>;
 }
 @Injectable()
 export class HttpGeocoder extends Geocoder {
-  async lookup(query: string,scope?:AddressScope) {
+  async lookup(query: string, scope?: AddressScope) {
     const index = process.env.OSM_ADDRESS_DB?.trim();
     if (index) {
       try {
@@ -53,11 +56,11 @@ export class HttpGeocoder extends Geocoder {
       );
     const url = new URL(config.GEOCODER_URL);
     url.searchParams.set('q', query);
-    if(scope?.regionCode)url.searchParams.set('regionCode',scope.regionCode);
-    if(scope?.locality)url.searchParams.set('locality',scope.locality);
+    if (scope?.regionCode) url.searchParams.set('regionCode', scope.regionCode);
+    if (scope?.locality) url.searchParams.set('locality', scope.locality);
     const response = await fetch(url, {
       signal: AbortSignal.timeout(3000),
-      redirect:'error',
+      redirect: 'error',
       headers: config.GEOCODER_TOKEN
         ? { Authorization: `Bearer ${config.GEOCODER_TOKEN}` }
         : {},

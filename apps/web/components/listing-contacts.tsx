@@ -79,9 +79,11 @@ export default function ListingContacts({
         {contactModes[settings.mode]}. <ProfileLink />
       </p>
       {settings.mode === 'messages' && (
-        <p>{settings.publicationPhoneRequired
-          ? 'Выберите свой номер для подачи объявления. В этом режиме покупатели увидят только возможность написать.'
-          : 'При этом режиме посетители видят только возможность написать.'}</p>
+        <p>
+          {settings.publicationPhoneRequired
+            ? 'Выберите свой номер для подачи объявления. В этом режиме покупатели увидят только возможность написать.'
+            : 'При этом режиме посетители видят только возможность написать.'}
+        </p>
       )}
       {settings.phones.length > 0 ? (
         <fieldset disabled={disabled}>
@@ -118,10 +120,16 @@ export default function ListingContacts({
         <p>Сохраните контактный номер в профиле продавца.</p>
       )}
       <p>
-        <a href="/account?section=contacts#additional-contact-phone" target="_blank" rel="noopener noreferrer">
+        <a
+          href="/account?section=contacts#additional-contact-phone"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
           Добавить второй номер
         </a>
-        {' — сохраните его в профиле, затем обновите контакты и выберите номер для объявления.'}
+        {
+          ' — сохраните его в профиле, затем обновите контакты и выберите номер для объявления.'
+        }
       </p>
       <button type="button" disabled={disabled} onClick={onRetry}>
         Обновить контакты

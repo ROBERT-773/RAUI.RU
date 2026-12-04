@@ -16,13 +16,20 @@ function playerUrl(href?: string) {
     const id = parts.join('/').match(/^video\/([a-f0-9]{32})$/i)?.[1];
     if (id) return 'https://rutube.ru/play/embed/' + id;
   }
-  const id = url.hostname === 'youtu.be' ? url.pathname.slice(1)
-    : ['www.youtube.com','youtube.com'].includes(url.hostname) && url.pathname === '/watch' ? url.searchParams.get('v') : null;
-  if (id && /^[a-zA-Z0-9_-]{11}$/.test(id)) return 'https://www.youtube.com/embed/' + id;
+  const id =
+    url.hostname === 'youtu.be'
+      ? url.pathname.slice(1)
+      : ['www.youtube.com', 'youtube.com'].includes(url.hostname) &&
+          url.pathname === '/watch'
+        ? url.searchParams.get('v')
+        : null;
+  if (id && /^[a-zA-Z0-9_-]{11}$/.test(id))
+    return 'https://www.youtube.com/embed/' + id;
 }
 
 export default function ListingExternalMediaLinks({
-  media, initiallyOpen = false,
+  media,
+  initiallyOpen = false,
 }: {
   initiallyOpen?: boolean;
   media?: ListingExternalMedia | undefined;
@@ -37,14 +44,39 @@ export default function ListingExternalMediaLinks({
   });
   if (!links.length) return null;
   return (
-    <nav id="listing-video" aria-label="Видео и 3D-тур" className={styles.links}>
-      {(direct || player) && <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Закрыть видео' : '▶ Видео об объекте'}</button>}
-      {direct && open && <video aria-label="Видео об объекте" controls playsInline preload="metadata" style={{width:'100%',maxHeight:'70vh'}} src={video} />}
-      {open && player && <iframe
-        title="Видео об объекте" src={player} allowFullScreen
-        referrerPolicy="strict-origin-when-cross-origin"
-        style={{width:'100%',aspectRatio:'16/9',border:0}}
-      />}
+    <nav
+      id="listing-video"
+      aria-label="Видео и 3D-тур"
+      className={styles.links}
+    >
+      {(direct || player) && (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          {open ? 'Закрыть видео' : '▶ Видео об объекте'}
+        </button>
+      )}
+      {direct && open && (
+        <video
+          aria-label="Видео об объекте"
+          controls
+          playsInline
+          preload="metadata"
+          style={{ width: '100%', maxHeight: '70vh' }}
+          src={video}
+        />
+      )}
+      {open && player && (
+        <iframe
+          title="Видео об объекте"
+          src={player}
+          allowFullScreen
+          referrerPolicy="strict-origin-when-cross-origin"
+          style={{ width: '100%', aspectRatio: '16/9', border: 0 }}
+        />
+      )}
       {links.map(({ href, action }) => (
         <a
           key={action}

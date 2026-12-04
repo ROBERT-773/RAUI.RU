@@ -17,14 +17,22 @@ import type {
 } from '@raui/types/product';
 import { api, setCsrf, track } from '../lib/client';
 import { attributeLabels } from '../lib/labels';
-import { accountTabs, parseAccountTab, type AccountTab as Tab } from '../lib/account-tabs';
+import {
+  accountTabs,
+  parseAccountTab,
+  type AccountTab as Tab,
+} from '../lib/account-tabs';
 import {
   hasListingContacts,
   mayPublishForAgency,
   mayPublishListing,
 } from '../lib/listing-permissions';
 import { savedSearchSummary } from '../lib/saved-search-summary';
-import { clearPublishIntent, hasPublishIntent, rememberPublishIntent } from '../lib/publish-intent';
+import {
+  clearPublishIntent,
+  hasPublishIntent,
+  rememberPublishIntent,
+} from '../lib/publish-intent';
 import PublishContinuation from './publish-continuation';
 import { encodeSearchDefinition } from '../lib/search-url-definition';
 import ListingNote from './listing-note';
@@ -42,9 +50,14 @@ import AccountWallet from './account-wallet';
 import AccountProfile from './account-profile';
 import AccountSubscriptions from './account-subscriptions';
 import PhoneSignIn from './phone-sign-in';
-import { readPendingSignInSms, writePendingSignInSms } from '../lib/pending-sign-in-sms';
 import {
-  rememberRegistrationDelivery, takeRegistrationDelivery, type RegistrationDelivery,
+  readPendingSignInSms,
+  writePendingSignInSms,
+} from '../lib/pending-sign-in-sms';
+import {
+  rememberRegistrationDelivery,
+  takeRegistrationDelivery,
+  type RegistrationDelivery,
 } from '../lib/registration-delivery';
 import { registrationAcceptance } from './registration-documents';
 import AuthEntryModes from './auth-entry-modes';
@@ -154,7 +167,8 @@ export default function Account({
   const newRegistration = useRef(false);
   const notifyAuthenticated = useEffectEvent((sessionUser: AccountUser) => {
     if (newRegistration.current) {
-      if (emailDelivery) rememberRegistrationDelivery(sessionUser.id, emailDelivery);
+      if (emailDelivery)
+        rememberRegistrationDelivery(sessionUser.id, emailDelivery);
       onAuthenticated?.(sessionUser, true);
     } else onAuthenticated?.(sessionUser);
   });
@@ -174,23 +188,28 @@ export default function Account({
     [identifier, setIdentifier] = useState(''),
     [signInMethod, setSignInMethod] = useState<
       'phone' | 'email' | 'password' | 'recovery'
-    >(
-      () => initialRegister
+    >(() =>
+      initialRegister
         ? 'password'
-        : recoverAccess && ((smsAvailable && emailAvailable) ||
+        : recoverAccess &&
+            ((smsAvailable && emailAvailable) ||
               (resetLinkAvailable && (smsAvailable || emailAvailable)))
           ? 'recovery'
           : identifierEntry
-            ? (smsAvailable && readPendingSignInSms() ? 'phone' : 'email')
-          : smsAvailable
-            ? 'phone'
-            : identifierEntry || emailAvailable
-              ? 'email'
-              : 'password',
+            ? smsAvailable && readPendingSignInSms()
+              ? 'phone'
+              : 'email'
+            : smsAvailable
+              ? 'phone'
+              : identifierEntry || emailAvailable
+                ? 'email'
+                : 'password',
     ),
     [passwordVisible, setPasswordVisible] = useState(false),
     [passwordSubmitting, setPasswordSubmitting] = useState(false),
-    [items, setItems] = useState<(ListingCard & { privateNote?: string })[]>([]),
+    [items, setItems] = useState<(ListingCard & { privateNote?: string })[]>(
+      [],
+    ),
     [saved, setSaved] = useState<Saved[]>([]),
     [threads, setThreads] = useState<Thread[]>([]),
     [incomingOnly, setIncomingOnly] = useState(false),
@@ -271,7 +290,10 @@ export default function Account({
     setNotificationError('');
     return epoch;
   }
-  function enterSession(session: { user: AccountUser; csrfToken: string }, newlyRegistered = false) {
+  function enterSession(
+    session: { user: AccountUser; csrfToken: string },
+    newlyRegistered = false,
+  ) {
     if (continueListing) rememberPublishIntent(session.user.id);
     writePendingSignInSms(null);
     clearPrivateState();
@@ -285,15 +307,28 @@ export default function Account({
       setProfileOpen(false);
       setWorkspaceView('home');
       setTab('favorite');
-      if (session.user.role === 'buyer' && canReadAccountTab('buyer', session.user.registration_approval_state, 'favorite'))
+      if (
+        session.user.role === 'buyer' &&
+        canReadAccountTab(
+          'buyer',
+          session.user.registration_approval_state,
+          'favorite',
+        )
+      )
         void load('favorite');
-      if (!continueListing && window.location.pathname === '/account' && (window.location.search || window.location.hash))
+      if (
+        !continueListing &&
+        window.location.pathname === '/account' &&
+        (window.location.search || window.location.hash)
+      )
         window.history.replaceState(window.history.state, '', '/account');
     }
     announceFeedbackIdentityChange();
-    window.dispatchEvent(new CustomEvent('raui-session-changed', {
-      detail: { documentsAccepted: session.user.documentsAccepted },
-    }));
+    window.dispatchEvent(
+      new CustomEvent('raui-session-changed', {
+        detail: { documentsAccepted: session.user.documentsAccepted },
+      }),
+    );
     if (!externalAccount && !newWorkspace) openInitialTab(session.user);
   }
   async function load(t: Tab, after?: string, incoming = false) {
@@ -363,7 +398,10 @@ export default function Account({
           request !== collectionRequest.current
         )
           return;
-        if (!notificationSaveLock.current && revision === notificationRevision.current)
+        if (
+          !notificationSaveLock.current &&
+          revision === notificationRevision.current
+        )
           setNotificationEnabled(prefs.in_app);
         setNotifications((previous) =>
           after ? [...previous, ...r.items] : r.items,
@@ -463,8 +501,15 @@ export default function Account({
       setCursor(null);
       setMessageCursor(null);
       if (
-        canReadAccountTab(current.role, current.registration_approval_state, tab) &&
-        (!isWorkspaceRole(current.role) || current.role === 'buyer' || (workspaceView ?? deskPage) === 'activity' || messagesOnly)
+        canReadAccountTab(
+          current.role,
+          current.registration_approval_state,
+          tab,
+        ) &&
+        (!isWorkspaceRole(current.role) ||
+          current.role === 'buyer' ||
+          (workspaceView ?? deskPage) === 'activity' ||
+          messagesOnly)
       )
         void load(tab, undefined, incomingOnly);
     } catch (error) {
@@ -476,20 +521,36 @@ export default function Account({
   }
   function openInitialTab(account: AccountUser) {
     const url = new URL(window.location.href);
-    const restoredTab = !messagesOnly && url.pathname === '/account' &&
-      !url.searchParams.has('section') && url.searchParams.has('tab');
-    const selectedTab = restoredTab ? parseAccountTab(url.searchParams.get('tab')) : initialTab;
+    const restoredTab =
+      !messagesOnly &&
+      url.pathname === '/account' &&
+      !url.searchParams.has('section') &&
+      url.searchParams.has('tab');
+    const selectedTab = restoredTab
+      ? parseAccountTab(url.searchParams.get('tab'))
+      : initialTab;
     const page = restoredTab ? 'activity' : deskPage;
     if (restoredTab) {
       setTab(selectedTab);
       setWorkspaceView('activity');
     }
-    if (!canReadAccountTab(account.role, account.registration_approval_state, selectedTab) ||
-        (isWorkspaceRole(account.role) && !messagesOnly && page !== 'activity' && !(account.role === 'buyer' && page === 'home')))
+    if (
+      !canReadAccountTab(
+        account.role,
+        account.registration_approval_state,
+        selectedTab,
+      ) ||
+      (isWorkspaceRole(account.role) &&
+        !messagesOnly &&
+        page !== 'activity' &&
+        !(account.role === 'buyer' && page === 'home'))
+    )
       return;
     const incoming =
       selectedTab === 'messages' &&
-      (restoredTab ? url.searchParams.get('direction') === 'incoming' : initialIncoming) &&
+      (restoredTab
+        ? url.searchParams.get('direction') === 'incoming'
+        : initialIncoming) &&
       mayPublishListing(account.role);
     setIncomingOnly(incoming);
     void load(selectedTab, undefined, incoming);
@@ -498,7 +559,9 @@ export default function Account({
   }
   const loadInitialTab = useEffectEvent(openInitialTab);
   const refreshPendingApproval = useEffectEvent(refreshProfile);
-  const awaitingDecision = !externalAccount && !messagesOnly &&
+  const awaitingDecision =
+    !externalAccount &&
+    !messagesOnly &&
     user?.registration_approval_state === 'pending' &&
     Boolean(user.email_verified_at && user.phone_verified_at);
   useEffect(() => {
@@ -553,7 +616,8 @@ export default function Account({
       <section className="raui-auth-surface">
         {continueListing && sessionCheck === 'ready' && (
           <p className="registration-expectations">
-            Вы начали размещение объявления. После входа или регистрации вы сможете продолжить в кабинете.
+            Вы начали размещение объявления. После входа или регистрации вы
+            сможете продолжить в кабинете.
           </p>
         )}
         {content}
@@ -576,7 +640,8 @@ export default function Account({
     setSignInMethod('password');
   }
   function changeSignInMethod(enteredPhone?: string) {
-    if (identifierEntry && signInMethod === 'phone' && enteredPhone) openPassword(enteredPhone);
+    if (identifierEntry && signInMethod === 'phone' && enteredPhone)
+      openPassword(enteredPhone);
     else if (recoverAccess) setSignInMethod('recovery');
     else if (identifierEntry)
       setSignInMethod(signInMethod === 'phone' ? 'email' : 'phone');
@@ -710,7 +775,8 @@ export default function Account({
         {register && (
           <p className="registration-expectations">
             После регистрации откроется личный кабинет. Перейдите по ссылке из
-            письма, чтобы подтвердить почту. Для размещения объявления понадобится контактный номер.
+            письма, чтобы подтвердить почту. Для размещения объявления
+            понадобится контактный номер.
           </p>
         )}
         <form
@@ -728,7 +794,8 @@ export default function Account({
             setNotice('');
             try {
               let delivery: 'accepted' | 'unavailable' | undefined;
-              let registeredSession: { user: AccountUser; csrfToken: string } | undefined;
+              let registeredSession:
+                { user: AccountUser; csrfToken: string } | undefined;
               if (register) {
                 const created = await api<{
                   verificationDelivery?: 'accepted' | 'unavailable';
@@ -744,21 +811,26 @@ export default function Account({
                 recordStatisticsGoal('registration_success');
                 delivery = created.verificationDelivery;
                 if (created.user && created.csrfToken)
-                  registeredSession = { user: created.user, csrfToken: created.csrfToken };
+                  registeredSession = {
+                    user: created.user,
+                    csrfToken: created.csrfToken,
+                  };
               }
               if (epoch !== identityEpoch.current) return;
-              const result = registeredSession ?? await api<{
-                csrfToken: string;
-                user: AccountUser;
-              }>('v1/auth/login', 'POST', {
-                ...(!register && phoneLogin
-                  ? { phone: identifier }
-                  : loginById && !register
-                  ? { publicId: d.get('publicId') }
-                  : { email: d.get('email') }),
-                password: d.get('password'),
-                transport: 'cookie',
-              });
+              const result =
+                registeredSession ??
+                (await api<{
+                  csrfToken: string;
+                  user: AccountUser;
+                }>('v1/auth/login', 'POST', {
+                  ...(!register && phoneLogin
+                    ? { phone: identifier }
+                    : loginById && !register
+                      ? { publicId: d.get('publicId') }
+                      : { email: d.get('email') }),
+                  password: d.get('password'),
+                  transport: 'cookie',
+                }));
               if (epoch !== identityEpoch.current) return;
               if (!register) recordStatisticsGoal('login_success');
               enterSession(result, register);
@@ -774,8 +846,8 @@ export default function Account({
                   ? phoneLogin
                     ? 'Не удалось войти. Проверьте основной телефон и пароль.'
                     : loginById
-                    ? 'Не удалось войти. Проверьте ID пользователя и пароль.'
-                    : 'Не удалось войти. Проверьте адрес почты и пароль.'
+                      ? 'Не удалось войти. Проверьте ID пользователя и пароль.'
+                      : 'Не удалось войти. Проверьте адрес почты и пароль.'
                   : (error as Error).message,
               );
             } finally {
@@ -1019,21 +1091,31 @@ export default function Account({
   );
   const canContinueListing = hasListingContacts(user);
   const returningToListing = continueListing || hasPublishIntent(user.id);
-  if (!messagesOnly && !recoverAccess && returningToListing && canList &&
-      user.id && approved(user) && canContinueListing && user.documentsAccepted !== false &&
-      (initialContacts || deskPage === 'home') && !agentSection) {
+  if (
+    !messagesOnly &&
+    !recoverAccess &&
+    returningToListing &&
+    canList &&
+    user.id &&
+    approved(user) &&
+    canContinueListing &&
+    user.documentsAccepted !== false &&
+    (initialContacts || deskPage === 'home') &&
+    !agentSection
+  ) {
     return <PublishContinuation key={user.id} />;
   }
-  const onboarding = !verifiedContacts && user.registration_approval_state !== 'rejected' ? (
-    <AccountProfile
-      key={'contact-steps-' + profileEpoch}
-      contactsOnly
-      expectedContacts={user}
-      emailDelivery={emailDelivery}
-      onRefresh={refreshProfile}
-      onSessionExpired={() => expireIdentity(profileEpoch)}
-    />
-  ) : null;
+  const onboarding =
+    !verifiedContacts && user.registration_approval_state !== 'rejected' ? (
+      <AccountProfile
+        key={'contact-steps-' + profileEpoch}
+        contactsOnly
+        expectedContacts={user}
+        emailDelivery={emailDelivery}
+        onRefresh={refreshProfile}
+        onSessionExpired={() => expireIdentity(profileEpoch)}
+      />
+    ) : null;
   const visibleNotifications = notifications.filter(
     (n) => n.kind !== 'support.ticket' || user.role === 'admin',
   );
@@ -1064,50 +1146,61 @@ export default function Account({
                 <Card
                   key={item.id}
                   listing={item}
-                  onFavoriteChange={saved => {
-                    if (tab === 'favorite' && !saved) setItems(previous => previous.filter(row => row.id !== item.id));
+                  onFavoriteChange={(saved) => {
+                    if (tab === 'favorite' && !saved)
+                      setItems((previous) =>
+                        previous.filter((row) => row.id !== item.id),
+                      );
                   }}
-                  actions={approved(user) && (
-                    <>
-                    {tab === 'favorite' && <ListingNote key={user?.id} listingId={item.id} initialNote={item.privateNote ?? ''} />}
-                    <Button
-                      onClick={async () => {
-                        const epoch = identityEpoch.current;
-                        const request = collectionRequest.current;
-                        try {
-                          await api(
-                            'v1/account/collections/' + tab + '/' + item.id,
-                            'DELETE',
-                          );
-                          if (
-                            epoch !== identityEpoch.current ||
-                            request !== collectionRequest.current
-                          )
-                            return;
-                          setItems((previous) =>
-                            previous.filter((v) => v.id !== item.id),
-                          );
-                          if (tab === 'favorite') {
-                            publishFavorite(item.id, false);
-                            track({
-                              type: 'favorite_removed',
-                              listingId: item.id,
-                            });
-                          }
-                        } catch (e) {
-                          if (
-                            epoch !== identityEpoch.current ||
-                            request !== collectionRequest.current
-                          )
-                            return;
-                          setNotice((e as Error).message);
-                        }
-                      }}
-                    >
-                      Удалить
-                    </Button>
-                    </>
-                  )}
+                  actions={
+                    approved(user) && (
+                      <>
+                        {tab === 'favorite' && (
+                          <ListingNote
+                            key={user?.id}
+                            listingId={item.id}
+                            initialNote={item.privateNote ?? ''}
+                          />
+                        )}
+                        <Button
+                          onClick={async () => {
+                            const epoch = identityEpoch.current;
+                            const request = collectionRequest.current;
+                            try {
+                              await api(
+                                'v1/account/collections/' + tab + '/' + item.id,
+                                'DELETE',
+                              );
+                              if (
+                                epoch !== identityEpoch.current ||
+                                request !== collectionRequest.current
+                              )
+                                return;
+                              setItems((previous) =>
+                                previous.filter((v) => v.id !== item.id),
+                              );
+                              if (tab === 'favorite') {
+                                publishFavorite(item.id, false);
+                                track({
+                                  type: 'favorite_removed',
+                                  listingId: item.id,
+                                });
+                              }
+                            } catch (e) {
+                              if (
+                                epoch !== identityEpoch.current ||
+                                request !== collectionRequest.current
+                              )
+                                return;
+                              setNotice((e as Error).message);
+                            }
+                          }}
+                        >
+                          Удалить
+                        </Button>
+                      </>
+                    )
+                  }
                 />
               ))}
             </div>
@@ -1145,7 +1238,11 @@ export default function Account({
         <>
           {collectionLoad === 'ready' && saved.length === 0 && (
             <>
-              <p>{approved(user) ? 'Сохраните поиск на странице недвижимости.' : 'Сохранённых поисков пока нет.'}</p>
+              <p>
+                {approved(user)
+                  ? 'Сохраните поиск на странице недвижимости.'
+                  : 'Сохранённых поисков пока нет.'}
+              </p>
               <Link href="/search">Перейти к поиску объявлений</Link>
             </>
           )}
@@ -1163,67 +1260,78 @@ export default function Account({
               >
                 Открыть поиск
               </Link>
-              {approved(user) && <><form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  const epoch = identityEpoch.current;
-                  const request = collectionRequest.current;
-                  try {
-                    await api('v1/account/saved-searches/' + s.id, 'PATCH', {
-                      name: new FormData(e.currentTarget).get('name'),
-                      definition: s.definition,
-                    });
-                    if (
-                      epoch !== identityEpoch.current ||
-                      request !== collectionRequest.current
-                    )
-                      return;
-                    await load('saved');
-                  } catch (error) {
-                    if (
-                      epoch !== identityEpoch.current ||
-                      request !== collectionRequest.current
-                    )
-                      return;
-                    setNotice((error as Error).message);
-                  }
-                }}
-              >
-                <label>
-                  Название
-                  <input
-                    name="name"
-                    defaultValue={s.name}
-                    maxLength={100}
-                    required
-                  />
-                </label>
-                <Button type="submit">Переименовать</Button>
-              </form>
-              <Button
-                onClick={async () => {
-                  const epoch = identityEpoch.current;
-                  const request = collectionRequest.current;
-                  try {
-                    await api('v1/account/saved-searches/' + s.id, 'DELETE');
-                    if (
-                      epoch !== identityEpoch.current ||
-                      request !== collectionRequest.current
-                    )
-                      return;
-                    await load('saved');
-                  } catch (e) {
-                    if (
-                      epoch !== identityEpoch.current ||
-                      request !== collectionRequest.current
-                    )
-                      return;
-                    setNotice((e as Error).message);
-                  }
-                }}
-              >
-                Удалить поиск
-              </Button></>}
+              {approved(user) && (
+                <>
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      const epoch = identityEpoch.current;
+                      const request = collectionRequest.current;
+                      try {
+                        await api(
+                          'v1/account/saved-searches/' + s.id,
+                          'PATCH',
+                          {
+                            name: new FormData(e.currentTarget).get('name'),
+                            definition: s.definition,
+                          },
+                        );
+                        if (
+                          epoch !== identityEpoch.current ||
+                          request !== collectionRequest.current
+                        )
+                          return;
+                        await load('saved');
+                      } catch (error) {
+                        if (
+                          epoch !== identityEpoch.current ||
+                          request !== collectionRequest.current
+                        )
+                          return;
+                        setNotice((error as Error).message);
+                      }
+                    }}
+                  >
+                    <label>
+                      Название
+                      <input
+                        name="name"
+                        defaultValue={s.name}
+                        maxLength={100}
+                        required
+                      />
+                    </label>
+                    <Button type="submit">Переименовать</Button>
+                  </form>
+                  <Button
+                    onClick={async () => {
+                      const epoch = identityEpoch.current;
+                      const request = collectionRequest.current;
+                      try {
+                        await api(
+                          'v1/account/saved-searches/' + s.id,
+                          'DELETE',
+                        );
+                        if (
+                          epoch !== identityEpoch.current ||
+                          request !== collectionRequest.current
+                        )
+                          return;
+                        await load('saved');
+                      } catch (e) {
+                        if (
+                          epoch !== identityEpoch.current ||
+                          request !== collectionRequest.current
+                        )
+                          return;
+                        setNotice((e as Error).message);
+                      }
+                    }}
+                  >
+                    Удалить поиск
+                  </Button>
+                </>
+              )}
             </article>
           ))}
         </>
@@ -1386,7 +1494,9 @@ export default function Account({
             />
             <span>Получать уведомления в аккаунте</span>
           </label>
-          {collectionLoad === 'ready' && <InquiryNotificationSettings key={user.id} role={user.role} />}
+          {collectionLoad === 'ready' && (
+            <InquiryNotificationSettings key={user.id} role={user.role} />
+          )}
           {savingNotification && <p role="status">Сохраняем настройку…</p>}
           {notificationError && <p role="alert">{notificationError}</p>}
           {collectionLoad === 'ready' &&
@@ -1532,19 +1642,45 @@ export default function Account({
     </>
   );
   const contactSteps = [
-    { done: Boolean(user.email_verified_at), label: 'Подтвердить почту', name: 'Почта', target: 'verify-email' },
-    { done: Boolean(user.phone_verified_at), label: 'Подтвердить телефон', name: 'Телефон', target: 'verify-primary-phone' },
+    {
+      done: Boolean(user.email_verified_at),
+      label: 'Подтвердить почту',
+      name: 'Почта',
+      target: 'verify-email',
+    },
+    {
+      done: Boolean(user.phone_verified_at),
+      label: 'Подтвердить телефон',
+      name: 'Телефон',
+      target: 'verify-primary-phone',
+    },
   ];
-  const nextStep = contactSteps.find(step => !step.done);
+  const nextStep = contactSteps.find((step) => !step.done);
   const starter = nextStep ? (
     <section className="panel" aria-label="Первые шаги в кабинете">
       <h2>С чего начать в кабинете</h2>
-      <p>Подтверждение контактов · {contactSteps.filter(step => step.done).length} из 2</p>
-      <ul>{contactSteps.map(step => <li key={step.target}>{step.done ? '✓' : '○'} {step.name} — {step.done ? 'подтверждение пройдено' : 'ждёт подтверждения'}</li>)}</ul>
-      <a href={'/account?section=contacts#' + nextStep.target}>Следующий шаг — {nextStep.label}</a>
+      <p>
+        Подтверждение контактов ·{' '}
+        {contactSteps.filter((step) => step.done).length} из 2
+      </p>
+      <ul>
+        {contactSteps.map((step) => (
+          <li key={step.target}>
+            {step.done ? '✓' : '○'} {step.name} —{' '}
+            {step.done ? 'подтверждение пройдено' : 'ждёт подтверждения'}
+          </li>
+        ))}
+      </ul>
+      <a href={'/account?section=contacts#' + nextStep.target}>
+        Следующий шаг — {nextStep.label}
+      </a>
     </section>
   ) : approved(user) && user.role === 'agency' ? (
-    <p className="panel"><a href="/account?section=company#agency-profile-editor">Заполнить карточку агентства</a></p>
+    <p className="panel">
+      <a href="/account?section=company#agency-profile-editor">
+        Заполнить карточку агентства
+      </a>
+    </p>
   ) : null;
   if (messagesOnly && approved(user))
     return (
@@ -1557,9 +1693,7 @@ export default function Account({
   if (user.role === 'agency' && approved(user)) {
     const page = profileOpen
       ? 'contact'
-      : workspaceView ?? (deskPage === 'contact'
-        ? 'home'
-        : deskPage);
+      : (workspaceView ?? (deskPage === 'contact' ? 'home' : deskPage));
     approvedAgencyContent = (
       <>
         {continueListing && !(page === 'home' && onboarding) && (
@@ -1644,32 +1778,99 @@ export default function Account({
     );
   }
   if (user.role === 'agent') {
-    const page = profileOpen ? 'contact' : workspaceView ?? agentSection ?? deskPage;
-    return <AgentDesk key={user.id} user={user} page={page} tab={tab}
-      verified={verifiedContacts} listingReady={canContinueListing} headingRef={focusCabinetHeading} notice={notice} continueListing={returningToListing} onboarding={onboarding}
-      logout={logoutButton} collection={collection} onVerify={() => { window.location.assign('/account?section=contacts'); }}
-      staff={<StaffNavigation role={user.role} staffReadPermissions={user.staffReadPermissions} />}
-      contactForm={<AccountProfile key={'account-profile-' + profileEpoch} focusContacts={initialContacts}
-        smsAvailable={smsAvailable} emailAvailable={emailAvailable} resetLinkAvailable={resetLinkAvailable}
-        onRefresh={refreshProfile} onSessionExpired={() => expireIdentity(profileEpoch)} />} />;
+    const page = profileOpen
+      ? 'contact'
+      : (workspaceView ?? agentSection ?? deskPage);
+    return (
+      <AgentDesk
+        key={user.id}
+        user={user}
+        page={page}
+        tab={tab}
+        verified={verifiedContacts}
+        listingReady={canContinueListing}
+        headingRef={focusCabinetHeading}
+        notice={notice}
+        continueListing={returningToListing}
+        onboarding={onboarding}
+        logout={logoutButton}
+        collection={collection}
+        onVerify={() => {
+          window.location.assign('/account?section=contacts');
+        }}
+        staff={
+          <StaffNavigation
+            role={user.role}
+            staffReadPermissions={user.staffReadPermissions}
+          />
+        }
+        contactForm={
+          <AccountProfile
+            key={'account-profile-' + profileEpoch}
+            focusContacts={initialContacts}
+            smsAvailable={smsAvailable}
+            emailAvailable={emailAvailable}
+            resetLinkAvailable={resetLinkAvailable}
+            onRefresh={refreshProfile}
+            onSessionExpired={() => expireIdentity(profileEpoch)}
+          />
+        }
+      />
+    );
   }
   if (isWorkspaceRole(user.role) && user.role !== 'agent') {
-    const page = profileOpen ? 'contact' : workspaceView ?? deskPage;
-    return <RoleWorkspace key={user.id} role={user.role} user={user} page={page} tab={tab}
-      headingRef={focusCabinetHeading} canPublish={canContinueListing} verified={verifiedContacts}
-      continueListing={returningToListing} notice={notice} collection={collection} logout={logoutButton} onboarding={onboarding}
-      staff={<StaffNavigation role={user.role} staffReadPermissions={user.staffReadPermissions} />}
-      profile={<AccountProfile key={'account-profile-' + profileEpoch} focusContacts={initialContacts}
-        smsAvailable={smsAvailable} emailAvailable={emailAvailable} resetLinkAvailable={resetLinkAvailable}
-        onRefresh={refreshProfile} onSessionExpired={() => expireIdentity(profileEpoch)} />}
-      onContacts={() => setProfileOpen(true)}
-      onTab={next => {
-        if (!canReadAccountTab(user.role, user.registration_approval_state, next)) return;
-        setProfileOpen(false);
-        setWorkspaceView('activity');
-        selectTab(next);
-        void load(next);
-      }}>{approvedAgencyContent}</RoleWorkspace>;
+    const page = profileOpen ? 'contact' : (workspaceView ?? deskPage);
+    return (
+      <RoleWorkspace
+        key={user.id}
+        role={user.role}
+        user={user}
+        page={page}
+        tab={tab}
+        headingRef={focusCabinetHeading}
+        canPublish={canContinueListing}
+        verified={verifiedContacts}
+        continueListing={returningToListing}
+        notice={notice}
+        collection={collection}
+        logout={logoutButton}
+        onboarding={onboarding}
+        staff={
+          <StaffNavigation
+            role={user.role}
+            staffReadPermissions={user.staffReadPermissions}
+          />
+        }
+        profile={
+          <AccountProfile
+            key={'account-profile-' + profileEpoch}
+            focusContacts={initialContacts}
+            smsAvailable={smsAvailable}
+            emailAvailable={emailAvailable}
+            resetLinkAvailable={resetLinkAvailable}
+            onRefresh={refreshProfile}
+            onSessionExpired={() => expireIdentity(profileEpoch)}
+          />
+        }
+        onContacts={() => setProfileOpen(true)}
+        onTab={(next) => {
+          if (
+            !canReadAccountTab(
+              user.role,
+              user.registration_approval_state,
+              next,
+            )
+          )
+            return;
+          setProfileOpen(false);
+          setWorkspaceView('activity');
+          selectTab(next);
+          void load(next);
+        }}
+      >
+        {approvedAgencyContent}
+      </RoleWorkspace>
+    );
   }
   if (!approved(user) || profileOpen)
     return (
@@ -1679,7 +1880,6 @@ export default function Account({
         <p>{user.display_name}</p>
         <p>ID: {user.public_id}</p>
         {user.id && <InvitationCode userId={user.id} />}
-
 
         {approved(user) &&
           (initialContacts ? (
@@ -1711,9 +1911,7 @@ export default function Account({
       {continueListing &&
         canList &&
         (canContinueListing ? (
-          <Link href="/account/listings/new">
-            Продолжить подачу объявления
-          </Link>
+          <Link href="/account/listings/new">Продолжить подачу объявления</Link>
         ) : (
           <Button onClick={() => setProfileOpen(true)}>
             Подтвердить контакты для подачи
@@ -1758,7 +1956,6 @@ export default function Account({
           </Button>
         ))}
         <a href="#agencies">Мои организации</a>
-
       </nav>
       {notice && <p role="status">{notice}</p>}
       {collection}

@@ -5,7 +5,10 @@ import { useListingMark } from './use-listing-mark';
 import MapIcon from './map-icon';
 import styles from './listing-complaint-link.module.css';
 
-export default function ListingComplaintLink({ listingId, compact = false }: {
+export default function ListingComplaintLink({
+  listingId,
+  compact = false,
+}: {
   listingId: string;
   compact?: boolean;
 }) {
@@ -13,7 +16,10 @@ export default function ListingComplaintLink({ listingId, compact = false }: {
   if (ownerStatus !== 'other') return null;
   return (
     <Link
-      href={'/support?write=1&topic=complaint&listing=' + encodeURIComponent(listingId)}
+      href={
+        '/support?write=1&topic=complaint&listing=' +
+        encodeURIComponent(listingId)
+      }
       className={styles.link}
       prefetch={false}
     >

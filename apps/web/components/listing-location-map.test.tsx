@@ -32,7 +32,9 @@ test('opens the address map before a point is set and applies clicks and marker 
   render(<ListingPointPicker region="moscow" onConfirm={onConfirm} />);
 
   const canvas = screen.getByRole('group', { name: 'Выберите дом на карте' });
-  await waitFor(() => expect(canvas.classList.contains('leaflet-container')).toBe(true));
+  await waitFor(() =>
+    expect(canvas.classList.contains('leaflet-container')).toBe(true),
+  );
   const map = mapPositioned.mock.instances[0];
   if (!(map instanceof L.Map)) throw new Error('Missing address map');
   expect(onConfirm).not.toHaveBeenCalled();
@@ -129,7 +131,10 @@ test('requests configured tiles only after opening and keeps the marker and coor
 });
 
 test('public listing opens Yandex tiles on demand and links to the object coordinates', async () => {
-  vi.stubEnv('NEXT_PUBLIC_MAP_TILE_URL', '/existing-account-tiles/{z}/{x}/{y}.png');
+  vi.stubEnv(
+    'NEXT_PUBLIC_MAP_TILE_URL',
+    '/existing-account-tiles/{z}/{x}/{y}.png',
+  );
   const user = userEvent.setup();
   const { container } = render(
     <PublicYandexTiles enabled>
@@ -141,8 +146,12 @@ test('public listing opens Yandex tiles on demand and links to the object coordi
   const link = await screen.findByRole<HTMLAnchorElement>('link', {
     name: 'Открыть в Картах',
   });
-  expect(new URL(link.href).searchParams.get('text')).toBe('55.76123456,37.62123456');
-  const tile = new URL(container.querySelector<HTMLImageElement>('.leaflet-tile')!.src);
+  expect(new URL(link.href).searchParams.get('text')).toBe(
+    '55.76123456,37.62123456',
+  );
+  const tile = new URL(
+    container.querySelector<HTMLImageElement>('.leaflet-tile')!.src,
+  );
   expect(tile.origin).toBe(window.location.origin);
   expect(tile.pathname).toMatch(/^\/api\/maps\/yandex\/\d+\/\d+\/\d+$/);
   expect(tile.search).toBe('');

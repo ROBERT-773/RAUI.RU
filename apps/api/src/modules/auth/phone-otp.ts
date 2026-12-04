@@ -105,7 +105,11 @@ async function phoneOtpSendWindow(
 ) {
   const {
     rows: [window],
-  } = await sql.query<{ opens_at: Date | null; retry: number; hourly: boolean }>(
+  } = await sql.query<{
+    opens_at: Date | null;
+    retry: number;
+    hourly: boolean;
+  }>(
     `WITH moment AS (SELECT clock_timestamp() AS t),
      recent AS (
        SELECT e.* FROM phone_otp_send_events e CROSS JOIN moment m

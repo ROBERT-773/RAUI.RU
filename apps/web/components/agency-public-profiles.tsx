@@ -50,7 +50,10 @@ export default function AgencyPublicProfiles({
 }: {
   userId: string;
   canCreate: boolean;
-  progressContacts?: { email_verified_at?: string | null; phone_verified_at?: string | null };
+  progressContacts?: {
+    email_verified_at?: string | null;
+    phone_verified_at?: string | null;
+  };
   kind?: 'developer' | 'agency';
   view?: 'all' | 'home' | 'company' | 'team' | 'analytics' | 'projects';
   canList?: boolean;
@@ -80,7 +83,10 @@ export default function AgencyPublicProfiles({
       .then((organizations) => {
         if (!active) return;
         const manageable = organizations.filter(
-          (item) => item.active && item.membership_active && (view !== 'projects' || item.kind === 'developer'),
+          (item) =>
+            item.active &&
+            item.membership_active &&
+            (view !== 'projects' || item.kind === 'developer'),
         );
         setAgencies(manageable);
         let remembered = '';
@@ -124,9 +130,11 @@ export default function AgencyPublicProfiles({
     isProfileEditorLink,
     noProfileEditorLink,
   );
-  const editorReady = editorRequested && !loading && !error && view === 'company';
+  const editorReady =
+    editorRequested && !loading && !error && view === 'company';
   const showCreate =
-    createOverride ?? (editorReady && !selected && canCreate && !onVerifyContacts);
+    createOverride ??
+    (editorReady && !selected && canCreate && !onVerifyContacts);
   const [createdAgencyId, setCreatedAgencyId] = useState('');
   async function createAgency() {
     if (creating || loading || (view !== 'all' && onVerifyContacts)) return;
@@ -170,22 +178,28 @@ export default function AgencyPublicProfiles({
       document.getElementById('agency-profile-editor')?.focus();
   }, [editorReady, selected]);
   return (
-    <section id="agencies" aria-label={view === 'projects' ? 'Проекты застройщика' : sectionName}>
+    <section
+      id="agencies"
+      aria-label={view === 'projects' ? 'Проекты застройщика' : sectionName}
+    >
       <div className={s.sectionHead}>
         <h2>
-          {view === 'projects' ? 'Проекты застройщика' : view === 'all'
-            ? sectionName
-            : view === 'home'
-              ? 'Моя компания'
-              : view === 'team'
-                ? 'Команда'
-                : view === 'analytics'
-                  ? 'Аналитика компании'
-                  : 'Компании'}
+          {view === 'projects'
+            ? 'Проекты застройщика'
+            : view === 'all'
+              ? sectionName
+              : view === 'home'
+                ? 'Моя компания'
+                : view === 'team'
+                  ? 'Команда'
+                  : view === 'analytics'
+                    ? 'Аналитика компании'
+                    : 'Компании'}
         </h2>
         {canCreate && (view === 'home' || view === 'company') && (
           <button
-            id="company-create" type="button"
+            id="company-create"
+            type="button"
             onClick={() => setShowCreate(!showCreate)}
             aria-expanded={showCreate}
           >
@@ -209,23 +223,40 @@ export default function AgencyPublicProfiles({
           />
         </>
       )}
-      {selected && selected.id === createdAgencyId && selected.kind === 'agency' && (view === 'company' || view === 'all') && (
-        <p role="status">
-          Агентство «{selected.name}» создано.{' '}
-          <a href="#agency-profile-editor">Перейти к заполнению карточки агентства</a>
-        </p>
-      )}
-      {!loading && !error && progressContacts && (view === 'home' || view === 'company') && <ProfileProgress contacts={progressContacts} company={selected ?? null} />}
+      {selected &&
+        selected.id === createdAgencyId &&
+        selected.kind === 'agency' &&
+        (view === 'company' || view === 'all') && (
+          <p role="status">
+            Агентство «{selected.name}» создано.{' '}
+            <a href="#agency-profile-editor">
+              Перейти к заполнению карточки агентства
+            </a>
+          </p>
+        )}
+      {!loading &&
+        !error &&
+        progressContacts &&
+        (view === 'home' || view === 'company') && (
+          <ProfileProgress
+            contacts={progressContacts}
+            company={selected ?? null}
+          />
+        )}
       {loading && <p role="status">Загружаем организации…</p>}
       {error && <p role="alert">{error}</p>}
       {!loading && !error && !selected && view !== 'all' && (
         <p>
-          {view === 'projects' ? 'Для проектов нужна организация застройщика.' : view === 'team'
-            ? 'Сотрудники появятся здесь, когда к компании присоединится команда.'
-            : view === 'analytics'
-              ? 'Показатели появятся после добавления компании.'
-              : 'У вас пока нет компании.'}{' '}
-          {view === 'projects' ? <Link href="/account?section=organizations">Мои организации</Link> : view === 'team' || view === 'analytics' ? (
+          {view === 'projects'
+            ? 'Для проектов нужна организация застройщика.'
+            : view === 'team'
+              ? 'Сотрудники появятся здесь, когда к компании присоединится команда.'
+              : view === 'analytics'
+                ? 'Показатели появятся после добавления компании.'
+                : 'У вас пока нет компании.'}{' '}
+          {view === 'projects' ? (
+            <Link href="/account?section=organizations">Мои организации</Link>
+          ) : view === 'team' || view === 'analytics' ? (
             <Link href="/account?section=company">Моя компания</Link>
           ) : null}
         </p>
@@ -237,13 +268,19 @@ export default function AgencyPublicProfiles({
         </p>
       )}
       {canCreate && (view === 'all' || (showCreate && !onVerifyContacts)) && (
-        <form className={s.companyCreateForm}
+        <form
+          className={s.companyCreateForm}
           onSubmit={(event) => {
             event.preventDefault();
             void createAgency();
           }}
         >
-          {!developer && <p>Введите название и нажмите «Создать агентство». Затем вы сможете заполнить карточку и добавить логотип.</p>}
+          {!developer && (
+            <p>
+              Введите название и нажмите «Создать агентство». Затем вы сможете
+              заполнить карточку и добавить логотип.
+            </p>
+          )}
           <label className={s.nameLabel}>
             {developer ? 'Название застройщика' : 'Название агентства'}
             <input
@@ -333,9 +370,15 @@ export default function AgencyPublicProfiles({
               <div>
                 <h3>Настройки компании</h3>
                 {selected.kind === 'agency' && (
-                  <p><a href="#agency-profile-editor">Заполнить карточку и добавить логотип</a></p>
+                  <p>
+                    <a href="#agency-profile-editor">
+                      Заполнить карточку и добавить логотип
+                    </a>
+                  </p>
                 )}
-                <p><a href="#company-offices">Настроить офисы</a></p>
+                <p>
+                  <a href="#company-offices">Настроить офисы</a>
+                </p>
                 <button
                   type="button"
                   aria-expanded={renaming}
@@ -380,7 +423,7 @@ export default function AgencyPublicProfiles({
                       Название компании
                       <input
                         className={s.companyNameField}
-              required
+                        required
                         name="name"
                         minLength={2}
                         maxLength={200}
@@ -426,10 +469,11 @@ export default function AgencyPublicProfiles({
                 />
                 {selected.kind === 'agency' && showCompanyProfile && (
                   <div id="agency-profile-editor" tabIndex={-1}>
-                  <AgentPublicProfile
-                    key={`profile-${selectedId}`} expanded={view === 'company'}
-                    agencyId={selectedId}
-                  />
+                    <AgentPublicProfile
+                      key={`profile-${selectedId}`}
+                      expanded={view === 'company'}
+                      agencyId={selectedId}
+                    />
                   </div>
                 )}
               </>

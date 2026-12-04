@@ -2260,7 +2260,9 @@ test('owner finds an unfinished form in the same paginated table and resumes the
   expect(earlyRow?.textContent).toContain('Продолжить с шага «Расположение»');
   expect(earlyRow?.querySelector('time')?.dateTime).toBe(savedAt);
   await filter(draftId.toUpperCase(), 'rent', 'draft');
-  expect(resume().getAttribute('href')).toBe(`/account/listings/new?draft=${draftId}`);
+  expect(resume().getAttribute('href')).toBe(
+    `/account/listings/new?draft=${draftId}`,
+  );
   await filter(draftId, 'rent', 'published');
   expect(screen.queryByRole('table', { name: 'Список объявлений' })).toBeNull();
   expect(screen.getByText('По этим фильтрам объявлений нет.')).toBeTruthy();
@@ -2276,7 +2278,9 @@ test('owner finds an unfinished form in the same paginated table and resumes the
   records.set(draftId, { id: draftId, version: 2, updated_at: savedAt, form });
   render(<OwnerListings creationOnly initialDraftId={draftId} />);
   await screen.findByRole('group', { name: 'Расположение' });
-  expect(screen.getByLabelText<HTMLInputElement>('Адрес', { exact: true }).value).toBe(form.address);
+  expect(
+    screen.getByLabelText<HTMLInputElement>('Адрес', { exact: true }).value,
+  ).toBe(form.address);
   expect(screen.queryByRole('table')).toBeNull();
 });
 

@@ -1,25 +1,85 @@
-.panel { min-width: 0; }
-.toolbar { display: flex; gap: .4rem; align-items: center; padding-block: .25rem .45rem; }
-.toolbar select, .toolbar button {
-  box-sizing: border-box; min-height: 44px; border: 1px solid #b8c9c7; border-radius: .65rem;
-  background: #fff; color: #163b39; font: inherit;
+.panel {
+  min-width: 0;
 }
-.toolbar select { flex: 1; width: 0; max-width: 22rem; padding: .4rem .6rem; }
-.toolbar button { flex: 0 0 44px; min-width: 44px; padding: .15rem; font-size: 1.45rem; cursor: pointer; }
-.toolbar button:disabled { opacity: .45; }
-.toolbar :focus-visible { outline: 3px solid #16786d; outline-offset: 1px; }
+.toolbar {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  padding-block: 0.25rem 0.45rem;
+}
+.toolbar select,
+.toolbar button {
+  box-sizing: border-box;
+  min-height: 44px;
+  border: 1px solid #b8c9c7;
+  border-radius: 0.65rem;
+  background: #fff;
+  color: #163b39;
+  font: inherit;
+}
+.toolbar select {
+  flex: 1;
+  width: 0;
+  max-width: 22rem;
+  padding: 0.4rem 0.6rem;
+}
+.toolbar button {
+  flex: 0 0 44px;
+  min-width: 44px;
+  padding: 0.15rem;
+  font-size: 1.45rem;
+  cursor: pointer;
+}
+.toolbar button:disabled {
+  opacity: 0.45;
+}
+.toolbar :focus-visible {
+  outline: 3px solid #16786d;
+  outline-offset: 1px;
+}
 .viewport {
-  width: 100%; height: clamp(180px, 44vh, 430px); height: clamp(180px, 44svh, 430px);
-  overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y pinch-zoom;
-  border: 1px solid #cfdddb; border-radius: .7rem; background: #f7fbfa; box-sizing: border-box;
-  cursor: grab; user-select: none; scrollbar-color: #a5bcb7 transparent;
+  width: 100%;
+  height: clamp(180px, 44vh, 430px);
+  height: clamp(180px, 44svh, 430px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-x pan-y pinch-zoom;
+  border: 1px solid #cfdddb;
+  border-radius: 0.7rem;
+  background: #f7fbfa;
+  box-sizing: border-box;
+  cursor: grab;
+  user-select: none;
+  scrollbar-color: #a5bcb7 transparent;
 }
-.viewport:active { cursor: grabbing; }
-.viewport svg { display: block; max-width: none; max-height: none; }
-.stop { cursor: pointer; outline: none; }
-.stop:focus-visible .ring { stroke: #172f65; stroke-width: 4; }
+.viewport:active {
+  cursor: grabbing;
+}
+.viewport svg {
+  display: block;
+  max-width: none;
+  max-height: none;
+}
+.stop {
+  cursor: pointer;
+  outline: none;
+}
+.stop:focus-visible .ring {
+  stroke: #172f65;
+  stroke-width: 4;
+}
 .label {
-  cursor: pointer; font: 600 13px system-ui, sans-serif; fill: #243d3d;
-  paint-order: stroke; stroke: #f7fbfa; stroke-width: 3.5px; stroke-linejoin: round;
+  cursor: pointer;
+  font:
+    600 13px system-ui,
+    sans-serif;
+  fill: #243d3d;
+  paint-order: stroke;
+  stroke: #f7fbfa;
+  stroke-width: 3.5px;
+  stroke-linejoin: round;
 }
-.label[data-selected="true"] { fill: #005e51; font-weight: 750; }
+.label[data-selected='true'] {
+  fill: #005e51;
+  font-weight: 750;
+}

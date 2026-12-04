@@ -113,13 +113,23 @@ export default function TravelTimeTool({
       if (revision.current === serial) setBusy(false);
     }
   }
-  const autoApply = useEffectEvent(() => { void apply(); });
+  const autoApply = useEffectEvent(() => {
+    void apply();
+  });
   const latitude = point?.latitude;
   const longitude = point?.longitude;
   useEffect(() => {
-    if (!open || latitude === undefined || longitude === undefined || picking ||
-      (initial?.latitude === latitude && initial.longitude === longitude &&
-        initial.minutes === minutes && initial.mode === mode)) return;
+    if (
+      !open ||
+      latitude === undefined ||
+      longitude === undefined ||
+      picking ||
+      (initial?.latitude === latitude &&
+        initial.longitude === longitude &&
+        initial.minutes === minutes &&
+        initial.mode === mode)
+    )
+      return;
     const timer = window.setTimeout(() => autoApply(), 300);
     return () => window.clearTimeout(timer);
   }, [open, latitude, longitude, minutes, mode, picking, initial]);
@@ -136,7 +146,8 @@ export default function TravelTimeTool({
       <button
         type="button"
         ref={button}
-        title="Поиск по времени в пути" aria-label="По времени в пути"
+        title="Поиск по времени в пути"
+        aria-label="По времени в пути"
         aria-expanded={open}
         onClick={() => (open ? cancel() : setOpen(true))}
       >

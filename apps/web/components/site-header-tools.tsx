@@ -223,11 +223,7 @@ export function SiteHeaderTools({
           ))}
         </div>
         <Entry
-          href={
-            signedIn
-              ? '/account/listings/new'
-              : '/account?action=publish'
-          }
+          href={signedIn ? '/account/listings/new' : '/account?action=publish'}
           intent="publish"
           signedIn={signedIn}
           title="Разместить объявление"

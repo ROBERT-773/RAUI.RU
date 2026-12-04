@@ -417,7 +417,9 @@ export default function NewListing({
   }, [step]);
   useEffect(() => {
     if (standalone && !draftOpening)
-      form.current?.querySelector<HTMLElement>('fieldset:not([hidden]) > legend')?.focus();
+      form.current
+        ?.querySelector<HTMLElement>('fieldset:not([hidden]) > legend')
+        ?.focus();
   }, [standalone, draftOpening]);
   const mounted = useRef(false);
   const allowed = useRef(!disabled);
@@ -561,7 +563,7 @@ export default function NewListing({
       });
   }, []);
   const reloadDrafts = useCallback(
-    () => standalone ? Promise.resolve() : readDraftPage(draftFilters),
+    () => (standalone ? Promise.resolve() : readDraftPage(draftFilters)),
     [draftFilters, readDraftPage, standalone],
   );
   function loadMoreDrafts() {
@@ -1432,7 +1434,10 @@ export default function NewListing({
       );
       if (mounted.current) {
         const conflicting = localDrafts.find(
-          (draft) => draft.id === summary.id && draft.conflict && canRecoverBrowserDraft(draft),
+          (draft) =>
+            draft.id === summary.id &&
+            draft.conflict &&
+            canRecoverBrowserDraft(draft),
         );
         if (conflicting && !archiveBrowserDraft(conflicting)) {
           setDraftListMessage(
@@ -1550,7 +1555,8 @@ export default function NewListing({
     if (!accountUserId || readOnly || inspectedLocalDraft.current) return;
     const records = readLocalListingDrafts(accountUserId);
     if (
-      (Boolean(initialDraftId) || records.some((draft) => draft.form.organizationId)) &&
+      (Boolean(initialDraftId) ||
+        records.some((draft) => draft.form.organizationId)) &&
       canRepresentAgency &&
       agencyStatus === 'loading'
     )
@@ -1559,16 +1565,21 @@ export default function NewListing({
     setRecoverableDrafts(records);
     if (hideComposer) return;
     if (initialDraftId) {
-      const local = records.find((draft) => (
-        (draft.conflict ? 'browser-' + draft.id : draft.id) === initialDraftId &&
-        canRecoverBrowserDraft(draft)
-      ));
+      const local = records.find(
+        (draft) =>
+          (draft.conflict ? 'browser-' + draft.id : draft.id) ===
+            initialDraftId && canRecoverBrowserDraft(draft),
+      );
       if (local) {
         restoreBrowserDraft(local);
       } else if (initialDraftId.startsWith('browser-')) {
-        setDraftListMessage('Черновик недоступен в этом браузере. Проверьте раздел «Мои объявления».');
+        setDraftListMessage(
+          'Черновик недоступен в этом браузере. Проверьте раздел «Мои объявления».',
+        );
       } else {
-        void Promise.resolve(openServerDraft({ id: initialDraftId }, records)).finally(() => {
+        void Promise.resolve(
+          openServerDraft({ id: initialDraftId }, records),
+        ).finally(() => {
           if (mounted.current) setDraftOpening(false);
         });
         return;
@@ -1591,7 +1602,14 @@ export default function NewListing({
     return () => {
       active = false;
     };
-  }, [accountUserId, readOnly, agencyStatus, initialAgencyId, initialDraftId, hideComposer]);
+  }, [
+    accountUserId,
+    readOnly,
+    agencyStatus,
+    initialAgencyId,
+    initialDraftId,
+    hideComposer,
+  ]);
 
   const saveInBackground = useEffectEvent(async (reconnected = false) => {
     if (reconnected && canRepresentAgency && agencyStatus === 'error') {
@@ -1741,7 +1759,9 @@ export default function NewListing({
       }}
     >
       {standalone ? <h1>Новое объявление</h1> : <h2>Новое объявление</h2>}
-      {standalone && draftListMessage && <p role="status">{draftListMessage}</p>}
+      {standalone && draftListMessage && (
+        <p role="status">{draftListMessage}</p>
+      )}
       {!completed && !locked && !canRepresentAgency && organizationId && (
         <div>
           <p>

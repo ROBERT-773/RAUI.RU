@@ -9,18 +9,38 @@ export function nearestMetro(latitude: number, longitude: number) {
     const dy = (station.lat - latitude) * 111.2;
     const dx = (station.lng - longitude) * 111.2 * Math.cos(latitude * rad);
     const km = Math.hypot(dx, dy);
-    if (km < closest) { nearest = station; closest = km; }
+    if (km < closest) {
+      nearest = station;
+      closest = km;
+    }
   }
   return nearest;
 }
-export const stationNames = [...new Set(stations.map(station => station.name))].sort((a,b) => a.localeCompare(b,'ru'));
+export const stationNames = [
+  ...new Set(stations.map((station) => station.name)),
+].sort((a, b) => a.localeCompare(b, 'ru'));
 
-export function stationLines(name: string, locality?: string, latitude?: number, longitude?: number) {
-  const match = (value: string) => value.trim().toLocaleLowerCase('ru').replaceAll('ё', 'е');
-  const candidates = stations.filter(item => match(item.name) === match(name));
-  const local = candidates.filter(item => locality && match(item.city) === match(locality));
+export function stationLines(
+  name: string,
+  locality?: string,
+  latitude?: number,
+  longitude?: number,
+) {
+  const match = (value: string) =>
+    value.trim().toLocaleLowerCase('ru').replaceAll('ё', 'е');
+  const candidates = stations.filter(
+    (item) => match(item.name) === match(name),
+  );
+  const local = candidates.filter(
+    (item) => locality && match(item.city) === match(locality),
+  );
   if (local.length) return local;
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return [];
-  return candidates.filter(item => Math.hypot((item.lat - latitude!) * 111.2,
-    (item.lng - longitude!) * 111.2 * Math.cos(latitude! * Math.PI / 180)) <= 80);
+  return candidates.filter(
+    (item) =>
+      Math.hypot(
+        (item.lat - latitude!) * 111.2,
+        (item.lng - longitude!) * 111.2 * Math.cos((latitude! * Math.PI) / 180),
+      ) <= 80,
+  );
 }

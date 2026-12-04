@@ -1112,8 +1112,14 @@ export function enrichOpenApi(document: OpenAPIObject) {
       }
       if (operationId === 'post /v1/support/tickets') {
         operation.security = [{}, { bearer: [] }, { cookie: [] }];
-        operation.responses['401'] = { description: 'Authentication required for listing complaints or invalid session.' };
-        operation.responses['403'] = { description: 'Invalid CSRF token or OWN_LISTING_COMPLAINT when the seller reports their own listing.' };
+        operation.responses['401'] = {
+          description:
+            'Authentication required for listing complaints or invalid session.',
+        };
+        operation.responses['403'] = {
+          description:
+            'Invalid CSRF token or OWN_LISTING_COMPLAINT when the seller reports their own listing.',
+        };
         operation.description =
           'The complaint topic requires a signed-in account. Guests may submit other support topics anonymously. A valid session associates the new ticket with the signed-in account. Cookie authentication requires the same Origin and X-CSRF-Token as other session writes. Repeating a receipt never changes its recorded author.';
       }
@@ -1382,13 +1388,25 @@ export function enrichOpenApi(document: OpenAPIObject) {
       }
       if (operationId === 'get /v1/account/listing-marks') {
         operation.responses['200'] = {
-          description: 'Personal bookmarks and notes. Only the listing author receives private counts.',
+          description:
+            'Personal bookmarks and notes. Only the listing author receives private counts.',
           content: {
             'application/json': {
-              schema: z.toJSONSchema(z.array(z.object({
-                id: uuid, favorite: z.boolean(), note: z.string().nullable(),
-                ownerMetrics: z.object({ favorites: z.number().int(), contactReveals: z.number().int() }).nullable(),
-              }))) as SchemaObject,
+              schema: z.toJSONSchema(
+                z.array(
+                  z.object({
+                    id: uuid,
+                    favorite: z.boolean(),
+                    note: z.string().nullable(),
+                    ownerMetrics: z
+                      .object({
+                        favorites: z.number().int(),
+                        contactReveals: z.number().int(),
+                      })
+                      .nullable(),
+                  }),
+                ),
+              ) as SchemaObject,
             },
           },
         };
@@ -1429,8 +1447,7 @@ export function enrichOpenApi(document: OpenAPIObject) {
         operationId === 'post /v1/listings/{id}/transitions'
       ) {
         operation.responses['409'] = {
-          description:
-            `Version or state conflict, or a seller would exceed ${listingDraftLimit} saved drafts across unfinished forms and draft listings. Edits and identical retries of existing drafts do not consume another slot.`,
+          description: `Version or state conflict, or a seller would exceed ${listingDraftLimit} saved drafts across unfinished forms and draft listings. Edits and identical retries of existing drafts do not consume another slot.`,
           content: {
             'application/json': {
               examples: {
@@ -2298,7 +2315,8 @@ export function enrichOpenApi(document: OpenAPIObject) {
         };
       }
       if (operationId === 'get /v1/search/recent') {
-        operation.description = 'Recent manually placed non-developer listings with photos in the requested region; no cross-region fallback.';
+        operation.description =
+          'Recent manually placed non-developer listings with photos in the requested region; no cross-region fallback.';
         operation.parameters = [
           {
             name: 'regionCode',

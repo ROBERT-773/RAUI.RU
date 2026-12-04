@@ -90,23 +90,31 @@ test.each([
   },
   {
     limit: undefined,
-    message: 'Достигнут лимит черновиков. Продолжите или удалите один из черновиков.',
+    message:
+      'Достигнут лимит черновиков. Продолжите или удалите один из черновиков.',
   },
-])('uses the server draft limit $limit in a recoverable conflict', async ({ limit, message }) => {
-  vi.stubGlobal(
-    'fetch',
-    vi
-      .fn<TestFetch>()
-      .mockResolvedValueOnce(reply({ csrfToken: 'test-session' }))
-      .mockResolvedValueOnce(reply({ code: 'LISTING_DRAFT_LIMIT_EXCEEDED', limit }, 409)),
-  );
-  const { api } = await import('./client');
-  await expect(api('v1/account/listing-drafts/local', 'PUT', {})).rejects.toMatchObject({
-    status: 409,
-    limit,
-    message,
-  });
-});
+])(
+  'uses the server draft limit $limit in a recoverable conflict',
+  async ({ limit, message }) => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn<TestFetch>()
+        .mockResolvedValueOnce(reply({ csrfToken: 'test-session' }))
+        .mockResolvedValueOnce(
+          reply({ code: 'LISTING_DRAFT_LIMIT_EXCEEDED', limit }, 409),
+        ),
+    );
+    const { api } = await import('./client');
+    await expect(
+      api('v1/account/listing-drafts/local', 'PUT', {}),
+    ).rejects.toMatchObject({
+      status: 409,
+      limit,
+      message,
+    });
+  },
+);
 
 test('seller contact errors distinguish disabled messages, stale selection, and listings which need a phone', async () => {
   const listing = {

@@ -84,16 +84,25 @@ export default function OrganizationWorkspace({
           </div>
           <h4>Интерес к объявлениям за 14 дней</h4>
           <dl className={s.activityChart}>
-            {([
-              ['Просмотры', data.stats.views],
-              ['Запросы телефона', data.stats.reveals],
-            ] as const).map(([label, value]) => (
+            {(
+              [
+                ['Просмотры', data.stats.views],
+                ['Запросы телефона', data.stats.reveals],
+              ] as const
+            ).map(([label, value]) => (
               <div key={label}>
                 <dt>{label}</dt>
                 <dd>
                   <strong>{value.toLocaleString('ru-RU')}</strong>
                   <span aria-hidden="true" className={s.activityTrack}>
-                    <span style={{ width: (100 * value / Math.max(1, data.stats.views, data.stats.reveals)) + '%' }} />
+                    <span
+                      style={{
+                        width:
+                          (100 * value) /
+                            Math.max(1, data.stats.views, data.stats.reveals) +
+                          '%',
+                      }}
+                    />
                   </span>
                 </dd>
               </div>
@@ -104,7 +113,9 @@ export default function OrganizationWorkspace({
       {data && view === 'company' && (
         <>
           <div className={s.sectionHead}>
-            <h3 id="company-offices" tabIndex={-1}>Офисы · {data.offices.length}</h3>
+            <h3 id="company-offices" tabIndex={-1}>
+              Офисы · {data.offices.length}
+            </h3>
             {manage && (
               <button
                 onClick={() => setEdit({ id: '', name: '', address: '' })}

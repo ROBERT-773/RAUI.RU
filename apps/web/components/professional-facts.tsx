@@ -32,11 +32,21 @@ export function ProfessionalFacts({
     ['Районы работы', districts?.join(', ')],
     ['ИНН агентства', profile.kind === 'agency' ? profile.publicInn : null],
   ].filter(([, value]) => value);
-  const website = profile.kind === 'agency' ? mediaHref(profile.websiteUrl) : undefined;
+  const website =
+    profile.kind === 'agency' ? mediaHref(profile.websiteUrl) : undefined;
   if (facts.length === 0 && !website) return null;
   return (
     <dl>
-      {website && <div><dt>Сайт агентства</dt><dd><a href={website} rel="noopener noreferrer" target="_blank">{new URL(website).host}</a></dd></div>}
+      {website && (
+        <div>
+          <dt>Сайт агентства</dt>
+          <dd>
+            <a href={website} rel="noopener noreferrer" target="_blank">
+              {new URL(website).host}
+            </a>
+          </dd>
+        </div>
+      )}
       {facts.map(([label, value]) => (
         <div key={label}>
           <dt>{label}</dt>

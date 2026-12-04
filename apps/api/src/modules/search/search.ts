@@ -62,7 +62,10 @@ import {
   professionalRating,
 } from '../professional/reviews';
 import { effectiveMode, selectedPhones } from '../listings/public-contact-sql';
-import { visibleProfessionals, profileRegistrationMonth } from '../professional/public-profile-visibility';
+import {
+  visibleProfessionals,
+  profileRegistrationMonth,
+} from '../professional/public-profile-visibility';
 import {
   ProfessionalProfileImageController,
   ProfessionalProfileImages,
@@ -117,14 +120,24 @@ const contactActionFields = `'callsAllowed',(${effectiveMode}<>'messages' AND EX
 
 type MarkerRow = Pick<PublicRow, 'id' | 'price' | 'longitude' | 'latitude'>;
 
-const streetType = /(?:^|\s)(?:улица|ул\.?|переулок|пер\.?|проспект|пр-кт|пр-т|шоссе|ш\.|бульвар|бул\.|б-р|набережная|наб\.|проезд|пр-д|аллея|площадь|пл\.|тупик|тракт|линия)(?=\s|$)/iu;
+const streetType =
+  /(?:^|\s)(?:улица|ул\.?|переулок|пер\.?|проспект|пр-кт|пр-т|шоссе|ш\.|бульвар|бул\.|б-р|набережная|наб\.|проезд|пр-д|аллея|площадь|пл\.|тупик|тракт|линия)(?=\s|$)/iu;
 
 function streetSortKey(address: string, locality: string) {
   const parts = address.split(',').map((part) => part.trim());
   const localityIndex = parts.findIndex((part) => part === locality);
-  const street = parts.find((part) => streetType.test(part)) ??
-    (localityIndex !== -1 && parts.length > localityIndex + 2 ? parts.at(-2) : undefined);
-  return street?.replace(streetType, ' ').trim().toLowerCase().replaceAll('ё', 'е') || null;
+  const street =
+    parts.find((part) => streetType.test(part)) ??
+    (localityIndex !== -1 && parts.length > localityIndex + 2
+      ? parts.at(-2)
+      : undefined);
+  return (
+    street
+      ?.replace(streetType, ' ')
+      .trim()
+      .toLowerCase()
+      .replaceAll('ё', 'е') || null
+  );
 }
 
 export function documentOf(row: PublicRow) {
@@ -888,7 +901,9 @@ export class Search {
         id,
         url: '/v1/media/' + id + '/small',
       }));
-      return [{ ...row, overview: asset.overview, media, photoCount: media.length }];
+      return [
+        { ...row, overview: asset.overview, media, photoCount: media.length },
+      ];
     });
     return this.paidPlacements.attach(
       organic,

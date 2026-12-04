@@ -7,7 +7,12 @@ import {
   ConflictException,
   ForbiddenException,
 } from '@nestjs/common';
-import { hash, passwordHash, passwordMatches, type Actor } from './common/security';
+import {
+  hash,
+  passwordHash,
+  passwordMatches,
+  type Actor,
+} from './common/security';
 import { Properties } from './modules/properties/properties';
 import {
   assertTransition,
@@ -65,9 +70,21 @@ test('a stale wizard account cannot save or create under a different signed-in a
     () => drafts.save(actor, id, { version: 0, form, accountUserId }),
     ForbiddenException,
   );
-  const listings = new Listings({} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never);
+  const listings = new Listings(
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+  );
   await assert.rejects(
-    listings.create(actor, { propertyId: id, dealType: 'sale', accountUserId }, undefined),
+    listings.create(
+      actor,
+      { propertyId: id, dealType: 'sale', accountUserId },
+      undefined,
+    ),
     ForbiddenException,
   );
 });
@@ -78,9 +95,15 @@ test('new manual listings accept descriptions up to 3000 characters', () => {
     dealType: 'sale',
   };
   const description = 'а'.repeat(3000);
-  assert.equal(createListingSchema.safeParse({ ...listing, description }).success, true);
   assert.equal(
-    createListingSchema.safeParse({ ...listing, description: description + ' ' }).success,
+    createListingSchema.safeParse({ ...listing, description }).success,
+    true,
+  );
+  assert.equal(
+    createListingSchema.safeParse({
+      ...listing,
+      description: description + ' ',
+    }).success,
     false,
   );
 });
@@ -95,7 +118,11 @@ test('editing a manual listing enforces the description limit without discarding
     registration_approval_state: 'approved',
   };
   const legacyDescription = 'а'.repeat(3050);
-  const listing = { version: 1, description: legacyDescription, status: 'draft' };
+  const listing = {
+    version: 1,
+    description: legacyDescription,
+    status: 'draft',
+  };
   const writes: unknown[][] = [];
   const database = {
     transaction: (run: (client: unknown) => unknown) => run({}),
@@ -115,42 +142,84 @@ test('editing a manual listing enforces the description limit without discarding
   );
 
   await assert.rejects(
-    listings.patch(actor, 'listing', { version: 1, description: legacyDescription + 'б' }),
+    listings.patch(actor, 'listing', {
+      version: 1,
+      description: legacyDescription + 'б',
+    }),
     BadRequestException,
   );
   assert.equal(writes.length, 0);
-  const unchanged = await listings.patch(actor, 'listing', { version: 1, description: legacyDescription });
+  const unchanged = await listings.patch(actor, 'listing', {
+    version: 1,
+    description: legacyDescription,
+  });
   assert.equal(unchanged.description, legacyDescription);
   const shortened = 'б'.repeat(3000);
-  const updated = await listings.patch(actor, 'listing', { version: 1, description: shortened });
+  const updated = await listings.patch(actor, 'listing', {
+    version: 1,
+    description: shortened,
+  });
   assert.equal(updated.description, shortened);
 });
 
 test('listing links accept public HTTPS destinations and independent updates', () => {
   const videoUrl = 'https://video.example.com/watch?v=43#t=10';
   const virtualTourUrl = 'https://3d.example.com/tour/01';
-  const value = listingExternalMediaChanges.parse({ videoUrl: ' ' + videoUrl + ' ', virtualTourUrl });
+  const value = listingExternalMediaChanges.parse({
+    videoUrl: ' ' + videoUrl + ' ',
+    virtualTourUrl,
+  });
   assert.equal(value.videoUrl, videoUrl);
   for (const unsafe of [
-    'javascript:alert(1)', '//video.example.com/v', 'http://video.example.com/v',
-    'https://person:secret@video.example.com/v', 'https://localhost/v',
-    'https://127.0.0.1/v', 'https://169.254.1.1/', 'https://[::1]/v',
-    'https://router.local/v', 'https://host.internal/v', 'https://user.home.arpa/v',
-    'https://video.example.com/with space', 'https://video.example.com/line\nfeed',
-    'https://video.example.com/\\path', 'https://video.example.com/' + 'x'.repeat(2000),
-  ]) assert.equal(listingExternalMediaChanges.safeParse({ videoUrl: unsafe }).success, false, unsafe);
+    'javascript:alert(1)',
+    '//video.example.com/v',
+    'http://video.example.com/v',
+    'https://person:secret@video.example.com/v',
+    'https://localhost/v',
+    'https://127.0.0.1/v',
+    'https://169.254.1.1/',
+    'https://[::1]/v',
+    'https://router.local/v',
+    'https://host.internal/v',
+    'https://user.home.arpa/v',
+    'https://video.example.com/with space',
+    'https://video.example.com/line\nfeed',
+    'https://video.example.com/\\path',
+    'https://video.example.com/' + 'x'.repeat(2000),
+  ])
+    assert.equal(
+      listingExternalMediaChanges.safeParse({ videoUrl: unsafe }).success,
+      false,
+      unsafe,
+    );
   const saved = listingTermsForWrite(undefined, { deposit: 500 }, value);
-  assert.deepEqual(saved, { deposit: 500, externalMedia: { videoUrl, virtualTourUrl } });
+  assert.deepEqual(saved, {
+    deposit: 500,
+    externalMedia: { videoUrl, virtualTourUrl },
+  });
   assert.deepEqual(listingWithExternalMedia({ id: 'one', terms: saved }), {
-    id: 'one', terms: { deposit: 500 }, externalMedia: { videoUrl, virtualTourUrl },
+    id: 'one',
+    terms: { deposit: 500 },
+    externalMedia: { videoUrl, virtualTourUrl },
   });
   assert.deepEqual(listingTermsForWrite(saved, { deposit: 200 }, undefined), {
-    deposit: 200, externalMedia: { videoUrl, virtualTourUrl },
+    deposit: 200,
+    externalMedia: { videoUrl, virtualTourUrl },
   });
   const one = listingTermsForWrite(saved, undefined, { videoUrl: null });
   assert.deepEqual(one, { deposit: 500, externalMedia: { virtualTourUrl } });
-  assert.deepEqual(listingTermsForWrite(one, undefined, { virtualTourUrl: null }), { deposit: 500 });
-  assert.deepEqual(readListingExternalMedia({ videoUrl: true, virtualTourUrl, privateNote: 'private' }), { virtualTourUrl });
+  assert.deepEqual(
+    listingTermsForWrite(one, undefined, { virtualTourUrl: null }),
+    { deposit: 500 },
+  );
+  assert.deepEqual(
+    readListingExternalMedia({
+      videoUrl: true,
+      virtualTourUrl,
+      privateNote: 'private',
+    }),
+    { virtualTourUrl },
+  );
   assert.deepEqual(readListingExternalMedia('legacy scalar'), {});
 });
 

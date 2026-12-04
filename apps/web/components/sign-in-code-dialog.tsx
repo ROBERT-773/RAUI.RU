@@ -54,7 +54,11 @@ export function CodeDialog({
   const inputBlocked = verifying || sending || uncertainResend || expired;
   const smsStatus = channel === 'phone' && !expired && !uncertainResend;
   const waitingForSms = smsStatus && !error && !verifying && !sending;
-  const busyMessage = verifying ? 'Проверяем код…' : sending ? 'Запрашиваем код…' : '';
+  const busyMessage = verifying
+    ? 'Проверяем код…'
+    : sending
+      ? 'Запрашиваем код…'
+      : '';
   useEffect(() => {
     if (!Number.isFinite(deadline) || deadline <= Date.now()) return;
     const tick = window.setInterval(() => {
@@ -117,7 +121,7 @@ export function CodeDialog({
   return (
     <dialog
       ref={dialog}
-      className={modal.dialog + " " + styles.codeDialog}
+      className={modal.dialog + ' ' + styles.codeDialog}
       aria-labelledby={title}
       aria-describedby={hint}
       onCancel={(event) => {
@@ -137,31 +141,51 @@ export function CodeDialog({
       >
         ×
       </button>
-      <form onSubmit={(event) => event.preventDefault()} onReset={() => { setDigits(''); setCaret(0); }}>
+      <form
+        onSubmit={(event) => event.preventDefault()}
+        onReset={() => {
+          setDigits('');
+          setCaret(0);
+        }}
+      >
         <p id={hint}>
           {channel === 'phone'
             ? 'Введите 6 цифр из СМС для номера'
             : 'Введите код из письма.'}{' '}
           <strong className={styles.destination}>{destination}</strong>
         </p>
-        <button className={styles.editDestination} type="button" disabled={verifying} onClick={onClose}>
+        <button
+          className={styles.editDestination}
+          type="button"
+          disabled={verifying}
+          onClick={onClose}
+        >
           {channel === 'phone' ? 'Изменить номер' : 'Изменить почту'}
         </button>
         {smsStatus && (
           <div className={styles.statusSlot}>
-            <p className={styles.waitHint} id={hint + '-wait'} aria-hidden={!waitingForSms}>
+            <p
+              className={styles.waitHint}
+              id={hint + '-wait'}
+              aria-hidden={!waitingForSms}
+            >
               {phoneCodeHint}
             </p>
             {error ? (
-              <p className={styles.error} role="alert" id={problem}>{error}</p>
+              <p className={styles.error} role="alert" id={problem}>
+                {error}
+              </p>
             ) : busyMessage ? (
-              <p className={styles.busyHint} role="status">{busyMessage}</p>
+              <p className={styles.busyHint} role="status">
+                {busyMessage}
+              </p>
             ) : null}
           </div>
         )}
         {channel === 'email' && delivery === 'unknown' && (
           <p role="status">
-            Сервис доставки пока не подтвердил отправку. Если сообщение уже пришло, код можно ввести сейчас.
+            Сервис доставки пока не подтвердил отправку. Если сообщение уже
+            пришло, код можно ввести сейчас.
           </p>
         )}
         <label>
@@ -184,15 +208,25 @@ export function CodeDialog({
                 hint,
                 waitingForSms && hint + '-wait',
                 error && problem,
-              ].filter(Boolean).join(' ')}
+              ]
+                .filter(Boolean)
+                .join(' ')}
               className={styles.codeInput}
-              onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
+              onSelect={(event) =>
+                setCaret(event.currentTarget.selectionStart ?? 0)
+              }
               onClick={(event) => {
                 const input = event.currentTarget;
-                if (!event.detail || input.selectionStart !== input.selectionEnd) return;
+                if (
+                  !event.detail ||
+                  input.selectionStart !== input.selectionEnd
+                )
+                  return;
                 const bounds = input.getBoundingClientRect();
                 if (!bounds.width) return;
-                const slot = Math.floor(6 * (event.clientX - bounds.left) / bounds.width);
+                const slot = Math.floor(
+                  (6 * (event.clientX - bounds.left)) / bounds.width,
+                );
                 const index = Math.min(digits.length, Math.max(0, slot));
                 input.setSelectionRange(index, index);
                 setCaret(index);
@@ -201,12 +235,19 @@ export function CodeDialog({
             />
             <span className={styles.codeCells} aria-hidden="true">
               {Array.from({ length: 6 }, (_, index) => (
-                <span key={index} data-current={index === Math.min(caret, 5) || undefined}>{digits[index]}</span>
+                <span
+                  key={index}
+                  data-current={index === Math.min(caret, 5) || undefined}
+                >
+                  {digits[index]}
+                </span>
               ))}
             </span>
           </span>
         </label>
-        {(smsStatus || (!inputBlocked && !error)) && <small>После шестой цифры код проверится автоматически.</small>}
+        {(smsStatus || (!inputBlocked && !error)) && (
+          <small>После шестой цифры код проверится автоматически.</small>
+        )}
         {Number.isFinite(expiration) &&
           (expired ? (
             <p role="status">Срок действия кода истёк. Запросите новый код.</p>

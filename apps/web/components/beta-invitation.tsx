@@ -101,10 +101,7 @@ export default function BetaInvitation({
       )}
       <div className={styles.actions}>
         {!dismissed && (
-          <AccountEntryLink
-            href="/account?action=publish"
-            intent="publish"
-          >
+          <AccountEntryLink href="/account?action=publish" intent="publish">
             Разместить объявление
           </AccountEntryLink>
         )}

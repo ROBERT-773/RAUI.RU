@@ -2,7 +2,10 @@ import Image from 'next/image';
 import ListingExternalMediaLinks from './listing-external-media-links';
 import type { ListingExternalMedia } from '../lib/listing-external-media';
 import { attributeValue, dealLabel, formatListingPrice } from '../lib/labels';
-import { dealAttributeFields, listingAttributeFields } from '../lib/listing-attribute-fields';
+import {
+  dealAttributeFields,
+  listingAttributeFields,
+} from '../lib/listing-attribute-fields';
 import { rentalFacts } from '../lib/rental-facts';
 import { displayPartnerCommission } from '../lib/partner-commission';
 import type { ListingTerms } from './listing-terms';
@@ -38,7 +41,11 @@ export default function SavedListingPreview({
   const savedRentalFacts = ['long_rent', 'short_rent'].includes(
     listing.deal_type,
   )
-    ? rentalFacts(listing.terms ?? {}, listing.deal_type, property?.category_code)
+    ? rentalFacts(
+        listing.terms ?? {},
+        listing.deal_type,
+        property?.category_code,
+      )
     : [];
   const readyMedia = media
     .filter(hasReadyPreview)
@@ -87,7 +94,16 @@ export default function SavedListingPreview({
         </p>
       )}
       {property?.address?.formatted && <p>{property.address.formatted}</p>}
-      {listing.deal_type === 'sale' && listing.terms?.partnerCommissionType && <p>Вознаграждение риелтору-партнёру — {displayPartnerCommission(listing.terms.partnerCommissionType, listing.terms.partnerCommissionAmount, Number(listing.price))}</p>}
+      {listing.deal_type === 'sale' && listing.terms?.partnerCommissionType && (
+        <p>
+          Вознаграждение риелтору-партнёру —{' '}
+          {displayPartnerCommission(
+            listing.terms.partnerCommissionType,
+            listing.terms.partnerCommissionAmount,
+            Number(listing.price),
+          )}
+        </p>
+      )}
       {savedRentalFacts.length > 0 && (
         <dl aria-label="Условия аренды">
           {savedRentalFacts.map(({ label, value }) => (

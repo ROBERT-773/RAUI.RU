@@ -1,7 +1,11 @@
 'use client';
 import { recordStatisticsGoal } from '../lib/metrika';
 import { pendingContactStep } from '../lib/pending-contact-step';
-import { clearPublishIntent, listingCreationHref, listingCreationPath } from '../lib/publish-intent';
+import {
+  clearPublishIntent,
+  listingCreationHref,
+  listingCreationPath,
+} from '../lib/publish-intent';
 import { hasListingContacts } from '../lib/listing-permissions';
 import { feedbackIdentityEvent } from '../lib/feedback-draft';
 import {
@@ -42,7 +46,11 @@ import {
 import ListingEditorStatus from './listing-editor-status';
 import SavedListingsList from './saved-listings-list';
 import PartnerDesk from './partner-desk';
-import { isWorkspaceRole, type WorkspaceAccess, type WorkspaceRole } from '../lib/account-workspace';
+import {
+  isWorkspaceRole,
+  type WorkspaceAccess,
+  type WorkspaceRole,
+} from '../lib/account-workspace';
 import InventoryFeeds, { type FeedIdentity } from './inventory-feeds';
 import ListingQuality from './listing-quality';
 import feedStyles from './inventory-feeds.module.css';
@@ -53,7 +61,8 @@ import PublicationDeadline, {
 import {
   commercialLand,
   listingAttributeName,
-  dealAttributeFields, listingAttributeFields,
+  dealAttributeFields,
+  listingAttributeFields,
 } from '../lib/listing-attribute-fields';
 import NewListing from './new-listing';
 import {
@@ -64,10 +73,17 @@ import {
 import ListingChecklist, { type ListingSection } from './listing-checklist';
 import editorStyles from './listing-checklist.module.css';
 import { DraftSavedAt } from './listing-form-drafts';
-import { attributeIssues, offerIssues, termsIssues } from '../lib/listing-form-validation';
+import {
+  attributeIssues,
+  offerIssues,
+  termsIssues,
+} from '../lib/listing-form-validation';
 import type { ListingTerms } from './listing-terms';
 import ListingExternalMediaFields from './listing-external-media-fields';
-import { mediaChanges, type ListingExternalMedia } from '../lib/listing-external-media';
+import {
+  mediaChanges,
+  type ListingExternalMedia,
+} from '../lib/listing-external-media';
 import ListingOfferFields from './listing-offer-fields';
 import ListingPropertyFields, {
   type PropertyField,
@@ -140,9 +156,7 @@ const quotaDate = new Intl.DateTimeFormat('ru-RU', {
 });
 function mediaReadyForModeration(media: Media[]) {
   const count = media.filter(({ kind }) => kind === 'photo').length;
-  return (
-    count >= 5 && count <= 21 && media.every(hasReadyPreview)
-  );
+  return count >= 5 && count <= 21 && media.every(hasReadyPreview);
 }
 function offerValidationError(title: string, price: number) {
   return Object.values(offerIssues(title, price))[0];
@@ -209,12 +223,15 @@ export default function OwnerListings(props: OwnerListingsProps = {}) {
     if (props.creationOnly) return;
     const openLegacyCreationLink = () => {
       if (window.location.hash === '#new-listing') {
-        window.location.replace(listingCreationHref({ agency: props.initialAgencyId ?? '' }));
+        window.location.replace(
+          listingCreationHref({ agency: props.initialAgencyId ?? '' }),
+        );
       }
     };
     openLegacyCreationLink();
     window.addEventListener('hashchange', openLegacyCreationLink);
-    return () => window.removeEventListener('hashchange', openLegacyCreationLink);
+    return () =>
+      window.removeEventListener('hashchange', openLegacyCreationLink);
   }, [props.creationOnly, props.initialAgencyId]);
   return <OwnerListingsWorkspace key={sessionRevision} {...props} />;
 }
@@ -260,7 +277,7 @@ function OwnerListingsWorkspace({
   const explicitOpen = useRef<string | null>(null);
   const [creationListing, setCreationListing] = useState(initialListingId);
   const [resumeFormId, setResumeFormId] = useState(initialDraftId);
-  const correctionTarget=useRef<string|null>(null);
+  const correctionTarget = useRef<string | null>(null);
   const focusBeforeOpen = useRef<Element | null>(null);
   const [editOnOpen, setEditOnOpen] = useState<string | null>(null);
   useEffect(() => {
@@ -270,8 +287,14 @@ function OwnerListingsWorkspace({
     if (id && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) {
       explicitOpen.current = id;
       if (creationOnly) createdDraftToFocus.current = id;
-      const section=params.get('section');
-      correctionTarget.current=section && ['photos','price','contacts','description','property'].includes(section) ? section : null;
+      const section = params.get('section');
+      correctionTarget.current =
+        section &&
+        ['photos', 'price', 'contacts', 'description', 'property'].includes(
+          section,
+        )
+          ? section
+          : null;
       openFromProfile(id, params.get('edit') === '1');
     }
   }, [allowed, readOnly, creationOnly, initialListingId]);
@@ -305,7 +328,10 @@ function OwnerListingsWorkspace({
   const [property, setProperty] = useState<PropertyDetails | null>(null);
   const [propertyFields, setPropertyFields] = useState<PropertyField[]>([]);
   const [commercialType, setCommercialType] = useState<unknown>();
-  const [propertyEdits, setPropertyEdits] = useState<Record<string, string> | null>(null);
+  const [propertyEdits, setPropertyEdits] = useState<Record<
+    string,
+    string
+  > | null>(null);
   const propertyDirty = propertyEdits !== null;
   const [mediaRefreshNeeded, setMediaRefreshNeeded] = useState(false);
   const [title, setTitle] = useState(''),
@@ -321,10 +347,16 @@ function OwnerListingsWorkspace({
   const [sellerRole, setSellerRole] = useState('');
   const [accountUserId, setAccountUserId] = useState<string>();
   const [feedIdentity, setFeedIdentity] = useState<FeedIdentity | null>(null);
-  const [deskUser, setDeskUser] = useState<{ role: WorkspaceRole; id: string; name: string; access: WorkspaceAccess } | null>(null);
+  const [deskUser, setDeskUser] = useState<{
+    role: WorkspaceRole;
+    id: string;
+    name: string;
+    access: WorkspaceAccess;
+  } | null>(null);
   const [wizardDirty, setWizardDirty] = useState(false);
   const inPartnerDesk = deskUser !== null;
-  const inventoryLayout = deskUser?.role === 'agent' || deskUser?.role === 'agency';
+  const inventoryLayout =
+    deskUser?.role === 'agent' || deskUser?.role === 'agency';
   const organizationId = deskUser?.access === 'pending' ? '' : initialAgencyId;
   const showRepresentation = ['agent', 'agency', 'developer'].includes(
     sellerRole,
@@ -458,19 +490,34 @@ function OwnerListingsWorkspace({
           canSell &&
           hasListingContacts(user);
         setAccountUserId(eligible ? user.id : undefined);
-        const missingContact = Boolean(user.email_verified_at && user.listing_contact_ready === false);
+        const missingContact = Boolean(
+          user.email_verified_at && user.listing_contact_ready === false,
+        );
         if (eligible && user.id) clearPublishIntent(user.id);
         setNeedsListingContact(missingContact);
         setNeedsEmail(!user.email_verified_at);
-        const approved = !user.registration_approval_state || user.registration_approval_state === 'approved';
+        const approved =
+          !user.registration_approval_state ||
+          user.registration_approval_state === 'approved';
         const sellerRole = user.role;
-        const sellerWorkspace = isWorkspaceRole(sellerRole) && sellerRole !== 'buyer' ? sellerRole : null;
-        const canReadInventory = sellerWorkspace !== null && user.documentsAccepted !== false && user.registration_approval_state !== 'rejected';
+        const sellerWorkspace =
+          isWorkspaceRole(sellerRole) && sellerRole !== 'buyer'
+            ? sellerRole
+            : null;
+        const canReadInventory =
+          sellerWorkspace !== null &&
+          user.documentsAccepted !== false &&
+          user.registration_approval_state !== 'rejected';
         setAllowed(eligible || canReadInventory);
         setReadOnly(canReadInventory && !eligible);
         setDeskUser(
           sellerWorkspace
-            ? { role: sellerWorkspace, id: user.id, name: user.display_name ?? '', access: user.registration_approval_state ?? 'approved' }
+            ? {
+                role: sellerWorkspace,
+                id: user.id,
+                name: user.display_name ?? '',
+                access: user.registration_approval_state ?? 'approved',
+              }
             : null,
         );
         if (!eligible && !canReadInventory) {
@@ -498,7 +545,8 @@ function OwnerListingsWorkspace({
               (initialFilters ? '&' + initialFilters : ''),
           );
           if (mounted.current && identity === identityGeneration.current) {
-            if (!Array.isArray(value)) throw Error('Некорректный список объявлений.');
+            if (!Array.isArray(value))
+              throw Error('Некорректный список объявлений.');
             setItems(value);
             listCursor.current = value.at(-1)?.id ?? '';
             setMore(value.length === 20);
@@ -533,7 +581,13 @@ function OwnerListingsWorkspace({
       quotaRequests.current++;
       requests.current++;
     };
-  }, [refreshQuota, requireSignIn, initialFilters, identityAttempt, creationOnly]);
+  }, [
+    refreshQuota,
+    requireSignIn,
+    initialFilters,
+    identityAttempt,
+    creationOnly,
+  ]);
   const assign = useCallback((value: Listing) => {
     if (!mounted.current) return;
     setListing(value);
@@ -746,22 +800,28 @@ function OwnerListingsWorkspace({
   }
   async function renewListing(value: Listing) {
     try {
-      updateRow(await api<Listing>(
-        `v1/listings/${value.id}/renew`,
-        'POST',
-        { version: value.version },
-        { idempotencyKey: key(value, 'renew') },
-      ));
+      updateRow(
+        await api<Listing>(
+          `v1/listings/${value.id}/renew`,
+          'POST',
+          { version: value.version },
+          { idempotencyKey: key(value, 'renew') },
+        ),
+      );
       if (!mounted.current) return;
       refreshSummary();
       setNotice('Дата публикации обновлена.');
     } catch (failure) {
-      if (!(failure instanceof ApiError) || failure.status !== 409) throw failure;
+      if (!(failure instanceof ApiError) || failure.status !== 409)
+        throw failure;
       updateRow(await api<Listing>(`v1/listings/${value.id}`));
       if (mounted.current) refreshSummary();
-      throw new Error('Объявление изменилось. Проверьте его статус и срок публикации.', {
-        cause: failure,
-      });
+      throw new Error(
+        'Объявление изменилось. Проверьте его статус и срок публикации.',
+        {
+          cause: failure,
+        },
+      );
     }
   }
 
@@ -863,7 +923,9 @@ function OwnerListingsWorkspace({
         action === 'submit' &&
         listing.status === 'processing' &&
         value.version === listing.version + 1 &&
-        transitionKeys.current.has(`${listing.id}:${listing.version}:moderation`)
+        transitionKeys.current.has(
+          `${listing.id}:${listing.version}:moderation`,
+        )
       ) {
         recordStatisticsGoal('listing_submitted');
       }
@@ -900,7 +962,8 @@ function OwnerListingsWorkspace({
         ),
       ).length
     )
-      invalid = 'Проверьте обязательные характеристики объекта перед отправкой.';
+      invalid =
+        'Проверьте обязательные характеристики объекта перед отправкой.';
     else
       invalid =
         offerValidationError(value.title, Number(value.price)) ||
@@ -926,9 +989,11 @@ function OwnerListingsWorkspace({
     if (!hasPublicationContact(currentContacts)) {
       setPreviewOpen(false);
       throw new Error(
-        !currentContacts.canEdit ? 'Автору нужно выбрать номер в контактах объявления.'
-          : currentContacts.publicationPhoneRequired ? 'Выберите свой номер для подачи объявления.'
-          : 'Выберите телефон для звонков в контактах объявления или включите только сообщения в профиле.',
+        !currentContacts.canEdit
+          ? 'Автору нужно выбрать номер в контактах объявления.'
+          : currentContacts.publicationPhoneRequired
+            ? 'Выберите свой номер для подачи объявления.'
+            : 'Выберите телефон для звонков в контактах объявления или включите только сообщения в профиле.',
       );
     }
     const recoveredProcessing =
@@ -1042,7 +1107,9 @@ function OwnerListingsWorkspace({
       setPreviewOpen(false);
       setDraftToReopen(value.id);
       setListing(null);
-      setNotice('Черновик сохранён. Продолжить заполнение можно в разделе «Черновики».');
+      setNotice(
+        'Черновик сохранён. Продолжить заполнение можно в разделе «Черновики».',
+      );
       return;
     }
     const saved = { ...items.find((item) => item.id === value.id), ...value };
@@ -1138,7 +1205,10 @@ function OwnerListingsWorkspace({
       setDraftToReopen(null);
       url.searchParams.delete('draft');
     }
-    if (url.pathname === listingCreationPath || url.pathname === '/account/listings') {
+    if (
+      url.pathname === listingCreationPath ||
+      url.pathname === '/account/listings'
+    ) {
       url.searchParams.delete('listing');
       url.searchParams.delete('edit');
       url.searchParams.delete('section');
@@ -1148,7 +1218,8 @@ function OwnerListingsWorkspace({
   }
   const syncPublications = useEffectEvent(async () => {
     if (
-      creationOnly || !allowed ||
+      creationOnly ||
+      !allowed ||
       checking ||
       creating ||
       loading ||
@@ -1193,7 +1264,8 @@ function OwnerListingsWorkspace({
   );
   useEffect(() => {
     if (
-      creationOnly || !allowed ||
+      creationOnly ||
+      !allowed ||
       checking ||
       busy ||
       creating ||
@@ -1405,7 +1477,9 @@ function OwnerListingsWorkspace({
     ? 'Обновите контакты объявления.'
     : phoneMissing
       ? contacts.canEdit
-        ? contacts.publicationPhoneRequired ? 'Выберите свой номер для подачи объявления.' : 'Выберите телефон для звонков.'
+        ? contacts.publicationPhoneRequired
+          ? 'Выберите свой номер для подачи объявления.'
+          : 'Выберите телефон для звонков.'
         : 'Контакты проверяет автор объявления.'
       : undefined;
   const photoProblem = mediaRefreshNeeded
@@ -1489,7 +1563,9 @@ function OwnerListingsWorkspace({
       return;
     }
     if (key === 'preview' && !hasUnsavedChanges && !uploadPending) {
-      void run(() => reviewListing(previewBlocked ? 'draft-preview' : 'preview'));
+      void run(() =>
+        reviewListing(previewBlocked ? 'draft-preview' : 'preview'),
+      );
       return;
     }
     const section = editorHeading.current
@@ -1530,14 +1606,22 @@ function OwnerListingsWorkspace({
     />
   );
   const feedTab = Boolean(initialFeedTab && feedIdentity);
-  const qualityTab=initialQualityTab && allowed;
-  const applyCorrectionTarget=useEffectEvent((section:string)=>selectEditorSection(section));
-  useEffect(()=>{
-    if (!listing || loading || !correctionTarget.current || explicitOpen.current!==listing.id) return;
-    const target=correctionTarget.current;
-    correctionTarget.current=null;
+  const qualityTab = initialQualityTab && allowed;
+  const applyCorrectionTarget = useEffectEvent((section: string) =>
+    selectEditorSection(section),
+  );
+  useEffect(() => {
+    if (
+      !listing ||
+      loading ||
+      !correctionTarget.current ||
+      explicitOpen.current !== listing.id
+    )
+      return;
+    const target = correctionTarget.current;
+    correctionTarget.current = null;
     applyCorrectionTarget(target);
-  },[listing,loading]);
+  }, [listing, loading]);
   const inventoryQuery = {
     ...(organizationId && { agency: organizationId }),
     ...(initialStatus && { status: initialStatus }),
@@ -1565,21 +1649,29 @@ function OwnerListingsWorkspace({
         setMore(value.length === 20);
         setListLoadFailed(false);
       } catch {
-        if (mounted.current) setNotice('Черновик сохранён. Обновите страницу, чтобы обновить список объявлений.');
+        if (mounted.current)
+          setNotice(
+            'Черновик сохранён. Обновите страницу, чтобы обновить список объявлений.',
+          );
       }
     });
   }
   const content = (
     <section>
-      {(!inPartnerDesk || creationOnly) && (!creationOnly || checking || !allowed || readOnly) && (
-        <h1>{creationOnly ? 'Новое объявление' : 'Мои объявления'}</h1>
-      )}
+      {(!inPartnerDesk || creationOnly) &&
+        (!creationOnly || checking || !allowed || readOnly) && (
+          <h1>{creationOnly ? 'Новое объявление' : 'Мои объявления'}</h1>
+        )}
       {needsSignIn ? (
         <Link href="/account?action=publish">Войти или зарегистрироваться</Link>
       ) : (
         (!inPartnerDesk || creationOnly) && (
           <Link
-            href={creationOnly ? `/account/listings${draftToReopen ? '?status=draft' : ''}` : '/account'}
+            href={
+              creationOnly
+                ? `/account/listings${draftToReopen ? '?status=draft' : ''}`
+                : '/account'
+            }
           >
             {creationOnly ? 'Мои объявления' : 'Вернуться в аккаунт'}
           </Link>
@@ -1593,38 +1685,61 @@ function OwnerListingsWorkspace({
           >
             Объявления
           </Link>
-          {feedIdentity && <Link
+          {feedIdentity && (
+            <Link
+              href={{
+                pathname: '/account/listings',
+                query: { ...inventoryQuery, tab: 'feed' },
+              }}
+              aria-current={feedTab ? 'page' : undefined}
+              onClick={(event) => {
+                if (
+                  !feedTab &&
+                  (hasUnsavedChanges || wizardDirty) &&
+                  !event.ctrlKey &&
+                  !event.metaKey &&
+                  !event.shiftKey &&
+                  !event.altKey &&
+                  !window.confirm(
+                    'В объявлении есть несохранённые правки. Перейти к фиду?',
+                  )
+                )
+                  event.preventDefault();
+              }}
+            >
+              Фид
+            </Link>
+          )}
+          <Link
             href={{
               pathname: '/account/listings',
-              query: { ...inventoryQuery, tab: 'feed' },
+              query: { ...inventoryQuery, tab: 'quality' },
             }}
-            aria-current={feedTab ? 'page' : undefined}
+            aria-current={qualityTab ? 'page' : undefined}
             onClick={(event) => {
               if (
-                !feedTab &&
                 (hasUnsavedChanges || wizardDirty) &&
-                !event.ctrlKey &&
                 !event.metaKey &&
-                !event.shiftKey &&
+                !event.ctrlKey &&
                 !event.altKey &&
+                !event.shiftKey &&
                 !window.confirm(
-                  'В объявлении есть несохранённые правки. Перейти к фиду?',
+                  'В объявлении есть несохранённые правки. Перейти к качеству объявлений?',
                 )
               )
                 event.preventDefault();
             }}
           >
-            Фид
-          </Link>}
-          <Link href={{pathname:'/account/listings',query:{...inventoryQuery,tab:'quality'}}}
-            aria-current={qualityTab?'page':undefined}
-            onClick={event=>{
-              if ((hasUnsavedChanges || wizardDirty) && !event.metaKey && !event.ctrlKey &&
-                !event.altKey && !event.shiftKey && !window.confirm('В объявлении есть несохранённые правки. Перейти к качеству объявлений?')) event.preventDefault();
-            }}>Качество объявлений</Link>
+            Качество объявлений
+          </Link>
         </nav>
       )}
-      {qualityTab && allowed ? <ListingQuality quota={quota} {...(organizationId && {organization:organizationId})} /> : feedTab && feedIdentity ? (
+      {qualityTab && allowed ? (
+        <ListingQuality
+          quota={quota}
+          {...(organizationId && { organization: organizationId })}
+        />
+      ) : feedTab && feedIdentity ? (
         <InventoryFeeds key={feedIdentity.id} identity={feedIdentity} />
       ) : (
         <>
@@ -1633,19 +1748,51 @@ function OwnerListingsWorkspace({
               {sellerRole === 'buyer' ? (
                 <Link href="/search">Перейти в каталог</Link>
               ) : (
-                <Link href={needsListingContact ? '/account?section=contacts#additional-contact-phone' : '/account?section=contacts'}>
-                  {needsListingContact ? 'Добавить контактный номер' : 'Профиль и подтверждение контактов'}
+                <Link
+                  href={
+                    needsListingContact
+                      ? '/account?section=contacts#additional-contact-phone'
+                      : '/account?section=contacts'
+                  }
+                >
+                  {needsListingContact
+                    ? 'Добавить контактный номер'
+                    : 'Профиль и подтверждение контактов'}
                 </Link>
               )}
             </p>
           )}
-          {readOnly && deskUser?.access === 'pending' && !needsEmail && !needsListingContact ? <p id="new-listing">Редактировать и размещать объявления можно после одобрения регистрации.</p> : readOnly && (
+          {readOnly &&
+          deskUser?.access === 'pending' &&
+          !needsEmail &&
+          !needsListingContact ? (
             <p id="new-listing">
-              Чтобы редактировать и размещать объявления,{' '}
-              <Link href={'/account?section=contacts#' + (needsEmail ? 'verify-email' : needsListingContact ? 'additional-contact-phone' : 'verify-primary-phone')}>
-                {needsEmail ? 'подтвердите почту' : needsListingContact ? 'добавьте контактный номер' : 'подтвердите телефон'}
-              </Link>.
+              Редактировать и размещать объявления можно после одобрения
+              регистрации.
             </p>
+          ) : (
+            readOnly && (
+              <p id="new-listing">
+                Чтобы редактировать и размещать объявления,{' '}
+                <Link
+                  href={
+                    '/account?section=contacts#' +
+                    (needsEmail
+                      ? 'verify-email'
+                      : needsListingContact
+                        ? 'additional-contact-phone'
+                        : 'verify-primary-phone')
+                  }
+                >
+                  {needsEmail
+                    ? 'подтвердите почту'
+                    : needsListingContact
+                      ? 'добавьте контактный номер'
+                      : 'подтвердите телефон'}
+                </Link>
+                .
+              </p>
+            )
           )}
           {checking && <p>Проверяем доступ…</p>}
           {error && <p role="alert">{error}</p>}
@@ -1658,22 +1805,28 @@ function OwnerListingsWorkspace({
           {allowed && (
             <div hidden={previewOpen}>
               <div hidden={Boolean(inventoryLayout && listing && !readOnly)}>
-                {!creationOnly && <ListingSummary
-                  revision={summaryRevision + ':' + (listing?.status ?? '')}
-                  filters={listFilters}
-                  disabled={
-                    busy || creating || checking || loading || hasUnsavedChanges
-                  }
-                  onFilter={(filters) =>
-                    void run(async () => {
-                      await searchListings(filters);
-                      if (mounted.current)
-                        window.requestAnimationFrame(() =>
-                          savedHeading.current?.focus(),
-                        );
-                    })
-                  }
-                />}
+                {!creationOnly && (
+                  <ListingSummary
+                    revision={summaryRevision + ':' + (listing?.status ?? '')}
+                    filters={listFilters}
+                    disabled={
+                      busy ||
+                      creating ||
+                      checking ||
+                      loading ||
+                      hasUnsavedChanges
+                    }
+                    onFilter={(filters) =>
+                      void run(async () => {
+                        await searchListings(filters);
+                        if (mounted.current)
+                          window.requestAnimationFrame(() =>
+                            savedHeading.current?.focus(),
+                          );
+                      })
+                    }
+                  />
+                )}
                 {!creationOnly && owner && quota?.applies !== false && (
                   <section
                     className="panel"
@@ -1748,32 +1901,106 @@ function OwnerListingsWorkspace({
                     </button>
                   </section>
                 )}
-                {(!creationOnly || (!readOnly && !creationListing)) && <NewListing
-                  key={accountUserId}
-                  accountUserId={accountUserId}
-                  hideComposer={!creationOnly}
-                  standalone={creationOnly}
-                  initialDraftId={resumeFormId}
-                  readOnly={readOnly}
-                  onDirtyChange={setWizardDirty}
-                  draftFilters={listFilters}
-                  draftRevision={draftRevision}
-                  onDraftsChanged={refreshSummary}
-                  regions={regions}
-                  sellerRole={sellerRole}
-                  initialAgencyId={organizationId}
-                  onBusyChange={(value) => {
-                    if (mounted.current) setCreating(value);
-                  }}
-                  disabled={busy || loading || hasUnsavedChanges}
-                  onCreated={createListing}
-                >
-                  {!creationOnly && draftToReopen && (
+                {(!creationOnly || (!readOnly && !creationListing)) && (
+                  <NewListing
+                    key={accountUserId}
+                    accountUserId={accountUserId}
+                    hideComposer={!creationOnly}
+                    standalone={creationOnly}
+                    initialDraftId={resumeFormId}
+                    readOnly={readOnly}
+                    onDirtyChange={setWizardDirty}
+                    draftFilters={listFilters}
+                    draftRevision={draftRevision}
+                    onDraftsChanged={refreshSummary}
+                    regions={regions}
+                    sellerRole={sellerRole}
+                    initialAgencyId={organizationId}
+                    onBusyChange={(value) => {
+                      if (mounted.current) setCreating(value);
+                    }}
+                    disabled={busy || loading || hasUnsavedChanges}
+                    onCreated={createListing}
+                  >
+                    {!creationOnly && draftToReopen && (
+                      <button
+                        type="button"
+                        disabled={
+                          busy || creating || loading || hasUnsavedChanges
+                        }
+                        onClick={() => {
+                          createdDraftToFocus.current = draftToReopen;
+                          void open(draftToReopen);
+                        }}
+                      >
+                        Открыть сохранённый черновик
+                      </button>
+                    )}
+                    {!creationOnly && (
+                      <SavedListingsList
+                        key={listFilters}
+                        inventory={inventoryLayout}
+                        readOnly={readOnly}
+                        filters={listFilters}
+                        filtersDisabled={
+                          busy ||
+                          creating ||
+                          checking ||
+                          loading ||
+                          hasUnsavedChanges
+                        }
+                        onSearch={(filters, reload) =>
+                          void run(() => searchListings(filters, reload))
+                        }
+                        headingRef={savedHeading}
+                        items={items
+                          .filter(
+                            (item) =>
+                              !selectedStatus ||
+                              selectedStatus === item.status ||
+                              (selectedStatus === 'needs_action' &&
+                                (item.publication_expired ||
+                                  item.status === 'rejected')),
+                          )
+                          .map((item) => ({
+                            ...item,
+                            representation: showRepresentation
+                              ? listingRepresentation(item)
+                              : undefined,
+                          }))}
+                        loadFailed={listLoadFailed}
+                        checking={checking}
+                        more={more}
+                        retryDisabled={busy || creating || loading}
+                        openDisabled={
+                          busy || creating || loading || hasUnsavedChanges
+                        }
+                        draftHref={(id) => listingCreationHref({ draft: id })}
+                        loadMoreDisabled={busy || creating}
+                        onRetry={(reload) =>
+                          void run(() => searchListings(listFilters, reload))
+                        }
+                        onOpen={(id, edit) => {
+                          explicitOpen.current = id;
+                          void open(id, edit);
+                        }}
+                        onRenew={(id) => {
+                          const row = items.find((item) => item.id === id);
+                          if (row?.status === 'published')
+                            void run(() => renewListing(row));
+                        }}
+                        onChangeStatus={changeRowStatus}
+                        onDelete={deleteRow}
+                        onPriceChange={changeRowPrice}
+                        onLoadMore={(reload) => void loadMore(reload)}
+                      />
+                    )}
+                  </NewListing>
+                )}
+                {creationOnly && draftToReopen && (
+                  <>
                     <button
-                      type="button"
-                      disabled={
-                        busy || creating || loading || hasUnsavedChanges
-                      }
+                      disabled={busy || creating || loading}
                       onClick={() => {
                         createdDraftToFocus.current = draftToReopen;
                         void open(draftToReopen);
@@ -1781,70 +2008,11 @@ function OwnerListingsWorkspace({
                     >
                       Открыть сохранённый черновик
                     </button>
-                  )}
-                  {!creationOnly && <SavedListingsList
-                    key={listFilters}
-                    inventory={inventoryLayout}
-                    readOnly={readOnly}
-                    filters={listFilters}
-                    filtersDisabled={
-                      busy ||
-                      creating ||
-                      checking ||
-                      loading ||
-                      hasUnsavedChanges
-                    }
-                    onSearch={(filters, reload) =>
-                      void run(() => searchListings(filters, reload))
-                    }
-                    headingRef={savedHeading}
-                    items={items
-                      .filter(
-                        (item) =>
-                          !selectedStatus || selectedStatus === item.status ||
-                          (selectedStatus === 'needs_action' && (item.publication_expired || item.status === 'rejected')),
-                      )
-                      .map((item) => ({
-                        ...item,
-                        representation: showRepresentation
-                          ? listingRepresentation(item)
-                          : undefined,
-                      }))}
-                    loadFailed={listLoadFailed}
-                    checking={checking}
-                    more={more}
-                    retryDisabled={busy || creating || loading}
-                    openDisabled={
-                      busy || creating || loading || hasUnsavedChanges
-                    }
-                    draftHref={(id) => listingCreationHref({ draft: id })}
-                    loadMoreDisabled={busy || creating}
-                    onRetry={(reload) =>
-                      void run(() => searchListings(listFilters, reload))
-                    }
-                    onOpen={(id, edit) => {
-                      explicitOpen.current = id;
-                      void open(id, edit);
-                    }}
-                    onRenew={(id) => {
-                      const row = items.find((item) => item.id === id);
-                      if (row?.status === 'published') void run(() => renewListing(row));
-                    }}
-                    onChangeStatus={changeRowStatus}
-                    onDelete={deleteRow}
-                    onPriceChange={changeRowPrice}
-                    onLoadMore={(reload) => void loadMore(reload)}
-                  />}
-                </NewListing>}
-                {creationOnly && draftToReopen && (
-                  <>
-                    <button disabled={busy || creating || loading} onClick={() => {
-                      createdDraftToFocus.current = draftToReopen;
-                      void open(draftToReopen);
-                    }}>
-                      Открыть сохранённый черновик
-                    </button>
-                    <button type="button" disabled={busy || creating || loading} onClick={returnToInventory}>
+                    <button
+                      type="button"
+                      disabled={busy || creating || loading}
+                      onClick={returnToInventory}
+                    >
                       Создать ещё объявление
                     </button>
                   </>
@@ -1859,22 +2027,34 @@ function OwnerListingsWorkspace({
                       onClick={returnToInventory}
                       disabled={busy || creating || loading || uploadPending}
                     >
-                      {creationOnly ? 'Создать ещё объявление' : '← К списку объявлений'}
+                      {creationOnly
+                        ? 'Создать ещё объявление'
+                        : '← К списку объявлений'}
                     </button>
                   )}
                   {creationOnly ? (
-                    <h1 ref={editorHeading} tabIndex={-1}>{listing.title || 'Черновик объявления'}</h1>
+                    <h1 ref={editorHeading} tabIndex={-1}>
+                      {listing.title || 'Черновик объявления'}
+                    </h1>
                   ) : (
-                    <h2 ref={editorHeading} tabIndex={-1}>{listing.title || 'Черновик объявления'}</h2>
+                    <h2 ref={editorHeading} tabIndex={-1}>
+                      {listing.title || 'Черновик объявления'}
+                    </h2>
                   )}
                   {editable && <DraftSavedAt value={listing.updated_at} />}
                   {canReview && previewBlocked && (
                     <button
                       type="button"
                       disabled={
-                        busy || creating || loading || hasUnsavedChanges || uploadPending
+                        busy ||
+                        creating ||
+                        loading ||
+                        hasUnsavedChanges ||
+                        uploadPending
                       }
-                      onClick={() => void run(() => reviewListing('draft-preview'))}
+                      onClick={() =>
+                        void run(() => reviewListing('draft-preview'))
+                      }
                     >
                       Посмотреть черновик
                     </button>
@@ -1884,9 +2064,10 @@ function OwnerListingsWorkspace({
                     <div
                       className={editorStyles.fields}
                       onFocus={(event) => {
-                        const key = (event.target as Element).closest<HTMLElement>(
-                          '[data-listing-section]',
-                        )?.dataset.listingSection;
+                        const key = (
+                          event.target as Element
+                        ).closest<HTMLElement>('[data-listing-section]')
+                          ?.dataset.listingSection;
                         if (key) setEditorSection(key);
                       }}
                     >
@@ -1897,29 +2078,50 @@ function OwnerListingsWorkspace({
                           className={editorStyles.target}
                         >
                           <p>
-                            Адрес объекта: {property?.address?.formatted || listing.address}
+                            Адрес объекта:{' '}
+                            {property?.address?.formatted || listing.address}
                           </p>
-                          {editable && <p>Адрес сохранённого объявления изменить нельзя.</p>}
+                          {editable && (
+                            <p>
+                              Адрес сохранённого объявления изменить нельзя.
+                            </p>
+                          )}
                         </div>
                       )}
                       <ListingEditorStatus
                         status={listing.status}
                         representation={
-                          showRepresentation ? listingRepresentation(listing) : ''
+                          showRepresentation
+                            ? listingRepresentation(listing)
+                            : ''
                         }
                         rejectionReason={reason}
                       />
                       {listing.status === 'paused' && canReview && (
                         <button
                           type="button"
-                          disabled={busy || creating || loading || hasUnsavedChanges || uploadPending}
-                          onClick={() => void run(() => reviewListing(previewBlocked ? 'draft-preview' : 'preview'))}
+                          disabled={
+                            busy ||
+                            creating ||
+                            loading ||
+                            hasUnsavedChanges ||
+                            uploadPending
+                          }
+                          onClick={() =>
+                            void run(() =>
+                              reviewListing(
+                                previewBlocked ? 'draft-preview' : 'preview',
+                              ),
+                            )
+                          }
                         >
                           Проверить и опубликовать снова
                         </button>
                       )}
                       {listing.status === 'published' && (
-                        <PublicationDeadline publishedAt={listing.published_at} />
+                        <PublicationDeadline
+                          publishedAt={listing.published_at}
+                        />
                       )}
                       <ListingPublicationActions
                         key={listing.id + String(editOnOpen === listing.id)}
@@ -1947,11 +2149,13 @@ function OwnerListingsWorkspace({
                             return;
                           void run(async () => {
                             assign(await transition(listing, 'archived'));
-                            if (mounted.current) setNotice('Объявление перенесено в архив.');
+                            if (mounted.current)
+                              setNotice('Объявление перенесено в архив.');
                           });
                         }}
                       />
-                      {(listing.status === 'published' || editingPublication) && (
+                      {(listing.status === 'published' ||
+                        editingPublication) && (
                         <SavedListingPreview
                           listing={listing}
                           property={property}
@@ -1981,15 +2185,18 @@ function OwnerListingsWorkspace({
                               }));
                           }}
                           onReset={() => {
-                            setCommercialType(property.attributes.commercial_property_type);
+                            setCommercialType(
+                              property.attributes.commercial_property_type,
+                            );
                             setPropertyEdits(null);
                           }}
                           onSubmit={(event) => {
                             event.preventDefault();
                             const closeAfterSave =
-                              (event.nativeEvent as SubmitEvent).submitter?.getAttribute(
-                                'value',
-                              ) === 'save-draft';
+                              (
+                                event.nativeEvent as SubmitEvent
+                              ).submitter?.getAttribute('value') ===
+                              'save-draft';
                             const fields = new FormData(event.currentTarget);
                             const attributes = { ...property.attributes };
                             const visibleFields = listingAttributeFields(
@@ -1998,7 +2205,9 @@ function OwnerListingsWorkspace({
                               commercialType,
                             );
                             for (const field of visibleFields) {
-                              const value = String(fields.get(field.code) ?? '').trim();
+                              const value = String(
+                                fields.get(field.code) ?? '',
+                              ).trim();
                               if (!value) {
                                 delete attributes[field.code];
                               } else {
@@ -2018,8 +2227,12 @@ function OwnerListingsWorkspace({
                             const first = Object.entries(issues)[0];
                             if (first) {
                               setError(first[1]);
-                              const control = event.currentTarget.elements.namedItem(first[0]);
-                              if (control instanceof HTMLElement) control.focus();
+                              const control =
+                                event.currentTarget.elements.namedItem(
+                                  first[0],
+                                );
+                              if (control instanceof HTMLElement)
+                                control.focus();
                               return;
                             }
                             void run(async () => {
@@ -2034,15 +2247,20 @@ function OwnerListingsWorkspace({
                               if (!mounted.current) return;
                               setProperty({ ...property, ...updated });
                               setPropertyEdits(null);
-                              setCommercialType(updated.attributes.commercial_property_type);
-                              const current = await api<Listing>(`v1/listings/${listing.id}`);
+                              setCommercialType(
+                                updated.attributes.commercial_property_type,
+                              );
+                              const current = await api<Listing>(
+                                `v1/listings/${listing.id}`,
+                              );
                               if (!mounted.current) return;
                               const revised = {
                                 ...current,
                                 ...tableProperty({ ...property, ...updated }),
                               };
                               assign(revised);
-                              if (closeAfterSave) await closeSavedDraft(revised);
+                              if (closeAfterSave)
+                                await closeSavedDraft(revised);
                               else setNotice('Характеристики сохранены.');
                             }, true);
                           }}
@@ -2088,12 +2306,12 @@ function OwnerListingsWorkspace({
                         className={editorStyles.target}
                       >
                         {editable && (
-                            <p>
-                              Для публикации нужны 5–21 готовая фотография.
-                              Выберите файлы или перетащите их на плитку
-                              «Добавить фото». JPEG, PNG или WebP, до 10 МБ и 40
-                              мегапикселей на файл.
-                            </p>
+                          <p>
+                            Для публикации нужны 5–21 готовая фотография.
+                            Выберите файлы или перетащите их на плитку «Добавить
+                            фото». JPEG, PNG или WebP, до 10 МБ и 40
+                            мегапикселей на файл.
+                          </p>
                         )}
                         {uploadProgress && editable && (
                           <ListingUploadProgress
@@ -2105,7 +2323,9 @@ function OwnerListingsWorkspace({
                                 upload.current = [];
                                 setUploadProgress(null);
                                 setNotice('Оставшаяся загрузка отменена.');
-                                const result = await refresh(listing.id).catch(() => null);
+                                const result = await refresh(listing.id).catch(
+                                  () => null,
+                                );
                                 if (!mounted.current) return;
                                 setMediaRefreshNeeded(!result);
                                 if (!result) return;
@@ -2172,8 +2392,12 @@ function OwnerListingsWorkspace({
                                 delete next[item.id];
                                 return next;
                               });
-                              setMedia((items) => items.filter(({ id }) => id !== item.id));
-                              const result = await refresh(listing.id).catch(() => null);
+                              setMedia((items) =>
+                                items.filter(({ id }) => id !== item.id),
+                              );
+                              const result = await refresh(listing.id).catch(
+                                () => null,
+                              );
                               if (!mounted.current) return;
                               if (!result) {
                                 setMediaRefreshNeeded(true);
@@ -2184,7 +2408,9 @@ function OwnerListingsWorkspace({
                               setNotice(
                                 item.kind === 'floor_plan'
                                   ? 'Планировка удалена. Можно загрузить замену.'
-                                  : readyListingPhotos(media)[0]?.id === item.id && readyListingPhotos(result.photos).length
+                                  : readyListingPhotos(media)[0]?.id ===
+                                        item.id &&
+                                      readyListingPhotos(result.photos).length
                                     ? 'Фотография удалена. Следующий готовый снимок стал обложкой.'
                                     : 'Фотография удалена. Можно загрузить замену.',
                               );
@@ -2221,7 +2447,8 @@ function OwnerListingsWorkspace({
                           onClick={() =>
                             void run(async () => {
                               const result = await refresh(listing.id);
-                              if (owner && mounted.current) await refreshQuota();
+                              if (owner && mounted.current)
+                                await refreshQuota();
                               assign(result.value);
                               if (!mounted.current) return;
                               setMedia(result.photos);
@@ -2235,7 +2462,10 @@ function OwnerListingsWorkspace({
                                   if (!mounted.current) return;
                                   setReason(lastModerationReason(history));
                                 } catch (failure) {
-                                  if (failure instanceof ApiError && failure.status === 401)
+                                  if (
+                                    failure instanceof ApiError &&
+                                    failure.status === 401
+                                  )
                                     throw failure;
                                   if (mounted.current)
                                     setNotice(
@@ -2258,18 +2488,24 @@ function OwnerListingsWorkspace({
                           onSubmit={(event) => {
                             event.preventDefault();
                             const closeAfterSave =
-                              (event.nativeEvent as SubmitEvent).submitter?.getAttribute(
-                                'value',
-                              ) === 'save-draft';
+                              (
+                                event.nativeEvent as SubmitEvent
+                              ).submitter?.getAttribute('value') ===
+                              'save-draft';
                             const listingTitle = title.trim();
                             const listingPrice = Number(price);
-                            const offerError = offerValidationError(listingTitle, listingPrice);
+                            const offerError = offerValidationError(
+                              listingTitle,
+                              listingPrice,
+                            );
                             const errorMessage =
                               offerError || Object.values(currentTermIssues)[0];
                             if (errorMessage) {
                               setError(errorMessage);
                               event.currentTarget
-                                .querySelector<HTMLElement>('[aria-invalid="true"]')
+                                .querySelector<HTMLElement>(
+                                  '[aria-invalid="true"]',
+                                )
                                 ?.focus();
                               return;
                             }
@@ -2283,12 +2519,16 @@ function OwnerListingsWorkspace({
                                   price: listingPrice,
                                   description,
                                   ...(termsChanged ? { terms } : {}),
-                                  ...(linksChanged && { externalMedia: changedLinks }),
+                                  ...(linksChanged && {
+                                    externalMedia: changedLinks,
+                                  }),
                                 },
                               );
                               assign(updated);
-                              if (closeAfterSave) await closeSavedDraft(updated);
-                              else if (mounted.current) setNotice('Изменения сохранены.');
+                              if (closeAfterSave)
+                                await closeSavedDraft(updated);
+                              else if (mounted.current)
+                                setNotice('Изменения сохранены.');
                             }, true);
                           }}
                         >
@@ -2303,8 +2543,16 @@ function OwnerListingsWorkspace({
                             description={description}
                             terms={terms}
                             dirty={Boolean(dirty)}
-                            issues={{ ...currentOfferIssues, ...currentTermIssues }}
-                            disabled={busy || creating || propertyDirty || mediaRefreshNeeded}
+                            issues={{
+                              ...currentOfferIssues,
+                              ...currentTermIssues,
+                            }}
+                            disabled={
+                              busy ||
+                              creating ||
+                              propertyDirty ||
+                              mediaRefreshNeeded
+                            }
                             onTitleChange={setTitle}
                             onPriceChange={setPrice}
                             onDescriptionChange={setDescription}
@@ -2318,14 +2566,23 @@ function OwnerListingsWorkspace({
                           type={hasUnsavedChanges ? 'submit' : 'button'}
                           form={
                             hasUnsavedChanges
-                              ? formId + (propertyDirty ? '-property' : '-offer')
+                              ? formId +
+                                (propertyDirty ? '-property' : '-offer')
                               : undefined
                           }
                           value="save-draft"
                           disabled={
-                            busy || creating || loading || uploadPending || mediaRefreshNeeded
+                            busy ||
+                            creating ||
+                            loading ||
+                            uploadPending ||
+                            mediaRefreshNeeded
                           }
-                          onClick={hasUnsavedChanges ? undefined : () => void run(keepDraft)}
+                          onClick={
+                            hasUnsavedChanges
+                              ? undefined
+                              : () => void run(keepDraft)
+                          }
                         >
                           Сохранить и выйти
                         </button>
@@ -2341,14 +2598,17 @@ function OwnerListingsWorkspace({
                           onRetry={() =>
                             void run(async () => {
                               const request = epoch.current;
-                              const value = await getListingContactSettings(listing.id);
+                              const value = await getListingContactSettings(
+                                listing.id,
+                              );
                               if (mounted.current && request === epoch.current)
                                 setContacts(value);
                             })
                           }
                           onSelect={(ids) =>
                             void run(async () => {
-                              if (!contacts || contacts.canEdit === false) return;
+                              if (!contacts || contacts.canEdit === false)
+                                return;
                               const request = epoch.current;
                               let result: ListingContactSettings;
                               try {
@@ -2361,20 +2621,38 @@ function OwnerListingsWorkspace({
                                   },
                                 );
                               } catch (failure) {
-                                if (!mounted.current || request !== epoch.current) return;
-                                if (failure instanceof ListingContactSelectionChangedError) {
-                                  const actual = await getListingContactSettings(
-                                    listing.id,
-                                  ).catch(() => null);
-                                  if (!mounted.current || request !== epoch.current) return;
+                                if (
+                                  !mounted.current ||
+                                  request !== epoch.current
+                                )
+                                  return;
+                                if (
+                                  failure instanceof
+                                  ListingContactSelectionChangedError
+                                ) {
+                                  const actual =
+                                    await getListingContactSettings(
+                                      listing.id,
+                                    ).catch(() => null);
+                                  if (
+                                    !mounted.current ||
+                                    request !== epoch.current
+                                  )
+                                    return;
                                   setContacts(actual);
                                 }
                                 throw failure;
                               }
-                              if (!mounted.current || request !== epoch.current) return;
+                              if (!mounted.current || request !== epoch.current)
+                                return;
                               setContacts(result);
-                              const updated = await api<Listing>(`v1/listings/${listing.id}`);
-                              if (mounted.current && request === epoch.current) {
+                              const updated = await api<Listing>(
+                                `v1/listings/${listing.id}`,
+                              );
+                              if (
+                                mounted.current &&
+                                request === epoch.current
+                              ) {
                                 assign(updated);
                                 setNotice('Контакты объявления сохранены.');
                               }
@@ -2471,17 +2749,21 @@ function OwnerListingsWorkspace({
                       >
                         {!previewOpen && canReview && (
                           <p>
-                            <strong>Размещение бесплатно.</strong> Срок в каталоге — 30 дней
-                            после одобрения.
+                            <strong>Размещение бесплатно.</strong> Срок в
+                            каталоге — 30 дней после одобрения.
                           </p>
                         )}
                         <ListingModerationActions
                           status={listing.status}
                           withdrawDisabled={busy || creating || loading}
-                          previewDisabled={busy || creating || loading || previewBlocked}
+                          previewDisabled={
+                            busy || creating || loading || previewBlocked
+                          }
                           onWithdraw={() =>
                             void run(async () => {
-                              const { value: current, photos } = await refresh(listing.id);
+                              const { value: current, photos } = await refresh(
+                                listing.id,
+                              );
                               if (!mounted.current) return;
                               assign(current);
                               setMedia(photos);
@@ -2489,7 +2771,11 @@ function OwnerListingsWorkspace({
                                 setNotice('Объявление уже в черновиках.');
                                 return;
                               }
-                              if (!['processing', 'moderation'].includes(current.status))
+                              if (
+                                !['processing', 'moderation'].includes(
+                                  current.status,
+                                )
+                              )
                                 throw new Error('Статус объявления изменился.');
                               if (
                                 current.status === 'moderation' &&
@@ -2504,14 +2790,18 @@ function OwnerListingsWorkspace({
                               setNotice('Объявление возвращено в черновик.');
                             })
                           }
-                          onPreview={() => void run(() => reviewListing('preview'))}
+                          onPreview={() =>
+                            void run(() => reviewListing('preview'))
+                          }
                         >
                           <ListingModerationHints
                             photosReady={ready}
                             readyPhotos={readyPhotos}
                             hasUnsavedChanges={hasUnsavedChanges}
                             offerError={savedOfferError}
-                            descriptionTooShort={listing.description.trim().length < 15}
+                            descriptionTooShort={
+                              listing.description.trim().length < 15
+                            }
                             missingFieldNames={missingFields.map((field) =>
                               listingAttributeName(field, isCommercialLand),
                             )}
@@ -2540,12 +2830,12 @@ function OwnerListingsWorkspace({
                     media={media}
                   />
                   <p>
-                    <strong>Размещение бесплатно.</strong> Срок в каталоге — 30 дней после
-                    одобрения.
+                    <strong>Размещение бесплатно.</strong> Срок в каталоге — 30
+                    дней после одобрения.
                   </p>
                   <p>
-                    После отправки модератор проверит объявление. Оно появится в каталоге
-                    после одобрения.
+                    После отправки модератор проверит объявление. Оно появится в
+                    каталоге после одобрения.
                   </p>
                   <p>
                     <Link

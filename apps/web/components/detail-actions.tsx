@@ -12,7 +12,13 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { api, track } from '../lib/client';
 import styles from './detail-actions.module.css';
-export function ListingCollectionActions({ id, compact = false }: { id: string; compact?: boolean }) {
+export function ListingCollectionActions({
+  id,
+  compact = false,
+}: {
+  id: string;
+  compact?: boolean;
+}) {
   const [notice, setNotice] = useState('');
   const { run, dialog } = useAccountAction(setNotice);
   const { actor, note } = useListingMark(id);
@@ -38,7 +44,9 @@ export function ListingCollectionActions({ id, compact = false }: { id: string; 
               <MapIcon name="compare" />
               <span>Сравнить</span>
             </>
-          ) : 'Сравнить'}
+          ) : (
+            'Сравнить'
+          )}
         </Button>
       </div>
       {compact ? (
@@ -51,7 +59,13 @@ export function ListingCollectionActions({ id, compact = false }: { id: string; 
             inActionPanel
           />
         </div>
-      ) : <ListingNote key={actor + ':' + note} listingId={id} initialNote={note} />}
+      ) : (
+        <ListingNote
+          key={actor + ':' + note}
+          listingId={id}
+          initialNote={note}
+        />
+      )}
       {notice && <p role="status">{notice}</p>}
     </>
   );
@@ -88,7 +102,14 @@ export default function DetailActions({
           Связаться с продавцом
         </h2>
       )}
-      <SellerContact key={'contact-' + id} id={id} listing={listing} callsAllowed={callsAllowed} messagesAllowed={messagesAllowed} countReveal={countVisit} />
+      <SellerContact
+        key={'contact-' + id}
+        id={id}
+        listing={listing}
+        callsAllowed={callsAllowed}
+        messagesAllowed={messagesAllowed}
+        countReveal={countVisit}
+      />
       <div className="actions">
         <Link href="/account">Открыть аккаунт</Link>
       </div>

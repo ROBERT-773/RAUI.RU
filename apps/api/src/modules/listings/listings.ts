@@ -35,7 +35,10 @@ import {
   uuid,
 } from '../../common/security';
 import { Database, Sql } from '../database/database';
-import { visibleProfessionals, profileRegistrationMonth } from '../professional/public-profile-visibility';
+import {
+  visibleProfessionals,
+  profileRegistrationMonth,
+} from '../professional/public-profile-visibility';
 import { Audit } from '../audit/audit';
 import {
   Listing,
@@ -77,8 +80,15 @@ import {
   listingWithExternalMedia,
   readListingExternalMedia,
 } from './external-media';
-import { containsPartnerCommission, readPartnerCommission, requireValidPartnerCommission } from './partner-commission';
-import { ListingQualityController, ListingQualityReports } from './listing-quality';
+import {
+  containsPartnerCommission,
+  readPartnerCommission,
+  requireValidPartnerCommission,
+} from './partner-commission';
+import {
+  ListingQualityController,
+  ListingQualityReports,
+} from './listing-quality';
 
 export const transitions: Record<ListingState, ListingState[]> = {
   draft: ['processing'],
@@ -246,7 +256,9 @@ export class Listings {
     listingSeller(actor);
     const input = parse(createListingSchema, body);
     if (input.accountUserId !== undefined && input.accountUserId !== actor.id)
-      throw new ForbiddenException('Учётная запись изменилась. Откройте кабинет заново.');
+      throw new ForbiddenException(
+        'Учётная запись изменилась. Откройте кабинет заново.',
+      );
     requireValidPartnerCommission(input.terms, input.dealType, actor.role);
     return this.idem.run(
       actor,
@@ -300,7 +312,8 @@ export class Listings {
           ],
           sql,
         );
-        if (!('formDraft' in input)) await requireFreeListingDraftSlot(sql, actor.id);
+        if (!('formDraft' in input))
+          await requireFreeListingDraftSlot(sql, actor.id);
         const [listing] = await this.db.rows<Listing>(
           'INSERT INTO listings(property_id,source_id,seller_id,organization_id,deal_type,title,price,description,terms) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *',
           [
@@ -415,7 +428,11 @@ export class Listings {
           listing.terms?.houseOffer === 'part') && {
           houseOffer: listing.terms.houseOffer,
         }),
-      rentalTerms: publicRentalTerms(listing.deal_type, listing.terms, property?.category_code),
+      rentalTerms: publicRentalTerms(
+        listing.deal_type,
+        listing.terms,
+        property?.category_code,
+      ),
       ...(listing.deal_type === 'sale' && {
         saleTerms: publicSaleTerms(listing.terms, property?.category_code),
       }),
@@ -440,7 +457,10 @@ export class Listings {
         deal: z.enum(['sale', 'rent']).optional(),
         category: z.string().max(100).optional(),
         status: z
-          .enum(['needs_action', ...Object.keys(transitions)] as [string, ...string[]])
+          .enum(['needs_action', ...Object.keys(transitions)] as [
+            string,
+            ...string[],
+          ])
           .optional(),
       }),
       query,
@@ -589,7 +609,9 @@ export class Listings {
       )
         throw new BadRequestException({
           message: 'Описание должно содержать не более 3 000 символов.',
-          fields: [{ path: 'description', message: 'Не более 3 000 символов.' }],
+          fields: [
+            { path: 'description', message: 'Не более 3 000 символов.' },
+          ],
         });
       if (
         input.terms &&
@@ -624,7 +646,8 @@ export class Listings {
             'House offer applies to houses for sale',
           );
       }
-      if (listing.status !== 'draft') await requireFreeListingDraftSlot(sql, listing.seller_id);
+      if (listing.status !== 'draft')
+        await requireFreeListingDraftSlot(sql, listing.seller_id);
       const [updated] = await this.db.rows<Listing>(
         `UPDATE listings SET title=COALESCE($2,title),price=COALESCE($3,price),description=COALESCE($4,description),terms=COALESCE($5,terms),status='draft',version=version+1,updated_at=now() WHERE id=$1 RETURNING *`,
         [
@@ -992,9 +1015,14 @@ export function publicRentalTerms(
 ) {
   if (!terms || (deal !== 'long_rent' && deal !== 'short_rent')) return {};
   const deposit = z.number().min(0).max(999999999).safeParse(terms.deposit);
-  const residential = !category || !['parking', 'land', 'commercial'].includes(category);
+  const residential =
+    !category || !['parking', 'land', 'commercial'].includes(category);
   const result: import('@raui/types/product').PublicRentalTerms = {};
-  for (const key of ['childrenPolicy', 'petsPolicy', 'smokingPolicy'] as const) {
+  for (const key of [
+    'childrenPolicy',
+    'petsPolicy',
+    'smokingPolicy',
+  ] as const) {
     const value = terms[key];
     if (residential && (value === 'Да' || value === 'Нет')) result[key] = value;
   }
@@ -1048,7 +1076,9 @@ export class ListingController {
     @Body() body: unknown,
     @Headers('idempotency-key') key: unknown,
   ) {
-    return listingWithExternalMedia(await this.listings.create(actor, body, key));
+    return listingWithExternalMedia(
+      await this.listings.create(actor, body, key),
+    );
   }
   @Get() mine(@CurrentActor() actor: Actor, @Query() query: unknown) {
     return this.listings.mine(actor, query);
@@ -1058,8 +1088,11 @@ export class ListingController {
   personalStats(@CurrentActor() actor: Actor) {
     return this.listings.personalStats(actor);
   }
-  @Get('summary') summary(@CurrentActor() actor: Actor, @Query('status') status?: string) {
-    return this.listings.summary(actor,status);
+  @Get('summary') summary(
+    @CurrentActor() actor: Actor,
+    @Query('status') status?: string,
+  ) {
+    return this.listings.summary(actor, status);
   }
   @Public()
   @Get(':id/public')
@@ -1156,7 +1189,13 @@ export class ListingController {
     ListingContactController,
     ListingQualityController,
   ],
-  providers: [Listings, ListingFormDrafts, ListingContacts, ListingQualityReports, Idempotency],
+  providers: [
+    Listings,
+    ListingFormDrafts,
+    ListingContacts,
+    ListingQualityReports,
+    Idempotency,
+  ],
   exports: [Listings],
 })
 export class ListingsModule {}

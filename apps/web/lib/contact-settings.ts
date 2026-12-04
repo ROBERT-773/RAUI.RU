@@ -6,7 +6,12 @@ export const contactModes = {
   calls: 'Только звонки',
 } as const;
 export type ContactMode = keyof typeof contactModes;
-export type ContactPhone = { id: string; phone: string; primary?: boolean; verified?: boolean };
+export type ContactPhone = {
+  id: string;
+  phone: string;
+  primary?: boolean;
+  verified?: boolean;
+};
 export type ContactSettings = { mode: ContactMode; phones: ContactPhone[] };
 export type ListingContactSettings = ContactSettings & {
   profileMode?: ContactMode;
@@ -39,7 +44,11 @@ export function visiblePhones(settings: ListingContactSettings) {
 }
 
 export function hasPublicationContact(settings: ListingContactSettings) {
-  if (settings.publicationContactReady !== undefined) return settings.publicationContactReady;
-  if (settings.publicationPhoneRequired) return settings.selectedPhoneIds.some(id => settings.phones.some(phone => phone.id === id));
+  if (settings.publicationContactReady !== undefined)
+    return settings.publicationContactReady;
+  if (settings.publicationPhoneRequired)
+    return settings.selectedPhoneIds.some((id) =>
+      settings.phones.some((phone) => phone.id === id),
+    );
   return settings.mode === 'messages' || visiblePhones(settings).length > 0;
 }

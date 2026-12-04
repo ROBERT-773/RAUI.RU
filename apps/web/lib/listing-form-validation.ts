@@ -26,7 +26,8 @@ export function attributeIssues(
   const issues: FieldIssues = {};
   for (const field of fields) {
     if (field.required && !String(values[field.code] ?? '').trim())
-      issues[field.code] = 'Заполните: ' + listingAttributeName(field, commercialLand);
+      issues[field.code] =
+        'Заполните: ' + listingAttributeName(field, commercialLand);
   }
   for (const field of fields) {
     const value = String(values[field.code] ?? '').trim();
@@ -135,7 +136,10 @@ export function termsIssues(
       issues[key] = message;
   };
   if (deal === 'sale') {
-    const reason = commissionIssue(terms.partnerCommissionType, terms.partnerCommissionAmount);
+    const reason = commissionIssue(
+      terms.partnerCommissionType,
+      terms.partnerCommissionAmount,
+    );
     if (reason) issues.partnerCommissionAmount = reason;
   }
   if (deal !== 'sale')
@@ -209,7 +213,9 @@ export function termsIssues(
       terms.availableUntil &&
       String(terms.availableUntil) <= String(terms.availableFrom)
     )
-      issues.availableUntil = residence ? 'Выберите дату выезда позже даты заезда.' : 'Конец периода должен быть позже начала.';
+      issues.availableUntil = residence
+        ? 'Выберите дату выезда позже даты заезда.'
+        : 'Конец периода должен быть позже начала.';
   }
   for (const { key } of listingMediaFields) {
     if (!media[key]) continue;

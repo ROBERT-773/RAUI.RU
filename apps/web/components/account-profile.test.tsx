@@ -170,8 +170,18 @@ test('the profile preserves a typed listing contact on rerender and saves it dir
       return {
         mode: 'messages',
         phones: [
-          { id: 'primary', phone: '+79990000001', primary: true, verified: true },
-          { id: 'extra', phone: '+79990000002', primary: false, verified: false },
+          {
+            id: 'primary',
+            phone: '+79990000001',
+            primary: true,
+            verified: true,
+          },
+          {
+            id: 'extra',
+            phone: '+79990000002',
+            primary: false,
+            verified: false,
+          },
         ],
       };
     return {};
@@ -188,7 +198,9 @@ test('the profile preserves a typed listing contact on rerender and saves it dir
     screen.getByLabelText<HTMLInputElement>('Дополнительный номер').value,
   ).toBe('+79990000002');
   fireEvent.click(screen.getByRole('button', { name: 'Сохранить номер' }));
-  expect(await screen.findByText('Дополнительный номер сохранён.')).toBeTruthy();
+  expect(
+    await screen.findByText('Дополнительный номер сохранён.'),
+  ).toBeTruthy();
   expect(api).toHaveBeenCalledWith('v1/account/contact-phones', 'POST', {
     phone: '+79990000002',
   });

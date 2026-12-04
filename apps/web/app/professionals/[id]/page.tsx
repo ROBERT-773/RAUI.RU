@@ -155,7 +155,12 @@ export default async function Page({ params, searchParams }: Props) {
       publicProfessionalReviews(id, reviewPage),
       headers(),
     ]);
-  const rating = profile.showRating === false ? null : (reviews ? reviews.rating : profile.rating);
+  const rating =
+    profile.showRating === false
+      ? null
+      : reviews
+        ? reviews.rating
+        : profile.rating;
   const reviewCount = reviews?.reviewCount ?? profile.reviewCount;
   const previous =
     typeof from === 'string'
@@ -213,9 +218,24 @@ export default async function Page({ params, searchParams }: Props) {
             : ''}
         </a>
       </nav>
-      {Boolean(profile.certificates?.length) && <section aria-label="Сертификаты"><h2>Сертификаты</h2>
-        {profile.certificates?.map((id,index)=><a key={id} href={'/api/v1/search/professionals/'+profile.id+'/certificates/'+id}>Сертификат {index+1} </a>)}
-      </section>}
+      {Boolean(profile.certificates?.length) && (
+        <section aria-label="Сертификаты">
+          <h2>Сертификаты</h2>
+          {profile.certificates?.map((id, index) => (
+            <a
+              key={id}
+              href={
+                '/api/v1/search/professionals/' +
+                profile.id +
+                '/certificates/' +
+                id
+              }
+            >
+              Сертификат {index + 1}{' '}
+            </a>
+          ))}
+        </section>
+      )}
       <ProfessionalFacts profile={profile} regions={regions} />
       <h2>Регионы работы</h2>
       <ul>

@@ -203,7 +203,11 @@ export async function recentListings(regionCode?: string) {
           | 'attributes'
           | 'media'
           | 'overview'
-        > & { summary: string; metrics?: import('@raui/types/product').ListingMetrics; contact?: { callsAllowed: boolean; messagesAllowed: boolean } })[];
+        > & {
+          summary: string;
+          metrics?: import('@raui/types/product').ListingMetrics;
+          contact?: { callsAllowed: boolean; messagesAllowed: boolean };
+        })[];
       };
   } catch {
     // The homepage search remains available when the feed is unavailable.

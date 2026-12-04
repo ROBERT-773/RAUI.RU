@@ -133,16 +133,18 @@ export default function SavedListingsList({
               >
                 Продолжить
               </Link>
-            ) : <button
-              type="button"
-              className={styles.continueDraft}
-              disabled={continueDisabled}
-              aria-label={`Продолжить: ${name}`}
-              aria-describedby={'form-step-' + id}
-              onClick={() => drafts.onResume(record)}
-            >
-              Продолжить
-            </button>}
+            ) : (
+              <button
+                type="button"
+                className={styles.continueDraft}
+                disabled={continueDisabled}
+                aria-label={`Продолжить: ${name}`}
+                aria-describedby={'form-step-' + id}
+                onClick={() => drafts.onResume(record)}
+              >
+                Продолжить
+              </button>
+            )}
             <RowAction
               icon="remove"
               title="Удалить черновик"
@@ -253,8 +255,15 @@ export default function SavedListingsList({
                   <span className={styles.stats}>
                     <span>Просмотры: {item.views}</span>
                     <span>Запросы контактов: {item.contact_reveals}</span>
-                    {item.favorites != null && <span>Сейчас в избранном: {item.favorites}</span>}
-                    {item.unique_contacts_today != null && <span>Открыли номер сегодня (вошедшие пользователи): {item.unique_contacts_today}</span>}
+                    {item.favorites != null && (
+                      <span>Сейчас в избранном: {item.favorites}</span>
+                    )}
+                    {item.unique_contacts_today != null && (
+                      <span>
+                        Открыли номер сегодня (вошедшие пользователи):{' '}
+                        {item.unique_contacts_today}
+                      </span>
+                    )}
                   </span>
                 ) : null,
               object: (
@@ -298,14 +307,22 @@ export default function SavedListingsList({
                     <>
                       <PublicationDeadline publishedAt={item.published_at} />
                       {!readOnly && onRenew && (
-                        <button type="button" disabled={openDisabled} onClick={() => onRenew(item.id)}>
+                        <button
+                          type="button"
+                          disabled={openDisabled}
+                          onClick={() => onRenew(item.id)}
+                        >
                           Продлить на 30 дней
                         </button>
                       )}
                     </>
                   )}
                   {item.publication_expired && !readOnly && (
-                    <button type="button" disabled={openDisabled} onClick={() => onOpen(item.id, true)}>
+                    <button
+                      type="button"
+                      disabled={openDisabled}
+                      onClick={() => onOpen(item.id, true)}
+                    >
                       Опубликовать снова
                     </button>
                   )}
@@ -318,8 +335,19 @@ export default function SavedListingsList({
                         Просмотры: {item.views}
                         <br />
                         Запросы контактов: {item.contact_reveals}
-                        {item.favorites != null && <><br />Сейчас в избранном: {item.favorites}</>}
-                        {item.unique_contacts_today != null && <><br />Открыли номер сегодня (вошедшие пользователи): {item.unique_contacts_today}</>}
+                        {item.favorites != null && (
+                          <>
+                            <br />
+                            Сейчас в избранном: {item.favorites}
+                          </>
+                        )}
+                        {item.unique_contacts_today != null && (
+                          <>
+                            <br />
+                            Открыли номер сегодня (вошедшие пользователи):{' '}
+                            {item.unique_contacts_today}
+                          </>
+                        )}
                       </p>
                     )}
                 </>

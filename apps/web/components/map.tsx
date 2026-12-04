@@ -83,7 +83,9 @@ export default function MapPanel({
   const [camera, setCamera] = useState<{
     ring: string;
     bounds: NonNullable<SearchDefinition['bounds']>;
-  } | null>(() => initialView ? { ring: urlPolygon, bounds: initialView.bounds } : null);
+  } | null>(() =>
+    initialView ? { ring: urlPolygon, bounds: initialView.bounds } : null,
+  );
   function changeViewport(b: NonNullable<SearchDefinition['bounds']>) {
     if (activePolygon || (definition.travelTime && !definition.bounds))
       setCamera({
@@ -257,25 +259,28 @@ export default function MapPanel({
       </div>
       <MapCanvas
         navigation={navigation}
-        travelTool={showTravel && onTravelTime && (
-        <TravelTimeTool
-          key={travelKey}
-          initial={definition.travelTime}
-          selectedPoint={picked ?? definition.travelTime ?? null}
-          picking={picking}
-          onPick={(active) => {
-            setPicking(active);
-            if (!active) setPicked(null);
-          }}
-          regionCode={definition.regionCode}
-          locality={definition.locality}
-          onApply={(filter) => {
-            setPicked(null);
-            setPicking(false);
-            onTravelTime(filter);
-          }}
-        />
-      )}
+        travelTool={
+          showTravel &&
+          onTravelTime && (
+            <TravelTimeTool
+              key={travelKey}
+              initial={definition.travelTime}
+              selectedPoint={picked ?? definition.travelTime ?? null}
+              picking={picking}
+              onPick={(active) => {
+                setPicking(active);
+                if (!active) setPicked(null);
+              }}
+              regionCode={definition.regionCode}
+              locality={definition.locality}
+              onApply={(filter) => {
+                setPicked(null);
+                setPicking(false);
+                onTravelTime(filter);
+              }}
+            />
+          )
+        }
         highlighted={highlighted}
         focusedListing={focusedListing}
         initialView={initialView}
@@ -304,25 +309,28 @@ export default function MapPanel({
         ready={!loading}
       />
       {(showTravel || travelArea) && coverage && (
-        <details><summary>Источники данных</summary><p>
-          Дорожная сеть —{' '}
-          <a
-            href={coverage.sourceUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {coverage.label}
-          </a>
-          .{' '}
-          <a
-            href={coverage.attributionUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {coverage.attribution}
-          </a>
-          . У границы доступны маршруты по загруженной сети.
-        </p></details>
+        <details>
+          <summary>Источники данных</summary>
+          <p>
+            Дорожная сеть —{' '}
+            <a
+              href={coverage.sourceUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {coverage.label}
+            </a>
+            .{' '}
+            <a
+              href={coverage.attributionUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {coverage.attribution}
+            </a>
+            . У границы доступны маршруты по загруженной сети.
+          </p>
+        </details>
       )}
       {loading && <p role="status">Загрузка карты…</p>}
       {!loading && !requestError && !markers.length && (

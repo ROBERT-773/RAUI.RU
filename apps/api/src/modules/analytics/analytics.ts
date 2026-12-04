@@ -204,10 +204,7 @@ class AnalyticsController {
   }
   @Get('listings/:id')
   @Header('Cache-Control', 'private, no-store')
-  listing(
-    @CurrentActor() actor: Actor,
-    @Param('id') id: string,
-  ) {
+  listing(@CurrentActor() actor: Actor, @Param('id') id: string) {
     return this.analytics.listing(actor, id);
   }
   @Get('market') market(@CurrentActor() actor: Actor, @Query() query: unknown) {

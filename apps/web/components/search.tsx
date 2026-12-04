@@ -27,7 +27,10 @@ import { catalogHref } from '../lib/catalog-links';
 import { type ResultMapView, searchAreaDefinition } from '../lib/map-bounds';
 import { api, track } from '../lib/client';
 import { createRegionDirectory } from '../lib/search-region-directory';
-import AdvancedFilters, { advancedDefinition, guestPolicyFilters } from './advanced-filters';
+import AdvancedFilters, {
+  advancedDefinition,
+  guestPolicyFilters,
+} from './advanced-filters';
 import { supportsGuestTerms } from '../lib/rental-facts';
 import DistrictSearch from './district-search';
 import { ListingRowNote } from './listing-note';
@@ -195,8 +198,14 @@ function SearchView({
   const camera = useRef<ResultMapView | undefined>(undefined);
   const [returnView] = useState(() => {
     if (mode !== 'map' || typeof window === 'undefined') return undefined;
-    const target = window.location.hash.slice(1) || window.history.state?.rauiResult;
-    if (lastResult?.key !== searchKey || (target !== lastResult.listingId && target !== 'result-' + lastResult.listingId)) return undefined;
+    const target =
+      window.location.hash.slice(1) || window.history.state?.rauiResult;
+    if (
+      lastResult?.key !== searchKey ||
+      (target !== lastResult.listingId &&
+        target !== 'result-' + lastResult.listingId)
+    )
+      return undefined;
     return lastResult.camera;
   });
   const restoreMapPosition = useRef(Boolean(returnView));
@@ -204,17 +213,21 @@ function SearchView({
   const hasSavedAttributes =
     Object.keys(definition.attributes ?? {}).length > 0;
   const queryInput = useRef<HTMLInputElement>(null);
-  const revealMap = useCallback((canvas: HTMLElement) => {
-    if (!scrollToMapRequested.current && !restoreMapPosition.current) return;
-    restoreMapPosition.current = false;
-    scrollToMapRequested.current = false;
-    canvas.scrollIntoView({ block: 'center', behavior: 'instant' });
-  }, [scrollToMapRequested]);
+  const revealMap = useCallback(
+    (canvas: HTMLElement) => {
+      if (!scrollToMapRequested.current && !restoreMapPosition.current) return;
+      restoreMapPosition.current = false;
+      scrollToMapRequested.current = false;
+      canvas.scrollIntoView({ block: 'center', behavior: 'instant' });
+    },
+    [scrollToMapRequested],
+  );
   const filterPanel = useRef<HTMLDetailsElement>(null);
   const [showBackToTop, setShowBackToTop] = useState(false);
   useEffect(() => {
     if (mode !== 'list') return;
-    const updateVisibility = () => setShowBackToTop(window.scrollY > window.innerHeight);
+    const updateVisibility = () =>
+      setShowBackToTop(window.scrollY > window.innerHeight);
     updateVisibility();
     window.addEventListener('scroll', updateVisibility, { passive: true });
     window.addEventListener('resize', updateVisibility);
@@ -234,7 +247,9 @@ function SearchView({
     page: SearchPage;
     error: string;
   } | null>(null);
-  const [page, setPage] = useState<(SearchPage & { starts?: number[] }) | null>(initialPage),
+  const [page, setPage] = useState<(SearchPage & { starts?: number[] }) | null>(
+      initialPage,
+    ),
     [error, setError] = useState(''),
     [loading, setLoading] = useState(!initialPage),
     [selection, setSelection] = useState<MapSelection | null>(null),
@@ -244,7 +259,8 @@ function SearchView({
     );
   const [sidebarHidden, setSidebarHidden] = useState(false);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
-  const [focusedListing, setFocusedListing] = useState<Pick<ListingCard, 'id' | 'title' | 'latitude' | 'longitude'>>();
+  const [focusedListing, setFocusedListing] =
+    useState<Pick<ListingCard, 'id' | 'title' | 'latitude' | 'longitude'>>();
   const areaKey = JSON.stringify([definition.bounds, definition.polygon]);
   const [previousArea, setPreviousArea] = useState(areaKey);
   if (areaKey !== previousArea) {
@@ -367,11 +383,15 @@ function SearchView({
   );
   const [chosenPage, setChosenPage] = useState<number | null>(null);
   const starts = page?.starts ?? [0];
-  const currentPage = Math.min(chosenPage ?? starts.length - 1, starts.length - 1);
+  const currentPage = Math.min(
+    chosenPage ?? starts.length - 1,
+    starts.length - 1,
+  );
   const visiblePage = selection ? selection.page : page;
-  const displayedItems = mode === 'list' && page
-    ? page.items.slice(starts[currentPage], starts[currentPage + 1])
-    : visiblePage?.items ?? [];
+  const displayedItems =
+    mode === 'list' && page
+      ? page.items.slice(starts[currentPage], starts[currentPage + 1])
+      : (visiblePage?.items ?? []);
   const pageHeading = useRef<HTMLParagraphElement>(null);
   const revealPage = useRef(false);
   useEffect(() => {
@@ -397,8 +417,12 @@ function SearchView({
         });
         setPage((latest) =>
           latest === current
-            ? { ...next, items: [...current.items, ...next.items],
-                starts: next.items.length ? [...(latest.starts ?? [0]), current.items.length] : latest.starts ?? [0],
+            ? {
+                ...next,
+                items: [...current.items, ...next.items],
+                starts: next.items.length
+                  ? [...(latest.starts ?? [0]), current.items.length]
+                  : (latest.starts ?? [0]),
               }
             : latest,
         );
@@ -427,7 +451,10 @@ function SearchView({
       listingId,
       photoId,
       top: element.getBoundingClientRect().top,
-      visibleCount: mode === 'list' ? starts[currentPage]! + displayedItems.length : visiblePage.items.length,
+      visibleCount:
+        mode === 'list'
+          ? starts[currentPage]! + displayedItems.length
+          : visiblePage.items.length,
       selectionIds: selection?.ids ?? [],
       camera: mode === 'map' ? camera.current : undefined,
       filtersOpen: filterPanel.current?.open ?? false,
@@ -480,7 +507,8 @@ function SearchView({
       window.scrollY +
       element.getBoundingClientRect().top -
       (snapshot?.top ?? 0);
-    if (!snapshot?.camera) window.scrollTo({ top: Math.max(0, y), behavior: 'instant' });
+    if (!snapshot?.camera)
+      window.scrollTo({ top: Math.max(0, y), behavior: 'instant' });
     const state = { ...window.history.state };
     delete state.rauiResult;
     const url = new URL(window.location.href);
@@ -499,18 +527,25 @@ function SearchView({
     selectMarkers,
     loadMore,
   ]);
-  const [savedSearch, setSavedSearch] = useState<{id: string; key: string} | null>(null);
+  const [savedSearch, setSavedSearch] = useState<{
+    id: string;
+    key: string;
+  } | null>(null);
   async function save() {
-      if (savedSearch?.id && savedSearch.key === urlDefinition) {
-        await api('v1/account/saved-searches/' + savedSearch.id, 'DELETE');
-        setSavedSearch(null);
-        setNotice('Поиск удалён из сохранённых.');
-        return;
-      }
-    const saved = await api<{ id: string }>('v1/account/saved-searches', 'POST', {
-      name: (definition.q || (rural ? title : 'Мой поиск')).slice(0, 100),
-      definition,
-    });
+    if (savedSearch?.id && savedSearch.key === urlDefinition) {
+      await api('v1/account/saved-searches/' + savedSearch.id, 'DELETE');
+      setSavedSearch(null);
+      setNotice('Поиск удалён из сохранённых.');
+      return;
+    }
+    const saved = await api<{ id: string }>(
+      'v1/account/saved-searches',
+      'POST',
+      {
+        name: (definition.q || (rural ? title : 'Мой поиск')).slice(0, 100),
+        definition,
+      },
+    );
     if (saved?.id) setSavedSearch({ id: saved.id, key: urlDefinition });
     setNotice('Поиск сохранён в аккаунте.');
   }
@@ -590,9 +625,9 @@ function SearchView({
             delete advanced.attributes?.rent_commission;
             delete advanced.attributes?.utilities_included;
           }
-          const rental = dealDraft === 'long_rent' || dealDraft === 'short_rent';
-          if (!rental)
-            delete advanced.attributes?.rent_deposit;
+          const rental =
+            dealDraft === 'long_rent' || dealDraft === 'short_rent';
+          if (!rental) delete advanced.attributes?.rent_deposit;
           if (!rental || !supportsGuestTerms(filterCategory)) {
             for (const code of Object.keys(guestPolicyFilters))
               delete advanced.attributes?.[code];
@@ -696,208 +731,248 @@ function SearchView({
         >
           Найти
         </Button>
-        <button type="button" className={resultStyles.saveSearch}
-          aria-pressed={Boolean(savedSearch?.id && savedSearch.key === urlDefinition)}
+        <button
+          type="button"
+          className={resultStyles.saveSearch}
+          aria-pressed={Boolean(
+            savedSearch?.id && savedSearch.key === urlDefinition,
+          )}
           disabled={isLoading || navigationPending}
-          onClick={(event) => run(event, 'Войдите, чтобы сохранить поиск', save)}>
-          <MapIcon name="heart" />{savedSearch?.id && savedSearch.key === urlDefinition ? 'Поиск сохранён' : 'Сохранить поиск'}
+          onClick={(event) =>
+            run(event, 'Войдите, чтобы сохранить поиск', save)
+          }
+        >
+          <MapIcon name="heart" />
+          {savedSearch?.id && savedSearch.key === urlDefinition
+            ? 'Поиск сохранён'
+            : 'Сохранить поиск'}
         </button>
-        <div className={resultStyles.quickFilters} role="group" aria-label="Быстрые фильтры">
-          <details className={resultStyles.quickOption} name="quick-search-filter">
+        <div
+          className={resultStyles.quickFilters}
+          role="group"
+          aria-label="Быстрые фильтры"
+        >
+          <details
+            className={resultStyles.quickOption}
+            name="quick-search-filter"
+          >
             <summary>Сделка</summary>
             <div className={resultStyles.quickPanel}>
-            <fieldset className="search-deal-choices">
-              <legend>Сделка</legend>
-              {(rural
-                ? [['sale', 'Купить']]
-                : [
-                    ['', 'Все сделки'],
-                    ['sale', 'Купить'],
-                    ['long_rent', 'Снять надолго'],
-                    ['short_rent', 'Посуточно'],
-                  ]
-              ).map(([value, label]) => (
-                <label key={value}>
-                  <input
-                    type="radio"
-                    name="dealType"
-                    value={value}
-                    checked={dealDraft === value}
-                    onChange={() => setDealDraft(value!)}
-                  />
-                  <span>{label}</span>
-                </label>
-              ))}
-            </fieldset>
-              <Button type="submit" className="primary">Применить</Button>
+              <fieldset className="search-deal-choices">
+                <legend>Сделка</legend>
+                {(rural
+                  ? [['sale', 'Купить']]
+                  : [
+                      ['', 'Все сделки'],
+                      ['sale', 'Купить'],
+                      ['long_rent', 'Снять надолго'],
+                      ['short_rent', 'Посуточно'],
+                    ]
+                ).map(([value, label]) => (
+                  <label key={value}>
+                    <input
+                      type="radio"
+                      name="dealType"
+                      value={value}
+                      checked={dealDraft === value}
+                      onChange={() => setDealDraft(value!)}
+                    />
+                    <span>{label}</span>
+                  </label>
+                ))}
+              </fieldset>
+              <Button type="submit" className="primary">
+                Применить
+              </Button>
             </div>
           </details>
-            <label className={resultStyles.quickSelect}>
-              <span className={resultStyles.visuallyHidden}>Объект</span>
-              <select
-                name="category"
-                defaultValue={definition.category ?? ''}
-                onChange={(e) =>
-                  setFilterCategory(
-                    e.target.value || (rural ? 'house' : 'apartment'),
-                  )
-                }
-              >
-                {rural ? (
-                  <>
-                    {!rural.category && (
-                      <option value="">Все загородные объекты</option>
-                    )}
-                    {Object.entries({
-                      house: 'Дома',
-                      townhouse: 'Таунхаусы',
-                      land: 'Участки',
-                    })
-                      .filter(
-                        ([code]) => !rural.category || code === rural.category,
-                      )
-                      .map(([code, label]) => (
-                        <option value={code} key={code}>
-                          {label}
-                        </option>
-                      ))}
-                  </>
-                ) : (
-                  <>
-                    {' '}
-                    <option value="">Все объекты</option>
-                    {searchCategories.map(({ code, label }) => (
+          <label className={resultStyles.quickSelect}>
+            <span className={resultStyles.visuallyHidden}>Объект</span>
+            <select
+              name="category"
+              defaultValue={definition.category ?? ''}
+              onChange={(e) =>
+                setFilterCategory(
+                  e.target.value || (rural ? 'house' : 'apartment'),
+                )
+              }
+            >
+              {rural ? (
+                <>
+                  {!rural.category && (
+                    <option value="">Все загородные объекты</option>
+                  )}
+                  {Object.entries({
+                    house: 'Дома',
+                    townhouse: 'Таунхаусы',
+                    land: 'Участки',
+                  })
+                    .filter(
+                      ([code]) => !rural.category || code === rural.category,
+                    )
+                    .map(([code, label]) => (
                       <option value={code} key={code}>
                         {label}
                       </option>
                     ))}
-                  </>
-                )}
-              </select>
-            </label>
-          <details className={resultStyles.quickOption} name="quick-search-filter">
+                </>
+              ) : (
+                <>
+                  {' '}
+                  <option value="">Все объекты</option>
+                  {searchCategories.map(({ code, label }) => (
+                    <option value={code} key={code}>
+                      {label}
+                    </option>
+                  ))}
+                </>
+              )}
+            </select>
+          </label>
+          <details
+            className={resultStyles.quickOption}
+            name="quick-search-filter"
+          >
             <summary>Комнаты</summary>
             <div className={resultStyles.quickPanel}>
-            <label>
-              Комнат от
-              <input
-                name="roomsMin"
-                defaultValue={
-                  typeof definition.attributes?.rooms === 'object'
-                    ? definition.attributes.rooms.min
-                    : undefined
-                }
-                type="number"
-                min="0"
-                max="50"
-              />
-            </label>
-            <label>
-              Комнат до
-              <input
-                name="roomsMax"
-                data-range-start="roomsMin"
-                defaultValue={
-                  typeof definition.attributes?.rooms === 'object'
-                    ? definition.attributes.rooms.max
-                    : undefined
-                }
-                type="number"
-                min="0"
-                max="50"
-              />
-            </label>
-              <Button type="submit" className="primary">Применить</Button>
+              <label>
+                Комнат от
+                <input
+                  name="roomsMin"
+                  defaultValue={
+                    typeof definition.attributes?.rooms === 'object'
+                      ? definition.attributes.rooms.min
+                      : undefined
+                  }
+                  type="number"
+                  min="0"
+                  max="50"
+                />
+              </label>
+              <label>
+                Комнат до
+                <input
+                  name="roomsMax"
+                  data-range-start="roomsMin"
+                  defaultValue={
+                    typeof definition.attributes?.rooms === 'object'
+                      ? definition.attributes.rooms.max
+                      : undefined
+                  }
+                  type="number"
+                  min="0"
+                  max="50"
+                />
+              </label>
+              <Button type="submit" className="primary">
+                Применить
+              </Button>
             </div>
           </details>
-          <details className={resultStyles.quickOption} name="quick-search-filter">
+          <details
+            className={resultStyles.quickOption}
+            name="quick-search-filter"
+          >
             <summary>Цена</summary>
             <div className={resultStyles.quickPanel}>
-            <label>
-              {dealDraft === 'short_rent' ? 'Цена за сутки от' : 'Цена от'}
-              <input
-                name="min"
-                defaultValue={definition.price?.min}
-                type="number"
-                min="0"
-              />
-            </label>
-            <label>
-              {dealDraft === 'short_rent' ? 'Цена за сутки до' : 'Цена до'}
-              <input
-                name="max"
-                data-range-start="min"
-                defaultValue={definition.price?.max}
-                type="number"
-                min="0"
-              />
-            </label>
-              <Button type="submit" className="primary">Применить</Button>
+              <label>
+                {dealDraft === 'short_rent' ? 'Цена за сутки от' : 'Цена от'}
+                <input
+                  name="min"
+                  defaultValue={definition.price?.min}
+                  type="number"
+                  min="0"
+                />
+              </label>
+              <label>
+                {dealDraft === 'short_rent' ? 'Цена за сутки до' : 'Цена до'}
+                <input
+                  name="max"
+                  data-range-start="min"
+                  defaultValue={definition.price?.max}
+                  type="number"
+                  min="0"
+                />
+              </label>
+              <Button type="submit" className="primary">
+                Применить
+              </Button>
             </div>
           </details>
           <div className={resultStyles.geography}>
-                <label className={resultStyles.quickSelect}>
-                  <span className={resultStyles.visuallyHidden}>Регион</span>
-                  <select
-                    name="regionCode"
-                    value={definition.regionCode ?? ''}
-                    disabled={regionStatus !== 'ready' || regions.length === 0}
-                    onChange={(event) => {
-                      const attributes = { ...definition.attributes };
-                      for (const code of [
-                        'metro',
-                        'metro_walk_minutes',
-                        'okrug',
-                        'highway',
-                        'highway_distance',
-                      ])
-                        delete attributes[code];
-                      const next = { ...definition };
-                      delete next.bounds;
-                      delete next.polygon;
-                      delete next.metroStations;
-                      update({
-                        ...next,
-                        ruralPath: undefined,
-                        regionCode: event.target.value || undefined,
-                        locality: undefined,
-                        district: undefined,
-                        districts: undefined,
-                        attributes,
-                      });
-                    }}
-                  >
-                    <option value="">Все регионы</option>
-                    {definition.regionCode &&
-                      !regions.some(
-                        (region) => region.code === definition.regionCode,
-                      ) && (
-                        <option value={definition.regionCode}>
-                          Выбранный регион ({definition.regionCode})
-                        </option>
-                      )}
-                    {regions.map((region) => (
-                      <option key={region.code} value={region.code}>
-                        {region.name}
-                        {regionalCounts[region.code] !== undefined &&
-                          ` (${regionalCounts[region.code]!.toLocaleString('ru-RU')})`}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+            <label className={resultStyles.quickSelect}>
+              <span className={resultStyles.visuallyHidden}>Регион</span>
+              <select
+                name="regionCode"
+                value={definition.regionCode ?? ''}
+                disabled={regionStatus !== 'ready' || regions.length === 0}
+                onChange={(event) => {
+                  const attributes = { ...definition.attributes };
+                  for (const code of [
+                    'metro',
+                    'metro_walk_minutes',
+                    'okrug',
+                    'highway',
+                    'highway_distance',
+                  ])
+                    delete attributes[code];
+                  const next = { ...definition };
+                  delete next.bounds;
+                  delete next.polygon;
+                  delete next.metroStations;
+                  update({
+                    ...next,
+                    ruralPath: undefined,
+                    regionCode: event.target.value || undefined,
+                    locality: undefined,
+                    district: undefined,
+                    districts: undefined,
+                    attributes,
+                  });
+                }}
+              >
+                <option value="">Все регионы</option>
+                {definition.regionCode &&
+                  !regions.some(
+                    (region) => region.code === definition.regionCode,
+                  ) && (
+                    <option value={definition.regionCode}>
+                      Выбранный регион ({definition.regionCode})
+                    </option>
+                  )}
+                {regions.map((region) => (
+                  <option key={region.code} value={region.code}>
+                    {region.name}
+                    {regionalCounts[region.code] !== undefined &&
+                      ` (${regionalCounts[region.code]!.toLocaleString('ru-RU')})`}
+                  </option>
+                ))}
+              </select>
+            </label>
             {!rural && (
               <DistrictSearch
                 definition={definition}
                 onApply={update}
-                fallback={(
-                  <details className={resultStyles.quickOption} name="quick-search-filter">
+                fallback={
+                  <details
+                    className={resultStyles.quickOption}
+                    name="quick-search-filter"
+                  >
                     <summary>Район</summary>
                     <div className={resultStyles.quickPanel}>
-                      <label>Название района<input name="district" defaultValue={definition.district} /></label>
-                      <Button type="submit" className="primary">Применить</Button>
+                      <label>
+                        Название района
+                        <input
+                          name="district"
+                          defaultValue={definition.district}
+                        />
+                      </label>
+                      <Button type="submit" className="primary">
+                        Применить
+                      </Button>
                     </div>
                   </details>
-                )}
+                }
               />
             )}
             <HomeMetroSearch
@@ -1020,47 +1095,88 @@ function SearchView({
         {rangeError && <p role="alert">{rangeError.message}</p>}
       </form>
       {appliedFilters}
-      {mode === 'list' && <div className={`toolbar ${resultStyles.listToolbar}`}>
-        <Button
-          aria-pressed={mode === 'list'}
-          onClick={() => {
-            update({ ...definition }, 'list');
-            track({ type: 'mode_changed', mode: 'list' });
-          }}
-        >
-          Список
-        </Button>
-        <Button
-          aria-pressed={false}
-          onClick={() => {
-            scrollToMapRequested.current = true;
-            update(definition, 'map');
-            track({ type: 'mode_changed', mode: 'map' });
-          }}
-        >
-          Карта
-        </Button>
-        <div className={resultStyles.accountActions} role="group" aria-label="Личные разделы">
-          <AccountEntryLink href="/account?tab=favorite">Избранное</AccountEntryLink>
-          <AccountEntryLink href="/account">Аккаунт</AccountEntryLink>
+      {mode === 'list' && (
+        <div className={`toolbar ${resultStyles.listToolbar}`}>
+          <Button
+            aria-pressed={mode === 'list'}
+            onClick={() => {
+              update({ ...definition }, 'list');
+              track({ type: 'mode_changed', mode: 'list' });
+            }}
+          >
+            Список
+          </Button>
+          <Button
+            aria-pressed={false}
+            onClick={() => {
+              scrollToMapRequested.current = true;
+              update(definition, 'map');
+              track({ type: 'mode_changed', mode: 'map' });
+            }}
+          >
+            Карта
+          </Button>
+          <div
+            className={resultStyles.accountActions}
+            role="group"
+            aria-label="Личные разделы"
+          >
+            <AccountEntryLink href="/account?tab=favorite">
+              Избранное
+            </AccountEntryLink>
+            <AccountEntryLink href="/account">Аккаунт</AccountEntryLink>
+          </div>
         </div>
-      </div>}
+      )}
       {notice && <p role="status">{notice}</p>}
-      <div className={mode === 'map' ? [resultStyles.layout, sidebarHidden && resultStyles.expanded].filter(Boolean).join(' ') : undefined}>
+      <div
+        className={
+          mode === 'map'
+            ? [resultStyles.layout, sidebarHidden && resultStyles.expanded]
+                .filter(Boolean)
+                .join(' ')
+            : undefined
+        }
+      >
         {mode === 'map' && (
           <div className={resultStyles.mapColumn}>
             <MapPanel
-              navigation={<div className={resultStyles.toolbar}>
-              <button type="button" title={sidebarHidden ? "Показать панель" : "Скрыть панель"} aria-label={sidebarHidden ? "Показать панель" : "Скрыть панель"} aria-controls="map-listings" aria-expanded={!sidebarHidden}
-                onClick={() => { setHoveredId(null); setSidebarHidden(!sidebarHidden); }}>
-                <MapIcon name={sidebarHidden ? 'expand' : 'collapse'} />
-              </button>
-              <button type="button" onClick={() => update(definition, 'list')}><MapIcon name="list" />Список</button>
-            </div>}
-              highlighted={sidebarHidden || hoveredId === focusedListing?.id ? undefined : visiblePage?.items.find(item => item.id === hoveredId)}
+              navigation={
+                <div className={resultStyles.toolbar}>
+                  <button
+                    type="button"
+                    title={sidebarHidden ? 'Показать панель' : 'Скрыть панель'}
+                    aria-label={
+                      sidebarHidden ? 'Показать панель' : 'Скрыть панель'
+                    }
+                    aria-controls="map-listings"
+                    aria-expanded={!sidebarHidden}
+                    onClick={() => {
+                      setHoveredId(null);
+                      setSidebarHidden(!sidebarHidden);
+                    }}
+                  >
+                    <MapIcon name={sidebarHidden ? 'expand' : 'collapse'} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => update(definition, 'list')}
+                  >
+                    <MapIcon name="list" />
+                    Список
+                  </button>
+                </div>
+              }
+              highlighted={
+                sidebarHidden || hoveredId === focusedListing?.id
+                  ? undefined
+                  : visiblePage?.items.find((item) => item.id === hoveredId)
+              }
               focusedListing={focusedListing}
               initialView={returnView}
-              onViewChange={(view) => { camera.current = view; }}
+              onViewChange={(view) => {
+                camera.current = view;
+              }}
               onCanvasReady={revealMap}
               definition={routeDefinition}
               onTravelTime={(travelTime) => {
@@ -1081,8 +1197,11 @@ function SearchView({
             />
           </div>
         )}
-        <div id="map-listings" hidden={mode === 'map' && sidebarHidden} className={mode === 'map' ? resultStyles.results : undefined}>
-
+        <div
+          id="map-listings"
+          hidden={mode === 'map' && sidebarHidden}
+          className={mode === 'map' ? resultStyles.results : undefined}
+        >
           {visibleError && (
             <div role="alert">
               <p>{visibleError}</p>
@@ -1109,7 +1228,12 @@ function SearchView({
           )}
           <div className={resultStyles.resultOrder}>
             {!isLoading && !visibleError && visiblePage && (
-              <p ref={pageHeading} tabIndex={-1} role="status" aria-label="Количество объявлений">
+              <p
+                ref={pageHeading}
+                tabIndex={-1}
+                role="status"
+                aria-label="Количество объявлений"
+              >
                 {resultCount(visiblePage)}
               </p>
             )}
@@ -1118,26 +1242,50 @@ function SearchView({
               <select
                 aria-label="Сортировка"
                 value={definition.sort ?? 'relevance'}
-                onChange={(event) => update({
-                  ...definition,
-                  sort: event.target.value as NonNullable<SearchDefinition['sort']>,
-                })}
+                onChange={(event) =>
+                  update({
+                    ...definition,
+                    sort: event.target.value as NonNullable<
+                      SearchDefinition['sort']
+                    >,
+                  })
+                }
               >
                 {Object.entries(sortOptions).map(([value, label]) => (
-                  <option key={value} value={value}>{label}</option>
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
                 ))}
               </select>
             </label>
           </div>
           {!isLoading && !visibleError && visiblePage && (
             <>
-              {mode === 'list' && visiblePage.total > 0 && definition.dealType === 'sale' &&
-                (!definition.category || definition.category === 'apartment') && (
-                  <nav className={resultStyles.relatedSearches} aria-label="Другие варианты поиска">
-                    <Link href={catalogHref({ ...definition, category: 'new_build', cursor: undefined })}>
+              {mode === 'list' &&
+                visiblePage.total > 0 &&
+                definition.dealType === 'sale' &&
+                (!definition.category ||
+                  definition.category === 'apartment') && (
+                  <nav
+                    className={resultStyles.relatedSearches}
+                    aria-label="Другие варианты поиска"
+                  >
+                    <Link
+                      href={catalogHref({
+                        ...definition,
+                        category: 'new_build',
+                        cursor: undefined,
+                      })}
+                    >
                       Квартиры в новостройках
                     </Link>
-                    <Link href={catalogHref({ ...definition, category: 'secondary', cursor: undefined })}>
+                    <Link
+                      href={catalogHref({
+                        ...definition,
+                        category: 'secondary',
+                        cursor: undefined,
+                      })}
+                    >
                       Квартиры во вторичке
                     </Link>
                   </nav>
@@ -1166,7 +1314,13 @@ function SearchView({
                   </p>
                 )
               ) : (
-                <div className={mode === 'list' ? 'cards ' + resultStyles.listCards : 'cards'}>
+                <div
+                  className={
+                    mode === 'list'
+                      ? 'cards ' + resultStyles.listCards
+                      : 'cards'
+                  }
+                >
                   {displayedItems.map((item) => (
                     <Card
                       key={item.id}
@@ -1187,73 +1341,161 @@ function SearchView({
                       }
                       actions={
                         <div className={resultStyles.objectActions}>
-                        {Number.isFinite(item.latitude) && Number.isFinite(item.longitude) && (
-                          mode === 'map' ? (
-                            <button type="button" className={iconStyles.mapAction}
-                              onClick={() => setFocusedListing({ id: item.id, title: item.title, latitude: item.latitude, longitude: item.longitude })}>
-                              <MapIcon name="pin" />На карте
-                            </button>
-                          ) : (
-                            <Link className={iconStyles.mapAction} prefetch={false}
-                              href={{ pathname: '/listings/' + item.id, query: {
-                                showMap: '1', definition: urlDefinition, mode,
-                                ...(filterPanel.current?.open && { filters: '1' }),
-                              }, hash: 'object-map' }}
-                              onNavigate={() => rememberResult(item.id, undefined)}>
-                              <MapIcon name="pin" />На карте
-                            </Link>
-                          )
-                        )}
-                        {mode === 'list' && <div className={resultStyles.rowActions}>
-                          <button type="button" className={iconStyles.action} aria-label="Сравнить" data-tip="Сравнить" onClick={event => run(event, 'Войдите, чтобы сравнить объявления', async () => {
-                            await api('v1/account/collections/compare','POST',{listingId:item.id});
-                            setNotice('Добавлено в сравнение.');
-                          })}><MapIcon name="compare" /></button>
-                          <ListingRowNote listingId={item.id} />
-                        </div>}
+                          {Number.isFinite(item.latitude) &&
+                            Number.isFinite(item.longitude) &&
+                            (mode === 'map' ? (
+                              <button
+                                type="button"
+                                className={iconStyles.mapAction}
+                                onClick={() =>
+                                  setFocusedListing({
+                                    id: item.id,
+                                    title: item.title,
+                                    latitude: item.latitude,
+                                    longitude: item.longitude,
+                                  })
+                                }
+                              >
+                                <MapIcon name="pin" />
+                                На карте
+                              </button>
+                            ) : (
+                              <Link
+                                className={iconStyles.mapAction}
+                                prefetch={false}
+                                href={{
+                                  pathname: '/listings/' + item.id,
+                                  query: {
+                                    showMap: '1',
+                                    definition: urlDefinition,
+                                    mode,
+                                    ...(filterPanel.current?.open && {
+                                      filters: '1',
+                                    }),
+                                  },
+                                  hash: 'object-map',
+                                }}
+                                onNavigate={() =>
+                                  rememberResult(item.id, undefined)
+                                }
+                              >
+                                <MapIcon name="pin" />
+                                На карте
+                              </Link>
+                            ))}
+                          {mode === 'list' && (
+                            <div className={resultStyles.rowActions}>
+                              <button
+                                type="button"
+                                className={iconStyles.action}
+                                aria-label="Сравнить"
+                                data-tip="Сравнить"
+                                onClick={(event) =>
+                                  run(
+                                    event,
+                                    'Войдите, чтобы сравнить объявления',
+                                    async () => {
+                                      await api(
+                                        'v1/account/collections/compare',
+                                        'POST',
+                                        { listingId: item.id },
+                                      );
+                                      setNotice('Добавлено в сравнение.');
+                                    },
+                                  )
+                                }
+                              >
+                                <MapIcon name="compare" />
+                              </button>
+                              <ListingRowNote listingId={item.id} />
+                            </div>
+                          )}
                         </div>
                       }
                     />
                   ))}
                 </div>
               )}
-              {!selection && page && (page.cursor || (mode === 'list' && starts.length > 1)) && (
-                <>
-                  {pagination?.page === page && pagination.error && (
-                    <p role="alert">{pagination.error}</p>
-                  )}
-                  {mode === 'map' ? (
-                    <Button disabled={loadingMore} onClick={() => void loadMore(page)}>
-                      {loadingMore ? 'Загружаем…' : 'Показать ещё'}
-                    </Button>
-                  ) : (
-                    <nav className={resultStyles.pages} aria-label="Страницы объявлений">
-                      <Button disabled={loadingMore || currentPage === 0} onClick={() => {
-                        revealPage.current = true;
-                        setChosenPage(currentPage - 1);
-                      }}>Назад</Button>
-                      {starts.map((_, index) => (index === 0 || Math.abs(index - currentPage) <= 2 || index === starts.length - 1) && (
-                        <Button key={index} aria-label={'Страница ' + (index + 1)} aria-current={index === currentPage ? 'page' : undefined}
-                          disabled={loadingMore} onClick={() => {
-                            revealPage.current = index !== currentPage;
-                            setChosenPage(index);
-                          }}>{index + 1}</Button>
-                      ))}
-                      <Button disabled={loadingMore || (currentPage === starts.length - 1 && !page.cursor)} onClick={() => {
-                        revealPage.current = true;
-                        if (currentPage < starts.length - 1) setChosenPage(currentPage + 1);
-                        else { setChosenPage(null); void loadMore(page); }
-                      }}>{loadingMore ? 'Загружаем…' : 'Далее'}</Button>
-                    </nav>
-                  )}
-                </>
-              )}
+              {!selection &&
+                page &&
+                (page.cursor || (mode === 'list' && starts.length > 1)) && (
+                  <>
+                    {pagination?.page === page && pagination.error && (
+                      <p role="alert">{pagination.error}</p>
+                    )}
+                    {mode === 'map' ? (
+                      <Button
+                        disabled={loadingMore}
+                        onClick={() => void loadMore(page)}
+                      >
+                        {loadingMore ? 'Загружаем…' : 'Показать ещё'}
+                      </Button>
+                    ) : (
+                      <nav
+                        className={resultStyles.pages}
+                        aria-label="Страницы объявлений"
+                      >
+                        <Button
+                          disabled={loadingMore || currentPage === 0}
+                          onClick={() => {
+                            revealPage.current = true;
+                            setChosenPage(currentPage - 1);
+                          }}
+                        >
+                          Назад
+                        </Button>
+                        {starts.map(
+                          (_, index) =>
+                            (index === 0 ||
+                              Math.abs(index - currentPage) <= 2 ||
+                              index === starts.length - 1) && (
+                              <Button
+                                key={index}
+                                aria-label={'Страница ' + (index + 1)}
+                                aria-current={
+                                  index === currentPage ? 'page' : undefined
+                                }
+                                disabled={loadingMore}
+                                onClick={() => {
+                                  revealPage.current = index !== currentPage;
+                                  setChosenPage(index);
+                                }}
+                              >
+                                {index + 1}
+                              </Button>
+                            ),
+                        )}
+                        <Button
+                          disabled={
+                            loadingMore ||
+                            (currentPage === starts.length - 1 && !page.cursor)
+                          }
+                          onClick={() => {
+                            revealPage.current = true;
+                            if (currentPage < starts.length - 1)
+                              setChosenPage(currentPage + 1);
+                            else {
+                              setChosenPage(null);
+                              void loadMore(page);
+                            }
+                          }}
+                        >
+                          {loadingMore ? 'Загружаем…' : 'Далее'}
+                        </Button>
+                      </nav>
+                    )}
+                  </>
+                )}
             </>
           )}
         </div>
       </div>
       {mode === 'list' && showBackToTop && (
-        <a className={resultStyles.backToTop} href="#page-top" aria-label="Наверх, к поиску">
+        <a
+          className={resultStyles.backToTop}
+          href="#page-top"
+          aria-label="Наверх, к поиску"
+        >
           <span aria-hidden="true">↑</span> Наверх
         </a>
       )}

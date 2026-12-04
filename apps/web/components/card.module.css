@@ -97,44 +97,139 @@
   color: var(--raui-ink, #152b3a);
 }
 
-.resultCard .title { padding: 8px 10px 0; font-size: 15px; line-height: 20px; block-size: 48px; box-sizing: border-box; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.resultCard .title {
+  padding: 8px 10px 0;
+  font-size: 15px;
+  line-height: 20px;
+  block-size: 48px;
+  box-sizing: border-box;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
 .resultCard .frame,
-.resultCard .previewControls { aspect-ratio: 16 / 9; }
-.resultCard .frame { overflow: hidden; }
-.resultCard .frame img, .resultCard .frame :global(.photo-placeholder) { width: 100%; height: 100%; object-fit: cover; }
-.resultCard :global(.card-body) { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 6px 10px 10px; }
-.resultCard :global(.card-body) p { margin: 0; line-height: 1.3; }
+.resultCard .previewControls {
+  aspect-ratio: 16 / 9;
+}
+.resultCard .frame {
+  overflow: hidden;
+}
+.resultCard .frame img,
+.resultCard .frame :global(.photo-placeholder) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.resultCard :global(.card-body) {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 6px 10px 10px;
+}
+.resultCard :global(.card-body) p {
+  margin: 0;
+  line-height: 1.3;
+}
 .address {
   color: var(--raui-muted, #5a6d79);
   overflow-wrap: anywhere;
 }
 
-.resultCard .address { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.resultCard :global(.card-body) button { margin-top: auto; }
-
-.listCard .frame, .listCard .previewControls { aspect-ratio: 16 / 9; }
-
-@media (min-width: 640px) {
-  .listCard { display: grid; grid-template-columns: clamp(200px, 30%, 320px) minmax(0, 1fr); align-items: start; }
-  .listCard .preview { grid-row: 1; grid-column: 1; }
-  .listCard .frame, .listCard .previewControls { aspect-ratio: 16 / 9; }
-  .listCard .preview + :global(.card-body) { grid-column: 2; grid-row: 1; padding: 12px 16px; }
-  .listCard .title { block-size: auto; padding: 7px 10px; }
+.resultCard .address {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.resultCard :global(.card-body) button {
+  margin-top: auto;
 }
 
-.excerpt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.sellers, .contactLinks { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
-.sellerPreview { position: relative; }
-.popover { display: none; position: absolute; bottom: 100%; left: 0; z-index: 3; min-width: min(250px, 70vw); background: var(--raui-surface, #fff); border: 1px solid var(--raui-line, #d7e1e7); box-shadow: 0 4px 20px #152b3a26; border-radius: 12px; padding: 12px; }
-.sellerPreview:is(:hover, :focus-within) .popover { display: block; }
+.listCard .frame,
+.listCard .previewControls {
+  aspect-ratio: 16 / 9;
+}
+
+@media (min-width: 640px) {
+  .listCard {
+    display: grid;
+    grid-template-columns: clamp(200px, 30%, 320px) minmax(0, 1fr);
+    align-items: start;
+  }
+  .listCard .preview {
+    grid-row: 1;
+    grid-column: 1;
+  }
+  .listCard .frame,
+  .listCard .previewControls {
+    aspect-ratio: 16 / 9;
+  }
+  .listCard .preview + :global(.card-body) {
+    grid-column: 2;
+    grid-row: 1;
+    padding: 12px 16px;
+  }
+  .listCard .title {
+    block-size: auto;
+    padding: 7px 10px;
+  }
+}
+
+.excerpt {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.sellers,
+.contactLinks {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.sellerPreview {
+  position: relative;
+}
+.popover {
+  display: none;
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  z-index: 3;
+  min-width: min(250px, 70vw);
+  background: var(--raui-surface, #fff);
+  border: 1px solid var(--raui-line, #d7e1e7);
+  box-shadow: 0 4px 20px #152b3a26;
+  border-radius: 12px;
+  padding: 12px;
+}
+.sellerPreview:is(:hover, :focus-within) .popover {
+  display: block;
+}
 
 .pricing,
-.details { display: contents; }
+.details {
+  display: contents;
+}
 @media (min-width: 640px) {
-  .listCard { position: relative; overflow: visible; }
-  .listCard .frame { border-radius: 14px 0 0 14px; }
-  .listCard .facts { order:-2; }
-  .listCard .link:focus-visible .frame { outline:3px solid var(--raui-focus, #07537b); outline-offset:-3px; }
+  .listCard {
+    position: relative;
+    overflow: visible;
+  }
+  .listCard .frame {
+    border-radius: 14px 0 0 14px;
+  }
+  .listCard .facts {
+    order: -2;
+  }
+  .listCard .link:focus-visible .frame {
+    outline: 3px solid var(--raui-focus, #07537b);
+    outline-offset: -3px;
+  }
 }
 @media (min-width: 1000px) {
   .listCard .preview + :global(.card-body) {
@@ -152,17 +247,28 @@
     grid-row: 1;
     gap: 0.25rem;
   }
-  .listCard .details { grid-column: 1; }
-  .listCard .pricing { grid-column: 2; }
-  .listCard .pricing :global(.price) { overflow-wrap: anywhere; }
+  .listCard .details {
+    grid-column: 1;
+  }
+  .listCard .pricing {
+    grid-column: 2;
+  }
+  .listCard .pricing :global(.price) {
+    overflow-wrap: anywhere;
+  }
   .listCard .resultActions {
     flex-direction: column;
     margin-top: 0.3rem;
   }
 }
 @media (max-width: 639px) {
-  .listCard .frame, .listCard .previewControls { aspect-ratio: 2 / 1; }
-  .listCard .pricing { display:contents; }
+  .listCard .frame,
+  .listCard .previewControls {
+    aspect-ratio: 2 / 1;
+  }
+  .listCard .pricing {
+    display: contents;
+  }
 }
 
 .videoLink {
@@ -190,14 +296,25 @@
   font-weight: 650;
 }
 
-.standalone, .resultCard { position: relative; }
-@media (min-width: 640px) { .listCard :global(.card-body) { padding-inline-end: max(54px, 1rem); } }
+.standalone,
+.resultCard {
+  position: relative;
+}
+@media (min-width: 640px) {
+  .listCard :global(.card-body) {
+    padding-inline-end: max(54px, 1rem);
+  }
+}
 
 .secondary {
   display: contents;
 }
-.metro { display: contents; }
-.homeCompact .metro p { overflow-wrap: anywhere; }
+.metro {
+  display: contents;
+}
+.homeCompact .metro p {
+  overflow-wrap: anywhere;
+}
 
 .homeCompact {
   display: flex;
@@ -217,7 +334,9 @@
   overflow-wrap: anywhere;
 }
 
-.homeCompact .homePrice + .title { padding-block-start: 0.25rem; }
+.homeCompact .homePrice + .title {
+  padding-block-start: 0.25rem;
+}
 
 .homeCompact :global(.deal-type) {
   display: none;

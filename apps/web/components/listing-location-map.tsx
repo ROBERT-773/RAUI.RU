@@ -139,8 +139,8 @@ export function ListingPointPicker({
   return (
     <div className={styles.picker}>
       <p id={instructions}>
-        Нажмите на дом на карте или перетащите метку, чтобы уточнить место.
-        С клавиатуры передвиньте карту стрелками и нажмите Enter.
+        Нажмите на дом на карте или перетащите метку, чтобы уточнить место. С
+        клавиатуры передвиньте карту стрелками и нажмите Enter.
       </p>
       <div
         ref={element}
@@ -205,7 +205,9 @@ function LocationView({ latitude, longitude }: Point) {
       if (tileUrl) {
         const tiles = L.tileLayer(tileUrl, {
           maxZoom: 19,
-          attribution: yandexTileUrl ? '' : (process.env.NEXT_PUBLIC_MAP_ATTRIBUTION ?? ''),
+          attribution: yandexTileUrl
+            ? ''
+            : (process.env.NEXT_PUBLIC_MAP_ATTRIBUTION ?? ''),
         });
         tiles.on('loading', () => setFailed(false));
         tiles.on('tileerror', () => setFailed(true));
@@ -269,16 +271,27 @@ export default function ListingLocationMap({
         aria-controls={id}
         onClick={() => setOpen(!open)}
       >
-        <MapIcon name="pin" />{open ? 'Скрыть карту' : 'Показать на карте'}
+        <MapIcon name="pin" />
+        {open ? 'Скрыть карту' : 'Показать на карте'}
       </Button>
       <ListingLocationPanel id={id} open={open} {...point} />
     </>
   );
 }
 
-export function ListingLocationPanel({ id, open, focusable, ...point }: Point & { id: string; open: boolean; focusable?: boolean }) {
+export function ListingLocationPanel({
+  id,
+  open,
+  focusable,
+  ...point
+}: Point & { id: string; open: boolean; focusable?: boolean }) {
   return (
-    <section id={id} aria-label="Карта объекта" hidden={!open} tabIndex={focusable ? -1 : undefined}>
+    <section
+      id={id}
+      aria-label="Карта объекта"
+      hidden={!open}
+      tabIndex={focusable ? -1 : undefined}
+    >
       {open && <LocationView {...point} />}
     </section>
   );

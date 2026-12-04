@@ -551,7 +551,9 @@ export function SignInByCode<T>(
     else if (!challenge) void execute('request');
   }
   const codeDialog = Boolean(challenge && props.onSession && !emailSignupCode);
-  const identifierError = Boolean(identifier && !codeDialog && !emailSignupCode && error);
+  const identifierError = Boolean(
+    identifier && !codeDialog && !emailSignupCode && error,
+  );
   const hasOtherMethods = identifier?.emailAvailable;
   const recoveryLink = identifier && (
     <Link className="auth-secondary" href={identifier.recoveryHref}>
@@ -605,7 +607,8 @@ export function SignInByCode<T>(
       )}
       {signupToken && (
         <p className="registration-expectations">
-          После регистрации откроется кабинет. Подтвердите почту по ссылке из письма.
+          После регистрации откроется кабинет. Подтвердите почту по ссылке из
+          письма.
         </p>
       )}
       <form
@@ -627,8 +630,14 @@ export function SignInByCode<T>(
             ref={destinationField}
             type={identifier ? 'text' : email ? 'email' : 'tel'}
             autoComplete={identifier ? 'username' : email ? 'email' : 'tel'}
-            aria-describedby={identifierError ? phoneHintId + '-error' : showPhoneHint ? phoneHintId : undefined}
-            aria-invalid={identifierError && !failedAction || undefined}
+            aria-describedby={
+              identifierError
+                ? phoneHintId + '-error'
+                : showPhoneHint
+                  ? phoneHintId
+                  : undefined
+            }
+            aria-invalid={(identifierError && !failedAction) || undefined}
             autoCapitalize={email ? 'none' : undefined}
             maxLength={identifier ? 254 : undefined}
             autoFocus={props.compactEntry}
@@ -722,7 +731,11 @@ export function SignInByCode<T>(
         {showPhoneHint && (
           <small id={phoneHintId}>Введите 10 цифр после +7.</small>
         )}
-        {identifierError && <p id={phoneHintId + '-error'} role="alert">{error}</p>}
+        {identifierError && (
+          <p id={phoneHintId + '-error'} role="alert">
+            {error}
+          </p>
+        )}
         {identifier &&
           !challenge &&
           !signupToken &&
@@ -889,7 +902,9 @@ export function SignInByCode<T>(
           </Button>
         )}
         {notice && <p role="status">{notice}</p>}
-        {!codeDialog && !identifierError && error && <p role="alert">{error}</p>}
+        {!codeDialog && !identifierError && error && (
+          <p role="alert">{error}</p>
+        )}
       </form>
       {codeDialog && challenge && (
         <CodeDialog

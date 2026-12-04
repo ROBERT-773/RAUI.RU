@@ -80,14 +80,22 @@ async function show(canCreateDeveloperProject = false) {
 
 test('a company editor link opens the creation form when there is no organization', async () => {
   const previousUrl = window.location.href;
-  window.history.replaceState({}, '', '/account?section=company#agency-profile-editor');
+  window.history.replaceState(
+    {},
+    '',
+    '/account?section=company#agency-profile-editor',
+  );
   try {
     vi.mocked(api).mockResolvedValue([]);
     render(<AgencyPublicProfiles userId="member" canCreate view="company" />);
 
-    expect(await screen.findByRole('textbox', { name: 'Название агентства' })).toBeTruthy();
+    expect(
+      await screen.findByRole('textbox', { name: 'Название агентства' }),
+    ).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Отмена' }));
-    expect(screen.queryByRole('textbox', { name: 'Название агентства' })).toBeNull();
+    expect(
+      screen.queryByRole('textbox', { name: 'Название агентства' }),
+    ).toBeNull();
   } finally {
     window.history.replaceState({}, '', previousUrl);
   }

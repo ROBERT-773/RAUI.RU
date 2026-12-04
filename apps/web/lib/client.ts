@@ -37,7 +37,10 @@ export class ContactPhoneRequiredError extends ApiError {
 }
 export class OwnListingComplaintError extends ApiError {
   constructor() {
-    super('Это ваше объявление. Жалобу можно подать только на чужое объявление.', 403);
+    super(
+      'Это ваше объявление. Жалобу можно подать только на чужое объявление.',
+      403,
+    );
   }
 }
 export class ListingContactSelectionChangedError extends ApiError {
@@ -146,8 +149,14 @@ export async function api<T>(
     }
     if ([400, 403, 409, 429, 503].includes(response.status)) {
       const failure: unknown = await response.json().catch(() => null);
-      if (path === 'v1/support/tickets' && response.status === 403 && failure &&
-          typeof failure === 'object' && 'code' in failure && failure.code === 'OWN_LISTING_COMPLAINT')
+      if (
+        path === 'v1/support/tickets' &&
+        response.status === 403 &&
+        failure &&
+        typeof failure === 'object' &&
+        'code' in failure &&
+        failure.code === 'OWN_LISTING_COMPLAINT'
+      )
         throw new OwnListingComplaintError();
       if (
         failure &&
@@ -291,8 +300,11 @@ export async function api<T>(
         }
       }
       if (
-        failure && typeof failure === 'object' && 'code' in failure &&
-        response.status === 409 && failure.code === 'LISTING_DRAFT_LIMIT_EXCEEDED'
+        failure &&
+        typeof failure === 'object' &&
+        'code' in failure &&
+        response.status === 409 &&
+        failure.code === 'LISTING_DRAFT_LIMIT_EXCEEDED'
       ) {
         const limit = 'limit' in failure ? failure.limit : undefined;
         throw new ListingDraftLimitError(

@@ -88,7 +88,9 @@ test('Consumes a fragment token, checks password confirmation and returns to log
     </StrictMode>,
   );
   expect(window.location.hash).toBe('');
-  const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Сохранить пароль' });
+  const save = screen.getByRole<HTMLButtonElement>('button', {
+    name: 'Сохранить пароль',
+  });
   expect(save.disabled).toBe(true);
   fireEvent.change(screen.getByLabelText('Новый пароль'), {
     target: { value: 'x'.repeat(8) },
@@ -97,7 +99,9 @@ test('Consumes a fragment token, checks password confirmation and returns to log
     target: { value: 'different-password' },
   });
   expect(save.disabled).toBe(true);
-  expect(screen.getByText('Пароли пока не совпадают').closest('li')).toBeTruthy();
+  expect(
+    screen.getByText('Пароли пока не совпадают').closest('li'),
+  ).toBeTruthy();
   expect(requests).toEqual([]);
   fireEvent.change(screen.getByLabelText('Повторите пароль'), {
     target: { value: 'x'.repeat(8) },

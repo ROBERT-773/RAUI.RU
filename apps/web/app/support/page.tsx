@@ -122,15 +122,22 @@ export default async function SupportPage({
   }>;
 }) {
   const params = await searchParams;
-  const listingId = typeof params.listing === 'string' && supportUuid.test(params.listing)
-    ? params.listing : undefined;
+  const listingId =
+    typeof params.listing === 'string' && supportUuid.test(params.listing)
+      ? params.listing
+      : undefined;
   if (params.write === '1' && params.topic === 'complaint' && listingId) {
     return (
       <main id="content" className={styles.page}>
         <h1>Жалоба на объявление</h1>
         <Link href={'/listings/' + listingId}>Вернуться к объявлению</Link>
-        <NewSupportTicket key={listingId} signedIn={(await cookies()).has('raui_session')}
-          initialTopic="complaint" listingId={listingId} articles={[]} />
+        <NewSupportTicket
+          key={listingId}
+          signedIn={(await cookies()).has('raui_session')}
+          initialTopic="complaint"
+          listingId={listingId}
+          articles={[]}
+        />
       </main>
     );
   }

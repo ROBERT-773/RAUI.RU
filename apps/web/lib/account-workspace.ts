@@ -12,7 +12,15 @@ export type WorkspaceAccess = 'approved' | 'pending' | 'rejected';
 export function isWorkspaceRole(role: string): role is WorkspaceRole {
   return Object.hasOwn(workspaceTitles, role);
 }
-export function canReadAccountTab(role: string, access: WorkspaceAccess | undefined, tab: AccountTab) {
+export function canReadAccountTab(
+  role: string,
+  access: WorkspaceAccess | undefined,
+  tab: AccountTab,
+) {
   if (!access || access === 'approved') return true;
-  return role === 'buyer' && access === 'pending' && ['favorite', 'compare', 'recent', 'saved'].includes(tab);
+  return (
+    role === 'buyer' &&
+    access === 'pending' &&
+    ['favorite', 'compare', 'recent', 'saved'].includes(tab)
+  );
 }

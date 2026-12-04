@@ -24,17 +24,20 @@ test('only removable files emit a deletion after confirmation', () => {
       onRemove={onRemove}
     />,
   );
-  expect(screen.getByText('Принято сервером · В очереди на обработку')).toBeTruthy();
+  expect(
+    screen.getByText('Принято сервером · В очереди на обработку'),
+  ).toBeTruthy();
   const remove = screen.getByRole('button', { name: 'Удалить фото с ошибкой' });
   expect(screen.getAllByRole('button')).toHaveLength(1);
   fireEvent.click(remove);
   expect(onRemove).not.toHaveBeenCalled();
   fireEvent.click(remove);
   expect(confirm).toHaveBeenCalledTimes(2);
-  expect(confirm).toHaveBeenLastCalledWith('Удалить «Фотография 1» из объявления?');
+  expect(confirm).toHaveBeenLastCalledWith(
+    'Удалить «Фотография 1» из объявления?',
+  );
   expect(onRemove).toHaveBeenCalledWith(photo);
 });
-
 
 test('counts ready, pending and failed photos independently of plans and names the exact removal', () => {
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
@@ -45,14 +48,27 @@ test('counts ready, pending and failed photos independently of plans and names t
     { id: 'four', kind: 'photo', state: 'processing' },
     { id: 'plan', kind: 'floor_plan', state: 'ready' },
   ];
-  render(<ListingMediaGallery media={media} photoCount={4} refreshNeeded={false}
-    localFiles={{ three: new File(['test'], 'кухня.webp') }} editable removalDisabled={false} onRemove={vi.fn()} />);
+  render(
+    <ListingMediaGallery
+      media={media}
+      photoCount={4}
+      refreshNeeded={false}
+      localFiles={{ three: new File(['test'], 'кухня.webp') }}
+      editable
+      removalDisabled={false}
+      onRemove={vi.fn()}
+    />,
+  );
   expect(screen.getByText('Загружено фотографий: 4 из 21.')).toBeTruthy();
   expect(screen.getByText('Планировок: 1.')).toBeTruthy();
   const summary = screen.getByText(/Готовые фото: 1/).textContent;
   expect(summary).toContain('осталось: 4');
   expect(summary).toContain('В очереди или обработке: 2');
   expect(summary).toContain('С ошибкой: 1');
-  fireEvent.click(screen.getByRole('button', { name: 'Удалить фото с ошибкой' }));
-  expect(confirm).toHaveBeenLastCalledWith('Удалить фото 3 «кухня.webp» из объявления?');
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Удалить фото с ошибкой' }),
+  );
+  expect(confirm).toHaveBeenLastCalledWith(
+    'Удалить фото 3 «кухня.webp» из объявления?',
+  );
 });

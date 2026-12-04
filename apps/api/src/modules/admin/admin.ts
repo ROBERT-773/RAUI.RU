@@ -419,7 +419,8 @@ export class Administration {
           listing.seller_id !== reference.seller_id ||
           listing.property_id !== reference.property_id ||
           current!.state !== 'pending' ||
-          listing!.status !== (pending.complaint_review ? 'published' : 'moderation') ||
+          listing!.status !==
+            (pending.complaint_review ? 'published' : 'moderation') ||
           listing!.version !== pending.listing_version
         )
           throw new ConflictException('Stale moderation case');
@@ -427,8 +428,14 @@ export class Administration {
           throw new ForbiddenException('Cannot moderate own listing');
         const status = input.decision === 'approve' ? 'published' : 'rejected';
         if (input.decision === 'approve' && pending.complaint_review) {
-          await this.audit.history(sql, actor.id, listing.id, 'complaint.reviewed',
-            { status: 'published' }, { status: 'published', reason: input.reason, caseId: id });
+          await this.audit.history(
+            sql,
+            actor.id,
+            listing.id,
+            'complaint.reviewed',
+            { status: 'published' },
+            { status: 'published', reason: input.reason, caseId: id },
+          );
         } else if (input.decision === 'approve') {
           await this.publications.approveModerated(
             sql,

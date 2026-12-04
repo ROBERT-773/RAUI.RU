@@ -117,11 +117,18 @@ test('public search uses official Yandex tiles and keeps the provider links on t
   expect(tile.search).toBe('');
   const logo = screen.getByRole('link', { name: 'Яндекс Карты' });
   expect(logo.getAttribute('href')).toBe('https://yandex.ru/maps/');
-  expect(logo.querySelector('img')?.getAttribute('src')).toBe('/yandex-maps-logo.svg');
-  const link = screen.getByRole<HTMLAnchorElement>('link', { name: 'Открыть в Картах' });
+  expect(logo.querySelector('img')?.getAttribute('src')).toBe(
+    '/yandex-maps-logo.svg',
+  );
+  const link = screen.getByRole<HTMLAnchorElement>('link', {
+    name: 'Открыть в Картах',
+  });
   expect(new URL(link.href).searchParams.get('ll')).toBe('37.612,55.751');
-  expect(screen.getByRole('link', { name: 'Условия использования Яндекс Карт' }).getAttribute('href'))
-    .toBe('https://yandex.ru/legal/maps_termsofuse');
+  expect(
+    screen
+      .getByRole('link', { name: 'Условия использования Яндекс Карт' })
+      .getAttribute('href'),
+  ).toBe('https://yandex.ru/legal/maps_termsofuse');
 });
 
 test('failed tiles can be retried and the same search can be opened as a list', () => {

@@ -415,8 +415,12 @@ test.each([false, true])(
       ).toHaveLength(0);
       fireEvent.change(inn, { target: { value: '' } });
     } else
-      expect(screen.queryByLabelText(/Публичный ИНН агентства|Сайт агентства/)).toBeNull();
-    fireEvent.change(screen.getByLabelText(agency ? 'О компании' : 'О себе'), { target: { value: 'Работаю в Москве.' } });
+      expect(
+        screen.queryByLabelText(/Публичный ИНН агентства|Сайт агентства/),
+      ).toBeNull();
+    fireEvent.change(screen.getByLabelText(agency ? 'О компании' : 'О себе'), {
+      target: { value: 'Работаю в Москве.' },
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Сохранить профиль' }));
     await screen.findByText('Профиль сохранён.');
     expect(request).toHaveBeenCalledWith(path, 'PATCH', {

@@ -2,7 +2,10 @@ const publishIntentKey = 'raui-publish-intent';
 
 export const listingCreationPath = '/account/listings/new';
 
-export function listingCreationHref({ agency, draft }: { agency?: string; draft?: string } = {}) {
+export function listingCreationHref({
+  agency,
+  draft,
+}: { agency?: string; draft?: string } = {}) {
   const query = new URLSearchParams();
   if (agency) query.set('agency', agency);
   if (draft) query.set('draft', draft);

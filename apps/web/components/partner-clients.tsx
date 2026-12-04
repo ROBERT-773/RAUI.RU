@@ -33,8 +33,15 @@ function usePage<T extends { id: string }>(path: string) {
     items: [],
     cursor: null,
   });
-  const [settled,setSettled]=useState<{path:string; request:typeof request; state:'ready'|'error'}>();
-  const state=settled?.path===path && settled.request===request ? settled.state : 'loading';
+  const [settled, setSettled] = useState<{
+    path: string;
+    request: typeof request;
+    state: 'ready' | 'error';
+  }>();
+  const state =
+    settled?.path === path && settled.request === request
+      ? settled.state
+      : 'loading';
   useEffect(() => {
     let live = true;
     const after = request.path === path ? request.after : '';
@@ -57,10 +64,10 @@ function usePage<T extends { id: string }>(path: string) {
           ];
           return { path, items, cursor: result.cursor };
         });
-        setSettled({path,request,state:'ready'});
+        setSettled({ path, request, state: 'ready' });
       })
       .catch(() => {
-        if (live) setSettled({path,request,state:'error'});
+        if (live) setSettled({ path, request, state: 'error' });
       });
     return () => {
       live = false;

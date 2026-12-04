@@ -49,7 +49,13 @@ export default async function Page({
     initial.price = { max: Number(budget) };
   if (typeof definition === 'string')
     initial = decodeSearchDefinition(definition) ?? initial;
-  if (mode === 'map' && !definition && !initial.regionCode && !initial.locality && !q) {
+  if (
+    mode === 'map' &&
+    !definition &&
+    !initial.regionCode &&
+    !initial.locality &&
+    !q
+  ) {
     const preferences = await cookies();
     const region = preferredCatalogRegion(preferences);
     if (region) initial.regionCode = region.code;

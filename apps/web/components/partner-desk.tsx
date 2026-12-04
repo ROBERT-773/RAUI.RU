@@ -1,11 +1,26 @@
 'use client';
 import Link from 'next/link';
 import Image from 'next/image';
-import { useState, useRef, useEffect, useId, type ReactNode, type RefCallback } from 'react';
+import {
+  useState,
+  useRef,
+  useEffect,
+  useId,
+  type ReactNode,
+  type RefCallback,
+} from 'react';
 import { api, setCsrf } from '../lib/client';
 import { accountTabs, type AccountTab } from '../lib/account-tabs';
-import { canReadAccountTab, workspaceTitles, type WorkspaceRole, type WorkspaceAccess } from '../lib/account-workspace';
-import { announceFeedbackIdentityChange, clearFeedbackDraft } from '../lib/feedback-draft';
+import {
+  canReadAccountTab,
+  workspaceTitles,
+  type WorkspaceRole,
+  type WorkspaceAccess,
+} from '../lib/account-workspace';
+import {
+  announceFeedbackIdentityChange,
+  clearFeedbackDraft,
+} from '../lib/feedback-draft';
 import { clearPublishIntent } from '../lib/publish-intent';
 import {
   readRegionPreference,
@@ -63,7 +78,8 @@ const paths = {
   card: 'M3 4h18v16H3zM7 15c1-3 5-3 6 0m-1-6a2 2 0 1 1-4 0 2 2 0 0 1 4 0m4-1h2m-2 4h2',
   contact: 'M3 4h18v16H3zM4 6l8 6 8-6',
   organizations: 'M3 21h18M5 21V4h9v17m0-11h5v11M8 8h3m-3 4h3m-3 4h3',
-  feeds: 'M4 4a16 16 0 0 1 16 16M4 10a10 10 0 0 1 10 10m-7-1a2 2 0 1 1-4 0 2 2 0 0 1 4 0',
+  feeds:
+    'M4 4a16 16 0 0 1 16 16M4 10a10 10 0 0 1 10 10m-7-1a2 2 0 1 1-4 0 2 2 0 0 1 4 0',
   favorite: 'M12 20 3.8 12a5.3 5.3 0 0 1 8.2-6.7 5.3 5.3 0 0 1 8.2 6.7z',
   projects: 'M3 21h18M5 21V7h6v14m0-17h8v17M7 11h2m-2 4h2m4-7h4m-4 4h4m-4 4h4',
 } as const;
@@ -93,22 +109,44 @@ const agencyLinks = [
   'team',
   'wallet',
 ] as const;
-const agentLinks = ['home', 'listings', 'clients', 'analytics', 'card', 'wallet', 'contact', 'organizations', 'feeds'] as const;
+const agentLinks = [
+  'home',
+  'listings',
+  'clients',
+  'analytics',
+  'card',
+  'wallet',
+  'contact',
+  'organizations',
+  'feeds',
+] as const;
 const roleLinks = {
-  agency: agencyLinks, agent: agentLinks,
+  agency: agencyLinks,
+  agent: agentLinks,
   buyer: ['home', 'search', 'favorite', 'contact'],
   owner: ['home', 'listings', 'analytics', 'organizations', 'contact'],
-  developer: ['home', 'projects', 'listings', 'analytics', 'organizations', 'contact'],
+  developer: [
+    'home',
+    'projects',
+    'listings',
+    'analytics',
+    'organizations',
+    'contact',
+  ],
 } as const;
 const agentHints: Record<(typeof agentLinks)[number], string> = {
   home: 'Ваши объекты, статистика и заполнение личной карточки.',
-  listings: 'Продолжите черновик, откройте объект или проверьте статус публикации.',
+  listings:
+    'Продолжите черновик, откройте объект или проверьте статус публикации.',
   clients: 'Обращения покупателей, переписка и история работы с клиентами.',
-  analytics: 'Посмотрите личные объекты и интерес покупателей за последние 14 дней.',
+  analytics:
+    'Посмотрите личные объекты и интерес покупателей за последние 14 дней.',
   card: 'Измените фото, описание, регионы работы и услуги.',
   wallet: 'Посмотрите баланс, операции и лимиты пакетов.',
-  contact: 'Подтвердите почту и телефон, добавьте контакт или измените настройки входа.',
-  organizations: 'Здесь ваши приглашения, код для агентства и членство в организациях.',
+  contact:
+    'Подтвердите почту и телефон, добавьте контакт или измените настройки входа.',
+  organizations:
+    'Здесь ваши приглашения, код для агентства и членство в организациях.',
   feeds: 'Настройте ссылки для передачи объявлений в другие сервисы.',
 };
 export default function PartnerDesk({
@@ -148,23 +186,38 @@ export default function PartnerDesk({
   const [sectionsOpen, setSectionsOpen] = useState(false);
   const sectionsId = useId();
   const fullAccess = access === 'approved';
-  const [photo, setPhoto] = useState<{ userId: string; imageId: string } | null>(null);
+  const [photo, setPhoto] = useState<{
+    userId: string;
+    imageId: string;
+  } | null>(null);
   useEffect(() => {
     if (role !== 'agent' || !userId || access === 'rejected') return;
     let request = 0;
     const refresh = () => {
       const current = ++request;
-      api<{ profile: { imageId?: string | null } | null }>('v1/search/professional-profile')
+      api<{ profile: { imageId?: string | null } | null }>(
+        'v1/search/professional-profile',
+      )
         .then(({ profile }) => {
-          if (current === request) setPhoto(profile?.imageId ? { userId, imageId: profile.imageId } : null);
-        }).catch(() => {});
+          if (current === request)
+            setPhoto(
+              profile?.imageId ? { userId, imageId: profile.imageId } : null,
+            );
+        })
+        .catch(() => {});
     };
     refresh();
     window.addEventListener('raui-profile-saved', refresh);
-    return () => { request++; window.removeEventListener('raui-profile-saved', refresh); };
+    return () => {
+      request++;
+      window.removeEventListener('raui-profile-saved', refresh);
+    };
   }, [role, userId, access]);
-  const links = access === 'rejected' ? (['home', 'contact'] as const) : roleLinks[role];
-  const personalPages = accountTabs.filter(([key]) => canReadAccountTab(role, access, key));
+  const links =
+    access === 'rejected' ? (['home', 'contact'] as const) : roleLinks[role];
+  const personalPages = accountTabs.filter(([key]) =>
+    canReadAccountTab(role, access, key),
+  );
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (pane !== 'search') return;
@@ -182,7 +235,9 @@ export default function PartnerDesk({
         }
       })
       .catch(() => {});
-    return () => { live = false; };
+    return () => {
+      live = false;
+    };
   }, [pane]);
   useEffect(() => {
     if (!fullAccess) return;
@@ -218,90 +273,206 @@ export default function PartnerDesk({
     <div className={s.desk}>
       <aside className={s.side}>
         <Link className={s.person} href={deskHref('contact')}>
-          <span className={s.avatar} aria-hidden="true">{role === 'agent' && photo && photo.userId === userId
-            ? <Image unoptimized width={42} height={42} alt="" src={'/api/v1/search/professional-profile/image/' + encodeURIComponent(photo.imageId)} />
-            : initials || 'А'}</span>
+          <span className={s.avatar} aria-hidden="true">
+            {role === 'agent' && photo && photo.userId === userId ? (
+              <Image
+                unoptimized
+                width={42}
+                height={42}
+                alt=""
+                src={
+                  '/api/v1/search/professional-profile/image/' +
+                  encodeURIComponent(photo.imageId)
+                }
+              />
+            ) : (
+              initials || 'А'
+            )}
+          </span>
           <span>
             <strong>{name || 'Профиль'}</strong>
             <small>Настройки аккаунта</small>
           </span>
           <Icon name="arrow" />
         </Link>
-        <nav aria-label={role === 'agency' || role === 'agent' ? 'Разделы кабинета партнёра' : 'Разделы аккаунта'}>
-          <button type="button" className={s.menuToggle} aria-expanded={sectionsOpen}
-            aria-controls={sectionsId} onClick={() => setSectionsOpen(value => !value)}>
-            Разделы кабинета <span aria-hidden="true">{sectionsOpen ? '▴' : '▾'}</span>
+        <nav
+          aria-label={
+            role === 'agency' || role === 'agent'
+              ? 'Разделы кабинета партнёра'
+              : 'Разделы аккаунта'
+          }
+        >
+          <button
+            type="button"
+            className={s.menuToggle}
+            aria-expanded={sectionsOpen}
+            aria-controls={sectionsId}
+            onClick={() => setSectionsOpen((value) => !value)}
+          >
+            Разделы кабинета{' '}
+            <span aria-hidden="true">{sectionsOpen ? '▴' : '▾'}</span>
           </button>
           <div id={sectionsId} className={s.sections} data-open={sectionsOpen}>
             {links.map((k) => {
-              const label = k === 'contact' ? 'Профиль и контакты'
-                : k === 'analytics' && (role === 'owner' || role === 'developer')
-                  ? 'Статистика объявлений' : deskPages[k];
-              const locked = access === 'pending' && (['clients', 'wallet', 'feeds', 'organizations'].includes(k) || (role === 'agency' && k === 'analytics'));
-              return <div className={s.menuRow} key={k}>
-                {locked ? <span role="link" aria-disabled="true" className={s.disabledLink}><Icon name={k} />{label}</span> :
-                <Link href={deskHref(k)} aria-current={page === k || (k === 'favorite' && page === 'activity' && activeTab === 'favorite') ? 'page' : undefined}>
-                  <Icon name={k} />{label}
-                </Link>}
-                {role === 'agent' && k in agentHints && <DeskHelp label={label} text={agentHints[k as keyof typeof agentHints] + (locked ? ' Раздел откроется после одобрения регистрации.' : '')} hoverRow />}
-                {role !== 'agent' && locked && <DeskHelp label={label} text="Раздел откроется после одобрения регистрации." hoverRow />}
-              </div>;
+              const label =
+                k === 'contact'
+                  ? 'Профиль и контакты'
+                  : k === 'analytics' &&
+                      (role === 'owner' || role === 'developer')
+                    ? 'Статистика объявлений'
+                    : deskPages[k];
+              const locked =
+                access === 'pending' &&
+                (['clients', 'wallet', 'feeds', 'organizations'].includes(k) ||
+                  (role === 'agency' && k === 'analytics'));
+              return (
+                <div className={s.menuRow} key={k}>
+                  {locked ? (
+                    <span
+                      role="link"
+                      aria-disabled="true"
+                      className={s.disabledLink}
+                    >
+                      <Icon name={k} />
+                      {label}
+                    </span>
+                  ) : (
+                    <Link
+                      href={deskHref(k)}
+                      aria-current={
+                        page === k ||
+                        (k === 'favorite' &&
+                          page === 'activity' &&
+                          activeTab === 'favorite')
+                          ? 'page'
+                          : undefined
+                      }
+                    >
+                      <Icon name={k} />
+                      {label}
+                    </Link>
+                  )}
+                  {role === 'agent' && k in agentHints && (
+                    <DeskHelp
+                      label={label}
+                      text={
+                        agentHints[k as keyof typeof agentHints] +
+                        (locked
+                          ? ' Раздел откроется после одобрения регистрации.'
+                          : '')
+                      }
+                      hoverRow
+                    />
+                  )}
+                  {role !== 'agent' && locked && (
+                    <DeskHelp
+                      label={label}
+                      text="Раздел откроется после одобрения регистрации."
+                      hoverRow
+                    />
+                  )}
+                </div>
+              );
             })}
-            {role === 'agency' && <Link href={deskHref('contact') + '#verify-primary-phone'}>Подтверждение телефона</Link>}
+            {role === 'agency' && (
+              <Link href={deskHref('contact') + '#verify-primary-phone'}>
+                Подтверждение телефона
+              </Link>
+            )}
           </div>
-
         </nav>
-        {access !== 'rejected' && <div className={s.actions}>
-          {role !== 'buyer' && <Link className={s.post} href={fullAccess && canPost ? '/account/listings/new' : '/account?action=publish'}>
-            <Icon name="plus" /> {fullAccess && canPost ? 'Разместить объявление' : 'Подготовиться к размещению'}
-          </Link>}
-          {fullAccess && <div className={s.shortcuts}>
-            <button
-              type="button"
-              aria-label="Поиск недвижимости"
-              title={
-                regions.find((r) => r.code === region)?.name ??
-                'Поиск по всем регионам'
-              }
-              onClick={() => setPane('search')}
-            >
-              <Icon name="search" />
-            </button>
-            {role !== 'buyer' && <Link
-              href="/account?tab=favorite"
-              aria-label="Избранное"
-              title="Избранное"
-            >
-              <Icon name="heart" />
-            </Link>}
-            <button
-              type="button"
-              aria-label="Открыть чат"
-              title="Чат"
-              onClick={() => setPane('chat')}
-            >
-              <Icon name="chat" />
-            </button>
-            <Link
-              href="/account?tab=notifications"
-              className={unread ? s.unread : undefined}
-              aria-label={
-                unread ? 'Уведомления — есть непрочитанные' : 'Уведомления'
-              }
-              title="Уведомления"
-            >
-              <Icon name="bell" />
-            </Link>
-          </div>}
-        </div>}
-        <details className={s.utilities} open={page === 'activity' || undefined}>
+        {access !== 'rejected' && (
+          <div className={s.actions}>
+            {role !== 'buyer' && (
+              <Link
+                className={s.post}
+                href={
+                  fullAccess && canPost
+                    ? '/account/listings/new'
+                    : '/account?action=publish'
+                }
+              >
+                <Icon name="plus" />{' '}
+                {fullAccess && canPost
+                  ? 'Разместить объявление'
+                  : 'Подготовиться к размещению'}
+              </Link>
+            )}
+            {fullAccess && (
+              <div className={s.shortcuts}>
+                <button
+                  type="button"
+                  aria-label="Поиск недвижимости"
+                  title={
+                    regions.find((r) => r.code === region)?.name ??
+                    'Поиск по всем регионам'
+                  }
+                  onClick={() => setPane('search')}
+                >
+                  <Icon name="search" />
+                </button>
+                {role !== 'buyer' && (
+                  <Link
+                    href="/account?tab=favorite"
+                    aria-label="Избранное"
+                    title="Избранное"
+                  >
+                    <Icon name="heart" />
+                  </Link>
+                )}
+                <button
+                  type="button"
+                  aria-label="Открыть чат"
+                  title="Чат"
+                  onClick={() => setPane('chat')}
+                >
+                  <Icon name="chat" />
+                </button>
+                <Link
+                  href="/account?tab=notifications"
+                  className={unread ? s.unread : undefined}
+                  aria-label={
+                    unread ? 'Уведомления — есть непрочитанные' : 'Уведомления'
+                  }
+                  title="Уведомления"
+                >
+                  <Icon name="bell" />
+                </Link>
+              </div>
+            )}
+          </div>
+        )}
+        <details
+          className={s.utilities}
+          open={page === 'activity' || undefined}
+        >
           <summary>Личное и настройки</summary>
-          {role === 'agency' && <Link href={deskHref('contact')}>Профиль и контакты</Link>}
-          {personalPages.map(([key, label]) => onTab ? (
-            <button className={s.tabButton} key={key} type="button" aria-pressed={page === 'activity' && activeTab === key} onClick={() => onTab(key)}>{label}</button>
-          ) : (
-            <Link key={key} href={'/account?tab=' + key} aria-current={page === 'activity' && activeTab === key ? 'page' : undefined}>{label}</Link>
-          ))}
+          {role === 'agency' && (
+            <Link href={deskHref('contact')}>Профиль и контакты</Link>
+          )}
+          {personalPages.map(([key, label]) =>
+            onTab ? (
+              <button
+                className={s.tabButton}
+                key={key}
+                type="button"
+                aria-pressed={page === 'activity' && activeTab === key}
+                onClick={() => onTab(key)}
+              >
+                {label}
+              </button>
+            ) : (
+              <Link
+                key={key}
+                href={'/account?tab=' + key}
+                aria-current={
+                  page === 'activity' && activeTab === key ? 'page' : undefined
+                }
+              >
+                {label}
+              </Link>
+            ),
+          )}
           <button
             type="button"
             className={s.help}
@@ -310,32 +481,66 @@ export default function PartnerDesk({
           >
             <Icon name="support" /> Служба поддержки
           </button>
-          {logout ?? <button type="button" onClick={async () => {
-            if (dirty && !window.confirm('В объявлении есть несохранённые правки. Выйти без сохранения?')) return;
-            try {
-              await api('v1/auth/logout', 'POST');
-              if (userId) clearPublishIntent(userId);
-              clearFeedbackDraft();
-              announceFeedbackIdentityChange();
-              setCsrf('');
-              window.dispatchEvent(new Event('raui-session-changed'));
-              window.location.assign('/account');
-            } catch { setLogoutError('Не удалось выйти из аккаунта. Попробуйте ещё раз.'); }
-          }}>Выйти</button>}
+          {logout ?? (
+            <button
+              type="button"
+              onClick={async () => {
+                if (
+                  dirty &&
+                  !window.confirm(
+                    'В объявлении есть несохранённые правки. Выйти без сохранения?',
+                  )
+                )
+                  return;
+                try {
+                  await api('v1/auth/logout', 'POST');
+                  if (userId) clearPublishIntent(userId);
+                  clearFeedbackDraft();
+                  announceFeedbackIdentityChange();
+                  setCsrf('');
+                  window.dispatchEvent(new Event('raui-session-changed'));
+                  window.location.assign('/account');
+                } catch {
+                  setLogoutError(
+                    'Не удалось выйти из аккаунта. Попробуйте ещё раз.',
+                  );
+                }
+              }}
+            >
+              Выйти
+            </button>
+          )}
           {logoutError && <p role="alert">{logoutError}</p>}
         </details>
       </aside>
       <div className={s.main}>
         <div className={s.crumb}>
-          <Link href="/account">{role === 'agency' ? 'Кабинет партнёра' : workspaceTitles[role]}</Link> / {page === 'activity' || page === 'analytics' ? heading : deskPages[page]}
+          <Link href="/account">
+            {role === 'agency' ? 'Кабинет партнёра' : workspaceTitles[role]}
+          </Link>{' '}
+          /{' '}
+          {page === 'activity' || page === 'analytics'
+            ? heading
+            : deskPages[page]}
         </div>
-        <h1 tabIndex={-1} ref={headingRef}>{heading}</h1>
+        <h1 tabIndex={-1} ref={headingRef}>
+          {heading}
+        </h1>
         {children}
-        {role === 'agency' && page === 'home' && <details><summary>Обновления РАУИ · Поиск по карте</summary>
-          <article><time dateTime="2026-11-29">29 ноября 2026</time><h3>Выбор области на карте</h3>
-          <p>Откройте карту, нажмите «Выделить область» и обведите интересующий район.</p>
-          <Link href="/search?mode=map">Открыть карту</Link></article>
-        </details>}
+        {role === 'agency' && page === 'home' && (
+          <details>
+            <summary>Обновления РАУИ · Поиск по карте</summary>
+            <article>
+              <time dateTime="2026-11-29">29 ноября 2026</time>
+              <h3>Выбор области на карте</h3>
+              <p>
+                Откройте карту, нажмите «Выделить область» и обведите
+                интересующий район.
+              </p>
+              <Link href="/search?mode=map">Открыть карту</Link>
+            </article>
+          </details>
+        )}
       </div>
       <dialog
         className={s.drawer}

@@ -33,10 +33,18 @@ vi.mock('../lib/client', async (original) => ({
   api: vi.fn(),
 }));
 vi.mock('./new-listing', () => ({
-  default: ({ children, onCreated }: { children: React.ReactNode; onCreated?: (id: string) => void }) => (
+  default: ({
+    children,
+    onCreated,
+  }: {
+    children: React.ReactNode;
+    onCreated?: (id: string) => void;
+  }) => (
     <>
       <p>Создание объекта</p>
-      <button onClick={() => onCreated?.(listing.id)}>Открыть только что созданный черновик</button>
+      <button onClick={() => onCreated?.(listing.id)}>
+        Открыть только что созданный черновик
+      </button>
       {children}
     </>
   ),
@@ -112,7 +120,9 @@ test('rechecks the signed-in account after connectivity returns', async () => {
   expect(screen.queryByRole('button', { name: listing.title })).toBeNull();
   online = true;
   fireEvent(window, new Event('online'));
-  expect(await screen.findByRole('button', { name: listing.title })).toBeTruthy();
+  expect(
+    await screen.findByRole('button', { name: listing.title }),
+  ).toBeTruthy();
 });
 
 test('clears the old listings when the account changes in another tab', async () => {
@@ -132,9 +142,14 @@ test('clears the old listings when the account changes in another tab', async ()
   render(<OwnerListings />);
   await screen.findByRole('button', { name: listing.title });
   switchingAccount = true;
-  fireEvent(window, new StorageEvent('storage', { key: feedbackIdentityEvent }));
+  fireEvent(
+    window,
+    new StorageEvent('storage', { key: feedbackIdentityEvent }),
+  );
   expect(screen.queryByText(listing.title)).toBeNull();
-  expect(await screen.findByRole('link', { name: 'Перейти в каталог' })).toBeTruthy();
+  expect(
+    await screen.findByRole('link', { name: 'Перейти в каталог' }),
+  ).toBeTruthy();
 });
 
 test('dashboard status counters link to the corresponding cabinet filters', async () => {
@@ -604,7 +619,9 @@ test.each([
       name: 'Квартира у парка',
     });
     const row = within(draft.closest('tr')!);
-    expect(row.getAllByText('Черновик', { exact: true }).length).toBeGreaterThan(0);
+    expect(
+      row.getAllByText('Черновик', { exact: true }).length,
+    ).toBeGreaterThan(0);
     if (representation) expect(row.getByText(representation)).toBeTruthy();
     fireEvent.click(draft);
     const details = await screen.findByRole('article');
@@ -919,7 +936,9 @@ test('unverified phone does not expose creation or publication controls', async 
       : [],
   );
   render(<OwnerListings />);
-  await screen.findByText('Чтобы редактировать и размещать объявления,', { exact: false });
+  await screen.findByText('Чтобы редактировать и размещать объявления,', {
+    exact: false,
+  });
   expect(
     screen
       .getByRole('link', { name: 'подтвердите телефон' })
@@ -952,7 +971,9 @@ test('pending registration directs the seller to the contact that still needs co
   });
   render(<OwnerListings />);
   expect(
-    (await screen.findByRole('link', { name: 'подтвердите почту' })).getAttribute('href'),
+    (
+      await screen.findByRole('link', { name: 'подтвердите почту' })
+    ).getAttribute('href'),
   ).toBe('/account?section=contacts#verify-email');
   expect(screen.queryByText(/Дождитесь одобрения/)).toBeNull();
   expect(screen.queryByRole('button', { name: /^Далее/ })).toBeNull();
@@ -972,7 +993,9 @@ test('verified owner awaiting registration approval can read listings without ed
       : fallback(path, ...args),
   );
   render(<OwnerListings />);
-  await screen.findByText(/Редактировать и размещать объявления можно после одобрения регистрации/);
+  await screen.findByText(
+    /Редактировать и размещать объявления можно после одобрения регистрации/,
+  );
   await screen.findByText(listing.title);
   expect(screen.queryByRole('button', { name: listing.title })).toBeNull();
   expect(screen.queryByRole('button', { name: /^Далее/ })).toBeNull();
@@ -1998,7 +2021,6 @@ test('invalid files stay named while valid files in the same selection upload', 
   expect(region.queryByRole('button')).toBeNull();
 });
 
-
 test.each(['retry', 'cancel', 'cancel after refresh failure'])(
   'a failed photo batch supports %s',
   async (action) => {
@@ -2038,7 +2060,9 @@ test.each(['retry', 'cancel', 'cancel after refresh failure'])(
       },
     );
     await screen.findByText(/Не удалось подтвердить передачу файла/);
-    expect(screen.getByText(/Принято сервером: 1 из 3.*second\.png/)).toBeTruthy();
+    expect(
+      screen.getByText(/Принято сервером: 1 из 3.*second\.png/),
+    ).toBeTruthy();
     if (action !== 'retry') {
       failNextMediaRead = action === 'cancel after refresh failure';
       fireEvent.click(
@@ -2072,7 +2096,9 @@ test.each(['retry', 'cancel', 'cancel after refresh failure'])(
           .map((call) => (call[2] as { filename: string }).filename),
       ).toEqual(['object.png', 'second.png']);
       expect(
-        screen.queryByRole('button', { name: 'Повторить отправку «second.png»' }),
+        screen.queryByRole('button', {
+          name: 'Повторить отправку «second.png»',
+        }),
       ).toBeNull();
       return;
     }

@@ -294,7 +294,9 @@ test('email verification creates one ordinary session and guards account and cre
   };
   assert.equal(existingLogin.user.role, 'owner');
   assert.equal(existingLogin.user.documentsAccepted, false);
-  const existingCookie = existingSession.headers.getSetCookie()[0]!.split(';')[0]!;
+  const existingCookie = existingSession.headers
+    .getSetCookie()[0]!
+    .split(';')[0]!;
   const accountUrl = (await app.getUrl()) + '/v1';
   const authenticated = {
     Cookie: existingCookie,

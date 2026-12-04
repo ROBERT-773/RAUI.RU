@@ -77,7 +77,8 @@ export default async function Page({
   const { id } = await params,
     data = await detail(id);
   if (!data) notFound();
-  const { definition, mode, photo, filters, showMap, video } = await searchParams;
+  const { definition, mode, photo, filters, showMap, video } =
+    await searchParams;
   const requestHeaders = await headers();
   const management = await publicListingManagement(id, requestHeaders);
   const callsAllowed =
@@ -87,7 +88,11 @@ export default async function Page({
   const hasSearchContext =
     typeof definition === 'string' && definition.length <= 16000;
   const deal = dealLabel(data.dealType);
-  const facts = rentalFacts(data.rentalTerms ?? {}, data.dealType, data.property.category_code);
+  const facts = rentalFacts(
+    data.rentalTerms ?? {},
+    data.dealType,
+    data.property.category_code,
+  );
   const rentCommission = facts.find(({ label }) => label === 'Комиссия');
   const noCommission =
     rentCommission?.value === 'Без комиссии' ||
@@ -153,18 +158,32 @@ export default async function Page({
   ]);
   const building = attributeEntries.filter(([key]) => buildingKeys.has(key));
   const routeAttributes = new Set<string>();
-  const stations = ['metro', 'additional_metro'].flatMap(key => {
+  const stations = ['metro', 'additional_metro'].flatMap((key) => {
     const name = data.property.attributes[key];
     if (typeof name !== 'string' || !name.trim()) return [];
     routeAttributes.add(key);
-    const times = ['walk', 'transit'].flatMap(mode => {
+    const times = ['walk', 'transit'].flatMap((mode) => {
       const field = key + '_' + mode + '_minutes';
       const minutes = Number(data.property.attributes[field]);
       if (!Number.isSafeInteger(minutes) || minutes <= 0) return [];
       routeAttributes.add(field);
-      return [minutes + (mode === 'walk' ? ' мин пешком' : ' мин на транспорте')];
+      return [
+        minutes + (mode === 'walk' ? ' мин пешком' : ' мин на транспорте'),
+      ];
     });
-    return [{key, name:name.trim(), times, lines:stationLines(name,data.property.locality ?? undefined,latitude,longitude)}];
+    return [
+      {
+        key,
+        name: name.trim(),
+        times,
+        lines: stationLines(
+          name,
+          data.property.locality ?? undefined,
+          latitude,
+          longitude,
+        ),
+      },
+    ];
   });
   const property = attributeEntries.filter(
     ([key]) =>
@@ -172,7 +191,11 @@ export default async function Page({
       !routeAttributes.has(key) &&
       (!rentCommission || key !== 'rent_commission'),
   );
-  if (data.houseOffer) property.unshift(['Что продаётся', data.houseOffer === 'part' ? 'Часть дома' : 'Дом целиком']);
+  if (data.houseOffer)
+    property.unshift([
+      'Что продаётся',
+      data.houseOffer === 'part' ? 'Часть дома' : 'Дом целиком',
+    ]);
   const lodging = nearbyHotels(longitude, latitude);
   const locationUrl =
     Number.isFinite(longitude) && Number.isFinite(latitude)
@@ -259,11 +282,27 @@ export default async function Page({
           {deal && <p className={styles.deal}>{deal}</p>}
           <h1>{data.title}</h1>
           <p className={styles.address}>{data.property.formatted}</p>
-          {stations.map(station => <p key={station.key} className={styles.transit}>{station.lines.map(line => <span key={line.line} className="metro-line-dot" title={line.line} style={{backgroundColor:line.color}} />)}{['Метро ' + station.name,...station.times].join(' · ')}</p>)}
+          {stations.map((station) => (
+            <p key={station.key} className={styles.transit}>
+              {station.lines.map((line) => (
+                <span
+                  key={line.line}
+                  className="metro-line-dot"
+                  title={line.line}
+                  style={{ backgroundColor: line.color }}
+                />
+              ))}
+              {['Метро ' + station.name, ...station.times].join(' · ')}
+            </p>
+          ))}
           <div className={styles.pricing}>
             <div className={styles.priceDetails}>
-              <p className="price">{formatListingPrice(data.price, data.dealType)}</p>
-              {noCommission && <p className={styles.confirmedTerm}>Без комиссии</p>}
+              <p className="price">
+                {formatListingPrice(data.price, data.dealType)}
+              </p>
+              {noCommission && (
+                <p className={styles.confirmedTerm}>Без комиссии</p>
+              )}
             </div>
             <ListingSecondaryActions
               key={id}
@@ -291,7 +330,9 @@ export default async function Page({
               </a>
             )}
           </div>
-          {data.metrics && <ListingMetrics id={data.id} counts={data.metrics} />}
+          {data.metrics && (
+            <ListingMetrics id={data.id} counts={data.metrics} />
+          )}
           <ListingFavorite key={id} id={id} />
         </div>
         <div className={styles.mediaColumn}>
@@ -318,7 +359,9 @@ export default async function Page({
             land={data.property.category_code === 'land'}
           />
           {building.length > 0 && (
-            <details className={`${styles.section} ${styles.disclosure} ${styles.building}`}>
+            <details
+              className={`${styles.section} ${styles.disclosure} ${styles.building}`}
+            >
               <summary>О здании</summary>
               <dl className={styles.facts}>
                 {building.map(([key, value]) => (
@@ -348,9 +391,9 @@ export default async function Page({
                 </p>
               )}
               {locationUrl && (
-                  <p>
-                    <Link href={locationUrl}>Объявления рядом на карте</Link>
-                  </p>
+                <p>
+                  <Link href={locationUrl}>Объявления рядом на карте</Link>
+                </p>
               )}
             </section>
           )}
@@ -453,14 +496,22 @@ export default async function Page({
           <DetailActions
             key={id}
             id={id}
-            listing={{ title: data.title, address: data.property.formatted, price: data.price, dealType: data.dealType }}
+            listing={{
+              title: data.title,
+              address: data.property.formatted,
+              price: data.price,
+              dealType: data.dealType,
+            }}
             messagesAllowed={messagesAllowed}
             callsAllowed={callsAllowed}
             countVisit={!management}
           />
         </aside>
       </div>
-      <ListingAuthors profiles={data.professionals} sellerType={data.sellerType} />
+      <ListingAuthors
+        profiles={data.professionals}
+        sellerType={data.sellerType}
+      />
       {(locality || region_code) && (
         <Suspense fallback={null}>
           <SimilarListings id={id} filters={similarFilters} />

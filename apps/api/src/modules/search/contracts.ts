@@ -88,8 +88,12 @@ export const searchSchema = z
       .optional(),
     locality: z.string().max(150).optional(),
     district: z.string().max(150).optional(),
-    districts: z.array(z.string().trim().min(1).max(150)).min(1).max(150)
-      .transform(names => [...new Set(names)].sort()).optional(),
+    districts: z
+      .array(z.string().trim().min(1).max(150))
+      .min(1)
+      .max(150)
+      .transform((names) => [...new Set(names)].sort())
+      .optional(),
     sellerType: z
       .enum(['owner', 'agent', 'agency', 'developer', 'admin'])
       .optional(),
@@ -105,8 +109,16 @@ export const searchSchema = z
       .default({}),
     sort: z
       .enum([
-        'relevance', 'newest', 'oldest', 'price_asc', 'price_desc',
-        'price_m2_asc', 'price_m2_desc', 'area_desc', 'metro_walk_asc', 'street_asc',
+        'relevance',
+        'newest',
+        'oldest',
+        'price_asc',
+        'price_desc',
+        'price_m2_asc',
+        'price_m2_desc',
+        'area_desc',
+        'metro_walk_asc',
+        'street_asc',
       ])
       .default('relevance'),
     limit: z.number().int().min(1).max(50).default(20),
@@ -139,11 +151,22 @@ export const searchSchema = z
 export type SearchInput = z.infer<typeof searchSchema>;
 export function districtSelection(input: SearchInput) {
   if (!input.districts) return undefined;
-  const names = [...input.districts, ...(input.district ? [input.district] : [])];
+  const names = [
+    ...input.districts,
+    ...(input.district ? [input.district] : []),
+  ];
   // Historical feed addresses spell e.g. «Соколиная гора» or «Теплый Стан».
-  const spellings=names.flatMap(name=>{
-    const lowerSecond=name.replace(/ ([А-ЯЁ])/gu,letter=>letter.toLocaleLowerCase('ru'));
-    return [name,lowerSecond,...[name,lowerSecond].map(text=>text.replace(/ё/gu,'е').replace(/Ё/gu,'Е'))];
+  const spellings = names.flatMap((name) => {
+    const lowerSecond = name.replace(/ ([А-ЯЁ])/gu, (letter) =>
+      letter.toLocaleLowerCase('ru'),
+    );
+    return [
+      name,
+      lowerSecond,
+      ...[name, lowerSecond].map((text) =>
+        text.replace(/ё/gu, 'е').replace(/Ё/gu, 'Е'),
+      ),
+    ];
   });
   return [...new Set(spellings)].sort();
 }
@@ -295,7 +318,10 @@ const sortFields = {
   area_desc: ['area', 'desc'],
   metro_walk_asc: ['attributes.number', 'asc'],
   street_asc: ['street_sort', 'asc'],
-} as const satisfies Record<Exclude<SearchInput['sort'], 'relevance'>, readonly [string, 'asc' | 'desc']>;
+} as const satisfies Record<
+  Exclude<SearchInput['sort'], 'relevance'>,
+  readonly [string, 'asc' | 'desc']
+>;
 
 export function sortSpec(sort: SearchInput['sort']) {
   if (sort === 'relevance') {

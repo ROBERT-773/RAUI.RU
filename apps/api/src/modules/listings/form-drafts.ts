@@ -40,12 +40,26 @@ export const listingForm = z
     latitude: z.string().max(100),
     coordinatesFromSuggestion: z.boolean().optional(),
     addressSource: z.literal('openstreetmap').optional(),
-    houseAutofill: z.partialRecord(z.enum(['building_year','building_type','floors','metro','metro_walk_minutes']),z.string().max(150)).optional(),
+    houseAutofill: z
+      .partialRecord(
+        z.enum([
+          'building_year',
+          'building_type',
+          'floors',
+          'metro',
+          'metro_walk_minutes',
+        ]),
+        z.string().max(150),
+      )
+      .optional(),
     attributes: z.record(key, text).refine((v) => Object.keys(v).length <= 100),
-    externalMedia: z.object({
-      videoUrl: text.optional(),
-      virtualTourUrl: text.optional(),
-    }).strict().optional(),
+    externalMedia: z
+      .object({
+        videoUrl: text.optional(),
+        virtualTourUrl: text.optional(),
+      })
+      .strict()
+      .optional(),
     title: text,
     price: z.string().max(100),
     terms: z
@@ -168,18 +182,24 @@ export class ListingFormDrafts {
            OR ($3='rent' AND form->>'deal' IN ('long_rent','short_rent')))
          AND ($4::timestamptz IS NULL OR updated_at<$4 OR (updated_at=$4 AND id>$5::uuid))
        ORDER BY updated_at DESC,id LIMIT $6`,
-      [actor.id, q || null, deal ?? null, date ?? null, id ?? null, limit + 1, category || null],
+      [
+        actor.id,
+        q || null,
+        deal ?? null,
+        date ?? null,
+        id ?? null,
+        limit + 1,
+        category || null,
+      ],
     );
     const last = rows[limit - 1];
     return {
-      items: rows
-        .slice(0, limit)
-        .map(({ id, version, form, stamp }) => ({
-          id,
-          version,
-          form,
-          updated_at: stamp,
-        })),
+      items: rows.slice(0, limit).map(({ id, version, form, stamp }) => ({
+        id,
+        version,
+        form,
+        updated_at: stamp,
+      })),
       next: rows.length > limit && last ? last.stamp + '|' + last.id : null,
     };
   }
@@ -223,19 +243,25 @@ export class ListingFormDrafts {
     listingSeller(actor);
     const { accountUserId, version, form } = parse(saveListingForm, body);
     if (accountUserId !== undefined && accountUserId !== actor.id)
-      throw new ForbiddenException('Учётная запись изменилась. Откройте кабинет заново.');
+      throw new ForbiddenException(
+        'Учётная запись изменилась. Откройте кабинет заново.',
+      );
     const payload = JSON.stringify(form);
     return this.db.transaction(async (sql) => {
-      const findExisting = () => this.db.rows<{ id: string }>(
-        'SELECT id FROM listing_form_drafts WHERE id=$1 AND owner_id=$2',
-        [id, actor.id],
-        sql,
-      );
+      const findExisting = () =>
+        this.db.rows<{ id: string }>(
+          'SELECT id FROM listing_form_drafts WHERE id=$1 AND owner_id=$2',
+          [id, actor.id],
+          sql,
+        );
       if (version === 0 && !(await findExisting()).length) {
         try {
           await requireFreeListingDraftSlot(sql, actor.id);
         } catch (failure) {
-          if (!(failure instanceof ConflictException) || !(await findExisting()).length)
+          if (
+            !(failure instanceof ConflictException) ||
+            !(await findExisting()).length
+          )
             throw failure;
         }
         const [created] = await this.db.rows<SavedForm>(
@@ -259,7 +285,12 @@ export class ListingFormDrafts {
         current.same &&
         (current.version === version || current.version === version + 1)
       )
-        return { id: current.id, version: current.version, form: current.form, updated_at: current.updated_at };
+        return {
+          id: current.id,
+          version: current.version,
+          form: current.form,
+          updated_at: current.updated_at,
+        };
       if (current.version !== version)
         throw new ConflictException('Stale listing form draft version');
       const [updated] = await this.db.rows<SavedForm>(

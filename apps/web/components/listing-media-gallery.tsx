@@ -11,12 +11,28 @@ import {
 
 function ActionIcon({ kind }: { kind: 'cover' | 'remove' | 'left' | 'right' }) {
   const paths = {
-    cover: 'm12 3 2.8 5.7 6.3.9-4.6 4.5 1.1 6.3-5.6-3-5.6 3 1.1-6.3L3 9.6l6.2-.9Z',
+    cover:
+      'm12 3 2.8 5.7 6.3.9-4.6 4.5 1.1 6.3-5.6-3-5.6 3 1.1-6.3L3 9.6l6.2-.9Z',
     remove: 'M6 6l12 12M18 6 6 18',
     left: 'M4 5v6h6M4 11a8 8 0 1 1 1.5 7',
     right: 'M20 5v6h-6m6 0a8 8 0 1 0-1.5 7',
   };
-  return <svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={paths[kind]} /></svg>;
+  return (
+    <svg
+      aria-hidden="true"
+      focusable="false"
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d={paths[kind]} />
+    </svg>
+  );
 }
 
 function ReadyThumbnail({ item, name }: { item: Media; name: string }) {
@@ -25,24 +41,69 @@ function ReadyThumbnail({ item, name }: { item: Media; name: string }) {
   const viewer = useRef<HTMLDialogElement>(null);
   const orientation = item.rotation ? '?rotation=' + item.rotation : '';
   const src = '/api/v1/media/' + item.id + '/';
-  if (failed) return <span className={styles.status}>Миниатюра недоступна</span>;
-  return <>
-    <button type="button" className={styles.openPreview} aria-label={'Увеличить «' + name + '»'} aria-haspopup="dialog"
-      onClick={() => { setExpanded(true); viewer.current?.showModal(); }}>
-      <Image unoptimized className={styles.preview} src={src + 'small' + orientation} width={96} height={72}
-        onError={() => setFailed(true)} alt={item.kind === 'floor_plan' ? 'Планировка объекта' : 'Фотография объекта'} />
-    </button>
-    <dialog ref={viewer} className={styles.viewer} aria-label={name} onClose={() => setExpanded(false)}
-      onClick={(event) => { if (event.target === event.currentTarget) viewer.current?.close(); }}>
-      <div className={styles.viewerBody}>
-        <button type="button" className={styles.viewerClose} onClick={() => viewer.current?.close()}>
-          <ActionIcon kind="remove" />Закрыть
-        </button>
-        {expanded && <Image unoptimized width={1200} height={900} alt={name}
-          src={src + (item.variants && !item.variants.large ? 'small' : 'large') + orientation} />}
-      </div>
-    </dialog>
-  </>;
+  if (failed)
+    return <span className={styles.status}>Миниатюра недоступна</span>;
+  return (
+    <>
+      <button
+        type="button"
+        className={styles.openPreview}
+        aria-label={'Увеличить «' + name + '»'}
+        aria-haspopup="dialog"
+        onClick={() => {
+          setExpanded(true);
+          viewer.current?.showModal();
+        }}
+      >
+        <Image
+          unoptimized
+          className={styles.preview}
+          src={src + 'small' + orientation}
+          width={96}
+          height={72}
+          onError={() => setFailed(true)}
+          alt={
+            item.kind === 'floor_plan'
+              ? 'Планировка объекта'
+              : 'Фотография объекта'
+          }
+        />
+      </button>
+      <dialog
+        ref={viewer}
+        className={styles.viewer}
+        aria-label={name}
+        onClose={() => setExpanded(false)}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) viewer.current?.close();
+        }}
+      >
+        <div className={styles.viewerBody}>
+          <button
+            type="button"
+            className={styles.viewerClose}
+            onClick={() => viewer.current?.close()}
+          >
+            <ActionIcon kind="remove" />
+            Закрыть
+          </button>
+          {expanded && (
+            <Image
+              unoptimized
+              width={1200}
+              height={900}
+              alt={name}
+              src={
+                src +
+                (item.variants && !item.variants.large ? 'small' : 'large') +
+                orientation
+              }
+            />
+          )}
+        </div>
+      </dialog>
+    </>
+  );
 }
 export default function ListingMediaGallery({
   media,
@@ -168,7 +229,9 @@ export default function ListingMediaGallery({
                     moved.current = false;
                     if (
                       !e.currentTarget.dataset.movable ||
-                      (e.target as Element).closest('select,dialog,button:not([aria-haspopup=dialog])')
+                      (e.target as Element).closest(
+                        'select,dialog,button:not([aria-haspopup=dialog])',
+                      )
                     )
                       return;
                     start.current = {

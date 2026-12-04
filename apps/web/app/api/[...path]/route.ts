@@ -84,7 +84,9 @@ async function proxy(
       (path.length === 4 &&
         isUuid(path[2]) &&
         ((path[3] === 'members' && ['GET', 'PATCH'].includes(request.method)) ||
-          (path[3] === 'workspace' && request.method === 'GET' && !request.nextUrl.search))));
+          (path[3] === 'workspace' &&
+            request.method === 'GET' &&
+            !request.nextUrl.search))));
   const personalFeeds = path[1] === 'account' && path[2] === 'feeds';
   const formDrafts = path[1] === 'account' && path[2] === 'listing-drafts';
   const formDraftItem = formDrafts && path.length === 4 && isUuid(path[3]);
