@@ -312,8 +312,8 @@ export default async function Page({
               canComplain={management !== 'owner'}
             />
           </div>
-          <div className={styles.actions}>
-            {management && (
+          {management && (
+            <div className={styles.actions}>
               <Link
                 className={styles.action}
                 prefetch={false}
@@ -323,13 +323,8 @@ export default async function Page({
               >
                 Редактировать объявление
               </Link>
-            )}
-            {(callsAllowed || messagesAllowed) && (
-              <a className={styles.action} href="#seller-contact">
-                Связаться с продавцом
-              </a>
-            )}
-          </div>
+            </div>
+          )}
           {data.metrics && (
             <ListingMetrics id={data.id} counts={data.metrics} />
           )}
@@ -352,6 +347,22 @@ export default async function Page({
         </div>
       </div>
       <div className={styles.details}>
+        <aside className={styles.seller} aria-label="Продавец">
+          {data.contactName && <p>Контактное лицо — {data.contactName}</p>}
+          <DetailActions
+            key={id}
+            id={id}
+            listing={{
+              title: data.title,
+              address: data.property.formatted,
+              price: data.price,
+              dealType: data.dealType,
+            }}
+            messagesAllowed={messagesAllowed}
+            callsAllowed={callsAllowed}
+            countVisit={!management}
+          />
+        </aside>
         <div className={styles.propertyColumn}>
           <PropertyDescription text={data.description} />
           <PropertyFacts
@@ -491,22 +502,6 @@ export default async function Page({
             </section>
           )}
         </div>
-        <aside className={styles.seller} aria-label="Продавец">
-          {data.contactName && <p>Контактное лицо — {data.contactName}</p>}
-          <DetailActions
-            key={id}
-            id={id}
-            listing={{
-              title: data.title,
-              address: data.property.formatted,
-              price: data.price,
-              dealType: data.dealType,
-            }}
-            messagesAllowed={messagesAllowed}
-            callsAllowed={callsAllowed}
-            countVisit={!management}
-          />
-        </aside>
       </div>
       <ListingAuthors
         profiles={data.professionals}

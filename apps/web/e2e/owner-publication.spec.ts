@@ -240,11 +240,15 @@ async function checkPublishedContactModes(
     await profile.goto('/account?section=contacts');
     const setting = profile.getByLabel('Способ связи для всех объявлений');
     const card = '/listings/' + listingId;
-    const reveal = guest.getByRole('button', {
+    const seller = guest.getByRole('complementary', {
+      name: 'Продавец',
+      exact: true,
+    });
+    const reveal = seller.getByRole('button', {
       name: 'Показать телефон',
       exact: true,
     });
-    const message = guest.getByRole('button', {
+    const message = seller.getByRole('button', {
       name: 'Написать автору',
       exact: true,
     });
@@ -259,42 +263,22 @@ async function checkPublishedContactModes(
           .click();
         expect((await saving).status()).toBe(200);
       }
-      // Each mode starts at the top, before following the contact fragment.
       await guest.goto('about:blank');
       const response = await guest.goto(card);
       expect(response?.status()).toBe(200);
       expect(await response!.text()).not.toContain(phone);
-      const shortcut = guest.getByRole('link', {
-        name: 'Связаться с продавцом',
-        exact: true,
-      });
-      try {
-        await expect(shortcut, `Contact shortcut for ${mode}`).toBeInViewport();
-      } catch (failure) {
-        const viewport = await guest.evaluate(() => {
-          const shortcut = document.querySelector('a[href="#seller-contact"]');
-          return {
-            width: window.innerWidth,
-            height: window.innerHeight,
-            scrollY: window.scrollY,
-            shortcut: shortcut?.getBoundingClientRect().toJSON(),
-            heading: document
-              .querySelector('main h1')
-              ?.getBoundingClientRect()
-              .toJSON(),
-          };
-        });
-        console.error('Listing contact viewport', mode, viewport);
-        throw failure;
-      }
-      await shortcut.focus();
-      await shortcut.press('Enter');
       await expect(
-        guest.getByRole('heading', {
+        guest.getByRole('link', {
           name: 'Связаться с продавцом',
           exact: true,
         }),
-      ).toBeFocused();
+      ).toHaveCount(0);
+      const heading = guest.getByRole('heading', {
+        name: 'Связаться с продавцом',
+        exact: true,
+      });
+      await expect(heading).toHaveCount(1);
+      await expect(heading.and(seller.getByRole('heading'))).toBeVisible();
       const actions = guest.getByRole('button', {
         name: 'Действия',
         exact: true,
@@ -630,7 +614,7 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
     );
     await page.goto('/listings/' + listingId);
     await expect(
-      page.getByRole('link', { name: 'Связаться с продавцом' }),
+      page.getByRole('heading', { name: 'Связаться с продавцом' }),
     ).toHaveCount(0);
     await expect(
       page.getByRole('link', { name: 'Редактировать объявление' }),

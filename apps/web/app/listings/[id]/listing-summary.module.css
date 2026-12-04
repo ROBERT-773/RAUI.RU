@@ -462,7 +462,16 @@
 @media (min-width: 52rem) {
   .details {
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    grid-template-areas: 'property seller';
     gap: 1.5rem;
+  }
+
+  .propertyColumn {
+    grid-area: property;
+  }
+
+  .seller {
+    grid-area: seller;
   }
 }
 
