@@ -197,7 +197,13 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
           assert.equal(r.status, 201, JSON.stringify(r.data));
           return (r.data.items as { id: string }[]).map((x) => x.id).sort();
         };
+        const hasCountryside = async () => {
+          const response = await call('search/sitemap/partitions', 'GET');
+          assert.equal(response.status, 200);
+          return response.data.hasCountryside;
+        };
         try {
+          assert.equal(await hasCountryside(), false);
           const one = await insert(
             'altai_krai',
             'Бурлинский р-н',
@@ -237,7 +243,7 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
             'село Бурла, ул. Северная, 6',
             'apartment',
           );
-          await insert(
+          const rental = await insert(
             'altai_krai',
             'Бурлинский район',
             'Бурла',
@@ -342,6 +348,8 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
             (await call('search/countryside/inventory', 'GET')).data
               .paths as string[];
           const paths = await inventory();
+          assert.ok(paths.includes('/'));
+          assert.equal(await hasCountryside(), true);
           assert.ok(paths.includes(burla));
           assert.ok(paths.includes(rubtsovsk + '/37'));
           assert.ok(paths.includes(shuya + '/chast_doma'));
@@ -365,6 +373,17 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
           assert.ok(!updated.includes(rubtsovsk + '/37'));
           assert.ok(!updated.includes(shuya + '/chast_doma'));
           assert.ok(updated.includes(shuya + '/dom'));
+          await pool.query(
+            "UPDATE listings SET status='paused' WHERE id=ANY($1::uuid[]) AND deal_type='sale'",
+            [ids],
+          );
+          const publicListings = await pool.query(
+            'SELECT id FROM public_search_listings WHERE id=ANY($1::uuid[])',
+            [[first, rental]],
+          );
+          assert.equal(publicListings.rowCount, 2);
+          assert.deepEqual(await inventory(), []);
+          assert.equal(await hasCountryside(), false);
         } finally {
           if (ids.length)
             await pool.query(
@@ -1368,12 +1387,8 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
           [],
         );
         assert.deepEqual(
-          (
-            (await (
-              await fetch(base + '/v1/search/sitemap/partitions')
-            ).json()) as { cursors: unknown[] }
-          ).cursors,
-          [null],
+          await (await fetch(base + '/v1/search/sitemap/partitions')).json(),
+          { pageSize: 49999, cursors: [null], hasCountryside: false },
         );
       },
     );

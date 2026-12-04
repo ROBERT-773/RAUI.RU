@@ -18,11 +18,13 @@ import {
   publicRegistrationCount,
   publicRegions,
   recentListings,
+  site,
 } from '../lib/server';
 
 export const metadata: Metadata = {
   title: 'Недвижимость — RAUI.RU',
   description: 'Поиск квартир и другой недвижимости по городу, метро и карте.',
+  alternates: { canonical: site + '/' },
 };
 
 export default async function Home({
