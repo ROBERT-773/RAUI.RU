@@ -148,6 +148,17 @@ test.each(['list', 'map'] as const)('shows the same quick filters in %s mode', (
   expect(quick.getByRole('button', { name: 'Районы Москвы' })).toBeTruthy();
 });
 
+test('shows just the property type on the applied filter while keeping its remove action', () => {
+  captureSearch();
+  render(<SearchProduct initialDefinition={{ category: 'apartment', dealType: 'sale' }} />);
+
+  const filters = within(screen.getByRole('group', { name: 'Применённые фильтры' }));
+  const property = filters.getByRole('button', { name: 'Снять фильтр «Объект: Квартиры»' });
+  expect(property.textContent).toBe('Квартиры×');
+  fireEvent.click(property);
+  expect(routedDefinition().definition).toEqual({ dealType: 'sale' });
+});
+
 test.each<[SearchDefinition, string]>([
   [
     { dealType: 'long_rent', category: 'apartment', locality: 'Москва' },

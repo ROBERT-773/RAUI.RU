@@ -88,25 +88,47 @@
 }
 
 @media (max-width: 719px) {
-  .quickFilters, .geography {
+  .quickFilters,
+  .geography {
     display: grid;
+    align-items: stretch;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .quickFilters { grid-row: 2; }
   .geography {
     grid-column: 1 / -1;
-    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 0.85fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .quickFilters .quickOption summary,
-  .quickFilters .geography button {
+  .quickFilters .geography button,
+  .quickFilters .quickSelect select {
     width: 100%;
     justify-content: center;
-    padding-inline: 0.35rem;
+    box-sizing: border-box;
+    line-height: 1.2;
+    padding: 0.25rem 0.4rem;
     font-size: 0.85rem;
   }
+  .quickSelect {
+    position: relative;
+  }
   .quickFilters .quickSelect select {
+    appearance: none;
     max-width: 100%;
-    font-size: 0.85rem;
+    margin-block-start: 0;
+    padding-inline-end: 1.15rem;
+  }
+  .quickSelect::after {
+    content: '';
+    position: absolute;
+    inset-inline-end: 0.55rem;
+    inset-block-start: calc(50% - 0.2rem);
+    width: 0.35rem;
+    height: 0.35rem;
+    border: solid currentColor;
+    border-width: 0 1px 1px 0;
+    transform: rotate(45deg);
+    pointer-events: none;
   }
   .quickOption[open] { grid-column: 1 / -1; }
   .quickPanel { position: static; width: auto; margin-block-start: 0.35rem; }
@@ -332,6 +354,7 @@
 @media (max-width: 719px) {
   .searchFilters:global(.search-filters):has(.saveSearch) {
     grid-template-columns: repeat(6, minmax(0, 1fr));
+    align-items: stretch;
   }
 
   .searchFilters > :global(.search-query) {
@@ -344,23 +367,45 @@
     grid-row: 1;
   }
 
+  .searchFilters :global(.search-query input),
+  .searchFilters > :global(button.primary) {
+    box-sizing: border-box;
+    height: 44px;
+    margin-block-start: 0;
+    padding-block: 0.35rem;
+  }
+
   .searchFilters > :global(details.advanced-filters:not([open])) {
     grid-column: 1 / 4;
     grid-row: 3;
   }
 
-  .searchFilters > :global(details.advanced-filters > summary) {
-    white-space: nowrap;
+  .searchFilters > :global(details.advanced-filters:not([open]) > summary),
+  .saveSearch {
+    box-sizing: border-box;
+    width: 100%;
+    height: 100%;
+    min-height: 44px;
+    padding: 0.25rem 0.4rem;
+    border-radius: 0.625rem;
+    font-size: 0.85rem;
+    line-height: 1.2;
+  }
+
+  .searchFilters > :global(details.advanced-filters:not([open]) > summary) {
+    display: list-item;
+    align-content: center;
+    text-align: center;
+    list-style-position: inside;
   }
 
   .saveSearch {
     grid-column: 4 / -1;
     grid-row: 3;
-    justify-self: end;
     gap: 0.3rem;
-    padding: 0.4rem 0.55rem;
-    line-height: 1.15;
   }
+
+  .saveSearch svg { flex: none; }
 }
 
 .results :global(.cards) { gap: 8px; align-content: start; align-items: stretch; }

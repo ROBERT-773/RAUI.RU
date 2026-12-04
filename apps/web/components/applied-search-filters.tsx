@@ -134,7 +134,7 @@ export default function AppliedSearchFilters({
             onChange(removeFilter(definition, part));
           }}
         >
-          <span>{label}</span>
+          <span>{part.field === 'category' ? part.value : label}</span>
           <span aria-hidden="true">×</span>
         </button>
       ))}
