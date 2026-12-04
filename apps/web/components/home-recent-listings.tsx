@@ -3,8 +3,6 @@
 import Link from 'next/link';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Card } from './card';
-import MapIcon from './map-icon';
-import styles from './listing-icon-actions.module.css';
 import { api } from '../lib/client';
 import { searchCategories } from '../lib/labels';
 import {
@@ -114,26 +112,7 @@ export default function HomeRecentListings({
                 <h4>{title}</h4>
                 <div className="cards">
                   {offers.map((item) => (
-                    <Card
-                      compactHome
-                      key={item.id}
-                      listing={item}
-                      actions={
-                        Number.isFinite(item.latitude) &&
-                        Number.isFinite(item.longitude) && (
-                          <Link
-                            className={styles.compactMapAction}
-                            href={
-                              '/listings/' + item.id + '?showMap=1#object-map'
-                            }
-                            aria-label="Показать на карте"
-                            data-tip="Показать на карте"
-                          >
-                            <MapIcon name="pin" />
-                          </Link>
-                        )
-                      }
-                    />
+                    <Card compactHome key={item.id} listing={item} />
                   ))}
                 </div>
               </section>

@@ -87,11 +87,3 @@
 .mapAction:active {
   background: #cbe8d6;
 }
-
-.compactMapAction {
-  composes: action;
-}
-.compactMapAction svg {
-  width: 20px;
-  height: 20px;
-}
