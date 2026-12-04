@@ -31,6 +31,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function DealGuidePage({ params }: Props) {
   const guide = await readGuide(params);
   const path = dealGuidePath(guide);
+  const publishedAt = guide.publishedAt ?? dealGuideDate;
   return (
     <main id="content" className={styles.section}>
       <Breadcrumbs
@@ -45,7 +46,7 @@ export default async function DealGuidePage({ params }: Props) {
         <h1>{guide.title}</h1>
         <p className={styles.meta}>
           Редакция РАУИ ·{' '}
-          <time dateTime={dealGuideDate}>{editorialDate(dealGuideDate)}</time>
+          <time dateTime={publishedAt}>{editorialDate(publishedAt)}</time>
         </p>
         <p className={styles.lead}>{guide.summary}</p>
         {guide.form && (
@@ -94,7 +95,7 @@ export default async function DealGuidePage({ params }: Props) {
         title={guide.title}
         description={guide.summary}
         path={path}
-        datePublished={dealGuideDate}
+        datePublished={publishedAt}
         author={{ kind: 'Organization', name: 'Редакция РАУИ' }}
       />
     </main>

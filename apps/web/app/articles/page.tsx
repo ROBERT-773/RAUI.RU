@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import Breadcrumbs from '../../components/breadcrumbs';
+import { dealGuidePath, dealGuides, dealSource } from '../../lib/deal-guides';
 import { archiveArticles, editorialDate } from '../../lib/editorial';
 import { site } from '../../lib/server';
 import styles from './editorial.module.css';
@@ -11,6 +12,12 @@ export const metadata: Metadata = {
     'Материалы о покупке, аренде и документах из архива портала и практические статьи по регионам.',
   alternates: { canonical: site + '/articles' },
 };
+
+const propertyChecks = dealGuides.filter((guide) => guide.group === 'checks');
+const propertyResources = ['gisHousing', 'cadastreMap', 'newBuildProjects'].map(
+  dealSource,
+);
+
 export default function ArticlesPage() {
   return (
     <main id="content" className={styles.section}>
@@ -21,6 +28,26 @@ export default function ArticlesPage() {
         ]}
       />
       <h1>Статьи о недвижимости</h1>
+      <section className={styles.collection} aria-labelledby="property-checks">
+        <h2 id="property-checks">Как проверить недвижимость</h2>
+        <ul className={styles.cards}>
+          {propertyChecks.map((guide) => (
+            <li key={guide.slug}>
+              <Link href={dealGuidePath(guide)} className={styles.guideLink}>
+                {guide.title}
+              </Link>
+              <p>{guide.summary}</p>
+            </li>
+          ))}
+        </ul>
+        <nav className={styles.links} aria-label="Карты и реестры недвижимости">
+          {propertyResources.map(({ href, label }) => (
+            <a key={href} href={href}>
+              {label}
+            </a>
+          ))}
+        </nav>
+      </section>
       <section aria-labelledby="regions-title">
         <h2 id="regions-title">Жильё в вашем регионе</h2>
         <p>
@@ -31,15 +58,6 @@ export default function ArticlesPage() {
           <Link href="/articles/regions">Выбрать регион</Link>
           <Link href="/hotels">Где остановиться перед просмотром жилья</Link>
         </nav>
-      </section>
-      <section className={styles.collection} aria-labelledby="news-title">
-        <h2 id="news-title">
-          <Link href="/news">Новости недвижимости</Link>
-        </h2>
-        <p>
-          Публикации об ипотеке в России и жилье в Москве с датами и ссылками на
-          первоисточники.
-        </p>
       </section>
       <section className={styles.collection} aria-labelledby="deal-documents">
         <h2 id="deal-documents">

@@ -1,7 +1,12 @@
 import Image from 'next/image';
 import ListingExternalMediaLinks from './listing-external-media-links';
 import type { ListingExternalMedia } from '../lib/listing-external-media';
-import { attributeValue, dealLabel, formatListingPrice } from '../lib/labels';
+import {
+  attributeValue,
+  dealLabel,
+  formatListingPrice,
+  saleTypeOption,
+} from '../lib/labels';
 import {
   dealAttributeFields,
   listingAttributeFields,
@@ -94,6 +99,16 @@ export default function SavedListingPreview({
         </p>
       )}
       {property?.address?.formatted && <p>{property.address.formatted}</p>}
+      {listing.deal_type === 'sale' && (
+        <dl aria-label="Условия продажи">
+          <div>
+            <dt>Тип продажи</dt>
+            <dd>
+              {saleTypeOption(listing.terms?.saleType)?.label ?? 'Не указан'}
+            </dd>
+          </div>
+        </dl>
+      )}
       {listing.deal_type === 'sale' && listing.terms?.partnerCommissionType && (
         <p>
           Вознаграждение риелтору-партнёру —{' '}

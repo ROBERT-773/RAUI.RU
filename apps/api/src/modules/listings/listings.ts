@@ -972,6 +972,8 @@ export class Listings {
 
 export function publicSaleTerms(terms: Listing['terms'], category?: string) {
   const result: import('@raui/types/product').PublicSaleTerms = {};
+  if (terms?.saleType === 'direct' || terms?.saleType === 'alternative')
+    result.saleType = terms.saleType;
   const period = z
     .enum(['Менее 3 лет', 'От 3 до 5 лет', 'Более 5 лет'])
     .safeParse(terms?.ownershipPeriod);

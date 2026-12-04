@@ -90,3 +90,24 @@ test('external media displays only safe links and hides absent media for older l
   );
   expect(screen.queryAllByRole('link')).toHaveLength(0);
 });
+
+test('показывает сохранённый тип продажи владельцу', () => {
+  const listing = {
+    title: 'Квартира',
+    deal_type: 'sale',
+    price: null,
+    description: '',
+  };
+  const props = { property: null, propertyFields: [], media: [] };
+  const view = render(<SavedListingPreview {...props} listing={listing} />);
+  expect(screen.getByText('Тип продажи')).toBeTruthy();
+  expect(screen.getByText('Не указан')).toBeTruthy();
+  view.rerender(
+    <SavedListingPreview
+      {...props}
+      listing={{ ...listing, terms: { saleType: 'alternative' } }}
+    />,
+  );
+  expect(screen.getByText('Альтернативная продажа')).toBeTruthy();
+  expect(screen.queryByText('Не указан')).toBeNull();
+});

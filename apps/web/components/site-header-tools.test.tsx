@@ -9,6 +9,7 @@ import {
 import { HeaderAccountLinks, SiteHeaderTools } from './site-header-tools';
 import SiteFooter from './site-footer';
 import SiteFrame from './site-frame';
+import { catalogNavigation } from '../lib/catalog-links';
 
 const { refresh, selectedSegment } = vi.hoisted(() => ({
   refresh: vi.fn(),
@@ -164,4 +165,13 @@ test('footer groups existing catalog, editorial and support routes', () => {
       within(footer).getByRole('link', { name }).getAttribute('href'),
     ).toBe(href);
   }
+});
+
+test('public navigation labels the news and practical guides by their destinations', () => {
+  expect(catalogNavigation.find(({ href }) => href === '/news')?.label).toBe(
+    'Новости',
+  );
+  expect(
+    catalogNavigation.find(({ href }) => href === '/articles')?.label,
+  ).toBe('Полезное');
 });

@@ -300,9 +300,25 @@ test('search → filter → detail → favorite and comparison', async ({ page }
   await expect(
     page.getByRole('heading', { name: 'Квартира 3 комнаты' }),
   ).toHaveCount(0);
-  await page
-    .getByRole('link', { name: 'Квартира 2 комнаты', exact: true })
-    .click();
+  const detailLink = page.getByRole('link', {
+    name: 'Квартира 2 комнаты',
+    exact: true,
+  });
+  const detailUrl = new URL(
+    (await detailLink.getAttribute('href'))!,
+    page.url(),
+  );
+  const listingId = detailUrl.pathname.split('/').at(-1)!;
+  // The account is shared across browser projects. Wait for its saved state.
+  const listingMarks = page.waitForResponse(
+    (response) =>
+      endpoint(response, 'GET', '/api/v1/account/listing-marks') &&
+      new URL(response.url()).searchParams
+        .get('ids')
+        ?.split(',')
+        .includes(listingId) === true,
+  );
+  await detailLink.click();
   await expect(page).toHaveURL(/\/listings\//, { timeout: 10000 });
   const title = page.getByRole('heading', {
     name: 'Квартира 2 комнаты',
@@ -315,7 +331,18 @@ test('search → filter → detail → favorite and comparison', async ({ page }
     name: 'Убрать из избранного',
     exact: true,
   });
-  if (await removeFavorite.isVisible()) await removeFavorite.click();
+  const marksResponse = await listingMarks;
+  expect(marksResponse.status()).toBe(200);
+  const marks = (await marksResponse.json()) as {
+    id: string;
+    favorite: boolean;
+  }[];
+  if (marks.some((mark) => mark.id === listingId && mark.favorite)) {
+    await removeFavorite.click();
+    await expect(
+      summary.getByRole('status').filter({ hasText: 'Удалено из избранного' }),
+    ).toBeVisible();
+  }
   await summary
     .getByRole('button', { name: 'Добавить в избранное', exact: true })
     .click();

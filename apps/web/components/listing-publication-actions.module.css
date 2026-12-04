@@ -1,0 +1,21 @@
+.editPanel {
+  margin-block: 0.75rem;
+  padding: 0.875rem;
+  border: 1px solid var(--raui-line);
+  border-radius: 0.75rem;
+  background: var(--raui-canvas);
+}
+
+.editPanel h3 {
+  margin: 0;
+}
+
+.editPanel p {
+  margin-block: 0.4rem 0.8rem;
+}
+
+.editActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}

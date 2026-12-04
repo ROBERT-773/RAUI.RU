@@ -13,18 +13,22 @@ export default function ListingChecklist({
   current,
   disabled,
   onSelect,
+  heading = 'Что осталось заполнить',
+  initiallyExpanded = false,
 }: {
   sections: ListingSection[];
   current: string;
   disabled: boolean;
   onSelect: (key: string) => void;
+  heading?: string;
+  initiallyExpanded?: boolean;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(initiallyExpanded);
   const listId = useId();
   const complete = sections.filter(({ hint }) => !hint).length;
   return (
     <nav className={styles.checklist} aria-label="Разделы объявления">
-      <div className={styles.desktopHeading}>Что осталось заполнить</div>
+      <div className={styles.desktopHeading}>{heading}</div>
       <button
         type="button"
         className={styles.mobileHeading}
@@ -32,7 +36,7 @@ export default function ListingChecklist({
         aria-controls={listId}
         onClick={() => setExpanded(!expanded)}
       >
-        Что осталось заполнить{' '}
+        {heading}{' '}
         <span>
           {complete}/{sections.length}
         </span>

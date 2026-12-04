@@ -1588,8 +1588,7 @@ export function enrichOpenApi(document: OpenAPIObject) {
       }
       if (operationId === 'get /v1/listings/{id}/public') {
         operation.responses['200'] = {
-          description:
-            'Published listing with any declared public rental terms',
+          description: 'Published listing with any declared public deal terms',
           content: {
             'application/json': {
               schema: {
@@ -1655,6 +1654,10 @@ export function enrichOpenApi(document: OpenAPIObject) {
                     type: 'object',
                     additionalProperties: false,
                     properties: {
+                      saleType: {
+                        type: 'string',
+                        enum: ['direct', 'alternative'],
+                      },
                       ownershipPeriod: {
                         type: 'string',
                         enum: ['Менее 3 лет', 'От 3 до 5 лет', 'Более 5 лет'],
@@ -3243,6 +3246,11 @@ export function enrichOpenApi(document: OpenAPIObject) {
                 required: ['pageSize', 'cursors'],
                 properties: {
                   pageSize: { type: 'integer', enum: [49999] },
+                  hasCountryside: {
+                    type: 'boolean',
+                    description:
+                      'Whether a public countryside sale is available; returned only for the listings scope.',
+                  },
                   cursors: {
                     type: 'array',
                     minItems: 1,

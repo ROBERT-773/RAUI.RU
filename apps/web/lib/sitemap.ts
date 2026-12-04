@@ -47,12 +47,13 @@ export function sitemapIndex(
   cursors: (string | null)[],
   origin = site,
   professionalCursors: (string | null)[] = [null],
+  hasCountryside = true,
 ) {
   const names = [
     'articles',
     'hotels',
     'regions',
-    'countryside',
+    ...(hasCountryside ? ['countryside'] : []),
     ...shardNames(cursors, ''),
     ...shardNames(professionalCursors, 'professionals-'),
   ];

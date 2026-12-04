@@ -1,3 +1,5 @@
+import type { SaleType } from '@raui/types/product';
+
 export const searchCategories = [
   { code: 'apartment', label: 'Квартиры', genitive: 'квартир' },
   { code: 'room', label: 'Комнаты', genitive: 'комнат' },
@@ -111,3 +113,11 @@ const dealLabels: Record<string, string | undefined> = {
 };
 
 export const dealLabel = (dealType: string) => dealLabels[dealType];
+
+export const saleTypeOptions = [
+  { value: 'direct', label: 'Прямая продажа' },
+  { value: 'alternative', label: 'Альтернативная продажа' },
+] as const satisfies readonly { value: SaleType; label: string }[];
+
+export const saleTypeOption = (value: unknown) =>
+  saleTypeOptions.find((option) => option.value === value);

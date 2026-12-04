@@ -88,3 +88,39 @@ test('продавец может явно указать часть дома п
   });
   expect(change).toHaveBeenCalledWith({ negotiable: true, houseOffer: 'part' });
 });
+
+test('выбор типа продажи сохраняет остальные условия и оставляет старые объявления без догадок', () => {
+  const change = vi.fn();
+  const existingTerms = { negotiable: true, ownershipPeriod: 'Более 5 лет' };
+  const fields = (terms: ListingTerms, deal = 'sale') => (
+    <ListingTermsFields deal={deal} terms={terms} onChange={change} />
+  );
+  const { rerender } = render(fields(existingTerms));
+  const select = screen.getByRole<HTMLSelectElement>('combobox', {
+    name: 'Тип продажи',
+  });
+  expect(select.selectedOptions[0]?.text).toBe('Не указан');
+
+  fireEvent.change(select, { target: { value: 'direct' } });
+  expect(change).toHaveBeenLastCalledWith({
+    ...existingTerms,
+    saleType: 'direct',
+  });
+  rerender(fields({ ...existingTerms, saleType: 'direct' }));
+  expect(select.selectedOptions[0]?.text).toBe('Прямая продажа');
+
+  fireEvent.change(select, { target: { value: 'alternative' } });
+  expect(change).toHaveBeenLastCalledWith({
+    ...existingTerms,
+    saleType: 'alternative',
+  });
+  rerender(fields({ ...existingTerms, saleType: 'alternative' }));
+  expect(select.selectedOptions[0]?.text).toBe('Альтернативная продажа');
+
+  fireEvent.change(select, { target: { value: '' } });
+  expect(change).toHaveBeenLastCalledWith(existingTerms);
+  rerender(fields({ ...existingTerms, saleType: 'legacy' }));
+  expect(select.selectedOptions[0]?.text).toBe('Не указан');
+  rerender(fields(existingTerms, 'long_rent'));
+  expect(screen.queryByRole('combobox', { name: 'Тип продажи' })).toBeNull();
+});

@@ -67,13 +67,14 @@ export default function ListingOfferFields({
   }
   return (
     <fieldset disabled={disabled}>
-      <legend>Условия предложения</legend>
-      <p>Название и цена обязательны. Описание можно дополнить в черновике.</p>
-      <div
+      <legend>Данные объявления</legend>
+      <section
+        aria-labelledby={hintId + '-description-heading'}
         data-listing-section="description"
         tabIndex={-1}
-        className={styles.target}
+        className={`${styles.target} ${styles.editorSection}`}
       >
+        <h3 id={hintId + '-description-heading'}>Название и описание</h3>
         <label>
           Название
           <input
@@ -96,13 +97,15 @@ export default function ListingOfferFields({
           Описание
           <textarea
             name="description"
+            className={styles.description}
+            rows={8}
             maxLength={3000}
-            aria-describedby="listing-description-length"
+            aria-describedby={hintId + '-description-length'}
             value={description}
             onChange={(e) => onDescriptionChange(e.target.value)}
           />
         </label>
-        <small id="listing-description-length">
+        <small id={hintId + '-description-length'}>
           Символов в описании: {description.trim().length}. Лимит с пробелами:{' '}
           {description.length} / 3 000. Для отправки нужно не менее 15.
         </small>
@@ -140,8 +143,14 @@ export default function ListingOfferFields({
             )}
           </div>
         )}
-      </div>
-      <div data-listing-section="price" tabIndex={-1} className={styles.target}>
+      </section>
+      <section
+        aria-labelledby={hintId + '-price-heading'}
+        data-listing-section="price"
+        tabIndex={-1}
+        className={`${styles.target} ${styles.editorSection}`}
+      >
+        <h3 id={hintId + '-price-heading'}>Цена и условия</h3>
         <label>
           {deal === 'long_rent'
             ? 'Цена, ₽ в месяц'
@@ -176,7 +185,7 @@ export default function ListingOfferFields({
           onChange={onTermsChange}
         />
         {children}
-      </div>
+      </section>
       <button type="submit">Сохранить изменения</button>
       {dirty && (
         <button type="button" onClick={onReset}>
