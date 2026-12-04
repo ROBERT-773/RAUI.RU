@@ -17,10 +17,12 @@ const receiptFiles = [
   'migration-tested.json',
   'migration-verified.json',
 ];
-const rollbackFiles = [
-  'compose-web.previous.json',
-  'compose-app.previous.json',
-];
+const rollbackFiles = {
+  'compose-web.previous.json': 'web',
+  'compose-web.json.previous': 'web',
+  'compose-app.previous.json': 'api',
+  'compose-app.json.previous': 'api',
+};
 
 function readJson(path, optional = false) {
   try {
@@ -34,11 +36,21 @@ function readJson(path, optional = false) {
   }
 }
 
-function composeImages(compose) {
-  if (!compose?.services || typeof compose.services !== 'object') {
+function composeImages(compose, requiredService) {
+  const services = compose?.services;
+  const requiredImage = services?.[requiredService]?.image;
+  if (
+    !services ||
+    typeof services !== 'object' ||
+    Array.isArray(services) ||
+    (requiredService &&
+      (typeof requiredImage !== 'string' ||
+        !requiredImage ||
+        /\s/.test(requiredImage)))
+  ) {
     throw new Error('Compose image records are incomplete');
   }
-  return Object.values(compose.services)
+  return Object.values(services)
     .map((service) => service?.image)
     .filter((reference) => typeof reference === 'string');
 }
@@ -78,10 +90,10 @@ export function readRuntimeReleaseState(root) {
       protectedReleases.push(base);
       rollbackReferences.add(`raui-runtime:${base}-${role}`);
     }
-    for (const file of rollbackFiles) {
+    for (const [file, service] of Object.entries(rollbackFiles)) {
       const previous = readJson(join(directory, file), true);
       if (previous === undefined) continue;
-      const references = composeImages(previous);
+      const references = composeImages(previous, service);
       protectedReferences.push(...references);
       for (const previousReference of references.filter((ref) =>
         releaseTag.test(ref),
