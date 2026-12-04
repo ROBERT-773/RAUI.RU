@@ -196,6 +196,59 @@ test('a staff member can open the single assigned review queue from their ordina
   expect(screen.queryByRole('link', { name: 'Права сотрудников' })).toBeNull();
 });
 
+test.each(['approved', 'pending', 'rejected'] as const)(
+  'buyer organization invitations respect %s account access',
+  async (state) => {
+    const requested: string[] = [];
+    const inboxPath = '/api/v1/me/organization-invitations';
+    stubFetch('fetch', async (url) => {
+      requested.push(url);
+      return {
+        ok: true,
+        json: async () =>
+          url.endsWith('/auth/me')
+            ? {
+                id: 'buyer-invitation-code',
+                role: 'buyer',
+                display_name: 'Покупатель',
+                registration_approval_state: state,
+              }
+            : { items: [], nextCursor: null },
+      };
+    });
+    render(<Account deskPage="organizations" />);
+
+    await screen.findByRole('heading', { name: 'Мои организации', level: 1 });
+    const link = screen.queryByRole('link', { name: 'Мои организации' });
+    if (state === 'approved') {
+      expect(link?.getAttribute('href')).toBe('/account?section=organizations');
+      const inbox = within(
+        screen.getByRole('region', { name: 'Приглашения в организации' }),
+      );
+      await inbox.findByText('Ожидающих приглашений нет.');
+      fireEvent.click(
+        screen.getByText('Мой код для приглашения в организацию'),
+      );
+      expect(screen.getByLabelText('Ваш код для приглашения')).toHaveProperty(
+        'value',
+        'buyer-invitation-code',
+      );
+    } else {
+      expect(link).toBeNull();
+      expect(
+        screen.queryByText('Мой код для приглашения в организацию'),
+      ).toBeNull();
+      expect(
+        screen.queryByRole('region', { name: 'Приглашения в организации' }),
+      ).toBeNull();
+    }
+    expect(requested.includes(inboxPath)).toBe(state === 'approved');
+    expect(
+      screen.queryByRole('region', { name: 'Исходящие приглашения' }),
+    ).toBeNull();
+  },
+);
+
 test('opens the profile directly for contact settings and allows returning to the ordinary cabinet', async () => {
   stubFetch('fetch', async (url) => ({
     ok: true,
@@ -1690,10 +1743,14 @@ for (const state of ['pending', 'rejected']) {
     expect(
       screen.queryByRole('link', { name: 'Разместить объявление' }),
     ).toBeNull();
+    const requestedSummary = () =>
+      requests.some((url) => url.endsWith('/listings/summary'));
+    if (state === 'pending') {
+      await waitFor(() => expect(requestedSummary()).toBe(true));
+    } else {
+      expect(requestedSummary()).toBe(false);
+    }
     expect(requests.some((url) => url.includes('/account/'))).toBe(false);
-    expect(requests.some((url) => url.endsWith('/listings/summary'))).toBe(
-      state === 'pending',
-    );
     expect(screen.getByRole('button', { name: 'Выйти' })).toBeTruthy();
   });
 }

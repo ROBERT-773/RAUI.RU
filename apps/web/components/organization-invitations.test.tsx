@@ -184,7 +184,9 @@ test('invitation instructions can be shared manually without contacting the user
     const instruction = (await screen.findByLabelText(
       'Инструкция для сотрудника',
     )) as HTMLTextAreaElement;
-    expect(instruction.value).toContain(window.location.origin + '/account');
+    expect(instruction.value).toContain(
+      window.location.origin + '/account?section=organizations',
+    );
     expect(instruction.value).toContain('Принять');
     expect(instruction.value).not.toContain(org);
     expect(vi.mocked(api).mock.calls.every(([, method]) => !method)).toBe(true);

@@ -12,6 +12,25 @@
   color: var(--raui-ink, #152b3a);
 }
 
+.mapFilterStrip {
+  block-size: 4.25rem;
+  min-width: 0;
+}
+
+.mapFilterStrip > div {
+  flex-wrap: nowrap;
+  margin: 0;
+  padding: 0.5rem 0.25rem 0.25rem;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.mapFilterStrip > div > button {
+  flex: none;
+  max-width: none;
+  white-space: nowrap;
+}
+
 .quickFilters,
 .geography {
   display: flex;

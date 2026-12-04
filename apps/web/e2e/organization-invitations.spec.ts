@@ -41,6 +41,7 @@ for (const agency of [true, false]) {
           : 'buyer@e2e.test',
         heading,
       );
+      await receiver.goto('/account?section=organizations');
       await receiver
         .getByText('Мой код для приглашения в организацию', { exact: true })
         .click();
@@ -48,10 +49,13 @@ for (const agency of [true, false]) {
         .getByLabel('Ваш код для приглашения')
         .inputValue();
       const name = 'Приглашения ' + randomUUID();
-      if (agency)
+      if (agency) {
         await page
           .getByRole('button', { name: 'Создать агентство', exact: true })
           .click();
+      } else {
+        await page.goto('/account?section=organizations');
+      }
       const createForm = page.locator('form').filter({
         has: page.getByLabel(
           agency ? 'Название агентства' : 'Название застройщика',
@@ -131,15 +135,21 @@ for (const agency of [true, false]) {
         }),
       ).toBeVisible();
       expect((await receiver.request.get(orgPath)).status()).toBe(200);
-      await expect(
-        receiver.getByRole('heading', { name: heading, exact: true }),
-      ).toBeVisible();
+      const profile = await receiver.request.get('/api/v1/auth/me');
+      expect(profile.status()).toBe(200);
+      expect(await profile.json()).toMatchObject({
+        role: agency ? 'developer' : 'buyer',
+      });
       const delegated = receiver.getByRole('region', {
         name: 'Исходящие приглашения',
         exact: true,
       });
-      await expect(delegated.getByLabel('Код пользователя')).toBeVisible();
-      await expect(delegated.getByLabel('Роль в организации')).toHaveCount(0);
+      if (agency) {
+        await expect(delegated.getByLabel('Код пользователя')).toBeVisible();
+        await expect(delegated.getByLabel('Роль в организации')).toHaveCount(0);
+      } else {
+        await expect(delegated).toHaveCount(0);
+      }
     } finally {
       await other.close();
     }

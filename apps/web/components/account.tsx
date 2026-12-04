@@ -1712,10 +1712,11 @@ export default function Account({
         {(page === 'home' ||
           page === 'company' ||
           page === 'team' ||
+          page === 'organizations' ||
           page === 'analytics') && (
           <AgencyPublicProfiles
             key={user.id + '-' + page}
-            view={page}
+            view={page === 'organizations' ? 'team' : page}
             progressContacts={user}
             canList={mayPublishForAgency(user.role)}
             canCreateDeveloperProject={false}

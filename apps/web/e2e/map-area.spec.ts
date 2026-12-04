@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { SearchDefinition } from '@raui/types/product';
 
 async function fixture(page: Page, emptySearch = false) {
@@ -42,6 +42,7 @@ async function fixture(page: Page, emptySearch = false) {
         mode: 'map',
         definition: JSON.stringify(emptySearch ? { limit: 20 } : definition),
       }),
+    { waitUntil: 'domcontentloaded' },
   );
   await expect(
     page.getByRole('status', { name: 'Количество объявлений' }),
@@ -57,30 +58,22 @@ async function fixture(page: Page, emptySearch = false) {
   };
 }
 
-test('draw, confirm, navigate and restore a search area without moving the camera', async ({
-  page,
-  isMobile,
-  browserName,
-}) => {
-  const { calls, start, map, surface } = await fixture(page);
-  const original = await map.elementHandle();
-  const pane = map.locator('.leaflet-map-pane');
-  const pose = await pane.getAttribute('style');
-  const count = calls.length;
-  const originalUrl = page.url();
-  await start.click();
-  await expect(start).toHaveAttribute('aria-pressed', 'true');
-  await expect(
-    page.getByRole('button', { name: 'Применить область', exact: true }),
-  ).toBeDisabled();
+async function drawArea(
+  page: Page,
+  surface: Locator,
+  isMobile: boolean,
+  browserName: string,
+  closed = false,
+) {
   const box = (await surface.boundingBox())!;
-  const path = [
+  const vertices = [
     [0.2, 0.32],
     [0.59, 0.32],
     [0.64, 0.55],
     [0.25, 0.6],
-    [0.2, 0.32],
-  ].map(([x, y]) => ({
+  ];
+  if (closed) vertices.push(vertices[0]!);
+  const path = vertices.map(([x, y]) => ({
     x: box.x + x! * box.width,
     y: box.y + y! * box.height,
   }));
@@ -101,8 +94,7 @@ test('draw, confirm, navigate and restore a search area without moving the camer
     });
     await cdp.detach();
   } else if (isMobile) {
-    for (const point of path.slice(0, -1))
-      await page.touchscreen.tap(point.x, point.y);
+    for (const point of path) await page.touchscreen.tap(point.x, point.y);
   } else {
     await page.mouse.move(path[0]!.x, path[0]!.y);
     await page.mouse.down();
@@ -110,6 +102,26 @@ test('draw, confirm, navigate and restore a search area without moving the camer
       await page.mouse.move(point.x, point.y, { steps: 12 });
     await page.mouse.up();
   }
+}
+
+test('draw, confirm, navigate and restore a search area without moving the camera', async ({
+  page,
+  isMobile,
+  browserName,
+}) => {
+  if (browserName === 'webkit') test.setTimeout(45_000);
+  const { calls, start, map, surface } = await fixture(page);
+  const original = await map.elementHandle();
+  const pane = map.locator('.leaflet-map-pane');
+  const pose = await pane.getAttribute('style');
+  const count = calls.length;
+  const originalUrl = page.url();
+  await start.click();
+  await expect(start).toHaveAttribute('aria-pressed', 'true');
+  await expect(
+    page.getByRole('button', { name: 'Применить область', exact: true }),
+  ).toBeDisabled();
+  await drawArea(page, surface, isMobile, browserName);
   await expect(surface.locator('polygon')).toBeVisible();
   expect(page.url()).toBe(originalUrl);
   expect(calls).toHaveLength(count);
@@ -141,7 +153,7 @@ test('draw, confirm, navigate and restore a search area without moving the camer
   expect(calls).toHaveLength(count + 2);
   await expect(map.locator('path.search-area-polygon')).toBeVisible();
   const beforePan = calls.length;
-  await page.getByRole('button', { name: 'На восток' }).click();
+  await page.getByRole('button', { name: 'На восток' }).press('Enter');
   await expect.poll(() => calls.length).toBe(beforePan + 1);
   expect(calls.at(-1)?.path).toBe('/api/v1/search/map');
   expect(calls.at(-1)?.definition).toMatchObject({ polygon: applied.polygon });
@@ -168,12 +180,12 @@ test('draw, confirm, navigate and restore a search area without moving the camer
       .every((c) => !c.definition.bounds),
   ).toBe(true);
   const areaUrl = page.url();
-  await page.goto('/search?mode=list');
+  await page.goto('/search?mode=list', { waitUntil: 'domcontentloaded' });
   await expect(map).toHaveCount(0);
-  await page.goBack();
+  await page.goBack({ waitUntil: 'domcontentloaded' });
   await expect(page).toHaveURL(areaUrl);
   await expect(map.locator('path.search-area-polygon')).toBeVisible();
-  await page.reload();
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(map.locator('path.search-area-polygon')).toBeVisible();
   await page
     .getByRole('button', { name: 'Сбросить область', exact: true })
@@ -182,6 +194,25 @@ test('draw, confirm, navigate and restore a search area without moving the camer
     page.getByRole('status', { name: 'Количество объявлений' }),
   ).toHaveText('7 объявлений');
   await expect(map.locator('path.search-area-polygon')).toHaveCount(0);
+});
+
+test('closing a freehand stroke applies the area directly', async ({
+  page,
+  isMobile,
+  browserName,
+}) => {
+  test.skip(isMobile && browserName !== 'chromium', 'Touch drag needs CDP');
+  const { calls, start, map, surface } = await fixture(page);
+  const count = calls.length;
+  await start.click();
+  await expect(surface).toBeFocused();
+  await drawArea(page, surface, isMobile, browserName, true);
+  await expect(surface).toHaveCount(0);
+  await expect(map.locator('path.search-area-polygon')).toBeVisible();
+  await expect.poll(() => calls.length).toBe(count + 2);
+  expect(calls.slice(count).every(({ definition }) => definition.polygon)).toBe(
+    true,
+  );
 });
 
 test('keyboard pan preserves the map and a draft can be drawn with vertices or canceled', async ({

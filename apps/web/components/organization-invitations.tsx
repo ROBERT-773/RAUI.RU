@@ -22,7 +22,7 @@ type Props =
       activeIds: string[];
       target: InvitationTarget | null;
     }
-  | { onAccepted: (id: string) => void };
+  | { onAccepted?: (id: string) => void };
 
 export function InvitationCode({ userId }: { userId: string }) {
   const field = useRef<HTMLInputElement>(null);
@@ -114,7 +114,7 @@ export default function OrganizationInvitations(props: Props) {
     const text =
       'Откройте свой кабинет RAUI по ссылке ' +
       window.location.origin +
-      '/account?section=team. В аккаунте должны быть подтверждены почта и телефон. Найдите «Мой код для приглашения в организацию», скопируйте код и передайте его администратору. Когда приглашение появится в кабинете, нажмите «Принять».';
+      '/account?section=organizations. В аккаунте должны быть подтверждены почта и телефон. Найдите «Мой код для приглашения в организацию», скопируйте код и передайте его администратору. Когда приглашение появится в кабинете, нажмите «Принять».';
     try {
       await navigator.clipboard.writeText(text);
       setInstruction('');
@@ -171,7 +171,7 @@ export default function OrganizationInvitations(props: Props) {
               : 'Приглашение отозвано.',
         );
         if (action === 'accept' && 'onAccepted' in props)
-          props.onAccepted(item.organizationId);
+          props.onAccepted?.(item.organizationId);
       }
     } catch (failure) {
       if (

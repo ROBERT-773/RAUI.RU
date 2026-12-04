@@ -1094,7 +1094,11 @@ function SearchView({
         </details>
         {rangeError && <p role="alert">{rangeError.message}</p>}
       </form>
-      {appliedFilters}
+      {mode === 'map' ? (
+        <div className={resultStyles.mapFilterStrip}>{appliedFilters}</div>
+      ) : (
+        appliedFilters
+      )}
       {mode === 'list' && (
         <div className={`toolbar ${resultStyles.listToolbar}`}>
           <Button

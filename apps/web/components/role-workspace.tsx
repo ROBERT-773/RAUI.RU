@@ -11,6 +11,9 @@ import {
 import type { AccountUser } from './account';
 import AgencyPublicProfiles from './agency-public-profiles';
 import ListingSummary from './listing-summary';
+import OrganizationInvitations, {
+  InvitationCode,
+} from './organization-invitations';
 import OwnerHomeListings from './owner-home-listings';
 import PartnerDesk, { deskPages, type DeskPage } from './partner-desk';
 
@@ -186,6 +189,12 @@ export default function RoleWorkspace({
                 </button>
               )}
             </p>
+          )}
+          {page === 'organizations' && role === 'buyer' && approved && (
+            <>
+              {user.id && <InvitationCode userId={user.id} />}
+              <OrganizationInvitations />
+            </>
           )}
           {page === 'organizations' &&
             seller &&

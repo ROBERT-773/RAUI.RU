@@ -123,7 +123,7 @@ const agentLinks = [
 const roleLinks = {
   agency: agencyLinks,
   agent: agentLinks,
-  buyer: ['home', 'search', 'favorite', 'contact'],
+  buyer: ['home', 'search', 'favorite', 'organizations', 'contact'],
   owner: ['home', 'listings', 'analytics', 'organizations', 'contact'],
   developer: [
     'home',
@@ -214,7 +214,11 @@ export default function PartnerDesk({
     };
   }, [role, userId, access]);
   const links =
-    access === 'rejected' ? (['home', 'contact'] as const) : roleLinks[role];
+    access === 'rejected'
+      ? (['home', 'contact'] as const)
+      : roleLinks[role].filter(
+          (link) => role !== 'buyer' || fullAccess || link !== 'organizations',
+        );
   const personalPages = accountTabs.filter(([key]) =>
     canReadAccountTab(role, access, key),
   );

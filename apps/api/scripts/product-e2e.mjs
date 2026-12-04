@@ -197,6 +197,7 @@ async function run() {
         [randomUUID(), `quota-${project}@e2e.test`, 'owner'],
         [randomUUID(), `draft-limit-${project}@e2e.test`, 'owner'],
         [randomUUID(), `agency-${project}@e2e.test`, 'agency'],
+        [randomUUID(), `developer-${project}@e2e.test`, 'developer'],
         [randomUUID(), `agent-${project}@e2e.test`, 'agent'],
         ...publicationScenarios.map((scenario) => [
           randomUUID(),
