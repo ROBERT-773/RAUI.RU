@@ -13,7 +13,7 @@ export function statisticsDeployment(environment?: string, origin?: string) {
   );
 }
 
-const publicSections = [
+export const publicStatisticsSections = [
   'search',
   'snyat',
   'kupit',
@@ -31,11 +31,18 @@ const publicSections = [
 ];
 const deskSections = ['company', 'contacts', 'team', 'clients', 'analytics'];
 
+export function publicStatisticsPage(path: string) {
+  if (path === '/') return '/';
+  const root = publicStatisticsSections.find(
+    (name) => path === '/' + name || path.startsWith('/' + name + '/'),
+  );
+  return root ? '/' + root : null;
+}
+
 export function statisticsPage(
   path: string,
   query: Pick<URLSearchParams, 'get'>,
 ): string | null {
-  if (path === '/') return '/';
   if (path === '/account/listings') return '/account/listings';
   if (path === '/account') {
     const section = deskSections.find((name) => name === query.get('section'));
@@ -46,10 +53,7 @@ export function statisticsPage(
         ? '/account/' + tab[0]
         : '/account';
   }
-  const root = publicSections.find(
-    (name) => path === '/' + name || path.startsWith('/' + name + '/'),
-  );
-  return root ? '/' + root : null;
+  return publicStatisticsPage(path);
 }
 
 // Only pre-defined public labels may leave the browser. Campaign names, click IDs,

@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { googleMeasurementId } from '../../lib/ga4';
+import { statisticsDeployment } from '../../lib/metrika';
 import styles from '../legal.module.css';
 
 export const metadata: Metadata = {
@@ -7,6 +9,9 @@ export const metadata: Metadata = {
 };
 
 export default function PrivacyPage() {
+  const googleEnabled =
+    statisticsDeployment(process.env.DEPLOYMENT_ENV, process.env.SITE_URL) &&
+    Boolean(googleMeasurementId(process.env.GA4_MEASUREMENT_ID));
   return (
     <main id="content" className={styles.document}>
       <Link href="/">На главную</Link>
@@ -104,6 +109,26 @@ export default function PrivacyPage() {
         дальнейший сбор можно внизу страницы и в кабинете через «Настройки
         статистики».
       </p>
+      {googleEnabled && (
+        <>
+          <h3 id="google-statistics">Google Analytics</h3>
+          <p>
+            При отдельном согласии РАУИ использует Google Analytics для подсчёта
+            просмотров открытых разделов. РАУИ передаёт условный адрес раздела
+            без параметров запроса и данных о предыдущей странице. Скрипт
+            работает в изолированном документе. При обработке запроса Google
+            получает IP-адрес и технические сведения о браузере и устройстве.
+            Google указывает, что IP-адреса при сборе статистики не сохраняются.
+          </p>
+          <p>
+            Изменить выбор для Google Analytics и отключить дальнейший сбор
+            можно через «Настройки статистики».{' '}
+            <a href="https://support.google.com/analytics/answer/6004245?hl=ru">
+              Обработка данных в Google Analytics
+            </a>
+          </p>
+        </>
+      )}
       <h2>Как обрабатываются и хранятся данные</h2>
       <p>
         Оператор собирает, записывает, систематизирует, хранит, уточняет и

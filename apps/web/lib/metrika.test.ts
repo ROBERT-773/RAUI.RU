@@ -6,6 +6,7 @@ import {
   statisticsPage,
 } from './metrika';
 import { GET } from '../app/visitor-statistics/frame/route';
+import { GET as googleFrame } from '../app/visitor-statistics/google-frame/route';
 import { contentSecurityPolicy } from './security';
 
 afterEach(() => vi.unstubAllEnvs());
@@ -86,5 +87,36 @@ describe('visitor statistics data boundary', () => {
     expect(contentSecurityPolicy('YWJjZGVmZ2hpamtsbW5vcA==')).not.toContain(
       'mc.yandex.ru',
     );
+  });
+
+  it('only serves the Google frame with a valid ID on the official deployment', async () => {
+    const request = new Request(
+      'https://raui.ru/visitor-statistics/google-frame',
+    );
+    vi.stubEnv('DEPLOYMENT_ENV', 'production');
+    vi.stubEnv('SITE_URL', 'https://raui.ru');
+    for (const id of ['', 'AW-TEST', 'G-TEST?visitor=private']) {
+      vi.stubEnv('GA4_MEASUREMENT_ID', id);
+      expect(googleFrame(request).status).toBe(404);
+    }
+    vi.stubEnv('GA4_MEASUREMENT_ID', 'G-TESTONLY123');
+    expect(
+      googleFrame(new Request(request.url + '?visitor=private')).status,
+    ).toBe(404);
+    const response = googleFrame(request);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Referrer-Policy')).toBe('no-referrer');
+    const policy = response.headers.get('Content-Security-Policy');
+    expect(policy).toContain('sandbox allow-scripts;');
+    expect(policy).not.toContain('allow-same-origin');
+    const source = await response.text();
+    expect(source).toContain('send_page_view: false');
+    expect(source).toContain('allow_google_signals: false');
+    expect(source).toContain('allow_ad_personalization_signals: false');
+    expect(contentSecurityPolicy('YWJjZGVmZ2hpamtsbW5vcA==')).not.toContain(
+      'google-analytics.com',
+    );
+    vi.stubEnv('DEPLOYMENT_ENV', 'staging');
+    expect(googleFrame(request).status).toBe(404);
   });
 });
