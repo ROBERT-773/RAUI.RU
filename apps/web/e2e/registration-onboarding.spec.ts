@@ -6,10 +6,6 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const password = 'E2E-only-password-42!';
-const png = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWP4//8/AAX+Av5Y8msOAAAAAElFTkSuQmCC',
-  'base64',
-);
 function endpoint(response: Response, method: string, path: string) {
   return (
     response.request().method() === method &&
@@ -322,22 +318,17 @@ test('new owner registers, saves a draft and publishes after moderation', async 
       'Решение сохранено.',
     );
 
-    await page.reload();
-    await page
-      .getByRole('link', { name: 'Мои объявления', exact: true })
-      .click();
-    const form = page.locator('form').filter({
-      has: page.getByRole('heading', {
-        name: 'Новое объявление',
-        exact: true,
-      }),
-    });
+    await page.goto('/account/listings/new');
+    const form = page.locator('form.listing-wizard');
+    await expect(
+      form.getByRole('heading', { name: 'Новое объявление', exact: true }),
+    ).toBeVisible();
     await form.getByRole('radio', { name: 'Продать', exact: true }).click();
     await form.getByRole('radio', { name: 'Квартира', exact: true }).click();
     await form
       .getByRole('radio', { name: 'Вторичное жильё', exact: true })
       .click();
-    const next = form.getByRole('button', { name: /^Далее/ });
+    const next = form.getByRole('button', { name: /^(Указать адрес|Далее)/ });
     await next.click();
     await form
       .getByRole('combobox', { name: 'Регион', exact: true })
@@ -363,10 +354,15 @@ test('new owner registers, saves a draft and publishes after moderation', async 
     const saved = await save;
     expect(saved.status()).toBe(201);
     const { id } = (await saved.json()) as { id: string };
+    await expect(page).toHaveURL(
+      (url) =>
+        url.pathname === '/account/listings/new' &&
+        url.searchParams.get('listing') === id,
+    );
     await expect(
       page.getByText('Статус: Черновик', { exact: true }),
     ).toBeVisible();
-    await page.reload();
+    await page.goto('/account/listings');
     await page.getByRole('button', { name: title, exact: true }).click();
     await expect(
       page.getByText('Статус: Черновик', { exact: true }),
@@ -380,7 +376,21 @@ test('new owner registers, saves a draft and publishes after moderation', async 
     const listing = page.locator('article.panel').filter({
       has: page.getByRole('heading', { name: title, exact: true }),
     });
-    for (let number = 1; number <= 5; number++) {
+    const photos = await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 80;
+      canvas.height = 40;
+      const context = canvas.getContext('2d')!;
+      return ['#ddeeff', '#336699', '#663399', '#33aa66', '#bb6633'].map(
+        (color) => {
+          context.fillStyle = color;
+          context.fillRect(0, 0, canvas.width, canvas.height);
+          return canvas.toDataURL('image/png').split(',')[1]!;
+        },
+      );
+    });
+    for (const [index, photo] of photos.entries()) {
+      const number = index + 1;
       const upload = page.waitForResponse((response) =>
         endpoint(response, 'POST', '/api/v1/media'),
       );
@@ -389,7 +399,7 @@ test('new owner registers, saves a draft and publishes after moderation', async 
         .setInputFiles({
           name: `listing-${number}.png`,
           mimeType: 'image/png',
-          buffer: png,
+          buffer: Buffer.from(photo, 'base64'),
         });
       expect((await upload).status()).toBe(201);
       await expect(
