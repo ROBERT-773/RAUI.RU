@@ -1,5 +1,7 @@
 'use client';
 import Link from 'next/link';
+import ListingExternalMediaLinks from './listing-external-media-links';
+import type { ListingExternalMedia } from '../lib/listing-external-media';
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError, money } from '../lib/client';
 import { attributeLabels, attributeValue } from '../lib/labels';
@@ -7,14 +9,19 @@ type Case = {
   id: string;
   listing_id: string;
   listing_version: number;
+  title?: string;
+  address?: string;
+  created_at?: string;
   state: string;
 };
 type Materials = {
+  complaints?: string[] | null;
   caseId: string;
   listingVersion: number;
   listing: {
     id: string;
     title: string;
+    externalMedia?: ListingExternalMedia;
     description: string;
     price: number;
     deal_type: string;
@@ -31,16 +38,28 @@ type Action = {
   caseId: string;
   decision: 'approve' | 'reject';
   reason: string;
+  section?: string;
   key: string;
 };
 const queueAccessLost = (error: unknown) =>
   error instanceof ApiError && (error.status === 401 || error.status === 403);
 const isSessionExpired = (error: unknown) =>
   error instanceof ApiError && error.status === 401;
+const pageSize = 25;
+function queuePath(query: string, after = '') {
+  const params = new URLSearchParams({ limit: String(pageSize + 1) });
+  if (query) params.set('q', query);
+  if (after) params.set('after', after);
+  return 'v1/admin/moderation?' + params.toString();
+}
 export default function ModerationWorkbench() {
   const [queue, setQueue] = useState<Case[]>([]);
+  const [queryInput, setQueryInput] = useState('');
+  const [query, setQuery] = useState('');
+  const [cursors, setCursors] = useState<string[]>(['']);
   const [materials, setMaterials] = useState<Materials>();
   const [reason, setReason] = useState('');
+  const [section, setSection] = useState('');
   const [action, setAction] = useState<Action>();
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -51,7 +70,7 @@ export default function ModerationWorkbench() {
   useEffect(() => {
     let live = true;
     const requests = generation;
-    api<Case[]>('v1/admin/moderation')
+    api<Case[]>(queuePath(''))
       .then((rows) => {
         if (live) setQueue(rows);
       })
@@ -76,6 +95,7 @@ export default function ModerationWorkbench() {
     setMaterials(undefined);
     setAction(undefined);
     setReason('');
+    setSection('');
     setError('');
     setNotice('');
     setLoading(true);
@@ -106,16 +126,22 @@ export default function ModerationWorkbench() {
       if (current === generation.current) setLoading(false);
     }
   }
-  async function reloadQueue() {
+  async function reloadQueue(nextQuery = query, nextCursors = cursors) {
     if (busy) return;
     const current = ++generation.current;
+    if (nextQuery !== query || nextCursors !== cursors) {
+      setQueue([]);
+      setQuery(nextQuery);
+      setCursors(nextCursors);
+      setNotice('');
+    }
     setMaterials(undefined);
     setAction(undefined);
     setReason('');
     setError('');
     setLoading(true);
     try {
-      const rows = await api<Case[]>('v1/admin/moderation');
+      const rows = await api<Case[]>(queuePath(nextQuery, nextCursors.at(-1)));
       if (current === generation.current) {
         setQueue(rows);
         setSessionExpired(false);
@@ -139,6 +165,7 @@ export default function ModerationWorkbench() {
       caseId: materials.caseId,
       decision,
       reason: reason.trim(),
+      ...(decision === 'reject' && section && { section }),
       key: crypto.randomUUID(),
     });
   }
@@ -151,7 +178,11 @@ export default function ModerationWorkbench() {
       await api(
         `v1/admin/moderation/${action.caseId}/decision`,
         'POST',
-        { decision: action.decision, reason: action.reason },
+        {
+          decision: action.decision,
+          reason: action.reason,
+          ...(action.section && { section: action.section }),
+        },
         { idempotencyKey: action.key },
       );
       if (current !== generation.current) return;
@@ -161,7 +192,7 @@ export default function ModerationWorkbench() {
       setQueue((items) => items.filter(({ id }) => id !== action.caseId));
       setNotice('Решение сохранено.');
       try {
-        const rows = await api<Case[]>('v1/admin/moderation');
+        const rows = await api<Case[]>(queuePath(query, cursors.at(-1)));
         if (current === generation.current) setQueue(rows);
       } catch (failure) {
         if (current === generation.current) {
@@ -241,23 +272,106 @@ export default function ModerationWorkbench() {
       {sessionExpired && <Link href="/account">Войти снова</Link>}
       {notice && <p role="status">{notice}</p>}
       {loading && <p role="status">Загрузка…</p>}
+      <form
+        role="search"
+        aria-label="Поиск по очереди модерации"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void reloadQueue(queryInput.trim(), ['']);
+        }}
+      >
+        <label>
+          Адрес, название или номер объявления
+          <input
+            type="search"
+            value={queryInput}
+            maxLength={200}
+            onChange={(event) => setQueryInput(event.target.value)}
+          />
+        </label>
+        <button type="submit" disabled={busy || loading}>
+          Найти
+        </button>
+        {query && (
+          <button
+            type="button"
+            disabled={busy || loading}
+            onClick={() => {
+              setQueryInput('');
+              void reloadQueue('', ['']);
+            }}
+          >
+            Сбросить поиск
+          </button>
+        )}
+      </form>
       <button disabled={busy || loading} onClick={() => void reloadQueue()}>
         Обновить очередь
       </button>
       <ul>
-        {queue.map((item) => (
+        {queue.slice(0, pageSize).map((item) => (
           <li key={item.id}>
+            {item.title && <strong>{item.title}</strong>}
+            {item.address && <p>{item.address}</p>}
+            {item.created_at && (
+              <p>
+                Поступило{' '}
+                <time dateTime={item.created_at}>
+                  {new Date(item.created_at).toLocaleString('ru-RU', {
+                    timeZone: 'Europe/Moscow',
+                  })}{' '}
+                  мск
+                </time>
+              </p>
+            )}
             <button disabled={busy} onClick={() => void open(item)}>
               Открыть проверку {item.listing_id}, версия {item.listing_version}
             </button>
           </li>
         ))}
       </ul>
+      {(cursors.length > 1 || queue.length > pageSize) && (
+        <nav className="actions" aria-label="Страницы очереди">
+          {cursors.length > 1 && (
+            <button
+              disabled={busy || loading}
+              onClick={() => void reloadQueue(query, cursors.slice(0, -1))}
+            >
+              Назад
+            </button>
+          )}
+          <span>Страница {cursors.length}</span>
+          {queue.length > pageSize && (
+            <button
+              disabled={busy || loading}
+              onClick={() =>
+                void reloadQueue(query, [...cursors, queue[pageSize - 1]!.id])
+              }
+            >
+              Далее
+            </button>
+          )}
+        </nav>
+      )}
       {!loading && !error && queue.length === 0 && (
-        <p>Нет объявлений на проверке.</p>
+        <p>
+          {query
+            ? 'По вашему запросу объявлений на проверке нет.'
+            : 'Нет объявлений на проверке.'}
+        </p>
       )}
       {materials && (
         <article>
+          {materials.complaints?.length ? (
+            <section>
+              <h3>Жалобы на объявление</h3>
+              <ul>
+                {materials.complaints.map((message, index) => (
+                  <li key={index}>{message}</li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
           <h2>{materials.listing.title || 'Без названия'}</h2>
           <p>Версия {materials.listingVersion}</p>
           <p>{materials.property.address}</p>
@@ -287,6 +401,7 @@ export default function ModerationWorkbench() {
           {(readyPhotoCount < 5 || readyPhotoCount > 21) && (
             <p>Для одобрения нужно от 5 до 21 готовой фотографии.</p>
           )}
+          <ListingExternalMediaLinks media={materials.listing.externalMedia} />
           {materials.media.some(({ state }) => state !== 'ready') && (
             <p>
               Для одобрения обработка всех загруженных файлов должна завершиться
@@ -338,6 +453,21 @@ export default function ModerationWorkbench() {
               disabled={busy || !!action}
               onChange={(event) => setReason(event.target.value)}
             />
+          </label>
+          <label>
+            Где автору исправить замечание
+            <select
+              value={section}
+              disabled={busy || !!action}
+              onChange={(event) => setSection(event.target.value)}
+            >
+              <option value="">Всё объявление</option>
+              <option value="property">Характеристики</option>
+              <option value="description">Заголовок и описание</option>
+              <option value="price">Цена и условия</option>
+              <option value="contacts">Контакты</option>
+              <option value="photos">Фотографии и планировка</option>
+            </select>
           </label>
           <button
             disabled={busy || !!action || reason.trim().length < 3}

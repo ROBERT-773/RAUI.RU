@@ -1,3 +1,6 @@
+import { requireFreeListingDraftSlot } from './draft-limit';
+import { listingMetrics } from '../analytics/listing-metrics';
+import { listingPhotoOrder } from '../media/photo-order';
 import {
   Injectable,
   Module,
@@ -5,26 +8,37 @@ import {
   Get,
   Post,
   Patch,
+  Delete,
   Param,
   Body,
   Headers,
+  Header,
+  HttpCode,
+  Res,
   Query,
   ConflictException,
   BadRequestException,
+  ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { z } from 'zod';
 import {
   Actor,
   CurrentActor,
   Idempotency,
+  isApprovedAgent,
+  pendingSellerInventory,
   Public,
   parse,
-  seller,
+  listingSeller,
   uuid,
 } from '../../common/security';
 import { Database, Sql } from '../database/database';
-import { visibleProfessionals } from '../professional/public-profile-visibility';
+import {
+  visibleProfessionals,
+  profileRegistrationMonth,
+} from '../professional/public-profile-visibility';
 import { Audit } from '../audit/audit';
 import {
   Listing,
@@ -32,14 +46,50 @@ import {
   ListingAccess,
   ListingAccessModule,
 } from './access';
-import { Properties, PropertiesModule } from '../properties/properties';
+import {
+  createSchema as propertySchema,
+  Properties,
+  PropertiesModule,
+} from '../properties/properties';
 import {
   Organizations,
   OrganizationsModule,
 } from '../organizations/organizations';
 import { buildPublicPriceSnapshot } from './public-price-history';
 import { Media, MediaModule } from '../media/media';
+import {
+  ListingContacts,
+  ListingContactController,
+  publicListingContact,
+  lockContactSeller,
+  requirePublicationContact,
+} from './contact-settings';
 import { enqueueImmediateListingNotifications } from '../product/subscription-outbox';
+import {
+  ListingFormDraftController,
+  ListingFormDrafts,
+  listingFormReference,
+  pendingFormFilter,
+  personalForm,
+  requireInventoryRead,
+} from './form-drafts';
+import { expireListingIfDue } from './publication-expiry';
+import {
+  listingExternalMediaChanges,
+  listingTermsForWrite,
+  listingWithExternalMedia,
+  readListingExternalMedia,
+} from './external-media';
+import {
+  containsPartnerCommission,
+  readPartnerCommission,
+  requireValidPartnerCommission,
+} from './partner-commission';
+import {
+  ListingQualityController,
+  ListingQualityReports,
+} from './listing-quality';
+
 export const transitions: Record<ListingState, ListingState[]> = {
   draft: ['processing'],
   processing: ['draft', 'moderation'],
@@ -74,6 +124,42 @@ export const fields = {
       z.union([z.string().max(1000), z.number(), z.boolean()]),
     )
     .refine(
+      (t) =>
+        t.commissionFixed === undefined ||
+        (t.commission === undefined &&
+          z
+            .number()
+            .positive()
+            .max(999999999)
+            .multipleOf(0.01)
+            .safeParse(t.commissionFixed).success),
+      { path: ['commissionFixed'], message: 'Invalid fixed commission' },
+    )
+    .refine((terms) => !Object.hasOwn(terms, 'externalMedia'), {
+      message: 'Use the externalMedia field to update media links',
+    })
+    .refine(
+      (terms) =>
+        terms.contactName === undefined ||
+        z.string().trim().min(1).max(100).safeParse(terms.contactName).success,
+      { path: ['contactName'], message: 'Invalid public contact name' },
+    )
+    .refine(
+      (terms) =>
+        terms.contactMode === undefined ||
+        terms.contactMode === 'calls' ||
+        terms.contactMode === 'messages' ||
+        terms.contactMode === 'both',
+      { path: ['contactMode'], message: 'Invalid contact preference' },
+    )
+    .refine(
+      (terms) =>
+        terms.houseOffer === undefined ||
+        terms.houseOffer === 'whole' ||
+        terms.houseOffer === 'part',
+      { path: ['houseOffer'], message: 'Invalid house offer' },
+    )
+    .refine(
       (terms) =>
         terms.guestCapacity === undefined ||
         z.number().int().min(1).max(9999).safeParse(terms.guestCapacity)
@@ -91,6 +177,57 @@ export const fields = {
       { path: ['availableUntil'], message: 'Invalid availability period' },
     ),
 };
+const manualDescriptionLimit = 3000;
+export const editableDescription = fields.description.describe(
+  'Up to 3000 characters when changed. A longer existing description may be sent unchanged.',
+);
+const createFields = {
+  accountUserId: uuid.optional(),
+  dealType: z.enum(['sale', 'long_rent', 'short_rent']),
+  title: fields.title.default(''),
+  price: fields.price.optional(),
+  description: fields.description.max(manualDescriptionLimit).default(''),
+  terms: fields.terms.default({}),
+  externalMedia: listingExternalMediaChanges.optional(),
+};
+export const createListingSchema = z.union([
+  z.object({ propertyId: uuid, ...createFields }).strict(),
+  z
+    .object({
+      property: propertySchema,
+      ...createFields,
+      formDraft: listingFormReference,
+    })
+    .strict(),
+]);
+
+// Present the post-expiry status and version even between worker batches.
+const cabinetStatus = `CASE WHEN l.status='published'
+  AND listing_publication_expires_at(l.published_at) <= statement_timestamp()
+  THEN 'paused'::text ELSE l.status END`;
+
+const cabinetExpired = `(listing_publication_expires_at(l.published_at) <= statement_timestamp()
+  AND (l.status='published' OR (l.status='paused' AND EXISTS (
+    SELECT 1 FROM listing_history h WHERE h.listing_id=l.id
+      AND h.event='listing.publication.expired' AND h.created_at >= l.published_at
+  )))) IS TRUE`;
+const cabinetNeedsAction = `(l.status='rejected' OR (${cabinetExpired}))`;
+
+const personalListings =
+  'l.organization_id IS NULL AND l.seller_id=$1 AND l.deleted_at IS NULL';
+const personalInventory = `SELECT l.* FROM listings l WHERE ${personalListings}`;
+const teamInventory = `
+  UNION ALL
+  SELECT l.* FROM memberships m
+  JOIN organizations o ON o.id=m.organization_id
+  JOIN listings l ON l.organization_id=o.id
+  WHERE m.user_id=$1 AND m.active AND o.active AND l.deleted_at IS NULL`;
+function cabinetListings(actor: Actor) {
+  return pendingSellerInventory(actor)
+    ? personalInventory
+    : personalInventory + teamInventory;
+}
+
 @Injectable()
 export class Listings {
   constructor(
@@ -116,32 +253,46 @@ export class Listings {
     });
   }
   async create(actor: Actor, body: unknown, key: unknown) {
-    seller(actor);
-    const input = parse(
-      z
-        .object({
-          propertyId: uuid,
-          dealType: z.enum(['sale', 'long_rent', 'short_rent']),
-          title: fields.title.default(''),
-          price: fields.price.optional(),
-          description: fields.description.default(''),
-          terms: fields.terms.default({}),
-        })
-        .strict(),
-      body,
-    );
+    listingSeller(actor);
+    const input = parse(createListingSchema, body);
+    if (input.accountUserId !== undefined && input.accountUserId !== actor.id)
+      throw new ForbiddenException(
+        'Учётная запись изменилась. Откройте кабинет заново.',
+      );
+    requireValidPartnerCommission(input.terms, input.dealType, actor.role);
     return this.idem.run(
       actor,
       'listing.create',
       key,
       input,
       async (sql) => {
-        const property = await this.properties.access(
-          actor,
-          input.propertyId,
-          sql,
-          true,
-        );
+        if ('formDraft' in input) {
+          const [draft] = await this.db.rows<{
+            version: number;
+            listing_id: string | null;
+          }>(
+            'SELECT version,listing_id FROM listing_form_drafts WHERE id=$1 AND owner_id=$2 FOR UPDATE',
+            [input.formDraft.id, actor.id],
+            sql,
+          );
+          if (!draft)
+            throw new NotFoundException('Listing form draft not found');
+          if (draft.listing_id || draft.version !== input.formDraft.version)
+            throw new ConflictException(
+              'Listing form draft is stale or already completed',
+            );
+        }
+        const property =
+          'propertyId' in input
+            ? await this.properties.access(actor, input.propertyId, sql, true)
+            : await this.properties.createWithSql(actor, input.property, sql);
+        if (
+          input.terms.houseOffer !== undefined &&
+          (input.dealType !== 'sale' || property.category_code !== 'house')
+        )
+          throw new BadRequestException(
+            'House offer applies to houses for sale',
+          );
         let kind = 'direct';
         if (property.organization_id)
           kind = (
@@ -161,6 +312,8 @@ export class Listings {
           ],
           sql,
         );
+        if (!('formDraft' in input))
+          await requireFreeListingDraftSlot(sql, actor.id);
         const [listing] = await this.db.rows<Listing>(
           'INSERT INTO listings(property_id,source_id,seller_id,organization_id,deal_type,title,price,description,terms) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *',
           [
@@ -172,9 +325,16 @@ export class Listings {
             input.title,
             input.price ?? null,
             input.description,
-            JSON.stringify(input.terms),
+            JSON.stringify(
+              listingTermsForWrite(undefined, input.terms, input.externalMedia),
+            ),
           ],
           sql,
+        );
+        await sql.query(
+          `INSERT INTO listing_contact_phones(listing_id,seller_id,phone_id,position)
+           SELECT $1,user_id,id,1 FROM seller_contact_phones WHERE user_id=$2 AND slot=0`,
+          [listing!.id, actor.id],
         );
         await this.audit.history(
           sql,
@@ -184,25 +344,65 @@ export class Listings {
           {},
           listing!,
         );
+        if ('formDraft' in input)
+          await sql.query(
+            'UPDATE listing_form_drafts SET listing_id=$2,form=NULL,updated_at=now() WHERE id=$1',
+            [input.formDraft.id, listing!.id],
+          );
         return listing!;
       },
-      (sql) => this.properties.access(actor, input.propertyId, sql),
+      async (sql) => {
+        if ('propertyId' in input)
+          await this.properties.access(actor, input.propertyId, sql);
+        else if (input.property.organizationId)
+          await this.orgs.permission(
+            actor,
+            input.property.organizationId,
+            false,
+            sql,
+          );
+      },
     );
   }
   async privateGet(actor: Actor, id: string) {
-    return this.access.get(actor, id);
+    return this.db.transaction((sql) => this.currentForEditor(actor, id, sql));
+  }
+  private async currentForEditor(actor: Actor, id: string, sql: Sql) {
+    const listing = await this.access.get(actor, id, sql, true);
+    if (
+      listing.status === 'published' &&
+      (await expireListingIfDue(sql, id, this.audit))
+    )
+      return this.access.get(actor, id, sql);
+    return listing;
   }
   async published(id: string) {
     const listing = await this.access.visible(id);
     if (!listing) throw new NotFoundException();
     const [property] = await this.db.rows(
-      'SELECT p.id,p.category_code,p.attributes,a.formatted,a.locality,ST_X(a.point) AS longitude,ST_Y(a.point) AS latitude FROM properties p JOIN addresses a ON a.id=p.address_id WHERE p.id=$1',
+      `SELECT p.id,p.category_code,
+              p.attributes || jsonb_strip_nulls(jsonb_build_object(
+                'floor',f.number,'building_year',EXTRACT(YEAR FROM b.completion_date)
+              )) AS attributes,
+              a.formatted,a.locality,a.district,a.region_code,ST_X(a.point) AS longitude,ST_Y(a.point) AS latitude
+       FROM properties p JOIN addresses a ON a.id=p.address_id
+       LEFT JOIN floors f ON f.id=p.floor_id LEFT JOIN buildings b ON b.id=p.building_id
+       WHERE p.id=$1`,
       [listing.property_id],
     );
-    const [media, professionals] = await Promise.all([
+    const [[counts], contact, media, professionals] = await Promise.all([
+      this.db.rows(`SELECT ${listingMetrics('$1')} AS metrics`, [id]),
+      publicListingContact(this.db.pool, id),
       this.media.publicAssets(this.db.pool, id),
-      this.db.rows<{ id: string; name: string; kind: 'agent' | 'agency' }>(
-        `SELECT DISTINCT p.id, p.display_name AS name,
+      this.db.rows<{
+        id: string;
+        name: string;
+        kind: 'agent' | 'agency';
+        imageId: string | null;
+        registeredMonth: string | null;
+      }>(
+        `SELECT DISTINCT p.id, p.display_name AS name, p.image_id AS "imageId",
+                ${profileRegistrationMonth} AS "registeredMonth",
                 CASE WHEN p.agent_id IS NULL THEN 'agency' ELSE 'agent' END AS kind
          ${visibleProfessionals}
          AND (p.agent_id = $1 OR p.agency_id = $2)
@@ -216,7 +416,33 @@ export class Listings {
       price: listing.price,
       dealType: listing.deal_type,
       description: listing.description,
-      rentalTerms: publicRentalTerms(listing.deal_type, listing.terms),
+      sellerType: listing.seller_type,
+      metrics: counts?.metrics,
+      ...(typeof listing.terms?.contactName === 'string' &&
+        listing.terms.contactName.trim() && {
+          contactName: listing.terms.contactName.trim(),
+        }),
+      ...(property?.category_code === 'house' &&
+        listing.deal_type === 'sale' &&
+        (listing.terms?.houseOffer === 'whole' ||
+          listing.terms?.houseOffer === 'part') && {
+          houseOffer: listing.terms.houseOffer,
+        }),
+      rentalTerms: publicRentalTerms(
+        listing.deal_type,
+        listing.terms,
+        property?.category_code,
+      ),
+      ...(listing.deal_type === 'sale' && {
+        saleTerms: publicSaleTerms(listing.terms, property?.category_code),
+      }),
+      ...(listing.deal_type === 'sale' &&
+        ['agent', 'agency'].includes(listing.seller_type) && {
+          partnerCommission: readPartnerCommission(listing.terms),
+          clientCommission: readClientCommission(listing.terms),
+        }),
+      externalMedia: readListingExternalMedia(listing.terms?.externalMedia),
+      contact,
       professionals,
       property,
       media,
@@ -227,34 +453,202 @@ export class Listings {
       z.object({
         after: uuid.optional(),
         limit: z.coerce.number().int().min(1).max(100).default(20),
+        q: z.string().trim().max(200).optional(),
+        deal: z.enum(['sale', 'rent']).optional(),
+        category: z.string().max(100).optional(),
+        status: z
+          .enum(['needs_action', ...Object.keys(transitions)] as [
+            string,
+            ...string[],
+          ])
+          .optional(),
       }),
       query,
     );
     return this.db.rows(
-      `SELECT l.* FROM listings l WHERE (l.organization_id IS NULL AND l.seller_id=$1 OR l.organization_id IN (SELECT m.organization_id FROM memberships m JOIN organizations o ON o.id=m.organization_id WHERE m.user_id=$1 AND m.active AND o.active)) AND ($2::uuid IS NULL OR l.id>$2) ORDER BY l.id LIMIT $3`,
-      [actor.id, input.after ?? null, input.limit],
+      `SELECT l.*, resolved.status AS status, ${cabinetExpired} AS publication_expired,
+              l.version + (resolved.status <> l.status)::int AS version, a.formatted AS address, p.attributes->>'area' AS area, p.attributes->>'floor' AS floor,
+         (SELECT m.id FROM media m WHERE m.listing_id=l.id AND m.kind='photo' AND m.state='ready' AND m.variants ? 'small'
+          ORDER BY ${listingPhotoOrder} LIMIT 1) AS cover_photo_id,
+         (SELECT count(*)::int FROM analytics_events e WHERE e.listing_id=l.id AND e.kind='view' AND e.day>=CURRENT_DATE-13) AS views,
+         CASE WHEN l.seller_id=$1 THEN (SELECT count(*)::int FROM account_listings f WHERE f.listing_id=l.id AND f.kind='favorite') END AS favorites,
+         CASE WHEN l.seller_id=$1 THEN (SELECT count(DISTINCT e.actor_hash)::int FROM analytics_events e WHERE e.listing_id=l.id AND e.kind='contact_reveal' AND e.day=CURRENT_DATE) END AS unique_contacts_today,
+         CASE WHEN l.seller_id=$1 THEN (SELECT count(*)::int FROM analytics_events e WHERE e.listing_id=l.id AND e.kind='contact_reveal' AND e.day>=CURRENT_DATE-13) END AS contact_reveals
+       FROM (${cabinetListings(actor)}) AS l JOIN properties p ON p.id=l.property_id
+       JOIN addresses a ON a.id=p.address_id
+       CROSS JOIN LATERAL (SELECT ${cabinetStatus} AS status) AS resolved
+       WHERE ($2::uuid IS NULL OR l.id>$2)
+         AND ($4::text IS NULL OR resolved.status::text=$4 OR ($4='needs_action' AND ${cabinetNeedsAction}))
+         AND ($5::text IS NULL OR ($5='sale' AND l.deal_type='sale') OR ($5='rent' AND l.deal_type IN ('long_rent','short_rent')))
+         AND ($6::text IS NULL OR l.id::text=lower($6) OR strpos(lower(l.title),lower($6))>0 OR strpos(lower(a.formatted),lower($6))>0 OR strpos(lower(p.attributes->>'metro'),lower($6))>0 OR strpos(lower(l.description),lower($6))>0)
+         AND ($7::text IS NULL OR p.category_code=$7)
+       ORDER BY l.id LIMIT $3`,
+      [
+        actor.id,
+        input.after ?? null,
+        input.limit,
+        input.status ?? null,
+        input.deal ?? null,
+        input.q || null,
+        input.category || null,
+      ],
     );
   }
+
+  async personalStats(actor: Actor) {
+    if (!(
+      isApprovedAgent(actor) ||
+      (actor.role === 'agent' && pendingSellerInventory(actor))
+    ))
+      throw new ForbiddenException();
+    const rows = await this.db.rows<{
+      status: ListingState;
+      listings: number;
+      views: number;
+      reveals: number;
+    }>(
+      `WITH personal AS MATERIALIZED (
+         SELECT l.id, ${cabinetStatus} AS status FROM listings l WHERE ${personalListings}
+       ), activity AS (
+         SELECT e.listing_id,
+                count(*) FILTER (WHERE e.kind='view') AS views,
+                count(*) FILTER (WHERE e.kind='contact_reveal') AS reveals
+         FROM analytics_events e JOIN personal p ON p.id=e.listing_id
+         WHERE e.day BETWEEN CURRENT_DATE-13 AND CURRENT_DATE GROUP BY e.listing_id
+       ), inventory AS (
+         SELECT id,status FROM personal
+         UNION ALL
+         SELECT NULL::uuid,'draft'::text FROM listing_form_drafts
+         WHERE owner_id=$1 AND listing_id IS NULL AND ${personalForm}
+       )
+       SELECT i.status,count(*)::int AS listings,
+              coalesce(sum(a.views),0)::int AS views,coalesce(sum(a.reveals),0)::int AS reveals
+       FROM inventory i LEFT JOIN activity a ON a.listing_id=i.id GROUP BY i.status`,
+      [actor.id],
+    );
+    const result = {
+      windowDays: 14,
+      listings: 0,
+      views: 0,
+      reveals: 0,
+      statuses: {
+        draft: 0,
+        processing: 0,
+        moderation: 0,
+        published: 0,
+        paused: 0,
+        archived: 0,
+        sold: 0,
+        rented: 0,
+        rejected: 0,
+      } satisfies Record<ListingState, number>,
+    };
+    for (const row of rows) {
+      result.statuses[row.status] = row.listings;
+      result.listings += row.listings;
+      result.views += row.views;
+      result.reveals += row.reveals;
+    }
+    return result;
+  }
+
+  async summary(actor: Actor, status?: string) {
+    requireInventoryRead(actor);
+    const [counts] = await this.db.rows<{
+      total: number;
+      sale: number;
+      rent: number;
+      active: number;
+      drafts: number;
+      removed: number;
+      archived: number;
+      needsAction: number;
+    }>(
+      `SELECT (count(*) FILTER (WHERE $2::text IS NULL OR status=$2 OR ($2='needs_action' AND needs_action)))::int AS total,
+              (count(*) FILTER (WHERE deal='sale' AND ($2::text IS NULL OR status=$2 OR ($2='needs_action' AND needs_action))))::int AS sale,
+              (count(*) FILTER (WHERE deal IN ('long_rent','short_rent') AND ($2::text IS NULL OR status=$2 OR ($2='needs_action' AND needs_action))))::int AS rent,
+              (count(*) FILTER (WHERE status='published'))::int AS active,
+              (count(*) FILTER (WHERE status='draft'))::int AS drafts,
+              (count(*) FILTER (WHERE status='paused'))::int AS removed,
+              (count(*) FILTER (WHERE status='archived'))::int AS archived,
+              (count(*) FILTER (WHERE needs_action))::int AS "needsAction"
+       FROM (
+         SELECT l.deal_type::text AS deal, ${cabinetStatus} AS status, ${cabinetNeedsAction} AS needs_action FROM (${cabinetListings(actor)}) AS l
+         UNION ALL
+         SELECT form->>'deal', 'draft'::text, false FROM listing_form_drafts
+         WHERE owner_id=$1 AND listing_id IS NULL ${pendingFormFilter(actor)}
+       ) AS offers`,
+      [actor.id, status ?? null],
+    );
+    return counts!;
+  }
   async patch(actor: Actor, id: string, body: unknown) {
-    seller(actor);
+    listingSeller(actor);
     const input = parse(
       z
         .object({
           version: z.number().int().positive(),
           title: fields.title.optional(),
           price: fields.price.optional(),
-          description: fields.description.optional(),
+          description: editableDescription.optional(),
           terms: fields.terms.optional(),
+          externalMedia: listingExternalMediaChanges.optional(),
         })
         .strict(),
       body,
     );
     return this.db.transaction(async (sql) => {
-      const listing = await this.access.get(actor, id, sql, true);
+      const listing = await this.currentForEditor(actor, id, sql);
       if (listing.version !== input.version)
         throw new ConflictException('Stale listing version');
       if (!['draft', 'paused', 'rejected'].includes(listing.status))
         throw new ConflictException('Pause active listing before editing');
+      if (
+        input.description !== undefined &&
+        input.description !== listing.description &&
+        input.description.length > manualDescriptionLimit
+      )
+        throw new BadRequestException({
+          message: 'Описание должно содержать не более 3 000 символов.',
+          fields: [
+            { path: 'description', message: 'Не более 3 000 символов.' },
+          ],
+        });
+      if (
+        input.terms &&
+        listing.seller_id !== actor.id &&
+        ['contactMode', 'contactName'].some(
+          (key) => input.terms![key] !== listing.terms?.[key],
+        )
+      )
+        throw new ForbiddenException(
+          'Контакты объявления может изменить только автор.',
+        );
+      if (input.terms && containsPartnerCommission(input.terms)) {
+        const [seller] = await this.db.rows<{ role: string }>(
+          'SELECT role FROM users WHERE id=$1',
+          [listing.seller_id],
+          sql,
+        );
+        requireValidPartnerCommission(
+          input.terms,
+          listing.deal_type,
+          seller?.role ?? '',
+        );
+      }
+      if (input.terms?.houseOffer !== undefined) {
+        const [property] = await this.db.rows<{ category_code: string }>(
+          'SELECT category_code FROM properties WHERE id=$1',
+          [listing.property_id],
+          sql,
+        );
+        if (listing.deal_type !== 'sale' || property?.category_code !== 'house')
+          throw new BadRequestException(
+            'House offer applies to houses for sale',
+          );
+      }
+      if (listing.status !== 'draft')
+        await requireFreeListingDraftSlot(sql, listing.seller_id);
       const [updated] = await this.db.rows<Listing>(
         `UPDATE listings SET title=COALESCE($2,title),price=COALESCE($3,price),description=COALESCE($4,description),terms=COALESCE($5,terms),status='draft',version=version+1,updated_at=now() WHERE id=$1 RETURNING *`,
         [
@@ -262,7 +656,15 @@ export class Listings {
           input.title ?? null,
           input.price ?? null,
           input.description ?? null,
-          input.terms ? JSON.stringify(input.terms) : null,
+          input.terms || input.externalMedia
+            ? JSON.stringify(
+                listingTermsForWrite(
+                  listing.terms,
+                  input.terms,
+                  input.externalMedia,
+                ),
+              )
+            : null,
         ],
         sql,
       );
@@ -277,11 +679,26 @@ export class Listings {
       return updated!;
     });
   }
-  async validate(sql: Sql, listing: Listing, actor: Actor) {
+  async validate(
+    sql: Sql,
+    listing: Listing,
+    actor: Actor,
+    minimumPhotos: 1 | 5 = 5,
+  ) {
     if (listing.description.trim().length < 15)
       throw new BadRequestException(
         'Description must contain at least 15 characters',
       );
+    if (listing.deal_type === 'sale' || listing.deal_type === 'long_rent') {
+      const mode = listing.terms?.commissionMode;
+      if (
+        (mode === 'fixed' || mode === 'percent') &&
+        readClientCommission(listing.terms)?.type !== mode
+      )
+        throw new BadRequestException(
+          'Укажите размер комиссии или выберите «Без комиссии».',
+        );
+    }
     const property = await this.properties.access(
       actor,
       listing.property_id,
@@ -294,10 +711,170 @@ export class Listings {
       Number(listing.price) <= 0
     )
       throw new BadRequestException('Title and price required for publication');
-    await this.media.ready(sql, listing.id);
+    await requirePublicationContact(sql, listing);
+    await this.media.ready(sql, listing.id, minimumPhotos);
+  }
+  async changePrice(actor: Actor, id: string, body: unknown, key: unknown) {
+    listingSeller(actor);
+    const input = parse(
+      z
+        .object({ version: z.number().int().positive(), price: fields.price })
+        .strict(),
+      body,
+    );
+    return this.idem.run(
+      actor,
+      `listing.price:${id}`,
+      key,
+      input,
+      async (sql) => {
+        const listing = await this.currentForEditor(actor, id, sql);
+        if (
+          listing.version !== input.version ||
+          !['published', 'draft', 'paused', 'rejected'].includes(listing.status)
+        )
+          throw new ConflictException(
+            'Объявление изменилось. Обновите его перед изменением цены.',
+          );
+        if (Number(listing.price) === input.price) return listing;
+        const [updated] = await this.db.rows<Listing & { updated_at: Date }>(
+          'UPDATE listings SET price=$2, version=version+1, updated_at=statement_timestamp() WHERE id=$1 RETURNING *',
+          [id, input.price],
+          sql,
+        );
+        const snapshot =
+          listing.status === 'published'
+            ? await this.publicPriceSnapshot(id, sql, updated!.updated_at)
+            : null;
+        if (snapshot)
+          await enqueueImmediateListingNotifications(sql, {
+            listingId: id,
+            version: updated!.version,
+            publicBefore: true,
+            publicAfter: true,
+            previousPrice: listing.price!,
+            price: snapshot.price,
+          });
+        await this.audit.history(
+          sql,
+          actor.id,
+          id,
+          'listing.price.changed',
+          {
+            status: listing.status,
+            price: listing.price,
+            version: listing.version,
+          },
+          {
+            status: updated!.status,
+            price: updated!.price,
+            version: updated!.version,
+            ...(snapshot && { publicPriceSnapshot: snapshot }),
+          },
+        );
+        return updated!;
+      },
+      (sql) => this.access.get(actor, id, sql),
+    );
+  }
+  async remove(actor: Actor, id: string, body: unknown, key: unknown) {
+    listingSeller(actor);
+    const input = parse(
+      z.object({ version: z.number().int().positive() }).strict(),
+      body,
+    );
+    return this.idem.run(
+      actor,
+      `listing.remove:${id}`,
+      key,
+      input,
+      async (sql) => {
+        const listing = await this.currentForEditor(actor, id, sql);
+        if (listing.version !== input.version)
+          throw new ConflictException(
+            'Объявление изменилось. Обновите его перед удалением.',
+          );
+        const visible =
+          listing.status === 'published' &&
+          (await this.access.visible(id, sql));
+        if (listing.status === 'moderation')
+          await sql.query(
+            "UPDATE moderation_cases SET state='cancelled',resolved_at=now(),reason='withdrawn' WHERE listing_id=$1 AND state='pending'",
+            [id],
+          );
+        await sql.query(
+          "UPDATE listings SET deleted_at=statement_timestamp(), updated_at=statement_timestamp(), status='archived', version=version+1 WHERE id=$1",
+          [id],
+        );
+        if (visible)
+          await enqueueImmediateListingNotifications(sql, {
+            listingId: id,
+            version: listing.version + 1,
+            publicBefore: true,
+            publicAfter: false,
+            previousPrice: '',
+            price: '',
+          });
+        await this.audit.history(
+          sql,
+          actor.id,
+          id,
+          'listing.removed',
+          { status: listing.status, version: listing.version },
+          { status: 'archived', deleted: true, version: listing.version + 1 },
+        );
+        return { id, deleted: true };
+      },
+      (sql) => this.access.get(actor, id, sql, false, true),
+    );
+  }
+  async renew(actor: Actor, id: string, body: unknown, key: unknown) {
+    listingSeller(actor);
+    const input = parse(
+      z.object({ version: z.number().int().positive() }).strict(),
+      body,
+    );
+    return this.idem.run(
+      actor,
+      `listing.renew:${id}`,
+      key,
+      input,
+      async (sql) => {
+        const listing = await this.access.get(actor, id, sql, true);
+        if (listing.version !== input.version)
+          throw new ConflictException(
+            'Объявление изменилось. Обновите его перед продлением.',
+          );
+        const [renewed] = await this.db.rows<Listing & { published_at: Date }>(
+          `UPDATE listings SET published_at=statement_timestamp(), updated_at=statement_timestamp(), version=version+1
+           WHERE id=$1 AND status='published' AND listing_publication_expires_at(published_at)>statement_timestamp()
+           RETURNING *`,
+          [id],
+          sql,
+        );
+        if (!renewed)
+          throw new ConflictException(
+            'Срок можно обновить только у активного объявления.',
+          );
+        await this.audit.history(
+          sql,
+          actor.id,
+          id,
+          'listing.publication.renewed',
+          { status: listing.status, version: listing.version },
+          {
+            status: renewed.status,
+            version: renewed.version,
+            published_at: renewed.published_at,
+          },
+        );
+        return renewed;
+      },
+      (sql) => this.access.get(actor, id, sql),
+    );
   }
   async transition(actor: Actor, id: string, body: unknown, key: unknown) {
-    seller(actor);
+    listingSeller(actor);
     const input = parse(
       z
         .object({
@@ -321,12 +898,15 @@ export class Listings {
       key,
       input,
       async (sql) => {
+        if (input.status === 'moderation') await lockContactSeller(sql, id);
         const before = await this.access.get(actor, id, sql);
         await this.properties.access(actor, before.property_id, sql, true);
-        const listing = await this.access.get(actor, id, sql, true);
+        const listing = await this.currentForEditor(actor, id, sql);
         if (listing.version !== input.version)
           throw new ConflictException('Stale listing version');
         assertTransition(listing.status, input.status, listing.deal_type);
+        if (input.status === 'draft' && listing.status !== 'draft')
+          await requireFreeListingDraftSlot(sql, listing.seller_id);
         if (input.status === 'moderation') {
           await this.validate(sql, listing, actor);
           await sql.query(
@@ -390,18 +970,80 @@ export class Listings {
   }
 }
 
+export function publicSaleTerms(terms: Listing['terms'], category?: string) {
+  const result: import('@raui/types/product').PublicSaleTerms = {};
+  const period = z
+    .enum(['Менее 3 лет', 'От 3 до 5 лет', 'Более 5 лет'])
+    .safeParse(terms?.ownershipPeriod);
+  const owners = z.enum(['1', '2', '3+']).safeParse(terms?.ownerCount);
+  if (period.success) result.ownershipPeriod = period.data;
+  if (owners.success) result.ownerCount = owners.data;
+  if (
+    [
+      'apartment',
+      'room',
+      'house',
+      'townhouse',
+      'secondary',
+      'new_build',
+    ].includes(category ?? '')
+  ) {
+    const residents = z
+      .enum(['0', '1', '2', '3+'])
+      .safeParse(terms?.registeredResidents);
+    if (residents.success) result.registeredResidents = residents.data;
+  }
+  if (terms?.negotiable === true) result.negotiable = true;
+  return result;
+}
+export function readClientCommission(terms: Listing['terms']) {
+  const fixed = z
+    .number()
+    .positive()
+    .max(999999999)
+    .multipleOf(0.01)
+    .safeParse(terms?.commissionFixed);
+  if (fixed.success) return { type: 'fixed' as const, amount: fixed.data };
+  const percent = z.number().min(0).max(100).safeParse(terms?.commission);
+  return percent.success
+    ? { type: 'percent' as const, amount: percent.data }
+    : undefined;
+}
 export function publicRentalTerms(
   deal: Listing['deal_type'],
   terms: Listing['terms'],
+  category?: string,
 ) {
   if (!terms || (deal !== 'long_rent' && deal !== 'short_rent')) return {};
   const deposit = z.number().min(0).max(999999999).safeParse(terms.deposit);
+  const residential =
+    !category || !['parking', 'land', 'commercial'].includes(category);
   const result: import('@raui/types/product').PublicRentalTerms = {};
+  for (const key of [
+    'childrenPolicy',
+    'petsPolicy',
+    'smokingPolicy',
+  ] as const) {
+    const value = terms[key];
+    if (residential && (value === 'Да' || value === 'Нет')) result[key] = value;
+  }
   if (deposit.success) result.deposit = deposit.data;
   if (deal === 'long_rent') {
     const commission = z.number().min(0).max(100).safeParse(terms.commission);
-    if (commission.success) result.commission = commission.data;
-    if (typeof terms.utilitiesIncluded === 'boolean')
+    const fixed = z
+      .number()
+      .positive()
+      .max(999999999)
+      .multipleOf(0.01)
+      .safeParse(terms.commissionFixed);
+    if (fixed.success) result.commissionFixed = fixed.data;
+    else if (commission.success) result.commission = commission.data;
+    const prepayment = z
+      .enum(['Без предоплаты', '1 месяц', '2 месяца', '3 месяца и более'])
+      .safeParse(terms.prepayment);
+    if (prepayment.success) result.prepayment = prepayment.data;
+    if (terms.utilitiesByMeter === true) result.utilitiesByMeter = true;
+    else if (typeof terms.utilitiesIncluded === 'boolean')
       result.utilitiesIncluded = terms.utilitiesIncluded;
   } else {
     const guests = z
@@ -416,8 +1058,8 @@ export function publicRentalTerms(
       .min(1)
       .max(365)
       .safeParse(terms.minimumNights);
-    if (guests.success) result.guestCapacity = guests.data;
-    if (nights.success) result.minimumNights = nights.data;
+    if (residential && guests.success) result.guestCapacity = guests.data;
+    if (residential && nights.success) result.minimumNights = nights.data;
     const from = z.iso.date().safeParse(terms.availableFrom);
     const until = z.iso.date().safeParse(terms.availableUntil);
     if (from.success && until.success && from.data < until.data) {
@@ -430,36 +1072,97 @@ export function publicRentalTerms(
 @Controller('v1/listings')
 export class ListingController {
   constructor(private readonly listings: Listings) {}
-  @Post() create(
+  @Post() async create(
     @CurrentActor() actor: Actor,
     @Body() body: unknown,
     @Headers('idempotency-key') key: unknown,
   ) {
-    return this.listings.create(actor, body, key);
+    return listingWithExternalMedia(
+      await this.listings.create(actor, body, key),
+    );
   }
   @Get() mine(@CurrentActor() actor: Actor, @Query() query: unknown) {
     return this.listings.mine(actor, query);
   }
-  @Public() @Get(':id/public') public(@Param('id') id: string) {
+  @Get('personal-stats')
+  @Header('Cache-Control', 'private, no-store')
+  personalStats(@CurrentActor() actor: Actor) {
+    return this.listings.personalStats(actor);
+  }
+  @Get('summary') summary(
+    @CurrentActor() actor: Actor,
+    @Query('status') status?: string,
+  ) {
+    return this.listings.summary(actor, status);
+  }
+  @Public()
+  @Get(':id/public')
+  @Header('Cache-Control', 'private, no-store')
+  public(@Param('id') id: string) {
     return this.listings.published(id);
   }
-  @Get(':id') get(@CurrentActor() actor: Actor, @Param('id') id: string) {
-    return this.listings.privateGet(actor, id);
+  @Get(':id') async get(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    return listingWithExternalMedia(await this.listings.privateGet(actor, id));
   }
-  @Patch(':id') patch(
+  @Get(':id/manage')
+  @HttpCode(204)
+  @Header('Cache-Control', 'private, no-store')
+  async canManage(
+    @CurrentActor() actor: Actor,
+    @Param('id') id: string,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    listingSeller(actor);
+    const listing = await this.listings.privateGet(actor, id);
+    response.setHeader(
+      'X-Raui-Listing-Owner',
+      String(listing.seller_id === actor.id),
+    );
+  }
+  @Patch(':id') async patch(
     @CurrentActor() actor: Actor,
     @Param('id') id: string,
     @Body() body: unknown,
   ) {
-    return this.listings.patch(actor, id, body);
+    return listingWithExternalMedia(await this.listings.patch(actor, id, body));
   }
-  @Post(':id/transitions') transition(
+  @Patch(':id/price') async changePrice(
     @CurrentActor() actor: Actor,
     @Param('id') id: string,
     @Body() body: unknown,
     @Headers('idempotency-key') key: unknown,
   ) {
-    return this.listings.transition(actor, parse(uuid, id), body, key);
+    return listingWithExternalMedia(
+      await this.listings.changePrice(actor, parse(uuid, id), body, key),
+    );
+  }
+  @Delete(':id') remove(
+    @CurrentActor() actor: Actor,
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @Headers('idempotency-key') key: unknown,
+  ) {
+    return this.listings.remove(actor, parse(uuid, id), body, key);
+  }
+  @Post(':id/renew') async renew(
+    @CurrentActor() actor: Actor,
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @Headers('idempotency-key') key: unknown,
+  ) {
+    return listingWithExternalMedia(
+      await this.listings.renew(actor, parse(uuid, id), body, key),
+    );
+  }
+  @Post(':id/transitions') async transition(
+    @CurrentActor() actor: Actor,
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @Headers('idempotency-key') key: unknown,
+  ) {
+    return listingWithExternalMedia(
+      await this.listings.transition(actor, parse(uuid, id), body, key),
+    );
   }
   @Get(':id/source') source(
     @CurrentActor() actor: Actor,
@@ -481,8 +1184,19 @@ export class ListingController {
     OrganizationsModule,
     MediaModule,
   ],
-  controllers: [ListingController],
-  providers: [Listings, Idempotency],
+  controllers: [
+    ListingController,
+    ListingFormDraftController,
+    ListingContactController,
+    ListingQualityController,
+  ],
+  providers: [
+    Listings,
+    ListingFormDrafts,
+    ListingContacts,
+    ListingQualityReports,
+    Idempotency,
+  ],
   exports: [Listings],
 })
 export class ListingsModule {}

@@ -68,6 +68,7 @@ export const envSchema = z
       .regex(/^[a-z][a-z0-9-]{0,63}$/)
       .optional(),
     SITE_URL: z.url().optional(),
+    METRIKA_REPORT_TOKEN: z.string().optional(),
     API_PORT: z.coerce.number().int().min(1).max(65535).default(3001),
     WEB_ORIGIN: z.url(),
     DATABASE_URL: z
@@ -141,7 +142,17 @@ export const envSchema = z
         );
       }, 'CDN base requires clean credential-free HTTP(S) URL')
       .optional(),
+    REGISTRATION_AUTO_APPROVE_EMAIL: z.enum(['true', 'false']).default('false'),
+    REGISTRATION_PHONE_REQUIRED: z.enum(['true', 'false']).default('true'),
     PHONE_OTP_ENABLED: z.enum(['true', 'false']).default('false'),
+    PHONE_LEGACY_TOKEN_ENABLED: z.enum(['true', 'false']).default('true'),
+    PHONE_SIGN_IN_ENABLED: z.enum(['true', 'false']).default('false'),
+    EMAIL_SIGN_IN_ENABLED: z.enum(['true', 'false']).default('false'),
+    EMAIL_SIGN_IN_PEPPER: z
+      .string()
+      .max(1024)
+      .refine(validPhoneOtpPepper)
+      .optional(),
     STAFF_TOTP_REQUIRED: z.enum(['true', 'false']).default('false'),
     STAFF_TOTP_ENCRYPTION_KEY: z
       .string()

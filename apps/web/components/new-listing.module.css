@@ -1,0 +1,51 @@
+.footer {
+  display: grid;
+  gap: 0.5rem;
+  margin-block: 0.9rem 0;
+}
+
+.navigation,
+.draftActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.advance {
+  min-inline-size: 10rem;
+}
+
+.advance:disabled {
+  background: var(--raui-subtle, #edf2f3);
+  color: var(--raui-muted, #52626b);
+  opacity: 1;
+  cursor: default;
+}
+
+.actionHint {
+  margin: 0;
+}
+
+.draftActions button {
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  border-color: transparent;
+  background: transparent;
+  color: var(--raui-action, #155642);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.draftActions button:focus-visible,
+.advance:focus-visible {
+  outline: 2px solid var(--raui-focus, #07537b);
+  outline-offset: 2px;
+}
+
+@media (max-width: 520px) {
+  .advance {
+    flex: 1;
+    min-inline-size: 0;
+  }
+}

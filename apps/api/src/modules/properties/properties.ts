@@ -19,7 +19,7 @@ import {
   CurrentActor,
   Idempotency,
   parse,
-  seller,
+  listingSeller,
   uuid,
 } from '../../common/security';
 import { Database, Sql } from '../database/database';
@@ -100,7 +100,7 @@ export class Properties {
     if (!address) throw new BadRequestException('Address required');
   }
   async create(actor: Actor, body: unknown, key: unknown) {
-    seller(actor);
+    listingSeller(actor);
     const input = parse(createSchema, body);
     return this.idem.run(
       actor,
@@ -119,7 +119,7 @@ export class Properties {
     input: z.infer<typeof createSchema>,
     sql: Sql,
   ) {
-    seller(actor);
+    listingSeller(actor);
     if (input.organizationId)
       await this.orgs.permission(actor, input.organizationId, false, sql);
     validateAttributes(
@@ -176,7 +176,7 @@ export class Properties {
     return { ...property, address: await this.geo.read(property.address_id) };
   }
   async patch(actor: Actor, id: string, body: unknown) {
-    seller(actor);
+    listingSeller(actor);
     const input = parse(
       z
         .object({

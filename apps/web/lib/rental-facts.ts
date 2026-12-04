@@ -1,14 +1,22 @@
 import type { PublicRentalTerms } from '@raui/types/product';
 import { attributeValue } from './labels';
 
+export function supportsGuestTerms(category?: string) {
+  return !category || !['parking', 'land', 'commercial'].includes(category);
+}
+
 export function rentalFacts(
   terms: PublicRentalTerms | Record<string, unknown>,
+  deal?: string,
+  category?: string,
 ) {
+  if (deal === 'sale') return [];
   const {
     availableFrom,
     availableUntil,
     deposit,
     commission,
+    commissionFixed,
     utilitiesIncluded,
     guestCapacity,
     minimumNights,
@@ -17,9 +25,48 @@ export function rentalFacts(
     typeof availableFrom === 'string' ? new Date(availableFrom) : null;
   const until =
     typeof availableUntil === 'string' ? new Date(availableUntil) : null;
+  const commissionAmount =
+    typeof commissionFixed === 'number' ? commissionFixed : commission;
+  const commissionUnit = typeof commissionFixed === 'number' ? '₽' : '%';
   return [
     [
-      'Даты заезда и выезда',
+      'Можно с детьми',
+      supportsGuestTerms(category) &&
+      (terms.childrenPolicy === 'Да' || terms.childrenPolicy === 'Нет')
+        ? terms.childrenPolicy
+        : undefined,
+    ],
+    [
+      'Можно с животными',
+      supportsGuestTerms(category) &&
+      (terms.petsPolicy === 'Да' || terms.petsPolicy === 'Нет')
+        ? terms.petsPolicy
+        : undefined,
+    ],
+    [
+      'Можно курить',
+      supportsGuestTerms(category) &&
+      (terms.smokingPolicy === 'Да' || terms.smokingPolicy === 'Нет')
+        ? terms.smokingPolicy
+        : undefined,
+    ],
+    [
+      'Предоплата',
+      deal !== 'short_rent' && typeof terms.prepayment === 'string'
+        ? terms.prepayment
+        : undefined,
+    ],
+    [
+      'Коммунальные платежи',
+      deal !== 'short_rent' && terms.utilitiesByMeter === true
+        ? 'Отдельно по счётчикам'
+        : undefined,
+    ],
+    [
+      supportsGuestTerms(category)
+        ? 'Даты заезда и выезда'
+        : 'Период доступности',
+      deal !== 'long_rent' &&
       from &&
       until &&
       Number.isFinite(from.getTime()) &&
@@ -39,23 +86,33 @@ export function rentalFacts(
     ],
     [
       'Комиссия',
-      typeof commission === 'number'
-        ? commission.toLocaleString('ru-RU') + ' %'
+      deal !== 'short_rent' && typeof commissionAmount === 'number'
+        ? commissionAmount === 0
+          ? 'Без комиссии'
+          : commissionAmount.toLocaleString('ru-RU') + ' ' + commissionUnit
         : undefined,
     ],
     [
       'Коммунальные платежи включены',
-      typeof utilitiesIncluded === 'boolean'
+      deal !== 'short_rent' && typeof utilitiesIncluded === 'boolean'
         ? attributeValue(utilitiesIncluded)
         : undefined,
     ],
     [
       'Максимум гостей',
-      typeof guestCapacity === 'number' ? guestCapacity : undefined,
+      supportsGuestTerms(category) &&
+      deal !== 'long_rent' &&
+      typeof guestCapacity === 'number'
+        ? guestCapacity
+        : undefined,
     ],
     [
       'Минимум ночей',
-      typeof minimumNights === 'number' ? minimumNights : undefined,
+      supportsGuestTerms(category) &&
+      deal !== 'long_rent' &&
+      typeof minimumNights === 'number'
+        ? minimumNights
+        : undefined,
     ],
   ].flatMap(([label, value]) =>
     typeof label === 'string' && value !== undefined ? [{ label, value }] : [],

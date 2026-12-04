@@ -27,6 +27,7 @@ export const listingMapping = {
       title: { type: 'text', analyzer: 'raui_text' },
       description: { type: 'text', analyzer: 'raui_text' },
       address: { type: 'text', analyzer: 'raui_text' },
+      street_sort: { type: 'keyword' },
       category: { type: 'keyword' },
       deal_type: { type: 'keyword' },
       region_code: { type: 'keyword' },
@@ -91,7 +92,10 @@ export class SearchIndex {
     if (await this.exists()) {
       // Expand existing strict mappings before workers emit the new field.
       await this.request('/' + this.alias + '/_mapping', 'PUT', {
-        properties: { region_code: { type: 'keyword' } },
+        properties: {
+          region_code: listingMapping.mappings.properties.region_code,
+          street_sort: listingMapping.mappings.properties.street_sort,
+        },
       });
       return;
     }

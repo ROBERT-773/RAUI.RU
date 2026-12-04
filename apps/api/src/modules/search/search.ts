@@ -1,3 +1,14 @@
+import { listingMetrics } from '../analytics/listing-metrics';
+import { listingPhotoOrder } from '../media/photo-order';
+import { districtSelection } from './contracts';
+import { nearbyPredicate, publicOfferSource } from './nearby';
+import type { SearchMapResult, TravelArea } from '@raui/types/product';
+import { TravelAreas } from '../geo/travel-time';
+import {
+  EmptyGeoLayers,
+  GeoLayersModule,
+  GeoLayersProvider,
+} from '../geo/layers';
 import {
   paidPlacementProjection,
   PaidPlacementSignal,
@@ -27,7 +38,7 @@ import {
   hash,
   uuid,
 } from '../../common/security';
-import { Database } from '../database/database';
+import { Database, Sql } from '../database/database';
 import {
   PaidPlacementModule,
   PaidPlacementService,
@@ -36,10 +47,43 @@ import {
   Organizations,
   OrganizationsModule,
 } from '../organizations/organizations';
-import { visibleProfessionals } from '../professional/public-profile-visibility';
+import {
+  professionalDetails,
+  professionalProfileInput,
+  professionalService,
+  professionalSpecialization,
+  type ProfessionalFacts,
+  type ProfessionalCard,
+} from '../professional/directory';
+import { AuditModule } from '../audit/audit';
+import {
+  ProfessionalReviewsController,
+  ProfessionalReviews,
+  professionalRating,
+} from '../professional/reviews';
+import { effectiveMode, selectedPhones } from '../listings/public-contact-sql';
+import {
+  visibleProfessionals,
+  profileRegistrationMonth,
+} from '../professional/public-profile-visibility';
+import {
+  ProfessionalProfileImageController,
+  ProfessionalProfileImages,
+} from '../professional/profile-image';
+import { StorageModule } from '../media/storage';
+import {
+  ruralNode,
+  ruralNodes,
+  ruralPage,
+  ruralSql,
+  ruralIndexFilters,
+  ruralIds,
+  partTest,
+} from './rural-catalog';
 import { SearchIndex, listingMapping } from './index';
 import {
   searchSchema,
+  effectiveSort,
   indexQuery,
   sortSpec,
   SearchInput,
@@ -64,12 +108,45 @@ export interface PublicRow {
   source_type: string;
   [key: string]: unknown;
 }
+const sitemapScope = z.enum(['listings', 'professionals']).default('listings');
+const sitemapSources = {
+  listings: 'SELECT id,published_at FROM public_search_listings',
+  professionals: `SELECT DISTINCT p.id,p.published_at ${visibleProfessionals}`,
+};
+
+const contactActionFields = `'callsAllowed',(${effectiveMode}<>'messages' AND EXISTS(SELECT 1 ${selectedPhones})),
+  'messagesAllowed',(${effectiveMode}<>'calls' AND NOT EXISTS(SELECT 1 FROM public_professional_profiles pref
+    WHERE (pref.agent_id=l.seller_id OR pref.agency_id=l.organization_id) AND NOT pref.allow_chat))`;
+
+type MarkerRow = Pick<PublicRow, 'id' | 'price' | 'longitude' | 'latitude'>;
+
+const streetType =
+  /(?:^|\s)(?:улица|ул\.?|переулок|пер\.?|проспект|пр-кт|пр-т|шоссе|ш\.|бульвар|бул\.|б-р|набережная|наб\.|проезд|пр-д|аллея|площадь|пл\.|тупик|тракт|линия)(?=\s|$)/iu;
+
+function streetSortKey(address: string, locality: string) {
+  const parts = address.split(',').map((part) => part.trim());
+  const localityIndex = parts.findIndex((part) => part === locality);
+  const street =
+    parts.find((part) => streetType.test(part)) ??
+    (localityIndex !== -1 && parts.length > localityIndex + 2
+      ? parts.at(-2)
+      : undefined);
+  return (
+    street
+      ?.replace(streetType, ' ')
+      .trim()
+      .toLowerCase()
+      .replaceAll('ё', 'е') || null
+  );
+}
+
 export function documentOf(row: PublicRow) {
   return {
     id: row.id,
     title: row.title,
     description: row.description,
     address: row.address,
+    street_sort: streetSortKey(row.address, row.locality),
     category: row.category,
     deal_type: row.deal_type,
     price: row.price,
@@ -97,13 +174,27 @@ export function documentOf(row: PublicRow) {
 
 @Injectable()
 export class Search {
+  private readonly requestAreas = new WeakMap<
+    SearchInput,
+    Promise<TravelArea>
+  >();
   constructor(
     readonly db: Database,
     readonly index: SearchIndex,
     readonly paidPlacements: PaidPlacementService,
     readonly regions: RegionCatalogue,
     readonly organizations: Organizations,
+    readonly travelAreas: TravelAreas = new TravelAreas(db),
+    readonly geoLayers: GeoLayersProvider = new EmptyGeoLayers(),
   ) {}
+  private travelArea(input: SearchInput) {
+    if (!input.travelTime) return undefined;
+    const existing = this.requestAreas.get(input);
+    if (existing) return existing;
+    const calculated = this.travelAreas.resolve(input.travelTime);
+    this.requestAreas.set(input, calculated);
+    return calculated;
+  }
   async publicRows(ids?: string[]) {
     return this.db.rows<PublicRow>(
       'SELECT * FROM public_search_listings' +
@@ -121,29 +212,58 @@ export class Search {
       if (permission.kind !== 'agency') throw new ForbiddenException();
     } else if (actor.role !== 'agent') throw new ForbiddenException();
     const ownerColumn = agencyId ? 'agency_id' : 'agent_id';
-    const [profile] = await this.db.rows(
-      `SELECT p.id, p.display_name AS name, p.published_at IS NOT NULL AS published,
+    return {
+      profile: await this.readProfessionalProfile(
+        this.db.pool,
+        ownerColumn,
+        agencyId ?? actor.id,
+      ),
+    };
+  }
+
+  private async readProfessionalProfile(
+    sql: Sql,
+    ownerColumn: 'agency_id' | 'agent_id',
+    id: string,
+  ) {
+    const [profile] = await this.db.rows<
+      ProfessionalFacts & {
+        id: string;
+        name: string;
+        published: boolean;
+        regionCodes: string[];
+        imageId: string | null;
+      }
+    >(
+      `SELECT p.id, p.image_id AS "imageId", p.display_name AS name, p.published_at IS NOT NULL AS published,
+              ${professionalDetails}, rating.rating, rating."reviewCount",
               ARRAY(SELECT r.region_code FROM public_professional_regions r WHERE r.profile_id=p.id ORDER BY r.region_code) AS "regionCodes"
-       FROM public_professional_profiles p WHERE p.${ownerColumn}=$1`,
-      [agencyId ?? actor.id],
+       FROM public_professional_profiles p CROSS JOIN LATERAL (${professionalRating('p.id')}) rating WHERE p.${ownerColumn}=$1`,
+      [id],
+      sql,
     );
-    return { profile: profile ?? null };
+    return profile ?? null;
   }
   async saveProfessional(actor: Actor, body: unknown, agencyId?: string) {
     if (!agencyId && actor.role !== 'agent') throw new ForbiddenException();
     const ownerColumn = agencyId ? 'agency_id' : 'agent_id';
-    const input = parse(
-      z
-        .object({
-          name: z.string().trim().min(1).max(120),
-          regionCodes: z.array(regionCodeSchema).max(20),
-          published: z.boolean(),
-        })
-        .strict(),
-      body,
-    );
+    const input = parse(professionalProfileInput, body);
     const regions = [...new Set(input.regionCodes)];
     for (const region of regions) this.regions.assertConfigured(region);
+    if (!agencyId && input.publicInn != null)
+      throw new BadRequestException(
+        'ИНН можно указать только в профиле агентства',
+      );
+    if (!agencyId && input.websiteUrl != null)
+      throw new BadRequestException('Сайт можно указать в карточке агентства.');
+    if (
+      input.districts?.some(
+        (district) => !regions.includes(district.regionCode),
+      )
+    )
+      throw new BadRequestException(
+        'Выберите регион для каждого района работы',
+      );
     if (input.published && !regions.length)
       throw new BadRequestException('Select at least one work region');
     return this.db.transaction(async (sql) => {
@@ -175,54 +295,94 @@ export class Search {
       const {
         rows: [profile],
       } = await sql.query<{ id: string }>(
-        `INSERT INTO public_professional_profiles(${ownerColumn},display_name,published_at)
-         VALUES ($1,$2,CASE WHEN $3 THEN now() END)
+        `INSERT INTO public_professional_profiles AS p
+           (${ownerColumn},display_name,published_at,services,specializations,public_inn,about,show_rating,allow_chat,website_url)
+         VALUES ($1,$2,CASE WHEN $3 THEN now() END,COALESCE($4::text[],'{}'),COALESCE($5::text[],'{}'),$6,COALESCE($8::text,''),COALESCE($9::boolean,true),COALESCE($10::boolean,true),$11)
          ON CONFLICT (${ownerColumn}) DO UPDATE SET display_name=EXCLUDED.display_name,
-           published_at=EXCLUDED.published_at RETURNING id`,
-        [agencyId ?? actor.id, input.name, input.published],
+           published_at=EXCLUDED.published_at,services=COALESCE($4,p.services),
+           specializations=COALESCE($5,p.specializations),
+           show_rating=COALESCE($9,p.show_rating),allow_chat=COALESCE($10,p.allow_chat),about=COALESCE($8,p.about),public_inn=CASE WHEN $7 THEN EXCLUDED.public_inn ELSE p.public_inn END,
+           website_url=CASE WHEN $12 THEN EXCLUDED.website_url ELSE p.website_url END RETURNING id`,
+        [
+          agencyId ?? actor.id,
+          input.name,
+          input.published,
+          input.services ? [...new Set(input.services)] : null,
+          input.specializations ? [...new Set(input.specializations)] : null,
+          input.publicInn ?? null,
+          input.publicInn !== undefined,
+          input.about ?? null,
+          input.showRating ?? null,
+          input.allowChat ?? null,
+          input.websiteUrl ?? null,
+          input.websiteUrl !== undefined,
+        ],
       );
       if (!profile) throw new Error('Profile save returned no row');
       await sql.query(
-        'DELETE FROM public_professional_regions WHERE profile_id=$1',
-        [profile.id],
-      );
-      await sql.query(
-        'INSERT INTO public_professional_regions SELECT $1, unnest($2::text[])',
+        'DELETE FROM public_professional_regions WHERE profile_id=$1 AND NOT(region_code=ANY($2::text[]))',
         [profile.id, regions],
       );
-      return {
-        id: profile.id,
-        name: input.name,
-        regionCodes: regions,
-        published: input.published,
-      };
+      await sql.query(
+        `INSERT INTO public_professional_regions AS r(profile_id,region_code,district_names)
+         SELECT $1,region.code,ARRAY(SELECT DISTINCT name FROM jsonb_to_recordset($3::jsonb)
+           AS d("regionCode" text,name text) WHERE d."regionCode"=region.code ORDER BY name)
+         FROM unnest($2::text[]) AS region(code)
+         ON CONFLICT(profile_id,region_code) DO UPDATE SET district_names=EXCLUDED.district_names
+         WHERE $3::jsonb IS NOT NULL`,
+        [
+          profile.id,
+          regions,
+          input.districts === undefined
+            ? null
+            : JSON.stringify(input.districts),
+        ],
+      );
+      return this.readProfessionalProfile(
+        sql,
+        ownerColumn,
+        agencyId ?? actor.id,
+      );
     });
   }
   async professionals(query: unknown) {
-    const { regionCode, kind, page, q } = parse(
-      z.object({
-        regionCode: regionCodeSchema,
-        kind: z.enum(['agent', 'agency']).optional(),
-        q: z.string().trim().max(120).default(''),
-        page: z
-          .string()
-          .regex(/^[1-9][0-9]{0,8}$/)
-          .transform(Number)
-          .default(1),
-      }),
-      query,
-    );
-    this.regions.assertConfigured(regionCode);
+    const { regionCode, kind, page, q, service, specialization, district } =
+      parse(
+        z.object({
+          regionCode: regionCodeSchema.optional(),
+          kind: z.enum(['agent', 'agency']).optional(),
+          service: professionalService.optional(),
+          specialization: professionalSpecialization.optional(),
+          district: z.string().trim().max(100).default(''),
+          q: z.string().trim().max(120).default(''),
+          page: z
+            .string()
+            .regex(/^[1-9][0-9]{0,8}$/)
+            .transform(Number)
+            .default(1),
+        }),
+        query,
+      );
+    if (regionCode) this.regions.assertConfigured(regionCode);
     const offset = kind ? (page - 1) * 12 : 0;
     const [directory] = await this.db.rows<{
-      items: { id: string; name: string; kind: 'agent' | 'agency' }[];
+      items: (Partial<ProfessionalCard> & {
+        id: string;
+        name: string;
+        kind: 'agent' | 'agency';
+      })[];
       counts: { agent: number; agency: number };
     }>(
       `WITH visible AS (
-        SELECT p.id, p.display_name AS name,
+        SELECT DISTINCT p.id, p.display_name AS name,
           CASE WHEN p.agent_id IS NOT NULL THEN 'agent' ELSE 'agency' END AS kind
-        ${visibleProfessionals} AND r.region_code = $1
-          AND ($5::text = '' OR strpos(lower(p.display_name), lower($5)) > 0)
+        ${visibleProfessionals} AND ($1::text IS NULL OR r.region_code = $1)
+          AND ($5::text='' OR strpos(professional_directory_text(p.display_name), professional_directory_text($5)) > 0
+                           OR p.public_inn=$5)
+          AND ($6::text IS NULL OR $6=ANY(p.services))
+          AND ($7::text IS NULL OR $7=ANY(p.specializations))
+          AND ($8::text='' OR EXISTS(SELECT 1 FROM unnest(r.district_names) AS district(name)
+               WHERE strpos(professional_directory_text(district.name), professional_directory_text($8)) > 0))
       ), ranked AS (
         SELECT *, row_number() OVER (PARTITION BY kind ORDER BY name, id) AS position
         FROM visible
@@ -232,14 +392,30 @@ export class Search {
           AND position > $3::bigint AND position <= $4::bigint
       )
       SELECT (SELECT COALESCE(jsonb_agg(jsonb_build_object(
-                'id', id, 'name', name, 'kind', kind
-              ) ORDER BY kind, position), '[]'::jsonb) FROM page_items) AS items,
+                'id', i.id, 'name', i.name, 'kind', i.kind
+              ) || CASE WHEN $2::text IS NULL THEN '{}'::jsonb ELSE to_jsonb(details) END
+              ORDER BY i.kind,i.position), '[]'::jsonb)
+              FROM page_items i JOIN public_professional_profiles p ON p.id=i.id
+              CROSS JOIN LATERAL (SELECT p.image_id AS "imageId",${professionalDetails},rating.*,
+                (SELECT count(*)::int FROM listings l JOIN public_search_listings v ON v.id=l.id
+                  WHERE (p.agent_id IS NOT NULL AND l.seller_id=p.agent_id)
+                     OR (p.agency_id IS NOT NULL AND l.organization_id=p.agency_id)) AS "listingCount"
+                FROM (${professionalRating('p.id')}) rating) details) AS items,
              jsonb_build_object(
                'agent', count(*) FILTER (WHERE kind = 'agent'),
                'agency', count(*) FILTER (WHERE kind = 'agency')
              ) AS counts
       FROM visible`,
-      [regionCode, kind ?? null, offset, offset + 12, q],
+      [
+        regionCode ?? null,
+        kind ?? null,
+        offset,
+        offset + 12,
+        q,
+        service ?? null,
+        specialization ?? null,
+        district,
+      ],
     );
     if (!directory)
       throw new Error('Professional directory query returned no result');
@@ -264,18 +440,21 @@ export class Search {
     const pageSize = 12;
     const regionCode = parse(regionCodeSchema.optional(), region);
     if (regionCode) this.regions.assertConfigured(regionCode);
-    const [profile] = await this.db.rows<{
-      id: string;
-      name: string;
-      kind: 'agent' | 'agency';
-      regionCodes: string[];
-      listings: unknown[];
-      listingCount: number;
-      listingPageCount: number;
-      listingCountsByRegion: Record<string, number>;
-    }>(
+    const [profile] = await this.db.rows<
+      ProfessionalCard & {
+        id: string;
+        name: string;
+        kind: 'agent' | 'agency';
+        regionCodes: string[];
+        listings: unknown[];
+        listingCount: number;
+        listingPageCount: number;
+        listingCountsByRegion: Record<string, number>;
+      }
+    >(
       `WITH profile AS (
-        SELECT p.id, p.agent_id, p.agency_id, p.display_name AS name,
+        SELECT p.id, p.agent_id, p.agency_id, p.display_name AS name, p.image_id AS "imageId",
+              ${professionalDetails},
               CASE WHEN p.agent_id IS NULL THEN 'agency' ELSE 'agent' END AS kind,
               array_agg(r.region_code ORDER BY r.region_code) AS "regionCodes"
        ${visibleProfessionals} AND p.id = $1
@@ -290,14 +469,15 @@ export class Search {
        ), counts AS (
          SELECT region_code, count(*) AS total FROM scoped_listings GROUP BY region_code
        )
-       SELECT profile.id, profile.name, profile.kind, profile."regionCodes",
+       SELECT profile.id, profile.name, profile.kind, profile."regionCodes", profile."imageId",
+              profile.services,profile.specializations,profile.districts,profile.certificates,profile."showRating",profile."allowChat",profile."officeAddresses",profile.about,profile."publicInn",profile."websiteUrl",rating.*,
               COALESCE(listings.items, '[]'::jsonb) AS listings,
               (SELECT COALESCE(sum(total), 0)::int FROM counts) AS "listingCount",
               (SELECT ceil(COALESCE(sum(total), 0) / $4::int)::int
                  FROM counts WHERE $2::text IS NULL OR region_code = $2) AS "listingPageCount",
               (SELECT COALESCE(jsonb_object_agg(region_code, total)
                 FILTER (WHERE region_code IS NOT NULL), '{}'::jsonb) FROM counts) AS "listingCountsByRegion"
-       FROM profile
+       FROM profile CROSS JOIN LATERAL (${professionalRating('profile.id')}) rating
        LEFT JOIN LATERAL (
          SELECT jsonb_agg(item ORDER BY item.published_at DESC, item.id DESC) AS items
          FROM (
@@ -310,7 +490,7 @@ export class Search {
                     FROM media m
                     WHERE m.listing_id = public.id AND m.state = 'ready'
                       AND m.kind = 'photo' AND m.variants ? 'small'
-                    ORDER BY m.created_at, m.id LIMIT 1
+                    ORDER BY ${listingPhotoOrder} LIMIT 1
                   ), '[]'::jsonb) AS media
            FROM scoped_listings public
            WHERE ($2::text IS NULL OR public.region_code = $2)
@@ -328,39 +508,198 @@ export class Search {
     return profile;
   }
   async regionCounts() {
-    const rows = await this.db.rows<{ region_code: string; total: string }>(
-      'SELECT region_code, count(*) AS total FROM public_search_listings WHERE region_code IS NOT NULL GROUP BY region_code',
+    const rows = await this.db.rows<{
+      region_code: string | null;
+      overall: number;
+      total: string;
+      sale: string;
+      rent: string;
+      flat_sale: string;
+      flat_rent: string;
+    }>(
+      `SELECT region_code, GROUPING(region_code) AS overall, count(*) AS total,
+          count(*) FILTER (WHERE deal_type='sale') AS sale,
+          count(*) FILTER (WHERE deal_type='long_rent') AS rent,
+          count(*) FILTER (WHERE category='apartment' AND deal_type='sale') AS flat_sale,
+          count(*) FILTER (WHERE category='apartment' AND deal_type='long_rent') AS flat_rent
+       FROM public_search_listings
+       GROUP BY GROUPING SETS ((region_code), ())`,
     );
-    const counts = new Map(
-      rows.map((row) => [row.region_code, Number(row.total)]),
+    const national = rows.find((row) => row.overall === 1);
+    if (!national) throw new Error('Public inventory totals unavailable');
+    const regions = new Map(
+      rows
+        .filter((row) => row.region_code !== null)
+        .map((row) => [row.region_code, row]),
     );
     return {
-      items: this.regions.list().map(({ code }) => ({
-        code,
-        count: counts.get(code) ?? 0,
-      })),
+      items: this.regions.list().map(({ code }) => {
+        const row = regions.get(code);
+        return {
+          code,
+          count: Number(row?.total ?? 0),
+          apartmentsForSale: Number(row?.flat_sale ?? 0),
+          apartmentsForRent: Number(row?.flat_rent ?? 0),
+        };
+      }),
+      totals: { sale: Number(national.sale), longRent: Number(national.rent) },
     };
   }
-  async recentWithPhotos() {
+  countrysidePage(query: unknown) {
+    const { path } = parse(
+      z.object({ path: z.string().max(400).default('/') }).strict(),
+      query,
+    );
+    const node = ruralNode(path);
+    if (!node) throw new NotFoundException('Unknown countryside area');
+    return ruralPage(node);
+  }
+
+  async countrysideInventory() {
+    const scopes = ruralNodes.map((n) => ({
+      key: n.key,
+      region: n.regionCode,
+      areas: n.areas,
+      cities: n.cities,
+      categories: n.categories,
+      offer: n.offer,
+      pattern: n.pattern,
+    }));
+    const streetCities = [
+      ...new Set(ruralNodes.filter((n) => n.pattern).flatMap((n) => n.cities)),
+    ];
+    // Aggregate public inventory once. Retain individual addresses only for the
+    // settlements with street-level archive pages.
+    const rows = await this.db.rows<{ key: string }>(
+      `WITH stock AS MATERIALIZED (
+        SELECT DISTINCT v.region_code, translate(lower(btrim(v.district)),'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯё','абвгдеежзийклмнопрстуфхцчшщъыьэюяе') area,
+          translate(lower(btrim(v.locality)),'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯё','абвгдеежзийклмнопрстуфхцчшщъыьэюяе') city, v.category,
+          COALESCE(l.terms->>'houseOffer'='part',false) part,
+          CASE WHEN translate(lower(btrim(v.locality)),'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯё','абвгдеежзийклмнопрстуфхцчшщъыьэюяе')=ANY($2::text[])
+            THEN translate(lower(v.address),'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯё','абвгдеежзийклмнопрстуфхцчшщъыьэюяе') END address
+        FROM public_search_listings v JOIN listings l ON l.id=v.id
+        WHERE v.deal_type='sale' AND v.category IN ('house','land','townhouse'))
+       , scopes AS (SELECT * FROM jsonb_to_recordset($1::jsonb)
+         AS s(key text,region text,areas text[],cities text[],categories text[],offer text,pattern text))
+       SELECT '/' AS key WHERE EXISTS (SELECT 1 FROM stock)
+       UNION ALL
+       SELECT DISTINCT s.key FROM scopes s JOIN stock p ON p.region_code=s.region
+       WHERE p.category=ANY(s.categories)
+         AND (cardinality(s.areas)=0 OR p.area=ANY(s.areas))
+         AND (cardinality(s.cities)=0 OR p.city=ANY(s.cities))
+         AND (s.offer IS NULL OR p.part=(s.offer='part'))
+         AND (s.pattern IS NULL OR p.address ~ s.pattern)
+       ORDER BY key`,
+      [JSON.stringify(scopes), streetCities],
+    );
+    return { paths: rows.map((row) => row.key) };
+  }
+
+  private async queryFor(input: SearchInput) {
+    const query = indexQuery(input);
+    const travel = await this.travelArea(input);
+    if (travel)
+      query.bool.filter.push({
+        geo_shape: {
+          location: { shape: travel.geometry, relation: 'intersects' },
+        },
+      });
+    const scope =
+      input.ruralPath === undefined ? undefined : ruralNode(input.ruralPath);
+    if (!scope) return query;
+    let areas = scope.areas,
+      cities = scope.cities;
+    const exactIds = Boolean(scope.pattern || scope.offer === 'part');
+    const excludeParts = scope.offer === 'whole' && !scope.pattern;
+    if (scope.areas.length || scope.cities.length || exactIds || excludeParts) {
+      const params: unknown[] = [];
+      const clauses = ruralSql(
+        scope,
+        (value) => {
+          params.push(value);
+          return '$' + params.length;
+        },
+        !excludeParts,
+      );
+      const rows = await this.db.rows<{
+        district: string | null;
+        locality: string | null;
+        listing_id: string | null;
+      }>(
+        'SELECT DISTINCT ' +
+          (scope.areas.length ? 'v.district' : 'NULL::text AS district') +
+          ', ' +
+          (scope.cities.length ? 'v.locality' : 'NULL::text AS locality') +
+          ', ' +
+          (exactIds
+            ? 'v.id'
+            : excludeParts
+              ? 'CASE WHEN ' + partTest + ' THEN v.id END'
+              : 'NULL::uuid') +
+          ' AS listing_id FROM public_search_listings v WHERE ' +
+          clauses.join(' AND '),
+        params,
+      );
+      areas = [
+        ...new Set(rows.flatMap((r) => (r.district ? [r.district] : []))),
+      ];
+      cities = [
+        ...new Set(rows.flatMap((r) => (r.locality ? [r.locality] : []))),
+      ];
+      if (exactIds || excludeParts) {
+        const ids = rows.flatMap((r) => (r.listing_id ? [r.listing_id] : []));
+        if (exactIds) query.bool.filter.push(ruralIds(ids));
+        else if (ids.length)
+          query.bool.filter.push({ bool: { must_not: [ruralIds(ids)] } });
+      }
+    }
+    query.bool.filter.push(...ruralIndexFilters(scope, areas, cities));
+    return query;
+  }
+
+  async recentWithPhotos(region?: unknown) {
+    const regionCode = parse(regionCodeSchema.optional(), region);
+    if (regionCode) this.regions.assertConfigured(regionCode);
     const items = await this.db.rows(
-      `SELECT l.id,l.title,l.price,l.deal_type,l.address,l.attributes,
-              CASE WHEN char_length(btrim(l.description)) > 160
-                THEN left(btrim(l.description),157) || '…'
-                ELSE btrim(l.description) END AS summary,
+      `SELECT published.id,published.title,published.price,published.deal_type,published.address,published.locality,published.category,published.attributes,published.longitude,published.latitude,
+              flags.contact AS contact,
+              flags.overview AS overview,
+              ${listingMetrics('published.id')} AS metrics,
+              CASE WHEN char_length(btrim(published.description)) > 160
+                THEN left(btrim(published.description),157) || '…'
+                ELSE btrim(published.description) END AS summary,
               jsonb_build_array(jsonb_build_object(
                 'id',photo.id,'url','/v1/media/' || photo.id || '/small'
               )) AS media
-       FROM public_search_listings l
+       FROM public_search_listings published
+       JOIN LATERAL (
+         SELECT jsonb_build_object(${contactActionFields}) AS contact,
+                jsonb_strip_nulls(jsonb_build_object('complexName', complex.name)) AS overview
+         FROM listings l JOIN users u ON u.id=l.seller_id
+         JOIN properties prop ON prop.id=l.property_id
+         LEFT JOIN buildings building ON building.id=prop.building_id
+         LEFT JOIN residential_complexes complex ON complex.id=building.complex_id
+         WHERE l.id=published.id
+       ) flags ON true
        JOIN LATERAL (
          SELECT m.id FROM media m
-         WHERE m.listing_id=l.id AND m.state='ready' AND m.kind='photo'
+         WHERE m.listing_id=published.id AND m.state='ready' AND m.kind='photo'
            AND m.variants ? 'small'
-         ORDER BY m.created_at,m.id LIMIT 1
+         ORDER BY ${listingPhotoOrder} LIMIT 1
        ) photo ON true
-       WHERE l.published_at >= now() - interval '14 days'
-         AND l.published_at <= now()
-         AND btrim(l.description) <> ''
-       ORDER BY l.published_at DESC,l.id DESC LIMIT 6`,
+       WHERE published.published_at >= now() - interval '14 days'
+         AND published.published_at <= now()
+         AND btrim(published.description) <> ''
+         AND published.source_type IN ('direct', 'agency')
+         AND published.seller_type <> 'developer'
+         AND NOT EXISTS (
+           SELECT 1 FROM listings origin JOIN listing_sources src ON src.id=origin.source_id
+           JOIN organizations org ON org.id IN (origin.organization_id,src.organization_id)
+           WHERE origin.id=published.id AND org.kind='developer'
+         )
+         AND ($1::text IS NULL OR published.region_code=$1)
+       ORDER BY published.published_at DESC,published.id DESC LIMIT 6`,
+      [regionCode ?? null],
     );
     return { items };
   }
@@ -388,7 +727,18 @@ export class Search {
     return { items: rows.map(({ name }) => name) };
   }
   // Live filter and geographic revalidation ensures stale derived documents never bypass privacy or current filters.
-  async eligible(ids: string[], input: SearchInput) {
+  async eligible(ids: string[], input: SearchInput): Promise<PublicRow[]>;
+  async eligible(
+    ids: string[],
+    input: SearchInput,
+    projection: 'marker',
+  ): Promise<MarkerRow[]>;
+  async eligible(
+    ids: string[],
+    input: SearchInput,
+    projection?: 'marker',
+  ): Promise<PublicRow[] | MarkerRow[]> {
+    if (!ids.length) return [];
     const values: unknown[] = [ids];
     const clauses = ['id=ANY($1::uuid[])'];
     const param = (v: unknown) => {
@@ -400,11 +750,14 @@ export class Search {
       deal_type: input.dealType,
       region_code: input.regionCode,
       locality: input.locality,
-      district: input.district,
+      district: input.districts ? undefined : input.district,
       seller_type: input.sellerType,
       source_type: input.sourceType,
     }))
       if (value !== undefined) clauses.push(key + '=' + param(value));
+    const selectedDistricts = districtSelection(input);
+    if (selectedDistricts)
+      clauses.push('district=ANY(' + param(selectedDistricts) + '::text[])');
     for (const [key, r] of Object.entries({
       price: input.price,
       price_per_m2: input.pricePerM2,
@@ -415,7 +768,14 @@ export class Search {
       }
     if (input.publishedAfter)
       clauses.push('published_at>=' + param(input.publishedAfter));
+    if (input.metroStations)
+      clauses.push(
+        "(attributes->>'metro')=ANY(" +
+          param(input.metroStations) +
+          '::text[])',
+      );
     for (const [key, value] of Object.entries(input.attributes)) {
+      if (key === 'metro' && input.metroStations) continue;
       const field = 'attributes->>' + param(key);
       if (typeof value === 'object') {
         const numeric =
@@ -429,6 +789,13 @@ export class Search {
         if (value.max !== undefined)
           clauses.push(numeric + '<=' + param(value.max));
       } else clauses.push('(' + field + ')=' + param(String(value)));
+    }
+    if (input.nearby) {
+      clauses.push(
+        nearbyPredicate(input.nearby, param, 'point'),
+        'v.published_at<=statement_timestamp()',
+        `EXISTS(SELECT 1 FROM listings nearby_listing JOIN listing_sources s ON s.id=nearby_listing.source_id WHERE nearby_listing.id=v.id AND ${publicOfferSource})`,
+      );
     }
     if (input.bounds)
       clauses.push(
@@ -447,34 +814,96 @@ export class Search {
           '),4326))',
       );
     }
-    return this.db.rows<PublicRow>(
-      'SELECT * FROM public_search_listings WHERE ' + clauses.join(' AND '),
+    const travel = await this.travelArea(input);
+    if (travel)
+      clauses.push(
+        'ST_Intersects(point,ST_SetSRID(ST_GeomFromGeoJSON(' +
+          param(JSON.stringify(travel.geometry)) +
+          '),4326))',
+      );
+    if (input.ruralPath !== undefined)
+      clauses.push(...ruralSql(ruralNode(input.ruralPath)!, param));
+    const columns =
+      projection === 'marker' ? 'id,price,longitude,latitude' : '*';
+    return this.db.rows<PublicRow | MarkerRow>(
+      'SELECT ' +
+        columns +
+        ' FROM public_search_listings v WHERE ' +
+        clauses.join(' AND ') +
+        (projection === 'marker' ? ' ORDER BY id' : ''),
       values,
     );
+  }
+  private async rankedRows(ids: string[], input: SearchInput) {
+    const rows = await this.eligible(ids, input);
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return ids.flatMap((id) => {
+      const row = byId.get(id);
+      return row ? [row] : [];
+    });
   }
   async cards(rows: PublicRow[]) {
     // Organic ordering is resolved before paid placement metadata is attached.
     const assets = rows.length
       ? await this.db.rows<{
           listing_id: string;
-          id: string | null;
+          photo_ids: string[];
+          overview: Record<string, unknown>;
           paidPlacement: PaidPlacementSignal | null;
-          variants: Record<string, unknown>;
         }>(
-          `SELECT candidate.listing_id,m.id,m.variants,${paidPlacementProjection} AS "paidPlacement" FROM unnest($1::uuid[]) AS candidate(listing_id) LEFT JOIN LATERAL (SELECT id,variants FROM media WHERE listing_id=candidate.listing_id AND state='ready' AND variants ? 'small' ORDER BY (kind='photo') DESC,created_at,id LIMIT 1) m ON true`,
+          `SELECT candidate.listing_id,
+                  jsonb_strip_nulls(jsonb_build_object(
+                    'metrics',${listingMetrics('l.id')},'excerpt',left(visible.description,300),'complexName',complex.name,
+                    'organizationName',org.name,'contactName',l.terms->>'contactName',
+                    'videoUrl',l.terms#>>'{externalMedia,videoUrl}',
+                    'previousPrice',(SELECT CASE WHEN h.event='listing.price.changed' AND h.before_data->>'status'='published'
+                      AND CASE WHEN (h.after_data->'publicPriceSnapshot'->>'price') ~ '^[0-9]+([.][0-9]+)?$'
+                        THEN (h.after_data->'publicPriceSnapshot'->>'price')::numeric=l.price ELSE false END
+                      AND (h.before_data->>'price') ~ '^[0-9]+([.][0-9]+)?$'
+                      THEN (h.before_data->>'price')::float8 END
+                      FROM listing_history h WHERE h.listing_id=l.id AND h.after_data ? 'publicPriceSnapshot' ORDER BY h.id DESC LIMIT 1),
+                    ${contactActionFields},
+                    'profiles',(SELECT jsonb_agg(to_jsonb(profile) ORDER BY kind) FROM (
+                      SELECT DISTINCT p.id,p.display_name AS name,p.image_id AS "imageId",
+                        CASE WHEN p.agent_id IS NULL THEN 'agency' ELSE 'agent' END AS kind,
+                        ${profileRegistrationMonth} AS "registeredMonth",
+                        (SELECT count(*)::int FROM listings seller_listing JOIN public_search_listings live_listing ON live_listing.id=seller_listing.id
+                          WHERE seller_listing.seller_id=p.agent_id OR seller_listing.organization_id=p.agency_id) AS "listingCount",
+                        CASE WHEN p.show_rating THEN (SELECT rating FROM (${professionalRating('p.id')}) scores) END AS rating
+                      ${visibleProfessionals} AND (p.agent_id=l.seller_id OR p.agency_id=l.organization_id)
+                    ) profile)
+                  )) AS overview,
+                  ARRAY(
+                    SELECT m.id FROM media m
+                    WHERE m.listing_id = visible.id AND m.kind = 'photo'
+                      AND m.state = 'ready' AND m.variants ? 'small'
+                    ORDER BY ${listingPhotoOrder}
+                    LIMIT 100
+                  ) AS photo_ids,
+                  ${paidPlacementProjection} AS "paidPlacement"
+           FROM unnest($1::uuid[]) AS candidate(listing_id)
+           JOIN public_search_listings visible ON visible.id = candidate.listing_id
+           JOIN listings l ON l.id=visible.id JOIN users u ON u.id=l.seller_id
+           JOIN properties prop ON prop.id=l.property_id
+           LEFT JOIN buildings building ON building.id=prop.building_id
+           LEFT JOIN residential_complexes complex ON complex.id=building.complex_id
+           LEFT JOIN organizations org ON org.id=l.organization_id AND org.active`,
           [rows.map((r) => r.id)],
         )
       : [];
-    const organic = rows.map((source) => {
+    const byListing = new Map(assets.map((asset) => [asset.listing_id, asset]));
+    const organic = rows.flatMap((source) => {
+      const asset = byListing.get(source.id);
+      if (!asset) return [];
       const row = { ...source };
       delete row.point;
-      return {
-        ...row,
-        media: assets
-          .filter((a) => a.listing_id === row.id && a.id !== null)
-          .slice(0, 1)
-          .map((a) => ({ id: a.id, url: '/v1/media/' + a.id + '/small' })),
-      };
+      const media = asset.photo_ids.map((id) => ({
+        id,
+        url: '/v1/media/' + id + '/small',
+      }));
+      return [
+        { ...row, overview: asset.overview, media, photoCount: media.length },
+      ];
     });
     return this.paidPlacements.attach(
       organic,
@@ -496,20 +925,29 @@ export class Search {
   async results(body: unknown) {
     const input = parse(searchSchema, body);
     await this.validatePolygon(input);
-    const fingerprint = hash(JSON.stringify({ ...input, cursor: undefined }));
+    let sort = effectiveSort(input);
+    const fingerprint = (order: SearchInput['sort']) =>
+      hash(JSON.stringify({ ...input, sort: order, cursor: undefined }));
     let after: unknown[] | undefined;
     if (input.cursor) {
       try {
         const c = JSON.parse(
           Buffer.from(input.cursor, 'base64url').toString(),
         ) as { hash: string; after: unknown[]; expires: number };
+        // A text search opened before relevance became the default can finish its old page sequence.
         if (
-          c.hash !== fingerprint ||
+          sort === 'relevance' &&
+          !Object.hasOwn(body as object, 'sort') &&
+          c.hash === fingerprint('newest')
+        )
+          sort = 'newest';
+        if (
+          c.hash !== fingerprint(sort) ||
           typeof c.expires !== 'number' ||
           !Number.isSafeInteger(c.expires) ||
           c.expires <= Date.now() ||
           !Array.isArray(c.after) ||
-          c.after.length !== 2
+          c.after.length !== sortSpec(sort).length
         )
           throw Error();
         after = c.after;
@@ -517,14 +955,14 @@ export class Search {
         throw new BadRequestException('Invalid or expired cursor');
       }
     }
-    const bool = indexQuery(input).bool;
+    const { bool } = await this.queryFor(input);
     const response = await this.index.request(
       '/' + this.index.alias + '/_search',
       'POST',
       {
-        size: input.limit,
+        size: input.limit + 1,
         query: { bool },
-        sort: sortSpec(input.sort),
+        sort: sortSpec(sort),
         ...(after ? { search_after: after } : {}),
         track_total_hits: true,
         aggs: {
@@ -538,19 +976,17 @@ export class Search {
       hits: { _id: string; sort: unknown[] }[];
       total: { value: number };
     };
-    const rows = await this.eligible(
-      hits.hits.map((h) => h._id),
+    const pageHits = hits.hits.slice(0, input.limit);
+    const ordered = await this.rankedRows(
+      pageHits.map((h) => h._id),
       input,
     );
-    const ordered = hits.hits.flatMap((h) =>
-      rows.filter((r) => r.id === h._id),
-    );
-    const last = hits.hits.at(-1);
+    const last = pageHits.at(-1);
     const cursor =
-      last && hits.hits.length === input.limit
+      last && hits.hits.length > input.limit
         ? Buffer.from(
             JSON.stringify({
-              hash: fingerprint,
+              hash: fingerprint(sort),
               after: last.sort,
               expires: Date.now() + 900000,
             }),
@@ -564,13 +1000,13 @@ export class Search {
       facets: response.aggregations,
     };
   }
-  async map(body: unknown) {
+  async map(body: unknown): Promise<SearchMapResult> {
     const input = parse(searchSchema, body);
     await this.validatePolygon(input);
-    if (!input.bounds && !input.polygon)
+    if (!input.bounds && !input.polygon && !input.travelTime)
       throw new BadRequestException('Map bounds required');
     // Search text/filter selection uses the same index query; all geo matching is repeated by PostGIS.
-    const query = indexQuery(input);
+    const query = await this.queryFor(input);
     const response = await this.index.request(
       '/' + this.index.alias + '/_search',
       'POST',
@@ -589,19 +1025,43 @@ export class Search {
     const rows = await this.eligible(
       hits.hits.map((h) => h._id),
       input,
+      'marker',
     );
     const b = input.bounds ?? [-180, -90, 180, 90];
     const dx = (b[2] - b[0]) / 12,
       dy = (b[3] - b[1]) / 8;
-    const groups = new Map<string, PublicRow[]>();
+    const groups = new Map<string, MarkerRow[]>();
+    const truncated = hits.total.value > 2000;
+    const first = rows[0];
+    const extent: SearchMapResult['extent'] =
+      first && !truncated
+        ? [first.longitude, first.latitude, first.longitude, first.latitude]
+        : null;
     for (const row of rows) {
+      if (extent) {
+        extent[0] = Math.min(extent[0], row.longitude);
+        extent[1] = Math.min(extent[1], row.latitude);
+        extent[2] = Math.max(extent[2], row.longitude);
+        extent[3] = Math.max(extent[3], row.latitude);
+      }
       const key =
         Math.floor((row.longitude - b[0]) / dx) +
         ':' +
         Math.floor((row.latitude - b[1]) / dy);
-      groups.set(key, [...(groups.get(key) ?? []), row]);
+      const group = groups.get(key);
+      if (group) group.push(row);
+      else groups.set(key, [row]);
     }
+    const travel = await this.travelArea(input);
+    const coverage = await this.travelAreas.information(input);
     return {
+      ...(this.geoLayers.infrastructureAvailable
+        ? { infrastructureAvailable: true as const }
+        : {}),
+      ...(coverage
+        ? { travelTimeAvailable: true as const, travelCoverage: coverage }
+        : {}),
+      ...(travel ? { travelArea: travel } : {}),
       markers: [...groups.values()].map((g) => ({
         id: g[0]!.id,
         count: g.length,
@@ -610,7 +1070,8 @@ export class Search {
         minPrice: Math.min(...g.map((r) => r.price)),
         listingIds: g.map((r) => r.id),
       })),
-      truncated: hits.total.value > 2000,
+      truncated,
+      extent,
       matched: rows.length,
     };
   }
@@ -625,26 +1086,48 @@ export class Search {
       body,
     );
     await this.validatePolygon(input.definition);
+    const { bool } = await this.queryFor(input.definition);
+    bool.filter.push({ ids: { values: input.ids } });
+    const response = await this.index.request(
+      '/' + this.index.alias + '/_search',
+      'POST',
+      {
+        size: input.ids.length,
+        query: { bool },
+        sort: sortSpec(effectiveSort(input.definition)),
+        _source: false,
+        track_total_hits: false,
+      },
+    );
+    const { hits } = response.hits as { hits: { _id: string }[] };
+    const eligible = await this.rankedRows(
+      hits.map((hit) => hit._id),
+      input.definition,
+    );
     return {
-      items: await this.cards(
-        (await this.eligible(input.ids, input.definition)).slice(0, 50),
-      ),
+      items: await this.cards(eligible.slice(0, 50)),
       cursor: null,
       totalIsEstimate: false,
-      total: input.ids.length,
+      total: eligible.length,
       facets: {},
     };
   }
   async sitemap(query: unknown = {}) {
-    const input = parse(z.object({ after: uuid.optional() }).strict(), query);
+    const input = parse(
+      z.object({ after: uuid.optional(), scope: sitemapScope }).strict(),
+      query,
+    );
     return this.db.rows(
-      'SELECT id,published_at FROM public_search_listings WHERE ($1::uuid IS NULL OR id>$1) ORDER BY id LIMIT 49999',
+      `SELECT id,published_at FROM (${sitemapSources[input.scope]}) eligible
+       WHERE ($1::uuid IS NULL OR id>$1) ORDER BY id LIMIT 49999`,
       [input.after ?? null],
     );
   }
-  async sitemapPartitions() {
+  async sitemapPartitions(query: unknown = {}) {
+    const { scope } = parse(z.object({ scope: sitemapScope }).strict(), query);
     const boundaries = await this.db.rows<{ id: string }>(
-      `WITH numbered AS (SELECT id,row_number() OVER(ORDER BY id) AS rn,count(*) OVER() AS total FROM public_search_listings)
+      `WITH eligible AS (${sitemapSources[scope]}),
+       numbered AS (SELECT id,row_number() OVER(ORDER BY id) AS rn,count(*) OVER() AS total FROM eligible)
        SELECT id FROM numbered WHERE rn % 49999=0 AND rn<total ORDER BY rn`,
     );
     return {
@@ -785,17 +1268,23 @@ export class SearchController {
   ) {
     return this.search.professional(id, region, page);
   }
+  @Public() @Get('countryside') countryside(@Query() query: unknown) {
+    return this.search.countrysidePage(query);
+  }
+  @Public() @Get('countryside/inventory') countrysideInventory() {
+    return this.search.countrysideInventory();
+  }
   @Public() @Get('region-counts') regionCounts() {
     return this.search.regionCounts();
   }
-  @Public() @Get('recent') recent() {
-    return this.search.recentWithPhotos();
+  @Public() @Get('recent') recent(@Query('regionCode') region?: unknown) {
+    return this.search.recentWithPhotos(region);
   }
   @Public() @Get('locations') locations(@Query() query: unknown) {
     return this.search.locations(query);
   }
-  @Public() @Get('sitemap/partitions') partitions() {
-    return this.search.sitemapPartitions();
+  @Public() @Get('sitemap/partitions') partitions(@Query() query: unknown) {
+    return this.search.sitemapPartitions(query);
   }
   @Public() @Get('sitemap') sitemap(@Query() query: unknown) {
     return this.search.sitemap(query);
@@ -811,9 +1300,25 @@ export class SearchController {
   }
 }
 @Module({
-  imports: [PaidPlacementModule, GeoModule, OrganizationsModule],
-  controllers: [SearchController],
-  providers: [Search, SearchIndex],
+  imports: [
+    PaidPlacementModule,
+    GeoModule,
+    GeoLayersModule,
+    OrganizationsModule,
+    StorageModule,
+    AuditModule,
+  ],
+  controllers: [
+    SearchController,
+    ProfessionalProfileImageController,
+    ProfessionalReviewsController,
+  ],
+  providers: [
+    Search,
+    SearchIndex,
+    ProfessionalProfileImages,
+    ProfessionalReviews,
+  ],
   exports: [Search, SearchIndex],
 })
 export class SearchModule {}

@@ -1,5 +1,11 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import PasswordRecovery from './password-recovery';
 import { StrictMode } from 'react';
 
@@ -27,7 +33,7 @@ test('A browser storage write failure cannot turn a successful reset into an err
   render(<PasswordRecovery confirm />);
   for (const label of ['Новый пароль', 'Повторите пароль'])
     fireEvent.change(screen.getByLabelText(label), {
-      target: { value: 'new-synthetic-password' },
+      target: { value: 'x'.repeat(8) },
     });
   fireEvent.click(screen.getByRole('button', { name: 'Сохранить пароль' }));
   await screen.findByText('Пароль изменён. Войдите с новым паролем.');
@@ -82,29 +88,56 @@ test('Consumes a fragment token, checks password confirmation and returns to log
     </StrictMode>,
   );
   expect(window.location.hash).toBe('');
+  const save = screen.getByRole<HTMLButtonElement>('button', {
+    name: 'Сохранить пароль',
+  });
+  expect(save.disabled).toBe(true);
   fireEvent.change(screen.getByLabelText('Новый пароль'), {
-    target: { value: 'new-synthetic-password' },
+    target: { value: 'x'.repeat(8) },
   });
   fireEvent.change(screen.getByLabelText('Повторите пароль'), {
     target: { value: 'different-password' },
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Сохранить пароль' }));
-  expect(screen.getByRole('alert').textContent).toBe('Пароли не совпадают.');
+  expect(save.disabled).toBe(true);
+  expect(
+    screen.getByText('Пароли пока не совпадают').closest('li'),
+  ).toBeTruthy();
   expect(requests).toEqual([]);
   fireEvent.change(screen.getByLabelText('Повторите пароль'), {
-    target: { value: 'new-synthetic-password' },
+    target: { value: 'x'.repeat(8) },
   });
+  expect(save.disabled).toBe(false);
+  expect(screen.getByText('Пароли совпадают').closest('li')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Сохранить пароль' }));
   await screen.findByText('Пароль изменён. Войдите с новым паролем.');
   expect(
     screen.getByRole('link', { name: 'Войти в аккаунт' }).getAttribute('href'),
   ).toBe('/account');
   expect(requests).toEqual([
-    [
-      '/api/v1/auth/password-reset/confirm',
-      { token, password: 'new-synthetic-password' },
-    ],
+    ['/api/v1/auth/password-reset/confirm', { token, password: 'x'.repeat(8) }],
   ]);
+});
+
+test('opens a replacement recovery link in the same tab and clears the old form', async () => {
+  window.history.replaceState(
+    null,
+    '',
+    '/account/reset-password#token=invalid',
+  );
+  render(<PasswordRecovery confirm />);
+  expect(screen.queryByLabelText('Новый пароль')).toBeNull();
+  window.location.hash = 'token=' + 'e'.repeat(43);
+  const password =
+    await screen.findByLabelText<HTMLInputElement>('Новый пароль');
+  expect(window.location.hash).toBe('');
+  fireEvent.change(password, { target: { value: 'unfinished-password' } });
+  window.location.hash = 'token=' + 'f'.repeat(43);
+  await waitFor(() =>
+    expect(screen.getByLabelText<HTMLInputElement>('Новый пароль').value).toBe(
+      '',
+    ),
+  );
+  expect(window.location.hash).toBe('');
 });
 
 test('Rejects a missing token without showing a password form', () => {
@@ -129,7 +162,7 @@ test('Rejects malformed fragment tokens', () => {
   expect(window.location.hash).toBe('');
 });
 
-for (const length of [11, 129])
+for (const length of [7, 129])
   test(`Rejects a password of ${length} characters before calling the API`, () => {
     window.history.replaceState(
       null,
@@ -144,7 +177,7 @@ for (const length of [11, 129])
         target: { value: 'x'.repeat(length) },
       });
     fireEvent.submit(screen.getByLabelText('Новый пароль').closest('form')!);
-    expect(screen.getByRole('alert').textContent).toContain('от 12 до 128');
+    expect(screen.getByRole('alert').textContent).toContain('от 8 до 128');
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -177,7 +210,7 @@ test('Shows an actionable invalid or expired link error without exposing respons
   render(<PasswordRecovery confirm />);
   for (const label of ['Новый пароль', 'Повторите пароль'])
     fireEvent.change(screen.getByLabelText(label), {
-      target: { value: 'new-synthetic-password' },
+      target: { value: 'x'.repeat(8) },
     });
   fireEvent.click(screen.getByRole('button', { name: 'Сохранить пароль' }));
   expect((await screen.findByRole('alert')).textContent).toContain(

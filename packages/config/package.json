@@ -7,6 +7,8 @@
       "types": "./ingress.d.mts",
       "default": "./ingress.mjs"
     },
+    "./registration-documents.json": "./registration-documents.json",
+    "./metrika.json": "./metrika.json",
     "./tsconfig": "./tsconfig.base.json"
   }
 }

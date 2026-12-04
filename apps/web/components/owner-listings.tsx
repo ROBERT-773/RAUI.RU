@@ -1,41 +1,114 @@
 'use client';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { recordStatisticsGoal } from '../lib/metrika';
+import { pendingContactStep } from '../lib/pending-contact-step';
+import {
+  clearPublishIntent,
+  listingCreationHref,
+  listingCreationPath,
+} from '../lib/publish-intent';
+import { hasListingContacts } from '../lib/listing-permissions';
+import { feedbackIdentityEvent } from '../lib/feedback-draft';
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import Link from 'next/link';
+import { listingUploadAttempt } from '../lib/listing-upload-attempt';
+import { useBeforeUnload } from '../lib/use-before-unload';
 import ListingPublicationActions from './listing-publication-actions';
 import ListingMediaGallery from './listing-media-gallery';
 import ListingModerationActions from './listing-moderation-actions';
 import ListingModerationHints from './listing-moderation-hints';
-import ListingUploadControls from './listing-upload-controls';
+import ListingUploadControl from './listing-upload-controls';
 import ListingUploadProgress, {
   type UploadProgress,
+  type UploadFile,
 } from './listing-upload-progress';
-import { api, ApiError } from '../lib/client';
+import {
+  api,
+  ApiError,
+  ListingContactSelectionChangedError,
+} from '../lib/client';
 import SavedListingPreview from './saved-listing-preview';
+import ListingContacts from './listing-contacts';
+import {
+  getListingContactSettings,
+  contactModes,
+  visiblePhones,
+  type ListingContactSettings,
+  hasPublicationContact,
+} from '../lib/contact-settings';
 import ListingEditorStatus from './listing-editor-status';
 import SavedListingsList from './saved-listings-list';
+import PartnerDesk from './partner-desk';
+import {
+  isWorkspaceRole,
+  type WorkspaceAccess,
+  type WorkspaceRole,
+} from '../lib/account-workspace';
+import InventoryFeeds, { type FeedIdentity } from './inventory-feeds';
+import ListingQuality from './listing-quality';
+import feedStyles from './inventory-feeds.module.css';
+import ListingSummary, { cabinetStatusFilter } from './listing-summary';
+import PublicationDeadline, {
+  publicationDeadline,
+} from './publication-deadline';
 import {
   commercialLand,
-  listingAreaError,
   listingAttributeName,
+  dealAttributeFields,
   listingAttributeFields,
 } from '../lib/listing-attribute-fields';
 import NewListing from './new-listing';
+import {
+  hasReadyPreview,
+  readyListingPhotos,
+  type ListingFile as Media,
+} from '../lib/listing-photo-order';
+import ListingChecklist, { type ListingSection } from './listing-checklist';
+import editorStyles from './listing-checklist.module.css';
+import { DraftSavedAt } from './listing-form-drafts';
+import {
+  attributeIssues,
+  offerIssues,
+  termsIssues,
+} from '../lib/listing-form-validation';
 import type { ListingTerms } from './listing-terms';
+import ListingExternalMediaFields from './listing-external-media-fields';
+import {
+  mediaChanges,
+  type ListingExternalMedia,
+} from '../lib/listing-external-media';
 import ListingOfferFields from './listing-offer-fields';
 import ListingPropertyFields, {
   type PropertyField,
 } from './listing-property-fields';
 interface Listing {
   id: string;
+  address?: string;
+  area?: string | null;
+  floor?: string | null;
+  cover_photo_id?: string | null;
   property_id?: string;
   organization_id?: string | null;
   title: string;
   price: string | null;
   description: string;
   status: string;
+  publication_expired?: boolean;
+  published_at?: string | null;
+  updated_at?: string;
+  views?: number;
+  contact_reveals?: number;
   version: number;
   deal_type: string;
   terms?: ListingTerms;
+  externalMedia?: ListingExternalMedia;
 }
 interface PropertyDetails {
   id: string;
@@ -68,22 +141,25 @@ interface PublicationQuota {
   limit: number | null;
   publishedObjects: number | null;
   remaining: number | null;
+  monthly?: {
+    limit: number;
+    used: number;
+    remaining: number;
+    resetsAt: string;
+  } | null;
 }
-interface Media {
-  id: string;
-  kind: string;
-  state: string;
-}
+const quotaDate = new Intl.DateTimeFormat('ru-RU', {
+  timeZone: 'Europe/Moscow',
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+});
 function mediaReadyForModeration(media: Media[]) {
   const count = media.filter(({ kind }) => kind === 'photo').length;
-  return (
-    count >= 5 && count <= 21 && media.every(({ state }) => state === 'ready')
-  );
+  return count >= 5 && count <= 21 && media.every(hasReadyPreview);
 }
 function offerValidationError(title: string, price: number) {
-  if (title.trim().length < 3)
-    return 'Введите заголовок длиной не менее трёх символов.';
-  if (!Number.isFinite(price) || price <= 0) return 'Укажите цену больше нуля.';
+  return Object.values(offerIssues(title, price))[0];
 }
 interface History {
   event: string;
@@ -105,29 +181,158 @@ function retainCreatedDraft(items: Listing[], draft?: Listing) {
     ? [draft, ...items]
     : items;
 }
-export default function OwnerListings({
-  regions = [],
-  initialAgencyId = '',
-}: {
+function tableProperty(property: PropertyDetails) {
+  const { area, floor } = property.attributes;
+  return {
+    ...(property.address && { address: property.address.formatted }),
+    area: area == null ? null : String(area),
+    floor: floor == null ? null : String(floor),
+  };
+}
+type OwnerListingsProps = {
+  creationOnly?: boolean;
+  initialDraftId?: string;
+  initialListingId?: string;
   regions?: { code: string; name: string }[];
   initialAgencyId?: string;
-} = {}) {
+  initialStatus?: string;
+  initialFeedTab?: boolean;
+  initialQualityTab?: boolean;
+};
+
+export default function OwnerListings(props: OwnerListingsProps = {}) {
+  const [sessionRevision, setSessionRevision] = useState(0);
+  useEffect(() => {
+    const reset = () => setSessionRevision((previous) => previous + 1);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === feedbackIdentityEvent) reset();
+    };
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) reset();
+    };
+    window.addEventListener('raui-session-changed', reset);
+    window.addEventListener('storage', onStorage);
+    window.addEventListener('pageshow', onPageShow);
+    return () => {
+      window.removeEventListener('raui-session-changed', reset);
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('pageshow', onPageShow);
+    };
+  }, []);
+  useEffect(() => {
+    if (props.creationOnly) return;
+    const openLegacyCreationLink = () => {
+      if (window.location.hash === '#new-listing') {
+        window.location.replace(
+          listingCreationHref({ agency: props.initialAgencyId ?? '' }),
+        );
+      }
+    };
+    openLegacyCreationLink();
+    window.addEventListener('hashchange', openLegacyCreationLink);
+    return () =>
+      window.removeEventListener('hashchange', openLegacyCreationLink);
+  }, [props.creationOnly, props.initialAgencyId]);
+  return <OwnerListingsWorkspace key={sessionRevision} {...props} />;
+}
+
+function OwnerListingsWorkspace({
+  creationOnly = false,
+  initialDraftId = '',
+  initialListingId = '',
+  regions = [],
+  initialAgencyId = '',
+  initialStatus = '',
+  initialFeedTab = false,
+  initialQualityTab = false,
+}: OwnerListingsProps) {
   const [allowed, setAllowed] = useState(false),
     [checking, setChecking] = useState(true);
+  const [identityAttempt, setIdentityAttempt] = useState(0);
+  const [identityUnavailable, setIdentityUnavailable] = useState(false);
   const [needsSignIn, setNeedsSignIn] = useState(false);
+  const [readOnly, setReadOnly] = useState(false);
+  const [needsListingContact, setNeedsListingContact] = useState(false);
+  const [needsEmail, setNeedsEmail] = useState(false);
   const [items, setItems] = useState<Listing[]>([]),
     [more, setMore] = useState(false);
   const [listLoadFailed, setListLoadFailed] = useState(false);
+  const initialFilters = cabinetStatusFilter(initialStatus);
+  const [listFilters, setListFilters] = useState(initialFilters);
+  const selectedStatus = new URLSearchParams(listFilters).get('status');
+  const [summaryRevision, setSummaryRevision] = useState(0);
+  const [draftRevision, setDraftRevision] = useState(0);
+  const refreshSummary = () => setSummaryRevision((value) => value + 1);
+  const listGeneration = useRef(0);
+  const listCursor = useRef('');
+  const [editingPublication, setEditingPublication] = useState(false);
   const [listing, setListing] = useState<Listing | null>(null),
     [media, setMedia] = useState<Media[]>([]),
     [reason, setReason] = useState('');
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [contacts, setContacts] = useState<ListingContactSettings | null>(null);
+  const openFromProfile = useEffectEvent((id: string, edit: boolean) => {
+    void open(id, edit);
+  });
+  const explicitOpen = useRef<string | null>(null);
+  const [creationListing, setCreationListing] = useState(initialListingId);
+  const [resumeFormId, setResumeFormId] = useState(initialDraftId);
+  const correctionTarget = useRef<string | null>(null);
+  const focusBeforeOpen = useRef<Element | null>(null);
+  const [editOnOpen, setEditOnOpen] = useState<string | null>(null);
+  useEffect(() => {
+    if (!allowed || readOnly) return;
+    const params = new URLSearchParams(window.location.search);
+    const id = initialListingId || params.get('listing');
+    if (id && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) {
+      explicitOpen.current = id;
+      if (creationOnly) createdDraftToFocus.current = id;
+      const section = params.get('section');
+      correctionTarget.current =
+        section &&
+        ['photos', 'price', 'contacts', 'description', 'property'].includes(
+          section,
+        )
+          ? section
+          : null;
+      openFromProfile(id, params.get('edit') === '1');
+    }
+  }, [allowed, readOnly, creationOnly, initialListingId]);
+  const formId = useId();
+  const savedHeading = useRef<HTMLHeadingElement>(null);
+  const focusSavedList = useRef(false);
+  useLayoutEffect(() => {
+    if (!listing && focusSavedList.current) {
+      if (document.activeElement === document.body)
+        savedHeading.current?.focus();
+      focusSavedList.current = false;
+    }
+  }, [listing]);
+  const previewHeading = useRef<HTMLHeadingElement>(null);
+  const restoreEditorFocus = useRef(false);
+  const [editorSection, setEditorSection] = useState('description');
+  const returnToField = useRef<HTMLElement | null>(null);
   const editorHeading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    if (previewOpen) {
+      restoreEditorFocus.current = true;
+      previewHeading.current?.focus();
+    } else if (restoreEditorFocus.current) {
+      restoreEditorFocus.current = false;
+      (returnToField.current ?? editorHeading.current)?.focus();
+      returnToField.current = null;
+    }
+  }, [previewOpen]);
   const createdDraftToFocus = useRef<string | null>(null);
   const [draftToReopen, setDraftToReopen] = useState<string | null>(null);
   const [property, setProperty] = useState<PropertyDetails | null>(null);
   const [propertyFields, setPropertyFields] = useState<PropertyField[]>([]);
   const [commercialType, setCommercialType] = useState<unknown>();
-  const [propertyDirty, setPropertyDirty] = useState(false);
+  const [propertyEdits, setPropertyEdits] = useState<Record<
+    string,
+    string
+  > | null>(null);
+  const propertyDirty = propertyEdits !== null;
   const [mediaRefreshNeeded, setMediaRefreshNeeded] = useState(false);
   const [title, setTitle] = useState(''),
     [price, setPrice] = useState(''),
@@ -137,8 +342,22 @@ export default function OwnerListings({
     [busy, setBusy] = useState(false),
     [loading, setLoading] = useState(false);
   const [terms, setTerms] = useState<ListingTerms>({});
+  const [externalMedia, setExternalMedia] = useState<ListingExternalMedia>({});
   const [owner, setOwner] = useState(false);
   const [sellerRole, setSellerRole] = useState('');
+  const [accountUserId, setAccountUserId] = useState<string>();
+  const [feedIdentity, setFeedIdentity] = useState<FeedIdentity | null>(null);
+  const [deskUser, setDeskUser] = useState<{
+    role: WorkspaceRole;
+    id: string;
+    name: string;
+    access: WorkspaceAccess;
+  } | null>(null);
+  const [wizardDirty, setWizardDirty] = useState(false);
+  const inPartnerDesk = deskUser !== null;
+  const inventoryLayout =
+    deskUser?.role === 'agent' || deskUser?.role === 'agency';
+  const organizationId = deskUser?.access === 'pending' ? '' : initialAgencyId;
   const showRepresentation = ['agent', 'agency', 'developer'].includes(
     sellerRole,
   );
@@ -147,18 +366,40 @@ export default function OwnerListings({
   const [quotaLoading, setQuotaLoading] = useState(false);
   const quotaGeneration = useRef(0);
   const identityGeneration = useRef(0);
+  const retryIdentity = useCallback(() => {
+    setChecking(true);
+    setIdentityUnavailable(false);
+    setError('');
+    setIdentityAttempt((attempt) => attempt + 1);
+  }, []);
+  const retryUnavailableIdentity = useEffectEvent(() => {
+    if (checking || identityUnavailable) retryIdentity();
+  });
+  useEffect(() => {
+    const onOnline = () => retryUnavailableIdentity();
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, []);
   const requireSignIn = useCallback(() => {
     quotaGeneration.current++;
     setAllowed(false);
     setNeedsSignIn(true);
     setOwner(false);
     setSellerRole('');
+    setAccountUserId(undefined);
+    setFeedIdentity(null);
+    setDeskUser(null);
+    setReadOnly(false);
+    setNeedsListingContact(false);
+    setNeedsEmail(false);
   }, []);
   const [creating, setCreating] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(
     null,
   );
-  const uploadPending = uploadProgress !== null;
+  const [localMedia, setLocalMedia] = useState<Record<string, File>>({});
+  const uploadPending =
+    uploadProgress?.files.some(({ phase }) => phase !== 'invalid') ?? false;
   const epoch = useRef(0),
     mounted = useRef(true),
     acting = useRef(false);
@@ -213,13 +454,29 @@ export default function OwnerListings({
     void (async () => {
       try {
         const user = await api<{
+          id: string;
           role: string;
+          display_name?: string;
           email_verified_at: string | null;
           phone_verified_at: string | null;
-          registration_approval_state?: string;
+          listing_contact_ready?: boolean;
+          documentsAccepted?: boolean;
+          registration_approval_state?: 'approved' | 'pending' | 'rejected';
         }>('v1/auth/me');
         if (!mounted.current || identity !== identityGeneration.current) return;
         setSellerRole(user.role);
+        if (
+          user.id &&
+          user.email_verified_at &&
+          ['agent', 'agency', 'developer'].includes(user.role) &&
+          (!user.registration_approval_state ||
+            user.registration_approval_state === 'approved')
+        )
+          setFeedIdentity({
+            id: user.id,
+            role: user.role,
+            verified: Boolean(user.phone_verified_at),
+          });
         const canSell = [
           'owner',
           'agent',
@@ -231,26 +488,67 @@ export default function OwnerListings({
           (!user.registration_approval_state ||
             user.registration_approval_state === 'approved') &&
           canSell &&
-          Boolean(user.email_verified_at && user.phone_verified_at);
-        setAllowed(eligible);
-        if (!eligible) {
+          hasListingContacts(user);
+        setAccountUserId(eligible ? user.id : undefined);
+        const missingContact = Boolean(
+          user.email_verified_at && user.listing_contact_ready === false,
+        );
+        if (eligible && user.id) clearPublishIntent(user.id);
+        setNeedsListingContact(missingContact);
+        setNeedsEmail(!user.email_verified_at);
+        const approved =
+          !user.registration_approval_state ||
+          user.registration_approval_state === 'approved';
+        const sellerRole = user.role;
+        const sellerWorkspace =
+          isWorkspaceRole(sellerRole) && sellerRole !== 'buyer'
+            ? sellerRole
+            : null;
+        const canReadInventory =
+          sellerWorkspace !== null &&
+          user.documentsAccepted !== false &&
+          user.registration_approval_state !== 'rejected';
+        setAllowed(eligible || canReadInventory);
+        setReadOnly(canReadInventory && !eligible);
+        setDeskUser(
+          sellerWorkspace
+            ? {
+                role: sellerWorkspace,
+                id: user.id,
+                name: user.display_name ?? '',
+                access: user.registration_approval_state ?? 'approved',
+              }
+            : null,
+        );
+        if (!eligible && !canReadInventory) {
+          const contactStep = missingContact
+            ? 'Для размещения объявления добавьте контактный номер в профиль.'
+            : pendingContactStep(user);
           setError(
             !canSell
               ? 'Размещение доступно в кабинете продавца.'
-              : user.registration_approval_state === 'pending'
-                ? 'Дождитесь одобрения регистрации сотрудником.'
-                : user.registration_approval_state === 'rejected'
-                  ? 'Регистрация отклонена. Причина указана в вашем аккаунте.'
-                  : 'Подтвердите email и телефон, чтобы размещать объявления.',
+              : user.registration_approval_state === 'rejected'
+                ? 'Регистрация отклонена. Причина указана в вашем аккаунте.'
+                : (contactStep ??
+                  (user.registration_approval_state === 'pending'
+                    ? 'Дождитесь одобрения регистрации сотрудником.'
+                    : 'Для размещения объявлений подтвердите телефон.')),
           );
           return;
         }
-        setOwner(user.role === 'owner');
-        if (user.role === 'owner') void refreshQuota();
+        setOwner(user.role === 'owner' && approved);
+        if (user.role === 'owner' && approved) void refreshQuota();
+        if (creationOnly) return;
         try {
-          const value = await api<Listing[]>('v1/listings?limit=20');
+          const value = await api<Listing[]>(
+            'v1/listings?limit=20' +
+              (initialFilters ? '&' + initialFilters : ''),
+          );
           if (mounted.current && identity === identityGeneration.current) {
+            if (!Array.isArray(value))
+              throw Error('Некорректный список объявлений.');
             setItems(value);
+            listCursor.current = value.at(-1)?.id ?? '';
             setMore(value.length === 20);
           }
         } catch (failure) {
@@ -262,9 +560,12 @@ export default function OwnerListings({
       } catch (e) {
         if (mounted.current && identity === identityGeneration.current) {
           if (e instanceof ApiError && e.status === 401) requireSignIn();
-          setError(
-            e instanceof Error ? e.message : 'Не удалось загрузить объявления.',
-          );
+          if (!(e instanceof ApiError) || e.status >= 500) {
+            setIdentityUnavailable(true);
+            setError('Не удалось подключиться к кабинету.');
+          } else {
+            setError(e.message);
+          }
         }
       } finally {
         if (mounted.current && identity === identityGeneration.current)
@@ -280,7 +581,13 @@ export default function OwnerListings({
       quotaRequests.current++;
       requests.current++;
     };
-  }, [refreshQuota, requireSignIn]);
+  }, [
+    refreshQuota,
+    requireSignIn,
+    initialFilters,
+    identityAttempt,
+    creationOnly,
+  ]);
   const assign = useCallback((value: Listing) => {
     if (!mounted.current) return;
     setListing(value);
@@ -288,18 +595,36 @@ export default function OwnerListings({
     setPrice(value.price ?? '');
     setDescription(value.description);
     setTerms(value.terms ?? {});
+    setContacts((current) => {
+      if (current?.profileMode !== 'both') return current;
+      const mode = value.terms?.contactMode;
+      return {
+        ...current,
+        mode: mode === 'calls' || mode === 'messages' ? mode : 'both',
+      };
+    });
+    setExternalMedia(value.externalMedia ?? {});
     setItems((current) =>
-      current.map((item) => (item.id === value.id ? value : item)),
+      current.map((item) =>
+        item.id === value.id ? { ...item, ...value } : item,
+      ),
     );
   }, []);
-  async function open(id: string) {
+  async function open(id: string, edit = false) {
+    listGeneration.current++;
+    focusBeforeOpen.current = document.activeElement;
     const request = ++epoch.current;
+    setEditingPublication(false);
+    setEditorSection('description');
+    setPreviewOpen(false);
     setLoading(true);
     setListing(null);
+    setContacts(null);
     setProperty(null);
-    setPropertyDirty(false);
+    setPropertyEdits(null);
     setPropertyFields([]);
     setMedia([]);
+    setLocalMedia({});
     setMediaRefreshNeeded(false);
     setReason('');
     setError('');
@@ -307,15 +632,18 @@ export default function OwnerListings({
     upload.current = [];
     setUploadProgress(null);
     try {
-      const [value, photos, history] = await Promise.all([
+      const [value, photos, history, contactSettings] = await Promise.all([
         api<Listing>(`v1/listings/${id}`),
         api<Media[]>(`v1/media/listing/${id}`),
         api<History[]>(`v1/listings/${id}/history`).catch(() => null),
+        getListingContactSettings(id).catch(() => null),
       ]);
       if (request !== epoch.current || !mounted.current) return;
-      setDraftToReopen((current) => (current === id ? null : current));
+      setEditOnOpen(edit ? id : null);
+      setDraftToReopen(null);
       assign(value);
-      if (createdDraftToFocus.current === id)
+      setContacts(contactSettings);
+      if (!creationOnly && createdDraftToFocus.current === id)
         setItems((current) => retainCreatedDraft(current, value));
       setMedia(photos);
       setReason(history ? lastModerationReason(history) : '');
@@ -330,8 +658,13 @@ export default function OwnerListings({
           );
           if (request === epoch.current && mounted.current) {
             setProperty(details);
+            setItems((current) =>
+              current.map((item) =>
+                item.id === id ? { ...item, ...tableProperty(details) } : item,
+              ),
+            );
             setCommercialType(details.attributes.commercial_property_type);
-            setPropertyFields(fields);
+            setPropertyFields(dealAttributeFields(fields, value.deal_type));
           }
         } catch {
           if (request === epoch.current && mounted.current)
@@ -366,10 +699,17 @@ export default function OwnerListings({
       api<Listing>(`v1/listings/${id}`),
       api<Media[]>(`v1/media/listing/${id}`),
     ]);
-    return { value, photos };
+    return {
+      value: {
+        ...value,
+        cover_photo_id: readyListingPhotos(photos)[0]?.id ?? null,
+      },
+      photos,
+    };
   }, []);
   async function run(action: () => Promise<void>, savingEdits = false) {
     if (acting.current) return;
+    listGeneration.current++;
     acting.current = true;
     setBusy(true);
     setError('');
@@ -392,12 +732,14 @@ export default function OwnerListings({
       if (mounted.current) setBusy(false);
     }
   }
-  async function loadMore() {
+  async function loadMore(refreshDrafts?: () => Promise<void>) {
     await run(async () => {
       const value = await api<Listing[]>(
-        `v1/listings?limit=20&after=${items.at(-1)!.id}`,
+        `v1/listings?limit=20&after=${listCursor.current}${listFilters ? '&' + listFilters : ''}`,
       );
+      await refreshDrafts?.();
       if (mounted.current) {
+        listCursor.current = value.at(-1)?.id ?? '';
         setItems((current) => [
           ...current,
           ...value.filter((item) => !current.some((old) => old.id === item.id)),
@@ -406,7 +748,24 @@ export default function OwnerListings({
       }
     });
   }
-  function key(value: Listing, status: string) {
+  async function searchListings(
+    filters: string,
+    refreshDrafts?: () => Promise<void>,
+    savedDraft?: Listing,
+  ) {
+    const value = await api<Listing[]>(
+      'v1/listings?limit=20' + (filters ? '&' + filters : ''),
+    );
+    await refreshDrafts?.();
+    if (!mounted.current) return;
+    setListFilters(filters);
+    if (!savedDraft) setDraftToReopen(null);
+    listCursor.current = value.at(-1)?.id ?? '';
+    setItems(retainCreatedDraft(value, savedDraft));
+    setMore(value.length === 20);
+    setListLoadFailed(false);
+  }
+  function key(value: Pick<Listing, 'id' | 'version'>, status: string) {
     const id = `${value.id}:${value.version}:${status}`;
     if (!transitionKeys.current.has(id))
       transitionKeys.current.set(id, crypto.randomUUID());
@@ -419,6 +778,9 @@ export default function OwnerListings({
       { version: value.version, status },
       { idempotencyKey: key(value, status) },
     );
+    if (value.status !== 'moderation' && updated.status === 'moderation')
+      recordStatisticsGoal('listing_submitted');
+    if (mounted.current && listing?.id !== value.id) refreshSummary();
     if (
       mounted.current &&
       owner &&
@@ -428,8 +790,388 @@ export default function OwnerListings({
       await refreshQuota();
     return updated;
   }
+  function updateRow(value: Listing) {
+    if (!mounted.current) return;
+    if (listing?.id === value.id) assign(value);
+    else
+      setItems((rows) =>
+        rows.map((row) => (row.id === value.id ? { ...row, ...value } : row)),
+      );
+  }
+  async function renewListing(value: Listing) {
+    try {
+      updateRow(
+        await api<Listing>(
+          `v1/listings/${value.id}/renew`,
+          'POST',
+          { version: value.version },
+          { idempotencyKey: key(value, 'renew') },
+        ),
+      );
+      if (!mounted.current) return;
+      refreshSummary();
+      setNotice('Дата публикации обновлена.');
+    } catch (failure) {
+      if (!(failure instanceof ApiError) || failure.status !== 409)
+        throw failure;
+      updateRow(await api<Listing>(`v1/listings/${value.id}`));
+      if (mounted.current) refreshSummary();
+      throw new Error(
+        'Объявление изменилось. Проверьте его статус и срок публикации.',
+        {
+          cause: failure,
+        },
+      );
+    }
+  }
+
+  function changeRowStatus(id: string, status: 'paused' | 'archived') {
+    const row = items.find((item) => item.id === id);
+    if (!row) return;
+    const name = row.title || row.address || 'Без названия';
+    const confirm =
+      status === 'paused'
+        ? `Снять «${name}» с публикации? Объявление исчезнет из каталога.`
+        : `Перенести «${name}» в архив?`;
+    if (!window.confirm(confirm)) return;
+    void run(async () => {
+      updateRow(await transition(row, status));
+      if (mounted.current)
+        setNotice(
+          status === 'paused'
+            ? 'Объявление снято с публикации.'
+            : 'Объявление перенесено в архив.',
+        );
+    });
+  }
+  function deleteRow(id: string) {
+    const row = items.find((item) => item.id === id);
+    if (
+      !row ||
+      !window.confirm(
+        `Удалить объявление «${row.title || row.address || 'Без названия'}»? Оно исчезнет из кабинета и каталога. Это действие нельзя отменить.`,
+      )
+    )
+      return;
+    void run(async () => {
+      await api(
+        `v1/listings/${id}`,
+        'DELETE',
+        { version: row.version },
+        { idempotencyKey: key(row, 'delete') },
+      );
+      if (!mounted.current) return;
+      if (listing?.id === id) {
+        focusSavedList.current = true;
+        setListing(null);
+        setPropertyEdits(null);
+      }
+      setItems((rows) => rows.filter((item) => item.id !== id));
+      refreshSummary();
+      setNotice('Объявление удалено.');
+      if (owner && row.status === 'published') await refreshQuota();
+    });
+  }
+  async function changeRowPrice(id: string, version: number, price: number) {
+    let saved = false;
+    await run(async () => {
+      const updated = await api<Listing>(
+        `v1/listings/${id}/price`,
+        'PATCH',
+        { version, price },
+        { idempotencyKey: key({ id, version }, 'price-' + price) },
+      ).catch(async (failure: unknown) => {
+        if (failure instanceof ApiError && failure.status === 409) {
+          updateRow(await api<Listing>(`v1/listings/${id}`));
+          throw new Error(
+            'Объявление изменилось. Отмените ввод цены и проверьте обновлённые данные.',
+            { cause: failure },
+          );
+        }
+        throw failure;
+      });
+      if (!mounted.current) return;
+      updateRow(updated);
+      setNotice('Цена сохранена.');
+      saved = true;
+    }, true);
+    return saved;
+  }
+  async function reviewListing(action: 'preview' | 'draft-preview' | 'submit') {
+    if (!listing || (action === 'submit' && !previewOpen)) return;
+    const request = epoch.current;
+    const [{ value, photos }, currentContacts] = await Promise.all([
+      refresh(listing.id),
+      action === 'draft-preview'
+        ? getListingContactSettings(listing.id).catch(() => null)
+        : getListingContactSettings(listing.id),
+    ]);
+    const data = value.property_id
+      ? await propertyEditorData(value.property_id)
+      : null;
+    if (!mounted.current || request !== epoch.current) return;
+    setContacts(currentContacts);
+    assign(value);
+    setMedia(photos);
+    setProperty(data?.details ?? null);
+    setPropertyFields(dealAttributeFields(data?.fields ?? [], value.deal_type));
+    setCommercialType(data?.details.attributes.commercial_property_type);
+
+    if (value.status === 'moderation') {
+      // A retry can confirm that the previous submission reached the server.
+      if (
+        action === 'submit' &&
+        listing.status === 'processing' &&
+        value.version === listing.version + 1 &&
+        transitionKeys.current.has(
+          `${listing.id}:${listing.version}:moderation`,
+        )
+      ) {
+        recordStatisticsGoal('listing_submitted');
+      }
+      setPreviewOpen(false);
+      setNotice(
+        'Объявление отправлено на модерацию. Оно появится после одобрения.',
+      );
+      return;
+    }
+    let invalid: string | undefined;
+    if (!['draft', 'paused', 'rejected', 'processing'].includes(value.status))
+      invalid = 'Статус объявления изменился. Проверьте его перед отправкой.';
+    else if (action === 'draft-preview') {
+      setPreviewOpen(true);
+      return;
+    } else if (!mediaReadyForModeration(photos))
+      invalid =
+        'Список фотографий изменился. Проверьте фотографии перед отправкой.';
+    else if (value.description.trim().length < 15)
+      invalid =
+        'Описание изменилось. Сохраните описание длиной не менее 15 символов перед отправкой.';
+    else if (
+      data &&
+      Object.keys(
+        attributeIssues(
+          listingAttributeFields(
+            data.details.category_code,
+            dealAttributeFields(data.fields, value.deal_type),
+            data.details.attributes.commercial_property_type,
+          ),
+          data.details.attributes,
+          data.details.category_code === 'commercial' &&
+            data.details.attributes.commercial_property_type === commercialLand,
+        ),
+      ).length
+    )
+      invalid =
+        'Проверьте обязательные характеристики объекта перед отправкой.';
+    else
+      invalid =
+        offerValidationError(value.title, Number(value.price)) ||
+        Object.values(
+          termsIssues(
+            value.deal_type,
+            value.terms ?? {},
+            value.externalMedia ?? {},
+            true,
+            data?.details.category_code,
+          ),
+        )[0];
+    if (invalid) {
+      setPreviewOpen(false);
+      throw new Error(invalid);
+    }
+    if (action === 'preview') {
+      setPreviewOpen(true);
+      return;
+    }
+    if (!currentContacts)
+      throw new Error('Обновите контакты объявления перед отправкой.');
+    if (!hasPublicationContact(currentContacts)) {
+      setPreviewOpen(false);
+      throw new Error(
+        !currentContacts.canEdit
+          ? 'Автору нужно выбрать номер в контактах объявления.'
+          : currentContacts.publicationPhoneRequired
+            ? 'Выберите свой номер для подачи объявления.'
+            : 'Выберите телефон для звонков в контактах объявления или включите только сообщения в профиле.',
+      );
+    }
+    const recoveredProcessing =
+      value.status === 'processing' &&
+      value.version === listing.version + 1 &&
+      transitionKeys.current.has(`${listing.id}:${listing.version}:processing`);
+    if (
+      value.id !== listing.id ||
+      !contacts ||
+      contacts.mode !== currentContacts.mode ||
+      JSON.stringify(visiblePhones(contacts).map((p) => p.phone)) !==
+        JSON.stringify(visiblePhones(currentContacts).map((p) => p.phone)) ||
+      (value.version !== listing.version && !recoveredProcessing) ||
+      data?.details.id !== property?.id ||
+      data?.details.version !== property?.version ||
+      photos.length !== media.length ||
+      photos.some(
+        (item, index) =>
+          item.id !== media[index]?.id || item.kind !== media[index]?.kind,
+      )
+    ) {
+      setPreviewOpen(false);
+      throw new Error(
+        'Объявление изменилось. Откройте предпросмотр ещё раз и проверьте обновлённые данные.',
+      );
+    }
+    let current: Listing = value;
+    if (current.status !== 'processing') {
+      current = await transition(current, 'processing');
+      if (!mounted.current) return;
+      assign(current);
+    }
+    if (!['processing', 'moderation'].includes(current.status)) {
+      setPreviewOpen(false);
+      throw new Error(
+        'Статус объявления изменился. Проверьте его перед отправкой.',
+      );
+    }
+    const submitted =
+      current.status === 'moderation'
+        ? current
+        : await transition(current, 'moderation');
+    if (!mounted.current) return;
+    assign(submitted);
+    setPreviewOpen(false);
+    if (submitted.status !== 'moderation')
+      throw new Error(
+        'Статус объявления изменился. Проверьте его перед отправкой.',
+      );
+    setNotice(
+      'Объявление отправлено на модерацию. Оно появится после одобрения.',
+    );
+  }
+  async function savePhotoOrder(photoIds: string[]) {
+    if (
+      !listing ||
+      !editable ||
+      hasUnsavedChanges ||
+      uploadPending ||
+      mediaRefreshNeeded
+    )
+      return;
+    const request = epoch.current;
+    let failure: unknown;
+    try {
+      await api(`v1/media/listing/${listing.id}/photo-order`, 'PUT', {
+        version: listing.version,
+        photoIds,
+      });
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) throw error;
+      failure = error;
+    }
+    if (!mounted.current || request !== epoch.current) return;
+    try {
+      const fresh = await refresh(listing.id);
+      if (!mounted.current || request !== epoch.current) return;
+      assign(fresh.value);
+      setMedia(fresh.photos);
+      setMediaRefreshNeeded(false);
+      const actual = readyListingPhotos(fresh.photos).map((photo) => photo.id);
+      if (
+        actual.length === photoIds.length &&
+        actual.every((id, i) => id === photoIds[i])
+      ) {
+        setNotice('Обложка и порядок фотографий сохранены.');
+        return;
+      }
+    } catch (error) {
+      if (!mounted.current || request !== epoch.current) return;
+      if (error instanceof ApiError && error.status === 401) throw error;
+      setMediaRefreshNeeded(true);
+      throw new Error(
+        'Не удалось проверить порядок фотографий. Обновляем список файлов.',
+        { cause: error },
+      );
+    }
+    if (failure instanceof ApiError && failure.status !== 409) throw failure;
+    throw new Error(
+      'Порядок фотографий изменился. Проверьте обновлённый список и повторите действие.',
+    );
+  }
+  async function closeSavedDraft(value: Listing) {
+    if (!mounted.current) return;
+    if (value.status !== 'draft')
+      throw new Error(
+        'Статус объявления изменился. Откройте его снова в кабинете.',
+      );
+    if (creationOnly) {
+      setPropertyEdits(null);
+      setPreviewOpen(false);
+      setDraftToReopen(value.id);
+      setListing(null);
+      setNotice(
+        'Черновик сохранён. Продолжить заполнение можно в разделе «Черновики».',
+      );
+      return;
+    }
+    const saved = { ...items.find((item) => item.id === value.id), ...value };
+    const filter = cabinetStatusFilter('draft');
+    setItems([saved]);
+    setListFilters(filter);
+    setMore(false);
+    listCursor.current = '';
+    setPropertyEdits(null);
+    setDraftToReopen(value.id);
+    setPreviewOpen(false);
+    focusSavedList.current = true;
+    setListing(null);
+    setNotice(
+      'Черновик сохранён. Продолжить заполнение можно в разделе «Черновики».',
+    );
+    const url = new URL(window.location.href);
+    if (url.pathname === '/account/listings') {
+      url.searchParams.set('status', 'draft');
+      url.searchParams.delete('listing');
+      url.searchParams.delete('edit');
+      url.searchParams.delete('tab');
+      url.hash = '';
+      window.history.replaceState(window.history.state, '', url);
+    }
+    try {
+      await searchListings(filter, undefined, saved);
+    } catch {
+      if (mounted.current) setListLoadFailed(true);
+    }
+  }
+  async function keepDraft() {
+    if (!listing) return;
+    const current = await api<Listing>(`v1/listings/${listing.id}`);
+    if (!mounted.current) return;
+    if (current.status === 'draft') {
+      await closeSavedDraft(current);
+    } else if (
+      current.version !== listing.version ||
+      current.status !== listing.status
+    ) {
+      throw new Error(
+        'Статус объявления изменился. Откройте его снова в кабинете.',
+      );
+    } else if (current.status === 'paused') {
+      await closeSavedDraft(
+        await api<Listing>(`v1/listings/${current.id}`, 'PATCH', {
+          version: current.version,
+        }),
+      );
+    } else if (['rejected', 'processing'].includes(current.status)) {
+      await closeSavedDraft(await transition(current, 'draft'));
+    } else {
+      throw new Error(
+        'Статус объявления изменился. Откройте его снова в кабинете.',
+      );
+    }
+  }
   const editable =
     listing && ['draft', 'paused', 'rejected'].includes(listing.status);
+  const changedLinks = mediaChanges(externalMedia, listing?.externalMedia);
+  const linksChanged = Object.keys(changedLinks).length > 0;
   const termsChanged =
     JSON.stringify(terms) !== JSON.stringify(listing?.terms ?? {});
   const dirty =
@@ -437,30 +1179,203 @@ export default function OwnerListings({
     (title !== listing.title ||
       price !== (listing.price ?? '') ||
       description !== listing.description ||
-      termsChanged);
+      termsChanged ||
+      linksChanged);
   const hasUnsavedChanges = Boolean(dirty) || propertyDirty;
+  function returnToInventory() {
+    if (busy || creating || loading || uploadPending) return;
+    if (
+      hasUnsavedChanges &&
+      !window.confirm(
+        'В объявлении есть несохранённые правки. Выйти без сохранения?',
+      )
+    )
+      return;
+    epoch.current++;
+    listGeneration.current++;
+    focusSavedList.current = !creationOnly;
+    setPropertyEdits(null);
+    setListing(null);
+    setNotice('');
+    setError('');
+    const url = new URL(window.location.href);
+    if (creationOnly) {
+      setCreationListing('');
+      setResumeFormId('');
+      setDraftToReopen(null);
+      url.searchParams.delete('draft');
+    }
+    if (
+      url.pathname === listingCreationPath ||
+      url.pathname === '/account/listings'
+    ) {
+      url.searchParams.delete('listing');
+      url.searchParams.delete('edit');
+      url.searchParams.delete('section');
+      url.hash = '';
+      window.history.replaceState(window.history.state, '', url);
+    }
+  }
+  const syncPublications = useEffectEvent(async () => {
+    if (
+      creationOnly ||
+      !allowed ||
+      checking ||
+      creating ||
+      loading ||
+      acting.current ||
+      hasUnsavedChanges
+    )
+      return;
+    const request = ++listGeneration.current;
+    refreshSummary();
+    try {
+      const [page, current] = await Promise.all([
+        api<Listing[]>(
+          'v1/listings?limit=20' + (listFilters ? '&' + listFilters : ''),
+        ),
+        listing?.status === 'published'
+          ? api<Listing>(`v1/listings/${listing.id}`).catch(() => null)
+          : null,
+      ]);
+      if (!mounted.current || request !== listGeneration.current) return;
+      setItems(page);
+      setDraftRevision((value) => value + 1);
+      setMore(page.length === 20);
+      listCursor.current = page.at(-1)?.id ?? '';
+      setListLoadFailed(false);
+      if (current) assign(current);
+      if (owner) void refreshQuota();
+    } catch (failure) {
+      if (!mounted.current || request !== listGeneration.current) return;
+      if (failure instanceof ApiError && failure.status === 401)
+        requireSignIn();
+      else setListLoadFailed(true);
+    }
+  });
+  const nearestDeadline = Math.min(
+    ...[...items, listing].flatMap((row) => {
+      const deadline =
+        row?.status === 'published'
+          ? publicationDeadline(row.published_at)
+          : NaN;
+      return Number.isFinite(deadline) ? [deadline] : [];
+    }),
+  );
   useEffect(() => {
-    if (!hasUnsavedChanges) return;
-    const warnAboutUnsavedChanges = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = true;
+    if (
+      creationOnly ||
+      !allowed ||
+      checking ||
+      busy ||
+      creating ||
+      loading ||
+      hasUnsavedChanges
+    )
+      return;
+    const refresh = () => void syncPublications();
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted) refresh();
     };
-    window.addEventListener('beforeunload', warnAboutUnsavedChanges);
+    window.addEventListener('focus', refresh);
+    window.addEventListener('pageshow', restore);
+    let timeout: number;
+    if (Number.isFinite(nearestDeadline)) {
+      const schedule = () => {
+        const remaining = nearestDeadline - Date.now();
+        timeout = window.setTimeout(
+          () => {
+            if (Date.now() >= nearestDeadline) refresh();
+            schedule();
+          },
+          remaining > 0 ? Math.min(remaining, 2_000_000_000) : 15_000,
+        );
+      };
+      schedule();
+    }
+    return () => {
+      window.clearTimeout(timeout);
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('pageshow', restore);
+    };
+  }, [
+    creationOnly,
+    allowed,
+    checking,
+    busy,
+    creating,
+    loading,
+    hasUnsavedChanges,
+    nearestDeadline,
+  ]);
+  useBeforeUnload(hasUnsavedChanges || uploadPending);
+  useEffect(() => {
+    if (!hasUnsavedChanges && !wizardDirty) return;
+    function protectListingEdits(event: MouseEvent) {
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey ||
+        event.altKey
+      )
+        return;
+      const link =
+        event.target instanceof Element
+          ? event.target.closest<HTMLAnchorElement>('a[href]')
+          : null;
+      if (
+        !link ||
+        (link.target && link.target !== '_self') ||
+        link.hasAttribute('download')
+      )
+        return;
+      const destination = new URL(link.href);
+      if (destination.protocol !== 'https:' && destination.protocol !== 'http:')
+        return;
+      if (
+        destination.origin === location.origin &&
+        destination.pathname === location.pathname &&
+        destination.search === location.search &&
+        destination.hash
+      )
+        return;
+      if (
+        !window.confirm(
+          'В объявлении есть несохранённые правки. Выйти без сохранения?',
+        )
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    }
+    document.addEventListener('click', protectListingEdits, true);
     return () =>
-      window.removeEventListener('beforeunload', warnAboutUnsavedChanges);
-  }, [hasUnsavedChanges]);
-  const readyPhotos = media.filter(
-    (item) => item.kind === 'photo' && item.state === 'ready',
-  ).length;
+      document.removeEventListener('click', protectListingEdits, true);
+  }, [hasUnsavedChanges, wizardDirty]);
+  const readyPhotos = readyListingPhotos(media).length;
   const photoCount = media.filter((item) => item.kind === 'photo').length;
   const processingImages = media.some((item) =>
     ['queued', 'pending', 'processing'].includes(item.state),
   );
   const listingId = listing?.id;
-  useEffect(() => {
-    if (!loading && listingId && createdDraftToFocus.current === listingId) {
+  useLayoutEffect(() => {
+    if (
+      !loading &&
+      listingId &&
+      (createdDraftToFocus.current === listingId ||
+        explicitOpen.current === listingId)
+    ) {
       createdDraftToFocus.current = null;
-      editorHeading.current?.focus();
+      explicitOpen.current = null;
+      if (
+        document.activeElement === document.body ||
+        document.activeElement === focusBeforeOpen.current
+      ) {
+        editorHeading.current?.focus();
+      }
+      focusBeforeOpen.current = null;
     }
   }, [listingId, loading]);
   useEffect(() => {
@@ -527,620 +1442,1457 @@ export default function OwnerListings({
   const savedOfferError = listing
     ? offerValidationError(listing.title, Number(listing.price))
     : undefined;
-  return (
+  const currentOfferIssues = offerIssues(title, Number(price));
+  const currentTermIssues = termsIssues(
+    listing?.deal_type ?? 'sale',
+    terms,
+    externalMedia,
+    false,
+    property?.category_code,
+  );
+  const currentPropertyIssues = property
+    ? attributeIssues(
+        listingAttributeFields(
+          property.category_code,
+          propertyFields,
+          commercialType,
+        ),
+        { ...property.attributes, ...propertyEdits },
+        isCommercialLand,
+      )
+    : {};
+  const propertyProblem =
+    listing?.property_id && !property
+      ? 'Откройте объявление повторно, чтобы загрузить характеристики.'
+      : Object.values(currentPropertyIssues)[0];
+  const descriptionProblem =
+    currentOfferIssues.title ||
+    (description.trim().length < 15
+      ? 'Добавьте описание от 15 символов.'
+      : undefined);
+  const priceProblem =
+    currentOfferIssues.price || Object.values(currentTermIssues)[0];
+  const phoneMissing = contacts && !hasPublicationContact(contacts);
+  const contactProblem = !contacts
+    ? 'Обновите контакты объявления.'
+    : phoneMissing
+      ? contacts.canEdit
+        ? contacts.publicationPhoneRequired
+          ? 'Выберите свой номер для подачи объявления.'
+          : 'Выберите телефон для звонков.'
+        : 'Контакты проверяет автор объявления.'
+      : undefined;
+  const photoProblem = mediaRefreshNeeded
+    ? 'Дождитесь обновления списка файлов.'
+    : uploadPending
+      ? 'Завершите загрузку выбранных файлов.'
+      : !ready
+        ? readyPhotos < 5
+          ? `Готово ${readyPhotos} из 5 необходимых фото.`
+          : 'Проверьте обработку всех файлов и лимит в 21 фото.'
+        : undefined;
+  const previewBlocked = Boolean(
+    !ready ||
+    propertyProblem ||
+    savedOfferError ||
+    (listing?.description.trim().length ?? 0) < 15 ||
+    hasUnsavedChanges ||
+    uploadPending ||
+    priceProblem,
+  );
+  const submissionBlocked =
+    previewBlocked || !contacts || Boolean(phoneMissing);
+  const canReview =
+    listing &&
+    ['draft', 'paused', 'rejected', 'processing'].includes(listing.status);
+  const editorSections: ListingSection[] = [
+    ...(property?.address?.formatted || listing?.address
+      ? [{ key: 'address', label: 'Объект и адрес' }]
+      : []),
+    ...(listing?.property_id && (propertyFields.length > 0 || propertyProblem)
+      ? [
+          {
+            key: 'property',
+            label: 'Характеристики',
+            hint:
+              propertyProblem ||
+              (propertyDirty ? 'Сохраните характеристики.' : undefined),
+          },
+        ]
+      : []),
+    {
+      key: 'description',
+      label: 'Название и описание',
+      hint:
+        descriptionProblem ||
+        (listing &&
+        (listing.description !== description || listing.title !== title)
+          ? 'Сохраните изменения.'
+          : undefined),
+    },
+    {
+      key: 'price',
+      label: 'Цена и условия',
+      hint:
+        priceProblem ||
+        (listing &&
+        (price !== (listing.price ?? '') || termsChanged || linksChanged)
+          ? 'Сохраните изменения.'
+          : undefined),
+    },
+    { key: 'contacts', label: 'Контакты', hint: contactProblem },
+    { key: 'photos', label: 'Фотографии и планировка', hint: photoProblem },
+    {
+      key: 'preview',
+      label: 'Предпросмотр и отправка',
+      hint: submissionBlocked ? 'Дополните обязательные сведения.' : undefined,
+    },
+  ];
+  function clearFieldError() {
+    if (
+      error &&
+      [currentOfferIssues, currentTermIssues, currentPropertyIssues].some(
+        (issues) => Object.values(issues).includes(error),
+      )
+    )
+      setError('');
+  }
+  function selectEditorSection(key: string) {
+    if (previewOpen && key === 'preview') {
+      previewHeading.current?.focus();
+      return;
+    }
+    if (key === 'preview' && !hasUnsavedChanges && !uploadPending) {
+      void run(() =>
+        reviewListing(previewBlocked ? 'draft-preview' : 'preview'),
+      );
+      return;
+    }
+    const section = editorHeading.current
+      ?.closest('article')
+      ?.querySelector<HTMLElement>('[data-listing-section="' + key + '"]');
+    const fields = Array.from(
+      section?.querySelectorAll<
+        HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
+      >('input:enabled, select:enabled, textarea:enabled') ?? [],
+    );
+    const names: Record<string, string | undefined> = {
+      property: Object.keys(currentPropertyIssues)[0],
+      description: currentOfferIssues.title ? 'title' : 'description',
+      price: currentOfferIssues.price
+        ? 'price'
+        : Object.keys(currentTermIssues)[0],
+    };
+    const target =
+      fields.find((field) => field.name === names[key]) ??
+      fields[0] ??
+      section?.querySelector<HTMLElement>('button:enabled') ??
+      section ??
+      editorHeading.current;
+    setEditorSection(key);
+    if (previewOpen) {
+      returnToField.current = target;
+      setPreviewOpen(false);
+    } else {
+      target?.focus();
+    }
+  }
+  const checklist = editable && (
+    <ListingChecklist
+      sections={editorSections}
+      current={previewOpen ? 'preview' : editorSection}
+      disabled={busy || creating || loading}
+      onSelect={selectEditorSection}
+    />
+  );
+  const feedTab = Boolean(initialFeedTab && feedIdentity);
+  const qualityTab = initialQualityTab && allowed;
+  const applyCorrectionTarget = useEffectEvent((section: string) =>
+    selectEditorSection(section),
+  );
+  useEffect(() => {
+    if (
+      !listing ||
+      loading ||
+      !correctionTarget.current ||
+      explicitOpen.current !== listing.id
+    )
+      return;
+    const target = correctionTarget.current;
+    correctionTarget.current = null;
+    applyCorrectionTarget(target);
+  }, [listing, loading]);
+  const inventoryQuery = {
+    ...(organizationId && { agency: organizationId }),
+    ...(initialStatus && { status: initialStatus }),
+  };
+  function createListing(id: string) {
+    setWizardDirty(false);
+    void run(async () => {
+      createdDraftToFocus.current = id;
+      if (creationOnly) {
+        setCreationListing(id);
+        setResumeFormId('');
+        const url = new URL(window.location.href);
+        url.searchParams.delete('draft');
+        url.searchParams.set('listing', id);
+        window.history.replaceState(window.history.state, '', url);
+      }
+      const draft = await open(id);
+      if (creationOnly || !mounted.current) return;
+      try {
+        const value = await api<Listing[]>('v1/listings?limit=20');
+        if (!mounted.current) return;
+        setItems(retainCreatedDraft(value, draft));
+        setListFilters('');
+        listCursor.current = value.at(-1)?.id ?? '';
+        setMore(value.length === 20);
+        setListLoadFailed(false);
+      } catch {
+        if (mounted.current)
+          setNotice(
+            'Черновик сохранён. Обновите страницу, чтобы обновить список объявлений.',
+          );
+      }
+    });
+  }
+  const content = (
     <section>
-      <h1>Мои объявления</h1>
+      {(!inPartnerDesk || creationOnly) &&
+        (!creationOnly || checking || !allowed || readOnly) && (
+          <h1>{creationOnly ? 'Новое объявление' : 'Мои объявления'}</h1>
+        )}
       {needsSignIn ? (
         <Link href="/account?action=publish">Войти или зарегистрироваться</Link>
       ) : (
-        <Link
-          href="/account"
-          onClick={(event) => {
-            if (
-              hasUnsavedChanges &&
-              !event.altKey &&
-              !event.ctrlKey &&
-              !event.metaKey &&
-              !event.shiftKey &&
-              !window.confirm(
-                'В объявлении есть несохранённые правки. Выйти без сохранения?',
-              )
-            ) {
-              event.preventDefault();
+        (!inPartnerDesk || creationOnly) && (
+          <Link
+            href={
+              creationOnly
+                ? `/account/listings${draftToReopen ? '?status=draft' : ''}`
+                : '/account'
             }
-          }}
-        >
-          Вернуться в аккаунт
-        </Link>
+          >
+            {creationOnly ? 'Мои объявления' : 'Вернуться в аккаунт'}
+          </Link>
+        )
       )}
-      {!checking && !allowed && !needsSignIn && (
-        <p>
-          {sellerRole === 'buyer' ? (
-            <Link href="/search">Перейти в каталог</Link>
-          ) : (
-            <Link href="/account">Профиль и подтверждение контактов</Link>
-          )}
-        </p>
-      )}
-      {checking && <p>Проверяем доступ…</p>}
-      {error && <p role="alert">{error}</p>}
-      {notice && <p role="status">{notice}</p>}
-      {allowed && (
-        <>
-          {owner && quota?.applies !== false && (
-            <section className="panel" aria-label="Лимит публикации объектов">
-              <h2>Лимит публикации объектов</h2>
-              {quotaLoading && <p role="status">Загружаем лимит публикации…</p>}
-              {quota?.applies && (
-                <p>
-                  Активных объявлений: {quota.publishedObjects} из {quota.limit}
-                  . Свободных мест: {quota.remaining}.
-                </p>
-              )}
-              {quota?.applies && quota.publishedObjects! >= quota.limit! && (
-                <p>
-                  Лимит новых объектов достигнут. Уже опубликованные объявления
-                  сохраняются.
-                </p>
-              )}
-              {quotaError && (
-                <p role="alert">
-                  Не удалось загрузить лимит публикации. Обновите данные.
-                </p>
-              )}
-              <p>
-                Разрешено одно активное объявление и три публикации в
-                календарный месяц. Чтобы освободить место, приостановите
-                действующее объявление.
-              </p>
-              <p>
-                Приостановка не уменьшает число публикаций за месяц. Повторная
-                публикация тоже учитывается в лимите. Календарный месяц
-                считается по московскому времени.
-              </p>
-              <p>
-                Если одобрение не прошло из-за лимита, заявка остаётся на
-                модерации. После освобождения места сотрудник может повторить
-                одобрение той же заявки. Отправлять её заново не нужно.
-              </p>
-              <p>
-                Создавать и редактировать черновики, добавлять фотографии и
-                отправлять объявления на модерацию можно и при достигнутом
-                лимите.
-              </p>
-              <button
-                type="button"
-                disabled={quotaLoading}
-                onClick={() => void refreshQuota()}
-              >
-                Обновить лимит публикации
-              </button>
-            </section>
-          )}
-          <NewListing
-            regions={regions}
-            sellerRole={sellerRole}
-            initialAgencyId={initialAgencyId}
-            onBusyChange={(value) => {
-              if (mounted.current) setCreating(value);
-            }}
-            disabled={busy || loading || hasUnsavedChanges}
-            onCreated={(id) =>
-              void run(async () => {
-                createdDraftToFocus.current = id;
-                const draft = await open(id);
-                if (!mounted.current) return;
-                try {
-                  const value = await api<Listing[]>('v1/listings?limit=20');
-                  if (!mounted.current) return;
-                  setItems(retainCreatedDraft(value, draft));
-                  setMore(value.length === 20);
-                  setListLoadFailed(false);
-                } catch {
-                  if (mounted.current)
-                    setNotice(
-                      'Черновик сохранён. Обновите страницу, чтобы обновить список объявлений.',
-                    );
-                }
-              })
-            }
-          />
-          {draftToReopen && (
-            <button
-              type="button"
-              disabled={busy || creating || loading || hasUnsavedChanges}
-              onClick={() => {
-                createdDraftToFocus.current = draftToReopen;
-                void open(draftToReopen);
+      {!creationOnly && (allowed || feedIdentity) && (
+        <nav className={feedStyles.nav} aria-label="Разделы моих объявлений">
+          <Link
+            href={{ pathname: '/account/listings', query: inventoryQuery }}
+            aria-current={feedTab || qualityTab ? undefined : 'page'}
+          >
+            Объявления
+          </Link>
+          {feedIdentity && (
+            <Link
+              href={{
+                pathname: '/account/listings',
+                query: { ...inventoryQuery, tab: 'feed' },
+              }}
+              aria-current={feedTab ? 'page' : undefined}
+              onClick={(event) => {
+                if (
+                  !feedTab &&
+                  (hasUnsavedChanges || wizardDirty) &&
+                  !event.ctrlKey &&
+                  !event.metaKey &&
+                  !event.shiftKey &&
+                  !event.altKey &&
+                  !window.confirm(
+                    'В объявлении есть несохранённые правки. Перейти к фиду?',
+                  )
+                )
+                  event.preventDefault();
               }}
             >
-              Открыть сохранённый черновик
+              Фид
+            </Link>
+          )}
+          <Link
+            href={{
+              pathname: '/account/listings',
+              query: { ...inventoryQuery, tab: 'quality' },
+            }}
+            aria-current={qualityTab ? 'page' : undefined}
+            onClick={(event) => {
+              if (
+                (hasUnsavedChanges || wizardDirty) &&
+                !event.metaKey &&
+                !event.ctrlKey &&
+                !event.altKey &&
+                !event.shiftKey &&
+                !window.confirm(
+                  'В объявлении есть несохранённые правки. Перейти к качеству объявлений?',
+                )
+              )
+                event.preventDefault();
+            }}
+          >
+            Качество объявлений
+          </Link>
+        </nav>
+      )}
+      {qualityTab && allowed ? (
+        <ListingQuality
+          quota={quota}
+          {...(organizationId && { organization: organizationId })}
+        />
+      ) : feedTab && feedIdentity ? (
+        <InventoryFeeds key={feedIdentity.id} identity={feedIdentity} />
+      ) : (
+        <>
+          {!checking && !allowed && !needsSignIn && (
+            <p>
+              {sellerRole === 'buyer' ? (
+                <Link href="/search">Перейти в каталог</Link>
+              ) : (
+                <Link
+                  href={
+                    needsListingContact
+                      ? '/account?section=contacts#additional-contact-phone'
+                      : '/account?section=contacts'
+                  }
+                >
+                  {needsListingContact
+                    ? 'Добавить контактный номер'
+                    : 'Профиль и подтверждение контактов'}
+                </Link>
+              )}
+            </p>
+          )}
+          {readOnly &&
+          deskUser?.access === 'pending' &&
+          !needsEmail &&
+          !needsListingContact ? (
+            <p id="new-listing">
+              Редактировать и размещать объявления можно после одобрения
+              регистрации.
+            </p>
+          ) : (
+            readOnly && (
+              <p id="new-listing">
+                Чтобы редактировать и размещать объявления,{' '}
+                <Link
+                  href={
+                    '/account?section=contacts#' +
+                    (needsEmail
+                      ? 'verify-email'
+                      : needsListingContact
+                        ? 'additional-contact-phone'
+                        : 'verify-primary-phone')
+                  }
+                >
+                  {needsEmail
+                    ? 'подтвердите почту'
+                    : needsListingContact
+                      ? 'добавьте контактный номер'
+                      : 'подтвердите телефон'}
+                </Link>
+                .
+              </p>
+            )
+          )}
+          {checking && <p>Проверяем доступ…</p>}
+          {error && <p role="alert">{error}</p>}
+          {identityUnavailable && (
+            <button type="button" onClick={retryIdentity}>
+              Повторить подключение
             </button>
           )}
-          <SavedListingsList
-            items={items.map((item) => ({
-              id: item.id,
-              title: item.title,
-              status: item.status,
-              representation: showRepresentation
-                ? listingRepresentation(item)
-                : undefined,
-            }))}
-            loadFailed={listLoadFailed}
-            checking={checking}
-            more={more}
-            retryDisabled={busy || creating || loading}
-            openDisabled={busy || creating || loading || hasUnsavedChanges}
-            loadMoreDisabled={busy || creating}
-            onRetry={() =>
-              void run(async () => {
-                const value = await api<Listing[]>('v1/listings?limit=20');
-                if (!mounted.current) return;
-                setItems(value);
-                setMore(value.length === 20);
-                setListLoadFailed(false);
-              })
-            }
-            onOpen={(id) => void open(id)}
-            onLoadMore={() => void loadMore()}
-          />
-          {loading && <p role="status">Загружаем объявление…</p>}
-          {listing && (
-            <article className="panel">
-              <h2 ref={editorHeading} tabIndex={-1}>
-                {listing.title || 'Черновик объявления'}
-              </h2>
-              {property?.address?.formatted && (
-                <>
-                  <p>Адрес объекта: {property.address.formatted}</p>
-                  {editable && (
-                    <p>Адрес сохранённого объявления изменить нельзя.</p>
-                  )}
-                </>
-              )}
-              <ListingEditorStatus
-                status={listing.status}
-                representation={
-                  showRepresentation ? listingRepresentation(listing) : ''
-                }
-                rejectionReason={reason}
-              />
-              <ListingPublicationActions
-                listingId={listing.id}
-                status={listing.status}
-                disabled={busy || creating}
-                hasUnsavedChanges={hasUnsavedChanges}
-                onPause={() =>
-                  void run(async () => {
-                    assign(await transition(listing, 'paused'));
-                    if (mounted.current)
-                      setNotice('Размещение приостановлено.');
-                  })
-                }
-                onArchive={() => {
-                  if (
-                    !window.confirm(
-                      'Перенести объявление в архив? Оно исчезнет из каталога.',
-                    )
-                  )
-                    return;
-                  void run(async () => {
-                    assign(await transition(listing, 'archived'));
-                    if (mounted.current)
-                      setNotice('Объявление перенесено в архив.');
-                  });
-                }}
-              />
-              {editable && property && propertyFields.length > 0 && (
-                <form
-                  key={property.version}
-                  onChange={() => setPropertyDirty(true)}
-                  onReset={() => {
-                    setCommercialType(
-                      property.attributes.commercial_property_type,
-                    );
-                    setPropertyDirty(false);
-                  }}
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    const fields = new FormData(event.currentTarget);
-                    const attributes = { ...property.attributes };
-                    const visibleFields = listingAttributeFields(
-                      property.category_code,
-                      propertyFields,
-                      commercialType,
-                    );
-                    for (const field of visibleFields) {
-                      const value = String(fields.get(field.code) ?? '').trim();
-                      if (!value) {
-                        delete attributes[field.code];
-                      } else {
-                        attributes[field.code] =
-                          field.kind === 'number'
-                            ? Number(value)
-                            : field.kind === 'boolean'
-                              ? value === 'true'
-                              : value;
-                      }
-                    }
-                    const missingField = missingRequiredFields(
-                      attributes,
-                      visibleFields,
-                    )[0];
-                    if (missingField) {
-                      setError(
-                        `Заполните: ${listingAttributeName(missingField, isCommercialLand)}`,
-                      );
-                      return;
-                    }
-                    const areaError = listingAreaError(
-                      visibleFields,
-                      attributes,
-                      isCommercialLand,
-                    );
-                    if (areaError) {
-                      setError(areaError);
-                      return;
-                    }
-                    const {
-                      area,
-                      kitchen_area: kitchen,
-                      floor,
-                      floors,
-                    } = attributes;
-                    if (
-                      visibleFields.some(
-                        ({ code }) => code === 'kitchen_area',
-                      ) &&
-                      typeof kitchen === 'number' &&
-                      (kitchen < 0 ||
-                        (typeof area === 'number' && kitchen > area))
-                    ) {
-                      setError(
-                        'Площадь кухни должна быть от нуля до общей площади объекта.',
-                      );
-                      return;
-                    }
-                    if (
-                      visibleFields.some(({ code }) => code === 'floor') &&
-                      visibleFields.some(({ code }) => code === 'floors') &&
-                      typeof floor === 'number' &&
-                      typeof floors === 'number' &&
-                      floor > floors
-                    ) {
-                      setError(
-                        'Этаж не может быть больше количества этажей в доме.',
-                      );
-                      return;
-                    }
-                    void run(async () => {
-                      const updated = await api<PropertyDetails>(
-                        `v1/properties/${property.id}`,
-                        'PATCH',
-                        {
-                          version: property.version,
-                          attributes,
-                        },
-                      );
-                      if (!mounted.current) return;
-                      setProperty({ ...property, ...updated });
-                      setPropertyDirty(false);
-                      setCommercialType(
-                        updated.attributes.commercial_property_type,
-                      );
-                      const current = await api<Listing>(
-                        `v1/listings/${listing.id}`,
-                      );
-                      if (!mounted.current) return;
-                      assign(current);
-                      setNotice('Характеристики сохранены.');
-                    }, true);
-                  }}
-                >
-                  <ListingPropertyFields
-                    category={property.category_code}
-                    attributes={property.attributes}
-                    propertyFields={propertyFields}
-                    commercialType={commercialType}
-                    dirty={propertyDirty}
+          {notice && <p role="status">{notice}</p>}
+          {allowed && (
+            <div hidden={previewOpen}>
+              <div hidden={Boolean(inventoryLayout && listing && !readOnly)}>
+                {!creationOnly && (
+                  <ListingSummary
+                    revision={summaryRevision + ':' + (listing?.status ?? '')}
+                    filters={listFilters}
                     disabled={
                       busy ||
                       creating ||
-                      Boolean(dirty) ||
-                      uploadPending ||
-                      mediaRefreshNeeded
+                      checking ||
+                      loading ||
+                      hasUnsavedChanges
                     }
-                    onCommercialTypeChange={setCommercialType}
-                  />
-                </form>
-              )}
-              <ListingMediaGallery
-                media={media}
-                photoCount={photoCount}
-                refreshNeeded={mediaRefreshNeeded}
-                editable={Boolean(editable)}
-                removalDisabled={
-                  busy ||
-                  creating ||
-                  hasUnsavedChanges ||
-                  uploadPending ||
-                  mediaRefreshNeeded
-                }
-                onRemove={(item) =>
-                  void run(async () => {
-                    await api(`v1/media/${item.id}`, 'DELETE');
-                    if (!mounted.current) return;
-                    setMedia((items) =>
-                      items.filter(({ id }) => id !== item.id),
-                    );
-                    const result = await refresh(listing.id).catch(() => null);
-                    if (!mounted.current) return;
-                    if (!result) {
-                      setMediaRefreshNeeded(true);
-                      return;
-                    }
-                    assign(result.value);
-                    setMedia(result.photos);
-                    setNotice(
-                      item.kind === 'floor_plan'
-                        ? 'Планировка удалена. Можно загрузить замену.'
-                        : 'Фотография удалена. Можно загрузить замену.',
-                    );
-                  })
-                }
-              />
-              {editable && (
-                <ListingUploadControls
-                  blocked={
-                    busy ||
-                    creating ||
-                    hasUnsavedChanges ||
-                    uploadPending ||
-                    mediaRefreshNeeded
-                  }
-                  photoCount={photoCount}
-                  onFiles={(kind, files) =>
-                    queueImages(listing.id, kind, files)
-                  }
-                />
-              )}
-              {uploadPending && editable && (
-                <ListingUploadProgress
-                  progress={uploadProgress}
-                  busy={busy}
-                  disabled={busy || creating || hasUnsavedChanges}
-                  onRetry={() => void run(sendPhoto)}
-                  onCancel={() =>
-                    void run(async () => {
-                      upload.current = [];
-                      setUploadProgress(null);
-                      setNotice('Оставшаяся загрузка отменена.');
-                      const result = await refresh(listing.id).catch(
-                        () => null,
-                      );
-                      if (!mounted.current) return;
-                      setMediaRefreshNeeded(!result);
-                      if (!result) return;
-                      assign(result.value);
-                      setMedia(result.photos);
-                    })
-                  }
-                />
-              )}
-              <button
-                disabled={busy || creating || hasUnsavedChanges}
-                onClick={() =>
-                  void run(async () => {
-                    const result = await refresh(listing.id);
-                    if (owner && mounted.current) await refreshQuota();
-                    assign(result.value);
-                    if (!mounted.current) return;
-                    setMedia(result.photos);
-                    setMediaRefreshNeeded(false);
-                    if (result.value.status === 'rejected') {
-                      setReason('');
-                      try {
-                        const history = await api<History[]>(
-                          `v1/listings/${listing.id}/history`,
-                        );
-                        if (!mounted.current) return;
-                        setReason(lastModerationReason(history));
-                      } catch (failure) {
-                        if (
-                          failure instanceof ApiError &&
-                          failure.status === 401
-                        )
-                          throw failure;
+                    onFilter={(filters) =>
+                      void run(async () => {
+                        await searchListings(filters);
                         if (mounted.current)
-                          setNotice(
-                            'Статус обновлён. Причину отклонения загрузить не удалось. Нажмите «Обновить состояние» ещё раз.',
+                          window.requestAnimationFrame(() =>
+                            savedHeading.current?.focus(),
                           );
-                        return;
-                      }
+                      })
                     }
-                    setNotice('Состояние обновлено.');
-                  })
-                }
-              >
-                Обновить состояние
-              </button>
-              {editable && (
-                <form
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    const listingTitle = title.trim();
-                    const listingPrice = Number(price);
-                    const offerError = offerValidationError(
-                      listingTitle,
-                      listingPrice,
-                    );
-                    if (offerError) {
-                      setError(offerError);
-                      return;
-                    }
-                    void run(async () => {
-                      const updated = await api<Listing>(
-                        `v1/listings/${listing.id}`,
-                        'PATCH',
-                        {
-                          version: listing.version,
-                          title: listingTitle,
-                          price: listingPrice,
-                          description,
-                          ...(termsChanged ? { terms } : {}),
-                        },
-                      );
-                      assign(updated);
-                      if (mounted.current) setNotice('Изменения сохранены.');
-                    }, true);
-                  }}
-                >
-                  <ListingOfferFields
-                    deal={listing.deal_type}
-                    title={title}
-                    price={price}
-                    description={description}
-                    terms={terms}
-                    dirty={Boolean(dirty)}
-                    disabled={
-                      busy || creating || propertyDirty || mediaRefreshNeeded
-                    }
-                    onTitleChange={setTitle}
-                    onPriceChange={setPrice}
-                    onDescriptionChange={setDescription}
-                    onTermsChange={setTerms}
-                    onReset={() => assign(listing)}
                   />
-                </form>
-              )}
-              <ListingModerationActions
-                status={listing.status}
-                withdrawDisabled={busy || creating || loading}
-                submitDisabled={
-                  busy ||
-                  creating ||
-                  loading ||
-                  uploadPending ||
-                  !ready ||
-                  Boolean(savedOfferError) ||
-                  hasUnsavedChanges ||
-                  listing.description.trim().length < 15 ||
-                  missingFields.length > 0
-                }
-                onWithdraw={() =>
-                  void run(async () => {
-                    const { value: current, photos } = await refresh(
-                      listing.id,
-                    );
-                    if (!mounted.current) return;
-                    assign(current);
-                    setMedia(photos);
-                    if (current.status === 'draft') {
-                      setNotice('Объявление уже в черновиках.');
-                      return;
-                    }
-                    if (!['processing', 'moderation'].includes(current.status))
-                      throw new Error('Статус объявления изменился.');
-                    if (
-                      current.status === 'moderation' &&
-                      !window.confirm(
-                        'Отозвать объявление с модерации и вернуть в черновик?',
-                      )
-                    )
-                      return;
-                    const draft = await transition(current, 'draft');
-                    if (!mounted.current) return;
-                    assign(draft);
-                    setNotice('Объявление возвращено в черновик.');
-                  })
-                }
-                onSubmit={() =>
-                  void run(async () => {
-                    const { value, photos } = await refresh(listing.id);
-                    if (!mounted.current) return;
-                    let current = value;
-                    assign(current);
-                    setMedia(photos);
-                    if (
-                      ['draft', 'paused', 'rejected', 'processing'].includes(
-                        current.status,
-                      )
-                    ) {
-                      if (!mediaReadyForModeration(photos))
-                        throw new Error(
-                          'Список фотографий изменился. Проверьте фотографии перед отправкой.',
-                        );
-                      if (current.description.trim().length < 15)
-                        throw new Error(
-                          'Описание изменилось. Сохраните описание длиной не менее 15 символов перед отправкой.',
-                        );
-                      const offerError = offerValidationError(
-                        current.title,
-                        Number(current.price),
-                      );
-                      if (offerError) throw new Error(offerError);
-                      if (current.property_id) {
-                        const { details, fields } = await propertyEditorData(
-                          current.property_id,
-                        );
-                        if (!mounted.current) return;
-                        setProperty(details);
-                        setPropertyFields(fields);
-                        setCommercialType(
-                          details.attributes.commercial_property_type,
-                        );
-                        if (
-                          missingRequiredFields(details.attributes, fields)
-                            .length
-                        )
-                          throw new Error(
-                            'Проверьте обязательные характеристики объекта перед отправкой.',
-                          );
-                      }
-                    }
-                    if (
-                      ['draft', 'paused', 'rejected'].includes(current.status)
-                    )
-                      current = await transition(current, 'processing');
-                    if (!mounted.current) return;
-                    assign(current);
-                    if (current.status !== 'moderation') {
-                      if (current.status !== 'processing')
-                        throw new Error(
-                          'Статус объявления изменился. Проверьте его перед отправкой.',
-                        );
-                      const submitted = await transition(current, 'moderation');
-                      if (!mounted.current) return;
-                      assign(submitted);
-                    }
-                    setNotice(
-                      'Объявление отправлено на модерацию. Оно появится после одобрения.',
-                    );
-                  })
-                }
-              >
-                <SavedListingPreview
-                  listing={listing}
-                  property={property}
-                  propertyFields={propertyFields}
-                  media={media}
-                />
-                <ListingModerationHints
-                  photosReady={ready}
-                  readyPhotos={readyPhotos}
-                  hasUnsavedChanges={hasUnsavedChanges}
-                  offerError={savedOfferError}
-                  descriptionTooShort={listing.description.trim().length < 15}
-                  missingFieldNames={missingFields.map((field) =>
-                    listingAttributeName(field, isCommercialLand),
+                )}
+                {!creationOnly && owner && quota?.applies !== false && (
+                  <section
+                    className="panel"
+                    aria-label="Лимит публикации объектов"
+                  >
+                    <h2>Лимит публикации объектов</h2>
+                    {quotaLoading && (
+                      <p role="status">Загружаем лимит публикации…</p>
+                    )}
+                    {quota?.applies && (
+                      <p>
+                        Активных объявлений: {quota.publishedObjects} из{' '}
+                        {quota.limit}. Свободных мест: {quota.remaining}.
+                      </p>
+                    )}
+                    {quota?.applies &&
+                      quota.publishedObjects! >= quota.limit! && (
+                        <p>
+                          Лимит новых объектов достигнут. Уже опубликованные
+                          объявления сохраняются. Чтобы освободить место,
+                          приостановите действующее объявление.
+                        </p>
+                      )}
+                    {quota?.applies && quota.monthly && (
+                      <>
+                        <p>
+                          Публикаций за месяц: {quota.monthly.used} из{' '}
+                          {quota.monthly.limit}. Осталось:{' '}
+                          {quota.monthly.remaining}.
+                        </p>
+                        <p>
+                          {quota.monthly.remaining === 0
+                            ? 'Для следующей публикации дождитесь обновления лимита'
+                            : 'Лимит обновится'}{' '}
+                          <time dateTime={quota.monthly.resetsAt}>
+                            {quotaDate.format(new Date(quota.monthly.resetsAt))}
+                          </time>{' '}
+                          в 00:00 по Москве.
+                        </p>
+                      </>
+                    )}
+                    {quotaError && (
+                      <p role="alert">
+                        Не удалось загрузить лимит публикации. Обновите данные.
+                      </p>
+                    )}
+                    <p>
+                      Разрешено одно активное объявление и три публикации в
+                      календарный месяц.
+                    </p>
+                    <p>
+                      Приостановка не уменьшает число публикаций за месяц.
+                      Повторная публикация тоже учитывается в лимите.
+                      Календарный месяц считается по московскому времени.
+                    </p>
+                    <p>
+                      Если одобрение не прошло из-за лимита, заявка остаётся на
+                      модерации. Сотрудник может повторить одобрение, когда оба
+                      лимита позволяют опубликовать объявление.
+                    </p>
+                    <p>
+                      Создавать и редактировать черновики, добавлять фотографии
+                      и отправлять объявления на модерацию можно и при
+                      достигнутом лимите.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={quotaLoading}
+                      onClick={() => void refreshQuota()}
+                    >
+                      Обновить лимит публикации
+                    </button>
+                  </section>
+                )}
+                {(!creationOnly || (!readOnly && !creationListing)) && (
+                  <NewListing
+                    key={accountUserId}
+                    accountUserId={accountUserId}
+                    hideComposer={!creationOnly}
+                    standalone={creationOnly}
+                    initialDraftId={resumeFormId}
+                    readOnly={readOnly}
+                    onDirtyChange={setWizardDirty}
+                    draftFilters={listFilters}
+                    draftRevision={draftRevision}
+                    onDraftsChanged={refreshSummary}
+                    regions={regions}
+                    sellerRole={sellerRole}
+                    initialAgencyId={organizationId}
+                    onBusyChange={(value) => {
+                      if (mounted.current) setCreating(value);
+                    }}
+                    disabled={busy || loading || hasUnsavedChanges}
+                    onCreated={createListing}
+                  >
+                    {!creationOnly && draftToReopen && (
+                      <button
+                        type="button"
+                        disabled={
+                          busy || creating || loading || hasUnsavedChanges
+                        }
+                        onClick={() => {
+                          createdDraftToFocus.current = draftToReopen;
+                          void open(draftToReopen);
+                        }}
+                      >
+                        Открыть сохранённый черновик
+                      </button>
+                    )}
+                    {!creationOnly && (
+                      <SavedListingsList
+                        key={listFilters}
+                        inventory={inventoryLayout}
+                        readOnly={readOnly}
+                        filters={listFilters}
+                        filtersDisabled={
+                          busy ||
+                          creating ||
+                          checking ||
+                          loading ||
+                          hasUnsavedChanges
+                        }
+                        onSearch={(filters, reload) =>
+                          void run(() => searchListings(filters, reload))
+                        }
+                        headingRef={savedHeading}
+                        items={items
+                          .filter(
+                            (item) =>
+                              !selectedStatus ||
+                              selectedStatus === item.status ||
+                              (selectedStatus === 'needs_action' &&
+                                (item.publication_expired ||
+                                  item.status === 'rejected')),
+                          )
+                          .map((item) => ({
+                            ...item,
+                            representation: showRepresentation
+                              ? listingRepresentation(item)
+                              : undefined,
+                          }))}
+                        loadFailed={listLoadFailed}
+                        checking={checking}
+                        more={more}
+                        retryDisabled={busy || creating || loading}
+                        openDisabled={
+                          busy || creating || loading || hasUnsavedChanges
+                        }
+                        draftHref={(id) => listingCreationHref({ draft: id })}
+                        loadMoreDisabled={busy || creating}
+                        onRetry={(reload) =>
+                          void run(() => searchListings(listFilters, reload))
+                        }
+                        onOpen={(id, edit) => {
+                          explicitOpen.current = id;
+                          void open(id, edit);
+                        }}
+                        onRenew={(id) => {
+                          const row = items.find((item) => item.id === id);
+                          if (row?.status === 'published')
+                            void run(() => renewListing(row));
+                        }}
+                        onChangeStatus={changeRowStatus}
+                        onDelete={deleteRow}
+                        onPriceChange={changeRowPrice}
+                        onLoadMore={(reload) => void loadMore(reload)}
+                      />
+                    )}
+                  </NewListing>
+                )}
+                {creationOnly && draftToReopen && (
+                  <>
+                    <button
+                      disabled={busy || creating || loading}
+                      onClick={() => {
+                        createdDraftToFocus.current = draftToReopen;
+                        void open(draftToReopen);
+                      }}
+                    >
+                      Открыть сохранённый черновик
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy || creating || loading}
+                      onClick={returnToInventory}
+                    >
+                      Создать ещё объявление
+                    </button>
+                  </>
+                )}
+              </div>
+              {loading && <p role="status">Загружаем объявление…</p>}
+              {!readOnly && listing && (
+                <article className="panel" id="listing-editor">
+                  {(inventoryLayout || creationOnly) && (
+                    <button
+                      type="button"
+                      onClick={returnToInventory}
+                      disabled={busy || creating || loading || uploadPending}
+                    >
+                      {creationOnly
+                        ? 'Создать ещё объявление'
+                        : '← К списку объявлений'}
+                    </button>
                   )}
-                />
-              </ListingModerationActions>
+                  {creationOnly ? (
+                    <h1 ref={editorHeading} tabIndex={-1}>
+                      {listing.title || 'Черновик объявления'}
+                    </h1>
+                  ) : (
+                    <h2 ref={editorHeading} tabIndex={-1}>
+                      {listing.title || 'Черновик объявления'}
+                    </h2>
+                  )}
+                  {editable && <DraftSavedAt value={listing.updated_at} />}
+                  {canReview && previewBlocked && (
+                    <button
+                      type="button"
+                      disabled={
+                        busy ||
+                        creating ||
+                        loading ||
+                        hasUnsavedChanges ||
+                        uploadPending
+                      }
+                      onClick={() =>
+                        void run(() => reviewListing('draft-preview'))
+                      }
+                    >
+                      Посмотреть черновик
+                    </button>
+                  )}
+                  <div className={editable ? editorStyles.layout : undefined}>
+                    {checklist}
+                    <div
+                      className={editorStyles.fields}
+                      onFocus={(event) => {
+                        const key = (
+                          event.target as Element
+                        ).closest<HTMLElement>('[data-listing-section]')
+                          ?.dataset.listingSection;
+                        if (key) setEditorSection(key);
+                      }}
+                    >
+                      {(property?.address?.formatted || listing.address) && (
+                        <div
+                          data-listing-section="address"
+                          tabIndex={-1}
+                          className={editorStyles.target}
+                        >
+                          <p>
+                            Адрес объекта:{' '}
+                            {property?.address?.formatted || listing.address}
+                          </p>
+                          {editable && (
+                            <p>
+                              Адрес сохранённого объявления изменить нельзя.
+                            </p>
+                          )}
+                        </div>
+                      )}
+                      <ListingEditorStatus
+                        status={listing.status}
+                        representation={
+                          showRepresentation
+                            ? listingRepresentation(listing)
+                            : ''
+                        }
+                        rejectionReason={reason}
+                      />
+                      {listing.status === 'paused' && canReview && (
+                        <button
+                          type="button"
+                          disabled={
+                            busy ||
+                            creating ||
+                            loading ||
+                            hasUnsavedChanges ||
+                            uploadPending
+                          }
+                          onClick={() =>
+                            void run(() =>
+                              reviewListing(
+                                previewBlocked ? 'draft-preview' : 'preview',
+                              ),
+                            )
+                          }
+                        >
+                          Проверить и опубликовать снова
+                        </button>
+                      )}
+                      {listing.status === 'published' && (
+                        <PublicationDeadline
+                          publishedAt={listing.published_at}
+                        />
+                      )}
+                      <ListingPublicationActions
+                        key={listing.id + String(editOnOpen === listing.id)}
+                        initialEdit={editOnOpen === listing.id}
+                        listingId={listing.id}
+                        status={listing.status}
+                        disabled={busy || creating}
+                        hasUnsavedChanges={hasUnsavedChanges}
+                        onRenew={() => void run(() => renewListing(listing))}
+                        onPause={() =>
+                          void run(async () => {
+                            assign(await transition(listing, 'paused'));
+                            if (mounted.current) {
+                              setEditingPublication(true);
+                              setNotice('Размещение приостановлено.');
+                            }
+                          })
+                        }
+                        onArchive={() => {
+                          if (
+                            !window.confirm(
+                              'Перенести объявление в архив? Оно исчезнет из каталога.',
+                            )
+                          )
+                            return;
+                          void run(async () => {
+                            assign(await transition(listing, 'archived'));
+                            if (mounted.current)
+                              setNotice('Объявление перенесено в архив.');
+                          });
+                        }}
+                      />
+                      {(listing.status === 'published' ||
+                        editingPublication) && (
+                        <SavedListingPreview
+                          listing={listing}
+                          property={property}
+                          propertyFields={propertyFields}
+                          media={media}
+                          contacts={contacts}
+                        />
+                      )}
+                      {editable && property && propertyFields.length > 0 && (
+                        <form
+                          key={property.version}
+                          data-listing-section="property"
+                          tabIndex={-1}
+                          className={editorStyles.target}
+                          id={formId + '-property'}
+                          onChange={(event) => {
+                            clearFieldError();
+                            const field = event.target;
+                            if (
+                              (field instanceof HTMLInputElement ||
+                                field instanceof HTMLSelectElement) &&
+                              field.name
+                            )
+                              setPropertyEdits((previous) => ({
+                                ...previous,
+                                [field.name]: field.value,
+                              }));
+                          }}
+                          onReset={() => {
+                            setCommercialType(
+                              property.attributes.commercial_property_type,
+                            );
+                            setPropertyEdits(null);
+                          }}
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            const closeAfterSave =
+                              (
+                                event.nativeEvent as SubmitEvent
+                              ).submitter?.getAttribute('value') ===
+                              'save-draft';
+                            const fields = new FormData(event.currentTarget);
+                            const attributes = { ...property.attributes };
+                            const visibleFields = listingAttributeFields(
+                              property.category_code,
+                              propertyFields,
+                              commercialType,
+                            );
+                            for (const field of visibleFields) {
+                              const value = String(
+                                fields.get(field.code) ?? '',
+                              ).trim();
+                              if (!value) {
+                                delete attributes[field.code];
+                              } else {
+                                attributes[field.code] =
+                                  field.kind === 'number'
+                                    ? Number(value)
+                                    : field.kind === 'boolean'
+                                      ? value === 'true'
+                                      : value;
+                              }
+                            }
+                            const issues = attributeIssues(
+                              visibleFields,
+                              attributes,
+                              isCommercialLand,
+                            );
+                            const first = Object.entries(issues)[0];
+                            if (first) {
+                              setError(first[1]);
+                              const control =
+                                event.currentTarget.elements.namedItem(
+                                  first[0],
+                                );
+                              if (control instanceof HTMLElement)
+                                control.focus();
+                              return;
+                            }
+                            void run(async () => {
+                              const updated = await api<PropertyDetails>(
+                                `v1/properties/${property.id}`,
+                                'PATCH',
+                                {
+                                  version: property.version,
+                                  attributes,
+                                },
+                              );
+                              if (!mounted.current) return;
+                              setProperty({ ...property, ...updated });
+                              setPropertyEdits(null);
+                              setCommercialType(
+                                updated.attributes.commercial_property_type,
+                              );
+                              const current = await api<Listing>(
+                                `v1/listings/${listing.id}`,
+                              );
+                              if (!mounted.current) return;
+                              const revised = {
+                                ...current,
+                                ...tableProperty({ ...property, ...updated }),
+                              };
+                              assign(revised);
+                              if (closeAfterSave)
+                                await closeSavedDraft(revised);
+                              else setNotice('Характеристики сохранены.');
+                            }, true);
+                          }}
+                        >
+                          <ListingPropertyFields
+                            category={property.category_code}
+                            attributes={{
+                              ...property.attributes,
+                              area:
+                                property.category_code === 'land' ||
+                                isCommercialLand
+                                  ? (propertyEdits?.area ??
+                                    property.attributes.area)
+                                  : property.attributes.area,
+                              land_area:
+                                propertyEdits?.land_area ??
+                                property.attributes.land_area,
+                            }}
+                            onLandAreaChange={(code, value) =>
+                              setPropertyEdits((previous) => ({
+                                ...previous,
+                                [code]: value,
+                              }))
+                            }
+                            propertyFields={propertyFields}
+                            commercialType={commercialType}
+                            dirty={propertyDirty}
+                            issues={currentPropertyIssues}
+                            disabled={
+                              busy ||
+                              creating ||
+                              Boolean(dirty) ||
+                              uploadPending ||
+                              mediaRefreshNeeded
+                            }
+                            onCommercialTypeChange={setCommercialType}
+                          />
+                        </form>
+                      )}
+                      <div
+                        data-listing-section="photos"
+                        tabIndex={-1}
+                        className={editorStyles.target}
+                      >
+                        {editable && (
+                          <p>
+                            Для публикации нужны 5–21 готовая фотография.
+                            Выберите файлы или перетащите их на плитку «Добавить
+                            фото». JPEG, PNG или WebP, до 10 МБ и 40
+                            мегапикселей на файл.
+                          </p>
+                        )}
+                        {uploadProgress && editable && (
+                          <ListingUploadProgress
+                            progress={uploadProgress}
+                            disabled={busy || creating || hasUnsavedChanges}
+                            onRetry={() => void run(sendPhoto)}
+                            onCancel={() =>
+                              void run(async () => {
+                                upload.current = [];
+                                setUploadProgress(null);
+                                setNotice('Оставшаяся загрузка отменена.');
+                                const result = await refresh(listing.id).catch(
+                                  () => null,
+                                );
+                                if (!mounted.current) return;
+                                setMediaRefreshNeeded(!result);
+                                if (!result) return;
+                                assign(result.value);
+                                setMedia(result.photos);
+                              })
+                            }
+                          />
+                        )}
+                        <ListingMediaGallery
+                          onAddPhotos={(files) =>
+                            queueImages(listing.id, 'photo', files)
+                          }
+                          onOrder={(ids) => void run(() => savePhotoOrder(ids))}
+                          onRotate={(photo, rotation) =>
+                            void run(async () => {
+                              const request = epoch.current;
+                              try {
+                                await api(
+                                  `v1/media/listing/${listing.id}/photo/${photo.id}/rotation`,
+                                  'PUT',
+                                  {
+                                    version: listing.version,
+                                    rotation,
+                                  },
+                                );
+                              } finally {
+                                if (
+                                  mounted.current &&
+                                  request === epoch.current
+                                ) {
+                                  setMediaRefreshNeeded(true);
+                                  const fresh = await refresh(listing.id);
+                                  if (
+                                    mounted.current &&
+                                    request === epoch.current
+                                  ) {
+                                    assign(fresh.value);
+                                    setMedia(fresh.photos);
+                                    setMediaRefreshNeeded(false);
+                                  }
+                                }
+                              }
+                            })
+                          }
+                          localFiles={localMedia}
+                          media={media}
+                          photoCount={photoCount}
+                          refreshNeeded={mediaRefreshNeeded}
+                          editable={Boolean(editable)}
+                          removalDisabled={
+                            busy ||
+                            creating ||
+                            hasUnsavedChanges ||
+                            uploadPending ||
+                            mediaRefreshNeeded
+                          }
+                          onRemove={(item) =>
+                            void run(async () => {
+                              await api(`v1/media/${item.id}`, 'DELETE');
+                              if (!mounted.current) return;
+                              setLocalMedia((previous) => {
+                                const next = { ...previous };
+                                delete next[item.id];
+                                return next;
+                              });
+                              setMedia((items) =>
+                                items.filter(({ id }) => id !== item.id),
+                              );
+                              const result = await refresh(listing.id).catch(
+                                () => null,
+                              );
+                              if (!mounted.current) return;
+                              if (!result) {
+                                setMediaRefreshNeeded(true);
+                                return;
+                              }
+                              assign(result.value);
+                              setMedia(result.photos);
+                              setNotice(
+                                item.kind === 'floor_plan'
+                                  ? 'Планировка удалена. Можно загрузить замену.'
+                                  : readyListingPhotos(media)[0]?.id ===
+                                        item.id &&
+                                      readyListingPhotos(result.photos).length
+                                    ? 'Фотография удалена. Следующий готовый снимок стал обложкой.'
+                                    : 'Фотография удалена. Можно загрузить замену.',
+                              );
+                            })
+                          }
+                        />
+                        {editable && (
+                          <section aria-label="Планировка объекта">
+                            <h3>Планировка</h3>
+                            <ListingUploadControl
+                              kind="floor_plan"
+                              disabled={
+                                busy ||
+                                creating ||
+                                hasUnsavedChanges ||
+                                uploadPending ||
+                                mediaRefreshNeeded
+                              }
+                              onFiles={(files) =>
+                                queueImages(listing.id, 'floor_plan', files)
+                              }
+                            />
+                          </section>
+                        )}
+                        {editable && (
+                          <ListingExternalMediaFields
+                            form={formId + '-offer'}
+                            value={externalMedia}
+                            onChange={setExternalMedia}
+                          />
+                        )}
+                        <button
+                          disabled={busy || creating || hasUnsavedChanges}
+                          onClick={() =>
+                            void run(async () => {
+                              const result = await refresh(listing.id);
+                              if (owner && mounted.current)
+                                await refreshQuota();
+                              assign(result.value);
+                              if (!mounted.current) return;
+                              setMedia(result.photos);
+                              setMediaRefreshNeeded(false);
+                              if (result.value.status === 'rejected') {
+                                setReason('');
+                                try {
+                                  const history = await api<History[]>(
+                                    `v1/listings/${listing.id}/history`,
+                                  );
+                                  if (!mounted.current) return;
+                                  setReason(lastModerationReason(history));
+                                } catch (failure) {
+                                  if (
+                                    failure instanceof ApiError &&
+                                    failure.status === 401
+                                  )
+                                    throw failure;
+                                  if (mounted.current)
+                                    setNotice(
+                                      'Статус обновлён. Причину отклонения загрузить не удалось. Нажмите «Обновить состояние» ещё раз.',
+                                    );
+                                  return;
+                                }
+                              }
+                              setNotice('Состояние обновлено.');
+                            })
+                          }
+                        >
+                          Обновить состояние
+                        </button>
+                      </div>
+                      {editable && (
+                        <form
+                          onChange={clearFieldError}
+                          id={formId + '-offer'}
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            const closeAfterSave =
+                              (
+                                event.nativeEvent as SubmitEvent
+                              ).submitter?.getAttribute('value') ===
+                              'save-draft';
+                            const listingTitle = title.trim();
+                            const listingPrice = Number(price);
+                            const offerError = offerValidationError(
+                              listingTitle,
+                              listingPrice,
+                            );
+                            const errorMessage =
+                              offerError || Object.values(currentTermIssues)[0];
+                            if (errorMessage) {
+                              setError(errorMessage);
+                              event.currentTarget
+                                .querySelector<HTMLElement>(
+                                  '[aria-invalid="true"]',
+                                )
+                                ?.focus();
+                              return;
+                            }
+                            void run(async () => {
+                              const updated = await api<Listing>(
+                                `v1/listings/${listing.id}`,
+                                'PATCH',
+                                {
+                                  version: listing.version,
+                                  title: listingTitle,
+                                  price: listingPrice,
+                                  description,
+                                  ...(termsChanged ? { terms } : {}),
+                                  ...(linksChanged && {
+                                    externalMedia: changedLinks,
+                                  }),
+                                },
+                              );
+                              assign(updated);
+                              if (closeAfterSave)
+                                await closeSavedDraft(updated);
+                              else if (mounted.current)
+                                setNotice('Изменения сохранены.');
+                            }, true);
+                          }}
+                        >
+                          <ListingOfferFields
+                            key={listing.id}
+                            listingId={listing.id}
+                            category={property?.category_code}
+                            sellerRole={sellerRole}
+                            deal={listing.deal_type}
+                            title={title}
+                            price={price}
+                            description={description}
+                            terms={terms}
+                            dirty={Boolean(dirty)}
+                            issues={{
+                              ...currentOfferIssues,
+                              ...currentTermIssues,
+                            }}
+                            disabled={
+                              busy ||
+                              creating ||
+                              propertyDirty ||
+                              mediaRefreshNeeded
+                            }
+                            onTitleChange={setTitle}
+                            onPriceChange={setPrice}
+                            onDescriptionChange={setDescription}
+                            onTermsChange={setTerms}
+                            onReset={() => assign(listing)}
+                          />
+                        </form>
+                      )}
+                      {editable && (
+                        <button
+                          type={hasUnsavedChanges ? 'submit' : 'button'}
+                          form={
+                            hasUnsavedChanges
+                              ? formId +
+                                (propertyDirty ? '-property' : '-offer')
+                              : undefined
+                          }
+                          value="save-draft"
+                          disabled={
+                            busy ||
+                            creating ||
+                            loading ||
+                            uploadPending ||
+                            mediaRefreshNeeded
+                          }
+                          onClick={
+                            hasUnsavedChanges
+                              ? undefined
+                              : () => void run(keepDraft)
+                          }
+                        >
+                          Сохранить и выйти
+                        </button>
+                      )}
+                      <div
+                        data-listing-section="contacts"
+                        tabIndex={-1}
+                        className={editorStyles.target}
+                      >
+                        <ListingContacts
+                          settings={contacts}
+                          disabled={busy || creating || hasUnsavedChanges}
+                          onRetry={() =>
+                            void run(async () => {
+                              const request = epoch.current;
+                              const value = await getListingContactSettings(
+                                listing.id,
+                              );
+                              if (mounted.current && request === epoch.current)
+                                setContacts(value);
+                            })
+                          }
+                          onSelect={(ids) =>
+                            void run(async () => {
+                              if (!contacts || contacts.canEdit === false)
+                                return;
+                              const request = epoch.current;
+                              let result: ListingContactSettings;
+                              try {
+                                result = await api<ListingContactSettings>(
+                                  `v1/listings/${listing.id}/contact-settings`,
+                                  'PUT',
+                                  {
+                                    phoneIds: ids,
+                                    expectedPhoneIds: contacts.selectedPhoneIds,
+                                  },
+                                );
+                              } catch (failure) {
+                                if (
+                                  !mounted.current ||
+                                  request !== epoch.current
+                                )
+                                  return;
+                                if (
+                                  failure instanceof
+                                  ListingContactSelectionChangedError
+                                ) {
+                                  const actual =
+                                    await getListingContactSettings(
+                                      listing.id,
+                                    ).catch(() => null);
+                                  if (
+                                    !mounted.current ||
+                                    request !== epoch.current
+                                  )
+                                    return;
+                                  setContacts(actual);
+                                }
+                                throw failure;
+                              }
+                              if (!mounted.current || request !== epoch.current)
+                                return;
+                              setContacts(result);
+                              const updated = await api<Listing>(
+                                `v1/listings/${listing.id}`,
+                              );
+                              if (
+                                mounted.current &&
+                                request === epoch.current
+                              ) {
+                                assign(updated);
+                                setNotice('Контакты объявления сохранены.');
+                              }
+                            })
+                          }
+                        />
+                        {editable && contacts?.canEdit && (
+                          <div>
+                            <label>
+                              Имя для связи в объявлении
+                              <input
+                                type="text"
+                                maxLength={100}
+                                form={formId + '-offer'}
+                                disabled={
+                                  busy ||
+                                  creating ||
+                                  propertyDirty ||
+                                  mediaRefreshNeeded
+                                }
+                                value={String(terms.contactName ?? '')}
+                                onChange={(event) => {
+                                  const next = { ...terms };
+                                  if (event.target.value.trim())
+                                    next.contactName = event.target.value;
+                                  else delete next.contactName;
+                                  setTerms(next);
+                                }}
+                              />
+                            </label>
+                            {contacts.profileMode === 'both' && (
+                              <fieldset
+                                className={editorStyles.choices}
+                                disabled={
+                                  busy ||
+                                  creating ||
+                                  propertyDirty ||
+                                  mediaRefreshNeeded
+                                }
+                              >
+                                <legend>
+                                  Как связаться по этому объявлению
+                                </legend>
+                                <div>
+                                  {(['both', 'calls', 'messages'] as const).map(
+                                    (mode) => (
+                                      <button
+                                        type="button"
+                                        key={mode}
+                                        className={editorStyles.termChoice}
+                                        aria-pressed={
+                                          (terms.contactMode ?? 'both') === mode
+                                        }
+                                        onClick={() => {
+                                          const next = { ...terms };
+                                          if (mode === 'both')
+                                            delete next.contactMode;
+                                          else next.contactMode = mode;
+                                          setTerms(next);
+                                        }}
+                                      >
+                                        {contactModes[mode]}
+                                      </button>
+                                    ),
+                                  )}
+                                </div>
+                              </fieldset>
+                            )}
+                            {(terms.contactName !==
+                              listing.terms?.contactName ||
+                              terms.contactMode !==
+                                listing.terms?.contactMode) && (
+                              <button
+                                type="submit"
+                                form={formId + '-offer'}
+                                disabled={
+                                  busy ||
+                                  creating ||
+                                  propertyDirty ||
+                                  mediaRefreshNeeded
+                                }
+                              >
+                                Сохранить изменения объявления
+                              </button>
+                            )}
+                          </div>
+                        )}
+                        {contactProblem && <p>{contactProblem}</p>}
+                      </div>
+                      <div
+                        data-listing-section="preview"
+                        tabIndex={-1}
+                        className={editorStyles.target}
+                      >
+                        {!previewOpen && canReview && (
+                          <p>
+                            <strong>Размещение бесплатно.</strong> Срок в
+                            каталоге — 30 дней после одобрения.
+                          </p>
+                        )}
+                        <ListingModerationActions
+                          status={listing.status}
+                          withdrawDisabled={busy || creating || loading}
+                          previewDisabled={
+                            busy || creating || loading || previewBlocked
+                          }
+                          onWithdraw={() =>
+                            void run(async () => {
+                              const { value: current, photos } = await refresh(
+                                listing.id,
+                              );
+                              if (!mounted.current) return;
+                              assign(current);
+                              setMedia(photos);
+                              if (current.status === 'draft') {
+                                setNotice('Объявление уже в черновиках.');
+                                return;
+                              }
+                              if (
+                                !['processing', 'moderation'].includes(
+                                  current.status,
+                                )
+                              )
+                                throw new Error('Статус объявления изменился.');
+                              if (
+                                current.status === 'moderation' &&
+                                !window.confirm(
+                                  'Отозвать объявление с модерации и вернуть в черновик?',
+                                )
+                              )
+                                return;
+                              const draft = await transition(current, 'draft');
+                              if (!mounted.current) return;
+                              assign(draft);
+                              setNotice('Объявление возвращено в черновик.');
+                            })
+                          }
+                          onPreview={() =>
+                            void run(() => reviewListing('preview'))
+                          }
+                        >
+                          <ListingModerationHints
+                            photosReady={ready}
+                            readyPhotos={readyPhotos}
+                            hasUnsavedChanges={hasUnsavedChanges}
+                            offerError={savedOfferError}
+                            descriptionTooShort={
+                              listing.description.trim().length < 15
+                            }
+                            missingFieldNames={missingFields.map((field) =>
+                              listingAttributeName(field, isCommercialLand),
+                            )}
+                          />
+                        </ListingModerationActions>
+                      </div>
+                    </div>
+                  </div>
+                </article>
+              )}
+            </div>
+          )}
+          {allowed && previewOpen && listing && (
+            <article className="panel" aria-labelledby="listing-preview-title">
+              <h2 id="listing-preview-title" tabIndex={-1} ref={previewHeading}>
+                Предпросмотр объявления
+              </h2>
+              <div className={editorStyles.layout}>
+                {checklist}
+                <div className={editorStyles.fields}>
+                  <SavedListingPreview
+                    contacts={contacts}
+                    listing={listing}
+                    property={property}
+                    propertyFields={propertyFields}
+                    media={media}
+                  />
+                  <p>
+                    <strong>Размещение бесплатно.</strong> Срок в каталоге — 30
+                    дней после одобрения.
+                  </p>
+                  <p>
+                    После отправки модератор проверит объявление. Оно появится в
+                    каталоге после одобрения.
+                  </p>
+                  <p>
+                    <Link
+                      href="/support/placement-rules"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Правила размещения объявлений (в новой вкладке)
+                    </Link>
+                  </p>
+                  <div className="actions">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setPreviewOpen(false)}
+                    >
+                      Вернуться к редактированию
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void run(keepDraft)}
+                    >
+                      Сохранить в черновики
+                    </button>
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={busy || submissionBlocked}
+                      onClick={() => void run(() => reviewListing('submit'))}
+                    >
+                      Отправить на модерацию
+                    </button>
+                  </div>
+                </div>
+              </div>
             </article>
           )}
         </>
       )}
     </section>
+  );
+  return deskUser && !creationOnly ? (
+    <PartnerDesk
+      name={deskUser.name}
+      userId={deskUser.id}
+      role={deskUser.role}
+      access={deskUser.access}
+      canPost={allowed && !readOnly}
+      page="listings"
+      heading="Мои объявления"
+      dirty={hasUnsavedChanges || wizardDirty}
+    >
+      {content}
+    </PartnerDesk>
+  ) : (
+    content
   );
   function queueImages(
     listingId: string,
@@ -1150,101 +2902,194 @@ export default function OwnerListings({
     if (!files.length) return;
     void run(async () => {
       if (kind === 'photo' && files.length > 21 - photoCount)
-        throw new Error(`Можно добавить ещё ${21 - photoCount} фото.`);
+        throw new Error(
+          `Выбрано файлов: ${files.length}. Можно добавить ещё ${Math.max(0, 21 - photoCount)} фото.`,
+        );
       if (kind === 'floor_plan' && files.length > 1)
-        throw new Error('Выберите один файл планировки.');
-      if (
-        files.some(
-          (file) =>
-            file.name.length > 200 ||
-            !imageExtensions[file.type]?.test(file.name) ||
-            file.size === 0 ||
-            file.size > 10 * 1024 * 1024 ||
-            !/^([^/\\]+)\.(jpg|jpeg|png|webp)$/i.test(file.name),
+        throw new Error(
+          `Выбрано файлов: ${files.length}. Выберите один файл планировки.`,
+        );
+      const selection: UploadFile[] = files.map((file, index) => {
+        const key = crypto.randomUUID();
+        if (
+          file.name.length > 200 ||
+          !imageExtensions[file.type]?.test(file.name) ||
+          /[/\\]/.test(file.name)
         )
-      )
-        throw new Error('Выберите JPEG, PNG или WebP размером до 10 МБ.');
-      upload.current = files.map((file) => ({
-        listingId,
-        kind,
-        file,
-        key: crypto.randomUUID(),
-      }));
-      setUploadProgress({
-        total: files.length,
-        remaining: files.length,
-        kind,
-        filename: files[0]?.name,
+          return {
+            key,
+            position: index + 1,
+            file,
+            phase: 'invalid',
+            message:
+              'Нужен JPEG, PNG или WebP с подходящим расширением и именем до 200 символов.',
+          };
+        if (!file.size || file.size > 10 * 1024 * 1024)
+          return {
+            key,
+            position: index + 1,
+            file,
+            phase: 'invalid',
+            message: 'Файл пуст или превышает 10 МБ.',
+          };
+        return { key, position: index + 1, file, phase: 'waiting' };
       });
+      setUploadProgress({ total: files.length, kind, files: selection });
+      upload.current = selection
+        .filter(({ phase }) => phase === 'waiting')
+        .map(({ key, file }) => ({ key, file, listingId, kind }));
+      if (!upload.current.length)
+        throw new Error(
+          'Выберите подходящие файлы. Причина указана рядом с каждым именем.',
+        );
       await sendPhoto();
     });
   }
+
+  function markUpload(
+    key: string,
+    phase: UploadFile['phase'],
+    message?: string,
+  ) {
+    setUploadProgress(
+      (current) =>
+        current && {
+          ...current,
+          files: current.files.map((item) =>
+            item.key === key
+              ? { ...item, phase, message: message ?? '' }
+              : item,
+          ),
+        },
+    );
+  }
+
   async function sendPhoto() {
     const first = upload.current[0];
     if (!first) return;
+    const request = epoch.current;
+    const current = () => mounted.current && request === epoch.current;
     let sent = 0;
     let refreshFailed = false;
     try {
-      for (
-        let pending = upload.current[0];
-        pending && mounted.current;
-        pending = upload.current[0]
-      ) {
-        if (!pending.base64)
-          pending.base64 = await new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onerror = () =>
-              reject(new Error('Не удалось прочитать файл.'));
-            reader.onload = () => resolve(String(reader.result).split(',')[1]!);
-            reader.readAsDataURL(pending.file);
-          });
-        await api(
-          'v1/media',
-          'POST',
-          {
-            listingId: pending.listingId,
-            ...(pending.kind === 'floor_plan' ? { kind: pending.kind } : {}),
-            filename: pending.file.name,
-            mime: pending.file.type,
-            base64: pending.base64,
-          },
-          { idempotencyKey: pending.key },
-        );
-        upload.current.shift();
-        sent++;
-        const remaining = upload.current.length;
-        const filename = upload.current[0]?.file.name;
-        if (mounted.current)
+      while (current() && upload.current.length) {
+        const pending = upload.current[0]!;
+        markUpload(pending.key, 'reading');
+        let posted = false;
+        let attempt:
+          Awaited<ReturnType<typeof listingUploadAttempt>> | undefined;
+        try {
+          if (!pending.base64)
+            pending.base64 = await new Promise<string>((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onerror = () =>
+                reject(new Error('Не удалось прочитать файл.'));
+              reader.onload = () =>
+                resolve(String(reader.result).split(',')[1]!);
+              reader.readAsDataURL(pending.file);
+            });
+          if (!current()) return;
+          attempt = await listingUploadAttempt(
+            pending.listingId,
+            pending.kind,
+            pending.file,
+            pending.base64,
+            pending.key,
+          );
+          if (!current()) return;
+          markUpload(pending.key, 'sending');
+          posted = true;
+          const receipt = await api<{ id: string; state?: string }>(
+            'v1/media',
+            'POST',
+            {
+              listingId: pending.listingId,
+              ...(pending.kind === 'floor_plan' ? { kind: pending.kind } : {}),
+              filename: pending.file.name,
+              mime: pending.file.type,
+              base64: pending.base64,
+            },
+            { idempotencyKey: attempt.key },
+          );
+          if (!receipt?.id)
+            throw new Error('Сервер не вернул идентификатор файла.');
+          attempt.clear();
+          if (!current()) return;
+          upload.current.shift();
+          sent++;
+          setLocalMedia((previous) => ({
+            ...previous,
+            [receipt.id]: pending.file,
+          }));
+          setMedia((previous) =>
+            previous.some((item) => item.id === receipt.id)
+              ? previous
+              : [
+                  ...previous,
+                  {
+                    id: receipt.id,
+                    kind: pending.kind,
+                    state: receipt.state ?? 'accepted',
+                  },
+                ],
+          );
           setUploadProgress(
-            (current) =>
-              current && {
-                ...current,
-                remaining,
-                filename,
+            (previous) =>
+              previous && {
+                ...previous,
+                files: previous.files.filter(({ key }) => key !== pending.key),
               },
           );
+        } catch (error) {
+          const rejected =
+            error instanceof ApiError &&
+            error.status >= 400 &&
+            error.status < 500 &&
+            error.status !== 408;
+          if (rejected) attempt?.clear();
+          if (!current()) return;
+          if (
+            error instanceof ApiError &&
+            [400, 413, 415, 422].includes(error.status)
+          ) {
+            upload.current.shift();
+            markUpload(pending.key, 'invalid', error.message);
+            continue;
+          }
+          const uncertain = posted && !rejected;
+          markUpload(
+            pending.key,
+            uncertain ? 'uncertain' : 'error',
+            !uncertain && error instanceof Error ? error.message : undefined,
+          );
+          if (uncertain)
+            throw new Error(
+              `Не удалось подтвердить передачу файла «${pending.file.name}». Повторите отправку в строке файла.`,
+              { cause: error },
+            );
+          throw error;
+        }
       }
     } finally {
-      if (mounted.current) {
-        if (!upload.current.length) setUploadProgress(null);
-        if (sent > 0) {
-          const result = await refresh(first.listingId).catch(() => null);
-          if (mounted.current && result) {
+      if (current() && sent > 0) {
+        const result = await refresh(first.listingId).catch(() => null);
+        if (current()) {
+          if (result) {
             assign(result.value);
             setMedia(result.photos);
           }
           refreshFailed = !result;
-          if (mounted.current) setMediaRefreshNeeded(refreshFailed);
+          setMediaRefreshNeeded(refreshFailed);
         }
       }
     }
-    if (mounted.current && !upload.current.length && !refreshFailed) {
+    if (current() && sent > 0 && !upload.current.length && !refreshFailed) {
       setNotice(
         first.kind === 'floor_plan'
-          ? 'Планировка загружена и ожидает обработки.'
+          ? 'Планировка передана серверу.'
           : sent === 1
-            ? 'Фотография загружена и ожидает обработки.'
-            : 'Фотографии загружены и ожидают обработки.',
+            ? 'Фотография передана серверу.'
+            : 'Фотографии переданы серверу.',
       );
     }
   }

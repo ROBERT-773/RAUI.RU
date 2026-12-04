@@ -7,17 +7,21 @@ import {
 } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import AxeBuilder from '@axe-core/playwright';
-import type { SearchDefinition } from '@raui/types/product';
+import type { SearchDefinition, SearchMapResult } from '@raui/types/product';
+import { continueWithIdentifier } from './sign-in';
 test.beforeEach(() => {
   execFileSync(process.execPath, ['../api/scripts/e2e-reset-limits.mjs']);
 });
-async function login(page: Page) {
-  await page.goto('/account');
-  await page.getByLabel('Email', { exact: true }).fill('buyer@e2e.test');
+async function enterPassword(page: Page, email: string) {
+  await continueWithIdentifier(page, email);
   await page
     .getByLabel('Пароль', { exact: true })
     .fill('E2E-only-password-42!');
   await page.getByRole('button', { name: 'Войти', exact: true }).click();
+}
+async function login(page: Page) {
+  await page.goto('/account');
+  await enterPassword(page, 'buyer@e2e.test');
   await expect(
     page.getByRole('heading', { name: 'Кабинет покупателя', exact: true }),
   ).toBeVisible();
@@ -38,6 +42,36 @@ function endpoint(response: PlaywrightResponse, method: string, path: string) {
     response.request().method() === method &&
     new URL(response.url()).pathname === path
   );
+}
+async function openDisclosure(page: Page, name: string) {
+  const summary = page
+    .locator('summary')
+    .and(page.getByText(name, { exact: true }));
+  if (
+    !(await summary.evaluate(
+      (node) => (node.parentElement as HTMLDetailsElement).open,
+    ))
+  )
+    await summary.click();
+  return summary.locator('..');
+}
+async function applyMaxPrice(page: Page, max: number) {
+  const filter = await openDisclosure(page, 'Цена');
+  await filter.getByLabel('Цена до', { exact: true }).fill(String(max));
+  const filtered = page.waitForResponse(
+    (response) =>
+      endpoint(response, 'POST', '/api/v1/search') &&
+      response.request().postDataJSON().price?.max === max,
+  );
+  await filter.getByRole('button', { name: 'Применить', exact: true }).click();
+  expect((await filtered).status()).toBe(201);
+  await expect
+    .poll(
+      () =>
+        JSON.parse(new URL(page.url()).searchParams.get('definition') ?? '{}')
+          .price?.max,
+    )
+    .toBe(max);
 }
 test('same-route navigation and history restore a saved search URL without reloading the document', async ({
   page,
@@ -70,11 +104,12 @@ test('same-route navigation and history restore a saved search URL without reloa
     (response) =>
       endpoint(response, 'POST', '/api/v1/search') &&
       JSON.stringify(response.request().postDataJSON()) ===
-        JSON.stringify({ limit: 20 }),
+        JSON.stringify({ limit: 20, regionCode: 'moscow' }),
   );
-  await page.getByRole('link', { name: 'Недвижимость', exact: true }).click();
+  const mapSearch = /\/search\?mode=map$/;
+  await page.getByRole('link', { name: 'Поиск на карте', exact: true }).click();
   expect((await clear).status()).toBe(201);
-  await expect(page).toHaveURL(/\/search$/);
+  await expect(page).toHaveURL(mapSearch);
   await expect(page.getByLabel('Цена до', { exact: true })).toHaveValue('');
   await expect(page.getByLabel('Комнат от', { exact: true })).toHaveValue('');
   await expect(page.getByLabel('Площадь до, м²', { exact: true })).toHaveValue(
@@ -111,7 +146,7 @@ test('same-route navigation and history restore a saved search URL without reloa
     ),
   ).toBe('same-document');
   await page.goForward();
-  await expect(page).toHaveURL(/\/search$/);
+  await expect(page).toHaveURL(mapSearch);
   await expect(page.getByLabel('Комнат до', { exact: true })).toHaveValue('');
   await expect(
     page.getByRole('heading', { name: 'Квартира 3 комнаты' }),
@@ -142,7 +177,7 @@ test('bounded and maximum-only room/area ranges survive submit and intentional e
     const submitted = page.waitForResponse(
       (response) =>
         endpoint(response, 'POST', '/api/v1/search') &&
-        response.request().postDataJSON().sort === 'newest',
+        response.request().postDataJSON().sort === 'relevance',
     );
     await page.getByRole('button', { name: 'Найти', exact: true }).click();
     const response = await submitted;
@@ -156,7 +191,9 @@ test('bounded and maximum-only room/area ranges survive submit and intentional e
       )
       .toEqual(attributes);
   }
+  await openDisclosure(page, 'Комнаты');
   await page.getByLabel('Комнат от', { exact: true }).fill('0');
+  await openDisclosure(page, 'Ещё фильтры');
   await page.getByLabel('Площадь до, м²', { exact: true }).fill('');
   const changed = page.waitForResponse(
     (response) =>
@@ -209,8 +246,9 @@ async function savedArticle(page: Page, id: string): Promise<Locator | null> {
   await expect(
     page.getByRole('heading', { name: 'Кабинет покупателя', exact: true }),
   ).toBeVisible();
+  const personal = await openDisclosure(page, 'Личное и настройки');
   let pending = page.waitForResponse((response) => savedResponse(response));
-  await page
+  await personal
     .getByRole('button', { name: 'Сохранённые поиски', exact: true })
     .click();
   const entries: SavedRow[] = [];
@@ -222,7 +260,9 @@ async function savedArticle(page: Page, id: string): Promise<Locator | null> {
       cursor: string | null;
     };
     entries.push(...data.items);
-    const articles = page.locator('article.panel');
+    const articles = page
+      .getByRole('region', { name: 'Сохранённые поиски', exact: true })
+      .getByRole('article');
     await expect(articles).toHaveCount(entries.length);
     const index = entries.findIndex((entry) => entry.id === id);
     if (index >= 0) return articles.nth(index);
@@ -245,8 +285,7 @@ test('search → filter → detail → favorite and comparison', async ({ page }
   await expect(
     page.getByRole('heading', { name: 'Квартира 2 комнаты' }),
   ).toBeVisible();
-  await page.getByLabel('Цена до', { exact: true }).fill('15000000');
-  await page.getByRole('button', { name: 'Найти', exact: true }).click();
+  await applyMaxPrice(page, 15000000);
   await expect(
     page.getByRole('heading', { name: 'Квартира 3 комнаты' }),
   ).toHaveCount(0);
@@ -264,19 +303,49 @@ test('search → filter → detail → favorite and comparison', async ({ page }
   await page
     .getByRole('link', { name: 'Квартира 2 комнаты', exact: true })
     .click();
+  await expect(page).toHaveURL(/\/listings\//, { timeout: 10000 });
+  const title = page.getByRole('heading', {
+    name: 'Квартира 2 комнаты',
+    level: 1,
+    exact: true,
+  });
+  await expect(title).toBeVisible();
+  const summary = title.locator('..');
+  const removeFavorite = summary.getByRole('button', {
+    name: 'Убрать из избранного',
+    exact: true,
+  });
+  if (await removeFavorite.isVisible()) await removeFavorite.click();
+  await summary
+    .getByRole('button', { name: 'Добавить в избранное', exact: true })
+    .click();
   await expect(
-    page.getByRole('heading', { name: 'Описание', exact: true }),
+    summary.getByRole('status').filter({ hasText: 'Добавлено в избранное' }),
   ).toBeVisible();
-  await page.getByRole('button', { name: 'В избранное', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('Добавлено в избранное');
-  await page.getByRole('button', { name: 'Сравнить', exact: true }).click();
+  const actions = summary.getByRole('button', {
+    name: 'Действия',
+    exact: true,
+  });
+  const compare = summary.getByRole('button', {
+    name: 'Сравнить',
+    exact: true,
+  });
+  if (!(await compare.isVisible()) && (await actions.isVisible()))
+    await actions.click();
+  await compare.click();
+  await expect(
+    summary.getByRole('status').filter({ hasText: 'Добавлено в сравнение' }),
+  ).toBeVisible();
   await page
     .getByRole('link', { name: 'Открыть аккаунт', exact: true })
     .click();
   await expect(
     page.getByRole('link', { name: 'Квартира 2 комнаты', exact: true }),
   ).toBeVisible();
-  await page.getByRole('button', { name: 'Сравнение', exact: true }).click();
+  const personal = await openDisclosure(page, 'Личное и настройки');
+  await personal
+    .getByRole('button', { name: 'Сравнение', exact: true })
+    .click();
   await expect(
     page.getByRole('table', { name: 'Сравнение объектов' }),
   ).toBeVisible();
@@ -284,12 +353,28 @@ test('search → filter → detail → favorite and comparison', async ({ page }
 test('map viewport, zoom and keyboard selection synchronize the list', async ({
   page,
 }) => {
-  // Publication scenarios share this database and can leave other listings.
-  const query = new URLSearchParams({ q: 'Квартира' });
+  const definition: SearchDefinition = {
+    q: 'Квартира',
+    bounds: [37.4, 55.6, 37.9, 56],
+    limit: 20,
+  };
+  const query = new URLSearchParams({
+    definition: JSON.stringify(definition),
+  });
   await page.goto(`/search?${query}`);
+  const initialMarkers = page.waitForResponse((response) =>
+    endpoint(response, 'POST', '/api/v1/search/map'),
+  );
   await page.getByRole('button', { name: 'Карта', exact: true }).click();
+  const response = await initialMarkers;
+  expect(response.status()).toBe(201);
+  const { markers } = (await response.json()) as SearchMapResult;
+  const markerCounts = markers.map(({ count }) => count).sort((a, b) => a - b);
+  expect(
+    markerCounts.reduce((total, count) => total + count, 0),
+  ).toBeGreaterThanOrEqual(2);
   const map = page.locator('.leaflet-map'),
-    marker = page.locator('.price-marker').first(),
+    marker = map.locator('.price-marker[data-count="1"]').first(),
     save = page.getByRole('button', { name: 'Сохранить поиск', exact: true });
   await expect(map).toBeVisible();
   await expect(marker).toBeVisible();
@@ -297,15 +382,14 @@ test('map viewport, zoom and keyboard selection synchronize the list', async ({
   await expect
     .poll(() =>
       page
-        .locator('.price-marker span')
+        .locator('.price-marker')
         .evaluateAll((nodes) =>
-          nodes.reduce(
-            (sum, node) => sum + Number(node.getAttribute('data-count')),
-            0,
-          ),
+          nodes
+            .map((node) => Number(node.getAttribute('data-count')))
+            .sort((a, b) => a - b),
         ),
     )
-    .toBe(2);
+    .toEqual(markerCounts);
   const pending = page.waitForResponse((response) =>
     endpoint(response, 'POST', '/api/v1/search/selection'),
   );
@@ -359,13 +443,19 @@ test('map viewport, zoom and keyboard selection synchronize the list', async ({
   const beforeZoom = currentBounds(page);
   await moveMap(
     page,
-    () => page.getByRole('button', { name: 'Приблизить', exact: true }).click(),
+    () =>
+      page
+        .getByRole('button', { name: 'Приблизить', exact: true })
+        .press('Enter'),
     (bounds) => width(bounds) < width(beforeZoom) * 0.9,
   );
   const zoomed = currentBounds(page);
   await moveMap(
     page,
-    () => page.getByRole('button', { name: 'Отдалить', exact: true }).click(),
+    () =>
+      page
+        .getByRole('button', { name: 'Отдалить', exact: true })
+        .press('Enter'),
     (bounds) => width(bounds) > width(zoomed) * 1.5,
   );
   await page.screenshot({
@@ -380,8 +470,7 @@ test('saved search create, rename, reopen and delete persist', async ({
 }, info) => {
   await login(page);
   await page.goto('/search');
-  await page.getByLabel('Цена до', { exact: true }).fill('15000000');
-  await page.getByRole('button', { name: 'Найти', exact: true }).click();
+  await applyMaxPrice(page, 15000000);
   await expect(
     page.getByRole('heading', { name: 'Квартира 2 комнаты' }),
   ).toBeVisible();
@@ -454,20 +543,35 @@ test('saved search create, rename, reopen and delete persist', async ({
   expect((await removeRefresh).status()).toBe(200);
   expect(await savedArticle(page, created.id)).toBeNull();
 });
-test('inquiry and account messages', async ({ page }, testInfo) => {
-  const text = 'Можно посмотреть квартиру? ' + testInfo.project.name;
-  await login(page);
+async function sendInquiry(page: Page, text: string) {
   await page.goto('/search');
   await page
     .getByRole('link', { name: 'Квартира 2 комнаты', exact: true })
     .click();
-  await page.getByLabel('Сообщение продавцу', { exact: true }).fill(text);
   await page
+    .getByRole('button', { name: 'Написать автору', exact: true })
+    .click();
+  const inquiry = page.getByRole('dialog', { name: 'Написать автору' });
+  await inquiry.getByLabel('Сообщение продавцу', { exact: true }).fill(text);
+  await inquiry
     .getByRole('button', { name: 'Отправить сообщение', exact: true })
     .click();
-  await expect(page.getByRole('status')).toContainText('Сообщение отправлено');
+  await expect(
+    page.getByText('Сообщение отправлено. Переписка доступна в аккаунте.', {
+      exact: true,
+    }),
+  ).toBeVisible();
+}
+
+test('inquiry and account messages', async ({ page }, testInfo) => {
+  const text = 'Можно посмотреть квартиру? ' + testInfo.project.name;
+  await login(page);
+  await sendInquiry(page, text);
   await page.goto('/account');
-  await page.getByRole('button', { name: 'Сообщения', exact: true }).click();
+  const personal = await openDisclosure(page, 'Личное и настройки');
+  await personal
+    .getByRole('button', { name: 'Сообщения', exact: true })
+    .click();
   await page
     .getByRole('button', { name: 'Открыть переписку', exact: true })
     .click();
@@ -497,22 +601,15 @@ for (const delayed of [false, true]) {
         };
       });
     await login(page);
-    await page.goto('/search');
-    await page
-      .getByRole('link', { name: 'Квартира 2 комнаты', exact: true })
-      .click();
-    await page.getByLabel('Сообщение продавцу', { exact: true }).fill(text);
-    await page
-      .getByRole('button', { name: 'Отправить сообщение', exact: true })
-      .click();
-    await expect(page.getByRole('status')).toContainText(
-      'Сообщение отправлено',
-    );
+    await sendInquiry(page, text);
     await page.goto('/account');
+    const personal = await openDisclosure(page, 'Личное и настройки');
     const threadsResponse = page.waitForResponse((response) =>
       response.url().endsWith('/api/v1/account/threads'),
     );
-    await page.getByRole('button', { name: 'Сообщения', exact: true }).click();
+    await personal
+      .getByRole('button', { name: 'Сообщения', exact: true })
+      .click();
     const { items } = (await (await threadsResponse).json()) as {
       items: { id: string }[];
     };
@@ -552,19 +649,32 @@ for (const delayed of [false, true]) {
       await expect(page.getByText(text, { exact: false })).toBeVisible();
     }
     try {
-      await page.getByRole('button', { name: 'Выйти', exact: true }).click();
+      await personal
+        .getByRole('button', { name: 'Выйти', exact: true })
+        .click();
       await expect(
-        page.getByRole('heading', { name: 'Войти в аккаунт' }),
+        page.getByRole('dialog', { name: 'Вход или регистрация', exact: true }),
       ).toBeVisible();
       expect((await page.request.get(messagesPath)).status()).toBe(401);
       // Stay in the mounted account component: navigation/reload would hide the regression.
-      await page.getByLabel('Email', { exact: true }).fill('outsider@e2e.test');
-      await page
-        .getByLabel('Пароль', { exact: true })
-        .fill('E2E-only-password-42!');
-      await page.getByRole('button', { name: 'Войти', exact: true }).click();
+      const signedIn = page.waitForResponse((response) =>
+        endpoint(response, 'POST', '/api/v1/auth/login'),
+      );
+      await enterPassword(page, 'outsider@e2e.test');
+      expect((await signedIn).status()).toBe(201);
+      const profile = await page.request.get('/api/v1/auth/me');
+      expect(profile.status()).toBe(200);
+      expect(await profile.json()).toMatchObject({
+        email: 'outsider@e2e.test',
+        role: 'buyer',
+      });
+      await expect(page).toHaveURL(/\/account\?tab=messages$/);
       await expect(
-        page.getByRole('heading', { name: 'Кабинет покупателя', exact: true }),
+        page.getByRole('heading', {
+          name: 'Сообщения',
+          exact: true,
+          level: 1,
+        }),
       ).toBeVisible();
       release?.();
       if (delivered) {
@@ -582,9 +692,6 @@ for (const delayed of [false, true]) {
         );
       }
       await expect(page.getByText(text, { exact: false })).toHaveCount(0);
-      await page
-        .getByRole('button', { name: 'Сообщения', exact: true })
-        .click();
       await expect(
         page.getByText('Напишите продавцу на странице объявления.'),
       ).toBeVisible();
@@ -713,10 +820,12 @@ test('HTML uses fresh CSP nonces and protected browser headers', async ({
   expect(second?.headers()['content-security-policy']).not.toContain(
     "'nonce-" + nonce + "'",
   );
+  const results = page.waitForResponse((response) =>
+    endpoint(response, 'POST', '/api/v1/search'),
+  );
   await page.getByRole('link', { name: 'Все объявления', exact: true }).click();
-  await expect(
-    page.getByRole('heading', { name: 'Квартира 2 комнаты' }),
-  ).toBeVisible();
+  await expect(page).toHaveURL((url) => url.pathname === '/search');
+  expect((await results).status()).toBe(201);
 });
 
 test('Cookie session survives a fresh tab without CSRF storage and permits search and logout', async ({
@@ -741,13 +850,17 @@ test('Cookie session survives a fresh tab without CSRF storage and permits searc
         exact: true,
       }),
     ).toBeVisible();
+    const personal = await openDisclosure(restored, 'Личное и настройки');
     const logoutResponse = restored.waitForResponse((response) =>
       endpoint(response, 'POST', '/api/v1/auth/logout'),
     );
-    await restored.getByRole('button', { name: 'Выйти', exact: true }).click();
+    await personal.getByRole('button', { name: 'Выйти', exact: true }).click();
     expect((await logoutResponse).status()).toBe(201);
     await expect(
-      restored.getByRole('heading', { name: 'Войти в аккаунт' }),
+      restored.getByRole('dialog', {
+        name: 'Вход или регистрация',
+        exact: true,
+      }),
     ).toBeVisible();
     expect((await page.request.get('/api/v1/auth/me')).status()).toBe(401);
   } finally {
@@ -755,23 +868,37 @@ test('Cookie session survives a fresh tab without CSRF storage and permits searc
   }
 });
 
-test('Password recovery reaches the API anonymously and removes invalid reset fragments', async ({
+test('Password recovery preserves anonymous responses and removes invalid reset fragments', async ({
   page,
 }) => {
   await page.goto('/account');
   await page.getByRole('link', { name: 'Забыли пароль?' }).click();
+  await expect(page).toHaveURL(/\/account\/forgot-password$/);
   await expect(
-    page.getByRole('heading', { name: 'Восстановить пароль' }),
+    page.getByRole('heading', { name: 'Восстановить доступ', exact: true }),
   ).toBeVisible();
-  await page.getByLabel('Email', { exact: true }).fill('unknown@e2e.test');
-  const request = page.waitForResponse((response) =>
-    endpoint(response, 'POST', '/api/v1/auth/password-reset'),
+  await expect(
+    page.getByText(
+      'Отправка кодов и писем для восстановления временно недоступна.',
+      {
+        exact: false,
+      },
+    ),
+  ).toBeVisible();
+  expect((await page.request.get('/api/v1/auth/me')).status()).toBe(401);
+  const origin = new URL(page.url()).origin;
+  const requests = await Promise.all(
+    ['buyer@e2e.test', 'unknown@e2e.test'].map((email) =>
+      page.request.post('/api/v1/auth/password-reset', {
+        headers: { Origin: origin },
+        data: { email },
+      }),
+    ),
   );
-  await page.getByRole('button', { name: 'Отправить ссылку' }).click();
-  expect((await request).status()).toBe(201);
-  await expect(page.getByRole('status')).toContainText(
-    'Если аккаунт с этим email существует',
-  );
+  for (const response of requests) {
+    expect(response.status()).toBe(201);
+    expect(await response.json()).toEqual({ accepted: true });
+  }
   await page.goto('/account/reset-password#token=invalid');
   await expect(
     page.getByRole('alert').filter({ hasText: 'Ссылка недействительна' }),

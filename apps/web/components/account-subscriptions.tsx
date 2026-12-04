@@ -11,11 +11,19 @@ interface Subscription {
   frequency: string;
   version: number;
 }
+function subscriptionError(reason: unknown, fallback: string) {
+  if (reason instanceof TypeError)
+    return fallback + ' Проверьте подключение к интернету.';
+  return reason instanceof Error && reason.message ? reason.message : fallback;
+}
+
 export default function AccountSubscriptions() {
   const [items, setItems] = useState<Subscription[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
-  const [error, setError] = useState('');
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [loadError, setLoadError] = useState('');
+  const [disableError, setDisableError] = useState('');
   const active = useRef(false);
   const lock = useRef(false);
   useEffect(() => {
@@ -25,8 +33,11 @@ export default function AccountSubscriptions() {
       .then((value) => {
         if (current) setItems(value);
       })
-      .catch((reason: Error) => {
-        if (current) setError(reason.message);
+      .catch((reason: unknown) => {
+        if (current)
+          setLoadError(
+            subscriptionError(reason, 'Не удалось загрузить подписки.'),
+          );
       })
       .finally(() => {
         if (current) setLoading(false);
@@ -35,12 +46,19 @@ export default function AccountSubscriptions() {
       current = false;
       active.current = false;
     };
-  }, []);
+  }, [loadAttempt]);
+
+  function retryLoad() {
+    setLoading(true);
+    setLoadError('');
+    setLoadAttempt((previous) => previous + 1);
+  }
+
   async function disable(item: Subscription) {
     if (lock.current) return;
     lock.current = true;
     setBusy(item.listing_id);
-    setError('');
+    setDisableError('');
     try {
       await api(
         `v1/account/listing-subscriptions/${item.listing_id}/disable`,
@@ -52,7 +70,13 @@ export default function AccountSubscriptions() {
           previous.filter((row) => row.listing_id !== item.listing_id),
         );
     } catch (reason) {
-      if (active.current) setError((reason as Error).message);
+      if (active.current)
+        setDisableError(
+          subscriptionError(
+            reason,
+            'Не удалось подтвердить отключение подписки.',
+          ),
+        );
     } finally {
       lock.current = false;
       if (active.current) setBusy('');
@@ -69,10 +93,18 @@ export default function AccountSubscriptions() {
         зависит от подключения канала и настроек аккаунта.
       </p>
       {loading && <p role="status">Загружаем подписки…</p>}
-      {!loading && !error && !items.length && (
+      {loadError && (
+        <>
+          <p role="alert">{loadError}</p>
+          <Button type="button" onClick={retryLoad}>
+            Повторить загрузку подписок
+          </Button>
+        </>
+      )}
+      {!loading && !loadError && !items.length && (
         <p>
           Подписок пока нет. Выберите «Подписаться на изменения» на странице
-          интересующего объявления.
+          интересующего объявления. <Link href="/search">Найти объявление</Link>
         </p>
       )}
       {items.map((item) => (
@@ -107,7 +139,7 @@ export default function AccountSubscriptions() {
           </Button>
         </article>
       ))}
-      {error && <p role="alert">{error}</p>}
+      {disableError && <p role="alert">{disableError}</p>}
     </section>
   );
 }

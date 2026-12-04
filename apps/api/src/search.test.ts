@@ -27,6 +27,10 @@ test('search contract validates finite ranges, strict attributes, bounds and clo
         elevator: true,
         metro_walk_minutes: { max: 10 },
         refrigerator: false,
+        kitchen_furniture: true,
+        dishwasher: true,
+        allows_pets: true,
+        allows_smoking: true,
         rent_deposit: { max: 0 },
         rent_commission: { max: 50 },
         utilities_included: false,
@@ -57,12 +61,126 @@ test('filters stay nested and ranges preserve zero; sort has unique tie-breaker'
     { id: 'asc' },
   ]);
 });
+test('metro uses one exact OR on the public station attribute and preserves the independent walking limit', () => {
+  const input = searchSchema.parse({
+    metroStations: ['Тверская', 'Сокол', 'Сокол'],
+    attributes: { metro: 'Перово', metro_walk_minutes: { max: 10 } },
+  });
+  assert.deepEqual(input.metroStations, ['Сокол', 'Тверская']);
+  const filters = indexQuery(input).bool.filter;
+  assert.ok(
+    filters.some(
+      (filter) =>
+        JSON.stringify(filter) ===
+        JSON.stringify({
+          nested: {
+            path: 'attributes',
+            query: {
+              bool: {
+                filter: [
+                  { term: { 'attributes.code': 'metro' } },
+                  { terms: { 'attributes.keyword': ['Сокол', 'Тверская'] } },
+                ],
+              },
+            },
+          },
+        }),
+    ),
+  );
+  assert.match(JSON.stringify(filters), /metro_walk_minutes/);
+  assert.doesNotMatch(JSON.stringify(filters), /Перово/);
+  for (const value of [[], [' '], [17], Array(301).fill('Сокол')])
+    assert.equal(
+      searchSchema.safeParse({ metroStations: value }).success,
+      false,
+    );
+});
+test('result ordering supports all public choices with a stable pagination tie-breaker', () => {
+  for (const [value, field, order] of [
+    ['price_m2_asc', 'price_per_m2', 'asc'],
+    ['price_m2_desc', 'price_per_m2', 'desc'],
+    ['oldest', 'published_at', 'asc'],
+    ['street_asc', 'street_sort', 'asc'],
+  ]) {
+    const sort = searchSchema.parse({ sort: value }).sort;
+    assert.deepEqual(sortSpec(sort), [
+      {
+        [field!]: {
+          order,
+          missing: '_last',
+          ...(field === 'street_sort' && { unmapped_type: 'keyword' }),
+        },
+      },
+      { id: 'asc' },
+    ]);
+  }
+  assert.deepEqual(
+    sortSpec(searchSchema.parse({ sort: 'metro_walk_asc' }).sort),
+    [
+      {
+        'attributes.number': {
+          order: 'asc',
+          missing: '_last',
+          nested: {
+            path: 'attributes',
+            filter: { term: { 'attributes.code': 'metro_walk_minutes' } },
+          },
+        },
+      },
+      { id: 'asc' },
+    ],
+  );
+});
+test('live metro selection passes one text array to PostgreSQL and an independent maximum', async () => {
+  const calls: { sql: string; values: unknown[] }[] = [];
+  const search = new Search(
+    {
+      rows: async (sql: string, values: unknown[]) => {
+        calls.push({ sql, values });
+        return [];
+      },
+    } as unknown as ConstructorParameters<typeof Search>[0],
+    {} as ConstructorParameters<typeof Search>[1],
+    {} as ConstructorParameters<typeof Search>[2],
+    {} as ConstructorParameters<typeof Search>[3],
+    {} as ConstructorParameters<typeof Search>[4],
+  );
+  assert.deepEqual(
+    await search.eligible(
+      ['fixture-id'],
+      searchSchema.parse({
+        metroStations: ['Тверская', 'Сокол', 'Сокол'],
+        attributes: { metro_walk_minutes: { max: 12 } },
+      }),
+    ),
+    [],
+  );
+  assert.match(calls[0]!.sql, /\(attributes->>'metro'\)=ANY\(\$2::text\[\]\)/);
+  assert.deepEqual(calls[0]!.values, [
+    ['fixture-id'],
+    ['Сокол', 'Тверская'],
+    'metro_walk_minutes',
+    12,
+  ]);
+});
+
+test('search filters expired hits before computing pages and facets', () => {
+  const { bool } = indexQuery(searchSchema.parse({}));
+  assert.ok(
+    bool.filter.some(
+      (clause) =>
+        JSON.stringify(clause) ===
+        JSON.stringify({ range: { published_at: { gt: 'now-720h' } } }),
+    ),
+  );
+});
+
 test('public index projection excludes identities and arbitrary private attributes', () => {
   const doc = documentOf({
     id: 'x',
     title: 'Квартира',
     description: '',
-    address: '',
+    address: 'Москва, набережная Шелепихинская, 34',
     category: 'apartment',
     deal_type: 'sale',
     price: 100,
@@ -85,6 +203,7 @@ test('public index projection excludes identities and arbitrary private attribut
   } as PublicRow);
   assert.doesNotMatch(JSON.stringify(doc), /secret|seller_id|private_note/);
   assert.deepEqual(doc.location, { lon: 37, lat: 55 });
+  assert.equal(doc.street_sort, 'шелепихинская');
   assert.ok(
     doc.attributes.some(
       (attribute) =>
@@ -106,6 +225,16 @@ test('unconfigured notification adapter defers without acknowledging a send', as
     await new UnconfiguredNotificationTransport().deliver(),
     'deferred',
   );
+});
+
+test('a text search uses the match score before publication date and ID', () => {
+  const input = searchSchema.parse({ q: 'Тверская 16' });
+  assert.equal(input.sort, 'relevance');
+  assert.deepEqual(sortSpec(input.sort), [
+    { _score: 'desc' },
+    { published_at: { order: 'desc', missing: '_last' } },
+    { id: 'asc' },
+  ]);
 });
 
 test('regional search uses an exact region term and leaves legacy searches unrestricted', () => {
@@ -133,11 +262,11 @@ test('search cursors reject malformed and expired timestamps before querying the
         indexCalls++;
         return {
           hits: {
-            hits: Array.from({ length: 20 }, (_, i) => ({
+            hits: Array.from({ length: 21 }, (_, i) => ({
               _id: String(i),
               sort: [now - i, String(i)],
             })),
-            total: { value: 20 },
+            total: { value: 21 },
           },
           aggregations: {},
         };
@@ -208,4 +337,86 @@ test('search cursors reject malformed and expired timestamps before querying the
     );
     assert.equal(indexCalls, callsBefore + 1);
   }
+});
+
+test('historical countryside routes keep their complete geographic and property scope', async () => {
+  const { ruralNode, ruralPage, ruralIndexFilters, ruralSql } =
+    await import('./modules/search/rural-catalog.js');
+  const village = '/altayskiy-kray/burlinskiy-rayon/selo-burla';
+  const node = ruralNode(village)!;
+  assert.equal(ruralPage(node).regionCode, 'altai_krai');
+  assert.equal(ruralPage(node).breadcrumbs.at(-1)?.name, 'село Бурла');
+  assert.ok(
+    ruralPage(node).children.some(
+      (c) => c.key === village + '/severnaya-ulitsa',
+    ),
+  );
+  assert.ok(node.cities.includes('бурла'));
+  const plyos = ruralNode('/ivanovskaya-oblast/privoljskiy-rayon/plyos')!;
+  assert.deepEqual(plyos.cities, ['плес']);
+  assert.equal(ruralPage(plyos).breadcrumbs.at(-1)?.name, 'Плёс');
+  assert.ok(node.areas.includes('бурлинский район'));
+  assert.equal(ruralNode('/altayskiy-kray/net-rayona/selo-burla'), undefined);
+  assert.equal(ruralNode('/__proto__'), undefined);
+  assert.equal(
+    ruralNode('/altayskiy-kray/burlinskiy-rayon/taunkhaus')?.categories[0],
+    'townhouse',
+  );
+  const part = ruralNode(
+    '/kabardino-balkarskaya-respublika/elbrusskiy-rayon/selo-terskol/chast_doma',
+  )!;
+  assert.equal(part.offer, 'part');
+  assert.ok(
+    ruralIndexFilters(part).some(
+      (clause) =>
+        JSON.stringify(clause).includes('elbrus') ||
+        JSON.stringify(clause).includes('эльбрус'),
+    ),
+  );
+  const values: unknown[] = [];
+  const clauses = ruralSql(part, (v) => {
+    values.push(v);
+    return '$' + values.length;
+  });
+  assert.ok(clauses.join(' ').includes('houseOffer'));
+  assert.ok(values.some((v) => Array.isArray(v) && v.includes('терскол')));
+  assert.equal(ruralPage(ruralNode('/')!).children.length, 83);
+});
+
+test('ready public preview IDs are mapped to small-only URLs; withdrawn rows are omitted', async () => {
+  const db = {
+    rows: async () => [
+      {
+        listing_id: 'public',
+        photo_ids: ['cover', 'other'],
+        paidPlacement: null,
+      },
+      { listing_id: 'empty', photo_ids: [], paidPlacement: null },
+    ],
+  };
+  const placements = { attach: async (rows: unknown[]) => rows };
+  const service = new Search(
+    db as unknown as ConstructorParameters<typeof Search>[0],
+    {} as ConstructorParameters<typeof Search>[1],
+    placements as unknown as ConstructorParameters<typeof Search>[2],
+    new RegionCatalogue(loadRegionDocuments('config/regions')),
+    {} as ConstructorParameters<typeof Search>[4],
+  );
+  const rows = await service.cards(
+    ['public', 'withdrawn', 'empty'].map((id) => ({ id }) as PublicRow),
+  );
+  assert.deepEqual(
+    rows.map((row) => [row.id, row.photoCount, row.media]),
+    [
+      [
+        'public',
+        2,
+        [
+          { id: 'cover', url: '/v1/media/cover/small' },
+          { id: 'other', url: '/v1/media/other/small' },
+        ],
+      ],
+      ['empty', 0, []],
+    ],
+  );
 });

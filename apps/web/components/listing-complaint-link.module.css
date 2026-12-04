@@ -1,0 +1,31 @@
+.link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid #c8d3d8;
+  border-radius: 0.55rem;
+  background: white;
+  color: #384f5c;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+}
+.link svg {
+  flex: 0 0 17px;
+  width: 17px;
+  height: 17px;
+}
+.link:hover,
+.link:focus-visible {
+  background: #edf2f4;
+}
+.link:focus-visible {
+  outline: 2px solid #07537b;
+  outline-offset: 2px;
+}

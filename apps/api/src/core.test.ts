@@ -1,19 +1,32 @@
 import { test } from 'node:test';
 import { Geo, addressSchema } from './modules/geo/geo';
 import assert from 'node:assert/strict';
+import { acceptance } from './test-helpers/registration-acceptance';
 import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
 } from '@nestjs/common';
-import { passwordHash, passwordMatches, type Actor } from './common/security';
+import {
+  hash,
+  passwordHash,
+  passwordMatches,
+  type Actor,
+} from './common/security';
 import { Properties } from './modules/properties/properties';
 import {
   assertTransition,
+  createListingSchema,
   Listings,
   publicRentalTerms,
 } from './modules/listings/listings';
 import { validateAttributes } from './modules/catalog/catalog';
+import {
+  listingExternalMediaChanges,
+  listingTermsForWrite,
+  listingWithExternalMedia,
+  readListingExternalMedia,
+} from './modules/listings/external-media';
 import { Media, validateImage } from './modules/media/media';
 import { envSchema } from './config';
 import sharp from 'sharp';
@@ -23,7 +36,192 @@ import { migrate } from './modules/database/migrate';
 import type { Pool } from 'pg';
 import { Database } from './modules/database/database';
 import { RegionCatalogue, loadRegionDocuments } from './modules/geo/regions';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { ListingFormDrafts } from './modules/listings/form-drafts';
+
+test('a stale wizard account cannot save or create under a different signed-in actor', async () => {
+  const actor: Actor = {
+    id: '167407a7-acc3-49ad-9a7b-8b78efdc3927',
+    role: 'owner',
+    session_id: 'session',
+    email_verified_at: '2026-01-01',
+    phone_verified_at: '2026-01-01',
+    registration_approval_state: 'approved',
+  };
+  const accountUserId = 'c0c6190a-4b79-47ec-a927-ed30c019aed8';
+  const id = '18af2e6a-46a9-4c5c-b425-52091fbc0414';
+  const form = {
+    step: 1,
+    category: 'secondary',
+    deal: 'sale',
+    region: 'moskva',
+    organizationId: '',
+    locality: 'Москва',
+    address: 'Москва, Лесная улица, 9',
+    longitude: '',
+    latitude: '',
+    attributes: {},
+    title: '',
+    price: '',
+    terms: {},
+  };
+  const drafts = new ListingFormDrafts({} as never);
+  assert.throws(
+    () => drafts.save(actor, id, { version: 0, form, accountUserId }),
+    ForbiddenException,
+  );
+  const listings = new Listings(
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+  );
+  await assert.rejects(
+    listings.create(
+      actor,
+      { propertyId: id, dealType: 'sale', accountUserId },
+      undefined,
+    ),
+    ForbiddenException,
+  );
+});
+
+test('new manual listings accept descriptions up to 3000 characters', () => {
+  const listing = {
+    propertyId: '4c4a0f53-bdf2-4551-9ea1-4522c6129713',
+    dealType: 'sale',
+  };
+  const description = 'а'.repeat(3000);
+  assert.equal(
+    createListingSchema.safeParse({ ...listing, description }).success,
+    true,
+  );
+  assert.equal(
+    createListingSchema.safeParse({
+      ...listing,
+      description: description + ' ',
+    }).success,
+    false,
+  );
+});
+
+test('editing a manual listing enforces the description limit without discarding legacy text', async () => {
+  const actor: Actor = {
+    id: 'seller',
+    role: 'owner',
+    session_id: 'session',
+    email_verified_at: '2026-01-01',
+    phone_verified_at: '2026-01-01',
+    registration_approval_state: 'approved',
+  };
+  const legacyDescription = 'а'.repeat(3050);
+  const listing = {
+    version: 1,
+    description: legacyDescription,
+    status: 'draft',
+  };
+  const writes: unknown[][] = [];
+  const database = {
+    transaction: (run: (client: unknown) => unknown) => run({}),
+    rows: (_statement: string, values: unknown[]) => {
+      writes.push(values);
+      return [{ ...listing, description: values[3] ?? legacyDescription }];
+    },
+  };
+  const listings = new Listings(
+    database as never,
+    { get: async () => listing } as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    { history: async () => {} } as never,
+    {} as never,
+  );
+
+  await assert.rejects(
+    listings.patch(actor, 'listing', {
+      version: 1,
+      description: legacyDescription + 'б',
+    }),
+    BadRequestException,
+  );
+  assert.equal(writes.length, 0);
+  const unchanged = await listings.patch(actor, 'listing', {
+    version: 1,
+    description: legacyDescription,
+  });
+  assert.equal(unchanged.description, legacyDescription);
+  const shortened = 'б'.repeat(3000);
+  const updated = await listings.patch(actor, 'listing', {
+    version: 1,
+    description: shortened,
+  });
+  assert.equal(updated.description, shortened);
+});
+
+test('listing links accept public HTTPS destinations and independent updates', () => {
+  const videoUrl = 'https://video.example.com/watch?v=43#t=10';
+  const virtualTourUrl = 'https://3d.example.com/tour/01';
+  const value = listingExternalMediaChanges.parse({
+    videoUrl: ' ' + videoUrl + ' ',
+    virtualTourUrl,
+  });
+  assert.equal(value.videoUrl, videoUrl);
+  for (const unsafe of [
+    'javascript:alert(1)',
+    '//video.example.com/v',
+    'http://video.example.com/v',
+    'https://person:secret@video.example.com/v',
+    'https://localhost/v',
+    'https://127.0.0.1/v',
+    'https://169.254.1.1/',
+    'https://[::1]/v',
+    'https://router.local/v',
+    'https://host.internal/v',
+    'https://user.home.arpa/v',
+    'https://video.example.com/with space',
+    'https://video.example.com/line\nfeed',
+    'https://video.example.com/\\path',
+    'https://video.example.com/' + 'x'.repeat(2000),
+  ])
+    assert.equal(
+      listingExternalMediaChanges.safeParse({ videoUrl: unsafe }).success,
+      false,
+      unsafe,
+    );
+  const saved = listingTermsForWrite(undefined, { deposit: 500 }, value);
+  assert.deepEqual(saved, {
+    deposit: 500,
+    externalMedia: { videoUrl, virtualTourUrl },
+  });
+  assert.deepEqual(listingWithExternalMedia({ id: 'one', terms: saved }), {
+    id: 'one',
+    terms: { deposit: 500 },
+    externalMedia: { videoUrl, virtualTourUrl },
+  });
+  assert.deepEqual(listingTermsForWrite(saved, { deposit: 200 }, undefined), {
+    deposit: 200,
+    externalMedia: { videoUrl, virtualTourUrl },
+  });
+  const one = listingTermsForWrite(saved, undefined, { videoUrl: null });
+  assert.deepEqual(one, { deposit: 500, externalMedia: { virtualTourUrl } });
+  assert.deepEqual(
+    listingTermsForWrite(one, undefined, { virtualTourUrl: null }),
+    { deposit: 500 },
+  );
+  assert.deepEqual(
+    readListingExternalMedia({
+      videoUrl: true,
+      virtualTourUrl,
+      privateNote: 'private',
+    }),
+    { virtualTourUrl },
+  );
+  assert.deepEqual(readListingExternalMedia('legacy scalar'), {});
+});
 
 test('public rental terms preserve explicit zero and false without exposing other keys', () => {
   const terms = {
@@ -64,6 +262,8 @@ import {
 } from './modules/auth/auth';
 import { VerificationDelivery } from './modules/auth/delivery';
 import { PhoneOtpService } from './modules/auth/phone-otp';
+import { PhoneSignInService } from './modules/auth/phone-sign-in';
+import { EmailSignInService } from './modules/auth/email-sign-in';
 import { Audit } from './modules/audit/audit';
 import { Organizations } from './modules/organizations/organizations';
 import { ProfessionalPlatform } from './modules/professional/platform';
@@ -571,6 +771,8 @@ test('password reset HTTP acceptance is identical for known and unknown accounts
     providers: [
       AuthService,
       { provide: PhoneOtpService, useValue: {} },
+      { provide: PhoneSignInService, useValue: {} },
+      { provide: EmailSignInService, useValue: {} },
       { provide: Database, useValue: db },
       { provide: Audit, useValue: { record: async () => {} } },
       {
@@ -709,6 +911,77 @@ test('Migration cleanup preserves primary failures and discards unsafe pooled co
     await rm(directory, { recursive: true, force: true });
   }
 });
+test('Migration 059 accepts only the known historic CRLF checksum without rewriting the ledger', async (t) => {
+  const name = '059_registration_document_acceptances.sql';
+  const historical =
+    '05859766b63fbf5ac33d9cf6441b37900b3e4db15b4d6a76b259622aa7e02680';
+  const body = await readFile(join('migrations', name), 'utf8');
+  assert.equal(hash(body.replace(/\n/g, '\r\n')), historical);
+
+  const fixtures = [
+    {
+      title: 'known historic ledger and canonical file',
+      name,
+      body,
+      valid: true,
+    },
+    { title: 'modified file', name, body: body + '-- changed\n', valid: false },
+    {
+      title: 'another migration name',
+      name: '060_other.sql',
+      body,
+      valid: false,
+    },
+    {
+      title: 'unknown stored checksum',
+      name,
+      body,
+      checksum: hash('other'),
+      valid: false,
+    },
+  ];
+  for (const fixture of fixtures) {
+    await t.test(fixture.title, async () => {
+      const directory = await mkdtemp(join(tmpdir(), 'raui-migration-059-'));
+      try {
+        await writeFile(join(directory, fixture.name), fixture.body);
+        const statements: string[] = [];
+        const pool = {
+          connect: async () => ({
+            query: async (statement: string, values?: string[]) => {
+              statements.push(statement);
+              if (statement.startsWith('SELECT checksum')) {
+                assert.deepEqual(values, [fixture.name]);
+                return { rows: [{ checksum: fixture.checksum ?? historical }] };
+              }
+              return { rows: [] };
+            },
+            release: () => {},
+          }),
+        } as unknown as Pool;
+        if (fixture.valid) await migrate(pool, directory);
+        else
+          await assert.rejects(migrate(pool, directory), {
+            message: `Migration checksum changed: ${fixture.name}`,
+          });
+        assert.equal(
+          statements.filter((statement) => statement === 'BEGIN').length,
+          1,
+        );
+        assert.equal(
+          statements.some((statement) =>
+            /^(INSERT INTO|UPDATE|DELETE FROM) schema_migrations\b/.test(
+              statement,
+            ),
+          ),
+          false,
+        );
+      } finally {
+        await rm(directory, { recursive: true, force: true });
+      }
+    });
+  }
+});
 test('owner quota OpenAPI distinguishes owner capacity from nonowner null fields', () => {
   const document: OpenAPIObject = {
     openapi: '3.0.0',
@@ -733,6 +1006,7 @@ test('owner quota OpenAPI distinguishes owner capacity from nonowner null fields
       'limit',
       'publishedObjects',
       'remaining',
+      'monthly',
     ]);
   }
   assert.deepEqual(read.security, [{ bearer: [] }, { cookie: [] }]);
@@ -820,9 +1094,13 @@ test('OpenAPI enrichment preserves path metadata and query parameters on repeate
     assert.equal(parameters.length, 2);
     assert.deepEqual(parameters[0], query);
   }
-  assert.equal(
-    document.paths['/v1/search/sitemap']!.get!.parameters!.length,
-    2,
+  const sitemapParameters =
+    document.paths['/v1/search/sitemap']!.get!.parameters!;
+  assert.equal(sitemapParameters.length, 3);
+  assert.ok(
+    sitemapParameters.some(
+      (parameter) => 'name' in parameter && parameter.name === 'scope',
+    ),
   );
 });
 
@@ -1078,7 +1356,9 @@ test('publication validates stored title, description and price before checking 
     description: 'A valid test description',
     price: '5000000',
   } as Parameters<Listings['validate']>[1];
-  const sql = {} as Parameters<Listings['validate']>[0];
+  const sql = {
+    query: async () => ({ rows: [{ missing: false }] }),
+  } as unknown as Parameters<Listings['validate']>[0];
   const actor = {} as Actor;
   await assert.rejects(
     () => service.validate(sql, { ...listing, description: '   ' }, actor),
@@ -1165,6 +1445,88 @@ test('images require genuine content, matching extensions and bounded input', as
     BadRequestException,
   );
 });
+test('listing uploads store a smaller oriented source and reuse the exact same file', async () => {
+  const listingId = '11111111-1111-4111-8111-111111111111';
+  const actor: Actor = {
+    id: listingId,
+    role: 'owner',
+    session_id: listingId,
+    email_verified_at: 'now',
+    phone_verified_at: 'now',
+  };
+  const source = await sharp({
+    create: { width: 3000, height: 1800, channels: 3, background: '#336699' },
+  })
+    .jpeg({ quality: 100 })
+    .withMetadata({ orientation: 6 })
+    .toBuffer();
+  const stored: { key: string; bytes: Buffer; mime: string }[] = [];
+  let photo: { id: string; state: string; fingerprint: unknown } | undefined;
+  const service = new Media(
+    {
+      rows: async (query: string, values: unknown[]) => {
+        if (query.startsWith('SELECT count(*)'))
+          return [{ count: photo ? '21' : '0' }];
+        if (query.startsWith('INSERT INTO media(')) {
+          photo = {
+            id: String(values[0]),
+            state: 'queued',
+            fingerprint: values[6],
+          };
+          return [photo];
+        }
+        assert.equal(values[0], listingId);
+        assert.equal(values[1], 'photo');
+        return photo?.fingerprint === values[2] ? [photo] : [];
+      },
+    } as never,
+    {
+      get: async () => ({ id: listingId, status: 'draft', version: 1 }),
+    } as never,
+    {
+      put: async (key: string, bytes: Buffer, mime: string) => {
+        stored.push({ key, bytes, mime });
+      },
+    } as never,
+    {} as never,
+    { history: async () => {} } as never,
+    {
+      run: async (
+        _actor: unknown,
+        _scope: unknown,
+        _key: unknown,
+        _body: unknown,
+        work: (sql: object) => unknown,
+      ) => work({ query: async () => {} }),
+    } as never,
+  );
+  const input = {
+    listingId,
+    filename: 'photo.jpg',
+    mime: 'image/jpeg',
+    base64: source.toString('base64'),
+  };
+  const first = await service.upload(actor, input, 'first-upload');
+  assert.equal(stored.length, 1);
+  const [optimized] = stored;
+  assert.match(optimized!.key, /\.webp$/);
+  assert.equal(optimized!.mime, 'image/webp');
+  assert.ok(optimized!.bytes.length < source.length);
+  const metadata = await sharp(optimized!.bytes).metadata();
+  assert.equal(metadata.format, 'webp');
+  assert.equal(metadata.height, 2560);
+  assert.equal(metadata.width, 1536);
+  assert.equal(metadata.orientation, undefined);
+  assert.equal(photo?.fingerprint, hash(source));
+  const second = await service.upload(
+    actor,
+    { ...input, filename: 'renamed.jpg' },
+    'second-upload',
+  );
+  assert.equal(second.id, first.id);
+  assert.equal(second.state, first.state);
+  assert.equal(stored.length, 1);
+});
 test('production refuses local verification/storage fallback', () => {
   assert.equal(
     envSchema.safeParse({
@@ -1180,6 +1542,7 @@ test('module boundaries prevent controllers from executing SQL and media from de
   const { readFile } = await import('node:fs/promises');
   const { glob } = await import('node:fs/promises');
   for await (const filename of glob('src/modules/**/*.ts')) {
+    const modulePath = filename.replaceAll('\\', '/');
     const source = await readFile(filename, 'utf8');
     const controller = source.indexOf('@Controller(');
     if (controller >= 0) {
@@ -1190,13 +1553,13 @@ test('module boundaries prevent controllers from executing SQL and media from de
       );
       assert.doesNotMatch(section, /\.query\(|\.rows\(/, filename);
     }
-    if (filename.includes('/media/'))
+    if (modulePath.includes('/media/'))
       assert.doesNotMatch(
         source,
         /from ['"]\.\.\/listings\/listings['"]/,
         filename,
       );
-    if (filename.includes('/database/'))
+    if (modulePath.includes('/database/'))
       assert.doesNotMatch(
         source,
         /from ['"]\.\.\/(auth|listings|properties|media)\//,
@@ -1365,14 +1728,78 @@ test('phone OTP OpenAPI is authenticated, strict and keeps legacy confirmation s
 test('public registration requires an explicit supported role', () => {
   const input = {
     email: 'role@example.test',
-    password: 'long-enough-password',
+    password: 'x'.repeat(8),
     displayName: 'Role fixture',
+    acceptance,
   };
   assert.equal(registerSchema.safeParse(input).success, false);
+  for (const invalid of [
+    undefined,
+    { ...acceptance, termsAccepted: false },
+    { ...acceptance, privacyAcknowledged: false },
+    { ...acceptance, termsVersion: 'old' },
+    { ...acceptance, privacyVersion: 'old' },
+  ]) {
+    assert.equal(
+      registerSchema.safeParse({ ...input, role: 'buyer', acceptance: invalid })
+        .success,
+      false,
+    );
+  }
+  assert.equal(
+    registerSchema.safeParse({
+      ...input,
+      role: 'agency',
+      password: 'x'.repeat(7),
+    }).success,
+    false,
+  );
   for (const role of ['buyer', 'owner', 'agent', 'agency', 'developer']) {
     assert.equal(registerSchema.safeParse({ ...input, role }).success, true);
   }
   for (const role of ['admin', 'moderator', 'advertiser', '', 'unknown']) {
     assert.equal(registerSchema.safeParse({ ...input, role }).success, false);
   }
+});
+
+test('password recovery applies the account minimum before consuming the link', async () => {
+  let staff = false;
+  const updates: string[] = [];
+  const auth = new AuthService(
+    {
+      rows: async () => [
+        { id: 'link', user_id: 'account', staff_account: staff },
+      ],
+      transaction: async (work: (sql: unknown) => Promise<void>) =>
+        work({
+          query: async (query: string) => {
+            updates.push(query);
+          },
+        }),
+    } as unknown as Database,
+    { record: async () => {} } as unknown as Audit,
+    {} as VerificationDelivery,
+  );
+  const confirm = (length: number) =>
+    auth.confirm(
+      { token: 't'.repeat(43), password: 'x'.repeat(length) },
+      'reset',
+    );
+  await assert.rejects(confirm(7));
+  assert.equal(updates.length, 0);
+  assert.deepEqual(await confirm(8), { ok: true });
+  assert.ok(
+    updates.some(
+      (query) =>
+        /^UPDATE users(?: u)? SET password_hash=\$2\b/.test(query) &&
+        /WHERE (?:u\.)?id=\$1\b/.test(query),
+    ),
+  );
+  updates.length = 0;
+  staff = true;
+  await assert.rejects(confirm(11), {
+    message: 'Staff passwords require at least 12 characters',
+  });
+  assert.equal(updates.length, 0);
+  assert.deepEqual(await confirm(12), { ok: true });
 });

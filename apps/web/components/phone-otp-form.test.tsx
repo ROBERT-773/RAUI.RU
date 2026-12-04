@@ -12,7 +12,7 @@ vi.mock('../lib/client', () => ({ api: vi.fn() }));
 const allocation = (delivery = 'accepted') => ({
   challengeId: '11111111-1111-4111-8111-111111111111',
   expiresAt: new Date(Date.now() + 300_000).toISOString(),
-  resendAfter: new Date(Date.now() + 60_000).toISOString(),
+  resendAfter: new Date(Date.now() + 300_000).toISOString(),
   delivery,
 });
 afterEach(() => {
@@ -24,13 +24,32 @@ async function request() {
   fireEvent.change(screen.getByLabelText('Номер телефона для SMS'), {
     target: { value: '+79991234567' },
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Запросить SMS-код' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Отправить код' }));
 }
+
+test('prefills the Russian code and canonicalizes a pasted domestic number', async () => {
+  vi.mocked(api).mockResolvedValue(allocation());
+  render(<PhoneOtpForm onConfirmed={vi.fn()} />);
+  const input = screen.getByLabelText<HTMLInputElement>(
+    'Номер телефона для SMS',
+  );
+  expect(input.value).toBe('+7');
+  fireEvent.change(input, { target: { value: '8 (999) 123-45-67' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Отправить код' }));
+  await screen.findByText(/Код отправлен на/);
+  expect(input.value).toBe('+79991234567');
+  expect(api).toHaveBeenCalledWith(
+    'v1/auth/verification/phone/otp',
+    'POST',
+    { phone: '+79991234567' },
+    { idempotencyKey: expect.any(String) },
+  );
+});
 for (const [delivery, copy] of [
-  ['accepted', 'Запрос на отправку SMS принят. Доставка не подтверждена.'],
+  ['accepted', 'Код отправлен на +79991234567.'],
   [
     'unknown',
-    'Не удалось подтвердить отправку. Если SMS придёт, используйте код.',
+    'Оставьте эту страницу открытой. СМС может прийти с задержкой. Когда получите сообщение, введите код.',
   ],
   ['unavailable', 'SMS сейчас недоступно. Повторите запрос позже.'],
 ] as const)
@@ -43,7 +62,7 @@ for (const [delivery, copy] of [
     expect(
       (
         screen.getByRole('button', {
-          name: 'Повторить запрос SMS-кода',
+          name: 'Отправить код повторно',
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(true);
@@ -61,13 +80,13 @@ test('six digit text preserves leading zeroes, clears code and refreshes authori
     .mockResolvedValueOnce({ verified: true });
   render(<PhoneOtpForm onConfirmed={confirmed} />);
   await request();
-  await screen.findByText(/Запрос на отправку SMS принят/);
+  await screen.findByText(/Код отправлен на/);
   const input = screen.getByLabelText('SMS-код из 6 цифр') as HTMLInputElement;
   expect(input.type).toBe('text');
   expect(input.inputMode).toBe('numeric');
   expect(input.autocomplete).toBe('one-time-code');
   fireEvent.change(input, { target: { value: '000123' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Подтвердить SMS-код' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Подтвердить телефон' }));
   await act(async () => {});
   expect(api).toHaveBeenCalledWith(
     'v1/auth/verification/phone/otp/confirm',
@@ -110,11 +129,11 @@ test('unmounted confirmation cannot refresh a new identity', async () => {
   const confirmed = vi.fn();
   const view = render(<PhoneOtpForm onConfirmed={confirmed} />);
   await request();
-  await screen.findByText(/Запрос на отправку SMS принят/);
+  await screen.findByText(/Код отправлен на/);
   fireEvent.change(screen.getByLabelText('SMS-код из 6 цифр'), {
     target: { value: '000123' },
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Подтвердить SMS-код' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Подтвердить телефон' }));
   view.unmount();
   await act(async () => finish({ verified: true }));
   expect(confirmed).not.toHaveBeenCalled();
@@ -135,7 +154,7 @@ test('expired challenge refuses confirmation and clears code', async () => {
   expect(
     (
       screen.getByRole('button', {
-        name: 'Подтвердить SMS-код',
+        name: 'Подтвердить телефон',
       }) as HTMLButtonElement
     ).disabled,
   ).toBe(true);
@@ -158,7 +177,7 @@ test('429 server cooldown prevents new allocation until retry boundary', async (
   await request();
   await act(async () => {});
   const button = screen.getByRole('button', {
-    name: 'Запросить SMS-код',
+    name: 'Отправить код',
   }) as HTMLButtonElement;
   expect(button.disabled).toBe(true);
   await act(async () => vi.advanceTimersByTime(7000));
@@ -178,7 +197,7 @@ test('uncertain network outcome retries same allocation key and body without aut
   fireEvent.click(
     screen.getByRole('button', { name: 'Проверить результат запроса' }),
   );
-  await screen.findByText(/Не удалось подтвердить отправку/);
+  await screen.findByText(/СМС может прийти с задержкой/);
   expect(vi.mocked(api).mock.calls[1]).toEqual(vi.mocked(api).mock.calls[0]);
 });
 
@@ -197,9 +216,9 @@ test('old identity allocation cannot leak into remounted phone form', async () =
   await act(async () => finish(allocation()));
   expect(
     (screen.getByLabelText('Номер телефона для SMS') as HTMLInputElement).value,
-  ).toBe('');
+  ).toBe('+7');
   expect(screen.queryByLabelText('SMS-код из 6 цифр')).toBeNull();
-  expect(screen.queryByText(/Запрос на отправку SMS принят/)).toBeNull();
+  expect(screen.queryByText(/Код отправлен на/)).toBeNull();
 });
 test('malformed allocation never exposes a challenge or claims SMS dispatch', async () => {
   vi.mocked(api).mockResolvedValue({
@@ -223,7 +242,7 @@ test('wrong code clears entered digits, leaves confirmation available and does n
   fireEvent.change(screen.getByLabelText('SMS-код из 6 цифр'), {
     target: { value: '000123' },
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Подтвердить SMS-код' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Подтвердить телефон' }));
   await screen.findByRole('alert');
   expect(
     (screen.getByLabelText('SMS-код из 6 цифр') as HTMLInputElement).value,
@@ -240,9 +259,25 @@ test('explicit resend after server cooldown uses a new allocation key and clears
   fireEvent.change(screen.getByLabelText('SMS-код из 6 цифр'), {
     target: { value: '000123' },
   });
-  await act(async () => vi.advanceTimersByTime(60_000));
+  await act(async () => vi.advanceTimersByTime(299_000));
+  expect(
+    (
+      screen.getByRole('button', {
+        name: 'Отправить код повторно',
+      }) as HTMLButtonElement
+    ).disabled,
+  ).toBe(true);
+  expect(screen.getByRole('timer').textContent).toContain('0:01');
+  await act(async () => vi.advanceTimersByTime(1000));
+  expect(
+    (
+      screen.getByRole('button', {
+        name: 'Отправить код повторно',
+      }) as HTMLButtonElement
+    ).disabled,
+  ).toBe(false);
   fireEvent.click(
-    screen.getByRole('button', { name: 'Повторить запрос SMS-кода' }),
+    screen.getByRole('button', { name: 'Отправить код повторно' }),
   );
   await act(async () => {});
   expect(api).toHaveBeenCalledTimes(2);

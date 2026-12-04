@@ -9,12 +9,46 @@ import {
   within,
 } from '@testing-library/react';
 import OwnerListings from './owner-listings';
-import { api, ApiError } from '../lib/client';
+import { feedbackIdentityEvent } from '../lib/feedback-draft';
+import { recordStatisticsGoal } from '../lib/metrika';
+vi.mock('../lib/metrika', () => ({ recordStatisticsGoal: vi.fn() }));
+import ListingSummary from './listing-summary';
+import {
+  api,
+  ApiError,
+  ListingContactSelectionChangedError,
+} from '../lib/client';
+import { getListingContactSettings } from '../lib/contact-settings';
+vi.mock('../lib/contact-settings', async (original) => ({
+  ...(await original<typeof import('../lib/contact-settings')>()),
+  getListingContactSettings: vi.fn(async () => ({
+    mode: 'messages',
+    phones: [],
+    selectedPhoneIds: [],
+    canEdit: true,
+  })),
+}));
 vi.mock('../lib/client', async (original) => ({
   ...(await original<typeof import('../lib/client')>()),
   api: vi.fn(),
 }));
-vi.mock('./new-listing', () => ({ default: () => <p>Создание объекта</p> }));
+vi.mock('./new-listing', () => ({
+  default: ({
+    children,
+    onCreated,
+  }: {
+    children: React.ReactNode;
+    onCreated?: (id: string) => void;
+  }) => (
+    <>
+      <p>Создание объекта</p>
+      <button onClick={() => onCreated?.(listing.id)}>
+        Открыть только что созданный черновик
+      </button>
+      {children}
+    </>
+  ),
+}));
 const listing = {
   id: '11111111-1111-4111-8111-111111111111',
   title: 'Квартира у парка',
@@ -49,6 +83,7 @@ function setup(
     if (path === 'v1/account/publication-quota')
       return { applies: true, limit: 1, publishedObjects: 0, remaining: 1 };
     if (path === 'v1/listings?limit=20') return [{ ...savedListing, status }];
+    if (path.startsWith('v1/listings?limit=20&')) return [];
     if (path.endsWith('/history')) {
       if (historyUnavailable) throw new Error('History unavailable');
       return [
@@ -71,6 +106,354 @@ function setup(
     return { ...savedListing, status };
   });
 }
+test('rechecks the signed-in account after connectivity returns', async () => {
+  setup();
+  const fallback = vi.mocked(api).getMockImplementation()!;
+  let online = false;
+  vi.mocked(api).mockImplementation((path, ...args) => {
+    if (path === 'v1/auth/me' && !online)
+      return Promise.reject(new TypeError('Failed to fetch'));
+    return fallback(path, ...args);
+  });
+  render(<OwnerListings />);
+  await screen.findByRole('button', { name: 'Повторить подключение' });
+  expect(screen.queryByRole('button', { name: listing.title })).toBeNull();
+  online = true;
+  fireEvent(window, new Event('online'));
+  expect(
+    await screen.findByRole('button', { name: listing.title }),
+  ).toBeTruthy();
+});
+
+test('clears the old listings when the account changes in another tab', async () => {
+  setup();
+  const fallback = vi.mocked(api).getMockImplementation()!;
+  let switchingAccount = false;
+  vi.mocked(api).mockImplementation((path, ...args) => {
+    if (path === 'v1/auth/me' && switchingAccount)
+      return Promise.resolve({
+        id: 'another-user',
+        role: 'buyer',
+        email_verified_at: 'now',
+        phone_verified_at: 'now',
+      });
+    return fallback(path, ...args);
+  });
+  render(<OwnerListings />);
+  await screen.findByRole('button', { name: listing.title });
+  switchingAccount = true;
+  fireEvent(
+    window,
+    new StorageEvent('storage', { key: feedbackIdentityEvent }),
+  );
+  expect(screen.queryByText(listing.title)).toBeNull();
+  expect(
+    await screen.findByRole('link', { name: 'Перейти в каталог' }),
+  ).toBeTruthy();
+});
+
+test('dashboard status counters link to the corresponding cabinet filters', async () => {
+  vi.mocked(api).mockResolvedValue({
+    total: 10,
+    sale: 7,
+    rent: 3,
+    active: 4,
+    drafts: 3,
+    removed: 2,
+    archived: 1,
+  });
+  render(<ListingSummary />);
+  for (const [name, status] of [
+    ['Активные 4', 'published'],
+    ['Черновики 3', 'draft'],
+    ['Снятые 2', 'paused'],
+    ['Архив 1', 'archived'],
+  ] as const) {
+    expect(
+      (await screen.findByRole('link', { name })).getAttribute('href'),
+    ).toBe('/account/listings?status=' + status);
+  }
+});
+
+test('status counters query all matching pages and refresh on return to the cabinet', async () => {
+  setup();
+  const fallback = vi.mocked(api).getMockImplementation()!;
+  const page = Array.from({ length: 20 }, (_, index) => ({
+    ...listing,
+    id: 'active-' + index,
+    title: 'Объект ' + index,
+    status: 'published',
+  }));
+  let active = 21;
+  vi.mocked(api).mockImplementation(async (path, ...args) => {
+    if (String(path).split('?')[0] === 'v1/listings/summary')
+      return {
+        total: 30,
+        sale: 25,
+        rent: 5,
+        active,
+        drafts: 4,
+        removed: 3,
+        archived: 2,
+      };
+    if (path === 'v1/listings?limit=20&status=published') return page;
+    if (path === 'v1/listings?limit=20&after=active-19&status=published')
+      return [{ ...page[0], id: 'last', title: 'Последний объект' }];
+    if (path === 'v1/listings?limit=20&status=paused')
+      return [{ ...listing, title: 'Снятый объект', status: 'paused' }];
+    return fallback(path, ...args);
+  });
+  render(<OwnerListings initialStatus="published" />);
+  const group = within(
+    await screen.findByRole('region', { name: 'Объявления по статусу' }),
+  );
+  expect(
+    (await group.findByRole('button', { name: 'Активные 21' })).getAttribute(
+      'aria-pressed',
+    ),
+  ).toBe('true');
+  for (const name of ['Черновики 4', 'Снятые 3', 'Архив 2'])
+    expect(group.getByRole('button', { name })).toBeTruthy();
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Показать ещё объявления' }),
+  );
+  await screen.findByRole('button', { name: 'Последний объект' });
+  fireEvent.click(group.getByRole('button', { name: 'Снятые 3' }));
+  await screen.findByRole('button', { name: 'Снятый объект' });
+  expect(screen.queryByRole('button', { name: 'Последний объект' })).toBeNull();
+  expect(
+    screen.getByLabelText<HTMLSelectElement>('Фильтр по статусу').value,
+  ).toBe('paused');
+  active = 20;
+  fireEvent.focus(window);
+  await group.findByRole('button', { name: 'Активные 20' });
+});
+
+test('an active filter and opened detail refresh when the listing reaches its deadline', async () => {
+  vi.useFakeTimers();
+  const start = Date.parse('2026-11-28T12:00:00Z');
+  vi.setSystemTime(start);
+  setup('published');
+  const fallback = vi.mocked(api).getMockImplementation()!;
+  const deadline = start + 1000;
+  vi.mocked(api).mockImplementation(async (path, ...args) => {
+    const active = Date.now() < deadline;
+    const row = {
+      ...listing,
+      status: active ? 'published' : 'paused',
+      published_at: new Date(deadline - 30 * 86_400_000).toISOString(),
+    };
+    if (String(path).split('?')[0] === 'v1/listings/summary')
+      return {
+        total: 1,
+        sale: 1,
+        rent: 0,
+        active: +active,
+        drafts: 0,
+        removed: +!active,
+        archived: 0,
+      };
+    if (path === 'v1/listings?limit=20&status=published')
+      return active ? [row] : [];
+    if (path === 'v1/listings/' + row.id) return row;
+    return fallback(path, ...args);
+  });
+  try {
+    await act(async () => {
+      render(<OwnerListings initialStatus="published" />);
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: listing.title }));
+    });
+    expect(
+      screen.getByRole('button', { name: 'Обновить дату публикации' }),
+    ).toBeTruthy();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(screen.getByRole('button', { name: 'Снятые 1' })).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: 'Обновить дату публикации' }),
+    ).toBeNull();
+    expect(screen.queryByRole('button', { name: listing.title })).toBeNull();
+    expect(screen.getByText('Статус: Приостановлено')).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('quick price edit and renewal use the current version and the correct listing', async () => {
+  setup('published');
+  const fallback = vi.mocked(api).getMockImplementation()!;
+  const day = 86_400_000;
+  const now = Date.now();
+  let saved = {
+    ...listing,
+    status: 'published',
+    views: 0,
+    contact_reveals: 4,
+    published_at: new Date(now - day - 60_000).toISOString(),
+  };
+  const idPath = 'v1/listings/' + listing.id;
+  let failures = 1;
+  vi.mocked(api).mockImplementation(async (path, method, body, options) => {
+    if (path === 'v1/listings?limit=20')
+      return [{ ...saved, id: 'other', title: 'Другое объявление' }, saved];
+    if (path === idPath) return saved;
+    if (path === idPath + '/price') {
+      saved = {
+        ...saved,
+        price: String((body as { price: number }).price),
+        version: 4,
+      };
+      return saved;
+    }
+    if (path === idPath + '/renew') {
+      if (failures-- > 0) throw new Error('Временный сбой');
+      saved = {
+        ...saved,
+        version: 5,
+        published_at: new Date(now).toISOString(),
+      };
+      return saved;
+    }
+    return fallback(path, method, body, options);
+  });
+  render(<OwnerListings />);
+  const row = within(
+    (await screen.findByRole('button', { name: listing.title })).closest('tr')!,
+  );
+  const rowText = row
+    .getByRole('button', { name: listing.title })
+    .closest('tr')!.textContent;
+  expect(rowText).toContain('29 дней до снятия');
+  expect(rowText).toContain('За 14 дней');
+  expect(rowText).toContain('Просмотры: 0');
+  expect(rowText).toContain('Запросы контактов: 4');
+  expect(
+    row.getByRole('link', { name: /Открыть в каталоге/ }).getAttribute('href'),
+  ).toBe('/listings/' + listing.id);
+  fireEvent.click(row.getByRole('button', { name: /Изменить цену/ }));
+  fireEvent.change(row.getByRole('spinbutton'), {
+    target: { value: '8800000' },
+  });
+  fireEvent.click(row.getByRole('button', { name: 'Сохранить цену' }));
+  await screen.findByText('Цена сохранена.');
+  expect(api).toHaveBeenCalledWith(
+    idPath + '/price',
+    'PATCH',
+    { version: 3, price: 8800000 },
+    { idempotencyKey: expect.any(String) },
+  );
+  expect(row.getByRole('button', { name: /Снять с публикации/ })).toBeTruthy();
+  fireEvent.click(row.getByRole('button', { name: /Редактировать/ }));
+  const pause = await screen.findByRole('button', {
+    name: 'Приостановить и редактировать',
+  });
+  expect(pause).toBeTruthy();
+  expect(
+    vi.mocked(api).mock.calls.some(([path]) => path.endsWith('/transitions')),
+  ).toBe(false);
+  const renew = screen.getByRole('button', {
+    name: 'Обновить дату публикации',
+  });
+  fireEvent.click(renew);
+  await screen.findByText('Временный сбой');
+  fireEvent.click(renew);
+  await screen.findByText('Дата публикации обновлена.');
+  const requests = vi
+    .mocked(api)
+    .mock.calls.filter(([path]) => path === idPath + '/renew');
+  expect(requests).toHaveLength(2);
+  expect(requests[1]).toEqual(requests[0]);
+  expect(requests[0]).toEqual([
+    idPath + '/renew',
+    'POST',
+    { version: 4 },
+    { idempotencyKey: expect.any(String) },
+  ]);
+  const dates = [...document.querySelectorAll('time')].filter(
+    (element) => element.dateTime === new Date(now + 30 * day).toISOString(),
+  );
+  expect(dates).toHaveLength(2);
+  for (const date of dates)
+    expect(date.parentElement?.textContent).toContain('30 дней до снятия');
+});
+
+test('removal and permanent deletion are distinct confirmed actions and update status counters', async () => {
+  setup('published');
+  const fallback = vi.mocked(api).getMockImplementation()!;
+  const idPath = 'v1/listings/' + listing.id;
+  let status = 'published';
+  let deleted = false;
+  vi.mocked(api).mockImplementation(async (path, method, body, options) => {
+    const current = {
+      ...listing,
+      status,
+      version: status === 'published' ? 3 : 4,
+    };
+    if (String(path).split('?')[0] === 'v1/listings/summary')
+      return {
+        total: deleted ? 0 : 1,
+        sale: deleted ? 0 : 1,
+        rent: 0,
+        active: Number(status === 'published'),
+        drafts: 0,
+        removed: Number(status === 'paused' && !deleted),
+        archived: 0,
+      };
+    if (path.startsWith('v1/listings?limit=20'))
+      return deleted ? [] : [current];
+    if (path === idPath + '/transitions') {
+      status = 'paused';
+      return { ...current, status, version: 4 };
+    }
+    if (path === idPath && method === 'DELETE') {
+      deleted = true;
+      return { id: listing.id, deleted };
+    }
+    return fallback(path, method, body, options);
+  });
+  const confirm = vi
+    .spyOn(window, 'confirm')
+    .mockReturnValueOnce(false)
+    .mockReturnValueOnce(true)
+    .mockReturnValueOnce(false)
+    .mockReturnValueOnce(true);
+  try {
+    render(<OwnerListings initialStatus="published" />);
+    const remove = await screen.findByRole('button', {
+      name: 'Снять с публикации: ' + listing.title,
+    });
+    fireEvent.click(remove);
+    expect(status).toBe('published');
+    fireEvent.click(remove);
+    await screen.findByRole('button', { name: 'Активные 0' });
+    expect(screen.queryByRole('button', { name: listing.title })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Снятые 1' }));
+    const destroy = await screen.findByRole('button', {
+      name: 'Удалить объявление: ' + listing.title,
+    });
+    expect(
+      screen.getByRole('button', { name: 'В архив: ' + listing.title }),
+    ).toBeTruthy();
+    fireEvent.click(destroy);
+    expect(deleted).toBe(false);
+    fireEvent.click(destroy);
+    await screen.findByRole('button', { name: 'Снятые 0' });
+    expect(confirm.mock.calls.at(-1)?.[0]).toContain(listing.title);
+    expect(api).toHaveBeenCalledWith(
+      idPath,
+      'DELETE',
+      { version: 4 },
+      { idempotencyKey: expect.any(String) },
+    );
+    expect(screen.queryByRole('button', { name: listing.title })).toBeNull();
+  } finally {
+    confirm.mockRestore();
+  }
+});
+
 test('published listing opens with a warning when history is unavailable', async () => {
   setup('published', true);
   render(<OwnerListings />);
@@ -79,6 +462,149 @@ test('published listing opens with a warning when history is unavailable', async
   expect((await screen.findByRole('alert')).textContent).toContain(
     'История объявления недоступна',
   );
+});
+
+test('the seller explicitly selects contact numbers, removes a number and reviews only the saved selection', async () => {
+  setup();
+  const phones = [
+    { id: 'primary', phone: '+79990000001' },
+    { id: 'second', phone: '+79990000002' },
+    { id: 'third', phone: '+79990000003' },
+  ];
+  let ids: string[] = [];
+  let mode: 'calls' | 'messages' = 'calls';
+  const current = () => ({
+    mode,
+    phones,
+    selectedPhoneIds: ids,
+    canEdit: true,
+  });
+  vi.mocked(getListingContactSettings).mockImplementation(async () =>
+    current(),
+  );
+  const original = vi.mocked(api).getMockImplementation()!;
+  vi.mocked(api).mockImplementation(async (path, method, body, options) => {
+    if (path.endsWith('/contact-settings') && method === 'PUT') {
+      expect(body).toMatchObject({ expectedPhoneIds: ids });
+      ids = (body as { phoneIds: string[] }).phoneIds;
+      return current();
+    }
+    return original(path, method, body, options);
+  });
+  render(<OwnerListings />);
+  fireEvent.click(await screen.findByRole('button', { name: listing.title }));
+  const section = within(
+    await screen.findByRole('region', { name: 'Контакты объявления' }),
+  );
+  const box = (suffix: string) =>
+    section.getByRole<HTMLInputElement>('checkbox', {
+      name: new RegExp(suffix + '$'),
+    });
+  expect(box('0001').checked).toBe(false);
+  const profileLink = section.getByRole('link', {
+    name: 'Настройки связи в профиле',
+  });
+  expect(profileLink.getAttribute('href')).toBe(
+    '/account?section=contacts#contact-settings',
+  );
+  expect(profileLink.getAttribute('target')).toBe('_blank');
+  fireEvent.click(box('0002'));
+  await waitFor(() => expect(box('0002').checked).toBe(true));
+  fireEvent.click(box('0001'));
+  await waitFor(() => expect(box('0003').disabled).toBe(true));
+  expect(ids).toEqual(['second', 'primary']);
+  fireEvent.click(box('0001'));
+  await waitFor(() => expect(box('0003').disabled).toBe(false));
+  expect(ids).toEqual(['second']);
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Перейти к предпросмотру' }),
+  );
+  const preview = within(
+    await screen.findByRole('region', {
+      name: 'Сохранённые данные объявления',
+    }),
+  );
+  expect(preview.getByText('Телефон 1: +79990000002')).toBeTruthy();
+  expect(preview.queryByText(/79990000001/)).toBeNull();
+  expect(preview.queryByText('Сообщение на портале')).toBeNull();
+  mode = 'messages';
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Отправить на модерацию' }),
+  );
+  await screen.findByText(/Откройте предпросмотр ещё раз/);
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Перейти к предпросмотру' }),
+  );
+  const changed = within(
+    await screen.findByRole('region', {
+      name: 'Сохранённые данные объявления',
+    }),
+  );
+  expect(changed.getByText('Сообщение на портале')).toBeTruthy();
+  expect(changed.queryByText(/79990000002/)).toBeNull();
+});
+
+test('a stale contact selection reloads the other tab’s saved choice and asks the seller to confirm it', async () => {
+  setup();
+  const initial = {
+    mode: 'both' as const,
+    phones: [
+      { id: 'first', phone: '+79990000001' },
+      { id: 'second', phone: '+79990000002' },
+    ],
+    selectedPhoneIds: ['first'],
+    canEdit: true,
+  };
+  vi.mocked(getListingContactSettings)
+    .mockResolvedValueOnce(initial)
+    .mockResolvedValue({ ...initial, selectedPhoneIds: ['second'] });
+  const original = vi.mocked(api).getMockImplementation()!;
+  vi.mocked(api).mockImplementation(async (path, method, body, options) => {
+    if (path.endsWith('/contact-settings') && method === 'PUT')
+      throw new ListingContactSelectionChangedError();
+    return original(path, method, body, options);
+  });
+  render(<OwnerListings />);
+  fireEvent.click(await screen.findByRole('button', { name: listing.title }));
+  const section = within(
+    await screen.findByRole('region', { name: 'Контакты объявления' }),
+  );
+  fireEvent.click(section.getByRole('checkbox', { name: /0002$/ }));
+  await screen.findByText(
+    'Контакты изменились в другой вкладке. Проверьте номера и подтвердите выбор ещё раз.',
+  );
+  expect(
+    section.getByRole<HTMLInputElement>('checkbox', { name: /0002$/ }).checked,
+  ).toBe(true);
+  expect(
+    section.getByRole<HTMLInputElement>('checkbox', { name: /0001$/ }).checked,
+  ).toBe(false);
+  expect(
+    vi.mocked(api).mock.calls.filter(([p]) => p.endsWith('/contact-settings')),
+  ).toEqual([
+    [
+      `v1/listings/${listing.id}/contact-settings`,
+      'PUT',
+      { phoneIds: ['first', 'second'], expectedPhoneIds: ['first'] },
+    ],
+  ]);
+});
+
+test('organization editors cannot change another seller’s contacts', async () => {
+  setup('draft', false, 5, 'agency');
+  vi.mocked(getListingContactSettings).mockResolvedValue({
+    mode: 'calls',
+    phones: [],
+    selectedPhoneIds: [],
+    canEdit: false,
+  });
+  render(<OwnerListings />);
+  fireEvent.click(await screen.findByRole('button', { name: listing.title }));
+  const contacts = within(
+    await screen.findByRole('region', { name: 'Способы связи' }),
+  );
+  expect(contacts.getByText('Публичный номер пока недоступен.')).toBeTruthy();
+  expect(contacts.queryByRole('checkbox')).toBeNull();
 });
 test.each([
   { role: 'owner', representation: null },
@@ -92,9 +618,11 @@ test.each([
     const draft = await screen.findByRole('button', {
       name: 'Квартира у парка',
     });
-    expect(draft.parentElement?.textContent ?? '').toBe(
-      `Квартира у парка — Черновик${representation ? ` · ${representation}` : ''}`,
-    );
+    const row = within(draft.closest('tr')!);
+    expect(
+      row.getAllByText('Черновик', { exact: true }).length,
+    ).toBeGreaterThan(0);
+    if (representation) expect(row.getByText(representation)).toBeTruthy();
     fireEvent.click(draft);
     const details = await screen.findByRole('article');
     if (representation)
@@ -203,6 +731,65 @@ test('published offer must be paused before editing and then uses authoritative 
     ),
   );
 });
+test('seller searches by address, deal and status and can clear the selection', async () => {
+  setup();
+  render(<OwnerListings />);
+  await screen.findByRole('button', { name: listing.title });
+  fireEvent.change(
+    screen.getByLabelText('Адрес, название или номер объявления'),
+    { target: { value: 'Парк' } },
+  );
+  fireEvent.change(screen.getByLabelText('Фильтр по сделке'), {
+    target: { value: 'rent' },
+  });
+  fireEvent.change(screen.getByLabelText('Фильтр по статусу'), {
+    target: { value: 'archived' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Найти объявления' }));
+  await waitFor(() =>
+    expect(
+      vi.mocked(api).mock.calls.some(([path]) => {
+        const params = new URLSearchParams(path.split('?')[1]);
+        return (
+          params.get('q') === 'Парк' &&
+          params.get('deal') === 'rent' &&
+          params.get('status') === 'archived'
+        );
+      }),
+    ).toBe(true),
+  );
+  expect(
+    await screen.findByText('По этим фильтрам объявлений нет.'),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Сбросить фильтры' }));
+  expect(
+    await screen.findByRole('button', { name: listing.title }),
+  ).toBeTruthy();
+});
+test('owner sees the saved published card and can cancel editing without pausing publication', async () => {
+  setup('published');
+  render(<OwnerListings />);
+  const table = await screen.findByRole('table', {
+    name: 'Список объявлений',
+  });
+  fireEvent.click(within(table).getByRole('button', { name: listing.title }));
+  const preview = await screen.findByRole('region', {
+    name: 'Сохранённые данные объявления',
+  });
+  expect(within(preview).getByText(listing.description)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Редактировать' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Отмена' }));
+  expect(
+    vi.mocked(api).mock.calls.some(([path]) => path.endsWith('/transitions')),
+  ).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Редактировать' }));
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Приостановить и редактировать' }),
+  );
+  expect(
+    await screen.findByRole('button', { name: 'Сохранить изменения' }),
+  ).toBeTruthy();
+});
 test('archive changes the saved listing only after confirmation', async () => {
   setup('published');
   const confirm = vi
@@ -232,7 +819,9 @@ test('archive changes the saved listing only after confirmation', async () => {
       { version: 3, status: 'archived' },
       expect.objectContaining({ idempotencyKey: expect.any(String) }),
     );
-    expect(saved.parentElement?.textContent).toContain('В архиве');
+    expect(
+      within(saved.closest('tr')!).getByRole('cell', { name: 'В архиве' }),
+    ).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'В архив' })).toBeNull();
   } finally {
     confirm.mockRestore();
@@ -347,8 +936,15 @@ test('unverified phone does not expose creation or publication controls', async 
       : [],
   );
   render(<OwnerListings />);
-  await screen.findByText(/Подтвердите email и телефон/);
-  expect(screen.queryByText('Создание объекта')).toBeNull();
+  await screen.findByText('Чтобы редактировать и размещать объявления,', {
+    exact: false,
+  });
+  expect(
+    screen
+      .getByRole('link', { name: 'подтвердите телефон' })
+      .getAttribute('href'),
+  ).toBe('/account?section=contacts#verify-primary-phone');
+  expect(screen.queryByRole('button', { name: /^Далее/ })).toBeNull();
 });
 
 test('buyer is sent to the catalog without prompting for seller verification', async () => {
@@ -366,22 +962,43 @@ test('buyer is sent to the catalog without prompting for seller verification', a
   expect(api).toHaveBeenCalledTimes(1);
 });
 
-test('verified owner awaiting registration approval gets onboarding link and no listings request', async () => {
+test('pending registration directs the seller to the contact that still needs confirmation', async () => {
   vi.mocked(api).mockResolvedValue({
-    role: 'owner',
-    email_verified_at: 'now',
+    role: 'agent',
+    email_verified_at: null,
     phone_verified_at: 'now',
     registration_approval_state: 'pending',
   });
   render(<OwnerListings />);
-  await screen.findByText(/Дождитесь одобрения регистрации/);
   expect(
-    screen
-      .getByRole('link', { name: 'Профиль и подтверждение контактов' })
-      .getAttribute('href'),
-  ).toBe('/account');
-  expect(screen.queryByText('Создание объекта')).toBeNull();
-  expect(api).toHaveBeenCalledTimes(1);
+    (
+      await screen.findByRole('link', { name: 'подтвердите почту' })
+    ).getAttribute('href'),
+  ).toBe('/account?section=contacts#verify-email');
+  expect(screen.queryByText(/Дождитесь одобрения/)).toBeNull();
+  expect(screen.queryByRole('button', { name: /^Далее/ })).toBeNull();
+});
+
+test('verified owner awaiting registration approval can read listings without editing them', async () => {
+  setup();
+  const fallback = vi.mocked(api).getMockImplementation()!;
+  vi.mocked(api).mockImplementation((path, ...args) =>
+    path === 'v1/auth/me'
+      ? Promise.resolve({
+          role: 'owner',
+          email_verified_at: 'now',
+          phone_verified_at: 'now',
+          registration_approval_state: 'pending',
+        })
+      : fallback(path, ...args),
+  );
+  render(<OwnerListings />);
+  await screen.findByText(
+    /Редактировать и размещать объявления можно после одобрения регистрации/,
+  );
+  await screen.findByText(listing.title);
+  expect(screen.queryByRole('button', { name: listing.title })).toBeNull();
+  expect(screen.queryByRole('button', { name: /^Далее/ })).toBeNull();
 });
 
 test('an existing apartment draft can save corrected areas without replacing other attributes', async () => {
@@ -437,7 +1054,7 @@ test('an existing apartment draft can save corrected areas without replacing oth
     'Заполните обязательные характеристики: Площадь кухни, м².',
   );
   const submit = screen.getByRole<HTMLButtonElement>('button', {
-    name: 'Отправить на модерацию',
+    name: 'Перейти к предпросмотру',
   });
   expect(submit.disabled).toBe(true);
   const areaInput = await screen.findByLabelText('Общая площадь, м² *');
@@ -489,10 +1106,7 @@ test('an existing apartment draft can save corrected areas without replacing oth
   expect(listingButton.disabled).toBe(true);
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
   try {
-    const accountLink = screen.getByRole('link', {
-      name: 'Вернуться в аккаунт',
-    });
-    expect(fireEvent.click(accountLink)).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Выйти' }));
     expect(confirm).toHaveBeenCalledWith(
       'В объявлении есть несохранённые правки. Выйти без сохранения?',
     );
@@ -660,7 +1274,7 @@ test.each(['photos', 'description', 'price', 'characteristics'])(
     if (changed === 'characteristics')
       await screen.findByLabelText('Общая площадь *');
     const submit = await screen.findByRole<HTMLButtonElement>('button', {
-      name: 'Отправить на модерацию',
+      name: 'Перейти к предпросмотру',
     });
     expect(submit.disabled).toBe(false);
     fireEvent.click(submit);
@@ -694,7 +1308,53 @@ test.each(['photos', 'description', 'price', 'characteristics'])(
   },
 );
 
-test.each([false, true])(
+test('saving from preview returns to the list and keeps the draft private without a transition', async () => {
+  setup();
+  render(<OwnerListings />);
+  fireEvent.click(await screen.findByRole('button', { name: listing.title }));
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Перейти к предпросмотру' }),
+  );
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Сохранить в черновики' }),
+  );
+  await screen.findByText(/Черновик сохранён. Продолжить заполнение/);
+  expect(
+    screen.queryByRole('heading', { name: 'Предпросмотр объявления' }),
+  ).toBeNull();
+  expect(document.activeElement).toBe(
+    screen.getByRole('heading', { name: 'Черновики' }),
+  );
+  expect(
+    vi.mocked(api).mock.calls.some(([url]) => url.endsWith('/transitions')),
+  ).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: listing.title }));
+  expect(await screen.findByRole('textbox', { name: 'Описание' })).toBeTruthy();
+});
+
+test('save and exit writes unfinished edits even when there are no photos', async () => {
+  setup('draft', false, 0);
+  render(<OwnerListings />);
+  fireEvent.click(await screen.findByRole('button', { name: listing.title }));
+  const description = await screen.findByRole('textbox', { name: 'Описание' });
+  fireEvent.change(description, { target: { value: 'Начало' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить и выйти' }));
+  await screen.findByText(/Черновик сохранён. Продолжить заполнение/);
+  const table = await screen.findByRole('table', { name: 'Черновики' });
+  expect(
+    within(table).getByText(/Продолжить с шага «Фотографии и описание»/),
+  ).toBeTruthy();
+  expect(api).toHaveBeenCalledWith(
+    'v1/listings/' + listing.id,
+    'PATCH',
+    expect.objectContaining({ description: 'Начало' }),
+  );
+  expect(
+    vi.mocked(api).mock.calls.some(([url]) => url.endsWith('/transitions')),
+  ).toBe(false);
+});
+
+test.each([null, 'processing', 'moderation'])(
   'submission advances with fresh versions, including a lost response: %s',
   async (lostResponse) => {
     setup();
@@ -709,14 +1369,21 @@ test.each([false, true])(
         expect(input.version).toBe(version);
         status = input.status;
         version++;
-        if (lostResponse && status === 'moderation')
-          throw new Error('Connection lost');
+        if (status === lostResponse) throw new Error('Connection lost');
         return { ...listing, status, version };
       }
       return base(path, method, body, options);
     });
     render(<OwnerListings />);
     fireEvent.click(await screen.findByRole('button', { name: listing.title }));
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Перейти к предпросмотру' }),
+    );
+    const rules = await screen.findByRole('link', {
+      name: 'Правила размещения объявлений (в новой вкладке)',
+    });
+    expect(rules.getAttribute('href')).toBe('/support/placement-rules');
+    expect(rules.getAttribute('target')).toBe('_blank');
     fireEvent.click(
       await screen.findByRole('button', { name: 'Отправить на модерацию' }),
     );
@@ -727,6 +1394,9 @@ test.each([false, true])(
       );
     }
     await screen.findByText(/Объявление отправлено на модерацию/);
+    expect(recordStatisticsGoal).toHaveBeenCalledExactlyOnceWith(
+      'listing_submitted',
+    );
     const requests = vi
       .mocked(api)
       .mock.calls.filter((call) => call[0].endsWith('/transitions'));
@@ -742,6 +1412,91 @@ test.each([false, true])(
     ).toBeNull();
   },
 );
+test.each(['listing', 'photos', 'property'])(
+  'changed %s after preview requires a second review before submission',
+  async (changed) => {
+    setup();
+    let changedAfterPreview = false;
+    const base = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation(async (path, ...args) => {
+      if (path === 'v1/listings/' + listing.id)
+        return {
+          ...listing,
+          property_id: 'p',
+          ...(changedAfterPreview && changed === 'listing'
+            ? { price: '9100000', version: 4 }
+            : {}),
+        };
+      if (path === 'v1/properties/p')
+        return {
+          id: 'p',
+          version: changedAfterPreview && changed === 'property' ? 2 : 1,
+          category_code: 'apartment',
+          attributes: {},
+        };
+      if (path === 'v1/categories/apartment/attributes') return [];
+      const result = await base(path, ...args);
+      if (
+        changedAfterPreview &&
+        changed === 'photos' &&
+        path.startsWith('v1/media/listing/') &&
+        Array.isArray(result)
+      )
+        return [...result].reverse();
+      return result;
+    });
+    render(<OwnerListings />);
+    fireEvent.click(await screen.findByRole('button', { name: listing.title }));
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Перейти к предпросмотру' }),
+    );
+    const submit = await screen.findByRole('button', {
+      name: 'Отправить на модерацию',
+    });
+    changedAfterPreview = true;
+    fireEvent.click(submit);
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'Объявление изменилось',
+    );
+    expect(
+      screen.queryByRole('button', { name: 'Отправить на модерацию' }),
+    ).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Перейти к предпросмотру' }),
+    ).toBeTruthy();
+    expect(
+      vi.mocked(api).mock.calls.some(([path]) => path.endsWith('/transitions')),
+    ).toBe(false);
+  },
+);
+
+test('a replay which returns an archived listing is not sent to moderation', async () => {
+  setup();
+  const base = vi.mocked(api).getMockImplementation()!;
+  vi.mocked(api).mockImplementation(async (path, method, body, options) =>
+    path.endsWith('/transitions')
+      ? { ...listing, status: 'archived', version: 6 }
+      : base(path, method, body, options),
+  );
+  render(<OwnerListings />);
+  fireEvent.click(await screen.findByRole('button', { name: listing.title }));
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Перейти к предпросмотру' }),
+  );
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Отправить на модерацию' }),
+  );
+  expect((await screen.findByRole('alert')).textContent).toContain(
+    'Статус объявления изменился',
+  );
+  expect(
+    vi.mocked(api).mock.calls.filter(([path]) => path.endsWith('/transitions')),
+  ).toHaveLength(1);
+  expect(
+    screen.queryByRole('button', { name: 'Отправить на модерацию' }),
+  ).toBeNull();
+});
+
 test.each([4, 5, 21, 22])(
   'enforces publication photo limits for %i ready photos',
   async (count) => {
@@ -749,7 +1504,7 @@ test.each([4, 5, 21, 22])(
     render(<OwnerListings />);
     fireEvent.click(await screen.findByRole('button', { name: listing.title }));
     const submit = await screen.findByRole<HTMLButtonElement>('button', {
-      name: 'Отправить на модерацию',
+      name: 'Перейти к предпросмотру',
     });
     expect(submit.disabled).toBe(count < 5 || count > 21);
     expect(
@@ -765,7 +1520,7 @@ test.each([4, 5, 21, 22])(
           files: [new File(['plan'], 'plan.png', { type: 'image/png' })],
         },
       });
-      await screen.findByText('Планировка загружена и ожидает обработки.');
+      await screen.findByText('Планировка передана серверу.');
       expect(api).toHaveBeenCalledWith(
         'v1/media',
         'POST',
@@ -813,7 +1568,7 @@ test('a batch that exceeds the photo limit leaves the final slot available', asy
   ).toBe(false);
 });
 
-test('the preview shows saved content while the description is being edited', async () => {
+test('the final step shows the saved offer and returns to its editor without submitting', async () => {
   setup();
   const base = vi.mocked(api).getMockImplementation()!;
   vi.mocked(api).mockImplementation(async (path, method, body, options) => {
@@ -831,7 +1586,13 @@ test('the preview shows saved content while the description is being edited', as
   });
   render(<OwnerListings />);
   fireEvent.click(await screen.findByRole('button', { name: listing.title }));
-  fireEvent.click(await screen.findByText('Предпросмотр объявления'));
+  expect(
+    screen.queryByRole('button', { name: 'Отправить на модерацию' }),
+  ).toBeNull();
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Перейти к предпросмотру' }),
+  );
+  await screen.findByRole('button', { name: 'Отправить на модерацию' });
   const preview = within(
     screen.getByRole('region', { name: 'Сохранённые данные объявления' }),
   );
@@ -847,11 +1608,22 @@ test('the preview shows saved content while the description is being edited', as
   expect(preview.getAllByRole('img').at(-1)?.getAttribute('alt')).toBe(
     'Планировка в предпросмотре',
   );
-  fireEvent.change(screen.getByLabelText('Описание'), {
-    target: { value: 'Новое описание квартиры' },
-  });
-  expect(preview.getByText(listing.description)).toBeTruthy();
-  expect(preview.queryByText('Новое описание квартиры')).toBeNull();
+  expect(screen.queryByRole('textbox', { name: 'Описание' })).toBeNull();
+  expect(document.activeElement?.textContent).toBe('Предпросмотр объявления');
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Вернуться к редактированию' }),
+  );
+  expect(
+    screen.queryByRole('button', { name: 'Отправить на модерацию' }),
+  ).toBeNull();
+  expect(
+    screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Описание' })
+      .value,
+  ).toBe(listing.description);
+  expect(document.activeElement?.textContent).toBe(listing.title);
+  expect(
+    vi.mocked(api).mock.calls.some(([path]) => path.endsWith('/transitions')),
+  ).toBe(false);
 });
 
 test('submission requires a saved description of at least fifteen characters', async () => {
@@ -866,7 +1638,7 @@ test('submission requires a saved description of at least fifteen characters', a
   fireEvent.click(await screen.findByRole('button', { name: listing.title }));
   await screen.findByText(/сохраните описание длиной не менее 15 символов/);
   const submit = screen.getByRole<HTMLButtonElement>('button', {
-    name: 'Отправить на модерацию',
+    name: 'Перейти к предпросмотру',
   });
   expect(submit.disabled).toBe(true);
   fireEvent.change(screen.getByLabelText('Описание'), {
@@ -917,7 +1689,7 @@ test('a failed refresh after upload blocks the stale count until polling recover
       'Добавить фотографию',
     );
     const submit = screen.getByRole<HTMLButtonElement>('button', {
-      name: 'Отправить на модерацию',
+      name: 'Перейти к предпросмотру',
     });
     fireEvent.change(upload, {
       target: {
@@ -980,7 +1752,7 @@ test.each(['photos', 'quota'])(
       fireEvent.click(
         await screen.findByRole('button', { name: listing.title }),
       );
-      await screen.findByText('Фотография обрабатывается');
+      await screen.findByText('Принято сервером · В очереди на обработку');
       if (source === 'quota') {
         fireEvent.click(
           screen.getByRole('button', { name: 'Обновить лимит публикации' }),
@@ -1021,9 +1793,9 @@ test('processed photos unlock submission without a manual refresh', async () => 
   try {
     render(<OwnerListings />);
     fireEvent.click(await screen.findByRole('button', { name: listing.title }));
-    await screen.findByText('Фотография обрабатывается');
+    await screen.findByText('Принято сервером · В очереди на обработку');
     const submit = screen.getByRole<HTMLButtonElement>('button', {
-      name: 'Отправить на модерацию',
+      name: 'Перейти к предпросмотру',
     });
     expect(submit.disabled).toBe(true);
     await act(async () => {
@@ -1068,7 +1840,7 @@ test.each([false, true])(
     expect(
       (
         screen.getByRole('button', {
-          name: 'Отправить на модерацию',
+          name: 'Перейти к предпросмотру',
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(true);
@@ -1100,6 +1872,154 @@ test.each([false, true])(
     }
   },
 );
+
+test.each(['new', 'existing'])(
+  'pictures from a %s draft show their selected name through acceptance and processing',
+  async (entry) => {
+    setup('draft', false, 0);
+    const fallback = vi.mocked(api).getMockImplementation()!;
+    const rows: { id: string; kind: string; state: string }[] = [];
+    let release: (() => void) | undefined;
+    vi.mocked(api).mockImplementation(async (path, method, body, options) => {
+      if (path.startsWith('v1/media/listing/'))
+        return rows.map((item) => ({ ...item }));
+      if (path === 'v1/media' && method === 'POST') {
+        if (!rows.length)
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        const row = {
+          id: 'selected-' + rows.length,
+          kind: 'photo',
+          state: 'queued',
+        };
+        rows.push(row);
+        return { id: row.id, state: row.state };
+      }
+      return fallback(path, method, body, options);
+    });
+    render(<OwnerListings />);
+    const opening =
+      entry === 'new' ? 'Открыть только что созданный черновик' : listing.title;
+    fireEvent.click(await screen.findByRole('button', { name: opening }));
+    const field = await screen.findByLabelText<HTMLInputElement>(
+      'Добавить фотографию',
+    );
+    const files = ['кухня.png', 'фасад.png'].map(
+      (name) => new File(['тест-' + name], name, { type: 'image/png' }),
+    );
+    fireEvent.change(field, { target: { files } });
+    const selected = within(
+      await screen.findByRole('region', { name: 'Выбранные файлы' }),
+    );
+    expect(
+      selected.getByText(/Выбрано файлов: 2.*Принято сервером: 0 из 2/),
+    ).toBeTruthy();
+    await waitFor(() => expect(release).toBeTypeOf('function'));
+    expect(selected.getByText('Отправляем файл')).toBeTruthy();
+    expect(selected.getByText('В очереди на отправку')).toBeTruthy();
+    await act(async () => release!());
+    await screen.findByText(/Принято сервером: 2 из 2/);
+    const gallery = within(
+      screen.getByRole('region', { name: 'Файлы объявления' }),
+    );
+    const first = gallery.getByText('кухня.png').closest('li')!;
+    const second = gallery.getByText('фасад.png').closest('li')!;
+    expect(within(first).getByText(/В очереди на обработку/)).toBeTruthy();
+    rows[0]!.state = 'ready';
+    rows[1]!.state = 'failed';
+    fireEvent.click(screen.getByRole('button', { name: 'Обновить состояние' }));
+    await within(first).findByText('Готово');
+    expect(
+      await within(second).findByText('Ошибка обработки фотографии'),
+    ).toBeTruthy();
+    expect(within(first).getByRole('img').getAttribute('src')).toContain(
+      'selected-0/small',
+    );
+  },
+);
+
+test('cancelling an uncertain transfer and selecting the same file reuses the original server receipt', async () => {
+  setup('draft', false, 0);
+  const fallback = vi.mocked(api).getMockImplementation()!;
+  const server = new Map<string, { id: string; kind: string; state: string }>();
+  const keys: string[] = [];
+  vi.mocked(api).mockImplementation(async (path, method, body, options) => {
+    if (path.startsWith('v1/media/listing/')) return [...server.values()];
+    if (path === 'v1/media' && method === 'POST') {
+      const key = options!.idempotencyKey!;
+      keys.push(key);
+      if (!server.has(key)) {
+        server.set(key, {
+          id: 'accepted-once',
+          kind: 'photo',
+          state: 'queued',
+        });
+        throw new TypeError('response lost after commit');
+      }
+      return server.get(key);
+    }
+    return fallback(path, method, body, options);
+  });
+  render(<OwnerListings />);
+  fireEvent.click(await screen.findByRole('button', { name: listing.title }));
+  const field = await screen.findByLabelText<HTMLInputElement>(
+    'Добавить фотографию',
+  );
+  const file = new File(['one'], 'same-photo.png', {
+    type: 'image/png',
+    lastModified: 17,
+  });
+  fireEvent.change(field, { target: { files: [file] } });
+  await screen.findByText(/Сервер не подтвердил приём/);
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Отменить загрузку оставшихся файлов' }),
+  );
+  await screen.findByText('Оставшаяся загрузка отменена.');
+  await waitFor(() => expect(field.disabled).toBe(false));
+  fireEvent.change(field, { target: { files: [file] } });
+  await screen.findByText(/Принято сервером: 1 из 1/);
+  expect(server.size).toBe(1);
+  expect(keys).toHaveLength(2);
+  expect(keys[1]).toBe(keys[0]);
+});
+
+test('invalid files stay named while valid files in the same selection upload', async () => {
+  setup('draft', false, 0);
+  const fallback = vi.mocked(api).getMockImplementation()!;
+  vi.mocked(api).mockImplementation(async (path, method, body, options) => {
+    if (path === 'v1/media' && method === 'POST') {
+      if ((body as { filename: string }).filename === 'corrupt.png')
+        throw new ApiError('Изображение не читается.', 400);
+      return { id: 'good', state: 'queued' };
+    }
+    return fallback(path, method, body, options);
+  });
+  render(<OwnerListings />);
+  fireEvent.click(await screen.findByRole('button', { name: listing.title }));
+  fireEvent.change(await screen.findByLabelText('Добавить фотографию'), {
+    target: {
+      files: [
+        new File(['x'], 'note.txt', { type: 'text/plain' }),
+        new File(['x'], 'corrupt.png', { type: 'image/png' }),
+        new File(['x'], 'good.png', { type: 'image/png' }),
+      ],
+    },
+  });
+  await screen.findByText(/Принято сервером: 1 из 3/);
+  const region = within(
+    screen.getByRole('region', { name: 'Выбранные файлы' }),
+  );
+  expect(
+    within(region.getByText('note.txt').closest('li')!).getByText(/Нужен JPEG/),
+  ).toBeTruthy();
+  expect(
+    within(region.getByText('corrupt.png').closest('li')!).getByText(
+      /Изображение не читается/,
+    ),
+  ).toBeTruthy();
+  expect(region.queryByRole('button')).toBeNull();
+});
 
 test.each(['retry', 'cancel', 'cancel after refresh failure'])(
   'a failed photo batch supports %s',
@@ -1139,8 +2059,10 @@ test.each(['retry', 'cancel', 'cancel after refresh failure'])(
         },
       },
     );
-    await screen.findByText('Connection lost');
-    expect(screen.getByText(/Принято файлов 1 из 3.*second\.png/)).toBeTruthy();
+    await screen.findByText(/Не удалось подтвердить передачу файла/);
+    expect(
+      screen.getByText(/Принято сервером: 1 из 3.*second\.png/),
+    ).toBeTruthy();
     if (action !== 'retry') {
       failNextMediaRead = action === 'cancel after refresh failure';
       fireEvent.click(
@@ -1174,14 +2096,16 @@ test.each(['retry', 'cancel', 'cancel after refresh failure'])(
           .map((call) => (call[2] as { filename: string }).filename),
       ).toEqual(['object.png', 'second.png']);
       expect(
-        screen.queryByRole('button', { name: 'Повторить загрузку фотографии' }),
+        screen.queryByRole('button', {
+          name: 'Повторить отправку «second.png»',
+        }),
       ).toBeNull();
       return;
     }
     fireEvent.click(
-      screen.getByRole('button', { name: 'Повторить загрузку фотографии' }),
+      screen.getByRole('button', { name: 'Повторить отправку «second.png»' }),
     );
-    await screen.findByText('Фотографии загружены и ожидают обработки.');
+    await screen.findByText('Фотографии переданы серверу.');
     const calls = vi
       .mocked(api)
       .mock.calls.filter((call) => call[0] === 'v1/media');
@@ -1191,7 +2115,7 @@ test.each(['retry', 'cancel', 'cancel after refresh failure'])(
     expect(calls[1]?.[2]).toEqual(calls[2]?.[2]);
     expect(calls[1]?.[3]).toEqual(calls[2]?.[3]);
     expect(
-      screen.queryByRole('button', { name: 'Повторить загрузку фотографии' }),
+      screen.queryByRole('button', { name: 'Повторить отправку «second.png»' }),
     ).toBeNull();
   },
 );
@@ -1219,7 +2143,7 @@ test.each([
   },
 );
 
-function quotaSetup(count = 0, role = 'owner') {
+function quotaSetup(count = 0, role = 'owner', used = 0) {
   setup();
   const base = vi.mocked(api).getMockImplementation()!;
   vi.mocked(api).mockImplementation(async (path, method, body, options) => {
@@ -1236,6 +2160,15 @@ function quotaSetup(count = 0, role = 'owner') {
         limit: role === 'owner' ? 1 : null,
         publishedObjects: role === 'owner' ? count : null,
         remaining: role === 'owner' ? Math.max(0, 1 - count) : null,
+        monthly:
+          role === 'owner'
+            ? {
+                limit: 3,
+                used,
+                remaining: Math.max(0, 3 - used),
+                resetsAt: '2029-12-31T21:00:00.000Z',
+              }
+            : null,
       };
     return base(path, method, body, options);
   });
@@ -1258,6 +2191,25 @@ test.each([
         .mocked(api)
         .mock.calls.filter(([path]) => path === 'v1/account/publication-quota'),
     ).toHaveLength(1);
+  },
+);
+test.each([0, 2, 3, 4])(
+  'shows %i monthly publications and the Moscow reset independently of active slots',
+  async (used) => {
+    quotaSetup(0, 'owner', used);
+    render(<OwnerListings />);
+    const panel = await screen.findByRole('region', {
+      name: 'Лимит публикации объектов',
+    });
+    await within(panel).findByText(
+      `Публикаций за месяц: ${used} из 3. Осталось: ${Math.max(0, 3 - used)}.`,
+    );
+    expect(
+      within(panel).getByText('1 января 2030 г.').getAttribute('datetime'),
+    ).toBe('2029-12-31T21:00:00.000Z');
+    expect(
+      within(panel).queryByText(/Для следующей публикации дождитесь/) !== null,
+    ).toBe(used >= 3);
   },
 );
 test('non-owner has no owner quota panel or request', async () => {
@@ -1324,7 +2276,7 @@ test('full quota keeps draft editing, media and moderation submission enabled', 
   expect(
     (
       (await screen.findByRole('button', {
-        name: 'Отправить на модерацию',
+        name: 'Перейти к предпросмотру',
       })) as HTMLButtonElement
     ).disabled,
   ).toBe(false);
@@ -1503,4 +2455,110 @@ test('fresh non-applicable quota hides owner panel after a role change', async (
     ).toBeNull(),
   );
   expect(screen.queryByText(/Активных объявлений:/)).toBeNull();
+});
+
+test('saving a preview preserves focus the user moved to the cabinet menu while waiting', async () => {
+  setup();
+  render(
+    <>
+      <button>Меню кабинета</button>
+      <OwnerListings />
+    </>,
+  );
+  fireEvent.click(await screen.findByRole('button', { name: listing.title }));
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Перейти к предпросмотру' }),
+  );
+  const save = await screen.findByRole('button', {
+    name: 'Сохранить в черновики',
+  });
+  const original = vi.mocked(api).getMockImplementation()!;
+  let release: () => void = () => {};
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  vi.mocked(api).mockImplementation(async (...args) => {
+    if (args[0] === 'v1/listings/' + listing.id && !args[1]) await waiting;
+    return original(...args);
+  });
+  fireEvent.click(save);
+  const menu = screen.getByRole('button', { name: 'Меню кабинета' });
+  menu.focus();
+  await act(async () => {
+    release();
+  });
+  await screen.findByText(/Черновик сохранён. Продолжить заполнение/);
+  expect(document.activeElement).toBe(menu);
+});
+
+test.each([false, true])(
+  'opening a saved listing respects focus while loading, moved to the cabinet menu: %s',
+  async (moveToMenu) => {
+    setup();
+    const respond = vi.mocked(api).getMockImplementation()!;
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.mocked(api).mockImplementation(async (path, ...args) => {
+      if (path === 'v1/listings/' + listing.id) await pending;
+      return respond(path, ...args);
+    });
+    render(
+      <>
+        <button>Меню кабинета</button>
+        <OwnerListings />
+      </>,
+    );
+    const row = await screen.findByRole('button', { name: listing.title });
+    row.focus();
+    fireEvent.click(row);
+    await screen.findByText('Загружаем объявление…');
+    const menu = screen.getByRole('button', { name: 'Меню кабинета' });
+    if (moveToMenu) menu.focus();
+    await act(async () => {
+      release();
+    });
+    const editor = await screen.findByRole('heading', { name: listing.title });
+    expect(document.activeElement).toBe(moveToMenu ? menu : editor);
+  },
+);
+
+test('external media clears only one link in a versioned listing edit', async () => {
+  setup();
+  const fallback = vi.mocked(api).getMockImplementation()!;
+  const path = 'v1/listings/' + listing.id;
+  const media = {
+    videoUrl: 'https://video.example/flat',
+    virtualTourUrl: 'https://tour.example/flat',
+  };
+  vi.mocked(api).mockImplementation(async (url, method, ...args) => {
+    if (url === path && !method) return { ...listing, externalMedia: media };
+    if (url === path && method === 'PATCH')
+      return {
+        ...listing,
+        version: 4,
+        externalMedia: { virtualTourUrl: media.virtualTourUrl },
+      };
+    return fallback(url, method, ...args);
+  });
+  render(<OwnerListings />);
+  fireEvent.click(await screen.findByRole('button', { name: listing.title }));
+  const video =
+    await screen.findByLabelText<HTMLInputElement>('Ссылка на видео');
+  expect(video.value).toBe(media.videoUrl);
+  fireEvent.change(video, { target: { value: 'http://video.example/flat' } });
+  fireEvent.submit(video.form!);
+  expect(screen.getByRole('alert').textContent).toContain('HTTPS');
+  fireEvent.change(video, { target: { value: '' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
+  await screen.findByText('Изменения сохранены.');
+  expect(api).toHaveBeenCalledWith(
+    path,
+    'PATCH',
+    expect.objectContaining({ version: 3, externalMedia: { videoUrl: null } }),
+  );
+  expect(
+    screen.getByLabelText<HTMLInputElement>('Ссылка на 3D-тур').value,
+  ).toBe(media.virtualTourUrl);
 });

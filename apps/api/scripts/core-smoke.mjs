@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { Buffer } from 'node:buffer';
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import sharp from 'sharp';
+import versions from '@raui/config/registration-documents.json' with { type: 'json' };
 import { Pool } from 'pg';
 const api = process.env.SMOKE_API_URL ?? 'http://127.0.0.1:3001';
 const database = new URL(process.env.DATABASE_URL ?? '');
@@ -19,6 +21,11 @@ if (
   );
 const suffix = randomBytes(6).toString('hex'),
   password = randomBytes(24).toString('base64url');
+const acceptance = {
+  termsAccepted: true,
+  privacyAcknowledged: true,
+  ...versions,
+};
 async function call(path, method = 'GET', body, session, key) {
   const response = await fetch(`${api}/v1${path}`, {
     method,
@@ -32,6 +39,7 @@ async function call(path, method = 'GET', body, session, key) {
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
   assert.ok(response.ok, `${method} ${path} failed: ${response.status}`);
+  if (response.status === 204) return;
   return response.json();
 }
 async function challenge(destination, purpose) {
@@ -59,6 +67,7 @@ async function user(prefix) {
     email,
     password,
     displayName: 'Local core smoke',
+    acceptance,
     role: 'owner',
   });
   await call('/auth/verification/email/confirm', 'POST', {
@@ -84,6 +93,52 @@ async function user(prefix) {
   assert.ok(profile.email_verified_at && profile.phone_verified_at);
   return { id: registered.id, email, session };
 }
+function authenticatorCode(encoded) {
+  assert.ok(/^[A-Z2-7]{32}$/.test(encoded), 'Expected a Base32 fixture key');
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  const secret = Buffer.alloc(20);
+  let value = 0;
+  let bits = 0;
+  let offset = 0;
+  for (const character of encoded) {
+    value = (value << 5) | alphabet.indexOf(character);
+    bits += 5;
+    if (bits >= 8) {
+      bits -= 8;
+      secret[offset++] = (value >>> bits) & 255;
+    }
+  }
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+  const digest = createHmac('sha1', secret).update(counter).digest();
+  secret.fill(0);
+  const index = digest.at(-1) & 15;
+  return String((digest.readUInt32BE(index) & 0x7fffffff) % 1000000).padStart(
+    6,
+    '0',
+  );
+}
+async function assureStaff(session) {
+  const { required } = await call(
+    '/auth/staff-totp/status',
+    'GET',
+    undefined,
+    session,
+  );
+  if (!required) return;
+  const { secret } = await call(
+    '/auth/staff-totp/enroll',
+    'POST',
+    { password },
+    session,
+  );
+  await call(
+    '/auth/staff-totp/activate',
+    'POST',
+    { code: authenticatorCode(secret) },
+    session,
+  );
+}
 // A separate trusted fixture supplies the first reviewer in this local-only smoke.
 // Registered applicants still pass through the real, audited approval API.
 const { passwordHash } = await import('../dist/common/security.js');
@@ -102,6 +157,16 @@ const operator = await call('/auth/login', 'POST', {
   password,
   transport: 'bearer',
 });
+assert.deepEqual(
+  await call(
+    '/auth/document-acceptance',
+    'POST',
+    { ...acceptance, expectedUserId: operator.user.id },
+    operator,
+  ),
+  { documentsAccepted: true },
+);
+await assureStaff(operator);
 const owner = await user('owner'),
   moderator = await user('moderator');
 for (const applicant of [owner, moderator]) {
@@ -155,6 +220,7 @@ moderator.session = await call('/auth/login', 'POST', {
   password,
   transport: 'bearer',
 });
+await assureStaff(moderator.session);
 const property = await call(
   '/properties',
   'POST',
@@ -196,39 +262,35 @@ assert.equal(
   ).kind,
   'direct',
 );
-const image = await sharp({
-  create: { width: 48, height: 32, channels: 3, background: '#336699' },
-})
-  .png()
-  .toBuffer();
-const uploaded = await call(
-  '/media',
-  'POST',
-  {
-    listingId: listing.id,
-    kind: 'photo',
-    filename: 'smoke.png',
-    mime: 'image/png',
-    base64: image.toString('base64'),
-  },
-  owner.session,
-  randomUUID(),
-);
-for (let number = 2; number <= 5; number++) {
-  await call(
+const uploadedIds = new Set();
+for (const [index, background] of [
+  '#336699',
+  '#644975',
+  '#36654f',
+  '#974e25',
+  '#506979',
+].entries()) {
+  const image = await sharp({
+    create: { width: 48, height: 32, channels: 3, background },
+  })
+    .png()
+    .toBuffer();
+  const uploaded = await call(
     '/media',
     'POST',
     {
       listingId: listing.id,
       kind: 'photo',
-      filename: `smoke-${number}.png`,
+      filename: `smoke-${index + 1}.png`,
       mime: 'image/png',
       base64: image.toString('base64'),
     },
     owner.session,
     randomUUID(),
   );
+  uploadedIds.add(uploaded.id);
 }
+assert.equal(uploadedIds.size, 5);
 let ready = false;
 for (let i = 0; i < 100; i++) {
   const assets = await call(
@@ -237,7 +299,12 @@ for (let i = 0; i < 100; i++) {
     undefined,
     owner.session,
   );
-  if (assets.length === 5 && assets.every((asset) => asset.state === 'ready')) {
+  if (
+    assets.length === uploadedIds.size &&
+    assets.every(
+      (asset) => uploadedIds.has(asset.id) && asset.state === 'ready',
+    )
+  ) {
     ready = true;
     break;
   }
@@ -267,6 +334,7 @@ listing = await call(
 const pending = (
   await call('/admin/moderation', 'GET', undefined, moderator.session)
 ).find((item) => item.listing_id === listing.id);
+assert.ok(pending, 'Submitted listing must appear in the moderation queue');
 await call(
   `/admin/moderation/${pending.id}/decision`,
   'POST',
@@ -276,8 +344,15 @@ await call(
 );
 const published = await call(`/listings/${listing.id}/public`);
 assert.equal(published.id, listing.id);
+assert.deepEqual(
+  new Set(published.media.map((asset) => asset.id)),
+  uploadedIds,
+);
 assert.ok(published.media[0].variants.thumb.url);
-assert.equal((await fetch(`${api}/v1/media/${uploaded.id}/thumb`)).status, 200);
+assert.equal(
+  (await fetch(`${api}/v1/media/${published.media[0].id}/thumb`)).status,
+  200,
+);
 await call('/auth/logout-all', 'POST', {}, owner.session);
 assert.equal(
   (

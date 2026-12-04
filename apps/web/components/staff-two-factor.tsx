@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
 import { api, ApiError } from '../lib/client';
+import StaffSignIn from './staff-sign-in';
 
 interface StaffVerification {
   enrolled: boolean;
@@ -13,12 +14,19 @@ interface StaffVerification {
 
 const endpoint = 'v1/auth/staff-totp/';
 
-export default function StaffTwoFactor({ children }: { children: ReactNode }) {
+export default function StaffTwoFactor({
+  children,
+  serviceEntry = false,
+}: {
+  children: ReactNode;
+  serviceEntry?: boolean;
+}) {
   const [state, setState] = useState<StaffVerification>();
   const [secret, setSecret] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const [signIn, setSignIn] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -35,6 +43,14 @@ export default function StaffTwoFactor({ children }: { children: ReactNode }) {
       },
       (failure: unknown) => {
         if (!active) return;
+        if (
+          serviceEntry &&
+          failure instanceof ApiError &&
+          [401, 403].includes(failure.status)
+        ) {
+          setSignIn(true);
+          return;
+        }
         setError(
           failure instanceof ApiError && failure.status === 401
             ? 'Войдите в аккаунт сотрудника.'
@@ -45,7 +61,7 @@ export default function StaffTwoFactor({ children }: { children: ReactNode }) {
     return () => {
       active = false;
     };
-  }, [loadAttempt]);
+  }, [loadAttempt, serviceEntry]);
 
   const assuredUntil = state?.assuredUntil;
   useEffect(() => {
@@ -61,16 +77,39 @@ export default function StaffTwoFactor({ children }: { children: ReactNode }) {
     );
     return () => window.clearTimeout(timeout);
   }, [assuredUntil]);
-  if (state && (!state.required || assuredUntil)) return children;
+  if (state && (assuredUntil || (!serviceEntry && !state.required)))
+    return children;
   const enrolling = state?.enrolled === false;
+  if (serviceEntry && (signIn || state) && !enrolling)
+    return (
+      <StaffSignIn
+        onCheckEnrollment={async () => {
+          const status = await api<StaffVerification>(endpoint + 'status');
+          if (status.enrolled) return false;
+          setState(status);
+          setSignIn(false);
+          return true;
+        }}
+        onVerified={() => {
+          setSignIn(false);
+          setState(undefined);
+          setError('');
+          setLoadAttempt((value) => value + 1);
+        }}
+      />
+    );
   return (
     <section className="panel" aria-labelledby="staff-two-factor-heading">
-      <h1 id="staff-two-factor-heading">Проверка входа сотрудника</h1>
+      <h1 id="staff-two-factor-heading">
+        {enrolling
+          ? 'Подключение приложения-аутентификатора'
+          : 'Проверка входа сотрудника'}
+      </h1>
       {!state && !error && <p role="status">Проверяем доступ…</p>}
       {error && <p role="alert">{error}</p>}
       {!state && error && (
         <div className="actions">
-          <Link href="/account">Войти в аккаунт</Link>
+          {!serviceEntry && <Link href="/admin">Служебный вход</Link>}
           <button
             type="button"
             onClick={() => {

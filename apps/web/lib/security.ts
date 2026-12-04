@@ -35,7 +35,11 @@ export function jsonLd(value: unknown): string {
 }
 export function contentSecurityPolicy(
   nonce: string,
-  options: { tileUrl?: string; development?: boolean; https?: boolean } = {},
+  options: {
+    tileUrl?: string;
+    development?: boolean;
+    https?: boolean;
+  } = {},
 ): string {
   if (!/^[A-Za-z0-9+/]{22,43}={0,2}$/.test(nonce))
     throw new Error('Invalid security nonce');
@@ -54,6 +58,8 @@ export function contentSecurityPolicy(
   }
   return [
     "default-src 'self'",
+    "media-src 'self' https:",
+    "frame-src 'self' https://rutube.ru https://www.youtube.com",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${options.development ? " 'unsafe-eval'" : ''}`,
     "style-src 'self' 'unsafe-inline'",
     `img-src 'self' data: blob:${tileOrigin ? ' ' + tileOrigin : ''}`,

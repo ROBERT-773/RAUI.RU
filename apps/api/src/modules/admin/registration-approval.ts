@@ -11,10 +11,12 @@ import { Audit } from '../audit/audit';
 import {
   Actor,
   Idempotency,
+  registrationPhoneRequired,
   parse,
   uuid,
   verified,
 } from '../../common/security';
+const staffApplicant = `(u.role='admin' OR EXISTS(SELECT 1 FROM staff_permission_grants grants WHERE grants.user_id=u.id))`;
 const fields = `r.id,r.user_id,u.public_id,u.display_name,u.role,u.email_verified_at,u.phone_verified_at,r.requested_at`;
 interface QueueItem {
   id: string;
@@ -78,13 +80,17 @@ export class RegistrationApprovals {
     };
   }
   async detail(id: string) {
-    const [row] = await this.db.rows(
-      `SELECT ${fields},u.email,u.phone,r.state,r.reason,r.resolved_at
+    const [row] = await this.db.rows<QueueItem & { staff: boolean }>(
+      `SELECT ${fields},u.email,u.phone,r.state,r.reason,r.resolved_at,${staffApplicant} AS staff
       FROM registration_approval_requests r JOIN users u ON u.id=r.user_id WHERE r.id=$1`,
       [parse(uuid, id)],
     );
     if (!row) throw new NotFoundException();
-    return row;
+    const { staff, ...details } = row;
+    return {
+      ...details,
+      registrationPhoneRequired: registrationPhoneRequired(row.role, staff),
+    };
   }
   private async authorize(sql: Sql, actor: Actor) {
     // Row locks serialize with role/deactivation, session revocation and grant changes.
@@ -137,8 +143,10 @@ export class RegistrationApprovals {
         if (!reference) throw new NotFoundException();
         if (reference.user_id === actor.id)
           throw new ForbiddenException('Cannot review own registration');
-        const [applicant] = await this.db.rows<Actor & { active: boolean }>(
-          'SELECT id,active,email_verified_at,phone_verified_at,registration_approval_state FROM users WHERE id=$1 FOR UPDATE',
+        const [applicant] = await this.db.rows<
+          Actor & { active: boolean; staff: boolean }
+        >(
+          `SELECT u.id,u.role,u.active,u.email_verified_at,u.phone_verified_at,u.registration_approval_state,${staffApplicant} AS staff FROM users u WHERE u.id=$1 FOR UPDATE OF u`,
           [reference.user_id],
           sql,
         );
@@ -155,7 +163,10 @@ export class RegistrationApprovals {
         if (input.decision === 'approve') {
           if (!applicant.active)
             throw new ConflictException('Applicant inactive');
-          verified(applicant);
+          if (registrationPhoneRequired(applicant.role, applicant.staff))
+            verified(applicant);
+          else if (!applicant.email_verified_at)
+            throw new ForbiddenException('Email verification required');
         }
         const state = input.decision === 'approve' ? 'approved' : 'rejected';
         const [result] = await this.db.rows(

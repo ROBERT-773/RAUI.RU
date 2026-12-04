@@ -5,8 +5,12 @@ import {
   fireEvent,
   render,
   screen,
+  within,
+  waitFor,
 } from '@testing-library/react';
 import Account from './account';
+import { recordStatisticsGoal } from '../lib/metrika';
+vi.mock('../lib/metrika', () => ({ recordStatisticsGoal: vi.fn() }));
 const profileCallbacks = vi.hoisted(() => ({
   expire: undefined as (() => void) | undefined,
 }));
@@ -26,11 +30,86 @@ vi.mock('next/link', () => ({
   default: ({
     children,
     href,
-  }: {
-    children: React.ReactNode;
-    href: string;
-  }) => <a href={href}>{children}</a>,
+    ...attributes
+  }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => (
+    <a href={href} {...attributes}>
+      {children}
+    </a>
+  ),
 }));
+test('a new agent sees their card and daily work without opening contact settings', async () => {
+  const requested: string[] = [];
+  stubFetch('fetch', async (url) => {
+    requested.push(url);
+    return {
+      ok: true,
+      json: async () =>
+        url.endsWith('/auth/me')
+          ? {
+              id: 'agent',
+              public_id: '42',
+              role: 'agent',
+              display_name: 'Алексей',
+              email_verified_at: 'now',
+            }
+          : url.endsWith('/professional-profile')
+            ? { profile: null }
+            : { items: [], cursor: null },
+    };
+  });
+  render(<Account />);
+  const card = within(
+    await screen.findByRole('region', { name: 'Моя карточка' }),
+  );
+  expect(
+    await card.findByRole('link', { name: 'Добавить фото' }),
+  ).toHaveProperty('hash', '#agent-photo');
+  expect(
+    screen.getByRole('heading', { name: 'Кабинет риелтора', level: 1 }),
+  ).toBeTruthy();
+  expect(
+    screen.getByRole('link', { name: 'Перейти к объектам' }),
+  ).toHaveProperty('pathname', '/account/listings');
+  expect(screen.queryByText('С чего начать в кабинете')).toBeNull();
+  expect(
+    screen.queryByText('Мой код для приглашения в организацию'),
+  ).toBeNull();
+  expect(
+    requested.some((url) =>
+      /organizations|collections\/favorite|feeds\/links/.test(url),
+    ),
+  ).toBe(false);
+  const help = screen.getByRole('button', {
+    name: 'Подсказка: Профиль и контакты',
+  });
+  fireEvent.pointerEnter(help.parentElement!.parentElement!, {
+    pointerType: 'mouse',
+  });
+  expect((await screen.findByRole('tooltip')).textContent).toMatch(/телефон/i);
+  fireEvent.keyDown(help, { key: 'Escape' });
+  expect(screen.queryByRole('tooltip')).toBeNull();
+  fireEvent.click(help);
+  expect(screen.getByRole('tooltip')).toBeTruthy();
+  fireEvent.pointerDown(document.body);
+  expect(screen.queryByRole('tooltip')).toBeNull();
+  fireEvent.focus(help);
+  expect(screen.getByRole('tooltip')).toBeTruthy();
+  fireEvent.blur(help);
+  expect(screen.queryByRole('tooltip')).toBeNull();
+});
+
+test('the public join link opens the registration form straight away', async () => {
+  stubFetch('fetch', async () => ({
+    ok: false,
+    status: 401,
+    json: async () => ({}),
+  }));
+  render(<Account compactEntry initialRegister />);
+  await screen.findByRole('heading', { name: 'Создать аккаунт' });
+  expect(screen.getByLabelText('Имя')).toBeTruthy();
+  expect(screen.getByRole('combobox', { name: 'Кто вы?' })).toBeTruthy();
+});
+
 function stubFetch(
   name: string,
   implementation: (input: string, init?: RequestInit) => Promise<unknown>,
@@ -47,9 +126,340 @@ function stubFetch(
 }
 afterEach(() => {
   cleanup();
+  vi.mocked(recordStatisticsGoal).mockClear();
   profileCallbacks.expire = undefined;
   vi.unstubAllGlobals();
   sessionStorage.clear();
+});
+
+test.each(['offline', 'unavailable'])(
+  'session check can recover after %s without prompting a signed-in user to register',
+  async (failure) => {
+    let attempts = 0;
+    stubFetch('fetch', async (url) => {
+      if (url.endsWith('/auth/me')) {
+        if (++attempts === 1) {
+          if (failure === 'offline') throw new TypeError('Failed to fetch');
+          return { ok: false, status: 503, json: async () => ({}) };
+        }
+        return {
+          ok: true,
+          json: async () => ({
+            id: 'buyer-1',
+            role: 'buyer',
+            display_name: 'Покупатель',
+          }),
+        };
+      }
+      return {
+        ok: true,
+        json: async () =>
+          url.endsWith('/organizations') ? [] : { items: [], cursor: null },
+      };
+    });
+    render(<Account compactEntry />);
+    const retry = await screen.findByRole('button', {
+      name: 'Повторить проверку аккаунта',
+    });
+    expect(screen.queryByRole('button', { name: 'Регистрация' })).toBeNull();
+    fireEvent.click(retry);
+    await screen.findByRole('heading', { name: 'Кабинет покупателя' });
+    expect(attempts).toBe(2);
+  },
+);
+
+test('a staff member can open the single assigned review queue from their ordinary cabinet', async () => {
+  stubFetch('fetch', async (url) => ({
+    ok: true,
+    json: async () =>
+      url.endsWith('/auth/me')
+        ? {
+            id: 'staff-member',
+            role: 'buyer',
+            display_name: 'Сотрудник',
+            staffReadPermissions: ['registration.read'],
+          }
+        : url.endsWith('/organizations')
+          ? []
+          : { items: [], cursor: null },
+  }));
+  render(<Account />);
+  const navigation = within(
+    await screen.findByRole('navigation', { name: 'Разделы сотрудника' }),
+  );
+  expect(
+    navigation
+      .getByRole('link', { name: 'Проверка регистраций' })
+      .getAttribute('href'),
+  ).toBe('/admin/registration-approvals');
+  expect(navigation.getAllByRole('link')).toHaveLength(1);
+  expect(screen.queryByRole('link', { name: 'Права сотрудников' })).toBeNull();
+});
+
+test.each(['approved', 'pending', 'rejected'] as const)(
+  'buyer organization invitations respect %s account access',
+  async (state) => {
+    const requested: string[] = [];
+    const inboxPath = '/api/v1/me/organization-invitations';
+    stubFetch('fetch', async (url) => {
+      requested.push(url);
+      return {
+        ok: true,
+        json: async () =>
+          url.endsWith('/auth/me')
+            ? {
+                id: 'buyer-invitation-code',
+                role: 'buyer',
+                display_name: 'Покупатель',
+                registration_approval_state: state,
+              }
+            : { items: [], nextCursor: null },
+      };
+    });
+    render(<Account deskPage="organizations" />);
+
+    await screen.findByRole('heading', { name: 'Мои организации', level: 1 });
+    const link = screen.queryByRole('link', { name: 'Мои организации' });
+    if (state === 'approved') {
+      expect(link?.getAttribute('href')).toBe('/account?section=organizations');
+      const inbox = within(
+        screen.getByRole('region', { name: 'Приглашения в организации' }),
+      );
+      await inbox.findByText('Ожидающих приглашений нет.');
+      fireEvent.click(
+        screen.getByText('Мой код для приглашения в организацию'),
+      );
+      expect(screen.getByLabelText('Ваш код для приглашения')).toHaveProperty(
+        'value',
+        'buyer-invitation-code',
+      );
+    } else {
+      expect(link).toBeNull();
+      expect(
+        screen.queryByText('Мой код для приглашения в организацию'),
+      ).toBeNull();
+      expect(
+        screen.queryByRole('region', { name: 'Приглашения в организации' }),
+      ).toBeNull();
+    }
+    expect(requested.includes(inboxPath)).toBe(state === 'approved');
+    expect(
+      screen.queryByRole('region', { name: 'Исходящие приглашения' }),
+    ).toBeNull();
+  },
+);
+
+test('opens the profile directly for contact settings and allows returning to the ordinary cabinet', async () => {
+  stubFetch('fetch', async (url) => ({
+    ok: true,
+    json: async () =>
+      url.endsWith('/auth/me')
+        ? {
+            display_name: 'Агент',
+            role: 'agent',
+            registration_approval_state: 'approved',
+          }
+        : { items: [], cursor: null },
+  }));
+  render(<Account initialContacts />);
+  expect(
+    await screen.findByRole('button', { name: 'Обновить профиль' }),
+  ).toBeTruthy();
+  expect(
+    within(
+      screen.getByRole('navigation', { name: 'Разделы кабинета партнёра' }),
+    )
+      .getByRole('link', { name: 'Главная' })
+      .getAttribute('href'),
+  ).toBe('/account');
+});
+
+test('opens the requested messages tab for a signed-in visitor', async () => {
+  const fetch = vi.fn(async (url: string) => ({
+    ok: true,
+    json: async () =>
+      url.endsWith('/auth/me')
+        ? { display_name: 'Агент', role: 'agent' }
+        : { items: [], cursor: null },
+  }));
+  stubFetch('fetch', fetch);
+  render(<Account initialTab="messages" />);
+  const tab = await screen.findByRole('link', { name: 'Сообщения' });
+  expect(tab.getAttribute('aria-current')).toBe('page');
+  expect(
+    fetch.mock.calls.some(([url]) => url.endsWith('/account/threads')),
+  ).toBe(true);
+});
+
+test('submits a user ID as the password login identifier', async () => {
+  const fetch = vi.fn(async () => ({ ok: false, status: 401 }));
+  stubFetch('fetch', fetch);
+  render(<Account />);
+  await screen.findByLabelText('Пароль');
+  fireEvent.click(screen.getByRole('button', { name: 'Войти по ID' }));
+  fireEvent.change(screen.getByLabelText('ID пользователя'), {
+    target: { value: '303' },
+  });
+  fireEvent.change(screen.getByLabelText('Пароль'), {
+    target: { value: 'synthetic-password' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: /^Войти$/ }));
+  await screen.findByRole('alert');
+  expect(fetch).toHaveBeenCalledWith(
+    '/api/v1/auth/login',
+    expect.objectContaining({
+      body: JSON.stringify({
+        publicId: '303',
+        password: 'synthetic-password',
+        transport: 'cookie',
+      }),
+    }),
+  );
+});
+
+test.each([
+  ['Email', 'agent@example.test', 'адрес почты'],
+  ['ID пользователя', '303', 'ID пользователя'],
+])(
+  'explains a rejected %s login inside the form and clears it when corrected',
+  async (label, identifier, hint) => {
+    stubFetch('fetch', async () => ({ ok: false, status: 401 }));
+    render(<Account />);
+    const password = await screen.findByLabelText<HTMLInputElement>('Пароль');
+    if (label === 'ID пользователя')
+      fireEvent.click(screen.getByRole('button', { name: 'Войти по ID' }));
+    fireEvent.change(screen.getByLabelText(label), {
+      target: { value: identifier },
+    });
+    fireEvent.change(password, { target: { value: 'short' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Войти$/ }));
+    const alert = await screen.findByRole('alert');
+    expect(password.form?.contains(alert)).toBe(true);
+    expect(document.activeElement).toBe(alert);
+    expect(alert.textContent).toContain('Проверьте ' + hint + ' и пароль');
+    expect(password.getAttribute('aria-describedby')).toBe(alert.id);
+    expect(password.minLength).toBeLessThanOrEqual(1);
+    fireEvent.change(password, { target: { value: 'corrected' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Регистрация' }));
+    expect(screen.getByLabelText<HTMLInputElement>('Пароль').minLength).toBe(8);
+  },
+);
+
+test('shows that a password is being checked and allows another attempt after a refusal', async () => {
+  let finish!: () => void;
+  stubFetch('fetch', async (url) => {
+    if (url.endsWith('/auth/login'))
+      await new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+    return { ok: false, status: 401 };
+  });
+  render(<Account />);
+  fireEvent.change(await screen.findByLabelText('Email'), {
+    target: { value: 'agent@example.test' },
+  });
+  fireEvent.change(screen.getByLabelText('Пароль'), {
+    target: { value: 'fixture-password' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: /^Войти$/ }));
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', { name: 'Проверяем данные…' })
+      .disabled,
+  ).toBe(true);
+  await act(async () => finish());
+  expect(await screen.findByRole('alert')).toBeTruthy();
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', {
+      name: /^Войти$/,
+    }).disabled,
+  ).toBe(false);
+});
+
+test('both recovery channels lead to code entry while the password fallback stays available', async () => {
+  const fetch = vi.fn(async () => ({ ok: false, status: 401 }));
+  stubFetch('fetch', fetch);
+  render(
+    <Account smsAvailable emailAvailable resetLinkAvailable recoverAccess />,
+  );
+  await screen.findByRole('heading', { name: 'Восстановить доступ' });
+  expect(
+    screen
+      .getByRole('link', { name: 'Получить ссылку на почту' })
+      .getAttribute('href'),
+  ).toBe('/account/forgot-password?mode=password');
+  fireEvent.click(screen.getByRole('button', { name: 'На телефон' }));
+  expect(screen.getByLabelText('Мобильный телефон')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Другой способ' }));
+  fireEvent.click(screen.getByRole('button', { name: 'На почту' }));
+  expect(screen.getByLabelText('Email')).toBeTruthy();
+  expect(screen.queryByText('Роль при регистрации')).toBeNull();
+  expect(fetch.mock.calls).toHaveLength(1);
+});
+
+test('SMS registration opens the pending cabinet after completing the profile', async () => {
+  const fetch = vi.fn(async (url: string) => {
+    if (url.endsWith('/auth/me')) return { ok: false, status: 401 };
+    if (url.endsWith('/listings?limit=3'))
+      return { ok: true, json: async () => [] };
+    let value: unknown;
+    if (url.endsWith('/auth/phone-sign-in'))
+      value = { challengeId: 'sms-challenge', delivery: 'accepted' };
+    if (url.endsWith('/auth/phone-sign-in/confirm'))
+      value = { kind: 'signup', signupToken: 'sms-signup-proof' };
+    if (url.endsWith('/auth/phone-sign-in/register'))
+      value = {
+        csrfToken: 'sms-csrf',
+        user: {
+          id: 'sms-owner',
+          display_name: 'SMS Owner',
+          role: 'owner',
+          registration_approval_state: 'pending',
+        },
+      };
+    return { ok: true, status: 201, json: async () => value };
+  });
+  stubFetch('fetch', fetch);
+  render(<Account smsAvailable />);
+  const phone = await screen.findByLabelText('Мобильный телефон');
+  fireEvent.change(phone, { target: { value: '8 (999) 123-45-67' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Получить код' }));
+  fireEvent.change(await screen.findByLabelText('Код подтверждения'), {
+    target: { value: '012345' },
+  });
+  fireEvent.change(await screen.findByLabelText('Кто вы?'), {
+    target: { value: 'owner' },
+  });
+  fireEvent.change(screen.getByLabelText('Имя'), {
+    target: { value: 'SMS Owner' },
+  });
+  fireEvent.change(screen.getByLabelText('Email'), {
+    target: { value: 'sms@example.test' },
+  });
+  fireEvent.change(screen.getByLabelText('Пароль'), {
+    target: { value: 'synthetic-password' },
+  });
+  fireEvent.click(
+    screen.getByRole('checkbox', {
+      name: /Принимаю Пользовательское соглашение/,
+    }),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Создать аккаунт' }));
+  const cabinet = await screen.findByRole('heading', {
+    name: 'Кабинет собственника',
+  });
+  expect(document.activeElement).toBe(cabinet);
+  expect(sessionStorage.getItem('raui_csrf')).toBe('sms-csrf');
+  const paths = fetch.mock.calls.map(([path]) => path);
+  expect(paths.filter((path) => path.startsWith('/api/v1/auth/'))).toEqual([
+    '/api/v1/auth/me',
+    '/api/v1/auth/phone-sign-in',
+    '/api/v1/auth/phone-sign-in/confirm',
+    '/api/v1/auth/phone-sign-in/register',
+  ]);
+  expect(paths.filter((path) => !path.startsWith('/api/v1/auth/'))).toEqual([
+    '/api/v1/listings?limit=3',
+  ]);
 });
 
 test('shows and hides the password without submitting and masks it on mode change', async () => {
@@ -149,6 +559,123 @@ for (const delayed of [false, true]) {
     ).toBe('password');
   });
 }
+
+test('favorites distinguish loading and failure from a confirmed empty list and can retry', async () => {
+  let rejectFirst!: (error: Error) => void;
+  let attempts = 0;
+  stubFetch('fetch', async (url) => {
+    if (url.endsWith('/collections/favorite') && ++attempts === 1)
+      return new Promise((_, reject) => {
+        rejectFirst = reject;
+      });
+    return {
+      ok: true,
+      json: async () =>
+        url.endsWith('/auth/me')
+          ? { display_name: 'Покупатель', role: 'buyer' }
+          : url.endsWith('/organizations')
+            ? []
+            : { items: [], cursor: null },
+    };
+  });
+  render(<Account />);
+  await screen.findByRole('heading', { name: 'Кабинет покупателя' });
+  expect(screen.queryByText('Здесь пока нет объявлений.')).toBeNull();
+  expect(screen.getByText('Загружаем раздел…')).toBeTruthy();
+  await act(async () => rejectFirst(new TypeError('Failed to fetch')));
+  expect((await screen.findByRole('alert')).textContent).toMatch(
+    /Проверьте подключение/,
+  );
+  expect(screen.queryByText('Здесь пока нет объявлений.')).toBeNull();
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Повторить загрузку раздела' }),
+  );
+  await screen.findByText('Здесь пока нет объявлений.');
+  expect(
+    screen
+      .getByRole('link', { name: 'Перейти к поиску объявлений' })
+      .getAttribute('href'),
+  ).toBe('/search');
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(attempts).toBe(2);
+});
+
+test('retrying the next cabinet page keeps saved cards and uses the same cursor', async () => {
+  const pages: string[] = [];
+  const listing = (id: string) => ({
+    id,
+    title: 'Квартира ' + id,
+    media: [],
+    attributes: {},
+    price: 100,
+    address: 'Адрес',
+  });
+  let allowNext!: () => void;
+  stubFetch('fetch', async (url) => {
+    let value: unknown = { items: [], cursor: null };
+    if (url.endsWith('/auth/me'))
+      value = { display_name: 'Покупатель', role: 'buyer' };
+    if (url.endsWith('/organizations')) value = [];
+    if (url.includes('/collections/favorite')) {
+      pages.push(url);
+      if (pages.length === 2) throw new TypeError('Failed to fetch');
+      if (pages.length === 3)
+        await new Promise<void>((resolve) => {
+          allowNext = resolve;
+        });
+      value = {
+        items: [listing(pages.length === 1 ? 'А' : 'Б')],
+        cursor: pages.length === 1 ? 'next-page' : null,
+      };
+    }
+    return { ok: true, json: async () => value };
+  });
+  render(<Account />);
+  await screen.findByRole('link', { name: 'Квартира А' });
+  fireEvent.click(screen.getByRole('button', { name: 'Показать ещё' }));
+  await screen.findByRole('alert');
+  expect(screen.getByRole('link', { name: 'Квартира А' })).toBeTruthy();
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Повторить загрузку раздела' }),
+  );
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', { name: 'Показать ещё' })
+      .disabled,
+  ).toBe(true);
+  await act(async () => allowNext());
+  await screen.findByRole('link', { name: 'Квартира Б' });
+  expect(screen.getAllByRole('link', { name: 'Квартира А' })).toHaveLength(1);
+  expect(pages.slice(1)).toEqual(
+    Array(2).fill('/api/v1/account/collections/favorite?after=next-page'),
+  );
+  expect(screen.queryByRole('button', { name: 'Показать ещё' })).toBeNull();
+});
+
+test('a delayed error in favorites never appears in subscriptions', async () => {
+  let rejectFavorites!: (error: Error) => void;
+  stubFetch('fetch', async (url) => {
+    if (url.endsWith('/collections/favorite'))
+      return new Promise((_, reject) => {
+        rejectFavorites = reject;
+      });
+    const body = url.endsWith('/auth/me')
+      ? { display_name: 'Покупатель', role: 'buyer' }
+      : url.endsWith('/listing-subscriptions') || url.endsWith('/organizations')
+        ? []
+        : { items: [], cursor: null };
+    return { ok: true, json: async () => body };
+  });
+  render(<Account />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Подписки' }));
+  await screen.findByText(/Подписок пока нет/);
+  await act(async () => rejectFavorites(new TypeError('Failed to fetch')));
+  expect(
+    screen.queryByText(/Failed to fetch|Проверьте подключение/),
+  ).toBeNull();
+  expect(
+    screen.queryByRole('button', { name: 'Повторить загрузку раздела' }),
+  ).toBeNull();
+});
 
 test('Late favorites response cannot replace selected comparison cards or pagination', async () => {
   let release: (() => void) | undefined;
@@ -490,6 +1017,7 @@ test('Successful send refreshes the selected thread and clears its submitted dra
   });
   fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
   await screen.findByText('Updated message', { exact: false });
+  expect(recordStatisticsGoal).toHaveBeenCalledExactlyOnceWith('message_sent');
   expect((screen.getByLabelText('Ответ') as HTMLTextAreaElement).value).toBe(
     '',
   );
@@ -544,6 +1072,8 @@ test('Account displays its permanent ID without rounding large numeric identifie
               display_name: 'Buyer',
               public_id: '9007199254740993',
               role: 'buyer',
+              email_verified_at: 'now',
+              phone_verified_at: 'now',
             }
           : { items: [], cursor: null },
     })),
@@ -551,6 +1081,7 @@ test('Account displays its permanent ID without rounding large numeric identifie
   render(<Account />);
   expect(await screen.findByText('ID: 9007199254740993')).toBeTruthy();
   expect(screen.queryByRole('link', { name: 'Мои объявления' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Мои объявления' })).toBeNull();
 });
 
 test.each([
@@ -572,18 +1103,360 @@ test.each([
     render(<Account />);
 
     expect(await screen.findByRole('heading', { name: heading })).toBeTruthy();
-    expect(
-      screen.getByRole('link', { name: 'Мои объявления' }).getAttribute('href'),
-    ).toBe('/account/listings');
-    expect(screen.getByRole('region', { name: 'Агентства' })).toBeTruthy();
-    expect(Boolean(screen.queryByText('Публичный профиль агента'))).toBe(
-      role === 'agent',
-    );
+    if (role === 'agency') {
+      expect(
+        screen
+          .getByRole('link', { name: 'Мои объявления' })
+          .getAttribute('href'),
+      ).toBe('/account/listings');
+      expect(screen.getByRole('region', { name: 'Агентства' })).toBeTruthy();
+    } else {
+      expect(
+        screen.getByRole('link', { name: 'Моя карточка' }).getAttribute('href'),
+      ).toBe('/account?section=card');
+      expect(
+        await screen.findByRole('region', { name: 'Моя карточка' }),
+      ).toBeTruthy();
+      expect(screen.queryByRole('region', { name: 'Агентства' })).toBeNull();
+    }
     expect(
       Boolean(screen.queryByRole('button', { name: 'Создать агентство' })),
     ).toBe(canCreateAgency);
   },
 );
+
+test('secondary agent destinations are discoverable without rendering professional forms on the overview', async () => {
+  stubFetch('fetch', async (url) => ({
+    ok: true,
+    json: async () => {
+      if (url.endsWith('/auth/me'))
+        return { id: 'agent', role: 'agent', display_name: 'Агент' };
+      if (url.endsWith('/organizations') || url.endsWith('/links')) return [];
+      if (url.includes('professional-profile')) return { profile: null };
+      return { items: [], cursor: null };
+    },
+  }));
+  render(<Account agentSection="work" />);
+  const nav = await screen.findByRole('navigation', {
+    name: 'Разделы кабинета партнёра',
+  });
+  expect(
+    screen.getByRole('heading', { level: 1, name: 'Кабинет риелтора' }),
+  ).toBeTruthy();
+  expect(
+    within(nav)
+      .getByRole('link', { name: 'Мои объявления' })
+      .getAttribute('href'),
+  ).toBe('/account/listings');
+  expect(
+    within(nav).getByRole('link', { name: 'Мои клиенты' }).getAttribute('href'),
+  ).toBe('/account?section=clients');
+  expect(
+    within(nav)
+      .getByRole('link', { name: 'XML-выгрузки' })
+      .getAttribute('href'),
+  ).toBe('/account?section=feeds');
+  expect(
+    within(nav)
+      .getByRole('link', { name: 'Мои организации' })
+      .getAttribute('href'),
+  ).toBe('/account?section=organizations');
+  expect(screen.queryByText('Публичный профиль агента')).toBeNull();
+});
+
+test('the agent client section shows the listing and opens its existing conversation', async () => {
+  const thread = '10000000-0000-4000-8000-000000000001';
+  stubFetch('fetch', async (url) => ({
+    ok: true,
+    json: async () => {
+      if (url.endsWith('/auth/me'))
+        return { id: 'agent', role: 'agent', display_name: 'Риелтор' };
+      if (url.endsWith('/account/clients/work'))
+        return {
+          items: [
+            {
+              id: 'enquiry',
+              profile_id: 'buyer',
+              display_name: 'Клиент',
+              version: 1,
+              status: 'new',
+              listing_id: 'listing',
+              listing_title: 'Тестовая квартира',
+              address: null,
+              deal_type: 'sale',
+              thread_id: thread,
+            },
+          ],
+          cursor: null,
+        };
+      return { items: [], cursor: null };
+    },
+  }));
+  render(<Account agentSection="clients" />);
+  expect(await screen.findByText('Тестовая квартира')).toBeTruthy();
+  expect(
+    screen
+      .getByRole('link', { name: 'Открыть переписку' })
+      .getAttribute('href'),
+  ).toBe('/account?tab=messages&thread=' + thread);
+  expect(
+    screen
+      .getByRole('link', { name: 'Мои клиенты' })
+      .getAttribute('aria-current'),
+  ).toBe('page');
+});
+
+test('an agent sees organization membership separately and keeps edits in their own card while opening field groups', async () => {
+  stubFetch('fetch', async (url) => ({
+    ok: true,
+    status: 200,
+    json: async () => {
+      if (url.endsWith('/auth/me'))
+        return {
+          id: 'agent-one',
+          public_id: '107',
+          role: 'agent',
+          display_name: 'Тестовый агент',
+          registration_approval_state: 'approved',
+          email_verified_at: '2026-10-01',
+          phone_verified_at: '2026-10-01',
+        };
+      if (url.endsWith('/organizations'))
+        return [
+          {
+            id: 'agency-one',
+            name: 'Тестовое агентство',
+            kind: 'agency',
+            active: true,
+            membership_role: 'admin',
+            membership_active: true,
+          },
+        ];
+      if (url.includes('/search/professional-profile'))
+        return { profile: null };
+      if (url.endsWith('/summary')) return { total: 0, sale: 0, rent: 0 };
+      if (
+        url.endsWith('/members') ||
+        url.endsWith('/listing-subscriptions') ||
+        url.endsWith('/links')
+      )
+        return [];
+      return { items: [], cursor: null };
+    },
+  }));
+  const before = render(<Account agentSection="organizations" />);
+  const personal = 'Публичный профиль агента';
+  const agency = 'Публичный профиль агентства';
+  await screen.findByRole('option', { name: 'Тестовое агентство' });
+  expect(screen.queryByText(agency)).toBeNull();
+  expect(screen.queryByText(personal)).toBeNull();
+  before.unmount();
+  render(<Account agentSection="card" />);
+  await screen.findByText(personal);
+  expect(screen.getAllByText(personal)).toHaveLength(1);
+  const summary = screen.getByText(personal);
+  const name = await within(summary.closest('details')!).findByRole('textbox', {
+    name: 'Публичное имя',
+  });
+  fireEvent.change(name, { target: { value: 'Новое публичное имя' } });
+  fireEvent.click(screen.getByText('Регионы работы', { selector: 'summary' }));
+  expect(screen.getAllByText(personal)).toHaveLength(1);
+  expect(screen.queryByText(agency)).toBeNull();
+  expect(
+    within(summary.closest('details')!).getByDisplayValue(
+      'Новое публичное имя',
+    ),
+  ).toBe(name);
+});
+
+test.each(['developer', 'owner', 'admin'])(
+  'the %s cabinet keeps personal listings separate from agency publication',
+  async (role) => {
+    stubFetch('fetch', async (url) => ({
+      ok: true,
+      status: 200,
+      json: async () => {
+        if (url.endsWith('/auth/me'))
+          return { id: 'author', role, display_name: 'Автор', public_id: '17' };
+        if (url.endsWith('/organizations'))
+          return [
+            {
+              id: 'agency-1',
+              name: 'Агентство',
+              kind: 'agency',
+              active: true,
+              membership_active: true,
+              membership_role: 'member',
+            },
+          ];
+        return url.endsWith('/members') ? [] : { items: [], cursor: null };
+      },
+    }));
+    render(<Account deskPage="organizations" />);
+    await screen.findByRole('option', { name: 'Агентство' });
+    expect(
+      screen.queryByRole('link', { name: 'Перейти к подаче объявления' }),
+    ).toBeNull();
+    expect(
+      screen.getByRole('link', { name: 'Мои объявления' }).getAttribute('href'),
+    ).toBe('/account/listings');
+  },
+);
+
+test('a seller can page through enquiries about their listings and open the conversation for an unavailable listing', async () => {
+  const requests: string[] = [];
+  const owner = { id: 'agent-1', role: 'agent', display_name: 'Риелтор' };
+  stubFetch('fetch', async (url) => {
+    const u = new URL(url, 'https://portal.example');
+    let data: unknown = { items: [], cursor: null };
+    if (u.pathname.endsWith('/auth/me')) data = owner;
+    if (u.pathname.endsWith('/organizations')) data = [];
+    if (u.pathname.endsWith('/account/threads')) {
+      requests.push(u.search);
+      data = !u.searchParams.has('direction')
+        ? { items: [{ id: 'out', listing_id: 'outgoing' }], cursor: null }
+        : u.searchParams.has('after')
+          ? {
+              items: [
+                {
+                  id: 'hidden',
+                  listing_id: 'unavailable',
+                  listing_title: null,
+                },
+              ],
+              cursor: null,
+            }
+          : {
+              items: [
+                {
+                  id: 'in',
+                  listing_id: 'published',
+                  listing_title: 'Квартира у театра',
+                },
+              ],
+              cursor: 'thread-cursor',
+            };
+    }
+    if (u.pathname.endsWith('/threads/hidden/messages'))
+      data = {
+        items: [
+          {
+            id: 'm',
+            body: 'Сохранённая переписка',
+            created_at: '2026-01-01T00:00:00Z',
+          },
+        ],
+        cursor: null,
+      };
+    return { ok: true, json: async () => data };
+  });
+  render(<Account initialTab="messages" />);
+  await screen.findByRole('link', { name: 'Объявление' });
+  fireEvent.click(screen.getByRole('button', { name: 'По моим объявлениям' }));
+  const available = await screen.findByRole('link', {
+    name: 'Квартира у театра',
+  });
+  expect(available.getAttribute('href')).toBe('/listings/published');
+  fireEvent.click(screen.getByRole('button', { name: 'Показать ещё' }));
+  const unavailable = await screen.findByText('Объявление недоступно');
+  expect(unavailable.parentElement!.querySelector('a')).toBeNull();
+  fireEvent.click(
+    within(unavailable.parentElement!).getByRole('button', {
+      name: 'Открыть переписку',
+    }),
+  );
+  expect(
+    await screen.findByText('Сохранённая переписка', { exact: false }),
+  ).toBeTruthy();
+  const filtered = requests
+    .filter((q) => new URLSearchParams(q).has('direction'))
+    .map((q) => Object.fromEntries(new URLSearchParams(q)));
+  expect(filtered).toEqual([
+    { direction: 'incoming' },
+    { direction: 'incoming', after: 'thread-cursor' },
+  ]);
+  fireEvent.click(screen.getByRole('button', { name: 'Все переписки' }));
+  await screen.findByRole('link', { name: 'Объявление' });
+  expect(
+    screen.queryByText('Сохранённая переписка', { exact: false }),
+  ).toBeNull();
+});
+
+test('switching cabinet tabs updates its bookmark while preserving unrelated query options', async () => {
+  const previous = window.location.href;
+  window.history.replaceState(
+    null,
+    '',
+    '/account?tab=messages&action=publish#agencies',
+  );
+  try {
+    stubFetch('fetch', async (url) => ({
+      ok: true,
+      json: async () =>
+        url.endsWith('/auth/me')
+          ? { id: 'buyer', role: 'buyer', display_name: 'Покупатель' }
+          : url.endsWith('/organizations')
+            ? []
+            : { items: [], cursor: null },
+    }));
+    render(<Account initialTab="messages" />);
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Сохранённые поиски' }),
+    );
+    await screen.findByText('Сохраните поиск на странице недвижимости.');
+    const target = new URL(window.location.href);
+    expect(target.searchParams.get('tab')).toBe('saved');
+    expect(target.searchParams.get('action')).toBe('publish');
+    expect(target.hash).toBe('');
+  } finally {
+    window.history.replaceState(null, '', previous);
+  }
+});
+
+test('a mixed-version server cannot label an outgoing conversation as a seller enquiry', async () => {
+  stubFetch('fetch', async (url) => ({
+    ok: true,
+    json: async () => {
+      if (url.endsWith('/auth/me'))
+        return { id: 'owner', role: 'owner', display_name: 'Собственник' };
+      if (url.endsWith('/organizations')) return [];
+      if (url.includes('/account/threads'))
+        return {
+          items: [{ id: 'old', listing_id: 'someone-elses-listing' }],
+          cursor: null,
+        };
+      return { items: [], cursor: null };
+    },
+  }));
+  render(<Account initialTab="messages" />);
+  await screen.findByRole('link', { name: 'Объявление' });
+  fireEvent.click(screen.getByRole('button', { name: 'По моим объявлениям' }));
+  await screen.findByText('Список входящих обращений временно недоступен.');
+  expect(
+    screen.queryByRole('button', { name: 'Открыть переписку' }),
+  ).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Все переписки' }));
+  expect(
+    await screen.findByRole('button', { name: 'Открыть переписку' }),
+  ).toBeTruthy();
+});
+
+test('buyers see their conversations without seller filters', async () => {
+  stubFetch('fetch', async (url) => ({
+    ok: true,
+    json: async () =>
+      url.endsWith('/auth/me')
+        ? { id: 'buyer', role: 'buyer', display_name: 'Покупатель' }
+        : url.endsWith('/organizations')
+          ? []
+          : { items: [], cursor: null },
+  }));
+  render(<Account initialTab="messages" />);
+  await screen.findByText('Напишите продавцу на странице объявления.');
+  expect(
+    screen.queryByRole('button', { name: 'По моим объявлениям' }),
+  ).toBeNull();
+});
 
 test('the listing link follows the selected agency in the cabinet', async () => {
   stubFetch('fetch', async (url) => ({
@@ -617,15 +1490,63 @@ test('the listing link follows the selected agency in the cabinet', async () => 
     name: 'Перейти к подаче объявления',
   });
   expect(link.getAttribute('href')).toBe(
-    '/account/listings?agency=agency-1#new-listing',
+    '/account/listings/new?agency=agency-1',
   );
   fireEvent.change(screen.getByRole('combobox', { name: 'Агентство' }), {
     target: { value: 'agency-2' },
   });
   expect(link.getAttribute('href')).toBe(
-    '/account/listings?agency=agency-2#new-listing',
+    '/account/listings/new?agency=agency-2',
   );
+  expect(screen.queryByText('XML-выгрузки организации')).toBeNull();
 });
+
+test.each(['agency', 'developer'])(
+  'a %s manager accesses the XML sources of the selected organization',
+  async (role) => {
+    const requests: string[] = [];
+    stubFetch('fetch', async (url) => {
+      requests.push(url);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => {
+          if (url.endsWith('/auth/me'))
+            return {
+              id: 'manager',
+              role,
+              display_name: 'Управляющий',
+              email_verified_at: 'now',
+              phone_verified_at: 'now',
+              public_id: '7',
+            };
+          if (url.endsWith('/organizations'))
+            return [
+              {
+                id: 'org-b',
+                name: 'Проект',
+                kind: role,
+                active: true,
+                membership_role: 'admin',
+                membership_active: true,
+              },
+            ];
+          if (url.endsWith('/members') || url.endsWith('/links')) return [];
+          return { items: [], cursor: null };
+        },
+      };
+    });
+    render(
+      <Account deskPage={role === 'agency' ? 'company' : 'organizations'} />,
+    );
+    fireEvent.click(await screen.findByText('XML-выгрузки организации'));
+    expect(
+      await screen.findByRole('textbox', { name: 'Домклик' }),
+    ).toBeTruthy();
+    expect(requests).toContain('/api/v1/organizations/org-b/feeds/links');
+    expect(screen.queryByText('Мои XML-выгрузки')).toBeNull();
+  },
+);
 
 test.each([false, true])(
   'publication entry offers the correct next step when contacts verified: %s',
@@ -641,7 +1562,9 @@ test.each([false, true])(
               email_verified_at: 'now',
               phone_verified_at: verified ? 'now' : null,
             }
-          : { items: [], cursor: null },
+          : url.endsWith('/listings?limit=3')
+            ? [{ id: 'my-listing', title: 'Моя квартира', status: 'draft' }]
+            : { items: [], cursor: null },
     }));
     render(<Account continueListing />);
     await screen.findByRole('heading', { name: 'Кабинет собственника' });
@@ -650,6 +1573,11 @@ test.each([false, true])(
         screen.getByRole('link', { name: 'Продолжить подачу объявления' }),
       ).toBeTruthy();
     } else {
+      const listings = within(
+        screen.getByRole('region', { name: 'Мои объявления' }),
+      );
+      expect(await listings.findByText('Моя квартира')).toBeTruthy();
+      expect(listings.queryByRole('link', { name: 'Моя квартира' })).toBeNull();
       expect(
         screen.queryByRole('link', { name: 'Продолжить подачу объявления' }),
       ).toBeNull();
@@ -660,8 +1588,118 @@ test.each([false, true])(
   },
 );
 
+test('a verified seller can retry unavailable counters and see confirmed zeros', async () => {
+  let attempts = 0;
+  const seller = {
+    id: 'seller',
+    role: 'owner',
+    public_id: '18',
+    display_name: 'Owner',
+    email_verified_at: 'now',
+    phone_verified_at: 'now',
+    registration_approval_state: 'approved',
+  };
+  stubFetch('fetch', async (url) => {
+    if (url.endsWith('/listings/summary')) {
+      attempts++;
+      return {
+        ok: attempts > 1,
+        status: attempts > 1 ? 200 : 503,
+        json: async () => ({ total: 0, sale: 0, rent: 0 }),
+      };
+    }
+    return {
+      ok: true,
+      json: async () =>
+        url.endsWith('/auth/me') ? seller : { items: [], cursor: null },
+    };
+  });
+  render(<Account deskPage="analytics" />);
+  const summary = within(
+    await screen.findByRole('region', { name: 'Мои объявления' }),
+  );
+  await summary.findByRole('alert');
+  expect(summary.queryByText('0')).toBeNull();
+  fireEvent.click(summary.getByRole('button', { name: 'Повторить загрузку' }));
+  await summary.findByText('Всего');
+  expect(summary.getAllByText('0')).toHaveLength(3);
+  expect(attempts).toBe(2);
+});
+
+test('a late listing summary cannot replace the next seller’s counters', async () => {
+  const seller = {
+    role: 'owner',
+    email_verified_at: 'now',
+    phone_verified_at: 'now',
+    registration_approval_state: 'approved',
+  };
+  let release!: () => void;
+  const firstRequest = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let summaryCalls = 0;
+  stubFetch('fetch', async (url) => {
+    let result: unknown = { items: [], cursor: null };
+    if (url.endsWith('/auth/me')) {
+      result = {
+        ...seller,
+        id: 'first',
+        public_id: '1',
+        display_name: 'First',
+      };
+    } else if (url.endsWith('/auth/login')) {
+      result = {
+        csrfToken: 'test-login',
+        user: {
+          ...seller,
+          id: 'second',
+          public_id: '2',
+          display_name: 'Second',
+        },
+      };
+    } else if (url.endsWith('/listings/summary')) {
+      const request = ++summaryCalls;
+      if (request === 1) await firstRequest;
+      result =
+        request === 1
+          ? { total: 777, sale: 700, rent: 77 }
+          : { total: 13, sale: 5, rent: 8 };
+    }
+    return { ok: true, status: 200, json: async () => result };
+  });
+  render(<Account deskPage="analytics" />);
+  const first = within(
+    await screen.findByRole('region', { name: 'Мои объявления' }),
+  );
+  expect(first.getByRole('status').textContent).toContain('Загрузка');
+  expect(first.queryByRole('definition')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Выйти' }));
+  await screen.findByLabelText('Пароль');
+  fireEvent.change(screen.getByLabelText('Email'), {
+    target: { value: 'qa@example.test' },
+  });
+  fireEvent.change(screen.getByLabelText('Пароль'), {
+    target: { value: 'synthetic-long-password' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: /^Войти$/ }));
+  const next = within(
+    await screen.findByRole('region', { name: 'Мои объявления' }),
+  );
+  await next.findByText('13');
+  expect(recordStatisticsGoal).toHaveBeenCalledExactlyOnceWith('login_success');
+  await act(async () => {
+    release();
+  });
+  expect(next.getAllByRole('definition').map((dd) => dd.textContent)).toEqual([
+    '13',
+    '5',
+    '8',
+  ]);
+  expect(next.queryByText('777')).toBeNull();
+});
+
 for (const state of ['pending', 'rejected']) {
-  test(`${state} accounts do not load or expose private collections`, async () => {
+  test(`${state} accounts do not load privileged collections or expose publication controls`, async () => {
     const requests: string[] = [];
     stubFetch('fetch', async (url) => {
       requests.push(url);
@@ -672,6 +1710,9 @@ for (const state of ['pending', 'rejected']) {
             ? {
                 display_name: 'Applicant',
                 public_id: '17',
+                role: 'agency',
+                email_verified_at: 'now',
+                phone_verified_at: 'now',
                 registration_approval_state: state,
               }
             : { items: [], cursor: null },
@@ -682,7 +1723,33 @@ for (const state of ['pending', 'rejected']) {
     expect(
       screen.queryByRole('navigation', { name: 'Разделы аккаунта' }),
     ).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Мои объявления' })).toBeNull();
+    const listingLinks = screen.queryAllByRole('link', {
+      name: 'Мои объявления',
+    });
+    if (state === 'pending') {
+      expect(listingLinks.length).toBeGreaterThan(0);
+      expect(
+        listingLinks.every(
+          (link) => link.getAttribute('href') === '/account/listings',
+        ),
+      ).toBe(true);
+      const clients = screen.getByRole('link', { name: 'Мои клиенты' });
+      expect(clients.getAttribute('aria-disabled')).toBe('true');
+      expect(clients.hasAttribute('href')).toBe(false);
+    } else {
+      expect(listingLinks).toHaveLength(0);
+      expect(screen.queryByRole('link', { name: 'Мои клиенты' })).toBeNull();
+    }
+    expect(
+      screen.queryByRole('link', { name: 'Разместить объявление' }),
+    ).toBeNull();
+    const requestedSummary = () =>
+      requests.some((url) => url.endsWith('/listings/summary'));
+    if (state === 'pending') {
+      await waitFor(() => expect(requestedSummary()).toBe(true));
+    } else {
+      expect(requestedSummary()).toBe(false);
+    }
     expect(requests.some((url) => url.includes('/account/'))).toBe(false);
     expect(screen.getByRole('button', { name: 'Выйти' })).toBeTruthy();
   });
@@ -760,19 +1827,91 @@ test.each([
     fireEvent.change(screen.getByLabelText('Пароль'), {
       target: { value: 'fixture-long-password' },
     });
+    fireEvent.click(
+      screen.getByRole('checkbox', {
+        name: /Принимаю Пользовательское соглашение/,
+      }),
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Создать и войти' }));
     await screen.findByRole('heading', { name: heading });
     expect(submitted?.role).toBe(roleCode);
+    expect(recordStatisticsGoal).toHaveBeenCalledExactlyOnceWith(
+      'registration_success',
+    );
     expect(
       await screen.findByText(
         /Аккаунт создан. Не удалось подтвердить отправку письма/,
       ),
     ).toBeTruthy();
+    const nav = screen.getByRole('navigation', {
+      name:
+        roleCode === 'owner' ? 'Разделы аккаунта' : 'Разделы кабинета партнёра',
+    });
+    expect(within(nav).getByRole('link', { name: 'Главная' })).toBeTruthy();
     expect(
-      screen.queryByRole('navigation', { name: 'Разделы аккаунта' }),
+      screen.queryByRole('link', { name: 'Разместить объявление' }),
     ).toBeNull();
   },
 );
+
+test('notification preference shows the pending choice and rolls back a failed write before retry', async () => {
+  const prefs = { in_app: true, email: true, push: false, sms: false };
+  let finishPatch: (() => void) | undefined;
+  const writes: unknown[] = [];
+  stubFetch('fetch', async (url, init) => {
+    if (url.endsWith('/auth/me'))
+      return {
+        ok: true,
+        json: async () => ({
+          id: 'buyer',
+          role: 'buyer',
+          display_name: 'Покупатель',
+        }),
+      };
+    if (url.endsWith('/preferences')) {
+      if (init?.method === 'PATCH') {
+        writes.push(JSON.parse(String(init.body)));
+        if (writes.length === 1) {
+          await new Promise<void>((resolve) => {
+            finishPatch = resolve;
+          });
+          throw new TypeError('Failed to fetch');
+        }
+        prefs.in_app = false;
+      }
+      return { ok: true, json: async () => prefs };
+    }
+    return {
+      ok: true,
+      json: async () =>
+        url.endsWith('/organizations') ? [] : { items: [], cursor: null },
+    };
+  });
+  render(<Account initialTab="notifications" />);
+  await screen.findByText('Новых уведомлений нет.');
+  const box = screen.getByRole<HTMLInputElement>('checkbox', {
+    name: 'Получать уведомления в аккаунте',
+  });
+  expect(box.checked).toBe(true);
+  fireEvent.click(box);
+  expect(box.checked).toBe(false);
+  expect(box.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(box);
+  expect(box.checked).toBe(false);
+  expect(screen.getByText('Сохраняем настройку…')).toBeTruthy();
+  await waitFor(() => expect(finishPatch).toBeTypeOf('function'));
+  await act(async () => finishPatch!());
+  expect((await screen.findByRole('alert')).textContent).toContain(
+    'Не удалось сохранить настройку',
+  );
+  expect(box.checked).toBe(true);
+  expect(box.getAttribute('aria-disabled')).toBeNull();
+  fireEvent.click(box);
+  await waitFor(() => expect(box.getAttribute('aria-disabled')).toBeNull());
+  expect(box.checked).toBe(false);
+  expect(screen.queryByText(/Не удалось сохранить настройку/)).toBeNull();
+  expect(writes).toEqual([{ in_app: false }, { in_app: false }]);
+});
 
 test('Profile refresh unlocks approved collections and ignores a response after logout', async () => {
   let state = 'pending';
@@ -1001,6 +2140,107 @@ test('saved searches show distinct escaped summaries while retaining original re
   expect(JSON.parse((call[1] as { body: string }).body).definition).toEqual(
     definitions[0],
   );
+});
+
+test('the partner menu opens the support form, including when header and footer are absent', async () => {
+  stubFetch('fetch', async (url) => ({
+    ok: true,
+    json: async () =>
+      url.endsWith('/auth/me')
+        ? { id: 'agency-support', role: 'agency', display_name: 'Агентство' }
+        : { items: [], cursor: null },
+  }));
+  const { container } = render(
+    <Account deskPage="activity" initialTab="messages" />,
+  );
+  const menu = within(
+    await screen.findByRole('navigation', {
+      name: 'Разделы кабинета партнёра',
+    }),
+  );
+  const dialog = container.querySelector('dialog')!;
+  Object.assign(dialog, {
+    showModal: () => {
+      dialog.open = true;
+    },
+    close: () => {
+      dialog.open = false;
+    },
+  });
+  expect(menu.queryByRole('button', { name: 'Служба поддержки' })).toBeNull();
+  fireEvent.click(screen.getByText('Личное и настройки'));
+  fireEvent.click(screen.getByRole('button', { name: 'Служба поддержки' }));
+  const form = within(screen.getByRole('dialog', { name: 'Служба поддержки' }));
+  expect(form.getByLabelText('Тема обращения')).toBeTruthy();
+  expect(form.getByLabelText('Сообщение')).toBeTruthy();
+  expect(
+    form.getByRole('button', { name: 'Отправить обращение' }),
+  ).toBeTruthy();
+  expect(screen.queryByText('Запросить консультацию')).toBeNull();
+});
+
+test('an administrator opens one personal support notification, marks it read and refreshes the inbox', async () => {
+  const ticketId = '22222222-2222-4222-8222-222222222222';
+  let read = false;
+  const requests: string[] = [];
+  stubFetch('fetch', async (url, init) => {
+    requests.push(url);
+    let result: unknown = { items: [], cursor: null };
+    if (url.endsWith('/auth/me'))
+      result = { id: 'admin', role: 'admin', display_name: 'Администратор' };
+    else if (url.endsWith('/notifications?limit=1'))
+      result = { items: [], unreadSupportCount: read ? 0 : 3 };
+    else if (url.endsWith('/notifications'))
+      result = {
+        items: [
+          {
+            id: '82',
+            kind: 'support.ticket',
+            ticket_id: ticketId,
+            read_at: read ? '2026-11-29T12:00:00Z' : null,
+            created_at: '2026-11-29T10:00:00Z',
+          },
+        ],
+        cursor: null,
+      };
+    else if (url.endsWith('/preferences')) result = { in_app: true };
+    else if (url.endsWith('/notifications/82/read') && init?.method === 'POST')
+      read = true;
+    return { ok: true, json: async () => result };
+  });
+  render(<Account />);
+  fireEvent.click(
+    await screen.findByRole('button', {
+      name: 'Непрочитанные обращения в поддержку: 3',
+    }),
+  );
+  const entry = within(
+    (await screen.findByText('Новое обращение в поддержку')).closest(
+      'article',
+    )!,
+  );
+  expect(
+    entry.getByRole('link', { name: 'Открыть обращение' }).getAttribute('href'),
+  ).toBe('/admin/support?ticket=' + ticketId);
+  expect(
+    screen.getByRole('link', { name: 'Служба поддержки' }).getAttribute('href'),
+  ).toBe('/support?write=1');
+  fireEvent.click(entry.getByRole('button', { name: 'Отметить прочитанным' }));
+  await entry.findByText('прочитано');
+  await vi.waitFor(() =>
+    expect(
+      screen.queryByRole('button', {
+        name: /Непрочитанные обращения в поддержку/,
+      }),
+    ).toBeNull(),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Обновить уведомления' }));
+  await vi.waitFor(() =>
+    expect(
+      requests.filter((url) => url.endsWith('/notifications')),
+    ).toHaveLength(2),
+  );
+  expect(requests.some((url) => url.includes('/admin/support'))).toBe(false);
 });
 
 for (const available of [false, true]) {

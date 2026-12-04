@@ -1,0 +1,226 @@
+.gallery {
+  width: 100%;
+  min-width: 0;
+}
+
+.stage {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--raui-canvas, #f5f7f9);
+  border: 1px solid var(--raui-line, #d7e1e7);
+  border-radius: 0.875rem;
+}
+
+.opener {
+  position: relative;
+  display: block;
+  width: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: zoom-in;
+  touch-action: pan-y pinch-zoom;
+}
+
+.photo {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  max-height: 35rem;
+  height: auto;
+  object-fit: contain;
+}
+
+.expand,
+.controls {
+  color: white;
+  background: #122737eb;
+  border-radius: 2rem;
+}
+
+.failure {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  max-height: 35rem;
+}
+.retry {
+  text-decoration: underline;
+}
+.loading {
+  position: absolute;
+  top: 0.75rem;
+  left: 0.75rem;
+  border-radius: 0.3rem;
+  padding: 0.25rem 0.55rem;
+  color: white;
+  background: #122737eb;
+  pointer-events: none;
+}
+
+.expand {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  font-size: 1.5rem;
+}
+
+.controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0 0.25rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.controls span {
+  padding: 0.25rem;
+  font-size: 0.9375rem;
+}
+
+.stage .controls {
+  position: absolute;
+  bottom: 0.75rem;
+  right: 0.75rem;
+}
+
+.controls button {
+  border: 0;
+  background: transparent;
+  border-radius: 50%;
+  padding: 0;
+  color: inherit;
+  width: 2.75rem;
+  height: 2.75rem;
+  font-size: 1.875rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.gallery button:focus-visible {
+  outline: 3px solid #48a2e0;
+  outline-offset: -3px;
+}
+
+.thumbs {
+  position: relative;
+  display: flex;
+  gap: 0.375rem;
+  overflow-x: auto;
+  padding: 0.5rem 0 0.25rem;
+  scrollbar-width: thin;
+}
+
+.thumbs button {
+  flex: 0 0 4.75rem;
+  padding: 0.125rem;
+  border: 2px solid transparent;
+  border-radius: 0.625rem;
+  background: transparent;
+  cursor: pointer;
+}
+
+.thumbs button[aria-pressed='true'] {
+  border-color: var(--raui-action, #155642);
+}
+
+.gallery .thumbs button:focus-visible {
+  outline-color: var(--raui-focus, #07537b);
+}
+
+.thumbs img {
+  display: block;
+  border-radius: 0.3125rem;
+  width: 100%;
+  height: 3.25rem;
+  object-fit: cover;
+}
+
+.viewer[open] {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  height: 100dvh;
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  color: #fff;
+  background: #10202a;
+}
+
+.viewer::backdrop {
+  background: #10202a;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  padding: max(0.5rem, env(safe-area-inset-top))
+    max(0.5rem, env(safe-area-inset-right)) 0.5rem
+    max(0.5rem, env(safe-area-inset-left));
+}
+
+.viewerStage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.viewerStage .controls {
+  position: absolute;
+  inset-inline-end: max(0.75rem, env(safe-area-inset-right));
+  inset-block-end: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.toolbar > button {
+  min-height: 2.75rem;
+  border: 1px solid #67808f;
+  border-radius: 0.5rem;
+  padding-inline: 0.75rem;
+  color: inherit;
+  background: #233946;
+  font: inherit;
+  cursor: pointer;
+}
+
+.viewport {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.fullPhoto,
+.zoomed {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  object-fit: contain;
+}
+
+.zoomed {
+  width: 200%;
+  height: 200%;
+}

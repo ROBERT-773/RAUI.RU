@@ -1,25 +1,64 @@
 import {
+  editorialSitemap,
+  professionalSitemap,
+  hotelSitemap,
+  regionCatalogSitemap,
+  countrysideSitemap,
   sitemapData,
   sitemapCursor,
   sitemapPage,
   sitemapResponse,
   unavailableSitemap,
 } from '../../../lib/sitemap';
+import type { CatalogCounts } from '../../../lib/region-catalog';
 export const dynamic = 'force-dynamic';
 export async function GET(
   request: Request,
   context: { params: Promise<{ cursor: string }> },
 ) {
   const { cursor } = await context.params;
-  const id = cursor.endsWith('.xml') ? cursor.slice(0, -4) : '';
+  if (cursor === 'articles.xml') return sitemapResponse(editorialSitemap());
+  if (cursor === 'hotels.xml') return sitemapResponse(hotelSitemap());
+  if (cursor === 'countryside.xml') {
+    try {
+      const data = (await sitemapData(
+        '/v1/search/countryside/inventory',
+        request.headers,
+      )) as { paths: string[] };
+      return sitemapResponse(countrysideSitemap(data));
+    } catch {
+      return unavailableSitemap();
+    }
+  }
+  if (cursor === 'regions.xml') {
+    try {
+      const counts = (await sitemapData(
+        '/v1/search/region-counts',
+        request.headers,
+      )) as CatalogCounts;
+      return sitemapResponse(regionCatalogSitemap(counts));
+    } catch {
+      return unavailableSitemap();
+    }
+  }
+  const name = cursor.endsWith('.xml') ? cursor.slice(0, -4) : '';
+  const professional = name.startsWith('professionals-');
+  const id = professional ? name.slice('professionals-'.length) : name;
   if (id !== 'start' && !sitemapCursor.test(id))
     return new Response('Not found', { status: 404 });
   try {
+    const query = new URLSearchParams();
+    if (professional) query.set('scope', 'professionals');
+    if (id !== 'start') query.set('after', id);
     const rows = (await sitemapData(
-      '/v1/search/sitemap' + (id === 'start' ? '' : '?after=' + id),
+      '/v1/search/sitemap' + (query.size ? '?' + query : ''),
       request.headers,
     )) as { id: string; published_at: string }[];
-    return sitemapResponse(sitemapPage(rows, id === 'start'));
+    return sitemapResponse(
+      professional
+        ? professionalSitemap(rows, id === 'start')
+        : sitemapPage(rows, id === 'start'),
+    );
   } catch {
     return unavailableSitemap();
   }

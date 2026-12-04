@@ -10,6 +10,7 @@ export interface InboxRow {
   id: string;
   kind: string;
   thread_id: string | null;
+  ticket_id: string | null;
   listing_id: string | null;
   listing_version: number | null;
   subscription_version: number | null;
@@ -76,6 +77,15 @@ export async function eligibleInboxRows(
       read_at: row.read_at === null ? null : timestamp(row.read_at),
       created_at: timestamp(row.created_at),
     };
+    if (row.kind === 'support.ticket') {
+      if (row.ticket_id)
+        result.push({
+          ...base,
+          kind: 'support.ticket',
+          ticket_id: row.ticket_id,
+        });
+      continue;
+    }
     if (row.kind === 'message' && row.thread_id !== null) {
       result.push({ ...base, kind: 'message', thread_id: row.thread_id });
       continue;

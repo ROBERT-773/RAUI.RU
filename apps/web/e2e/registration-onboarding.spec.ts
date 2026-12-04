@@ -1,19 +1,31 @@
+import { continueWithIdentifier } from './sign-in';
 import { test, expect, type Page, type Response } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import type {
+  SearchDefinition,
+  SearchMapResult,
+  SearchPage,
+} from '@raui/types/product';
 
 const password = 'E2E-only-password-42!';
-const png = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWP4//8/AAX+Av5Y8msOAAAAAElFTkSuQmCC',
-  'base64',
-);
 function endpoint(response: Response, method: string, path: string) {
   return (
     response.request().method() === method &&
     new URL(response.url()).pathname === path
   );
+}
+async function expectPendingListingWriteDenied(page: Page) {
+  const response = await page.request.post('/api/v1/listings', {
+    headers: { Origin: new URL(page.url()).origin },
+    data: {},
+  });
+  expect(response.status()).toBe(403);
+  expect(await response.json()).toMatchObject({
+    message: 'Registration approval pending',
+  });
 }
 async function login(
   page: Page,
@@ -21,7 +33,7 @@ async function login(
   heading = 'Кабинет собственника',
 ) {
   await page.goto('/account');
-  await page.getByLabel('Email', { exact: true }).fill(email);
+  await continueWithIdentifier(page, email);
   await page.getByLabel('Пароль', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Войти', exact: true }).click();
   await expect(
@@ -49,12 +61,15 @@ test('pending owner verifies onboarding boundaries and staff rejection revokes e
     await page
       .getByRole('button', { name: 'Регистрация', exact: true })
       .click();
-    await page
-      .getByRole('combobox', { name: 'Кто вы?', exact: true })
-      .selectOption('owner');
+    const role = page.getByRole('combobox', { name: 'Кто вы?', exact: true });
+    await expect(role).toBeFocused();
+    await role.selectOption('owner');
     await page.getByLabel('Имя', { exact: true }).fill(name);
     await page.getByLabel('Email', { exact: true }).fill(email);
     await page.getByLabel('Пароль', { exact: true }).fill(password);
+    await page
+      .getByRole('checkbox', { name: /Принимаю Пользовательское соглашение/ })
+      .check();
     const registration = page.waitForResponse((response) =>
       endpoint(response, 'POST', '/api/v1/auth/register'),
     );
@@ -74,6 +89,21 @@ test('pending owner verifies onboarding boundaries and staff rejection revokes e
     await expect(
       page.getByText(`ID: ${account.public_id}`, { exact: true }),
     ).toBeVisible();
+    await expect(
+      page.getByText(/^Регистрация на проверке\. Свои объявления/),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('main').getByRole('link', {
+        name: 'Разместить объявление',
+        exact: true,
+      }),
+    ).toHaveCount(0);
+    expect((await page.request.get('/api/v1/listings')).status()).toBe(200);
+    await expectPendingListingWriteDenied(page);
+    expect(
+      (await page.request.get('/api/v1/account/collections/favorite')).status(),
+    ).toBe(403);
+    await page.goto('/account?section=contacts');
     const profile = page.getByRole('region', {
       name: 'Профиль и подтверждение контактов',
     });
@@ -83,16 +113,6 @@ test('pending owner verifies onboarding boundaries and staff rejection revokes e
     await expect(
       profile.getByText('Роль: Собственник', { exact: true }),
     ).toBeVisible();
-    await expect(
-      page.getByRole('navigation', { name: 'Разделы аккаунта' }),
-    ).toHaveCount(0);
-    await expect(
-      page.getByRole('link', { name: 'Мои объявления', exact: true }),
-    ).toHaveCount(0);
-    expect((await page.request.get('/api/v1/listings')).status()).toBe(403);
-    expect(
-      (await page.request.get('/api/v1/account/collections/favorite')).status(),
-    ).toBe(403);
     await profile
       .getByLabel('Номер телефона', { exact: true })
       .fill('+79990000000');
@@ -100,19 +120,18 @@ test('pending owner verifies onboarding boundaries and staff rejection revokes e
       endpoint(response, 'POST', '/api/v1/auth/verification/phone'),
     );
     await profile
+      .getByRole('region', { name: 'Подтверждение телефона', exact: true })
       .getByRole('button', {
-        name: 'Запросить подтверждение телефона',
+        name: 'Отправить код',
         exact: true,
       })
       .click();
     expect((await phoneRequest).status()).toBe(201);
-    await expect(profile.getByRole('status')).toContainText(
-      'принятие запроса не подтверждает доставку',
-    );
+    await expect(profile.getByRole('status')).toContainText('Запрос принят');
     // No token or local delivery spool is read: neither contact is verified by this test.
     await login(secondOwner, email);
     await expect(
-      secondOwner.getByText('Ожидает одобрения сотрудника', { exact: true }),
+      secondOwner.getByText(/^Регистрация на проверке\. Свои объявления/),
     ).toBeVisible();
     await login(staff, 'admin@e2e.test', 'Мой аккаунт');
     await staff.goto('/admin/registration-approvals');
@@ -156,24 +175,25 @@ test('pending owner verifies onboarding boundaries and staff rejection revokes e
       .click();
     expect((await refreshed).status()).toBe(401);
     await expect(
-      page.getByRole('heading', { name: 'Войти в аккаунт', exact: true }),
+      page.getByRole('dialog', { name: 'Вход или регистрация', exact: true }),
     ).toBeVisible();
     await expect(page.getByText(name, { exact: true })).toHaveCount(0);
     // Another already-open onboarding session can exit after the same revocation.
     const logout = secondOwner.waitForResponse((response) =>
       endpoint(response, 'POST', '/api/v1/auth/logout'),
     );
+    await secondOwner.getByText('Личное и настройки', { exact: true }).click();
     await secondOwner
       .getByRole('button', { name: 'Выйти', exact: true })
       .click();
     expect((await logout).status()).toBe(401);
     await expect(
-      secondOwner.getByRole('heading', {
-        name: 'Войти в аккаунт',
+      secondOwner.getByRole('dialog', {
+        name: 'Вход или регистрация',
         exact: true,
       }),
     ).toBeVisible();
-    await page.getByLabel('Email', { exact: true }).fill(email);
+    await continueWithIdentifier(page, email);
     await page.getByLabel('Пароль', { exact: true }).fill(password);
     const rejectedLogin = page.waitForResponse((response) =>
       endpoint(response, 'POST', '/api/v1/auth/login'),
@@ -181,7 +201,7 @@ test('pending owner verifies onboarding boundaries and staff rejection revokes e
     await page.getByRole('button', { name: 'Войти', exact: true }).click();
     expect((await rejectedLogin).status()).toBe(401);
     await expect(
-      page.getByRole('heading', { name: 'Войти в аккаунт', exact: true }),
+      page.getByRole('heading', { name: 'Введите пароль', exact: true }),
     ).toBeVisible();
   } finally {
     await staffContext.close();
@@ -199,6 +219,12 @@ test('new owner registers, saves a draft and publishes after moderation', async 
   const email = `approved-${namespace}@e2e.test`;
   const name = `Новый собственник ${namespace}`;
   const title = `Первый черновик ${namespace}`;
+  const searchDefinition = {
+    category: 'secondary',
+    dealType: 'sale',
+    regionCode: 'moscow',
+    q: title,
+  } satisfies SearchDefinition;
   const staffContext = await browser.newContext();
   const visitorContext = await browser.newContext();
   try {
@@ -206,12 +232,15 @@ test('new owner registers, saves a draft and publishes after moderation', async 
     await page
       .getByRole('button', { name: 'Регистрация', exact: true })
       .click();
-    await page
-      .getByRole('combobox', { name: 'Кто вы?', exact: true })
-      .selectOption('owner');
+    const role = page.getByRole('combobox', { name: 'Кто вы?', exact: true });
+    await expect(role).toBeFocused();
+    await role.selectOption('owner');
     await page.getByLabel('Имя', { exact: true }).fill(name);
     await page.getByLabel('Email', { exact: true }).fill(email);
     await page.getByLabel('Пароль', { exact: true }).fill(password);
+    await page
+      .getByRole('checkbox', { name: /Принимаю Пользовательское соглашение/ })
+      .check();
     const registration = page.waitForResponse((response) =>
       endpoint(response, 'POST', '/api/v1/auth/register'),
     );
@@ -228,7 +257,7 @@ test('new owner registers, saves a draft and publishes after moderation', async 
     await expect(
       page.getByRole('heading', { name: 'Кабинет собственника', exact: true }),
     ).toBeVisible();
-    expect((await page.request.get('/api/v1/listings')).status()).toBe(403);
+    await expectPendingListingWriteDenied(page);
 
     const privateDirectory = process.env.LOCAL_PRIVATE_DIR;
     if (process.env.NODE_ENV !== 'test' || !privateDirectory)
@@ -251,25 +280,28 @@ test('new owner registers, saves a draft and publishes after moderation', async 
     const emailConfirmation = page.waitForResponse((response) =>
       endpoint(response, 'POST', '/api/v1/auth/verification/email/confirm'),
     );
-    await page
-      .getByLabel('Код подтверждения email из сообщения')
-      .fill(await confirmationToken(email, 'email'));
+    await page.goto(
+      '/account/verify-email#token=' +
+        (await confirmationToken(email, 'email')),
+    );
     await page
       .getByRole('button', { name: 'Подтвердить email', exact: true })
       .click();
     expect((await emailConfirmation).status()).toBe(201);
+    await page.goto('/account?section=contacts');
     const phone =
-      '+120255501' + String(test.info().project.name.length).padStart(2, '0');
-    await expect(
-      page.getByLabel('Номер телефона', { exact: true }),
-    ).toBeEnabled();
-    await page.getByLabel('Номер телефона', { exact: true }).fill(phone);
+      '+700000000' + String(test.info().project.name.length).padStart(2, '0');
+    const phoneInput = page.getByLabel('Номер телефона', { exact: true });
+    await expect(phoneInput).toBeEnabled();
+    await expect(phoneInput).toHaveValue('+7');
+    await phoneInput.fill('8 ' + phone.slice(2));
     const phoneRequest = page.waitForResponse((response) =>
       endpoint(response, 'POST', '/api/v1/auth/verification/phone'),
     );
     await page
+      .getByRole('region', { name: 'Подтверждение телефона', exact: true })
       .getByRole('button', {
-        name: 'Запросить подтверждение телефона',
+        name: 'Отправить код',
         exact: true,
       })
       .click();
@@ -278,7 +310,7 @@ test('new owner registers, saves a draft and publishes after moderation', async 
       endpoint(response, 'POST', '/api/v1/auth/verification/phone/confirm'),
     );
     await page
-      .getByLabel('Код подтверждения телефона из сообщения')
+      .getByLabel('Код из сообщения')
       .fill(await confirmationToken(phone, 'phone'));
     await page
       .getByRole('button', { name: 'Подтвердить телефон', exact: true })
@@ -313,20 +345,17 @@ test('new owner registers, saves a draft and publishes after moderation', async 
       'Решение сохранено.',
     );
 
-    await page.reload();
-    await page
-      .getByRole('link', { name: 'Мои объявления', exact: true })
-      .click();
-    const form = page.locator('form').filter({
-      has: page.getByRole('heading', {
-        name: 'Новое объявление',
-        exact: true,
-      }),
-    });
-    const next = form.getByRole('button', { name: 'Далее', exact: true });
+    await page.goto('/account/listings/new');
+    const form = page.locator('form.listing-wizard');
+    await expect(
+      form.getByRole('heading', { name: 'Новое объявление', exact: true }),
+    ).toBeVisible();
+    await form.getByRole('radio', { name: 'Продать', exact: true }).click();
+    await form.getByRole('radio', { name: 'Квартира', exact: true }).click();
     await form
-      .getByRole('combobox', { name: 'Категория', exact: true })
-      .selectOption('apartment');
+      .getByRole('radio', { name: 'Вторичное жильё', exact: true })
+      .click();
+    const next = form.getByRole('button', { name: /^(Указать адрес|Далее)/ });
     await next.click();
     await form
       .getByRole('combobox', { name: 'Регион', exact: true })
@@ -340,22 +369,96 @@ test('new owner registers, saves a draft and publishes after moderation', async 
     await next.click();
     await form.getByLabel('Площадь, м² *', { exact: true }).fill('48');
     await form.getByLabel(/Площадь кухни, м²/).fill('9');
+    const reveal = await form
+      .locator('input[name="title"]')
+      .evaluateHandle((input) => {
+        const group = input.closest('fieldset');
+        if (!group?.hidden) throw new Error('Offer fields should be hidden');
+        return {
+          focused: new Promise<boolean>((resolve) => {
+            const observer = new MutationObserver(() => {
+              if (group.hidden) return;
+              observer.disconnect();
+              const label = group.querySelector('legend > [tabindex="-1"]');
+              resolve(document.activeElement === label);
+            });
+            observer.observe(group, {
+              attributes: true,
+              attributeFilter: ['hidden'],
+            });
+          }),
+        };
+      });
     await next.click();
-    await form.getByLabel('Заголовок', { exact: true }).fill(title);
-    await form.getByLabel('Цена, ₽', { exact: true }).fill('11000000');
-    const save = page.waitForResponse((response) =>
-      endpoint(response, 'POST', '/api/v1/listings'),
-    );
-    await form
-      .getByRole('button', { name: 'Сохранить черновик', exact: true })
-      .click();
-    const saved = await save;
-    expect(saved.status()).toBe(201);
+    expect(await reveal.evaluate((probe) => probe.focused)).toBe(true);
+    await reveal.dispose();
+    const price = '11000000';
+    const titleInput = form.getByLabel('Заголовок', { exact: true });
+    const priceInput = form.getByLabel('Цена, ₽', { exact: true });
+    // Wait for this edit to reach the server before continuing; saving disables the button.
+    const [persisted] = await Promise.all([
+      page.waitForResponse((response) => {
+        const request = response.request();
+        if (
+          request.method() !== 'PUT' ||
+          !new URL(response.url()).pathname.startsWith(
+            '/api/v1/account/listing-drafts/',
+          )
+        )
+          return false;
+        const draft = request.postDataJSON()?.form;
+        return (
+          draft?.step === 3 && draft.title === title && draft.price === price
+        );
+      }),
+      (async () => {
+        await titleInput.fill(title);
+        await titleInput.press('Tab');
+        await expect(titleInput).toHaveValue(title);
+        await priceInput.pressSequentially(price);
+        await priceInput.press('Tab');
+        await expect(priceInput).toHaveValue(price);
+      })(),
+    ]);
+    expect(persisted.status(), await persisted.text()).toBe(200);
+    const persistedDraft = (await persisted.json()) as {
+      id: string;
+      form: unknown;
+    };
+    expect(persistedDraft.form).toMatchObject({ step: 3, title, price });
+
+    const photosStep = form.getByRole('button', {
+      name: 'Перейти к фотографиям',
+      exact: true,
+    });
+    await expect(photosStep).toBeEnabled();
+    const [saved] = await Promise.all([
+      page.waitForResponse((response) =>
+        endpoint(response, 'POST', '/api/v1/listings'),
+      ),
+      photosStep.click(),
+    ]);
+    expect(saved.status(), await saved.text()).toBe(201);
+    expect(saved.request().postDataJSON()).toMatchObject({
+      dealType: searchDefinition.dealType,
+      title,
+      price: Number(price),
+      formDraft: { id: persistedDraft.id },
+      property: {
+        category: searchDefinition.category,
+        address: { regionCode: searchDefinition.regionCode },
+      },
+    });
     const { id } = (await saved.json()) as { id: string };
+    await expect(page).toHaveURL(
+      (url) =>
+        url.pathname === '/account/listings/new' &&
+        url.searchParams.get('listing') === id,
+    );
     await expect(
       page.getByText('Статус: Черновик', { exact: true }),
     ).toBeVisible();
-    await page.reload();
+    await page.goto('/account/listings');
     await page.getByRole('button', { name: title, exact: true }).click();
     await expect(
       page.getByText('Статус: Черновик', { exact: true }),
@@ -369,18 +472,37 @@ test('new owner registers, saves a draft and publishes after moderation', async 
     const listing = page.locator('article.panel').filter({
       has: page.getByRole('heading', { name: title, exact: true }),
     });
-    for (let number = 1; number <= 5; number++) {
-      const upload = page.waitForResponse((response) =>
-        endpoint(response, 'POST', '/api/v1/media'),
+    const photos = await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 80;
+      canvas.height = 40;
+      const context = canvas.getContext('2d')!;
+      return ['#ddeeff', '#336699', '#663399', '#33aa66', '#bb6633'].map(
+        (color) => {
+          context.fillStyle = color;
+          context.fillRect(0, 0, canvas.width, canvas.height);
+          return canvas.toDataURL('image/png').split(',')[1]!;
+        },
       );
-      await listing
-        .getByLabel('Добавить фотографию', { exact: true })
-        .setInputFiles({
+    });
+    const photoInput = listing.getByLabel('Добавить фотографию', {
+      exact: true,
+    });
+    for (const [index, photo] of photos.entries()) {
+      const number = index + 1;
+      // The count updates before the final refresh re-enables file selection.
+      await expect(photoInput).toBeEnabled();
+      const [upload] = await Promise.all([
+        page.waitForResponse((response) =>
+          endpoint(response, 'POST', '/api/v1/media'),
+        ),
+        photoInput.setInputFiles({
           name: `listing-${number}.png`,
           mimeType: 'image/png',
-          buffer: png,
-        });
-      expect((await upload).status()).toBe(201);
+          buffer: Buffer.from(photo, 'base64'),
+        }),
+      ]);
+      expect(upload.status()).toBe(201);
       await expect(
         listing.getByText(`Загружено фотографий: ${number} из 21.`),
       ).toBeVisible();
@@ -414,6 +536,15 @@ test('new owner registers, saves a draft and publishes after moderation', async 
       .getByRole('button', { name: 'Обновить состояние', exact: true })
       .click();
     await listing
+      .getByRole('button', { name: 'Перейти к предпросмотру', exact: true })
+      .click();
+    await expect(
+      page.getByRole('heading', {
+        name: 'Предпросмотр объявления',
+        exact: true,
+      }),
+    ).toBeVisible();
+    await page
       .getByRole('button', { name: 'Отправить на модерацию', exact: true })
       .click();
     await expect(
@@ -466,6 +597,16 @@ test('new owner registers, saves a draft and publishes after moderation', async 
       .click();
     expect((await update).status()).toBe(200);
     await listing
+      .getByRole('button', { name: 'Перейти к предпросмотру', exact: true })
+      .click();
+    const correctedPreview = page.getByRole('region', {
+      name: 'Сохранённые данные объявления',
+      exact: true,
+    });
+    await expect(
+      correctedPreview.getByText(correctedDescription, { exact: true }),
+    ).toBeVisible();
+    await page
       .getByRole('button', { name: 'Отправить на модерацию', exact: true })
       .click();
     await expect(
@@ -501,33 +642,44 @@ test('new owner registers, saves a draft and publishes after moderation', async 
     const search =
       '/search?' +
       new URLSearchParams({
-        definition: JSON.stringify({
-          category: 'apartment',
-          dealType: 'sale',
-          regionCode: 'moscow',
-        }),
+        definition: JSON.stringify(searchDefinition),
       });
-    await expect(async () => {
-      await visitor.goto(search);
-      await expect(
-        visitor.getByRole('link', { name: title, exact: true }),
-      ).toBeVisible({ timeout: 2000 });
-    }).toPass({ timeout: 20000 });
-
-    const mapSearch = search + '&mode=map';
-    async function mapContainsListing() {
-      const result = visitor.waitForResponse((response) =>
-        endpoint(response, 'POST', '/api/v1/search/map'),
-      );
-      await visitor.goto(mapSearch);
-      const response = await result;
+    const publicHeaders = { Origin: new URL(visitor.url()).origin };
+    async function searchContainsListing() {
+      const response = await visitor.request.post('/api/v1/search', {
+        headers: publicHeaders,
+        data: searchDefinition,
+      });
       expect(response.status()).toBe(201);
-      const { markers } = (await response.json()) as {
-        markers: { listingIds: string[] }[];
-      };
+      const { items } = (await response.json()) as SearchPage;
+      return items.some((item) => item.id === id);
+    }
+    async function mapContainsListing() {
+      const response = await visitor.request.post('/api/v1/search/map', {
+        headers: publicHeaders,
+        data: { ...searchDefinition, bounds: [37.5, 55.65, 37.75, 55.85] },
+      });
+      expect(response.status()).toBe(201);
+      const { markers } = (await response.json()) as SearchMapResult;
       return markers.some(({ listingIds }) => listingIds.includes(id));
     }
-    await expect.poll(mapContainsListing, { timeout: 20000 }).toBe(true);
+
+    // The search worker refreshes the index asynchronously after moderation.
+    await expect
+      .poll(searchContainsListing, {
+        intervals: [500, 1000, 2500, 4000],
+        timeout: 20000,
+      })
+      .toBe(true);
+    expect(await mapContainsListing()).toBe(true);
+
+    await visitor.goto(search, { waitUntil: 'domcontentloaded' });
+    const searchLink = visitor.getByRole('link', { name: title, exact: true });
+    await expect(searchLink).toHaveAttribute(
+      'href',
+      new RegExp('^/listings/' + id + '(?:[?#]|$)'),
+    );
+    await expect(searchLink).toBeVisible();
 
     await page.reload();
     await page.getByRole('button', { name: title, exact: true }).click();
@@ -540,16 +692,13 @@ test('new owner registers, saves a draft and publishes after moderation', async 
       listing.getByText('Статус: В архиве', { exact: true }),
     ).toBeVisible();
     expect((await visitor.request.get('/listings/' + id)).status()).toBe(404);
-    await expect.poll(mapContainsListing, { timeout: 20000 }).toBe(false);
-    await expect(async () => {
-      await visitor.goto(search);
-      await expect(
-        visitor.getByRole('status').filter({ hasText: 'Найдено около' }),
-      ).toBeVisible({ timeout: 3000 });
-      await expect(
-        visitor.getByRole('link', { name: title, exact: true }),
-      ).toHaveCount(0);
-    }).toPass({ timeout: 20000 });
+    expect(await searchContainsListing()).toBe(false);
+    expect(await mapContainsListing()).toBe(false);
+    await visitor.reload({ waitUntil: 'domcontentloaded' });
+    await expect(
+      visitor.getByRole('status', { name: 'Количество объявлений' }),
+    ).toBeVisible();
+    await expect(searchLink).toHaveCount(0);
   } finally {
     await staffContext.close();
     await visitorContext.close();

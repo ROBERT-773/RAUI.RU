@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { acceptFixtureDocuments } from './test-helpers/registration-acceptance';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -8,7 +9,7 @@ import { Pool } from 'pg';
 import { AppModule } from './app.module';
 import { configure } from './bootstrap';
 import { migrate } from './modules/database/migrate';
-import { hash, token } from './common/security';
+import { hash, passwordHash, token } from './common/security';
 import { ObjectStorage } from './modules/media/storage';
 
 test('delegated moderation permissions require explicit admin grants and respect immediate revocation', async (t) => {
@@ -32,6 +33,7 @@ test('delegated moderation permissions require explicit admin grants and respect
       "INSERT INTO users(id,email,password_hash,display_name,role,email_verified_at,phone_verified_at) VALUES($1,$2,'fixture','Fixture',$3,now(),now())",
       [id, `${id}@example.test`, role],
     );
+    await acceptFixtureDocuments(pool, id);
     await pool.query(
       "INSERT INTO sessions(user_id,token_hash,csrf_hash,expires_at) VALUES($1,$2,$3,now()+interval '1 day')",
       [id, hash(secret), hash(token())],
@@ -67,8 +69,41 @@ test('delegated moderation permissions require explicit admin grants and respect
         granted,
         reason: 'Assigned moderation duty',
       });
+    async function readPermissions(actor: { secret: string }) {
+      const response = await call('/auth/me', actor);
+      assert.equal(response.status, 200);
+      return ((await response.json()) as { staffReadPermissions: string[] })
+        .staffReadPermissions;
+    }
+    assert.deepEqual(await readPermissions(staff), []);
     assert.equal((await call('/admin/moderation', staff)).status, 403);
     assert.equal((await grant('moderation.read', true)).status, 200);
+    assert.deepEqual(await readPermissions(staff), ['moderation.read']);
+    assert.deepEqual(await readPermissions(other), []);
+    const password = 'test-only-fixture-password';
+    await pool.query('UPDATE users SET password_hash=$2 WHERE id=$1', [
+      staff.id,
+      await passwordHash(password),
+    ]);
+    const login = await fetch(base + '/v1/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: staff.id + '@example.test', password }),
+    });
+    assert.equal(login.status, 201);
+    const session = (await login.json()) as {
+      user: { staffReadPermissions: string[] };
+    };
+    assert.deepEqual(session.user.staffReadPermissions, ['moderation.read']);
+    await pool.query(
+      "UPDATE users SET registration_approval_state='pending' WHERE id=$1",
+      [staff.id],
+    );
+    assert.deepEqual(await readPermissions(staff), []);
+    await pool.query(
+      "UPDATE users SET registration_approval_state='approved' WHERE id=$1",
+      [staff.id],
+    );
     assert.equal((await call('/admin/moderation', staff)).status, 200);
     assert.equal((await call('/admin/users', staff)).status, 403);
     assert.equal((await call(permissions, staff)).status, 403);
@@ -139,6 +174,37 @@ test('delegated moderation permissions require explicit admin grants and respect
     }
     const otherCase = await pending(other.id),
       ownCase = await pending(staff.id);
+    const matchingCases = await call('/admin/moderation?q=' + otherCase, staff);
+    assert.equal(matchingCases.status, 200);
+    const found = (await matchingCases.json()) as {
+      id: string;
+      address: string;
+      title: string;
+    }[];
+    assert.equal(found.length, 1);
+    assert.equal(found[0]?.id, otherCase);
+    assert.equal(found[0]?.address, 'Fixture');
+    assert.equal(found[0]?.title, 'Fixture listing');
+    const firstPage = (await (
+      await call('/admin/moderation?limit=1&q=fixture', staff)
+    ).json()) as { id: string }[];
+    assert.equal(firstPage.length, 1);
+    const nextPage = (await (
+      await call(
+        '/admin/moderation?limit=1&q=fixture&after=' + firstPage[0]!.id,
+        staff,
+      )
+    ).json()) as { id: string }[];
+    assert.equal(nextPage.length, 1);
+    assert.notEqual(nextPage[0]!.id, firstPage[0]!.id);
+    assert.equal(
+      (await call('/admin/moderation?after=invalid', staff)).status,
+      400,
+    );
+    assert.deepEqual(
+      await (await call('/admin/moderation?q=%25', staff)).json(),
+      [],
+    );
     const decide = (id: string) =>
       call(`/admin/moderation/${id}/decision`, staff, 'POST', {
         decision: 'reject',
@@ -150,10 +216,12 @@ test('delegated moderation permissions require explicit admin grants and respect
     );
     assert.equal(materials.status, 200);
     const materialData = (await materials.json()) as {
-      listing: { id: string };
+      complaints: string[] | null;
+      listing: { id: string; externalMedia: Record<string, string> };
     };
     assert.deepEqual(Object.keys(materialData).sort(), [
       'caseId',
+      'complaints',
       'listing',
       'listingVersion',
       'media',
@@ -162,11 +230,14 @@ test('delegated moderation permissions require explicit admin grants and respect
     assert.deepEqual(Object.keys(materialData.listing).sort(), [
       'deal_type',
       'description',
+      'externalMedia',
       'id',
       'price',
       'title',
       'version',
     ]);
+    assert.equal(materialData.complaints, null);
+    assert.deepEqual(materialData.listing.externalMedia, {});
     assert.equal(
       (await call(`/listings/${materialData.listing.id}`, staff)).status,
       403,
@@ -201,6 +272,7 @@ test('delegated moderation permissions require explicit admin grants and respect
     await pool.query('UPDATE users SET phone_verified_at=NULL WHERE id=$1', [
       staff.id,
     ]);
+    assert.deepEqual(await readPermissions(staff), []);
     assert.equal((await call('/admin/moderation', staff)).status, 403);
     await pool.query(
       'UPDATE users SET phone_verified_at=now(),active=false WHERE id=$1',
@@ -221,6 +293,7 @@ test('delegated moderation permissions require explicit admin grants and respect
       404,
     );
     assert.equal((await grant('moderation.read', false)).status, 200);
+    assert.deepEqual(await readPermissions(staff), []);
     assert.equal(
       (
         await call(

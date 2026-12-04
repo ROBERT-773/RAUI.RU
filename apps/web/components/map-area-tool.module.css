@@ -1,0 +1,309 @@
+.frame {
+  position: relative;
+  isolation: isolate;
+}
+.controls,
+.editControls {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.controls {
+  top: 0.65rem;
+  right: 0.65rem;
+  max-width: calc(100% - 4.5rem);
+  justify-content: flex-end;
+}
+.controls button,
+.editControls button {
+  border: 1px solid #07537b;
+  background: white;
+  color: #07537b;
+  border-radius: 0.55rem;
+  min-height: 44px;
+  padding: 0.4rem 0.7rem;
+  font-weight: 600;
+  box-shadow: 0 1px 5px #163d562b;
+}
+.controls button[aria-pressed='true'],
+.editControls button:first-child:not(:disabled) {
+  background: #07537b;
+  color: white;
+}
+.editControls {
+  bottom: 0.7rem;
+  left: 0.7rem;
+  right: 0.7rem;
+  width: fit-content;
+  max-width: calc(100% - 1.4rem);
+  flex-direction: column;
+  padding: 0.5rem 0.65rem;
+  background: white;
+  border-radius: 0.6rem;
+  box-shadow: 0 1px 6px #163d563b;
+}
+.editControls p {
+  margin: 0;
+  font-size: 0.875rem;
+}
+.editControls div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.editControls button:disabled {
+  opacity: 0.55;
+}
+.canvas {
+  position: relative;
+  z-index: 0;
+}
+.surface {
+  position: absolute;
+  inset: 1px;
+  z-index: 1;
+  touch-action: none;
+  user-select: none;
+  cursor: crosshair;
+  overflow: hidden;
+  border-radius: 1rem;
+}
+.fallback {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin-block: 0.5rem;
+}
+.fallback p {
+  margin: 0;
+}
+.fallback button {
+  min-height: 44px;
+}
+.surface polygon {
+  fill: #07537b22;
+  stroke: #07537b;
+  stroke-width: 3;
+}
+.surface circle {
+  fill: white;
+  stroke: #07537b;
+  stroke-width: 3;
+}
+.surface .cursor {
+  fill: transparent;
+  stroke: #d16106;
+}
+
+.locate {
+  position: absolute;
+  z-index: 2;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #075640;
+  cursor: pointer;
+}
+.locate svg {
+  width: 38px;
+  height: 38px;
+  fill: currentColor;
+  stroke: white;
+  stroke-width: 1.2;
+  filter: drop-shadow(0 1px 2px #18352e66);
+}
+.locate:hover {
+  color: #087c58;
+}
+.locate:focus-visible {
+  outline: 3px solid var(--raui-focus, #07537b);
+  outline-offset: 1px;
+  border-radius: 50%;
+}
+.locationError {
+  position: absolute;
+  z-index: 2;
+  bottom: 1rem;
+  left: 0.5rem;
+  max-width: 70%;
+  background: white;
+  padding: 0.5rem;
+}
+
+.controls {
+  top: 12px;
+  right: 12px;
+  flex-wrap: nowrap;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 12px;
+  background: white;
+  box-shadow: 0 2px 12px #163c3229;
+}
+.controls > div {
+  margin: 0;
+}
+.controls > button,
+.controls > div > button:first-child {
+  display: inline-grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--raui-action, #155642);
+  background: var(--raui-surface, #fff);
+  border: 0;
+  border-radius: 9px;
+  box-shadow: none;
+}
+
+:is(
+  .controls > button,
+  .controls > div > button:first-child,
+  .editControls button
+):enabled {
+  cursor: pointer;
+  transition:
+    background-color 140ms,
+    color 140ms,
+    box-shadow 140ms;
+}
+@media (hover: hover) {
+  :is(
+      .controls > button,
+      .controls > div > button:first-child,
+      .editControls button
+    ):enabled:hover {
+    background: #d7eee3;
+    color: #104831;
+    box-shadow: inset 0 0 0 1px #8bc4a7;
+  }
+}
+:is(
+    .controls > button,
+    .controls > div > button:first-child,
+    .editControls button
+  ):enabled:is(:active, [aria-pressed='true'], [aria-expanded='true']) {
+  background: #156046;
+  color: white;
+  box-shadow: inset 0 -3px 0 #91dabb;
+}
+:is(
+  .controls > button,
+  .controls > div > button:first-child,
+  .editControls button
+):focus-visible {
+  outline: 2px solid #096347;
+  outline-offset: 1px;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(
+    .controls > button,
+    .controls > div > button:first-child,
+    .editControls button
+  ):enabled {
+    transition: none;
+  }
+}
+
+.controls > div > div,
+.controls fieldset {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  width: min(345px, 80vw);
+  max-height: 44dvh;
+  overflow: auto;
+  padding: 12px;
+  border-radius: 12px;
+  background: white;
+  box-shadow: 0 4px 18px #163c3233;
+}
+.controls > div > p {
+  background: white;
+  font-size: 0.75rem;
+}
+.locate {
+  bottom: 124px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+}
+.canvas {
+  margin: 0;
+}
+@media (max-width: 1100px) {
+  .controls {
+    top: 64px;
+    right: 8px;
+  }
+}
+.priceMarker:global(.leaflet-marker-icon) {
+  --price-outline: var(--raui-surface, #fff);
+  --price-face: var(--raui-action, #155642);
+  display: grid;
+  place-items: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.priceLabel {
+  position: relative;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  aspect-ratio: 1;
+  height: calc(100% - 4px);
+  border: 2px solid var(--price-outline);
+  border-radius: 50%;
+  background: var(--price-face);
+  color: #fff;
+  text-align: center;
+  white-space: nowrap;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1.25;
+  box-shadow: 0 2px 4px #152b3a4d;
+}
+
+.priceLabelCompact {
+  align-content: center;
+  line-height: 1.1;
+}
+
+.priceLabelCompact > span:nth-child(2) {
+  font-size: 0.6875rem;
+}
+
+.priceCount {
+  position: absolute;
+  inset: -3px -4px auto auto;
+  box-sizing: border-box;
+  min-width: 1.35rem;
+  padding: 0.15rem 0.28rem;
+  border: 1px solid var(--price-outline);
+  border-radius: 999px;
+  background: var(--raui-surface, #fff);
+  color: var(--raui-ink, #152b3a);
+  text-align: center;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.15;
+  box-shadow: 0 1px 3px #152b3a40;
+}
+
+.priceMarker:is(:hover, :focus-visible) {
+  --price-face: var(--raui-focus, #07537b);
+}
+
+.priceMarker:global(.leaflet-marker-icon):focus-visible {
+  outline: none;
+}
+
+.priceMarker:focus-visible .priceLabel {
+  outline: 3px solid var(--raui-focus, #07537b);
+  outline-offset: 3px;
+}

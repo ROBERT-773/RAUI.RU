@@ -4,9 +4,41 @@ import {
 } from '../modules/product/subscription-contract';
 import { aiRequest, flagRequest } from '../modules/ai/contracts';
 import { trustDecision, duplicateDecision } from '../modules/trust/trust';
-import { analyticsEvent } from '../modules/analytics/analytics';
+import {
+  professionalService,
+  professionalSpecialization,
+  professionalProfileInput,
+} from '../modules/professional/directory';
+import {
+  professionalReviewInput,
+  professionalReviewDecision,
+} from '../modules/professional/reviews';
+import { launchInterestInput } from '../modules/product/launch-interest-contract';
+import { inquiryPreferenceChanges } from '../modules/product/inquiry-preferences';
+import { walletResponse } from '../modules/commerce/account-wallet';
+import {
+  analyticsEvent,
+  firstVisitInput,
+} from '../modules/analytics/analytics';
+import {
+  apartmentPriceInput,
+  apartmentPriceResponse,
+} from '../modules/analytics/apartment-prices';
+import {
+  emailSignInRequestSchema,
+  emailSignInConfirmSchema,
+  emailSignInRequestResultSchema,
+} from '../modules/auth/email-sign-in';
+import {
+  phoneSignInConfirmSchema,
+  phoneSignInRequestSchema,
+} from '../modules/auth/phone-sign-in';
+import { staffLoginConfirmSchema } from '../modules/auth/staff-sign-in';
 import {
   feedInput,
+  feedLinkInput,
+  feedDraftInput,
+  feedProvider,
   feedConfig,
   importInput,
 } from '../modules/professional/contracts';
@@ -17,9 +49,12 @@ import {
   promotionInput,
   advertisingEventInput,
 } from '../modules/commerce/commerce';
+import { comparisonResponse } from '../modules/professional/feed-run-comparison';
 import { featureInput } from '../modules/commerce/features';
 import { searchSchema } from '../modules/search/contracts';
+import { geoLayersInput, geoLayersResponse } from '../modules/geo/layers';
 import { z } from 'zod';
+import { sessionAcceptanceSchema } from '../modules/auth/registration-acceptance';
 import type {
   OpenAPIObject,
   SchemaObject,
@@ -27,23 +62,294 @@ import type {
   ReferenceObject,
 } from '@nestjs/swagger';
 import {
+  emailChangeSchema,
+  pendingEmailActionSchema,
+  emailChangeConfirmSchema,
+} from '../modules/auth/email-change';
+import {
   registerSchema,
+  changePasswordSchema,
+  changeAccountRoleSchema,
+  registerWithPhoneSchema,
+  phoneSignInEnrollmentSchema,
   loginSchema,
   passwordSchema,
 } from '../modules/auth/auth';
 import { uploadSchema } from '../modules/media/media';
+import { photoOrderInput } from '../modules/media/photo-order';
 import { createSchema } from '../modules/properties/properties';
-import { fields } from '../modules/listings/listings';
+import {
+  createListingSchema,
+  editableDescription,
+  fields,
+  transitions,
+} from '../modules/listings/listings';
+import {
+  listingExternalMedia,
+  listingExternalMediaChanges,
+} from '../modules/listings/external-media';
+import {
+  savedListingForm,
+  draftPage,
+  removeListingForm,
+  saveListingForm,
+} from '../modules/listings/form-drafts';
+import { listingDraftLimit } from '../modules/listings/draft-limit';
 import { addressSchema } from '../modules/geo/geo';
+import {
+  travelTimeSchema,
+  travelAreaResponseSchema,
+  travelCoverageSchema,
+} from '../modules/geo/travel-time';
 import { staffPermissions, uuid } from './security';
+import {
+  contactModeSchema,
+  contactSettingsPatchSchema,
+  contactPhoneRequestSchema,
+  contactPhoneVerifySchema,
+  contactSettingsSchema,
+  contactPhoneRequestResultSchema,
+} from '../modules/auth/contact-settings';
+import { listingContactSelectionSchema } from '../modules/listings/contact-settings';
+import {
+  ticketInput,
+  ticketTopics,
+  ticketReceipt,
+  ticketAnswer,
+} from '../modules/product/support';
+import { feedbackInput } from '../modules/product/feedback';
+import { claimInput } from '../modules/product/early-participant';
+import { professionalImageInput } from '../modules/professional/profile-image';
+import {
+  adminDirectorySearchSchema,
+  adminListingDirectorySearchSchema,
+  adminListingSearchResultSchema,
+  adminUserSearchResultSchema,
+} from '../modules/admin/directory-search';
 import {
   staffTotpCodeInput,
   staffTotpEnrollmentInput,
 } from '../modules/auth/staff-totp-controller';
 const object = (shape: z.ZodRawShape) => z.object(shape).strict();
+const supportTicketStatus = z.strictObject({
+  id: uuid,
+  topic: ticketTopics,
+  message: z.string(),
+  listingId: uuid.nullable(),
+  createdAt: z.iso.datetime(),
+  reply: z.string().nullable(),
+  repliedAt: z.iso.datetime().nullable(),
+});
+const adminSupportTicket = supportTicketStatus.extend({
+  author: object({
+    displayName: z.string(),
+    role: z.enum(['buyer', 'owner', 'agent', 'agency', 'developer', 'admin']),
+  }).nullable(),
+});
 const version = z.number().int().positive();
+const metricCount = z.number().int().nonnegative();
+const dayCounts = object({ yesterday: metricCount, previous: metricCount });
+const todayCounts = object({
+  today: metricCount,
+  previousToSameTime: metricCount,
+});
+const overviewResponse = object({
+  asOf: z.iso.datetime(),
+  yesterday: z.iso.date(),
+  previous: z.iso.date(),
+  moderation: object({
+    listings: metricCount,
+    reviews: metricCount,
+  }).nullable(),
+  registrationsPending: metricCount.nullable(),
+  administration: object({
+    sections: z.array(
+      object({
+        category: z.string(),
+        categoryCode: z.string(),
+        sale: metricCount,
+        longRent: metricCount,
+        shortRent: metricCount,
+        published: metricCount,
+      }),
+    ),
+    newAccounts: todayCounts,
+    newListings: todayCounts,
+    newBrowsers: object({
+      today: metricCount,
+      previousToSameTime: metricCount.nullable(),
+      since: z.iso.datetime(),
+    }),
+    visitors: z.union([
+      object({ status: z.literal('available'), counts: dayCounts }),
+      object({ status: z.enum(['unconfigured', 'unavailable']) }),
+    ]),
+    unansweredSupport: metricCount,
+    unreadSupport: metricCount,
+    notificationsWaiting: metricCount,
+    notificationsFailed: metricCount,
+    sms: object({
+      gateway: z.enum(['available', 'disabled', 'unconfigured']),
+      accepted: metricCount,
+      unavailable: metricCount,
+      unknown: metricCount,
+      pending: metricCount,
+    }),
+  }).nullable(),
+});
+const directoryAttributes = {
+  services: z.array(professionalService),
+  specializations: z.array(professionalSpecialization),
+  districts: z.array(object({ regionCode: z.string(), name: z.string() })),
+  publicInn: z.string().nullable(),
+  websiteUrl: z.string().nullable(),
+};
+const reputation = {
+  rating: z.number().min(1).max(5).nullable(),
+  reviewCount: z.number().int().nonnegative(),
+};
+const reviewRow = {
+  id: uuid,
+  rating: z.number().int().min(1).max(5),
+  text: z.string(),
+  authorName: z.string(),
+  createdAt: z.string(),
+};
+const reviewPageParameter: ParameterObject = {
+  name: 'page',
+  in: 'query',
+  schema: { type: 'integer', minimum: 1, maximum: 999999999, default: 1 },
+};
+const feedDraftSummary = object({
+  provider: feedProvider,
+  host: z.string(),
+  revision: uuid,
+  name: z.string().nullable(),
+});
+const linkSummary = object({
+  id: uuid,
+  name: z.string().nullable().optional(),
+  provider: feedProvider,
+  host: z.string(),
+  active: z.boolean(),
+  trusted: z.boolean(),
+  lastApplyRunId: uuid.nullable(),
+  nextRunAt: z.iso.datetime().nullable(),
+  lastSuccessAt: z.iso.datetime().nullable(),
+});
+const linkRun = object({
+  id: uuid,
+  status: z.enum(['running', 'succeeded', 'quarantined', 'failed']),
+  stats: z.object({
+    stage: z.string().optional(),
+    total: z.number().optional(),
+    valid: z.number().optional(),
+    quarantined: z.number().optional(),
+    created: z.number().optional(),
+    updated: z.number().optional(),
+    unchanged: z.number().optional(),
+  }),
+  error: z
+    .string()
+    .nullable()
+    .describe(
+      'Safe failure code. feed_provider_mismatch_<provider> identifies the detected format (generic for unmapped XML); feed_host_not_approved requires administrator approval. snapshot_unavailable means a partial run from an older worker must be replaced by a new check.',
+    ),
+});
+const linkItem = object({
+  external_reference: z.string(),
+  duplicate_reference: z.string().nullable(),
+  property_id: uuid.nullable(),
+  listing_id: uuid.nullable(),
+  status: z.string(),
+  publication_result: z.enum(['created', 'updated', 'unchanged']).nullable(),
+  errors: z.array(
+    z.object({
+      code: z.string(),
+      message: z.string(),
+      field: z.string().optional(),
+    }),
+  ),
+});
+const feedReads: Record<string, z.ZodType> = {};
+const adminFeedRow = object({
+  id: uuid,
+  name: z.string(),
+  organization_id: uuid.nullable(),
+  ownerName: z.string(),
+  active: z.boolean(),
+  version,
+  next_run_at: z.string().nullable(),
+  provider: feedProvider.nullable(),
+  host: z.string().nullable(),
+  trustEligible: z.boolean(),
+  trusted: z.boolean(),
+});
+const adminFeeds = '/v1/admin/integrations/feeds';
+feedReads['get ' + adminFeeds] = z.array(adminFeedRow);
+feedReads['patch ' + adminFeeds + '/{id}/trust'] = adminFeedRow;
+for (const prefix of [
+  '/v1/organizations/{organizationId}/feeds',
+  '/v1/account/feeds',
+]) {
+  feedReads['post ' + prefix + '/link'] = object({
+    feed: linkSummary,
+    preview: object({ runId: uuid, status: z.literal('queued') }),
+  });
+  feedReads['get ' + prefix + '/links'] = z.array(
+    linkSummary.extend({ lastRunId: uuid.nullable() }),
+  );
+  feedReads['get ' + prefix + '/{feedId}/runs/{runId}'] = linkRun;
+  feedReads['get ' + prefix + '/{feedId}/runs/{runId}/comparison'] =
+    comparisonResponse;
+  feedReads['get ' + prefix + '/{feedId}/runs/{runId}/items'] =
+    z.array(linkItem);
+}
 const name = z.string().min(1).max(200);
+const publicContact = object({
+  messagesAllowed: z.boolean(),
+  phones: z.array(z.string()).max(2),
+});
+const listingContactSettings = object({
+  publicationContactReady: z.boolean().optional(),
+  publicationPhoneRequired: z.boolean().optional(),
+  mode: contactModeSchema,
+  canEdit: z.boolean(),
+  phones: z.array(object({ id: uuid, phone: z.string() })).max(3),
+  selectedPhoneIds: z.array(uuid).max(2),
+});
+const contactResponses: Record<string, z.ZodType> = {
+  'get /v1/account/contact-settings': contactSettingsSchema,
+  'patch /v1/account/contact-settings': contactSettingsSchema,
+  'post /v1/account/contact-phones': contactSettingsSchema,
+  'post /v1/account/contact-phones/request': contactPhoneRequestResultSchema,
+  'post /v1/account/contact-phones/verify': contactSettingsSchema,
+  'delete /v1/account/contact-phones/{id}': contactSettingsSchema,
+  'get /v1/listings/{id}/contact-settings': listingContactSettings,
+  'put /v1/listings/{id}/contact-settings': listingContactSettings,
+  'put /v1/media/listing/{id}/photo-order': z.object({
+    version: z.number().int().positive(),
+  }),
+  'get /v1/account/feeds/drafts': z.array(feedDraftSummary),
+  'put /v1/account/feeds/drafts': feedDraftSummary,
+  'get /v1/listings/{id}/public/contact': publicContact,
+};
 const bodyContracts: Record<string, z.ZodType> = {
+  'post /v1/admin/search/users': adminDirectorySearchSchema,
+  'post /v1/admin/search/listings': adminListingDirectorySearchSchema,
+  'put /v1/search/professional-profile/image': professionalImageInput,
+  'put /v1/search/professional-profile/agency/{id}/image':
+    professionalImageInput,
+  'post /v1/account/feedback': feedbackInput,
+  'post /v1/support/tickets': ticketInput,
+  'post /v1/support/tickets/status': ticketReceipt,
+  'post /v1/account/early-participant': claimInput,
+  'post /v1/admin/support/{id}/reply': ticketAnswer,
+  'patch /v1/account/contact-settings': contactSettingsPatchSchema,
+  'post /v1/account/contact-phones': contactPhoneRequestSchema,
+  'post /v1/account/contact-phones/request': contactPhoneRequestSchema,
+  'post /v1/account/contact-phones/verify': contactPhoneVerifySchema,
+  'put /v1/listings/{id}/contact-settings': listingContactSelectionSchema,
   'post /v1/auth/staff-totp/enroll': staffTotpEnrollmentInput,
   'post /v1/auth/staff-totp/activate': staffTotpCodeInput,
   'post /v1/auth/staff-totp/confirm': staffTotpCodeInput,
@@ -53,11 +359,27 @@ const bodyContracts: Record<string, z.ZodType> = {
   'post /v1/admin/trust/listings/{id}/decision': trustDecision,
   'post /v1/admin/trust/candidates/{id}/decision': duplicateDecision,
   'post /v1/analytics/events': analyticsEvent,
+  'post /v1/analytics/public-events': analyticsEvent,
+  'post /v1/analytics/first-visit': firstVisitInput,
+  'post /v1/analytics/apartment-prices': apartmentPriceInput,
+  'post /v1/launch-interest': launchInterestInput,
+  'post /v1/search/professionals/{id}/reviews': professionalReviewInput,
+  'post /v1/admin/professional-reviews/{id}/decision':
+    professionalReviewDecision,
   'post /v1/organizations/{organizationId}/feeds': feedInput,
+  'post /v1/organizations/{organizationId}/feeds/link': feedLinkInput,
+  'post /v1/account/feeds/link': feedLinkInput,
+  'put /v1/account/feeds/drafts': feedDraftInput,
+  'put /v1/account/listing-drafts/{id}': saveListingForm,
+  'delete /v1/account/listing-drafts/{id}': removeListingForm,
   'post /v1/organizations/{organizationId}/feeds/{feedId}/dry-run': importInput,
   'post /v1/organizations/{organizationId}/feeds/{feedId}/apply': importInput,
   'patch /v1/organizations/{organizationId}/feeds/{feedId}': feedConfig,
   'patch /v1/admin/integrations/feeds/{id}': feedConfig,
+  'patch /v1/admin/integrations/feeds/{id}/trust': object({
+    version,
+    trusted: z.boolean(),
+  }),
   'post /v1/partner/feeds/{id}/apply': importInput,
   'post /v1/organizations/{organizationId}/professional/portfolios': object({
     name: z.string().trim().min(2).max(120),
@@ -101,11 +423,8 @@ const bodyContracts: Record<string, z.ZodType> = {
     startsAt: z.iso.datetime().optional(),
   }),
 
-  'post /v1/geo/layers': object({
-    bounds: searchSchema.shape.bounds.unwrap(),
-    locality: z.string().max(150).optional(),
-    kind: z.enum(['district', 'okrug']).default('district'),
-  }),
+  'post /v1/geo/layers': geoLayersInput,
+  'post /v1/geo/travel-time': travelTimeSchema,
   'post /v1/search': searchSchema,
   'post /v1/search/map': searchSchema,
   'post /v1/search/selection': object({
@@ -131,11 +450,12 @@ const bodyContracts: Record<string, z.ZodType> = {
   'post /v1/account/listing-subscriptions/{id}/disable':
     listingSubscriptionDisableSchema,
   'patch /v1/account/preferences': object({
-    in_app: z.boolean(),
-    email: z.boolean(),
-    sms: z.boolean(),
-    push: z.boolean(),
+    in_app: z.boolean().optional(),
+    email: z.boolean().optional(),
+    sms: z.boolean().optional(),
+    push: z.boolean().optional(),
   }),
+  'patch /v1/account/inquiry-preferences': inquiryPreferenceChanges,
 
   'patch /v1/admin/users/{id}/permissions': object({
     permission: z.enum(staffPermissions),
@@ -143,7 +463,18 @@ const bodyContracts: Record<string, z.ZodType> = {
     reason: z.string().trim().min(3).max(2000),
   }),
   'post /v1/auth/register': registerSchema,
+  'post /v1/auth/document-acceptance': sessionAcceptanceSchema,
   'post /v1/auth/login': loginSchema,
+  'post /v1/auth/staff-sign-in/password': loginSchema,
+  'post /v1/auth/staff-sign-in/sms': phoneSignInRequestSchema,
+  'post /v1/auth/staff-sign-in/sms/confirm': phoneSignInConfirmSchema,
+  'post /v1/auth/staff-sign-in/confirm': staffLoginConfirmSchema,
+  'post /v1/auth/phone-sign-in': phoneSignInRequestSchema,
+  'post /v1/auth/email-sign-in': emailSignInRequestSchema,
+  'post /v1/auth/email-sign-in/confirm': emailSignInConfirmSchema,
+  'post /v1/auth/phone-sign-in/confirm': phoneSignInConfirmSchema,
+  'post /v1/auth/phone-sign-in/register': registerWithPhoneSchema,
+  'post /v1/auth/phone-sign-in/enroll': phoneSignInEnrollmentSchema,
   'post /v1/auth/verification/phone': object({
     phone: z.string().regex(/^\+[1-9][0-9]{7,14}$/),
   }),
@@ -161,6 +492,12 @@ const bodyContracts: Record<string, z.ZodType> = {
     token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
   }),
   'post /v1/auth/password-reset': object({ email: z.email().max(254) }),
+  'post /v1/auth/role': changeAccountRoleSchema,
+  'post /v1/auth/password': changePasswordSchema,
+  'post /v1/auth/email-change': emailChangeSchema,
+  'post /v1/auth/email-change/resend': pendingEmailActionSchema,
+  'delete /v1/auth/email-change': pendingEmailActionSchema,
+  'post /v1/auth/email-change/confirm': emailChangeConfirmSchema,
   'post /v1/auth/password-reset/confirm': object({
     token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
     password: passwordSchema,
@@ -168,6 +505,25 @@ const bodyContracts: Record<string, z.ZodType> = {
   'post /v1/organizations': object({
     name: z.string().min(2).max(200),
     kind: z.enum(['agency', 'developer']),
+  }),
+  'patch /v1/organizations/{id}/name': object({
+    name: z.string().trim().min(2).max(200),
+  }),
+  'patch /v1/organizations/{id}/offices': object({
+    id: uuid.optional(),
+    name: z.string().trim().min(1).max(120),
+    address: z.string().trim().min(3).max(350),
+  }),
+  'patch /v1/organizations/{id}/members/{memberId}/profile': object({
+    firstName: z.string().trim().min(1).max(100),
+    lastName: z.string().trim().min(1).max(100),
+    phone: z.string().min(7).max(25),
+    email: z.email().max(254),
+    officeId: uuid.nullable(),
+  }),
+  'post /v1/organizations/{id}/invitations': object({
+    userId: uuid,
+    role: z.enum(['admin', 'member']),
   }),
   'patch /v1/organizations/{id}/members': object({
     userId: uuid,
@@ -189,21 +545,18 @@ const bodyContracts: Record<string, z.ZodType> = {
         'Only an administrator may correct the address after a listing has been created.',
       ),
   }),
-  'post /v1/listings': object({
-    propertyId: uuid,
-    dealType: z.enum(['sale', 'long_rent', 'short_rent']),
-    title: fields.title.default(''),
-    price: fields.price.optional(),
-    description: fields.description.default(''),
-    terms: fields.terms.default({}),
-  }),
+  'post /v1/listings': createListingSchema,
   'patch /v1/listings/{id}': object({
     version,
     title: fields.title.optional(),
     price: fields.price.optional(),
-    description: fields.description.optional(),
+    description: editableDescription.optional(),
     terms: fields.terms.optional(),
+    externalMedia: listingExternalMediaChanges.optional(),
   }),
+  'post /v1/listings/{id}/renew': object({ version }),
+  'patch /v1/listings/{id}/price': object({ version, price: fields.price }),
+  'delete /v1/listings/{id}': object({ version }),
   'post /v1/listings/{id}/transitions': object({
     version,
     status: z.enum([
@@ -217,6 +570,7 @@ const bodyContracts: Record<string, z.ZodType> = {
     ]),
   }),
   'post /v1/media': uploadSchema,
+  'put /v1/media/listing/{id}/photo-order': photoOrderInput,
   'post /v1/structures/complexes': object({
     organizationId: uuid,
     name,
@@ -240,6 +594,9 @@ const bodyContracts: Record<string, z.ZodType> = {
   'post /v1/admin/moderation/{id}/decision': object({
     decision: z.enum(['approve', 'reject']),
     reason: z.string().min(3).max(2000),
+    section: z
+      .enum(['property', 'description', 'price', 'contacts', 'photos'])
+      .optional(),
   }),
   'post /v1/admin/registration-approvals/{id}/decision': object({
     decision: z.enum(['approve', 'reject']),
@@ -266,25 +623,61 @@ get /health/ready
 get /v1/categories
 get /v1/categories/{code}/attributes
 get /v1/listings/{id}/public
+get /v1/listings/{id}/public/contact
 get /v1/media/{id}/{variant}
+post /v1/support/tickets
+post /v1/support/tickets/status
 get /v1/search/sitemap
 get /v1/search/sitemap/partitions
 get /v1/search/locations
 get /v1/search/recent
+post /v1/analytics/public-events
+post /v1/analytics/first-visit
+post /v1/analytics/apartment-prices
+post /v1/launch-interest
+get /v1/search/professionals/{id}/reviews
 get /v1/search/region-counts
+get /v1/search/countryside
+get /v1/search/countryside/inventory
 get /v1/search/professionals
 get /v1/search/professionals/{id}
+get /v1/search/professionals/{id}/image/{imageId}
 post /v1/search
 post /v1/search/selection
 post /v1/search/map
 post /v1/geo/layers
+get /v1/geo/catalogue-addresses
+post /v1/geo/travel-time
 post /v1/commerce/webhook
 post /v1/auth/register
 post /v1/auth/login
+post /v1/auth/staff-sign-in/password
+post /v1/auth/staff-sign-in/sms
+post /v1/auth/staff-sign-in/sms/confirm
+post /v1/auth/staff-sign-in/confirm
+get /v1/auth/phone-sign-in/capabilities
+get /v1/auth/community-count
+get /v1/auth/email-sign-in/capabilities
+get /v1/auth/password-reset/capabilities
+post /v1/auth/email-sign-in
+post /v1/auth/email-sign-in/confirm
+post /v1/auth/phone-sign-in
+post /v1/auth/phone-sign-in/confirm
+post /v1/auth/phone-sign-in/register
 post /v1/auth/verification/email/confirm
 post /v1/auth/password-reset
 post /v1/auth/password-reset/confirm`.split('\n'),
 );
+const pendingRegistrationEmail: SchemaObject = {
+  type: 'object',
+  required: ['id', 'email', 'resendAt', 'expiresAt'],
+  properties: {
+    id: { type: 'string', format: 'uuid' },
+    email: { type: 'string', format: 'email' },
+    resendAt: { type: 'string', format: 'date-time' },
+    expiresAt: { type: 'string', format: 'date-time' },
+  },
+};
 const partnerOperations = new Set(
   `get /v1/partner/listings
 post /v1/partner/feeds/{id}/apply
@@ -292,9 +685,15 @@ post /v1/partner/listings/bulk-pause`.split('\n'),
 );
 const idempotentOperations = new Set(
   `post /v1/auth/verification/phone/otp
+post /v1/auth/staff-sign-in/sms
+post /v1/auth/phone-sign-in
+post /v1/auth/email-sign-in
 post /v1/organizations
 post /v1/properties
 post /v1/listings
+post /v1/listings/{id}/renew
+patch /v1/listings/{id}/price
+delete /v1/listings/{id}
 post /v1/listings/{id}/transitions
 post /v1/media
 post /v1/structures/complexes
@@ -308,6 +707,8 @@ post /v1/trust/listings/{id}/scan
 post /v1/admin/trust/listings/{id}/decision
 post /v1/admin/trust/candidates/{id}/decision
 post /v1/organizations/{organizationId}/feeds
+post /v1/organizations/{organizationId}/feeds/link
+post /v1/account/feeds/link
 post /v1/organizations/{organizationId}/feeds/{feedId}/dry-run
 post /v1/organizations/{organizationId}/feeds/{feedId}/apply
 post /v1/organizations/{organizationId}/professional/portfolios
@@ -371,7 +772,9 @@ export function enrichOpenApi(document: OpenAPIObject) {
             },
           },
         };
-      if (idempotentOperations.has(operationId))
+      const isListingInquiry =
+        operationId === 'post /v1/account/inquiries/{id}';
+      if (idempotentOperations.has(operationId) || isListingInquiry)
         operation.parameters = [
           ...(operation.parameters ?? []).filter(
             (parameter: ParameterObject | ReferenceObject) =>
@@ -384,7 +787,11 @@ export function enrichOpenApi(document: OpenAPIObject) {
           {
             in: 'header',
             name: 'Idempotency-Key',
-            required: true,
+            required: !isListingInquiry,
+            ...(isListingInquiry && {
+              description:
+                'Reuse the same key for a retry of the same message to this listing.',
+            }),
             schema: {
               type: 'string',
               minLength: 8,
@@ -423,6 +830,756 @@ export function enrichOpenApi(document: OpenAPIObject) {
           description: 'Dependency unavailable or commercial feature disabled',
         },
       };
+      if (
+        [
+          'post /v1/auth/email-change',
+          'post /v1/auth/email-change/resend',
+        ].includes(operationId)
+      ) {
+        operation.responses['201'] = {
+          description: 'Confirmation sent to the new address',
+          content: { 'application/json': { schema: pendingRegistrationEmail } },
+        };
+        operation.responses['429'] = {
+          description: 'Too many confirmation requests',
+        };
+      }
+      if (operationId === 'post /v1/auth/verification/email/confirm') {
+        operation.responses['201'] = {
+          description:
+            'Registration email verified or owner session required to confirm a new address',
+          content: {
+            'application/json': {
+              schema: {
+                oneOf: [
+                  {
+                    type: 'object',
+                    required: ['ok'],
+                    properties: { ok: { type: 'boolean', enum: [true] } },
+                  },
+                  {
+                    type: 'object',
+                    required: ['requiresEmailChangeConfirmation'],
+                    properties: {
+                      requiresEmailChangeConfirmation: {
+                        type: 'boolean',
+                        enum: [true],
+                      },
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        };
+      }
+      if (operationId === 'get /v1/account/threads') {
+        operation.parameters = [
+          {
+            in: 'query',
+            name: 'direction',
+            schema: { type: 'string', enum: ['incoming'] },
+            description:
+              'Incoming limits the list to inquiries addressed to the signed-in seller. Omitting it returns all threads the account participates in.',
+          },
+          {
+            in: 'query',
+            name: 'after',
+            schema: { type: 'string', format: 'uuid' },
+          },
+          {
+            in: 'query',
+            name: 'limit',
+            schema: { type: 'integer', minimum: 1, maximum: 50, default: 20 },
+          },
+        ];
+        operation.responses['200'] = {
+          description:
+            'Inquiry threads for the signed-in account, ordered by thread ID.',
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['items', 'cursor'],
+                properties: {
+                  cursor: { type: 'string', format: 'uuid', nullable: true },
+                  items: {
+                    type: 'array',
+                    items: {
+                      type: 'object',
+                      required: ['id', 'listing_id', 'created_at'],
+                      properties: {
+                        id: { type: 'string', format: 'uuid' },
+                        listing_id: { type: 'string', format: 'uuid' },
+                        created_at: { type: 'string', format: 'date-time' },
+                        listing_title: {
+                          type: 'string',
+                          nullable: true,
+                          description:
+                            'Included for incoming threads. Null when the listing is no longer publicly visible.',
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        };
+      }
+      if (operationId === 'get /v1/auth/password-reset/capabilities') {
+        operation.responses['200'] = {
+          description:
+            'Configured recovery channels, independent of the account',
+          headers: {
+            'Cache-Control': {
+              schema: { type: 'string', example: 'no-store' },
+            },
+          },
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(
+                z.strictObject({
+                  smsAvailable: z.boolean(),
+                  emailAvailable: z.boolean(),
+                  resetLinkAvailable: z.boolean(),
+                }),
+              ) as SchemaObject,
+            },
+          },
+        };
+      }
+      if (
+        operationId === 'post /v1/auth/staff-sign-in/password' ||
+        operationId === 'post /v1/auth/staff-sign-in/sms/confirm'
+      ) {
+        operation.responses['201'] = {
+          description:
+            'First factor verified. This single-use five-minute ticket is accepted only by staff-sign-in/confirm.',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(
+                z.strictObject({
+                  ticket: staffLoginConfirmSchema.shape.ticket,
+                }),
+              ) as SchemaObject,
+            },
+          },
+        };
+      }
+      if (operationId === 'post /v1/auth/staff-sign-in/sms') {
+        operation.responses['201'] = {
+          description:
+            'Uniform SMS receipt. Delivery is limited to a previously verified phone on an eligible staff account with an active authenticator.',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(
+                z.strictObject({
+                  challengeId: z.uuid(),
+                  expiresAt: z.iso.datetime(),
+                  resendAfter: z.iso.datetime(),
+                  delivery: z.literal('unknown'),
+                }),
+              ) as SchemaObject,
+            },
+          },
+        };
+      }
+      if (
+        operationId === 'post /v1/auth/email-sign-in' ||
+        operationId === 'get /v1/auth/email-sign-in/capabilities'
+      ) {
+        const request = operationId.startsWith('post');
+        operation.responses[request ? '201' : '200'] = {
+          description: request
+            ? 'Uniform receipt for an address, including idempotent retries'
+            : 'Availability of email-code login',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(
+                request
+                  ? emailSignInRequestResultSchema
+                  : z.strictObject({ available: z.boolean() }),
+              ) as SchemaObject,
+            },
+          },
+        };
+        if (request) {
+          operation.responses['409'] = {
+            description: 'Idempotency key already used for another address',
+          };
+          operation.responses['429'] = {
+            description: 'Address or IP request budget exhausted',
+            headers: {
+              'Retry-After': {
+                description: 'Seconds until next address attempt, when present',
+                schema: { type: 'integer' },
+              },
+            },
+          };
+          operation.responses['503'] = {
+            description:
+              'Email sign-in disabled, unconfigured, or unavailable before recipient delivery. A retry with the same key preserves a known delivery failure.',
+          };
+        }
+      }
+      if (
+        operationId === 'post /v1/admin/search/users' ||
+        operationId === 'post /v1/admin/search/listings'
+      ) {
+        const users = path.endsWith('/users');
+        operation.description = users
+          ? 'Administrator-only search by public ID, email, name or full phone number. Submit personal information in the JSON body. Only an exact phone match is returned in matchedPhone.'
+          : 'Administrator-only search by listing ID, title or address, or exact seller public ID with by=seller, across listing statuses. A public link is available only for an eligible published listing.';
+        delete operation.responses['201'];
+        operation.responses['200'] = {
+          description:
+            'Results in UUID order and the cursor for the next page, if present.',
+          headers: {
+            'Cache-Control': {
+              schema: { type: 'string', example: 'no-store' },
+            },
+          },
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(
+                users
+                  ? adminUserSearchResultSchema
+                  : adminListingSearchResultSchema,
+              ) as SchemaObject,
+            },
+          },
+        };
+      }
+      if (contactResponses[operationId]) {
+        operation.responses[method === 'post' ? '201' : '200'] = {
+          description: path.endsWith('/public/contact')
+            ? 'Current message permission and explicitly selected contact phones in display order. A guest can read contacts only for a public listing.'
+            : path.endsWith('/feeds/drafts')
+              ? 'Private feed draft metadata for the signed-in owner. Full URLs are never returned.'
+              : 'Current contact settings for the authorized account or listing editor.',
+          headers: {
+            'Cache-Control': {
+              schema: { type: 'string', example: 'private, no-store' },
+            },
+          },
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(
+                contactResponses[operationId],
+              ) as SchemaObject,
+            },
+          },
+        };
+      }
+      if (
+        [
+          'get /v1/account/early-participant',
+          'post /v1/account/early-participant',
+        ].includes(operationId)
+      ) {
+        delete operation.responses['201'];
+        operation.responses['200'] = {
+          description:
+            'Authenticated account early-registration benefits status',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(
+                object({ status: z.enum(['none', 'available', 'confirmed']) }),
+              ) as SchemaObject,
+            },
+          },
+        };
+        operation.responses['503'] = {
+          description: 'Benefits registry temporarily unavailable',
+        };
+      }
+      if (operationId === 'post /v1/account/feedback') {
+        operation.description =
+          'An authenticated account submits a private suggestion. Leading and trailing whitespace is removed. Retries with the same requestId and trimmed message return the original id.';
+        operation.responses['201'] = {
+          description: 'Recorded suggestion or identical retry',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(object({ id: uuid })) as SchemaObject,
+            },
+          },
+        };
+        operation.responses['409'] = {
+          description:
+            'This account already used requestId with a different message (feedback_request_conflict).',
+        };
+      }
+      if (operationId === 'post /v1/support/tickets') {
+        operation.security = [{}, { bearer: [] }, { cookie: [] }];
+        operation.responses['401'] = {
+          description:
+            'Authentication required for listing complaints or invalid session.',
+        };
+        operation.responses['403'] = {
+          description:
+            'Invalid CSRF token or OWN_LISTING_COMPLAINT when the seller reports their own listing.',
+        };
+        operation.description =
+          'The complaint topic requires a signed-in account. Guests may submit other support topics anonymously. A valid session associates the new ticket with the signed-in account. Cookie authentication requires the same Origin and X-CSRF-Token as other session writes. Repeating a receipt never changes its recorded author.';
+      }
+      if (
+        operationId === 'get /v1/admin/support' ||
+        operationId === 'get /v1/admin/support/{id}' ||
+        operationId === 'post /v1/support/tickets/status'
+      ) {
+        const isQueue = operationId === 'get /v1/admin/support';
+        const isPublicStatus =
+          operationId === 'post /v1/support/tickets/status';
+        operation.description = isPublicStatus
+          ? 'Reads the ticket and reply using the private receipt. The response omits account identity.'
+          : 'Administrator only. Author contains the linked account’s current display name and role, or null when no account is linked.';
+        operation.responses[isPublicStatus ? '201' : '200'] = {
+          description: isQueue ? 'Pending support tickets' : 'Support ticket',
+          headers: {
+            'Cache-Control': {
+              schema: { type: 'string', example: 'private, no-store' },
+            },
+          },
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(
+                isQueue
+                  ? object({
+                      items: z.array(adminSupportTicket),
+                      nextCursor: uuid.nullable(),
+                    })
+                  : isPublicStatus
+                    ? supportTicketStatus
+                    : adminSupportTicket,
+              ) as SchemaObject,
+            },
+          },
+        };
+        if (!isQueue)
+          operation.responses['404'] = { description: 'Ticket not found.' };
+      }
+      if (operationId === 'get /v1/admin/feedback') {
+        operation.description =
+          'Administrator only. Newest first, with UUID as the tie-breaker. Delegated moderation permissions do not grant access.';
+        operation.parameters = [
+          {
+            in: 'query',
+            name: 'cursor',
+            required: false,
+            description:
+              'Pass the opaque nextCursor returned by the previous page. It retains its position after deletion of that suggestion.',
+            schema: { type: 'string', minLength: 64, maxLength: 64 },
+          },
+          {
+            in: 'query',
+            name: 'limit',
+            required: false,
+            schema: { type: 'integer', minimum: 1, maximum: 100, default: 25 },
+          },
+        ];
+        operation.responses['200'] = {
+          description:
+            'Private suggestions with public account IDs. nextCursor is null on the last page.',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(
+                object({
+                  items: z.array(
+                    object({
+                      id: uuid,
+                      message: z.string(),
+                      createdAt: z.iso.datetime(),
+                      authorId: z.string().regex(/^[1-9]\d*$/),
+                    }),
+                  ),
+                  nextCursor: z.string().length(64).nullable(),
+                }),
+              ) as SchemaObject,
+            },
+          },
+        };
+      }
+      if (
+        operationId === 'patch /v1/account/contact-settings' ||
+        operationId === 'delete /v1/account/contact-phones/{id}'
+      ) {
+        operation.responses['409'] = {
+          description:
+            'The change would leave a published or submitted listing without its last phone in calls-only mode. The owner can select a replacement before retrying.',
+        };
+      }
+      if (operationId === 'put /v1/listings/{id}/contact-settings') {
+        operation.responses['409'] = {
+          description:
+            'Another edit changed the selection since expectedPhoneIds. Reload the current selection and confirm the intended numbers.',
+        };
+      }
+      if (operationId === 'post /v1/account/contact-phones') {
+        operation.responses['409'] = {
+          description:
+            'The number is already the primary phone or both additional contact slots are in use.',
+        };
+      }
+      if (isListingInquiry) {
+        operation.responses['409'] = {
+          description: 'The same key was already used for a different message.',
+        };
+        operation.responses['403'] = {
+          description:
+            'Forbidden, invalid CSRF, or LISTING_MESSAGES_DISABLED when the seller accepts only calls on the listing.',
+        };
+      }
+      if (operationId === 'get /v1/listings/{id}/manage') {
+        delete operation.responses['200'];
+        operation.responses['204'] = {
+          description:
+            'The verified seller may manage this listing through the cabinet.',
+          headers: {
+            'X-Raui-Listing-Owner': {
+              description: 'Whether the current actor is the listing seller.',
+              schema: { type: 'boolean' },
+            },
+          },
+        };
+      }
+      if (operationId === 'get /v1/listings') {
+        operation.parameters = [
+          {
+            in: 'query',
+            name: 'q',
+            description: 'Address or title substring, or a full listing UUID',
+            schema: { type: 'string', maxLength: 200 },
+          },
+          {
+            in: 'query',
+            name: 'deal',
+            schema: { type: 'string', enum: ['sale', 'rent'] },
+          },
+          {
+            in: 'query',
+            name: 'status',
+            schema: {
+              type: 'string',
+              enum: [
+                'draft',
+                'processing',
+                'moderation',
+                'published',
+                'paused',
+                'rejected',
+                'archived',
+                'sold',
+                'rented',
+              ],
+            },
+          },
+          {
+            in: 'query',
+            name: 'after',
+            schema: { type: 'string', format: 'uuid' },
+          },
+          {
+            in: 'query',
+            name: 'limit',
+            schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
+          },
+        ];
+        operation.responses['200'] = {
+          description:
+            'Accessible cabinet listings with address, area in square metres and floor. Missing property attributes are null.',
+          content: {
+            'application/json': {
+              schema: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  required: ['id', 'address', 'area', 'floor'],
+                  properties: {
+                    id: { type: 'string', format: 'uuid' },
+                    address: { type: 'string' },
+                    area: { type: 'string', nullable: true },
+                    floor: { type: 'string', nullable: true },
+                    cover_photo_id: {
+                      type: 'string',
+                      format: 'uuid',
+                      nullable: true,
+                      description: 'First ready photo with a small variant.',
+                    },
+                    views: {
+                      type: 'integer',
+                      minimum: 0,
+                      description: 'Recorded views over the last 14 days',
+                    },
+                    contact_reveals: {
+                      type: 'integer',
+                      minimum: 0,
+                      description:
+                        'Recorded contact requests over the last 14 days',
+                    },
+                  },
+                  additionalProperties: true,
+                },
+              },
+            },
+          },
+        };
+      }
+      if (operationId === 'post /v1/listings/{id}/renew') {
+        operation.summary = 'Refresh an active listing for 30 days from now';
+        operation.responses['409'] = {
+          description: 'Stale version, expired term or inactive listing',
+        };
+      }
+      if (operationId === 'get /v1/listings/personal-stats') {
+        const count = z.number().int().nonnegative();
+        const statusCounts = Object.fromEntries(
+          Object.keys(transitions).map((status) => [status, count]),
+        );
+        const schema = object({
+          windowDays: z.literal(14),
+          listings: count,
+          views: count,
+          reveals: count,
+          statuses: object(statusCounts),
+        });
+        operation.responses['200'] = {
+          description:
+            'Signed-in agent’s personal listings and unfinished personal forms by current cabinet status, with views and contact reveals over the last 14 calendar days.',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(schema) as SchemaObject,
+            },
+          },
+        };
+      }
+      if (operationId === 'get /v1/listings/summary') {
+        const count = { type: 'integer', minimum: 0 } as const;
+        operation.responses['200'] = {
+          description:
+            'Accessible listings across all statuses plus the caller’s unfinished personal forms. Agents can read these counts with an incomplete profile. Pending sellers can read their own personal inventory only. Approved agencies with a verified email can read them before phone verification. Rent includes long-term and short-term offers.',
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: [
+                  'total',
+                  'sale',
+                  'rent',
+                  'active',
+                  'drafts',
+                  'removed',
+                  'archived',
+                  'needsAction',
+                ],
+                properties: {
+                  total: count,
+                  sale: count,
+                  rent: count,
+                  active: count,
+                  drafts: count,
+                  removed: count,
+                  archived: count,
+                  needsAction: count,
+                },
+                additionalProperties: false,
+              },
+            },
+          },
+        };
+      }
+      if (operationId === 'get /v1/account/listing-marks') {
+        operation.responses['200'] = {
+          description:
+            'Personal bookmarks and notes. Only the listing author receives private counts.',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(
+                z.array(
+                  z.object({
+                    id: uuid,
+                    favorite: z.boolean(),
+                    note: z.string().nullable(),
+                    ownerMetrics: z
+                      .object({
+                        favorites: z.number().int(),
+                        contactReveals: z.number().int(),
+                      })
+                      .nullable(),
+                  }),
+                ),
+              ) as SchemaObject,
+            },
+          },
+        };
+      }
+      if (
+        operationId === 'get /v1/account/listing-drafts' ||
+        operationId === 'get /v1/account/listing-drafts/page' ||
+        operationId === 'get /v1/account/listing-drafts/{id}' ||
+        operationId === 'put /v1/account/listing-drafts/{id}'
+      ) {
+        operation.responses['200'] = {
+          description:
+            method === 'get'
+              ? 'Unfinished listing forms saved by the signed-in seller'
+              : 'Saved form with its current version',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(
+                path.endsWith('/page')
+                  ? draftPage
+                  : path.endsWith('/{id}')
+                    ? savedListingForm
+                    : z.array(savedListingForm),
+              ) as SchemaObject,
+            },
+          },
+        };
+        if (method === 'put')
+          operation.responses['404'] = {
+            description:
+              'No form draft owned by this seller with the requested ID',
+          };
+      }
+      if (
+        operationId === 'put /v1/account/listing-drafts/{id}' ||
+        operationId === 'post /v1/listings' ||
+        operationId === 'patch /v1/listings/{id}' ||
+        operationId === 'post /v1/listings/{id}/transitions'
+      ) {
+        operation.responses['409'] = {
+          description: `Version or state conflict, or a seller would exceed ${listingDraftLimit} saved drafts across unfinished forms and draft listings. Edits and identical retries of existing drafts do not consume another slot.`,
+          content: {
+            'application/json': {
+              examples: {
+                draftLimitExceeded: {
+                  value: {
+                    code: 'LISTING_DRAFT_LIMIT_EXCEEDED',
+                    limit: listingDraftLimit,
+                  },
+                },
+              },
+            },
+          },
+        };
+      }
+      if (operationId === 'get /v1/account/listing-drafts/page') {
+        operation.description =
+          'Personal unfinished form summaries. Approved agencies with a verified email can read this page before phone verification.';
+        operation.parameters = [
+          ...(operation.parameters ?? []),
+          ...['q', 'deal', 'status', 'after'].map((name) => ({
+            in: 'query',
+            name,
+            schema: { type: 'string' as const },
+          })),
+          {
+            in: 'query',
+            name: 'limit',
+            schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
+          },
+        ];
+      }
+      if (operationId === 'delete /v1/account/listing-drafts/{id}') {
+        operation.responses['204'] = {
+          description: 'Unfinished draft deleted',
+        };
+        operation.responses['404'] = {
+          description: 'No draft owned by this seller with this ID',
+        };
+        operation.responses['409'] = {
+          description: 'Draft changed or already linked to a listing',
+        };
+      }
+      if (feedReads[operationId]) {
+        if (path === adminFeeds)
+          operation.parameters = [
+            ...(operation.parameters ?? []),
+            {
+              in: 'query',
+              name: 'after',
+              description:
+                'Exclusive source ID; each page contains at most 100 rows.',
+              schema: { type: 'string', format: 'uuid' },
+            },
+          ];
+        if (path === adminFeeds + '/{id}/trust')
+          operation.responses['409'] = {
+            description:
+              'Stale source version or source is ineligible for approval. Reload the source list before another decision.',
+          };
+        if (method === 'post' && path.endsWith('/link'))
+          operation.responses['400'] = {
+            description:
+              'Invalid feed link. A valid HTTPS address on a host that needs administrator approval returns code feed_host_not_approved.',
+          };
+        operation.responses[method === 'post' ? '201' : '200'] = {
+          description:
+            method === 'post'
+              ? 'Saved link and queued preview'
+              : path.startsWith(adminFeeds)
+                ? 'Administrative feed trust status'
+                : 'XML source or import report',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(feedReads[operationId]!) as SchemaObject,
+            },
+          },
+        };
+        if (path.endsWith('/comparison')) {
+          operation.description =
+            'Compares this successful managed XML publication with the preceding successful publication of the same source version. A missing row records file membership only. Prices are historical RUB amounts. Counts cover all changes before filtering.';
+          operation.parameters = [
+            ...(operation.parameters ?? []),
+            {
+              in: 'query',
+              name: 'limit',
+              schema: {
+                type: 'integer',
+                minimum: 1,
+                maximum: 100,
+                default: 20,
+              },
+            },
+            {
+              in: 'query',
+              name: 'kind',
+              schema: {
+                type: 'string',
+                enum: ['added', 'missing', 'returned', 'price_changed'],
+              },
+            },
+            {
+              in: 'query',
+              name: 'after',
+              description:
+                'Opaque cursor returned for the same report and filter.',
+              schema: { type: 'string', maxLength: 4096 },
+            },
+          ];
+        }
+        if (path.endsWith('/items'))
+          operation.parameters = [
+            ...(operation.parameters ?? []),
+            { in: 'query', name: 'errorsOnly', schema: { type: 'boolean' } },
+            {
+              in: 'query',
+              name: 'limit',
+              schema: {
+                type: 'integer',
+                minimum: 1,
+                maximum: 200,
+                default: 50,
+              },
+            },
+            {
+              in: 'query',
+              name: 'after',
+              schema: { type: 'string', maxLength: 200 },
+            },
+          ];
+      }
       if (operationId === 'get /v1/listings/{id}/history') {
         const historyWindow =
           'The 200 most recent listing events at most, returned in ascending event ID order.';
@@ -438,16 +1595,88 @@ export function enrichOpenApi(document: OpenAPIObject) {
               schema: {
                 type: 'object',
                 properties: {
+                  property: {
+                    type: 'object',
+                    properties: {
+                      region_code: {
+                        type: 'string',
+                        nullable: true,
+                        description:
+                          'Configured region of the public property address.',
+                      },
+                      district: { type: 'string', nullable: true },
+                    },
+                  },
+                  contact: z.toJSONSchema(publicContact) as SchemaObject,
+                  sellerType: {
+                    type: 'string',
+                    enum: ['owner', 'agent', 'agency', 'developer', 'other'],
+                    description:
+                      'Public advertiser type, including when no public profile is visible.',
+                  },
                   professionals: {
                     type: 'array',
                     maxItems: 2,
                     items: {
                       type: 'object',
-                      required: ['id', 'name', 'kind'],
+                      required: ['id', 'name', 'kind', 'imageId'],
                       properties: {
                         id: { type: 'string', format: 'uuid' },
                         name: { type: 'string' },
                         kind: { type: 'string', enum: ['agent', 'agency'] },
+                        registeredMonth: {
+                          type: 'string',
+                          pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$',
+                          nullable: true,
+                          description:
+                            'Registration month of the publicly listed agent.',
+                        },
+                        imageId: {
+                          type: 'string',
+                          format: 'uuid',
+                          nullable: true,
+                        },
+                      },
+                    },
+                  },
+                  externalMedia: z.toJSONSchema(
+                    listingExternalMedia,
+                  ) as SchemaObject,
+                  contactName: { type: 'string', maxLength: 100 },
+                  clientCommission: {
+                    type: 'object',
+                    required: ['type', 'amount'],
+                    properties: {
+                      type: { type: 'string', enum: ['percent', 'fixed'] },
+                      amount: { type: 'number', minimum: 0 },
+                    },
+                  },
+                  saleTerms: {
+                    type: 'object',
+                    additionalProperties: false,
+                    properties: {
+                      ownershipPeriod: {
+                        type: 'string',
+                        enum: ['Менее 3 лет', 'От 3 до 5 лет', 'Более 5 лет'],
+                      },
+                      ownerCount: { type: 'string', enum: ['1', '2', '3+'] },
+                      registeredResidents: {
+                        type: 'string',
+                        enum: ['0', '1', '2', '3+'],
+                      },
+                      negotiable: { type: 'boolean' },
+                    },
+                  },
+                  partnerCommission: {
+                    type: 'object',
+                    required: ['type', 'amount'],
+                    additionalProperties: false,
+                    properties: {
+                      type: { type: 'string', enum: ['percent', 'fixed'] },
+                      amount: {
+                        type: 'number',
+                        exclusiveMinimum: 0,
+                        multipleOf: 0.01,
                       },
                     },
                   },
@@ -462,6 +1691,20 @@ export function enrichOpenApi(document: OpenAPIObject) {
                       },
                       commission: { type: 'number', minimum: 0, maximum: 100 },
                       utilitiesIncluded: { type: 'boolean' },
+                      utilitiesByMeter: { type: 'boolean' },
+                      commissionFixed: { type: 'number' },
+                      childrenPolicy: { type: 'string', enum: ['Да', 'Нет'] },
+                      petsPolicy: { type: 'string', enum: ['Да', 'Нет'] },
+                      smokingPolicy: { type: 'string', enum: ['Да', 'Нет'] },
+                      prepayment: {
+                        type: 'string',
+                        enum: [
+                          'Без предоплаты',
+                          '1 месяц',
+                          '2 месяца',
+                          '3 месяца и более',
+                        ],
+                      },
                       availableFrom: { type: 'string', format: 'date' },
                       availableUntil: { type: 'string', format: 'date' },
                       guestCapacity: {
@@ -552,6 +1795,7 @@ export function enrichOpenApi(document: OpenAPIObject) {
             ...json(
               strict({
                 code: { type: 'string', enum: ['phone_otp_rate_limited'] },
+                limitReason: { type: 'string', enum: ['cooldown', 'hourly'] },
                 message: { type: 'string' },
                 retryAfterSeconds: { type: 'integer', minimum: 1 },
               }),
@@ -570,6 +1814,25 @@ export function enrichOpenApi(document: OpenAPIObject) {
           };
         }
       }
+      if (operationId === 'get /v1/account/wallet') {
+        operation.parameters = [
+          {
+            in: 'query',
+            name: 'before',
+            required: false,
+            schema: { type: 'string', format: 'uuid' },
+          },
+        ];
+        operation.responses['200'] = {
+          description:
+            'Own posted balance, private transaction history and granted placement packages. Amounts are decimal strings in kopeks.',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(walletResponse) as SchemaObject,
+            },
+          },
+        };
+      }
       if (
         operationId === 'get /v1/account/notifications' ||
         operationId === 'post /v1/account/notifications/{id}/read'
@@ -581,7 +1844,7 @@ export function enrichOpenApi(document: OpenAPIObject) {
             'Exact positive PostgreSQL bigint decimal string, at most 9223372036854775807; never a JavaScript number',
         };
         operation.description =
-          'Owned account inbox. Message behavior is preserved. Immediate in-app subscription rows require current consent/channel/preferences, subscription version and latest full-public listing state; unavailable events are neutral. Daily digest is not implemented. Authorization is point-in-time; already received content cannot be recalled.';
+          'Owned account inbox. Support ticket references and unreadSupportCount are visible only to current authorized administrators. Message behavior is preserved. Immediate in-app subscription rows require current consent/channel/preferences, subscription version and latest full-public listing state; unavailable events are neutral. Daily digest is not implemented. Authorization is point-in-time; already received content cannot be recalled.';
         if (method === 'get') {
           const common: Record<string, SchemaObject> = {
             id: decimalId,
@@ -590,10 +1853,13 @@ export function enrichOpenApi(document: OpenAPIObject) {
           };
           const shape = (
             properties: Record<string, SchemaObject>,
+            optional: string[] = [],
           ): SchemaObject => ({
             type: 'object',
             additionalProperties: false,
-            required: Object.keys(properties),
+            required: Object.keys(properties).filter(
+              (name) => !optional.includes(name),
+            ),
             properties,
           });
           const priceEvent = shape({
@@ -633,39 +1899,53 @@ export function enrichOpenApi(document: OpenAPIObject) {
             description: 'Safe current inbox rows and advancing raw cursor',
             content: {
               'application/json': {
-                schema: shape({
-                  items: {
-                    type: 'array',
+                schema: shape(
+                  {
                     items: {
-                      oneOf: [
-                        shape({
-                          ...common,
-                          kind: { type: 'string', enum: ['message'] },
-                          thread_id: { type: 'string', format: 'uuid' },
-                        }),
-                        shape({
-                          ...common,
-                          kind: {
-                            type: 'string',
-                            enum: ['subscription.listing.price_drop'],
-                          },
-                          listing_id: { type: 'string', format: 'uuid' },
-                          event: priceEvent,
-                        }),
-                        shape({
-                          ...common,
-                          kind: {
-                            type: 'string',
-                            enum: ['subscription.listing.availability'],
-                          },
-                          listing_id: { type: 'string', format: 'uuid' },
-                          event: availabilityEvent,
-                        }),
-                      ],
+                      type: 'array',
+                      items: {
+                        oneOf: [
+                          shape({
+                            ...common,
+                            kind: { type: 'string', enum: ['support.ticket'] },
+                            ticket_id: { type: 'string', format: 'uuid' },
+                          }),
+                          shape({
+                            ...common,
+                            kind: { type: 'string', enum: ['message'] },
+                            thread_id: { type: 'string', format: 'uuid' },
+                          }),
+                          shape({
+                            ...common,
+                            kind: {
+                              type: 'string',
+                              enum: ['subscription.listing.price_drop'],
+                            },
+                            listing_id: { type: 'string', format: 'uuid' },
+                            event: priceEvent,
+                          }),
+                          shape({
+                            ...common,
+                            kind: {
+                              type: 'string',
+                              enum: ['subscription.listing.availability'],
+                            },
+                            listing_id: { type: 'string', format: 'uuid' },
+                            event: availabilityEvent,
+                          }),
+                        ],
+                      },
+                    },
+                    cursor: { ...decimalId, nullable: true },
+                    unreadSupportCount: {
+                      type: 'integer',
+                      minimum: 0,
+                      description:
+                        'Unread support ticket notifications owned by this administrator across all pages.',
                     },
                   },
-                  cursor: { ...decimalId, nullable: true },
-                }),
+                  ['unreadSupportCount'],
+                ),
               },
             },
           };
@@ -716,6 +1996,63 @@ export function enrichOpenApi(document: OpenAPIObject) {
               'Listing unavailable for subscription, or subscription not owned by current account',
           };
         }
+        if (operationId === 'get /v1/account/listing-subscriptions/{id}') {
+          operation.responses['200'] = {
+            description:
+              'Own saved settings including a disabled subscription, or version zero for a first subscription.',
+            content: {
+              'application/json': {
+                schema: {
+                  oneOf: [
+                    {
+                      type: 'object',
+                      required: ['version'],
+                      additionalProperties: false,
+                      properties: { version: { type: 'integer', enum: [0] } },
+                    },
+                    {
+                      type: 'object',
+                      required: [
+                        'version',
+                        'enabled',
+                        'events',
+                        'channels',
+                        'frequency',
+                      ],
+                      properties: {
+                        version: { type: 'integer', minimum: 1 },
+                        enabled: { type: 'boolean' },
+                        events: {
+                          type: 'array',
+                          items: {
+                            type: 'string',
+                            enum: ['price_drop', 'availability'],
+                          },
+                        },
+                        channels: {
+                          type: 'array',
+                          items: { type: 'string', enum: ['in_app', 'email'] },
+                        },
+                        frequency: {
+                          type: 'string',
+                          enum: ['immediate', 'daily'],
+                        },
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          };
+        }
+        if (operationId === 'post /v1/account/listing-subscriptions/{id}') {
+          operation.description +=
+            ' Version zero (also the default for older clients) creates once. Editing or explicitly resuming a subscription requires its current version.';
+          operation.responses['409'] = {
+            description:
+              'Preferences have changed. Reload the form and confirm the settings again.',
+          };
+        }
         if (path.endsWith('/disable')) {
           operation.responses['409'] = {
             description:
@@ -729,9 +2066,15 @@ export function enrichOpenApi(document: OpenAPIObject) {
       }
       if (operationId === 'patch /v1/organizations/{id}/members')
         operation.description =
-          'Organization owner/admin membership management. Deactivation preserves the stored role, removes organization access and permanently revokes active partner clients created by that member. Reactivation does not restore prior credentials; reactivation or any role change revokes legacy active clients. Create a new partner client explicitly after the membership change.';
+          'Organization owner/admin membership management. New and inactive members must accept an invitation before activation. Deactivation preserves the stored role, removes organization access and permanently revokes active partner clients created by that member. Reactivation does not restore prior credentials; reactivation or any role change revokes legacy active clients. Create a new partner client explicitly after the membership change.';
       if (operationId === 'get /v1/account/publication-quota') {
-        const required = ['applies', 'limit', 'publishedObjects', 'remaining'];
+        const required = [
+          'applies',
+          'limit',
+          'publishedObjects',
+          'remaining',
+          'monthly',
+        ];
         operation.description =
           'Own-account informational capacity. Owners may have one published listing across all sources; drafts and nonpublic offers consume no active slot. Each transition into publication counts toward three publications per Moscow calendar month. Existing over-limit publications are preserved. This snapshot does not reserve publication capacity.';
         operation.responses['200'] = {
@@ -750,6 +2093,26 @@ export function enrichOpenApi(document: OpenAPIObject) {
                       limit: { type: 'integer', enum: [1] },
                       publishedObjects: { type: 'integer', minimum: 0 },
                       remaining: { type: 'integer', minimum: 0, maximum: 1 },
+                      monthly: {
+                        type: 'object',
+                        additionalProperties: false,
+                        required: ['limit', 'used', 'remaining', 'resetsAt'],
+                        properties: {
+                          limit: { type: 'integer', enum: [3] },
+                          used: { type: 'integer', minimum: 0 },
+                          remaining: {
+                            type: 'integer',
+                            minimum: 0,
+                            maximum: 3,
+                          },
+                          resetsAt: {
+                            type: 'string',
+                            format: 'date-time',
+                            description:
+                              'First instant of the next Moscow calendar month, in UTC.',
+                          },
+                        },
+                      },
                     },
                   },
                   {
@@ -769,6 +2132,7 @@ export function enrichOpenApi(document: OpenAPIObject) {
                         nullable: true,
                         enum: [null],
                       },
+                      monthly: { type: 'object', nullable: true, enum: [null] },
                     },
                   },
                 ],
@@ -803,10 +2167,19 @@ export function enrichOpenApi(document: OpenAPIObject) {
       if (
         [
           'post /v1/auth/register',
+          'post /v1/auth/phone-sign-in/register',
           'post /v1/auth/login',
+          'post /v1/auth/staff-sign-in/confirm',
+          'post /v1/auth/email-sign-in/confirm',
+          'post /v1/auth/password',
           'get /v1/auth/me',
         ].includes(operationId)
       ) {
+        if (operationId === 'post /v1/auth/email-sign-in/confirm')
+          operation.responses['428'] = {
+            description:
+              'A proven code for a new email requires acceptance of the current registration documents. Retry the same code with acceptance.',
+          };
         const userSchema: SchemaObject = {
           type: 'object',
           required: [
@@ -817,6 +2190,10 @@ export function enrichOpenApi(document: OpenAPIObject) {
             'role',
             'active',
             'registration_approval_state',
+            'documentsAccepted',
+            ...(operationId === 'get /v1/auth/me'
+              ? ['listing_contact_ready']
+              : []),
           ],
           additionalProperties: false,
           properties: {
@@ -829,6 +2206,7 @@ export function enrichOpenApi(document: OpenAPIObject) {
             },
             email: { type: 'string', format: 'email' },
             display_name: { type: 'string' },
+            documentsAccepted: { type: 'boolean' },
             role: {
               type: 'string',
               enum: ['buyer', 'owner', 'agent', 'agency', 'developer', 'admin'],
@@ -839,14 +2217,20 @@ export function enrichOpenApi(document: OpenAPIObject) {
               enum: ['pending', 'approved', 'rejected'],
             },
             registration_approval_reason: { type: 'string', nullable: true },
-            ...(operationId === 'post /v1/auth/register'
-              ? {
-                  verificationDelivery: {
-                    type: 'string' as const,
-                    enum: ['accepted', 'unavailable'],
-                  },
-                }
-              : {}),
+            staffReadPermissions: {
+              type: 'array' as const,
+              items: {
+                type: 'string' as const,
+                enum: ['moderation.read', 'registration.read'],
+              },
+              description:
+                'Delegated queue navigation for this account. Each queue checks the current permission and any required second factor.',
+            },
+            phone_sign_in_enrolled_at: {
+              type: 'string',
+              format: 'date-time',
+              nullable: true,
+            },
             phone: { type: 'string', nullable: true },
             email_verified_at: {
               type: 'string',
@@ -862,27 +2246,69 @@ export function enrichOpenApi(document: OpenAPIObject) {
             updated_at: { type: 'string', format: 'date-time' },
             ...(operationId === 'get /v1/auth/me'
               ? {
+                  listing_contact_ready: { type: 'boolean' as const },
+                  registrationAutoApproveEmail: { type: 'boolean' as const },
+                  registrationPhoneRequired: { type: 'boolean' as const },
+                  canChangeRole: { type: 'boolean' as const },
                   twoFactorEnabled: { type: 'boolean' as const, enum: [false] },
+                  pendingEmailChange: {
+                    ...pendingRegistrationEmail,
+                    nullable: true,
+                  },
+                  passwordChangeMode: {
+                    type: 'string' as const,
+                    enum: ['current-password', 'recent-code', 'recovery-link'],
+                  },
                 }
               : {}),
           },
         };
+        const passwordRegistration = operationId === 'post /v1/auth/register';
+        const registration =
+          passwordRegistration ||
+          operationId === 'post /v1/auth/phone-sign-in/register';
         operation.responses[operationId.startsWith('post') ? '201' : '200'] = {
-          description: 'Account identity; public_id is informational only',
+          description: registration
+            ? 'New account session in an HttpOnly cookie with its CSRF token.'
+            : 'Account identity; public_id is informational only',
           content: {
             'application/json': {
               schema:
-                operationId === 'post /v1/auth/login'
+                registration ||
+                operationId === 'post /v1/auth/login' ||
+                operationId === 'post /v1/auth/staff-sign-in/confirm' ||
+                operationId === 'post /v1/auth/password' ||
+                operationId === 'post /v1/auth/email-sign-in/confirm'
                   ? {
                       type: 'object',
-                      required: ['user', 'csrfToken'],
+                      required: [
+                        'user',
+                        'csrfToken',
+                        ...(registration ? ['verificationDelivery'] : []),
+                        ...(passwordRegistration
+                          ? (userSchema.required ?? [])
+                          : []),
+                      ],
                       properties: {
+                        ...(passwordRegistration ? userSchema.properties : {}),
+                        ...(registration
+                          ? {
+                              verificationDelivery: {
+                                type: 'string' as const,
+                                enum: ['accepted', 'unavailable'],
+                              },
+                            }
+                          : {}),
                         user: userSchema,
                         csrfToken: { type: 'string' },
-                        sessionToken: {
-                          type: 'string',
-                          description: 'Bearer transport only',
-                        },
+                        ...(operationId === 'post /v1/auth/login'
+                          ? {
+                              sessionToken: {
+                                type: 'string',
+                                description: 'Bearer transport only',
+                              },
+                            }
+                          : {}),
                       },
                     }
                   : userSchema,
@@ -890,9 +2316,56 @@ export function enrichOpenApi(document: OpenAPIObject) {
           },
         };
       }
+      if (operationId === 'get /v1/search/recent') {
+        operation.description =
+          'Recent manually placed non-developer listings with photos in the requested region; no cross-region fallback.';
+        operation.parameters = [
+          {
+            name: 'regionCode',
+            in: 'query',
+            schema: { type: 'string' },
+            description: 'Optional region of recently published listings.',
+          },
+        ];
+      }
+      if (operationId === 'get /v1/admin/overview') {
+        operation.responses['200'] = {
+          description:
+            'Current staff queues by read grant. Administrators also see inventory across all statuses and current support and delivery queues. New listings, accounts and consenting browsers compare today with yesterday up to the same Moscow time. Browser comparison is null until covered. Metrika compares the last two complete Moscow dates. SMS statuses describe sign-in and primary verification requests created yesterday.',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(overviewResponse) as SchemaObject,
+            },
+          },
+        };
+      }
+      if (operationId === 'get /v1/admin/moderation') {
+        operation.description =
+          'Pending cases ordered by creation time and case ID. Each row includes the listing title and formatted address.';
+        operation.parameters = [
+          {
+            name: 'q',
+            in: 'query',
+            schema: { type: 'string', maxLength: 200 },
+            description:
+              'Exact listing or case ID, or a literal address or title substring.',
+          },
+          {
+            name: 'after',
+            in: 'query',
+            schema: { type: 'string', format: 'uuid' },
+            description: 'Continue after this case in queue order.',
+          },
+          {
+            name: 'limit',
+            in: 'query',
+            schema: { type: 'integer', minimum: 1, maximum: 100, default: 100 },
+          },
+        ];
+      }
       if (operationId === 'get /v1/admin/moderation/{id}/materials') {
         operation.description =
-          'Current pending-case materials for an administrator or staff with moderation.read; excludes private contacts, storage keys and authentication data.';
+          'Current pending-case materials for an administrator or staff with moderation.read. The listing.externalMedia object contains any submitted video and tour links for this case version. Excludes private contacts, storage keys and authentication data.';
       }
       if (operationId.endsWith('/v1/admin/users/{id}/permissions')) {
         operation.description =
@@ -935,6 +2408,55 @@ export function enrichOpenApi(document: OpenAPIObject) {
         };
         operation.responses['404'] = {
           description: 'Current pending case or matching ready image not found',
+        };
+      }
+      if (operationId === 'get /v1/auth/community-count') {
+        operation.responses['200'] = {
+          description:
+            'Historical registrations, deduplicated against portal accounts',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(
+                z.strictObject({ count: z.int().nonnegative() }),
+              ) as SchemaObject,
+            },
+          },
+        };
+      }
+      if (operationId === 'post /v1/auth/role') {
+        operation.responses['201'] = {
+          description: 'Current account type',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(
+                changeAccountRoleSchema.pick({ role: true }),
+              ) as SchemaObject,
+            },
+          },
+        };
+        operation.responses['409'] = {
+          description: 'The account or its role changed',
+        };
+      }
+      if (operationId === 'post /v1/auth/document-acceptance') {
+        operation.responses['201'] = {
+          description:
+            'Current signed-in account accepted these document versions; replay preserves the original server timestamp.',
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['documentsAccepted'],
+                properties: {
+                  documentsAccepted: { type: 'boolean', enum: [true] },
+                },
+              },
+            },
+          },
+        };
+        operation.responses['409'] = {
+          description:
+            'Signed-in identity changed. Reload the current account before accepting.',
         };
       }
       if (path.startsWith('/v1/auth/staff-totp/')) {
@@ -1032,19 +2554,123 @@ export function enrichOpenApi(document: OpenAPIObject) {
           required: true,
           content: {
             'application/json': {
-              schema: {
-                type: 'object',
-                required: ['name', 'regionCodes', 'published'],
-                properties: {
-                  name: { type: 'string', minLength: 1, maxLength: 120 },
-                  regionCodes: {
-                    type: 'array',
-                    maxItems: 20,
-                    items: { type: 'string' },
-                  },
-                  published: { type: 'boolean' },
-                },
+              schema: z.toJSONSchema(professionalProfileInput) as SchemaObject,
+            },
+          },
+        };
+      }
+      if (
+        [
+          '/v1/search/professional-profile',
+          '/v1/search/professional-profile/agency/{id}',
+        ].includes(path) &&
+        (method === 'get' || method === 'patch')
+      ) {
+        const profile = object({
+          id: uuid,
+          imageId: uuid.nullable(),
+          name: z.string(),
+          regionCodes: z.array(z.string()),
+          published: z.boolean(),
+          ...directoryAttributes,
+        });
+        operation.responses['200'] = {
+          description:
+            method === 'get'
+              ? 'Current editable profile, if created.'
+              : 'Saved profile.',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(
+                method === 'get'
+                  ? object({ profile: profile.nullable() })
+                  : profile,
+              ) as SchemaObject,
+            },
+          },
+        };
+      }
+      if (
+        path.startsWith('/v1/search/professional') &&
+        path.includes('/image')
+      ) {
+        if (method === 'get') {
+          operation.responses['200'] = {
+            description: 'Current profile picture; private, no-store.',
+            content: {
+              'image/webp': { schema: { type: 'string', format: 'binary' } },
+            },
+          };
+        } else {
+          operation.responses['200'] = {
+            description:
+              method === 'put' ? 'Saved picture version.' : 'Picture removed.',
+            content: {
+              'application/json': {
+                schema: z.toJSONSchema(
+                  object({ imageId: method === 'put' ? uuid : z.null() }),
+                ) as SchemaObject,
               },
+            },
+          };
+          operation.responses['409'] = {
+            description:
+              'The picture has changed. Reload the profile before editing again.',
+          };
+        }
+        if (method === 'put')
+          operation.responses['400'] = {
+            description: 'Invalid image or upload parameters.',
+          };
+        if (path.startsWith('/v1/search/professional-profile/'))
+          operation.responses['403'] = {
+            description: 'Profile editing permission is required.',
+          };
+        operation.responses['404'] = {
+          description: 'Requested profile or image version is unavailable.',
+        };
+      }
+      if (
+        path.endsWith('/reviews') ||
+        path.includes('/admin/professional-reviews')
+      ) {
+        if (method === 'get')
+          operation.parameters = [
+            ...(operation.parameters ?? []),
+            reviewPageParameter,
+          ];
+        const staff = path.includes('/admin/');
+        const result =
+          method === 'post'
+            ? object({
+                id: uuid,
+                state: z.enum(['pending', 'approved', 'rejected']),
+              })
+            : staff
+              ? object({
+                  page: version,
+                  hasMore: z.boolean(),
+                  items: z
+                    .array(
+                      object({
+                        ...reviewRow,
+                        profileId: uuid,
+                        profileName: z.string(),
+                      }),
+                    )
+                    .max(25),
+                })
+              : object({
+                  page: version,
+                  hasMore: z.boolean(),
+                  ...reputation,
+                  items: z.array(object(reviewRow)).max(10),
+                });
+        operation.responses[method === 'post' && !staff ? '201' : '200'] = {
+          description: 'Professional reviews',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(result) as SchemaObject,
             },
           },
         };
@@ -1075,18 +2701,31 @@ export function enrichOpenApi(document: OpenAPIObject) {
                   'name',
                   'kind',
                   'regionCodes',
+                  'imageId',
                   'listings',
                   'listingCount',
                   'listingPageCount',
                   'listingCountsByRegion',
+                  ...Object.keys(directoryAttributes),
+                  ...Object.keys(reputation),
                 ],
                 properties: {
                   id: { type: 'string', format: 'uuid' },
                   name: { type: 'string' },
                   kind: { type: 'string', enum: ['agent', 'agency'] },
                   regionCodes: { type: 'array', items: { type: 'string' } },
+                  imageId: { type: 'string', format: 'uuid', nullable: true },
                   listingCount: { type: 'integer', minimum: 0 },
                   listingPageCount: { type: 'integer', minimum: 0 },
+                  ...Object.fromEntries(
+                    Object.entries({
+                      ...directoryAttributes,
+                      ...reputation,
+                    }).map(([key, value]) => [
+                      key,
+                      z.toJSONSchema(value) as SchemaObject,
+                    ]),
+                  ),
                   listingCountsByRegion: {
                     type: 'object',
                     additionalProperties: { type: 'integer', minimum: 0 },
@@ -1110,7 +2749,7 @@ export function enrichOpenApi(document: OpenAPIObject) {
           {
             name: 'regionCode',
             in: 'query',
-            required: true,
+            required: false,
             schema: { type: 'string' },
           },
           {
@@ -1132,6 +2771,24 @@ export function enrichOpenApi(document: OpenAPIObject) {
             name: 'q',
             in: 'query',
             schema: { type: 'string', maxLength: 120 },
+          },
+          {
+            name: 'service',
+            in: 'query',
+            schema: { type: 'string', enum: professionalService.options },
+          },
+          {
+            name: 'specialization',
+            in: 'query',
+            schema: {
+              type: 'string',
+              enum: professionalSpecialization.options,
+            },
+          },
+          {
+            name: 'district',
+            in: 'query',
+            schema: { type: 'string', maxLength: 100 },
           },
         ];
         operation.responses['200'] = {
@@ -1159,12 +2816,91 @@ export function enrichOpenApi(document: OpenAPIObject) {
                       type: 'object',
                       required: ['id', 'name', 'kind'],
                       properties: {
+                        ...Object.fromEntries(
+                          Object.entries({
+                            ...directoryAttributes,
+                            ...reputation,
+                          }).map(([key, value]) => [
+                            key,
+                            z.toJSONSchema(value) as SchemaObject,
+                          ]),
+                        ),
+                        imageId: z.toJSONSchema(
+                          uuid.nullable(),
+                        ) as SchemaObject,
+                        listingCount: { type: 'integer', minimum: 0 },
                         id: { type: 'string', format: 'uuid' },
                         name: { type: 'string' },
                         kind: { type: 'string', enum: ['agent', 'agency'] },
                       },
                     },
                   },
+                },
+              },
+            },
+          },
+        };
+      }
+      if (operationId === 'get /v1/search/countryside') {
+        operation.parameters = [
+          {
+            name: 'path',
+            in: 'query',
+            required: false,
+            schema: { type: 'string', maxLength: 400, default: '/' },
+          },
+        ];
+        const link = {
+          type: 'object',
+          required: ['key', 'name'],
+          properties: { key: { type: 'string' }, name: { type: 'string' } },
+        };
+        operation.responses['200'] = {
+          description: 'Countryside directory and its geographic hierarchy',
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: [
+                  'key',
+                  'title',
+                  'regionCode',
+                  'category',
+                  'areaName',
+                  'cityName',
+                  'breadcrumbs',
+                  'children',
+                  'shared',
+                ],
+                properties: {
+                  key: { type: 'string' },
+                  title: { type: 'string' },
+                  regionCode: { type: ['string', 'null'] },
+                  category: { type: ['string', 'null'] },
+                  areaName: { type: ['string', 'null'] },
+                  cityName: { type: ['string', 'null'] },
+                  shared: { type: 'boolean' },
+                  breadcrumbs: { type: 'array', items: link },
+                  children: { type: 'array', items: link },
+                },
+              },
+            },
+          },
+        };
+        operation.responses['404'] = {
+          description: 'Unknown countryside area',
+        };
+      }
+      if (operationId === 'get /v1/search/countryside/inventory') {
+        operation.responses['200'] = {
+          description: 'Countryside areas with eligible public sale listings',
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['paths'],
+                properties: {
+                  paths: { type: 'array', items: { type: 'string' } },
                 },
               },
             },
@@ -1178,18 +2914,214 @@ export function enrichOpenApi(document: OpenAPIObject) {
             'application/json': {
               schema: {
                 type: 'object',
-                required: ['items'],
+                required: ['items', 'totals'],
+                properties: {
+                  totals: {
+                    type: 'object',
+                    required: ['sale', 'longRent'],
+                    properties: {
+                      sale: { type: 'integer', minimum: 0 },
+                      longRent: { type: 'integer', minimum: 0 },
+                    },
+                  },
+                  items: {
+                    type: 'array',
+                    items: {
+                      type: 'object',
+                      required: [
+                        'code',
+                        'count',
+                        'apartmentsForSale',
+                        'apartmentsForRent',
+                      ],
+                      properties: {
+                        code: { type: 'string' },
+                        count: { type: 'integer', minimum: 0 },
+                        apartmentsForSale: { type: 'integer', minimum: 0 },
+                        apartmentsForRent: { type: 'integer', minimum: 0 },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        };
+      }
+      if (
+        operationId === 'post /v1/search' ||
+        operationId === 'post /v1/search/selection'
+      ) {
+        operation.responses['201'] = {
+          description:
+            'Public search page. Each item includes photoCount and ordered small photo previews (media). Private, pending and floor-plan images are excluded.',
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
                 properties: {
                   items: {
                     type: 'array',
                     items: {
                       type: 'object',
-                      required: ['code', 'count'],
                       properties: {
-                        code: { type: 'string' },
-                        count: { type: 'integer', minimum: 0 },
+                        photoCount: { type: 'integer', minimum: 0 },
+                        media: {
+                          type: 'array',
+                          items: {
+                            type: 'object',
+                            required: ['id', 'url'],
+                            properties: {
+                              id: { type: 'string', format: 'uuid' },
+                              url: { type: 'string' },
+                            },
+                          },
+                        },
                       },
                     },
+                  },
+                },
+              },
+            },
+          },
+        };
+      }
+      if (operationId === 'post /v1/analytics/apartment-prices') {
+        operation.responses['201'] = {
+          description:
+            'Aggregate asking-price range for comparable sale apartments. Offers below the privacy threshold return only the nearby search definition and date.',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(apartmentPriceResponse) as SchemaObject,
+            },
+          },
+        };
+      }
+      if (operationId === 'post /v1/geo/layers') {
+        operation.responses['201'] = {
+          description:
+            'Available point categories in the viewport, up to 200 selected points, and available boundaries. Omit categories for all points or send [] for availability only.',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(geoLayersResponse) as SchemaObject,
+            },
+          },
+        };
+      }
+      if (operationId === 'post /v1/geo/travel-time') {
+        operation.responses['201'] = {
+          description:
+            'Reachable area from the supplied point along the configured road network',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(travelAreaResponseSchema) as SchemaObject,
+            },
+          },
+        };
+        operation.responses['422'] = {
+          description: 'No routable network for this origin and mode',
+        };
+        operation.responses['503'] = {
+          description: 'Routing service unavailable',
+        };
+      }
+      if (operationId === 'get /v1/geo/catalogue-addresses') {
+        operation.parameters = [
+          {
+            name: 'q',
+            in: 'query',
+            required: true,
+            schema: { type: 'string', minLength: 3, maxLength: 150 },
+          },
+          { name: 'regionCode', in: 'query', schema: { type: 'string' } },
+          {
+            name: 'locality',
+            in: 'query',
+            schema: { type: 'string', maxLength: 100 },
+          },
+        ];
+        operation.responses['200'] = {
+          description:
+            'Addresses from the configured public geocoder or currently public listings',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(
+                z
+                  .array(
+                    addressSchema.pick({
+                      formatted: true,
+                      locality: true,
+                      latitude: true,
+                      longitude: true,
+                    }),
+                  )
+                  .max(12),
+              ) as SchemaObject,
+            },
+          },
+        };
+      }
+      if (operationId === 'post /v1/search/map') {
+        operation.responses['201'] = {
+          description:
+            'Map markers for eligible public listings in the requested area',
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['markers', 'matched', 'truncated'],
+                properties: {
+                  infrastructureAvailable: {
+                    type: 'boolean',
+                    description:
+                      'Present when the local OSM index contains supported points. The layers endpoint gives actual categories in the viewport.',
+                  },
+                  travelTimeAvailable: {
+                    type: 'boolean',
+                    description:
+                      'Present when the configured road routing service is available',
+                  },
+                  travelCoverage: z.toJSONSchema(
+                    travelCoverageSchema,
+                  ) as SchemaObject,
+                  travelArea: z.toJSONSchema(
+                    travelAreaResponseSchema,
+                  ) as SchemaObject,
+                  markers: {
+                    type: 'array',
+                    items: {
+                      type: 'object',
+                      required: [
+                        'id',
+                        'count',
+                        'longitude',
+                        'latitude',
+                        'minPrice',
+                        'listingIds',
+                      ],
+                      properties: {
+                        id: { type: 'string', format: 'uuid' },
+                        count: { type: 'integer', minimum: 1 },
+                        longitude: { type: 'number' },
+                        latitude: { type: 'number' },
+                        minPrice: { type: 'number' },
+                        listingIds: {
+                          type: 'array',
+                          items: { type: 'string', format: 'uuid' },
+                        },
+                      },
+                    },
+                  },
+                  matched: { type: 'integer', minimum: 0 },
+                  truncated: { type: 'boolean' },
+                  extent: {
+                    type: 'array',
+                    nullable: true,
+                    minItems: 4,
+                    maxItems: 4,
+                    items: { type: 'number' },
+                    description:
+                      'West, south, east, north of all eligible listings before clustering. Null when empty or truncated. A single location has equal lower and upper coordinates.',
                   },
                 },
               },
@@ -1218,6 +3150,35 @@ export function enrichOpenApi(document: OpenAPIObject) {
           },
         ];
       }
+      if (
+        [
+          'get /v1/search/sitemap',
+          'get /v1/search/sitemap/partitions',
+        ].includes(operationId)
+      ) {
+        operation.parameters = [
+          ...(operation.parameters ?? []).filter(
+            (parameter: ParameterObject | ReferenceObject) =>
+              !(
+                'in' in parameter &&
+                parameter.in === 'query' &&
+                parameter.name === 'scope'
+              ),
+          ),
+          {
+            in: 'query',
+            name: 'scope',
+            required: false,
+            schema: {
+              type: 'string',
+              enum: ['listings', 'professionals'],
+              default: 'listings',
+            },
+            description:
+              'Public listings or distinct published agent and agency profiles. Use the same scope for partitions and pages.',
+          },
+        ];
+      }
       if (operationId === 'get /v1/search/sitemap') {
         operation.parameters = [
           ...(operation.parameters ?? []).filter(
@@ -1233,12 +3194,12 @@ export function enrichOpenApi(document: OpenAPIObject) {
             name: 'after',
             required: false,
             description:
-              'Exclusive UUID cursor from sitemap partitions; at most 49,999 eligible listings per page.',
+              'Exclusive UUID cursor from the selected scope. Each page contains at most 49,999 eligible records.',
             schema: { type: 'string', format: 'uuid' },
           },
         ];
         operation.responses['200'] = {
-          description: 'Live eligible listing sitemap page',
+          description: 'Public sitemap page for the selected scope',
           content: {
             'application/json': {
               schema: {
@@ -1256,6 +3217,21 @@ export function enrichOpenApi(document: OpenAPIObject) {
             },
           },
         };
+      }
+      if (
+        method === 'post' &&
+        [
+          '/v1/auth/verification/phone',
+          '/v1/auth/verification/phone/confirm',
+          '/v1/auth/verification/phone/otp',
+          '/v1/auth/verification/phone/otp/confirm',
+        ].includes(path)
+      ) {
+        const conflict = operation.responses['409'];
+        if (conflict && 'description' in conflict) {
+          conflict.description +=
+            '. contact_phone_required means replacing the primary number would remove the last number for a calls-only listing. Choose a replacement on that listing or enable messages before retrying.';
+        }
       }
       if (operationId === 'get /v1/search/sitemap/partitions') {
         operation.responses['200'] = {

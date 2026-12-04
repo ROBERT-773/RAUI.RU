@@ -1,163 +1,613 @@
 'use client';
-import { useEffect, useRef, useEffectEvent } from 'react';
+import { useEffect, useRef, useEffectEvent, useState } from 'react';
 import L from 'leaflet';
-import type { MapMarker } from '@raui/types/product';
+import type {
+  MapMarker,
+  SearchDefinition,
+  TravelArea,
+} from '@raui/types/product';
+import type { TravelPoint } from './travel-time-tool';
+import MapIcon from './map-icon';
+import MapAreaTool from './map-area-tool';
+import MapInfrastructure from './map-infrastructure';
+import styles from './map-area-tool.module.css';
 import { money } from '../lib/client';
+import { mapZoomTitles } from '../lib/labels';
+import {
+  type ResultMapView,
+  constrainViewport,
+  priceMarkerWidth,
+} from '../lib/map-bounds';
+import { usePublicYandexTiles } from './public-yandex-tiles';
+import { addYandexMapAttribution } from './yandex-map-attribution';
+
+const compactPrice = new Intl.NumberFormat('ru-RU', {
+  style: 'currency',
+  currency: 'RUB',
+  notation: 'compact',
+  maximumFractionDigits: 1,
+});
+
 export default function MapCanvas({
+  navigation,
+  travelTool,
   bounds,
   markers,
+  highlighted,
+  focusedListing,
+  initialView,
+  onViewChange,
+  infrastructureAvailable = false,
   onBounds,
   onSelect,
+  onShowList,
+  polygon,
+  travelArea,
+  travelPoint,
+  pickingTravelPoint = false,
+  onTravelPoint,
+  onCancelTravelPoint,
   onPolygon,
+  drawing = false,
+  onDrawingChange,
+  ready = true,
   scrollWheelZoom = true,
 }: {
   bounds: [number, number, number, number];
+  navigation?: React.ReactNode;
+  travelTool?: React.ReactNode;
   markers: MapMarker[];
+  highlighted?: TravelPoint | undefined;
+  focusedListing?: (TravelPoint & { title: string }) | undefined;
+  initialView?: ResultMapView | undefined;
+  onViewChange?: ((view: ResultMapView) => void) | undefined;
+  infrastructureAvailable?: boolean;
   onBounds: (b: [number, number, number, number]) => void;
   onSelect: (ids: string[]) => void;
-  onPolygon?: (p: [number, number][]) => void;
+  onShowList?: (() => void) | undefined;
+  polygon?: SearchDefinition['polygon'];
+  travelArea?: TravelArea | undefined;
+  travelPoint?: TravelPoint | null | undefined;
+  pickingTravelPoint?: boolean;
+  onTravelPoint?: (point: TravelPoint) => void;
+  onCancelTravelPoint?: () => void;
+  onPolygon?: (
+    bounds: NonNullable<SearchDefinition['bounds']>,
+    polygon?: SearchDefinition['polygon'],
+  ) => void;
+  drawing?: boolean;
+  onDrawingChange?: (active: boolean) => void;
+  ready?: boolean;
   scrollWheelZoom?: boolean;
 }) {
   const element = useRef<HTMLDivElement>(null),
     map = useRef<L.Map | null>(null),
     layer = useRef<L.LayerGroup | null>(null),
-    drawing = useRef<[number, number][]>([]),
-    drawingLayer = useRef<L.Polyline | null>(null);
+    applyingBounds = useRef(false),
+    pendingBounds = useRef<string[]>([]),
+    toolButton = useRef<HTMLButtonElement>(null),
+    rulerButton = useRef<HTMLButtonElement>(null),
+    tiles = useRef<L.TileLayer | null>(null);
+  const [tileFailed, setTileFailed] = useState(false);
+  const [readyMap, setReadyMap] = useState<L.Map | null>(null);
+  const [tool, setTool] = useState<'area' | 'ruler'>('area');
+  const [locationError, setLocationError] = useState('');
+  const [located, setLocated] = useState<L.LatLng | null>(null);
+  useEffect(() => {
+    if (!readyMap) return;
+    const found = (event: L.LocationEvent) => {
+      setLocationError('');
+      setLocated(event.latlng);
+      readyMap.setView(event.latlng, Math.max(14, readyMap.getZoom()));
+    };
+    const failed = () =>
+      setLocationError(
+        'Не удалось определить местоположение. Проверьте разрешение в браузере.',
+      );
+    readyMap.on('locationfound', found).on('locationerror', failed);
+    return () => {
+      readyMap.off('locationfound', found).off('locationerror', failed);
+    };
+  }, [readyMap]);
+  useEffect(() => {
+    if (!readyMap || !located) return;
+    const dot = L.circleMarker(located, {
+      radius: 8,
+      color: '#fff',
+      fillColor: '#1466bc',
+      fillOpacity: 1,
+    }).addTo(readyMap);
+    dot.bindTooltip('Моё местоположение');
+    return () => {
+      dot.remove();
+    };
+  }, [readyMap, located]);
+  const yandexTileUrl = usePublicYandexTiles();
+  const tileUrl = yandexTileUrl ?? process.env.NEXT_PUBLIC_MAP_TILE_URL;
+  const [draftMap, setDraftMap] = useState<L.Map | null>(null);
+  const cameraLocked = useEffectEvent(() => drawing || pickingTravelPoint);
+  const chooseTravelPoint = useEffectEvent((position: L.LatLng) =>
+    onTravelPoint?.({
+      latitude: Number(position.lat.toFixed(6)),
+      longitude: Number(position.wrap().lng.toFixed(6)),
+    }),
+  );
+  const viewport = (instance: L.Map) => {
+    const b = instance.getBounds();
+    return constrainViewport([
+      b.getWest(),
+      b.getSouth(),
+      b.getEast(),
+      b.getNorth(),
+    ]);
+  };
+  const remember = (b: NonNullable<SearchDefinition['bounds']>) => {
+    pendingBounds.current = [...pendingBounds.current.slice(-15), b.join(',')];
+  };
   const moved = useEffectEvent((b: [number, number, number, number]) =>
     onBounds(b),
   );
+  const firstView = useRef(initialView);
+  const reportView = useEffectEvent((instance: L.Map) => {
+    const center = instance.getCenter();
+    onViewChange?.({
+      center: [center.lat, center.lng],
+      zoom: instance.getZoom(),
+      bounds: viewport(instance),
+    });
+  });
   const selected = useEffectEvent((ids: string[]) => onSelect(ids));
 
   useEffect(() => {
     if (!element.current) return;
     const instance = L.map(element.current, {
-      zoomControl: true,
+      zoomControl: false,
       scrollWheelZoom,
       worldCopyJump: false,
-      minZoom: 2,
+      minZoom: 0,
       maxZoom: 19,
     });
-    instance.setView([55.75, 37.6], 10);
+    L.control
+      .zoom({ ...mapZoomTitles, position: 'bottomright' })
+      .addTo(instance);
     map.current = instance;
-    const tileUrl = process.env.NEXT_PUBLIC_MAP_TILE_URL;
-    if (tileUrl)
-      L.tileLayer(tileUrl, {
-        attribution: process.env.NEXT_PUBLIC_MAP_ATTRIBUTION ?? '',
+    instance.whenReady(() => setReadyMap(instance));
+    if (tileUrl) {
+      const failed = new Set<HTMLElement>();
+      const overlay = L.tileLayer(tileUrl, {
+        attribution: yandexTileUrl
+          ? ''
+          : (process.env.NEXT_PUBLIC_MAP_ATTRIBUTION ?? ''),
         maxZoom: 19,
-      }).addTo(instance);
+      });
+      tiles.current = overlay;
+      overlay.on('tileerror', (event) => {
+        failed.add(event.tile);
+        setTileFailed(true);
+      });
+      overlay.on('tileload', (event) => {
+        failed.delete(event.tile);
+      });
+      overlay.on('tileunload', (event) => {
+        failed.delete(event.tile);
+      });
+      overlay.on('load', () => setTileFailed(failed.size > 0));
+      overlay.addTo(instance);
+      if (yandexTileUrl) addYandexMapAttribution(L, instance);
+    }
     layer.current = L.layerGroup().addTo(instance);
     instance.on('moveend', () => {
-      const b = instance.getBounds();
-      moved([
-        Math.max(-180, b.getWest()),
-        Math.max(-90, b.getSouth()),
-        Math.min(180, b.getEast()),
-        Math.min(90, b.getNorth()),
-      ]);
-    });
-    instance.on('click', (event: L.LeafletMouseEvent) => {
-      if (!drawingLayer.current) return;
-      drawing.current.push([event.latlng.lng, event.latlng.lat]);
-      drawingLayer.current.setLatLngs(
-        drawing.current.map(([lon, lat]) => [lat, lon]),
-      );
+      reportView(instance);
+      if (applyingBounds.current || cameraLocked()) return;
+      const b = viewport(instance);
+      remember(b);
+      moved(b);
     });
     return () => {
+      tiles.current?.off();
+      tiles.current = null;
       instance.remove();
       map.current = null;
       layer.current = null;
     };
-  }, [scrollWheelZoom]);
+  }, [scrollWheelZoom, tileUrl, yandexTileUrl]);
+  useEffect(() => {
+    const instance = map.current;
+    if (!instance || !pickingTravelPoint) return;
+    const choose = (event: L.LeafletMouseEvent) =>
+      chooseTravelPoint(event.latlng);
+    instance.on('click', choose);
+    return () => {
+      instance.off('click', choose);
+    };
+  }, [pickingTravelPoint, scrollWheelZoom, tileUrl]);
+  useEffect(() => {
+    const instance = map.current;
+    if (!instance || !travelArea) return;
+    const overlay = L.geoJSON(travelArea.geometry, {
+      interactive: false,
+      style: {
+        color: '#007865',
+        fillOpacity: 0.18,
+        weight: 2,
+        fillRule: 'evenodd',
+      },
+    }).addTo(instance);
+    return () => {
+      overlay.remove();
+    };
+  }, [travelArea, scrollWheelZoom, tileUrl]);
+  useEffect(() => {
+    const instance = map.current;
+    if (!instance || !travelPoint) return;
+    const origin = L.circleMarker(
+      [travelPoint.latitude, travelPoint.longitude],
+      {
+        radius: 7,
+        color: '#063b31',
+        fillColor: '#fff',
+        fillOpacity: 1,
+        interactive: false,
+      },
+    ).addTo(instance);
+    return () => {
+      origin.remove();
+    };
+  }, [travelPoint, scrollWheelZoom, tileUrl]);
+  useEffect(() => {
+    if (
+      !readyMap ||
+      !highlighted ||
+      !Number.isFinite(highlighted.latitude) ||
+      !Number.isFinite(highlighted.longitude)
+    )
+      return;
+    const pin = L.circleMarker([highlighted.latitude, highlighted.longitude], {
+      radius: 11,
+      color: 'white',
+      weight: 3,
+      fillColor: '#073d32',
+      fillOpacity: 1,
+      pane: 'tooltipPane',
+      interactive: false,
+    }).addTo(readyMap);
+    return () => {
+      pin.remove();
+    };
+  }, [readyMap, highlighted]);
+  useEffect(() => {
+    if (!readyMap || !element.current || typeof ResizeObserver === 'undefined')
+      return;
+    const observer = new ResizeObserver(() =>
+      readyMap.invalidateSize({ pan: false, debounceMoveend: true }),
+    );
+    observer.observe(element.current);
+    return () => observer.disconnect();
+  }, [readyMap]);
+  const [west, south, east, north] = bounds;
   useEffect(() => {
     const instance = map.current;
     if (!instance) return;
-    const b = instance.getBounds();
-    if (
-      !b.isValid() ||
-      Math.abs(b.getWest() - bounds[0]) > 0.0001 ||
-      Math.abs(b.getSouth() - bounds[1]) > 0.0001 ||
-      Math.abs(b.getEast() - bounds[2]) > 0.0001 ||
-      Math.abs(b.getNorth() - bounds[3]) > 0.0001
-    ) {
-      instance.fitBounds(
-        [
-          [bounds[1], bounds[0]],
-          [bounds[3], bounds[2]],
-        ],
-        { animate: false },
-      );
+    if (cameraLocked() && Number.isFinite(instance.getZoom())) return;
+    const acknowledged = pendingBounds.current.indexOf(
+      [west, south, east, north].join(','),
+    );
+    if (acknowledged >= 0) {
+      pendingBounds.current.splice(0, acknowledged + 1);
+      return;
     }
-  }, [bounds]);
+    pendingBounds.current = [];
+    applyingBounds.current = true;
+    try {
+      if (firstView.current) {
+        const view = firstView.current;
+        firstView.current = undefined;
+        instance.setView(view.center, view.zoom, { animate: false });
+      } else
+        instance.fitBounds(
+          [
+            [south, west],
+            [north, east],
+          ],
+          { animate: false },
+        );
+    } finally {
+      applyingBounds.current = false;
+    }
+  }, [west, south, east, north, scrollWheelZoom]);
+  useEffect(() => {
+    if (!readyMap || !focusedListing) return;
+    const position: [number, number] = [
+      focusedListing.latitude,
+      focusedListing.longitude,
+    ];
+    const label = document.createElement('span');
+    label.textContent = focusedListing.title;
+    const pin = L.circleMarker(position, {
+      radius: 11,
+      color: '#fff',
+      weight: 3,
+      fillColor: '#073d32',
+      fillOpacity: 1,
+      pane: 'tooltipPane',
+      interactive: false,
+    }).addTo(readyMap);
+    pin.bindTooltip(label, {
+      permanent: true,
+      direction: 'top',
+      offset: [0, -12],
+    });
+    // This click inspects a sidebar result within its original search.
+    applyingBounds.current = true;
+    try {
+      readyMap.setView(position, Math.max(15, readyMap.getZoom()), {
+        animate: false,
+      });
+    } finally {
+      applyingBounds.current = false;
+    }
+    const canvas = readyMap.getContainer();
+    canvas.focus({ preventScroll: true });
+    canvas.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    return () => {
+      pin.remove();
+    };
+  }, [readyMap, focusedListing]);
   useEffect(() => {
     const group = layer.current;
     if (!group) return;
     group.clearLayers();
     for (const marker of markers) {
-      const text =
-        (marker.count > 1 ? marker.count + ' · ' : '') + money(marker.minPrice);
+      const fullPrice = money(marker.minPrice);
+      const cluster = marker.count > 1;
+      const label = cluster
+        ? 'Объектов: ' + marker.count + '. Цена от ' + fullPrice
+        : fullPrice;
+      const shortenPrice = marker.minPrice >= 100_000;
+      const amount = document.createElement('span');
+      amount.className = [
+        styles.priceLabel,
+        shortenPrice && styles.priceLabelCompact,
+      ]
+        .filter(Boolean)
+        .join(' ');
+      if (shortenPrice) {
+        const parts = compactPrice.formatToParts(marker.minPrice);
+        const unit = parts.findIndex(({ type }) => type === 'compact');
+        const value = document.createElement('span');
+        value.textContent = parts
+          .slice(0, unit)
+          .map(({ value }) => value)
+          .join('')
+          .trim();
+        const suffix = document.createElement('span');
+        suffix.textContent = parts
+          .slice(unit)
+          .map(({ value }) => value)
+          .join('');
+        amount.append(value, suffix);
+      } else {
+        amount.textContent = fullPrice;
+      }
+      if (cluster) {
+        const count = document.createElement('span');
+        count.className = styles.priceCount ?? '';
+        count.textContent = String(marker.count);
+        amount.append(count);
+      }
       const icon = L.divIcon({
-        className: 'price-marker',
-        html: '<span data-count="' + marker.count + '">' + text + '</span>',
-        iconSize: [150, 44],
-        iconAnchor: [75, 22],
+        className: 'price-marker ' + styles.priceMarker,
+        html: amount,
+        iconSize: [priceMarkerWidth, priceMarkerWidth],
+        iconAnchor: [priceMarkerWidth / 2, priceMarkerWidth / 2],
       });
       const item = L.marker([marker.latitude, marker.longitude], {
         icon,
         keyboard: true,
-        title: text,
-        alt: text,
+        // Focusing a price is a selection action; an automatic pan would replace the search.
+        autoPanOnFocus: false,
+        title: label,
       }).addTo(group);
-      item.on('click', () => selected(marker.listingIds));
+      const element = item.getElement();
+      if (element) {
+        element.setAttribute('aria-label', label);
+        element.dataset.count = String(marker.count);
+      }
+      function activate() {
+        const instance = map.current;
+        if (instance && marker.count > 1 && instance.getZoom() < 15) {
+          instance.setView(
+            item.getLatLng(),
+            Math.min(15, instance.getZoom() + 3),
+            { animate: false },
+          );
+        } else selected(marker.listingIds);
+      }
+      item.on('click', activate);
       item.on('keydown', (event: L.LeafletKeyboardEvent) => {
         const key = event.originalEvent;
         if (key.key === 'Enter' || key.key === ' ') {
           L.DomEvent.stop(key);
-          if (!key.repeat) selected(marker.listingIds);
+          if (!key.repeat) activate();
         }
       });
     }
   }, [markers]);
+  useEffect(() => {
+    const instance = map.current;
+    if (!instance || !polygon?.length) return;
+    const shape = L.polygon(
+      polygon.map(([lng, lat]) => [lat, lng]),
+      {
+        color: '#07537b',
+        fillOpacity: 0.14,
+        interactive: false,
+        className: 'search-area-polygon',
+      },
+    ).addTo(instance);
+    return () => {
+      shape.remove();
+    };
+  }, [polygon, scrollWheelZoom]);
+  function finish() {
+    onDrawingChange?.(false);
+    setDraftMap(null);
+    (tool === 'area' ? toolButton : rulerButton).current?.focus({
+      preventScroll: true,
+    });
+  }
+  function startTool(next: 'area' | 'ruler') {
+    const instance = map.current;
+    if (!instance) return;
+    if (drawing) {
+      finish();
+      return;
+    }
+    // Leaflet emits moveend from stop(), even without an active animation.
+    applyingBounds.current = true;
+    try {
+      instance.stop();
+    } finally {
+      applyingBounds.current = false;
+    }
+    setTool(next);
+    setDraftMap(instance);
+    onDrawingChange?.(true);
+  }
+  function apply(next?: SearchDefinition['polygon']) {
+    const instance = map.current;
+    if (!instance) return;
+    const b = viewport(instance);
+    remember(b);
+    finish();
+    onPolygon?.(b, next);
+  }
   return (
     <>
       <div
-        ref={element}
-        className="leaflet-map"
-        aria-label="Карта недвижимости"
-      />
-      {onPolygon && (
-        <>
-          <div className="actions">
+        className={styles.frame}
+        onKeyDown={(e) => {
+          if (pickingTravelPoint && e.key === 'Escape') {
+            e.preventDefault();
+            onCancelTravelPoint?.();
+          }
+        }}
+      >
+        <div
+          ref={element}
+          className={'leaflet-map ' + styles.canvas}
+          style={pickingTravelPoint ? { cursor: 'crosshair' } : undefined}
+          inert={drawing}
+          aria-label="Карта недвижимости"
+        />
+        {navigation}
+        {onPolygon && !drawing && !pickingTravelPoint && (
+          <button
+            type="button"
+            className={styles.locate}
+            aria-label="Моё местоположение"
+            title="Моё местоположение"
+            onClick={() => {
+              setLocationError('');
+              readyMap?.locate({ setView: false, timeout: 10000 });
+            }}
+          >
+            <MapIcon name="locate" />
+          </button>
+        )}
+        {locationError && (
+          <p className={styles.locationError} role="status">
+            {locationError}
+          </p>
+        )}
+        {pickingTravelPoint && (
+          <div className={styles.controls}>
             <button
+              type="button"
               onClick={() => {
-                if (!map.current) return;
-                if (drawingLayer.current)
-                  map.current.removeLayer(drawingLayer.current);
-                drawing.current = [];
-                drawingLayer.current = L.polyline([], {
-                  color: '#07537b',
-                }).addTo(map.current);
+                const instance = map.current;
+                if (!instance || !Number.isFinite(instance.getZoom())) return;
+                const center = instance.getCenter();
+                if (center)
+                  onTravelPoint?.({
+                    latitude: Number(center.lat.toFixed(6)),
+                    longitude: Number(center.wrap().lng.toFixed(6)),
+                  });
               }}
             >
-              Нарисовать область
-            </button>
-            <button
-              onClick={() => {
-                if (drawing.current.length < 3) return;
-                const points = [...drawing.current, drawing.current[0]!];
-                onPolygon(points);
-                if (map.current && drawingLayer.current)
-                  map.current.removeLayer(drawingLayer.current);
-                drawingLayer.current = null;
-              }}
-            >
-              Завершить область
+              Выбрать центр карты
             </button>
           </div>
-          <p>
-            Перемещайте карту мышью, касанием или клавишами стрелок. Для области
-            отметьте минимум три точки и завершите контур.
-          </p>
-        </>
+        )}
+        {(onPolygon || infrastructureAvailable || travelTool) && (
+          <>
+            <div className={styles.controls}>
+              {travelTool}
+              {infrastructureAvailable && readyMap && (
+                <MapInfrastructure
+                  map={readyMap}
+                  disabled={drawing || pickingTravelPoint}
+                />
+              )}
+              {onPolygon && !pickingTravelPoint && (
+                <>
+                  <button
+                    title="Выделить область"
+                    aria-label="Выделить область"
+                    type="button"
+                    ref={toolButton}
+                    aria-pressed={drawing && tool === 'area'}
+                    disabled={drawing ? tool !== 'area' : !ready}
+                    onClick={() => startTool('area')}
+                  >
+                    <MapIcon name="area" />
+                  </button>
+                  <button
+                    type="button"
+                    title="Линейка"
+                    aria-label="Линейка"
+                    ref={rulerButton}
+                    aria-pressed={drawing && tool === 'ruler'}
+                    disabled={drawing && tool !== 'ruler'}
+                    onClick={() => startTool('ruler')}
+                  >
+                    <MapIcon name="ruler" />
+                  </button>
+                  {!drawing && polygon && (
+                    <button type="button" onClick={() => apply()}>
+                      Сбросить область
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+            {drawing && draftMap && (
+              <MapAreaTool
+                map={draftMap}
+                mode={tool}
+                onApply={apply}
+                onCancel={finish}
+              />
+            )}
+          </>
+        )}
+      </div>
+      {onShowList && (!tileUrl || tileFailed) && (
+        <div className={styles.fallback}>
+          <p role="status">Не удалось загрузить подложку карты.</p>
+          <button
+            type="button"
+            onClick={() => {
+              if (tiles.current) tiles.current.redraw();
+              else window.location.reload();
+            }}
+          >
+            {tileUrl ? 'Повторить загрузку подложки' : 'Обновить страницу'}
+          </button>
+          <button type="button" onClick={onShowList}>
+            Показать объявления списком
+          </button>
+        </div>
       )}
     </>
   );

@@ -2,9 +2,10 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { POST } from '../app/api/[...path]/route';
 import { verifyIdentity } from '@raui/config/ingress';
-import { detail } from './server';
+import { detail, publicListingManagement } from './server';
 import { GET as sitemap } from '../app/sitemap.xml/route';
-import { sitemapPage, sitemapIndex } from './sitemap';
+import { sitemapPage, sitemapIndex, professionalSitemap } from './sitemap';
+import { GET as shard } from '../app/sitemaps/[cursor]/route';
 vi.mock('server-only', () => ({}));
 vi.mock('next/headers', () => ({
   headers: async () => new Headers({ 'x-real-ip': '8.8.8.8' }),
@@ -12,6 +13,82 @@ vi.mock('next/headers', () => ({
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+});
+test('public listing management uses the private listing permission only for signed-in visitors', async () => {
+  vi.stubEnv('API_INTERNAL_URL', 'http://127.0.0.1:3001');
+  vi.stubEnv('DEPLOYMENT_ENV', 'development');
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response(null, { status: 403 }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(
+      new Response(null, {
+        status: 204,
+        headers: { 'X-Raui-Listing-Owner': 'false' },
+      }),
+    )
+    .mockResolvedValueOnce(
+      new Response(null, {
+        status: 204,
+        headers: { 'X-Raui-Listing-Owner': 'true' },
+      }),
+    );
+  vi.stubGlobal('fetch', fetcher);
+  const id = '11111111-1111-4111-8111-111111111111';
+  expect(await publicListingManagement(id, new Headers())).toBeNull();
+  expect(fetcher).not.toHaveBeenCalled();
+  const session = 'raui_session=' + 'x'.repeat(43);
+  const headers = new Headers({ cookie: 'unrelated=private; ' + session });
+  expect(await publicListingManagement(id, headers)).toBeNull();
+  expect(await publicListingManagement(id, headers)).toBe('manager');
+  expect(await publicListingManagement(id, headers)).toBe('manager');
+  expect(await publicListingManagement(id, headers)).toBe('owner');
+  expect(fetcher.mock.calls[0]?.[0]).toBe(
+    'http://127.0.0.1:3001/v1/listings/' + id + '/manage',
+  );
+  expect(new Headers(fetcher.mock.calls[0]?.[1]?.headers).get('cookie')).toBe(
+    session,
+  );
+});
+test('personal drafts can be listed and saved through the authenticated web proxy', async () => {
+  const origin = 'https://staging.raui.ru';
+  const collection = ['v1', 'account', 'listing-drafts'];
+  const item = [...collection, '11111111-1111-4111-8111-111111111111'];
+  vi.stubEnv('DEPLOYMENT_ENV', 'development');
+  vi.stubEnv('WEB_ORIGIN', origin);
+  vi.stubEnv('API_INTERNAL_URL', 'http://127.0.0.1:3001');
+  const fetcher = vi.fn(async () => Response.json({}));
+  vi.stubGlobal('fetch', fetcher);
+  const { GET, PUT, DELETE } = await import('../app/api/[...path]/route');
+  async function request(
+    path: string[],
+    method: 'GET' | 'PUT' | 'DELETE',
+    from = origin,
+  ) {
+    const req = new NextRequest(origin + '/api/' + path.join('/'), {
+      method,
+      headers: { origin: from, 'x-csrf-token': 'test-token' },
+      ...(method !== 'GET' ? { body: '{}' } : {}),
+    });
+    return { GET, PUT, DELETE }[method](req, {
+      params: Promise.resolve({ path }),
+    });
+  }
+  expect((await request(collection, 'GET')).status).toBe(200);
+  expect((await request(item, 'PUT')).status).toBe(200);
+  expect((await request(item, 'PUT', 'https://other.example')).status).toBe(
+    403,
+  );
+  expect((await request(item, 'GET')).status).toBe(200);
+  expect((await request([...collection, 'page'], 'GET')).status).toBe(200);
+  expect((await request(item, 'DELETE')).status).toBe(200);
+  expect((await request(item, 'DELETE', 'https://other.example')).status).toBe(
+    403,
+  );
+  expect((await request([...collection, 'page'], 'DELETE')).status).toBe(404);
+  expect((await request(collection, 'PUT')).status).toBe(404);
+  expect((await request(['v1', 'listings'], 'PUT')).status).toBe(404);
+  expect(fetcher).toHaveBeenCalledTimes(5);
 });
 test('Production web proxy refuses absent ingress identity before contacting API', async () => {
   vi.stubEnv('DEPLOYMENT_ENV', 'production');
@@ -82,7 +159,8 @@ test('Production SSR detail and sitemap sign every internal API request', async 
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, options: RequestInit) => {
-      const target = new URL(url).pathname;
+      const requested = new URL(url);
+      const target = requested.pathname + requested.search;
       expect(
         verifyIdentity(
           Object.fromEntries(new Headers(options.headers)),
@@ -109,8 +187,10 @@ test('Production SSR detail and sitemap sign every internal API request', async 
     }),
   );
   expect(index.status).toBe(200);
-  expect(await index.text()).toContain('/sitemaps/start.xml');
-  expect(requests).toBe(2);
+  const body = await index.text();
+  expect(body).toContain('/sitemaps/start.xml');
+  expect(body).toContain('/sitemaps/professionals-start.xml');
+  expect(requests).toBe(3);
 });
 test('Sitemap never exceeds the fifty-thousand URL protocol limit', async () => {
   const rows = Array.from({ length: 50001 }, (_, n) => ({
@@ -136,6 +216,50 @@ test('Sitemap never exceeds the fifty-thousand URL protocol limit', async () => 
   expect(sitemapPage([], true, 'https://example.test?a=1&b=2')).toContain(
     '&amp;',
   );
+});
+
+test('professional sitemap shards link only canonical public profiles within protocol limits', async () => {
+  const id = '00000001-1111-4111-8111-111111111111';
+  const rows = [{ id }];
+  const origin = 'https://example.test';
+  expect(sitemapIndex([null], origin, [null, id])).toContain(
+    '/sitemaps/professionals-' + id + '.xml',
+  );
+  expect(professionalSitemap(rows, true, origin)).toContain(
+    '<loc>' + origin + '/professionals</loc>',
+  );
+  expect(professionalSitemap(rows, false, origin)).not.toContain(
+    '<loc>' + origin + '/professionals</loc>',
+  );
+  expect(() => professionalSitemap([...rows, ...rows], true)).toThrow();
+  expect(() => professionalSitemap(Array(50000).fill(rows[0]), true)).toThrow();
+  expect(() => sitemapIndex([null], origin, [null, 'bad'])).toThrow();
+  const request = new Request(
+    origin + '/sitemaps/professionals-' + id + '.xml',
+  );
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      const parsed = new URL(url);
+      expect(Object.fromEntries(parsed.searchParams)).toEqual({
+        scope: 'professionals',
+        after: id,
+      });
+      return Response.json(rows);
+    }),
+  );
+  const response = await shard(request, {
+    params: Promise.resolve({ cursor: 'professionals-' + id + '.xml' }),
+  });
+  expect(response.status).toBe(200);
+  expect(await response.text()).toContain('/professionals/' + id + '</loc>');
+  expect(
+    (
+      await shard(request, {
+        params: Promise.resolve({ cursor: 'professionals-bad.xml' }),
+      })
+    ).status,
+  ).toBe(404);
 });
 
 test('Regional catalogue is reachable through the public web proxy', async () => {
@@ -186,6 +310,148 @@ test('CSRF recovery proxy rejects cross-origin browser reads before contacting A
   expect(fetch).not.toHaveBeenCalled();
 });
 
+test('administrator directory searches forward only same-origin POST bodies without query parameters or caching', async () => {
+  const origin = 'https://staging.raui.ru';
+  vi.stubEnv('DEPLOYMENT_ENV', 'local');
+  vi.stubEnv('WEB_ORIGIN', origin);
+  vi.stubEnv('API_INTERNAL_URL', 'http://127.0.0.1:3001');
+  const upstream = vi.fn(async (url: string, init: RequestInit) => {
+    expect(new URL(url).search).toBe('');
+    expect(init.method).toBe('POST');
+    expect(init.cache).toBe('no-store');
+    expect(new Headers(init.headers).get('x-csrf-token')).toBe(
+      'directory-token',
+    );
+    expect(new Headers(init.headers).get('cookie')).toBe(
+      'session=directory-fixture',
+    );
+    expect(await new Response(init.body).json()).toEqual({
+      query: 'directory fixture',
+    });
+    return Response.json(
+      { items: [], nextCursor: null },
+      {
+        headers: { 'cache-control': 'public, max-age=60' },
+      },
+    );
+  });
+  vi.stubGlobal('fetch', upstream);
+  const handlers = await import('../app/api/[...path]/route');
+  for (const [method, path, requestOrigin, status] of [
+    ['POST', 'users', origin, 200],
+    ['POST', 'listings', origin, 200],
+    ['POST', 'users?query=private', origin, 404],
+    ['GET', 'users', origin, 404],
+    ['POST', 'users/extra', origin, 404],
+    ['POST', 'other', origin, 404],
+    ['POST', 'listings', 'https://wrong.test', 403],
+  ] as const) {
+    const url = new URL('/api/v1/admin/search/' + path, origin);
+    const request = new NextRequest(url, {
+      method,
+      headers: {
+        origin: requestOrigin,
+        cookie: 'session=directory-fixture',
+        'content-type': 'application/json',
+        'x-csrf-token': 'directory-token',
+      },
+      ...(method === 'POST'
+        ? { body: JSON.stringify({ query: 'directory fixture' }) }
+        : {}),
+    });
+    const response = await handlers[method](request, {
+      params: Promise.resolve({ path: url.pathname.slice(5).split('/') }),
+    });
+    expect(response.status, method + ' ' + path).toBe(status);
+    if (status === 200)
+      expect(response.headers.get('cache-control')).toBe('no-store');
+  }
+  expect(upstream).toHaveBeenCalledTimes(2);
+});
+
+test('launch interest forwards only a same-origin JSON submission without account credentials', async () => {
+  const origin = 'https://staging.raui.ru';
+  vi.stubEnv('DEPLOYMENT_ENV', 'development');
+  vi.stubEnv('WEB_ORIGIN', origin);
+  vi.stubEnv('API_INTERNAL_URL', 'http://127.0.0.1:3001');
+  const upstream =
+    vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
+  upstream.mockResolvedValue(
+    Response.json({ accepted: true }, { status: 201 }),
+  );
+  vi.stubGlobal('fetch', upstream);
+  const { GET, POST } = await import('../app/api/[...path]/route');
+  for (const [method, path, from, expected] of [
+    ['POST', 'launch-interest', origin, 201],
+    ['GET', 'launch-interest', origin, 404],
+    ['POST', 'launch-interest/extra', origin, 404],
+    ['POST', 'launch-interest?email=private', origin, 404],
+    ['POST', 'launch-interest', 'https://elsewhere.example', 403],
+  ] as const) {
+    const request = new NextRequest(origin + '/api/v1/' + path, {
+      method,
+      headers: {
+        origin: from,
+        'content-type': 'application/json',
+        cookie: 'raui_session=fixture',
+      },
+      ...(method === 'POST' ? { body: '{}' } : {}),
+    });
+    const handler = method === 'GET' ? GET : POST;
+    const response = await handler(request, {
+      params: Promise.resolve({
+        path: ['v1', ...path.split('?')[0]!.split('/')],
+      }),
+    });
+    expect(response.status).toBe(expected);
+  }
+  expect(upstream).toHaveBeenCalledTimes(1);
+  const [url, init] = upstream.mock.calls[0]!;
+  expect(url).toBe('http://127.0.0.1:3001/v1/launch-interest');
+  expect(new Headers(init?.headers).has('cookie')).toBe(false);
+});
+
+test('feedback forwards authenticated submissions and admin reads only', async () => {
+  vi.stubEnv('DEPLOYMENT_ENV', 'development');
+  vi.stubEnv('API_INTERNAL_URL', 'http://127.0.0.1:3001');
+  vi.stubEnv('WEB_ORIGIN', 'https://staging.raui.ru');
+  const { GET, POST } = await import('../app/api/[...path]/route');
+  const upstream = vi.fn(
+    async () =>
+      new Response('{}', { headers: { 'content-type': 'application/json' } }),
+  );
+  vi.stubGlobal('fetch', upstream);
+  const origin = 'https://staging.raui.ru';
+  for (const [method, path, status] of [
+    ['GET', 'admin/feedback?cursor=next-page', 200],
+    ['POST', 'account/feedback', 200],
+    ['GET', 'account/feedback', 404],
+    ['POST', 'admin/feedback', 404],
+    ['GET', 'admin/feedback/extra', 404],
+    ['POST', 'account/feedback/extra', 404],
+  ] as const) {
+    const request = new NextRequest(origin + '/api/v1/' + path, {
+      method,
+      headers: { origin, 'x-csrf-token': 'fixture-token' },
+    });
+    const handler = method === 'GET' ? GET : POST;
+    expect(
+      (
+        await handler(request, {
+          params: Promise.resolve({
+            path: ['v1', ...path.split('?')[0]!.split('/')],
+          }),
+        })
+      ).status,
+    ).toBe(status);
+  }
+  expect(upstream).toHaveBeenCalledTimes(2);
+  expect(upstream).toHaveBeenCalledWith(
+    'http://127.0.0.1:3001/v1/admin/feedback?cursor=next-page',
+    expect.anything(),
+  );
+});
+
 test('staff permissions proxy forwards only the bounded admin routes', async () => {
   vi.stubEnv('DEPLOYMENT_ENV', 'development');
   vi.stubEnv('API_INTERNAL_URL', 'http://127.0.0.1:3001');
@@ -217,8 +483,8 @@ test('staff permissions proxy forwards only the bounded admin routes', async () 
     'http://127.0.0.1:3001/v1/admin/users/' + id + '/permissions',
   );
   const denied = await GET(
-    new NextRequest('https://staging.raui.ru/api/v1/admin/audit'),
-    { params: Promise.resolve({ path: ['v1', 'admin', 'audit'] }) },
+    new NextRequest('https://staging.raui.ru/api/v1/admin/audit/export'),
+    { params: Promise.resolve({ path: ['v1', 'admin', 'audit', 'export'] }) },
   );
   expect(denied.status).toBe(404);
   const wrongMethod = await PATCH(
@@ -330,6 +596,145 @@ test('owner and moderation proxy exposes only selected methods and preserves ide
   ).toBe(404);
 });
 
+test('organization feed proxy admits the one-link import entry point only', async () => {
+  vi.stubEnv('DEPLOYMENT_ENV', 'development');
+  vi.stubEnv('API_INTERNAL_URL', 'http://127.0.0.1:3001');
+  vi.stubEnv('WEB_ORIGIN', 'https://staging.raui.ru');
+  const fetcher = vi.fn(async (...args: unknown[]) => {
+    void args;
+    return new Response('{}', {
+      headers: { 'content-type': 'application/json' },
+    });
+  });
+  vi.stubGlobal('fetch', fetcher);
+  const { GET, POST } = await import('../app/api/[...path]/route');
+  const id = '11111111-1111-4111-8111-111111111111';
+  const link = ['v1', 'organizations', id, 'feeds', 'link'];
+  expect(
+    (
+      await POST(
+        new NextRequest('https://staging.raui.ru/api/' + link.join('/'), {
+          method: 'POST',
+          headers: { origin: 'https://staging.raui.ru' },
+          body: '{}',
+        }),
+        { params: Promise.resolve({ path: link }) },
+      )
+    ).status,
+  ).toBe(200);
+  for (const base of [
+    ['v1', 'organizations', id, 'feeds'],
+    ['v1', 'account', 'feeds'],
+  ]) {
+    for (const tail of [
+      ['links'],
+      [id, 'runs', id],
+      [id, 'runs', id, 'items'],
+    ]) {
+      const path = [...base, ...tail];
+      expect(
+        (
+          await GET(
+            new NextRequest('https://staging.raui.ru/api/' + path.join('/')),
+            { params: Promise.resolve({ path }) },
+          )
+        ).status,
+      ).toBe(200);
+    }
+    for (const tail of [
+      [],
+      ['link'],
+      ['links', 'unknown'],
+      [id, 'runs', 'bad'],
+      [id, 'runs', id, 'retry'],
+    ]) {
+      const path = [...base, ...tail];
+      expect(
+        (
+          await GET(
+            new NextRequest('https://staging.raui.ru/api/' + path.join('/')),
+            { params: Promise.resolve({ path }) },
+          )
+        ).status,
+      ).toBe(404);
+    }
+  }
+  expect(
+    (
+      await POST(
+        new NextRequest(
+          'https://staging.raui.ru/api/' +
+            ['v1', 'organizations', id, 'feeds', 'unexpected'].join('/'),
+          {
+            method: 'POST',
+            headers: { origin: 'https://staging.raui.ru' },
+            body: '{}',
+          },
+        ),
+        {
+          params: Promise.resolve({
+            path: ['v1', 'organizations', id, 'feeds', 'unexpected'],
+          }),
+        },
+      )
+    ).status,
+  ).toBe(404);
+});
+
+test('feed trust proxy exposes source pagination and versioned decisions with the existing origin protection', async () => {
+  vi.stubEnv('DEPLOYMENT_ENV', 'development');
+  vi.stubEnv('API_INTERNAL_URL', 'http://127.0.0.1:3001');
+  vi.stubEnv('WEB_ORIGIN', 'https://staging.raui.ru');
+  const fetcher = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(
+    async () => new Response('{}'),
+  );
+  vi.stubGlobal('fetch', fetcher);
+  const { GET, PATCH } = await import('../app/api/[...path]/route');
+  const id = '11111111-1111-4111-8111-111111111111';
+  const base = ['v1', 'admin', 'integrations', 'feeds'];
+  const path = [...base, id, 'trust'];
+  const origin = 'https://staging.raui.ru';
+  const url = origin + '/api/' + path.join('/');
+  expect(
+    (
+      await GET(
+        new NextRequest(origin + '/api/' + base.join('/') + '?after=' + id),
+        { params: Promise.resolve({ path: base }) },
+      )
+    ).status,
+  ).toBe(200);
+  expect(String(fetcher.mock.calls[0]![0])).toContain('?after=' + id);
+  expect(
+    (
+      await PATCH(
+        new NextRequest(url, {
+          method: 'PATCH',
+          headers: { origin },
+          body: '{}',
+        }),
+        { params: Promise.resolve({ path }) },
+      )
+    ).status,
+  ).toBe(200);
+  expect(
+    (
+      await PATCH(
+        new NextRequest(url, {
+          method: 'PATCH',
+          headers: { origin: 'https://other.example' },
+          body: '{}',
+        }),
+        { params: Promise.resolve({ path }) },
+      )
+    ).status,
+  ).toBe(403);
+  expect(
+    (await GET(new NextRequest(url), { params: Promise.resolve({ path }) }))
+      .status,
+  ).toBe(404);
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
 test('registration approval proxy admits only queue, detail and idempotent decision', async () => {
   vi.stubEnv('DEPLOYMENT_ENV', 'development');
   vi.stubEnv('API_INTERNAL_URL', 'http://127.0.0.1:3001');
@@ -404,6 +809,128 @@ test('registration approval proxy admits only queue, detail and idempotent decis
   expect(fetcher).toHaveBeenCalledTimes(3);
 });
 
+test('seller contact proxy forwards precisely the supported routes and keeps CSRF and no-store for selections', async () => {
+  const origin = 'https://staging.raui.ru';
+  vi.stubEnv('DEPLOYMENT_ENV', 'development');
+  vi.stubEnv('WEB_ORIGIN', origin);
+  vi.stubEnv('API_INTERNAL_URL', 'http://127.0.0.1:3001');
+  const fetcher = vi.fn(async (url: string, init: RequestInit) => {
+    expect(init.cache).toBe('no-store');
+    if (init.method === 'PUT') {
+      expect(new Headers(init.headers).get('x-csrf-token')).toBe(
+        'synthetic-csrf',
+      );
+      expect(
+        JSON.parse(new TextDecoder().decode(init.body as ArrayBuffer)),
+      ).toEqual({ phoneIds: [], expectedPhoneIds: [] });
+      expect(url).toMatch(/\/contact-settings$/);
+    }
+    return Response.json({ ok: true });
+  });
+  vi.stubGlobal('fetch', fetcher);
+  const handlers = await import('../app/api/[...path]/route');
+  const id = '11111111-1111-4111-8111-111111111111';
+  const selected = 'listings/' + id + '/contact-settings';
+  const account = 'account/contact-settings';
+  const phones = 'account/contact-phones/';
+  const cases = [
+    ['PUT', selected, 200],
+    ['GET', selected, 200],
+    ['GET', account, 200],
+    ['PATCH', account, 200],
+    ['POST', 'account/contact-phones', 200],
+    ['POST', 'account/contact-phones', 403, 'https://other.example'],
+    ['GET', 'account/contact-phones', 404],
+    ['PUT', 'account/contact-phones', 404],
+    ['POST', phones + 'request', 200],
+    ['POST', phones + 'verify', 200],
+    ['DELETE', phones + id, 200],
+    ['PUT', selected, 403, 'https://other.example'],
+    ['PUT', 'listings/not-a-uuid/contact-settings', 404],
+    ['PUT', selected + '/more', 404],
+    ['PUT', 'listings/' + id, 404],
+    ['PATCH', selected, 404],
+    ['PUT', account, 404],
+    ['POST', account, 404],
+    ['PATCH', account + '/other', 404],
+    ['GET', phones + 'request', 404],
+    ['POST', phones + 'verify/more', 404],
+    ['DELETE', phones + 'not-a-uuid', 404],
+  ] as const;
+  for (const [method, route, expected, sender = origin] of cases) {
+    const path = ['v1', ...route.split('/')];
+    const response = await handlers[method](
+      new NextRequest(origin + '/api/' + path.join('/'), {
+        method,
+        headers: { origin: sender, 'x-csrf-token': 'synthetic-csrf' },
+        ...(method === 'GET'
+          ? {}
+          : { body: JSON.stringify({ phoneIds: [], expectedPhoneIds: [] }) }),
+      }),
+      { params: Promise.resolve({ path }) },
+    );
+    expect(response.status, method + ' ' + route).toBe(expected);
+    if (expected === 200)
+      expect(response.headers.get('cache-control')).toContain('no-store');
+  }
+  expect(fetcher).toHaveBeenCalledTimes(
+    cases.filter(([, , status]) => status === 200).length,
+  );
+});
+
+test('profile pictures are written through the owner routes and read without caching at their versioned URLs', async () => {
+  const origin = 'https://staging.raui.ru';
+  vi.stubEnv('DEPLOYMENT_ENV', 'local');
+  vi.stubEnv('WEB_ORIGIN', origin);
+  vi.stubEnv('API_INTERNAL_URL', 'http://127.0.0.1:3001');
+  const uploads: string[] = [];
+  const fetcher = vi.fn(async (_url: string, options: RequestInit) => {
+    if (options.method === 'PUT') {
+      expect(options.body).toBeInstanceOf(ReadableStream);
+      uploads.push(await new Response(options.body).text());
+    }
+    return new Response(null, { headers: { 'content-type': 'image/webp' } });
+  });
+  vi.stubGlobal('fetch', fetcher);
+  const handlers = await import('../app/api/[...path]/route');
+  const profileId = '948ea4f3-be85-4418-8c80-0ea363fdbfe4';
+  const imageId = '84b4f885-87b6-42c1-9e5e-4ec4105b04ad';
+  const agent = 'v1/search/professional-profile/image';
+  const agency =
+    'v1/search/professional-profile/agency/' + profileId + '/image';
+  const publicImage =
+    'v1/search/professionals/' + profileId + '/image/' + imageId;
+  const cases = [
+    ['PUT', agent, 200],
+    ['PUT', agency, 200],
+    ['GET', agent + '/' + imageId, 200],
+    ['DELETE', agency + '/' + imageId, 200],
+    ['GET', publicImage, 200],
+    ['DELETE', publicImage, 404],
+    ['GET', agent, 404],
+    ['GET', agency + '/invalid', 404],
+    ['PUT', agent + '/' + imageId, 404],
+    ['GET', publicImage + '/extra', 404],
+  ] as const;
+  for (const [method, route, status] of cases) {
+    const response = await handlers[method](
+      new NextRequest(origin + '/api/' + route, {
+        method,
+        headers: { origin, 'x-csrf-token': 'test-token' },
+        ...(method === 'PUT' ? { body: '{}' } : {}),
+      }),
+      { params: Promise.resolve({ path: route.split('/') }) },
+    );
+    expect(response.status, method + ' ' + route).toBe(status);
+    if (method === 'GET' && status === 200) {
+      expect(response.headers.get('content-type')).toBe('image/webp');
+      expect(response.headers.get('cache-control')).toBe('no-store');
+    }
+  }
+  expect(fetcher).toHaveBeenCalledTimes(5);
+  expect(uploads).toEqual(['{}', '{}']);
+});
+
 test('phone OTP proxy accepts only exact methods and forwards idempotency without caching', async () => {
   vi.stubEnv('DEPLOYMENT_ENV', 'local');
   vi.stubEnv('API_INTERNAL_URL', 'http://127.0.0.1:3001');
@@ -453,4 +980,84 @@ test('phone OTP proxy accepts only exact methods and forwards idempotency withou
       'idempotency-key',
     ),
   ).toBe('phone-otp-request-key');
+});
+
+test('organization invitations proxy accepts only the declared methods, actors and list cursors', async () => {
+  vi.stubEnv('API_INTERNAL_URL', 'http://127.0.0.1:3001');
+  const origin = 'https://staging.raui.ru';
+  vi.stubEnv('WEB_ORIGIN', origin);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response('{}')),
+  );
+  const routes = await import('../app/api/[...path]/route');
+  const id = '11111111-1111-4111-8111-111111111111';
+  const org = 'v1/organizations/' + id + '/invitations';
+  const me = 'v1/me/organization-invitations';
+  for (const [method, target, status] of [
+    ['GET', org, 200],
+    ['GET', me + '?before=' + id, 200],
+    ['GET', org + '?before=' + id, 200],
+    ['POST', org, 200],
+    ['POST', org + '/' + id + '/revoke', 200],
+    ['POST', me + '/' + id + '/accept', 200],
+    ['POST', me + '/' + id + '/decline', 200],
+    ['POST', me + '/' + id + '/revoke', 404],
+    ['POST', org + '/' + id + '/accept', 404],
+    ['POST', org + '?before=' + id, 404],
+    ['GET', me + '?before=' + id + '&before=' + id, 404],
+    ['GET', me + '?before=invalid', 404],
+    ['GET', me + '/' + id + '/accept', 404],
+    ['PATCH', org, 404],
+    ['GET', 'v1/me/unrelated', 404],
+  ] as const) {
+    const path = target.split('?')[0]!.split('/');
+    const request = new NextRequest(origin + '/api/' + target, {
+      method,
+      headers: { origin },
+    });
+    expect(
+      (await routes[method](request, { params: Promise.resolve({ path }) }))
+        .status,
+    ).toBe(status);
+  }
+});
+
+test('the browser forwards only personal feed-draft metadata, save and revision-specific delete routes', async () => {
+  vi.stubEnv('DEPLOYMENT_ENV', 'development');
+  vi.stubEnv('API_INTERNAL_URL', 'http://127.0.0.1:3001');
+  vi.stubEnv('WEB_ORIGIN', 'https://staging.raui.ru');
+  const upstream = vi.fn(async () => new Response('{}'));
+  vi.stubGlobal('fetch', upstream);
+  const handlers = await import('../app/api/[...path]/route');
+  const id = '11111111-1111-4111-8111-111111111111';
+  const own = 'v1/account/feeds/drafts';
+  async function route(
+    method: 'GET' | 'PUT' | 'DELETE' | 'POST',
+    resource: string,
+    origin = 'https://staging.raui.ru',
+  ) {
+    const req = new NextRequest('https://staging.raui.ru/api/' + resource, {
+      method,
+      headers: { origin },
+      ...(method === 'PUT' && { body: '{}' }),
+    });
+    const response = await handlers[method](req, {
+      params: Promise.resolve({
+        path: req.nextUrl.pathname.slice(5).split('/'),
+      }),
+    });
+    return response.status;
+  }
+  expect(await route('GET', own)).toBe(200);
+  expect(await route('PUT', own)).toBe(200);
+  expect(await route('DELETE', own + '/cian/' + id)).toBe(200);
+  expect(await route('PUT', own, 'https://other.example')).toBe(403);
+  expect(await route('GET', own + '?owner=' + id)).toBe(404);
+  expect(await route('POST', own)).toBe(404);
+  expect(await route('DELETE', own + '/unknown/' + id)).toBe(404);
+  expect(await route('GET', 'v1/organizations/' + id + '/feeds/drafts')).toBe(
+    404,
+  );
+  expect(upstream).toHaveBeenCalledTimes(3);
 });

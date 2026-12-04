@@ -1,0 +1,440 @@
+.inventory {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.inventory :is(th, td) {
+  padding: 0.9rem 0.45rem;
+  border-bottom: 1px solid #dce4e8;
+  vertical-align: top;
+}
+.inventory th {
+  color: #4c626d;
+  font-size: 0.81rem;
+}
+.inventory .object {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+}
+.cover {
+  flex: none;
+  width: clamp(50px, 6vw, 80px);
+  height: auto;
+  aspect-ratio: 5/4;
+  border-radius: 8px;
+  object-fit: cover;
+}
+.identity {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.identity :is(span, strong),
+.stats span {
+  display: block;
+}
+.objectName,
+.draftStep,
+.draftTimestamp,
+.address {
+  display: block;
+}
+.objectName {
+  color: var(--raui-ink, #152b3a);
+  line-height: 1.4;
+}
+.draftStep,
+.identity > .draftStep {
+  color: var(--raui-action, #155642);
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+.draftTimestamp,
+.address {
+  color: var(--raui-muted, #5a6d79);
+  font-size: 0.875rem;
+}
+.identity > span,
+.inventory .figures,
+.identity :global(time) {
+  color: #51656f;
+  font-size: 0.82rem;
+}
+.identity p {
+  margin: 0.25rem 0;
+  font-size: 0.82rem;
+}
+.inventory .identity button {
+  display: block;
+  min-height: auto;
+  padding: 0.1rem 0;
+  font-weight: 650;
+  color: #145b4b;
+  background: transparent;
+  border: 0;
+  text-align: left;
+}
+.inventory .identity button:hover {
+  text-decoration: underline;
+}
+.inventory td:nth-child(2) > strong {
+  display: block;
+  white-space: nowrap;
+}
+.inventory td:nth-child(2) > button {
+  display: block;
+  font-size: 0.8rem;
+  margin-top: 0.35rem;
+}
+.inventory form input {
+  min-width: 0;
+  max-width: 9rem;
+}
+.badge {
+  display: inline-block;
+  padding: 0.15rem 0.5rem;
+  margin-top: 0.25rem;
+  border-radius: 1rem;
+  background: #ebeff1;
+  color: #415461;
+  font-size: 0.78rem;
+}
+.badge[data-status='published'] {
+  background: #dbefe5;
+  color: var(--raui-action, #155642);
+}
+.badge[data-status='moderation'] {
+  background: #fcf1d9;
+  color: #6b4811;
+}
+.period {
+  display: none;
+}
+.filters fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0 0 1rem;
+}
+.filters legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.filters label {
+  display: grid;
+  gap: 0.25rem;
+}
+.filters :is(input, select) {
+  max-width: 100%;
+}
+.inventory .rowActions {
+  justify-content: flex-start;
+}
+.inventory .rowActions :is(a, button) {
+  min-width: 2.15rem;
+  min-height: 2.15rem;
+  padding: 0.35rem;
+}
+@media (max-width: 1050px) {
+  .inventory,
+  .inventory tbody {
+    display: block;
+  }
+  .inventory thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .inventory tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+    gap: 0.65rem;
+    border-bottom: 1px solid #dce4e8;
+    padding: 1rem 0;
+  }
+  .inventory td {
+    display: block;
+    border: 0;
+    padding: 0;
+  }
+  .period {
+    display: block;
+    font-weight: 600;
+  }
+}
+@media (max-width: 550px) {
+  .inventory tr {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .inventory td:first-child,
+  .inventory td:last-child {
+    grid-column: 1/-1;
+  }
+  .inventory td:nth-child(2) > strong {
+    white-space: normal;
+  }
+  .inventory .rowActions {
+    justify-content: flex-start;
+  }
+}
+.container {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--raui-line, #d7e1e7);
+  border-radius: 0.875rem;
+  background: var(--raui-surface, #fff);
+}
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.table :is(th, td) {
+  padding: 0.75rem 0.5rem;
+  vertical-align: top;
+  border-bottom: 1px solid #d8e2ec;
+}
+.table th {
+  color: var(--raui-muted, #5a6d79);
+  background: var(--raui-canvas, #f5f7f9);
+  font-size: 0.875rem;
+}
+.table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.table :is(h3, p) {
+  margin: 0 0 0.25rem;
+}
+.table td:first-child {
+  overflow-wrap: anywhere;
+}
+.table td:first-child > button {
+  display: block;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.15rem 0;
+  border: 0;
+  background: transparent;
+  color: #174e84;
+  text-align: left;
+  line-height: 1.35;
+}
+.table td:first-child > button:hover {
+  text-decoration: underline;
+}
+.table td:first-child > button + span {
+  display: block;
+  color: #47576a;
+  font-size: 0.8rem;
+}
+.table details {
+  font-size: 0.875rem;
+}
+.table summary {
+  cursor: pointer;
+}
+.mobile,
+.compactStatus {
+  display: none;
+}
+.actionsColumn {
+  text-align: right;
+}
+.rowActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.25rem;
+}
+.rowActions :is(a, button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  border: 1px solid #c3d2df;
+  border-radius: 0.4rem;
+  padding: 0.3rem;
+  font: inherit;
+  background: white;
+  color: #174e84;
+  text-decoration: none;
+}
+.rowActions svg {
+  width: 1.1rem;
+  height: 1.1rem;
+  flex: none;
+}
+.table td form,
+.table td input {
+  max-width: 100%;
+  min-width: 0;
+}
+.table td form input {
+  width: 10rem;
+}
+.table td > button,
+.table td form {
+  display: block;
+}
+.actionLabel {
+  display: none;
+}
+.rowActions :is(a, button):focus-visible .actionLabel {
+  display: inline;
+}
+@media (hover: none) {
+  .rowActions :is(a, button) {
+    flex-wrap: wrap;
+  }
+  .actionLabel {
+    display: inline;
+    font-size: 0.75rem;
+    overflow-wrap: anywhere;
+  }
+}
+.rowActions :is(a, button):is(:hover, :focus-visible) {
+  background: #e5f0fa;
+  border-color: #174e84;
+}
+.rowActions :is(button, a).continueDraft {
+  min-height: 2.75rem;
+  padding-inline: 0.75rem;
+  border-color: var(--raui-action, #155642);
+  border-radius: 0.55rem;
+  background: var(--raui-action, #155642);
+  color: #fff;
+  font-weight: 650;
+}
+.rowActions .continueDraft:is(:hover, :focus-visible) {
+  border-color: #0e4534;
+  background: #0e4534;
+}
+.rowActions .continueDraft:disabled {
+  opacity: 0.58;
+}
+@media (max-width: 700px) {
+  .detail {
+    display: none;
+  }
+  .mobile {
+    display: block;
+    margin-top: 0.4rem;
+  }
+  .mobile span {
+    display: block;
+  }
+  .table {
+    font-size: 0.875rem;
+  }
+  .table :is(th, td) {
+    padding: 0.5rem 0.25rem;
+    overflow-wrap: anywhere;
+  }
+  .table td:last-child {
+    overflow-wrap: normal;
+  }
+  .table th:first-child {
+    width: 41%;
+  }
+}
+
+@media (max-width: 30rem) {
+  .table .statusColumn {
+    display: none;
+  }
+  .table th:first-child {
+    width: 54%;
+  }
+  .table th .compactStatus {
+    display: inline;
+  }
+  .table td .compactStatus {
+    display: block;
+    margin-top: 0.25rem;
+    color: #435b6d;
+    overflow-wrap: normal;
+  }
+  .actionTable {
+    display: block;
+  }
+  .actionTable thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .actionTable tbody {
+    display: grid;
+    gap: 0.75rem;
+  }
+  .actionTable tbody tr {
+    display: grid;
+    gap: 0.5rem;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr);
+    border-bottom: 1px solid #d8e2ec;
+    padding: 0.75rem;
+  }
+  .actionTable tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .actionTable tbody td {
+    border: 0;
+    padding: 0;
+  }
+  .actionTable .actionsColumn {
+    grid-column: 1 / -1;
+  }
+}
+
+.mobileFigures {
+  display: none;
+}
+
+@media (max-width: 550px) {
+  .inventory tr {
+    padding: 0.6rem 0;
+    gap: 0.3rem 0.5rem;
+  }
+
+  .inventory .period,
+  .inventory .fullFigures {
+    display: none;
+  }
+
+  .inventory .mobileFigures {
+    display: block;
+  }
+
+  .mobileFigures summary {
+    cursor: pointer;
+    min-height: 44px;
+    align-content: center;
+  }
+
+  .inventory .rowActions {
+    gap: 0.3rem;
+  }
+
+  .inventory .rowActions :is(a, button) {
+    min-width: 44px;
+    min-height: 44px;
+    flex-wrap: nowrap;
+  }
+
+  .inventory .rowActions .actionLabel {
+    display: none;
+  }
+
+  .inventory .rowActions :is(a, button):first-child .actionLabel {
+    display: inline;
+  }
+}

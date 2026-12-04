@@ -1,0 +1,92 @@
+.trigger {
+  border: 1px solid #b3c9bf;
+  border-radius: 0.65rem;
+  background: #eff5f2;
+  color: #194a39;
+  min-height: 44px;
+  padding: 0.4rem 0.8rem;
+  font: inherit;
+  cursor: pointer;
+}
+.trigger[aria-expanded='true'],
+.trigger[data-active='true'],
+.deals button[aria-pressed='true'] {
+  background: #185a43;
+  border-color: #185a43;
+  color: white;
+}
+.panel {
+  margin-top: 0.5rem;
+  padding: 1rem;
+  background: white;
+  color: #19362d;
+  border-radius: 0.85rem;
+  text-align: left;
+}
+.panel[hidden] {
+  display: none;
+}
+.deals,
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+.deals {
+  border: 0;
+  padding: 0;
+  margin: 0 0 0.85rem;
+}
+.deals legend,
+.fields label {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.deals legend {
+  margin-bottom: 0.35rem;
+}
+.panel button {
+  min-height: 40px;
+  border-radius: 0.55rem;
+  padding: 0.45rem 0.75rem;
+  cursor: pointer;
+}
+.panel button:not(:global(.primary)):not([aria-pressed='true']) {
+  background: #f4f7f5;
+  border: 1px solid #c4d2cb;
+  color: #19362d;
+}
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+  gap: 0.65rem;
+}
+.fields label {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+.fields input,
+.fields select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+}
+.actions {
+  margin-top: 1rem;
+}
+.panel button:focus-visible,
+.trigger:focus-visible {
+  outline: 3px solid #25765a;
+  outline-offset: 2px;
+}
+@media (max-width: 520px) {
+  .trigger {
+    padding-inline: 0.45rem;
+    font-size: 0.875rem;
+  }
+  .fields {
+    grid-template-columns: 1fr 1fr;
+  }
+}

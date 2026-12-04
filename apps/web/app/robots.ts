@@ -7,6 +7,10 @@ export default function robots(): MetadataRoute.Robots {
       allow: '/',
       disallow: ['/account', '/api/', '/search?'],
     },
-    sitemap: site + '/sitemap.xml',
+    sitemap: [
+      site + '/sitemap.xml',
+      site + '/sitemaps/articles.xml',
+      site + '/sitemaps/regions.xml',
+    ],
   };
 }

@@ -1,5 +1,7 @@
 import { RegistrationApprovals } from './registration-approval';
-import { Trust, TrustModule } from '../trust/trust';
+import { AdminDirectorySearch } from './directory-search';
+import { StaffOverviewController, StaffOverviewMetrics } from './overview';
+import { readListingExternalMedia } from '../listings/external-media';
 import {
   Body,
   Controller,
@@ -32,10 +34,11 @@ import {
 } from '../../common/security';
 import { Database, Sql } from '../database/database';
 import { Audit } from '../audit/audit';
-import { Listings, ListingsModule } from '../listings/listings';
+import {
+  ListingPublicationModule,
+  ListingPublications,
+} from '../listings/publication-service';
 import type { Listing } from '../listings/access';
-import { readLastPublicPriceSnapshot } from '../listings/public-price-history';
-import { enqueueImmediateListingNotifications } from '../product/subscription-outbox';
 import {
   PublicationQuotaModule,
   PublicationQuotas,
@@ -45,9 +48,8 @@ export class Administration {
   constructor(
     private readonly db: Database,
     private readonly audit: Audit,
-    private readonly listings: Listings,
+    private readonly publications: ListingPublications,
     private readonly idem: Idempotency,
-    private readonly trust: Trust,
     private readonly storage: ObjectStorage,
     private readonly quotas: PublicationQuotas,
   ) {}
@@ -227,24 +229,57 @@ export class Administration {
       [input.after, input.entityId ?? null],
     );
   }
-  async cases() {
+  async cases(query: unknown = {}) {
+    const input = parse(
+      z.object({
+        q: z
+          .string()
+          .trim()
+          .max(200)
+          .refine((value) => !value.includes('\0'))
+          .default(''),
+        after: uuid.optional(),
+        limit: z.coerce.number().int().min(1).max(100).default(100),
+      }),
+      query,
+    );
     return this.db.rows(
-      "SELECT * FROM moderation_cases WHERE state='pending' ORDER BY created_at LIMIT 100",
+      `SELECT c.*, l.title, a.formatted AS address
+       FROM moderation_cases c
+       JOIN listings l ON l.id=c.listing_id
+       JOIN properties p ON p.id=l.property_id
+       JOIN addresses a ON a.id=p.address_id
+       WHERE c.state='pending'
+         AND ($1='' OR c.listing_id::text=lower($1) OR c.id::text=lower($1)
+              OR strpos(lower(l.title),lower($1))>0 OR strpos(lower(a.formatted),lower($1))>0)
+         AND ($2::uuid IS NULL OR (c.created_at,c.id) >
+              (SELECT prev.created_at,prev.id FROM moderation_cases prev WHERE prev.id=$2))
+       ORDER BY c.created_at,c.id LIMIT $3`,
+      [input.q, input.after ?? null, input.limit],
     );
   }
   async materials(id: string) {
     const [row] = await this.db.rows(
       `SELECT c.id AS "caseId",c.listing_version AS "listingVersion",
         jsonb_build_object('id',l.id,'title',l.title,'description',l.description,'price',l.price,'deal_type',l.deal_type,'version',l.version) AS listing,
+        l.terms->'externalMedia' AS "externalMedia",
+        (SELECT jsonb_agg(t.message ORDER BY t.created_at) FROM support_tickets t WHERE t.moderation_case_id=c.id) AS complaints,
         jsonb_build_object('id',p.id,'category_code',p.category_code,'attributes',p.attributes,'address',a.formatted) AS property,
         COALESCE((SELECT jsonb_agg(jsonb_build_object('id',m.id,'kind',m.kind,'state',m.state) ORDER BY m.id) FROM media m WHERE m.listing_id=l.id),'[]'::jsonb) AS media
        FROM moderation_cases c JOIN listings l ON l.id=c.listing_id
        JOIN properties p ON p.id=l.property_id JOIN addresses a ON a.id=p.address_id
-       WHERE c.id=$1 AND c.state='pending' AND l.status='moderation' AND c.listing_version=l.version`,
+       WHERE c.id=$1 AND c.state='pending' AND (l.status='moderation' OR (c.complaint_review AND l.status='published')) AND c.listing_version=l.version`,
       [parse(uuid, id)],
     );
     if (!row) throw new NotFoundException();
-    return row;
+    const { externalMedia, ...materials } = row;
+    return {
+      ...materials,
+      listing: {
+        ...row.listing,
+        externalMedia: readListingExternalMedia(externalMedia),
+      },
+    };
   }
   async materialImage(
     caseId: string,
@@ -257,7 +292,7 @@ export class Administration {
     }>(
       `SELECT m.variants FROM moderation_cases c JOIN listings l ON l.id=c.listing_id
        JOIN media m ON m.listing_id=l.id WHERE c.id=$1 AND m.id=$2
-       AND c.state='pending' AND l.status='moderation' AND c.listing_version=l.version AND m.state='ready'`,
+       AND c.state='pending' AND (l.status='moderation' OR (c.complaint_review AND l.status='published')) AND c.listing_version=l.version AND m.state='ready'`,
       [parse(uuid, caseId), parse(uuid, mediaId)],
     );
     const image =
@@ -329,6 +364,9 @@ export class Administration {
         .object({
           decision: z.enum(['approve', 'reject']),
           reason: z.string().trim().min(3).max(2000),
+          section: z
+            .enum(['property', 'description', 'price', 'contacts', 'photos'])
+            .optional(),
         })
         .strict(),
       body,
@@ -344,6 +382,7 @@ export class Administration {
           listing_id: string;
           listing_version: number;
           state: string;
+          complaint_review: boolean;
         }>('SELECT * FROM moderation_cases WHERE id=$1', [id], sql);
         if (!pending) throw new NotFoundException();
         const [reference] = await this.db.rows<Listing>(
@@ -359,7 +398,7 @@ export class Administration {
           throw new ConflictException('Stale moderation case');
         const publicationSeller =
           input.decision === 'approve'
-            ? await this.quotas.lockSeller(sql, reference.seller_id)
+            ? await this.quotas.lockSeller(sql, reference.seller_id, true)
             : undefined;
         await sql.query('SELECT id FROM properties WHERE id=$1 FOR UPDATE', [
           reference!.property_id,
@@ -380,29 +419,31 @@ export class Administration {
           listing.seller_id !== reference.seller_id ||
           listing.property_id !== reference.property_id ||
           current!.state !== 'pending' ||
-          listing!.status !== 'moderation' ||
+          listing!.status !==
+            (pending.complaint_review ? 'published' : 'moderation') ||
           listing!.version !== pending.listing_version
         )
           throw new ConflictException('Stale moderation case');
         if (listing!.seller_id === actor.id)
           throw new ForbiddenException('Cannot moderate own listing');
-        let decisionAt: Date | undefined;
-        // Eligibility is checked against the original seller, not reviewer privileges.
-        if (input.decision === 'approve') {
-          const sellerActor: Actor = { ...publicationSeller!, session_id: '' };
-          await this.listings.validate(sql, listing!, sellerActor);
-          await this.trust.checkPublication(sql, listing!.id);
-          const [decisionClock] = await this.db.rows<{ decision_at: Date }>(
-            'SELECT clock_timestamp() AS decision_at',
-            [],
+        const status = input.decision === 'approve' ? 'published' : 'rejected';
+        if (input.decision === 'approve' && pending.complaint_review) {
+          await this.audit.history(
             sql,
+            actor.id,
+            listing.id,
+            'complaint.reviewed',
+            { status: 'published' },
+            { status: 'published', reason: input.reason, caseId: id },
           );
-          decisionAt = decisionClock!.decision_at;
-          await this.quotas.assertCapacity(
+        } else if (input.decision === 'approve') {
+          await this.publications.approveModerated(
             sql,
+            listing,
             publicationSeller!,
-            listing!.id,
-            decisionAt,
+            actor.id,
+            id,
+            input.reason,
           );
         } else {
           const [sellerActor] = await this.db.rows<Actor>(
@@ -411,12 +452,24 @@ export class Administration {
             sql,
           );
           if (!sellerActor) throw new ConflictException('Seller inactive');
+          await sql.query(
+            "UPDATE listings SET status='rejected',version=version+1,updated_at=now() WHERE id=$1",
+            [listing.id],
+          );
+          await this.audit.history(
+            sql,
+            actor.id,
+            listing.id,
+            'moderation.decided',
+            { status: listing.status },
+            {
+              status,
+              caseId: id,
+              reason: input.reason,
+              ...(input.section && { section: input.section }),
+            },
+          );
         }
-        const lastPublicPrice =
-          input.decision === 'approve'
-            ? await readLastPublicPriceSnapshot(sql, listing!.id)
-            : null;
-        const status = input.decision === 'approve' ? 'published' : 'rejected';
         await sql.query(
           'UPDATE moderation_cases SET state=$2,reviewer_id=$3,reason=$4,resolved_at=now() WHERE id=$1',
           [
@@ -425,43 +478,6 @@ export class Administration {
             actor.id,
             input.reason,
           ],
-        );
-        await sql.query(
-          "UPDATE listings SET status=$2,version=version+1,published_at=CASE WHEN $2='published' THEN $3::timestamptz ELSE published_at END,updated_at=now() WHERE id=$1",
-          [listing!.id, status, decisionAt ?? null],
-        );
-        const publicPriceSnapshot =
-          input.decision === 'approve'
-            ? await this.listings.publicPriceSnapshot(
-                listing!.id,
-                sql,
-                decisionAt!,
-              )
-            : null;
-        if (publicPriceSnapshot) {
-          await enqueueImmediateListingNotifications(sql, {
-            listingId: listing!.id,
-            version: publicPriceSnapshot.listingVersion,
-            publicBefore: false,
-            publicAfter: true,
-            previousPrice: '',
-            lastPublicPrice: lastPublicPrice?.price ?? null,
-            price: publicPriceSnapshot.price,
-          });
-        }
-        await this.audit.history(
-          sql,
-          actor.id,
-          listing!.id,
-          'moderation.decided',
-          { status: listing!.status },
-          {
-            status,
-            caseId: id,
-            reason: input.reason,
-            ...(publicPriceSnapshot ? { publicPriceSnapshot } : {}),
-          },
-          decisionAt,
         );
         return { listingId: listing!.id, status };
       },
@@ -554,8 +570,8 @@ export class AdminController {
   }
   @StaffPermissionOnly('moderation.read')
   @Get('moderation')
-  cases() {
-    return this.admin.cases();
+  cases(@Query() query: unknown) {
+    return this.admin.cases(query);
   }
   @StaffPermissionOnly('moderation.read')
   @Get('moderation/:id/materials')
@@ -584,8 +600,13 @@ export class AdminController {
   }
 }
 @Module({
-  imports: [ListingsModule, TrustModule, StorageModule, PublicationQuotaModule],
-  controllers: [AdminController],
-  providers: [Administration, RegistrationApprovals, Idempotency],
+  imports: [ListingPublicationModule, StorageModule, PublicationQuotaModule],
+  controllers: [AdminController, AdminDirectorySearch, StaffOverviewController],
+  providers: [
+    Administration,
+    RegistrationApprovals,
+    Idempotency,
+    StaffOverviewMetrics,
+  ],
 })
 export class AdminModule {}

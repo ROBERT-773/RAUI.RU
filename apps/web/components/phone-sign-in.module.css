@@ -1,0 +1,199 @@
+dialog.codeDialog {
+  box-sizing: border-box;
+  width: min(25rem, calc(100% - min(1.5rem, 24px)));
+  max-width: calc(100% - min(2em + 6px, 38px));
+  container: sms-form / inline-size;
+  max-height: calc(100dvh - 1.5rem);
+  margin: auto;
+  padding: clamp(min(1.1rem, 18px), 4vw, min(1.6rem, 26px));
+  border: 1px solid var(--raui-line);
+  border-radius: 1.15rem;
+  background: var(--raui-surface);
+  color: var(--raui-ink);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.codeDialog h2 {
+  margin: 0 min(2.1rem, 44px) 0.8rem 0;
+  overflow-wrap: anywhere;
+  font-size: clamp(1.35rem, 5vw, 1.65rem);
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+}
+
+.codeDialog form {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.65rem;
+}
+
+.destination {
+  display: block;
+  color: var(--raui-focus);
+  overflow-wrap: anywhere;
+}
+
+.statusSlot {
+  display: grid;
+}
+
+.statusSlot > p {
+  grid-area: 1 / 1;
+}
+
+.statusSlot [aria-hidden='true'] {
+  visibility: hidden;
+}
+
+.codeDialog .waitHint,
+.codeDialog .busyHint,
+.codeDialog .error {
+  margin: 0;
+  padding: 0.65rem 0.8rem;
+  border-inline-start: 3px solid #c4871d;
+  border-radius: 0.45rem;
+  background: #fff5dd;
+  color: #624612;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+.codeDialog .busyHint {
+  border-color: var(--raui-action);
+  background: var(--raui-action-tint);
+  color: var(--raui-action);
+}
+
+.codeDialog .error {
+  border-color: #ba4b42;
+  background: #fff0ed;
+  color: #873229;
+}
+
+.codeDialog form label {
+  font-size: 0.9375rem;
+  font-weight: 650;
+}
+
+.codeBox {
+  display: block;
+  position: relative;
+  margin-top: 0.3rem;
+}
+
+.codeBox .codeInput {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  font-size: 1rem;
+  cursor: text;
+}
+
+.codeCells {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: clamp(3px, 1.5cqi, 8px);
+  user-select: none;
+}
+.codeCells > span {
+  display: grid;
+  place-items: center;
+  min-height: 2.9rem;
+  min-width: 0;
+  border: 1px solid var(--raui-control-line);
+  border-radius: 0.55rem;
+  background: var(--raui-canvas);
+  color: var(--raui-ink);
+  font:
+    650 min(1.5rem, 10cqi)/1.2 ui-monospace,
+    monospace;
+}
+.codeInput:focus + .codeCells [data-current] {
+  outline: 2px solid var(--raui-focus);
+  outline-offset: -2px;
+  background: var(--raui-surface);
+}
+.codeInput[aria-invalid='true'] + .codeCells > span {
+  border-color: #ba4b42;
+}
+@media (forced-colors: active) {
+  .codeInput:focus + .codeCells [data-current] {
+    outline-color: Highlight;
+  }
+}
+
+.codeDialog :focus-visible {
+  outline: 2px solid var(--raui-focus);
+  outline-offset: 2px;
+}
+
+.codeDialog .resend {
+  display: grid;
+  grid-template-rows: auto minmax(1.3rem, auto);
+  gap: 0.25rem;
+}
+
+.resend [role='timer'] {
+  color: var(--raui-muted);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.codeDialog .resend button,
+.codeDialog form > button:not(.editDestination) {
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid var(--raui-line);
+  border-radius: 0.65rem;
+  background: var(--raui-action-tint);
+  color: var(--raui-action);
+  font-weight: 650;
+}
+
+@container sms-form (max-width: 14em) {
+  .codeDialog .waitHint,
+  .codeDialog .busyHint,
+  .codeDialog .error {
+    padding: 8px 10px;
+  }
+
+  .codeDialog .resend button,
+  .codeDialog form > button:not(.editDestination) {
+    padding: 8px 10px;
+    line-height: 1.25;
+  }
+}
+.codeDialog .editDestination {
+  justify-self: start;
+  min-height: 44px;
+  padding: 4px 0;
+  border: none;
+  background: transparent;
+  color: var(--raui-focus);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.codeDialog .resend button:enabled {
+  border-color: var(--raui-action);
+  background: var(--raui-action);
+  color: var(--raui-surface);
+}
+
+.codeDialog .resend button:hover:enabled {
+  background: var(--raui-action-hover);
+}
+
+.codeDialog .resend button:disabled {
+  background: var(--raui-canvas);
+  color: var(--raui-muted);
+  border-color: var(--raui-line);
+}
