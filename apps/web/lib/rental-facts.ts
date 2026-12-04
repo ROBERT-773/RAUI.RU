@@ -23,6 +23,9 @@ export function rentalFacts(
     typeof availableFrom === 'string' ? new Date(availableFrom) : null;
   const until =
     typeof availableUntil === 'string' ? new Date(availableUntil) : null;
+  const commissionAmount =
+    typeof commissionFixed === 'number' ? commissionFixed : commission;
+  const commissionUnit = typeof commissionFixed === 'number' ? '₽' : '%';
   return [
     [
       'Можно с детьми',
@@ -34,6 +37,13 @@ export function rentalFacts(
       'Можно с животными',
       supportsGuestTerms(category) && (terms.petsPolicy === 'Да' || terms.petsPolicy === 'Нет')
         ? terms.petsPolicy
+        : undefined,
+    ],
+    [
+      'Можно курить',
+      supportsGuestTerms(category) &&
+      (terms.smokingPolicy === 'Да' || terms.smokingPolicy === 'Нет')
+        ? terms.smokingPolicy
         : undefined,
     ],
     [
@@ -65,11 +75,11 @@ export function rentalFacts(
     ],
     [
       'Комиссия',
-      deal !== 'short_rent' && typeof commissionFixed === 'number'
-        ? commissionFixed.toLocaleString('ru-RU') + ' ₽'
-        : deal !== 'short_rent' && typeof commission === 'number'
-          ? commission.toLocaleString('ru-RU') + ' %'
-          : undefined,
+      deal !== 'short_rent' && typeof commissionAmount === 'number'
+        ? commissionAmount === 0
+          ? 'Без комиссии'
+          : commissionAmount.toLocaleString('ru-RU') + ' ' + commissionUnit
+        : undefined,
     ],
     [
       'Коммунальные платежи включены',

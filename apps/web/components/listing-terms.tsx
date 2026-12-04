@@ -6,6 +6,27 @@ import { displayPartnerCommission } from '../lib/partner-commission';
 
 export type ListingTerms = Record<string, string | number | boolean>;
 
+const guestPolicies = {
+  childrenPolicy: 'Можно с детьми',
+  petsPolicy: 'Можно с животными',
+  smokingPolicy: 'Можно курить',
+};
+
+export function defaultRentalGuestPolicies(
+  deal: string,
+  category?: string,
+): ListingTerms {
+  if (
+    (deal !== 'long_rent' && deal !== 'short_rent') ||
+    !category ||
+    !supportsGuestTerms(category)
+  )
+    return {};
+  return Object.fromEntries(
+    Object.keys(guestPolicies).map((key) => [key, 'Нет']),
+  );
+}
+
 export default function ListingTermsFields({
   deal,
   category,
@@ -58,7 +79,12 @@ export default function ListingTermsFields({
     onChange(next);
   };
 
-  function choices(key: string, label: string, options: readonly string[]) {
+  function choices(
+    key: string,
+    label: string,
+    options: readonly string[],
+    allowClear = true,
+  ) {
     return (
       <fieldset className={styles.choices}>
         <legend>{label}</legend>
@@ -69,7 +95,10 @@ export default function ListingTermsFields({
               type="button"
               className={styles.termChoice}
               aria-pressed={terms[key] === option}
-              onClick={() => set(key, terms[key] === option ? '' : option)}
+              onClick={() => {
+                if (terms[key] !== option) set(key, option);
+                else if (allowClear) set(key, '');
+              }}
             >
               {option}
             </button>
@@ -323,19 +352,12 @@ export default function ListingTermsFields({
   }
   return (
     <>
-      {[
-        'apartment',
-        'aparthotel',
-        'secondary',
-        'new_build',
-        'room',
-        'house',
-        'townhouse',
-      ].includes(category ?? '') && (
-        <>
-          {choices('childrenPolicy', 'Можно с детьми', ['Да', 'Нет'])}
-          {choices('petsPolicy', 'Можно с животными', ['Да', 'Нет'])}
-        </>
+      {category && supportsGuestTerms(category) && (
+        <div className={styles.guestPolicies}>
+          {Object.entries(guestPolicies).map(([key, label]) => (
+            <div key={key}>{choices(key, label, ['Да', 'Нет'], false)}</div>
+          ))}
+        </div>
       )}
       <div>
         <label>

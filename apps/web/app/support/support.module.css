@@ -1,7 +1,7 @@
 .page {
   max-width: 46rem;
   padding: clamp(1.25rem, 4vw, 3.5rem) 1.25rem;
-  color: #172b4a;
+  color: var(--raui-ink);
 }
 
 .page h1 {
@@ -27,19 +27,19 @@
 }
 
 .search button {
-  background: #1558cc;
-  color: white;
+  background: var(--raui-action);
+  color: var(--raui-surface);
 }
 
 .search button:hover {
-  background: #1048aa;
+  background: var(--raui-action-hover);
 }
 
 .questions {
   padding: clamp(1rem, 4vw, 1.75rem);
-  border: 1px solid #dce4ef;
+  border: 1px solid var(--raui-line);
   border-radius: 1rem;
-  background: #fff;
+  background: var(--raui-surface);
 }
 
 .questions h2 {
@@ -47,7 +47,7 @@
 }
 
 .questions details {
-  border-bottom: 1px solid #e1e7f0;
+  border-bottom: 1px solid var(--raui-line);
 }
 
 .questions summary {
@@ -57,9 +57,14 @@
   cursor: pointer;
 }
 
+.questions summary:hover,
+.questions details[open] > summary {
+  color: var(--raui-action);
+}
+
 .questions p {
   margin: 0;
-  color: #42536c;
+  color: var(--raui-muted);
   overflow-wrap: anywhere;
 }
 
@@ -67,7 +72,7 @@
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  color: #1558cc;
+  color: var(--raui-focus);
   text-underline-offset: 0.17em;
 }
 
@@ -76,6 +81,5 @@
 }
 
 .page :focus-visible {
-  outline: 2px solid #1558cc;
   outline-offset: 2px;
 }

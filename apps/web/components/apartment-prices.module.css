@@ -4,6 +4,10 @@
 }
 .form {
   display: grid;
+  padding: clamp(1rem, 3vw, 1.5rem);
+  border: 1px solid var(--raui-line);
+  border-radius: 0.85rem;
+  background: var(--raui-surface);
   gap: 0.65rem;
 }
 .form input {
@@ -19,6 +23,9 @@
 .form > button {
   justify-self: start;
   max-width: 100%;
+}
+.form button[type='submit']:hover:enabled {
+  background: var(--raui-action-hover);
 }
 .row {
   display: grid;
@@ -45,6 +52,8 @@
   margin-block: 1.25rem;
 }
 .criteria summary {
+  padding-block: 0.5rem;
+  color: var(--raui-focus);
   cursor: pointer;
 }
 .amount {

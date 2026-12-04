@@ -13,6 +13,7 @@ const metrics: Metric[] = ['total', 'sale', 'rent'];
 const number = new Intl.NumberFormat('ru-RU');
 const groups = [
   { key: 'active', status: 'published', title: 'Активные' },
+  { key: 'needsAction', status: 'needs_action', title: 'Ждут действий' },
   { key: 'drafts', status: 'draft', title: 'Черновики' },
   { key: 'removed', status: 'paused', title: 'Снятые' },
   { key: 'archived', status: 'archived', title: 'Архив' },
@@ -40,14 +41,17 @@ export default function ListingSummary({
   const selectedStatus = new URLSearchParams(filters).get('status');
   useEffect(() => {
     let active = true;
-    api<Summary>('v1/listings/summary' + (selectedStatus ? '?status=' + encodeURIComponent(selectedStatus) : ''))
+    api<Summary>(
+      'v1/listings/summary' +
+        (selectedStatus ? '?status=' + encodeURIComponent(selectedStatus) : ''),
+    )
       .then((result) => {
         if (!active) return;
         const valid = metrics.every(
           (key) => Number.isSafeInteger(result?.[key]) && result[key] >= 0,
         );
         const hasGroups = groups.every(
-          ({ key }) => Number.isSafeInteger(result?.[key]) && result[key] >= 0,
+          ({ key }) => (key === 'needsAction' && result?.[key] == null) || (Number.isSafeInteger(result?.[key]) && result[key] >= 0),
         );
         setCounts(valid && (!inList || hasGroups) ? result : 'error');
       })
@@ -123,16 +127,30 @@ export default function ListingSummary({
           );
         })}
       </div>
-      {onFilter && typeof counts === 'object' && <div className={styles.groups} aria-label="Тип сделки">
-        {(['total','rent','sale'] as const).map(key => {
-          const value = key === 'total' ? '' : key;
-          const params = new URLSearchParams(filters);
-          return <button key={key} type="button" disabled={disabled} aria-pressed={(params.get('deal') ?? '') === value} onClick={() => {
-            if(value) params.set('deal',value); else params.delete('deal');
-            onFilter(params.toString());
-          }}>{key === 'total' ? 'Все' : labels[key]} <strong>{number.format(counts[key])}</strong></button>
-        })}
-      </div>}
+      {onFilter && typeof counts === 'object' && (
+        <div className={styles.groups} aria-label="Тип сделки">
+          {(['total', 'rent', 'sale'] as const).map((key) => {
+            const value = key === 'total' ? '' : key;
+            const params = new URLSearchParams(filters);
+            return (
+              <button
+                key={key}
+                type="button"
+                disabled={disabled}
+                aria-pressed={(params.get('deal') ?? '') === value}
+                onClick={() => {
+                  if (value) params.set('deal', value);
+                  else params.delete('deal');
+                  onFilter(params.toString());
+                }}
+              >
+                {key === 'total' ? 'Все' : labels[key]}{' '}
+                <strong>{number.format(counts[key])}</strong>
+              </button>
+            );
+          })}
+        </div>
+      )}
       {counts === 'loading' ? (
         <p role="status">Загрузка счётчиков…</p>
       ) : counts === 'error' ? (

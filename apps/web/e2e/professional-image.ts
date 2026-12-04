@@ -88,10 +88,13 @@ export async function checkProfessionalImage(
   const name = (agencyId ? 'Агентство' : 'Агент') + ' ' + listingId;
   const listing = '/listings/' + listingId;
   const role = agencyId ? 'Агентство недвижимости' : 'Агент по недвижимости';
-  await editor.goto(agencyId ? '/account?section=company' : '/account');
+  await editor.goto(
+    agencyId ? '/account?section=company' : '/account?section=card',
+  );
   if (agencyId)
     await editor
-      .getByRole('combobox', { name: 'Агентство', exact: true })
+      .locator('#agencies')
+      .getByRole('combobox', { name: /^(Агентство|Организация)/ })
       .selectOption(agencyId);
   const profileToggle = editor.getByText(
     agencyId ? 'Публичный профиль агентства' : 'Публичный профиль агента',
@@ -99,11 +102,19 @@ export async function checkProfessionalImage(
   );
   const nameField = editor.getByLabel('Публичное имя');
   await expect(nameField).toHaveCount(1);
-  await expect(profileToggle).toHaveCount(1);
-  await profileToggle.click();
+  if (!(await nameField.isVisible())) await profileToggle.click();
   await expect(nameField).toBeVisible();
   await nameField.fill(name);
-  await editor.getByLabel('Регионы работы').selectOption('moscow');
+  const moscow = editor
+    .getByRole('group', { name: 'Регионы работы', exact: true })
+    .getByRole('checkbox', { name: 'Москва', exact: true });
+  if (!(await moscow.isVisible()))
+    await editor
+      .locator('summary')
+      .filter({ hasText: /^Регионы работы/ })
+      .press('Enter');
+  await expect(moscow).toBeVisible();
+  await moscow.check();
   const publish = async (visible: boolean) => {
     await editor.getByLabel('Показывать в каталоге').setChecked(visible);
     const saved = editor.waitForResponse(
@@ -144,10 +155,14 @@ export async function checkProfessionalImage(
     expect((await saving).ok()).toBe(true);
     await visitor.goto(listing);
     await expect(
-      visitor
-        .getByRole('heading', { name: 'Связаться с продавцом', exact: true })
-        .or(card.getByRole('heading')),
-    ).toHaveText(['Связаться с продавцом', 'Кто разместил объявление']);
+      visitor.getByRole('heading', {
+        name: 'Связаться с продавцом',
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(card.getByRole('heading')).toHaveText(
+      'Кто разместил объявление',
+    );
     await checkPixels(card.getByRole('img', { name: alt, exact: true }), kind);
     const src = await visitorImage.getAttribute('src');
     expect(src).toMatch(

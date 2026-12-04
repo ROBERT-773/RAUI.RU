@@ -238,7 +238,7 @@ test('tells an applicant with both contacts verified to wait for a decision', as
   });
   render(<AccountProfile />);
   await screen.findByText(
-    'Контакты подтверждены. Доступ откроется после одобрения сотрудником.',
+    'Контакты подтверждены. Заявка ожидает одобрения сотрудника.',
   );
   expect(screen.queryByText(/Подтвердите email и телефон/)).toBeNull();
 });
@@ -619,7 +619,7 @@ test('automatic registration explains that verifying email opens the cabinet', a
   );
   render(<AccountProfile />);
   await screen.findByText(
-    'После подтверждения почты кабинет откроется автоматически.',
+    'После подтверждения почты регистрация будет одобрена автоматически.',
   );
   expect(screen.queryByText(/сотрудник/i)).toBeNull();
 });

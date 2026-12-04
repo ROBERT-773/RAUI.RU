@@ -332,10 +332,12 @@ test('new owner registers, saves a draft and publishes after moderation', async 
         exact: true,
       }),
     });
-    const next = form.getByRole('button', { name: 'Далее', exact: true });
+    await form.getByRole('radio', { name: 'Продать', exact: true }).click();
+    await form.getByRole('radio', { name: 'Квартира', exact: true }).click();
     await form
-      .getByRole('combobox', { name: 'Категория', exact: true })
-      .selectOption('apartment');
+      .getByRole('radio', { name: 'Вторичное жильё', exact: true })
+      .click();
+    const next = form.getByRole('button', { name: /^Далее/ });
     await next.click();
     await form
       .getByRole('combobox', { name: 'Регион', exact: true })

@@ -14,6 +14,17 @@ import styles from './map-area-tool.module.css';
 import { money } from '../lib/client';
 import { mapZoomTitles } from '../lib/labels';
 import { type ResultMapView, constrainViewport, priceMarkerWidth } from '../lib/map-bounds';
+import { usePublicYandexTiles } from './public-yandex-tiles';
+import { addYandexMapAttribution } from './yandex-map-attribution';
+
+const priceMarkerHeight = 76;
+const compactPrice = new Intl.NumberFormat('ru-RU', {
+  style: 'currency',
+  currency: 'RUB',
+  notation: 'compact',
+  maximumFractionDigits: 1,
+});
+
 export default function MapCanvas({
   navigation,
   travelTool,
@@ -96,7 +107,8 @@ export default function MapCanvas({
     dot.bindTooltip('Моё местоположение');
     return () => { dot.remove(); };
   }, [readyMap, located]);
-  const tileUrl = process.env.NEXT_PUBLIC_MAP_TILE_URL;
+  const yandexTileUrl = usePublicYandexTiles();
+  const tileUrl = yandexTileUrl ?? process.env.NEXT_PUBLIC_MAP_TILE_URL;
   const [draftMap, setDraftMap] = useState<L.Map | null>(null);
   const cameraLocked = useEffectEvent(() => drawing || pickingTravelPoint);
   const chooseTravelPoint = useEffectEvent((position: L.LatLng) =>
@@ -142,7 +154,7 @@ export default function MapCanvas({
     if (tileUrl) {
       const failed = new Set<HTMLElement>();
       const overlay = L.tileLayer(tileUrl, {
-        attribution: process.env.NEXT_PUBLIC_MAP_ATTRIBUTION ?? '',
+        attribution: yandexTileUrl ? '' : (process.env.NEXT_PUBLIC_MAP_ATTRIBUTION ?? ''),
         maxZoom: 19,
       });
       tiles.current = overlay;
@@ -158,6 +170,7 @@ export default function MapCanvas({
       });
       overlay.on('load', () => setTileFailed(failed.size > 0));
       overlay.addTo(instance);
+      if (yandexTileUrl) addYandexMapAttribution(L, instance);
     }
     layer.current = L.layerGroup().addTo(instance);
     instance.on('moveend', () => {
@@ -174,7 +187,7 @@ export default function MapCanvas({
       map.current = null;
       layer.current = null;
     };
-  }, [scrollWheelZoom, tileUrl]);
+  }, [scrollWheelZoom, tileUrl, yandexTileUrl]);
   useEffect(() => {
     const instance = map.current;
     if (!instance || !pickingTravelPoint) return;
@@ -289,22 +302,44 @@ export default function MapCanvas({
     if (!group) return;
     group.clearLayers();
     for (const marker of markers) {
-      const text =
-        (marker.count > 1 ? marker.count + ' · ' : '') + money(marker.minPrice);
+      const fullPrice = money(marker.minPrice);
+      const cluster = marker.count > 1;
+      const label = cluster
+        ? 'Объектов: ' + marker.count + '. Цена от ' + fullPrice
+        : fullPrice;
+      const shortenPrice = marker.minPrice >= 100_000;
+      const amount = document.createElement('span');
+      amount.className = [
+        styles.priceLabel,
+        shortenPrice && styles.priceLabelCompact,
+      ].filter(Boolean).join(' ');
+      amount.textContent = shortenPrice
+        ? compactPrice.format(marker.minPrice)
+        : fullPrice;
+      if (cluster) {
+        const count = document.createElement('span');
+        count.className = styles.priceCount ?? '';
+        count.textContent = String(marker.count);
+        amount.append(count);
+      }
       const icon = L.divIcon({
-        className: 'price-marker',
-        html: '<span data-count="' + marker.count + '">' + text + '</span>',
-        iconSize: [priceMarkerWidth, 44],
-        iconAnchor: [priceMarkerWidth / 2, 22],
+        className: 'price-marker ' + styles.priceMarker,
+        html: amount,
+        iconSize: [priceMarkerWidth, priceMarkerHeight],
+        iconAnchor: [priceMarkerWidth / 2, priceMarkerHeight / 2],
       });
       const item = L.marker([marker.latitude, marker.longitude], {
         icon,
         keyboard: true,
         // Focusing a price is a selection action; an automatic pan would replace the search.
         autoPanOnFocus: false,
-        title: text,
-        alt: text,
+        title: label,
       }).addTo(group);
+      const element = item.getElement();
+      if (element) {
+        element.setAttribute('aria-label', label);
+        element.dataset.count = String(marker.count);
+      }
       function activate() {
         const instance = map.current;
         if (instance && marker.count > 1 && instance.getZoom() < 15) {

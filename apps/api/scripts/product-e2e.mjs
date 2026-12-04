@@ -29,30 +29,43 @@ async function run() {
     process.env.NODE_ENV === 'production'
   )
     throw new Error('E2E requires local DB');
-  const [{ migrate }, { passwordHash }, { SearchIndex }, { documentOf }] =
-    await Promise.all([
-      import('../dist/modules/database/migrate.js'),
-      import('../dist/common/security.js'),
-      import('../dist/modules/search/index.js'),
-      import('../dist/modules/search/search.js'),
-    ]);
+  const [
+    { migrate },
+    { passwordHash },
+    { SearchIndex },
+    { documentOf },
+    { recordRegistrationAcceptance, registrationDocumentVersions },
+  ] = await Promise.all([
+    import('../dist/modules/database/migrate.js'),
+    import('../dist/common/security.js'),
+    import('../dist/modules/search/index.js'),
+    import('../dist/modules/search/search.js'),
+    import('../dist/modules/auth/registration-acceptance.js'),
+  ]);
   let failed = false;
   let cleanupFailed = false;
   const precreated = process.env.RAUI_E2E_PRECREATED_DATABASE;
   const publicationOnly = process.argv.includes('--publication-only');
+  const publicationPreflight = process.argv.includes('--publication-preflight');
   const onboardingOnly = process.argv.includes('--onboarding-only');
   const staffTotpOnly = process.argv.includes('--staff-totp-only');
   if (
-    [publicationOnly, onboardingOnly, staffTotpOnly].filter(Boolean).length > 1
+    [
+      publicationOnly,
+      publicationPreflight,
+      onboardingOnly,
+      staffTotpOnly,
+    ].filter(Boolean).length > 1
   )
     throw new Error('Select one focused E2E scenario');
-  const focusedSpecs = publicationOnly
-    ? ['e2e/owner-publication.spec.ts']
-    : onboardingOnly
-      ? ['e2e/registration-onboarding.spec.ts']
-      : staffTotpOnly
-        ? ['e2e/staff-two-factor.spec.ts']
-        : [];
+  const focusedSpecs =
+    publicationOnly || publicationPreflight
+      ? ['e2e/owner-publication.spec.ts']
+      : onboardingOnly
+        ? ['e2e/registration-onboarding.spec.ts']
+        : staffTotpOnly
+          ? ['e2e/staff-two-factor.spec.ts']
+          : [];
   if (
     precreated !== undefined &&
     (!/^raui_test_[a-f0-9]{16}$/.test(precreated) ||
@@ -152,6 +165,20 @@ async function run() {
     stage = 'fixture-records';
     const seller = randomUUID(),
       buyer = randomUUID();
+    let fixturePhoneNumber = 1;
+    const publicationScenarios =
+      publicationOnly || !focusedSpecs.length
+        ? [
+            'retry-before',
+            'retry-after',
+            'land-sale',
+            'house-sale',
+            'commercial-sale',
+            'apartment-long_rent',
+            'apartment-short_rent',
+          ]
+        : [];
+    if (publicationScenarios.length) env.RAUI_E2E_SCENARIO_AGENTS = 'true';
     for (const [id, email, role, verified = true] of [
       [seller, 'seller@e2e.test', 'owner'],
       [buyer, 'buyer@e2e.test', 'buyer'],
@@ -168,16 +195,26 @@ async function run() {
         'android-chromium',
       ].flatMap((project) => [
         [randomUUID(), `quota-${project}@e2e.test`, 'owner'],
+        [randomUUID(), `draft-limit-${project}@e2e.test`, 'owner'],
         [randomUUID(), `agency-${project}@e2e.test`, 'agency'],
         [randomUUID(), `agent-${project}@e2e.test`, 'agent'],
+        ...publicationScenarios.map((scenario) => [
+          randomUUID(),
+          `agent-${scenario}-${project}@e2e.test`,
+          'agent',
+        ]),
         ...(staffTotpOnly
           ? [[randomUUID(), `staff-${project}@e2e.test`, 'admin']]
           : []),
       ]),
     ])
-      await monitor.run(async () =>
-        pool.query(
-          'INSERT INTO users(id,email,password_hash,display_name,role,email_verified_at,phone_verified_at) VALUES($1,$2,$3,$4,$5,CASE WHEN $6 THEN now() END,CASE WHEN $6 THEN now() END)',
+      await monitor.run(async () => {
+        const phone =
+          verified && ['owner', 'agent', 'agency'].includes(role)
+            ? '+790000000' + String(fixturePhoneNumber++).padStart(2, '0')
+            : null;
+        await pool.query(
+          'INSERT INTO users(id,email,password_hash,display_name,role,email_verified_at,phone_verified_at,phone) VALUES($1,$2,$3,$4,$5,CASE WHEN $6 THEN now() END,CASE WHEN $6 THEN now() END,$7)',
           [
             id,
             email,
@@ -185,9 +222,15 @@ async function run() {
             'Тестовый пользователь',
             role,
             verified,
+            phone,
           ],
-        ),
-      );
+        );
+        await recordRegistrationAcceptance(pool, id, {
+          ...registrationDocumentVersions,
+          termsAccepted: true,
+          privacyAcknowledged: true,
+        });
+      });
     for (const [price, lon, lat, rooms] of [
       [10000000, 37.61, 55.75, 2],
       [20000000, 37.7, 55.8, 3],
@@ -318,11 +361,52 @@ async function run() {
       }
     }
     stage = 'browser-regression';
-    const child = spawn(
-      process.execPath,
-      ['node_modules/@playwright/test/cli.js', 'test', ...focusedSpecs],
-      { cwd: resolve('../web'), env, stdio: 'inherit' },
-    );
+    const browserArguments = [
+      'node_modules/@playwright/test/cli.js',
+      'test',
+      ...focusedSpecs,
+    ];
+    if (publicationPreflight)
+      browserArguments.push(
+        '--project=chromium',
+        '--grep',
+        'owner saves a draft|recovers the first address|owner keeps ten saved drafts',
+      );
+    if (
+      publicationOnly &&
+      precreated &&
+      process.env.RAUI_E2E_TWO_PROJECT_WORKERS === 'true'
+    )
+      browserArguments.push('--workers=2');
+    if (publicationOnly && precreated) {
+      const selectedCases = process.env.RAUI_E2E_PUBLICATION_PENDING_ID;
+      if (selectedCases) {
+        if (!/^[\da-f]{16}$/.test(selectedCases))
+          throw new Error('Invalid isolated test selection identifier');
+        browserArguments.push(
+          '--last-failed',
+          '--last-failed-file',
+          resolve(
+            directory,
+            'publication-e2e-pending-' + selectedCases + '.json',
+          ),
+        );
+      } else if (process.env.RAUI_E2E_RERUN_PUBLICATION_FAILURES === 'true') {
+        browserArguments.push('--last-failed');
+      }
+    }
+    if ((publicationOnly || publicationPreflight) && precreated) {
+      browserArguments.push('--reporter=list,json');
+      env.PLAYWRIGHT_JSON_OUTPUT_FILE = resolve(
+        directory,
+        'publication-e2e-reporter-' + name + '.json',
+      );
+    }
+    const child = spawn(process.execPath, browserArguments, {
+      cwd: resolve('../web'),
+      env,
+      stdio: 'inherit',
+    });
     const browser = trackProcess(child, 'browser');
     children.push(browser);
     const result = await monitor.run(() => browser.completion);
@@ -408,11 +492,13 @@ async function run() {
         directory,
         publicationOnly
           ? 'publication-e2e-summary.json'
-          : onboardingOnly
-            ? 'onboarding-e2e-summary.json'
-            : staffTotpOnly
-              ? 'staff-totp-e2e-summary.json'
-              : 'phase4d-e2e-summary.json',
+          : publicationPreflight
+            ? 'publication-preflight-e2e-summary.json'
+            : onboardingOnly
+              ? 'onboarding-e2e-summary.json'
+              : staffTotpOnly
+                ? 'staff-totp-e2e-summary.json'
+                : 'phase4d-e2e-summary.json',
       ),
       JSON.stringify(
         {

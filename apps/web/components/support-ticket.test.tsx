@@ -15,35 +15,45 @@ vi.mock('../lib/client', async (importOriginal) => ({
 }));
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   window.history.replaceState(null, '', '/');
 });
 test('a complaint keeps its listing and reuses the same private receipt when the response is lost', async () => {
   const id = crypto.randomUUID();
   vi.mocked(api)
+    .mockResolvedValueOnce([{ id, favorite: false, note: null }])
     .mockRejectedValueOnce(new Error('offline'))
     .mockResolvedValueOnce({ id: crypto.randomUUID() });
   render(
-    <NewSupportTicket initialTopic="complaint" listingId={id} articles={[]} />,
+    <NewSupportTicket
+      signedIn
+      initialTopic="complaint"
+      listingId={id}
+      articles={[]}
+    />,
   );
-  fireEvent.change(screen.getByLabelText('Сообщение'), {
+  fireEvent.change(await screen.findByLabelText('Сообщение'), {
     target: { value: 'Исправьте адрес дома' },
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Отправить обращение' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Отправить жалобу' }));
   await screen.findByRole('alert');
-  fireEvent.click(screen.getByRole('button', { name: 'Отправить обращение' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Отправить жалобу' }));
   const link = await screen.findByRole('link', {
     name: 'Открыть моё обращение',
   });
-  const first = vi.mocked(api).mock.calls[0]!;
-  expect(first).toEqual(vi.mocked(api).mock.calls[1]);
-  expect(first[2]).toMatchObject({
+  const submissions = vi
+    .mocked(api)
+    .mock.calls.filter(([url]) => url === 'v1/support/tickets');
+  expect(submissions).toHaveLength(2);
+  const [first, second] = submissions;
+  expect(first).toEqual(second);
+  expect(first?.[2]).toMatchObject({
     listingId: id,
     topic: 'complaint',
     message: 'Исправьте адрес дома',
   });
   expect(link.getAttribute('href')).toBe(
-    '/support/status#' + (first[2] as { receipt: string }).receipt,
+    '/support/status#' + (first?.[2] as { receipt: string }).receipt,
   );
 });
 test('a personal link retrieves the reply and omits the receipt from the API URL', async () => {

@@ -71,7 +71,7 @@ test('dismissal persists, feedback stays available and closing with Escape resto
     screen
       .getByRole('link', { name: 'Разместить объявление' })
       .getAttribute('href'),
-  ).toBe('/account/listings#new-listing');
+  ).toBe('/account?action=publish');
   expect(call).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Закрыть приглашение' }));
   expect(document.cookie).toContain('raui_beta_closed=1');

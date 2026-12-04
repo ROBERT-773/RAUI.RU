@@ -19,6 +19,7 @@ import { Suspense, type ReactNode } from 'react';
 import VisitorStatistics from '../components/visitor-statistics';
 import { catalogNavigation } from '../lib/catalog-links';
 import { catalogRegions } from '../lib/region-catalog';
+import { PublicYandexTiles } from '../components/public-yandex-tiles';
 
 export const metadata: Metadata = {
   title: 'RAUI.RU',
@@ -89,7 +90,11 @@ export default async function Layout({ children }: { children: ReactNode }) {
             </header>
           }
         >
-          <AccountDocumentGate>{children}</AccountDocumentGate>
+          <PublicYandexTiles
+            enabled={Boolean(process.env.YANDEX_MAPS_TILE_KEY?.trim())}
+          >
+            <AccountDocumentGate>{children}</AccountDocumentGate>
+          </PublicYandexTiles>
         </SiteFrame>
         {statisticsDeployment(
           process.env.DEPLOYMENT_ENV,

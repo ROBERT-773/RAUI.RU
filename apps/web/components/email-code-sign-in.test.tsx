@@ -111,7 +111,10 @@ test('a proven new email asks for an unchecked acknowledgement, then confirms th
       },
     }),
   );
-  expect(done).toHaveBeenCalledExactlyOnceWith(session);
+  expect(done).toHaveBeenCalledExactlyOnceWith({
+    ...session,
+    newlyRegistered: true,
+  });
   expect(recordStatisticsGoal).toHaveBeenCalledExactlyOnceWith(
     'registration_success',
   );

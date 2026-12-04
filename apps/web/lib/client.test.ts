@@ -82,6 +82,32 @@ test('HTTP failures expose status without exposing backend error details', async
   });
 });
 
+test.each([
+  {
+    limit: 10,
+    message:
+      'Достигнут лимит черновиков. Можно сохранить до 10 объектов. Продолжите или удалите один из черновиков.',
+  },
+  {
+    limit: undefined,
+    message: 'Достигнут лимит черновиков. Продолжите или удалите один из черновиков.',
+  },
+])('uses the server draft limit $limit in a recoverable conflict', async ({ limit, message }) => {
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn<TestFetch>()
+      .mockResolvedValueOnce(reply({ csrfToken: 'test-session' }))
+      .mockResolvedValueOnce(reply({ code: 'LISTING_DRAFT_LIMIT_EXCEEDED', limit }, 409)),
+  );
+  const { api } = await import('./client');
+  await expect(api('v1/account/listing-drafts/local', 'PUT', {})).rejects.toMatchObject({
+    status: 409,
+    limit,
+    message,
+  });
+});
+
 test('seller contact errors distinguish disabled messages, stale selection, and listings which need a phone', async () => {
   const listing = {
     id: '5ae72277-e111-4272-8bdb-4ebfacb79afa',

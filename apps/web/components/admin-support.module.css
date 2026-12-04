@@ -23,6 +23,7 @@
 .author,
 .ticket time {
   font-size: 0.9rem;
+  color: var(--raui-muted);
 }
 
 .message {

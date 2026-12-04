@@ -1,0 +1,40 @@
+.attribution:global(.leaflet-control) {
+  display: flex;
+  align-items: flex-end;
+  margin: 0;
+  pointer-events: auto;
+}
+
+.attribution img {
+  display: block;
+  width: 88px;
+  height: 48px;
+}
+
+.links {
+  display: grid;
+  margin-block-end: 0.35rem;
+  border: 1px solid var(--raui-line, #d7e1e7);
+  border-radius: 0.5rem;
+  background: var(--raui-surface, #fff);
+}
+
+.links a {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  padding-inline: 0.55rem;
+  color: var(--raui-ink, #152b3a);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.links a:first-child {
+  border-bottom: 1px solid var(--raui-line, #d7e1e7);
+  font-weight: 650;
+}
+
+.attribution a:focus-visible {
+  outline: 2px solid var(--raui-focus, #07537b);
+  outline-offset: -2px;
+}

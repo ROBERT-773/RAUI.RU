@@ -17,24 +17,30 @@ const photos = ['first', 'second', 'third'].map((id) => ({
   height: 720,
 }));
 
+function photoPath(image: HTMLElement) {
+  const src = image.getAttribute('src');
+  if (!src) throw new Error('Photo has no source');
+  return new URL(src, document.baseURI).pathname;
+}
+
 test('photos follow the feed order, with keyboard and button navigation', async () => {
   const user = userEvent.setup();
   render(<PublicPhotoGallery photos={photos} />);
-  const image = screen.getByRole('img', { name: 'Фото недвижимости' });
-  expect(image.getAttribute('src')).toBe(photos[0]!.src);
+  const image = () => screen.getByRole('img', { name: 'Фото недвижимости' });
+  expect(photoPath(image())).toBe(photos[0]!.src);
   await user.click(screen.getByRole('button', { name: 'Следующее фото' }));
-  expect(image.getAttribute('src')).toBe(photos[1]!.src);
+  expect(photoPath(image())).toBe(photos[1]!.src);
   expect(screen.getByText('2 из 3')).toBeTruthy();
   await user.keyboard('{ArrowLeft}');
   await user.click(screen.getByRole('button', { name: 'Предыдущее фото' }));
-  expect(image.getAttribute('src')).toBe(photos[2]!.src);
+  expect(photoPath(image())).toBe(photos[2]!.src);
 });
 
 test('single photo and empty listings only show applicable controls', () => {
   const { rerender } = render(<PublicPhotoGallery photos={[]} />);
   expect(screen.queryByRole('region')).toBeNull();
   rerender(<PublicPhotoGallery photos={photos.slice(0, 1)} />);
-  expect(screen.getByRole('img').getAttribute('src')).toBe(photos[0]!.src);
+  expect(photoPath(screen.getByRole('img'))).toBe(photos[0]!.src);
   expect(
     screen.getByRole('button', { name: 'Открыть фотографию на весь экран' }),
   ).toBeTruthy();
@@ -51,7 +57,7 @@ test('a horizontal swipe changes the photo and vertical scrolling keeps it', () 
     fireEvent.touchStart(image, { touches: [{ clientX: 95, clientY: 80 }] });
     fireEvent.touchEnd(image, { changedTouches: [{ clientX: x, clientY: y }] });
   }
-  expect(image.getAttribute('src')).toBe(photos[1]!.src);
+  expect(photoPath(screen.getByRole('img'))).toBe(photos[1]!.src);
 });
 
 test('thumbnails open the selected photograph, zoom toggles, navigation resets zoom and closing restores focus', async () => {
@@ -65,7 +71,7 @@ test('thumbnails open the selected photograph, zoom toggles, navigation resets z
   const viewer = within(
     screen.getByRole('dialog', { name: 'Просмотр фотографий' }),
   );
-  expect(viewer.getByRole('img').getAttribute('src')).toBe(photos[1]!.src);
+  expect(photoPath(viewer.getByRole('img'))).toBe(photos[1]!.src);
   await user.click(viewer.getByRole('button', { name: 'Увеличить' }));
   expect(
     viewer
@@ -75,9 +81,9 @@ test('thumbnails open the selected photograph, zoom toggles, navigation resets z
   await user.click(viewer.getByRole('button', { name: 'Уменьшить' }));
   await user.click(viewer.getByRole('button', { name: 'Увеличить' }));
   await user.keyboard('{ArrowRight}');
-  expect(viewer.getByRole('img').getAttribute('src')).toBe(photos[1]!.src);
+  expect(photoPath(viewer.getByRole('img'))).toBe(photos[1]!.src);
   await user.click(viewer.getByRole('button', { name: 'Следующее фото' }));
-  expect(viewer.getByRole('img').getAttribute('src')).toBe(photos[2]!.src);
+  expect(photoPath(viewer.getByRole('img'))).toBe(photos[2]!.src);
   expect(
     viewer
       .getByRole('button', { name: 'Увеличить' })

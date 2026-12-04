@@ -234,7 +234,7 @@
   position: relative;
   cursor: pointer;
 }
-.choice input[type='radio'] {
+.choice input:is([type='radio'], [type='checkbox']) {
   position: absolute;
   opacity: 0;
   width: 1px;
@@ -269,4 +269,9 @@
   border-color: #25834a;
   background: #e2f4e8;
   color: #124c2b;
+}
+.guestPolicies {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
 }

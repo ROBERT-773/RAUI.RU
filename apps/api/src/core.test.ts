@@ -11,6 +11,7 @@ import { passwordHash, passwordMatches, type Actor } from './common/security';
 import { Properties } from './modules/properties/properties';
 import {
   assertTransition,
+  createListingSchema,
   Listings,
   publicRentalTerms,
 } from './modules/listings/listings';
@@ -31,6 +32,99 @@ import type { Pool } from 'pg';
 import { Database } from './modules/database/database';
 import { RegionCatalogue, loadRegionDocuments } from './modules/geo/regions';
 import { mkdtemp, rm } from 'node:fs/promises';
+import { ListingFormDrafts } from './modules/listings/form-drafts';
+
+test('a stale wizard account cannot save or create under a different signed-in actor', async () => {
+  const actor: Actor = {
+    id: '167407a7-acc3-49ad-9a7b-8b78efdc3927',
+    role: 'owner',
+    session_id: 'session',
+    email_verified_at: '2026-01-01',
+    phone_verified_at: '2026-01-01',
+    registration_approval_state: 'approved',
+  };
+  const accountUserId = 'c0c6190a-4b79-47ec-a927-ed30c019aed8';
+  const id = '18af2e6a-46a9-4c5c-b425-52091fbc0414';
+  const form = {
+    step: 1,
+    category: 'secondary',
+    deal: 'sale',
+    region: 'moskva',
+    organizationId: '',
+    locality: 'Москва',
+    address: 'Москва, Лесная улица, 9',
+    longitude: '',
+    latitude: '',
+    attributes: {},
+    title: '',
+    price: '',
+    terms: {},
+  };
+  const drafts = new ListingFormDrafts({} as never);
+  assert.throws(
+    () => drafts.save(actor, id, { version: 0, form, accountUserId }),
+    ForbiddenException,
+  );
+  const listings = new Listings({} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never);
+  await assert.rejects(
+    listings.create(actor, { propertyId: id, dealType: 'sale', accountUserId }, undefined),
+    ForbiddenException,
+  );
+});
+
+test('new manual listings accept descriptions up to 3000 characters', () => {
+  const listing = {
+    propertyId: '4c4a0f53-bdf2-4551-9ea1-4522c6129713',
+    dealType: 'sale',
+  };
+  const description = 'а'.repeat(3000);
+  assert.equal(createListingSchema.safeParse({ ...listing, description }).success, true);
+  assert.equal(
+    createListingSchema.safeParse({ ...listing, description: description + ' ' }).success,
+    false,
+  );
+});
+
+test('editing a manual listing enforces the description limit without discarding legacy text', async () => {
+  const actor: Actor = {
+    id: 'seller',
+    role: 'owner',
+    session_id: 'session',
+    email_verified_at: '2026-01-01',
+    phone_verified_at: '2026-01-01',
+    registration_approval_state: 'approved',
+  };
+  const legacyDescription = 'а'.repeat(3050);
+  const listing = { version: 1, description: legacyDescription, status: 'draft' };
+  const writes: unknown[][] = [];
+  const database = {
+    transaction: (run: (client: unknown) => unknown) => run({}),
+    rows: (_statement: string, values: unknown[]) => {
+      writes.push(values);
+      return [{ ...listing, description: values[3] ?? legacyDescription }];
+    },
+  };
+  const listings = new Listings(
+    database as never,
+    { get: async () => listing } as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    { history: async () => {} } as never,
+    {} as never,
+  );
+
+  await assert.rejects(
+    listings.patch(actor, 'listing', { version: 1, description: legacyDescription + 'б' }),
+    BadRequestException,
+  );
+  assert.equal(writes.length, 0);
+  const unchanged = await listings.patch(actor, 'listing', { version: 1, description: legacyDescription });
+  assert.equal(unchanged.description, legacyDescription);
+  const shortened = 'б'.repeat(3000);
+  const updated = await listings.patch(actor, 'listing', { version: 1, description: shortened });
+  assert.equal(updated.description, shortened);
+});
 
 test('listing links accept public HTTPS destinations and independent updates', () => {
   const videoUrl = 'https://video.example.com/watch?v=43#t=10';
@@ -1226,6 +1320,7 @@ test('module boundaries prevent controllers from executing SQL and media from de
   const { readFile } = await import('node:fs/promises');
   const { glob } = await import('node:fs/promises');
   for await (const filename of glob('src/modules/**/*.ts')) {
+    const modulePath = filename.replaceAll('\\', '/');
     const source = await readFile(filename, 'utf8');
     const controller = source.indexOf('@Controller(');
     if (controller >= 0) {
@@ -1236,13 +1331,13 @@ test('module boundaries prevent controllers from executing SQL and media from de
       );
       assert.doesNotMatch(section, /\.query\(|\.rows\(/, filename);
     }
-    if (filename.includes('/media/'))
+    if (modulePath.includes('/media/'))
       assert.doesNotMatch(
         source,
         /from ['"]\.\.\/listings\/listings['"]/,
         filename,
       );
-    if (filename.includes('/database/'))
+    if (modulePath.includes('/database/'))
       assert.doesNotMatch(
         source,
         /from ['"]\.\.\/(auth|listings|properties|media)\//,

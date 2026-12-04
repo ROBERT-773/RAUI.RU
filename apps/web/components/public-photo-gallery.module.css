@@ -7,7 +7,8 @@
   position: relative;
   overflow: hidden;
   isolation: isolate;
-  background: #e9eef0;
+  background: var(--raui-canvas, #f5f7f9);
+  border: 1px solid var(--raui-line, #d7e1e7);
   border-radius: 0.875rem;
 }
 
@@ -129,7 +130,11 @@
 }
 
 .thumbs button[aria-pressed='true'] {
-  border-color: #07537b;
+  border-color: var(--raui-action, #155642);
+}
+
+.gallery .thumbs button:focus-visible {
+  outline-color: var(--raui-focus, #07537b);
 }
 
 .thumbs img {

@@ -47,7 +47,8 @@ test('counts ready, pending and failed photos independently of plans and names t
   ];
   render(<ListingMediaGallery media={media} photoCount={4} refreshNeeded={false}
     localFiles={{ three: new File(['test'], 'кухня.webp') }} editable removalDisabled={false} onRemove={vi.fn()} />);
-  expect(screen.getByText('Занято мест для фото: 4 из 21.')).toBeTruthy();
+  expect(screen.getByText('Загружено фотографий: 4 из 21.')).toBeTruthy();
+  expect(screen.getByText('Планировок: 1.')).toBeTruthy();
   const summary = screen.getByText(/Готовые фото: 1/).textContent;
   expect(summary).toContain('осталось: 4');
   expect(summary).toContain('В очереди или обработке: 2');

@@ -118,13 +118,13 @@
   filter: drop-shadow(0 1px 2px #18352e66);
 }
 .locate:hover { color: #087c58; }
-.locate:focus-visible { outline: 2px solid #075640; outline-offset: 1px; border-radius: 50%; }
+.locate:focus-visible { outline: 3px solid var(--raui-focus, #07537b); outline-offset: 1px; border-radius: 50%; }
 .locationError { position: absolute; z-index: 2; bottom: 1rem; left: .5rem; max-width: 70%; background: white; padding: .5rem; }
 
 
 .controls { top: 12px; right: 12px; flex-wrap: nowrap; gap: 2px; padding: 3px; border-radius: 12px; background: white; box-shadow: 0 2px 12px #163c3229; }
 .controls > div { margin: 0; }
-.controls > button, .controls > div > button:first-child { display: inline-grid; place-items: center; min-width: 40px; min-height: 40px; color: #164b3c; background: white; border: 0; border-radius: 9px; box-shadow: none; }
+.controls > button, .controls > div > button:first-child { display: inline-grid; place-items: center; min-width: 44px; min-height: 44px; color: var(--raui-action, #155642); background: var(--raui-surface, #fff); border: 0; border-radius: 9px; box-shadow: none; }
 
 :is(.controls > button, .controls > div > button:first-child, .editControls button):enabled { cursor: pointer; transition: background-color 140ms, color 140ms, box-shadow 140ms; }
 @media (hover: hover) {
@@ -136,6 +136,66 @@
 
 .controls > div > div, .controls fieldset { position: absolute; right: 0; top: 100%; width: min(345px, 80vw); max-height: 44dvh; overflow: auto; padding: 12px; border-radius: 12px; background: white; box-shadow: 0 4px 18px #163c3233; }
 .controls > div > p { background: white; font-size: .75rem; }
-.locate { bottom: 102px; right: 10px; display: grid; place-items: center; }
+.locate { bottom: 124px; right: 10px; display: grid; place-items: center; }
 .canvas { margin: 0; }
 @media (max-width: 1100px) { .controls { top: 64px; right: 8px; } }
+.priceMarker:global(.leaflet-marker-icon) {
+  --price-outline: var(--raui-surface, #fff);
+  --price-face: var(--raui-action, #155642);
+  display: grid;
+  place-items: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.priceLabel {
+  position: relative;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  aspect-ratio: 1;
+  height: 100%;
+  border: 2px solid var(--price-outline);
+  border-radius: 50%;
+  background: var(--price-face);
+  color: #fff;
+  text-align: center;
+  white-space: nowrap;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1.25;
+  box-shadow: 0 2px 4px #152b3a4d;
+}
+
+.priceLabelCompact {
+  font-size: 0.75rem;
+}
+
+.priceCount {
+  position: absolute;
+  inset: -3px -4px auto auto;
+  box-sizing: border-box;
+  min-width: 1.35rem;
+  padding: 0.15rem 0.28rem;
+  border: 1px solid var(--price-outline);
+  border-radius: 999px;
+  background: var(--raui-surface, #fff);
+  color: var(--raui-ink, #152b3a);
+  text-align: center;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.15;
+  box-shadow: 0 1px 3px #152b3a40;
+}
+
+.priceMarker:is(:hover, :focus-visible) {
+  --price-face: var(--raui-focus, #07537b);
+}
+
+.priceMarker:global(.leaflet-marker-icon):focus-visible {
+  outline: none;
+}
+
+.priceMarker:focus-visible .priceLabel {
+  outline: 3px solid var(--raui-focus, #07537b);
+  outline-offset: 3px;
+}

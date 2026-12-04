@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { api } from '../lib/client';
 import AgentPublicProfile from './agent-public-profile';
@@ -25,6 +25,17 @@ type Organization = {
   employee_count?: number;
   public_inn?: string | null;
 };
+
+function subscribeToHash(callback: () => void) {
+  window.addEventListener('hashchange', callback);
+  return () => window.removeEventListener('hashchange', callback);
+}
+
+function isProfileEditorLink() {
+  return window.location.hash === '#agency-profile-editor';
+}
+
+const noProfileEditorLink = () => false;
 
 export default function AgencyPublicProfiles({
   userId,
@@ -51,7 +62,7 @@ export default function AgencyPublicProfiles({
   const [accepted, setAccepted] = useState('');
   const [selectedId, setSelectedId] = useState('');
   const [renaming, setRenaming] = useState(false);
-  const [showCreate, setShowCreate] = useState(false);
+  const [createOverride, setShowCreate] = useState<boolean | null>(null);
   const [name, setName] = useState('');
   const [creating, setCreating] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -108,6 +119,14 @@ export default function AgencyPublicProfiles({
     }
   }, [selectedId, userId, view]);
   const selected = agencies.find(({ id }) => id === selectedId);
+  const editorRequested = useSyncExternalStore(
+    subscribeToHash,
+    isProfileEditorLink,
+    noProfileEditorLink,
+  );
+  const editorReady = editorRequested && !loading && !error && view === 'company';
+  const showCreate =
+    createOverride ?? (editorReady && !selected && canCreate && !onVerifyContacts);
   const [createdAgencyId, setCreatedAgencyId] = useState('');
   async function createAgency() {
     if (creating || loading || (view !== 'all' && onVerifyContacts)) return;
@@ -147,13 +166,9 @@ export default function AgencyPublicProfiles({
     }
   }
   useEffect(() => {
-    if (loading || error || view !== 'company' || window.location.hash !== '#agency-profile-editor') return;
-    if (!selected && canCreate && !onVerifyContacts) {
-      setShowCreate(true);
-      return;
-    }
-    document.getElementById('agency-profile-editor')?.focus();
-  }, [loading, error, view, selected, canCreate, onVerifyContacts]);
+    if (editorReady && selected)
+      document.getElementById('agency-profile-editor')?.focus();
+  }, [editorReady, selected]);
   return (
     <section id="agencies" aria-label={view === 'projects' ? 'Проекты застройщика' : sectionName}>
       <div className={s.sectionHead}>

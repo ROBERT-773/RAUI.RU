@@ -837,6 +837,14 @@ export default function Account({
               role="alert"
             >
               {notice}
+              {!register && (
+                <>
+                  {' '}
+                  <Link href="/support?write=1&topic=moderation">
+                    Уточнить решение по регистрации
+                  </Link>
+                </>
+              )}
             </p>
           )}
           {!register && (

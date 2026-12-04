@@ -1,7 +1,7 @@
 'use client';
 import { nearestMetro } from '../lib/nearby-metro';
 import { recordStatisticsGoal } from '../lib/metrika';
-import ListingLocationMap, {ListingPointPicker} from './listing-location-map';
+import ListingLocationMap, { ListingPointPicker } from './listing-location-map';
 import {
   useCallback,
   useEffect,
@@ -15,18 +15,40 @@ import {
 import Link from 'next/link';
 import { mayPublishForAgency } from '../lib/listing-permissions';
 import { useBeforeUnload } from '../lib/use-before-unload';
-import { api, ApiError } from '../lib/client';
+import { api, ApiError, ListingDraftLimitError } from '../lib/client';
+import {
+  clearLocalListingDraft,
+  listingFormWithoutMedia,
+  readLocalListingDrafts,
+  saveLocalListingDraft,
+  type LocalListingDraft,
+} from '../lib/local-listing-draft';
 import {
   commercialLand,
-  dealAttributeFields, listingAttributeFields,
+  dealAttributeFields,
+  listingAttributeFields,
 } from '../lib/listing-attribute-fields';
 import ListingExternalMediaFields from './listing-external-media-fields';
-import { mediaChanges, type ListingExternalMedia } from '../lib/listing-external-media';
-import { attributeIssues, locationIssues, offerIssues, termsIssues, type FieldIssues } from '../lib/listing-form-validation';
+import {
+  mediaChanges,
+  listingMediaFields,
+  mediaHref,
+  type ListingExternalMedia,
+} from '../lib/listing-external-media';
+import {
+  attributeIssues,
+  locationIssues,
+  offerIssues,
+  termsIssues,
+  type FieldIssues,
+} from '../lib/listing-form-validation';
 import ListingChecklist from './listing-checklist';
 import ListingPropertyFields from './listing-property-fields';
 import styles from './listing-checklist.module.css';
-import ListingTermsFields, { type ListingTerms } from './listing-terms';
+import ListingTermsFields, {
+  defaultRentalGuestPolicies,
+  type ListingTerms,
+} from './listing-terms';
 import {
   ListingFormDrafts,
   DraftSavedAt,
@@ -37,6 +59,30 @@ import {
   type ListingForm,
   type ListingDraftResults,
 } from './listing-form-drafts';
+
+function formForDraftWrite(
+  form: ListingForm,
+  savedMedia?: ListingExternalMedia,
+) {
+  if (!form.externalMedia) return form;
+  const media = { ...form.externalMedia };
+  for (const { key } of listingMediaFields) {
+    const value = media[key];
+    if (
+      !value ||
+      !/^[a-z][a-z\d+.-]*:\/\//i.test(value.trim()) ||
+      mediaHref(value)
+    )
+      continue;
+    const saved = mediaHref(savedMedia?.[key]);
+    if (saved) media[key] = saved;
+    else delete media[key];
+  }
+  return {
+    ...listingFormWithoutMedia(form),
+    ...(Object.keys(media).length && { externalMedia: media }),
+  };
+}
 interface Category {
   code: string;
   name: string;
@@ -64,7 +110,7 @@ interface AddressSuggestion {
   source?: 'catalogue' | 'openstreetmap';
   attribution?: string;
   attributionUrl?: string;
-  houseHints?: Record<string,string|number>;
+  houseHints?: Record<string, string | number>;
   formatted: string;
   locality: string;
   regionCode?: string;
@@ -76,9 +122,11 @@ const osmAddressCredit = {
   attributionUrl: 'https://www.openstreetmap.org/copyright',
 };
 function hasOsmAddressCredit(match: AddressSuggestion) {
-  return match.source === 'openstreetmap' &&
+  return (
+    match.source === 'openstreetmap' &&
     match.attribution === osmAddressCredit.attribution &&
-    match.attributionUrl === osmAddressCredit.attributionUrl;
+    match.attributionUrl === osmAddressCredit.attributionUrl
+  );
 }
 const steps = ['Сделка', 'Расположение', 'Характеристики', 'Цена и условия'];
 const deals = [
@@ -86,6 +134,7 @@ const deals = [
   { code: 'long_rent', name: 'Сдать надолго' },
   { code: 'short_rent', name: 'Сдать посуточно' },
 ];
+const apartmentTypes = ['secondary', 'new_build'];
 const choiceIcons: Record<string, string> = {
   sale: '🏷️',
   long_rent: '🔑',
@@ -176,6 +225,7 @@ export default function NewListing({
   onBusyChange,
   onDraftsChanged,
   sellerRole,
+  accountUserId,
   initialAgencyId = '',
   regions = defaultRegions,
   disabled = false,
@@ -191,6 +241,7 @@ export default function NewListing({
   onBusyChange?: (busy: boolean) => void;
   onDraftsChanged?: () => void;
   sellerRole?: string;
+  accountUserId?: string | undefined;
   initialAgencyId?: string;
   regions?: { code: string; name: string }[];
 }) {
@@ -280,7 +331,20 @@ export default function NewListing({
   const isCommercialLand =
     category === 'commercial' &&
     attributes.commercial_property_type === commercialLand;
-  const [deal, setDeal] = useState('sale');
+  const [deal, setDeal] = useState('');
+  const [choosingApartment, setChoosingApartment] = useState(false);
+  const selectedDeal = deals.find(({ code }) => code === deal);
+  const selectedCategory = categories.find(({ code }) => code === category);
+  const apartmentOptions = categories.filter(({ code }) =>
+    apartmentTypes.includes(code),
+  );
+  const splitApartment =
+    deal === 'sale' && apartmentOptions.length === apartmentTypes.length;
+  const showApartmentTypes =
+    splitApartment && (choosingApartment || apartmentTypes.includes(category));
+  const categoryChoices = categories.filter(
+    ({ code }) => !splitApartment || !apartmentTypes.includes(code),
+  );
   const visibleDefinitions = listingAttributeFields(
     category,
     dealAttributeFields(definitions ?? [], deal),
@@ -353,19 +417,23 @@ export default function NewListing({
   const saving = useRef(false);
   const definitionRequest = useRef(0);
   const addressRequest = useRef(0);
-  const [coordinateSource, setCoordinateSource] =
-    useState<'manual' | 'suggestion' | 'openstreetmap'>('manual');
+  const [coordinateSource, setCoordinateSource] = useState<
+    'manual' | 'suggestion' | 'openstreetmap'
+  >('manual');
   const coordinatesFromSuggestion = coordinateSource !== 'manual';
   const latestMetroRoute = useRef(0);
   const routeAttributes = useRef(attributes);
   routeAttributes.current = attributes;
-  const [houseAutofill,setHouseAutofill]=useState<Record<string,string>>({});
+  const [houseAutofill, setHouseAutofill] = useState<Record<string, string>>(
+    {},
+  );
   function clearHouseAutofill() {
     latestMetroRoute.current++;
-    if(!Object.keys(houseAutofill).length)return;
-    setAttributes(current=>{
-      const next={...current};
-      for(const [key,value] of Object.entries(houseAutofill)) if(next[key]===value) delete next[key];
+    if (!Object.keys(houseAutofill).length) return;
+    setAttributes((current) => {
+      const next = { ...current };
+      for (const [key, value] of Object.entries(houseAutofill))
+        if (next[key] === value) delete next[key];
       return next;
     });
     setHouseAutofill({});
@@ -385,6 +453,21 @@ export default function NewListing({
   const [draftConflict, setDraftConflict] = useState(false);
   const draftListRequest = useRef(0);
   const pendingDraftId = useRef('');
+  const knownDraftVersion = useRef(0);
+  const pendingWrite = useRef<LocalListingDraft['inFlight']>(undefined);
+  const localCheckpoint = useRef<LocalListingDraft | null>(null);
+  const latestEditorForm = useRef<ListingForm | null>(null);
+  const mediaRecovery = useRef<LocalListingDraft | null>(null);
+  const inspectedLocalDraft = useRef(false);
+  const [locallySaved, setLocallySaved] = useState<LocalListingDraft | null>(
+    null,
+  );
+  const [recoverableDrafts, setRecoverableDrafts] = useState<
+    LocalListingDraft[]
+  >([]);
+  const [mediaNeedsInput, setMediaNeedsInput] = useState(false);
+  const [autoSavePaused, setAutoSavePaused] = useState(false);
+  const [autoSaving, setAutoSaving] = useState(false);
   const [touched, setTouched] = useState(false);
   const formData: ListingForm = {
     step,
@@ -397,18 +480,29 @@ export default function NewListing({
     longitude,
     latitude,
     ...(coordinatesFromSuggestion ? { coordinatesFromSuggestion: true } : {}),
-    ...(coordinateSource === 'openstreetmap' && { addressSource: coordinateSource }),
-    ...(Object.keys(houseAutofill).length>0 && {houseAutofill}),
+    ...(coordinateSource === 'openstreetmap' && {
+      addressSource: coordinateSource,
+    }),
+    ...(Object.keys(houseAutofill).length > 0 && { houseAutofill }),
     attributes,
     title,
     price,
     terms,
-    ...(Object.keys(externalMedia).length > 0 && { externalMedia }),
+    ...(Object.values(externalMedia).some((value) => value.trim()) && {
+      externalMedia,
+    }),
   };
   const hasUnsavedChanges =
     !completed &&
     (activeDraft ? !sameListingForm(formData, activeDraft.form) : touched);
-  useBeforeUnload(hasUnsavedChanges);
+  useBeforeUnload(
+    hasUnsavedChanges &&
+      !(
+        locallySaved &&
+        !locallySaved.mediaOmitted &&
+        sameListingForm(formData, locallySaved.form)
+      ),
+  );
   useEffect(() => {
     onDirtyChange?.(hasUnsavedChanges);
   }, [hasUnsavedChanges, onDirtyChange]);
@@ -464,20 +558,169 @@ export default function NewListing({
     setDraftListLoading(true);
     return readDraftPage(draftFilters, draftCursor);
   }
+  function rememberForm(
+    latest: ListingForm,
+    inFlight = pendingWrite.current,
+    conflict = draftConflict,
+  ) {
+    if (
+      !accountUserId ||
+      readOnly ||
+      !latest.deal ||
+      (latest.organizationId && latest.organizationId !== selectedAgency?.id) ||
+      (requiresAgency && !latest.organizationId) ||
+      (inFlight && inFlight.form.organizationId !== latest.organizationId)
+    )
+      return false;
+    latestEditorForm.current = latest;
+    if (!pendingDraftId.current) pendingDraftId.current = crypto.randomUUID();
+    const previous = localCheckpoint.current;
+    const form = listingFormWithoutMedia(latest);
+    const mediaOmitted = Boolean(
+      latest.externalMedia ||
+      mediaRecovery.current?.mediaOmitted ||
+      mediaNeedsInput,
+    );
+    const unconfirmedMediaWrite = Boolean(
+      inFlight?.form.externalMedia ||
+      mediaRecovery.current?.unconfirmedMediaWrite,
+    );
+    const replayable = unconfirmedMediaWrite ? undefined : inFlight;
+    if (
+      previous?.id === pendingDraftId.current &&
+      previous.version === knownDraftVersion.current &&
+      previous.inFlight === replayable &&
+      Boolean(previous.mediaOmitted) === mediaOmitted &&
+      Boolean(previous.unconfirmedMediaWrite) === unconfirmedMediaWrite &&
+      Boolean(previous.conflict) === conflict &&
+      sameListingForm(previous.form, form)
+    )
+      return true;
+    const checkpoint: LocalListingDraft = {
+      id: pendingDraftId.current,
+      updatedAt: Math.max(Date.now(), (previous?.updatedAt ?? 0) + 1),
+      version: knownDraftVersion.current,
+      form,
+      ...(replayable && { inFlight: replayable }),
+      ...(mediaOmitted && { mediaOmitted: true }),
+      ...(unconfirmedMediaWrite && { unconfirmedMediaWrite: true }),
+      ...(conflict && { conflict: true }),
+    };
+    if (!saveLocalListingDraft(accountUserId, checkpoint)) return false;
+    localCheckpoint.current = checkpoint;
+    setLocallySaved(checkpoint);
+    setRecoverableDrafts(readLocalListingDrafts(accountUserId));
+    return true;
+  }
+  function forgetForm(id: string, updatedAt?: number) {
+    if (accountUserId && id) {
+      clearLocalListingDraft(accountUserId, id, updatedAt);
+      setRecoverableDrafts(readLocalListingDrafts(accountUserId));
+    }
+    if (localCheckpoint.current?.id === id) {
+      localCheckpoint.current = null;
+      setLocallySaved(null);
+    }
+  }
   async function persistDraft(base = activeDraft, form = formData) {
     if (!pendingDraftId.current) pendingDraftId.current = crypto.randomUUID();
     const id = base?.id ?? pendingDraftId.current;
-    const record = await api<AccountListingDraft>(
-      `v1/account/listing-drafts/${id}`,
-      'PUT',
-      {
-        version: base?.version ?? 0,
-        form,
-      },
-    );
+    const path = `v1/account/listing-drafts/${id}`;
+    let savedMedia = base?.form.externalMedia;
+    if (
+      pendingWrite.current &&
+      pendingWrite.current.form.organizationId !== form.organizationId
+    )
+      throw new ApiError('Черновик изменился.', 409);
+    const recovery = mediaRecovery.current;
+    if (recovery?.id === id) {
+      let existing: AccountListingDraft | null = null;
+      try {
+        existing = await api<AccountListingDraft>(path);
+      } catch (failure) {
+        if (!(
+          recovery.version === 0 &&
+          failure instanceof ApiError &&
+          failure.status === 404
+        ))
+          throw failure;
+      }
+      if (
+        existing &&
+        (existing.version !== recovery.version ||
+          existing.form.organizationId !== form.organizationId)
+      )
+        throw new ApiError('Черновик изменился.', 409);
+      if (!mounted.current) throw new Error('Редактор закрыт.');
+      savedMedia = existing?.form.externalMedia;
+      const current = latestEditorForm.current;
+      if (
+        current?.step === form.step &&
+        current.organizationId === form.organizationId
+      )
+        form = current;
+      if (!form.externalMedia && existing?.form.externalMedia) {
+        form = { ...form, externalMedia: existing.form.externalMedia };
+        setExternalMedia(existing.form.externalMedia);
+      }
+      mediaRecovery.current = null;
+      pendingWrite.current = undefined;
+    }
+    async function send(
+      write: NonNullable<LocalListingDraft['inFlight']>,
+      latest: ListingForm,
+    ) {
+      pendingWrite.current = write;
+      rememberForm(latest, write);
+      let record: AccountListingDraft;
+      try {
+        record = await api<AccountListingDraft>(path, 'PUT', {
+          ...write,
+          ...(accountUserId && { accountUserId }),
+        });
+      } catch (failure) {
+        if (
+          failure instanceof ApiError &&
+          failure.status < 500 &&
+          ![408, 429].includes(failure.status)
+        ) {
+          pendingWrite.current = undefined;
+          if (mounted.current) rememberForm(latestEditorForm.current ?? latest);
+        }
+        throw failure;
+      }
+      knownDraftVersion.current = record.version;
+      pendingWrite.current = undefined;
+      if (mounted.current) {
+        const checkpoint = localCheckpoint.current;
+        if (checkpoint?.id === id) {
+          if (sameListingForm(latestEditorForm.current ?? latest, write.form)) {
+            forgetForm(id, checkpoint.updatedAt);
+          } else {
+            rememberForm(latestEditorForm.current ?? latest);
+          }
+        }
+        setActiveDraft(record);
+      }
+      return record;
+    }
+    const first = pendingWrite.current ?? {
+      version: Math.max(base?.version ?? 0, knownDraftVersion.current),
+      form: formForDraftWrite(form, savedMedia),
+    };
+    // The server can recognize a saved request after a lost response only with its original version and form.
+    let record = await send(first, form);
+    const checkpoint = localCheckpoint.current;
+    const latest =
+      checkpoint?.id === id &&
+      checkpoint.form.organizationId === form.organizationId
+        ? (latestEditorForm.current ?? form)
+        : form;
+    const next = formForDraftWrite(latest, record.form.externalMedia);
+    if (mounted.current && !sameListingForm(first.form, next))
+      record = await send({ version: record.version, form: next }, latest);
     if (mounted.current) {
       draftListRequest.current++;
-      setActiveDraft(record);
       if (!base) onDraftsChanged?.();
       setDraftConflict(false);
       if (!draftFilters)
@@ -490,10 +733,24 @@ export default function NewListing({
     return record;
   }
   function handleDraftError(failure: unknown) {
+    setAutoSavePaused(true);
     if (failure instanceof ApiError && failure.status === 401) {
       setSessionExpired(true);
       setError(
         'Сессия завершилась. Скопируйте нужные данные перед повторным входом.',
+      );
+    } else if (failure instanceof ListingDraftLimitError) {
+      setError(failure.message);
+      void reloadDrafts();
+    } else if (
+      failure instanceof ApiError &&
+      failure.status === 403 &&
+      selectedAgency
+    ) {
+      setAgencyStatus('loading');
+      setAgencyRequest((value) => value + 1);
+      setError(
+        'Проверьте доступ к выбранному агентству перед сохранением черновика.',
       );
     } else if (
       failure instanceof ApiError &&
@@ -502,35 +759,59 @@ export default function NewListing({
       setLocked(false);
       attempt.current = undefined;
       setDraftConflict(true);
+      rememberForm(latestEditorForm.current ?? formData, undefined, true);
       setError(
         'Черновик изменился или уже завершён. Проверьте раздел «Черновики». Введённые данные остались в форме.',
       );
       void reloadDrafts();
     } else {
       setError(
-        'Не удалось сохранить форму в кабинете. Введённые данные остались здесь. Повторите сохранение.',
+        localCheckpoint.current
+          ? 'Не удалось сохранить форму в кабинете. Она осталась в этом браузере.'
+          : 'Не удалось сохранить форму в кабинете. Введённые данные остались здесь. Повторите сохранение.',
       );
     }
   }
   async function saveIncomplete(asCopy = false, nextStep = step) {
-    if (saving.current || disabled || locked || completed || sessionExpired)
+    if (
+      saving.current ||
+      disabled ||
+      readOnly ||
+      locked ||
+      completed ||
+      sessionExpired
+    )
       return;
+    if (asCopy) {
+      const current = localCheckpoint.current;
+      const copy = current ? archiveBrowserDraft(current) : null;
+      if (current && !copy) {
+        setError(
+          'Не удалось сохранить отдельную версию в браузере. Текущие правки остались в форме.',
+        );
+        return;
+      }
+      pendingDraftId.current = copy?.id ?? crypto.randomUUID();
+      knownDraftVersion.current = 0;
+      pendingWrite.current = undefined;
+      mediaRecovery.current = null;
+      setActiveDraft(null);
+      setDraftConflict(false);
+    }
+    const draft = { ...formData, step: nextStep };
+    if (!navigator.onLine && rememberForm(draft)) {
+      setStep(nextStep);
+      return;
+    }
     saving.current = true;
     setBusy(true);
     onBusyChange?.(true);
     setError('');
     setDraftNotice('');
-    if (asCopy) {
-      pendingDraftId.current = crypto.randomUUID();
-      setActiveDraft(null);
-      setDraftConflict(false);
-    }
     try {
-      await persistDraft(asCopy ? null : activeDraft, {
-        ...formData,
-        step: nextStep,
-      });
+      await persistDraft(asCopy ? null : activeDraft, draft);
       if (mounted.current) {
+        setAutoSavePaused(false);
         void reloadDrafts();
         if (nextStep !== step) setStep(nextStep);
         else
@@ -539,7 +820,14 @@ export default function NewListing({
           );
       }
     } catch (failure) {
-      if (mounted.current) handleDraftError(failure);
+      if (mounted.current) {
+        handleDraftError(failure);
+        if (
+          localCheckpoint.current?.form.step === nextStep &&
+          (!(failure instanceof ApiError) || failure.status >= 500)
+        )
+          setStep(nextStep);
+      }
     } finally {
       saving.current = false;
       if (mounted.current) {
@@ -569,23 +857,55 @@ export default function NewListing({
     .join(', ');
   const currentLookup =
     addressLookup?.query === addressQuery ? addressLookup : undefined;
-  const creditedSuggestion = currentLookup?.suggestions?.find(hasOsmAddressCredit);
-  const mixedAddressSources = creditedSuggestion && currentLookup?.suggestions?.some(match => !hasOsmAddressCredit(match));
-  const addressCredit = creditedSuggestion
-    ?? (coordinateSource === 'openstreetmap' ? osmAddressCredit : undefined);
-  const lookupWhileTyping=useEffectEvent(()=>void lookupAddress());
-  useEffect(()=>{
-    if(step!==1 || address.trim().length<4 || addressQuery.length>300 || currentLookup ||
-      longitude || latitude || coordinatesFromSuggestion || busy || disabled || completed)return;
-    const timer=setTimeout(lookupWhileTyping,650);
-    return ()=>clearTimeout(timer);
-  },[step,address,addressQuery,currentLookup,longitude,latitude,coordinatesFromSuggestion,busy,disabled,completed]);
+  const creditedSuggestion =
+    currentLookup?.suggestions?.find(hasOsmAddressCredit);
+  const mixedAddressSources =
+    creditedSuggestion &&
+    currentLookup?.suggestions?.some((match) => !hasOsmAddressCredit(match));
+  const addressCredit =
+    creditedSuggestion ??
+    (coordinateSource === 'openstreetmap' ? osmAddressCredit : undefined);
+  const lookupWhileTyping = useEffectEvent(() => void lookupAddress());
+  useEffect(() => {
+    if (
+      step !== 1 ||
+      address.trim().length < 4 ||
+      addressQuery.length > 300 ||
+      currentLookup ||
+      longitude ||
+      latitude ||
+      coordinatesFromSuggestion ||
+      busy ||
+      disabled ||
+      completed
+    )
+      return;
+    const timer = setTimeout(lookupWhileTyping, 650);
+    return () => clearTimeout(timer);
+  }, [
+    step,
+    address,
+    addressQuery,
+    currentLookup,
+    longitude,
+    latitude,
+    coordinatesFromSuggestion,
+    busy,
+    disabled,
+    completed,
+  ]);
   async function lookupAddress() {
     const request = ++addressRequest.current;
     setAddressLookup({ query: addressQuery, pending: true });
     try {
       const matches = await api<AddressSuggestion[]>(
-        'v1/geo/geocode?' + new URLSearchParams({ q: addressQuery, address:address.trim(), locality:locality.trim(), ...(region && {regionCode:region}) }),
+        'v1/geo/geocode?' +
+          new URLSearchParams({
+            q: addressQuery,
+            address: address.trim(),
+            locality: locality.trim(),
+            ...(region && { regionCode: region }),
+          }),
       );
       if (!mounted.current || request !== addressRequest.current) return;
       const suggestions = matches.filter(
@@ -616,19 +936,24 @@ export default function NewListing({
     mounted.current = true;
     const requests = definitionRequest;
     const formRequests = draftListRequest;
-    api<Category[]>('v1/categories')
-      .then((value) => {
-        if (active) setCategories(value);
-      })
-      .catch(() => {
-        if (active)
-          setError('Не удалось загрузить категории. Обновите страницу.');
-      });
+    function loadCategories() {
+      void api<Category[]>('v1/categories')
+        .then((value) => {
+          if (active) setCategories(value);
+        })
+        .catch(() => {
+          if (active)
+            setError('Не удалось загрузить категории. Обновите страницу.');
+        });
+    }
+    loadCategories();
+    window.addEventListener('online', loadCategories);
     return () => {
       active = false;
       mounted.current = false;
       requests.current++;
       formRequests.current++;
+      window.removeEventListener('online', loadCategories);
     };
   }, []);
   useEffect(() => {
@@ -666,9 +991,21 @@ export default function NewListing({
       }
     }
   }
+  function choosePropertyType(value: string) {
+    const defaults = defaultRentalGuestPolicies(deal, value);
+    setTerms(({ childrenPolicy, petsPolicy, smokingPolicy, ...previous }) => {
+      const next = { ...previous, ...defaults };
+      if (defaults.childrenPolicy && childrenPolicy)
+        next.childrenPolicy = childrenPolicy;
+      if (defaults.petsPolicy && petsPolicy) next.petsPolicy = petsPolicy;
+      if (defaults.smokingPolicy && smokingPolicy)
+        next.smokingPolicy = smokingPolicy;
+      return next;
+    });
+    void chooseCategory(value);
+  }
   const choiceIssues: FieldIssues = {};
-  if (!deals.some(({ code }) => code === deal))
-    choiceIssues.deal = 'Выберите сделку.';
+  if (!selectedDeal) choiceIssues.deal = 'Выберите сделку.';
   if (!categories.some(({ code }) => code === category))
     choiceIssues.category = 'Выберите тип недвижимости.';
   else if (!definitions)
@@ -684,13 +1021,15 @@ export default function NewListing({
       attributes.commercial_property_type ?? '',
     )
   )
-    choiceIssues.commercial_property_type = 'Выберите тип коммерческого объекта.';
+    choiceIssues.commercial_property_type =
+      'Выберите тип коммерческого объекта.';
   const objectIssues = attributeIssues(
     visibleDefinitions.filter((field) => field !== commercialTypeField),
     attributes,
     isCommercialLand,
   );
-  if (!definitions) objectIssues.category = 'Сначала выберите тип недвижимости.';
+  if (!definitions)
+    objectIssues.category = 'Сначала выберите тип недвижимости.';
   const addressIssues = locationIssues(address, locality, longitude, latitude);
   if (!regionName) addressIssues.region = 'Выберите регион.';
   const stepIssues = [
@@ -734,9 +1073,12 @@ export default function NewListing({
     event.preventDefault();
     if (saving.current || disabled || completed || sessionExpired) return;
     if (!locked) {
-      const invalid = step === steps.length - 1
-        ? stepIssues.findIndex((issues) => Object.keys(issues).length > 0)
-        : Object.keys(stepIssues[step]!).length > 0 ? step : -1;
+      const invalid =
+        step === steps.length - 1
+          ? stepIssues.findIndex((issues) => Object.keys(issues).length > 0)
+          : Object.keys(stepIssues[step]!).length > 0
+            ? step
+            : -1;
       if (invalid !== -1) {
         visitStep(invalid);
         return;
@@ -821,13 +1163,19 @@ export default function NewListing({
       const listing = await api<{ id: string }>(
         'v1/listings',
         'POST',
-        { ...current.listing, property: current.property, formDraft: draft },
+        {
+          ...current.listing,
+          property: current.property,
+          formDraft: draft,
+          ...(accountUserId && { accountUserId }),
+        },
         { idempotencyKey: `draft-listing-${draft.id}-${draft.version}` },
       );
       recordStatisticsGoal('listing_created');
       if (mounted.current) {
         setDrafts((previous) => previous.filter(({ id }) => id !== draft.id));
         setActiveDraft(null);
+        forgetForm(draft.id);
         pendingDraftId.current = '';
         setDraftNotice('');
         setCompleted(true);
@@ -885,6 +1233,10 @@ export default function NewListing({
     resetFields();
   }
   function resetFields() {
+    detachBrowserDraft();
+    pendingWrite.current = undefined;
+    knownDraftVersion.current = 0;
+    setAutoSavePaused(false);
     setAttemptedStep(null);
     attempt.current = undefined;
     setLocked(false);
@@ -898,7 +1250,8 @@ export default function NewListing({
     setStep(0);
     setError('');
     void chooseCategory('');
-    setDeal('sale');
+    setDeal('');
+    setChoosingApartment(false);
     setRegion(
       regionOptions.find(({ code }) => code === 'moscow')?.code ??
         regionOptions[0]!.code,
@@ -917,6 +1270,9 @@ export default function NewListing({
   function mayLeaveForm() {
     return (
       !hasUnsavedChanges ||
+      (locallySaved &&
+        !locallySaved.mediaOmitted &&
+        sameListingForm(formData, locallySaved.form)) ||
       window.confirm(
         'В форме есть несохранённые изменения. Перейти без их сохранения?',
       )
@@ -948,7 +1304,101 @@ export default function NewListing({
       }
     }
   }
+  function detachBrowserDraft() {
+    localCheckpoint.current = null;
+    latestEditorForm.current = null;
+    mediaRecovery.current = null;
+    setLocallySaved(null);
+    setMediaNeedsInput(false);
+  }
+  function chooseOrganization(next: string) {
+    if (
+      localCheckpoint.current &&
+      localCheckpoint.current.form.organizationId !== next
+    ) {
+      detachBrowserDraft();
+      pendingDraftId.current = '';
+      knownDraftVersion.current = 0;
+      pendingWrite.current = undefined;
+      setActiveDraft(null);
+      setDraftConflict(false);
+    }
+    setOrganizationId(next);
+  }
+  function archiveBrowserDraft(draft: LocalListingDraft) {
+    if (!accountUserId) return null;
+    const copy: LocalListingDraft = {
+      id: crypto.randomUUID(),
+      version: 0,
+      updatedAt: Date.now(),
+      form: draft.form,
+      ...(draft.mediaOmitted && { mediaOmitted: true }),
+    };
+    if (!saveLocalListingDraft(accountUserId, copy)) return null;
+    forgetForm(draft.id, draft.updatedAt);
+    return copy;
+  }
+  function canRecoverBrowserDraft(draft: LocalListingDraft) {
+    const organization = draft.form.organizationId;
+    return (
+      !readOnly &&
+      (!organization
+        ? !requiresAgency
+        : canRepresentAgency &&
+          agencyStatus === 'ready' &&
+          agencies.some(({ id }) => id === organization))
+    );
+  }
+  function browserDraftFor(summary: ListingDraftSummary) {
+    return summary.locallySaved
+      ? recoverableDrafts.find(
+          (draft) =>
+            (draft.conflict ? 'browser-' + draft.id : draft.id) ===
+              summary.id && canRecoverBrowserDraft(draft),
+        )
+      : undefined;
+  }
+  function showComposer() {
+    if (composer.current) {
+      composer.current.open = true;
+      composer.current.scrollIntoView?.({ block: 'start' });
+    } else {
+      form.current?.scrollIntoView?.({ block: 'start' });
+    }
+    form.current
+      ?.querySelector<HTMLElement>('fieldset:not([hidden]) > legend')
+      ?.focus();
+  }
+  function restoreBrowserDraft(saved: LocalListingDraft) {
+    localCheckpoint.current = saved;
+    latestEditorForm.current = saved.form;
+    pendingWrite.current = saved.inFlight;
+    mediaRecovery.current =
+      saved.unconfirmedMediaWrite ||
+      (saved.mediaOmitted && saved.version > 0 && !saved.inFlight)
+        ? saved
+        : null;
+    setLocallySaved(saved);
+    setMediaNeedsInput(Boolean(saved.mediaOmitted));
+    restoreForm(saved, true);
+    setDraftConflict(Boolean(saved.conflict));
+  }
   function resumeDraft(summary: ListingDraftSummary) {
+    if (saving.current || disabled || (locked && !completed)) return;
+    const browser = browserDraftFor(summary);
+    if (browser) {
+      if (browser.id !== localCheckpoint.current?.id) {
+        if (!mayLeaveForm()) return;
+        restoreBrowserDraft(browser);
+      }
+      showComposer();
+      return;
+    }
+    if (!summary.locallySaved) openServerDraft(summary);
+  }
+  function openServerDraft(
+    summary: Pick<ListingDraftSummary, 'id' | 'updated_at'>,
+  ) {
     if (saving.current || disabled || (locked && !completed) || !mayLeaveForm())
       return;
     void runDraftAction(async () => {
@@ -956,11 +1406,22 @@ export default function NewListing({
         'v1/account/listing-drafts/' + summary.id,
       );
       if (mounted.current) {
-        if (composer.current) {
-          composer.current.open = true;
-          composer.current.scrollIntoView?.({ block: 'start' });
+        const conflicting = recoverableDrafts.find(
+          ({ id, conflict }) => id === summary.id && conflict,
+        );
+        if (conflicting && !archiveBrowserDraft(conflicting)) {
+          setDraftListMessage(
+            'Не удалось сохранить правки отдельным черновиком в браузере. Версия из кабинета ещё не открыта.',
+          );
+          return;
         }
-        restoreForm(record.updated_at || !summary.updated_at ? record : { ...record, updated_at: summary.updated_at });
+        detachBrowserDraft();
+        showComposer();
+        restoreForm(
+          record.updated_at || !summary.updated_at
+            ? record
+            : { ...record, updated_at: summary.updated_at },
+        );
       }
     }, 'Не удалось открыть черновик. Повторите попытку.');
   }
@@ -972,18 +1433,52 @@ export default function NewListing({
         ? ' Несохранённые изменения этой формы также будут удалены.'
         : '';
     if (!window.confirm('Удалить черновик «' + name + '»?' + warns)) return;
+    const pending = browserDraftFor(summary);
+    if (
+      pending &&
+      (pending.conflict ||
+        (summary.version === 0 &&
+          !pending.inFlight &&
+          !pending.unconfirmedMediaWrite))
+    ) {
+      forgetForm(pending.id);
+      if (pendingDraftId.current === pending.id) resetFields();
+      setDraftListMessage('Черновик удалён.');
+      return;
+    }
     void runDraftAction(async () => {
-      await api('v1/account/listing-drafts/' + summary.id, 'DELETE', {
-        version: summary.version,
-      });
+      const path = 'v1/account/listing-drafts/' + summary.id;
+      try {
+        let version = summary.version;
+        if (pending?.inFlight || pending?.unconfirmedMediaWrite) {
+          const current = await api<AccountListingDraft>(path);
+          if (
+            current.version !== version &&
+            (current.version !== version + 1 ||
+              !pending.inFlight ||
+              !sameListingForm(current.form, pending.inFlight.form))
+          )
+            throw new ApiError('Черновик изменился.', 409);
+          version = current.version;
+        }
+        await api(path, 'DELETE', { version });
+      } catch (failure) {
+        if (!(
+          pending?.version === 0 &&
+          failure instanceof ApiError &&
+          failure.status === 404
+        ))
+          throw failure;
+      }
       if (!mounted.current) return;
-      if (activeDraft?.id === summary.id) resetFields();
+      if (pending) forgetForm(pending.id);
+      if (pendingDraftId.current === summary.id) resetFields();
       setDraftListMessage('Черновик удалён.');
       onDraftsChanged?.();
       await reloadDrafts();
     }, 'Не удалось удалить черновик. Обновите список и повторите попытку.');
   }
-  function restoreForm(record: AccountListingDraft) {
+  function restoreForm(record: AccountListingDraft, fromBrowser = false) {
     const saved = record.form;
     attempt.current = undefined;
     setLocked(false);
@@ -991,22 +1486,31 @@ export default function NewListing({
     setSessionExpired(false);
     setDraftNotice('');
     setAttemptedStep(null);
-    setActiveDraft(record);
+    setActiveDraft(fromBrowser ? null : record);
     setDraftConflict(false);
     pendingDraftId.current = record.id;
-    setTouched(false);
+    knownDraftVersion.current = record.version;
+    if (!fromBrowser) pendingWrite.current = undefined;
+    setAutoSavePaused(false);
+    setTouched(fromBrowser);
     invalidateAddressLookup();
     void chooseCategory(saved.category, saved.attributes);
     setDeal(saved.deal);
+    setChoosingApartment(false);
     setOrganizationId(saved.organizationId);
     setRegion(saved.region);
     setAddress(saved.address);
     setLocality(saved.locality);
     setLongitude(saved.longitude);
     setLatitude(saved.latitude);
-    setCoordinateSource(saved.coordinatesFromSuggestion !== true ? 'manual' :
-      saved.addressSource === 'openstreetmap' ? 'openstreetmap' : 'suggestion');
-    setHouseAutofill(saved.houseAutofill??{});
+    setCoordinateSource(
+      saved.coordinatesFromSuggestion !== true
+        ? 'manual'
+        : saved.addressSource === 'openstreetmap'
+          ? 'openstreetmap'
+          : 'suggestion',
+    );
+    setHouseAutofill(saved.houseAutofill ?? {});
     setPrice(saved.price);
     setTitle(saved.title);
     setTerms(saved.terms);
@@ -1017,13 +1521,158 @@ export default function NewListing({
         ?.querySelector<HTMLElement>('fieldset:not([hidden]) > legend')
         ?.focus();
   }
+  const restoreLocalDraft = useEffectEvent(() => {
+    if (!accountUserId || readOnly || inspectedLocalDraft.current) return;
+    const records = readLocalListingDrafts(accountUserId);
+    if (
+      records.some((draft) => draft.form.organizationId) &&
+      canRepresentAgency &&
+      agencyStatus === 'loading'
+    )
+      return;
+    inspectedLocalDraft.current = true;
+    setRecoverableDrafts(records);
+    const saved = records.find(
+      (draft) =>
+        canRecoverBrowserDraft(draft) &&
+        (!initialAgencyId || draft.form.organizationId === initialAgencyId),
+    );
+    if (saved && !touched) restoreBrowserDraft(saved);
+  });
+  useEffect(() => {
+    let active = true;
+    queueMicrotask(() => {
+      if (active) restoreLocalDraft();
+    });
+    return () => {
+      active = false;
+    };
+  }, [accountUserId, readOnly, agencyStatus, initialAgencyId]);
+
+  const saveInBackground = useEffectEvent(async (reconnected = false) => {
+    if (reconnected && canRepresentAgency && agencyStatus === 'error') {
+      setAgencyStatus('loading');
+      setAgencyRequest((value) => value + 1);
+    }
+    if (reconnected && definitionsFailed && category)
+      void chooseCategory(category, attributes);
+    if (
+      !accountUserId ||
+      disabled ||
+      readOnly ||
+      locked ||
+      completed ||
+      sessionExpired ||
+      draftConflict ||
+      (autoSavePaused && !reconnected) ||
+      !navigator.onLine ||
+      saving.current ||
+      !category ||
+      needsAgencyChoice ||
+      !hasUnsavedChanges ||
+      (activeDraft &&
+        sameListingForm(
+          formForDraftWrite(formData, activeDraft.form.externalMedia),
+          activeDraft.form,
+        ))
+    )
+      return;
+    saving.current = true;
+    setAutoSaving(true);
+    try {
+      await persistDraft();
+      if (mounted.current) {
+        setAutoSavePaused(false);
+        setError('');
+      }
+    } catch (failure) {
+      if (mounted.current) handleDraftError(failure);
+    } finally {
+      saving.current = false;
+      if (mounted.current) setAutoSaving(false);
+    }
+  });
+  const writeLocalDraft = useEffectEvent(() => {
+    if (hasUnsavedChanges && !completed) return rememberForm(formData);
+    if (
+      !pendingWrite.current &&
+      !saving.current &&
+      activeDraft?.id === localCheckpoint.current?.id
+    )
+      forgetForm(activeDraft?.id ?? '');
+    return false;
+  });
+  const localFormSignature = JSON.stringify(formData);
+  useEffect(() => {
+    if (!accountUserId) return;
+    writeLocalDraft();
+    if (!hasUnsavedChanges || autoSavePaused || autoSaving) return;
+    const timer = window.setTimeout(() => void saveInBackground(), 700);
+    return () => window.clearTimeout(timer);
+  }, [
+    accountUserId,
+    localFormSignature,
+    hasUnsavedChanges,
+    autoSavePaused,
+    autoSaving,
+    disabled,
+    readOnly,
+  ]);
+  useEffect(() => {
+    if (!accountUserId) return;
+    const reconnect = () => void saveInBackground(true);
+    window.addEventListener('online', reconnect);
+    return () => window.removeEventListener('online', reconnect);
+  }, [accountUserId]);
+
+  const filters = new URLSearchParams(draftFilters);
+  const pendingQuery = filters.get('q')?.toLowerCase();
+  const pendingDeal = filters.get('deal');
+  const pendingCategory = filters.get('category');
+  const localSummaries: ListingDraftSummary[] = recoverableDrafts
+    .filter(
+      ({ form, id, ...draft }) =>
+        canRecoverBrowserDraft({ ...draft, form, id }) &&
+        (!filters.has('status') || filters.get('status') === 'draft') &&
+        (!pendingCategory || pendingCategory === form.category) &&
+        (!pendingDeal ||
+          (pendingDeal === 'sale'
+            ? form.deal === 'sale'
+            : form.deal.endsWith('_rent'))) &&
+        (!pendingQuery ||
+          [
+            id,
+            form.title,
+            form.address,
+            form.locality,
+            form.attributes.metro,
+          ].some((value) => value?.toLowerCase().includes(pendingQuery))),
+    )
+    .map((draft) => ({
+      id: draft.conflict ? 'browser-' + draft.id : draft.id,
+      version: draft.version,
+      updated_at: new Date(draft.updatedAt).toISOString(),
+      form: draft.form,
+      locallySaved: true,
+    }));
+  const visibleDrafts = draftFilters === loadedDraftFilters ? drafts : [];
   const draftResults: ListingDraftResults = {
-    drafts: draftFilters === loadedDraftFilters ? drafts : [],
+    drafts: [
+      ...localSummaries,
+      ...visibleDrafts.filter(
+        ({ id }) => !localSummaries.some((draft) => draft.id === id),
+      ),
+    ],
     categories,
     steps,
     loading: draftListLoading || draftFilters !== loadedDraftFilters,
     failed: draftFilters === loadedDraftFilters && draftListFailed,
-    disabled: disabled || busy || sessionExpired || (locked && !completed),
+    disabled:
+      disabled ||
+      busy ||
+      autoSaving ||
+      sessionExpired ||
+      (locked && !completed),
     more: draftFilters === loadedDraftFilters && Boolean(draftCursor),
     message: draftListMessage,
     onResume: resumeDraft,
@@ -1041,6 +1690,7 @@ export default function NewListing({
       onChange={() => {
         setTouched(true);
         setDraftNotice('');
+        setAutoSavePaused(false);
       }}
     >
       <h2>Новое объявление</h2>
@@ -1054,7 +1704,7 @@ export default function NewListing({
             type="button"
             disabled={disabled || busy}
             onClick={() => {
-              setOrganizationId('');
+              chooseOrganization('');
               setTouched(true);
               setError('');
             }}
@@ -1082,13 +1732,37 @@ export default function NewListing({
             </button>
           </p>
         )}
-      <p>
-        При нажатии «Далее» черновик сохраняется в кабинете. На текущем шаге можно
-        нажать «Сохранить в черновики».
-      </p>
-      {activeDraft && <DraftSavedAt value={activeDraft.updated_at} />}
-      <div className={styles.layout}>
-        {!completed && (
+      {locallySaved ? (
+        <p role="status">
+          {autoSaving
+            ? 'Сохраняем черновик в кабинете…'
+            : locallySaved.mediaOmitted
+              ? 'Данные формы сохранены в этом браузере без ссылок на видео и 3D-тур.'
+              : 'Сохранено в этом браузере. Ожидается синхронизация с кабинетом.'}
+        </p>
+      ) : (
+        activeDraft && <DraftSavedAt value={activeDraft.updated_at} />
+      )}
+      {mediaNeedsInput && (
+        <p>
+          Если вы меняли ссылки на видео или 3D-тур без связи, введите их снова.
+        </p>
+      )}
+      {draftConflict && pendingDraftId.current && (
+        <p>
+          <button
+            type="button"
+            disabled={disabled || busy || autoSaving}
+            onClick={() => openServerDraft({ id: pendingDraftId.current })}
+          >
+            Открыть версию из кабинета
+          </button>{' '}
+          {locallySaved &&
+            'Ваши правки останутся отдельным черновиком в этом браузере.'}
+        </p>
+      )}
+      <div className={category ? styles.layout : undefined}>
+        {!completed && category && (
           <ListingChecklist
             current={String(step)}
             disabled={disabled || busy || locked || sessionExpired}
@@ -1127,25 +1801,99 @@ export default function NewListing({
             }
           >
             <legend tabIndex={-1}>Сделка и объект</legend>
-            <ChoiceCards
-              name="deal"
-              label="Сделка"
-              options={deals}
-              value={deal}
-              issue={activeIssues.deal}
-              onChange={(value) => {
-                setDeal(value);
-                setTerms({});
-              }}
-            />
-            <ChoiceCards
-              name="category"
-              label="Тип недвижимости"
-              options={categories}
-              value={category}
-              issue={activeIssues.category}
-              onChange={(value) => void chooseCategory(value)}
-            />
+            {selectedDeal ? (
+              <p>
+                <strong>{selectedDeal.name}</strong>{' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeal('');
+                    setTerms({});
+                    setChoosingApartment(false);
+                    void chooseCategory('');
+                    requestAnimationFrame(() =>
+                      form.current
+                        ?.querySelector<HTMLInputElement>('input[name="deal"]')
+                        ?.focus(),
+                    );
+                  }}
+                >
+                  Изменить сделку
+                </button>
+              </p>
+            ) : (
+              <ChoiceCards
+                name="deal"
+                label="Что хотите сделать?"
+                options={deals}
+                value={deal}
+                issue={activeIssues.deal}
+                onChange={(value) => {
+                  setDeal(value);
+                  requestAnimationFrame(() =>
+                    form.current
+                      ?.querySelector<HTMLInputElement>(
+                        'input[name="category"]',
+                      )
+                      ?.focus(),
+                  );
+                }}
+              />
+            )}
+            {selectedDeal &&
+              (showApartmentTypes ? (
+                <>
+                  <p>
+                    <strong>Квартира</strong>{' '}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setChoosingApartment(false);
+                        void chooseCategory('');
+                      }}
+                    >
+                      Изменить тип недвижимости
+                    </button>
+                  </p>
+                  <ChoiceCards
+                    name="category"
+                    label="Какую квартиру продаёте?"
+                    options={apartmentOptions}
+                    value={category}
+                    issue={activeIssues.category}
+                    onChange={choosePropertyType}
+                  />
+                </>
+              ) : selectedCategory ? (
+                <p>
+                  <strong>{selectedCategory.name}</strong>{' '}
+                  <button type="button" onClick={() => void chooseCategory('')}>
+                    Изменить тип недвижимости
+                  </button>
+                </p>
+              ) : (
+                <ChoiceCards
+                  name="category"
+                  label="Тип недвижимости"
+                  options={categoryChoices}
+                  value={category}
+                  issue={activeIssues.category}
+                  onChange={(value) => {
+                    if (splitApartment && value === 'apartment') {
+                      setChoosingApartment(true);
+                      requestAnimationFrame(() =>
+                        form.current
+                          ?.querySelector<HTMLInputElement>(
+                            'input[name="category"]',
+                          )
+                          ?.focus(),
+                      );
+                    } else {
+                      choosePropertyType(value);
+                    }
+                  }}
+                />
+              ))}
             {definitionsFailed && (
               <button
                 type="button"
@@ -1187,8 +1935,9 @@ export default function NewListing({
                           (requiresAgency || lostAgency ? '' : 'personal')
                         }
                         required={requiresAgency}
+                        disabled={autoSaving}
                         onChange={(event) =>
-                          setOrganizationId(
+                          chooseOrganization(
                             event.target.value === 'personal'
                               ? ''
                               : event.target.value,
@@ -1344,71 +2093,195 @@ export default function NewListing({
                   <li key={index}>
                     <button
                       type="button"
-                      aria-describedby={hasOsmAddressCredit(match) ? hintId + '-address-credit' : undefined}
+                      aria-describedby={
+                        hasOsmAddressCredit(match)
+                          ? hintId + '-address-credit'
+                          : undefined
+                      }
                       onClick={(event) => {
                         setAddress(match.formatted);
                         setLocality(match.locality);
                         setLongitude(String(match.longitude));
                         setLatitude(String(match.latitude));
-                        setCoordinateSource(hasOsmAddressCredit(match) ? 'openstreetmap' : 'suggestion');
-                        const suggested:Record<string,string>={};
-                        for(const field of definitions??[]) {
-                          const value=match.houseHints?.[field.code];
-                          if(value==null || attributes[field.code]?.trim() ||
-                            !['building_year','building_type','floors','metro','metro_walk_minutes'].includes(field.code)) continue;
-                          const text=String(value).trim();
-                          if(!text || text.length>150 || (field.kind==='number' && !Number.isFinite(Number(text))) ||
-                            (field.kind==='enum' && !field.options.includes(text))) continue;
-                          if (field.code === 'metro_walk_minutes' && (!match.houseHints?.metro ||
-                            (attributes.metro?.trim() && attributes.metro.trim() !== String(match.houseHints.metro).trim()))) continue;
-                          suggested[field.code]=text;
+                        setCoordinateSource(
+                          hasOsmAddressCredit(match)
+                            ? 'openstreetmap'
+                            : 'suggestion',
+                        );
+                        const suggested: Record<string, string> = {};
+                        for (const field of definitions ?? []) {
+                          const value = match.houseHints?.[field.code];
+                          if (
+                            value == null ||
+                            attributes[field.code]?.trim() ||
+                            ![
+                              'building_year',
+                              'building_type',
+                              'floors',
+                              'metro',
+                              'metro_walk_minutes',
+                            ].includes(field.code)
+                          )
+                            continue;
+                          const text = String(value).trim();
+                          if (
+                            !text ||
+                            text.length > 150 ||
+                            (field.kind === 'number' &&
+                              !Number.isFinite(Number(text))) ||
+                            (field.kind === 'enum' &&
+                              !field.options.includes(text))
+                          )
+                            continue;
+                          if (
+                            field.code === 'metro_walk_minutes' &&
+                            (!match.houseHints?.metro ||
+                              (attributes.metro?.trim() &&
+                                attributes.metro.trim() !==
+                                  String(match.houseHints.metro).trim()))
+                          )
+                            continue;
+                          suggested[field.code] = text;
                         }
-                        if (!attributes.metro?.trim() && !suggested.metro && definitions?.some(field => field.code === 'metro')) {
-                          const nearby = nearestMetro(match.latitude, match.longitude);
+                        if (
+                          !attributes.metro?.trim() &&
+                          !suggested.metro &&
+                          definitions?.some((field) => field.code === 'metro')
+                        ) {
+                          const nearby = nearestMetro(
+                            match.latitude,
+                            match.longitude,
+                          );
                           if (nearby) suggested.metro = nearby.name;
                         }
                         const routeRequest = ++latestMetroRoute.current;
-                        const station = nearestMetro(match.latitude, match.longitude);
-                        if (station && suggested.metro === station.name && !suggested.metro_walk_minutes && !attributes.metro_walk_minutes) {
-                          void api<{minutes:number}>('v1/geo/travel-time/walk-to-station','POST',{
-                            from:{lat:match.latitude,lon:match.longitude}, to:{lat:station.lat,lon:station.lng},
-                          }).then(({minutes}) => {
-                            if (!mounted.current || routeRequest !== latestMetroRoute.current ||
-                              routeAttributes.current.metro !== station.name || routeAttributes.current.metro_walk_minutes ||
-                              !Number.isSafeInteger(minutes) || minutes < 1) return;
-                            setAttributes(previous => ({...previous,metro_walk_minutes:String(minutes)}));
-                            setHouseAutofill(previous => ({...previous,metro_walk_minutes:String(minutes)}));
-                          }).catch(() => {});
+                        const station = nearestMetro(
+                          match.latitude,
+                          match.longitude,
+                        );
+                        if (
+                          station &&
+                          suggested.metro === station.name &&
+                          !suggested.metro_walk_minutes &&
+                          !attributes.metro_walk_minutes
+                        ) {
+                          void api<{ minutes: number }>(
+                            'v1/geo/travel-time/walk-to-station',
+                            'POST',
+                            {
+                              from: {
+                                lat: match.latitude,
+                                lon: match.longitude,
+                              },
+                              to: { lat: station.lat, lon: station.lng },
+                            },
+                          )
+                            .then(({ minutes }) => {
+                              if (
+                                !mounted.current ||
+                                routeRequest !== latestMetroRoute.current ||
+                                routeAttributes.current.metro !==
+                                  station.name ||
+                                routeAttributes.current.metro_walk_minutes ||
+                                !Number.isSafeInteger(minutes) ||
+                                minutes < 1
+                              )
+                                return;
+                              setAttributes((previous) => ({
+                                ...previous,
+                                metro_walk_minutes: String(minutes),
+                              }));
+                              setHouseAutofill((previous) => ({
+                                ...previous,
+                                metro_walk_minutes: String(minutes),
+                              }));
+                            })
+                            .catch(() => {});
                         }
                         setHouseAutofill(suggested);
-                        setAttributes(previous=>({...previous,...suggested}));
+                        setAttributes((previous) => ({
+                          ...previous,
+                          ...suggested,
+                        }));
                         setAddressLookup(undefined);
                         if (event.detail === 0) focusField('address');
                       }}
                     >
                       {match.formatted}
                     </button>
-                    {match.source==='catalogue' && <small> Из опубликованных объявлений РАУИ</small>}
-                    {mixedAddressSources && hasOsmAddressCredit(match) && <small> OpenStreetMap</small>}
+                    {match.source === 'catalogue' && (
+                      <small> Из опубликованных объявлений РАУИ</small>
+                    )}
+                    {mixedAddressSources && hasOsmAddressCredit(match) && (
+                      <small> OpenStreetMap</small>
+                    )}
                   </li>
                 ))}
               </ul>
             )}
             {addressCredit && (
-              <p><a id={hintId + '-address-credit'} href={addressCredit.attributionUrl} target="_blank" rel="noreferrer">{addressCredit.attribution}</a></p>
+              <p>
+                <a
+                  id={hintId + '-address-credit'}
+                  href={addressCredit.attributionUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {addressCredit.attribution}
+                </a>
+              </p>
             )}
-            {step === 1 && longitude.trim() && latitude.trim() && Number.isFinite(Number(latitude)) && Number.isFinite(Number(longitude)) && Math.abs(Number(latitude)) <= 90 && Math.abs(Number(longitude)) <= 180 && (
-              <ListingLocationMap key={coordinatesFromSuggestion ? 'address' : 'manual'} initiallyOpen={coordinatesFromSuggestion} latitude={Number(latitude)} longitude={Number(longitude)} />
-            )}
-            <p>{coordinatesFromSuggestion ? 'Проверьте, что метка стоит на нужном доме.' : 'Для ручного ввода скопируйте координаты дома из карты.'}</p>
-            <ListingPointPicker key={region} region={region}
-              {...(longitude.trim() && latitude.trim() && Math.abs(Number(latitude))<=90 && Math.abs(Number(longitude))<=180 &&
-                {point:{longitude:Number(longitude),latitude:Number(latitude)}})}
-              onConfirm={p=>{
+            {step === 1 &&
+              longitude.trim() &&
+              latitude.trim() &&
+              Number.isFinite(Number(latitude)) &&
+              Number.isFinite(Number(longitude)) &&
+              Math.abs(Number(latitude)) <= 90 &&
+              Math.abs(Number(longitude)) <= 180 && (
+                <ListingLocationMap
+                  key={coordinatesFromSuggestion ? 'address' : 'manual'}
+                  initiallyOpen={coordinatesFromSuggestion}
+                  latitude={Number(latitude)}
+                  longitude={Number(longitude)}
+                />
+              )}
+            <p>
+              {coordinatesFromSuggestion
+                ? 'Проверьте, что метка стоит на нужном доме.'
+                : 'Для ручного ввода скопируйте координаты дома из карты.'}
+            </p>
+            <ListingPointPicker
+              key={region}
+              region={region}
+              {...(longitude.trim() &&
+                latitude.trim() &&
+                Math.abs(Number(latitude)) <= 90 &&
+                Math.abs(Number(longitude)) <= 180 && {
+                  point: {
+                    longitude: Number(longitude),
+                    latitude: Number(latitude),
+                  },
+                })}
+              onConfirm={(p) => {
                 clearAddressSuggestion();
-                setLatitude(String(p.latitude));setLongitude(String(p.longitude));
-              }}/>
-            {Object.keys(houseAutofill).length>0 && <p role="status">Из адресной подсказки заполнены характеристики ({Object.entries(houseAutofill).map(([key,value])=>(definitions?.find(f=>f.code===key)?.name??key)+' — '+value).join(', ')}). Проверьте значения.</p>}
+                setLatitude(String(p.latitude));
+                setLongitude(String(p.longitude));
+              }}
+            />
+            {Object.keys(houseAutofill).length > 0 && (
+              <p role="status">
+                Из адресной подсказки заполнены характеристики (
+                {Object.entries(houseAutofill)
+                  .map(
+                    ([key, value]) =>
+                      (definitions?.find((f) => f.code === key)?.name ?? key) +
+                      ' — ' +
+                      value,
+                  )
+                  .join(', ')}
+                ). Проверьте значения.
+              </p>
+            )}
             <div>
               <label>
                 Долгота
@@ -1540,7 +2413,10 @@ export default function NewListing({
             />
             <ListingExternalMediaFields
               value={externalMedia}
-              onChange={setExternalMedia}
+              onChange={(next) => {
+                setExternalMedia(next);
+                setMediaNeedsInput(false);
+              }}
             />
           </fieldset>
           {(error || Object.values(activeIssues)[0]) && (
@@ -1556,12 +2432,12 @@ export default function NewListing({
               сохранения их можно изменить в черновике.
             </p>
           )}
-          {!completed && (
+          {!completed && (category || step > 0) && (
             <div className="actions">
               {!locked && !sessionExpired && (
                 <button
                   type="button"
-                  disabled={busy || disabled}
+                  disabled={busy || autoSaving || disabled}
                   onClick={() => void saveIncomplete(draftConflict)}
                 >
                   {draftConflict
@@ -1569,10 +2445,10 @@ export default function NewListing({
                     : 'Сохранить в черновики'}
                 </button>
               )}
-              {activeDraft && !locked && !sessionExpired && (
+              {(activeDraft || locallySaved) && !locked && !sessionExpired && (
                 <button
                   type="button"
-                  disabled={busy || disabled}
+                  disabled={busy || autoSaving || disabled}
                   onClick={() => {
                     if (mayLeaveForm()) reset();
                   }}
@@ -1596,6 +2472,7 @@ export default function NewListing({
                 className="primary"
                 disabled={
                   busy ||
+                  autoSaving ||
                   (Boolean(category) && !definitions) ||
                   disabled ||
                   sessionExpired ||
@@ -1608,7 +2485,9 @@ export default function NewListing({
                   : locked
                     ? 'Повторить сохранение'
                     : step < steps.length - 1
-                      ? 'Далее'
+                      ? step === 0
+                        ? 'Далее: адрес'
+                        : 'Далее'
                       : 'Перейти к фотографиям'}
               </button>
             </div>
@@ -1630,10 +2509,10 @@ export default function NewListing({
   );
   return (
     <>
-      {!inventory && !readOnly && wizard}
       <ListingDraftContext value={draftResults}>
         {children ?? <ListingFormDrafts {...draftResults} />}
       </ListingDraftContext>
+      {!inventory && !readOnly && wizard}
       {inventory && !readOnly && (
         <details id="new-listing" ref={composer}>
           <summary>Новое объявление</summary>

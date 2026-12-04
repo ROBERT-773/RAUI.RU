@@ -16,6 +16,13 @@ import {
   listingAttributeName,
 } from '../lib/listing-attribute-fields';
 
+const amenityCodes = new Set([
+  'kitchen_furniture',
+  'room_furniture',
+  'air_conditioning',
+  'dishwasher',
+]);
+
 function suggestedValues(category: string, code: string): string[] {
   const house = category === 'house' || category === 'townhouse';
   if (
@@ -131,7 +138,33 @@ export default function ListingPropertyFields({
               hidden={!show}
               style={show ? undefined : { display: 'none' }}
             >
-              {field.kind === 'enum' ||
+              {field.kind === 'boolean' && !field.required && amenityCodes.has(field.code) ? (
+                <label className={styles.choice}>
+                  <input
+                    {...valid}
+                    type="checkbox"
+                    name={field.code}
+                    value="true"
+                    disabled={!show}
+                    {...(onFieldChange
+                      ? {
+                          checked: value === 'true',
+                          onChange: (event) =>
+                            onFieldChange(field.code, event.target.checked ? 'true' : ''),
+                        }
+                      : { defaultChecked: value === 'true' })}
+                  />
+                  <span>{field.name}</span>
+                  {!onFieldChange && (
+                    <input
+                      type="hidden"
+                      name={field.code}
+                      disabled={!show}
+                      value={value === 'false' ? 'false' : ''}
+                    />
+                  )}
+                </label>
+              ) : field.kind === 'enum' ||
               field.kind === 'boolean' ||
               suggestions.length > 0 ? (
                 <fieldset

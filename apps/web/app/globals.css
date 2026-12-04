@@ -1,3 +1,16 @@
+:root {
+  --raui-ink: #152b3a;
+  --raui-muted: #5a6d79;
+  --raui-action: #155642;
+  --raui-action-hover: #0e4535;
+  --raui-action-tint: #e8f2ed;
+  --raui-surface: #fff;
+  --raui-canvas: #f5f7f9;
+  --raui-line: #d7e1e7;
+  --raui-control-line: #718490;
+  --raui-focus: #07537b;
+}
+
 .home-geography {
   max-width: 75rem;
   margin: 2rem auto;
@@ -22,8 +35,8 @@
 }
 body {
   margin: 0;
-  background: #f5f7f9;
-  color: #152b3a;
+  background: var(--raui-canvas);
+  color: var(--raui-ink);
   font-family:
     Inter,
     ui-sans-serif,
@@ -34,16 +47,16 @@ body {
   line-height: 1.5;
 }
 a {
-  color: #07537b;
+  color: var(--raui-focus);
 }
 header {
   display: flex;
   justify-content: space-between;
   gap: 1rem;
   align-items: center;
-  background: #fff;
+  background: var(--raui-surface);
   padding: 1rem max(1rem, calc((100vw - 1200px) / 2));
-  border-bottom: 1px solid #d7e1e7;
+  border-bottom: 1px solid var(--raui-line);
 }
 header > a {
   font-size: 1.25rem;
@@ -58,7 +71,7 @@ header nav a {
   border-radius: 0.75rem;
 }
 header nav a:hover {
-  background: #eef5fb;
+  background: var(--raui-canvas);
 }
 header nav {
   display: flex;
@@ -429,18 +442,18 @@ input:where(:not([type="checkbox"], [type="radio"])),
 select,
 textarea {
   font: inherit;
-  border: 1px solid #748592;
+  border: 1px solid var(--raui-control-line);
   border-radius: 0.5rem;
   padding: 0.7rem;
   min-height: 44px;
 }
 button {
-  background: #fff;
-  color: #17384b;
+  background: var(--raui-surface);
+  color: var(--raui-ink);
   cursor: pointer;
   font-weight: 600;
   padding: 0.75rem 1rem;
-  border-color: #d4dde7;
+  border-color: var(--raui-line);
   border-radius: 0.75rem;
   transition:
     background-color 150ms,
@@ -448,23 +461,25 @@ button {
 }
 button[aria-pressed='true'],
 .primary {
-  background: #07537b;
-  color: white;
+  background: var(--raui-action);
+  color: var(--raui-surface);
 }
 button:disabled {
   opacity: 0.6;
   cursor: wait;
 }
 button:hover {
-  border-color: #07537b;
+  border-color: var(--raui-focus);
 }
 input:where(:not([type="checkbox"], [type="radio"])),
 select,
 textarea {
   width: 100%;
-  background: #fff;
-  border-color: #c6d2df;
+  background: var(--raui-surface);
   border-radius: 0.75rem;
+}
+input:is([type='checkbox'], [type='radio']) {
+  accent-color: var(--raui-action);
 }
 label {
   display: block;
@@ -477,8 +492,13 @@ label textarea {
   font-weight: 400;
 }
 :focus-visible {
-  outline: 3px solid #d97800;
+  outline: 3px solid var(--raui-focus);
   outline-offset: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  button {
+    transition: none;
+  }
 }
 .filters {
   display: grid;
@@ -667,7 +687,9 @@ main:has(> .search-filters) > h1 {
 .skip:focus {
   left: 1rem;
   top: 0.5rem;
-  background: white;
+  padding: 0.55rem 0.85rem;
+  border-radius: 0.5rem;
+  background: var(--raui-surface);
   z-index: 10;
 }
 .panel {
@@ -895,18 +917,6 @@ footer {
   border-radius: 1rem;
   border: 1px solid #9aaebd;
   background: #e5ece5;
-}
-.price-marker span {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 44px;
-  border-radius: 0.75rem;
-  background: #07537b;
-  color: #fff;
-  border: 2px solid #fff;
-  box-shadow: 0 2px 5px #456;
-  white-space: nowrap;
 }
 .leaflet-marker-icon:focus-visible {
   outline: 3px solid #d97800;

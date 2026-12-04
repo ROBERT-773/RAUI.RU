@@ -1,11 +1,18 @@
 import { attributeLabels, attributeValue } from '../../../lib/labels';
 import styles from './listing-summary.module.css';
 
-const primaryKeys = ['rooms', 'area', 'floor', 'land_area', 'living_area', 'kitchen_area'];
+const primaryKeys = [
+  'rooms',
+  'area',
+  'floor',
+  'land_area',
+  'living_area',
+  'kitchen_area',
+];
 
 function Facts({ items, land }: { items: [string, unknown][]; land: boolean }) {
   return (
-    <dl className={styles.facts}>
+    <dl className={`${styles.facts} ${styles.propertyFacts}`}>
       {items.map(([key, value]) => (
         <div key={key}>
           <dt>
@@ -36,7 +43,9 @@ export function PropertyFacts({
   if (!items.length) return null;
   const byKey = new Map(items);
   const ordered = [
-    ...primaryKeys.filter((key) => byKey.has(key)).map((key): [string, unknown] => [key, byKey.get(key)]),
+    ...primaryKeys
+      .filter((key) => byKey.has(key))
+      .map((key): [string, unknown] => [key, byKey.get(key)]),
     ...items.filter(([key]) => !primaryKeys.includes(key)),
   ];
   return (
@@ -45,7 +54,7 @@ export function PropertyFacts({
       <Facts items={ordered.slice(0, 5)} land={land} />
       {ordered.length > 5 && (
         <details className={styles.disclosure}>
-          <summary>Подробнее</summary>
+          <summary>Все характеристики</summary>
           <Facts items={ordered.slice(5)} land={land} />
         </details>
       )}
@@ -56,15 +65,20 @@ export function PropertyFacts({
 export function PropertyDescription({ text }: { text: string }) {
   const value = text.trim();
   if (!value) return null;
-  const boundary = value.length > 360 ? value.slice(220, 360).search(/\s/u) : -1;
-  const cut = value.length <= 360 ? value.length : boundary < 0 ? 360 : 220 + boundary;
+  const boundary =
+    value.length > 360 ? value.slice(220, 360).search(/\s/u) : -1;
+  const cut =
+    value.length <= 360 ? value.length : boundary < 0 ? 360 : 220 + boundary;
   return (
-    <section className={styles.section}>
+    <section className={`${styles.section} ${styles.descriptionSection}`}>
       <h2>Описание</h2>
       <p className={styles.description}>{value.slice(0, cut)}</p>
       {cut < value.length && (
         <details className={styles.disclosure}>
-          <summary><span className={styles.whenClosed}>Читать далее</span><span className={styles.whenOpen}>Свернуть описание</span></summary>
+          <summary>
+            <span className={styles.whenClosed}>Читать далее</span>
+            <span className={styles.whenOpen}>Свернуть описание</span>
+          </summary>
           <p className={styles.description}>{value.slice(cut).trimStart()}</p>
         </details>
       )}

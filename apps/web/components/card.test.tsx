@@ -72,6 +72,10 @@ test.each(['map', 'list'] as const)(
     await user.tab();
     expect(document.activeElement).toBe(link);
     await user.tab();
+    expect(document.activeElement).toBe(
+      within(article).getByRole('button', { name: 'Добавить в избранное' }),
+    );
+    await user.tab();
     expect(document.activeElement).toBe(favorite);
     await user.keyboard('{Enter}');
     expect(action).toHaveBeenCalledTimes(1);

@@ -403,7 +403,7 @@ test.each([false, true])(
     });
     if (agency) {
       const inn = screen.getByRole('textbox', {
-        name: 'Публичный ИНН агентства',
+        name: /Публичный ИНН агентства/,
       });
       fireEvent.change(inn, { target: { value: '7707083894' } });
       fireEvent.click(
@@ -415,7 +415,7 @@ test.each([false, true])(
       ).toHaveLength(0);
       fireEvent.change(inn, { target: { value: '' } });
     } else
-      expect(screen.queryByLabelText('Публичный ИНН агентства')).toBeNull();
+      expect(screen.queryByLabelText(/Публичный ИНН агентства|Сайт агентства/)).toBeNull();
     fireEvent.change(screen.getByLabelText(agency ? 'О компании' : 'О себе'), { target: { value: 'Работаю в Москве.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Сохранить профиль' }));
     await screen.findByText('Профиль сохранён.');
@@ -432,7 +432,7 @@ test.each([false, true])(
         { regionCode: 'moscow', name: 'Арбат' },
         { regionCode: 'moscow', name: 'Хамовники' },
       ],
-      ...(agency ? { publicInn: null } : {}),
+      ...(agency ? { publicInn: null, websiteUrl: null } : {}),
     });
   },
 );

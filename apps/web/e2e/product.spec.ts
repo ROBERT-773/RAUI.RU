@@ -297,7 +297,7 @@ test('map viewport, zoom and keyboard selection synchronize the list', async ({
   await expect
     .poll(() =>
       page
-        .locator('.price-marker span')
+        .locator('.price-marker')
         .evaluateAll((nodes) =>
           nodes.reduce(
             (sum, node) => sum + Number(node.getAttribute('data-count')),

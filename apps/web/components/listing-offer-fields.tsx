@@ -96,15 +96,15 @@ export default function ListingOfferFields({
           Описание
           <textarea
             name="description"
-            maxLength={10000}
+            maxLength={3000}
             aria-describedby="listing-description-length"
             value={description}
             onChange={(e) => onDescriptionChange(e.target.value)}
           />
         </label>
         <small id="listing-description-length">
-          Символов в описании: {description.trim().length}. Лимит с пробелами: {description.length} / 10 000. Для отправки нужно
-          не менее 15.
+          Символов в описании: {description.trim().length}. Лимит с пробелами:{' '}
+          {description.length} / 3 000. Для отправки нужно не менее 15.
         </small>
         {listingId && (
           <div>

@@ -18,6 +18,7 @@ export interface PublicRentalTerms {
   utilitiesByMeter?: boolean;
   childrenPolicy?: 'Да' | 'Нет';
   petsPolicy?: 'Да' | 'Нет';
+  smokingPolicy?: 'Да' | 'Нет';
   prepayment?: 'Без предоплаты' | '1 месяц' | '2 месяца' | '3 месяца и более';
   guestCapacity?: number;
   minimumNights?: number;

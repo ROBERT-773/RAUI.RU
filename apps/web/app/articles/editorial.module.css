@@ -30,15 +30,15 @@
 }
 .meta {
   font-size: 0.93rem;
-  color: #405b69;
+  color: var(--raui-muted);
 }
 .archiveNote {
-  border-inline-start: 3px solid #1186a9;
+  border-inline-start: 3px solid var(--raui-action);
   padding-inline-start: 1rem;
-  color: #394e5d;
+  color: var(--raui-muted);
 }
 .collection {
-  border-block-start: 1px solid #ccd9df;
+  border-block-start: 1px solid var(--raui-line);
   margin-top: 1.8rem;
   padding-top: 0.5rem;
 }
@@ -52,8 +52,8 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
 }
 .cards li {
-  background: #fff;
-  border: 1px solid #d5e0e5;
+  background: var(--raui-surface);
+  border: 1px solid var(--raui-line);
   border-radius: 0.65rem;
   padding: 1rem 1.1rem;
 }
@@ -65,7 +65,9 @@
   font-weight: 600;
 }
 .regions a {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   padding-block: 0.35rem;
 }
 .links {
@@ -83,13 +85,13 @@
 .prices caption {
   text-align: left;
   margin-bottom: 0.65rem;
-  color: #405b69;
+  color: var(--raui-muted);
 }
 .prices th,
 .prices td {
   text-align: start;
   padding: 0.65rem 0.5rem;
-  border-bottom: 1px solid #d0dce2;
+  border-bottom: 1px solid var(--raui-line);
 }
 .prices td {
   text-align: end;
@@ -102,20 +104,23 @@
   margin-top: 0.35rem;
 }
 .download {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   max-width: 100%;
   border-radius: 0.55rem;
   padding: 0.65rem 1rem;
-  background: #075573;
-  color: #fff;
+  background: var(--raui-action);
+  color: var(--raui-surface);
   font-weight: 600;
+  text-decoration: none;
 }
 .download:visited,
 .download:hover {
-  color: #fff;
+  color: var(--raui-surface);
 }
 .download:hover {
-  background: #06425a;
+  background: var(--raui-action-hover);
 }
 @media (max-width: 32rem) {
   .section {

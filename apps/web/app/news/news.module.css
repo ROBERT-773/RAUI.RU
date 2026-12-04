@@ -23,15 +23,22 @@
   margin: 1.25rem 0;
 }
 .filters a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   padding: 0.55rem 0.95rem;
-  border: 1px solid #b6ccd6;
+  border: 1px solid var(--raui-line);
   border-radius: 2rem;
+  background: var(--raui-surface);
   text-decoration: none;
 }
+.filters a:hover {
+  background: var(--raui-action-tint);
+}
 .filters a[aria-current='page'] {
-  background: #085275;
-  border-color: #085275;
-  color: white;
+  background: var(--raui-action);
+  border-color: var(--raui-action);
+  color: var(--raui-surface);
 }
 .news,
 .sources ul {
@@ -40,8 +47,8 @@
   padding: 0;
 }
 .news {
-  background: white;
-  border: 1px solid #ccdbe1;
+  background: var(--raui-surface);
+  border: 1px solid var(--raui-line);
   border-radius: 0.8rem;
   padding-inline: clamp(0.95rem, 3vw, 1.6rem);
 }
@@ -49,7 +56,7 @@
   padding-block: 1rem;
 }
 .news li + li {
-  border-top: 1px solid #dde6e9;
+  border-top: 1px solid var(--raui-line);
 }
 .news h2 {
   font-size: clamp(1.06rem, 2.3vw, 1.32rem);
@@ -69,7 +76,7 @@
 .credit,
 .sources span {
   font-size: 0.87rem;
-  color: #415d6b;
+  color: var(--raui-muted);
 }
 .credit {
   display: inline-block;
@@ -89,7 +96,7 @@
   margin-top: 0.18rem;
 }
 .related {
-  border-top: 1px solid #ccdbe1;
+  border-top: 1px solid var(--raui-line);
   padding-top: 1rem;
 }
 @media (max-width: 32rem) {

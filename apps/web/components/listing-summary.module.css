@@ -9,17 +9,17 @@
 .inList .groups button {
   flex-direction: row;
   align-items: center;
-  min-height: 2.5rem;
+  min-height: 2.75rem;
   gap: 0.5rem;
   padding: 0.45rem 0.8rem;
-  color: #324954;
-  background: #edf2f4;
-  border: 1px solid transparent;
+  color: var(--raui-ink, #152b3a);
+  background: var(--raui-surface, #fff);
+  border: 1px solid var(--raui-line, #d7e1e7);
 }
 .inList .groups [aria-pressed='true'] {
-  background: #ddefe6;
-  border-color: #82b5a2;
-  color: #13523e;
+  background: #e8f1eb;
+  border-color: #a4c4b1;
+  color: var(--raui-action, #155642);
 }
 .inList .groups strong {
   font-size: 0.9rem;
@@ -43,7 +43,7 @@
 .metrics dt,
 .note {
   font-size: 0.875rem;
-  color: #456071;
+  color: var(--raui-muted, #5a6d79);
 }
 
 .metrics dd {
@@ -75,13 +75,14 @@
   border: 1px solid #c3d2df;
   border-radius: 0.5rem;
   background: white;
-  color: #174e84;
+  color: var(--raui-ink, #152b3a);
   text-decoration: none;
   font: inherit;
 }
 .groups [aria-pressed='true'] {
-  background: #e5f0fa;
-  border-color: #174e84;
+  background: #e8f1eb;
+  border-color: #a4c4b1;
+  color: var(--raui-action, #155642);
 }
 .groups strong {
   font-size: 1.25rem;

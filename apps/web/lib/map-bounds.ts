@@ -7,7 +7,7 @@ export interface ResultMapView {
   bounds: [number, number, number, number];
 }
 
-export const priceMarkerWidth = 150;
+export const priceMarkerWidth = 90;
 const allLocations: Bounds = [-180, -90, 180, 90];
 const countryOverview: Bounds = [19, 41, 180, 82];
 // Familiar starting views for an empty catalogue, never geographic search filters.

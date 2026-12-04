@@ -1,7 +1,11 @@
 import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import PlacementRulesPage from './page';
 import SupportPage from '../page';
+
+vi.mock('next/headers', () => ({
+  cookies: async () => ({ has: () => false }),
+}));
 
 afterEach(cleanup);
 
@@ -26,7 +30,7 @@ test.each([
   ['запросите пересмотр', 'moderation'],
   ['Пожаловаться на объявление', 'complaint'],
 ])(
-  'opens the guest form for %s with its topic selected',
+  'opens the support form for %s with its topic selected',
   async (name, topic) => {
     const guide = render(<PlacementRulesPage />);
     const link = screen.getByRole('link', { name }) as HTMLAnchorElement;
@@ -42,5 +46,11 @@ test.each([
       name: 'Тема обращения',
     }) as HTMLSelectElement;
     expect(field.value).toBe(topic);
+    if (topic === 'complaint') {
+      expect(screen.getByRole('button', { name: 'Войти' })).toBeTruthy();
+      expect(screen.queryByLabelText('Сообщение')).toBeNull();
+    } else {
+      expect(screen.getByLabelText('Сообщение')).toBeTruthy();
+    }
   },
 );

@@ -11,7 +11,7 @@ import { hash, token } from './common/security';
 import { migrate } from './modules/database/migrate';
 import { Administration } from './modules/admin/admin';
 
-test('seller can search and page private draft summaries, resume and remove an unchanged unfinished form', async () => {
+test('seller can search and page private draft summaries, resume and remove an unchanged unfinished form', async (context) => {
   assert.ok(process.env.TEST_DATABASE_URL?.includes('/raui_test_'));
   const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
   await migrate(pool);
@@ -75,6 +75,71 @@ test('seller can search and page private draft summaries, resume and remove an u
       terms: { details: 'private' },
       externalMedia: { videoUrl: 'https://', virtualTourUrl: 'https://tour.example.com/draft' },
     };
+    const limitError = { code: 'LISTING_DRAFT_LIMIT_EXCEEDED', limit: 10 };
+    await context.test('ten drafts share one limit across routes and existing drafts remain editable', async () => {
+      const owner = await account('+79999061103');
+      const listing = {
+        accountUserId: owner.id,
+        property: {
+          category: 'apartment',
+          address: {
+            formatted: 'Москва Тверская 17',
+            locality: 'Москва',
+            longitude: 37.6,
+            latitude: 55.7,
+          },
+          attributes: { area: 55, kitchen_area: 10 },
+        },
+        dealType: 'sale',
+        title: 'Квартира на Тверской',
+        price: 1000000,
+      };
+      const direct = await request('/v1/listings', owner, 'POST', listing);
+      assert.equal(direct.status, 201, await direct.clone().text());
+      const listingDraft = (await direct.json()) as { id: string; version: number };
+      const savedForm = { accountUserId: owner.id, version: 0, form };
+      for (let i = 0; i < 8; i++) {
+        const saved = await request(route + '/' + randomUUID(), owner, 'PUT', savedForm);
+        assert.equal(saved.status, 200, await saved.clone().text());
+      }
+
+      const attempts = await Promise.all(
+        [randomUUID(), randomUUID()].map(async (id) => ({
+          id,
+          response: await request(route + '/' + id, owner, 'PUT', savedForm),
+        })),
+      );
+      assert.deepEqual(attempts.map(({ response }) => response.status).sort(), [200, 409]);
+      const accepted = attempts.find(({ response }) => response.ok)!;
+      const rejected = attempts.find(({ response }) => !response.ok)!;
+      assert.deepEqual(await rejected.response.json(), limitError);
+      const extraListing = await request('/v1/listings', owner, 'POST', listing);
+      assert.equal(extraListing.status, 409, await extraListing.clone().text());
+      assert.deepEqual(await extraListing.json(), limitError);
+
+      const acceptedDraft = await accepted.response.json() as { version: number };
+      const acceptedPath = route + '/' + accepted.id;
+      const replay = await request(acceptedPath, owner, 'PUT', savedForm);
+      assert.equal(replay.status, 200, await replay.clone().text());
+      assert.deepEqual(await replay.json(), acceptedDraft);
+      const edit = await request(acceptedPath, owner, 'PUT', {
+        ...savedForm,
+        version: acceptedDraft.version,
+        form: { ...form, title: 'Обновлённый черновик' },
+      });
+      assert.equal(edit.status, 200, await edit.clone().text());
+      const edited = (await edit.json()) as { version: number };
+      const listingEdit = await request('/v1/listings/' + listingDraft.id, owner, 'PATCH', {
+        version: listingDraft.version,
+        title: 'Обновлённая квартира',
+      });
+      assert.equal(listingEdit.status, 200, await listingEdit.clone().text());
+
+      const remove = await request(acceptedPath, owner, 'DELETE', { version: edited.version });
+      assert.equal(remove.status, 204, await remove.clone().text());
+      const retry = await request(route + '/' + rejected.id, owner, 'PUT', savedForm);
+      assert.equal(retry.status, 200, await retry.clone().text());
+    });
     const rows = Array.from({ length: 47 }, (_, i) => ({
       id: randomUUID(),
       owner_id: me.id,
@@ -242,6 +307,13 @@ test('seller can search and page private draft summaries, resume and remove an u
     const paused = await request(listingPath + '/transitions', me, 'POST', { version: current.version + 1, status: 'paused' });
     assert.equal(paused.status, 201, await paused.clone().text());
     const { version } = await paused.json() as { version: number };
+    const full = await edit(version, { externalMedia: { videoUrl: null } });
+    assert.equal(full.status, 409);
+    assert.deepEqual(await full.json(), limitError);
+    await pool.query(
+      'DELETE FROM listing_form_drafts WHERE owner_id=$1 AND listing_id IS NULL',
+      [me.id],
+    );
     const changed = await edit(version, { externalMedia: { videoUrl: null } });
     assert.equal(changed.status, 200);
     const latest = await changed.json() as { version: number; externalMedia: unknown };

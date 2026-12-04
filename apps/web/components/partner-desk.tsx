@@ -215,26 +215,7 @@ export default function PartnerDesk({
     .join('')
     .toUpperCase();
   return (
-    <div
-      className={s.desk}
-      onClickCapture={(event) => {
-        if (
-          dirty &&
-          event.target instanceof Element &&
-          event.target.closest('a[href]') &&
-          !event.ctrlKey &&
-          !event.metaKey &&
-          !event.shiftKey &&
-          !event.altKey &&
-          !window.confirm(
-            'В объявлении есть несохранённые правки. Выйти без сохранения?',
-          )
-        ) {
-          event.preventDefault();
-          event.stopPropagation();
-        }
-      }}
-    >
+    <div className={s.desk}>
       <aside className={s.side}>
         <Link className={s.person} href={deskHref('contact')}>
           <span className={s.avatar} aria-hidden="true">{role === 'agent' && photo && photo.userId === userId

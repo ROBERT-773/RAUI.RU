@@ -4,10 +4,13 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import L from 'leaflet';
 import MapCanvas from './map-canvas';
+import { money } from '../lib/client';
+import { PublicYandexTiles } from './public-yandex-tiles';
 
 afterEach(cleanup);
 
@@ -25,7 +28,7 @@ test('focusing and selecting a price never starts a map pan before the next arro
             count: 1,
             latitude: 55.75,
             longitude: 37.61,
-            minPrice: 10000000,
+            minPrice: 50000,
             listingIds: ['flat'],
           },
         ]}
@@ -33,7 +36,9 @@ test('focusing and selecting a price never starts a map pan before the next arro
         onSelect={onSelect}
       />,
     );
-    const marker = container.querySelector<HTMLElement>('.price-marker')!;
+    const marker = screen.getByRole('button', { name: money(50000) });
+    expect(marker.getAttribute('data-count')).toBe('1');
+    expect(marker.querySelector('span')?.textContent).toBe(money(50000));
     marker.focus();
     fireEvent.keyDown(marker, { key: 'Enter', keyCode: 13 });
     expect(onSelect).toHaveBeenCalledWith(['flat']);
@@ -46,6 +51,75 @@ test('focusing and selecting a price never starts a map pan before the next arro
     panInside.mockRestore();
     panBy.mockRestore();
   }
+});
+
+test('cluster price has a separate count and a full accessible amount', () => {
+  const minPrice = 98_765_432_100;
+  const onSelect = vi.fn();
+  render(
+    <MapCanvas
+      bounds={[37.598, 55.742, 37.712, 55.808]}
+      initialView={{
+        center: [55.75, 37.61],
+        zoom: 15,
+        bounds: [37.598, 55.742, 37.712, 55.808],
+      }}
+      markers={[
+        {
+          id: 'cluster',
+          count: 12,
+          latitude: 55.75,
+          longitude: 37.61,
+          minPrice,
+          listingIds: ['first', 'second'],
+        },
+      ]}
+      onBounds={vi.fn()}
+      onSelect={onSelect}
+    />,
+  );
+  const marker = screen.getByRole('button', {
+    name: 'Объектов: 12. Цена от ' + money(minPrice),
+  });
+  expect(marker.getAttribute('data-count')).toBe('12');
+  const amount = screen.getByText(/млрд/);
+  expect(amount.parentElement).toBe(marker);
+  expect(screen.getByText('12').parentElement).toBe(amount);
+  fireEvent.keyDown(marker, { key: ' ', keyCode: 32 });
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith(['first', 'second']);
+});
+
+test('public search uses official Yandex tiles and keeps the provider links on the map', async () => {
+  const { container } = render(
+    <PublicYandexTiles enabled>
+      <MapCanvas
+        bounds={[37.598, 55.742, 37.712, 55.808]}
+        initialView={{
+          center: [55.751, 37.612],
+          zoom: 14,
+          bounds: [37.598, 55.742, 37.712, 55.808],
+        }}
+        markers={[]}
+        onBounds={vi.fn()}
+        onSelect={vi.fn()}
+      />
+    </PublicYandexTiles>,
+  );
+  const tile = await waitFor(() => {
+    const image = container.querySelector<HTMLImageElement>('.leaflet-tile');
+    expect(image).not.toBeNull();
+    return new URL(image!.src);
+  });
+  expect(tile.origin).toBe(window.location.origin);
+  expect(tile.pathname).toMatch(/^\/api\/maps\/yandex\/\d+\/\d+\/\d+$/);
+  expect(tile.search).toBe('');
+  const logo = screen.getByRole('link', { name: 'Яндекс Карты' });
+  expect(logo.getAttribute('href')).toBe('https://yandex.ru/maps/');
+  expect(logo.querySelector('img')?.getAttribute('src')).toBe('/yandex-maps-logo.svg');
+  const link = screen.getByRole<HTMLAnchorElement>('link', { name: 'Открыть в Картах' });
+  expect(new URL(link.href).searchParams.get('ll')).toBe('37.612,55.751');
+  expect(screen.getByRole('link', { name: 'Условия использования Яндекс Карт' }).getAttribute('href'))
+    .toBe('https://yandex.ru/legal/maps_termsofuse');
 });
 
 test('failed tiles can be retried and the same search can be opened as a list', () => {

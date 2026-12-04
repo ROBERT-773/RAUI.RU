@@ -46,6 +46,7 @@ function floorLabel(floorValue: unknown, floorsValue: unknown) {
 export function Card({
   listing,
   actions,
+  compactHome = false,
   summary,
   contact = listing.overview,
   metrics = listing.overview?.metrics,
@@ -67,6 +68,7 @@ export function Card({
     | 'photoCount'
   > & Partial<Pick<ListingCard, 'locality' | 'latitude' | 'longitude' | 'overview' | 'seller_type' | 'published_at'>>;
   actions?: React.ReactNode;
+  compactHome?: boolean;
   onFavoriteChange?: ((saved: boolean) => void) | undefined;
   summary?: string;
   metrics?: NonNullable<ListingCard['overview']>['metrics'];
@@ -84,6 +86,7 @@ export function Card({
   const profiles = overview?.profiles ?? [];
   const video = mediaHref(overview?.videoUrl);
   const published = listing.published_at ? new Date(listing.published_at) : null;
+  const [now] = useState(Date.now);
   const deal = dealLabel(listing.deal_type);
   const price = numericValue(listing.price);
   const attributes = listing.attributes;
@@ -155,7 +158,7 @@ export function Card({
   }
   return (
     <article
-      className={searchContext ? ['card', styles.resultCard, searchContext.mode === 'list' && styles.listCard].filter(Boolean).join(' ') : 'card ' + styles.standalone}
+      className={searchContext ? ['card', styles.resultCard, searchContext.mode === 'list' && styles.listCard].filter(Boolean).join(' ') : ['card', styles.standalone, compactHome && styles.homeCompact].filter(Boolean).join(' ')}
       onPointerEnter={() => onHighlight?.(listing.id)}
       onPointerLeave={() => onHighlight?.(null)}
       onFocus={() => onHighlight?.(listing.id)}
@@ -263,8 +266,8 @@ export function Card({
       </div>
       <div className="card-body">
         <ListingFavorite id={listing.id} onChange={onFavoriteChange} />
-        {metrics && <ListingMetrics id={listing.id} counts={metrics} />}
-        {deal && <p className="deal-type">{deal}</p>}
+        {(metrics || deal) && <div className={styles.secondary}>{metrics && <ListingMetrics id={listing.id} counts={metrics} />}
+        {deal && <p className="deal-type">{deal}</p>}</div>}
         <div className={styles.pricing}>
         {price !== null && price > 0 && (
           <p className="price">
@@ -272,17 +275,22 @@ export function Card({
             {pricePeriod(listing.deal_type)}
           </p>
         )}
-        {overview?.previousPrice && price !== null && overview.previousPrice > price && <p title={'Прежняя цена ' + money(overview.previousPrice)}>↓ Цена снижена · <s>{money(overview.previousPrice)}</s></p>}
+        <div className={styles.secondary}>{overview?.previousPrice && price !== null && overview.previousPrice > price && <p title={'Прежняя цена ' + money(overview.previousPrice)}>↓ Цена снижена · <s>{money(overview.previousPrice)}</s></p>}
         {commission !== null && commission >= 0 && commission <= 100 && (
-          <p>{commission === 0 ? 'Без комиссии' : 'Комиссия агента ' + commission.toLocaleString('ru-RU') + '%'}</p>
+          <p className={commission === 0 ? styles.noCommission : undefined}>
+            {commission === 0
+              ? 'Без комиссии'
+              : 'Комиссия агента ' + commission.toLocaleString('ru-RU') + '%'}
+          </p>
         )}
         {pricePerM2 !== null && Number.isFinite(pricePerM2) && (
           <p>{pricePerM2 < 1 ? 'Менее 1 ₽' : money(pricePerM2)}/м²</p>
         )}
         </div>
+        </div>
         {facts.length > 0 && <p className={styles.facts}>{facts.join(' · ')}</p>}
         <p className={styles.address} title={listing.address}>{listing.address}</p>
-        {metroRows.map(({key,name,lines,walk,transit}) => <p key={key}>
+        <div className={styles.secondary}>{metroRows.map(({key,name,lines,walk,transit}) => <p key={key}>
           {lines.map(line => <span key={line.line} className="metro-line-dot" style={{backgroundColor:line.color}} title={line.line} />)}
           Метро {name}
           {walk !== null && walk > 0 && <span> · <span aria-hidden="true">🚶</span> {walk} мин пешком</span>}
@@ -302,12 +310,15 @@ export function Card({
             </div>
           </div>
         )}</div> : overview && <p>{[overview.contactName, overview.organizationName].filter(Boolean).join(' · ') || ({owner:'Собственник',agent:'Риелтор',agency:'Агентство',developer:'Застройщик'} as Record<string,string>)[listing.seller_type ?? '']}</p>}
-        {searchContext?.mode === 'list' && published && Number.isFinite(published.getTime()) && <time dateTime={published.toISOString()}>{publishedLabel(published, Date.now())}</time>}
+        {searchContext?.mode === 'list' && published && Number.isFinite(published.getTime()) && (
+          <time dateTime={published.toISOString()}>{publishedLabel(published, now)}</time>
+        )}
         {contact && <SellerContact key={listing.id} id={listing.id} callsAllowed={contact.callsAllowed === true} messagesAllowed={contact.messagesAllowed === true}
           listing={{ title: listing.title, address: listing.address, price: listing.price, dealType: listing.deal_type }} />}
         {summary && <p className="card-summary">{summary}</p>}
-        {actions}
-        <ListingComplaintLink listingId={listing.id} compact />
+        </div>
+        {compactHome ? <div className={styles.homeActions}>{actions}</div> : actions}
+        <div className={styles.secondary}><ListingComplaintLink listingId={listing.id} compact /></div>
       </div>
     </article>
   );

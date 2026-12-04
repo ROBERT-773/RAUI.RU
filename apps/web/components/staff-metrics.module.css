@@ -1,10 +1,10 @@
 .panel {
   margin-block: 1rem;
   padding: clamp(1rem, 2vw, 1.6rem);
-  border: 1px solid #dce4e8;
+  border: 1px solid var(--raui-line);
   border-radius: 1rem;
-  background: white;
-  color: #1c313c;
+  background: var(--raui-surface);
+  color: var(--raui-ink);
 }
 .panel header {
   display: flex;
@@ -12,6 +12,8 @@
   justify-content: space-between;
   gap: 0.75rem;
   flex-wrap: wrap;
+  padding: 0;
+  border: 0;
 }
 .panel h2 {
   margin: 0;
@@ -32,17 +34,17 @@
 }
 .grid > div {
   position: relative;
-  background: #f2f6f5;
+  background: var(--raui-canvas);
   border-radius: 0.65rem;
   padding: 0.8rem;
 }
 .grid dt,
 .note {
   font-size: 0.875rem;
-  color: #435663;
+  color: var(--raui-muted);
 }
 .grid dt a {
-  color: #15594d;
+  color: var(--raui-action);
   font-weight: 600;
 }
 .grid dt a::after {
@@ -52,7 +54,7 @@
 }
 .grid > div:has(a:hover),
 .grid > div:focus-within {
-  background: #e4f2ed;
+  background: var(--raui-action-tint);
 }
 .grid dd {
   margin: 0.35rem 0 0;
@@ -73,7 +75,7 @@
   margin-block: 1rem;
 }
 .details summary {
-  color: #15594d;
+  color: var(--raui-focus);
   font-weight: 600;
   cursor: pointer;
 }
@@ -95,7 +97,7 @@
 .scroll th,
 .scroll td {
   padding: 0.5rem;
-  border-bottom: 1px solid #dce4e8;
+  border-bottom: 1px solid var(--raui-line);
 }
 .scroll th:first-child {
   text-align: left;

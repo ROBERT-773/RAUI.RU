@@ -14,11 +14,11 @@ vi.mock('../../../components/detail-actions', () => ({
   ListingCollectionActions: () => null,
 }));
 vi.mock('../../../components/listing-location-map', () => ({
-  default: () => null,
+  ListingLocationPanel: () => null,
 }));
 vi.mock('./similar-listings', () => ({ default: () => null }));
 afterEach(cleanup);
-test('the public listing puts the saved external media beside the gallery and omits unsafe destinations', async () => {
+test('the public listing puts saved video before photos and omits unsafe destinations', async () => {
   const data: Detail = {
     id: '00000000-0000-4000-8000-000000000001',
     title: 'Объект',
@@ -33,7 +33,13 @@ test('the public listing puts the saved external media beside the gallery and om
       longitude: 0,
       latitude: 0,
     },
-    media: [],
+    media: [
+      {
+        id: 'existing-photo',
+        kind: 'photo',
+        variants: { large: { url: '/photo', width: 800, height: 600 } },
+      },
+    ],
     externalMedia: {
       videoUrl: 'https://video.example/flat',
       virtualTourUrl: 'http://tour.example/flat',
@@ -47,6 +53,10 @@ test('the public listing puts the saved external media beside the gallery and om
     }),
   );
   const nav = screen.getByRole('navigation', { name: 'Видео и 3D-тур' });
+  const photos = screen.getByRole('region', { name: 'Фотографии' });
+  expect(
+    nav.compareDocumentPosition(photos) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
   const link = within(nav).getByRole('link', { name: /Смотреть видео/ });
   expect(link.getAttribute('href')).toBe(data.externalMedia?.videoUrl);
   expect(within(nav).queryByRole('link', { name: /3D-тур/ })).toBeNull();

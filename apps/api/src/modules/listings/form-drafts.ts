@@ -1,8 +1,10 @@
+import { requireFreeListingDraftSlot } from './draft-limit';
 import {
   Body,
   ConflictException,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   HttpCode,
   Injectable,
@@ -60,7 +62,11 @@ export const savedListingForm = z.object({
   updated_at: z.iso.datetime(),
 });
 export const saveListingForm = z
-  .object({ version: draftVersion.or(z.literal(0)), form: listingForm })
+  .object({
+    accountUserId: uuid.optional(),
+    version: draftVersion.or(z.literal(0)),
+    form: listingForm,
+  })
   .strict();
 export const listingFormReference = z
   .object({ id: uuid, version: draftVersion })
@@ -215,10 +221,23 @@ export class ListingFormDrafts {
 
   save(actor: Actor, id: string, body: unknown) {
     listingSeller(actor);
-    const { version, form } = parse(saveListingForm, body);
+    const { accountUserId, version, form } = parse(saveListingForm, body);
+    if (accountUserId !== undefined && accountUserId !== actor.id)
+      throw new ForbiddenException('Учётная запись изменилась. Откройте кабинет заново.');
     const payload = JSON.stringify(form);
     return this.db.transaction(async (sql) => {
-      if (version === 0) {
+      const findExisting = () => this.db.rows<{ id: string }>(
+        'SELECT id FROM listing_form_drafts WHERE id=$1 AND owner_id=$2',
+        [id, actor.id],
+        sql,
+      );
+      if (version === 0 && !(await findExisting()).length) {
+        try {
+          await requireFreeListingDraftSlot(sql, actor.id);
+        } catch (failure) {
+          if (!(failure instanceof ConflictException) || !(await findExisting()).length)
+            throw failure;
+        }
         const [created] = await this.db.rows<SavedForm>(
           `INSERT INTO listing_form_drafts(id,owner_id,form) VALUES($1,$2,$3::jsonb) ON CONFLICT(id) DO NOTHING RETURNING id,version,form,${savedTime} AS updated_at`,
           [id, actor.id, payload],

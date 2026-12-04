@@ -3,6 +3,14 @@ import { useEffect, useState } from 'react';
 import type { SearchDefinition } from '@raui/types/product';
 import { api } from '../lib/client';
 import LocationInput from './location-input';
+import { supportsGuestTerms } from '../lib/rental-facts';
+
+export const guestPolicyFilters = {
+  allows_children: 'Можно с детьми',
+  allows_pets: 'Можно с животными',
+  allows_smoking: 'Можно курить',
+};
+
 interface Definition {
   code: string;
   name: string;
@@ -90,6 +98,9 @@ export default function AdvancedFilters({
   const failed = current && lookup.status === 'error';
   const fields = ready ? lookup.fields : [];
   const sameCategory = category === (definition.category ?? 'apartment');
+  const showGuestPolicies =
+    (dealDraft === 'long_rent' || dealDraft === 'short_rent') &&
+    supportsGuestTerms(category);
   useEffect(() => {
     onReadyCategory?.(ready ? category : null);
   }, [ready, category, onReadyCategory]);
@@ -230,6 +241,24 @@ export default function AdvancedFilters({
         <details className="search-filter-section">
           <summary>Характеристики и удобства</summary>
           <div className="section-fields">
+            {showGuestPolicies &&
+              Object.entries(guestPolicyFilters).map(([code, label]) => {
+                const name = 'attribute:' + code + ':boolean';
+                return (
+                  <label key={category + ':' + code} className="check-row">
+                    <input
+                      type="checkbox"
+                      name={name}
+                      value="true"
+                      defaultChecked={
+                        sameCategory && definition.attributes?.[code] === true
+                      }
+                    />
+                    {label}
+                    <input type="hidden" name={name} value="" />
+                  </label>
+                );
+              })}
             {[
               ...fields,
               ...rentalFields.filter(

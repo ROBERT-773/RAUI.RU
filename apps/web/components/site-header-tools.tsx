@@ -223,7 +223,11 @@ export function SiteHeaderTools({
           ))}
         </div>
         <Entry
-          href={signedIn ? '/account/listings#new-listing' : '/account?action=publish'}
+          href={
+            signedIn
+              ? '/account/listings#new-listing'
+              : '/account?action=publish'
+          }
           intent="publish"
           signedIn={signedIn}
           title="Разместить объявление"
@@ -295,7 +299,10 @@ export function SiteHeaderTools({
             className="site-login-action"
           >
             <Icon name="user" />
-            <span>Вход и регистрация</span>
+            <span className="site-login-label">Вход и регистрация</span>
+            <span className="site-login-compact-label" aria-hidden="true">
+              Войти
+            </span>
           </Entry>
         )}
       </div>

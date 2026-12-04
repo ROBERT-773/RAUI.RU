@@ -12,7 +12,12 @@ import type { SearchDefinition } from '@raui/types/product';
 const navigation = vi.hoisted(() => ({ replace: vi.fn() }));
 const { replace } = navigation;
 vi.mock('next/navigation', () => ({ useRouter: () => navigation }));
-vi.mock('next/dynamic', () => ({ default: () => () => null }));
+vi.mock('next/dynamic', () => ({
+  default:
+    () =>
+    ({ navigation }: { navigation?: React.ReactNode }) =>
+      navigation ?? null,
+}));
 vi.mock('next/link', () => ({
   default: ({
     children,
@@ -87,6 +92,14 @@ async function submitReadySearch() {
   await vi.waitFor(() => expect(submit).toHaveProperty('disabled', false));
   fireEvent.click(submit);
 }
+test('favorites and account are separate actions in search', () => {
+  captureSearch();
+  render(<SearchProduct />);
+
+  expect(screen.getByRole('link', { name: 'Избранное' }).getAttribute('href')).toBe('/account?tab=favorite');
+  expect(screen.getByRole('link', { name: 'Аккаунт' }).getAttribute('href')).toBe('/account');
+});
+
 test('submits the text query by relevance and retains explicit date sorting', async () => {
   captureSearch();
   render(<SearchProduct />);
@@ -160,9 +173,7 @@ test('keeps room limits in the collapsed filters and updates the heading only af
     expect(input.closest('details')?.open).toBe(true);
     expect(input).toHaveProperty('value', value);
   }
-  fireEvent.change(screen.getByRole('combobox', { name: 'Сделка' }), {
-    target: { value: 'short_rent' },
-  });
+  fireEvent.click(screen.getByRole('radio', { name: 'Посуточно' }));
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
     'Продажа квартир',
   );
@@ -230,7 +241,7 @@ test('keeps unsaved search filters and returns focus when a guest closes favorit
   render(<SearchProduct />);
   const price = screen.getByLabelText('Цена от') as HTMLInputElement;
   fireEvent.change(price, { target: { value: '2500000' } });
-  const link = screen.getByRole('link', { name: 'Избранное и аккаунт' });
+  const link = screen.getByRole('link', { name: 'Избранное' });
   fireEvent.click(link);
   expect(
     screen.getByRole('dialog', { name: 'Вход или регистрация' }),
@@ -312,9 +323,7 @@ test('short rental guest count uses a minimum capacity and clears on other deals
     rental_available_until: { min: 20270102 },
     rental_minimum_nights: { max: 3 },
   });
-  fireEvent.change(screen.getByLabelText('Сделка'), {
-    target: { value: 'long_rent' },
-  });
+  fireEvent.click(screen.getByRole('radio', { name: 'Снять надолго' }));
   expect(screen.queryByLabelText('Число гостей')).toBeNull();
   await submitReadySearch();
   expect(routedDefinition().definition.attributes).not.toHaveProperty(
@@ -345,9 +354,7 @@ test('short rental dates restore from a link and reject a reversed stay', async 
   expect(screen.getByText(/Выезд должен быть позже заезда/)).toBeTruthy();
   expect(replace).not.toHaveBeenCalled();
 
-  fireEvent.change(screen.getByLabelText('Сделка'), {
-    target: { value: 'long_rent' },
-  });
+  fireEvent.click(screen.getByRole('radio', { name: 'Снять надолго' }));
   await submitReadySearch();
   for (const code of [
     'rental_available_from',
@@ -377,9 +384,7 @@ test('long rental utilities filter restores explicit false and clears on sale', 
     true,
   );
 
-  fireEvent.change(screen.getByLabelText('Сделка'), {
-    target: { value: 'sale' },
-  });
+  fireEvent.click(screen.getByRole('radio', { name: 'Купить' }));
   expect(screen.queryByLabelText('Коммунальные платежи включены')).toBeNull();
   await submitReadySearch();
   expect(routedDefinition().definition.dealType).toBe('sale');
@@ -576,7 +581,10 @@ test('same-route navigation restores the executed definition, visible fields and
   );
   expect(screen.getByLabelText('Поиск')).toHaveProperty('value', 'saved');
   expect(screen.getByLabelText('Объект')).toHaveProperty('value', 'house');
-  expect(screen.getByLabelText('Сделка')).toHaveProperty('value', 'long_rent');
+  expect(screen.getByRole('radio', { name: 'Снять надолго' })).toHaveProperty(
+    'checked',
+    true,
+  );
   expect(screen.getByLabelText('Город')).toHaveProperty('value', 'Москва');
   expect(screen.getByLabelText('Цена от')).toHaveProperty('value', '0');
   expect(screen.getByLabelText('Цена до')).toHaveProperty('value', '100000');
@@ -589,7 +597,9 @@ test('same-route navigation restores the executed definition, visible fields and
   expect(screen.getByLabelText('Площадь от, м²')).toHaveProperty('value', '');
   expect(screen.getByLabelText('Площадь до, м²')).toHaveProperty('value', '90');
   expect(
-    screen.getByRole('button', { name: 'Карта' }).getAttribute('aria-pressed'),
+    screen
+      .getByRole('button', { name: 'Скрыть панель' })
+      .getAttribute('aria-expanded'),
   ).toBe('true');
 });
 for (const attributes of [
@@ -930,7 +940,7 @@ test('a network failure explains how to retry without losing the search filters'
   expect(attempts).toEqual([definition, definition]);
 });
 
-test('retrying the next page keeps visible offers and uses the same cursor', async () => {
+test('retrying the next page on the map keeps visible offers and uses the same cursor', async () => {
   const requests: (string | null)[] = [];
   stubFetch('fetch', async (url, init) => {
     if (url.includes('/categories/')) return { ok: true, json: async () => [] };
@@ -959,7 +969,7 @@ test('retrying the next page keeps visible offers and uses the same cursor', asy
       }),
     };
   });
-  render(<SearchProduct />);
+  render(<SearchProduct initialMode="map" />);
   await screen.findByRole('heading', { name: 'Квартира у метро' });
   fireEvent.click(screen.getByRole('button', { name: 'Показать ещё' }));
   await screen.findByRole('alert');
@@ -1364,7 +1374,7 @@ test('returning from a later result restores fresh pages, the selected frame and
       </div>,
     );
     await screen.findByRole('link', { name: 'Первая' });
-    fireEvent.click(screen.getByRole('button', { name: 'Показать ещё' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Далее' }));
     const item = await screen.findByRole('link', { name: 'Вторая' });
     const article = item.closest('article')!;
     fireEvent.click(

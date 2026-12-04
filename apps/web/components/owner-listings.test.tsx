@@ -9,6 +9,7 @@ import {
   within,
 } from '@testing-library/react';
 import OwnerListings from './owner-listings';
+import { feedbackIdentityEvent } from '../lib/feedback-draft';
 import { recordStatisticsGoal } from '../lib/metrika';
 vi.mock('../lib/metrika', () => ({ recordStatisticsGoal: vi.fn() }));
 import ListingSummary from './listing-summary';
@@ -97,6 +98,45 @@ function setup(
     return { ...savedListing, status };
   });
 }
+test('rechecks the signed-in account after connectivity returns', async () => {
+  setup();
+  const fallback = vi.mocked(api).getMockImplementation()!;
+  let online = false;
+  vi.mocked(api).mockImplementation((path, ...args) => {
+    if (path === 'v1/auth/me' && !online)
+      return Promise.reject(new TypeError('Failed to fetch'));
+    return fallback(path, ...args);
+  });
+  render(<OwnerListings />);
+  await screen.findByRole('button', { name: 'Повторить подключение' });
+  expect(screen.queryByRole('button', { name: listing.title })).toBeNull();
+  online = true;
+  fireEvent(window, new Event('online'));
+  expect(await screen.findByRole('button', { name: listing.title })).toBeTruthy();
+});
+
+test('clears the old listings when the account changes in another tab', async () => {
+  setup();
+  const fallback = vi.mocked(api).getMockImplementation()!;
+  let switchingAccount = false;
+  vi.mocked(api).mockImplementation((path, ...args) => {
+    if (path === 'v1/auth/me' && switchingAccount)
+      return Promise.resolve({
+        id: 'another-user',
+        role: 'buyer',
+        email_verified_at: 'now',
+        phone_verified_at: 'now',
+      });
+    return fallback(path, ...args);
+  });
+  render(<OwnerListings />);
+  await screen.findByRole('button', { name: listing.title });
+  switchingAccount = true;
+  fireEvent(window, new StorageEvent('storage', { key: feedbackIdentityEvent }));
+  expect(screen.queryByText(listing.title)).toBeNull();
+  expect(await screen.findByRole('link', { name: 'Перейти в каталог' })).toBeTruthy();
+});
+
 test('dashboard status counters link to the corresponding cabinet filters', async () => {
   vi.mocked(api).mockResolvedValue({
     total: 10,
@@ -564,8 +604,7 @@ test.each([
       name: 'Квартира у парка',
     });
     const row = within(draft.closest('tr')!);
-    if (role === 'agency') expect(row.getByText('Черновик')).toBeTruthy();
-    else expect(row.getByRole('cell', { name: 'Черновик' })).toBeTruthy();
+    expect(row.getAllByText('Черновик', { exact: true }).length).toBeGreaterThan(0);
     if (representation) expect(row.getByText(representation)).toBeTruthy();
     fireEvent.click(draft);
     const details = await screen.findByRole('article');
@@ -880,13 +919,13 @@ test('unverified phone does not expose creation or publication controls', async 
       : [],
   );
   render(<OwnerListings />);
-  await screen.findByText('Подтвердите телефон.');
+  await screen.findByText('Чтобы редактировать и размещать объявления,', { exact: false });
   expect(
     screen
-      .getByRole('link', { name: 'Профиль и подтверждение контактов' })
+      .getByRole('link', { name: 'подтвердите телефон' })
       .getAttribute('href'),
-  ).toBe('/account?section=contacts');
-  expect(screen.queryByText('Создание объекта')).toBeNull();
+  ).toBe('/account?section=contacts#verify-primary-phone');
+  expect(screen.queryByRole('button', { name: /^Далее/ })).toBeNull();
 });
 
 test('buyer is sent to the catalog without prompting for seller verification', async () => {
@@ -912,27 +951,31 @@ test('pending registration directs the seller to the contact that still needs co
     registration_approval_state: 'pending',
   });
   render(<OwnerListings />);
-  await screen.findByText('Подтвердите email.');
+  expect(
+    (await screen.findByRole('link', { name: 'подтвердите почту' })).getAttribute('href'),
+  ).toBe('/account?section=contacts#verify-email');
   expect(screen.queryByText(/Дождитесь одобрения/)).toBeNull();
-  expect(api).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('button', { name: /^Далее/ })).toBeNull();
 });
 
-test('verified owner awaiting registration approval gets onboarding link and no listings request', async () => {
-  vi.mocked(api).mockResolvedValue({
-    role: 'owner',
-    email_verified_at: 'now',
-    phone_verified_at: 'now',
-    registration_approval_state: 'pending',
-  });
+test('verified owner awaiting registration approval can read listings without editing them', async () => {
+  setup();
+  const fallback = vi.mocked(api).getMockImplementation()!;
+  vi.mocked(api).mockImplementation((path, ...args) =>
+    path === 'v1/auth/me'
+      ? Promise.resolve({
+          role: 'owner',
+          email_verified_at: 'now',
+          phone_verified_at: 'now',
+          registration_approval_state: 'pending',
+        })
+      : fallback(path, ...args),
+  );
   render(<OwnerListings />);
-  await screen.findByText(/Дождитесь одобрения регистрации/);
-  expect(
-    screen
-      .getByRole('link', { name: 'Профиль и подтверждение контактов' })
-      .getAttribute('href'),
-  ).toBe('/account?section=contacts');
-  expect(screen.queryByText('Создание объекта')).toBeNull();
-  expect(api).toHaveBeenCalledTimes(1);
+  await screen.findByText(/Редактировать и размещать объявления можно после одобрения регистрации/);
+  await screen.findByText(listing.title);
+  expect(screen.queryByRole('button', { name: listing.title })).toBeNull();
+  expect(screen.queryByRole('button', { name: /^Далее/ })).toBeNull();
 });
 
 test('an existing apartment draft can save corrected areas without replacing other attributes', async () => {
@@ -1040,10 +1083,7 @@ test('an existing apartment draft can save corrected areas without replacing oth
   expect(listingButton.disabled).toBe(true);
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
   try {
-    const accountLink = screen.getByRole('link', {
-      name: 'Вернуться в аккаунт',
-    });
-    expect(fireEvent.click(accountLink)).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Выйти' }));
     expect(confirm).toHaveBeenCalledWith(
       'В объявлении есть несохранённые правки. Выйти без сохранения?',
     );
@@ -1226,7 +1266,7 @@ test.each(['photos', 'description', 'price', 'characteristics'])(
     );
     expect(submit.disabled).toBe(true);
     if (changed === 'photos')
-      expect(screen.getByText('Занято мест для фото: 4 из 21.')).toBeTruthy();
+      expect(screen.getByText('Загружено фотографий: 4 из 21.')).toBeTruthy();
     if (changed === 'description')
       expect(screen.getByLabelText<HTMLTextAreaElement>('Описание').value).toBe(
         'Кратко',
@@ -1488,7 +1528,7 @@ test('a batch that exceeds the photo limit leaves the final slot available', asy
   });
   render(<OwnerListings />);
   fireEvent.click(await screen.findByRole('button', { name: listing.title }));
-  await screen.findByText('Занято мест для фото: 20 из 21.');
+  await screen.findByText('Загружено фотографий: 20 из 21.');
   const input = screen.getByLabelText<HTMLInputElement>('Добавить фотографию');
   const first = new File(['photo'], 'first.png', { type: 'image/png' });
   const second = new File(['photo'], 'second.png', { type: 'image/png' });
@@ -1498,7 +1538,7 @@ test('a batch that exceeds the photo limit leaves the final slot available', asy
   );
   expect(uploaded).toBe(false);
   fireEvent.change(input, { target: { files: [first] } });
-  await screen.findByText('Занято мест для фото: 21 из 21.');
+  await screen.findByText('Загружено фотографий: 21 из 21.');
   expect(input.disabled).toBe(true);
   expect(
     screen.getByLabelText<HTMLInputElement>('Добавить планировку').disabled,
@@ -1621,7 +1661,7 @@ test('a failed refresh after upload blocks the stale count until polling recover
   try {
     render(<OwnerListings />);
     fireEvent.click(await screen.findByRole('button', { name: listing.title }));
-    await screen.findByText('Занято мест для фото: 20 из 21.');
+    await screen.findByText('Загружено фотографий: 20 из 21.');
     const upload = screen.getByLabelText<HTMLInputElement>(
       'Добавить фотографию',
     );
@@ -1643,7 +1683,7 @@ test('a failed refresh after upload blocks the stale count until polling recover
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3000);
     });
-    await screen.findByText('Занято мест для фото: 21 из 21.');
+    await screen.findByText('Загружено фотографий: 21 из 21.');
     expect(upload.disabled).toBe(true);
     expect(submit.disabled).toBe(false);
     fireEvent.change(price, { target: { value: '9100000' } });

@@ -31,6 +31,7 @@ export type AccountListingDraft = {
 };
 
 export type ListingDraftSummary = Omit<AccountListingDraft, 'form'> & {
+  locallySaved?: boolean;
   form: Pick<
     ListingForm,
     | 'step'

@@ -99,6 +99,52 @@ export class Product {
     readonly search: Search,
     private readonly idem: Idempotency,
   ) {}
+  listingMarks(actor: Actor, query: unknown) {
+    const ids = parse(
+      z.array(uuid).max(100),
+      typeof query === 'string' ? query.split(',') : [],
+    );
+    return this.db.rows<{ id: string; favorite: boolean; note: string | null }>(
+      `SELECT candidate.id, f.listing_id IS NOT NULL AS favorite,n.note,
+              CASE WHEN own.id IS NOT NULL THEN jsonb_build_object(
+                'favorites',(SELECT count(*) FROM account_listings WHERE listing_id=own.id AND kind='favorite'),
+                'contactReveals',(SELECT count(*) FROM analytics_events WHERE listing_id=own.id AND kind='contact_reveal' AND day>=CURRENT_DATE-13)
+              ) END AS "ownerMetrics"
+       FROM unnest($2::uuid[]) AS candidate(id)
+       LEFT JOIN listings own ON own.id=candidate.id AND own.seller_id=$1 AND own.deleted_at IS NULL
+       LEFT JOIN account_listings f ON f.user_id=$1 AND f.kind='favorite' AND f.listing_id=candidate.id
+       LEFT JOIN listing_notes n ON n.user_id=$1 AND n.listing_id=candidate.id
+       WHERE own.id IS NOT NULL OR f.listing_id IS NOT NULL OR n.note IS NOT NULL`,
+      [actor.id, ids],
+    );
+  }
+  async listingNote(actor: Actor, rawId: string) {
+    const [row] = await this.db.rows<{ note: string }>(
+      'SELECT note FROM listing_notes WHERE user_id=$1 AND listing_id=$2',
+      [actor.id, parse(uuid, rawId)],
+    );
+    return { note: row?.note ?? '' };
+  }
+  async updateListingNote(actor: Actor, rawId: string, body: unknown) {
+    const id = parse(uuid, rawId);
+    const { note } = parse(
+      z.strictObject({ note: z.string().trim().max(2000) }),
+      body,
+    );
+    if (!note) {
+      await this.db.rows(
+        'DELETE FROM listing_notes WHERE user_id=$1 AND listing_id=$2',
+        [actor.id, id],
+      );
+    } else {
+      if (!(await this.access.visible(id))) throw new NotFoundException();
+      await this.db.rows(
+        'INSERT INTO listing_notes(user_id,listing_id,note) VALUES($1,$2,$3) ON CONFLICT(user_id,listing_id) DO UPDATE SET note=excluded.note',
+        [actor.id, id, note],
+      );
+    }
+    return { note };
+  }
   async collection(actor: Actor, kind: unknown, body: unknown, remove = false) {
     const k = parse(collection, kind),
       id = parse(z.object({ listingId: uuid }).strict(), body).listingId;
@@ -524,44 +570,17 @@ export class ProductController {
   }
   @Get('listing-marks')
   @Header('Cache-Control', 'private, no-store')
-  async listingMarks(@CurrentActor() actor: Actor, @Query('ids') query: unknown) {
-    const ids = parse(z.array(uuid).max(100), typeof query === 'string' ? query.split(',') : []);
-    return this.product.db.rows<{id:string; favorite:boolean; note:string | null}>(
-      `SELECT candidate.id, f.listing_id IS NOT NULL AS favorite,n.note,
-              CASE WHEN own.id IS NOT NULL THEN jsonb_build_object(
-                'favorites',(SELECT count(*) FROM account_listings WHERE listing_id=own.id AND kind='favorite'),
-                'contactReveals',(SELECT count(*) FROM analytics_events WHERE listing_id=own.id AND kind='contact_reveal' AND day>=CURRENT_DATE-13)
-              ) END AS "ownerMetrics"
-       FROM unnest($2::uuid[]) AS candidate(id)
-       LEFT JOIN listings own ON own.id=candidate.id AND own.seller_id=$1 AND own.deleted_at IS NULL
-       LEFT JOIN account_listings f ON f.user_id=$1 AND f.kind='favorite' AND f.listing_id=candidate.id
-       LEFT JOIN listing_notes n ON n.user_id=$1 AND n.listing_id=candidate.id
-       WHERE own.id IS NOT NULL OR f.listing_id IS NOT NULL OR n.note IS NOT NULL`, [actor.id, ids],
-    );
+  listingMarks(@CurrentActor() actor: Actor, @Query('ids') query: unknown) {
+    return this.product.listingMarks(actor, query);
   }
   @Get('listing-notes/:id')
   @Header('Cache-Control', 'private, no-store')
-  async listingNote(@CurrentActor() actor: Actor, @Param('id') rawId: string) {
-    const [row] = await this.product.db.rows<{ note: string }>(
-      'SELECT note FROM listing_notes WHERE user_id=$1 AND listing_id=$2',
-      [actor.id, parse(uuid, rawId)],
-    );
-    return { note: row?.note ?? '' };
+  listingNote(@CurrentActor() actor: Actor, @Param('id') rawId: string) {
+    return this.product.listingNote(actor, rawId);
   }
   @Patch('listing-notes/:id')
-  async updateListingNote(@CurrentActor() actor: Actor, @Param('id') rawId: string, @Body() body: unknown) {
-    const id = parse(uuid, rawId);
-    const { note } = parse(z.strictObject({ note: z.string().trim().max(2000) }), body);
-    if (!note) {
-      await this.product.db.rows('DELETE FROM listing_notes WHERE user_id=$1 AND listing_id=$2', [actor.id, id]);
-    } else {
-      if (!(await this.product.access.visible(id))) throw new NotFoundException();
-      await this.product.db.rows(
-        'INSERT INTO listing_notes(user_id,listing_id,note) VALUES($1,$2,$3) ON CONFLICT(user_id,listing_id) DO UPDATE SET note=excluded.note',
-        [actor.id, id, note],
-      );
-    }
-    return { note };
+  updateListingNote(@CurrentActor() actor: Actor, @Param('id') rawId: string, @Body() body: unknown) {
+    return this.product.updateListingNote(actor, rawId, body);
   }
   @Get('collections/:kind') collections(
     @CurrentActor() a: Actor,

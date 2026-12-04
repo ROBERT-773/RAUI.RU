@@ -2,8 +2,8 @@
   max-width: 28rem;
   margin: 2rem auto;
   padding: clamp(1rem, 4vw, 2rem);
-  background: white;
-  border: 1px solid #dce4e8;
+  background: var(--raui-surface);
+  border: 1px solid var(--raui-line);
   border-radius: 1rem;
 }
 .entry h1 {
@@ -19,14 +19,20 @@
   border-radius: 0.75rem;
 }
 .entry button[type='submit'] {
-  background: #15594d;
-  border-color: #15594d;
-  color: white;
+  background: var(--raui-action);
+  border-color: var(--raui-action);
+  color: var(--raui-surface);
+}
+.entry button[type='submit']:hover:enabled {
+  background: var(--raui-action-hover);
 }
 .setup {
   margin-top: 1.25rem;
 }
 .setup summary {
+  min-height: 44px;
+  padding-block: 0.55rem;
+  color: var(--raui-focus);
   cursor: pointer;
   font-weight: 600;
 }

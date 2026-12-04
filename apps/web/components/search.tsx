@@ -26,7 +26,8 @@ import { searchHeading } from '../lib/search-heading';
 import { type ResultMapView, searchAreaDefinition } from '../lib/map-bounds';
 import { api, track } from '../lib/client';
 import { createRegionDirectory } from '../lib/search-region-directory';
-import AdvancedFilters, { advancedDefinition } from './advanced-filters';
+import AdvancedFilters, { advancedDefinition, guestPolicyFilters } from './advanced-filters';
+import { supportsGuestTerms } from '../lib/rental-facts';
 import DistrictSearch from './district-search';
 import { ListingRowNote } from './listing-note';
 import { Card } from './card';
@@ -185,6 +186,9 @@ function SearchView({
     return lastResult.camera;
   });
   const restoreMapPosition = useRef(Boolean(returnView));
+  const defaultCategory = rural ? 'house' : 'apartment';
+  const hasSavedAttributes =
+    Object.keys(definition.attributes ?? {}).length > 0;
   const queryInput = useRef<HTMLInputElement>(null);
   const revealMap = useCallback((canvas: HTMLElement) => {
     if (!scrollToMapRequested.current && !restoreMapPosition.current) return;
@@ -515,7 +519,7 @@ function SearchView({
       <h1>{title}</h1>
       {children}
       <form
-        className="filters search-filters"
+        className={`filters search-filters ${resultStyles.searchFilters}`}
         key={definition.regionCode ?? 'all'}
         onChange={() => {
           if (rangeError) {
@@ -526,10 +530,10 @@ function SearchView({
         onSubmit={(e) => {
           e.preventDefault();
           const data = new FormData(e.currentTarget);
-          // Guard Enter/programmatic submits as well as the disabled button.
+          const submittedCategory = data.get('category') || defaultCategory;
           if (
-            data.get('advancedCategory') !==
-            (data.get('category') || (rural ? 'house' : 'apartment'))
+            data.get('advancedCategory') !== submittedCategory &&
+            hasSavedAttributes
           ) {
             setNotice('Дождитесь загрузки фильтров или повторите загрузку.');
             return;
@@ -572,8 +576,13 @@ function SearchView({
             delete advanced.attributes?.rent_commission;
             delete advanced.attributes?.utilities_included;
           }
-          if (dealDraft !== 'long_rent' && dealDraft !== 'short_rent')
+          const rental = dealDraft === 'long_rent' || dealDraft === 'short_rent';
+          if (!rental)
             delete advanced.attributes?.rent_deposit;
+          if (!rental || !supportsGuestTerms(filterCategory)) {
+            for (const code of Object.keys(guestPolicyFilters))
+              delete advanced.attributes?.[code];
+          }
           if (dealDraft !== 'short_rent')
             delete advanced.attributes?.guest_capacity;
           const arrival = String(data.get('arrival') ?? '');
@@ -671,7 +680,7 @@ function SearchView({
         <Button
           className="primary"
           type="submit"
-          disabled={advancedCategory !== filterCategory}
+          disabled={advancedCategory !== filterCategory && hasSavedAttributes}
         >
           Найти
         </Button>
@@ -963,7 +972,9 @@ function SearchView({
             <Button
               type="submit"
               className="primary"
-              disabled={advancedCategory !== filterCategory}
+              disabled={
+                advancedCategory !== filterCategory && hasSavedAttributes
+              }
             >
               Показать результаты
             </Button>
@@ -972,7 +983,7 @@ function SearchView({
         {rangeError && <p role="alert">{rangeError.message}</p>}
       </form>
       {appliedFilters}
-      {mode === 'list' && <div className="toolbar">
+      {mode === 'list' && <div className={`toolbar ${resultStyles.listToolbar}`}>
         <Button
           aria-pressed={mode === 'list'}
           onClick={() => {
@@ -992,10 +1003,10 @@ function SearchView({
         >
           Карта
         </Button>
-
-        <AccountEntryLink href="/account?tab=favorite">
-          Избранное и аккаунт
-        </AccountEntryLink>
+        <div className={resultStyles.accountActions} role="group" aria-label="Личные разделы">
+          <AccountEntryLink href="/account?tab=favorite">Избранное</AccountEntryLink>
+          <AccountEntryLink href="/account">Аккаунт</AccountEntryLink>
+        </div>
       </div>}
       {notice && <p role="status">{notice}</p>}
       <div className={mode === 'map' ? [resultStyles.layout, sidebarHidden && resultStyles.expanded].filter(Boolean).join(' ') : undefined}>
@@ -1008,7 +1019,6 @@ function SearchView({
                 <MapIcon name={sidebarHidden ? 'expand' : 'collapse'} />
               </button>
               <button type="button" onClick={() => update(definition, 'list')}><MapIcon name="list" />Список</button>
-
             </div>}
               highlighted={sidebarHidden || hoveredId === focusedListing?.id ? undefined : visiblePage?.items.find(item => item.id === hoveredId)}
               focusedListing={focusedListing}

@@ -7,6 +7,7 @@ import { canReadAccountTab, workspaceTitles, type WorkspaceRole } from '../lib/a
 import type { AccountUser } from './account';
 import AgencyPublicProfiles from './agency-public-profiles';
 import ListingSummary from './listing-summary';
+import OwnerHomeListings from './owner-home-listings';
 import PartnerDesk, { deskPages, type DeskPage } from './partner-desk';
 
 type Role = Exclude<WorkspaceRole, 'agent'>;
@@ -52,6 +53,13 @@ export default function RoleWorkspace({ role, user, page, tab, profile, collecti
       ? 'Регистрация на проверке. Можно искать жильё и читать свои подборки. Изменение подборок и переписка откроются после одобрения.'
       : 'Регистрация на проверке. Свои объявления можно смотреть сейчас. Редактирование и публикация откроются после одобрения.'}</p>}
     {rejected && <p role="status">Регистрация отклонена. {user.registration_approval_reason ?? 'Подробности доступны в профиле.'}</p>}
+    {home && role === 'owner' && !rejected && <>
+      <OwnerHomeListings key={user.id} canEdit={approved && canPublish} />
+      <section className="panel" aria-labelledby="owner-home-settings">
+        <h2 id="owner-home-settings">Настройки аккаунта</h2>
+        <Link href="/account?section=contacts">Телефон, почта и настройки входа</Link>
+      </section>
+    </>}
     {home && role === 'buyer' && !rejected && <section aria-label="Поиск недвижимости">
       <h2>Поиск недвижимости</h2><Link href="/search">Открыть каталог недвижимости</Link>
     </section>}
@@ -67,7 +75,7 @@ export default function RoleWorkspace({ role, user, page, tab, profile, collecti
       <p>Карточка компании, офисы и сотрудники станут доступны после одобрения регистрации.</p>
       {home && <Link href="/account?section=team">Перейти к команде</Link>}
     </section>}
-    {(home || (page === 'analytics' && (role === 'owner' || role === 'developer'))) &&
+    {((home && role !== 'owner') || (page === 'analytics' && (role === 'owner' || role === 'developer'))) &&
       seller && !rejected && <ListingSummary key={user.id} />}
     {home && continueListing && approved && seller && <p>{canPublish
       ? <Link href="/account/listings#new-listing">Продолжить подачу объявления</Link>

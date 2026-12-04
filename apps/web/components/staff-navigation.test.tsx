@@ -44,5 +44,6 @@ test('keeps all administrator destinations for existing sessions', () => {
     '/admin/support',
     '/admin/feedback',
     '/admin/audit',
+    '/admin/operations',
   ]);
 });

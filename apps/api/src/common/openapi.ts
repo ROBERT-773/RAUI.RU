@@ -80,6 +80,7 @@ import { photoOrderInput } from '../modules/media/photo-order';
 import { createSchema } from '../modules/properties/properties';
 import {
   createListingSchema,
+  editableDescription,
   fields,
   transitions,
 } from '../modules/listings/listings';
@@ -93,6 +94,7 @@ import {
   removeListingForm,
   saveListingForm,
 } from '../modules/listings/form-drafts';
+import { listingDraftLimit } from '../modules/listings/draft-limit';
 import { addressSchema } from '../modules/geo/geo';
 import {
   travelTimeSchema,
@@ -548,7 +550,7 @@ const bodyContracts: Record<string, z.ZodType> = {
     version,
     title: fields.title.optional(),
     price: fields.price.optional(),
-    description: fields.description.optional(),
+    description: editableDescription.optional(),
     terms: fields.terms.optional(),
     externalMedia: listingExternalMediaChanges.optional(),
   }),
@@ -1420,6 +1422,29 @@ export function enrichOpenApi(document: OpenAPIObject) {
               'No form draft owned by this seller with the requested ID',
           };
       }
+      if (
+        operationId === 'put /v1/account/listing-drafts/{id}' ||
+        operationId === 'post /v1/listings' ||
+        operationId === 'patch /v1/listings/{id}' ||
+        operationId === 'post /v1/listings/{id}/transitions'
+      ) {
+        operation.responses['409'] = {
+          description:
+            `Version or state conflict, or a seller would exceed ${listingDraftLimit} saved drafts across unfinished forms and draft listings. Edits and identical retries of existing drafts do not consume another slot.`,
+          content: {
+            'application/json': {
+              examples: {
+                draftLimitExceeded: {
+                  value: {
+                    code: 'LISTING_DRAFT_LIMIT_EXCEEDED',
+                    limit: listingDraftLimit,
+                  },
+                },
+              },
+            },
+          },
+        };
+      }
       if (operationId === 'get /v1/account/listing-drafts/page') {
         operation.description =
           'Personal unfinished form summaries. Approved agencies with a verified email can read this page before phone verification.';
@@ -1651,6 +1676,7 @@ export function enrichOpenApi(document: OpenAPIObject) {
                       commissionFixed: { type: 'number' },
                       childrenPolicy: { type: 'string', enum: ['Да', 'Нет'] },
                       petsPolicy: { type: 'string', enum: ['Да', 'Нет'] },
+                      smokingPolicy: { type: 'string', enum: ['Да', 'Нет'] },
                       prepayment: {
                         type: 'string',
                         enum: [

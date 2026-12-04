@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { api, track } from '../lib/client';
 import MapIcon from './map-icon';
 import { useAccountAction } from './use-account-action';
@@ -8,9 +8,8 @@ import styles from './listing-icon-actions.module.css';
 
 export default function ListingFavorite({ id, onChange }: { id: string; onChange?: ((saved: boolean) => void) | undefined }) {
   const { favorite, actor, identity } = useListingMark(id);
-  const [notice, setNotice] = useState('');
-  const { run, dialog } = useAccountAction(setNotice);
-  useEffect(() => setNotice(''), [actor]);
+  const [notice, setNotice] = useState<{ actor: number; text: string } | null>(null);
+  const { run, dialog } = useAccountAction((text) => setNotice({ actor, text }));
   async function toggle() {
     const epoch = identity.current;
     if (favorite) await api('v1/account/collections/favorite/' + id, 'DELETE');
@@ -18,7 +17,10 @@ export default function ListingFavorite({ id, onChange }: { id: string; onChange
     if (epoch !== identity.current) return;
     publishFavorite(id, !favorite);
     track({ type: favorite ? 'favorite_removed' : 'favorite_added', listingId: id });
-    setNotice(favorite ? 'Удалено из избранного.' : 'Добавлено в избранное.');
+    setNotice({
+      actor: epoch,
+      text: favorite ? 'Удалено из избранного.' : 'Добавлено в избранное.',
+    });
     onChange?.(!favorite);
   }
   return <>
@@ -28,6 +30,6 @@ export default function ListingFavorite({ id, onChange }: { id: string; onChange
       <MapIcon name="heart" />
     </button>
     {dialog}
-    {notice && <small role="status">{notice}</small>}
+    {notice?.actor === actor && <small role="status">{notice.text}</small>}
   </>;
 }

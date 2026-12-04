@@ -8,6 +8,7 @@ import {
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import ListingLocationMap from './listing-location-map';
+import { PublicYandexTiles } from './public-yandex-tiles';
 
 afterEach(() => {
   cleanup();
@@ -16,7 +17,7 @@ afterEach(() => {
 });
 
 const point = { latitude: 55.76123456, longitude: 37.62123456 };
-const buttonName = 'Показать объект на карте';
+const buttonName = 'Показать на карте';
 const externalMap = 'Открыть в Яндекс Картах';
 const unavailable =
   'Фон карты недоступен. Местоположение указано координатами.';
@@ -95,4 +96,24 @@ test('requests configured tiles only after opening and keeps the marker and coor
   expect(new URL(link.href).searchParams.get('text')).toBe(
     '55.76123456,-179.125',
   );
+});
+
+test('public listing opens Yandex tiles on demand and links to the object coordinates', async () => {
+  vi.stubEnv('NEXT_PUBLIC_MAP_TILE_URL', '/existing-account-tiles/{z}/{x}/{y}.png');
+  const user = userEvent.setup();
+  const { container } = render(
+    <PublicYandexTiles enabled>
+      <ListingLocationMap {...point} />
+    </PublicYandexTiles>,
+  );
+  expect(container.querySelector('.leaflet-tile')).toBeNull();
+  await user.click(screen.getByRole('button', { name: buttonName }));
+  const link = await screen.findByRole<HTMLAnchorElement>('link', {
+    name: 'Открыть в Картах',
+  });
+  expect(new URL(link.href).searchParams.get('text')).toBe('55.76123456,37.62123456');
+  const tile = new URL(container.querySelector<HTMLImageElement>('.leaflet-tile')!.src);
+  expect(tile.origin).toBe(window.location.origin);
+  expect(tile.pathname).toMatch(/^\/api\/maps\/yandex\/\d+\/\d+\/\d+$/);
+  expect(tile.search).toBe('');
 });

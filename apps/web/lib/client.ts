@@ -14,6 +14,16 @@ export class ApiError extends Error {
     this.name = 'ApiError';
   }
 }
+export class ListingDraftLimitError extends ApiError {
+  constructor(readonly limit?: number) {
+    super(
+      'Достигнут лимит черновиков. ' +
+        (limit === undefined ? '' : `Можно сохранить до ${limit} объектов. `) +
+        'Продолжите или удалите один из черновиков.',
+      409,
+    );
+  }
+}
 export class ContactPhoneRequiredError extends ApiError {
   constructor(
     readonly listings: { id: string; title: string }[],
@@ -279,6 +289,17 @@ export async function api<T>(
               : undefined,
           );
         }
+      }
+      if (
+        failure && typeof failure === 'object' && 'code' in failure &&
+        response.status === 409 && failure.code === 'LISTING_DRAFT_LIMIT_EXCEEDED'
+      ) {
+        const limit = 'limit' in failure ? failure.limit : undefined;
+        throw new ListingDraftLimitError(
+          typeof limit === 'number' && Number.isSafeInteger(limit) && limit > 0
+            ? limit
+            : undefined,
+        );
       }
       if (
         failure &&

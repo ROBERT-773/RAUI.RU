@@ -1,3 +1,4 @@
+import { requireFreeListingDraftSlot } from './draft-limit';
 import { listingMetrics } from '../analytics/listing-metrics';
 import { listingPhotoOrder } from '../media/photo-order';
 import {
@@ -166,11 +167,16 @@ export const fields = {
       { path: ['availableUntil'], message: 'Invalid availability period' },
     ),
 };
+const manualDescriptionLimit = 3000;
+export const editableDescription = fields.description.describe(
+  'Up to 3000 characters when changed. A longer existing description may be sent unchanged.',
+);
 const createFields = {
+  accountUserId: uuid.optional(),
   dealType: z.enum(['sale', 'long_rent', 'short_rent']),
   title: fields.title.default(''),
   price: fields.price.optional(),
-  description: fields.description.default(''),
+  description: fields.description.max(manualDescriptionLimit).default(''),
   terms: fields.terms.default({}),
   externalMedia: listingExternalMediaChanges.optional(),
 };
@@ -189,6 +195,13 @@ export const createListingSchema = z.union([
 const cabinetStatus = `CASE WHEN l.status='published'
   AND listing_publication_expires_at(l.published_at) <= statement_timestamp()
   THEN 'paused'::text ELSE l.status END`;
+
+const cabinetExpired = `(listing_publication_expires_at(l.published_at) <= statement_timestamp()
+  AND (l.status='published' OR (l.status='paused' AND EXISTS (
+    SELECT 1 FROM listing_history h WHERE h.listing_id=l.id
+      AND h.event='listing.publication.expired' AND h.created_at >= l.published_at
+  )))) IS TRUE`;
+const cabinetNeedsAction = `(l.status='rejected' OR (${cabinetExpired}))`;
 
 const personalListings =
   'l.organization_id IS NULL AND l.seller_id=$1 AND l.deleted_at IS NULL';
@@ -232,6 +245,8 @@ export class Listings {
   async create(actor: Actor, body: unknown, key: unknown) {
     listingSeller(actor);
     const input = parse(createListingSchema, body);
+    if (input.accountUserId !== undefined && input.accountUserId !== actor.id)
+      throw new ForbiddenException('Учётная запись изменилась. Откройте кабинет заново.');
     requireValidPartnerCommission(input.terms, input.dealType, actor.role);
     return this.idem.run(
       actor,
@@ -285,6 +300,7 @@ export class Listings {
           ],
           sql,
         );
+        if (!('formDraft' in input)) await requireFreeListingDraftSlot(sql, actor.id);
         const [listing] = await this.db.rows<Listing>(
           'INSERT INTO listings(property_id,source_id,seller_id,organization_id,deal_type,title,price,description,terms) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *',
           [
@@ -424,13 +440,13 @@ export class Listings {
         deal: z.enum(['sale', 'rent']).optional(),
         category: z.string().max(100).optional(),
         status: z
-          .enum(Object.keys(transitions) as [ListingState, ...ListingState[]])
+          .enum(['needs_action', ...Object.keys(transitions)] as [string, ...string[]])
           .optional(),
       }),
       query,
     );
     return this.db.rows(
-      `SELECT l.*, resolved.status AS status,
+      `SELECT l.*, resolved.status AS status, ${cabinetExpired} AS publication_expired,
               l.version + (resolved.status <> l.status)::int AS version, a.formatted AS address, p.attributes->>'area' AS area, p.attributes->>'floor' AS floor,
          (SELECT m.id FROM media m WHERE m.listing_id=l.id AND m.kind='photo' AND m.state='ready' AND m.variants ? 'small'
           ORDER BY ${listingPhotoOrder} LIMIT 1) AS cover_photo_id,
@@ -442,7 +458,7 @@ export class Listings {
        JOIN addresses a ON a.id=p.address_id
        CROSS JOIN LATERAL (SELECT ${cabinetStatus} AS status) AS resolved
        WHERE ($2::uuid IS NULL OR l.id>$2)
-         AND ($4::text IS NULL OR resolved.status::text=$4)
+         AND ($4::text IS NULL OR resolved.status::text=$4 OR ($4='needs_action' AND ${cabinetNeedsAction}))
          AND ($5::text IS NULL OR ($5='sale' AND l.deal_type='sale') OR ($5='rent' AND l.deal_type IN ('long_rent','short_rent')))
          AND ($6::text IS NULL OR l.id::text=lower($6) OR strpos(lower(l.title),lower($6))>0 OR strpos(lower(a.formatted),lower($6))>0 OR strpos(lower(p.attributes->>'metro'),lower($6))>0 OR strpos(lower(l.description),lower($6))>0)
          AND ($7::text IS NULL OR p.category_code=$7)
@@ -527,17 +543,18 @@ export class Listings {
       removed: number;
       archived: number;
     }>(
-      `SELECT (count(*) FILTER (WHERE $2::text IS NULL OR status=$2))::int AS total,
-              (count(*) FILTER (WHERE deal='sale' AND ($2::text IS NULL OR status=$2)))::int AS sale,
-              (count(*) FILTER (WHERE deal IN ('long_rent','short_rent') AND ($2::text IS NULL OR status=$2)))::int AS rent,
+      `SELECT (count(*) FILTER (WHERE $2::text IS NULL OR status=$2 OR ($2='needs_action' AND needs_action)))::int AS total,
+              (count(*) FILTER (WHERE deal='sale' AND ($2::text IS NULL OR status=$2 OR ($2='needs_action' AND needs_action))))::int AS sale,
+              (count(*) FILTER (WHERE deal IN ('long_rent','short_rent') AND ($2::text IS NULL OR status=$2 OR ($2='needs_action' AND needs_action))))::int AS rent,
               (count(*) FILTER (WHERE status='published'))::int AS active,
               (count(*) FILTER (WHERE status='draft'))::int AS drafts,
               (count(*) FILTER (WHERE status='paused'))::int AS removed,
-              (count(*) FILTER (WHERE status='archived'))::int AS archived
+              (count(*) FILTER (WHERE status='archived'))::int AS archived,
+              (count(*) FILTER (WHERE needs_action))::int AS "needsAction"
        FROM (
-         SELECT l.deal_type::text AS deal, ${cabinetStatus} AS status FROM (${cabinetListings(actor)}) AS l
+         SELECT l.deal_type::text AS deal, ${cabinetStatus} AS status, ${cabinetNeedsAction} AS needs_action FROM (${cabinetListings(actor)}) AS l
          UNION ALL
-         SELECT form->>'deal', 'draft'::text FROM listing_form_drafts
+         SELECT form->>'deal', 'draft'::text, false FROM listing_form_drafts
          WHERE owner_id=$1 AND listing_id IS NULL ${pendingFormFilter(actor)}
        ) AS offers`,
       [actor.id, status ?? null],
@@ -552,7 +569,7 @@ export class Listings {
           version: z.number().int().positive(),
           title: fields.title.optional(),
           price: fields.price.optional(),
-          description: fields.description.optional(),
+          description: editableDescription.optional(),
           terms: fields.terms.optional(),
           externalMedia: listingExternalMediaChanges.optional(),
         })
@@ -565,6 +582,15 @@ export class Listings {
         throw new ConflictException('Stale listing version');
       if (!['draft', 'paused', 'rejected'].includes(listing.status))
         throw new ConflictException('Pause active listing before editing');
+      if (
+        input.description !== undefined &&
+        input.description !== listing.description &&
+        input.description.length > manualDescriptionLimit
+      )
+        throw new BadRequestException({
+          message: 'Описание должно содержать не более 3 000 символов.',
+          fields: [{ path: 'description', message: 'Не более 3 000 символов.' }],
+        });
       if (
         input.terms &&
         listing.seller_id !== actor.id &&
@@ -598,6 +624,7 @@ export class Listings {
             'House offer applies to houses for sale',
           );
       }
+      if (listing.status !== 'draft') await requireFreeListingDraftSlot(sql, listing.seller_id);
       const [updated] = await this.db.rows<Listing>(
         `UPDATE listings SET title=COALESCE($2,title),price=COALESCE($3,price),description=COALESCE($4,description),terms=COALESCE($5,terms),status='draft',version=version+1,updated_at=now() WHERE id=$1 RETURNING *`,
         [
@@ -854,6 +881,8 @@ export class Listings {
         if (listing.version !== input.version)
           throw new ConflictException('Stale listing version');
         assertTransition(listing.status, input.status, listing.deal_type);
+        if (input.status === 'draft' && listing.status !== 'draft')
+          await requireFreeListingDraftSlot(sql, listing.seller_id);
         if (input.status === 'moderation') {
           await this.validate(sql, listing, actor);
           await sql.query(
@@ -965,7 +994,7 @@ export function publicRentalTerms(
   const deposit = z.number().min(0).max(999999999).safeParse(terms.deposit);
   const residential = !category || !['parking', 'land', 'commercial'].includes(category);
   const result: import('@raui/types/product').PublicRentalTerms = {};
-  for (const key of ['childrenPolicy', 'petsPolicy'] as const) {
+  for (const key of ['childrenPolicy', 'petsPolicy', 'smokingPolicy'] as const) {
     const value = terms[key];
     if (residential && (value === 'Да' || value === 'Нет')) result[key] = value;
   }

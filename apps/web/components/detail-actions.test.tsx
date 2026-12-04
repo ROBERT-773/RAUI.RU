@@ -16,15 +16,41 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-test('a guest keeps the draft and can cancel sign-in without sending it', async () => {
+test('a guest must sign in before composing a message to the seller', async () => {
   vi.mocked(api).mockImplementation(async (path) => {
+    if (path === 'v1/auth/me') throw new ApiError('Гость', 401);
+    return {};
+  });
+  render(<DetailActions id="listing" messagesAllowed callsAllowed={false} />);
+  const write = screen.getByRole('button', { name: 'Написать' });
+  fireEvent.click(write);
+  const prompt = await screen.findByRole('dialog', {
+    name: 'Войдите, чтобы написать продавцу',
+  });
+  expect(screen.queryByLabelText('Сообщение продавцу')).toBeNull();
+  fireEvent(prompt, new Event('cancel', { cancelable: true }));
+  await vi.waitFor(() => expect(document.activeElement).toBe(write));
+  expect(
+    vi
+      .mocked(api)
+      .mock.calls.some(([path]) => path === 'v1/account/inquiries/listing'),
+  ).toBe(false);
+  await vi.waitFor(() =>
+    expect(history.state?.rauiAccountAction).toBeUndefined(),
+  );
+});
+
+test('an expired session keeps the draft when the user cancels sign-in', async () => {
+  vi.mocked(api).mockImplementation(async (path) => {
+    if (path === 'v1/auth/me') return { id: 'buyer' };
     if (path === 'v1/account/inquiries/listing')
       throw new ApiError('Гость', 401);
     return {};
   });
   render(<DetailActions id="listing" messagesAllowed callsAllowed={false} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Написать' }));
   const field =
-    screen.getByLabelText<HTMLTextAreaElement>('Сообщение продавцу');
+    await screen.findByLabelText<HTMLTextAreaElement>('Сообщение продавцу');
   const send = screen.getByRole('button', { name: 'Отправить сообщение' });
   fireEvent.change(field, { target: { value: 'Когда можно посмотреть?' } });
   fireEvent.click(send);
@@ -33,7 +59,13 @@ test('a guest keeps the draft and can cancel sign-in without sending it', async 
   });
   expect(field.value).toBe('Когда можно посмотреть?');
   fireEvent(prompt, new Event('cancel', { cancelable: true }));
-  await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await vi.waitFor(() =>
+    expect(
+      screen.queryByRole('dialog', {
+        name: 'Войдите, чтобы написать продавцу',
+      }),
+    ).toBeNull(),
+  );
   expect(field.value).toBe('Когда можно посмотреть?');
   expect(document.activeElement).toBe(send);
   expect(recordStatisticsGoal).not.toHaveBeenCalled();
@@ -48,12 +80,14 @@ test('blocks a second send while the authenticated request is pending and clears
     finish = resolve;
   });
   vi.mocked(api).mockImplementation(async (path) => {
+    if (path === 'v1/auth/me') return { id: 'buyer' };
     if (path === 'v1/account/inquiries/listing') await pending;
     return {};
   });
   render(<DetailActions id="listing" messagesAllowed callsAllowed={false} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Написать' }));
   const field =
-    screen.getByLabelText<HTMLTextAreaElement>('Сообщение продавцу');
+    await screen.findByLabelText<HTMLTextAreaElement>('Сообщение продавцу');
   const send = screen.getByRole('button', { name: 'Отправить сообщение' });
   fireEvent.change(field, { target: { value: 'Здравствуйте!' } });
   fireEvent.click(send);
@@ -91,20 +125,25 @@ test('the price shortcut targets a focusable contact heading only for an availab
 
 test('messages-only listing offers a message without fetching telephone numbers', () => {
   render(<DetailActions id="listing" messagesAllowed callsAllowed={false} />);
-  expect(screen.getByLabelText('Сообщение продавцу')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Показать телефон' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Написать' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Позвонить' })).toBeNull();
   expect(api).not.toHaveBeenCalledWith('v1/listings/listing/public/contact');
 });
 
 test('a guest reveals both current numbers in order on a calls-only listing', async () => {
+  vi.mocked(api).mockImplementation(async (path) => {
+    if (path === 'v1/analytics/events') throw new ApiError('Гость', 401);
+    if (path === 'v1/listings/listing/public/contact')
+      return {
+        messagesAllowed: false,
+        phones: ['+74950000002', '+74950000001'],
+      };
+    return {};
+  });
   render(<DetailActions id="listing" messagesAllowed={false} callsAllowed />);
   expect(screen.queryByLabelText('Сообщение продавцу')).toBeNull();
   expect(screen.queryByRole('link', { name: /Телефон/ })).toBeNull();
-  vi.mocked(api).mockResolvedValueOnce({
-    messagesAllowed: false,
-    phones: ['+74950000002', '+74950000001'],
-  });
-  fireEvent.click(screen.getByRole('button', { name: 'Показать телефон' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Позвонить' }));
   const links = await screen.findAllByRole('link', { name: /Телефон [12]/ });
   expect(links.map((link) => link.getAttribute('href'))).toEqual([
     'tel:+74950000002',
@@ -125,20 +164,31 @@ test('a guest reveals both current numbers in order on a calls-only listing', as
 
 test('when calls were disabled after opening the card, reveal offers the current message option', async () => {
   render(<DetailActions id="listing" messagesAllowed={false} callsAllowed />);
-  vi.mocked(api).mockResolvedValueOnce({ phones: [], messagesAllowed: true });
-  fireEvent.click(screen.getByRole('button', { name: 'Показать телефон' }));
-  await screen.findByLabelText('Сообщение продавцу');
-  expect(api).not.toHaveBeenCalledWith(
-    'v1/analytics/public-events',
-    'POST',
-    expect.objectContaining({ kind: 'contact_reveal' }),
+  vi.mocked(api).mockImplementation(async (path) =>
+    path === 'v1/listings/listing/public/contact'
+      ? { phones: [], messagesAllowed: true }
+      : {},
   );
+  fireEvent.click(screen.getByRole('button', { name: 'Позвонить' }));
+  await screen.findByRole('button', { name: 'Написать' });
+  expect(
+    vi
+      .mocked(api)
+      .mock.calls.some(
+        ([path, , payload]) =>
+          path.startsWith('v1/analytics/') &&
+          typeof payload === 'object' &&
+          payload !== null &&
+          'kind' in payload &&
+          payload.kind === 'contact_reveal',
+      ),
+  ).toBe(false);
   expect(screen.queryByRole('link', { name: /Телефон/ })).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Показать телефон' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Позвонить' })).toBeNull();
 });
 
 test.each([
-  ['В избранное', 'favorite', 'Войдите, чтобы добавить в избранное'],
+  ['Добавить в избранное', 'favorite', 'Войдите, чтобы добавить в избранное'],
   ['Сравнить', 'compare', 'Войдите, чтобы добавить в сравнение'],
 ])(
   'opens sign-in for the selected listing action %s only after a 401',

@@ -31,6 +31,7 @@ const enter = (label: string, value: string) =>
   });
 const alternatives = () =>
   fireEvent.click(screen.getByText('Другой способ', { exact: true }));
+const identifier = 'Email, ID или телефон';
 
 afterEach(() => {
   cleanup();
@@ -38,7 +39,7 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
-test('offers SMS first and keeps email or ID and the return to SMS accessible', async () => {
+test('offers password entry first and keeps switching to and from SMS accessible', async () => {
   guest();
   render(
     <Account
@@ -49,23 +50,20 @@ test('offers SMS first and keeps email or ID and the return to SMS accessible', 
     />,
   );
   expect(
-    await screen.findByRole('heading', {
+    await screen.findByRole('heading', { name: 'Вход с паролем' }),
+  ).toBeTruthy();
+  expect(screen.getByLabelText(identifier)).toBeTruthy();
+  expect(screen.queryByLabelText('Пароль')).toBeNull();
+  click('Войти по SMS');
+  expect(
+    screen.getByRole('heading', {
       name: 'Войдите, чтобы разместить объявление',
     }),
   ).toBeTruthy();
   expect(screen.getByLabelText('Телефон')).toBeTruthy();
-  expect(screen.queryByLabelText('Email или ID')).toBeNull();
-  expect(screen.queryByLabelText('Пароль')).toBeNull();
-  click('Войти по почте с паролем');
-  expect(screen.getByLabelText('Email или ID')).toBeTruthy();
-  expect(screen.getByRole('heading', { name: 'Вход с паролем' })).toBeTruthy();
-  enter('Email или ID', 'anna@example.test');
-  click('Продолжить');
-  expect(screen.getByLabelText('Пароль')).toBeTruthy();
-  click('Назад');
-  alternatives();
-  click('Войти по SMS');
   expect(screen.getByRole('button', { name: 'Получить код' })).toBeTruthy();
+  click('Войти с паролем');
+  expect(screen.getByLabelText(identifier)).toBeTruthy();
   expect(api).toHaveBeenCalledTimes(1);
 });
 
@@ -84,16 +82,16 @@ test.each([
         onAuthenticated={authenticated}
       />,
     );
-    await screen.findByLabelText('Email или ID');
+    await screen.findByLabelText(identifier);
     expect(screen.queryByLabelText('Пароль')).toBeNull();
     expect(screen.queryByLabelText('Телефон')).toBeNull();
-    enter('Email или ID', value);
+    enter(identifier, value);
     click('Продолжить');
     expect(
       screen.getByRole('heading', { name: 'Введите пароль' }),
     ).toBeTruthy();
     click('Назад');
-    expect(screen.getByLabelText<HTMLInputElement>('Email или ID').value).toBe(
+    expect(screen.getByLabelText<HTMLInputElement>(identifier).value).toBe(
       value,
     );
     click('Продолжить');
@@ -111,14 +109,16 @@ test.each([
   },
 );
 
-test('remembers a password choice made before typing an email address', async () => {
+test('remembers a switch back to a password before typing an email address', async () => {
   guest();
   render(<Account compactEntry emailAvailable />);
-  await screen.findByLabelText('Email или ID');
+  await screen.findByLabelText(identifier);
+  alternatives();
+  click('Войти по коду');
   alternatives();
   click('Войти с паролем');
   expect(screen.getByRole('heading', { name: 'Вход с паролем' })).toBeTruthy();
-  enter('Email или ID', 'anna@example.test');
+  enter(identifier, 'anna@example.test');
   click('Продолжить');
   expect(screen.getByLabelText('Пароль')).toBeTruthy();
   expect(api).toHaveBeenCalledTimes(1);
@@ -136,8 +136,10 @@ test('one Continue sends an email code and preserves the chosen registration rol
   render(
     <Account compactEntry emailAvailable onAuthenticated={authenticated} />,
   );
-  await screen.findByLabelText('Email или ID');
-  enter('Email или ID', 'ANNA@example.test');
+  await screen.findByLabelText(identifier);
+  enter(identifier, 'ANNA@example.test');
+  alternatives();
+  click('Войти по коду');
   alternatives();
   fireEvent.click(screen.getByText('Роль при регистрации'));
   enter('Кто вы?', 'owner');
@@ -162,11 +164,11 @@ test('keeps password registration and recovery accessible with delivery disabled
   guest().mockResolvedValueOnce({}).mockResolvedValueOnce(session);
   const authenticated = vi.fn();
   render(<Account compactEntry onAuthenticated={authenticated} />);
-  await screen.findByLabelText('Email или ID');
-  enter('Email или ID', 'garden');
+  await screen.findByLabelText(identifier);
+  enter(identifier, 'garden');
   click('Продолжить');
   expect(screen.getByRole('alert').textContent).toMatch(/цифровой ID/);
-  enter('Email или ID', 'anna@example.test');
+  enter(identifier, 'anna@example.test');
   expect(screen.queryByText('Другой способ', { exact: true })).toBeNull();
   expect(
     screen.getByRole('link', { name: 'Забыли пароль?' }).getAttribute('href'),
@@ -203,7 +205,7 @@ test('keeps password registration and recovery accessible with delivery disabled
   fireEvent.click(checkbox);
   click('Создать и войти');
   await waitFor(() =>
-    expect(authenticated).toHaveBeenCalledExactlyOnceWith(me),
+    expect(authenticated).toHaveBeenCalledExactlyOnceWith(me, true),
   );
   expect(api).toHaveBeenCalledWith('v1/auth/register', 'POST', {
     email: 'anna@example.test',

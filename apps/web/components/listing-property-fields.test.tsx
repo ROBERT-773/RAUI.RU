@@ -6,6 +6,39 @@ import ListingPropertyFields, {
 
 afterEach(cleanup);
 
+test('optional amenities start unselected and send only a selected parameter', () => {
+  const { container } = render(
+    <form>
+      <ListingPropertyFields
+        category="apartment"
+        attributes={{}}
+        propertyFields={[
+          {
+            code: 'dishwasher',
+            name: 'Посудомоечная машина',
+            kind: 'boolean',
+            required: false,
+            options: [],
+          },
+        ]}
+        commercialType={undefined}
+        dirty={false}
+        disabled={false}
+      />
+    </form>,
+  );
+  const form = container.querySelector('form')!;
+  const amenity = screen.getByRole<HTMLInputElement>('checkbox', {
+    name: 'Посудомоечная машина',
+  });
+  expect(amenity.checked).toBe(false);
+  expect(new FormData(form).get('dishwasher')).toBe('');
+  fireEvent.click(amenity);
+  expect(new FormData(form).get('dishwasher')).toBe('true');
+  fireEvent.click(amenity);
+  expect(new FormData(form).get('dishwasher')).toBe('');
+});
+
 test('switching to commercial land excludes floor from submission and preserves its value', () => {
   const propertyFields: PropertyField[] = [
     {
@@ -46,9 +79,7 @@ test('switching to commercial land excludes floor from submission and preserves 
   );
   const { rerender } = render(fields('Склад'));
   const floor = screen.getByLabelText<HTMLInputElement>('Этаж');
-  fireEvent.change(screen.getByLabelText('Тип помещения *'), {
-    target: { value: 'Коммерческая земля' },
-  });
+  fireEvent.click(screen.getByRole('radio', { name: 'Коммерческая земля' }));
   expect(onCommercialTypeChange).toHaveBeenCalledWith('Коммерческая земля');
   rerender(fields('Коммерческая земля'));
   expect(screen.getByLabelText('Площадь участка, м² *')).toBeTruthy();

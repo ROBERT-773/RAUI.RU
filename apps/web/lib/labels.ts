@@ -50,6 +50,9 @@ export const attributeLabels: Record<string, string> = {
   elevator: 'Лифт',
   parking: 'Парковка',
   furniture: 'Мебель',
+  kitchen_furniture: 'Мебель на кухне',
+  room_furniture: 'Мебель в комнатах',
+  dishwasher: 'Посудомоечная машина',
   equipment: 'Техника',
   mortgage: 'Ипотека',
   market: 'Рынок',
@@ -81,6 +84,9 @@ export const attributeLabels: Record<string, string> = {
   rental_available_from: 'Начало доступности',
   rental_available_until: 'Конец доступности',
   rental_minimum_nights: 'Минимальный срок аренды, ночей',
+  allows_children: 'Можно с детьми',
+  allows_pets: 'Можно с животными',
+  allows_smoking: 'Можно курить',
 };
 export const attributeValue = (value: unknown) =>
   typeof value === 'boolean' ? (value ? 'Да' : 'Нет') : String(value ?? '—');

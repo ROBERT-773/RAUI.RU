@@ -1,5 +1,5 @@
 import ListingMetrics from '../../../components/listing-metrics';
-import ListingComplaintLink from '../../../components/listing-complaint-link';
+import ListingFavorite from '../../../components/listing-favorite';
 import { stationLines } from '../../../lib/nearby-metro';
 import { headers } from 'next/headers';
 import { Suspense } from 'react';
@@ -26,12 +26,10 @@ import {
   regionalCatalogPath,
   type RegionIntent,
 } from '../../../lib/region-catalog';
-import DetailActions, {
-  ListingCollectionActions,
-} from '../../../components/detail-actions';
+import DetailActions from '../../../components/detail-actions';
 import ListingExternalMediaLinks from '../../../components/listing-external-media-links';
 import PublicPhotoGallery from '../../../components/public-photo-gallery';
-import ListingLocationMap from '../../../components/listing-location-map';
+import ListingSecondaryActions from './listing-secondary-actions';
 import { ListingAuthors } from '../../../components/professional-identity';
 import { catalogHref } from '../../../lib/catalog-links';
 import Breadcrumbs from '../../../components/breadcrumbs';
@@ -89,6 +87,10 @@ export default async function Page({
     typeof definition === 'string' && definition.length <= 16000;
   const deal = dealLabel(data.dealType);
   const facts = rentalFacts(data.rentalTerms ?? {}, data.dealType, data.property.category_code);
+  const rentCommission = facts.find(({ label }) => label === 'Комиссия');
+  const noCommission =
+    rentCommission?.value === 'Без комиссии' ||
+    (data.dealType === 'sale' && data.clientCommission?.amount === 0);
   const saleFacts = [
     ['Срок владения', data.saleTerms?.ownershipPeriod],
     ['Собственников', data.saleTerms?.ownerCount],
@@ -163,7 +165,12 @@ export default async function Page({
     });
     return [{key, name:name.trim(), times, lines:stationLines(name,data.property.locality ?? undefined,latitude,longitude)}];
   });
-  const property = attributeEntries.filter(([key]) => !buildingKeys.has(key) && !routeAttributes.has(key));
+  const property = attributeEntries.filter(
+    ([key]) =>
+      !buildingKeys.has(key) &&
+      !routeAttributes.has(key) &&
+      (!rentCommission || key !== 'rent_commission'),
+  );
   if (data.houseOffer) property.unshift(['Что продаётся', data.houseOffer === 'part' ? 'Часть дома' : 'Дом целиком']);
   const lodging = nearbyHotels(longitude, latitude);
   const locationUrl =
@@ -250,22 +257,21 @@ export default async function Page({
         <div className={styles.summary}>
           {deal && <p className={styles.deal}>{deal}</p>}
           <h1>{data.title}</h1>
-          {data.metrics && <ListingMetrics id={data.id} counts={data.metrics} />}
           <p className={styles.address}>{data.property.formatted}</p>
-          {locationUrl && (
-            <div id="object-map">
-              <ListingLocationMap
-                initiallyOpen={showMap === '1'}
-                latitude={latitude}
-                longitude={longitude}
-              />
-            </div>
-          )}
           {stations.map(station => <p key={station.key} className={styles.transit}>{station.lines.map(line => <span key={line.line} className="metro-line-dot" title={line.line} style={{backgroundColor:line.color}} />)}{['Метро ' + station.name,...station.times].join(' · ')}</p>)}
-          <p className="price">
-            {formatListingPrice(data.price, data.dealType)}
-          </p>
-          <ListingCollectionActions key={id} id={id} />
+          <div className={styles.pricing}>
+            <div className={styles.priceDetails}>
+              <p className="price">{formatListingPrice(data.price, data.dealType)}</p>
+              {noCommission && <p className={styles.confirmedTerm}>Без комиссии</p>}
+            </div>
+            <ListingSecondaryActions
+              key={id}
+              listingId={id}
+              point={locationUrl ? { latitude, longitude } : undefined}
+              initiallyOpen={showMap === '1'}
+              canComplain={management !== 'owner'}
+            />
+          </div>
           <div className={styles.actions}>
             {management && (
               <Link
@@ -283,30 +289,36 @@ export default async function Page({
                 Связаться с продавцом
               </a>
             )}
-            {management !== 'owner' && <ListingComplaintLink listingId={id} />}
           </div>
+          {data.metrics && <ListingMetrics id={data.id} counts={data.metrics} />}
+          <ListingFavorite key={id} id={id} />
         </div>
-        {photos.length > 0 ? (
-          <PublicPhotoGallery
-            key={id + (photo ?? '')}
-            photos={photos}
-            initialSrc={photos.find((item) => item.id === photo)?.src}
+        <div className={styles.mediaColumn}>
+          <ListingExternalMediaLinks
+            media={data.externalMedia}
+            initiallyOpen={video === '1'}
           />
-        ) : (
-          <p>Фото пока нет</p>
-        )}
+          {photos.length > 0 ? (
+            <PublicPhotoGallery
+              key={id + (photo ?? '')}
+              photos={photos}
+              initialSrc={photos.find((item) => item.id === photo)?.src}
+            />
+          ) : (
+            <p>Фото пока нет</p>
+          )}
+        </div>
       </div>
-      <ListingExternalMediaLinks media={data.externalMedia} initiallyOpen={video === '1'} />
       <div className={styles.details}>
         <div className={styles.propertyColumn}>
+          <PropertyDescription text={data.description} />
           <PropertyFacts
             items={property}
             land={data.property.category_code === 'land'}
           />
-          <PropertyDescription text={data.description} />
           {building.length > 0 && (
-            <section className={styles.section}>
-              <h2>О здании</h2>
+            <details className={`${styles.section} ${styles.disclosure} ${styles.building}`}>
+              <summary>О здании</summary>
               <dl className={styles.facts}>
                 {building.map(([key, value]) => (
                   <div key={key}>
@@ -315,7 +327,7 @@ export default async function Page({
                   </div>
                 ))}
               </dl>
-            </section>
+            </details>
           )}
           {(locationUrl || district) && (
             <section className={styles.section}>

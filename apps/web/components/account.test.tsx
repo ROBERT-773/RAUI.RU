@@ -44,8 +44,13 @@ test('a new agent sees their card and daily work without opening contact setting
   render(<Account />);
   const card = within(await screen.findByRole('region', { name: 'Моя карточка' }));
   expect(await card.findByRole('link', { name: 'Добавить фото' })).toHaveProperty('hash', '#agent-photo');
-  expect(screen.getByRole('heading', { name: 'Личный кабинет', level: 1 })).toBeTruthy();
-  expect(screen.getByRole('link', { name: 'Перейти в кабинет риелтора' })).toHaveProperty('search', '?section=work');
+  expect(
+    screen.getByRole('heading', { name: 'Кабинет риелтора', level: 1 }),
+  ).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Перейти к объектам' })).toHaveProperty(
+    'pathname',
+    '/account/listings',
+  );
   expect(screen.queryByText('С чего начать в кабинете')).toBeNull();
   expect(screen.queryByText('Мой код для приглашения в организацию')).toBeNull();
   expect(requested.some(url => /organizations|collections\/favorite|feeds\/links/.test(url))).toBe(false);
@@ -179,8 +184,8 @@ test('opens the profile directly for contact settings and allows returning to th
     await screen.findByRole('button', { name: 'Обновить профиль' }),
   ).toBeTruthy();
   expect(
-    screen
-      .getByRole('link', { name: 'Вернуться к разделам аккаунта' })
+    within(screen.getByRole('navigation', { name: 'Разделы кабинета партнёра' }))
+      .getByRole('link', { name: 'Главная' })
       .getAttribute('href'),
   ).toBe('/account');
 });
@@ -296,7 +301,7 @@ test('both recovery channels lead to code entry while the password fallback stay
   await screen.findByRole('heading', { name: 'Восстановить доступ' });
   expect(
     screen
-      .getByRole('link', { name: 'Сменить пароль по ссылке' })
+      .getByRole('link', { name: 'Получить ссылку на почту' })
       .getAttribute('href'),
   ).toBe('/account/forgot-password?mode=password');
   fireEvent.click(screen.getByRole('button', { name: 'На телефон' }));
@@ -311,6 +316,8 @@ test('both recovery channels lead to code entry while the password fallback stay
 test('SMS registration opens the pending cabinet after completing the profile', async () => {
   const fetch = vi.fn(async (url: string) => {
     if (url.endsWith('/auth/me')) return { ok: false, status: 401 };
+    if (url.endsWith('/listings?limit=3'))
+      return { ok: true, json: async () => [] };
     let value: unknown;
     if (url.endsWith('/auth/phone-sign-in'))
       value = { challengeId: 'sms-challenge', delivery: 'accepted' };
@@ -359,11 +366,15 @@ test('SMS registration opens the pending cabinet after completing the profile', 
   });
   expect(document.activeElement).toBe(cabinet);
   expect(sessionStorage.getItem('raui_csrf')).toBe('sms-csrf');
-  expect(fetch.mock.calls.map(([path]) => path)).toEqual([
+  const paths = fetch.mock.calls.map(([path]) => path);
+  expect(paths.filter((path) => path.startsWith('/api/v1/auth/'))).toEqual([
     '/api/v1/auth/me',
     '/api/v1/auth/phone-sign-in',
     '/api/v1/auth/phone-sign-in/confirm',
     '/api/v1/auth/phone-sign-in/register',
+  ]);
+  expect(paths.filter((path) => !path.startsWith('/api/v1/auth/'))).toEqual([
+    '/api/v1/listings?limit=3',
   ]);
 });
 
@@ -990,7 +1001,7 @@ test('Account displays its permanent ID without rounding large numeric identifie
 });
 
 test.each([
-  { role: 'agent', heading: 'Личный кабинет', canCreateAgency: false },
+  { role: 'agent', heading: 'Кабинет риелтора', canCreateAgency: false },
   { role: 'agency', heading: 'Кабинет агентства', canCreateAgency: true },
 ])(
   'Account opens the correct cabinet for $role',
@@ -1012,7 +1023,9 @@ test.each([
       expect(screen.getByRole('link', { name: 'Мои объявления' }).getAttribute('href')).toBe('/account/listings');
       expect(screen.getByRole('region', { name: 'Агентства' })).toBeTruthy();
     } else {
-      expect(screen.getByRole('link', { name: 'Перейти в кабинет риелтора' }).getAttribute('href')).toBe('/account?section=work');
+      expect(
+        screen.getByRole('link', { name: 'Моя карточка' }).getAttribute('href'),
+      ).toBe('/account?section=card');
       expect(await screen.findByRole('region', { name: 'Моя карточка' })).toBeTruthy();
       expect(screen.queryByRole('region', { name: 'Агентства' })).toBeNull();
     }
@@ -1035,16 +1048,17 @@ test('secondary agent destinations are discoverable without rendering profession
   }));
   render(<Account agentSection="work" />);
   const nav = await screen.findByRole('navigation', {
-    name: 'Разделы кабинета риелтора',
+    name: 'Разделы кабинета партнёра',
   });
   expect(screen.getByRole('heading', { level: 1, name: 'Кабинет риелтора' })).toBeTruthy();
   expect(within(nav).getByRole('link', { name: 'Мои объявления' }).getAttribute('href')).toBe('/account/listings');
   expect(within(nav).getByRole('link', { name: 'Мои клиенты' }).getAttribute('href')).toBe('/account?section=clients');
-  const more = within(nav).getByText('Другие разделы').closest('details')!;
-  expect(more.open).toBe(false);
-  more.open = true;
-  expect(within(more).getByRole('link', { name: 'XML-выгрузки' }).getAttribute('href')).toBe('/account?section=feeds');
-  expect(within(more).getByRole('link', { name: 'Мои организации' }).getAttribute('href')).toBe('/account?section=organizations');
+  expect(
+    within(nav).getByRole('link', { name: 'XML-выгрузки' }).getAttribute('href'),
+  ).toBe('/account?section=feeds');
+  expect(
+    within(nav).getByRole('link', { name: 'Мои организации' }).getAttribute('href'),
+  ).toBe('/account?section=organizations');
   expect(screen.queryByText('Публичный профиль агента')).toBeNull();
 });
 
@@ -1054,7 +1068,22 @@ test('the agent client section shows the listing and opens its existing conversa
     ok: true,
     json: async () => {
       if (url.endsWith('/auth/me')) return { id: 'agent', role: 'agent', display_name: 'Риелтор' };
-      if (url.endsWith('/account/clients')) return { items: [{ id: 'buyer', display_name: 'Клиент', thread_id: thread, listing_title: 'Тестовая квартира', inquiries: 1 }], cursor: null };
+      if (url.endsWith('/account/clients/work'))
+        return {
+          items: [{
+            id: 'enquiry',
+            profile_id: 'buyer',
+            display_name: 'Клиент',
+            version: 1,
+            status: 'new',
+            listing_id: 'listing',
+            listing_title: 'Тестовая квартира',
+            address: null,
+            deal_type: 'sale',
+            thread_id: thread,
+          }],
+          cursor: null,
+        };
       return { items: [], cursor: null };
     },
   }));
@@ -1064,7 +1093,7 @@ test('the agent client section shows the listing and opens its existing conversa
   expect(screen.getByRole('link', { name: 'Мои клиенты' }).getAttribute('aria-current')).toBe('page');
 });
 
-test('an agent manages the organization and personal card separately and keeps input while opening field groups', async () => {
+test('an agent sees organization membership separately and keeps edits in their own card while opening field groups', async () => {
   stubFetch('fetch', async (url) => ({
     ok: true,
     status: 200,
@@ -1105,7 +1134,8 @@ test('an agent manages the organization and personal card separately and keeps i
   const before = render(<Account agentSection="organizations" />);
   const personal = 'Публичный профиль агента';
   const agency = 'Публичный профиль агентства';
-  await screen.findByText(agency);
+  await screen.findByRole('option', { name: 'Тестовое агентство' });
+  expect(screen.queryByText(agency)).toBeNull();
   expect(screen.queryByText(personal)).toBeNull();
   before.unmount();
   render(<Account agentSection="card" />);
@@ -1149,7 +1179,7 @@ test.each(['developer', 'owner', 'admin'])(
         return url.endsWith('/members') ? [] : { items: [], cursor: null };
       },
     }));
-    render(<Account />);
+    render(<Account deskPage="organizations" />);
     await screen.findByRole('option', { name: 'Агентство' });
     expect(
       screen.queryByRole('link', { name: 'Перейти к подаче объявления' }),
@@ -1393,7 +1423,7 @@ test.each(['agency', 'developer'])(
         },
       };
     });
-    render(<Account deskPage={role === 'agency' ? 'company' : 'home'} />);
+    render(<Account deskPage={role === 'agency' ? 'company' : 'organizations'} />);
     fireEvent.click(await screen.findByText('XML-выгрузки организации'));
     expect(
       await screen.findByRole('textbox', { name: 'Домклик' }),
@@ -1417,7 +1447,9 @@ test.each([false, true])(
               email_verified_at: 'now',
               phone_verified_at: verified ? 'now' : null,
             }
-          : { items: [], cursor: null },
+          : url.endsWith('/listings?limit=3')
+            ? [{ id: 'my-listing', title: 'Моя квартира', status: 'draft' }]
+            : { items: [], cursor: null },
     }));
     render(<Account continueListing />);
     await screen.findByRole('heading', { name: 'Кабинет собственника' });
@@ -1426,9 +1458,11 @@ test.each([false, true])(
         screen.getByRole('link', { name: 'Продолжить подачу объявления' }),
       ).toBeTruthy();
     } else {
-      expect(
-        screen.queryByRole('region', { name: 'Мои объявления' }),
-      ).toBeNull();
+      const listings = within(
+        screen.getByRole('region', { name: 'Мои объявления' }),
+      );
+      expect(await listings.findByText('Моя квартира')).toBeTruthy();
+      expect(listings.queryByRole('link', { name: 'Моя квартира' })).toBeNull();
       expect(
         screen.queryByRole('link', { name: 'Продолжить подачу объявления' }),
       ).toBeNull();
@@ -1465,7 +1499,7 @@ test('a verified seller can retry unavailable counters and see confirmed zeros',
         url.endsWith('/auth/me') ? seller : { items: [], cursor: null },
     };
   });
-  render(<Account />);
+  render(<Account deskPage="analytics" />);
   const summary = within(
     await screen.findByRole('region', { name: 'Мои объявления' }),
   );
@@ -1518,7 +1552,7 @@ test('a late listing summary cannot replace the next seller’s counters', async
     }
     return { ok: true, status: 200, json: async () => result };
   });
-  render(<Account />);
+  render(<Account deskPage="analytics" />);
   const first = within(
     await screen.findByRole('region', { name: 'Мои объявления' }),
   );
@@ -1550,7 +1584,7 @@ test('a late listing summary cannot replace the next seller’s counters', async
 });
 
 for (const state of ['pending', 'rejected']) {
-  test(`${state} accounts do not load or expose private collections`, async () => {
+  test(`${state} accounts do not load privileged collections or expose publication controls`, async () => {
     const requests: string[] = [];
     stubFetch('fetch', async (url) => {
       requests.push(url);
@@ -1574,10 +1608,25 @@ for (const state of ['pending', 'rejected']) {
     expect(
       screen.queryByRole('navigation', { name: 'Разделы аккаунта' }),
     ).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Мои объявления' })).toBeNull();
+    const listingLinks = screen.queryAllByRole('link', {
+      name: 'Мои объявления',
+    });
+    if (state === 'pending') {
+      expect(listingLinks.length).toBeGreaterThan(0);
+      expect(
+        listingLinks.every((link) => link.getAttribute('href') === '/account/listings'),
+      ).toBe(true);
+      const clients = screen.getByRole('link', { name: 'Мои клиенты' });
+      expect(clients.getAttribute('aria-disabled')).toBe('true');
+      expect(clients.hasAttribute('href')).toBe(false);
+    } else {
+      expect(listingLinks).toHaveLength(0);
+      expect(screen.queryByRole('link', { name: 'Мои клиенты' })).toBeNull();
+    }
+    expect(screen.queryByRole('link', { name: 'Разместить объявление' })).toBeNull();
     expect(requests.some((url) => url.includes('/account/'))).toBe(false);
     expect(requests.some((url) => url.endsWith('/listings/summary'))).toBe(
-      false,
+      state === 'pending',
     );
     expect(screen.getByRole('button', { name: 'Выйти' })).toBeTruthy();
   });
@@ -1585,7 +1634,7 @@ for (const state of ['pending', 'rejected']) {
 
 test.each([
   ['owner', 'Кабинет собственника'],
-  ['agent', 'Личный кабинет'],
+  ['agent', 'Кабинет риелтора'],
   ['agency', 'Кабинет агентства'],
 ])(
   'Registration opens the %s cabinet when verification delivery is unavailable',
@@ -1671,9 +1720,11 @@ test.each([
         /Аккаунт создан. Не удалось подтвердить отправку письма/,
       ),
     ).toBeTruthy();
-    expect(
-      screen.queryByRole('navigation', { name: 'Разделы аккаунта' }),
-    ).toBeNull();
+    const nav = screen.getByRole('navigation', {
+      name: roleCode === 'owner' ? 'Разделы аккаунта' : 'Разделы кабинета партнёра',
+    });
+    expect(within(nav).getByRole('link', { name: 'Главная' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Разместить объявление' })).toBeNull();
   },
 );
 
@@ -1715,7 +1766,7 @@ test('notification preference shows the pending choice and rolls back a failed w
   await waitFor(() => expect(box.getAttribute('aria-disabled')).toBeNull());
   expect(box.checked).toBe(false);
   expect(screen.queryByText(/Не удалось сохранить настройку/)).toBeNull();
-  expect(writes).toEqual([prefs, prefs]);
+  expect(writes).toEqual([{ in_app: false }, { in_app: false }]);
 });
 
 test('Profile refresh unlocks approved collections and ignores a response after logout', async () => {

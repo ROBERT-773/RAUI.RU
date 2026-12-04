@@ -25,19 +25,33 @@
 .links {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem 0.75rem;
-  margin-block: 0.375rem;
+  align-items: center;
+  gap: 0.375rem;
+  margin: 0;
 }
-.links a {
+.links :is(a, button) {
   display: inline-flex;
   align-items: center;
   gap: 0.3em;
   min-block-size: 2.75rem;
-  padding-inline: 0.5rem;
-  color: #07537b;
+  padding-inline: 0.75rem;
+  color: var(--raui-action, #155642);
   text-underline-offset: 0.2em;
 }
-.links a:focus-visible {
-  outline: 3px solid currentColor;
+.links button {
+  border: 1px solid var(--raui-line, #d7e1e7);
+  border-radius: 0.55rem;
+  background: var(--raui-surface, #fff);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.links button[aria-expanded='true'] {
+  background: var(--raui-action, #155642);
+  border-color: var(--raui-action, #155642);
+  color: #fff;
+}
+.links :is(a, button):focus-visible {
+  outline: 3px solid var(--raui-focus, #07537b);
   outline-offset: 2px;
 }

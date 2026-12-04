@@ -7,6 +7,8 @@ import { mapZoomTitles } from '../lib/labels';
 import MapIcon from './map-icon';
 import actionStyles from './listing-icon-actions.module.css';
 import styles from './listing-location-map.module.css';
+import { usePublicYandexTiles } from './public-yandex-tiles';
+import { addYandexMapAttribution } from './yandex-map-attribution';
 
 type Point = { latitude: number; longitude: number };
 const initialViews: Record<string, { center: [number, number]; zoom: number }> =
@@ -154,7 +156,8 @@ export function ListingPointPicker({
 function LocationView({ latitude, longitude }: Point) {
   const element = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
-  const tileUrl = process.env.NEXT_PUBLIC_MAP_TILE_URL;
+  const yandexTileUrl = usePublicYandexTiles();
+  const tileUrl = yandexTileUrl ?? process.env.NEXT_PUBLIC_MAP_TILE_URL;
   useEffect(() => {
     const container = element.current;
     if (!container) return;
@@ -187,11 +190,13 @@ function LocationView({ latitude, longitude }: Point) {
       if (tileUrl) {
         const tiles = L.tileLayer(tileUrl, {
           maxZoom: 19,
-          attribution: process.env.NEXT_PUBLIC_MAP_ATTRIBUTION ?? '',
+          attribution: yandexTileUrl ? '' : (process.env.NEXT_PUBLIC_MAP_ATTRIBUTION ?? ''),
         });
         tiles.on('loading', () => setFailed(false));
         tiles.on('tileerror', () => setFailed(true));
         tiles.addTo(map);
+        if (yandexTileUrl)
+          addYandexMapAttribution(L, map, { latitude, longitude });
       }
     }
     void open().catch(() => {
@@ -201,7 +206,7 @@ function LocationView({ latitude, longitude }: Point) {
       disposed = true;
       map?.remove();
     };
-  }, [latitude, longitude, tileUrl]);
+  }, [latitude, longitude, tileUrl, yandexTileUrl]);
 
   return (
     <>
@@ -219,13 +224,15 @@ function LocationView({ latitude, longitude }: Point) {
           <p role="status">
             Фон карты недоступен. Местоположение указано координатами.
           </p>
-          <a
-            href={`https://yandex.ru/maps/?text=${encodeURIComponent(`${latitude},${longitude}`)}`}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Открыть в Яндекс Картах
-          </a>
+          {!yandexTileUrl && (
+            <a
+              href={`https://yandex.ru/maps/?text=${encodeURIComponent(`${latitude},${longitude}`)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Открыть в Яндекс Картах
+            </a>
+          )}
         </>
       )}
     </>
@@ -249,9 +256,15 @@ export default function ListingLocationMap({
       >
         <MapIcon name="pin" />{open ? 'Скрыть карту' : 'Показать на карте'}
       </Button>
-      <section id={id} aria-label="Карта объекта" hidden={!open}>
-        {open && <LocationView {...point} />}
-      </section>
+      <ListingLocationPanel id={id} open={open} {...point} />
     </>
+  );
+}
+
+export function ListingLocationPanel({ id, open, focusable, ...point }: Point & { id: string; open: boolean; focusable?: boolean }) {
+  return (
+    <section id={id} aria-label="Карта объекта" hidden={!open} tabIndex={focusable ? -1 : undefined}>
+      {open && <LocationView {...point} />}
+    </section>
   );
 }

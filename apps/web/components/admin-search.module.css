@@ -42,7 +42,7 @@
 }
 .facts dt,
 .count {
-  color: #40596b;
+  color: var(--raui-muted);
 }
 .facts dd {
   margin: 0;

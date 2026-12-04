@@ -38,7 +38,7 @@ test('guest links retain sign-in and publishing dialogs, and signed-in utilities
   );
   expect(
     screen
-      .getByRole('link', { name: 'Войти в кабинет' })
+      .getByRole('link', { name: 'Вход и регистрация' })
       .getAttribute('aria-haspopup'),
   ).toBe('dialog');
   expect(
@@ -47,7 +47,7 @@ test('guest links retain sign-in and publishing dialogs, and signed-in utilities
       .getAttribute('aria-haspopup'),
   ).toBe('dialog');
   rerender(<SiteHeaderTools signedIn regions={regions} preferred="" />);
-  expect(screen.queryByRole('link', { name: 'Войти в кабинет' })).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Вход и регистрация' })).toBeNull();
   expect(
     screen.getByRole('link', { name: 'Сообщения' }).getAttribute('href'),
   ).toBe('/account?tab=messages');

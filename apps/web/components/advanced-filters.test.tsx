@@ -56,6 +56,36 @@ test('advanced serialization leaves room and area clears to the basic range cont
     }).attributes,
   ).toEqual({ unseen: 'saved' });
 });
+test('rental guest filters match only explicit permissions and can be cleared', () => {
+  deferredLookups();
+  const saved = { allows_pets: true };
+  const { container, rerender } = render(
+    <form>
+      <AdvancedFilters
+        category="apartment"
+        dealDraft="short_rent"
+        definition={{ attributes: saved }}
+      />
+    </form>,
+  );
+  const form = container.querySelector('form')!;
+  const pets = screen.getByRole<HTMLInputElement>('checkbox', {
+    name: 'Можно с животными',
+  });
+  expect(pets.checked).toBe(true);
+  fireEvent.click(pets);
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Можно с детьми' }));
+  expect(advancedDefinition(new FormData(form), saved).attributes).toEqual({
+    allows_children: true,
+  });
+
+  rerender(
+    <form>
+      <AdvancedFilters category="apartment" dealDraft="sale" definition={{}} />
+    </form>,
+  );
+  expect(screen.queryByRole('checkbox', { name: 'Можно с детьми' })).toBeNull();
+});
 test('pending lookup exposes status and failed lookup retries without losing saved zero/false values', async () => {
   const replies = deferredLookups();
   const { container } = render(

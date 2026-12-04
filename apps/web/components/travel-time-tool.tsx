@@ -114,12 +114,15 @@ export default function TravelTimeTool({
     }
   }
   const autoApply = useEffectEvent(() => { void apply(); });
+  const latitude = point?.latitude;
+  const longitude = point?.longitude;
   useEffect(() => {
-    if (!open || !point || picking || (initial?.latitude === point.latitude &&
-      initial.longitude === point.longitude && initial.minutes === minutes && initial.mode === mode)) return;
+    if (!open || latitude === undefined || longitude === undefined || picking ||
+      (initial?.latitude === latitude && initial.longitude === longitude &&
+        initial.minutes === minutes && initial.mode === mode)) return;
     const timer = window.setTimeout(() => autoApply(), 300);
     return () => window.clearTimeout(timer);
-  }, [open, point?.latitude, point?.longitude, minutes, mode, picking, initial]);
+  }, [open, latitude, longitude, minutes, mode, picking, initial]);
   return (
     <div
       className={styles.tool}

@@ -73,8 +73,12 @@ test('consumes a typed trunk eight immediately and sends the ten following digit
   const user = userEvent.setup();
   vi.mocked(api).mockResolvedValueOnce(challenge);
   render(<PhoneSignIn compactEntry onSession={vi.fn()} onOther={vi.fn()} />);
-  const phone = screen.getByRole<HTMLInputElement>('textbox', { name: 'Телефон' });
-  const requestCode = screen.getByRole<HTMLButtonElement>('button', { name: 'Получить код' });
+  const phone = screen.getByRole<HTMLInputElement>('textbox', {
+    name: 'Телефон',
+  });
+  const requestCode = screen.getByRole<HTMLButtonElement>('button', {
+    name: 'Получить код',
+  });
   expect(requestCode.disabled).toBe(true);
   await user.click(phone);
   await user.keyboard('{End}8');
@@ -85,13 +89,17 @@ test('consumes a typed trunk eight immediately and sends the ten following digit
   expect(requestCode.disabled).toBe(false);
   expect(phone.value).toBe('+79050000008');
   await user.click(screen.getByRole('button', { name: 'Получить код' }));
-  expect(vi.mocked(api).mock.calls[0]?.[2]).toMatchObject({ phone: '+79050000008' });
+  expect(vi.mocked(api).mock.calls[0]?.[2]).toMatchObject({
+    phone: '+79050000008',
+  });
 });
 
 test('accepts mobile digits in place of the entire field and preserves interior edits', async () => {
   const user = userEvent.setup();
   render(<PhoneSignIn compactEntry onSession={vi.fn()} onOther={vi.fn()} />);
-  const phone = screen.getByRole<HTMLInputElement>('textbox', { name: 'Телефон' });
+  const phone = screen.getByRole<HTMLInputElement>('textbox', {
+    name: 'Телефон',
+  });
   await user.click(phone);
   phone.select();
   await user.keyboard('9050000008');
@@ -107,7 +115,9 @@ test('accepts mobile digits in place of the entire field and preserves interior 
 test('keeps a subscriber eight after an explicit country or trunk prefix', async () => {
   const user = userEvent.setup();
   render(<PhoneSignIn compactEntry onSession={vi.fn()} onOther={vi.fn()} />);
-  const phone = screen.getByRole<HTMLInputElement>('textbox', { name: 'Телефон' });
+  const phone = screen.getByRole<HTMLInputElement>('textbox', {
+    name: 'Телефон',
+  });
   await user.click(phone);
   await user.keyboard('{End}88000000000');
   expect(phone.value).toBe('+78000000000');
@@ -116,15 +126,21 @@ test('keeps a subscriber eight after an explicit country or trunk prefix', async
   expect(phone.value).toBe('+78000000000');
 });
 
-test.each(['+79050000', '+790500000008'])('keeps an incomplete or overlong Russian number %s on the entry screen', async value => {
-  render(<PhoneSignIn compactEntry onSession={vi.fn()} onOther={vi.fn()} />);
-  const phone = screen.getByRole('textbox', { name: 'Телефон' });
-  fireEvent.change(phone, { target: { value } });
-  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Получить код' }).disabled).toBe(true);
-  fireEvent.blur(phone);
-  expect(await screen.findByRole('alert')).toBeTruthy();
-  expect(api).not.toHaveBeenCalled();
-});
+test.each(['+79050000', '+790500000008'])(
+  'keeps an incomplete or overlong Russian number %s on the entry screen',
+  async (value) => {
+    render(<PhoneSignIn compactEntry onSession={vi.fn()} onOther={vi.fn()} />);
+    const phone = screen.getByRole('textbox', { name: 'Телефон' });
+    fireEvent.change(phone, { target: { value } });
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Получить код' })
+        .disabled,
+    ).toBe(true);
+    fireEvent.blur(phone);
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(api).not.toHaveBeenCalled();
+  },
+);
 
 test('lets a visitor delete the default phone prefix and edit another country code', async () => {
   const user = userEvent.setup();
@@ -159,21 +175,30 @@ test('opens an accessible code dialog, takes a pasted six-digit code and submits
   });
   expect(document.activeElement).toBe(field);
   expect(field.getAttribute('autocomplete')).toBe('one-time-code');
-  const cells = field.parentElement!.querySelectorAll('[aria-hidden="true"] > span');
+  const cells = field.parentElement!.querySelectorAll(
+    '[aria-hidden="true"] > span',
+  );
   expect(cells.length).toBe(6);
   fireEvent.change(field, { target: { value: '12' } });
-  expect(Array.from(cells, cell => cell.textContent)).toEqual(['1', '2', '', '', '', '']);
+  expect(Array.from(cells, (cell) => cell.textContent)).toEqual([
+    '1',
+    '2',
+    '',
+    '',
+    '',
+    '',
+  ]);
   fireEvent.change(field, { target: { value: '' } });
   await user.click(within(dialog).getByText('Не приходит код'));
-  const helpLink = within(dialog).getByRole('link', { name: 'Написать в поддержку' });
+  const helpLink = within(dialog).getByRole('link', {
+    name: 'Написать в поддержку',
+  });
   expect(helpLink.getAttribute('href')).toBe('/support?write=1&topic=login');
   expect(helpLink.getAttribute('target')).toBe('_blank');
   expect(vi.mocked(api)).toHaveBeenCalledTimes(1);
   await user.click(within(dialog).getByText('Не приходит код'));
   await user.click(field);
-  expect(
-    within(dialog).getByText(/Введите 6 цифр из СМС/),
-  ).toBeTruthy();
+  expect(within(dialog).getByText(/Введите 6 цифр из СМС/)).toBeTruthy();
   expect(
     within(dialog).queryByRole('button', { name: 'Подтвердить код' }),
   ).toBeNull();
@@ -209,14 +234,20 @@ test('partial codes do not submit; network errors allow manually retrying the sa
   render(<PhoneSignIn onSession={done} onOther={vi.fn()} />);
   await begin();
   const field = await screen.findByLabelText('Код подтверждения');
-  expect(screen.getByText(/Оставьте эту страницу открытой.*СМС может прийти с задержкой/)).toBeTruthy();
+  expect(
+    screen.getByText(
+      /Оставьте эту страницу открытой.*СМС может прийти с задержкой/,
+    ),
+  ).toBeTruthy();
   fireEvent.input(field, { target: { value: '01234' } });
   expect(confirmed()).toHaveLength(0);
   fireEvent.input(field, { target: { value: '012345' } });
   await screen.findByRole('alert');
   expect(confirmed()).toHaveLength(1);
   expect(screen.queryByRole('button', { name: 'Подтвердить код' })).toBeNull();
-  await userEvent.setup().type(screen.getByLabelText('Код подтверждения'), '012345');
+  await userEvent
+    .setup()
+    .type(screen.getByLabelText('Код подтверждения'), '012345');
   const role = await screen.findByLabelText('Кто вы?');
   expect(screen.queryByRole('dialog')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Показать пароль' }));
@@ -258,7 +289,10 @@ test('partial codes do not submit; network errors allow manually retrying the sa
       },
     }),
   );
-  expect(done).toHaveBeenCalledExactlyOnceWith(session);
+  expect(done).toHaveBeenCalledExactlyOnceWith({
+    ...session,
+    newlyRegistered: true,
+  });
 });
 test('closes or changes the number before verification, focuses the phone and ignores stale delivery', async () => {
   const old = deferred<typeof challenge>(),

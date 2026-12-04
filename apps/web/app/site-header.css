@@ -1,19 +1,14 @@
 .site-header {
-  --ink: #18332b;
-  --muted: #445b54;
-  --line: #dce5df;
-  --soft: #e6eee9;
-  --green: #08734f;
   position: relative;
   z-index: 4;
   display: block;
   padding: 0;
   border: 0;
-  background: white;
+  background: var(--raui-surface);
 }
 .site-utility-band {
-  background: #f4f7f5;
-  border-bottom: 1px solid #e3ebe6;
+  background: var(--raui-canvas);
+  border-bottom: 1px solid var(--raui-line);
 }
 .site-utility-inner,
 .site-catalog-inner,
@@ -28,7 +23,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  min-height: 48px;
+  min-height: 52px;
   gap: 8px;
 }
 .site-tool-links,
@@ -43,14 +38,14 @@
   align-items: center;
   justify-content: center;
   gap: 7px;
-  min-width: 40px;
-  min-height: 40px;
+  min-width: 44px;
+  min-height: 44px;
   margin: 0;
   padding: 6px 9px;
   border: 0;
   border-radius: 7px;
   background: transparent;
-  color: var(--ink);
+  color: var(--raui-ink);
   font: inherit;
   font-size: 0.88rem;
   font-weight: 600;
@@ -61,14 +56,15 @@
 .site-default-tools svg {
   flex: none;
 }
-.site-default-tools :is(button, a, summary):hover {
-  background: var(--soft);
-  color: #075238;
+.site-default-tools :is(button, a, summary):hover,
+.site-account-menu[open] > summary {
+  background: var(--raui-action-tint);
+  color: var(--raui-action);
 }
 .site-default-tools .site-region-trigger {
   justify-content: flex-start;
-  min-width: 0;
-  color: var(--muted);
+  min-width: 44px;
+  color: var(--raui-muted);
 }
 .site-region-trigger span {
   min-width: 0;
@@ -81,16 +77,15 @@
   width: 13px;
 }
 .site-default-tools .site-post-action {
-  min-height: 35px;
   margin-inline: 5px;
   padding-inline: 13px;
-  background: var(--green);
-  color: white;
+  background: var(--raui-action);
+  color: var(--raui-surface);
   white-space: nowrap;
 }
 .site-default-tools .site-post-action:hover {
-  background: #075f42;
-  color: white;
+  background: var(--raui-action-hover);
+  color: var(--raui-surface);
 }
 .site-default-tools .site-login-action,
 .site-account-menu > summary {
@@ -98,9 +93,12 @@
 }
 .site-default-tools .site-login-action {
   min-height: 44px;
-  border: 1px solid #558579;
-  color: #075238;
-  background: white;
+  border: 1px solid var(--raui-control-line);
+  color: var(--raui-action);
+  background: var(--raui-surface);
+}
+.site-login-compact-label {
+  display: none;
 }
 .site-account-menu {
   position: relative;
@@ -116,10 +114,10 @@
   inset: auto 0 auto auto;
   min-width: 13rem;
   padding: 0.4rem;
-  border: 1px solid var(--line);
+  border: 1px solid var(--raui-line);
   border-radius: 12px;
-  background: white;
-  box-shadow: 0 12px 30px #1b3b2920;
+  background: var(--raui-surface);
+  box-shadow: 0 12px 30px rgb(21 43 58 / 14%);
 }
 .site-default-tools .site-account-panel :is(a, button) {
   width: 100%;
@@ -134,14 +132,14 @@
   max-height: calc(100dvh - 24px);
   margin: auto;
   padding: clamp(16px, 3vw, 24px);
-  border: 1px solid var(--line);
+  border: 1px solid var(--raui-line);
   border-radius: 18px;
-  color: var(--ink);
-  background: white;
-  box-shadow: 0 18px 65px #1b3b2933;
+  color: var(--raui-ink);
+  background: var(--raui-surface);
+  box-shadow: 0 18px 65px rgb(21 43 58 / 20%);
 }
 .site-search-dialog::backdrop {
-  background: #15292170;
+  background: rgb(21 43 58 / 46%);
 }
 .site-dialog-title {
   display: flex;
@@ -171,22 +169,26 @@
 .site-search-dialog :is(select, input) {
   width: 100%;
   min-width: 0;
-  min-height: 42px;
+  min-height: 44px;
   padding: 8px;
-  border: 1px solid #9baa9e;
+  border: 1px solid var(--raui-control-line);
   border-radius: 8px;
-  color: var(--ink);
+  color: var(--raui-ink);
   font: inherit;
 }
 .site-default-tools .site-search-submit {
   justify-self: start;
   padding-inline: 14px;
-  background: var(--green);
-  color: white;
+  background: var(--raui-action);
+  color: var(--raui-surface);
+}
+.site-default-tools .site-search-submit:hover {
+  background: var(--raui-action-hover);
+  color: var(--raui-surface);
 }
 .site-catalog-row {
-  background: white;
-  border-bottom: 1px solid var(--line);
+  background: var(--raui-surface);
+  border-bottom: 1px solid var(--raui-line);
 }
 .site-catalog-inner {
   display: flex;
@@ -199,6 +201,7 @@
   display: inline-flex;
   align-items: center;
   flex: none;
+  min-height: 44px;
   color: inherit;
   text-decoration: none;
 }
@@ -214,18 +217,18 @@
 .compact-menu-panel a {
   display: inline-flex;
   align-items: center;
-  min-height: 42px;
+  min-height: 44px;
   padding: 4px 5px;
   border-radius: 5px;
-  color: #263d34;
+  color: var(--raui-ink);
   text-decoration: none;
   font-size: 0.9rem;
   font-weight: 620;
 }
 .site-catalog-links a:hover,
 .compact-menu-panel a:hover {
-  background: #edf4ee;
-  color: #086342;
+  background: var(--raui-action-tint);
+  color: var(--raui-action);
 }
 .compact-navigation {
   display: none;
@@ -233,16 +236,15 @@
 }
 .site-header :is(a, button, summary, input, select):focus-visible,
 .raui-footer a:focus-visible {
-  outline: 3px solid #26799d;
   outline-offset: 2px;
 }
 .raui-footer {
   display: block;
   margin-top: 2.5rem;
   padding: 0;
-  border-top: 1px solid #d8e2dd;
-  background: #edf2ef;
-  color: #354b40;
+  border-top: 1px solid var(--raui-line);
+  background: var(--raui-surface);
+  color: var(--raui-ink);
   text-align: start;
 }
 .raui-footer-grid {
@@ -259,16 +261,16 @@
 }
 .raui-footer h2 {
   margin: 0 0 0.4rem;
-  color: #213b2c;
   font-size: 0.96rem;
   font-weight: 700;
 }
 .raui-footer a {
-  color: #375648;
+  color: var(--raui-muted);
   font-size: 0.9rem;
   text-decoration: none;
 }
 .raui-footer a:hover {
+  color: var(--raui-action);
   text-decoration: underline;
   text-underline-offset: 0.2em;
 }
@@ -279,11 +281,11 @@
   width: min(24rem, calc(100% - 2rem));
   box-sizing: border-box;
   padding: 1rem;
-  background: #fff;
-  color: #24382d;
-  border: 1px solid #ccd9d1;
+  background: var(--raui-surface);
+  color: var(--raui-ink);
+  border: 1px solid var(--raui-line);
   border-radius: 0.75rem;
-  box-shadow: 0 0.25rem 1.25rem #24382d26;
+  box-shadow: 0 0.25rem 1.25rem rgb(21 43 58 / 15%);
   font-size: 0.875rem;
 }
 .visitor-statistics-choice p {
@@ -297,11 +299,11 @@
 .visitor-statistics-link {
   font: inherit;
   cursor: pointer;
-  border: 1px solid #ccd9d1;
+  border: 1px solid var(--raui-line);
   padding: 0.4rem 0.8rem;
   border-radius: 0.5rem;
-  background: #f4f7f5;
-  color: #24382d;
+  background: var(--raui-canvas);
+  color: var(--raui-ink);
 }
 .raui-footer-base {
   display: flex;
@@ -309,12 +311,12 @@
   justify-content: space-between;
   gap: 1rem;
   padding-block: 0.8rem;
-  border-top: 1px solid #d6e1d9;
-  color: #53685c;
+  border-top: 1px solid var(--raui-line);
+  color: var(--raui-muted);
   font-size: 0.8rem;
   font-variant-numeric: tabular-nums;
 }
-@media (max-width: 68rem) {
+@media (max-width: 78rem) {
   .site-catalog-inner {
     min-height: 56px;
   }
@@ -328,11 +330,17 @@
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    min-height: 42px;
+    min-height: 44px;
     padding: 0.4rem 0.65rem;
     list-style: none;
-    color: #224734;
+    color: var(--raui-ink);
     font-weight: 650;
+  }
+  .compact-navigation[open] > summary,
+  .compact-navigation summary:hover {
+    border-radius: 0.5rem;
+    background: var(--raui-action-tint);
+    color: var(--raui-action);
   }
   .compact-menu-icon {
     display: grid;
@@ -368,7 +376,7 @@
   .compact-account-links {
     margin-bottom: 0.25rem;
     padding-bottom: 0.25rem;
-    border-bottom: 1px solid #dce5df;
+    border-bottom: 1px solid var(--raui-line);
   }
 }
 @media (max-width: 46.25rem) {
@@ -389,8 +397,6 @@
     gap: 0;
   }
   .site-default-tools .site-post-action {
-    min-height: 36px;
-    min-width: 40px;
     margin-inline: 2px;
     padding: 7px;
   }
@@ -404,13 +410,21 @@
   }
 }
 @media (max-width: 30rem) {
-  .site-default-tools .site-login-action {
-    min-width: 0;
+  .site-default-tools .site-region-trigger {
+    gap: 4px;
     padding-inline: 5px;
+  }
+  .site-default-tools .site-login-action {
+    padding-inline: 9px;
     font-size: 0.8rem;
   }
-  .site-default-tools .site-login-action svg {
+  .site-login-label,
+  .site-default-tools .site-login-action svg,
+  .site-region-trigger svg:last-child {
     display: none;
+  }
+  .site-login-compact-label {
+    display: inline;
   }
   .site-default-tools .site-post-action span {
     display: none;
@@ -430,17 +444,14 @@
   .site-default-tools .site-post-action::after {
     display: none;
   }
-  .site-region-trigger svg:last-child {
-    display: none;
-  }
 }
 
 @media (max-width: 46.25rem) {
   .site-brand-link > span {
-    width: clamp(85px, 31vw, 116px);
+    width: clamp(108px, 33vw, 124px);
   }
   .site-brand-link > span > span:last-child {
-    font-size: clamp(9px, 2.6vw, 11px);
+    display: none;
   }
   .raui-footer-grid :is(h2, a) {
     overflow-wrap: anywhere;
@@ -474,20 +485,19 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 40px;
+  min-height: 44px;
   padding: 6px 13px;
-  border: 1px solid #cfdbd6;
+  border: 1px solid var(--raui-line);
   border-radius: 8px;
-  background: white;
-  color: #245444;
+  background: var(--raui-surface);
+  color: var(--raui-action);
   font-size: 0.9rem;
   font-weight: 600;
   text-decoration: none;
 }
 .account-home-return a:hover {
-  background: #e7f0eb;
+  background: var(--raui-action-tint);
 }
 .account-home-return a:focus-visible {
-  outline: 3px solid #26799d;
   outline-offset: 2px;
 }

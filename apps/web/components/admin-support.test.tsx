@@ -103,8 +103,8 @@ test.each([401, 403])(
     if (status === 401)
       expect(
         screen
-          .getByRole('link', { name: 'Войти в аккаунт' })
+          .getByRole('link', { name: 'Служебный вход' })
           .getAttribute('href'),
-      ).toBe('/account');
+      ).toBe('/admin');
   },
 );

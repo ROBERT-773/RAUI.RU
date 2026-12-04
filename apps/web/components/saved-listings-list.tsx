@@ -19,6 +19,7 @@ type Props = {
     id: string;
     title: string;
     status: string;
+    publication_expired?: boolean;
     address?: string | undefined;
     price?: string | null | undefined;
     area?: string | null | undefined;
@@ -45,6 +46,7 @@ type Props = {
   loadMoreDisabled: boolean;
   onRetry: (reloadDrafts?: () => Promise<void>) => void;
   onOpen: (id: string, edit?: boolean) => void;
+  onRenew?: (id: string) => void;
   onChangeStatus?: (id: string, status: 'paused' | 'archived') => void;
   onDelete?: (id: string) => void;
   onPriceChange?: (
@@ -71,6 +73,7 @@ export default function SavedListingsList({
   loadMoreDisabled,
   onRetry,
   onOpen,
+  onRenew,
   onChangeStatus,
   onDelete,
   onPriceChange,
@@ -86,6 +89,7 @@ export default function SavedListingsList({
       const { id, form } = record;
       const name = draftName(form, drafts.categories, index);
       const address = form.address.trim() || form.locality.trim();
+      const stepLabel = drafts.steps[form.step] ?? drafts.steps[0];
       return {
         id: 'form-' + id,
         dealType: form.deal,
@@ -98,41 +102,34 @@ export default function SavedListingsList({
         status: 'draft',
         object: (
           <>
-            {readOnly ? (
-              <strong>{name}</strong>
-            ) : (
-              <button
-                type="button"
-                disabled={openDisabled || drafts.disabled}
-                onClick={() => drafts.onResume(record)}
-                aria-label={`Продолжить: ${name}`}
-                aria-describedby={'form-step-' + id}
-              >
-                {name} ·{' '}
-                <span id={'form-step-' + id}>
-                  Продолжить с шага «{drafts.steps[form.step]}»
-                </span>
-                {!inventory && address && form.title.trim() && (
-                  <span style={{ display: 'block' }}>{address}</span>
-                )}
-              </button>
-            )}
-            {inventory && address && form.title.trim() && (
+            <strong className={styles.objectName}>{name}</strong>
+            {address && form.title.trim() && (
               <span className={styles.address}>{address}</span>
             )}
-            {readOnly && <span>{drafts.steps[form.step]}</span>}
-            <DraftSavedAt value={record.updated_at} />
+            <span className={styles.draftStep} id={'form-step-' + id}>
+              Продолжить с шага «{stepLabel}»
+            </span>
+            {record.locallySaved ? (
+              <small className={styles.draftTimestamp}>
+                Сохранено в этом браузере
+              </small>
+            ) : (
+              <DraftSavedAt value={record.updated_at} />
+            )}
           </>
         ),
         actions: !readOnly && (
           <>
-            <RowAction
-              icon="edit"
-              title="Редактировать"
-              name={name}
+            <button
+              type="button"
+              className={styles.continueDraft}
               disabled={openDisabled || drafts.disabled}
+              aria-label={`Продолжить: ${name}`}
+              aria-describedby={'form-step-' + id}
               onClick={() => drafts.onResume(record)}
-            />
+            >
+              Продолжить
+            </button>
             <RowAction
               icon="remove"
               title="Удалить черновик"
@@ -235,6 +232,7 @@ export default function SavedListingsList({
             ].includes(item.status);
             return {
               ...item,
+              status: item.publication_expired ? 'expired' : item.status,
               dealType: item.deal_type,
               cover: item.cover_photo_id,
               stats:
@@ -284,7 +282,19 @@ export default function SavedListingsList({
                     <span>{item.representation}</span>
                   )}
                   {item.status === 'published' && (
-                    <PublicationDeadline publishedAt={item.published_at} />
+                    <>
+                      <PublicationDeadline publishedAt={item.published_at} />
+                      {!readOnly && onRenew && (
+                        <button type="button" disabled={openDisabled} onClick={() => onRenew(item.id)}>
+                          Продлить на 30 дней
+                        </button>
+                      )}
+                    </>
+                  )}
+                  {item.publication_expired && !readOnly && (
+                    <button type="button" disabled={openDisabled} onClick={() => onOpen(item.id, true)}>
+                      Опубликовать снова
+                    </button>
                   )}
                   {!inventory &&
                     item.views != null &&
@@ -319,7 +329,19 @@ export default function SavedListingsList({
                 ) : null,
               actions: (
                 <>
-                  {!readOnly && editable && (
+                  {!readOnly && item.status === 'draft' && (
+                    <button
+                      type="button"
+                      className={styles.continueDraft}
+                      disabled={openDisabled}
+                      aria-label={`Продолжить: ${name}`}
+                      aria-describedby={'resume-' + item.id}
+                      onClick={() => onOpen(item.id, true)}
+                    >
+                      Продолжить
+                    </button>
+                  )}
+                  {!readOnly && editable && item.status !== 'draft' && (
                     <RowAction
                       icon="edit"
                       title="Редактировать"

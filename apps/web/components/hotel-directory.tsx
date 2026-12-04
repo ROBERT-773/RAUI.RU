@@ -1,7 +1,14 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import Breadcrumbs from './breadcrumbs';
-import { hotelCities, searchHotels, type Hotel } from '../lib/hotels';
+import HotelSearch from './hotel-search';
+import { hotelQueryLimit } from '../lib/hotel-query';
+import {
+  hotelCities,
+  hotelSuggestionEntries,
+  searchHotels,
+  type Hotel,
+} from '../lib/hotels';
 import styles from '../app/hotels/hotels.module.css';
 
 export type HotelParams = { q?: string | string[]; page?: string | string[] };
@@ -45,7 +52,10 @@ export function HotelDirectory({
   params: HotelParams;
   city?: { slug: string; name: string };
 }) {
-  const q = typeof params.q === 'string' ? params.q.trim().slice(0, 160) : '';
+  const q =
+    typeof params.q === 'string'
+      ? params.q.trim().slice(0, hotelQueryLimit)
+      : '';
   const results = searchHotels(q, city?.slug);
   const pageCount = Math.max(1, Math.ceil(results.length / pageSize));
   const pageParam =
@@ -69,26 +79,12 @@ export function HotelDirectory({
     <main id="content" className={styles.directory}>
       <Breadcrumbs items={crumbs} />
       <h1>{city ? 'Где остановиться · ' + city.name : 'Отели России'}</h1>
-      <form
+      <HotelSearch
+        key={path + ':' + q}
         action={path}
-        method="get"
-        role="search"
-        aria-label="Поиск отелей"
-        className={styles.search}
-      >
-        <label htmlFor="hotel-query">Город, отель или адрес</label>
-        <div>
-          <input
-            id="hotel-query"
-            name="q"
-            type="search"
-            maxLength={160}
-            defaultValue={q}
-            placeholder="Например, Казань или Невский проспект"
-          />
-          <button type="submit">Найти</button>
-        </div>
-      </form>
+        initialQuery={q}
+        entries={hotelSuggestionEntries(city?.slug)}
+      />
       {city ? (
         <Link href="/hotels">Все направления</Link>
       ) : (

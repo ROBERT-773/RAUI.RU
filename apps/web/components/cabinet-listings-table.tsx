@@ -79,7 +79,13 @@ export default function CabinetListingsTable({
                 </td>
                 <td className={styles.figures}>
                   <span className={styles.period}>За 14 дней</span>
-                  {row.stats ?? '—'}
+                  <div className={styles.fullFigures}>{row.stats ?? '—'}</div>
+                  {row.stats && (
+                    <details className={styles.mobileFigures}>
+                      <summary>Статистика</summary>
+                      {row.stats}
+                    </details>
+                  )}
                 </td>
                 <td>
                   <div className={styles.rowActions}>{row.actions}</div>
@@ -145,11 +151,15 @@ export default function CabinetListingsTable({
                     : formatListingPrice(row.price, row.dealType ?? '')}
                   {row.priceEditor}
                   <span className={styles.compactStatus}>
-                    {listingStatusLabel(row.status)}
+                    <span className={styles.badge} data-status={row.status}>
+                      {listingStatusLabel(row.status)}
+                    </span>
                   </span>
                 </td>
                 <td className={styles.statusColumn}>
-                  {listingStatusLabel(row.status)}
+                  <span className={styles.badge} data-status={row.status}>
+                    {listingStatusLabel(row.status)}
+                  </span>
                 </td>
                 {hasActions && (
                   <td className={styles.actionsColumn}>

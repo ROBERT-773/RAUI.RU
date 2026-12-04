@@ -4,6 +4,7 @@ import { reportListingEvent } from '../lib/listing-event';
 import { Button } from '@raui/ui';
 import ListingNote from './listing-note';
 import ListingFavorite from './listing-favorite';
+import MapIcon from './map-icon';
 import { useListingMark } from './use-listing-mark';
 import ListingSubscription from './listing-subscription';
 import { useAccountAction } from './use-account-action';
@@ -11,7 +12,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { api, track } from '../lib/client';
 import styles from './detail-actions.module.css';
-export function ListingCollectionActions({ id }: { id: string }) {
+export function ListingCollectionActions({ id, compact = false }: { id: string; compact?: boolean }) {
   const [notice, setNotice] = useState('');
   const { run, dialog } = useAccountAction(setNotice);
   const { actor, note } = useListingMark(id);
@@ -22,17 +23,35 @@ export function ListingCollectionActions({ id }: { id: string }) {
   return (
     <>
       {dialog}
-      <div className={styles.collection}>
-        <ListingFavorite id={id} />
+      <div className={compact ? undefined : styles.collection}>
+        {!compact && <ListingFavorite id={id} />}
         <Button
+          aria-label={compact ? 'Сравнить' : undefined}
+          title={compact ? 'Сравнить' : undefined}
+          data-listing-action={compact ? 'compare' : undefined}
           onClick={(event) =>
             run(event, 'Войдите, чтобы добавить в сравнение', compare)
           }
         >
-          Сравнить
+          {compact ? (
+            <>
+              <MapIcon name="compare" />
+              <span>Сравнить</span>
+            </>
+          ) : 'Сравнить'}
         </Button>
       </div>
-      <ListingNote key={actor + ":" + note} listingId={id} initialNote={note} />
+      {compact ? (
+        <div data-listing-note="true">
+          <ListingNote
+            key={actor + ':' + note}
+            listingId={id}
+            initialNote={note}
+            compact
+            inActionPanel
+          />
+        </div>
+      ) : <ListingNote key={actor + ':' + note} listingId={id} initialNote={note} />}
       {notice && <p role="status">{notice}</p>}
     </>
   );

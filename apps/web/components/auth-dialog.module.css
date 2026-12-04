@@ -1,14 +1,8 @@
 .dialog,
 .content {
-  --auth-ink: #142c43;
-  --auth-muted: #455e72;
-  --auth-blue: #075e74;
-  --auth-blue-hover: #06475e;
-  --auth-accent: #00796e;
-  --auth-tint: #e4f6f2;
   --auth-radius: 1.25rem;
-  color: var(--auth-ink);
-  background: #fff;
+  color: var(--raui-ink);
+  background: var(--raui-surface);
 }
 
 .dialog {
@@ -22,11 +16,11 @@
   overscroll-behavior: contain;
   border: 0;
   border-radius: var(--auth-radius);
-  box-shadow: 0 1.25rem 4rem rgb(17 36 67 / 22%);
+  box-shadow: 0 1.25rem 4rem rgb(21 43 58 / 22%);
 }
 
 .dialog::backdrop {
-  background: rgb(17 28 47 / 48%);
+  background: rgb(21 43 58 / 48%);
 }
 
 .modes {
@@ -35,7 +29,7 @@
   gap: 0.25rem;
   padding: 0.25rem;
   border-radius: 0.75rem;
-  background: #e8f2f0;
+  background: var(--raui-canvas);
 }
 .modes button {
   min-width: 0;
@@ -43,24 +37,24 @@
   border: 0;
   border-radius: 0.55rem;
   padding: 0.4rem;
-  color: #29544e;
+  color: var(--raui-ink);
   background: transparent;
   font: inherit;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 .modes button[aria-pressed='true'] {
-  color: #fff;
-  background: #075e74;
+  color: var(--raui-surface);
+  background: var(--raui-action);
 }
 .modes button:focus-visible {
-  outline: 2px solid #00796e;
+  outline: 2px solid var(--raui-focus);
   outline-offset: 2px;
 }
 .content :global(.registration-expectations) {
   margin: 0;
   line-height: 1.45;
-  color: var(--auth-muted);
+  color: var(--raui-muted);
 }
 
 .close {
@@ -76,15 +70,15 @@
   border: 0;
   border-radius: 50%;
   background: transparent;
-  color: var(--auth-muted);
+  color: var(--raui-muted);
   font-size: 1.65rem;
   font-weight: 400;
   line-height: 1;
 }
 
 .close:hover {
-  background: var(--auth-tint);
-  color: var(--auth-blue);
+  background: var(--raui-action-tint);
+  color: var(--raui-action);
 }
 
 .brand {
@@ -94,12 +88,12 @@
 }
 
 .signInHelp {
-  border-top: 1px solid #d4e3e1;
+  border-top: 1px solid var(--raui-line);
 }
 .signInHelp > summary {
   min-height: 44px;
   padding: 0.7rem 0.25rem;
-  color: #075e74;
+  color: var(--raui-focus);
   font-weight: 600;
   cursor: pointer;
 }
@@ -107,8 +101,8 @@
   display: grid;
   gap: 0.6rem;
   padding: 0.75rem 0.9rem;
-  background: #edf7f4;
-  color: #23483f;
+  background: var(--raui-canvas);
+  color: var(--raui-ink);
   border-radius: 0.7rem;
   line-height: 1.45;
   overflow-wrap: anywhere;
@@ -117,7 +111,7 @@
   margin: 0;
 }
 .helpBody a {
-  color: #075e74;
+  color: var(--raui-focus);
   font-weight: 600;
   text-underline-offset: 0.18em;
 }
@@ -133,7 +127,7 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  color: #506572;
+  color: var(--raui-muted);
 }
 .passwordRules li {
   display: flex;
@@ -146,22 +140,16 @@
   font-weight: 700;
 }
 .passwordRules li[data-done='true'] {
-  color: #076956;
+  color: var(--raui-action);
 }
 
 .content {
   width: min(100%, 27rem);
   margin: clamp(0.5rem, 4vh, 3rem) auto;
   padding: clamp(min(1.1rem, 18px), 4.5vw, min(1.8rem, 29px));
-  background:
-    linear-gradient(90deg, #12699a, #008775 72%, #bdeae1) top / 100% 4px
-      no-repeat,
-    radial-gradient(ellipse at top right, #e4f7f1, transparent 55%) top / 100%
-      8rem no-repeat,
-    white;
-  border: 1px solid #e0e6ef;
+  border: 1px solid var(--raui-line);
   border-radius: var(--auth-radius);
-  box-shadow: 0 0.4rem 1.75rem rgb(26 49 80 / 7%);
+  box-shadow: 0 0.4rem 1.75rem rgb(21 43 58 / 7%);
   overflow-wrap: anywhere;
 }
 
@@ -182,6 +170,7 @@
 .content h1 {
   margin: 0;
   font-size: clamp(1.45rem, 5vw, 1.8rem);
+  font-weight: 650;
   letter-spacing: -0.035em;
   line-height: 1.2;
 }
@@ -216,67 +205,67 @@
   :is(input:where(:not([type='checkbox']):not([type='radio'])), select) {
   width: 100%;
   min-width: 0;
-  background-color: #fff;
+  background-color: var(--raui-surface);
   min-height: 48px;
   margin-top: 0.3rem;
   padding: 0.65rem 0.85rem;
-  border: 1px solid #849ba7;
+  border: 1px solid var(--raui-control-line);
   border-radius: 0.7rem;
-  color: var(--auth-ink);
+  color: var(--raui-ink);
   font-size: 1rem;
 }
 
 .content :global(.account-form) :is(input, select):hover:enabled {
-  border-color: #697f9e;
+  border-color: var(--raui-ink);
 }
 
 .content :global(.account-form) :is(input, select):focus-visible {
-  border-color: var(--auth-accent);
+  border-color: var(--raui-focus);
 }
 
 .content :global(.account-form) button {
   min-height: 44px;
   padding: 0.65rem 0.9rem;
-  border: 1px solid transparent;
+  border: 1px solid var(--raui-line);
   border-radius: 0.6rem;
-  background: var(--auth-tint);
-  color: var(--auth-blue);
+  background: var(--raui-surface);
+  color: var(--raui-action);
   font-weight: 650;
   line-height: 1.3;
 }
 
 .content :global(.account-form) button:hover:enabled {
-  background: #d4eee8;
+  background: var(--raui-action-tint);
 }
 
 .content :global(.account-form) button[type='submit'] {
   min-height: 48px;
-  background: linear-gradient(105deg, var(--auth-blue), #007465);
-  box-shadow: 0 3px 8px rgb(0 92 89 / 16%);
-  color: #fff;
+  border-color: var(--raui-action);
+  background: var(--raui-action);
+  color: var(--raui-surface);
 }
 
 .content :global(.account-form) button[type='submit']:hover:enabled {
-  background: var(--auth-blue-hover);
+  background: var(--raui-action-hover);
 }
 
 .content :global(.account-form) button:disabled {
-  background: #eaf0f2;
-  box-shadow: none;
-  color: #526572;
+  border-color: var(--raui-line);
+  background: var(--raui-canvas);
+  color: var(--raui-muted);
   cursor: default;
 }
 
 .content :global(.account-form) :is(p, details) {
   margin: 0;
-  color: var(--auth-muted);
+  color: var(--raui-muted);
   font-size: 0.875rem;
 }
 
 .content :global(.account-form) summary {
   min-height: 44px;
   padding-block: 0.65rem;
-  color: var(--auth-blue);
+  color: var(--raui-focus);
   cursor: pointer;
 }
 
@@ -304,9 +293,9 @@
   .content :global(.auth-password-control) {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    border: 1px solid #849ba7;
+    border: 1px solid var(--raui-control-line);
     border-radius: 0.7rem;
-    background: white;
+    background: var(--raui-surface);
   }
 
   .content
@@ -329,7 +318,7 @@
 
 .content :global(.auth-identifier) {
   margin: 0;
-  color: var(--auth-muted);
+  color: var(--raui-muted);
   font-weight: 500;
 }
 
@@ -339,10 +328,10 @@
   justify-content: center;
   min-height: 44px;
   padding: 0.65rem 0.9rem;
-  border: 1px solid transparent;
+  border: 1px solid var(--raui-line);
   border-radius: 0.6rem;
-  background: var(--auth-tint);
-  color: var(--auth-blue);
+  background: var(--raui-surface);
+  color: var(--raui-action);
   font-size: 1rem;
   font-weight: 650;
   line-height: 1.3;
@@ -352,7 +341,7 @@
 }
 
 .content :global(.auth-secondary):hover {
-  background: #d4eee8;
+  background: var(--raui-action-tint);
 }
 
 .content :global(.auth-alternatives) > summary {
@@ -386,7 +375,7 @@
   margin-block-start: 0.25rem;
   border: 0;
   background: transparent;
-  color: var(--auth-blue);
+  color: var(--raui-focus);
   font-size: 0.9375rem;
   text-decoration: none;
 }
@@ -401,6 +390,6 @@
 .content :global(.auth-alternatives) :focus-visible,
 .signInHelp :focus-visible,
 .close:focus-visible {
-  outline: 2px solid var(--auth-accent);
+  outline: 2px solid var(--raui-focus);
   outline-offset: 2px;
 }

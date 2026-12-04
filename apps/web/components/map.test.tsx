@@ -8,7 +8,7 @@ import {
 } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import MapPanel from './map';
-import { fitResultExtent } from '../lib/map-bounds';
+import { fitResultExtent, priceMarkerWidth } from '../lib/map-bounds';
 
 const api = vi.hoisted(() => vi.fn());
 vi.mock('../lib/client', () => ({ api }));
@@ -23,13 +23,14 @@ afterEach(() => {
   api.mockReset();
 });
 
-test('the initial narrow map leaves room for both full-width price markers', () => {
+test('the initial narrow map leaves room for both price markers and their focus outlines', () => {
   const extent: [number, number, number, number] = [37.61, 55.75, 37.7, 55.8];
-  for (const width of [348, 370]) {
+  const markerEdge = priceMarkerWidth / 2 + 3;
+  for (const width of [298, 348, 370]) {
     const [west, , east] = fitResultExtent(extent, width);
     const pixelsPerDegree = width / (east - west);
-    expect((extent[0] - west) * pixelsPerDegree).toBeGreaterThan(75);
-    expect((east - extent[2]) * pixelsPerDegree).toBeGreaterThan(75);
+    expect((extent[0] - west) * pixelsPerDegree).toBeGreaterThan(markerEdge);
+    expect((east - extent[2]) * pixelsPerDegree).toBeGreaterThan(markerEdge);
   }
 });
 

@@ -34,6 +34,27 @@
 .stats span {
   display: block;
 }
+.objectName,
+.draftStep,
+.draftTimestamp,
+.address {
+  display: block;
+}
+.objectName {
+  color: var(--raui-ink, #152b3a);
+  line-height: 1.4;
+}
+.draftStep,
+.identity > .draftStep {
+  color: var(--raui-action, #155642);
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+.draftTimestamp,
+.address {
+  color: var(--raui-muted, #5a6d79);
+  font-size: 0.875rem;
+}
 .identity > span,
 .inventory .figures,
 .identity :global(time) {
@@ -81,7 +102,11 @@
 }
 .badge[data-status='published'] {
   background: #dbefe5;
-  color: #14553d;
+  color: var(--raui-action, #155642);
+}
+.badge[data-status='moderation'] {
+  background: #fcf1d9;
+  color: #6b4811;
 }
 .period {
   display: none;
@@ -160,6 +185,9 @@
 .container {
   max-width: 100%;
   overflow-x: auto;
+  border: 1px solid var(--raui-line, #d7e1e7);
+  border-radius: 0.875rem;
+  background: var(--raui-surface, #fff);
 }
 .table {
   width: 100%;
@@ -173,7 +201,12 @@
   border-bottom: 1px solid #d8e2ec;
 }
 .table th {
+  color: var(--raui-muted, #5a6d79);
+  background: var(--raui-canvas, #f5f7f9);
   font-size: 0.875rem;
+}
+.table tbody tr:last-child td {
+  border-bottom: 0;
 }
 .table :is(h3, p) {
   margin: 0 0 0.25rem;
@@ -271,6 +304,22 @@
   background: #e5f0fa;
   border-color: #174e84;
 }
+.rowActions button.continueDraft {
+  min-height: 2.75rem;
+  padding-inline: 0.75rem;
+  border-color: var(--raui-action, #155642);
+  border-radius: 0.55rem;
+  background: var(--raui-action, #155642);
+  color: #fff;
+  font-weight: 650;
+}
+.rowActions .continueDraft:is(:hover, :focus-visible) {
+  border-color: #0e4534;
+  background: #0e4534;
+}
+.rowActions .continueDraft:disabled {
+  opacity: 0.58;
+}
 @media (max-width: 700px) {
   .detail {
     display: none;
@@ -332,7 +381,10 @@
     gap: 0.5rem;
     grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr);
     border-bottom: 1px solid #d8e2ec;
-    padding: 0.5rem 0;
+    padding: 0.75rem;
+  }
+  .actionTable tbody tr:last-child {
+    border-bottom: 0;
   }
   .actionTable tbody td {
     border: 0;
@@ -340,5 +392,49 @@
   }
   .actionTable .actionsColumn {
     grid-column: 1 / -1;
+  }
+}
+
+.mobileFigures {
+  display: none;
+}
+
+@media (max-width: 550px) {
+  .inventory tr {
+    padding: 0.6rem 0;
+    gap: 0.3rem 0.5rem;
+  }
+
+  .inventory .period,
+  .inventory .fullFigures {
+    display: none;
+  }
+
+  .inventory .mobileFigures {
+    display: block;
+  }
+
+  .mobileFigures summary {
+    cursor: pointer;
+    min-height: 44px;
+    align-content: center;
+  }
+
+  .inventory .rowActions {
+    gap: 0.3rem;
+  }
+
+  .inventory .rowActions :is(a, button) {
+    min-width: 44px;
+    min-height: 44px;
+    flex-wrap: nowrap;
+  }
+
+  .inventory .rowActions .actionLabel {
+    display: none;
+  }
+
+  .inventory .rowActions :is(a, button):first-child .actionLabel {
+    display: inline;
   }
 }

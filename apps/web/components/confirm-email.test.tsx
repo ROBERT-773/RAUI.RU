@@ -43,7 +43,7 @@ test('expired link opens the cabinet for another request', async () => {
         name: 'Запросить новую ссылку в кабинете',
       })
     ).getAttribute('href'),
-  ).toBe('/account?section=contacts');
+  ).toBe('/account?section=contacts#verify-email');
   expect(
     screen.queryByRole('button', { name: 'Подтвердить email' }),
   ).toBeNull();

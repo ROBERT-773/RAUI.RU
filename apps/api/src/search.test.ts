@@ -27,6 +27,10 @@ test('search contract validates finite ranges, strict attributes, bounds and clo
         elevator: true,
         metro_walk_minutes: { max: 10 },
         refrigerator: false,
+        kitchen_furniture: true,
+        dishwasher: true,
+        allows_pets: true,
+        allows_smoking: true,
         rent_deposit: { max: 0 },
         rent_commission: { max: 50 },
         utilities_included: false,
@@ -221,11 +225,11 @@ test('search cursors reject malformed and expired timestamps before querying the
         indexCalls++;
         return {
           hits: {
-            hits: Array.from({ length: 20 }, (_, i) => ({
+            hits: Array.from({ length: 21 }, (_, i) => ({
               _id: String(i),
               sort: [now - i, String(i)],
             })),
-            total: { value: 20 },
+            total: { value: 21 },
           },
           aggregations: {},
         };

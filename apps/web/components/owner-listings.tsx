@@ -3,6 +3,7 @@ import { recordStatisticsGoal } from '../lib/metrika';
 import { pendingContactStep } from '../lib/pending-contact-step';
 import { clearPublishIntent } from '../lib/publish-intent';
 import { hasListingContacts } from '../lib/listing-permissions';
+import { feedbackIdentityEvent } from '../lib/feedback-draft';
 import {
   useCallback,
   useEffect,
@@ -83,6 +84,7 @@ interface Listing {
   price: string | null;
   description: string;
   status: string;
+  publication_expired?: boolean;
   published_at?: string | null;
   updated_at?: string;
   views?: number;
@@ -173,21 +175,47 @@ function tableProperty(property: PropertyDetails) {
     floor: floor == null ? null : String(floor),
   };
 }
-export default function OwnerListings({
-  regions = [],
-  initialAgencyId = '',
-  initialStatus = '',
-  initialFeedTab = false,
-  initialQualityTab = false,
-}: {
+type OwnerListingsProps = {
   regions?: { code: string; name: string }[];
   initialAgencyId?: string;
   initialStatus?: string;
   initialFeedTab?: boolean;
   initialQualityTab?: boolean;
-} = {}) {
+};
+
+export default function OwnerListings(props: OwnerListingsProps = {}) {
+  const [sessionRevision, setSessionRevision] = useState(0);
+  useEffect(() => {
+    const reset = () => setSessionRevision((previous) => previous + 1);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === feedbackIdentityEvent) reset();
+    };
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) reset();
+    };
+    window.addEventListener('raui-session-changed', reset);
+    window.addEventListener('storage', onStorage);
+    window.addEventListener('pageshow', onPageShow);
+    return () => {
+      window.removeEventListener('raui-session-changed', reset);
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('pageshow', onPageShow);
+    };
+  }, []);
+  return <OwnerListingsWorkspace key={sessionRevision} {...props} />;
+}
+
+function OwnerListingsWorkspace({
+  regions = [],
+  initialAgencyId = '',
+  initialStatus = '',
+  initialFeedTab = false,
+  initialQualityTab = false,
+}: OwnerListingsProps) {
   const [allowed, setAllowed] = useState(false),
     [checking, setChecking] = useState(true);
+  const [identityAttempt, setIdentityAttempt] = useState(0);
+  const [identityUnavailable, setIdentityUnavailable] = useState(false);
   const [needsSignIn, setNeedsSignIn] = useState(false);
   const [readOnly, setReadOnly] = useState(false);
   const [needsListingContact, setNeedsListingContact] = useState(false);
@@ -271,6 +299,7 @@ export default function OwnerListings({
   const [externalMedia, setExternalMedia] = useState<ListingExternalMedia>({});
   const [owner, setOwner] = useState(false);
   const [sellerRole, setSellerRole] = useState('');
+  const [accountUserId, setAccountUserId] = useState<string>();
   const [feedIdentity, setFeedIdentity] = useState<FeedIdentity | null>(null);
   const [deskUser, setDeskUser] = useState<{ role: WorkspaceRole; id: string; name: string; access: WorkspaceAccess } | null>(null);
   const [wizardDirty, setWizardDirty] = useState(false);
@@ -285,12 +314,27 @@ export default function OwnerListings({
   const [quotaLoading, setQuotaLoading] = useState(false);
   const quotaGeneration = useRef(0);
   const identityGeneration = useRef(0);
+  const retryIdentity = useCallback(() => {
+    setChecking(true);
+    setIdentityUnavailable(false);
+    setError('');
+    setIdentityAttempt((attempt) => attempt + 1);
+  }, []);
+  const retryUnavailableIdentity = useEffectEvent(() => {
+    if (checking || identityUnavailable) retryIdentity();
+  });
+  useEffect(() => {
+    const onOnline = () => retryUnavailableIdentity();
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, []);
   const requireSignIn = useCallback(() => {
     quotaGeneration.current++;
     setAllowed(false);
     setNeedsSignIn(true);
     setOwner(false);
     setSellerRole('');
+    setAccountUserId(undefined);
     setFeedIdentity(null);
     setDeskUser(null);
     setReadOnly(false);
@@ -393,6 +437,7 @@ export default function OwnerListings({
             user.registration_approval_state === 'approved') &&
           canSell &&
           hasListingContacts(user);
+        setAccountUserId(eligible ? user.id : undefined);
         const missingContact = Boolean(user.email_verified_at && user.listing_contact_ready === false);
         if (eligible && user.id) clearPublishIntent(user.id);
         setNeedsListingContact(missingContact);
@@ -446,9 +491,12 @@ export default function OwnerListings({
       } catch (e) {
         if (mounted.current && identity === identityGeneration.current) {
           if (e instanceof ApiError && e.status === 401) requireSignIn();
-          setError(
-            e instanceof Error ? e.message : 'Не удалось загрузить объявления.',
-          );
+          if (!(e instanceof ApiError) || e.status >= 500) {
+            setIdentityUnavailable(true);
+            setError('Не удалось подключиться к кабинету.');
+          } else {
+            setError(e.message);
+          }
         }
       } finally {
         if (mounted.current && identity === identityGeneration.current)
@@ -464,7 +512,7 @@ export default function OwnerListings({
       quotaRequests.current++;
       requests.current++;
     };
-  }, [refreshQuota, requireSignIn, initialFilters]);
+  }, [refreshQuota, requireSignIn, initialFilters, identityAttempt]);
   const assign = useCallback((value: Listing) => {
     if (!mounted.current) return;
     setListing(value);
@@ -675,6 +723,27 @@ export default function OwnerListings({
         rows.map((row) => (row.id === value.id ? { ...row, ...value } : row)),
       );
   }
+  async function renewListing(value: Listing) {
+    try {
+      updateRow(await api<Listing>(
+        `v1/listings/${value.id}/renew`,
+        'POST',
+        { version: value.version },
+        { idempotencyKey: key(value, 'renew') },
+      ));
+      if (!mounted.current) return;
+      refreshSummary();
+      setNotice('Дата публикации обновлена.');
+    } catch (failure) {
+      if (!(failure instanceof ApiError) || failure.status !== 409) throw failure;
+      updateRow(await api<Listing>(`v1/listings/${value.id}`));
+      if (mounted.current) refreshSummary();
+      throw new Error('Объявление изменилось. Проверьте его статус и срок публикации.', {
+        cause: failure,
+      });
+    }
+  }
+
   function changeRowStatus(id: string, status: 'paused' | 'archived') {
     const row = items.find((item) => item.id === id);
     if (!row) return;
@@ -933,6 +1002,7 @@ export default function OwnerListings({
       setMediaRefreshNeeded(true);
       throw new Error(
         'Не удалось проверить порядок фотографий. Обновляем список файлов.',
+        { cause: error },
       );
     }
     if (failure instanceof ApiError && failure.status !== 409) throw failure;
@@ -1134,6 +1204,51 @@ export default function OwnerListings({
     nearestDeadline,
   ]);
   useBeforeUnload(hasUnsavedChanges || uploadPending);
+  useEffect(() => {
+    if (!hasUnsavedChanges && !wizardDirty) return;
+    function protectListingEdits(event: MouseEvent) {
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey ||
+        event.altKey
+      )
+        return;
+      const link =
+        event.target instanceof Element
+          ? event.target.closest<HTMLAnchorElement>('a[href]')
+          : null;
+      if (
+        !link ||
+        (link.target && link.target !== '_self') ||
+        link.hasAttribute('download')
+      )
+        return;
+      const destination = new URL(link.href);
+      if (destination.protocol !== 'https:' && destination.protocol !== 'http:')
+        return;
+      if (
+        destination.origin === location.origin &&
+        destination.pathname === location.pathname &&
+        destination.search === location.search &&
+        destination.hash
+      )
+        return;
+      if (
+        !window.confirm(
+          'В объявлении есть несохранённые правки. Выйти без сохранения?',
+        )
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    }
+    document.addEventListener('click', protectListingEdits, true);
+    return () =>
+      document.removeEventListener('click', protectListingEdits, true);
+  }, [hasUnsavedChanges, wizardDirty]);
   const readyPhotos = readyListingPhotos(media).length;
   const photoCount = media.filter((item) => item.kind === 'photo').length;
   const processingImages = media.some((item) =>
@@ -1476,7 +1591,7 @@ export default function OwnerListings({
               )}
             </p>
           )}
-          {readOnly && deskUser?.access === 'pending' ? <p id="new-listing">Редактировать и размещать объявления можно после одобрения регистрации.</p> : readOnly && (
+          {readOnly && deskUser?.access === 'pending' && !needsEmail && !needsListingContact ? <p id="new-listing">Редактировать и размещать объявления можно после одобрения регистрации.</p> : readOnly && (
             <p id="new-listing">
               Чтобы редактировать и размещать объявления,{' '}
               <Link href={'/account?section=contacts#' + (needsEmail ? 'verify-email' : needsListingContact ? 'additional-contact-phone' : 'verify-primary-phone')}>
@@ -1486,6 +1601,11 @@ export default function OwnerListings({
           )}
           {checking && <p>Проверяем доступ…</p>}
           {error && <p role="alert">{error}</p>}
+          {identityUnavailable && (
+            <button type="button" onClick={retryIdentity}>
+              Повторить подключение
+            </button>
+          )}
           {notice && <p role="status">{notice}</p>}
           {allowed && (
             <div hidden={previewOpen}>
@@ -1581,6 +1701,8 @@ export default function OwnerListings({
                   </section>
                 )}
                 <NewListing
+                  key={accountUserId}
+                  accountUserId={accountUserId}
                   inventory={inventoryLayout}
                   readOnly={readOnly}
                   onDirtyChange={setWizardDirty}
@@ -1651,7 +1773,8 @@ export default function OwnerListings({
                     items={items
                       .filter(
                         (item) =>
-                          !selectedStatus || selectedStatus === item.status,
+                          !selectedStatus || selectedStatus === item.status ||
+                          (selectedStatus === 'needs_action' && (item.publication_expired || item.status === 'rejected')),
                       )
                       .map((item) => ({
                         ...item,
@@ -1673,6 +1796,10 @@ export default function OwnerListings({
                     onOpen={(id, edit) => {
                       explicitOpen.current = id;
                       void open(id, edit);
+                    }}
+                    onRenew={(id) => {
+                      const row = items.find((item) => item.id === id);
+                      if (row?.status === 'published') void run(() => renewListing(row));
                     }}
                     onChangeStatus={changeRowStatus}
                     onDelete={deleteRow}
@@ -1738,6 +1865,15 @@ export default function OwnerListings({
                         }
                         rejectionReason={reason}
                       />
+                      {listing.status === 'paused' && canReview && (
+                        <button
+                          type="button"
+                          disabled={busy || creating || loading || hasUnsavedChanges || uploadPending}
+                          onClick={() => void run(() => reviewListing(previewBlocked ? 'draft-preview' : 'preview'))}
+                        >
+                          Проверить и опубликовать снова
+                        </button>
+                      )}
                       {listing.status === 'published' && (
                         <PublicationDeadline publishedAt={listing.published_at} />
                       )}
@@ -1748,33 +1884,7 @@ export default function OwnerListings({
                         status={listing.status}
                         disabled={busy || creating}
                         hasUnsavedChanges={hasUnsavedChanges}
-                        onRenew={() =>
-                          void run(async () => {
-                            try {
-                              const value = await api<Listing>(
-                                `v1/listings/${listing.id}/renew`,
-                                'POST',
-                                { version: listing.version },
-                                { idempotencyKey: key(listing, 'renew') },
-                              );
-                              if (!mounted.current) return;
-                              assign(value);
-                              refreshSummary();
-                              setNotice('Дата публикации обновлена.');
-                            } catch (failure) {
-                              if (failure instanceof ApiError && failure.status === 409) {
-                                const current = await api<Listing>(`v1/listings/${listing.id}`);
-                                assign(current);
-                                if (mounted.current) refreshSummary();
-                                throw new Error(
-                                  'Объявление изменилось. Проверьте его статус и срок публикации.',
-                                  { cause: failure },
-                                );
-                              }
-                              throw failure;
-                            }
-                          })
-                        }
+                        onRenew={() => void run(() => renewListing(listing))}
                         onPause={() =>
                           void run(async () => {
                             assign(await transition(listing, 'paused'));

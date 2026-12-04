@@ -54,4 +54,10 @@ describe('Phase 4D web security and SEO guardrails', () => {
     ])
       expect(() => contentSecurityPolicy(nonce, { tileUrl })).toThrow();
   });
+
+  it('only permits same-origin tiles by default', () => {
+    const nonce = 'YWJjZGVmZ2hpamtsbW5vcA==';
+    expect(contentSecurityPolicy(nonce)).toContain("img-src 'self' data: blob:;");
+    expect(contentSecurityPolicy(nonce)).not.toContain('tiles.api-maps.yandex.ru');
+  });
 });

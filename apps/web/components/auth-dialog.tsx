@@ -75,6 +75,35 @@ export default function AuthDialog({
       className={styles.dialog}
       aria-label={title}
       onClickCapture={handleLink}
+      onKeyDown={(event) => {
+        if (event.key !== 'Tab' || event.defaultPrevented) return;
+        const dialog = event.currentTarget;
+        if (
+          !(event.target instanceof HTMLElement) ||
+          event.target.closest('dialog') !== dialog
+        )
+          return;
+        const controls = Array.from(
+          dialog.querySelectorAll<HTMLElement>(
+            'a[href], button, input, select, textarea, summary, [tabindex]',
+          ),
+        ).filter(
+          (control) =>
+            control.tabIndex >= 0 &&
+            !control.matches(':disabled') &&
+            !control.closest('[inert]') &&
+            !control.closest('details:not([open]) > :not(summary)') &&
+            control.getClientRects().length > 0 &&
+            getComputedStyle(control).visibility === 'visible',
+        );
+        const first = controls[0];
+        const last = controls.at(-1);
+        if (!first || !last) return;
+        if (event.shiftKey ? event.target !== first : event.target !== last)
+          return;
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      }}
       onPointerDown={(event) => {
         backdropPressed.current = event.target === event.currentTarget;
       }}

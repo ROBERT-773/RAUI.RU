@@ -7,6 +7,7 @@ import type { Metadata } from 'next';
 import { HomeGeography } from '../components/home-geography';
 import HomePropertySearch from '../components/home-property-search';
 import BetaInvitation from '../components/beta-invitation';
+import styles from './home-design.module.css';
 import {
   preferredCatalogRegion,
   regionalCatalogPath,
@@ -50,64 +51,48 @@ export default async function Home({
   }
   return (
     <main id="content" className="home-page">
-      <section className="home-hero" aria-labelledby="home-title">
-        <div className="home-hero-content">
+      <section className={`home-hero ${styles.hero}`} aria-labelledby="home-title">
+        <div className={`home-hero-content ${styles.heroContent}`}>
           <h1 id="home-title">Недвижимость по всей России</h1>
           <HomePropertySearch key={regionCode ?? 'all'} regionCode={regionCode}>
-              <Link
-                href={
-                  region
-                    ? regionalCatalogPath(region, 'sale')
-                    : regionalSearch({
-                        category: 'apartment',
-                        dealType: 'sale',
-                      })
-                }
-              >
-                Купить квартиру
-              </Link>
-              <Link
-                href={
-                  region
-                    ? regionalCatalogPath(region, 'long_rent')
-                    : regionalSearch({
-                        category: 'apartment',
-                        dealType: 'long_rent',
-                      })
-                }
-              >
-                Снять надолго
-              </Link>
-              <Link href={regionalSearch({ dealType: 'short_rent' })}>
-                Снять посуточно
-              </Link>
-          </HomePropertySearch>
-          <div className="home-community">
-            {registrations !== null && (
-              <p>
-                <strong>
-                  {new Intl.NumberFormat('ru-RU').format(registrations)}
-                </strong>
-                <span>Зарегистрировались на РАУИ за всё время</span>
-              </p>
-            )}
             <Link
-              className="home-community-join"
-              href="/account?action=register"
-              prefetch={false}
+              href={
+                region
+                  ? regionalCatalogPath(region, 'sale')
+                  : regionalSearch({
+                      category: 'apartment',
+                      dealType: 'sale',
+                    })
+              }
             >
-              Присоединиться к РАУИ
+              Купить квартиру
             </Link>
-          </div>
+            <Link
+              href={
+                region
+                  ? regionalCatalogPath(region, 'long_rent')
+                  : regionalSearch({
+                      category: 'apartment',
+                      dealType: 'long_rent',
+                    })
+              }
+            >
+              Снять надолго
+            </Link>
+            <Link href={regionalSearch({ dealType: 'short_rent' })}>
+              Снять посуточно
+            </Link>
+          </HomePropertySearch>
         </div>
         {(!regionCode || regionCode === 'moscow') && (
-          <div className="home-hero-image">
+          <div className={styles.heroImage}>
             <Image
               src="/raui-moscow-evening.webp"
               alt=""
               fill
-              preload
-              sizes="100vw"
+              loading="eager"
+              fetchPriority="high"
+              sizes="(min-width: 56rem) 42vw, 1px"
             />
           </div>
         )}
@@ -116,7 +101,23 @@ export default async function Home({
         initialDismissed={preferences.get('raui_beta_closed')?.value === '1'}
         initialOpen={(await searchParams).feedback === '1'}
       />
-      <HomeRecentListings initialRegion={regionCode ?? ''} initialListings={listings} />
+      <HomeRecentListings
+        initialRegion={regionCode ?? ''}
+        initialListings={listings}
+      />
+      <div className={styles.community}>
+        {registrations !== null && (
+          <p>
+            <strong>
+              {new Intl.NumberFormat('ru-RU').format(registrations)}
+            </strong>
+            <span>Зарегистрировались на РАУИ за всё время</span>
+          </p>
+        )}
+        <Link href="/account?action=register" prefetch={false}>
+          Присоединиться к РАУИ
+        </Link>
+      </div>
       <section
         className="home-preview"
         aria-labelledby="home-professionals-heading"

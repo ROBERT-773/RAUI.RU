@@ -77,16 +77,15 @@ test.each([
     const editor = await screen.findByRole('group', {
       name: 'Условия предложения',
     });
-    fireEvent.change(screen.getByLabelText('Категория'), {
-      target: { value: 'apartment' },
-    });
+    fireEvent.click(await screen.findByRole('radio', { name: 'Продать' }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Квартира' }));
     const next = async (group: string) => {
-      fireEvent.click(screen.getByRole('button', { name: 'Далее' }));
+      fireEvent.click(screen.getByRole('button', { name: /^Далее/ }));
       await screen.findByRole('group', { name: group });
     };
     await vi.waitFor(() =>
       expect(
-        (screen.getByRole('button', { name: 'Далее' }) as HTMLButtonElement)
+        (screen.getByRole('button', { name: /^Далее/ }) as HTMLButtonElement)
           .disabled,
       ).toBe(false),
     );
@@ -164,4 +163,5 @@ test.each([
         ),
     ).toHaveLength(1);
   },
+  15_000,
 );

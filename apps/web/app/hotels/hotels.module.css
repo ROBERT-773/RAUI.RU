@@ -1,7 +1,7 @@
 .directory {
   max-width: 73rem;
   padding-block: 1.2rem 3rem;
-  color: #102f40;
+  color: var(--raui-ink);
 }
 .directory h1 {
   line-height: 1.09;
@@ -23,8 +23,8 @@
   display: block;
   max-width: 53rem;
   padding: 1rem 1.15rem;
-  background: #fff;
-  border: 1px solid #c7d7de;
+  background: var(--raui-surface);
+  border: 1px solid var(--raui-line);
   border-radius: 0.85rem;
 }
 .search label {
@@ -32,26 +32,88 @@
   font-weight: 650;
   margin: 0 0 0.45rem;
 }
-.search div {
+.searchRow {
   display: flex;
   gap: 0.55rem;
 }
+.searchField {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
 .search input {
   margin: 0;
-  min-width: 0;
-  flex: 1;
+  width: 100%;
   font: inherit;
   min-height: 2.9rem;
-  border: 1px solid #8fa7b3;
+  border: 1px solid var(--raui-control-line);
   border-radius: 0.55rem;
   padding: 0.55rem 0.8rem;
   color: inherit;
 }
+.search input:focus-visible {
+  outline: 2px solid var(--raui-focus);
+  outline-offset: 2px;
+}
+.suggestions,
+.suggestionsEmpty {
+  position: absolute;
+  z-index: 3;
+  inset: calc(100% + 0.4rem) 0 auto;
+  margin: 0;
+  border: 1px solid var(--raui-line);
+  border-radius: 0.65rem;
+  background: var(--raui-surface);
+  box-shadow: 0 8px 26px rgb(21 43 58 / 13%);
+}
+.suggestions {
+  max-height: min(23rem, 55vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding: 0.3rem;
+}
+.suggestionGroup {
+  margin: 0;
+  padding: 0.45rem 0.6rem 0.15rem;
+  color: var(--raui-muted);
+  font-size: 0.8rem;
+  font-weight: 650;
+}
+.suggestion {
+  display: grid;
+  align-content: center;
+  min-height: 44px;
+  min-width: 0;
+  padding: 0.4rem 0.6rem;
+  border-radius: 0.42rem;
+  cursor: pointer;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.suggestion small,
+.suggestionsEmpty {
+  color: var(--raui-muted);
+  font-size: 0.875rem;
+}
+.suggestion small {
+  margin-block-start: 0.2rem;
+}
+.suggestion:hover,
+.suggestion[aria-selected='true'] {
+  background: var(--raui-action-tint);
+}
+.suggestion[aria-selected='true'] {
+  box-shadow: inset 3px 0 var(--raui-action);
+}
+.suggestionsEmpty {
+  padding: 0.7rem 0.85rem;
+}
 .search button,
 .primary {
-  background: #045d7f;
-  border: 1px solid #045d7f;
-  color: #fff;
+  background: var(--raui-action);
+  border: 1px solid var(--raui-action);
+  color: var(--raui-surface);
   font: inherit;
   font-weight: 650;
   min-height: 2.75rem;
@@ -62,20 +124,20 @@
 .search button {
   cursor: pointer;
 }
-.search input:focus-visible,
-.directory :focus-visible {
-  outline: 3px solid #1386a9;
-  outline-offset: 3px;
+.search button:hover,
+.primary:hover {
+  background: var(--raui-action-hover);
 }
 .destinations {
   margin: 1rem 0;
 }
 .destinations summary {
   cursor: pointer;
-  color: #075b76;
+  color: var(--raui-focus);
   font-weight: 600;
   width: fit-content;
-  padding: 0.4rem 0.05rem;
+  min-height: 44px;
+  padding: 0.65rem 0.05rem;
 }
 .destinations ul {
   padding: 0.9rem 0;
@@ -89,7 +151,7 @@
 .meta,
 .total,
 .locality {
-  color: #47616e;
+  color: var(--raui-muted);
 }
 .total {
   margin: 1.4rem 0 0.7rem;
@@ -108,8 +170,8 @@
 .contact,
 .empty {
   min-width: 0;
-  background: #fff;
-  border: 1px solid #cddbe0;
+  background: var(--raui-surface);
+  border: 1px solid var(--raui-line);
   border-radius: 0.9rem;
 }
 .card {
@@ -121,9 +183,7 @@
 .card h2 {
   font-size: 1.22rem;
   margin: 0.35rem 0 0.45rem;
-}
-.card h2 a {
-  color: #075875;
+  overflow-wrap: anywhere;
 }
 .card p,
 .contact p {
@@ -151,7 +211,7 @@
 .heroPhoto figcaption {
   font-size: 0.77rem;
   line-height: 1.35;
-  color: #435d6c;
+  color: var(--raui-muted);
   padding: 0.35rem 0.65rem 0;
   overflow-wrap: anywhere;
 }
@@ -171,11 +231,15 @@
 .areaLinks a {
   display: inline-flex;
   align-items: center;
-  min-height: 2.65rem;
+  min-height: 44px;
   border-radius: 0.6rem;
-  border: 1px solid #bed2dc;
-  background: white;
+  border: 1px solid var(--raui-line);
+  background: var(--raui-surface);
   padding: 0.45rem 0.9rem;
+}
+.pagination a:hover,
+.areaLinks a:hover {
+  background: var(--raui-action-tint);
 }
 .empty,
 .contact {
@@ -200,14 +264,14 @@
   gap: 0.7rem;
 }
 .contact .primary {
-  color: #fff;
+  color: var(--raui-surface);
   text-decoration: none;
 }
 .meta {
   font-size: 0.9rem;
 }
 .neighbourhood {
-  border-block-start: 1px solid #cbd9df;
+  border-block-start: 1px solid var(--raui-line);
   margin-top: 1.65rem;
   padding-top: 1.25rem;
 }

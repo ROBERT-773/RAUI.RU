@@ -2,6 +2,12 @@ import 'server-only';
 import type { SearchDefinition } from '@raui/types/product';
 import directory from '../content/hotels.json';
 import photographs from '../content/hotel-photos.json';
+import {
+  hotelQueryLimit,
+  normalizeHotelQuery,
+  scoreHotelTerms,
+  type HotelSearchEntry,
+} from './hotel-query';
 
 type SourceRecord = {
   slug: string;
@@ -84,71 +90,46 @@ export function findHotelCity(slug: string) {
   return cities.get(slug);
 }
 
-function normalize(input: string) {
-  return input
-    .toLowerCase()
-    .normalize('NFKC')
-    .replaceAll('ё', 'е')
-    .replace(/\bazimut\b/g, 'азимут')
-    .replace(/\bcosmos\b/g, 'космос')
-    .replace(/\bamaks\b/g, 'амакс')
-    .replace(/\bmetropol\b/g, 'метрополь')
-    .replace(/(?:санкт[\s-]*петербург|(?<!\p{L})спб(?!\p{L}))/gu, 'петербург')
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim();
+const suggestionEntries: HotelSearchEntry[] = hotels.map(
+  ({ slug, name, city, citySlug, address }) => ({
+    slug,
+    name,
+    city,
+    citySlug,
+    address,
+  }),
+);
+
+export function hotelSuggestionEntries(citySlug?: string) {
+  return citySlug
+    ? suggestionEntries.filter((entry) => entry.citySlug === citySlug)
+    : suggestionEntries;
 }
+
 const searchable = hotels.map((hotel) => {
-  const name = normalize(hotel.name);
-  const city = normalize(hotel.city);
+  const name = normalizeHotelQuery(hotel.name);
+  const city = normalizeHotelQuery(hotel.city);
   return {
     hotel,
     name,
     city,
     words: Array.from(
-      new Set((name + ' ' + city + ' ' + normalize(hotel.address)).split(' ')),
+      new Set(
+        (name + ' ' + city + ' ' + normalizeHotelQuery(hotel.address)).split(
+          ' ',
+        ),
+      ),
     ),
   };
 });
-function oneEdit(a: string, b: string) {
-  if (a.length < 5 || Math.abs(a.length - b.length) > 1) return false;
-  let i = 0;
-  while (i < a.length && a[i] === b[i]) i++;
-  if (a.length === b.length) {
-    return (
-      a.slice(i + 1) === b.slice(i + 1) ||
-      (a[i] === b[i + 1] &&
-        a[i + 1] === b[i] &&
-        a.slice(i + 2) === b.slice(i + 2))
-    );
-  }
-  return a.length > b.length
-    ? a.slice(i + 1) === b.slice(i)
-    : a.slice(i) === b.slice(i + 1);
-}
-
 export function searchHotels(query: string, citySlug?: string) {
-  const q = normalize(query.slice(0, 160));
+  const q = normalizeHotelQuery(query.slice(0, hotelQueryLimit));
   const terms = q.split(' ').filter(Boolean);
   const hits: { hotel: Hotel; score: number }[] = [];
   for (const item of searchable) {
     if (citySlug && item.hotel.citySlug !== citySlug) continue;
-    let score = 0;
-    let match = true;
-    for (const term of terms) {
-      if (item.words.includes(term)) score += 10;
-      else if (
-        term.length >= 2 &&
-        !/^\d+$/.test(term) &&
-        item.words.some((word) => word.startsWith(term))
-      )
-        score += 5;
-      else if (item.words.some((word) => oneEdit(term, word))) score++;
-      else {
-        match = false;
-        break;
-      }
-    }
-    if (!match) continue;
+    let score = scoreHotelTerms(terms, item.words);
+    if (score === null) continue;
     if (q && item.name === q) score += 100;
     if (q && item.city === q) score += 20;
     hits.push({ hotel: item.hotel, score });

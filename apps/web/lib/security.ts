@@ -35,7 +35,11 @@ export function jsonLd(value: unknown): string {
 }
 export function contentSecurityPolicy(
   nonce: string,
-  options: { tileUrl?: string; development?: boolean; https?: boolean } = {},
+  options: {
+    tileUrl?: string;
+    development?: boolean;
+    https?: boolean;
+  } = {},
 ): string {
   if (!/^[A-Za-z0-9+/]{22,43}={0,2}$/.test(nonce))
     throw new Error('Invalid security nonce');
