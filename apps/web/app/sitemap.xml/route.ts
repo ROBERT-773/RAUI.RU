@@ -11,10 +11,11 @@ async function partitions(target: string, headers: Headers) {
   const data = (await sitemapData(target, headers)) as {
     pageSize: number;
     cursors: (string | null)[];
+    hasCountryside?: boolean;
   };
   if (data.pageSize !== sitemapPageSize || !Array.isArray(data.cursors))
     throw new Error('Sitemap partitions invalid');
-  return data.cursors;
+  return data;
 }
 
 export async function GET(request: Request) {
@@ -24,7 +25,14 @@ export async function GET(request: Request) {
       partitions(target, request.headers),
       partitions(target + '?scope=professionals', request.headers),
     ]);
-    return sitemapResponse(sitemapIndex(listings, undefined, professionals));
+    return sitemapResponse(
+      sitemapIndex(
+        listings.cursors,
+        undefined,
+        professionals.cursors,
+        listings.hasCountryside !== false,
+      ),
+    );
   } catch {
     return unavailableSitemap();
   }

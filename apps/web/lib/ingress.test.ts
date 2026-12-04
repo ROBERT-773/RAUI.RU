@@ -192,6 +192,48 @@ test('Production SSR detail and sitemap sign every internal API request', async 
   expect(body).toContain('/sitemaps/professionals-start.xml');
   expect(requests).toBe(3);
 });
+
+test.each([
+  { hasCountryside: false, includeCountryside: false },
+  { hasCountryside: true, includeCountryside: true },
+  { hasCountryside: undefined, includeCountryside: true },
+  { hasCountryside: 'false', includeCountryside: true },
+])(
+  'sitemap index with countryside availability $hasCountryside',
+  async ({ hasCountryside, includeCountryside }) => {
+    vi.stubEnv('API_INTERNAL_URL', 'http://127.0.0.1:3001');
+    vi.stubEnv('DEPLOYMENT_ENV', 'development');
+    const listingCursor = '00000001-1111-4111-8111-111111111111';
+    const professionalCursor = '00000002-1111-4111-8111-111111111111';
+    const fetcher = vi.fn(async (url: string) => {
+      const target = new URL(url);
+      expect(target.pathname).toBe('/v1/search/sitemap/partitions');
+      return Response.json(
+        target.searchParams.get('scope') === 'professionals'
+          ? { pageSize: 49999, cursors: [null, professionalCursor] }
+          : { pageSize: 49999, cursors: [null, listingCursor], hasCountryside },
+      );
+    });
+    vi.stubGlobal('fetch', fetcher);
+    const response = await sitemap(new Request('https://raui.ru/sitemap.xml'));
+    expect(response.status).toBe(200);
+    const body = await response.text();
+    expect(body.includes('/sitemaps/countryside.xml')).toBe(includeCountryside);
+    for (const shardName of [
+      'articles',
+      'hotels',
+      'regions',
+      'start',
+      listingCursor,
+      'professionals-start',
+      `professionals-${professionalCursor}`,
+    ]) {
+      expect(body).toContain(`/sitemaps/${shardName}.xml`);
+    }
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  },
+);
+
 test('Sitemap never exceeds the fifty-thousand URL protocol limit', async () => {
   const rows = Array.from({ length: 50001 }, (_, n) => ({
     id: `${n.toString(16).padStart(8, '0')}-1111-4111-8111-111111111111`,

@@ -110,9 +110,12 @@ export interface PublicRow {
 }
 const sitemapScope = z.enum(['listings', 'professionals']).default('listings');
 const sitemapSources = {
-  listings: 'SELECT id,published_at FROM public_search_listings',
+  listings:
+    'SELECT id,published_at,deal_type,category FROM public_search_listings',
   professionals: `SELECT DISTINCT p.id,p.published_at ${visibleProfessionals}`,
 };
+const countrysideSale =
+  "v.deal_type='sale' AND v.category IN ('house','land','townhouse')";
 
 const contactActionFields = `'callsAllowed',(${effectiveMode}<>'messages' AND EXISTS(SELECT 1 ${selectedPhones})),
   'messagesAllowed',(${effectiveMode}<>'calls' AND NOT EXISTS(SELECT 1 FROM public_professional_profiles pref
@@ -578,7 +581,7 @@ export class Search {
           CASE WHEN translate(lower(btrim(v.locality)),'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯё','абвгдеежзийклмнопрстуфхцчшщъыьэюяе')=ANY($2::text[])
             THEN translate(lower(v.address),'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯё','абвгдеежзийклмнопрстуфхцчшщъыьэюяе') END address
         FROM public_search_listings v JOIN listings l ON l.id=v.id
-        WHERE v.deal_type='sale' AND v.category IN ('house','land','townhouse'))
+        WHERE ${countrysideSale})
        , scopes AS (SELECT * FROM jsonb_to_recordset($1::jsonb)
          AS s(key text,region text,areas text[],cities text[],categories text[],offer text,pattern text))
        SELECT '/' AS key WHERE EXISTS (SELECT 1 FROM stock)
@@ -1125,14 +1128,24 @@ export class Search {
   }
   async sitemapPartitions(query: unknown = {}) {
     const { scope } = parse(z.object({ scope: sitemapScope }).strict(), query);
-    const boundaries = await this.db.rows<{ id: string }>(
-      `WITH eligible AS (${sitemapSources[scope]}),
-       numbered AS (SELECT id,row_number() OVER(ORDER BY id) AS rn,count(*) OVER() AS total FROM eligible)
-       SELECT id FROM numbered WHERE rn % 49999=0 AND rn<total ORDER BY rn`,
+    const listingScope = scope === 'listings';
+    const [partitions] = await this.db.rows<{
+      cursors: string[];
+      has_countryside: boolean;
+    }>(
+      `WITH numbered AS (
+         SELECT id, row_number() OVER (ORDER BY id) AS rn, count(*) OVER () AS total,
+           ${listingScope ? countrysideSale : 'false'} AS countryside
+         FROM (${sitemapSources[scope]}) v
+       )
+       SELECT COALESCE(array_agg(id ORDER BY id) FILTER (WHERE rn % 49999=0 AND rn<total), ARRAY[]::uuid[]) AS cursors,
+         COALESCE(bool_or(countryside), false) AS has_countryside
+       FROM numbered`,
     );
     return {
       pageSize: 49999,
-      cursors: [null, ...boundaries.map((row) => row.id)],
+      cursors: [null, ...partitions!.cursors],
+      ...(listingScope ? { hasCountryside: partitions!.has_countryside } : {}),
     };
   }
   async sync(limit = 100, target = this.index.alias) {

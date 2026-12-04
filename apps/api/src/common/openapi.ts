@@ -3243,6 +3243,11 @@ export function enrichOpenApi(document: OpenAPIObject) {
                 required: ['pageSize', 'cursors'],
                 properties: {
                   pageSize: { type: 'integer', enum: [49999] },
+                  hasCountryside: {
+                    type: 'boolean',
+                    description:
+                      'Whether a public countryside sale is available; returned only for the listings scope.',
+                  },
                   cursors: {
                     type: 'array',
                     minItems: 1,
