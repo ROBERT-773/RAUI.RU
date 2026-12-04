@@ -1645,6 +1645,58 @@ async function expectRentalFacts(
   }
 }
 
+async function savePublicationForm(
+  page: Page,
+  form: Locator,
+  expected: { title: string; price: string; area: string },
+) {
+  const save = form.getByRole('button', {
+    name: 'Сохранить в черновики',
+    exact: true,
+  });
+  const confirmed = form.getByText(
+    'Черновик сохранён в кабинете. Можно продолжить сейчас или вернуться позже.',
+    { exact: true },
+  );
+  const activateSave = async () => {
+    await expect(save).toBeEnabled(saveTimeout);
+    const [write] = await Promise.all([
+      page.waitForResponse((response) => {
+        const request = response.request();
+        return (
+          request.method() === 'PUT' &&
+          new URL(response.url()).pathname.startsWith(
+            '/api/v1/account/listing-drafts/',
+          )
+        );
+      }, saveTimeout),
+      save.press('Enter', saveTimeout),
+    ]);
+    expect(write.status(), await write.text()).toBe(200);
+    await expect(save).toBeEnabled(saveTimeout);
+    return write;
+  };
+  let write = await activateSave();
+  // When a background write disables the button before activation, it does
+  // not show the manual-save confirmation. Activate once it has settled.
+  if (!(await confirmed.isVisible())) {
+    await expect(form.getByRole('alert')).toHaveCount(0);
+    write = await activateSave();
+  }
+  await expect(confirmed).toBeVisible(saveTimeout);
+  const path = new URL(write.url()).pathname;
+  const read = await page.request.get(path);
+  expect(read.status(), await read.text()).toBe(200);
+  const record = (await read.json()) as { id: string; form: unknown };
+  expect(record.form).toMatchObject({
+    step: 3,
+    title: expected.title,
+    price: expected.price,
+    attributes: { area: expected.area },
+  });
+  return record.id;
+}
+
 const publicationCases = [
   ['land', 'sale', 'Площадь участка, м² *', '750', '3500000', 'Цена, ₽'],
   ['house', 'sale', 'Площадь дома, м² *', '120', '9500000', 'Цена, ₽'],
@@ -1732,9 +1784,22 @@ for (const [
       await form.getByLabel(/Площадь кухни, м²/).fill('9');
     await expect(form.locator('time')).toBeVisible();
     await next.click();
-    const title = `Проверка публикации ${randomUUID()}`;
-    await form.getByLabel('Заголовок', { exact: true }).fill(title);
+    await expect(
+      form
+        .getByRole('group', { name: 'Цена и условия', exact: true })
+        .locator('legend[tabindex="-1"], legend > [tabindex="-1"]'),
+    ).toBeFocused(saveTimeout);
+    const titleSuffix = randomUUID();
+    const titlePrefix = 'Проверка публикации ';
+    const title = titlePrefix + titleSuffix;
+    const titleInput = form.getByLabel('Заголовок', { exact: true });
+    await titleInput.fill(titlePrefix);
+    await titleInput.press('End');
+    await titleInput.pressSequentially(titleSuffix);
+    await titleInput.press('Tab');
+    await expect(titleInput).toHaveValue(title);
     const rental = dealType === 'sale' ? undefined : apartmentRentals[dealType];
+    let restoredDraftId: string | undefined;
     if (rental) {
       if (dealType === 'long_rent') {
         await form
@@ -1752,23 +1817,22 @@ for (const [
       if (dealType === 'long_rent') {
         await utilities.selectOption({ label: 'Оплачиваются отдельно' });
       }
-      const stored = page.waitForResponse(
-        (response) =>
-          response.request().method() === 'PUT' &&
-          new URL(response.url()).pathname.startsWith(
-            '/api/v1/account/listing-drafts/',
-          ),
-      );
-      await form
-        .getByRole('button', { name: 'Сохранить в черновики', exact: true })
-        .click();
-      expect((await stored).ok()).toBe(true);
+      restoredDraftId = await savePublicationForm(page, form, {
+        title,
+        price: '',
+        area: size,
+      });
       await page.goto(listingsPath);
       await filterOwnerListings(page, title, 'rent');
-      await page
+      const resume = page
         .getByRole('table', { name: 'Черновики' })
-        .getByRole('link', { name: `Продолжить: ${title}`, exact: true })
-        .click();
+        .getByRole('link', { name: `Продолжить: ${title}`, exact: true });
+      await expect(resume).toHaveAttribute(
+        'href',
+        `${creationPath}?draft=${restoredDraftId}`,
+        saveTimeout,
+      );
+      await resume.click(saveTimeout);
       for (const [label, value] of rental.fields) {
         await expect(form.getByLabel(label, { exact: true })).toHaveValue(
           value,
@@ -1782,41 +1846,21 @@ for (const [
       await expect(form.getByLabel(priceLabel, { exact: true })).toBeEmpty();
     }
     const priceInput = form.getByLabel(priceLabel, { exact: true });
-    // The previous step's timestamp can still be visible before autosave starts.
-    const [persisted] = await Promise.all([
-      page.waitForResponse((response) => {
-        const request = response.request();
-        if (
-          request.method() !== 'PUT' ||
-          !new URL(response.url()).pathname.startsWith(
-            '/api/v1/account/listing-drafts/',
-          )
-        )
-          return false;
-        const draft = request.postDataJSON()?.form;
-        return draft?.title === title && draft?.price === price;
-      }, saveTimeout),
-      (async () => {
-        await priceInput.pressSequentially(price);
-        await priceInput.press('Tab');
-        await expect(priceInput).toHaveValue(price);
-      })(),
-    ]);
-    expect(persisted.status(), await persisted.text()).toBe(200);
-    const persistedDraft = await persisted.json();
-    expect(persistedDraft.form).toMatchObject({
-      step: 3,
+    await priceInput.pressSequentially(price);
+    await priceInput.press('Tab');
+    await expect(priceInput).toHaveValue(price);
+    const persistedDraftId = await savePublicationForm(page, form, {
       title,
       price,
-      attributes: { area: size },
+      area: size,
     });
-    await expect(form.locator('time')).toBeVisible(saveTimeout);
+    if (restoredDraftId) expect(persistedDraftId).toBe(restoredDraftId);
     await expect(
       form.getByRole('button', { name: 'Перейти к фотографиям', exact: true }),
     ).toBeEnabled(saveTimeout);
     const saved = await createListingDraft(page, form);
     expect(saved.request().postDataJSON()).toMatchObject({
-      formDraft: { id: persistedDraft.id },
+      formDraft: { id: persistedDraftId },
       title,
       price: Number(price),
     });

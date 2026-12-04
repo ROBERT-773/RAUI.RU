@@ -369,19 +369,81 @@ test('new owner registers, saves a draft and publishes after moderation', async 
     await next.click();
     await form.getByLabel('Площадь, м² *', { exact: true }).fill('48');
     await form.getByLabel(/Площадь кухни, м²/).fill('9');
+    const reveal = await form
+      .locator('input[name="title"]')
+      .evaluateHandle((input) => {
+        const group = input.closest('fieldset');
+        if (!group?.hidden) throw new Error('Offer fields should be hidden');
+        return {
+          focused: new Promise<boolean>((resolve) => {
+            const observer = new MutationObserver(() => {
+              if (group.hidden) return;
+              observer.disconnect();
+              const label = group.querySelector('legend > [tabindex="-1"]');
+              resolve(document.activeElement === label);
+            });
+            observer.observe(group, {
+              attributes: true,
+              attributeFilter: ['hidden'],
+            });
+          }),
+        };
+      });
     await next.click();
-    await form.getByLabel('Заголовок', { exact: true }).fill(title);
-    await form.getByLabel('Цена, ₽', { exact: true }).fill('11000000');
-    const save = page.waitForResponse((response) =>
-      endpoint(response, 'POST', '/api/v1/listings'),
-    );
-    await form
-      .getByRole('button', { name: 'Перейти к фотографиям', exact: true })
-      .click();
-    const saved = await save;
-    expect(saved.status()).toBe(201);
+    expect(await reveal.evaluate((probe) => probe.focused)).toBe(true);
+    await reveal.dispose();
+    const price = '11000000';
+    const titleInput = form.getByLabel('Заголовок', { exact: true });
+    const priceInput = form.getByLabel('Цена, ₽', { exact: true });
+    // Wait for this edit to reach the server before continuing; saving disables the button.
+    const [persisted] = await Promise.all([
+      page.waitForResponse((response) => {
+        const request = response.request();
+        if (
+          request.method() !== 'PUT' ||
+          !new URL(response.url()).pathname.startsWith(
+            '/api/v1/account/listing-drafts/',
+          )
+        )
+          return false;
+        const draft = request.postDataJSON()?.form;
+        return (
+          draft?.step === 3 && draft.title === title && draft.price === price
+        );
+      }),
+      (async () => {
+        await titleInput.fill(title);
+        await titleInput.press('Tab');
+        await expect(titleInput).toHaveValue(title);
+        await priceInput.pressSequentially(price);
+        await priceInput.press('Tab');
+        await expect(priceInput).toHaveValue(price);
+      })(),
+    ]);
+    expect(persisted.status(), await persisted.text()).toBe(200);
+    const persistedDraft = (await persisted.json()) as {
+      id: string;
+      form: unknown;
+    };
+    expect(persistedDraft.form).toMatchObject({ step: 3, title, price });
+
+    const photosStep = form.getByRole('button', {
+      name: 'Перейти к фотографиям',
+      exact: true,
+    });
+    await expect(photosStep).toBeEnabled();
+    const [saved] = await Promise.all([
+      page.waitForResponse((response) =>
+        endpoint(response, 'POST', '/api/v1/listings'),
+      ),
+      photosStep.click(),
+    ]);
+    expect(saved.status(), await saved.text()).toBe(201);
     expect(saved.request().postDataJSON()).toMatchObject({
       dealType: searchDefinition.dealType,
+      title,
+      price: Number(price),
+      formDraft: { id: persistedDraft.id },
       property: {
         category: searchDefinition.category,
         address: { regionCode: searchDefinition.regionCode },

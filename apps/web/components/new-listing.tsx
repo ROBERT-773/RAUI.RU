@@ -7,6 +7,7 @@ import {
   useEffect,
   useEffectEvent,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
@@ -414,13 +415,14 @@ export default function NewListing({
     )?.focus();
   }
   const previousStep = useRef(step);
-  useEffect(() => {
+  // Focus the new step before its inputs can receive the first keystroke.
+  useLayoutEffect(() => {
     if (previousStep.current === step) return;
     previousStep.current = step;
     focusField(focusAfterStep.current);
     focusAfterStep.current = undefined;
   }, [step]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (standalone && !draftOpening) focusField();
   }, [standalone, draftOpening]);
   const mounted = useRef(false);
