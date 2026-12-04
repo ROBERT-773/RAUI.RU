@@ -1854,11 +1854,13 @@ test('the address can be reviewed and corrected without losing the price or titl
   await fill();
   expect(screen.getByText('Адрес объекта: Москва, улица 1')).toBeTruthy();
   expect(document.activeElement).toBe(
-    screen.getByText('Цена и условия', { selector: 'legend' }),
+    screen.getByText('Цена и условия', {
+      selector: 'legend > [tabindex="-1"]',
+    }),
   );
   fireEvent.click(screen.getByRole('button', { name: 'Исправить адрес' }));
   expect(document.activeElement).toBe(
-    screen.getByText('Расположение', { selector: 'legend' }),
+    screen.getByText('Расположение', { selector: 'legend > [tabindex="-1"]' }),
   );
   fireEvent.change(screen.getByLabelText('Адрес'), {
     target: { value: 'Москва, улица 2' },

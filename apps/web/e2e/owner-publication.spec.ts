@@ -258,6 +258,8 @@ async function checkPublishedContactModes(
           .click();
         expect((await saving).status()).toBe(200);
       }
+      // Each mode starts at the top, before following the contact fragment.
+      await guest.goto('about:blank');
       const response = await guest.goto(card);
       expect(response?.status()).toBe(200);
       expect(await response!.text()).not.toContain(phone);
@@ -265,7 +267,7 @@ async function checkPublishedContactModes(
         name: 'Связаться с продавцом',
         exact: true,
       });
-      await expect(shortcut).toBeInViewport();
+      await expect(shortcut, `Contact shortcut for ${mode}`).toBeInViewport();
       await shortcut.focus();
       await shortcut.press('Enter');
       await expect(
@@ -438,9 +440,12 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
     await creation.getByLabel('Долгота', { exact: true }).fill('37.61');
     await creation.getByLabel('Широта', { exact: true }).fill('55.75');
     await expect(creation.locator('time')).toBeVisible();
-    await next.click();
+    await expect(next).toBeEnabled();
+    await next.press('Enter');
     await expect(
-      creation.locator('legend').filter({ hasText: 'Характеристики объекта' }),
+      creation
+        .locator('legend > [tabindex="-1"]')
+        .filter({ hasText: 'Характеристики объекта' }),
     ).toBeFocused();
     await expect(creation.getByLabel(/Площадь кухни, м²/)).toHaveCount(0);
     await creation

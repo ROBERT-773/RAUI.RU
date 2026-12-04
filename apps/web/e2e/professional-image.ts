@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { expect, type Locator, type Page } from '@playwright/test';
 
 type Sample = 'portrait' | 'logo';
@@ -80,6 +81,11 @@ export async function checkProfessionalImage(
   listingId: string,
   agencyId?: string,
 ) {
+  // The publication journey and both browser contexts share the loopback API budget.
+  const resetFixtureRateLimits = () =>
+    execFileSync(process.execPath, ['../api/scripts/e2e-reset-limits.mjs']);
+  resetFixtureRateLimits();
+  const mutationTimeout = { timeout: 10000 };
   const alt = agencyId ? 'Логотип агентства' : 'Фото агента';
   const noun = agencyId ? 'логотип' : 'фото';
   const ownerPath =
@@ -117,15 +123,18 @@ export async function checkProfessionalImage(
   await moscow.check();
   const publish = async (visible: boolean) => {
     await editor.getByLabel('Показывать в каталоге').setChecked(visible);
-    const saved = editor.waitForResponse(
-      (r) =>
-        new URL(r.url()).pathname === ownerPath &&
-        r.request().method() === 'PATCH',
-    );
-    await editor
-      .getByRole('button', { name: 'Сохранить профиль', exact: true })
-      .click();
-    expect((await saved).ok()).toBe(true);
+    const [saved] = await Promise.all([
+      editor.waitForResponse(
+        (r) =>
+          new URL(r.url()).pathname === ownerPath &&
+          r.request().method() === 'PATCH',
+        mutationTimeout,
+      ),
+      editor
+        .getByRole('button', { name: 'Сохранить профиль', exact: true })
+        .click(mutationTimeout),
+    ]);
+    expect(saved.status(), 'Save public profile').toBe(200);
   };
   await publish(true);
   const controls = editor.getByRole('region', { name: alt, exact: true });
@@ -135,24 +144,37 @@ export async function checkProfessionalImage(
   });
   const link = card.getByRole('link', { name, exact: true });
   const visitorImage = visitor.getByRole('img', { name: alt, exact: true });
+  const followProfile = async () => {
+    const href = await link.getAttribute('href', mutationTimeout);
+    expect(href).toMatch(/^\/professionals\/[\da-f-]+$/);
+    const url = new URL(href!, visitor.url()).href;
+    await link.click(mutationTimeout);
+    await expect(visitor).toHaveURL(url);
+    await expect(
+      visitor.getByRole('heading', { level: 1, name, exact: true }),
+    ).toBeVisible();
+  };
   const upload = async (kind: Sample, replacing: boolean) => {
     await uploadSample(
       editor,
       controls.getByLabel('Файл изображения', { exact: true }),
       kind,
     );
-    const saving = editor.waitForResponse(
-      (r) =>
-        new URL(r.url()).pathname === ownerPath + '/image' &&
-        r.request().method() === 'PUT',
-    );
-    await controls
-      .getByRole('button', {
-        name: (replacing ? 'Заменить ' : 'Загрузить ') + noun,
-        exact: true,
-      })
-      .click();
-    expect((await saving).ok()).toBe(true);
+    const [saved] = await Promise.all([
+      editor.waitForResponse(
+        (r) =>
+          new URL(r.url()).pathname === ownerPath + '/image' &&
+          r.request().method() === 'PUT',
+        mutationTimeout,
+      ),
+      controls
+        .getByRole('button', {
+          name: (replacing ? 'Заменить ' : 'Загрузить ') + noun,
+          exact: true,
+        })
+        .click(mutationTimeout),
+    ]);
+    expect(saved.status(), 'Upload profile image').toBe(200);
     await visitor.goto(listing);
     await expect(
       visitor.getByRole('heading', {
@@ -168,10 +190,7 @@ export async function checkProfessionalImage(
     expect(src).toMatch(
       /^\/api\/v1\/search\/professionals\/[\da-f-]+\/image\/[\da-f-]+$/,
     );
-    await link.click();
-    await expect(
-      visitor.getByRole('heading', { level: 1, name, exact: true }),
-    ).toBeVisible();
+    await followProfile();
     await expect(visitorImage).toHaveAttribute('src', src!);
     await checkPixels(visitorImage, kind);
     const media = await visitor.request.get(src!);
@@ -185,6 +204,7 @@ export async function checkProfessionalImage(
   const first = await upload(agencyId ? 'logo' : 'portrait', false);
   const second = await upload(agencyId ? 'portrait' : 'logo', true);
   expect(second).not.toBe(first);
+  resetFixtureRateLimits();
   expect(await cachedStatus(first)).toBe(404);
   const profilePath = new URL(visitor.url()).pathname;
   await publish(false);
@@ -200,21 +220,21 @@ export async function checkProfessionalImage(
     'src',
     second,
   );
-  const deleting = editor.waitForResponse(
-    (r) =>
-      new URL(r.url()).pathname.startsWith(ownerPath + '/image/') &&
-      r.request().method() === 'DELETE',
-  );
-  await controls
-    .getByRole('button', { name: 'Удалить ' + noun, exact: true })
-    .click();
-  expect((await deleting).ok()).toBe(true);
+  const [deleted] = await Promise.all([
+    editor.waitForResponse(
+      (r) =>
+        new URL(r.url()).pathname.startsWith(ownerPath + '/image/') &&
+        r.request().method() === 'DELETE',
+      mutationTimeout,
+    ),
+    controls
+      .getByRole('button', { name: 'Удалить ' + noun, exact: true })
+      .click(mutationTimeout),
+  ]);
+  expect(deleted.status(), 'Delete profile image').toBe(200);
   await visitor.reload();
   await expect(card.getByRole('img', { name: alt })).toHaveCount(0);
-  await link.click();
-  await expect(
-    visitor.getByRole('heading', { level: 1, name, exact: true }),
-  ).toBeVisible();
+  await followProfile();
   await expect(visitorImage).toHaveCount(0);
   expect(await cachedStatus(second)).toBe(404);
 }

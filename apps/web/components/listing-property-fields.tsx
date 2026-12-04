@@ -116,7 +116,9 @@ export default function ListingPropertyFields({
     : propertyFields;
   return (
     <fieldset disabled={disabled} hidden={hidden}>
-      <legend tabIndex={-1}>Характеристики объекта</legend>
+      <legend>
+        <span tabIndex={-1}>Характеристики объекта</span>
+      </legend>
       <datalist id={hintId + '-stations'}>
         {stationNames.map((name) => (
           <option key={name} value={name} />

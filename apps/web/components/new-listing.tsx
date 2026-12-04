@@ -393,20 +393,25 @@ export default function NewListing({
   const [completed, setCompleted] = useState(false);
   const [step, setStep] = useState(0);
   const form = useRef<HTMLFormElement>(null);
+  const wizardFields = useRef<HTMLDivElement>(null);
   const [draftOpening, setDraftOpening] = useState(Boolean(initialDraftId));
   const hintId = useId();
   const [attemptedStep, setAttemptedStep] = useState<number | null>(null);
   const focusAfterStep = useRef<string | undefined>(undefined);
   function focusField(name?: string) {
-    const group = form.current?.querySelector<HTMLElement>(
-      'fieldset:not([hidden])',
+    const group = wizardFields.current?.querySelector<HTMLElement>(
+      ':scope > fieldset:not([hidden])',
     );
     const field = Array.from(
       group?.querySelectorAll<HTMLInputElement | HTMLSelectElement>(
         'input,select,textarea',
       ) ?? [],
     ).find((item) => item.name === name && !item.disabled);
-    (field ?? group?.querySelector<HTMLElement>('legend'))?.focus();
+    // Firefox does not focus a legend directly, even with a tabindex.
+    (
+      field ??
+      group?.querySelector<HTMLElement>(':scope > legend > [tabindex="-1"]')
+    )?.focus();
   }
   const previousStep = useRef(step);
   useEffect(() => {
@@ -416,10 +421,7 @@ export default function NewListing({
     focusAfterStep.current = undefined;
   }, [step]);
   useEffect(() => {
-    if (standalone && !draftOpening)
-      form.current
-        ?.querySelector<HTMLElement>('fieldset:not([hidden]) > legend')
-        ?.focus();
+    if (standalone && !draftOpening) focusField();
   }, [standalone, draftOpening]);
   const mounted = useRef(false);
   const allowed = useRef(!disabled);
@@ -1391,9 +1393,7 @@ export default function NewListing({
     } else {
       form.current?.scrollIntoView?.({ block: 'start' });
     }
-    form.current
-      ?.querySelector<HTMLElement>('fieldset:not([hidden]) > legend')
-      ?.focus();
+    focusField();
   }
   function restoreBrowserDraft(saved: LocalListingDraft) {
     localCheckpoint.current = saved;
@@ -1546,10 +1546,7 @@ export default function NewListing({
     setTerms(saved.terms);
     setExternalMedia(saved.externalMedia ?? {});
     setStep(saved.step);
-    if (step === saved.step)
-      form.current
-        ?.querySelector<HTMLElement>('fieldset:not([hidden]) > legend')
-        ?.focus();
+    if (step === saved.step) focusField();
   }
   const restoreLocalDraft = useEffectEvent(() => {
     if (!accountUserId || readOnly || inspectedLocalDraft.current) return;
@@ -1856,7 +1853,7 @@ export default function NewListing({
             onSelect={(key) => visitStep(Number(key))}
           />
         )}
-        <div className={styles.fields}>
+        <div className={styles.fields} ref={wizardFields}>
           <fieldset
             hidden={step !== 0 || completed}
             disabled={
@@ -1868,7 +1865,9 @@ export default function NewListing({
               sessionExpired
             }
           >
-            <legend tabIndex={-1}>Сделка и объект</legend>
+            <legend>
+              <span tabIndex={-1}>Сделка и объект</span>
+            </legend>
             {selectedDeal ? (
               <p>
                 <strong>{selectedDeal.name}</strong>{' '}
@@ -2082,7 +2081,9 @@ export default function NewListing({
               sessionExpired
             }
           >
-            <legend tabIndex={-1}>Расположение</legend>
+            <legend>
+              <span tabIndex={-1}>Расположение</span>
+            </legend>
             <p>
               Укажите регион, адрес, населённый пункт и координаты. Адрес можно
               уточнить при следующем заполнении. Он закрепится за объявлением,
@@ -2406,7 +2407,9 @@ export default function NewListing({
               sessionExpired
             }
           >
-            <legend tabIndex={-1}>Цена и условия</legend>
+            <legend>
+              <span tabIndex={-1}>Цена и условия</span>
+            </legend>
             <p>Заголовок и цена обязательны.</p>
             {selectedAgency && <p>Агентство: {selectedAgency.name}</p>}
             {regionName && <p>Регион: {regionName}</p>}

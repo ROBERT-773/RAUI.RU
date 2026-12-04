@@ -12,6 +12,16 @@ function endpoint(response: Response, method: string, path: string) {
     new URL(response.url()).pathname === path
   );
 }
+async function expectPendingListingWriteDenied(page: Page) {
+  const response = await page.request.post('/api/v1/listings', {
+    headers: { Origin: new URL(page.url()).origin },
+    data: {},
+  });
+  expect(response.status()).toBe(403);
+  expect(await response.json()).toMatchObject({
+    message: 'Registration approval pending',
+  });
+}
 async function login(
   page: Page,
   email: string,
@@ -74,6 +84,21 @@ test('pending owner verifies onboarding boundaries and staff rejection revokes e
     await expect(
       page.getByText(`ID: ${account.public_id}`, { exact: true }),
     ).toBeVisible();
+    await expect(
+      page.getByText(/^Регистрация на проверке\. Свои объявления/),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('main').getByRole('link', {
+        name: 'Разместить объявление',
+        exact: true,
+      }),
+    ).toHaveCount(0);
+    expect((await page.request.get('/api/v1/listings')).status()).toBe(200);
+    await expectPendingListingWriteDenied(page);
+    expect(
+      (await page.request.get('/api/v1/account/collections/favorite')).status(),
+    ).toBe(403);
+    await page.goto('/account?section=contacts');
     const profile = page.getByRole('region', {
       name: 'Профиль и подтверждение контактов',
     });
@@ -83,16 +108,6 @@ test('pending owner verifies onboarding boundaries and staff rejection revokes e
     await expect(
       profile.getByText('Роль: Собственник', { exact: true }),
     ).toBeVisible();
-    await expect(
-      page.getByRole('navigation', { name: 'Разделы аккаунта' }),
-    ).toHaveCount(0);
-    await expect(
-      page.getByRole('link', { name: 'Мои объявления', exact: true }),
-    ).toHaveCount(0);
-    expect((await page.request.get('/api/v1/listings')).status()).toBe(403);
-    expect(
-      (await page.request.get('/api/v1/account/collections/favorite')).status(),
-    ).toBe(403);
     await profile
       .getByLabel('Номер телефона', { exact: true })
       .fill('+79990000000');
@@ -111,7 +126,7 @@ test('pending owner verifies onboarding boundaries and staff rejection revokes e
     // No token or local delivery spool is read: neither contact is verified by this test.
     await login(secondOwner, email);
     await expect(
-      secondOwner.getByText('Ожидает одобрения сотрудника', { exact: true }),
+      secondOwner.getByText(/^Регистрация на проверке\. Свои объявления/),
     ).toBeVisible();
     await login(staff, 'admin@e2e.test', 'Мой аккаунт');
     await staff.goto('/admin/registration-approvals');
@@ -162,6 +177,7 @@ test('pending owner verifies onboarding boundaries and staff rejection revokes e
     const logout = secondOwner.waitForResponse((response) =>
       endpoint(response, 'POST', '/api/v1/auth/logout'),
     );
+    await secondOwner.getByText('Личное и настройки', { exact: true }).click();
     await secondOwner
       .getByRole('button', { name: 'Выйти', exact: true })
       .click();
@@ -230,7 +246,7 @@ test('new owner registers, saves a draft and publishes after moderation', async 
     await expect(
       page.getByRole('heading', { name: 'Кабинет собственника', exact: true }),
     ).toBeVisible();
-    expect((await page.request.get('/api/v1/listings')).status()).toBe(403);
+    await expectPendingListingWriteDenied(page);
 
     const privateDirectory = process.env.LOCAL_PRIVATE_DIR;
     if (process.env.NODE_ENV !== 'test' || !privateDirectory)
