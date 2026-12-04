@@ -36,7 +36,7 @@ import { migrate } from './modules/database/migrate';
 import type { Pool } from 'pg';
 import { Database } from './modules/database/database';
 import { RegionCatalogue, loadRegionDocuments } from './modules/geo/regions';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { ListingFormDrafts } from './modules/listings/form-drafts';
 
 test('a stale wizard account cannot save or create under a different signed-in actor', async () => {
@@ -909,6 +909,77 @@ test('Migration cleanup preserves primary failures and discards unsafe pooled co
     }
   } finally {
     await rm(directory, { recursive: true, force: true });
+  }
+});
+test('Migration 059 accepts only the known historic CRLF checksum without rewriting the ledger', async (t) => {
+  const name = '059_registration_document_acceptances.sql';
+  const historical =
+    '05859766b63fbf5ac33d9cf6441b37900b3e4db15b4d6a76b259622aa7e02680';
+  const body = await readFile(join('migrations', name), 'utf8');
+  assert.equal(hash(body.replace(/\n/g, '\r\n')), historical);
+
+  const fixtures = [
+    {
+      title: 'known historic ledger and canonical file',
+      name,
+      body,
+      valid: true,
+    },
+    { title: 'modified file', name, body: body + '-- changed\n', valid: false },
+    {
+      title: 'another migration name',
+      name: '060_other.sql',
+      body,
+      valid: false,
+    },
+    {
+      title: 'unknown stored checksum',
+      name,
+      body,
+      checksum: hash('other'),
+      valid: false,
+    },
+  ];
+  for (const fixture of fixtures) {
+    await t.test(fixture.title, async () => {
+      const directory = await mkdtemp(join(tmpdir(), 'raui-migration-059-'));
+      try {
+        await writeFile(join(directory, fixture.name), fixture.body);
+        const statements: string[] = [];
+        const pool = {
+          connect: async () => ({
+            query: async (statement: string, values?: string[]) => {
+              statements.push(statement);
+              if (statement.startsWith('SELECT checksum')) {
+                assert.deepEqual(values, [fixture.name]);
+                return { rows: [{ checksum: fixture.checksum ?? historical }] };
+              }
+              return { rows: [] };
+            },
+            release: () => {},
+          }),
+        } as unknown as Pool;
+        if (fixture.valid) await migrate(pool, directory);
+        else
+          await assert.rejects(migrate(pool, directory), {
+            message: `Migration checksum changed: ${fixture.name}`,
+          });
+        assert.equal(
+          statements.filter((statement) => statement === 'BEGIN').length,
+          1,
+        );
+        assert.equal(
+          statements.some((statement) =>
+            /^(INSERT INTO|UPDATE|DELETE FROM) schema_migrations\b/.test(
+              statement,
+            ),
+          ),
+          false,
+        );
+      } finally {
+        await rm(directory, { recursive: true, force: true });
+      }
+    });
   }
 });
 test('owner quota OpenAPI distinguishes owner capacity from nonowner null fields', () => {
