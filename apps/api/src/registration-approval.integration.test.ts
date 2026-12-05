@@ -521,6 +521,23 @@ test('registration approval preserves existing users and enforces onboarding and
         await pool.query('UPDATE users SET active=false WHERE id=$1', [
           unverified.id,
         ]);
+        const detail = await call(
+          `/admin/registration-approvals/${unverified.request}`,
+          admin,
+        );
+        assert.equal(detail.status, 200);
+        const applicantDetail = (await detail.json()) as {
+          active: boolean;
+          state: string;
+          email_verified_at: string | null;
+          phone_verified_at: string | null;
+        };
+        assert.equal(applicantDetail.active, false);
+        assert.equal(applicantDetail.state, 'pending');
+        assert.ok(
+          applicantDetail.email_verified_at &&
+            applicantDetail.phone_verified_at,
+        );
         assert.equal((await decision(unverified, admin)).status, 409);
         await pool.query(
           "UPDATE users SET active=true,role='admin',registration_approval_state='approved' WHERE id=$1",

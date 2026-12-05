@@ -339,6 +339,23 @@ const activeEditMediaState = z.enum([
 ]);
 const activeEditMediaKind = z.enum(['photo', 'floor_plan']);
 const activeEditMediaUpload = object({ id: uuid, state: activeEditMediaState });
+const registrationApprovalDetailResponse = object({
+  id: uuid,
+  user_id: uuid,
+  public_id: z.string(),
+  display_name: z.string(),
+  role: z.enum(['buyer', 'owner', 'agent', 'agency', 'developer', 'admin']),
+  active: z.boolean(),
+  email: z.string(),
+  phone: z.string().nullable(),
+  email_verified_at: z.iso.datetime().nullable(),
+  phone_verified_at: z.iso.datetime().nullable(),
+  registrationPhoneRequired: z.boolean(),
+  requested_at: z.iso.datetime(),
+  state: z.enum(['pending', 'approved', 'rejected']),
+  reason: z.string().nullable(),
+  resolved_at: z.iso.datetime().nullable(),
+});
 const moderationMaterials = object({
   caseId: uuid,
   listingVersion: version,
@@ -2584,8 +2601,21 @@ export function enrichOpenApi(document: OpenAPIObject) {
       if (path.startsWith('/v1/admin/registration-approvals')) {
         operation.description =
           method === 'post'
-            ? 'Administrator or registration.decide staff: audited idempotent decision on pending registration; approval requires both verified contacts and active applicant. Authorization is rechecked before replay. No self-review.'
+            ? 'Administrator or registration.decide staff: audited idempotent decision on pending registration. Approval requires an active applicant, verified email and verified phone when required for that applicant. Authorization is rechecked before replay. No self-review.'
             : 'Administrator or registration.read staff: private registration queue and contact evidence; excludes credentials, tokens and sessions.';
+        if (operationId === 'get /v1/admin/registration-approvals/{id}') {
+          operation.responses['200'] = {
+            description:
+              'Registration details including account activity, contact verification and the registration decision as separate fields.',
+            content: {
+              'application/json': {
+                schema: z.toJSONSchema(
+                  registrationApprovalDetailResponse,
+                ) as SchemaObject,
+              },
+            },
+          };
+        }
       }
       if (
         operationId ===

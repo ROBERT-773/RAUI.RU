@@ -34,20 +34,29 @@ afterEach(() => {
   cleanup();
   vi.resetAllMocks();
 });
-function setup(fail = false, verified = true) {
-  vi.mocked(api).mockImplementation(async (path, method) => {
+function setup(
+  fail = false,
+  verified = true,
+  overrides: { active?: boolean; state?: string; reason?: string } = {},
+) {
+  vi.mocked(api).mockImplementation(async (path, method, body) => {
     if (method === 'POST') {
       if (fail) throw new Error('Forbidden');
+      const { decision, reason } = body as { decision: string; reason: string };
       return {
         id: item.id,
         user_id: item.user_id,
-        state: 'approved',
-        reason: 'Проверено вручную',
+        state: decision === 'approve' ? 'approved' : 'rejected',
+        reason,
         resolved_at: 'today',
       };
     }
     if (path.endsWith(item.id))
-      return { ...detail, phone_verified_at: verified ? 'today' : null };
+      return {
+        ...detail,
+        phone_verified_at: verified ? 'today' : null,
+        ...overrides,
+      };
     return { items: [item], cursor: null };
   });
   render(<RegistrationApprovals />);
@@ -103,6 +112,50 @@ test('unverified phone prevents approval but allows reasoned rejection', async (
       .disabled,
   ).toBe(false);
 });
+test('a deactivated applicant with verified contacts can only be rejected', async () => {
+  setup(false, true, { active: false });
+  await open();
+  const reason = 'Учётная запись деактивирована';
+  fireEvent.change(screen.getByLabelText('Причина решения'), {
+    target: { value: reason },
+  });
+
+  const approve = screen.getByRole<HTMLButtonElement>('button', {
+    name: 'Одобрить',
+  });
+  expect(approve.disabled).toBe(true);
+  expect(screen.getByText('Учётная запись деактивирована.')).toBeTruthy();
+  expect(screen.getByText('Решение по регистрации: На проверке.')).toBeTruthy();
+  expect(
+    screen.getByText('Email: подтверждён. Телефон: подтверждён.'),
+  ).toBeTruthy();
+  fireEvent.click(approve);
+  expect(
+    screen.queryByRole('group', { name: 'Подтверждение решения' }),
+  ).toBeNull();
+  expect(vi.mocked(api).mock.calls.some((call) => call[1] === 'POST')).toBe(
+    false,
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Отклонить' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Подтвердить решение' }));
+  await screen.findByText('Решение сохранено.');
+  expect(api).toHaveBeenCalledWith(
+    'v1/admin/registration-approvals/request-1/decision',
+    'POST',
+    { decision: 'reject', reason },
+    { idempotencyKey: expect.any(String) },
+  );
+});
+
+test('registration details show the resolved decision separately from deactivation', async () => {
+  setup(false, true, { active: false, state: 'rejected', reason: 'Проверено' });
+  await open();
+  expect(screen.getByText('Учётная запись деактивирована.')).toBeTruthy();
+  expect(screen.getByText('Решение по регистрации: Отклонена.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Одобрить' })).toBeNull();
+});
+
 test('denied decision reports no success and retains exact retry payload/key', async () => {
   setup(true);
   await prepare();

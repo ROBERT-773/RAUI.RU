@@ -6,13 +6,34 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { SessionGuard } from './common/security';
+import { enrichOpenApi } from './common/openapi';
 import { AuthService } from './modules/auth/auth';
 import type { Database } from './modules/database/database';
 import type { Audit } from './modules/audit/audit';
 import type { Reflector } from '@nestjs/core';
+import type { OpenAPIObject } from '@nestjs/swagger';
 import type { Response } from 'express';
 
 const response = { cookie() {}, setHeader() {} } as unknown as Response;
+
+test('registration detail documents account activity separately from the decision', () => {
+  const path = '/v1/admin/registration-approvals/{id}';
+  const document: OpenAPIObject = {
+    openapi: '3.0.0',
+    info: { title: 'fixture', version: '1' },
+    paths: { [path]: { get: { responses: {} } } },
+  };
+  enrichOpenApi(document);
+  const detail = document.paths[path]!.get!.responses['200'];
+  assert.ok(detail && 'content' in detail);
+  const schema = detail.content?.['application/json']?.schema;
+  assert.ok(schema && 'properties' in schema);
+  assert.deepEqual(schema.properties?.active, { type: 'boolean' });
+  assert.deepEqual(schema.properties?.state, {
+    type: 'string',
+    enum: ['pending', 'approved', 'rejected'],
+  });
+});
 
 function configureRegistrationTest(t: TestContext) {
   for (const [name, value] of Object.entries({

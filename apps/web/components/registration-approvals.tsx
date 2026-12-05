@@ -13,10 +13,11 @@ type Applicant = {
   requested_at: string;
 };
 type Details = Applicant & {
+  active?: boolean;
   registrationPhoneRequired?: boolean;
   email: string;
   phone: string | null;
-  state: string;
+  state: 'pending' | 'approved' | 'rejected';
   reason: string | null;
   resolved_at: string | null;
 };
@@ -28,6 +29,11 @@ type Action = {
   key: string;
 };
 const route = 'v1/admin/registration-approvals';
+const registrationStates = {
+  pending: 'На проверке',
+  approved: 'Одобрена',
+  rejected: 'Отклонена',
+};
 const queueAccessLost = (error: unknown) =>
   error instanceof ApiError && (error.status === 401 || error.status === 403);
 const isSessionExpired = (error: unknown) =>
@@ -147,7 +153,8 @@ export default function RegistrationApprovals() {
     }
   }
   const validReason = reason.trim().length >= 3 && reason.trim().length <= 2000;
-  const verified =
+  const canApprove =
+    details?.active !== false &&
     !!details?.email_verified_at &&
     (details.registrationPhoneRequired === false ||
       !!details.phone_verified_at);
@@ -158,7 +165,7 @@ export default function RegistrationApprovals() {
       !validReason ||
       busy ||
       action ||
-      (decision === 'approve' && !verified)
+      (decision === 'approve' && !canApprove)
     )
       return;
     setError('');
@@ -286,6 +293,8 @@ export default function RegistrationApprovals() {
             Телефон:{' '}
             {details.phone_verified_at ? 'подтверждён' : 'не подтверждён'}.
           </p>
+          <p>Решение по регистрации: {registrationStates[details.state]}.</p>
+          {details.active === false && <p>Учётная запись деактивирована.</p>}
           {details.state === 'pending' ? (
             <>
               <label>
@@ -299,7 +308,7 @@ export default function RegistrationApprovals() {
                 />
               </label>
               <button
-                disabled={busy || !!action || !validReason || !verified}
+                disabled={busy || !!action || !validReason || !canApprove}
                 onClick={() => prepare('approve')}
               >
                 Одобрить
@@ -328,7 +337,7 @@ export default function RegistrationApprovals() {
               )}
             </>
           ) : (
-            <p>Заявка уже рассмотрена. {details.reason}</p>
+            details.reason && <p>Причина решения: {details.reason}</p>
           )}
         </article>
       )}
