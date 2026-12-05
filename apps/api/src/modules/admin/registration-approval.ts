@@ -80,8 +80,10 @@ export class RegistrationApprovals {
     };
   }
   async detail(id: string) {
-    const [row] = await this.db.rows<QueueItem & { staff: boolean }>(
-      `SELECT ${fields},u.email,u.phone,r.state,r.reason,r.resolved_at,${staffApplicant} AS staff
+    const [row] = await this.db.rows<
+      QueueItem & { active: boolean; staff: boolean }
+    >(
+      `SELECT ${fields},u.active,u.email,u.phone,r.state,r.reason,r.resolved_at,${staffApplicant} AS staff
       FROM registration_approval_requests r JOIN users u ON u.id=r.user_id WHERE r.id=$1`,
       [parse(uuid, id)],
     );
