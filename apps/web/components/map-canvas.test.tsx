@@ -12,7 +12,163 @@ import MapCanvas from './map-canvas';
 import { money } from '../lib/client';
 import { PublicYandexTiles } from './public-yandex-tiles';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const locationMapProps = {
+  bounds: [37.598, 55.742, 37.712, 55.808] as [number, number, number, number],
+  markers: [],
+  onBounds: () => {},
+  onSelect: () => {},
+  onPolygon: () => {},
+};
+
+function mockLocation() {
+  const getCurrentPosition = vi.fn<Geolocation['getCurrentPosition']>();
+  vi.stubGlobal('navigator', { geolocation: { getCurrentPosition } });
+  return getCurrentPosition;
+}
+
+const devicePosition: GeolocationPosition = {
+  coords: {
+    latitude: 56.2,
+    longitude: 38.2,
+    accuracy: 30,
+    altitude: null,
+    altitudeAccuracy: null,
+    heading: null,
+    speed: null,
+    toJSON: () => ({}),
+  },
+  timestamp: 0,
+  toJSON: () => ({}),
+};
+
+test('a late device position keeps a newer listing focus and an explicit retry can recenter', () => {
+  const locate = mockLocation();
+  const fit = vi.spyOn(L.Map.prototype, 'fitBounds');
+  const hasSvg = L.Browser.svg;
+  Reflect.set(L.Browser, 'svg', true);
+  try {
+    const onBounds = vi.fn();
+    const props = { ...locationMapProps, onBounds };
+    const { rerender } = render(<MapCanvas {...props} />);
+    const instance = fit.mock.contexts[0] as L.Map;
+    const button = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Моё местоположение',
+    });
+    fireEvent.click(button);
+    const listing = {
+      title: 'Выбранное объявление',
+      latitude: 55.751,
+      longitude: 37.612,
+    };
+    rerender(<MapCanvas {...props} focusedListing={listing} />);
+    const listingPoint = L.latLng(listing.latitude, listing.longitude);
+    expect(instance.getCenter().equals(listingPoint)).toBe(true);
+
+    act(() => locate.mock.calls[0]![0](devicePosition));
+    expect(instance.getCenter().equals(listingPoint)).toBe(true);
+    expect(onBounds).not.toHaveBeenCalled();
+    const devicePoint = L.latLng(56.2, 38.2);
+    const deviceMarkers: L.CircleMarker[] = [];
+    instance.eachLayer((layer) => {
+      if (
+        layer instanceof L.CircleMarker &&
+        layer.getLatLng().equals(devicePoint)
+      )
+        deviceMarkers.push(layer);
+    });
+    expect(deviceMarkers).toHaveLength(1);
+
+    fireEvent.click(button);
+    act(() => locate.mock.calls[1]![0](devicePosition));
+    expect(instance.getCenter().equals(devicePoint)).toBe(true);
+  } finally {
+    fit.mockRestore();
+    Reflect.set(L.Browser, 'svg', hasSvg);
+  }
+});
+
+test('selecting a price marker protects the results from a late device position', () => {
+  const locate = mockLocation();
+  const onBounds = vi.fn();
+  const onSelect = vi.fn();
+  const hasSvg = L.Browser.svg;
+  Reflect.set(L.Browser, 'svg', true);
+  try {
+    render(
+      <MapCanvas
+        {...locationMapProps}
+        markers={[
+          {
+            id: 'flat',
+            count: 1,
+            latitude: 55.75,
+            longitude: 37.61,
+            minPrice: 50000,
+            listingIds: ['flat'],
+          },
+        ]}
+        onBounds={onBounds}
+        onSelect={onSelect}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Моё местоположение' }));
+    fireEvent.click(screen.getByRole('button', { name: money(50000) }));
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith(['flat']);
+    act(() => locate.mock.calls[0]![0](devicePosition));
+    expect(onBounds).not.toHaveBeenCalled();
+  } finally {
+    Reflect.set(L.Browser, 'svg', hasSvg);
+  }
+});
+
+test.each([
+  [1, /разрешите доступ к местоположению/i],
+  [2, /местоположение устройства недоступно/i],
+  [3, /не успели определить местоположение/i],
+])(
+  'geolocation error %i displays its own message and allows a retry',
+  (code, message) => {
+    const locate = mockLocation();
+    render(<MapCanvas {...locationMapProps} />);
+    const button = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Моё местоположение',
+    });
+    fireEvent.click(button);
+    act(() =>
+      locate.mock.calls[0]![1]?.({
+        code,
+        message: '',
+        PERMISSION_DENIED: 1,
+        POSITION_UNAVAILABLE: 2,
+        TIMEOUT: 3,
+      }),
+    );
+    expect(screen.getByRole('status').textContent).toMatch(message);
+    expect(button.disabled).toBe(false);
+    fireEvent.click(button);
+    expect(locate).toHaveBeenCalledTimes(2);
+  },
+);
+
+test('a request in progress shows status and ignores duplicate clicks', () => {
+  const locate = mockLocation();
+  render(<MapCanvas {...locationMapProps} />);
+  const button = screen.getByRole<HTMLButtonElement>('button', {
+    name: 'Моё местоположение',
+  });
+  fireEvent.click(button);
+  expect(button.disabled).toBe(true);
+  expect(screen.getByRole('status').textContent).toMatch(
+    /определяем местоположение/i,
+  );
+  fireEvent.click(button);
+  expect(locate).toHaveBeenCalledTimes(1);
+});
 
 test('focusing and selecting a price never starts a map pan before the next arrow key', () => {
   const panInside = vi.spyOn(L.Map.prototype, 'panInside');

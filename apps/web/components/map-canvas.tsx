@@ -27,6 +27,12 @@ const compactPrice = new Intl.NumberFormat('ru-RU', {
   notation: 'compact',
   maximumFractionDigits: 1,
 });
+const locationErrors: Record<number, string> = {
+  0: 'Этот браузер не поддерживает определение местоположения.',
+  1: 'Разрешите доступ к местоположению для сайта в настройках браузера.',
+  2: 'Местоположение устройства недоступно. Проверьте, включена ли геолокация на устройстве.',
+  3: 'Не успели определить местоположение. Попробуйте ещё раз.',
+};
 
 export default function MapCanvas({
   navigation,
@@ -88,25 +94,43 @@ export default function MapCanvas({
     toolButton = useRef<HTMLButtonElement>(null),
     rulerButton = useRef<HTMLButtonElement>(null),
     tiles = useRef<L.TileLayer | null>(null);
+  const pendingLocation = useRef<{ map: L.Map; recenter: boolean } | null>(
+    null,
+  );
   const [tileFailed, setTileFailed] = useState(false);
   const [readyMap, setReadyMap] = useState<L.Map | null>(null);
   const [tool, setTool] = useState<'area' | 'ruler'>('area');
   const [locationError, setLocationError] = useState('');
+  const [locatingMap, setLocatingMap] = useState<L.Map | null>(null);
   const [located, setLocated] = useState<L.LatLng | null>(null);
+  const locating = readyMap !== null && locatingMap === readyMap;
   useEffect(() => {
     if (!readyMap) return;
+    function finishLocationRequest() {
+      const request = pendingLocation.current;
+      if (request?.map !== readyMap || map.current !== readyMap) return;
+      pendingLocation.current = null;
+      setLocatingMap(null);
+      return request;
+    }
     const found = (event: L.LocationEvent) => {
-      setLocationError('');
+      const request = finishLocationRequest();
+      if (!request) return;
       setLocated(event.latlng);
-      readyMap.setView(event.latlng, Math.max(14, readyMap.getZoom()));
+      if (request.recenter)
+        readyMap.setView(event.latlng, Math.max(14, readyMap.getZoom()));
     };
-    const failed = () =>
+    const failed = ({ code }: L.ErrorEvent) => {
+      if (!finishLocationRequest()) return;
       setLocationError(
-        'Не удалось определить местоположение. Проверьте разрешение в браузере.',
+        locationErrors[code] ?? 'Не удалось определить местоположение.',
       );
+    };
     readyMap.on('locationfound', found).on('locationerror', failed);
     return () => {
       readyMap.off('locationfound', found).off('locationerror', failed);
+      if (pendingLocation.current?.map === readyMap)
+        pendingLocation.current = null;
     };
   }, [readyMap]);
   useEffect(() => {
@@ -156,7 +180,10 @@ export default function MapCanvas({
       bounds: viewport(instance),
     });
   });
-  const selected = useEffectEvent((ids: string[]) => onSelect(ids));
+  const selected = useEffectEvent((ids: string[]) => {
+    if (pendingLocation.current) pendingLocation.current.recenter = false;
+    onSelect(ids);
+  });
 
   useEffect(() => {
     if (!element.current) return;
@@ -317,6 +344,7 @@ export default function MapCanvas({
   }, [west, south, east, north, scrollWheelZoom]);
   useEffect(() => {
     if (!readyMap || !focusedListing) return;
+    if (pendingLocation.current) pendingLocation.current.recenter = false;
     const position: [number, number] = [
       focusedListing.latitude,
       focusedListing.longitude,
@@ -507,17 +535,26 @@ export default function MapCanvas({
             className={styles.locate}
             aria-label="Моё местоположение"
             title="Моё местоположение"
+            disabled={!readyMap || locating}
             onClick={() => {
+              if (
+                !readyMap ||
+                map.current !== readyMap ||
+                pendingLocation.current
+              )
+                return;
+              pendingLocation.current = { map: readyMap, recenter: true };
+              setLocatingMap(readyMap);
               setLocationError('');
-              readyMap?.locate({ setView: false, timeout: 10000 });
+              readyMap.locate({ setView: false, timeout: 10000 });
             }}
           >
             <MapIcon name="locate" />
           </button>
         )}
-        {locationError && (
+        {(locating || locationError) && (
           <p className={styles.locationError} role="status">
-            {locationError}
+            {locating ? 'Определяем местоположение…' : locationError}
           </p>
         )}
         {pickingTravelPoint && (
