@@ -185,6 +185,21 @@ test('delegated moderation permissions require explicit admin grants and respect
     assert.equal(found[0]?.id, otherCase);
     assert.equal(found[0]?.address, 'Fixture');
     assert.equal(found[0]?.title, 'Fixture listing');
+    const author = (
+      await pool.query<{ publicId: string; displayName: string; role: string }>(
+        'SELECT public_id::text AS "publicId",display_name AS "displayName",role FROM users WHERE id=$1',
+        [other.id],
+      )
+    ).rows[0]!;
+    const authorCases = await call(
+      '/admin/moderation?q=author%3A' + author.publicId,
+      staff,
+    );
+    assert.equal(authorCases.status, 200);
+    assert.deepEqual(
+      ((await authorCases.json()) as { id: string }[]).map(({ id }) => id),
+      [otherCase],
+    );
     const firstPage = (await (
       await call('/admin/moderation?limit=1&q=fixture', staff)
     ).json()) as { id: string }[];
@@ -217,9 +232,16 @@ test('delegated moderation permissions require explicit admin grants and respect
     assert.equal(materials.status, 200);
     const materialData = (await materials.json()) as {
       complaints: string[] | null;
+      author: {
+        publicId: string;
+        displayName: string;
+        role: string;
+        organizationName: string | null;
+      };
       listing: { id: string; externalMedia: Record<string, string> };
     };
     assert.deepEqual(Object.keys(materialData).sort(), [
+      'author',
       'caseId',
       'complaints',
       'listing',
@@ -227,6 +249,13 @@ test('delegated moderation permissions require explicit admin grants and respect
       'media',
       'property',
     ]);
+    assert.deepEqual(materialData.author, {
+      ...author,
+      organizationName: null,
+      totalListings: 1,
+      rejectedByStaff: 0,
+      confirmedViolations: 0,
+    });
     assert.deepEqual(Object.keys(materialData.listing).sort(), [
       'deal_type',
       'description',
@@ -288,6 +317,45 @@ test('delegated moderation permissions require explicit admin grants and respect
     assert.equal((await grant('moderation.decide', true)).status, 200);
     assert.equal((await decide(ownCase)).status, 403);
     assert.equal((await decide(otherCase)).status, 201);
+    const confirmedCase = await pending(other.id);
+    const decideViolation = (decision: string, key: string) =>
+      call(
+        `/admin/moderation/${confirmedCase}/decision`,
+        staff,
+        'POST',
+        {
+          decision,
+          reason: 'Publication rule violation confirmed',
+          confirmedViolation: true,
+        },
+        key,
+      );
+    assert.equal((await decideViolation('approve', randomUUID())).status, 400);
+    const confirmationKey = randomUUID();
+    assert.equal(
+      (await decideViolation('reject', confirmationKey)).status,
+      201,
+    );
+    assert.equal(
+      (await decideViolation('reject', confirmationKey)).status,
+      201,
+    );
+    const nextCase = await pending(other.id);
+    const nextMaterials = await call(
+      `/admin/moderation/${nextCase}/materials`,
+      staff,
+    );
+    assert.equal(nextMaterials.status, 200);
+    assert.deepEqual(
+      ((await nextMaterials.json()) as { author: unknown }).author,
+      {
+        ...author,
+        organizationName: null,
+        totalListings: 3,
+        rejectedByStaff: 2,
+        confirmedViolations: 1,
+      },
+    );
     assert.equal(
       (await call(`/admin/moderation/${otherCase}/materials`, staff)).status,
       404,

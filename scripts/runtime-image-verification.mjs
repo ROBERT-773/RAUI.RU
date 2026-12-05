@@ -94,6 +94,7 @@ export const migrationNames = [
   '084_listing_active_edits.sql',
   '085_active_edit_media.sql',
   '086_listing_room_details.sql',
+  '087_moderation_confirmed_violations.sql',
 ];
 export async function verifyMigrationPackage(root) {
   const directory = resolve(root, 'apps/api/migrations');

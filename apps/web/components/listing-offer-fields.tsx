@@ -1,8 +1,22 @@
 import type { FieldIssues } from '../lib/listing-form-validation';
 import styles from './listing-checklist.module.css';
 import { useId, useState, type ReactNode } from 'react';
-import { api } from '../lib/client';
+import { api, type ListingTextCorrection } from '../lib/client';
 import ListingTermsFields, { type ListingTerms } from './listing-terms';
+
+export function focusListingCorrection(
+  root: ParentNode | null | undefined,
+  correction: ListingTextCorrection,
+) {
+  const field = root?.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+    `[name="${correction.field}"]`,
+  );
+  if (!field || field.disabled) return;
+  field.focus();
+  const range = correction.range;
+  if (range && range.end <= field.value.length)
+    field.setSelectionRange(range.start, range.end);
+}
 
 export default function ListingOfferFields({
   listingId,

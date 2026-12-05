@@ -1,7 +1,12 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { DealType } from '@raui/types/core';
-import { api, ApiError } from '../lib/client';
+import {
+  api,
+  ApiError,
+  ListingTextPolicyError,
+  type ListingTextCorrection,
+} from '../lib/client';
 import { dealLabel } from '../lib/labels';
 import {
   commercialLand,
@@ -23,7 +28,9 @@ import ListingChecklist from './listing-checklist';
 import { listingStatusLabel } from './listing-editor-status';
 import ListingExternalMediaFields from './listing-external-media-fields';
 import ListingMediaGallery from './listing-media-gallery';
-import ListingOfferFields from './listing-offer-fields';
+import ListingOfferFields, {
+  focusListingCorrection,
+} from './listing-offer-fields';
 import ListingPropertyFields, {
   type PropertyField,
 } from './listing-property-fields';
@@ -281,6 +288,7 @@ function PublishedListingForm<T extends Listing>({
   const [section, setSection] = useState('deal');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const textCorrection = useRef<ListingTextCorrection | undefined>(undefined);
   const [mediaError, setMediaError] = useState(false);
   const [conflict, setConflict] = useState(false);
   const stale = Boolean(
@@ -297,6 +305,11 @@ function PublishedListingForm<T extends Listing>({
     return file ? [file] : [];
   });
   const editId = revision?.id;
+  useEffect(() => {
+    if (busy || !textCorrection.current) return;
+    focusListingCorrection(form.current, textCorrection.current);
+    textCorrection.current = undefined;
+  }, [busy]);
   const privatePreviews = Object.fromEntries(
     staged.map(({ id }) => [id, '/api/' + mediaPath(editId!) + '/' + id + '/']),
   );
@@ -406,6 +419,10 @@ function PublishedListingForm<T extends Listing>({
     try {
       await action();
     } catch (failure) {
+      if (failure instanceof ListingTextPolicyError && failure.correction) {
+        textCorrection.current = failure.correction;
+        setSection('description');
+      }
       if (failure instanceof ApiError) {
         if (failure.status === 401) onSignInRequired();
         if (failure.status === 409) {

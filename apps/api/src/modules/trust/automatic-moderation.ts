@@ -16,6 +16,7 @@ import {
   OrganizationsModule,
 } from '../organizations/organizations';
 import type { Listing } from '../listings/access';
+import { readListingExternalMedia } from '../listings/external-media';
 import type { RuleFinding } from './rules';
 
 const fixes: Record<string, { reason: string; section: string }> = {
@@ -151,7 +152,11 @@ export class AutomaticModeration {
               "UPDATE moderation_cases SET state='rejected',reason=$2,resolved_at=now() WHERE id=$1",
               [candidate.id, fix.reason],
             );
-          } else if (!assessment.findings.length) {
+          } else if (
+            !assessment.findings.length &&
+            !snapshot.media.length &&
+            !readListingExternalMedia(listing.terms?.externalMedia).videoUrl
+          ) {
             const reason = 'Объявление прошло автоматическую проверку.';
             await this.publications.approveModerated(
               sql,

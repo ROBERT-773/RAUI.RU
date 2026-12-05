@@ -14,6 +14,44 @@ export class ApiError extends Error {
     this.name = 'ApiError';
   }
 }
+export type ListingTextCorrection = {
+  field: 'title' | 'description';
+  range?: { start: number; end: number };
+};
+export class ListingTextPolicyError extends ApiError {
+  constructor(
+    message: string,
+    readonly correction: ListingTextCorrection | undefined,
+  ) {
+    super(message, 400);
+  }
+}
+function listingCorrection(input: unknown): ListingTextCorrection | undefined {
+  if (
+    !input ||
+    typeof input !== 'object' ||
+    !('field' in input) ||
+    (input.field !== 'title' && input.field !== 'description')
+  )
+    return;
+  const { field } = input;
+  const range = 'range' in input ? input.range : undefined;
+  if (
+    range &&
+    typeof range === 'object' &&
+    'start' in range &&
+    'end' in range &&
+    typeof range.start === 'number' &&
+    typeof range.end === 'number' &&
+    Number.isInteger(range.start) &&
+    Number.isInteger(range.end) &&
+    range.start >= 0 &&
+    range.end > range.start &&
+    range.end <= 4000
+  )
+    return { field, range: { start: range.start, end: range.end } };
+  return { field };
+}
 export class ListingDraftLimitError extends ApiError {
   constructor(readonly limit?: number) {
     super(
@@ -197,6 +235,25 @@ export async function api<T>(
           response.status === 409
         )
           throw new ListingContactSelectionChangedError();
+        if (
+          failure.code === 'LISTING_TEXT_POLICY' &&
+          response.status === 400 &&
+          /^v1\/listings\/[^/]+\/(?:transitions|active-edit|price)$/.test(
+            path,
+          ) &&
+          'message' in failure &&
+          typeof failure.message === 'string' &&
+          failure.message.length > 0 &&
+          failure.message.length <= 2000
+        )
+          throw new ListingTextPolicyError(
+            failure.message,
+            listingCorrection(
+              'issues' in failure && Array.isArray(failure.issues)
+                ? failure.issues[0]
+                : undefined,
+            ),
+          );
         const messages: Record<string, string> = {
           contact_phone_invalid_code:
             'Код недействителен или срок его действия истёк.',

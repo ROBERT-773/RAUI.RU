@@ -267,13 +267,15 @@ export class Administration {
       `SELECT c.*, coalesce(e.fields->>'title',l.title) AS title, a.formatted AS address
        FROM moderation_cases c
        JOIN listings l ON l.id=c.listing_id
+       JOIN users author ON author.id=l.seller_id
        JOIN properties p ON p.id=l.property_id
        JOIN addresses a ON a.id=p.address_id
        LEFT JOIN listing_active_edits e ON c.active_edit_id=e.id
        WHERE c.state IN ('pending','pending_edit')
-         AND ($1='' OR c.listing_id::text=lower($1) OR c.id::text=lower($1)
-              OR strpos(lower(coalesce(e.fields->>'title',l.title)),lower($1))>0
-              OR strpos(lower(a.formatted),lower($1))>0)
+         AND CASE WHEN left($1,7)='author:' THEN author.public_id::text=substring($1 FROM 8)
+              ELSE ($1='' OR c.listing_id::text=lower($1) OR c.id::text=lower($1)
+                OR strpos(lower(coalesce(e.fields->>'title',l.title)),lower($1))>0
+                OR strpos(lower(a.formatted),lower($1))>0) END
          AND ($2::uuid IS NULL OR (c.created_at,c.id) >
               (SELECT prev.created_at,prev.id FROM moderation_cases prev WHERE prev.id=$2))
        ORDER BY c.created_at,c.id LIMIT $3`,
@@ -289,6 +291,10 @@ export class Administration {
           'deal_type',coalesce(e.fields->>'dealType',l.deal_type),'version',l.version) AS listing,
         l.terms AS "currentTerms",e.fields->'terms' AS "proposedTerms",
         e.fields->'externalMedia' AS "proposedExternalMedia",
+        jsonb_build_object('publicId',author.public_id::text,'displayName',author.display_name,
+          'role',author.role,'organizationName',organization.name,
+          'totalListings',(SELECT count(*) FROM listings owned WHERE owned.seller_id=author.id AND owned.deleted_at IS NULL),
+          'rejectedByStaff',history.rejections,'confirmedViolations',history.violations) AS author,
         (SELECT jsonb_agg(t.message ORDER BY t.created_at) FROM support_tickets t WHERE t.moderation_case_id=c.id) AS complaints,
         jsonb_build_object('id',p.id,'category_code',p.category_code,
           'attributes',coalesce(e.fields->'attributes',p.attributes),'address',a.formatted) AS property,
@@ -301,6 +307,13 @@ export class Administration {
           ),m.manual_photo_position,m.feed_photo_position) NULLS LAST,m.created_at,m.id)
           FROM media m WHERE ${reviewMedia}),'[]'::jsonb) AS media
        FROM moderation_cases c JOIN listings l ON l.id=c.listing_id
+       JOIN users author ON author.id=l.seller_id
+       LEFT JOIN organizations organization ON organization.id=l.organization_id
+       CROSS JOIN LATERAL (
+         SELECT count(*) AS rejections,count(*) FILTER (WHERE prior.confirmed_violation) AS violations
+         FROM listings owned JOIN moderation_cases prior ON prior.listing_id=owned.id
+         WHERE owned.seller_id=author.id AND prior.state='rejected' AND prior.reviewer_id IS NOT NULL
+       ) history
        JOIN properties p ON p.id=l.property_id JOIN addresses a ON a.id=p.address_id
        LEFT JOIN listing_active_edits e ON c.active_edit_id=e.id
        WHERE c.id=$1 AND c.state IN ('pending','pending_edit') AND ${reviewableListing} AND c.listing_version=l.version`,
@@ -419,8 +432,16 @@ export class Administration {
           section: z
             .enum(['property', 'description', 'price', 'contacts', 'photos'])
             .optional(),
+          confirmedViolation: z.boolean().optional(),
         })
-        .strict(),
+        .strict()
+        .refine(
+          (value) => !value.confirmedViolation || value.decision === 'reject',
+          {
+            path: ['confirmedViolation'],
+            message: 'A violation can be recorded only on rejection',
+          },
+        ),
       body,
     );
     let authorizedSellerId: string | undefined;
@@ -539,14 +560,27 @@ export class Administration {
           );
         }
         await sql.query(
-          'UPDATE moderation_cases SET state=$2,reviewer_id=$3,reason=$4,resolved_at=now() WHERE id=$1',
+          'UPDATE moderation_cases SET state=$2,reviewer_id=$3,reason=$4,resolved_at=now(),confirmed_violation=$5 WHERE id=$1',
           [
             id,
             input.decision === 'approve' ? 'approved' : 'rejected',
             actor.id,
             input.reason,
+            input.confirmedViolation === true,
           ],
         );
+        if (input.confirmedViolation)
+          await this.audit.record(
+            sql,
+            actor.id,
+            'moderation.violation.confirmed',
+            'listing',
+            listing.id,
+            {
+              caseId: id,
+              authorId: listing.seller_id,
+            },
+          );
         return { listingId: listing!.id, status };
       },
       async (sql) => {

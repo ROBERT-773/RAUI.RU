@@ -21,6 +21,15 @@ type Materials = {
   activeEdit?: boolean;
   caseId: string;
   listingVersion: number;
+  author?: {
+    publicId: string;
+    displayName: string;
+    role: string;
+    organizationName: string | null;
+    totalListings?: number;
+    rejectedByStaff: number;
+    confirmedViolations: number;
+  };
   listing: {
     id: string;
     title: string;
@@ -38,6 +47,53 @@ type Materials = {
   };
   media: { id: string; kind: string; state: string; rotation?: number }[];
 };
+
+const authorRoleLabels: Record<string, string> = {
+  buyer: 'Покупатель или арендатор',
+  owner: 'Собственник',
+  agent: 'Агент',
+  agency: 'Агентство',
+  developer: 'Застройщик',
+  admin: 'Администратор',
+};
+
+const rejectionTemplates = [
+  {
+    id: 'unrelated',
+    label: 'Материалы не относятся к объекту',
+    reason:
+      'Оставьте в объявлении сведения об указанном объекте. Уберите текст, фотографии и ссылки, которые относятся к другим объектам.',
+    section: '',
+  },
+  {
+    id: 'contacts',
+    label: 'Контакты или реклама в описании',
+    reason:
+      'Уберите из заголовка и описания телефоны, ссылки на мессенджеры и рекламу. Добавьте способ связи в раздел «Контакты».',
+    section: 'description',
+  },
+  {
+    id: 'media',
+    label: 'Замечание к фотографиям или видео',
+    reason:
+      'Замените размытые, повторяющиеся или чужие фотографии снимками этого объекта. Удалите ролик, если в нём показан другой объект, и добавьте видео этого объекта.',
+    section: 'photos',
+  },
+  {
+    id: 'facts',
+    label: 'Сведения об объекте расходятся',
+    reason:
+      'Сверьте адрес, площадь, этаж и число комнат с данными объекта. Исправьте неверные характеристики и согласуйте с ними описание.',
+    section: 'property',
+  },
+  {
+    id: 'inappropriate',
+    label: 'Недопустимый текст или изображения',
+    reason:
+      'Удалите из объявления оскорбления и недопустимые изображения. Опишите объект и условия сделки нейтрально и добавьте фотографии объекта.',
+    section: '',
+  },
+];
 
 const termLabels: Record<string, string> = {
   saleType: 'Вид продажи',
@@ -92,6 +148,8 @@ type Action = {
   decision: 'approve' | 'reject';
   reason: string;
   section?: string;
+  confirmedViolation?: boolean;
+  submitted?: boolean;
   key: string;
 };
 const queueAccessLost = (error: unknown) =>
@@ -225,6 +283,7 @@ export default function ModerationWorkbench() {
   async function confirm() {
     if (!action || busy) return;
     const current = generation.current;
+    setAction({ ...action, submitted: true });
     setBusy(true);
     setError('');
     try {
@@ -235,6 +294,8 @@ export default function ModerationWorkbench() {
           decision: action.decision,
           reason: action.reason,
           ...(action.section && { section: action.section }),
+          ...(action.decision === 'reject' &&
+            action.confirmedViolation && { confirmedViolation: true }),
         },
         { idempotencyKey: action.key },
       );
@@ -286,6 +347,7 @@ export default function ModerationWorkbench() {
       if (current === generation.current) setBusy(false);
     }
   }
+  const author = materials?.author;
   const readyPhotoCount =
     materials?.media.filter(
       ({ kind, state }) => kind === 'photo' && state === 'ready',
@@ -441,6 +503,61 @@ export default function ModerationWorkbench() {
           <p>Версия {materials.listingVersion}</p>
           <p>{materials.property.address}</p>
           <p>{money(Number(materials.listing.price))}</p>
+          {materials.activeEdit || materials.complaints?.length ? (
+            <Link href={'/listings/' + materials.listing.id}>
+              Открыть опубликованную версию
+            </Link>
+          ) : null}
+          {author && (
+            <section>
+              <h3>Автор объявления</h3>
+              <dl>
+                <div>
+                  <dt>Имя</dt>
+                  <dd>{author.displayName}</dd>
+                </div>
+                <div>
+                  <dt>Номер автора</dt>
+                  <dd>{author.publicId}</dd>
+                </div>
+                <div>
+                  <dt>Роль</dt>
+                  <dd>{authorRoleLabels[author.role] ?? 'Пользователь'}</dd>
+                </div>
+                {author.organizationName && (
+                  <div>
+                    <dt>Организация</dt>
+                    <dd>{author.organizationName}</dd>
+                  </div>
+                )}
+                {author.totalListings !== undefined && (
+                  <div>
+                    <dt>Всего объявлений</dt>
+                    <dd>{author.totalListings}</dd>
+                  </div>
+                )}
+                <div>
+                  <dt>Отклонено модераторами</dt>
+                  <dd>{author.rejectedByStaff}</dd>
+                </div>
+                <div>
+                  <dt>Подтверждённые нарушения</dt>
+                  <dd>{author.confirmedViolations}</dd>
+                </div>
+              </dl>
+              <button
+                type="button"
+                disabled={busy || !!action}
+                onClick={() => {
+                  const authorQuery = 'author:' + author.publicId;
+                  setQueryInput(authorQuery);
+                  void reloadQueue(authorQuery, ['']);
+                }}
+              >
+                Заявки автора
+              </button>
+            </section>
+          )}
           {materials.activeEdit && (
             <section>
               <h3>Тип сделки и условия</h3>
@@ -520,23 +637,38 @@ export default function ModerationWorkbench() {
                 item.state === 'ready' &&
                 ['photo', 'floor_plan'].includes(item.kind),
             )
-            .map((item) => (
-              <img
-                key={item.id}
-                src={`/api/v1/admin/moderation/${materials.caseId}/media/${item.id}/small`}
-                alt={
-                  item.kind === 'floor_plan'
-                    ? 'Планировка объекта для проверки'
-                    : 'Фотография объекта для проверки'
-                }
-                width={320}
-                style={
-                  item.rotation
-                    ? { transform: `rotate(${item.rotation}deg)` }
-                    : undefined
-                }
-              />
-            ))}
+            .map((item) => {
+              const isFloorPlan = item.kind === 'floor_plan';
+              const mediaPath = `/api/v1/admin/moderation/${materials.caseId}/media/${item.id}`;
+              return (
+                <a
+                  key={item.id}
+                  href={mediaPath + '/large'}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label={
+                    isFloorPlan
+                      ? 'Открыть планировку объекта'
+                      : 'Открыть фотографию объекта'
+                  }
+                >
+                  <img
+                    src={mediaPath + '/small'}
+                    alt={
+                      isFloorPlan
+                        ? 'Планировка объекта для проверки'
+                        : 'Фотография объекта для проверки'
+                    }
+                    width={320}
+                    style={
+                      item.rotation
+                        ? { transform: `rotate(${item.rotation}deg)` }
+                        : undefined
+                    }
+                  />
+                </a>
+              );
+            })}
           {!materials.media.some(
             (item) =>
               item.state === 'ready' &&
@@ -556,6 +688,28 @@ export default function ModerationWorkbench() {
           ) : (
             <p>Текстовые подсказки отсутствуют. Ручная проверка обязательна.</p>
           )}
+          <label>
+            Шаблон замечания
+            <select
+              defaultValue=""
+              disabled={busy || !!action}
+              onChange={(event) => {
+                const template = rejectionTemplates.find(
+                  ({ id }) => id === event.target.value,
+                );
+                if (!template) return;
+                setReason(template.reason);
+                setSection(template.section);
+              }}
+            >
+              <option value="">Выберите замечание</option>
+              {rejectionTemplates.map(({ id, label }) => (
+                <option key={id} value={id}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
           <label>
             Причина решения
             <textarea
@@ -600,6 +754,22 @@ export default function ModerationWorkbench() {
                 {' Причина: '}
                 {action.reason}
               </p>
+              {action.decision === 'reject' && (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={!!action.confirmedViolation}
+                    disabled={busy || !!action.submitted}
+                    onChange={(event) =>
+                      setAction({
+                        ...action,
+                        confirmedViolation: event.target.checked,
+                      })
+                    }
+                  />
+                  Считать нарушением
+                </label>
+              )}
               <button disabled={busy} onClick={() => void confirm()}>
                 Подтвердить решение
               </button>

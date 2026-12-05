@@ -35,6 +35,8 @@ import {
   api,
   ApiError,
   ListingContactSelectionChangedError,
+  ListingTextPolicyError,
+  type ListingTextCorrection,
 } from '../lib/client';
 import SavedListingPreview from './saved-listing-preview';
 import ListingContacts from './listing-contacts';
@@ -86,7 +88,9 @@ import {
   mediaChanges,
   type ListingExternalMedia,
 } from '../lib/listing-external-media';
-import ListingOfferFields from './listing-offer-fields';
+import ListingOfferFields, {
+  focusListingCorrection,
+} from './listing-offer-fields';
 import ListingPropertyFields, {
   type PropertyField,
 } from './listing-property-fields';
@@ -322,6 +326,7 @@ function OwnerListingsWorkspace({
   const [editorSection, setEditorSection] = useState('description');
   const returnToField = useRef<HTMLElement | null>(null);
   const editorHeading = useRef<HTMLHeadingElement>(null);
+  const textCorrection = useRef<ListingTextCorrection | undefined>(undefined);
   const focusPublishedDetails = useRef(false);
   useLayoutEffect(() => {
     if (previewOpen) {
@@ -741,6 +746,11 @@ function OwnerListingsWorkspace({
     } catch (e) {
       if (mounted.current) {
         if (e instanceof ApiError && e.status === 401) requireSignIn();
+        if (e instanceof ListingTextPolicyError && e.correction) {
+          textCorrection.current = e.correction;
+          setEditorSection('description');
+          setPreviewOpen(false);
+        }
         setError(
           savingEdits && e instanceof ApiError && e.status === 409
             ? 'Объявление изменилось. Скопируйте нужные правки, отмените несохранённые изменения и откройте объявление заново.'
@@ -754,6 +764,14 @@ function OwnerListingsWorkspace({
       if (mounted.current) setBusy(false);
     }
   }
+  useEffect(() => {
+    if (busy || previewOpen || !textCorrection.current) return;
+    focusListingCorrection(
+      editorHeading.current?.closest('article'),
+      textCorrection.current,
+    );
+    textCorrection.current = undefined;
+  }, [busy, previewOpen]);
   async function loadMore(refreshDrafts?: () => Promise<void>) {
     await run(async () => {
       const value = await api<Listing[]>(

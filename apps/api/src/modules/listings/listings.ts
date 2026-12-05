@@ -1,6 +1,11 @@
 import { requireFreeListingDraftSlot } from './draft-limit';
 import { listingMetrics } from '../analytics/listing-metrics';
 import { listingPhotoOrder } from '../media/photo-order';
+import {
+  listingTextIssues,
+  listingTextPriceIssues,
+  type ListingTextIssue,
+} from '../trust/listing-text-policy';
 import { isDeepStrictEqual } from 'node:util';
 import {
   Injectable,
@@ -937,6 +942,7 @@ export class Listings {
     this.validateOfferContent(proposed);
     await this.properties.complete(property, sql);
     this.validateOfferPrice(proposed);
+    this.validateListingText(proposed, property);
     await requirePublicationContact(sql, proposed);
     if (revision.fields.media)
       await validateActiveEditMedia(
@@ -1031,7 +1037,23 @@ export class Listings {
             listing: listingWithExternalMedia(listing),
             revision: clientRevision(revision!),
           };
-        const minimumPhotos = material
+        const selectedMedia = proposedFields.media;
+        const [mediaCheck] = selectedMedia
+          ? await this.db.rows<{ added: boolean }>(
+              `SELECT EXISTS (SELECT 1 FROM media WHERE active_edit_id=$1
+                 AND active_edit_discarded_at IS NULL AND id=ANY($2::uuid[])) AS added`,
+              [
+                revision!.id,
+                [
+                  ...selectedMedia.photoIds,
+                  ...(selectedMedia.floorPlanIds ?? []),
+                ],
+              ],
+              sql,
+            )
+          : [];
+        const needsReview = material || mediaCheck?.added;
+        const minimumPhotos = needsReview
           ? await this.validateActiveEdit(
               sql,
               proposed,
@@ -1039,7 +1061,9 @@ export class Listings {
               revision!,
             )
           : await this.activeEditMinimumPhotos(sql, listing);
-        if (!material) {
+        if (!needsReview) {
+          if (Number(proposed.price) !== Number(listing.price))
+            this.assertListingTextAccepted(listingTextPriceIssues(proposed));
           const updated = await this.applyActiveEdit(
             sql,
             actor,
@@ -1369,6 +1393,32 @@ export class Listings {
     )
       throw new BadRequestException('Title and price required for publication');
   }
+  private assertListingTextAccepted(issues: ListingTextIssue[]) {
+    if (issues.length)
+      throw new BadRequestException({
+        code: 'LISTING_TEXT_POLICY',
+        message: [
+          ...new Set(
+            issues.map(
+              ({ field, reason }) =>
+                `Проверьте ${field === 'title' ? 'заголовок' : 'описание'}. ${reason}`,
+            ),
+          ),
+        ].join(' '),
+        issues,
+      });
+  }
+  private validateListingText(listing: Listing, property: Property) {
+    this.assertListingTextAccepted(
+      listingTextIssues({
+        title: listing.title,
+        description: listing.description,
+        price: listing.price,
+        categoryCode: property.category_code,
+        attributes: property.attributes,
+      }),
+    );
+  }
   async validate(
     sql: Sql,
     listing: Listing,
@@ -1409,6 +1459,19 @@ export class Listings {
             'Объявление изменилось. Обновите его перед изменением цены.',
           );
         if (Number(listing.price) === input.price) return listing;
+        if (listing.status === 'published') {
+          const issues = listingTextPriceIssues({
+            ...listing,
+            price: input.price,
+          });
+          this.assertListingTextAccepted(
+            issues.map((issue) => ({
+              ...issue,
+              reason:
+                'Откройте редактирование и обновите цену и текст объявления вместе.',
+            })),
+          );
+        }
         const [updated] = await this.db.rows<Listing & { updated_at: Date }>(
           'UPDATE listings SET price=$2, version=version+1, updated_at=statement_timestamp() WHERE id=$1 RETURNING *',
           [id, input.price],
@@ -1572,13 +1635,20 @@ export class Listings {
       async (sql) => {
         if (input.status === 'moderation') await lockContactSeller(sql, id);
         const before = await this.access.get(actor, id, sql);
-        await this.properties.access(actor, before.property_id, sql, true);
+        const property = await this.properties.access(
+          actor,
+          before.property_id,
+          sql,
+          true,
+        );
         const listing = await this.currentForEditor(actor, id, sql);
         if (listing.version !== input.version)
           throw new ConflictException('Stale listing version');
         assertTransition(listing.status, input.status, listing.deal_type);
         if (input.status === 'draft' && listing.status !== 'draft')
           await requireFreeListingDraftSlot(sql, listing.seller_id);
+        if (input.status === 'processing' || input.status === 'moderation')
+          this.validateListingText(listing, property);
         if (input.status === 'moderation') {
           await this.validate(sql, listing, actor);
           await sql.query(

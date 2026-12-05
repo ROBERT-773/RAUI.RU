@@ -343,6 +343,15 @@ const moderationMaterials = object({
   caseId: uuid,
   listingVersion: version,
   activeEdit: z.literal(true).optional(),
+  author: object({
+    publicId: z.string().regex(/^[1-9]\d*$/),
+    displayName: z.string(),
+    role: z.string(),
+    organizationName: z.string().nullable(),
+    totalListings: z.number().int().nonnegative(),
+    rejectedByStaff: z.number().int().nonnegative(),
+    confirmedViolations: z.number().int().nonnegative(),
+  }),
   listing: object({
     id: uuid,
     title: z.string(),
@@ -698,6 +707,12 @@ const bodyContracts: Record<string, z.ZodType> = {
   'post /v1/admin/moderation/{id}/decision': object({
     decision: z.enum(['approve', 'reject']),
     reason: z.string().min(3).max(2000),
+    confirmedViolation: z
+      .boolean()
+      .optional()
+      .describe(
+        'Only on rejection. Marks a violation explicitly confirmed by a moderator.',
+      ),
     section: z
       .enum(['property', 'description', 'price', 'contacts', 'photos'])
       .optional(),
@@ -2567,7 +2582,7 @@ export function enrichOpenApi(document: OpenAPIObject) {
       }
       if (operationId === 'get /v1/admin/moderation/{id}/materials') {
         operation.description =
-          'Current pending-case materials for an administrator or staff with moderation.read. For activeEdit cases, the listing and media describe the proposed revision while the published listing remains visible. listing.externalMedia contains submitted video and tour links. Excludes private contacts, storage keys and authentication data.';
+          'Current pending-case materials for an administrator or staff with moderation.read. For activeEdit cases, the listing and media describe the proposed revision while the published listing remains visible. Includes the author’s public ID, organization and staff-only moderation counts. listing.externalMedia contains submitted video and tour links. Excludes private contacts, storage keys and authentication data.';
         operation.responses['200'] = {
           description: 'Review materials for the current case version.',
           content: {
