@@ -15,7 +15,8 @@
   border-radius: 0.6rem;
 }
 .portrait {
-  border-radius: 0.85rem;
+  border-radius: 50%;
+  object-fit: cover;
 }
 .caption {
   min-width: 0;

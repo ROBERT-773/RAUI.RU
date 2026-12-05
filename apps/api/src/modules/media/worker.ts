@@ -1,6 +1,7 @@
 import { hash } from '../../common/security';
 import { Injectable, Module } from '@nestjs/common';
 import { storeImageVariants } from './image-variants';
+import { retireActiveEditMedia } from './active-edit-storage';
 import { Database } from '../database/database';
 import { Audit } from '../audit/audit';
 import { ObjectStorage, StorageModule } from './storage';
@@ -14,12 +15,18 @@ export class MediaWorker {
   ) {}
   async once() {
     const job = await this.db.transaction(async (sql) => {
+      await retireActiveEditMedia(sql);
       const [claimed] = await this.db.rows<{
         id: string;
         media_id: string;
         attempts: number;
       }>(
-        `SELECT * FROM media_jobs WHERE (state='pending' AND available_at<=now()) OR (state='running' AND lease_until<now()) ORDER BY available_at FOR UPDATE SKIP LOCKED LIMIT 1`,
+        `SELECT j.* FROM media_jobs j JOIN media m ON m.id=j.media_id
+        LEFT JOIN listing_active_edits e ON e.id=m.active_edit_id
+        WHERE ((j.state='pending' AND j.available_at<=now()) OR (j.state='running' AND j.lease_until<now()))
+          AND (m.active_edit_id IS NULL OR
+            (m.active_edit_discarded_at IS NULL AND e.state IN ('draft','pending')))
+        ORDER BY j.available_at FOR UPDATE OF j SKIP LOCKED LIMIT 1`,
         [],
         sql,
       );
@@ -57,12 +64,27 @@ export class MediaWorker {
         'SELECT * FROM media WHERE id=$1',
         [job.media_id],
       );
-      const bytes = await this.storage.get(media!.original_key);
+      if (!media) return true;
+      const bytes = await this.storage.get(media.original_key);
       const variants = await storeImageVariants(
         this.storage,
-        media!.id,
+        media.id,
         bytes,
-        media!.kind,
+        media.kind,
+        media.active_edit_id
+          ? async () => {
+              const renewed = await this.db.pool.query(
+                `UPDATE media_jobs SET lease_until=clock_timestamp()+interval '5 minutes'
+                 WHERE id=$1 AND state='running' AND attempts=$2 AND lease_until>clock_timestamp()
+                   AND EXISTS (SELECT 1 FROM media m JOIN listing_active_edits e ON e.id=m.active_edit_id
+                     WHERE m.id=media_jobs.media_id
+                       AND m.active_edit_discarded_at IS NULL AND e.state IN ('draft','pending'))
+                 RETURNING id`,
+                [job.id, job.attempts],
+              );
+              if (!renewed.rowCount) throw new Error('Media job lease expired');
+            }
+          : undefined,
       );
       await this.db.transaction(async (sql) => {
         const result = await sql.query(

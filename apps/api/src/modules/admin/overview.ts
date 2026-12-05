@@ -44,7 +44,7 @@ export class StaffOverviewMetrics {
         `
         SELECT now() AS stamp, day::text AS today, (day-1)::text AS yesterday, (day-2)::text AS previous,
           CASE WHEN $1 THEN jsonb_build_object(
-            'listings',(SELECT count(*) FROM moderation_cases WHERE state='pending'),
+            'listings',(SELECT count(*) FROM moderation_cases WHERE state IN ('pending','pending_edit')),
             'reviews',(SELECT count(*) FROM professional_reviews WHERE state='pending')
           ) END AS moderation,
           CASE WHEN $2 THEN (SELECT count(*)::int FROM registration_approval_requests WHERE state='pending')

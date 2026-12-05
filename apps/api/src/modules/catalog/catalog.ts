@@ -25,6 +25,36 @@ export interface Attribute {
   required: boolean;
   options: string[];
 }
+
+const roomDetails = z
+  .array(
+    z.strictObject({
+      area: z.number().positive().max(1000).optional(),
+      layout: z.enum(['isolated', 'passage']).optional(),
+    }),
+  )
+  .max(40);
+
+export function readRoomDetails(raw: unknown) {
+  if (typeof raw !== 'string' || raw.length > 2000) return;
+  try {
+    const result = roomDetails.safeParse(JSON.parse(raw));
+    if (result.success) return result.data;
+  } catch {
+    return;
+  }
+}
+
+function roomDetailsValid(raw: string, area: unknown, rooms: unknown) {
+  const details = readRoomDetails(raw);
+  return (
+    details &&
+    (typeof rooms !== 'number' || details.length <= rooms) &&
+    (typeof area !== 'number' ||
+      details.reduce((sum, room) => sum + (room.area ?? 0), 0) <= area + 0.01)
+  );
+}
+
 export function validateAttributes(
   definitions: Attribute[],
   values: Record<string, unknown>,
@@ -50,6 +80,16 @@ export function validateAttributes(
       throw new BadRequestException(`Invalid attribute: ${code}`);
   }
   const { floor, floors, area, kitchen_area: kitchen } = values;
+  if (
+    typeof values.room_details === 'string' &&
+    values.room_details !== '' &&
+    !roomDetailsValid(
+      values.room_details,
+      area,
+      category === 'room' ? 1 : values.rooms,
+    )
+  )
+    throw new BadRequestException('Invalid attribute: room_details');
   if (
     (category !== 'commercial' ||
       definitions.some(

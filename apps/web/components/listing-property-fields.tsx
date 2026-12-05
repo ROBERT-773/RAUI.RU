@@ -2,6 +2,7 @@ import { stationNames } from '../lib/nearby-metro';
 import { useId, useState } from 'react';
 import type { FieldIssues } from '../lib/listing-form-validation';
 import styles from './listing-checklist.module.css';
+import ListingRoomDetails from './listing-room-details';
 
 export interface PropertyField {
   code: string;
@@ -71,6 +72,8 @@ export default function ListingPropertyFields({
   onCommercialTypeChange,
   onFieldChange,
   onLandAreaChange,
+  roomCount,
+  onRoomDetailsChange,
   hidden,
 }: {
   category: string;
@@ -83,6 +86,8 @@ export default function ListingPropertyFields({
   onCommercialTypeChange?: (value: string) => void;
   onFieldChange?: (code: string, value: string) => void;
   onLandAreaChange?: (code: string, value: string) => void;
+  roomCount?: unknown;
+  onRoomDetailsChange?: (value: string) => void;
   hidden?: boolean;
 }) {
   const hintId = useId();
@@ -133,6 +138,22 @@ export default function ListingPropertyFields({
             if (field.code.startsWith('additional_metro') && !showExtraStation)
               return null;
             const value = String(attributes[field.code] ?? '');
+            if (field.code === 'room_details') {
+              const change = onFieldChange
+                ? (next: string) => onFieldChange(field.code, next)
+                : onRoomDetailsChange;
+              return (
+                <ListingRoomDetails
+                  key={field.code}
+                  value={value}
+                  count={
+                    category === 'room' ? 1 : (roomCount ?? attributes.rooms)
+                  }
+                  {...(change && { onChange: change })}
+                  {...(issues[field.code] && { help: issues[field.code] })}
+                />
+              );
+            }
             const landArea =
               field.code === 'land_area' ||
               (field.code === 'area' &&

@@ -1,5 +1,9 @@
 import 'reflect-metadata';
 import { releaseDailyInbox } from './modules/product/subscription-daily';
+import {
+  SavedSearchEmail,
+  SavedSearchEmailModule,
+} from './modules/product/saved-search-email';
 import { expirePublications } from './modules/listings/publication-expiry';
 import { ListingAccess } from './modules/listings/access';
 import { Database } from './modules/database/database';
@@ -21,6 +25,7 @@ import {
     DatabaseModule,
     AuditModule,
     NotificationWorkerModule,
+    SavedSearchEmailModule,
     ProfessionalImportsModule,
   ],
 })
@@ -35,6 +40,7 @@ async function run() {
   );
   const worker = app.get(NotificationWorker),
     imports = app.get(ProfessionalImports);
+  const savedSearches = app.get(SavedSearchEmail);
   let stopping = false;
 
   process.on('SIGTERM', () => {
@@ -54,10 +60,11 @@ async function run() {
         app.get(Database),
         app.get(ListingAccess),
       );
+      const saved = await savedSearches.once();
       const worked = await worker.once();
       const imported = await imports.once();
       if (process.argv.includes('--once')) break;
-      if (!worked && !imported && !daily && !expired)
+      if (!worked && !imported && !daily && !expired && !saved)
         await new Promise((resolve) => setTimeout(resolve, 1000));
     } while (!stopping);
   } finally {

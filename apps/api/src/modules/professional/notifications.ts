@@ -31,6 +31,12 @@ import {
   listingSubscriptionConsentVersion,
 } from '../product/subscription-contract';
 import { publicIPv4 } from '../../common/outbound-policy';
+import {
+  lockSavedSearchEmail,
+  savedSearchEmailContent,
+  savedSearchEmailKind,
+} from '../product/saved-search-delivery';
+import { renderRauiEmail } from './email-templates';
 export interface DeliveryEnvelope {
   channel: 'email' | 'push' | 'sms';
   userId: string;
@@ -164,7 +170,10 @@ export class NotificationWorker {
     });
     if (!job) return false;
     try {
-      if (job.kind.startsWith('subscription.listing.')) {
+      if (
+        job.kind.startsWith('subscription.listing.') ||
+        job.kind === savedSearchEmailKind
+      ) {
         // Serialize the final consent gate and transport with disable's row lock.
         await this.db.transaction((sql) => this.deliver(job, sql));
       } else {
@@ -179,6 +188,21 @@ export class NotificationWorker {
   private async deliver(job: Job, sql?: Sql) {
     let subscriptionPayload:
       z.infer<typeof listingSubscriptionDeliverySchema> | undefined;
+    const savedSearch = job.kind === savedSearchEmailKind;
+    const savedSubscription =
+      savedSearch && job.channel === 'email' && sql
+        ? await lockSavedSearchEmail(this.db, sql, job.user_id, job.payload)
+        : null;
+    if (savedSearch && !savedSubscription) {
+      await this.finish(job, 'skipped', sql);
+      return;
+    }
+    if (savedSubscription && sql) {
+      // Preference writers lock the user first. Re-read the current channel after this barrier.
+      await sql.query('SELECT id FROM users WHERE id=$1 FOR SHARE', [
+        job.user_id,
+      ]);
+    }
     if (job.kind.startsWith('subscription.listing.')) {
       const payload = listingSubscriptionDeliverySchema.safeParse(job.payload);
       if (
@@ -257,18 +281,24 @@ export class NotificationWorker {
       );
       if (!valid) return;
     }
-    if (subscriptionPayload) {
-      if (
+    const digest =
+      savedSubscription && sql
+        ? await savedSearchEmailContent(this.db, sql, savedSubscription)
+        : null;
+    if (
+      (savedSubscription && !digest) ||
+      (subscriptionPayload &&
         !(await eligibleListingSubscriptionEvent(
           this.access,
           job.kind,
           subscriptionPayload,
           sql,
-        ))
-      ) {
-        await this.finish(job, 'skipped', sql);
-        return;
-      }
+        )))
+    ) {
+      await this.finish(job, 'skipped', sql);
+      return;
+    }
+    if (subscriptionPayload || savedSubscription) {
       // Visibility queries can wait: refresh remaining lease immediately before invoke.
       const [valid] = await this.db.rows(
         "SELECT id FROM notification_deliveries WHERE id=$1 AND lease_token=$2 AND status='running' AND lease_until>clock_timestamp()+interval '4 seconds'",
@@ -286,7 +316,12 @@ export class NotificationWorker {
             channel: job.channel,
             userId: job.user_id,
             kind: job.kind,
-            payload: job.payload,
+            payload: digest
+              ? renderRauiEmail({
+                  siteOrigin: loadConfig().WEB_ORIGIN,
+                  ...digest,
+                })
+              : job.payload,
             idempotencyKey: `notification:${job.id}`,
             destination:
               job.channel === 'email'

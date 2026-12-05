@@ -15,6 +15,7 @@ const range = z
   );
 export const attributeFilters = [
   'rooms',
+  'room_layout',
   'area',
   'floor',
   'floors',

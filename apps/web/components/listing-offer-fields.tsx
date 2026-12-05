@@ -21,6 +21,7 @@ export default function ListingOfferFields({
   onDescriptionChange,
   onTermsChange,
   onReset,
+  showActions = true,
   children,
 }: {
   listingId?: string;
@@ -39,7 +40,8 @@ export default function ListingOfferFields({
   onPriceChange: (value: string) => void;
   onDescriptionChange: (value: string) => void;
   onTermsChange: (value: ListingTerms) => void;
-  onReset: () => void;
+  onReset?: () => void;
+  showActions?: boolean;
 }) {
   const hintId = useId();
   const [generating, setGenerating] = useState(false);
@@ -186,8 +188,8 @@ export default function ListingOfferFields({
         />
         {children}
       </section>
-      <button type="submit">Сохранить изменения</button>
-      {dirty && (
+      {showActions && <button type="submit">Сохранить изменения</button>}
+      {showActions && dirty && onReset && (
         <button type="button" onClick={onReset}>
           Отменить несохранённые изменения
         </button>

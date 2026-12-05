@@ -1,13 +1,13 @@
 import Link from 'next/link';
-import { useId, useRef, useState } from 'react';
+import { useId, type ReactNode } from 'react';
 import styles from './listing-publication-actions.module.css';
 
 type Props = {
   listingId: string;
-  initialEdit?: boolean;
   status: string;
   disabled: boolean;
   hasUnsavedChanges: boolean;
+  priceAction?: ReactNode;
   onRenew: () => void;
   onPause: () => void;
   onStartEdit: () => void;
@@ -16,25 +16,17 @@ type Props = {
 
 export default function ListingPublicationActions({
   listingId,
-  initialEdit = false,
   status,
   disabled,
   hasUnsavedChanges,
+  priceAction,
   onRenew,
   onPause,
   onStartEdit,
   onArchive,
 }: Props) {
-  const [confirmEdit, setConfirmEdit] = useState(initialEdit);
   const headingId = useId();
-  const consequenceId = useId();
-  const editAction = useRef<HTMLButtonElement>(null);
   if (status !== 'published' && status !== 'paused') return null;
-
-  function showConfirmation(show: boolean) {
-    setConfirmEdit(show);
-    editAction.current?.focus({ preventScroll: true });
-  }
 
   return (
     <>
@@ -42,34 +34,18 @@ export default function ListingPublicationActions({
         <>
           <section className={styles.editPanel} aria-labelledby={headingId}>
             <h3 id={headingId}>Редактирование объявления</h3>
-            <p id={consequenceId}>
-              Объявление временно исчезнет из поиска. После правок отправьте его
-              на модерацию, чтобы возобновить показ.
-            </p>
+            {priceAction && (
+              <div className={styles.priceAction}>{priceAction}</div>
+            )}
             <div className={styles.editActions}>
               <button
-                ref={editAction}
                 type="button"
                 className="primary"
                 disabled={disabled}
-                aria-describedby={consequenceId}
-                onClick={
-                  confirmEdit ? onStartEdit : () => showConfirmation(true)
-                }
+                onClick={onStartEdit}
               >
-                {confirmEdit
-                  ? 'Приостановить и редактировать'
-                  : 'Редактировать'}
+                Редактировать
               </button>
-              {confirmEdit && (
-                <button
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => showConfirmation(false)}
-                >
-                  Отмена
-                </button>
-              )}
             </div>
           </section>
           <Link href={`/listings/${listingId}`}>

@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Headers,
   Injectable,
   Module,
@@ -32,6 +33,7 @@ import {
 import { Database, Sql } from '../database/database';
 import { Audit } from '../audit/audit';
 import { ListingAccess, ListingAccessModule } from '../listings/access';
+import { activeEditMediaLimits } from '../listings/active-edit-media';
 import { ObjectStorage, StorageModule, MediaDelivery } from './storage';
 import { listingPhotoOrder, photoOrderInput } from './photo-order';
 import {
@@ -52,6 +54,8 @@ export const uploadSchema = z
       .regex(/^[A-Za-z0-9+/]+={0,2}$/),
   })
   .strict();
+export const activeEditUploadSchema = uploadSchema.omit({ listingId: true });
+const variantSchema = z.enum(['thumb', 'small', 'large', 'avif']);
 export async function validateImage(
   bytes: Buffer,
   mime: string,
@@ -104,7 +108,8 @@ async function photoSource(bytes: Buffer, mime: string) {
 export interface MediaRow {
   kind: 'photo' | 'floor_plan';
   id: string;
-  listing_id: string;
+  listing_id: string | null;
+  active_edit_id?: string | null;
   original_key: string;
   rotation?: number;
   mime: string;
@@ -114,6 +119,12 @@ export interface MediaRow {
     { key: string; width: number; height: number; mime: string }
   >;
 }
+interface ActiveMediaEdit {
+  listing_id: string;
+  actor_id: string;
+  state: string;
+}
+
 @Injectable()
 export class Media {
   private readonly legacyPhotos = new LegacyPhotoCache();
@@ -219,6 +230,199 @@ export class Media {
       `SELECT id,kind,state,rotation,variants,created_at FROM media m WHERE listing_id=$1 ORDER BY ${listingPhotoOrder} LIMIT 100`,
       [listingId],
     );
+  }
+  private async activeEdit(
+    actor: Actor,
+    editId: string,
+    sql: Sql = this.db.pool,
+    lock = false,
+  ) {
+    const [edit] = await this.db.rows<ActiveMediaEdit>(
+      'SELECT listing_id,actor_id,state FROM listing_active_edits WHERE id=$1',
+      [editId],
+      sql,
+    );
+    if (!edit || edit.actor_id !== actor.id || edit.state !== 'draft')
+      throw new NotFoundException();
+    const listing = await this.access.get(actor, edit.listing_id, sql, lock);
+    if (listing.status !== 'published') throw new NotFoundException();
+    if (lock) {
+      const [locked] = await this.db.rows<ActiveMediaEdit>(
+        'SELECT listing_id,actor_id,state FROM listing_active_edits WHERE id=$1 FOR UPDATE',
+        [editId],
+        sql,
+      );
+      if (!locked || locked.actor_id !== actor.id || locked.state !== 'draft')
+        throw new NotFoundException();
+    }
+  }
+  async uploadActiveEdit(
+    actor: Actor,
+    id: string,
+    body: unknown,
+    key: unknown,
+  ) {
+    listingSeller(actor);
+    const editId = parse(uuid, id);
+    const input = parse(activeEditUploadSchema, body);
+    const bytes = Buffer.from(input.base64, 'base64');
+    await validateImage(bytes, input.mime, input.filename);
+    const fingerprint = hash(bytes);
+    let uploaded: { id: string; key: string } | undefined;
+    try {
+      return await this.idem.run(
+        actor,
+        `media.active-edit:${editId}`,
+        key,
+        input,
+        async (sql) => {
+          const [existing] = await this.db.rows<Pick<MediaRow, 'id' | 'state'>>(
+            `SELECT id,state FROM media
+             WHERE active_edit_id=$1 AND kind=$2 AND content_sha256=$3
+               AND active_edit_discarded_at IS NULL
+               AND state IN ('queued','processing','ready')
+             ORDER BY created_at,id LIMIT 1`,
+            [editId, input.kind, fingerprint],
+            sql,
+          );
+          if (existing) return existing;
+          const [staged] = await this.db.rows<{ count: string }>(
+            `SELECT count(*) AS count FROM media
+             WHERE active_edit_id=$1 AND kind=$2 AND active_edit_discarded_at IS NULL`,
+            [editId, input.kind],
+            sql,
+          );
+          const limit = activeEditMediaLimits[input.kind];
+          if (Number(staged!.count) >= limit)
+            throw new ConflictException(
+              input.kind === 'photo'
+                ? `В черновике можно загрузить до ${limit} фотографий.`
+                : `В черновике можно загрузить до ${limit} планировок.`,
+            );
+          const source =
+            input.kind === 'photo'
+              ? await photoSource(bytes, input.mime)
+              : { bytes, mime: input.mime };
+          const mediaId = randomUUID();
+          const objectKey = `originals/${mediaId}.${source.mime.split('/')[1]}`;
+          uploaded = { id: mediaId, key: objectKey };
+          await this.storage.put(objectKey, source.bytes, source.mime);
+          const [row] = await this.db.rows<Pick<MediaRow, 'id' | 'state'>>(
+            `INSERT INTO media(id,active_edit_id,uploaded_by,kind,original_key,mime,content_sha256)
+             VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,state`,
+            [
+              mediaId,
+              editId,
+              actor.id,
+              input.kind,
+              objectKey,
+              source.mime,
+              fingerprint,
+            ],
+            sql,
+          );
+          await sql.query('INSERT INTO media_jobs(media_id) VALUES($1)', [
+            mediaId,
+          ]);
+          await this.audit.record(
+            sql,
+            actor.id,
+            'media.active_edit.added',
+            'media',
+            mediaId,
+            { editId },
+          );
+          return row!;
+        },
+        (sql) => this.activeEdit(actor, editId, sql, true),
+      );
+    } catch (error) {
+      if (uploaded) {
+        await this.db.pool
+          .query(
+            `INSERT INTO professional_photo_cleanup(media_id,object_keys,available_at)
+             SELECT $1,$2,clock_timestamp() WHERE NOT EXISTS(SELECT 1 FROM media WHERE id=$1)
+             ON CONFLICT(media_id) DO NOTHING`,
+            [uploaded.id, [uploaded.key]],
+          )
+          .catch(() => console.error('media_orphan_cleanup_failed'));
+      }
+      throw error;
+    }
+  }
+  async listActiveEdit(actor: Actor, id: string) {
+    const editId = parse(uuid, id);
+    await this.activeEdit(actor, editId);
+    const rows = await this.db.rows<
+      Pick<MediaRow, 'id' | 'kind' | 'state' | 'rotation' | 'variants'> & {
+        created_at: Date;
+      }
+    >(
+      `SELECT m.id,m.kind,m.state,m.rotation,m.variants,m.created_at FROM media m
+       JOIN listing_active_edits e ON e.id=m.active_edit_id
+       WHERE m.active_edit_id=$1 AND e.actor_id=$2 AND e.state='draft'
+         AND m.active_edit_discarded_at IS NULL
+       ORDER BY m.created_at,m.id`,
+      [editId, actor.id],
+    );
+    return rows.map(({ variants, ...media }) => ({
+      ...media,
+      variants: Object.fromEntries(
+        Object.entries(variants).map(([name, { width, height, mime }]) => [
+          name,
+          { width, height, mime },
+        ]),
+      ),
+    }));
+  }
+  async discardActiveEditMedia(actor: Actor, id: string, mediaId: string) {
+    listingSeller(actor);
+    const editId = parse(uuid, id);
+    const imageId = parse(uuid, mediaId);
+    return this.db.transaction(async (sql) => {
+      await this.activeEdit(actor, editId, sql, true);
+      await sql.query(
+        `UPDATE media SET active_edit_discarded_at=clock_timestamp()
+         WHERE active_edit_id=$1 AND id=$2 AND active_edit_discarded_at IS NULL`,
+        [editId, imageId],
+      );
+      return { ok: true };
+    });
+  }
+  async activeEditContent(
+    actor: Actor,
+    id: string,
+    mediaId: string,
+    variant: string,
+    res: Response,
+  ) {
+    const editId = parse(uuid, id);
+    await this.activeEdit(actor, editId);
+    return this.activeEditImage(editId, mediaId, variant, 'draft', res);
+  }
+  async activeEditModerationContent(
+    editId: string,
+    mediaId: string,
+    variant: string,
+    res: Response,
+  ) {
+    return this.activeEditImage(editId, mediaId, variant, 'pending', res);
+  }
+  private async activeEditImage(
+    editId: string,
+    mediaId: string,
+    variant: string,
+    state: 'draft' | 'pending',
+    res: Response,
+  ) {
+    const [row] = await this.db.rows<MediaRow>(
+      `SELECT m.* FROM media m JOIN listing_active_edits e ON e.id=m.active_edit_id
+       WHERE m.active_edit_id=$1 AND m.id=$2 AND e.state=$3
+         AND m.active_edit_discarded_at IS NULL`,
+      [parse(uuid, editId), parse(uuid, mediaId), state],
+    );
+    if (!row) throw new NotFoundException();
+    return this.sendImage(row, parse(variantSchema, variant), res);
   }
   async setPhotoOrder(actor: Actor, listingId: string, body: unknown) {
     listingSeller(actor);
@@ -337,7 +541,7 @@ export class Media {
         [id],
         sql,
       );
-      if (!media) throw new NotFoundException('Media not found');
+      if (!media?.listing_id) throw new NotFoundException('Media not found');
       const listing = await this.access.get(actor, media.listing_id, sql, true);
       if (!['draft', 'paused', 'rejected'].includes(listing.status))
         throw new ConflictException('Listing must be editable');
@@ -436,11 +640,14 @@ export class Media {
       'SELECT * FROM media WHERE id=$1',
       [parse(uuid, id)],
     );
-    if (!row) throw new NotFoundException();
+    if (!row?.listing_id) throw new NotFoundException();
     if (!(await this.access.visible(row.listing_id))) {
       if (!actor) throw new NotFoundException();
       await this.access.get(actor, row.listing_id);
     }
+    return this.sendImage(row, variant, res);
+  }
+  private async sendImage(row: MediaRow, variant: string, res: Response) {
     const item = row.variants[variant];
     if (row.state !== 'ready' || !item) throw new NotFoundException();
     res.setHeader('Content-Type', item.mime);
@@ -482,6 +689,38 @@ export class MediaController {
   ) {
     return this.media.list(actor, parse(uuid, id));
   }
+  @Post('active-edit/:id')
+  uploadActiveEdit(
+    @CurrentActor() actor: Actor,
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @Headers('idempotency-key') key: unknown,
+  ) {
+    return this.media.uploadActiveEdit(actor, id, body, key);
+  }
+  @Get('active-edit/:id')
+  @Header('Cache-Control', 'private, no-store')
+  listActiveEdit(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    return this.media.listActiveEdit(actor, id);
+  }
+  @Delete('active-edit/:id/:mediaId')
+  discardActiveEditMedia(
+    @CurrentActor() actor: Actor,
+    @Param('id') id: string,
+    @Param('mediaId') mediaId: string,
+  ) {
+    return this.media.discardActiveEditMedia(actor, id, mediaId);
+  }
+  @Get('active-edit/:id/:mediaId/:variant')
+  activeEditContent(
+    @CurrentActor() actor: Actor,
+    @Param('id') id: string,
+    @Param('mediaId') mediaId: string,
+    @Param('variant') variant: string,
+    @Res() res: Response,
+  ) {
+    return this.media.activeEditContent(actor, id, mediaId, variant, res);
+  }
   @ApiOperation({
     summary: 'Set the cover and display order of ready listing photos',
   })
@@ -520,12 +759,7 @@ export class MediaController {
     @Param('variant') variant: string,
     @Res() res: Response,
   ) {
-    return this.media.content(
-      actor,
-      id,
-      parse(z.enum(['thumb', 'small', 'large', 'avif']), variant),
-      res,
-    );
+    return this.media.content(actor, id, parse(variantSchema, variant), res);
   }
 }
 @Module({

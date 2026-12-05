@@ -51,6 +51,59 @@ test('a guest can choose a question and sees why signing in is required', async 
   );
 });
 
+test('a pending account can check its status and send the draft once approved', async () => {
+  let registrationState: 'pending' | 'approved' = 'pending';
+  vi.mocked(api).mockImplementation(async (path) => {
+    if (path === 'v1/auth/me')
+      return { id: 'buyer', registration_approval_state: registrationState };
+    if (path === 'v1/account/inquiries/listing') return { threadId: 'thread' };
+    return {};
+  });
+  render(<DetailActions id="listing" messagesAllowed callsAllowed={false} />);
+  const write = screen.getByRole('button', { name: 'Написать автору' });
+  fireEvent.click(write);
+  await screen.findByText(
+    'Аккаунт на проверке. Отправка станет доступна после одобрения.',
+  );
+  expect(
+    screen
+      .getByRole('link', { name: 'Проверить статус в кабинете' })
+      .getAttribute('href'),
+  ).toBe('/account');
+  expect(
+    screen.queryByRole('button', { name: 'Отправить сообщение' }),
+  ).toBeNull();
+  const draft = 'Когда можно посмотреть?';
+  const field =
+    screen.getByLabelText<HTMLTextAreaElement>('Сообщение продавцу');
+  fireEvent.change(field, { target: { value: draft } });
+  fireEvent.submit(field.closest('form')!);
+  expect(
+    vi
+      .mocked(api)
+      .mock.calls.some(([path]) => path === 'v1/account/inquiries/listing'),
+  ).toBe(false);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Закрыть сообщение' }));
+  registrationState = 'approved';
+  fireEvent.click(write);
+  const send = await screen.findByRole('button', {
+    name: 'Отправить сообщение',
+  });
+  expect(
+    screen.getByLabelText<HTMLTextAreaElement>('Сообщение продавцу').value,
+  ).toBe(draft);
+  fireEvent.click(send);
+  await screen.findByText(
+    'Сообщение отправлено. Переписка доступна в аккаунте.',
+  );
+  expect(
+    vi
+      .mocked(api)
+      .mock.calls.filter(([path]) => path === 'v1/account/inquiries/listing'),
+  ).toHaveLength(1);
+});
+
 test('an expired session keeps the draft when the user cancels sign-in', async () => {
   vi.mocked(api).mockImplementation(async (path) => {
     if (path === 'v1/auth/me') return { id: 'buyer' };

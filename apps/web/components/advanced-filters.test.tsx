@@ -56,6 +56,35 @@ test('advanced serialization leaves room and area clears to the basic range cont
     }).attributes,
   ).toEqual({ unseen: 'saved' });
 });
+test('room details expose a room layout filter with a searchable value', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => ({
+      ok: true,
+      json: async () => [
+        {
+          code: 'room_details',
+          name: 'Площади комнат',
+          kind: 'string',
+          options: [],
+        },
+      ],
+    })),
+  );
+  const { container } = render(
+    <form>
+      <AdvancedFilters category="apartment" definition={{}} />
+    </form>,
+  );
+  fireEvent.change(await screen.findByLabelText('Планировка комнат'), {
+    target: { value: 'Есть проходные' },
+  });
+  expect(
+    advancedDefinition(new FormData(container.querySelector('form')!))
+      .attributes,
+  ).toEqual({ room_layout: 'Есть проходные' });
+  expect(screen.queryByLabelText('Площади комнат')).toBeNull();
+});
 test('rental guest filters match only explicit permissions and can be cleared', () => {
   deferredLookups();
   const saved = { allows_pets: true };

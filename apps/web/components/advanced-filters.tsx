@@ -113,7 +113,18 @@ export default function AdvancedFilters({
             category,
             revision,
             status: 'ready',
-            fields: r.filter((f) => !['area', 'rooms'].includes(f.code)),
+            fields: r
+              .filter((f) => !['area', 'rooms'].includes(f.code))
+              .map((field) =>
+                field.code === 'room_details'
+                  ? {
+                      code: 'room_layout',
+                      name: 'Планировка комнат',
+                      kind: 'enum',
+                      options: ['Все изолированные', 'Есть проходные'],
+                    }
+                  : field,
+              ),
           });
       })
       .catch(() => {

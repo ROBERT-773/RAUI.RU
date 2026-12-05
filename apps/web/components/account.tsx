@@ -28,6 +28,7 @@ import {
   mayPublishListing,
 } from '../lib/listing-permissions';
 import { savedSearchSummary } from '../lib/saved-search-summary';
+import SavedSearchSubscription from './saved-search-subscription';
 import {
   clearPublishIntent,
   hasPublishIntent,
@@ -1262,6 +1263,7 @@ export default function Account({
               </Link>
               {approved(user) && (
                 <>
+                  <SavedSearchSubscription id={s.id} />
                   <form
                     onSubmit={async (e) => {
                       e.preventDefault();

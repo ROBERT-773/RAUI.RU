@@ -1,6 +1,7 @@
 import { requireFreeListingDraftSlot } from './draft-limit';
 import { listingMetrics } from '../analytics/listing-metrics';
 import { listingPhotoOrder } from '../media/photo-order';
+import { isDeepStrictEqual } from 'node:util';
 import {
   Injectable,
   Module,
@@ -32,6 +33,7 @@ import {
   Public,
   parse,
   listingSeller,
+  listingContactReadySql,
   uuid,
 } from '../../common/security';
 import { Database, Sql } from '../database/database';
@@ -48,6 +50,8 @@ import {
 } from './access';
 import {
   createSchema as propertySchema,
+  propertyAttributesSchema,
+  type Property,
   Properties,
   PropertiesModule,
 } from '../properties/properties';
@@ -57,6 +61,12 @@ import {
 } from '../organizations/organizations';
 import { buildPublicPriceSnapshot } from './public-price-history';
 import { Media, MediaModule } from '../media/media';
+import {
+  activeEditMediaSchema,
+  validateActiveEditMedia,
+  applyActiveEditMedia,
+} from './active-edit-media';
+import { retireActiveEditMedia } from '../media/active-edit-storage';
 import {
   ListingContacts,
   ListingContactController,
@@ -200,6 +210,53 @@ export const createListingSchema = z.union([
     })
     .strict(),
 ]);
+
+export const activeEditFields = z
+  .object({
+    title: fields.title.optional(),
+    description: editableDescription.optional(),
+    price: fields.price.optional(),
+    dealType: z.enum(['sale', 'long_rent', 'short_rent']).optional(),
+    terms: fields.terms.optional(),
+    externalMedia: listingExternalMediaChanges.optional(),
+    attributes: propertyAttributesSchema.optional(),
+    media: activeEditMediaSchema.optional(),
+  })
+  .strict();
+export const activeEditReference = z
+  .object({ id: uuid, version: z.number().int().positive() })
+  .strict();
+export const activeListingEditSchema = activeEditFields
+  .extend({
+    version: z.number().int().positive(),
+    propertyVersion: z.number().int().positive(),
+    mode: z.enum(['draft', 'submit']).default('submit'),
+    revision: activeEditReference.optional(),
+  })
+  .strict();
+type ActiveEditFields = z.infer<typeof activeEditFields>;
+type ActiveEditRevision = {
+  id: string;
+  listing_id: string;
+  actor_id: string;
+  version: number;
+  state: 'draft' | 'pending' | 'applied' | 'rejected' | 'cancelled';
+  listing_version: number;
+  property_version: number;
+  fields: ActiveEditFields;
+  case_id: string | null;
+};
+function clientRevision(record: ActiveEditRevision) {
+  return {
+    id: record.id,
+    version: record.version,
+    status: record.state,
+    listingVersion: record.listing_version,
+    propertyVersion: record.property_version,
+    fields: record.fields,
+    moderationCaseId: record.case_id,
+  };
+}
 
 // Present the post-expiry status and version even between worker batches.
 const cabinetStatus = `CASE WHEN l.status='published'
@@ -756,12 +813,539 @@ export class Listings {
       return updated!;
     });
   }
-  async validate(
+  private async openActiveEdit(sql: Sql, listingId: string, lock = false) {
+    const [revision] = await this.db.rows<ActiveEditRevision>(
+      `SELECT e.*,c.id AS case_id FROM listing_active_edits e
+       LEFT JOIN moderation_cases c ON c.active_edit_id=e.id
+       WHERE e.listing_id=$1 AND e.state IN ('draft','pending')${lock ? ' FOR UPDATE OF e' : ''}`,
+      [listingId],
+      sql,
+    );
+    return revision;
+  }
+  async activeEdit(actor: Actor, id: string) {
+    listingSeller(actor);
+    const listing = await this.access.get(actor, id);
+    const revision = await this.openActiveEdit(this.db.pool, listing.id);
+    return { revision: revision ? clientRevision(revision) : null };
+  }
+  private async activeEditListing(actor: Actor, id: string, sql: Sql) {
+    const reference = await this.access.get(actor, id, sql);
+    await lockContactSeller(sql, reference.id);
+    const property = await this.properties.access(
+      actor,
+      reference.property_id,
+      sql,
+      true,
+    );
+    const listing = await this.currentForEditor(actor, id, sql);
+    if (
+      listing.property_id !== property.id ||
+      listing.seller_id !== reference.seller_id ||
+      listing.status !== 'published' ||
+      !(await this.access.visible(id, sql))
+    )
+      throw new ConflictException(
+        'Активное объявление изменилось. Откройте редактор снова.',
+      );
+    return { listing, property };
+  }
+  private async activeEditProposal(
+    sql: Sql,
+    actorId: string,
+    listing: Listing,
+    property: Property,
+    fields: ActiveEditFields,
+  ) {
+    if (
+      fields.description !== undefined &&
+      fields.description !== listing.description &&
+      fields.description.length > manualDescriptionLimit
+    )
+      throw new BadRequestException(
+        'Описание должно содержать не более 3 000 символов.',
+      );
+    const dealType = fields.dealType ?? listing.deal_type;
+    const terms =
+      fields.terms || fields.externalMedia
+        ? listingTermsForWrite(
+            listing.terms,
+            fields.terms,
+            fields.externalMedia,
+          )
+        : (listing.terms ?? {});
+    if (
+      listing.seller_id !== actorId &&
+      ['contactMode', 'contactName'].some(
+        (key) => terms[key] !== listing.terms?.[key],
+      )
+    )
+      throw new ForbiddenException(
+        'Контакты объявления может изменить только автор.',
+      );
+    if (containsPartnerCommission(terms)) {
+      const [seller] = await this.db.rows<{ role: string }>(
+        'SELECT role FROM users WHERE id=$1',
+        [listing.seller_id],
+        sql,
+      );
+      requireValidPartnerCommission(terms, dealType, seller?.role ?? '');
+    }
+    if (
+      terms.houseOffer !== undefined &&
+      (dealType !== 'sale' || property.category_code !== 'house')
+    )
+      throw new BadRequestException('House offer applies to houses for sale');
+    const proposed = {
+      ...listing,
+      title: fields.title ?? listing.title,
+      description: fields.description ?? listing.description,
+      price: fields.price !== undefined ? String(fields.price) : listing.price,
+      deal_type: dealType,
+      terms,
+    };
+    const proposedProperty = {
+      ...property,
+      attributes: fields.attributes ?? property.attributes,
+    };
+    const material =
+      proposed.title !== listing.title ||
+      proposed.description !== listing.description ||
+      proposed.deal_type !== listing.deal_type ||
+      !isDeepStrictEqual(terms, listing.terms ?? {}) ||
+      !isDeepStrictEqual(proposedProperty.attributes, property.attributes);
+    return { proposed, proposedProperty, material };
+  }
+  private async activeEditMinimumPhotos(
     sql: Sql,
     listing: Listing,
-    actor: Actor,
-    minimumPhotos: 1 | 5 = 5,
+  ): Promise<1 | 5> {
+    const [source] = await this.db.rows<{ kind: string }>(
+      'SELECT kind FROM listing_sources WHERE id=$1',
+      [listing.source_id],
+      sql,
+    );
+    return source?.kind === 'feed' ? 1 : 5;
+  }
+  private async validateActiveEdit(
+    sql: Sql,
+    proposed: Listing,
+    property: Property,
+    revision: ActiveEditRevision,
   ) {
+    const minimumPhotos = await this.activeEditMinimumPhotos(sql, proposed);
+    this.validateOfferContent(proposed);
+    await this.properties.complete(property, sql);
+    this.validateOfferPrice(proposed);
+    await requirePublicationContact(sql, proposed);
+    if (revision.fields.media)
+      await validateActiveEditMedia(
+        sql,
+        proposed.id,
+        revision.id,
+        revision.fields.media,
+        minimumPhotos,
+      );
+    else await this.media.ready(sql, proposed.id, minimumPhotos);
+    return minimumPhotos;
+  }
+  async saveActiveEdit(actor: Actor, id: string, body: unknown, key: unknown) {
+    listingSeller(actor);
+    const input = parse(activeListingEditSchema, body);
+    return this.idem.run(
+      actor,
+      `listing.active_edit:${id}`,
+      key,
+      input,
+      async (sql) => {
+        const { listing, property } = await this.activeEditListing(
+          actor,
+          id,
+          sql,
+        );
+        if (
+          listing.version !== input.version ||
+          property.version !== input.propertyVersion
+        )
+          throw new ConflictException(
+            'Объявление изменилось. Откройте редактор снова.',
+          );
+        const current = await this.openActiveEdit(sql, listing.id, true);
+        if (current?.state === 'pending')
+          throw new ConflictException('Изменения объявления уже на модерации.');
+        if (current && current.actor_id !== actor.id)
+          throw new ConflictException(
+            'У объявления есть черновик правок другого сотрудника.',
+          );
+        if (
+          current?.id !== input.revision?.id ||
+          current?.version !== input.revision?.version ||
+          (current &&
+            (current.listing_version !== listing.version ||
+              current.property_version !== property.version))
+        )
+          throw new ConflictException(
+            'Черновик изменений устарел. Откройте редактор снова.',
+          );
+
+        const proposedFields = parse(activeEditFields, {
+          title: input.title,
+          description: input.description,
+          price: input.price,
+          dealType: input.dealType,
+          terms: input.terms,
+          externalMedia: input.externalMedia,
+          attributes: input.attributes,
+          media: input.media,
+        });
+        const { proposed, proposedProperty, material } =
+          await this.activeEditProposal(
+            sql,
+            actor.id,
+            listing,
+            property,
+            proposedFields,
+          );
+        const [revision] = current
+          ? await this.db.rows<ActiveEditRevision>(
+              `UPDATE listing_active_edits SET fields=$2,version=version+1,updated_at=statement_timestamp()
+             WHERE id=$1 RETURNING *,NULL::uuid AS case_id`,
+              [current.id, JSON.stringify(proposedFields)],
+              sql,
+            )
+          : await this.db.rows<ActiveEditRevision>(
+              `INSERT INTO listing_active_edits(listing_id,actor_id,listing_version,property_version,fields)
+             VALUES($1,$2,$3,$4,$5) RETURNING *,NULL::uuid AS case_id`,
+              [
+                listing.id,
+                actor.id,
+                listing.version,
+                property.version,
+                JSON.stringify(proposedFields),
+              ],
+              sql,
+            );
+        if (input.mode === 'draft')
+          return {
+            state: 'draft' as const,
+            listing: listingWithExternalMedia(listing),
+            revision: clientRevision(revision!),
+          };
+        const minimumPhotos = material
+          ? await this.validateActiveEdit(
+              sql,
+              proposed,
+              proposedProperty,
+              revision!,
+            )
+          : await this.activeEditMinimumPhotos(sql, listing);
+        if (!material) {
+          const updated = await this.applyActiveEdit(
+            sql,
+            actor,
+            listing,
+            property,
+            proposed,
+            proposedProperty,
+            revision!,
+            minimumPhotos,
+          );
+          return {
+            state: 'applied' as const,
+            listing: listingWithExternalMedia(updated),
+            revision: null,
+          };
+        }
+        const [moderation] = await this.db.rows<{ id: string }>(
+          `INSERT INTO moderation_cases(listing_id,listing_version,active_edit_id,state,auto_checked_at)
+           VALUES($1,$2,$3,'pending_edit',statement_timestamp())
+           ON CONFLICT(listing_id) WHERE state='pending_edit' DO NOTHING RETURNING id`,
+          [listing.id, listing.version, revision!.id],
+          sql,
+        );
+        if (!moderation)
+          throw new ConflictException(
+            'Объявление уже проверяется. Дождитесь решения модератора.',
+          );
+        await sql.query(
+          "UPDATE listing_active_edits SET state='pending' WHERE id=$1",
+          [revision!.id],
+        );
+        await this.audit.history(
+          sql,
+          actor.id,
+          listing.id,
+          'listing.active_edit.submitted',
+          { version: listing.version },
+          { revisionId: revision!.id, caseId: moderation.id },
+        );
+        return {
+          state: 'pending' as const,
+          listing: listingWithExternalMedia(listing),
+          revision: clientRevision({
+            ...revision!,
+            state: 'pending',
+            case_id: moderation.id,
+          }),
+        };
+      },
+      (sql) => this.access.get(actor, id, sql),
+    );
+  }
+  async cancelActiveEdit(actor: Actor, id: string, body: unknown) {
+    listingSeller(actor);
+    const input = parse(activeEditReference, body);
+    await this.db.transaction(async (sql) => {
+      const listing = await this.access.get(actor, id, sql, true);
+      const revision = await this.openActiveEdit(sql, listing.id, true);
+      if (
+        revision?.id !== input.id ||
+        revision.version !== input.version ||
+        revision.state !== 'draft'
+      )
+        throw new ConflictException(
+          'Черновик изменений устарел. Откройте редактор снова.',
+        );
+      if (revision.actor_id !== actor.id) throw new ForbiddenException();
+      await this.finishActiveEdit(sql, revision, 'cancelled');
+    });
+  }
+  private async finishActiveEdit(
+    sql: Sql,
+    revision: ActiveEditRevision,
+    state: 'applied' | 'rejected' | 'cancelled',
+  ) {
+    await sql.query(
+      'UPDATE listing_active_edits SET state=$2,version=version+1,updated_at=statement_timestamp() WHERE id=$1',
+      [revision.id, state],
+    );
+    await retireActiveEditMedia(sql, revision.id);
+  }
+  private async applyActiveProperty(
+    sql: Sql,
+    listing: Listing,
+    before: Property,
+    proposed: Property,
+  ) {
+    if (isDeepStrictEqual(before.attributes, proposed.attributes))
+      return before.id;
+    const [linked] = await this.db.rows<{ shared: boolean }>(
+      'SELECT EXISTS(SELECT 1 FROM listings WHERE property_id=$1 AND id<>$2 AND deleted_at IS NULL) AS shared',
+      [before.id, listing.id],
+      sql,
+    );
+    const [updated] = await this.db.rows<{ id: string }>(
+      linked?.shared
+        ? // The other listing retains the same property and public values.
+          `INSERT INTO properties(created_by,organization_id,category_code,address_id,building_id,floor_id,unit_number,attributes)
+           SELECT created_by,organization_id,category_code,address_id,building_id,floor_id,unit_number,$2
+           FROM properties WHERE id=$1 RETURNING id`
+        : 'UPDATE properties SET attributes=$2,version=version+1,updated_at=statement_timestamp() WHERE id=$1 RETURNING id',
+      [before.id, JSON.stringify(proposed.attributes)],
+      sql,
+    );
+    return updated!.id;
+  }
+  private async applyActiveEdit(
+    sql: Sql,
+    actor: Actor,
+    listing: Listing,
+    property: Property,
+    proposed: Listing,
+    proposedProperty: Property,
+    revision: ActiveEditRevision,
+    minimumPhotos: 1 | 5,
+    decision?: { caseId: string; reason: string },
+  ) {
+    const propertyId = await this.applyActiveProperty(
+      sql,
+      listing,
+      property,
+      proposedProperty,
+    );
+    const priceChanged = Number(listing.price) !== Number(proposed.price);
+    if (revision.fields.media)
+      await applyActiveEditMedia(
+        sql,
+        listing.id,
+        revision.id,
+        revision.fields.media,
+        minimumPhotos,
+      );
+    await this.finishActiveEdit(sql, revision, 'applied');
+    if (!decision && !priceChanged && !revision.fields.media) return listing;
+    const [updated] = await this.db.rows<Listing & { updated_at: Date }>(
+      `UPDATE listings SET property_id=$2,title=$3,description=$4,price=$5,deal_type=$6,terms=$7,
+        version=version+1,updated_at=statement_timestamp()
+       WHERE id=$1 AND status='published' AND version=$8 RETURNING *`,
+      [
+        listing.id,
+        propertyId,
+        proposed.title,
+        proposed.description,
+        proposed.price,
+        proposed.deal_type,
+        JSON.stringify(proposed.terms),
+        listing.version,
+      ],
+      sql,
+    );
+    if (!updated) throw new ConflictException('Active listing changed');
+    const snapshot = await this.publicPriceSnapshot(
+      listing.id,
+      sql,
+      updated.updated_at,
+    );
+    if (!snapshot)
+      throw new ConflictException('Объявление больше не доступно публично.');
+    if (priceChanged) {
+      await enqueueImmediateListingNotifications(sql, {
+        listingId: listing.id,
+        version: updated.version,
+        publicBefore: true,
+        publicAfter: true,
+        previousPrice: listing.price!,
+        price: snapshot.price,
+      });
+      await this.audit.history(
+        sql,
+        actor.id,
+        listing.id,
+        'listing.price.changed',
+        {
+          status: listing.status,
+          price: listing.price,
+          version: listing.version,
+        },
+        {
+          status: updated.status,
+          price: updated.price,
+          version: updated.version,
+          publicPriceSnapshot: snapshot,
+        },
+      );
+    }
+    await this.audit.history(
+      sql,
+      actor.id,
+      listing.id,
+      'listing.active_edit.applied',
+      {
+        status: listing.status,
+        version: listing.version,
+        propertyId: property.id,
+      },
+      {
+        status: updated.status,
+        version: updated.version,
+        propertyId,
+        revisionId: revision.id,
+        ...decision,
+      },
+    );
+    return updated;
+  }
+  private async activeEditForDecision(
+    sql: Sql,
+    revisionId: string,
+    caseId: string,
+  ) {
+    const [revision] = await this.db.rows<ActiveEditRevision>(
+      `SELECT e.*,c.id AS case_id FROM listing_active_edits e
+       JOIN moderation_cases c ON c.active_edit_id=e.id
+       WHERE e.id=$1 AND c.id=$2 AND e.state='pending' AND c.state='pending_edit' FOR UPDATE OF e`,
+      [revisionId, caseId],
+      sql,
+    );
+    if (!revision) throw new ConflictException('Stale moderation case');
+    return revision;
+  }
+  async approveActiveEdit(
+    sql: Sql,
+    revisionId: string,
+    reviewer: Actor,
+    caseId: string,
+    reason: string,
+  ) {
+    const revision = await this.activeEditForDecision(sql, revisionId, caseId);
+    if (revision.actor_id === reviewer.id)
+      throw new ForbiddenException('Cannot moderate own listing edit');
+    const [author] = await this.db.rows<Actor>(
+      `SELECT u.id,u.role,u.email_verified_at,u.phone_verified_at,u.registration_approval_state,
+        ${listingContactReadySql} AS listing_contact_ready,'' AS session_id
+       FROM users u WHERE u.id=$1 AND u.active`,
+      [revision.actor_id],
+      sql,
+    );
+    if (!author || author.registration_approval_state !== 'approved')
+      throw new ConflictException(
+        'Автор изменений больше не может редактировать объявление.',
+      );
+    listingSeller(author);
+    // The moderation transaction already holds the seller, property, listing and case locks.
+    const listing = await this.currentForEditor(
+      author,
+      revision.listing_id,
+      sql,
+    );
+    const property = await this.properties.access(
+      author,
+      listing.property_id,
+      sql,
+    );
+    if (
+      listing.status !== 'published' ||
+      listing.version !== revision.listing_version ||
+      property.version !== revision.property_version ||
+      !(await this.access.visible(listing.id, sql))
+    )
+      throw new ConflictException('Stale moderation case');
+    const { proposed, proposedProperty } = await this.activeEditProposal(
+      sql,
+      author.id,
+      listing,
+      property,
+      revision.fields,
+    );
+    const minimumPhotos = await this.validateActiveEdit(
+      sql,
+      proposed,
+      proposedProperty,
+      revision,
+    );
+    return this.applyActiveEdit(
+      sql,
+      reviewer,
+      listing,
+      property,
+      proposed,
+      proposedProperty,
+      revision,
+      minimumPhotos,
+      { caseId, reason },
+    );
+  }
+  async rejectActiveEdit(
+    sql: Sql,
+    revisionId: string,
+    reviewer: Actor,
+    caseId: string,
+    reason: string,
+  ) {
+    const revision = await this.activeEditForDecision(sql, revisionId, caseId);
+    if (revision.actor_id === reviewer.id)
+      throw new ForbiddenException('Cannot moderate own listing edit');
+    await this.finishActiveEdit(sql, revision, 'rejected');
+    await this.audit.history(
+      sql,
+      reviewer.id,
+      revision.listing_id,
+      'listing.active_edit.rejected',
+      { revisionId },
+      { revisionId, caseId, reason },
+    );
+  }
+  private validateOfferContent(listing: Listing) {
     if (listing.description.trim().length < 15)
       throw new BadRequestException(
         'Description must contain at least 15 characters',
@@ -776,18 +1360,29 @@ export class Listings {
           'Укажите размер комиссии или выберите «Без комиссии».',
         );
     }
-    const property = await this.properties.access(
-      actor,
-      listing.property_id,
-      sql,
-    );
-    await this.properties.complete(property, sql);
+  }
+  private validateOfferPrice(listing: Listing) {
     if (
       listing.title.trim().length < 3 ||
       !Number.isFinite(Number(listing.price)) ||
       Number(listing.price) <= 0
     )
       throw new BadRequestException('Title and price required for publication');
+  }
+  async validate(
+    sql: Sql,
+    listing: Listing,
+    actor: Actor,
+    minimumPhotos: 1 | 5 = 5,
+  ) {
+    this.validateOfferContent(listing);
+    const property = await this.properties.access(
+      actor,
+      listing.property_id,
+      sql,
+    );
+    await this.properties.complete(property, sql);
+    this.validateOfferPrice(listing);
     await requirePublicationContact(sql, listing);
     await this.media.ready(sql, listing.id, minimumPhotos);
   }
@@ -1214,6 +1809,28 @@ export class ListingController {
     return listingWithExternalMedia(
       await this.listings.changePrice(actor, parse(uuid, id), body, key),
     );
+  }
+  @Get(':id/active-edit')
+  @Header('Cache-Control', 'private, no-store')
+  activeEdit(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    return this.listings.activeEdit(actor, parse(uuid, id));
+  }
+  @Patch(':id/active-edit') saveActiveEdit(
+    @CurrentActor() actor: Actor,
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @Headers('idempotency-key') key: unknown,
+  ) {
+    return this.listings.saveActiveEdit(actor, parse(uuid, id), body, key);
+  }
+  @Delete(':id/active-edit')
+  @HttpCode(204)
+  cancelActiveEdit(
+    @CurrentActor() actor: Actor,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    return this.listings.cancelActiveEdit(actor, parse(uuid, id), body);
   }
   @Delete(':id') remove(
     @CurrentActor() actor: Actor,

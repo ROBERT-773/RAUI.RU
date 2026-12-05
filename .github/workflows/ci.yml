@@ -13,11 +13,16 @@ jobs:
     name: RAUI CI
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    outputs:
+      source_sha: ${{ steps.source.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
+      - name: Record source under test
+        id: source
+        run: printf 'sha=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -47,6 +52,8 @@ jobs:
           RUNTIME_IMAGE_ID=$(cat .cache/runtime-image-id)
           node --env-file=.env scripts/runtime-image-smoke.mjs "$RUNTIME_IMAGE_ID"
       - run: pnpm --filter @raui/web exec playwright install --with-deps chromium firefox webkit
+      - name: Publication editor browser preflight
+        run: pnpm --filter @raui/api test:e2e --publication-preflight
       - run: pnpm test:e2e
         env:
           PGOPTIONS: -c log_min_duration_statement=100
@@ -160,3 +167,80 @@ jobs:
       - name: Stop local services
         if: always()
         run: docker compose --env-file .env -f infra/compose.yaml down || true
+  production-artifact:
+    name: Prepare RAUI production artifact
+    needs: checks
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      SOURCE_SHA: ${{ needs.checks.outputs.source_sha }}
+      SITE_URL: https://raui.ru
+      DEPLOYMENT_ENV: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.checks.outputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Build, restore and verify the production image
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          tag="raui-runtime:production-${SOURCE_SHA}"
+          node scripts/runtime-image-build.mjs --site-url "$SITE_URL" --environment "$DEPLOYMENT_ENV" --tag "$tag"
+          image_id=$(docker image inspect --format '{{.Id}}' "$tag")
+          [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
+          mkdir -p .cache/production-artifact
+          archive=.cache/production-artifact/runtime-image.tar.gz
+          docker save "$tag" | gzip > "$archive"
+          docker image rm "$tag"
+          if docker image inspect "$image_id" >/dev/null 2>&1; then
+            echo 'Original image still present before archive restore' >&2
+            exit 1
+          fi
+          gzip -dc "$archive" | docker load
+          test "$(docker image inspect --format '{{.Id}}' "$tag")" = "$image_id"
+          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$tag")" = "$SOURCE_SHA"
+          test "$(docker image inspect --format '{{index .Config.Labels "raui.source-state"}}' "$tag")" = committed
+          test "$(docker run --rm --network=none --entrypoint cat "$image_id" /app/site-origin)" = "$SITE_URL"
+          test "$(docker run --rm --network=none --entrypoint cat "$image_id" /app/deployment-env)" = "$DEPLOYMENT_ENV"
+          docker run --rm --network=none --entrypoint node "$image_id" scripts/runtime-image-check.mjs
+          export IMAGE_ID="$image_id"
+          node --input-type=module <<'JS'
+          import { execFileSync } from 'node:child_process';
+          import { createHash } from 'node:crypto';
+          import { createReadStream, writeFileSync } from 'node:fs';
+          import { migrationNames } from './scripts/runtime-image-verification.mjs';
+          const directory = '.cache/production-artifact';
+          const hash = createHash('sha256');
+          for await (const chunk of createReadStream(directory + '/runtime-image.tar.gz')) hash.update(chunk);
+          const receipt = {
+            version: 1,
+            sourceRevision: process.env.SOURCE_SHA,
+            sourceTree: execFileSync('git', ['rev-parse', 'HEAD^{tree}'], {encoding: 'utf8'}).trim(),
+            ciRunId: process.env.GITHUB_RUN_ID,
+            ciRunAttempt: process.env.GITHUB_RUN_ATTEMPT,
+            imageId: process.env.IMAGE_ID,
+            archiveSha256: hash.digest('hex'),
+            siteUrl: process.env.SITE_URL,
+            deploymentEnvironment: process.env.DEPLOYMENT_ENV,
+            migrationCount: migrationNames.length,
+            restoredImageContract: 'passed',
+            deployment: 'not_executed',
+          };
+          writeFileSync(directory + '/runtime-image-receipt.json', JSON.stringify(receipt, null, 2) + '\n');
+          JS
+          cd .cache/production-artifact
+          sha256sum runtime-image.tar.gz runtime-image-receipt.json > sha256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raui-production-runtime-${{ needs.checks.outputs.source_sha }}
+          include-hidden-files: true
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: error
+          path: .cache/production-artifact/

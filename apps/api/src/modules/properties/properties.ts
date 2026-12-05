@@ -35,7 +35,7 @@ import {
   validateAttributes,
 } from '../catalog/catalog';
 import { Geo, GeoModule, addressSchema } from '../geo/geo';
-const values = z.record(
+export const propertyAttributesSchema = z.record(
   z.string().max(50),
   z.union([z.string().max(2000), z.number(), z.boolean()]),
 );
@@ -47,7 +47,7 @@ export const createSchema = z
     buildingId: uuid.optional(),
     floorId: uuid.optional(),
     unitNumber: z.string().max(50).optional(),
-    attributes: values.default({}),
+    attributes: propertyAttributesSchema.default({}),
   })
   .strict();
 export interface Property {
@@ -181,7 +181,7 @@ export class Properties {
       z
         .object({
           version: z.number().int().positive(),
-          attributes: values.optional(),
+          attributes: propertyAttributesSchema.optional(),
           address: addressSchema.optional(),
         })
         .strict(),

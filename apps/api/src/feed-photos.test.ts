@@ -358,7 +358,7 @@ test('the upload worker publishes four readable variants with one object per siz
   const transaction = {
     query: async (statement: string, args: unknown[]) => {
       writes.push({ statement, args });
-      return { rowCount: 1 };
+      return { rowCount: 1, rows: [] };
     },
   };
   const db = {

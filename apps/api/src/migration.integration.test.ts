@@ -44,7 +44,8 @@ test('Populated upgrade from the pinned historical commit through current migrat
       address = randomUUID(),
       property = randomUUID(),
       source = randomUUID(),
-      listing = randomUUID();
+      listing = randomUUID(),
+      savedSearch = randomUUID();
     await pool.query(
       "INSERT INTO users(id,email,password_hash,display_name,role,email_verified_at,phone,phone_verified_at) VALUES($1,'upgrade@example.test','fixture-only','RC upgrade','owner',now(),'+70000000001',now())",
       [user],
@@ -87,6 +88,11 @@ test('Populated upgrade from the pinned historical commit through current migrat
       'INSERT INTO notification_preferences(user_id,in_app,email,sms,push,transactional) VALUES($1,false,true,false,true,false)',
       [user],
     );
+    await pool.query(
+      `INSERT INTO saved_searches(id,user_id,name,definition,subscription_enabled)
+       VALUES($1,$2,'Legacy search','{"q":"Москва"}',true)`,
+      [savedSearch, user],
+    );
     const organization = randomUUID(),
       feed = randomUUID(),
       applicant = randomUUID();
@@ -127,6 +133,7 @@ test('Populated upgrade from the pinned historical commit through current migrat
       'email_sign_in_failures',
       'launch_interest',
       'legacy_registration_accounts',
+      'listing_active_edits',
       'listing_contact_phones',
       'listing_daily_candidates',
       'listing_daily_items',
@@ -147,6 +154,7 @@ test('Populated upgrade from the pinned historical commit through current migrat
       'public_professional_profiles',
       'public_professional_regions',
       'registration_document_acceptances',
+      'saved_search_publications',
       'seller_contact_phone_challenges',
       'staff_permission_grants',
       'staff_totp_factors',
@@ -186,6 +194,8 @@ test('Populated upgrade from the pinned historical commit through current migrat
           "to_jsonb(t)-'publication_approved_at'-'publication_approved_by'-'last_apply_run_id'-'cabinet_name'",
         sessions:
           "to_jsonb(t)-'staff_totp_factor_id'-'staff_assured_until'-'password_change_until'",
+        saved_searches:
+          "to_jsonb(t)-'subscription_enabled'-'subscription_generation'-'subscription_since'-'subscription_cursor'-'subscription_due_at'",
       };
       const facts = [];
       for (const { tablename } of tables) {
@@ -204,7 +214,7 @@ test('Populated upgrade from the pinned historical commit through current migrat
       const sequences = [];
       for (const config of (
         await pool.query(
-          "SELECT sequencename,data_type::text,start_value,min_value,max_value,increment_by,cycle,cache_size FROM pg_sequences WHERE schemaname='public' AND sequencename NOT IN ('users_public_id_seq','listing_daily_candidates_id_seq','subscription_visibility_generation_seq') ORDER BY sequencename",
+          "SELECT sequencename,data_type::text,start_value,min_value,max_value,increment_by,cycle,cache_size FROM pg_sequences WHERE schemaname='public' AND sequencename NOT IN ('users_public_id_seq','listing_daily_candidates_id_seq','subscription_visibility_generation_seq','saved_search_publication_dispatch_order') ORDER BY sequencename",
         )
       ).rows) {
         const state = (
@@ -454,6 +464,32 @@ test('Populated upgrade from the pinned historical commit through current migrat
         `Additive table ${table} starts empty`,
       );
     }
+    assert.deepEqual(
+      (
+        await pool.query(
+          `SELECT subscription_enabled,subscription_generation,subscription_since,subscription_cursor,subscription_due_at
+           FROM saved_searches WHERE id=$1`,
+          [savedSearch],
+        )
+      ).rows,
+      [
+        {
+          subscription_enabled: false,
+          subscription_generation: 0,
+          subscription_since: null,
+          subscription_cursor: null,
+          subscription_due_at: null,
+        },
+      ],
+    );
+    assert.deepEqual(
+      (
+        await pool.query(
+          'SELECT last_value::text,is_called FROM saved_search_publication_dispatch_order',
+        )
+      ).rows,
+      [{ last_value: '1', is_called: false }],
+    );
     const profiles = (
       await pool.query<{
         id: string;
@@ -543,6 +579,22 @@ test('Populated upgrade from the pinned historical commit through current migrat
       ['air_conditioning', 'Кондиционер', 'boolean'],
       ['dishwasher', 'Посудомоечная машина', 'boolean'],
     ]);
+    const roomFields: [string, string, string][] = [
+      ['room_details', 'Площади и планировка комнат', 'string'],
+      ['living_area', 'Жилая площадь, м²', 'number'],
+      ['kitchen_area', 'Площадь кухни, м²', 'number'],
+    ];
+    for (const field of roomFields) {
+      addAttributes(
+        residential.filter(
+          (category) =>
+            !expectedAttributes.some(
+              (row) => row.category_code === category && row.code === field[0],
+            ),
+        ),
+        [field],
+      );
+    }
     addAttributes(apartments, [
       ['intercom', 'Домофон', 'boolean'],
       ['concierge', 'Консьерж', 'boolean'],

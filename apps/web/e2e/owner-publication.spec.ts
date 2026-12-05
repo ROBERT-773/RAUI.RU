@@ -318,14 +318,93 @@ async function checkPublishedContactModes(
   }
 }
 
-async function approveListing(staff: Page, listingId: string, title: string) {
-  await login(staff, 'admin@e2e.test', 'Мой аккаунт');
-  await staff.goto('/admin/moderation');
-  await staff
-    .getByRole('button', {
-      name: new RegExp(`Открыть проверку ${listingId}, версия`),
-    })
-    .click();
+async function approveListing(
+  staff: Page,
+  listingId: string,
+  title: string,
+  revision?: {
+    caseId: string;
+    listingVersion: number;
+    description: string;
+    photoId: string;
+  },
+) {
+  if (!revision) await login(staff, 'admin@e2e.test', 'Мой аккаунт');
+  if (revision) {
+    const [queue] = await Promise.all([
+      staff.waitForResponse(
+        (response) => endpoint(response, 'GET', '/api/v1/admin/moderation'),
+        saveTimeout,
+      ),
+      staff.goto('/admin/moderation', saveTimeout),
+    ]);
+    expect(queue.status(), 'Загрузка очереди для правки').toBe(200);
+    const listingVersion = revision.listingVersion;
+    expect(await queue.json()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: revision.caseId,
+          listing_id: listingId,
+          listing_version: listingVersion,
+          state: 'pending_edit',
+        }),
+      ]),
+    );
+    const openCase = staff
+      .locator(`#moderation-case-${revision.caseId}`)
+      .getByRole('button', {
+        name: `Открыть проверку ${listingId}, версия ${listingVersion}`,
+        exact: true,
+      });
+    await expect(openCase).toBeEnabled(saveTimeout);
+    const [response] = await Promise.all([
+      staff.waitForResponse(
+        (response) =>
+          endpoint(
+            response,
+            'GET',
+            `/api/v1/admin/moderation/${revision.caseId}/materials`,
+          ),
+        saveTimeout,
+      ),
+      openCase.click(saveTimeout),
+    ]);
+    expect(
+      response.status(),
+      `Загрузка материалов правки ${revision.caseId}`,
+    ).toBe(200);
+    expect(await response.json()).toMatchObject({
+      caseId: revision.caseId,
+      activeEdit: true,
+      listingVersion,
+      listing: {
+        id: listingId,
+        title,
+        description: revision.description,
+        version: listingVersion,
+      },
+      media: expect.arrayContaining([
+        expect.objectContaining({
+          id: revision.photoId,
+          kind: 'photo',
+          state: 'ready',
+        }),
+      ]),
+    });
+    await expect(
+      staff.getByText('Проверка правок активного объявления', { exact: true }),
+    ).toBeVisible();
+    await expect(
+      staff.getByText(revision.description, { exact: true }),
+    ).toBeVisible();
+  } else {
+    await staff.goto('/admin/moderation');
+    await staff
+      .getByRole('button', {
+        name: new RegExp(`Открыть проверку ${listingId}, версия`),
+      })
+      .click();
+  }
   await expect(
     staff.getByRole('heading', { name: title, exact: true }),
   ).toBeVisible();
@@ -342,26 +421,36 @@ async function approveListing(staff: Page, listingId: string, title: string) {
       ),
     )
     .toBe(true);
-  await expect(
-    staff.getByRole('button', { name: 'Одобрить', exact: true }),
-  ).toBeDisabled();
+  const approve = staff.getByRole('button', {
+    name: revision ? 'Одобрить правки' : 'Одобрить',
+    exact: true,
+  });
+  await expect(approve).toBeDisabled();
   await staff
     .getByLabel('Причина решения', { exact: true })
     .fill('Материалы проверены сотрудником, разрешена публикация.');
-  await staff.getByRole('button', { name: 'Одобрить', exact: true }).click();
-  const decision = staff.waitForResponse(
-    (value) =>
-      value.request().method() === 'POST' &&
-      /\/api\/v1\/admin\/moderation\/[^/]+\/decision$/.test(
-        new URL(value.url()).pathname,
-      ),
-  );
-  await staff
-    .getByRole('button', { name: 'Подтвердить решение', exact: true })
-    .click();
-  expect((await decision).status()).toBe(201);
+  await approve.click();
+  const [decision] = await Promise.all([
+    staff.waitForResponse(
+      (value) =>
+        value.request().method() === 'POST' &&
+        (revision
+          ? new URL(value.url()).pathname ===
+            `/api/v1/admin/moderation/${revision.caseId}/decision`
+          : /\/api\/v1\/admin\/moderation\/[^/]+\/decision$/.test(
+              new URL(value.url()).pathname,
+            )),
+      saveTimeout,
+    ),
+    staff
+      .getByRole('button', { name: 'Подтвердить решение', exact: true })
+      .click(saveTimeout),
+  ]);
+  expect(decision.status()).toBe(201);
   await expect(staff.locator('main').getByRole('status')).toContainText(
-    'Решение сохранено',
+    revision
+      ? 'Правки применены к опубликованному объявлению.'
+      : 'Решение сохранено.',
   );
 }
 
@@ -378,6 +467,7 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
   test.setTimeout(360000);
   const title = `Проверка публикации ${info.project.name} ${randomUUID()}`;
   let listingId: string | undefined;
+  let cleanupFailure: { error: unknown } | undefined;
   const visitorContext = await browser.newContext();
   const visitor = await visitorContext.newPage();
   const staffContext = await browser.newContext();
@@ -620,83 +710,155 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
       page.getByRole('link', { name: 'Редактировать объявление' }),
     ).toBeInViewport();
     await page.getByRole('link', { name: 'Редактировать объявление' }).click();
+    await expect(page).toHaveURL(
+      (url) =>
+        url.pathname === listingsPath &&
+        url.searchParams.get('listing') === listingId &&
+        url.searchParams.get('edit') === '1',
+    );
+    const activeEditor = page.locator('#listing-editor');
     await expect(
-      draft.getByText('Статус: Опубликовано', { exact: true }),
+      activeEditor.getByRole('heading', {
+        name: 'Редактирование объявления',
+        exact: true,
+      }),
+    ).toBeVisible(saveTimeout);
+    await expect(activeEditor.getByText(title, { exact: true })).toBeVisible();
+    await expect(
+      activeEditor.getByText('Статус: Опубликовано', { exact: true }),
     ).toBeVisible();
-    const description = draft.getByRole('textbox', {
+    await expect(
+      activeEditor.getByRole('link', {
+        name: 'Открыть опубликованное объявление',
+        exact: true,
+      }),
+    ).toHaveAttribute('href', '/listings/' + listingId);
+    const description = activeEditor.getByRole('textbox', {
       name: 'Описание',
       exact: true,
     });
-    await expect(description).toHaveCount(0);
-    const paused = page.waitForResponse((value) =>
-      endpoint(value, 'POST', `/api/v1/listings/${listingId}/transitions`),
-    );
-    await draft
-      .getByRole('button', {
-        name: 'Приостановить и редактировать',
-        exact: true,
-      })
-      .click();
-    expect((await paused).status()).toBe(201);
-    await expect(
-      draft.getByText('Статус: Приостановлено', { exact: true }),
-    ).toBeVisible();
     expect((await visitor.request.get(`/listings/${listingId}`)).status()).toBe(
-      404,
+      200,
     );
     await expect(
-      draft.getByRole('region', { name: 'Сохранённые данные объявления' }),
+      activeEditor.getByRole('region', {
+        name: 'Сохранённые данные объявления',
+      }),
     ).toHaveCount(0);
     await expect(description).toHaveValue(
       'Тестовое объявление для проверки публикации и поиска.',
     );
     await expect(
-      draft.getByRole('textbox', { name: 'Адрес', exact: true }),
+      activeEditor.getByRole('textbox', { name: 'Адрес', exact: true }),
     ).toHaveCount(0);
     const correctedDescription =
       'Уточнённое описание опубликованного ранее офиса.';
     await description.fill(correctedDescription);
-    const savedEdit = page.waitForResponse((response) =>
-      endpoint(response, 'PATCH', `/api/v1/listings/${listingId}`),
-    );
-    await draft
-      .getByRole('button', { name: 'Сохранить изменения', exact: true })
-      .click();
-    const edited = await savedEdit;
-    expect(edited.status()).toBe(200);
-    expect((await edited.json()).description).toBe(correctedDescription);
-    await expect(
-      page.getByText('Изменения сохранены.', { exact: true }),
-    ).toBeVisible();
-    const files = draft.getByRole('region', { name: 'Файлы объявления' });
+    const files = activeEditor.getByRole('region', {
+      name: 'Файлы объявления',
+    });
     page.once('dialog', (dialog) => void dialog.accept());
-    const removed = page.waitForResponse(
-      (response) =>
-        response.request().method() === 'DELETE' &&
-        new URL(response.url()).pathname.startsWith('/api/v1/media/'),
-    );
     await files
       .getByRole('button', { name: 'Удалить фото', exact: true })
       .first()
       .click();
-    expect((await removed).ok()).toBe(true);
     await expect(
       files.getByText('Загружено фотографий: 4 из 21.'),
     ).toBeVisible();
     const photoInput = files.getByLabel('Добавить фотографию', { exact: true });
     await expect(photoInput).toBeEnabled();
-    const replacement = page.waitForResponse((response) =>
-      endpoint(response, 'POST', '/api/v1/media'),
+    const replacement = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname.startsWith(
+          '/api/v1/media/active-edit/',
+        ),
     );
     await photoInput.setInputFiles({
       name: 'replacement.png',
       mimeType: 'image/png',
       buffer: png,
     });
-    expect((await replacement).status()).toBe(201);
+    const uploaded = await replacement;
+    expect(uploaded.status()).toBe(201);
+    const { id: stagedPhotoId } = (await uploaded.json()) as { id: string };
+    expect(
+      (
+        await visitor.request.get('/api/v1/media/' + stagedPhotoId + '/small')
+      ).status(),
+    ).toBe(404);
     await expect(
-      files.getByText('Загружено фотографий: 5 из 21.'),
+      files.getByText('Готовые фото: 5.', { exact: false }),
+    ).toBeVisible(saveTimeout);
+    const savedEdit = page.waitForResponse((response) =>
+      endpoint(response, 'PATCH', `/api/v1/listings/${listingId}/active-edit`),
+    );
+    await activeEditor
+      .getByRole('button', { name: 'Сохранить изменения', exact: true })
+      .click();
+    const edited = await savedEdit;
+    expect(edited.status()).toBe(200);
+    const editedBody = (await edited.json()) as {
+      revision: { moderationCaseId: string; listingVersion: number };
+    };
+    expect(editedBody).toMatchObject({
+      state: 'pending',
+      listing: {
+        id: listingId,
+        status: 'published',
+        description: 'Тестовое объявление для проверки публикации и поиска.',
+      },
+      revision: {
+        moderationCaseId: expect.any(String),
+        listingVersion: expect.any(Number),
+        fields: { description: correctedDescription },
+      },
+    });
+    await expect(page.getByText(/Правки отправлены на проверку/)).toBeVisible();
+    resetE2eRateLimits();
+    const publicListingPath = '/listings/' + listingId;
+    const publicDescription = visitor.locator('main section').filter({
+      has: visitor.getByRole('heading', { name: 'Описание', exact: true }),
+    });
+    expect((await visitor.goto(publicListingPath))?.status()).toBe(200);
+    await expect(
+      publicDescription.getByText(
+        'Тестовое объявление для проверки публикации и поиска.',
+        { exact: true },
+      ),
     ).toBeVisible();
+    expect(
+      (
+        await visitor.request.get('/api/v1/media/' + stagedPhotoId + '/small')
+      ).status(),
+    ).toBe(404);
+    await approveListing(staff, listingId, title, {
+      caseId: editedBody.revision.moderationCaseId,
+      listingVersion: editedBody.revision.listingVersion,
+      description: correctedDescription,
+      photoId: stagedPhotoId,
+    });
+    expect((await visitor.goto(publicListingPath))?.status()).toBe(200);
+    await expect(
+      publicDescription.getByText(correctedDescription, { exact: true }),
+    ).toBeVisible();
+    expect(
+      (
+        await visitor.request.get('/api/v1/media/' + stagedPhotoId + '/small')
+      ).status(),
+    ).toBe(200);
+
+    await page.goto(`/account/listings?listing=${listingId}`);
+    const paused = page.waitForResponse((value) =>
+      endpoint(value, 'POST', `/api/v1/listings/${listingId}/transitions`),
+    );
+    await draft
+      .getByRole('button', { name: 'Приостановить', exact: true })
+      .click();
+    expect((await paused).status()).toBe(201);
+    expect((await visitor.request.get(`/listings/${listingId}`)).status()).toBe(
+      404,
+    );
     const releasedQuota = await page.request.get(
       '/api/v1/account/publication-quota',
     );
@@ -748,20 +910,26 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
       `Активных объявлений: ${baseline.publishedObjects} из 1. Свободных мест: ${baseline.remaining}.`,
     );
   } finally {
-    if (listingId) {
-      const current = await page.request.get(`/api/v1/listings/${listingId}`);
-      if (current.ok()) {
+    try {
+      if (listingId) {
+        resetE2eRateLimits();
+        const current = await page.request.get(
+          `/api/v1/listings/${listingId}`,
+          saveTimeout,
+        );
+        expect(current.status()).toBe(200);
         const listing = (await current.json()) as {
           version: number;
           status: string;
         };
         if (listing.status === 'published') {
-          const csrf = await page.request.get('/api/v1/auth/csrf');
+          const csrf = await page.request.get('/api/v1/auth/csrf', saveTimeout);
           expect(csrf.status()).toBe(200);
           const { csrfToken } = (await csrf.json()) as { csrfToken: string };
           const archived = await page.request.post(
             `/api/v1/listings/${listingId}/transitions`,
             {
+              ...saveTimeout,
               data: { version: listing.version, status: 'archived' },
               headers: {
                 Origin: new URL(page.url()).origin,
@@ -772,14 +940,20 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
           );
           expect(archived.status()).toBe(201);
           expect(
-            (await visitor.request.get(`/listings/${listingId}`)).status(),
+            (
+              await visitor.request.get(`/listings/${listingId}`, saveTimeout)
+            ).status(),
           ).toBe(404);
         }
       }
+    } catch (error) {
+      cleanupFailure = { error };
+      info.annotations.push({ type: 'cleanup', description: String(error) });
+    } finally {
+      await Promise.allSettled([staffContext.close(), visitorContext.close()]);
     }
-    await staffContext.close();
-    await visitorContext.close();
   }
+  if (cleanupFailure) throw cleanupFailure.error;
 });
 
 async function selectApartmentSale(form: Locator) {

@@ -56,12 +56,11 @@ test('shows publication actions by status and blocks archive with unsaved change
   expect(screen.queryByRole('button')).toBeNull();
 });
 
-test('opens the requested edit confirmation before publication actions and starts only the confirmed edit', () => {
+test('opening the published editor does not invoke the separate pause action', () => {
   const onStartEdit = vi.fn();
   const onPause = vi.fn();
   render(
     <ListingPublicationActions
-      initialEdit
       listingId="example"
       status="published"
       disabled={false}
@@ -75,50 +74,17 @@ test('opens the requested edit confirmation before publication actions and start
   const edit = within(
     screen.getByRole('region', { name: 'Редактирование объявления' }),
   );
-  expect(edit.getByText(/временно исчезнет из поиска/)).toBeTruthy();
-  expect(edit.getByText(/на модерацию/)).toBeTruthy();
-  const confirm = edit.getByRole('button', {
-    name: 'Приостановить и редактировать',
+  const start = edit.getByRole('button', {
+    name: 'Редактировать',
   });
   const renew = screen.getByRole('button', {
     name: 'Обновить дату публикации',
   });
-  expect(confirm.compareDocumentPosition(renew)).toBe(
+  expect(start.compareDocumentPosition(renew)).toBe(
     Node.DOCUMENT_POSITION_FOLLOWING,
   );
-  expect(document.activeElement).not.toBe(confirm);
   expect(onStartEdit).not.toHaveBeenCalled();
-  fireEvent.click(confirm);
+  fireEvent.click(start);
   expect(onStartEdit).toHaveBeenCalledOnce();
-  expect(onPause).not.toHaveBeenCalled();
-});
-
-test('keeps focus on the edit action when switching between confirmation and cancel', () => {
-  const onStartEdit = vi.fn();
-  const onPause = vi.fn();
-  render(
-    <ListingPublicationActions
-      listingId="example"
-      status="published"
-      disabled={false}
-      hasUnsavedChanges={false}
-      onPause={onPause}
-      onStartEdit={onStartEdit}
-      onArchive={vi.fn()}
-      onRenew={vi.fn()}
-    />,
-  );
-  const edit = within(
-    screen.getByRole('region', { name: 'Редактирование объявления' }),
-  );
-  fireEvent.click(edit.getByRole('button', { name: 'Редактировать' }));
-  expect(document.activeElement).toBe(
-    edit.getByRole('button', { name: 'Приостановить и редактировать' }),
-  );
-  fireEvent.click(edit.getByRole('button', { name: 'Отмена' }));
-  expect(document.activeElement).toBe(
-    edit.getByRole('button', { name: 'Редактировать' }),
-  );
-  expect(onStartEdit).not.toHaveBeenCalled();
   expect(onPause).not.toHaveBeenCalled();
 });

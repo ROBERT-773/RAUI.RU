@@ -1266,6 +1266,48 @@ test('configurable attributes reject unknown fields, enforce types, enums and pu
       BadRequestException,
     );
 });
+test('individual room details validate area and layout without requiring them in legacy offers', () => {
+  const definitions = [
+    { code: 'area', kind: 'number' as const, required: true, options: [] },
+    { code: 'rooms', kind: 'number' as const, required: false, options: [] },
+    {
+      code: 'room_details',
+      kind: 'string' as const,
+      required: false,
+      options: [],
+    },
+  ];
+  const flat = { area: 48, rooms: 2 };
+  validateAttributes(definitions, flat, true, 'apartment');
+  validateAttributes(
+    definitions,
+    {
+      ...flat,
+      room_details:
+        '[{"area":18,"layout":"isolated"},{"area":12.5,"layout":"passage"}]',
+    },
+    true,
+    'apartment',
+  );
+  for (const room_details of [
+    'not JSON',
+    '[{"area":-3}]',
+    '[{"layout":"unknown"}]',
+    '[{"area":45},{"area":15}]',
+    '[{"area":12},{"area":9},{"area":8}]',
+  ])
+    assert.throws(
+      () =>
+        validateAttributes(
+          definitions,
+          { ...flat, room_details },
+          true,
+          'apartment',
+        ),
+      /Invalid attribute: room_details/,
+    );
+});
+
 test('required text must contain content when publishing, while zero and false count as values', () => {
   const definitions = [
     { code: 'details', kind: 'string' as const, required: true, options: [] },

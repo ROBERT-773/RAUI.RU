@@ -1,5 +1,6 @@
 import { listingMetrics } from '../analytics/listing-metrics';
 import { listingPhotoOrder } from '../media/photo-order';
+import { readRoomDetails } from '../catalog/catalog';
 import { districtSelection } from './contracts';
 import { nearbyPredicate, publicOfferSource } from './nearby';
 import type { SearchMapResult, TravelArea } from '@raui/types/product';
@@ -144,6 +145,18 @@ function streetSortKey(address: string, locality: string) {
 }
 
 export function documentOf(row: PublicRow) {
+  const details = readRoomDetails(row.attributes.room_details);
+  const roomCount = row.category === 'room' ? 1 : row.attributes.rooms;
+  let roomLayout: string | undefined;
+  if (details?.some((room) => room.layout === 'passage')) {
+    roomLayout = 'Есть проходные';
+  } else if (
+    details?.length &&
+    details.length === roomCount &&
+    details.every((room) => room.layout === 'isolated')
+  ) {
+    roomLayout = 'Все изолированные';
+  }
   return {
     id: row.id,
     title: row.title,
@@ -162,7 +175,10 @@ export function documentOf(row: PublicRow) {
     seller_type: row.seller_type,
     source_type: row.source_type,
     location: { lon: row.longitude, lat: row.latitude },
-    attributes: Object.entries(row.attributes)
+    attributes: Object.entries<unknown>({
+      ...row.attributes,
+      room_layout: roomLayout,
+    })
       .filter(
         ([k, v]) =>
           (attributeFilters as readonly string[]).includes(k) &&
@@ -845,6 +861,47 @@ export class Search {
       return row ? [row] : [];
     });
   }
+
+  async savedSearchMatches(input: SearchInput, ids: string[]) {
+    const live = (await this.eligible(ids, input)).map((row) => row.id);
+    if (!live.length) return { matched: [], waiting: [] };
+    const pending = new Set(
+      (
+        await this.db.rows<{ listing_id: string }>(
+          'SELECT listing_id FROM search_jobs WHERE listing_id=ANY($1::uuid[])',
+          [live],
+        )
+      ).map(({ listing_id }) => listing_id),
+    );
+    const indexedCandidates = live.filter((id) => !pending.has(id));
+    if (!indexedCandidates.length) return { matched: [], waiting: live };
+    const { bool } = await this.queryFor(input);
+    const response = await this.index.request(
+      '/' + this.index.alias + '/_search',
+      'POST',
+      {
+        size: indexedCandidates.length,
+        _source: false,
+        query: {
+          bool: {
+            filter: [{ ids: { values: indexedCandidates } }],
+            should: [{ bool: { ...bool, _name: 'saved_search_match' } }],
+            minimum_should_match: 0,
+          },
+        },
+      },
+    );
+    const { hits } = response.hits as {
+      hits: { _id: string; matched_queries?: string[] }[];
+    };
+    const indexed = new Set(hits.map(({ _id }) => _id));
+    return {
+      waiting: live.filter((id) => !indexed.has(id)),
+      matched: hits
+        .filter((hit) => hit.matched_queries?.includes('saved_search_match'))
+        .map(({ _id }) => _id),
+    };
+  }
   async cards(rows: PublicRow[]) {
     // Organic ordering is resolved before paid placement metadata is attached.
     const assets = rows.length
@@ -1153,23 +1210,33 @@ export class Search {
       'SELECT listing_id,revision FROM search_jobs ORDER BY revision LIMIT $1',
       [limit],
     );
-    const rows = await this.publicRows(jobs.map((j) => j.listing_id));
+    if (!jobs.length) return 0;
+    const ids = jobs.map(({ listing_id }) => listing_id);
+    const rows = new Map(
+      (await this.publicRows(ids)).map((row) => [row.id, row]),
+    );
     for (const job of jobs) {
+      const row = rows.get(job.listing_id);
       await this.index.write(
         job.listing_id,
         job.revision,
-        rows.find((r) => r.id === job.listing_id)
-          ? documentOf(rows.find((r) => r.id === job.listing_id)!)
-          : null,
+        row ? documentOf(row) : null,
         target,
       );
-      await this.db.rows(
-        'DELETE FROM search_jobs WHERE listing_id=$1 AND revision=$2',
-        [job.listing_id, job.revision],
-      );
     }
-    if (jobs.length)
-      await this.index.request('/' + target + '/_refresh', 'POST');
+    const refresh = await this.index.request(
+      '/' + target + '/_refresh',
+      'POST',
+    );
+    if ((refresh._shards as { failed?: number } | null)?.failed !== 0)
+      throw new Error('Search index refresh failed');
+    // The saved-search matcher treats the queue as a freshness barrier.
+    await this.db.rows(
+      `DELETE FROM search_jobs AS job
+       USING unnest($1::uuid[],$2::bigint[]) AS refreshed(listing_id,revision)
+       WHERE job.listing_id=refreshed.listing_id AND job.revision=refreshed.revision`,
+      [ids, jobs.map(({ revision }) => revision)],
+    );
     return jobs.length;
   }
   async reindex() {

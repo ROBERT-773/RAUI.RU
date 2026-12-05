@@ -428,9 +428,18 @@ export class Product {
       ? `, (SELECT l.title FROM listings l JOIN users u ON u.id=l.seller_id
             WHERE l.id=t.listing_id AND ${publicEligibility}) AS listing_title`
       : '';
+    const cursorJoin = incoming
+      ? 'LEFT JOIN inquiry_threads boundary ON boundary.id=$2 AND boundary.seller_id=$1'
+      : '';
+    const after = incoming
+      ? '(t.created_at,t.id)<(boundary.created_at,boundary.id)'
+      : 't.id>$2';
+    const order = incoming ? 't.created_at DESC,t.id DESC' : 't.id';
     const items = await this.db.rows(
       `SELECT t.id,t.listing_id,t.created_at${title} FROM inquiry_threads t
-       WHERE ${participant} AND ($2::uuid IS NULL OR t.id>$2) ORDER BY t.id LIMIT $3`,
+       ${cursorJoin}
+       WHERE ${participant} AND ($2::uuid IS NULL OR ${after})
+       ORDER BY ${order} LIMIT $3`,
       [actor.id, q.after ?? null, q.limit],
     );
     return {
