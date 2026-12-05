@@ -85,6 +85,36 @@ test('room details expose a room layout filter with a searchable value', async (
   ).toEqual({ room_layout: 'Есть проходные' });
   expect(screen.queryByLabelText('Площади комнат')).toBeNull();
 });
+test('advertises only indexed attributes and excludes purchase conditions from rentals', async () => {
+  const replies = deferredLookups();
+  const definition = { category: 'apartment' };
+  const view = render(
+    <AdvancedFilters
+      category="apartment"
+      definition={definition}
+      dealDraft="sale"
+    />,
+  );
+  await vi.waitFor(() => expect(replies).toHaveLength(1));
+  await act(async () =>
+    replies[0]!.resolve([
+      elevator,
+      { code: 'mortgage', name: 'Ипотека', kind: 'boolean', options: [] },
+      { code: 'window_view', name: 'Вид из окон', kind: 'string', options: [] },
+    ]),
+  );
+  expect(screen.queryByLabelText('Вид из окон')).toBeNull();
+  expect(screen.getByLabelText('Ипотека')).toBeTruthy();
+  view.rerender(
+    <AdvancedFilters
+      category="apartment"
+      definition={definition}
+      dealDraft="long_rent"
+    />,
+  );
+  expect(screen.queryByLabelText('Ипотека')).toBeNull();
+  expect(screen.getByLabelText('Лифт')).toBeTruthy();
+});
 test('rental guest filters match only explicit permissions and can be cleared', () => {
   deferredLookups();
   const saved = { allows_pets: true };

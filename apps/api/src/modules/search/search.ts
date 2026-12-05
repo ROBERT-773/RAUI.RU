@@ -144,19 +144,20 @@ function streetSortKey(address: string, locality: string) {
   );
 }
 
-export function documentOf(row: PublicRow) {
+function roomLayoutOf(row: Pick<PublicRow, 'attributes' | 'category'>) {
   const details = readRoomDetails(row.attributes.room_details);
   const roomCount = row.category === 'room' ? 1 : row.attributes.rooms;
-  let roomLayout: string | undefined;
-  if (details?.some((room) => room.layout === 'passage')) {
-    roomLayout = 'Есть проходные';
-  } else if (
+  if (details?.some((room) => room.layout === 'passage'))
+    return 'Есть проходные';
+  if (
     details?.length &&
     details.length === roomCount &&
     details.every((room) => room.layout === 'isolated')
-  ) {
-    roomLayout = 'Все изолированные';
-  }
+  )
+    return 'Все изолированные';
+}
+
+export function documentOf(row: PublicRow) {
   return {
     id: row.id,
     title: row.title,
@@ -177,7 +178,7 @@ export function documentOf(row: PublicRow) {
     location: { lon: row.longitude, lat: row.latitude },
     attributes: Object.entries<unknown>({
       ...row.attributes,
-      room_layout: roomLayout,
+      room_layout: roomLayoutOf(row),
     })
       .filter(
         ([k, v]) =>
@@ -758,6 +759,8 @@ export class Search {
     projection?: 'marker',
   ): Promise<PublicRow[] | MarkerRow[]> {
     if (!ids.length) return [];
+    const roomLayout = input.attributes.room_layout;
+    if (roomLayout !== undefined && typeof roomLayout !== 'string') return [];
     const values: unknown[] = [ids];
     const clauses = ['id=ANY($1::uuid[])'];
     const param = (v: unknown) => {
@@ -794,7 +797,8 @@ export class Search {
           '::text[])',
       );
     for (const [key, value] of Object.entries(input.attributes)) {
-      if (key === 'metro' && input.metroStations) continue;
+      if (key === 'room_layout' || (key === 'metro' && input.metroStations))
+        continue;
       const field = 'attributes->>' + param(key);
       if (typeof value === 'object') {
         const numeric =
@@ -842,16 +846,35 @@ export class Search {
       );
     if (input.ruralPath !== undefined)
       clauses.push(...ruralSql(ruralNode(input.ruralPath)!, param));
-    const columns =
-      projection === 'marker' ? 'id,price,longitude,latitude' : '*';
-    return this.db.rows<PublicRow | MarkerRow>(
-      'SELECT ' +
-        columns +
-        ' FROM public_search_listings v WHERE ' +
-        clauses.join(' AND ') +
-        (projection === 'marker' ? ' ORDER BY id' : ''),
+    const from =
+      ' FROM public_search_listings v WHERE ' + clauses.join(' AND ');
+    // The index stores a derived layout, so re-check it from the current room data.
+    if (projection !== 'marker') {
+      const rows = await this.db.rows<PublicRow>('SELECT *' + from, values);
+      return roomLayout === undefined
+        ? rows
+        : rows.filter((row) => roomLayoutOf(row) === roomLayout);
+    }
+    const markers = 'SELECT id,price,longitude,latitude';
+    const order = from + ' ORDER BY id';
+    if (roomLayout === undefined)
+      return this.db.rows<MarkerRow>(markers + order, values);
+    const rows = await this.db.rows<
+      MarkerRow & Pick<PublicRow, 'attributes' | 'category'>
+    >(
+      markers +
+        ",category,jsonb_build_object('rooms',attributes->'rooms','room_details',attributes->'room_details') AS attributes" +
+        order,
       values,
     );
+    return rows
+      .filter((row) => roomLayoutOf(row) === roomLayout)
+      .map(({ id, price, longitude, latitude }) => ({
+        id,
+        price,
+        longitude,
+        latitude,
+      }));
   }
   private async rankedRows(ids: string[], input: SearchInput) {
     const rows = await this.eligible(ids, input);
