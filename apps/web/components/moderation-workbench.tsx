@@ -14,6 +14,7 @@ type Case = {
   address?: string;
   created_at?: string;
   state: string;
+  complaint_review?: boolean;
 };
 type Materials = {
   complaints?: string[] | null;
@@ -370,6 +371,10 @@ export default function ModerationWorkbench() {
         {queue.slice(0, pageSize).map((item) => (
           <li key={item.id}>
             {item.title && <strong>{item.title}</strong>}
+            {item.state === 'pending_edit' && (
+              <p>Правки активного объявления</p>
+            )}
+            {item.complaint_review && <p>Жалоба на объявление</p>}
             {item.address && <p>{item.address}</p>}
             {item.created_at && (
               <p>

@@ -322,15 +322,84 @@ async function approveListing(
   staff: Page,
   listingId: string,
   title: string,
-  { signedIn = false, activeEdit = false } = {},
+  revision?: { caseId: string; description: string; photoId: string },
 ) {
-  if (!signedIn) await login(staff, 'admin@e2e.test', 'Мой аккаунт');
+  if (!revision) await login(staff, 'admin@e2e.test', 'Мой аккаунт');
   await staff.goto('/admin/moderation');
-  await staff
-    .getByRole('button', {
-      name: new RegExp(`Открыть проверку ${listingId}, версия`),
-    })
-    .click();
+  if (revision) {
+    const search = staff.getByRole('search', {
+      name: 'Поиск по очереди модерации',
+    });
+    const queried = staff.waitForResponse(
+      (response) =>
+        endpoint(response, 'GET', '/api/v1/admin/moderation') &&
+        new URL(response.url()).searchParams.get('q') === revision.caseId,
+    );
+    await search
+      .getByRole('searchbox', { name: 'Адрес, название или номер объявления' })
+      .fill(revision.caseId);
+    await search.getByRole('button', { name: 'Найти', exact: true }).click();
+    const results = await queried;
+    expect(results.status(), 'Загрузка очереди для правки').toBe(200);
+    const cases = (await results.json()) as { listing_version: number }[];
+    expect(cases).toEqual([
+      expect.objectContaining({
+        id: revision.caseId,
+        listing_id: listingId,
+        listing_version: expect.any(Number),
+        state: 'pending_edit',
+      }),
+    ]);
+    const listingVersion = cases[0]!.listing_version;
+    const loaded = staff.waitForResponse((response) =>
+      endpoint(
+        response,
+        'GET',
+        `/api/v1/admin/moderation/${revision.caseId}/materials`,
+      ),
+    );
+    await staff
+      .getByRole('button', {
+        name: `Открыть проверку ${listingId}, версия ${listingVersion}`,
+        exact: true,
+      })
+      .click();
+    const response = await loaded;
+    expect(
+      response.status(),
+      `Загрузка материалов правки ${revision.caseId}`,
+    ).toBe(200);
+    expect(await response.json()).toMatchObject({
+      caseId: revision.caseId,
+      activeEdit: true,
+      listingVersion,
+      listing: {
+        id: listingId,
+        title,
+        description: revision.description,
+        version: listingVersion,
+      },
+      media: expect.arrayContaining([
+        expect.objectContaining({
+          id: revision.photoId,
+          kind: 'photo',
+          state: 'ready',
+        }),
+      ]),
+    });
+    await expect(
+      staff.getByText('Проверка правок активного объявления', { exact: true }),
+    ).toBeVisible();
+    await expect(
+      staff.getByText(revision.description, { exact: true }),
+    ).toBeVisible();
+  } else {
+    await staff
+      .getByRole('button', {
+        name: new RegExp(`Открыть проверку ${listingId}, версия`),
+      })
+      .click();
+  }
   await expect(
     staff.getByRole('heading', { name: title, exact: true }),
   ).toBeVisible();
@@ -348,7 +417,7 @@ async function approveListing(
     )
     .toBe(true);
   const approve = staff.getByRole('button', {
-    name: activeEdit ? 'Одобрить правки' : 'Одобрить',
+    name: revision ? 'Одобрить правки' : 'Одобрить',
     exact: true,
   });
   await expect(approve).toBeDisabled();
@@ -359,16 +428,19 @@ async function approveListing(
   const decision = staff.waitForResponse(
     (value) =>
       value.request().method() === 'POST' &&
-      /\/api\/v1\/admin\/moderation\/[^/]+\/decision$/.test(
-        new URL(value.url()).pathname,
-      ),
+      (revision
+        ? new URL(value.url()).pathname ===
+          `/api/v1/admin/moderation/${revision.caseId}/decision`
+        : /\/api\/v1\/admin\/moderation\/[^/]+\/decision$/.test(
+            new URL(value.url()).pathname,
+          )),
   );
   await staff
     .getByRole('button', { name: 'Подтвердить решение', exact: true })
     .click();
   expect((await decision).status()).toBe(201);
   await expect(staff.locator('main').getByRole('status')).toContainText(
-    activeEdit
+    revision
       ? 'Правки применены к опубликованному объявлению.'
       : 'Решение сохранено.',
   );
@@ -717,19 +789,29 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
       .click();
     const edited = await savedEdit;
     expect(edited.status()).toBe(200);
-    expect(await edited.json()).toMatchObject({
+    const editedBody = (await edited.json()) as {
+      revision: { moderationCaseId: string };
+    };
+    expect(editedBody).toMatchObject({
       state: 'pending',
       listing: {
         id: listingId,
         status: 'published',
         description: 'Тестовое объявление для проверки публикации и поиска.',
       },
-      revision: { fields: { description: correctedDescription } },
+      revision: {
+        moderationCaseId: expect.any(String),
+        fields: { description: correctedDescription },
+      },
     });
     await expect(page.getByText(/Правки отправлены на проверку/)).toBeVisible();
-    await visitor.reload();
+    const publicListingPath = '/listings/' + listingId;
+    const publicDescription = visitor.locator('main section').filter({
+      has: visitor.getByRole('heading', { name: 'Описание', exact: true }),
+    });
+    expect((await visitor.goto(publicListingPath))?.status()).toBe(200);
     await expect(
-      visitor.getByText(
+      publicDescription.getByText(
         'Тестовое объявление для проверки публикации и поиска.',
         { exact: true },
       ),
@@ -740,12 +822,13 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
       ).status(),
     ).toBe(404);
     await approveListing(staff, listingId, title, {
-      signedIn: true,
-      activeEdit: true,
+      caseId: editedBody.revision.moderationCaseId,
+      description: correctedDescription,
+      photoId: stagedPhotoId,
     });
-    await visitor.reload();
+    expect((await visitor.goto(publicListingPath))?.status()).toBe(200);
     await expect(
-      visitor.getByText(correctedDescription, { exact: true }),
+      publicDescription.getByText(correctedDescription, { exact: true }),
     ).toBeVisible();
     expect(
       (

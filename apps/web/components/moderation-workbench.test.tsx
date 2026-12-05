@@ -81,6 +81,57 @@ test('rejects proposed changes while the published version stays available', asy
   );
 });
 
+test('opens the exact revision in the queue and displays proposed rental terms and photos', async () => {
+  vi.mocked(api).mockImplementation(async (path) => {
+    if (path === 'v1/admin/moderation/case-edit/materials')
+      return {
+        ...material,
+        caseId: 'case-edit',
+        listingVersion: 7,
+        activeEdit: true,
+        listing: {
+          ...material.listing,
+          title: 'Офис',
+          deal_type: 'long_rent',
+          version: 7,
+          terms: { deposit: 0, commission: 0, utilitiesIncluded: false },
+        },
+        media: Array.from({ length: 5 }, (_, index) => ({
+          id: `photo-${index}`,
+          kind: 'photo',
+          state: 'ready',
+          rotation: index === 0 ? 90 : 0,
+        })),
+      };
+    return [
+      {
+        id: 'case-edit',
+        listing_id: 'listing-1',
+        listing_version: 7,
+        state: 'pending_edit',
+      },
+    ];
+  });
+
+  render(<ModerationWorkbench />);
+  expect(
+    await screen.findByText('Правки активного объявления', { exact: true }),
+  ).toBeTruthy();
+  fireEvent.click(
+    await screen.findByRole('button', {
+      name: 'Открыть проверку listing-1, версия 7',
+    }),
+  );
+
+  expect(await screen.findByRole('heading', { name: 'Офис' })).toBeTruthy();
+  expect(screen.getByText('Тип сделки и условия')).toBeTruthy();
+  expect(screen.getByText('Коммунальные платежи включены')).toBeTruthy();
+  expect(
+    screen.getAllByRole('img', { name: 'Фотография объекта для проверки' }),
+  ).toHaveLength(5);
+  expect(screen.getByRole('button', { name: 'Одобрить правки' })).toBeTruthy();
+});
+
 test('moderation counts only ready photos toward the approval requirement', async () => {
   setup(false, material.listing.description, [
     ...Array.from({ length: 4 }, (_, index) => ({
