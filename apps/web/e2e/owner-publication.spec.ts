@@ -318,8 +318,13 @@ async function checkPublishedContactModes(
   }
 }
 
-async function approveListing(staff: Page, listingId: string, title: string) {
-  await login(staff, 'admin@e2e.test', 'Мой аккаунт');
+async function approveListing(
+  staff: Page,
+  listingId: string,
+  title: string,
+  signedIn = false,
+) {
+  if (!signedIn) await login(staff, 'admin@e2e.test', 'Мой аккаунт');
   await staff.goto('/admin/moderation');
   await staff
     .getByRole('button', {
@@ -342,13 +347,12 @@ async function approveListing(staff: Page, listingId: string, title: string) {
       ),
     )
     .toBe(true);
-  await expect(
-    staff.getByRole('button', { name: 'Одобрить', exact: true }),
-  ).toBeDisabled();
+  const approve = staff.getByRole('button', { name: /^Одобрить(?: правки)?$/ });
+  await expect(approve).toBeDisabled();
   await staff
     .getByLabel('Причина решения', { exact: true })
     .fill('Материалы проверены сотрудником, разрешена публикация.');
-  await staff.getByRole('button', { name: 'Одобрить', exact: true }).click();
+  await approve.click();
   const decision = staff.waitForResponse(
     (value) =>
       value.request().method() === 'POST' &&
@@ -627,22 +631,8 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
       name: 'Описание',
       exact: true,
     });
-    await expect(description).toHaveCount(0);
-    const paused = page.waitForResponse((value) =>
-      endpoint(value, 'POST', `/api/v1/listings/${listingId}/transitions`),
-    );
-    await draft
-      .getByRole('button', {
-        name: 'Приостановить и редактировать',
-        exact: true,
-      })
-      .click();
-    expect((await paused).status()).toBe(201);
-    await expect(
-      draft.getByText('Статус: Приостановлено', { exact: true }),
-    ).toBeVisible();
     expect((await visitor.request.get(`/listings/${listingId}`)).status()).toBe(
-      404,
+      200,
     );
     await expect(
       draft.getByRole('region', { name: 'Сохранённые данные объявления' }),
@@ -656,47 +646,92 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
     const correctedDescription =
       'Уточнённое описание опубликованного ранее офиса.';
     await description.fill(correctedDescription);
-    const savedEdit = page.waitForResponse((response) =>
-      endpoint(response, 'PATCH', `/api/v1/listings/${listingId}`),
-    );
-    await draft
-      .getByRole('button', { name: 'Сохранить изменения', exact: true })
-      .click();
-    const edited = await savedEdit;
-    expect(edited.status()).toBe(200);
-    expect((await edited.json()).description).toBe(correctedDescription);
-    await expect(
-      page.getByText('Изменения сохранены.', { exact: true }),
-    ).toBeVisible();
     const files = draft.getByRole('region', { name: 'Файлы объявления' });
     page.once('dialog', (dialog) => void dialog.accept());
-    const removed = page.waitForResponse(
-      (response) =>
-        response.request().method() === 'DELETE' &&
-        new URL(response.url()).pathname.startsWith('/api/v1/media/'),
-    );
     await files
       .getByRole('button', { name: 'Удалить фото', exact: true })
       .first()
       .click();
-    expect((await removed).ok()).toBe(true);
     await expect(
       files.getByText('Загружено фотографий: 4 из 21.'),
     ).toBeVisible();
     const photoInput = files.getByLabel('Добавить фотографию', { exact: true });
     await expect(photoInput).toBeEnabled();
-    const replacement = page.waitForResponse((response) =>
-      endpoint(response, 'POST', '/api/v1/media'),
+    const replacement = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname.startsWith(
+          '/api/v1/media/active-edit/',
+        ),
     );
     await photoInput.setInputFiles({
       name: 'replacement.png',
       mimeType: 'image/png',
       buffer: png,
     });
-    expect((await replacement).status()).toBe(201);
+    const uploaded = await replacement;
+    expect(uploaded.status()).toBe(201);
+    const { id: stagedPhotoId } = (await uploaded.json()) as { id: string };
+    expect(
+      (
+        await visitor.request.get('/api/v1/media/' + stagedPhotoId + '/small')
+      ).status(),
+    ).toBe(404);
     await expect(
-      files.getByText('Загружено фотографий: 5 из 21.'),
+      files.getByText('Готовые фото: 5.', { exact: false }),
     ).toBeVisible();
+    const savedEdit = page.waitForResponse((response) =>
+      endpoint(response, 'PATCH', `/api/v1/listings/${listingId}/active-edit`),
+    );
+    await draft
+      .getByRole('button', { name: 'Сохранить изменения', exact: true })
+      .click();
+    const edited = await savedEdit;
+    expect(edited.status()).toBe(200);
+    expect(await edited.json()).toMatchObject({
+      state: 'pending',
+      listing: {
+        id: listingId,
+        status: 'published',
+        description: 'Тестовое объявление для проверки публикации и поиска.',
+      },
+      revision: { fields: { description: correctedDescription } },
+    });
+    await expect(page.getByText(/Правки отправлены на проверку/)).toBeVisible();
+    await visitor.reload();
+    await expect(
+      visitor.getByText(
+        'Тестовое объявление для проверки публикации и поиска.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    expect(
+      (
+        await visitor.request.get('/api/v1/media/' + stagedPhotoId + '/small')
+      ).status(),
+    ).toBe(404);
+    await approveListing(staff, listingId, title, true);
+    await visitor.reload();
+    await expect(
+      visitor.getByText(correctedDescription, { exact: true }),
+    ).toBeVisible();
+    expect(
+      (
+        await visitor.request.get('/api/v1/media/' + stagedPhotoId + '/small')
+      ).status(),
+    ).toBe(200);
+
+    await page.goto(`/account/listings?listing=${listingId}`);
+    const paused = page.waitForResponse((value) =>
+      endpoint(value, 'POST', `/api/v1/listings/${listingId}/transitions`),
+    );
+    await draft
+      .getByRole('button', { name: 'Приостановить', exact: true })
+      .click();
+    expect((await paused).status()).toBe(201);
+    expect((await visitor.request.get(`/listings/${listingId}`)).status()).toBe(
+      404,
+    );
     const releasedQuota = await page.request.get(
       '/api/v1/account/publication-quota',
     );

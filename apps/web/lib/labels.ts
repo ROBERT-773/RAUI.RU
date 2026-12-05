@@ -62,6 +62,7 @@ export const attributeLabels: Record<string, string> = {
   metro_walk_minutes: 'Пешком до метро, мин',
   kitchen_area: 'Площадь кухни, м²',
   living_area: 'Жилая площадь, м²',
+  room_details: 'Площади и планировка комнат',
   passenger_elevators: 'Пассажирские лифты',
   freight_elevators: 'Грузовые лифты',
   separate_bathrooms: 'Раздельные санузлы',

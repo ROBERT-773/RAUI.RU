@@ -21,6 +21,8 @@ import Link from 'next/link';
 import { listingUploadAttempt } from '../lib/listing-upload-attempt';
 import { useBeforeUnload } from '../lib/use-before-unload';
 import ListingPublicationActions from './listing-publication-actions';
+import PublishedListingEditor from './published-listing-editor';
+import ListingRowPrice from './listing-row-price';
 import ListingMediaGallery from './listing-media-gallery';
 import ListingModerationActions from './listing-moderation-actions';
 import ListingModerationHints from './listing-moderation-hints';
@@ -270,6 +272,7 @@ function OwnerListingsWorkspace({
     [reason, setReason] = useState('');
   const [previewOpen, setPreviewOpen] = useState(false);
   const [contacts, setContacts] = useState<ListingContactSettings | null>(null);
+  const [publishedEditRejection, setPublishedEditRejection] = useState('');
   const openFromProfile = useEffectEvent((id: string, edit: boolean) => {
     void open(id, edit);
   });
@@ -282,6 +285,10 @@ function OwnerListingsWorkspace({
   } | null>(null);
   const focusBeforeOpen = useRef<Element | null>(null);
   const [editOnOpen, setEditOnOpen] = useState<string | null>(null);
+  const [publishedEditDirty, setPublishedEditDirty] = useState(false);
+  const [publishedEditBusy, setPublishedEditBusy] = useState(false);
+  const publishedEditing =
+    listing?.status === 'published' && editOnOpen === listing.id;
   useEffect(() => {
     if (!allowed || readOnly) return;
     const params = new URLSearchParams(window.location.search);
@@ -315,7 +322,7 @@ function OwnerListingsWorkspace({
   const [editorSection, setEditorSection] = useState('description');
   const returnToField = useRef<HTMLElement | null>(null);
   const editorHeading = useRef<HTMLHeadingElement>(null);
-  const focusStartedEdit = useRef<string | null>(null);
+  const focusPublishedDetails = useRef(false);
   useLayoutEffect(() => {
     if (previewOpen) {
       restoreEditorFocus.current = true;
@@ -329,7 +336,13 @@ function OwnerListingsWorkspace({
   const createdDraftToFocus = useRef<string | null>(null);
   const [draftToReopen, setDraftToReopen] = useState<string | null>(null);
   const [property, setProperty] = useState<PropertyDetails | null>(null);
-  const [propertyFields, setPropertyFields] = useState<PropertyField[]>([]);
+  const [propertyDefinitions, setPropertyDefinitions] = useState<
+    PropertyField[]
+  >([]);
+  const propertyFields = dealAttributeFields(
+    propertyDefinitions,
+    listing?.deal_type ?? 'sale',
+  );
   const [commercialType, setCommercialType] = useState<unknown>();
   const [propertyEdits, setPropertyEdits] = useState<Record<
     string,
@@ -617,7 +630,7 @@ function OwnerListingsWorkspace({
     listGeneration.current++;
     focusBeforeOpen.current = document.activeElement;
     const request = ++epoch.current;
-    focusStartedEdit.current = null;
+    setEditOnOpen(null);
     setEditorSection('description');
     setPreviewOpen(false);
     setLoading(true);
@@ -625,11 +638,12 @@ function OwnerListingsWorkspace({
     setContacts(null);
     setProperty(null);
     setPropertyEdits(null);
-    setPropertyFields([]);
+    setPropertyDefinitions([]);
     setMedia([]);
     setLocalMedia({});
     setMediaRefreshNeeded(false);
     setReason('');
+    setPublishedEditRejection('');
     setError('');
     setNotice('');
     upload.current = [];
@@ -642,7 +656,7 @@ function OwnerListingsWorkspace({
         getListingContactSettings(id).catch(() => null),
       ]);
       if (request !== epoch.current || !mounted.current) return;
-      setEditOnOpen(edit ? id : null);
+      setEditOnOpen(edit && value.status === 'published' ? id : null);
       setDraftToReopen(null);
       assign(value);
       setContacts(contactSettings);
@@ -650,6 +664,11 @@ function OwnerListingsWorkspace({
         setItems((current) => retainCreatedDraft(current, value));
       setMedia(photos);
       setReason(history ? lastModerationReason(history) : '');
+      const lastEdit = history
+        ?.filter(({ event }) => event.startsWith('listing.active_edit.'))
+        .at(-1);
+      if (lastEdit?.event === 'listing.active_edit.rejected')
+        setPublishedEditRejection(lastEdit.after_data.reason ?? '');
       if (!history)
         setError(
           'История объявления недоступна. Попробуйте открыть его повторно.',
@@ -667,7 +686,7 @@ function OwnerListingsWorkspace({
               ),
             );
             setCommercialType(details.attributes.commercial_property_type);
-            setPropertyFields(dealAttributeFields(fields, value.deal_type));
+            setPropertyDefinitions(fields);
           }
         } catch {
           if (request === epoch.current && mounted.current)
@@ -793,19 +812,22 @@ function OwnerListingsWorkspace({
       await refreshQuota();
     return updated;
   }
-  async function pauseListing(value: Listing, startEditing = false) {
+  async function pauseListing(value: Listing) {
     const updated = await transition(value, 'paused');
     if (!mounted.current) return;
-    if (startEditing && updated.status === 'paused') {
-      focusStartedEdit.current = updated.id;
-      setEditorSection('description');
-    }
     assign(updated);
-    setNotice(
-      startEditing && updated.status === 'paused'
-        ? 'Редактор открыт. Выберите раздел и сохраните нужные изменения.'
-        : 'Размещение приостановлено.',
-    );
+    setNotice('Размещение приостановлено.');
+  }
+  function closePublishedEditor() {
+    focusPublishedDetails.current = true;
+    setEditOnOpen(null);
+    setPublishedEditDirty(false);
+    setPublishedEditBusy(false);
+    const url = new URL(window.location.href);
+    if (url.pathname === '/account/listings' && url.searchParams.has('edit')) {
+      url.searchParams.delete('edit');
+      window.history.replaceState(window.history.state, '', url);
+    }
   }
   function updateRow(value: Listing) {
     if (!mounted.current) return;
@@ -931,7 +953,7 @@ function OwnerListingsWorkspace({
     assign(value);
     setMedia(photos);
     setProperty(data?.details ?? null);
-    setPropertyFields(dealAttributeFields(data?.fields ?? [], value.deal_type));
+    setPropertyDefinitions(data?.fields ?? []);
     setCommercialType(data?.details.attributes.commercial_property_type);
 
     if (value.status === 'moderation') {
@@ -1198,7 +1220,8 @@ function OwnerListingsWorkspace({
       description !== listing.description ||
       termsChanged ||
       linksChanged);
-  const hasUnsavedChanges = Boolean(dirty) || propertyDirty;
+  const hasUnsavedChanges =
+    Boolean(dirty) || propertyDirty || publishedEditDirty;
   function returnToInventory() {
     if (busy || creating || loading || uploadPending) return;
     if (
@@ -1242,6 +1265,7 @@ function OwnerListingsWorkspace({
       creating ||
       loading ||
       acting.current ||
+      publishedEditing ||
       hasUnsavedChanges
     )
       return;
@@ -1288,6 +1312,7 @@ function OwnerListingsWorkspace({
       busy ||
       creating ||
       loading ||
+      publishedEditing ||
       hasUnsavedChanges
     )
       return;
@@ -1323,10 +1348,11 @@ function OwnerListingsWorkspace({
     busy,
     creating,
     loading,
+    publishedEditing,
     hasUnsavedChanges,
     nearestDeadline,
   ]);
-  useBeforeUnload(hasUnsavedChanges || uploadPending);
+  useBeforeUnload(hasUnsavedChanges || uploadPending || publishedEditBusy);
   useEffect(() => {
     if (!hasUnsavedChanges && !wizardDirty) return;
     function protectListingEdits(event: MouseEvent) {
@@ -1380,20 +1406,19 @@ function OwnerListingsWorkspace({
   const listingId = listing?.id;
   const listingStatus = listing?.status;
   useLayoutEffect(() => {
-    const startedEditing =
-      listingStatus === 'paused' && focusStartedEdit.current === listingId;
+    if (!publishedEditing && focusPublishedDetails.current) {
+      focusPublishedDetails.current = false;
+      editorHeading.current?.focus();
+    }
     if (
       !loading &&
       listingId &&
-      (startedEditing ||
-        createdDraftToFocus.current === listingId ||
+      (createdDraftToFocus.current === listingId ||
         explicitOpen.current === listingId)
     ) {
-      focusStartedEdit.current = null;
       createdDraftToFocus.current = null;
       explicitOpen.current = null;
       if (
-        startedEditing ||
         document.activeElement === document.body ||
         document.activeElement === focusBeforeOpen.current
       ) {
@@ -1401,7 +1426,7 @@ function OwnerListingsWorkspace({
       }
       focusBeforeOpen.current = null;
     }
-  }, [listingId, listingStatus, loading]);
+  }, [listingId, listingStatus, loading, publishedEditing]);
   useEffect(() => {
     if (
       !allowed ||
@@ -2002,7 +2027,11 @@ function OwnerListingsWorkspace({
                         more={more}
                         retryDisabled={busy || creating || loading}
                         openDisabled={
-                          busy || creating || loading || hasUnsavedChanges
+                          busy ||
+                          creating ||
+                          loading ||
+                          publishedEditing ||
+                          hasUnsavedChanges
                         }
                         draftHref={(id) => listingCreationHref({ draft: id })}
                         loadMoreDisabled={busy || creating}
@@ -2048,7 +2077,66 @@ function OwnerListingsWorkspace({
                 )}
               </div>
               {loading && <p role="status">Загружаем объявление…</p>}
-              {!readOnly && listing && (
+              {!readOnly && listing && publishedEditing && !loading && (
+                <article className="panel" id="listing-editor">
+                  {property ? (
+                    <PublishedListingEditor
+                      key={listing.id}
+                      listing={listing}
+                      property={property}
+                      fields={propertyDefinitions}
+                      media={media}
+                      sellerRole={sellerRole}
+                      onDirtyChange={setPublishedEditDirty}
+                      onBusyChange={setPublishedEditBusy}
+                      onSignInRequired={requireSignIn}
+                      onCancel={closePublishedEditor}
+                      onSaved={({ state, listing: updated }) => {
+                        assign(updated);
+                        closePublishedEditor();
+                        setPublishedEditRejection('');
+                        if (state === 'pending') {
+                          setNotice(
+                            'Правки отправлены на проверку. Опубликованная версия по-прежнему доступна.',
+                          );
+                          return;
+                        }
+                        void run(async () => {
+                          const fresh = await refresh(updated.id).catch(
+                            () => null,
+                          );
+                          if (!mounted.current) return;
+                          if (fresh) {
+                            assign(fresh.value);
+                            setMedia(fresh.photos);
+                          }
+                          setNotice(
+                            fresh
+                              ? 'Изменения сохранены.'
+                              : 'Изменения сохранены. Обновите состояние, чтобы увидеть новые данные.',
+                          );
+                        });
+                      }}
+                    />
+                  ) : (
+                    <>
+                      <p role="alert">
+                        Не удалось загрузить характеристики объявления.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => void open(listing.id, true)}
+                      >
+                        Повторить загрузку
+                      </button>
+                      <button type="button" onClick={closePublishedEditor}>
+                        Отмена
+                      </button>
+                    </>
+                  )}
+                </article>
+              )}
+              {!readOnly && listing && !publishedEditing && (
                 <article className="panel" id="listing-editor">
                   {(inventoryLayout || creationOnly) && (
                     <button
@@ -2152,18 +2240,37 @@ function OwnerListingsWorkspace({
                           publishedAt={listing.published_at}
                         />
                       )}
+                      {listing.status === 'published' &&
+                        publishedEditRejection && (
+                          <p role="status">
+                            Последние правки отклонены. {publishedEditRejection}
+                          </p>
+                        )}
                       <ListingPublicationActions
-                        key={listing.id + String(editOnOpen === listing.id)}
-                        initialEdit={editOnOpen === listing.id}
                         listingId={listing.id}
                         status={listing.status}
                         disabled={busy || creating}
                         hasUnsavedChanges={hasUnsavedChanges}
+                        priceAction={
+                          <ListingRowPrice
+                            name={listing.title}
+                            price={listing.price}
+                            deal={listing.deal_type}
+                            version={listing.version}
+                            disabled={busy || creating || loading}
+                            onSave={(version, price) =>
+                              changeRowPrice(listing.id, version, price)
+                            }
+                          />
+                        }
                         onRenew={() => void run(() => renewListing(listing))}
                         onPause={() => void run(() => pauseListing(listing))}
-                        onStartEdit={() =>
-                          void run(() => pauseListing(listing, true))
-                        }
+                        onStartEdit={() => {
+                          listGeneration.current++;
+                          setError('');
+                          setNotice('');
+                          setEditOnOpen(listing.id);
+                        }}
                         onArchive={() => {
                           if (
                             !window.confirm(
@@ -2292,6 +2399,9 @@ function OwnerListingsWorkspace({
                             category={property.category_code}
                             attributes={{
                               ...property.attributes,
+                              room_details:
+                                propertyEdits?.room_details ??
+                                property.attributes.room_details,
                               area:
                                 property.category_code === 'land' ||
                                 isCommercialLand
@@ -2306,6 +2416,13 @@ function OwnerListingsWorkspace({
                               setPropertyEdits((previous) => ({
                                 ...previous,
                                 [code]: value,
+                              }))
+                            }
+                            roomCount={propertyEdits?.rooms}
+                            onRoomDetailsChange={(value) =>
+                              setPropertyEdits((previous) => ({
+                                ...previous,
+                                room_details: value,
                               }))
                             }
                             propertyFields={propertyFields}

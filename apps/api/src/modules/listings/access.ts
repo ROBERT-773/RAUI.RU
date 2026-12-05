@@ -28,6 +28,7 @@ export interface Listing {
   deal_type: DealType;
   version: number;
   description: string;
+  published_at?: Date | null;
   terms?: Record<string, unknown>;
 }
 // One authoritative predicate for public data and neutral visibility snapshots.

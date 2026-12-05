@@ -51,7 +51,7 @@ export default function SellerContact({
   const [phoneNotice, setPhoneNotice] = useState('');
   const [open, setOpen] = useState(false);
   const [checking, setChecking] = useState(false);
-  const [signedIn, setSignedIn] = useState(false);
+  const [access, setAccess] = useState<'guest' | 'pending' | 'ready'>('guest');
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState('');
@@ -95,14 +95,23 @@ export default function SellerContact({
     attempt.current = null;
   }
 
-  async function checkSession() {
-    const session = await api<{ id: string }>('v1/auth/me');
+  async function checkSession(afterSignIn = false) {
+    const session = await api<{
+      id: string;
+      registration_approval_state?: string;
+    }>('v1/auth/me');
     if (!session?.id)
       throw new Error('Не удалось проверить вход. Попробуйте ещё раз.');
     if (composerOwner.current && composerOwner.current !== session.id)
       clearDraft();
     composerOwner.current = session.id;
-    setSignedIn(true);
+    if (session.registration_approval_state === 'pending') {
+      setAccess('pending');
+    } else {
+      setAccess('ready');
+      if (afterSignIn)
+        setNotice('Вы вошли. Проверьте текст и нажмите «Отправить сообщение».');
+    }
   }
 
   async function openMessage() {
@@ -117,7 +126,7 @@ export default function SellerContact({
       if (error instanceof ApiError && error.status === 401) {
         if (composerOwner.current) clearDraft();
         composerOwner.current = '';
-        setSignedIn(false);
+        setAccess('guest');
         setOpen(true);
       } else {
         setNotice(
@@ -154,7 +163,8 @@ export default function SellerContact({
 
   function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!signedIn || !submit.current || !draft.trim() || sending) return;
+    if (access !== 'ready' || !submit.current || !draft.trim() || sending)
+      return;
     void run(
       submit.current,
       signInMessage,
@@ -190,16 +200,10 @@ export default function SellerContact({
         }
       },
       () => {
-        void checkSession().then(
-          () =>
-            setNotice(
-              'Вы вошли. Проверьте текст и нажмите «Отправить сообщение».',
-            ),
-          (error: Error) => {
-            setSignedIn(false);
-            setNotice(error.message);
-          },
-        );
+        void checkSession(true).catch((error: Error) => {
+          setAccess('guest');
+          setNotice(error.message);
+        });
         return input.current;
       },
     );
@@ -290,7 +294,14 @@ export default function SellerContact({
             </div>
           )}
           <form onSubmit={send}>
-            {!signedIn && <p className={styles.signInHint}>{signInMessage}</p>}
+            {access === 'guest' && (
+              <p className={styles.signInHint}>{signInMessage}</p>
+            )}
+            {access === 'pending' && (
+              <p className={styles.signInHint}>
+                Аккаунт на проверке. Отправка станет доступна после одобрения.
+              </p>
+            )}
             <div className={styles.questions}>
               {(
                 questions[listing?.dealType ?? ''] ?? ['Объявление актуально?']
@@ -320,7 +331,7 @@ export default function SellerContact({
                 onChange={(event) => setDraft(event.target.value)}
               />
             </label>
-            {signedIn ? (
+            {access === 'ready' && (
               <button
                 className={styles.action}
                 ref={submit}
@@ -329,7 +340,13 @@ export default function SellerContact({
               >
                 {sending ? 'Отправляем…' : 'Отправить сообщение'}
               </button>
-            ) : (
+            )}
+            {access === 'pending' && (
+              <a className={styles.action} href="/account">
+                Проверить статус в кабинете
+              </a>
+            )}
+            {access === 'guest' && (
               <button
                 className={styles.action}
                 type="button"

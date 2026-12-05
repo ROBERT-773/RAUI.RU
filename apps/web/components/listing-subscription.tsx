@@ -72,12 +72,19 @@ export default function ListingSubscription({ id }: { id: string }) {
             const data = new FormData(event.currentTarget);
             const events = data.getAll('events');
             const channels = data.getAll('channels');
+            const frequency = data.get('frequency');
             if (
               !events.length ||
               !channels.length ||
               data.get('consent') !== 'yes'
             ) {
               setNotice('Выберите хотя бы одно событие и канал уведомлений.');
+              return;
+            }
+            if (frequency === 'daily' && !channels.includes('in_app')) {
+              setNotice(
+                'Для ежедневной подборки выберите «В аккаунте» или переключите частоту на «Сразу».',
+              );
               return;
             }
             lock.current = true;
@@ -87,7 +94,7 @@ export default function ListingSubscription({ id }: { id: string }) {
               await api(endpoint, 'POST', {
                 events,
                 channels,
-                frequency: data.get('frequency'),
+                frequency,
                 consent: true,
                 version: settings.version,
               });

@@ -35,12 +35,25 @@ function ActionIcon({ kind }: { kind: 'cover' | 'remove' | 'left' | 'right' }) {
   );
 }
 
-function ReadyThumbnail({ item, name }: { item: Media; name: string }) {
+function ReadyThumbnail({
+  item,
+  name,
+  privatePreview,
+  previewRotation,
+}: {
+  item: Media;
+  name: string;
+  privatePreview?: string | undefined;
+  previewRotation?: number | undefined;
+}) {
   const [failed, setFailed] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const viewer = useRef<HTMLDialogElement>(null);
   const orientation = item.rotation ? '?rotation=' + item.rotation : '';
-  const src = '/api/v1/media/' + item.id + '/';
+  const src = privatePreview ?? '/api/v1/media/' + item.id + '/';
+  const rotation =
+    (previewRotation ?? item.rotation ?? 0) - (item.rotation ?? 0);
+  const style = rotation ? { transform: `rotate(${rotation}deg)` } : undefined;
   if (failed)
     return <span className={styles.status}>Миниатюра недоступна</span>;
   return (
@@ -61,6 +74,7 @@ function ReadyThumbnail({ item, name }: { item: Media; name: string }) {
           src={src + 'small' + orientation}
           width={96}
           height={72}
+          style={style}
           onError={() => setFailed(true)}
           alt={
             item.kind === 'floor_plan'
@@ -92,6 +106,7 @@ function ReadyThumbnail({ item, name }: { item: Media; name: string }) {
               unoptimized
               width={1200}
               height={900}
+              style={style}
               alt={name}
               src={
                 src +
@@ -116,6 +131,8 @@ export default function ListingMediaGallery({
   onOrder,
   onRotate,
   localFiles = {},
+  privatePreviews,
+  previewRotations,
 }: {
   media: Media[];
   localFiles?: Record<string, File>;
@@ -127,6 +144,8 @@ export default function ListingMediaGallery({
   onRemove: (item: Media) => void;
   onOrder?: (ids: string[]) => void;
   onRotate?: (item: Media, rotation: number) => void;
+  privatePreviews?: Record<string, string> | undefined;
+  previewRotations?: Record<string, number> | undefined;
 }) {
   const start = useRef<{
     id: string;
@@ -291,7 +310,12 @@ export default function ListingMediaGallery({
                   }}
                 >
                   {preview ? (
-                    <ReadyThumbnail item={item} name={name} />
+                    <ReadyThumbnail
+                      item={item}
+                      name={name}
+                      privatePreview={privatePreviews?.[item.id]}
+                      previewRotation={previewRotations?.[item.id]}
+                    />
                   ) : (
                     <LocalThumbnail file={localFiles[item.id]} />
                   )}
@@ -337,7 +361,12 @@ export default function ListingMediaGallery({
                           onClick={() =>
                             onRotate(
                               item,
-                              ((item.rotation ?? 0) + step + 360) % 360,
+                              ((previewRotations?.[item.id] ??
+                                item.rotation ??
+                                0) +
+                                step +
+                                360) %
+                                360,
                             )
                           }
                         >
@@ -359,7 +388,7 @@ export default function ListingMediaGallery({
                   )}
                   {editable &&
                     (plan || item.kind === 'photo') &&
-                    (ready || failed) && (
+                    (ready || failed || privatePreviews?.[item.id]) && (
                       <button
                         type="button"
                         className={styles.removeAction}

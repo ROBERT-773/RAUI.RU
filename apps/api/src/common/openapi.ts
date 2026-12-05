@@ -2,6 +2,7 @@ import {
   listingSubscriptionSchema,
   listingSubscriptionDisableSchema,
 } from '../modules/product/subscription-contract';
+import { savedSearchSubscriptionInput } from '../modules/product/saved-search-delivery';
 import { aiRequest, flagRequest } from '../modules/ai/contracts';
 import { trustDecision, duplicateDecision } from '../modules/trust/trust';
 import {
@@ -75,10 +76,13 @@ import {
   loginSchema,
   passwordSchema,
 } from '../modules/auth/auth';
-import { uploadSchema } from '../modules/media/media';
+import { activeEditUploadSchema, uploadSchema } from '../modules/media/media';
 import { photoOrderInput } from '../modules/media/photo-order';
 import { createSchema } from '../modules/properties/properties';
 import {
+  activeEditFields,
+  activeEditReference,
+  activeListingEditSchema,
   createListingSchema,
   editableDescription,
   fields,
@@ -318,6 +322,101 @@ const listingContactSettings = object({
   phones: z.array(object({ id: uuid, phone: z.string() })).max(3),
   selectedPhoneIds: z.array(uuid).max(2),
 });
+const activeEditRevision = object({
+  id: uuid,
+  version,
+  status: z.enum(['draft', 'pending']),
+  listingVersion: version,
+  propertyVersion: version,
+  fields: activeEditFields,
+  moderationCaseId: uuid.nullable(),
+});
+const activeEditMediaState = z.enum([
+  'queued',
+  'processing',
+  'ready',
+  'failed',
+]);
+const activeEditMediaKind = z.enum(['photo', 'floor_plan']);
+const activeEditMediaUpload = object({ id: uuid, state: activeEditMediaState });
+const moderationMaterials = object({
+  caseId: uuid,
+  listingVersion: version,
+  activeEdit: z.literal(true).optional(),
+  listing: object({
+    id: uuid,
+    title: z.string(),
+    description: z.string(),
+    price: z.number().nullable(),
+    deal_type: z.enum(['sale', 'long_rent', 'short_rent']),
+    version,
+    terms: z.record(z.string(), z.unknown()).optional(),
+    externalMedia: listingExternalMedia,
+  }),
+  property: object({
+    id: uuid,
+    category_code: z.string(),
+    attributes: z.record(z.string(), z.unknown()),
+    address: z.string(),
+  }),
+  complaints: z.array(z.string()).nullable(),
+  media: z.array(
+    activeEditMediaUpload.extend({
+      kind: activeEditMediaKind,
+      rotation: z.number().int(),
+    }),
+  ),
+});
+const activeEditResponses: Record<
+  string,
+  { description: string; schema: z.ZodType }
+> = {
+  'get /v1/listings/{id}/active-edit': {
+    description:
+      'Current private edit revision for this published listing, if any.',
+    schema: object({ revision: activeEditRevision.nullable() }),
+  },
+  'patch /v1/listings/{id}/active-edit': {
+    description:
+      'Private draft, proposed revision queued for review, or changes applied immediately to the existing public listing.',
+    schema: object({
+      state: z.enum(['draft', 'pending', 'applied']),
+      listing: z
+        .object({ id: uuid, version, status: z.literal('published') })
+        .passthrough(),
+      revision: activeEditRevision.nullable(),
+    }),
+  },
+  'post /v1/media/active-edit/{id}': {
+    description:
+      'Staged image in the authenticated author’s private edit draft.',
+    schema: activeEditMediaUpload,
+  },
+  'get /v1/media/active-edit/{id}': {
+    description:
+      'Images staged in the authenticated author’s private edit draft, ordered by upload time and ID.',
+    schema: z.array(
+      activeEditMediaUpload.extend({
+        kind: activeEditMediaKind,
+        rotation: z.number().int(),
+        variants: z.record(
+          z.string(),
+          object({
+            width: z.number().int(),
+            height: z.number().int(),
+            mime: z.string(),
+          }),
+        ),
+        created_at: z.iso.datetime(),
+      }),
+    ),
+  },
+  'delete /v1/media/active-edit/{id}/{mediaId}': {
+    description:
+      'Discard the addressed staged image from the private draft, or confirm that it was already absent.',
+    schema: object({ ok: z.literal(true) }),
+  },
+};
 const contactResponses: Record<string, z.ZodType> = {
   'get /v1/account/contact-settings': contactSettingsSchema,
   'patch /v1/account/contact-settings': contactSettingsSchema,
@@ -440,6 +539,8 @@ const bodyContracts: Record<string, z.ZodType> = {
     name: z.string().min(1).max(100),
     definition: searchSchema.omit({ cursor: true }),
   }),
+  'post /v1/account/saved-searches/{id}/subscription':
+    savedSearchSubscriptionInput,
   'post /v1/account/inquiries/{id}': object({
     body: z.string().min(1).max(4000),
   }),
@@ -556,6 +657,8 @@ const bodyContracts: Record<string, z.ZodType> = {
   }),
   'post /v1/listings/{id}/renew': object({ version }),
   'patch /v1/listings/{id}/price': object({ version, price: fields.price }),
+  'patch /v1/listings/{id}/active-edit': activeListingEditSchema,
+  'delete /v1/listings/{id}/active-edit': activeEditReference,
   'delete /v1/listings/{id}': object({ version }),
   'post /v1/listings/{id}/transitions': object({
     version,
@@ -570,6 +673,7 @@ const bodyContracts: Record<string, z.ZodType> = {
     ]),
   }),
   'post /v1/media': uploadSchema,
+  'post /v1/media/active-edit/{id}': activeEditUploadSchema,
   'put /v1/media/listing/{id}/photo-order': photoOrderInput,
   'post /v1/structures/complexes': object({
     organizationId: uuid,
@@ -693,9 +797,11 @@ post /v1/properties
 post /v1/listings
 post /v1/listings/{id}/renew
 patch /v1/listings/{id}/price
+patch /v1/listings/{id}/active-edit
 delete /v1/listings/{id}
 post /v1/listings/{id}/transitions
 post /v1/media
+post /v1/media/active-edit/{id}
 post /v1/structures/complexes
 post /v1/structures/buildings
 post /v1/structures/sections
@@ -886,6 +992,8 @@ export function enrichOpenApi(document: OpenAPIObject) {
             in: 'query',
             name: 'after',
             schema: { type: 'string', format: 'uuid' },
+            description:
+              'Cursor returned by the previous page in this direction.',
           },
           {
             in: 'query',
@@ -895,7 +1003,7 @@ export function enrichOpenApi(document: OpenAPIObject) {
         ];
         operation.responses['200'] = {
           description:
-            'Inquiry threads for the signed-in account, ordered by thread ID.',
+            'Incoming inquiries are ordered by creation time and thread ID, newest first. Other threads are ordered by thread ID.',
           content: {
             'application/json': {
               schema: {
@@ -1070,6 +1178,30 @@ export function enrichOpenApi(document: OpenAPIObject) {
               ) as SchemaObject,
             },
           },
+        };
+      }
+      const activeEditResponse = activeEditResponses[operationId];
+      if (activeEditResponse) {
+        operation.responses[method === 'post' ? '201' : '200'] = {
+          description: activeEditResponse.description,
+          ...(method === 'get' && {
+            headers: {
+              'Cache-Control': {
+                schema: { type: 'string', example: 'private, no-store' },
+              },
+            },
+          }),
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(activeEditResponse.schema) as SchemaObject,
+            },
+          },
+        };
+      }
+      if (operationId === 'delete /v1/listings/{id}/active-edit') {
+        operation.responses['204'] = {
+          description:
+            'Private edit draft cancelled. The published listing is unchanged.',
         };
       }
       if (
@@ -1990,6 +2122,57 @@ export function enrichOpenApi(document: OpenAPIObject) {
           };
         }
       }
+      if (path === '/v1/account/saved-searches/{id}/subscription') {
+        operation.description =
+          'Email opt-in for one owned saved search. The initial result set is never emailed. Editing the saved filters turns the subscription off.';
+        operation.parameters = [
+          ...(operation.parameters ?? []).filter(
+            (parameter: ParameterObject | ReferenceObject) =>
+              !(
+                'name' in parameter &&
+                parameter.in === 'path' &&
+                parameter.name === 'id'
+              ),
+          ),
+          {
+            name: 'id',
+            in: 'path',
+            required: true,
+            schema: { type: 'string', format: 'uuid' },
+          },
+        ];
+        const status = operationId.startsWith('get ') ? '200' : '201';
+        operation.responses[status] = {
+          description:
+            'Current opt-in, owned search version and verified email channel availability',
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['enabled', 'version', 'emailAvailable'],
+                properties: {
+                  enabled: { type: 'boolean' },
+                  version: { type: 'integer', minimum: 1 },
+                  emailAvailable: { type: 'boolean' },
+                },
+              },
+            },
+          },
+        };
+        operation.responses['404'] = {
+          description: 'Saved search does not exist for the current account',
+        };
+        if (status === '201') {
+          operation.responses['400'] = {
+            description:
+              'Unsupported saved filters, invalid input, or verified email channel unavailable',
+          };
+          operation.responses['409'] = {
+            description: 'Saved search version has changed',
+          };
+        }
+      }
       if (path.startsWith('/v1/account/listing-subscriptions')) {
         operation.description =
           'Own-account listing subscriptions. Favorites do not imply consent. Saving preferences does not establish delivery; worker/channel configuration and current preferences govern notifications.';
@@ -2360,7 +2543,7 @@ export function enrichOpenApi(document: OpenAPIObject) {
       }
       if (operationId === 'get /v1/admin/moderation') {
         operation.description =
-          'Pending cases ordered by creation time and case ID. Each row includes the listing title and formatted address.';
+          'Pending publication, complaint and listing-edit cases ordered by creation time and case ID. A listing-edit case has state pending_edit and its own active_edit_id; an ordinary case for the same listing may be pending independently.';
         operation.parameters = [
           {
             name: 'q',
@@ -2384,7 +2567,15 @@ export function enrichOpenApi(document: OpenAPIObject) {
       }
       if (operationId === 'get /v1/admin/moderation/{id}/materials') {
         operation.description =
-          'Current pending-case materials for an administrator or staff with moderation.read. The listing.externalMedia object contains any submitted video and tour links for this case version. Excludes private contacts, storage keys and authentication data.';
+          'Current pending-case materials for an administrator or staff with moderation.read. For activeEdit cases, the listing and media describe the proposed revision while the published listing remains visible. listing.externalMedia contains submitted video and tour links. Excludes private contacts, storage keys and authentication data.';
+        operation.responses['200'] = {
+          description: 'Review materials for the current case version.',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(moderationMaterials) as SchemaObject,
+            },
+          },
+        };
       }
       if (operationId.endsWith('/v1/admin/users/{id}/permissions')) {
         operation.description =
@@ -2398,10 +2589,13 @@ export function enrichOpenApi(document: OpenAPIObject) {
       }
       if (
         operationId ===
-        'get /v1/admin/moderation/{id}/media/{mediaId}/{variant}'
+          'get /v1/admin/moderation/{id}/media/{mediaId}/{variant}' ||
+        operationId === 'get /v1/media/active-edit/{id}/{mediaId}/{variant}'
       ) {
-        operation.description =
-          'Administrator or staff with moderation.read may inspect ready images belonging to the current pending moderation case. No public access or storage keys.';
+        const draft = path.startsWith('/v1/media/active-edit/');
+        operation.description = draft
+          ? 'The authenticated draft author can preview a ready, nondiscarded staged image. No public access or storage keys.'
+          : 'Administrator or staff with moderation.read may inspect ready images belonging to the current pending moderation case, including staged revision images. No public access or storage keys.';
         operation.parameters = [
           ...(operation.parameters ?? []).filter(
             (p: ParameterObject | ReferenceObject) =>
@@ -2418,15 +2612,25 @@ export function enrichOpenApi(document: OpenAPIObject) {
           },
         ];
         operation.responses['200'] = {
-          description:
-            'Ready image for the current pending moderation case; private, no-store',
+          description: draft
+            ? 'Ready image for the author’s private edit draft; private, no-store'
+            : 'Ready image for the current pending moderation case; private, no-store',
+          ...(draft && {
+            headers: {
+              'Cache-Control': {
+                schema: { type: 'string', example: 'private, no-store' },
+              },
+            },
+          }),
           content: {
             'image/webp': { schema: { type: 'string', format: 'binary' } },
             'image/avif': { schema: { type: 'string', format: 'binary' } },
           },
         };
         operation.responses['404'] = {
-          description: 'Current pending case or matching ready image not found',
+          description: draft
+            ? 'Private edit draft or matching ready image not found'
+            : 'Current pending case or matching ready image not found',
         };
       }
       if (operationId === 'get /v1/auth/community-count') {

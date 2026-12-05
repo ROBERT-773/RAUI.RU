@@ -199,50 +199,69 @@ export default async function Page({ params, searchParams }: Props) {
           __html: jsonLd(profileSchema(profile, reviews)),
         }}
       />
-      <Link href={'/professionals?' + directoryQuery}>Агенты и агентства</Link>
-      <ProfessionalIdentity profile={profile} heading />
-      {rating != null && (
-        <p className={styles.profileRating}>
-          <span aria-hidden="true">★</span> Рейтинг{' '}
-          {rating.toLocaleString('ru-RU')} из 5
-        </p>
-      )}
-      <nav className={styles.profileLinks} aria-label="Показатели профиля">
-        <Link href={pageHref(1, '') + '#professional-listings'}>
-          Активные объявления ({profile.listingCount.toLocaleString('ru-RU')})
-        </Link>
-        <a href="#professional-reviews">
-          Отзывы
-          {typeof reviewCount === 'number'
-            ? ' (' + reviewCount.toLocaleString('ru-RU') + ')'
-            : ''}
-        </a>
-      </nav>
-      {Boolean(profile.certificates?.length) && (
-        <section aria-label="Сертификаты">
-          <h2>Сертификаты</h2>
-          {profile.certificates?.map((id, index) => (
-            <a
-              key={id}
-              href={
-                '/api/v1/search/professionals/' +
-                profile.id +
-                '/certificates/' +
-                id
-              }
-            >
-              Сертификат {index + 1}{' '}
-            </a>
-          ))}
-        </section>
-      )}
-      <ProfessionalFacts profile={profile} regions={regions} />
-      <h2>Регионы работы</h2>
-      <ul>
-        {workRegions.map(({ code, name }) => (
-          <li key={code}>{name}</li>
-        ))}
-      </ul>
+      <Link
+        className={styles.profileBack}
+        href={'/professionals?' + directoryQuery}
+      >
+        Агенты и агентства
+      </Link>
+      <header className={styles.profileHero}>
+        <div className={styles.profileOverview}>
+          <ProfessionalIdentity profile={profile} heading />
+          {rating != null && (
+            <p className={styles.profileRating}>
+              <span aria-hidden="true">★</span> Рейтинг{' '}
+              {rating.toLocaleString('ru-RU', { maximumFractionDigits: 1 })} из
+              5
+            </p>
+          )}
+        </div>
+        <nav className={styles.profileLinks} aria-label="Разделы профиля">
+          <Link href={pageHref(1, '') + '#professional-listings'}>
+            Активные объявления ({profile.listingCount.toLocaleString('ru-RU')})
+          </Link>
+          <a href="#professional-reviews">
+            Отзывы
+            {typeof reviewCount === 'number'
+              ? ' (' + reviewCount.toLocaleString('ru-RU') + ')'
+              : ''}
+          </a>
+        </nav>
+      </header>
+      <div className={styles.profileDetails}>
+        <ProfessionalFacts profile={profile} regions={regions} />
+        {Boolean(profile.certificates?.length) && (
+          <section aria-label="Сертификаты">
+            <h2>Сертификаты</h2>
+            <ul className={styles.certificates}>
+              {profile.certificates?.map((id, index) => (
+                <li key={id}>
+                  <a
+                    href={
+                      '/api/v1/search/professionals/' +
+                      profile.id +
+                      '/certificates/' +
+                      id
+                    }
+                  >
+                    Сертификат {index + 1}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {workRegions.length > 0 && (
+          <section aria-labelledby="professional-work-regions">
+            <h2 id="professional-work-regions">Регионы работы</h2>
+            <ul className={styles.workRegions}>
+              {workRegions.map(({ code, name }) => (
+                <li key={code}>{name}</li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </div>
       <section
         aria-labelledby="professional-reviews"
         className={styles.reviews}

@@ -1,7 +1,11 @@
 import { RegistrationApprovals } from './registration-approval';
 import { AdminDirectorySearch } from './directory-search';
 import { StaffOverviewController, StaffOverviewMetrics } from './overview';
-import { readListingExternalMedia } from '../listings/external-media';
+import {
+  listingExternalMediaChanges,
+  listingTermsForWrite,
+  readListingExternalMedia,
+} from '../listings/external-media';
 import {
   Body,
   Controller,
@@ -43,6 +47,22 @@ import {
   PublicationQuotaModule,
   PublicationQuotas,
 } from '../listings/publication-quota';
+
+const reviewableListing = `(l.status='moderation' OR
+  (l.status='published' AND (c.complaint_review OR e.state='pending')))`;
+const reviewMedia = `(
+  (m.listing_id=l.id OR m.active_edit_id=e.id)
+  AND m.active_edit_discarded_at IS NULL
+  AND (
+    (e.fields->'media' IS NULL AND m.listing_id=l.id)
+    OR (m.kind='photo' AND (e.fields #> '{media,photoIds}') ? m.id::text)
+    OR (m.kind='floor_plan' AND (
+      (e.fields #> '{media,floorPlanIds}') ? m.id::text
+      OR ((e.fields #> '{media,floorPlanIds}') IS NULL AND m.listing_id=l.id)
+    ))
+  )
+)`;
+
 @Injectable()
 export class Administration {
   constructor(
@@ -244,14 +264,16 @@ export class Administration {
       query,
     );
     return this.db.rows(
-      `SELECT c.*, l.title, a.formatted AS address
+      `SELECT c.*, coalesce(e.fields->>'title',l.title) AS title, a.formatted AS address
        FROM moderation_cases c
        JOIN listings l ON l.id=c.listing_id
        JOIN properties p ON p.id=l.property_id
        JOIN addresses a ON a.id=p.address_id
-       WHERE c.state='pending'
+       LEFT JOIN listing_active_edits e ON c.active_edit_id=e.id
+       WHERE c.state IN ('pending','pending_edit')
          AND ($1='' OR c.listing_id::text=lower($1) OR c.id::text=lower($1)
-              OR strpos(lower(l.title),lower($1))>0 OR strpos(lower(a.formatted),lower($1))>0)
+              OR strpos(lower(coalesce(e.fields->>'title',l.title)),lower($1))>0
+              OR strpos(lower(a.formatted),lower($1))>0)
          AND ($2::uuid IS NULL OR (c.created_at,c.id) >
               (SELECT prev.created_at,prev.id FROM moderation_cases prev WHERE prev.id=$2))
        ORDER BY c.created_at,c.id LIMIT $3`,
@@ -260,23 +282,52 @@ export class Administration {
   }
   async materials(id: string) {
     const [row] = await this.db.rows(
-      `SELECT c.id AS "caseId",c.listing_version AS "listingVersion",
-        jsonb_build_object('id',l.id,'title',l.title,'description',l.description,'price',l.price,'deal_type',l.deal_type,'version',l.version) AS listing,
-        l.terms->'externalMedia' AS "externalMedia",
+      `SELECT c.id AS "caseId",c.listing_version AS "listingVersion",(e.id IS NOT NULL) AS "activeEdit",
+        jsonb_build_object('id',l.id,'title',coalesce(e.fields->>'title',l.title),
+          'description',coalesce(e.fields->>'description',l.description),
+          'price',coalesce((e.fields->>'price')::numeric,l.price),
+          'deal_type',coalesce(e.fields->>'dealType',l.deal_type),'version',l.version) AS listing,
+        l.terms AS "currentTerms",e.fields->'terms' AS "proposedTerms",
+        e.fields->'externalMedia' AS "proposedExternalMedia",
         (SELECT jsonb_agg(t.message ORDER BY t.created_at) FROM support_tickets t WHERE t.moderation_case_id=c.id) AS complaints,
-        jsonb_build_object('id',p.id,'category_code',p.category_code,'attributes',p.attributes,'address',a.formatted) AS property,
-        COALESCE((SELECT jsonb_agg(jsonb_build_object('id',m.id,'kind',m.kind,'state',m.state) ORDER BY m.id) FROM media m WHERE m.listing_id=l.id),'[]'::jsonb) AS media
+        jsonb_build_object('id',p.id,'category_code',p.category_code,
+          'attributes',coalesce(e.fields->'attributes',p.attributes),'address',a.formatted) AS property,
+        coalesce((SELECT jsonb_agg(jsonb_build_object('id',m.id,'kind',m.kind,'state',m.state,
+          'rotation',coalesce((e.fields #>> ARRAY['media','rotations',m.id::text])::integer,m.rotation))
+          ORDER BY m.kind='photo' DESC,coalesce((
+            SELECT item.position FROM jsonb_array_elements_text(
+              e.fields #> ARRAY['media',CASE WHEN m.kind='photo' THEN 'photoIds' ELSE 'floorPlanIds' END]
+            ) WITH ORDINALITY AS item(id,position) WHERE item.id=m.id::text
+          ),m.manual_photo_position,m.feed_photo_position) NULLS LAST,m.created_at,m.id)
+          FROM media m WHERE ${reviewMedia}),'[]'::jsonb) AS media
        FROM moderation_cases c JOIN listings l ON l.id=c.listing_id
        JOIN properties p ON p.id=l.property_id JOIN addresses a ON a.id=p.address_id
-       WHERE c.id=$1 AND c.state='pending' AND (l.status='moderation' OR (c.complaint_review AND l.status='published')) AND c.listing_version=l.version`,
+       LEFT JOIN listing_active_edits e ON c.active_edit_id=e.id
+       WHERE c.id=$1 AND c.state IN ('pending','pending_edit') AND ${reviewableListing} AND c.listing_version=l.version`,
       [parse(uuid, id)],
     );
     if (!row) throw new NotFoundException();
-    const { externalMedia, ...materials } = row;
+    const {
+      currentTerms,
+      proposedTerms,
+      proposedExternalMedia,
+      activeEdit,
+      ...materials
+    } = row;
+    const terms = activeEdit
+      ? listingTermsForWrite(
+          currentTerms ?? undefined,
+          proposedTerms ?? undefined,
+          listingExternalMediaChanges.safeParse(proposedExternalMedia).data,
+        )
+      : (currentTerms ?? {});
+    const { externalMedia, ...dealTerms } = terms;
     return {
       ...materials,
+      ...(activeEdit && { activeEdit: true }),
       listing: {
         ...row.listing,
+        ...(activeEdit && { terms: dealTerms }),
         externalMedia: readListingExternalMedia(externalMedia),
       },
     };
@@ -291,8 +342,9 @@ export class Administration {
       variants: Record<string, { key: string; mime: string }>;
     }>(
       `SELECT m.variants FROM moderation_cases c JOIN listings l ON l.id=c.listing_id
-       JOIN media m ON m.listing_id=l.id WHERE c.id=$1 AND m.id=$2
-       AND c.state='pending' AND (l.status='moderation' OR (c.complaint_review AND l.status='published')) AND c.listing_version=l.version AND m.state='ready'`,
+       LEFT JOIN listing_active_edits e ON c.active_edit_id=e.id
+       JOIN media m ON ${reviewMedia} WHERE c.id=$1 AND m.id=$2
+       AND c.state IN ('pending','pending_edit') AND ${reviewableListing} AND c.listing_version=l.version AND m.state='ready'`,
       [parse(uuid, caseId), parse(uuid, mediaId)],
     );
     const image =
@@ -383,6 +435,7 @@ export class Administration {
           listing_version: number;
           state: string;
           complaint_review: boolean;
+          active_edit_id: string | null;
         }>('SELECT * FROM moderation_cases WHERE id=$1', [id], sql);
         if (!pending) throw new NotFoundException();
         const [reference] = await this.db.rows<Listing>(
@@ -418,16 +471,31 @@ export class Administration {
           !listing ||
           listing.seller_id !== reference.seller_id ||
           listing.property_id !== reference.property_id ||
-          current!.state !== 'pending' ||
+          current.state !==
+            (pending.active_edit_id ? 'pending_edit' : 'pending') ||
           listing!.status !==
-            (pending.complaint_review ? 'published' : 'moderation') ||
+            (pending.complaint_review || pending.active_edit_id
+              ? 'published'
+              : 'moderation') ||
           listing!.version !== pending.listing_version
         )
           throw new ConflictException('Stale moderation case');
         if (listing!.seller_id === actor.id)
           throw new ForbiddenException('Cannot moderate own listing');
-        const status = input.decision === 'approve' ? 'published' : 'rejected';
-        if (input.decision === 'approve' && pending.complaint_review) {
+        const status =
+          input.decision === 'approve' || pending.active_edit_id
+            ? 'published'
+            : 'rejected';
+        if (pending.active_edit_id) {
+          await this.publications.decideActiveEdit(
+            sql,
+            pending.active_edit_id,
+            actor,
+            id,
+            input.decision,
+            input.reason,
+          );
+        } else if (input.decision === 'approve' && pending.complaint_review) {
           await this.audit.history(
             sql,
             actor.id,

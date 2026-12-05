@@ -109,10 +109,12 @@ export async function requirePublicationContact(sql: Sql, listing: Listing) {
   const {
     rows: [row],
   } = await sql.query<{ missing: boolean; needsOwnContact: boolean }>(
-    `SELECT NOT listing_publication_phone(u,l) OR (${effectiveMode}<>'messages' AND NOT EXISTS(SELECT 1 ${selectedPhones})) AS missing,
+    `SELECT NOT listing_publication_phone(u,l) OR
+       ((CASE WHEN u.contact_mode='both' AND $3::text IN ('calls','messages') THEN $3 ELSE u.contact_mode END)<>'messages'
+       AND NOT EXISTS(SELECT 1 ${selectedPhones})) AS missing,
        (u.phone_verified_at IS NULL AND u.role IN ('agent','agency')) AS "needsOwnContact"
       FROM users u JOIN listings l ON l.seller_id=u.id WHERE l.id=$1 AND u.id=$2`,
-    [listing.id, listing.seller_id],
+    [listing.id, listing.seller_id, listing.terms?.contactMode ?? null],
   );
   if (!row) throw new NotFoundException();
   if (row.missing) requirePhone(row.needsOwnContact);

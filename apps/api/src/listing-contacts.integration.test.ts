@@ -253,6 +253,10 @@ test('listing selection, visibility, and inquiries follow the seller contact pre
         assert.equal(second.status, 201);
         const secondId = ((await second.json()) as { threadId: string })
           .threadId;
+        await pool.query(
+          "UPDATE inquiry_threads SET created_at=now()+interval '1 minute' WHERE id=$1",
+          [secondId],
+        );
         const theirListing = randomUUID();
         await pool.query(
           `INSERT INTO listings(id,property_id,source_id,seller_id,organization_id,deal_type,title,price,status,description)
@@ -289,7 +293,7 @@ test('listing selection, visibility, and inquiries follow the seller contact pre
         const inquiries = [...firstPage.items, ...secondPage.items];
         assert.deepEqual(
           inquiries.map(({ id }) => id),
-          [threadId, secondId].sort(),
+          [secondId, threadId],
         );
         for (const row of inquiries) {
           assert.equal(row.listing_id, listing);
@@ -308,6 +312,10 @@ test('listing selection, visibility, and inquiries follow the seller contact pre
         assert.deepEqual(
           (await page(incoming, coworker.secret)).items.map(({ id }) => id),
           [outboundId],
+        );
+        assert.deepEqual(
+          await page(incoming + '&after=' + outboundId, seller.secret),
+          { items: [], cursor: null },
         );
         assert.equal((await call(incoming)).status, 401);
         assert.equal(

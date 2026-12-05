@@ -3,6 +3,7 @@ import { connect, type ConnectionOptions, type TLSSocket } from 'node:tls';
 import nodemailer from 'nodemailer';
 import type SMTPTransport from 'nodemailer/lib/smtp-transport';
 import { z } from 'zod';
+import { renderRauiEmail } from '../professional/email-templates';
 
 const unavailable = () =>
   new ServiceUnavailableException('Verification delivery unavailable');
@@ -47,15 +48,32 @@ export async function sendResetSmtp(
   )
     throw unavailable();
   const change = message.purpose === 'email_change';
-  await sendSmtpText(
+  const path = change
+    ? `/account/verify-email#token=${message.token}`
+    : `/account/reset-password#token=${message.token}`;
+  const instruction = change
+    ? 'Чтобы изменить регистрационную почту, подтвердите новый адрес в своём кабинете.'
+    : 'Для восстановления пароля откройте ссылку.';
+  const expires = change
+    ? 'Ссылка действует 24 часа. Если вы не запрашивали смену почты, проигнорируйте письмо.'
+    : 'Ссылка действует 15 минут. Если вы не запрашивали восстановление, проигнорируйте письмо.';
+  const { html } = renderRauiEmail({
+    siteOrigin: origin.origin,
+    heading: change ? 'Подтвердите новый email' : 'Восстановление пароля',
+    paragraphs: [instruction, expires],
+    action: {
+      label: change ? 'Подтвердить адрес' : 'Задать новый пароль',
+      path,
+    },
+  });
+  await sendSmtpEmail(
     message.destination,
     config.RESET_SMTP_PASSWORD,
     change
       ? 'Подтверждение новой почты RAUI.RU'
       : 'Восстановление пароля RAUI.RU',
-    change
-      ? `Чтобы изменить регистрационную почту, подтвердите новый адрес в своём кабинете.\n${origin.origin}/account/verify-email#token=${message.token}\n\nСсылка действует 24 часа. Если вы не запрашивали смену почты, проигнорируйте письмо.`
-      : `Для восстановления пароля откройте ссылку:\n${origin.origin}/account/reset-password#token=${message.token}\n\nСсылка действует 15 минут. Если вы не запрашивали восстановление, проигнорируйте письмо.`,
+    `${instruction}\n${origin.origin}${path}\n\n${expires}`,
+    html,
     connector,
   );
 }
@@ -68,20 +86,30 @@ export async function sendEmailSignInSmtp(
 ) {
   if (!recipient.safeParse(destination).success || !/^[0-9]{6}$/.test(code))
     throw unavailable();
-  await sendSmtpText(
+  const instructions =
+    'Код действует один час. Введите его в том браузере, где запросили. Если вы не запрашивали код, проигнорируйте это письмо.';
+  const { html } = renderRauiEmail({
+    siteOrigin: 'https://raui.ru',
+    heading: 'Код входа в РАУИ',
+    title: code,
+    paragraphs: [instructions],
+  });
+  await sendSmtpEmail(
     destination,
     password,
     'Код входа в RAUI.RU',
-    `Ваш код входа: ${code}. Он действует один час. Введите его в том браузере, где запросили. Если вы не запрашивали код, проигнорируйте это письмо.`,
+    `Ваш код входа: ${code}. ${instructions}`,
+    html,
     connector,
   );
 }
 
-async function sendSmtpText(
+async function sendSmtpEmail(
   destination: string,
   password: string,
   subject: string,
   text: string,
+  html: string,
   connector: TlsConnector,
 ) {
   let socket: TLSSocket | undefined;
@@ -172,6 +200,7 @@ async function sendSmtpText(
           envelope: { from: sender, to: [destination] },
           subject,
           text,
+          html,
           textEncoding: 'base64',
         },
         (error) => finish(error),

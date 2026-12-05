@@ -60,7 +60,7 @@ const inventoryScope = (
   SELECT c.id, c.state, c.reason, c.resolved_at, i.id AS listing_id,
          i.seller_id, i.title, i.status, i.property_id FROM inventory i
   JOIN moderation_cases c ON c.listing_id=i.id
-  WHERE c.state IN ('approved','rejected') AND c.resolved_at >= $3::timestamptz
+  WHERE c.active_edit_id IS NULL AND c.state IN ('approved','rejected') AND c.resolved_at >= $3::timestamptz
     AND c.resolved_at < $4::timestamptz
 )`;
 

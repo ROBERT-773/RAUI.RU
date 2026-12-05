@@ -139,7 +139,11 @@ export class Trust {
       assessed: Boolean(assessment),
     };
   }
-  async checkPublication(sql: Sql, id: string) {
+  async checkPublication(
+    sql: Sql,
+    id: string,
+    editApproval?: { actor: Actor; reason: string; editId: string },
+  ) {
     const snapshot = await this.snapshot(id, sql),
       findings = evaluateRules({
         ...snapshot,
@@ -167,8 +171,57 @@ export class Trust {
       (findings.some((x) => x.severity === 'review') ||
         assessment?.findings.some((x) => x.severity === 'review')) &&
       review?.decision !== 'allow'
-    )
-      throw new ConflictException('Human trust review required');
+    ) {
+      if (editApproval?.actor.role !== 'admin')
+        throw new ConflictException('Human trust review required');
+      const { actor, reason, editId } = editApproval;
+      const [current] = await this.db.rows<{ role: string }>(
+        'SELECT role FROM users WHERE id=$1 AND active',
+        [actor.id],
+        sql,
+      );
+      if (current?.role !== 'admin')
+        throw new ConflictException('Human trust review required');
+      adminActor(actor);
+      if (snapshot.seller_id === actor.id)
+        throw new ForbiddenException('Cannot review own listing');
+      await this.recordReview(
+        sql,
+        actor.id,
+        id,
+        { factHash: snapshot.factHash, decision: 'allow', reason },
+        editId,
+      );
+    }
+  }
+  private async recordReview(
+    sql: Sql,
+    reviewerId: string,
+    listingId: string,
+    input: z.infer<typeof trustDecision>,
+    editId?: string,
+  ) {
+    const [review] = await this.db.rows(
+      `INSERT INTO trust_reviews(listing_id,fact_hash,rule_version,reviewer_id,decision,reason) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,decision`,
+      [
+        listingId,
+        input.factHash,
+        RULE_VERSION,
+        reviewerId,
+        input.decision,
+        input.reason,
+      ],
+      sql,
+    );
+    await this.audit.record(
+      sql,
+      reviewerId,
+      'trust.review.decided',
+      'listing',
+      listingId,
+      { ...input, ruleVersion: RULE_VERSION, ...(editId && { editId }) },
+    );
+    return review;
   }
   async review(actor: Actor, id: string, body: unknown, key: unknown) {
     adminActor(actor);
@@ -190,27 +243,7 @@ export class Trust {
           throw new ForbiddenException('Cannot review own listing');
         if (current.factHash !== input.factHash)
           throw new ConflictException('Stale trust snapshot');
-        const [review] = await this.db.rows(
-          `INSERT INTO trust_reviews(listing_id,fact_hash,rule_version,reviewer_id,decision,reason) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,decision`,
-          [
-            id,
-            current.factHash,
-            RULE_VERSION,
-            actor.id,
-            input.decision,
-            input.reason,
-          ],
-          sql,
-        );
-        await this.audit.record(
-          sql,
-          actor.id,
-          'trust.review.decided',
-          'listing',
-          id,
-          { ...input, ruleVersion: RULE_VERSION },
-        );
-        return review;
+        return this.recordReview(sql, actor.id, id, input);
       },
     );
   }

@@ -1145,6 +1145,82 @@ test('an expired session during creation keeps the typed fields and offers sign-
     vi.mocked(api).mock.calls.some(([path]) => path === 'v1/listings'),
   ).toBe(false);
 });
+test('agent can retry their agency lookup from a restored price step', async () => {
+  const drafts = setup();
+  const id = '11111111-1111-4111-8111-111111111111';
+  const title = 'Квартира рядом с парком';
+  drafts.set(id, {
+    id,
+    version: 1,
+    form: {
+      step: 3,
+      category: 'apartment',
+      deal: 'sale',
+      region: 'moscow',
+      organizationId: 'agency-1',
+      locality: 'Москва',
+      address: 'Москва, улица 1',
+      longitude: '37.6',
+      latitude: '55.7',
+      attributes: { area: '40' },
+      title,
+      price: '11000000',
+      terms: {},
+    },
+  });
+  const base = vi.mocked(api).getMockImplementation()!;
+  let firstAgencyRequest = true;
+  vi.mocked(api).mockImplementation(async (path, ...args) => {
+    if (path === 'v1/organizations' && firstAgencyRequest) {
+      firstAgencyRequest = false;
+      throw new ApiError('Service unavailable', 503);
+    }
+    return base(path, ...args);
+  });
+  const created = vi.fn();
+  render(
+    <NewListing
+      sellerRole="agent"
+      accountUserId="agent-1"
+      initialDraftId={id}
+      onCreated={created}
+    />,
+  );
+
+  const advance = await screen.findByRole<HTMLButtonElement>('button', {
+    name: 'Перейти к фотографиям',
+  });
+  expect(advance.disabled).toBe(true);
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Изменить выбор на первом шаге',
+    }).disabled,
+  ).toBe(false);
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Повторить загрузку агентств' }),
+  );
+  await screen.findByText('Агентство: Город');
+  expect(screen.getByLabelText<HTMLInputElement>('Заголовок').value).toBe(
+    title,
+  );
+  expect(screen.getByLabelText<HTMLInputElement>('Цена, ₽').value).toBe(
+    '11000000',
+  );
+  expect(advance.disabled).toBe(false);
+
+  fireEvent.click(advance);
+  await waitFor(() => expect(created).toHaveBeenCalledWith('listing-1'));
+  expect(api).toHaveBeenCalledWith(
+    'v1/listings',
+    'POST',
+    expect.objectContaining({
+      property: expect.objectContaining({ organizationId: 'agency-1' }),
+      formDraft: expect.objectContaining({ id }),
+    }),
+    expect.anything(),
+  );
+});
+
 test.each([
   { role: 'agent', replacement: '', step: 3 },
   { role: 'agency', replacement: 'agency-3', step: 2 },

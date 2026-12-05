@@ -180,6 +180,16 @@ const config = {
   RESET_SMTP_PASSWORD: 'synthetic-password',
 };
 const message = { destination: 'recipient@example.org', token: 'a'.repeat(43) };
+
+function messagePart(data: string, type: 'plain' | 'html') {
+  const part = data
+    .split(/\r\n--[^\r\n]+\r\n/)
+    .find((section) => section.startsWith(`Content-Type: text/${type}`));
+  assert.ok(part, `Missing ${type} part`);
+  const body = part.split('\r\n\r\n')[1]!;
+  return Buffer.from(body, 'base64').toString('utf8');
+}
+
 test('email sign-in delivers a six-digit code and separate instructions over local authenticated TLS', async () => {
   const server = await smtpServer();
   try {
@@ -190,11 +200,10 @@ test('email sign-in delivers a six-digit code and separate instructions over loc
       server.connector,
     );
     assert.ok(server.encrypted && server.commands.includes('AUTH LOGIN'));
-    const text = Buffer.from(
-      server.data.split('\r\n\r\n')[1]!,
-      'base64',
-    ).toString('utf8');
+    const text = messagePart(server.data, 'plain');
+    const html = messagePart(server.data, 'html');
     assert.ok(text.includes('012345') && text.includes('один час'));
+    assert.ok(html.includes('012345') && html.includes('Код входа в РАУИ'));
     assert.ok(
       !text.includes('reset-password') &&
         !text.includes(config.RESET_SMTP_PASSWORD),
@@ -216,15 +225,11 @@ test('Verified implicit TLS authenticates with LOGIN and delivers an exact fragm
     );
     assert.ok(server.commands.includes('MAIL FROM:<noreply@raui.ru>'));
     assert.ok(server.commands.includes('RCPT TO:<recipient@example.org>'));
-    const body = Buffer.from(
-      server.data.split('\r\n\r\n')[1]!.replace(/\r\n/g, ''),
-      'base64',
-    ).toString();
-    assert.ok(
-      body.includes(
-        `https://staging.raui.ru/account/reset-password#token=${message.token}`,
-      ),
-    );
+    const body = messagePart(server.data, 'plain');
+    const html = messagePart(server.data, 'html');
+    const link = `https://staging.raui.ru/account/reset-password#token=${message.token}`;
+    assert.ok(body.includes(link));
+    assert.ok(html.includes(link) && html.includes('Задать новый пароль'));
     assert.ok(body.includes('15 минут'));
   } finally {
     await server.close();

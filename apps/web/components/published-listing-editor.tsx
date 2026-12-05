@@ -1,0 +1,766 @@
+import Link from 'next/link';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import type { DealType } from '@raui/types/core';
+import { api, ApiError } from '../lib/client';
+import { dealLabel } from '../lib/labels';
+import {
+  commercialLand,
+  dealAttributeFields,
+  listingAttributeFields,
+} from '../lib/listing-attribute-fields';
+import {
+  mediaChanges,
+  type ListingExternalMedia,
+} from '../lib/listing-external-media';
+import {
+  attributeIssues,
+  offerIssues,
+  termsIssues,
+} from '../lib/listing-form-validation';
+import { hasReadyPreview, type ListingFile } from '../lib/listing-photo-order';
+import { listingUploadAttempt } from '../lib/listing-upload-attempt';
+import ListingChecklist from './listing-checklist';
+import { listingStatusLabel } from './listing-editor-status';
+import ListingExternalMediaFields from './listing-external-media-fields';
+import ListingMediaGallery from './listing-media-gallery';
+import ListingOfferFields from './listing-offer-fields';
+import ListingPropertyFields, {
+  type PropertyField,
+} from './listing-property-fields';
+import { defaultRentalGuestPolicies, type ListingTerms } from './listing-terms';
+import ListingUploadControl from './listing-upload-controls';
+import styles from './listing-checklist.module.css';
+
+type ActiveMedia = {
+  photoIds: string[];
+  floorPlanIds?: string[];
+  rotations?: Record<string, number>;
+};
+
+type ActiveFields = {
+  title?: string;
+  description?: string;
+  price?: number;
+  dealType?: DealType;
+  terms?: ListingTerms;
+  externalMedia?: Partial<Record<keyof ListingExternalMedia, string | null>>;
+  attributes?: Record<string, unknown>;
+  media?: ActiveMedia;
+};
+
+type Revision = {
+  id: string;
+  version: number;
+  status: 'draft' | 'pending';
+  listingVersion: number;
+  propertyVersion: number;
+  fields: ActiveFields;
+};
+
+type SaveResult<T> = {
+  state: 'draft' | 'applied' | 'pending';
+  listing: T;
+  revision: Revision | null;
+};
+
+type Listing = {
+  id: string;
+  version: number;
+  title: string;
+  description: string;
+  price: string | null;
+  deal_type: string;
+  address?: string;
+  terms?: ListingTerms;
+  externalMedia?: ListingExternalMedia;
+};
+
+type Property = {
+  version: number;
+  category_code: string;
+  attributes: Record<string, unknown>;
+  address?: { formatted: string };
+};
+
+type Props<T extends Listing> = {
+  listing: T;
+  property: Property;
+  fields: PropertyField[];
+  media: ListingFile[];
+  sellerRole?: string | undefined;
+  onCancel: () => void;
+  onSaved: (result: SaveResult<T>) => void;
+  onDirtyChange: (dirty: boolean) => void;
+  onBusyChange: (busy: boolean) => void;
+  onSignInRequired: () => void;
+};
+
+const dealTypes = ['sale', 'long_rent', 'short_rent'] as const;
+const imageExtensions: Record<string, RegExp> = {
+  'image/jpeg': /\.(jpg|jpeg)$/i,
+  'image/png': /\.png$/i,
+  'image/webp': /\.webp$/i,
+};
+const mediaPath = (editId: string) => 'v1/media/active-edit/' + editId;
+
+function mediaIds(files: ListingFile[], kind: string) {
+  return files.filter((file) => file.kind === kind).map((file) => file.id);
+}
+
+function different(left: unknown, right: unknown) {
+  return JSON.stringify(left) !== JSON.stringify(right);
+}
+
+function recordChanged(
+  left: Record<string, unknown>,
+  right: Record<string, unknown>,
+) {
+  return (
+    Object.keys(left).length !== Object.keys(right).length ||
+    Object.entries(left).some(([key, value]) => different(value, right[key]))
+  );
+}
+
+function readImage(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Не удалось прочитать файл.'));
+    reader.onload = () => resolve(String(reader.result).split(',')[1]!);
+    reader.readAsDataURL(file);
+  });
+}
+
+export default function PublishedListingEditor<T extends Listing>(
+  props: Props<T>,
+) {
+  const { listing, onCancel, onSignInRequired } = props;
+  const path = 'v1/listings/' + listing.id + '/active-edit';
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [session, setSession] = useState<{
+    revision: Revision | null;
+    staged: ListingFile[];
+  }>();
+  const [loadError, setLoadError] = useState('');
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const { revision } = await api<{ revision: Revision | null }>(path);
+        const staged =
+          revision?.status === 'draft'
+            ? await api<ListingFile[]>(mediaPath(revision.id))
+            : [];
+        if (active) setSession({ revision, staged });
+      } catch (error) {
+        if (!active) return;
+        if (error instanceof ApiError && error.status === 401)
+          onSignInRequired();
+        setLoadError('Не удалось открыть редактор. Попробуйте ещё раз.');
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [attempt, onSignInRequired, path]);
+
+  return (
+    <>
+      <h2 ref={heading} tabIndex={-1}>
+        Редактирование объявления
+      </h2>
+      <p>{listing.title}</p>
+      <p>Статус: {listingStatusLabel('published')}</p>
+      <p>
+        Пока изменения проверяются, в каталоге доступна опубликованная версия.
+      </p>
+      <Link href={'/listings/' + listing.id}>
+        Открыть опубликованное объявление
+      </Link>
+      {loadError ? (
+        <>
+          <p role="alert">{loadError}</p>
+          <button
+            type="button"
+            onClick={() => {
+              setLoadError('');
+              setAttempt((value) => value + 1);
+            }}
+          >
+            Повторить загрузку
+          </button>
+          <button type="button" onClick={onCancel}>
+            Отмена
+          </button>
+        </>
+      ) : !session ? (
+        <p role="status">Загружаем редактор…</p>
+      ) : session.revision?.status === 'pending' ? (
+        <>
+          <p role="status">Правки уже на проверке.</p>
+          <button type="button" onClick={onCancel}>
+            К объявлению
+          </button>
+        </>
+      ) : (
+        <PublishedListingForm {...props} path={path} session={session} />
+      )}
+    </>
+  );
+}
+
+function PublishedListingForm<T extends Listing>({
+  listing,
+  property,
+  fields,
+  media,
+  sellerRole,
+  onCancel,
+  onSaved,
+  onDirtyChange,
+  onBusyChange,
+  onSignInRequired,
+  path,
+  session,
+}: Props<T> & {
+  path: string;
+  session: { revision: Revision | null; staged: ListingFile[] };
+}) {
+  const originalDeal =
+    dealTypes.find((deal) => deal === listing.deal_type) ?? 'sale';
+  const originalPhotos = mediaIds(media, 'photo');
+  const originalPlans = mediaIds(media, 'floor_plan');
+  const initial = session.revision?.fields;
+  const form = useRef<HTMLFormElement>(null);
+  const request = useRef<{ payload: string; key: string }>(null);
+  const working = useRef(false);
+  const [revision, setRevision] = useState(session.revision);
+  const [deal, setDeal] = useState(initial?.dealType ?? originalDeal);
+  const [title, setTitle] = useState(initial?.title ?? listing.title);
+  const [description, setDescription] = useState(
+    initial?.description ?? listing.description,
+  );
+  const [price, setPrice] = useState(
+    initial?.price?.toString() ?? listing.price ?? '',
+  );
+  const [terms, setTerms] = useState(initial?.terms ?? listing.terms ?? {});
+  const [attributeEdits, setAttributeEdits] = useState<Record<string, string>>(
+    {},
+  );
+  const [externalMedia, setExternalMedia] = useState<ListingExternalMedia>(
+    () => {
+      const saved = { ...listing.externalMedia };
+      if (initial?.externalMedia)
+        for (const key of ['videoUrl', 'virtualTourUrl'] as const) {
+          const value = initial.externalMedia[key];
+          if (value === null) delete saved[key];
+          else if (value !== undefined) saved[key] = value;
+        }
+      return saved;
+    },
+  );
+  const [staged, setStaged] = useState(session.staged);
+  const [photos, setPhotos] = useState(
+    () =>
+      initial?.media?.photoIds ?? [
+        ...originalPhotos,
+        ...mediaIds(session.staged, 'photo'),
+      ],
+  );
+  const [plans, setPlans] = useState(
+    () =>
+      initial?.media?.floorPlanIds ?? [
+        ...originalPlans,
+        ...mediaIds(session.staged, 'floor_plan'),
+      ],
+  );
+  const [rotations, setRotations] = useState(initial?.media?.rotations ?? {});
+  const [section, setSection] = useState('deal');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [mediaError, setMediaError] = useState(false);
+  const [conflict, setConflict] = useState(false);
+  const stale = Boolean(
+    revision &&
+    (revision.listingVersion !== listing.version ||
+      revision.propertyVersion !== property.version),
+  );
+  const locked = busy || stale || conflict;
+  const available = new Map(
+    [...media, ...staged].map((file) => [file.id, file]),
+  );
+  const gallery = [...photos, ...plans].flatMap((id) => {
+    const file = available.get(id);
+    return file ? [file] : [];
+  });
+  const editId = revision?.id;
+  const privatePreviews = Object.fromEntries(
+    staged.map(({ id }) => [id, '/api/' + mediaPath(editId!) + '/' + id + '/']),
+  );
+  const mediaChanged =
+    different(originalPhotos, photos) ||
+    different(originalPlans, plans) ||
+    Object.keys(rotations).length > 0;
+  const mediaProcessing = Boolean(
+    mediaChanged &&
+    gallery.some(({ state }) => state !== 'ready' && state !== 'failed'),
+  );
+  const mediaProblem =
+    mediaChanged &&
+    (mediaError
+      ? 'Обновите состояние файлов.'
+      : mediaProcessing
+        ? 'Дождитесь обработки фотографий и планировки.'
+        : photos.length === 0
+          ? 'Оставьте хотя бы одну фотографию.'
+          : gallery.length !== photos.length + plans.length ||
+              gallery.some((file) => !hasReadyPreview(file))
+            ? 'Удалите файлы с ошибкой обработки или загрузите замену.'
+            : undefined);
+  const visibleFields = dealAttributeFields(fields, deal);
+  const savedAttributes = initial?.attributes ?? property.attributes;
+  const attributeInputs = { ...savedAttributes, ...attributeEdits };
+  const commercialType = attributeInputs.commercial_property_type;
+  const visibleAttributes = listingAttributeFields(
+    property.category_code,
+    visibleFields,
+    commercialType,
+  );
+  const attributes = { ...savedAttributes };
+  for (const field of visibleAttributes) {
+    const raw = attributeEdits[field.code];
+    if (raw === undefined) continue;
+    const value = raw.trim();
+    if (!value) delete attributes[field.code];
+    else
+      attributes[field.code] =
+        field.kind === 'number'
+          ? Number(value)
+          : field.kind === 'boolean'
+            ? value === 'true'
+            : value;
+  }
+  const changedAttributes = recordChanged(attributes, property.attributes);
+  const fieldIssues = attributeIssues(
+    visibleAttributes,
+    attributeInputs,
+    property.category_code === 'commercial' &&
+      commercialType === commercialLand,
+  );
+  const priceValue = Number(price);
+  const offer = offerIssues(title, priceValue);
+  const conditions = termsIssues(
+    deal,
+    terms,
+    externalMedia,
+    false,
+    property.category_code,
+  );
+  const links = mediaChanges(externalMedia, listing.externalMedia);
+  const termsChanged = recordChanged(terms, listing.terms ?? {});
+  const updates: ActiveFields = {
+    ...(title.trim() !== listing.title && { title: title.trim() }),
+    ...(description !== listing.description && { description }),
+    ...(priceValue !== Number(listing.price) && { price: priceValue }),
+    ...(deal !== originalDeal && { dealType: deal }),
+    ...(termsChanged && { terms }),
+    ...(Object.keys(links).length > 0 && { externalMedia: links }),
+    ...(changedAttributes && { attributes }),
+    ...(mediaChanged && {
+      media: { photoIds: photos, floorPlanIds: plans, rotations },
+    }),
+  };
+  const dirty = Object.keys(updates).length > 0;
+  useEffect(() => {
+    onDirtyChange(dirty || Boolean(editId));
+    return () => onDirtyChange(false);
+  }, [dirty, editId, onDirtyChange]);
+
+  useEffect(() => {
+    if (!editId || !mediaProcessing || mediaError || busy) return;
+    let current = true;
+    const timeout = window.setTimeout(() => {
+      void api<ListingFile[]>(mediaPath(editId))
+        .then((files) => {
+          if (current) setStaged(files);
+        })
+        .catch(() => {
+          if (current) setMediaError(true);
+        });
+    }, 2000);
+    return () => {
+      current = false;
+      window.clearTimeout(timeout);
+    };
+  }, [busy, editId, mediaError, mediaProcessing, staged]);
+
+  async function run(action: () => Promise<void>) {
+    if (working.current) return;
+    working.current = true;
+    setBusy(true);
+    onBusyChange(true);
+    setError('');
+    try {
+      await action();
+    } catch (failure) {
+      if (failure instanceof ApiError) {
+        if (failure.status === 401) onSignInRequired();
+        if (failure.status === 409) {
+          setConflict(true);
+          setError(
+            'Объявление или черновик изменились. Скопируйте нужные правки и откройте объявление заново.',
+          );
+          return;
+        }
+      }
+      setError(
+        failure instanceof Error
+          ? failure.message
+          : 'Не удалось сохранить правки.',
+      );
+    } finally {
+      working.current = false;
+      setBusy(false);
+      onBusyChange(false);
+    }
+  }
+
+  async function write(mode: 'draft' | 'submit', changes: ActiveFields = {}) {
+    const payload = {
+      version: listing.version,
+      propertyVersion: property.version,
+      mode,
+      ...(revision && {
+        revision: { id: revision.id, version: revision.version },
+      }),
+      ...changes,
+    };
+    const fingerprint = JSON.stringify(payload);
+    if (request.current?.payload !== fingerprint)
+      request.current = { payload: fingerprint, key: crypto.randomUUID() };
+    return api<SaveResult<T>>(path, 'PATCH', payload, {
+      idempotencyKey: request.current.key,
+    });
+  }
+
+  async function addFiles(files: File[], kind: 'photo' | 'floor_plan') {
+    if (!files.length) return;
+    await run(async () => {
+      if (kind === 'photo' && files.length > 21 - photos.length)
+        throw new Error('Можно добавить до 21 фотографии.');
+      if (kind === 'floor_plan' && (files.length > 1 || plans.length >= 100))
+        throw new Error(
+          'Выберите один файл планировки. Всего можно добавить до 100 файлов.',
+        );
+      for (const file of files) {
+        if (
+          !file.size ||
+          file.size > 10 * 1024 * 1024 ||
+          file.name.length > 200 ||
+          /[/\\]/.test(file.name) ||
+          !imageExtensions[file.type]?.test(file.name)
+        )
+          throw new Error(
+            'Выберите JPEG, PNG или WebP до 10 МБ с подходящим расширением.',
+          );
+      }
+      const current = revision ?? (await write('draft')).revision;
+      if (!current)
+        throw new Error('Не удалось создать черновик для загрузки файлов.');
+      setRevision(current);
+      for (const file of files) {
+        const base64 = await readImage(file);
+        const attempt = await listingUploadAttempt(
+          current.id,
+          kind,
+          file,
+          base64,
+          crypto.randomUUID(),
+        );
+        const result = await api<{ id: string; state: string }>(
+          mediaPath(current.id),
+          'POST',
+          { kind, filename: file.name, mime: file.type, base64 },
+          { idempotencyKey: attempt.key },
+        );
+        if (!result.id)
+          throw new Error('Сервер не вернул идентификатор файла.');
+        attempt.clear();
+        setStaged((previous) => [
+          ...previous.filter(({ id }) => id !== result.id),
+          { ...result, kind },
+        ]);
+        (kind === 'photo' ? setPhotos : setPlans)((previous) =>
+          previous.includes(result.id) ? previous : [...previous, result.id],
+        );
+      }
+    });
+  }
+
+  function selectSection(key: string) {
+    setSection(key);
+    const target = form.current?.querySelector<HTMLElement>(
+      '[data-listing-section="' + key + '"]',
+    );
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView?.({ block: 'center' });
+  }
+
+  function changeAttribute(code: string, value: string) {
+    setAttributeEdits((previous) => ({ ...previous, [code]: value }));
+  }
+
+  function removeFile(item: ListingFile) {
+    function detach() {
+      (item.kind === 'photo' ? setPhotos : setPlans)((ids) =>
+        ids.filter((id) => id !== item.id),
+      );
+      setRotations((previous) => {
+        const next = { ...previous };
+        delete next[item.id];
+        return next;
+      });
+    }
+    if (editId && privatePreviews[item.id]) {
+      void run(async () => {
+        await api(mediaPath(editId) + '/' + item.id, 'DELETE');
+        setStaged((previous) => previous.filter(({ id }) => id !== item.id));
+        detach();
+      });
+    } else {
+      detach();
+    }
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (locked || !dirty) return;
+    const problem =
+      (updates.title !== undefined && offer.title) ||
+      (updates.price !== undefined && offer.price) ||
+      ((updates.terms || updates.dealType || updates.externalMedia) &&
+        Object.values(conditions)[0]) ||
+      (changedAttributes && Object.values(fieldIssues)[0]) ||
+      (updates.description !== undefined &&
+        description.trim().length < 15 &&
+        'Добавьте описание от 15 символов.') ||
+      mediaProblem;
+    if (problem) {
+      setError(problem);
+      form.current
+        ?.querySelector<HTMLElement>('[aria-invalid="true"]')
+        ?.focus();
+      return;
+    }
+    void run(async () => {
+      const result = await write('submit', updates);
+      if (result.state === 'draft')
+        throw new Error('Правки остались в черновике. Повторите сохранение.');
+      onSaved(result);
+    });
+  }
+
+  function cancel() {
+    if (!revision) {
+      onCancel();
+      return;
+    }
+    void run(async () => {
+      await api(path, 'DELETE', { id: revision.id, version: revision.version });
+      onCancel();
+    });
+  }
+
+  return (
+    <div className={styles.layout}>
+      <ListingChecklist
+        sections={[
+          { key: 'deal', label: 'Сделка и адрес' },
+          ...(visibleAttributes.length
+            ? [{ key: 'property', label: 'Характеристики' }]
+            : []),
+          { key: 'description', label: 'Название и описание' },
+          { key: 'price', label: 'Цена и условия' },
+          { key: 'photos', label: 'Фотографии и планировка' },
+        ]}
+        current={section}
+        disabled={busy}
+        onSelect={selectSection}
+        heading="Разделы редактирования"
+        initiallyExpanded
+      />
+      <form
+        ref={form}
+        className={styles.fields}
+        noValidate
+        onSubmit={submit}
+        onFocus={(event) => {
+          const target = (event.target as Element).closest<HTMLElement>(
+            '[data-listing-section]',
+          );
+          if (target?.dataset.listingSection)
+            setSection(target.dataset.listingSection);
+        }}
+      >
+        <fieldset disabled={busy}>
+          <section
+            data-listing-section="deal"
+            tabIndex={-1}
+            className={styles.target}
+          >
+            <label>
+              Вид сделки
+              <select
+                value={deal}
+                onChange={(event) => {
+                  const next = event.target.value as DealType;
+                  setDeal(next);
+                  setTerms(
+                    next === originalDeal
+                      ? (listing.terms ?? {})
+                      : {
+                          ...defaultRentalGuestPolicies(
+                            next,
+                            property.category_code,
+                          ),
+                          ...(terms.contactMode !== undefined && {
+                            contactMode: terms.contactMode,
+                          }),
+                          ...(terms.contactName !== undefined && {
+                            contactName: terms.contactName,
+                          }),
+                        },
+                  );
+                }}
+              >
+                {dealTypes.map((option) => (
+                  <option key={option} value={option}>
+                    {dealLabel(option)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p>
+              Адрес объекта: {property.address?.formatted ?? listing.address}
+            </p>
+            <p>Адрес сохранённого объявления изменить нельзя.</p>
+          </section>
+          {visibleAttributes.length > 0 && (
+            <section
+              data-listing-section="property"
+              tabIndex={-1}
+              className={styles.target}
+            >
+              <ListingPropertyFields
+                category={property.category_code}
+                attributes={attributeInputs}
+                propertyFields={visibleFields}
+                commercialType={commercialType}
+                issues={fieldIssues}
+                disabled={busy}
+                dirty={false}
+                onFieldChange={changeAttribute}
+              />
+            </section>
+          )}
+          <ListingOfferFields
+            category={property.category_code}
+            sellerRole={sellerRole}
+            deal={deal}
+            title={title}
+            price={price}
+            description={description}
+            terms={terms}
+            dirty={dirty}
+            issues={{ ...offer, ...conditions }}
+            disabled={busy}
+            showActions={false}
+            onTitleChange={setTitle}
+            onPriceChange={setPrice}
+            onDescriptionChange={setDescription}
+            onTermsChange={setTerms}
+          />
+          <section
+            data-listing-section="photos"
+            tabIndex={-1}
+            className={styles.target}
+          >
+            <ListingMediaGallery
+              media={gallery}
+              photoCount={photos.length}
+              refreshNeeded={false}
+              editable
+              removalDisabled={locked}
+              privatePreviews={privatePreviews}
+              previewRotations={rotations}
+              onAddPhotos={(files) => void addFiles(files, 'photo')}
+              onOrder={(order) =>
+                setPhotos([
+                  ...order,
+                  ...photos.filter((id) => !order.includes(id)),
+                ])
+              }
+              onRotate={(item, rotation) => {
+                const next = { ...rotations };
+                if (rotation === (item.rotation ?? 0)) delete next[item.id];
+                else next[item.id] = rotation;
+                setRotations(next);
+              }}
+              onRemove={removeFile}
+            />
+            <ListingUploadControl
+              kind="floor_plan"
+              disabled={locked || plans.length >= 100}
+              onFiles={(files) => void addFiles(files, 'floor_plan')}
+            />
+            <ListingExternalMediaFields
+              value={externalMedia}
+              onChange={setExternalMedia}
+            />
+          </section>
+        </fieldset>
+        {mediaError && editId && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                setStaged(await api<ListingFile[]>(mediaPath(editId)));
+                setMediaError(false);
+              })
+            }
+          >
+            Обновить состояние файлов
+          </button>
+        )}
+        {mediaProblem && <p role="status">{mediaProblem}</p>}
+        {stale && (
+          <p role="alert">
+            Опубликованное объявление изменилось. Отмените этот черновик, чтобы
+            начать с актуальных данных.
+          </p>
+        )}
+        {error && <p role="alert">{error}</p>}
+        <button
+          type="submit"
+          className="primary"
+          disabled={locked || !dirty || Boolean(mediaProblem)}
+        >
+          Сохранить изменения
+        </button>
+        <button type="button" disabled={busy} onClick={cancel}>
+          Отмена
+        </button>
+        {conflict && (
+          <button type="button" onClick={onCancel}>
+            К объявлению
+          </button>
+        )}
+        {busy && <p role="status">Выполняем действие…</p>}
+      </form>
+    </div>
+  );
+}

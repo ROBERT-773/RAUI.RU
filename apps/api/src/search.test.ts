@@ -175,6 +175,96 @@ test('search filters expired hits before computing pages and facets', () => {
   );
 });
 
+test('saved-search matching waits for a successful refresh and a newer indexing job stays queued', async () => {
+  const id = '10000000-0000-4000-8000-000000000001';
+  const row: PublicRow = {
+    id,
+    title: 'Офис',
+    description: '',
+    price: 100,
+    price_per_m2: null,
+    deal_type: 'sale',
+    category: 'office',
+    address: 'Москва',
+    locality: 'Москва',
+    district: 'Центр',
+    longitude: 37,
+    latitude: 55,
+    attributes: {},
+    published_at: new Date(),
+    seller_type: 'owner',
+    source_type: 'direct',
+  };
+  const input = searchSchema.parse({ q: 'Квартира' });
+  let queued: string | null = '41';
+  let indexedTitle = 'Квартира';
+  let pendingTitle = indexedTitle;
+  let phase: 'transport' | 'shard' | 'concurrent' | 'final' = 'transport';
+  const search = new Search(
+    {
+      rows: async (sql: string, values: unknown[] = []) => {
+        if (sql.startsWith('DELETE FROM search_jobs')) {
+          const revision = Array.isArray(values[1]) ? values[1][0] : values[1];
+          if (queued === revision) queued = null;
+          return [];
+        }
+        if (sql.includes('FROM search_jobs'))
+          return queued ? [{ listing_id: id, revision: queued }] : [];
+        assert.match(sql, /FROM public_search_listings/);
+        return [row];
+      },
+    } as unknown as ConstructorParameters<typeof Search>[0],
+    {
+      alias: 'test',
+      write: async (_id: string, _version: string, doc: { title: string }) => {
+        pendingTitle = doc.title;
+      },
+      request: async (path: string) => {
+        if (path === '/test/_search')
+          return {
+            hits: {
+              hits: [
+                {
+                  _id: id,
+                  matched_queries:
+                    indexedTitle === input.q ? ['saved_search_match'] : [],
+                },
+              ],
+            },
+          };
+        assert.equal(path, '/test/_refresh');
+        assert.deepEqual(await search.savedSearchMatches(input, [id]), {
+          matched: [],
+          waiting: [id],
+        });
+        if (phase === 'transport') throw new Error('Refresh connection lost');
+        if (phase === 'shard') return { _shards: { failed: 1 } };
+        indexedTitle = pendingTitle;
+        if (phase === 'concurrent') queued = '42';
+        return { _shards: { failed: 0 } };
+      },
+    } as unknown as ConstructorParameters<typeof Search>[1],
+    {} as ConstructorParameters<typeof Search>[2],
+    {} as ConstructorParameters<typeof Search>[3],
+    {} as ConstructorParameters<typeof Search>[4],
+  );
+  await assert.rejects(search.sync(), /Refresh connection lost/);
+  assert.equal(queued, '41');
+  phase = 'shard';
+  await assert.rejects(search.sync(), /Search index refresh failed/);
+  assert.equal(queued, '41');
+  phase = 'concurrent';
+  assert.equal(await search.sync(), 1);
+  assert.equal(queued, '42');
+  phase = 'final';
+  assert.equal(await search.sync(), 1);
+  assert.equal(queued, null);
+  assert.deepEqual(await search.savedSearchMatches(input, [id]), {
+    matched: [],
+    waiting: [],
+  });
+});
+
 test('public index projection excludes identities and arbitrary private attributes', () => {
   const doc = documentOf({
     id: 'x',
@@ -197,11 +287,22 @@ test('public index projection excludes identities and arbitrary private attribut
       rooms: 2,
       metro_walk_minutes: 7,
       refrigerator: false,
+      room_details: '[{"layout":"isolated"},{"layout":"passage"}]',
       private_note: 'secret',
     },
     seller_id: 'secret',
   } as PublicRow);
-  assert.doesNotMatch(JSON.stringify(doc), /secret|seller_id|private_note/);
+  assert.doesNotMatch(
+    JSON.stringify(doc),
+    /secret|seller_id|private_note|room_details/,
+  );
+  assert.ok(
+    doc.attributes.some(
+      (attribute) =>
+        attribute.code === 'room_layout' &&
+        attribute.keyword === 'Есть проходные',
+    ),
+  );
   assert.deepEqual(doc.location, { lon: 37, lat: 55 });
   assert.equal(doc.street_sort, 'шелепихинская');
   assert.ok(

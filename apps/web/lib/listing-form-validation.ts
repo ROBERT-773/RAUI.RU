@@ -8,6 +8,7 @@ import {
   type ListingExternalMedia,
 } from './listing-external-media';
 import { commissionIssue } from './partner-commission';
+import { readRoomDetails } from './listing-room-details';
 
 export type FieldIssues = Record<string, string>;
 type Field = {
@@ -49,6 +50,19 @@ export function attributeIssues(
   const has = (code: string) =>
     fields.some((field) => field.code === code) &&
     String(values[code] ?? '').trim() !== '';
+  if (has('room_details')) {
+    const rooms = readRoomDetails(values.room_details);
+    if (has('rooms') && rooms.length > Number(values.rooms))
+      issues.room_details =
+        'Уберите сведения о комнатах сверх указанного количества.';
+    else if (
+      has('area') &&
+      rooms.reduce((sum, room) => sum + (room.area ?? 0), 0) >
+        Number(values.area) + 0.01
+    )
+      issues.room_details =
+        'Сумма площадей комнат не может превышать площадь объекта.';
+  }
   if (
     has('kitchen_area') &&
     (Number(values.kitchen_area) < 0 ||

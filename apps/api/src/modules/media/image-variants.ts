@@ -103,6 +103,7 @@ export async function storeImageVariants(
       });
     const key = objectKey(id, name, format, stamped),
       mime = 'image/' + format;
+    await heartbeat?.();
     await storage.put(key, data, mime);
     variants[name] = { key, width: info.width, height: info.height, mime };
     if (stamped) stored.set(rendition, variants[name]);

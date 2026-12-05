@@ -1,4 +1,8 @@
 import { attributeLabels, attributeValue } from '../../../lib/labels';
+import {
+  readRoomDetails,
+  roomLayoutLabels,
+} from '../../../lib/listing-room-details';
 import styles from './listing-summary.module.css';
 
 const primaryKeys = [
@@ -42,16 +46,41 @@ export function PropertyFacts({
 }) {
   if (!items.length) return null;
   const byKey = new Map(items);
+  const rooms = readRoomDetails(byKey.get('room_details'));
   const ordered = [
     ...primaryKeys
       .filter((key) => byKey.has(key))
       .map((key): [string, unknown] => [key, byKey.get(key)]),
-    ...items.filter(([key]) => !primaryKeys.includes(key)),
+    ...items.filter(
+      ([key]) => key !== 'room_details' && !primaryKeys.includes(key),
+    ),
   ];
   return (
     <section className={styles.section}>
       <h2>Характеристики</h2>
       <Facts items={ordered.slice(0, 5)} land={land} />
+      {rooms.some(({ area, layout }) => area || layout) && (
+        <details className={styles.disclosure}>
+          <summary>Площади и планировка комнат</summary>
+          <dl className={`${styles.facts} ${styles.propertyFacts}`}>
+            {rooms.map(({ area, layout }, index) =>
+              area || layout ? (
+                <div key={index}>
+                  <dt>Комната {index + 1}</dt>
+                  <dd>
+                    {[
+                      area && `${area.toLocaleString('ru-RU')} м²`,
+                      layout && roomLayoutLabels[layout],
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </dd>
+                </div>
+              ) : null,
+            )}
+          </dl>
+        </details>
+      )}
       {ordered.length > 5 && (
         <details className={styles.disclosure}>
           <summary>Все характеристики</summary>

@@ -122,3 +122,41 @@ test('daily email remains explicitly unavailable', async () => {
     await screen.findByText(/Ежедневная подборка по email пока недоступна/),
   ).toBeTruthy();
 });
+
+test('daily email alone stays unsaved until the subscriber chooses immediate delivery', async () => {
+  vi.mocked(api)
+    .mockResolvedValueOnce({ version: 0 })
+    .mockResolvedValueOnce({ version: 1 });
+  render(<ListingSubscription id="fixture-listing" />);
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Подписаться на изменения' }),
+  );
+  fireEvent.click(await screen.findByLabelText('В аккаунте'));
+  fireEvent.click(screen.getByLabelText('На подтверждённый email'));
+  fireEvent.click(screen.getByLabelText('Изменение доступности'));
+  fireEvent.click(screen.getByLabelText(/Согласен получать выбранные/));
+
+  const save = screen.getByRole('button', { name: 'Сохранить подписку' });
+  fireEvent.click(save);
+  expect(
+    await screen.findByText(/Для ежедневной подборки выберите «В аккаунте»/),
+  ).toBeTruthy();
+  expect(api).toHaveBeenCalledTimes(1);
+
+  fireEvent.change(screen.getByLabelText('Частота уведомлений'), {
+    target: { value: 'immediate' },
+  });
+  fireEvent.click(save);
+  await screen.findByText(/Настройки подписки сохранены/);
+  expect(api).toHaveBeenLastCalledWith(
+    'v1/account/listing-subscriptions/fixture-listing',
+    'POST',
+    {
+      events: ['price_drop'],
+      channels: ['email'],
+      frequency: 'immediate',
+      consent: true,
+      version: 0,
+    },
+  );
+});

@@ -1744,6 +1744,24 @@ export default function NewListing({
     onMore: loadMoreDrafts,
     onRetry: reloadDrafts,
   };
+  const agencyLoadFeedback =
+    agencyStatus === 'loading' ? (
+      <p role="status">Загружаем агентства…</p>
+    ) : agencyStatus === 'error' ? (
+      <>
+        <p role="alert">Не удалось загрузить агентства.</p>
+        <button
+          type="button"
+          disabled={busy || disabled || sessionExpired}
+          onClick={() => {
+            setAgencyStatus('loading');
+            setAgencyRequest((value) => value + 1);
+          }}
+        >
+          Повторить загрузку агентств
+        </button>
+      </>
+    ) : null;
   const wizard = (
     <form
       ref={form}
@@ -1784,20 +1802,26 @@ export default function NewListing({
         !completed &&
         !locked &&
         needsAgencyChoice &&
-        agencyStatus !== 'loading' && (
-          <p role="status">
-            Проверьте, от чьего имени размещается это объявление.{' '}
-            <button
-              type="button"
-              disabled={busy || disabled}
-              onClick={() => {
-                setStep(0);
-                setError('');
-              }}
-            >
-              Изменить выбор на первом шаге
-            </button>
-          </p>
+        canRepresentAgency && (
+          <div>
+            {agencyLoadFeedback ?? (
+              <p role="status">
+                Проверьте, от чьего имени размещается это объявление.
+              </p>
+            )}
+            {agencyStatus !== 'loading' && (
+              <button
+                type="button"
+                disabled={busy || disabled}
+                onClick={() => {
+                  setStep(0);
+                  setError('');
+                }}
+              >
+                Изменить выбор на первом шаге
+              </button>
+            )}
+          </div>
         )}
       {locallySaved ? (
         <p role="status">
@@ -1973,23 +1997,7 @@ export default function NewListing({
             )}
             {canRepresentAgency && (
               <>
-                {agencyStatus === 'loading' && (
-                  <p role="status">Загружаем агентства…</p>
-                )}
-                {agencyStatus === 'error' && (
-                  <>
-                    <p role="alert">Не удалось загрузить агентства.</p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAgencyStatus('loading');
-                        setAgencyRequest((value) => value + 1);
-                      }}
-                    >
-                      Повторить загрузку
-                    </button>
-                  </>
-                )}
+                {step === 0 && agencyLoadFeedback}
                 {agencyStatus === 'ready' &&
                   (requiresAgency ||
                     agencies.length > 0 ||

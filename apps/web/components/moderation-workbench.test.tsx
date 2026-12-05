@@ -35,6 +35,7 @@ function setup(
   fail = false,
   description = material.listing.description,
   media: { id: string; kind: string; state: string }[] = [],
+  activeEdit = false,
 ) {
   vi.mocked(api).mockImplementation(async (path, method) => {
     if (method === 'POST') {
@@ -45,6 +46,7 @@ function setup(
       return {
         ...material,
         media,
+        activeEdit,
         listing: { ...material.listing, description },
       };
     return [
@@ -64,6 +66,21 @@ async function select() {
   );
   await screen.findByText('Квартира');
 }
+test('rejects proposed changes while the published version stays available', async () => {
+  setup(false, material.listing.description, [], true);
+  await select();
+  expect(screen.getByText('Проверка правок активного объявления')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Причина решения'), {
+    target: { value: 'Уточните описание' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Отклонить правки' }));
+  expect(screen.getByText(/Отклонить правки объявления/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Подтвердить решение' }));
+  await screen.findByText(
+    'Правки отклонены. Опубликованная версия доступна в каталоге.',
+  );
+});
+
 test('moderation counts only ready photos toward the approval requirement', async () => {
   setup(false, material.listing.description, [
     ...Array.from({ length: 4 }, (_, index) => ({

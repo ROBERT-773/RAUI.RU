@@ -1135,6 +1135,51 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
         );
       },
     );
+    await t.test('incoming inquiries show the newest page first', async () => {
+      const {
+        rows: [original],
+      } = await pool.query<{ id: string }>(
+        'SELECT id FROM inquiry_threads WHERE listing_id=$1 AND buyer_id=$2',
+        [first, buyer],
+      );
+      const older = '10000000-0000-4000-8000-000000000001';
+      const newest = '20000000-0000-4000-8000-000000000002';
+      const sameTime = '30000000-0000-4000-8000-000000000003';
+      await pool.query(
+        `INSERT INTO inquiry_threads(id,listing_id,buyer_id,seller_id,created_at)
+         VALUES($1,$4,$6,$8,now()+interval '1 hour'),
+               ($2,$4,$7,$8,now()+interval '2 hours'),
+               ($3,$5,$6,$8,now()+interval '1 hour')`,
+        [older, newest, sameTime, second, third, buyer, stranger, seller],
+      );
+      const incoming = 'account/threads?direction=incoming&limit=2';
+      const page = await call(incoming, 'GET', undefined, seller);
+      assert.equal(page.status, 200);
+      assert.deepEqual(
+        (page.data.items as { id: string }[]).map(({ id }) => id),
+        [newest, sameTime],
+      );
+      assert.equal(page.data.cursor, sameTime);
+      const next = await call(
+        incoming + '&after=' + page.data.cursor,
+        'GET',
+        undefined,
+        seller,
+      );
+      assert.equal(next.status, 200);
+      assert.deepEqual(
+        (next.data.items as { id: string }[]).map(({ id }) => id),
+        [older, original!.id],
+      );
+      const foreign = await call(
+        incoming + '&after=' + page.data.cursor,
+        'GET',
+        undefined,
+        buyer,
+      );
+      assert.equal(foreign.status, 200);
+      assert.deepEqual(foreign.data, { items: [], cursor: null });
+    });
     await t.test(
       'stale index cannot leak revoked sellers or changed price, and reconciliation repairs it',
       async () => {

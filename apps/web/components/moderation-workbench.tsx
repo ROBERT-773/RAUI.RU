@@ -4,7 +4,8 @@ import ListingExternalMediaLinks from './listing-external-media-links';
 import type { ListingExternalMedia } from '../lib/listing-external-media';
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError, money } from '../lib/client';
-import { attributeLabels, attributeValue } from '../lib/labels';
+import { attributeLabels, attributeValue, dealLabel } from '../lib/labels';
+import { readRoomDetails, roomLayoutLabels } from '../lib/listing-room-details';
 type Case = {
   id: string;
   listing_id: string;
@@ -16,6 +17,7 @@ type Case = {
 };
 type Materials = {
   complaints?: string[] | null;
+  activeEdit?: boolean;
   caseId: string;
   listingVersion: number;
   listing: {
@@ -26,14 +28,64 @@ type Materials = {
     price: number;
     deal_type: string;
     version: number;
+    terms?: Record<string, unknown>;
   };
   property: {
     address: string;
     category_code: string;
     attributes: Record<string, unknown>;
   };
-  media: { id: string; kind: string; state: string }[];
+  media: { id: string; kind: string; state: string; rotation?: number }[];
 };
+
+const termLabels: Record<string, string> = {
+  saleType: 'Вид продажи',
+  paymentType: 'Способ оплаты',
+  paymentOptions: 'Способы оплаты',
+  mortgage: 'Ипотека',
+  bargaining: 'Торг',
+  negotiable: 'Возможен торг',
+  ownershipPeriod: 'Срок владения',
+  ownerCount: 'Количество собственников',
+  minorOwners: 'Несовершеннолетние собственники',
+  registeredResidents: 'Зарегистрированные жильцы',
+  minorResidents: 'Несовершеннолетние жильцы',
+  deposit: 'Залог',
+  prepayment: 'Предоплата',
+  commission: 'Комиссия',
+  commissionMode: 'Формат комиссии',
+  commissionFixed: 'Фиксированная комиссия',
+  commissionPercent: 'Комиссия, %',
+  partnerCommission: 'Партнёрская комиссия',
+  partnerCommissionType: 'Формат партнёрской комиссии',
+  partnerCommissionAmount: 'Размер партнёрской комиссии',
+  utilitiesIncluded: 'Коммунальные платежи включены',
+  utilitiesByMeter: 'Счётчики оплачиваются отдельно',
+  childrenPolicy: 'Можно с детьми',
+  petsPolicy: 'Можно с животными',
+  smokingPolicy: 'Можно курить',
+  guestCapacity: 'Максимум гостей',
+  availableFrom: 'Доступно с',
+  availableUntil: 'Доступно до',
+  minimumNights: 'Минимум ночей',
+  houseOffer: 'Дом целиком или часть',
+  contactMode: 'Способ связи',
+  contactName: 'Контактное лицо',
+};
+
+function termValue(value: unknown): string {
+  if (Array.isArray(value))
+    return value.map(termValue).filter(Boolean).join(', ');
+  if (typeof value === 'string') return value;
+  if (typeof value === 'boolean' || typeof value === 'number')
+    return attributeValue(value);
+  if (value && typeof value === 'object') {
+    const { type, amount } = value as { type?: string; amount?: unknown };
+    if (typeof amount === 'number')
+      return `${amount.toLocaleString('ru-RU')} ${type === 'percent' ? '%' : '₽'}`;
+  }
+  return '';
+}
 type Action = {
   caseId: string;
   decision: 'approve' | 'reject';
@@ -190,7 +242,13 @@ export default function ModerationWorkbench() {
       setAction(undefined);
       setReason('');
       setQueue((items) => items.filter(({ id }) => id !== action.caseId));
-      setNotice('Решение сохранено.');
+      setNotice(
+        materials?.activeEdit
+          ? action.decision === 'approve'
+            ? 'Правки применены к опубликованному объявлению.'
+            : 'Правки отклонены. Опубликованная версия доступна в каталоге.'
+          : 'Решение сохранено.',
+      );
       try {
         const rows = await api<Case[]>(queuePath(query, cursors.at(-1)));
         if (current === generation.current) setQueue(rows);
@@ -372,10 +430,33 @@ export default function ModerationWorkbench() {
               </ul>
             </section>
           ) : null}
+          {materials.activeEdit && <p>Проверка правок активного объявления</p>}
           <h2>{materials.listing.title || 'Без названия'}</h2>
           <p>Версия {materials.listingVersion}</p>
           <p>{materials.property.address}</p>
           <p>{money(Number(materials.listing.price))}</p>
+          {materials.activeEdit && (
+            <section>
+              <h3>Тип сделки и условия</h3>
+              <p>{dealLabel(materials.listing.deal_type)}</p>
+              {materials.listing.terms && (
+                <dl>
+                  {Object.entries(materials.listing.terms).map(
+                    ([key, value]) => {
+                      const label = termLabels[key];
+                      const description = termValue(value);
+                      return label && description ? (
+                        <div key={key}>
+                          <dt>{label}</dt>
+                          <dd>{description}</dd>
+                        </div>
+                      ) : null;
+                    },
+                  )}
+                </dl>
+              )}
+            </section>
+          )}
           <p style={{ whiteSpace: 'pre-wrap' }}>
             {materials.listing.description}
           </p>
@@ -384,6 +465,7 @@ export default function ModerationWorkbench() {
             {Object.entries(materials.property.attributes)
               .filter(
                 ([key, value]) =>
+                  key !== 'room_details' &&
                   Object.hasOwn(attributeLabels, key) &&
                   (typeof value === 'string' ||
                     typeof value === 'boolean' ||
@@ -395,12 +477,30 @@ export default function ModerationWorkbench() {
                   <dd>{attributeValue(value)}</dd>
                 </div>
               ))}
+            {readRoomDetails(materials.property.attributes.room_details).map(
+              (room, index) =>
+                (room.area !== undefined || room.layout) && (
+                  <div key={index}>
+                    <dt>Комната {index + 1}</dt>
+                    <dd>
+                      {[
+                        room.area !== undefined &&
+                          `${room.area.toLocaleString('ru-RU')} м²`,
+                        room.layout && roomLayoutLabels[room.layout],
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </dd>
+                  </div>
+                ),
+            )}
           </dl>
           <h3>Фотографии</h3>
           <p>Готовых фотографий: {readyPhotoCount}.</p>
-          {(readyPhotoCount < 5 || readyPhotoCount > 21) && (
-            <p>Для одобрения нужно от 5 до 21 готовой фотографии.</p>
-          )}
+          {!materials.activeEdit &&
+            (readyPhotoCount < 5 || readyPhotoCount > 21) && (
+              <p>Для одобрения нужно от 5 до 21 готовой фотографии.</p>
+            )}
           <ListingExternalMediaLinks media={materials.listing.externalMedia} />
           {materials.media.some(({ state }) => state !== 'ready') && (
             <p>
@@ -424,6 +524,11 @@ export default function ModerationWorkbench() {
                     : 'Фотография объекта для проверки'
                 }
                 width={320}
+                style={
+                  item.rotation
+                    ? { transform: `rotate(${item.rotation}deg)` }
+                    : undefined
+                }
               />
             ))}
           {!materials.media.some(
@@ -473,19 +578,21 @@ export default function ModerationWorkbench() {
             disabled={busy || !!action || reason.trim().length < 3}
             onClick={() => prepare('approve')}
           >
-            Одобрить
+            {materials.activeEdit ? 'Одобрить правки' : 'Одобрить'}
           </button>
           <button
             disabled={busy || !!action || reason.trim().length < 3}
             onClick={() => prepare('reject')}
           >
-            Отклонить
+            {materials.activeEdit ? 'Отклонить правки' : 'Отклонить'}
           </button>
           {action && (
             <div role="group" aria-label="Подтверждение решения">
               <p>
                 {action.decision === 'approve' ? 'Одобрить' : 'Отклонить'}{' '}
-                объявление? Причина: {action.reason}
+                {materials.activeEdit ? 'правки объявления' : 'объявление'}?
+                {' Причина: '}
+                {action.reason}
               </p>
               <button disabled={busy} onClick={() => void confirm()}>
                 Подтвердить решение

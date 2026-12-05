@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { Database, Sql } from '../database/database';
 import { Audit } from '../audit/audit';
+import type { Actor } from '../../common/security';
 import { Trust, TrustModule } from '../trust/trust';
 import { enqueueImmediateListingNotifications } from '../product/subscription-outbox';
 import {
@@ -53,6 +54,33 @@ export class ListingPublications {
     private readonly audit: Audit,
     private readonly organizations: Organizations,
   ) {}
+
+  async decideActiveEdit(
+    sql: Sql,
+    editId: string,
+    actor: Actor,
+    caseId: string,
+    decision: 'approve' | 'reject',
+    reason: string,
+  ) {
+    if (decision === 'approve') {
+      const listing = await this.listings.approveActiveEdit(
+        sql,
+        editId,
+        actor,
+        caseId,
+        reason,
+      );
+      // Check the exact candidate before this transaction can expose it publicly.
+      await this.trust.checkPublication(sql, listing.id, {
+        actor,
+        reason,
+        editId,
+      });
+    } else {
+      await this.listings.rejectActiveEdit(sql, editId, actor, caseId, reason);
+    }
+  }
 
   /** The caller owns the current transaction, locks and pending moderation case. */
   async approveModerated(
@@ -208,6 +236,11 @@ export class ListingPublications {
     if (origin.kind === 'feed' && !snapshot)
       throw new ForbiddenException('Listing is no longer public');
     if (snapshot) {
+      if (before.published_at === null)
+        await sql.query(
+          'INSERT INTO saved_search_publications(listing_id,published_at) VALUES($1,$2) ON CONFLICT(listing_id) DO NOTHING',
+          [before.id, at],
+        );
       await enqueueImmediateListingNotifications(sql, {
         listingId: before.id,
         version: snapshot.listingVersion,

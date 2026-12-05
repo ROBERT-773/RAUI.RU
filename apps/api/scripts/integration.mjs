@@ -17,6 +17,7 @@ for (const testFile of [
   'migration.integration.test.js',
   'core.integration.test.js',
   'listing-form-drafts.integration.test.js',
+  'listing-active-edits.integration.test.js',
   'staff-permissions.integration.test.js',
   'staff-assurance.integration.test.js',
   'public-id.integration.test.js',

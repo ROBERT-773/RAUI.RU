@@ -6,6 +6,7 @@ import { NotificationWorkerModule } from './modules/professional/notifications';
 import { SearchModule } from './modules/search/search';
 import { GeoLayersModule } from './modules/geo/layers';
 import { ProductModule } from './modules/product/product';
+import { SavedSearchEmailModule } from './modules/product/saved-search-email';
 import { CommerceModule } from './modules/commerce/commerce';
 import { ProfessionalFeedsModule } from './modules/professional/feeds';
 import { ProfessionalPlatformModule } from './modules/professional/platform';
@@ -42,6 +43,7 @@ import { RateGuard, SessionGuard } from './common/security';
     AdminModule,
     SearchModule,
     ProductModule,
+    SavedSearchEmailModule,
     GeoLayersModule,
     CommerceModule,
     ProfessionalFeedsModule,
