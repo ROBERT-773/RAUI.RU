@@ -164,6 +164,70 @@ test('live metro selection passes one text array to PostgreSQL and an independen
   ]);
 });
 
+test('live list and map room layout filters use the same property details as the index', async () => {
+  const marker = { price: 100, longitude: 37, latitude: 55 };
+  const candidates = [
+    {
+      id: 'mixed',
+      category: 'apartment',
+      rooms: 2,
+      layouts: ['isolated', 'passage'],
+    },
+    {
+      id: 'isolated',
+      category: 'apartment',
+      rooms: 2,
+      layouts: ['isolated', 'isolated'],
+    },
+    {
+      id: 'incomplete',
+      category: 'apartment',
+      rooms: 2,
+      layouts: ['isolated'],
+    },
+    { id: 'single', category: 'room', rooms: undefined, layouts: ['isolated'] },
+  ].map(({ id, category, rooms, layouts }) => ({
+    ...marker,
+    id,
+    category,
+    attributes: {
+      rooms,
+      room_details: JSON.stringify(layouts.map((layout) => ({ layout }))),
+    },
+  }));
+  const search = new Search(
+    {
+      rows: async (sql: string) => {
+        // The narrow marker projection must fetch the attributes only for this filter.
+        if (sql.includes('ORDER BY id')) {
+          assert.match(sql, /category/);
+          assert.match(sql, /room_details/);
+        }
+        return candidates;
+      },
+    } as unknown as ConstructorParameters<typeof Search>[0],
+    {} as ConstructorParameters<typeof Search>[1],
+    {} as ConstructorParameters<typeof Search>[2],
+    {} as ConstructorParameters<typeof Search>[3],
+    {} as ConstructorParameters<typeof Search>[4],
+  );
+  const ids = candidates.map(({ id }) => id);
+  for (const [layout, expected] of [
+    ['Есть проходные', ['mixed']],
+    ['Все изолированные', ['isolated', 'single']],
+  ] as const) {
+    const input = searchSchema.parse({ attributes: { room_layout: layout } });
+    assert.deepEqual(
+      (await search.eligible(ids, input)).map(({ id }) => id),
+      expected,
+    );
+    assert.deepEqual(
+      await search.eligible(ids, input, 'marker'),
+      expected.map((id) => ({ id, ...marker })),
+    );
+  }
+});
+
 test('search filters expired hits before computing pages and facets', () => {
   const { bool } = indexQuery(searchSchema.parse({}));
   assert.ok(

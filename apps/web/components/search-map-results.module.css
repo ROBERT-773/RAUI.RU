@@ -200,6 +200,43 @@
   outline-offset: 2px;
 }
 
+.filterActions {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  border-block-start: 1px solid var(--raui-line, #d7e1e7);
+  padding-block-start: 0.75rem;
+}
+
+.filterActions > button {
+  min-block-size: 44px;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 700px) {
+  .filterActions {
+    position: sticky;
+    inset-block-end: 0;
+    z-index: 5;
+    background: var(--raui-surface, #fff);
+    padding-block-end: max(0.5rem, env(safe-area-inset-bottom));
+  }
+
+  .filterActions > button {
+    flex: 1 1 8rem;
+  }
+
+  .searchFilters:has(input:not([type='checkbox'], [type='radio']):focus)
+    .filterActions {
+    position: static;
+  }
+}
+
 .listToolbar {
   align-items: center;
 }

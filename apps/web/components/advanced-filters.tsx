@@ -4,6 +4,10 @@ import type { SearchDefinition } from '@raui/types/product';
 import { api } from '../lib/client';
 import LocationInput from './location-input';
 import { supportsGuestTerms } from '../lib/rental-facts';
+import {
+  isSaleOnlySearchAttribute,
+  isSearchAttribute,
+} from '../lib/search-filter-capabilities';
 
 export const guestPolicyFilters = {
   allows_children: 'Можно с детьми',
@@ -73,6 +77,7 @@ export default function AdvancedFilters({
   dealDraft,
   localityDraft,
   onReadyCategory,
+  onMetroSelect,
 }: {
   fixedDistrict?: string | undefined;
   category: string;
@@ -80,6 +85,7 @@ export default function AdvancedFilters({
   dealDraft?: string;
   localityDraft?: string;
   onReadyCategory?: (category: string | null) => void;
+  onMetroSelect?: () => void;
 }) {
   const [request, setRequest] = useState({ category, revision: 0 });
   // A category round trip must not make an earlier ready result current again.
@@ -98,6 +104,17 @@ export default function AdvancedFilters({
   const failed = current && lookup.status === 'error';
   const fields = ready ? lookup.fields : [];
   const sameCategory = category === (definition.category ?? 'apartment');
+  const plot = category === 'land';
+  const area =
+    plot === (definition.category === 'land') &&
+    typeof definition.attributes?.area === 'object'
+      ? definition.attributes.area
+      : undefined;
+  function displayArea(value: number | undefined) {
+    return value !== undefined && plot
+      ? Number((value / 100).toPrecision(15))
+      : value;
+  }
   const showGuestPolicies =
     (dealDraft === 'long_rent' || dealDraft === 'short_rent') &&
     supportsGuestTerms(category);
@@ -120,11 +137,12 @@ export default function AdvancedFilters({
                   ? {
                       code: 'room_layout',
                       name: 'Планировка комнат',
-                      kind: 'enum',
+                      kind: 'enum' as const,
                       options: ['Все изолированные', 'Есть проходные'],
                     }
                   : field,
-              ),
+              )
+              .filter((field) => isSearchAttribute(field.code)),
           });
       })
       .catch(() => {
@@ -167,30 +185,22 @@ export default function AdvancedFilters({
         <input type="hidden" name="advancedCategory" value={category} />
       )}
       <>
-        <label>
-          Площадь от, м²
+        <label key={plot ? 'plot-area-min' : 'area-min'}>
+          {plot ? 'Площадь участка от, сот.' : 'Площадь от, м²'}
           <input
             name="areaMin"
-            defaultValue={
-              typeof definition.attributes?.area === 'object'
-                ? definition.attributes.area.min
-                : undefined
-            }
+            defaultValue={displayArea(area?.min)}
             type="number"
             step="any"
             min="0"
           />
         </label>
-        <label>
-          Площадь до, м²
+        <label key={plot ? 'plot-area-max' : 'area-max'}>
+          {plot ? 'Площадь участка до, сот.' : 'Площадь до, м²'}
           <input
             name="areaMax"
             data-range-start="areaMin"
-            defaultValue={
-              typeof definition.attributes?.area === 'object'
-                ? definition.attributes.area.max
-                : undefined
-            }
+            defaultValue={displayArea(area?.max)}
             type="number"
             step="any"
             min="0"
@@ -269,7 +279,11 @@ export default function AdvancedFilters({
                 );
               })}
             {[
-              ...fields,
+              ...fields.filter(
+                ({ code }) =>
+                  (dealDraft !== 'long_rent' && dealDraft !== 'short_rent') ||
+                  !isSaleOnlySearchAttribute(code),
+              ),
               ...rentalFields.filter(
                 ({ code }) =>
                   dealDraft === 'long_rent' ||
@@ -340,6 +354,7 @@ export default function AdvancedFilters({
                       initial={typeof v === 'string' ? v : ''}
                       region={definition.regionCode}
                       city={localityDraft}
+                      {...(onMetroSelect && { onMetroSelect })}
                     />
                   ) : (
                     <input

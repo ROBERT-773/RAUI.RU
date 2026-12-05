@@ -38,6 +38,10 @@ import { ListingRowNote } from './listing-note';
 import { Card } from './card';
 import LocationInput from './location-input';
 import AppliedSearchFilters from './applied-search-filters';
+import {
+  isSaleOnlySearchAttribute,
+  supportsRoomFilter,
+} from '../lib/search-filter-capabilities';
 import HomeMetroSearch from './home-metro-search';
 import MapIcon from './map-icon';
 import iconStyles from './listing-icon-actions.module.css';
@@ -107,6 +111,101 @@ function dateField(value: number | undefined) {
     ? `${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6)}`
     : '';
 }
+
+function readFilterDraft(
+  data: FormData,
+  definition: SearchDefinition,
+  defaultCategory: string,
+): SearchDefinition | undefined {
+  const category = String(data.get('category') || '') || undefined;
+  const filterCategory = category ?? defaultCategory;
+  const dealType = (String(data.get('dealType') || '') ||
+    undefined) as SearchDefinition['dealType'];
+  const advanced = advancedDefinition(
+    data,
+    filterCategory === (definition.category ?? defaultCategory)
+      ? definition.attributes
+      : undefined,
+  );
+  const attributes = advanced.attributes ?? {};
+  const rental = dealType === 'long_rent' || dealType === 'short_rent';
+
+  if (dealType !== 'long_rent') {
+    delete attributes.rent_commission;
+    delete attributes.utilities_included;
+  }
+  if (!rental) delete attributes.rent_deposit;
+  if (rental) {
+    for (const code of Object.keys(attributes)) {
+      if (isSaleOnlySearchAttribute(code)) delete attributes[code];
+    }
+  }
+  if (!rental || !supportsGuestTerms(filterCategory)) {
+    for (const code of Object.keys(guestPolicyFilters)) delete attributes[code];
+  }
+  if (dealType !== 'short_rent') delete attributes.guest_capacity;
+  delete attributes.rental_available_from;
+  delete attributes.rental_available_until;
+  delete attributes.rental_minimum_nights;
+  const arrival = String(data.get('arrival') ?? '');
+  const departure = String(data.get('departure') ?? '');
+  if (dealType === 'short_rent' && (arrival || departure)) {
+    const nights = (Date.parse(departure) - Date.parse(arrival)) / 86400000;
+    if (!arrival || !departure || !Number.isInteger(nights) || nights < 1)
+      return;
+    attributes.rental_available_from = {
+      max: Number(arrival.replaceAll('-', '')),
+    };
+    attributes.rental_available_until = {
+      min: Number(departure.replaceAll('-', '')),
+    };
+    attributes.rental_minimum_nights = { max: nights };
+  }
+
+  const locality = String(data.get('locality') ?? '').trim() || undefined;
+  const next = { ...definition };
+  if (advanced.district && advanced.district !== definition.district)
+    delete next.districts;
+  if (locality !== definition.locality) {
+    delete next.districts;
+    if (!definition.polygon) delete next.bounds;
+    if (next.metroStations?.length) {
+      delete next.metroStations;
+      delete attributes.metro;
+      delete attributes.metro_walk_minutes;
+    }
+  }
+
+  for (const code of ['rooms', 'area']) {
+    const min = data.get(code + 'Min');
+    const max = data.get(code + 'Max');
+    const convert = (value: FormDataEntryValue) =>
+      code === 'area' && filterCategory === 'land'
+        ? Number((Number(value) * 100).toPrecision(15))
+        : Number(value);
+    if (min || max) {
+      attributes[code] = {
+        ...(min ? { min: convert(min) } : {}),
+        ...(max ? { max: convert(max) } : {}),
+      };
+    }
+  }
+  return {
+    ...next,
+    ...advanced,
+    q: String(data.get('q') ?? ''),
+    category,
+    dealType,
+    price: {
+      ...(data.get('min') ? { min: Number(data.get('min')) } : {}),
+      ...(data.get('max') ? { max: Number(data.get('max')) } : {}),
+    },
+    locality,
+    attributes,
+    sort: definition.sort ?? 'relevance',
+  };
+}
+
 export default function SearchProduct({
   initialDefinition = { limit: 20 },
   initialMode = 'list',
@@ -227,6 +326,8 @@ function SearchView({
   );
   const filterPanel = useRef<HTMLDetailsElement>(null);
   const filterTrigger = useRef<HTMLElement>(null);
+  const filterForm = useRef<HTMLFormElement>(null);
+  const [filtersOpen, setFiltersOpen] = useState(initialFiltersOpen);
   const [filterContent, animateFilterContent] = useAnimate<HTMLDivElement>();
   const [showBackToTop, setShowBackToTop] = useState(false);
   useEffect(() => {
@@ -263,6 +364,60 @@ function SearchView({
       definition.category ?? (rural ? 'house' : 'apartment'),
     );
   const [sidebarHidden, setSidebarHidden] = useState(false);
+  const [filterRevision, setFilterRevision] = useState(0);
+  const [filterPreview, setFilterPreview] = useState<{
+    revision: number;
+    searchKey: string;
+    page: SearchPage;
+  }>();
+  const filterDraftChanged = filterRevision > 0;
+  useEffect(() => {
+    if (
+      !filterPanel.current?.open ||
+      !filterRevision ||
+      advancedCategory !== filterCategory
+    )
+      return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      const form = filterForm.current;
+      if (!form?.checkValidity() || reversedRange(form)) return;
+      const draft = readFilterDraft(
+        new FormData(form),
+        definition,
+        defaultCategory,
+      );
+      if (!draft) return;
+      void api<SearchPage>('v1/search', 'POST', {
+        ...draft,
+        cursor: undefined,
+        limit: 1,
+      })
+        .then((result) => {
+          if (active)
+            setFilterPreview({
+              revision: filterRevision,
+              searchKey,
+              page: result,
+            });
+        })
+        .catch(() => {
+          // Applying filters still reports search errors through the regular results.
+        });
+    }, 350);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [
+    advancedCategory,
+    defaultCategory,
+    definition,
+    filterCategory,
+    filterRevision,
+    filtersOpen,
+    searchKey,
+  ]);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [focusedListing, setFocusedListing] =
     useState<Pick<ListingCard, 'id' | 'title' | 'latitude' | 'longitude'>>();
@@ -555,6 +710,23 @@ function SearchView({
     setNotice('Поиск сохранён в аккаунте.');
   }
   const urlDefinition = encodeSearchDefinition(definition);
+  const filterCount = filterDraftChanged
+    ? filterPreview?.revision === filterRevision &&
+      filterPreview.searchKey === searchKey
+      ? filterPreview.page
+      : undefined
+    : !loading && !navigationPending && !error
+      ? page
+      : undefined;
+  const approximateFilterCount =
+    filterCount && filterCount.totalIsEstimate !== false;
+  function changeFilterDraft() {
+    setFilterRevision((revision) => revision + 1);
+    if (rangeError) {
+      rangeError.field.setCustomValidity('');
+      setRangeError(null);
+    }
+  }
   const appliedFilters = (
     <AppliedSearchFilters
       definition={definition}
@@ -574,13 +746,9 @@ function SearchView({
       {children}
       <form
         className={`filters search-filters ${resultStyles.searchFilters}`}
+        ref={filterForm}
         key={definition.regionCode ?? 'all'}
-        onChange={() => {
-          if (rangeError) {
-            rangeError.field.setCustomValidity('');
-            setRangeError(null);
-          }
-        }}
+        onChange={changeFilterDraft}
         onSubmit={(e) => {
           e.preventDefault();
           const data = new FormData(e.currentTarget);
@@ -619,104 +787,17 @@ function SearchView({
             upper.reportValidity();
             return;
           }
-          const advanced = advancedDefinition(
-            data,
-            filterCategory ===
-              (definition.category ?? (rural ? 'house' : 'apartment'))
-              ? definition.attributes
-              : undefined,
-          );
-          if (dealDraft !== 'long_rent') {
-            delete advanced.attributes?.rent_commission;
-            delete advanced.attributes?.utilities_included;
-          }
-          const rental =
-            dealDraft === 'long_rent' || dealDraft === 'short_rent';
-          if (!rental) delete advanced.attributes?.rent_deposit;
-          if (!rental || !supportsGuestTerms(filterCategory)) {
-            for (const code of Object.keys(guestPolicyFilters))
-              delete advanced.attributes?.[code];
-          }
-          if (dealDraft !== 'short_rent')
-            delete advanced.attributes?.guest_capacity;
-          const arrival = String(data.get('arrival') ?? '');
-          const departure = String(data.get('departure') ?? '');
-          if (advanced.attributes) {
-            delete advanced.attributes.rental_available_from;
-            delete advanced.attributes.rental_available_until;
-            delete advanced.attributes.rental_minimum_nights;
-            if (dealDraft === 'short_rent' && (arrival || departure)) {
-              const nights =
-                (Date.parse(departure) - Date.parse(arrival)) / 86400000;
-              if (
-                !arrival ||
-                !departure ||
-                !Number.isInteger(nights) ||
-                nights < 1
-              ) {
-                setNotice(
-                  'Укажите даты заезда и выезда. Выезд должен быть позже заезда.',
-                );
-                return;
-              }
-              advanced.attributes.rental_available_from = {
-                max: Number(arrival.replaceAll('-', '')),
-              };
-              advanced.attributes.rental_available_until = {
-                min: Number(departure.replaceAll('-', '')),
-              };
-              advanced.attributes.rental_minimum_nights = { max: nights };
-            }
-          }
-          const locality =
-            String(data.get('locality') ?? '').trim() || undefined;
-          const next = { ...definition };
-          if (advanced.district && advanced.district !== definition.district)
-            delete next.districts;
-          if (locality !== definition.locality) {
-            delete next.districts;
-            if (!definition.polygon) delete next.bounds;
-            if (next.metroStations?.length) {
-              delete next.metroStations;
-              delete advanced.attributes?.metro;
-              delete advanced.attributes?.metro_walk_minutes;
-            }
+          const draft = readFilterDraft(data, definition, defaultCategory);
+          if (!draft) {
+            setNotice(
+              'Укажите даты заезда и выезда. Выезд должен быть позже заезда.',
+            );
+            return;
           }
           setNotice('');
-          update({
-            ...next,
-            ...advanced,
-            q: String(data.get('q') ?? ''),
-            category: String(data.get('category') || '') || undefined,
-            dealType: (String(data.get('dealType') || '') ||
-              undefined) as SearchDefinition['dealType'],
-            price: {
-              ...(data.get('min') ? { min: Number(data.get('min')) } : {}),
-              ...(data.get('max') ? { max: Number(data.get('max')) } : {}),
-            },
-            locality,
-            attributes: {
-              ...advanced.attributes,
-              ...Object.fromEntries(
-                ['rooms', 'area'].flatMap((attribute) => {
-                  const min = data.get(attribute + 'Min');
-                  const max = data.get(attribute + 'Max');
-                  return min || max
-                    ? [
-                        [
-                          attribute,
-                          {
-                            ...(min ? { min: Number(min) } : {}),
-                            ...(max ? { max: Number(max) } : {}),
-                          },
-                        ],
-                      ]
-                    : [];
-                }),
-              ),
-            },
-            sort: definition.sort ?? 'relevance',
-          });
+          setFilterPreview(undefined);
+          setFilterRevision(0);
+          update(draft);
         }}
       >
         <label className="search-query">
@@ -834,46 +915,48 @@ function SearchView({
               )}
             </select>
           </label>
-          <details
-            className={resultStyles.quickOption}
-            name="quick-search-filter"
-          >
-            <summary>Комнаты</summary>
-            <div className={resultStyles.quickPanel}>
-              <label>
-                Комнат от
-                <input
-                  name="roomsMin"
-                  defaultValue={
-                    typeof definition.attributes?.rooms === 'object'
-                      ? definition.attributes.rooms.min
-                      : undefined
-                  }
-                  type="number"
-                  min="0"
-                  max="50"
-                />
-              </label>
-              <label>
-                Комнат до
-                <input
-                  name="roomsMax"
-                  data-range-start="roomsMin"
-                  defaultValue={
-                    typeof definition.attributes?.rooms === 'object'
-                      ? definition.attributes.rooms.max
-                      : undefined
-                  }
-                  type="number"
-                  min="0"
-                  max="50"
-                />
-              </label>
-              <Button type="submit" className="primary">
-                Применить
-              </Button>
-            </div>
-          </details>
+          {supportsRoomFilter(filterCategory) && (
+            <details
+              className={resultStyles.quickOption}
+              name="quick-search-filter"
+            >
+              <summary>Комнаты</summary>
+              <div className={resultStyles.quickPanel}>
+                <label>
+                  Комнат от
+                  <input
+                    name="roomsMin"
+                    defaultValue={
+                      typeof definition.attributes?.rooms === 'object'
+                        ? definition.attributes.rooms.min
+                        : undefined
+                    }
+                    type="number"
+                    min="0"
+                    max="50"
+                  />
+                </label>
+                <label>
+                  Комнат до
+                  <input
+                    name="roomsMax"
+                    data-range-start="roomsMin"
+                    defaultValue={
+                      typeof definition.attributes?.rooms === 'object'
+                        ? definition.attributes.rooms.max
+                        : undefined
+                    }
+                    type="number"
+                    min="0"
+                    max="50"
+                  />
+                </label>
+                <Button type="submit" className="primary">
+                  Применить
+                </Button>
+              </div>
+            </details>
+          )}
           <details
             className={resultStyles.quickOption}
             name="quick-search-filter"
@@ -991,6 +1074,11 @@ function SearchView({
           className="advanced-filters"
           ref={filterPanel}
           open={initialFiltersOpen}
+          suppressHydrationWarning
+          onToggle={(event) => {
+            if (event.target === event.currentTarget)
+              setFiltersOpen(event.currentTarget.open);
+          }}
           onKeyDown={(event) => {
             if (
               event.key !== 'Escape' ||
@@ -1116,16 +1204,66 @@ function SearchView({
               fixedDistrict={rural?.areaName ?? undefined}
               localityDraft={rural?.cityName ?? localityDraft}
               onReadyCategory={setAdvancedCategory}
+              onMetroSelect={changeFilterDraft}
             />
-            <Button
-              type="submit"
-              className="primary"
-              disabled={
-                advancedCategory !== filterCategory && hasSavedAttributes
-              }
-            >
-              Показать результаты
-            </Button>
+            <div className={resultStyles.filterActions}>
+              <Button
+                type="button"
+                onClick={(event) => {
+                  event.currentTarget.form?.reset();
+                  setFilterCategory(rural?.category ?? defaultCategory);
+                  setDealDraft(rural ? 'sale' : '');
+                  setLocalityDraft(rural?.cityName ?? '');
+                  setFilterPreview(undefined);
+                  setFilterRevision(0);
+                  if (rangeError) rangeError.field.setCustomValidity('');
+                  setRangeError(null);
+                  setNotice('');
+                  update({
+                    ...(definition.regionCode && {
+                      regionCode: definition.regionCode,
+                    }),
+                    ...(rural && {
+                      ruralPath: definition.ruralPath,
+                      category: rural.category ?? undefined,
+                      dealType: 'sale',
+                    }),
+                  });
+                }}
+              >
+                Сбросить фильтры
+              </Button>
+              <Button
+                type="button"
+                disabled={filterDraftChanged || isLoading || navigationPending}
+                title={
+                  filterDraftChanged ? 'Сначала примените фильтры' : undefined
+                }
+                onClick={(event) =>
+                  run(event, 'Войдите, чтобы сохранить поиск', save)
+                }
+              >
+                Сохранить текущий поиск
+              </Button>
+              <Button
+                type="submit"
+                className="primary"
+                aria-label={
+                  approximateFilterCount
+                    ? 'Смотреть объявления. ' + resultCount(filterCount)
+                    : undefined
+                }
+                disabled={
+                  advancedCategory !== filterCategory && hasSavedAttributes
+                }
+              >
+                {filterCount
+                  ? approximateFilterCount
+                    ? `Смотреть объявления (≈${listingNumber.format(filterCount.total)})`
+                    : 'Смотреть ' + resultCount(filterCount)
+                  : 'Показать результаты'}
+              </Button>
+            </div>
           </div>
         </details>
         {rangeError && <p role="alert">{rangeError.message}</p>}

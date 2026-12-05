@@ -615,6 +615,142 @@ test('category submission waits for current fields and visibly removes prior-cat
   });
   expect(routedDefinition().definition.category).toBe('house');
 });
+test('does not send room bounds with commercial property searches', async () => {
+  captureSearch();
+  render(
+    <SearchProduct
+      initialDefinition={{
+        category: 'apartment',
+        attributes: { rooms: { min: 2 } },
+      }}
+    />,
+  );
+  fireEvent.change(screen.getByLabelText('Объект'), {
+    target: { value: 'commercial' },
+  });
+  expect(screen.queryByLabelText('Комнат от')).toBeNull();
+  await submitReadySearch();
+  expect(routedDefinition().definition).toMatchObject({
+    category: 'commercial',
+    attributes: {},
+  });
+});
+test('clears saved mortgage and market filters when applying a rental', async () => {
+  captureSearch();
+  render(
+    <SearchProduct
+      initialDefinition={{
+        category: 'apartment',
+        dealType: 'sale',
+        attributes: { mortgage: true, market: 'Вторичное жильё' },
+      }}
+    />,
+  );
+  fireEvent.click(screen.getByRole('radio', { name: 'Снять надолго' }));
+  await submitReadySearch();
+  expect(routedDefinition().definition).toMatchObject({
+    dealType: 'long_rent',
+    attributes: {},
+  });
+});
+test('resets from the filter panel without leaving the selected region or map', () => {
+  captureSearch();
+  render(
+    <SearchProduct
+      initialMode="map"
+      initialFiltersOpen
+      initialDefinition={{
+        regionCode: '77',
+        category: 'apartment',
+        price: { min: 1 },
+        attributes: { rooms: { min: 2 } },
+      }}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Сбросить фильтры' }));
+  const { url, definition } = routedDefinition();
+  expect(url.searchParams.get('mode')).toBe('map');
+  expect(url.searchParams.get('filters')).toBe('1');
+  expect(definition).toEqual({ regionCode: '77' });
+});
+test('filter preview uses an API total for the new ranges without applying the draft', async () => {
+  const fetch = vi.fn(async (url: string, init?: RequestInit) => ({
+    ok: true,
+    json: async () =>
+      url.includes('/categories/')
+        ? []
+        : url.endsWith('/v1/search') && init?.body
+          ? {
+              items: [],
+              total: 3,
+              totalIsEstimate: true,
+              cursor: null,
+              facets: {},
+            }
+          : { items: [], total: 0, cursor: null, facets: {} },
+  }));
+  stubFetch('fetch', fetch);
+  render(
+    <SearchProduct
+      initialFiltersOpen
+      initialPage={{
+        items: [],
+        total: 8,
+        totalIsEstimate: false,
+        cursor: null,
+        facets: {},
+      }}
+    />,
+  );
+  expect(
+    screen.getByRole('button', { name: 'Смотреть 8 объявлений' }),
+  ).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Площадь до, м²'), {
+    target: { value: '40' },
+  });
+  expect(
+    screen.queryByRole('button', { name: 'Смотреть 8 объявлений' }),
+  ).toBeNull();
+  expect(
+    (
+      await screen.findByRole('button', {
+        name: 'Смотреть объявления. Примерно 3 объявления',
+      })
+    ).textContent,
+  ).toBe('Смотреть объявления (≈3)');
+  const [, request] = fetch.mock.calls.find(([url]) =>
+    url.endsWith('/v1/search'),
+  )!;
+  expect(JSON.parse(String(request?.body))).toMatchObject({
+    limit: 1,
+    attributes: { area: { max: 40 } },
+  });
+  expect(replace).not.toHaveBeenCalled();
+});
+test('reads plot area in sotkas without changing the square-meter search contract', async () => {
+  captureSearch();
+  render(
+    <SearchProduct
+      initialFiltersOpen
+      initialDefinition={{
+        category: 'land',
+        attributes: { area: { min: 1200 } },
+      }}
+    />,
+  );
+  expect(screen.getByLabelText('Площадь участка от, сот.')).toHaveProperty(
+    'value',
+    '12',
+  );
+  fireEvent.change(screen.getByLabelText('Площадь участка до, сот.'), {
+    target: { value: '18.29' },
+  });
+  await submitReadySearch();
+  expect(routedDefinition().definition.attributes?.area).toEqual({
+    min: 1200,
+    max: 1829,
+  });
+});
 test('a saved enum value omitted by the lookup remains visible and survives until deliberately cleared', async () => {
   stubFetch(
     'fetch',
@@ -624,7 +760,7 @@ test('a saved enum value omitted by the lookup remains visible and survives unti
         url.includes('/categories/')
           ? [
               {
-                code: 'finish',
+                code: 'commercial_finish',
                 name: 'Отделка',
                 kind: 'enum',
                 options: ['modern'],
@@ -642,8 +778,8 @@ test('a saved enum value omitted by the lookup remains visible and survives unti
   const view = render(
     <SearchProduct
       initialDefinition={{
-        category: 'apartment',
-        attributes: { finish: 'legacy' },
+        category: 'commercial',
+        attributes: { commercial_finish: 'legacy' },
       }}
     />,
   );
@@ -652,7 +788,7 @@ test('a saved enum value omitted by the lookup remains visible and survives unti
   expect(screen.getByText(/legacy.*сохранённое значение/)).toBeTruthy();
   fireEvent.submit(view.container.querySelector('form')!);
   expect(routedDefinition().definition.attributes).toEqual({
-    finish: 'legacy',
+    commercial_finish: 'legacy',
   });
   fireEvent.change(screen.getByLabelText('Отделка'), { target: { value: '' } });
   fireEvent.submit(view.container.querySelector('form')!);
