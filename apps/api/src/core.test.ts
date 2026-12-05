@@ -1088,6 +1088,38 @@ test('OpenAPI documents the listing history window and order', () => {
     /200 most recent.*ascending event ID order/,
   );
 });
+test('personal stats OpenAPI documents a complete UTC series with new inquiries', () => {
+  const path = '/v1/listings/personal-stats';
+  const document: OpenAPIObject = {
+    openapi: '3.0.0',
+    info: { title: 'fixture', version: '1' },
+    paths: { [path]: { get: { responses: {} } } },
+  };
+  enrichOpenApi(document);
+  const response = document.paths[path]!.get!.responses!['200'];
+  assert.ok(response && 'content' in response);
+  const schema = response.content!['application/json']!.schema;
+  assert.ok(schema && 'properties' in schema);
+  assert.ok(schema.required?.includes('leads'));
+  assert.ok(schema.required?.includes('daily'));
+  const daily = schema.properties?.daily;
+  assert.ok(daily && 'items' in daily);
+  assert.equal(daily.minItems, 14);
+  assert.equal(daily.maxItems, 14);
+  assert.ok(daily.items && 'properties' in daily.items);
+  assert.deepEqual(daily.items.required, [
+    'date',
+    'views',
+    'reveals',
+    'leads',
+    'publishedListings',
+  ]);
+  assert.ok(
+    daily.items.properties?.date && 'format' in daily.items.properties.date,
+  );
+  assert.equal(daily.items.properties.date.format, 'date');
+  assert.match(response.description, /UTC.*oldest to newest/);
+});
 test('OpenAPI enrichment preserves path metadata and query parameters on repeated calls', () => {
   const query = {
     in: 'query' as const,

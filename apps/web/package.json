@@ -14,9 +14,12 @@
     "@raui/types": "workspace:*",
     "@raui/ui": "workspace:*",
     "leaflet": "1.9.4",
+    "motion": "15.0.1",
     "next": "16.4.5",
     "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react-dom": "19.3.0",
+    "react-is": "19.3.0",
+    "recharts": "3.11.3"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.13.0",

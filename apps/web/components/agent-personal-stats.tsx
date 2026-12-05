@@ -1,9 +1,17 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { api } from '../lib/client';
+import type { ActivityPoint } from './agent-activity-chart';
+import chartStyles from './agent-activity-chart.module.css';
 import s from './partner-desk.module.css';
+
+const AgentActivityChart = dynamic(() => import('./agent-activity-chart'), {
+  ssr: false,
+  loading: () => <div className={chartStyles.plot} aria-hidden="true" />,
+});
 
 const statuses = {
   draft: 'Черновики',
@@ -22,8 +30,110 @@ type Stats = {
   listings: number;
   views: number;
   reveals: number;
+  leads?: number;
+  daily?: Array<Omit<ActivityPoint, 'label'>>;
   statuses: Record<keyof typeof statuses, number>;
 };
+
+function displayActivity(daily: Stats['daily'], windowDays: number) {
+  if (
+    !Array.isArray(daily) ||
+    daily.length !== windowDays ||
+    daily.some(
+      (day, index) =>
+        !day ||
+        typeof day.date !== 'string' ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(day.date) ||
+        (index > 0 && day.date <= (daily[index - 1]?.date ?? '')) ||
+        [day.views, day.reveals, day.leads].some(
+          (count) => !Number.isSafeInteger(count) || count < 0,
+        ),
+    )
+  )
+    return null;
+
+  return daily.map((day) => {
+    const count = day.publishedListings;
+    return {
+      ...day,
+      label: `${day.date.slice(8)}.${day.date.slice(5, 7)}`,
+      ...(count !== undefined && {
+        publishedListings:
+          count !== null && Number.isSafeInteger(count) && count >= 0
+            ? count
+            : null,
+      }),
+    };
+  });
+}
+
+function DailyActivity({ points }: { points: ActivityPoint[] }) {
+  const hasActivity = points.some(({ views, reveals, leads }) =>
+    Boolean(views || reveals || leads),
+  );
+  const hasInventory = points.some(
+    ({ publishedListings }) => publishedListings != null,
+  );
+  const hasHistoryGaps = points.some(
+    ({ publishedListings }) => publishedListings == null,
+  );
+
+  return (
+    <div className={chartStyles.activity}>
+      <h3>Активность по дням</h3>
+      {hasActivity ? (
+        <AgentActivityChart points={points} />
+      ) : (
+        <p>За этот период активности пока нет.</p>
+      )}
+      {hasInventory && (
+        <div className={chartStyles.inventory}>
+          <h3>Активные объявления по дням</h3>
+          <p>На конец дня. За сегодня — на текущий момент.</p>
+          <AgentActivityChart points={points} inventory />
+          {hasHistoryGaps && (
+            <p>Пропуски означают, что история за этот день недоступна.</p>
+          )}
+        </div>
+      )}
+      {(hasActivity || hasInventory) && (
+        <details className={chartStyles.values}>
+          <summary>Показатели по датам</summary>
+          <table aria-label="Активность по датам">
+            <thead>
+              <tr>
+                <th scope="col">Дата</th>
+                <th scope="col">Просмотры</th>
+                <th scope="col">Запросы телефона</th>
+                <th scope="col">Новые заявки</th>
+                {hasInventory && <th scope="col">Активные объявления</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {points.map(
+                ({ date, label, views, reveals, leads, publishedListings }) => (
+                  <tr key={date}>
+                    <th scope="row">
+                      <time dateTime={date}>{label}</time>
+                    </th>
+                    <td>{views.toLocaleString('ru-RU')}</td>
+                    <td>{reveals.toLocaleString('ru-RU')}</td>
+                    <td>{leads.toLocaleString('ru-RU')}</td>
+                    {hasInventory && (
+                      <td>
+                        {publishedListings?.toLocaleString('ru-RU') ?? '—'}
+                      </td>
+                    )}
+                  </tr>
+                ),
+              )}
+            </tbody>
+          </table>
+        </details>
+      )}
+    </div>
+  );
+}
 
 export default function AgentPersonalStats({
   detailed = false,
@@ -60,13 +170,20 @@ export default function AgentPersonalStats({
       live = false;
     };
   }, [attempt]);
+  const points =
+    data && detailed && displayActivity(data.daily, data.windowDays);
+  const leads = data?.leads;
+  const hasLeads =
+    leads !== undefined && Number.isSafeInteger(leads) && leads >= 0;
+
   return (
     <section aria-label="Личная статистика">
       <h2>Личная статистика</h2>
       {data ? (
         <>
           <p>
-            Просмотры и запросы телефона за последние {data.windowDays} дней.
+            {hasLeads ? 'Активность' : 'Просмотры и запросы телефона'} за
+            последние {data.windowDays} дней.
           </p>
           <dl className={s.statGrid}>
             {(
@@ -74,6 +191,7 @@ export default function AgentPersonalStats({
                 ['Мои объекты', data.listings],
                 ['Просмотры', data.views],
                 ['Запросы телефона', data.reveals],
+                ...(hasLeads ? [['Новые заявки', leads] as const] : []),
               ] as const
             ).map(([label, value]) => (
               <div key={label}>
@@ -84,6 +202,7 @@ export default function AgentPersonalStats({
           </dl>
           {detailed ? (
             <>
+              {points && <DailyActivity points={points} />}
               <h3>Объекты по статусам</h3>
               <dl className={s.statusRows}>
                 {Object.entries(statuses).map(([key, label]) => (

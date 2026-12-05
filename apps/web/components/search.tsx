@@ -1,5 +1,6 @@
 'use client';
 import { Button } from '@raui/ui';
+import { useAnimate } from 'motion/react-mini';
 import {
   useCallback,
   useEffect,
@@ -56,6 +57,8 @@ function searchError(cause: unknown) {
 
 const listingNumber = new Intl.NumberFormat('ru-RU');
 const listingPlural = new Intl.PluralRules('ru-RU');
+const mobileFilterViewport = '(max-width: 719px)';
+const mobileFilterMotion = `${mobileFilterViewport} and (prefers-reduced-motion: no-preference)`;
 const sortOptions = {
   relevance: 'По умолчанию',
   price_asc: 'По цене (сначала дешевле)',
@@ -223,6 +226,8 @@ function SearchView({
     [scrollToMapRequested],
   );
   const filterPanel = useRef<HTMLDetailsElement>(null);
+  const filterTrigger = useRef<HTMLElement>(null);
+  const [filterContent, animateFilterContent] = useAnimate<HTMLDivElement>();
   const [showBackToTop, setShowBackToTop] = useState(false);
   useEffect(() => {
     if (mode !== 'list') return;
@@ -986,9 +991,40 @@ function SearchView({
           className="advanced-filters"
           ref={filterPanel}
           open={initialFiltersOpen}
+          onKeyDown={(event) => {
+            if (
+              event.key !== 'Escape' ||
+              event.defaultPrevented ||
+              !event.currentTarget.open ||
+              !event.currentTarget.contains(event.target as Node) ||
+              !window.matchMedia?.(mobileFilterViewport).matches
+            )
+              return;
+            event.preventDefault();
+            event.currentTarget.open = false;
+            filterTrigger.current?.focus();
+          }}
         >
-          <summary>Ещё фильтры</summary>
-          <div className="filters">
+          <summary
+            ref={filterTrigger}
+            onClick={(event) => {
+              if (
+                event.defaultPrevented ||
+                filterPanel.current?.open ||
+                !filterContent.current ||
+                !window.matchMedia?.(mobileFilterMotion).matches
+              )
+                return;
+              animateFilterContent(
+                filterContent.current,
+                { opacity: [0.8, 1] },
+                { duration: 0.18, ease: 'easeOut' },
+              );
+            }}
+          >
+            Ещё фильтры
+          </summary>
+          <div className="filters" ref={filterContent}>
             {dealDraft === 'short_rent' && (
               <>
                 <label>
