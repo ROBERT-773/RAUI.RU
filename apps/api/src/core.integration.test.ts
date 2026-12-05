@@ -1062,7 +1062,7 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
     );
     await t.test(
       'listing counters include every status and page within current personal and agency access',
-      async () => {
+      async (counters) => {
         const manager = await account('counter-manager', 'agency');
         const agent = await account('counter-agent', 'agent');
         const agency = await ok<{ id: string }>(
@@ -1195,6 +1195,97 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
           archived: 1,
           needsAction: 1,
         });
+        await counters.test(
+          'personal stats count only the agent’s own inventory and leads in 14 UTC dates',
+          async () => {
+            const route = '/listings/personal-stats';
+            const deleted = await offer(agent, 'counter-deleted', 'sale');
+            await pool.query(
+              "UPDATE listings SET deleted_at=now(),status='archived' WHERE id=$1",
+              [deleted.id],
+            );
+
+            const now = new Date();
+            const dateAtOffset = (offset: number) =>
+              new Date(
+                Date.UTC(
+                  now.getUTCFullYear(),
+                  now.getUTCMonth(),
+                  now.getUTCDate() + offset,
+                ),
+              )
+                .toISOString()
+                .slice(0, 10);
+            const first = dateAtOffset(-13);
+            const today = dateAtOffset(0);
+            await pool.query(
+              `INSERT INTO analytics_events(schema_version,event_key,listing_id,day,kind)
+             SELECT 1,gen_random_uuid(),listing_id,day,kind FROM (VALUES
+               ($1::uuid,$4::date,'view'), ($1,$5::date,'view'), ($1,$5,'view'),
+               ($1,$5,'contact_reveal'), ($1,$4-1,'view'), ($1,$5+1,'contact_reveal'),
+               ($2::uuid,$5,'view'), ($3::uuid,$5,'contact_reveal')
+             ) AS fixtures(listing_id,day,kind)`,
+              [personal.id, memberOffer.id, deleted.id, first, today],
+            );
+            await pool.query(
+              `WITH threads AS (
+               INSERT INTO inquiry_threads(listing_id,buyer_id,seller_id,created_at)
+               VALUES
+                 ($1,$4,$8,$10::timestamptz), ($1,$5,$8,$11::timestamptz),
+                 ($1,$6,$8,$10-interval '1 microsecond'), ($1,$7,$8,$11+interval '24 hours'),
+                 ($1,$9,$7,$11), ($2,$4,$8,$11), ($3,$4,$8,$11)
+               RETURNING id,buyer_id
+             )
+             INSERT INTO inquiry_messages(thread_id,sender_id,body)
+             SELECT id,buyer_id,'A reply in an existing thread' FROM threads
+             CROSS JOIN generate_series(1,2)`,
+              [
+                personal.id,
+                memberOffer.id,
+                deleted.id,
+                buyer.user.id,
+                owner.user.id,
+                other.user.id,
+                manager.user.id,
+                agent.user.id,
+                admin.user.id,
+                `${first}T00:00:00Z`,
+                `${today}T00:00:00Z`,
+              ],
+            );
+            const daily = Array.from({ length: 14 }, (_, index) => ({
+              date: dateAtOffset(index - 13),
+              views: index === 0 ? 1 : index === 13 ? 2 : 0,
+              reveals: Number(index === 13),
+              leads: Number(index === 0 || index === 13),
+              publishedListings: 0,
+            }));
+            assert.deepEqual(await ok(route, 'GET', undefined, agent), {
+              windowDays: 14,
+              listings: 1,
+              views: 3,
+              reveals: 1,
+              leads: 2,
+              statuses: {
+                draft: 1,
+                processing: 0,
+                moderation: 0,
+                published: 0,
+                paused: 0,
+                archived: 0,
+                sold: 0,
+                rented: 0,
+                rejected: 0,
+              },
+              daily,
+            });
+            assert.equal(
+              (await call(route, 'GET', undefined, manager)).status,
+              403,
+            );
+            assert.equal((await call(route)).status, 401);
+          },
+        );
         await membership(false);
         assert.deepEqual(await summary(agent), {
           total: 2,
@@ -1207,6 +1298,117 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
           needsAction: 0,
         });
         assert.deepEqual(await summary(manager), agencyCounts);
+        await counters.test(
+          'published history follows pauses, renewal, expiry and deletion and exposes incomplete days',
+          async () => {
+            const now = new Date();
+            const utcAt = (offset: number) =>
+              new Date(
+                Date.UTC(
+                  now.getUTCFullYear(),
+                  now.getUTCMonth(),
+                  now.getUTCDate() + offset,
+                ),
+              ).toISOString();
+            const renewed = await offer(agent, 'stats-renewed', 'sale');
+            const expired = await offer(agent, 'stats-expired', 'sale');
+            const removed = await offer(agent, 'stats-removed', 'sale');
+            for (const [id, publicationDay] of [
+              [renewed.id, -4],
+              [expired.id, -34],
+              [removed.id, -11],
+              [memberOffer.id, -12],
+            ] as const) {
+              await pool.query(
+                "UPDATE listings SET created_at=$2,published_at=$3,status='published' WHERE id=$1",
+                [id, utcAt(-40), utcAt(publicationDay)],
+              );
+            }
+            await pool.query(
+              "UPDATE listings SET deleted_at=$2,status='archived' WHERE id=$1",
+              [removed.id, utcAt(-8)],
+            );
+            const history = [
+              [
+                renewed.id,
+                -38,
+                'moderation.decided',
+                'moderation',
+                'published',
+              ],
+              [
+                renewed.id,
+                -10,
+                'listing.publication.renewed',
+                'published',
+                'published',
+              ],
+              [renewed.id, -7, 'listing.status.changed', 'published', 'paused'],
+              [renewed.id, -4, 'moderation.decided', 'moderation', 'published'],
+              [
+                expired.id,
+                -34,
+                'moderation.decided',
+                'moderation',
+                'published',
+              ],
+              [
+                removed.id,
+                -11,
+                'moderation.decided',
+                'moderation',
+                'published',
+              ],
+              [
+                memberOffer.id,
+                -12,
+                'moderation.decided',
+                'moderation',
+                'published',
+              ],
+            ] as const;
+            for (const [id, day, event, before, after] of history) {
+              await pool.query(
+                `INSERT INTO listing_history(listing_id,actor_id,event,created_at,before_data,after_data)
+                 VALUES($1,$2,$3,$4,jsonb_build_object('status',$5::text),
+                   jsonb_build_object('status',$6::text,'published_at',$4::timestamptz))`,
+                [id, agent.user.id, event, utcAt(day), before, after],
+              );
+            }
+            async function publishedCounts() {
+              const { daily } = await ok<{
+                daily: { publishedListings: number | null }[];
+              }>('/listings/personal-stats', 'GET', undefined, agent);
+              return daily.map((day) => day.publishedListings);
+            }
+            assert.deepEqual(
+              await publishedCounts(),
+              [2, 2, 3, 3, 3, 2, 1, 1, 1, 1, 1, 1, 1, 1],
+            );
+
+            const legacy = await offer(agent, 'stats-legacy', 'sale');
+            await pool.query(
+              "UPDATE listings SET created_at=$2,published_at=$2,status='published' WHERE id=$1",
+              [legacy.id, utcAt(-3)],
+            );
+            assert.deepEqual(await publishedCounts(), [
+              2,
+              2,
+              3,
+              3,
+              3,
+              2,
+              1,
+              1,
+              1,
+              1,
+              null,
+              null,
+              null,
+              2,
+            ]);
+          },
+        );
       },
     );
     await t.test(

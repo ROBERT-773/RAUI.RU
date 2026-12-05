@@ -1341,11 +1341,27 @@ export function enrichOpenApi(document: OpenAPIObject) {
           listings: count,
           views: count,
           reveals: count,
+          leads: count.describe('New inquiry threads over the same period'),
           statuses: object(statusCounts),
+          daily: z
+            .array(
+              object({
+                date: z.iso.date(),
+                views: count,
+                reveals: count,
+                leads: count,
+                publishedListings: count
+                  .nullable()
+                  .describe(
+                    'Personal listings with an active publication at the end of that UTC date, or at request time for today. Null when the historical publication record is incomplete.',
+                  ),
+              }),
+            )
+            .length(14),
         });
         operation.responses['200'] = {
           description:
-            'Signed-in agent’s personal listings and unfinished personal forms by current cabinet status, with views and contact reveals over the last 14 calendar days.',
+            'Signed-in agent’s personal listings and unfinished personal forms by current cabinet status. Views, contact reveals and new inquiry threads cover 14 UTC calendar dates including today. Daily counts are ordered oldest to newest, with zeros for days without activity.',
           content: {
             'application/json': {
               schema: z.toJSONSchema(schema) as SchemaObject,

@@ -165,6 +165,29 @@ test.each(['list', 'map'] as const)(
   },
 );
 
+test('Escape closes mobile advanced filters and returns focus without discarding the draft', () => {
+  captureSearch();
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === '(max-width: 719px)',
+  }));
+  render(<SearchProduct initialDefinition={{ dealType: 'short_rent' }} />);
+
+  const trigger = screen.getByText('Ещё фильтры', { selector: 'summary' });
+  const panel = trigger.closest('details');
+  fireEvent.click(trigger);
+  expect(panel?.open).toBe(true);
+
+  const guests = screen.getByLabelText('Число гостей');
+  fireEvent.change(guests, { target: { value: '3' } });
+  guests.focus();
+  fireEvent.keyDown(guests, { key: 'Escape' });
+  expect(panel?.open).toBe(false);
+  expect(document.activeElement).toBe(trigger);
+
+  fireEvent.click(trigger);
+  expect(screen.getByLabelText('Число гостей')).toHaveProperty('value', '3');
+});
+
 test('shows just the property type on the applied filter while keeping its remove action', () => {
   captureSearch();
   render(

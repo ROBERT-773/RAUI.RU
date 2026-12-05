@@ -501,53 +501,130 @@ export class Listings {
       (actor.role === 'agent' && pendingSellerInventory(actor))
     ))
       throw new ForbiddenException();
-    const rows = await this.db.rows<{
-      status: ListingState;
-      listings: number;
-      views: number;
-      reveals: number;
+    const [stats] = await this.db.rows<{
+      statuses: Partial<Record<ListingState, number>>;
+      daily: {
+        date: string;
+        views: number;
+        reveals: number;
+        leads: number;
+        publishedListings: number | null;
+      }[];
     }>(
       `WITH personal AS MATERIALIZED (
          SELECT l.id, ${cabinetStatus} AS status FROM listings l WHERE ${personalListings}
+       ), report_window AS (
+         SELECT (statement_timestamp() AT TIME ZONE 'UTC')::date AS today
+       ), calendar AS (
+         SELECT today - days_ago AS day,
+                ((today - days_ago + 1)::timestamp AT TIME ZONE 'UTC') AS closes_at,
+                days_ago=0 AS is_today
+         FROM report_window CROSS JOIN generate_series(0,13) AS days(days_ago)
+       ), personal_publications AS MATERIALIZED (
+         SELECT l.id,l.created_at,l.deleted_at,l.published_at,
+                listing_publication_expires_at(l.published_at) AS latest_expiry
+         FROM listings l CROSS JOIN report_window w
+         WHERE l.organization_id IS NULL AND l.seller_id=$1
+           AND l.created_at < (w.today::timestamp AT TIME ZONE 'UTC')
+           AND listing_publication_expires_at(l.published_at) >= ((w.today-12)::timestamp AT TIME ZONE 'UTC')
+           AND (l.deleted_at IS NULL OR l.deleted_at >= ((w.today-12)::timestamp AT TIME ZONE 'UTC'))
+       ), publication_events AS MATERIALIZED (
+         SELECT h.listing_id,h.id,p.deleted_at,
+                CASE WHEN h.event='listing.publication.renewed'
+                     THEN (h.after_data->>'published_at')::timestamptz
+                     ELSE h.created_at END AS occurred_at,
+                h.after_data->>'status'='published' AS published
+         FROM personal_publications p JOIN listing_history h ON h.listing_id=p.id
+         WHERE h.event='listing.publication.renewed'
+            OR (h.before_data->>'status'='published') <> (h.after_data->>'status'='published')
+       ), publication_periods AS MATERIALIZED (
+         SELECT occurred_at,published,least(
+                  lead(occurred_at) OVER (PARTITION BY listing_id ORDER BY occurred_at,id),
+                  listing_publication_expires_at(occurred_at),deleted_at
+                ) AS ends_at
+         FROM publication_events WHERE occurred_at IS NOT NULL
+       ), uncertain_publications AS (
+         SELECT p.created_at,p.deleted_at,p.latest_expiry
+         FROM personal_publications p
+         WHERE NOT EXISTS (
+           SELECT 1 FROM publication_events e
+           WHERE e.listing_id=p.id AND e.published
+             AND date_trunc('milliseconds',e.occurred_at)=date_trunc('milliseconds',p.published_at)
+         )
+       ), historical_publications AS (
+         SELECT c.day, CASE WHEN EXISTS (
+           SELECT 1 FROM uncertain_publications u
+           WHERE u.created_at<c.closes_at AND u.latest_expiry>=c.closes_at
+             AND (u.deleted_at IS NULL OR u.deleted_at>=c.closes_at)
+         ) THEN NULL ELSE (
+           SELECT count(*)::int FROM publication_periods p
+           WHERE p.published AND p.occurred_at<c.closes_at AND p.ends_at>=c.closes_at
+         ) END AS total
+         FROM calendar c WHERE NOT c.is_today
        ), activity AS (
-         SELECT e.listing_id,
-                count(*) FILTER (WHERE e.kind='view') AS views,
-                count(*) FILTER (WHERE e.kind='contact_reveal') AS reveals
+         SELECT e.day,
+                (count(*) FILTER (WHERE e.kind='view'))::int AS views,
+                (count(*) FILTER (WHERE e.kind='contact_reveal'))::int AS reveals
          FROM analytics_events e JOIN personal p ON p.id=e.listing_id
-         WHERE e.day BETWEEN CURRENT_DATE-13 AND CURRENT_DATE GROUP BY e.listing_id
-       ), inventory AS (
-         SELECT id,status FROM personal
-         UNION ALL
-         SELECT NULL::uuid,'draft'::text FROM listing_form_drafts
-         WHERE owner_id=$1 AND listing_id IS NULL AND ${personalForm}
+         CROSS JOIN report_window w
+         WHERE e.day BETWEEN w.today-13 AND w.today
+         GROUP BY e.day
+       ), inquiries AS (
+         SELECT (t.created_at AT TIME ZONE 'UTC')::date AS day, count(*)::int AS leads
+         FROM inquiry_threads t JOIN personal p ON p.id=t.listing_id
+         CROSS JOIN report_window w
+         WHERE t.seller_id=$1
+           AND t.created_at >= ((w.today-13)::timestamp AT TIME ZONE 'UTC')
+           AND t.created_at < ((w.today+1)::timestamp AT TIME ZONE 'UTC')
+         GROUP BY 1
+       ), inventory_counts AS (
+         SELECT status, count(*)::int AS listings FROM (
+           SELECT status FROM personal
+           UNION ALL
+           SELECT 'draft'::text FROM listing_form_drafts
+           WHERE owner_id=$1 AND listing_id IS NULL AND ${personalForm}
+         ) AS inventory GROUP BY status
        )
-       SELECT i.status,count(*)::int AS listings,
-              coalesce(sum(a.views),0)::int AS views,coalesce(sum(a.reveals),0)::int AS reveals
-       FROM inventory i LEFT JOIN activity a ON a.listing_id=i.id GROUP BY i.status`,
+       SELECT coalesce((SELECT jsonb_object_agg(status,listings) FROM inventory_counts),'{}'::jsonb) AS statuses,
+              jsonb_agg(jsonb_build_object(
+                'date',to_char(c.day,'YYYY-MM-DD'),
+                'views',coalesce(a.views,0),
+                'reveals',coalesce(a.reveals,0),
+                'leads',coalesce(i.leads,0),
+                'publishedListings',CASE WHEN c.is_today
+                  THEN coalesce((SELECT listings FROM inventory_counts WHERE status='published'),0)
+                  ELSE h.total END
+              ) ORDER BY c.day) AS daily
+       FROM calendar c LEFT JOIN activity a ON a.day=c.day LEFT JOIN inquiries i ON i.day=c.day
+       LEFT JOIN historical_publications h ON h.day=c.day`,
       [actor.id],
     );
+    const { statuses: countedStatuses, daily } = stats!;
+    const statuses = {
+      draft: 0,
+      processing: 0,
+      moderation: 0,
+      published: 0,
+      paused: 0,
+      archived: 0,
+      sold: 0,
+      rented: 0,
+      rejected: 0,
+      ...countedStatuses,
+    } satisfies Record<ListingState, number>;
     const result = {
       windowDays: 14,
-      listings: 0,
+      listings: Object.values(statuses).reduce((sum, count) => sum + count, 0),
       views: 0,
       reveals: 0,
-      statuses: {
-        draft: 0,
-        processing: 0,
-        moderation: 0,
-        published: 0,
-        paused: 0,
-        archived: 0,
-        sold: 0,
-        rented: 0,
-        rejected: 0,
-      } satisfies Record<ListingState, number>,
+      leads: 0,
+      statuses,
+      daily,
     };
-    for (const row of rows) {
-      result.statuses[row.status] = row.listings;
-      result.listings += row.listings;
-      result.views += row.views;
-      result.reveals += row.reveals;
+    for (const day of daily) {
+      result.views += day.views;
+      result.reveals += day.reveals;
+      result.leads += day.leads;
     }
     return result;
   }
