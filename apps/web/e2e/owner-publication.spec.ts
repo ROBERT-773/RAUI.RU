@@ -322,7 +322,7 @@ async function approveListing(
   staff: Page,
   listingId: string,
   title: string,
-  signedIn = false,
+  { signedIn = false, activeEdit = false } = {},
 ) {
   if (!signedIn) await login(staff, 'admin@e2e.test', 'Мой аккаунт');
   await staff.goto('/admin/moderation');
@@ -347,7 +347,10 @@ async function approveListing(
       ),
     )
     .toBe(true);
-  const approve = staff.getByRole('button', { name: /^Одобрить(?: правки)?$/ });
+  const approve = staff.getByRole('button', {
+    name: activeEdit ? 'Одобрить правки' : 'Одобрить',
+    exact: true,
+  });
   await expect(approve).toBeDisabled();
   await staff
     .getByLabel('Причина решения', { exact: true })
@@ -365,7 +368,9 @@ async function approveListing(
     .click();
   expect((await decision).status()).toBe(201);
   await expect(staff.locator('main').getByRole('status')).toContainText(
-    'Решение сохранено',
+    activeEdit
+      ? 'Правки применены к опубликованному объявлению.'
+      : 'Решение сохранено.',
   );
 }
 
@@ -624,10 +629,30 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
       page.getByRole('link', { name: 'Редактировать объявление' }),
     ).toBeInViewport();
     await page.getByRole('link', { name: 'Редактировать объявление' }).click();
+    await expect(page).toHaveURL(
+      (url) =>
+        url.pathname === listingsPath &&
+        url.searchParams.get('listing') === listingId &&
+        url.searchParams.get('edit') === '1',
+    );
+    const activeEditor = page.locator('#listing-editor');
     await expect(
-      draft.getByText('Статус: Опубликовано', { exact: true }),
+      activeEditor.getByRole('heading', {
+        name: 'Редактирование объявления',
+        exact: true,
+      }),
+    ).toBeVisible(saveTimeout);
+    await expect(activeEditor.getByText(title, { exact: true })).toBeVisible();
+    await expect(
+      activeEditor.getByText('Статус: Опубликовано', { exact: true }),
     ).toBeVisible();
-    const description = draft.getByRole('textbox', {
+    await expect(
+      activeEditor.getByRole('link', {
+        name: 'Открыть опубликованное объявление',
+        exact: true,
+      }),
+    ).toHaveAttribute('href', '/listings/' + listingId);
+    const description = activeEditor.getByRole('textbox', {
       name: 'Описание',
       exact: true,
     });
@@ -635,18 +660,22 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
       200,
     );
     await expect(
-      draft.getByRole('region', { name: 'Сохранённые данные объявления' }),
+      activeEditor.getByRole('region', {
+        name: 'Сохранённые данные объявления',
+      }),
     ).toHaveCount(0);
     await expect(description).toHaveValue(
       'Тестовое объявление для проверки публикации и поиска.',
     );
     await expect(
-      draft.getByRole('textbox', { name: 'Адрес', exact: true }),
+      activeEditor.getByRole('textbox', { name: 'Адрес', exact: true }),
     ).toHaveCount(0);
     const correctedDescription =
       'Уточнённое описание опубликованного ранее офиса.';
     await description.fill(correctedDescription);
-    const files = draft.getByRole('region', { name: 'Файлы объявления' });
+    const files = activeEditor.getByRole('region', {
+      name: 'Файлы объявления',
+    });
     page.once('dialog', (dialog) => void dialog.accept());
     await files
       .getByRole('button', { name: 'Удалить фото', exact: true })
@@ -679,11 +708,11 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
     ).toBe(404);
     await expect(
       files.getByText('Готовые фото: 5.', { exact: false }),
-    ).toBeVisible();
+    ).toBeVisible(saveTimeout);
     const savedEdit = page.waitForResponse((response) =>
       endpoint(response, 'PATCH', `/api/v1/listings/${listingId}/active-edit`),
     );
-    await draft
+    await activeEditor
       .getByRole('button', { name: 'Сохранить изменения', exact: true })
       .click();
     const edited = await savedEdit;
@@ -710,7 +739,10 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
         await visitor.request.get('/api/v1/media/' + stagedPhotoId + '/small')
       ).status(),
     ).toBe(404);
-    await approveListing(staff, listingId, title, true);
+    await approveListing(staff, listingId, title, {
+      signedIn: true,
+      activeEdit: true,
+    });
     await visitor.reload();
     await expect(
       visitor.getByText(correctedDescription, { exact: true }),
