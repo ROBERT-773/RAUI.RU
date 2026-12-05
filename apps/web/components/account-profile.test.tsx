@@ -27,6 +27,54 @@ const user = {
   registration_approval_reason: null,
 };
 
+test.each([
+  ['admin', [], 'Управление сайтом'],
+  ['agent', ['moderation.read'], 'Кабинет модератора'],
+  ['buyer', ['registration.read'], 'Кабинет модератора'],
+] as const)(
+  'shows the staff entry for an eligible %s',
+  async (role, permissions, label) => {
+    vi.mocked(api).mockResolvedValue({
+      ...user,
+      active: true,
+      role,
+      registration_approval_state: 'approved',
+      email_verified_at: 'now',
+      phone_verified_at: 'now',
+      staffReadPermissions: permissions,
+    });
+    render(<AccountProfile />);
+
+    const entry = await screen.findByRole('link', { name: label });
+    expect(entry.getAttribute('href')).toBe('/admin');
+  },
+);
+
+test.each([
+  { role: 'owner' },
+  { role: 'agent', staffReadPermissions: ['unknown.read'] },
+  { role: 'admin', registration_approval_state: 'pending' },
+  { role: 'admin', phone_verified_at: null },
+  { role: 'admin', active: false },
+])('hides the staff entry for an ineligible profile %j', async (identity) => {
+  vi.mocked(api).mockResolvedValue({
+    ...user,
+    registration_approval_state: 'approved',
+    email_verified_at: 'now',
+    phone_verified_at: 'now',
+    active: true,
+    ...identity,
+  });
+  render(<AccountProfile />);
+  await screen.findByText(user.email);
+
+  expect(
+    screen.queryByRole('link', {
+      name: /управление сайтом|кабинет модератора/i,
+    }),
+  ).toBeNull();
+});
+
 test('email-only onboarding finishes the contact step without a phone', async () => {
   vi.mocked(api).mockImplementation(async (path) =>
     path === 'v1/auth/me'

@@ -1,6 +1,7 @@
 'use client';
 import { pendingContactStep } from '../lib/pending-contact-step';
 import { Button } from '@raui/ui';
+import Link from 'next/link';
 import {
   useCallback,
   useEffect,
@@ -20,11 +21,13 @@ import AccountEmailChange, {
 import AccountPassword, { type PasswordChangeMode } from './account-password';
 interface Profile {
   id: string;
+  active: boolean;
   passwordChangeMode?: PasswordChangeMode | 'recovery-link';
   pendingEmailChange?: PendingEmailChange | null;
   email: string;
   phone: string | null;
   role: string;
+  staffReadPermissions?: readonly string[];
   email_verified_at: string | null;
   phone_verified_at: string | null;
   registrationPhoneRequired?: boolean;
@@ -415,6 +418,17 @@ export default function AccountProfile({
       {notice && <p role="status">{notice}</p>}
     </>
   );
+  const canOpenStaffCabinet =
+    profile?.active &&
+    profile.registration_approval_state === 'approved' &&
+    profile.email_verified_at &&
+    profile.phone_verified_at &&
+    (profile.role === 'admin' ||
+      profile.staffReadPermissions?.some(
+        (permission) =>
+          permission === 'moderation.read' ||
+          permission === 'registration.read',
+      ));
   return (
     <section className="panel" aria-label="Профиль и подтверждение контактов">
       <h2>{contactsOnly ? 'Подтвердите контакты' : 'Профиль'}</h2>
@@ -423,6 +437,15 @@ export default function AccountProfile({
         <>
           {!contactsOnly && (
             <>
+              {canOpenStaffCabinet && (
+                <p>
+                  <Link href="/admin" prefetch={false}>
+                    {profile.role === 'admin'
+                      ? 'Управление сайтом'
+                      : 'Кабинет модератора'}
+                  </Link>
+                </p>
+              )}
               {profile.canChangeRole ? (
                 <form
                   className="actions"
