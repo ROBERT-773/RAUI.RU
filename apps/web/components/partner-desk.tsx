@@ -183,7 +183,7 @@ export default function PartnerDesk({
     [regions, setRegions] = useState<{ code: string; name: string }[]>([]),
     [unread, setUnread] = useState(false);
   const [logoutError, setLogoutError] = useState('');
-  const [sectionsOpen, setSectionsOpen] = useState(false);
+  const [sectionsOpen, setSectionsOpen] = useState(true);
   const sectionsId = useId();
   const fullAccess = access === 'approved';
   const [photo, setPhoto] = useState<{
