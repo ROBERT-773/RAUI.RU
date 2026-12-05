@@ -4,6 +4,7 @@ import {
   copyFileSync,
   mkdtempSync,
   mkdirSync,
+  readFileSync,
   readdirSync,
   writeFileSync,
   rmSync,
@@ -201,7 +202,10 @@ test('clean build uses committed archive and excludes ignored local input', () =
     mkdirSync(join(root, 'bin'));
     mkdirSync(join(root, 'infra/runtime'), { recursive: true });
     writeFileSync(join(root, 'source.txt'), 'committed');
-    writeFileSync(join(root, '.gitignore'), '.env\nbin/\nbuild\n');
+    writeFileSync(
+      join(root, '.gitignore'),
+      '.env\nbin/\nbuild\ncontext\ncontainer\n',
+    );
     writeFileSync(join(root, 'infra/runtime/Dockerfile'), 'FROM scratch\n');
     const env = fixtureGitEnvironment();
     execFileSync('git', ['init', '-q', root], { env });
@@ -226,6 +230,14 @@ test('clean build uses committed archive and excludes ignored local input', () =
       // Windows spawn needs an executable, so use Node as the Docker test double.
       copyFileSync(process.execPath, join(root, 'bin/docker.exe'));
       writeFileSync(
+        join(root, 'context'),
+        'console.log(process.env.TEST_DOCKER_ENDPOINT);',
+      );
+      writeFileSync(
+        join(root, 'container'),
+        'console.log(process.env.TEST_CONTAINERS);',
+      );
+      writeFileSync(
         join(root, 'build'),
         `
 const fs = require('node:fs');
@@ -242,30 +254,67 @@ process.stdout.write(fs.readFileSync(path.join(context, 'source.txt'), 'utf8'));
     } else {
       writeFileSync(
         join(root, 'bin/docker'),
-        '#!/bin/sh\nfor context do :; done\nprintf dirty > "$WORKING_SOURCE"\ntest ! -e "$context/.env" || exit 2\nfor key in NEXT_PUBLIC_MAP_TILE_URL NEXT_PUBLIC_MAP_ATTRIBUTION; do\n  printf "%s\\n" "$@" | grep -Fxq "$key" || exit 3\ndone\ncat "$context/source.txt"\n',
+        `#!/bin/sh
+case "$1" in
+  context) printf '%s\\n' "$TEST_DOCKER_ENDPOINT"; exit 0 ;;
+  container) printf '%s\\n' "$TEST_CONTAINERS"; exit 0 ;;
+  build) ;;
+  *) exit 99 ;;
+esac
+for context do :; done
+printf dirty > "$WORKING_SOURCE"
+test ! -e "$context/.env" || exit 2
+for key in NEXT_PUBLIC_MAP_TILE_URL NEXT_PUBLIC_MAP_ATTRIBUTION; do
+  printf "%s\\n" "$@" | grep -Fxq "$key" || exit 3
+done
+cat "$context/source.txt"
+`,
         { mode: 0o755 },
       );
     }
-    const result = spawnSync(
-      process.execPath,
-      [
-        resolve('scripts/runtime-image-build.mjs'),
-        '--site-url',
-        'http://127.0.0.1:3000',
-      ],
-      {
-        cwd: root,
-        env: {
-          ...env,
-          DOCKER_CONFIG: join(root, 'bin/config'),
-          WORKING_SOURCE: join(root, 'source.txt'),
-          NEXT_PUBLIC_MAP_TILE_URL:
-            'https://tiles.example.test/{z}/{x}/{y}.png',
-          NEXT_PUBLIC_MAP_ATTRIBUTION: 'Test map provider',
-          PATH: [join(root, 'bin'), process.env.PATH].join(delimiter),
+    const build = (dockerTarget) =>
+      spawnSync(
+        process.execPath,
+        [
+          resolve('scripts/runtime-image-build.mjs'),
+          '--site-url',
+          'http://127.0.0.1:3000',
+        ],
+        {
+          cwd: root,
+          env: {
+            ...env,
+            TEST_DOCKER_ENDPOINT: 'unix:///var/run/docker.sock',
+            TEST_CONTAINERS: '',
+            DOCKER_CONTEXT: '',
+            DOCKER_HOST: '',
+            BUILDX_BUILDER: '',
+            ...dockerTarget,
+            DOCKER_CONFIG: join(root, 'bin/config'),
+            WORKING_SOURCE: join(root, 'source.txt'),
+            NEXT_PUBLIC_MAP_TILE_URL:
+              'https://tiles.example.test/{z}/{x}/{y}.png',
+            NEXT_PUBLIC_MAP_ATTRIBUTION: 'Test map provider',
+            PATH: [join(root, 'bin'), process.env.PATH].join(delimiter),
+          },
         },
-      },
-    );
+      );
+    for (const dockerTarget of [
+      { TEST_DOCKER_ENDPOINT: 'ssh://build.example.test' },
+      { TEST_CONTAINERS: 'raui-public-db' },
+      { TEST_DOCKER_ENDPOINT: '' },
+      { DOCKER_HOST: 'tcp://127.0.0.1:2376' },
+      { BUILDX_BUILDER: 'unverified-builder' },
+    ]) {
+      const blocked = build(dockerTarget);
+      assert.equal(blocked.status, 64, blocked.stderr.toString());
+      assert.equal(
+        readFileSync(join(root, 'source.txt'), 'utf8'),
+        'committed',
+        'Build must not start',
+      );
+    }
+    const result = build({});
     assert.equal(result.status, 0, result.stderr.toString());
     assert.equal(result.stdout.toString(), 'committed');
   } finally {

@@ -1,6 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { assertNonProductionDocker } from './non-production-docker.mjs';
 
+assertNonProductionDocker();
 // Official v3.5.0 manifest verified by Docker pull; immutable evaluator in CI/local.
 const image =
   'prom/prometheus@sha256:63805ebb8d2b3920190daf1cb14a60871b16fd38bed42b857a3182bc621f4996';

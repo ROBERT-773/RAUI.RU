@@ -30,6 +30,10 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
+      - name: Check production host maintenance
+        run: |
+          node --test scripts/runtime-release-capacity.test.mjs scripts/runtime-release-retention.test.mjs
+          sh infra/runtime/host-maintenance/raui-docker-audit.test.sh
       - run: pnpm observability:check
       - run: pnpm security:check
       - run: pnpm build
@@ -159,4 +163,4 @@ jobs:
           retention-days: 7
       - name: Stop local services
         if: always()
-        run: docker compose --env-file .env -f infra/compose.yaml down || true
+        run: pnpm infra:down || true
