@@ -1201,7 +1201,7 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
             const route = '/listings/personal-stats';
             const deleted = await offer(agent, 'counter-deleted', 'sale');
             await pool.query(
-              'UPDATE listings SET deleted_at=now() WHERE id=$1',
+              "UPDATE listings SET deleted_at=now(),status='archived' WHERE id=$1",
               [deleted.id],
             );
 
