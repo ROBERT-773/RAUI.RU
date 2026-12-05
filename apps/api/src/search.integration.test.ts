@@ -1135,7 +1135,7 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
         );
       },
     );
-    await t.test('incoming inquiries show the newest page first', async () => {
+    await t.test('incoming inquiries page newest first', async (paging) => {
       const {
         rows: [original],
       } = await pool.query<{ id: string }>(
@@ -1152,6 +1152,13 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
                ($3,$5,$6,$8,now()+interval '1 hour')`,
         [older, newest, sameTime, second, third, buyer, stranger, seller],
       );
+      // The tombstone scenario later deletes the third listing.
+      paging.after(async () => {
+        await pool.query(
+          'DELETE FROM inquiry_threads WHERE id=ANY($1::uuid[])',
+          [[older, newest, sameTime]],
+        );
+      });
       const incoming = 'account/threads?direction=incoming&limit=2';
       const page = await call(incoming, 'GET', undefined, seller);
       assert.equal(page.status, 200);

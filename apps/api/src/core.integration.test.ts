@@ -2600,9 +2600,11 @@ post /v1/properties
 post /v1/listings
 post /v1/listings/{id}/renew
 patch /v1/listings/{id}/price
+patch /v1/listings/{id}/active-edit
 delete /v1/listings/{id}
 post /v1/listings/{id}/transitions
 post /v1/media
+post /v1/media/active-edit/{id}
 post /v1/structures/complexes
 post /v1/structures/buildings
 post /v1/structures/sections

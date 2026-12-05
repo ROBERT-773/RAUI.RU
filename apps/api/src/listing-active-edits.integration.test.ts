@@ -45,6 +45,7 @@ test('active listing keeps its public data until an authorized revision is appro
     const owner = await account('owner');
     const outsider = await account('owner');
     const reviewer = await account('admin');
+    const apartment = { rooms: 2, area: 55, kitchen_area: 10 };
     const listing = (
       await pool.query<{ id: string; published_at: Date }>(
         `WITH address AS (
@@ -52,14 +53,14 @@ test('active listing keeps its public data until an authorized revision is appro
          VALUES ('Москва, Тверская улица, 17','Москва',ST_SetSRID(ST_MakePoint(37.6,55.7),4326)) RETURNING id
        ), property AS (
          INSERT INTO properties(created_by,category_code,address_id,attributes)
-         SELECT $1,'apartment',id,'{"rooms":2,"area":55}' FROM address RETURNING id
+         SELECT $1,'apartment',id,$2::jsonb FROM address RETURNING id
        ), source AS (
          INSERT INTO listing_sources(kind) VALUES ('direct') RETURNING id
        )
        INSERT INTO listings(property_id,source_id,seller_id,deal_type,title,price,description,terms,status,published_at)
        SELECT property.id,source.id,$1,'sale','Исходный заголовок',1000000,'Достаточно длинное описание исходной квартиры.',
          '{"contactMode":"messages"}', 'published',now()-interval '1 day' FROM property,source RETURNING id,published_at`,
-        [owner.id],
+        [owner.id, JSON.stringify(apartment)],
       )
     ).rows[0]!;
     await pool.query(
@@ -111,7 +112,7 @@ test('active listing keeps its public data until an authorized revision is appro
       title: 'Исправленный заголовок',
       description: 'Новое описание квартиры после проверки.',
       price: 1200000,
-      attributes: { rooms: 2, area: 56 },
+      attributes: { ...apartment, area: 56 },
     };
     const edit = { version: 1, propertyVersion: 1, ...fields };
     assert.equal((await snapshot()).title, 'Исходный заголовок');
