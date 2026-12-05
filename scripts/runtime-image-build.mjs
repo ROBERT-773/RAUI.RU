@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { lookup } from 'node:dns/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
+import { assertNonProductionDocker } from './non-production-docker.mjs';
 
 function fail(message) {
   console.error(message);
@@ -95,6 +96,14 @@ if (dirty && !candidate)
     'Clean committed source required; --candidate is for uncommitted local acceptance only',
   );
 const config = process.env.DOCKER_CONFIG ?? resolve('.cache/runtime-docker');
+const dockerEnv = { ...process.env, DOCKER_CONFIG: config };
+if (dockerEnv.BUILDX_BUILDER)
+  fail('RAUI runtime builds use the Docker Engine local builder.');
+try {
+  assertNonProductionDocker(dockerEnv);
+} catch (error) {
+  fail(error.message);
+}
 mkdirSync(config, { recursive: true, mode: 0o700 });
 const network = [];
 if (cloudNetwork) {
@@ -153,7 +162,7 @@ try {
       tag,
       context,
     ],
-    { stdio: 'inherit', env: { ...process.env, DOCKER_CONFIG: config } },
+    { stdio: 'inherit', env: dockerEnv },
   );
   if (result.error) fail('Docker build could not start');
   process.exitCode = result.status ?? 1;

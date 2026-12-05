@@ -9,8 +9,8 @@
   "scripts": {
     "dev:web": "pnpm --filter @raui/web dev",
     "dev:api": "pnpm --filter @raui/api dev",
-    "infra:up": "docker compose --env-file .env -f infra/compose.yaml up -d --wait",
-    "infra:down": "docker compose --env-file .env -f infra/compose.yaml down",
+    "infra:up": "node scripts/non-production-docker.mjs && docker compose --env-file .env -f infra/compose.yaml up -d --wait",
+    "infra:down": "node scripts/non-production-docker.mjs && docker compose --env-file .env -f infra/compose.yaml down",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "typecheck": "pnpm -r typecheck",

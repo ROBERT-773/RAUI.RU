@@ -5,6 +5,7 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { createRequire } from 'node:module';
+import { assertNonProductionDocker } from './non-production-docker.mjs';
 import {
   assertLocalPortsFree,
   cleanupRuntimeResources,
@@ -33,6 +34,7 @@ assert.ok(
     new URL(process.env.OPENSEARCH_URL ?? 'http://127.0.0.1:9200').hostname,
   ),
 );
+assertNonProductionDocker();
 await assertLocalPortsFree([3000, 3001]);
 const name = `raui_runtime_${randomBytes(6).toString('hex')}`;
 const temporary = await mkdtemp(resolve(tmpdir(), 'raui-image-smoke-'));

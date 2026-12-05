@@ -6,7 +6,11 @@ const GiB = 1024n ** 3n;
 const minimumFreeInodes = 100_000n;
 const filesystems = [
   { path: '/', name: 'System filesystem', minimumGiB: 12n },
-  { path: '/var/lib/containerd', name: 'Container image filesystem', minimumGiB: 12n },
+  {
+    path: '/var/lib/containerd',
+    name: 'Container image filesystem',
+    minimumGiB: 12n,
+  },
   { path: '/srv/raui-db', name: 'Data filesystem', minimumGiB: 2n },
 ];
 
@@ -16,7 +20,11 @@ function observeFilesystem(path) {
   if (!directory.isDirectory() || bsize <= 0n || bavail < 0n || ffree < 0n) {
     throw new Error('Invalid filesystem metrics');
   }
-  return { device: directory.dev, freeBytes: bsize * bavail, freeInodes: ffree };
+  return {
+    device: directory.dev,
+    freeBytes: bsize * bavail,
+    freeInodes: ffree,
+  };
 }
 
 export function assessRuntimeReleaseCapacity(observe = observeFilesystem) {
@@ -42,7 +50,9 @@ export function assessRuntimeReleaseCapacity(observe = observeFilesystem) {
     if (devices.has(device)) continue;
     devices.add(device);
     const freeGiB = Number(freeBytes / (GiB / 1024n)) / 1024;
-    checked.push(`${name}: ${freeGiB.toFixed(2)} GiB, ${freeInodes} free inodes`);
+    checked.push(
+      `${name}: ${freeGiB.toFixed(2)} GiB, ${freeInodes} free inodes`,
+    );
     if (freeBytes < minimumGiB * GiB) {
       issues.push(`${name} requires at least ${minimumGiB} GiB free`);
     }
@@ -53,7 +63,10 @@ export function assessRuntimeReleaseCapacity(observe = observeFilesystem) {
   return { issues, checked };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(resolve(process.argv[1])).href
+) {
   if (process.platform !== 'linux' || process.argv.length !== 2) {
     console.error('Run without arguments on the Linux RAUI runtime host');
     process.exitCode = 1;
