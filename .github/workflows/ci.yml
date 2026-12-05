@@ -52,6 +52,8 @@ jobs:
           RUNTIME_IMAGE_ID=$(cat .cache/runtime-image-id)
           node --env-file=.env scripts/runtime-image-smoke.mjs "$RUNTIME_IMAGE_ID"
       - run: pnpm --filter @raui/web exec playwright install --with-deps chromium firefox webkit
+      - name: Publication editor browser preflight
+        run: pnpm --filter @raui/api test:e2e --publication-preflight
       - run: pnpm test:e2e
         env:
           PGOPTIONS: -c log_min_duration_statement=100

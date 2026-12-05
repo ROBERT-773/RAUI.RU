@@ -345,6 +345,7 @@ export default function ModerationWorkbench() {
             type="search"
             value={queryInput}
             maxLength={200}
+            disabled={busy || loading}
             onChange={(event) => setQueryInput(event.target.value)}
           />
         </label>
@@ -369,7 +370,7 @@ export default function ModerationWorkbench() {
       </button>
       <ul>
         {queue.slice(0, pageSize).map((item) => (
-          <li key={item.id}>
+          <li id={'moderation-case-' + item.id} key={item.id}>
             {item.title && <strong>{item.title}</strong>}
             {item.state === 'pending_edit' && (
               <p>Правки активного объявления</p>

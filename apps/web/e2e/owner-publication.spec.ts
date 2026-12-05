@@ -322,49 +322,53 @@ async function approveListing(
   staff: Page,
   listingId: string,
   title: string,
-  revision?: { caseId: string; description: string; photoId: string },
+  revision?: {
+    caseId: string;
+    listingVersion: number;
+    description: string;
+    photoId: string;
+  },
 ) {
   if (!revision) await login(staff, 'admin@e2e.test', 'Мой аккаунт');
-  await staff.goto('/admin/moderation');
   if (revision) {
-    const search = staff.getByRole('search', {
-      name: 'Поиск по очереди модерации',
-    });
-    const queried = staff.waitForResponse(
-      (response) =>
-        endpoint(response, 'GET', '/api/v1/admin/moderation') &&
-        new URL(response.url()).searchParams.get('q') === revision.caseId,
-    );
-    await search
-      .getByRole('searchbox', { name: 'Адрес, название или номер объявления' })
-      .fill(revision.caseId);
-    await search.getByRole('button', { name: 'Найти', exact: true }).click();
-    const results = await queried;
-    expect(results.status(), 'Загрузка очереди для правки').toBe(200);
-    const cases = (await results.json()) as { listing_version: number }[];
-    expect(cases).toEqual([
-      expect.objectContaining({
-        id: revision.caseId,
-        listing_id: listingId,
-        listing_version: expect.any(Number),
-        state: 'pending_edit',
-      }),
-    ]);
-    const listingVersion = cases[0]!.listing_version;
-    const loaded = staff.waitForResponse((response) =>
-      endpoint(
-        response,
-        'GET',
-        `/api/v1/admin/moderation/${revision.caseId}/materials`,
+    const [queue] = await Promise.all([
+      staff.waitForResponse(
+        (response) => endpoint(response, 'GET', '/api/v1/admin/moderation'),
+        saveTimeout,
       ),
+      staff.goto('/admin/moderation', saveTimeout),
+    ]);
+    expect(queue.status(), 'Загрузка очереди для правки').toBe(200);
+    const listingVersion = revision.listingVersion;
+    expect(await queue.json()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: revision.caseId,
+          listing_id: listingId,
+          listing_version: listingVersion,
+          state: 'pending_edit',
+        }),
+      ]),
     );
-    await staff
+    const openCase = staff
+      .locator(`#moderation-case-${revision.caseId}`)
       .getByRole('button', {
         name: `Открыть проверку ${listingId}, версия ${listingVersion}`,
         exact: true,
-      })
-      .click();
-    const response = await loaded;
+      });
+    await expect(openCase).toBeEnabled(saveTimeout);
+    const [response] = await Promise.all([
+      staff.waitForResponse(
+        (response) =>
+          endpoint(
+            response,
+            'GET',
+            `/api/v1/admin/moderation/${revision.caseId}/materials`,
+          ),
+        saveTimeout,
+      ),
+      openCase.click(saveTimeout),
+    ]);
     expect(
       response.status(),
       `Загрузка материалов правки ${revision.caseId}`,
@@ -394,6 +398,7 @@ async function approveListing(
       staff.getByText(revision.description, { exact: true }),
     ).toBeVisible();
   } else {
+    await staff.goto('/admin/moderation');
     await staff
       .getByRole('button', {
         name: new RegExp(`Открыть проверку ${listingId}, версия`),
@@ -425,20 +430,23 @@ async function approveListing(
     .getByLabel('Причина решения', { exact: true })
     .fill('Материалы проверены сотрудником, разрешена публикация.');
   await approve.click();
-  const decision = staff.waitForResponse(
-    (value) =>
-      value.request().method() === 'POST' &&
-      (revision
-        ? new URL(value.url()).pathname ===
-          `/api/v1/admin/moderation/${revision.caseId}/decision`
-        : /\/api\/v1\/admin\/moderation\/[^/]+\/decision$/.test(
-            new URL(value.url()).pathname,
-          )),
-  );
-  await staff
-    .getByRole('button', { name: 'Подтвердить решение', exact: true })
-    .click();
-  expect((await decision).status()).toBe(201);
+  const [decision] = await Promise.all([
+    staff.waitForResponse(
+      (value) =>
+        value.request().method() === 'POST' &&
+        (revision
+          ? new URL(value.url()).pathname ===
+            `/api/v1/admin/moderation/${revision.caseId}/decision`
+          : /\/api\/v1\/admin\/moderation\/[^/]+\/decision$/.test(
+              new URL(value.url()).pathname,
+            )),
+      saveTimeout,
+    ),
+    staff
+      .getByRole('button', { name: 'Подтвердить решение', exact: true })
+      .click(saveTimeout),
+  ]);
+  expect(decision.status()).toBe(201);
   await expect(staff.locator('main').getByRole('status')).toContainText(
     revision
       ? 'Правки применены к опубликованному объявлению.'
@@ -459,6 +467,7 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
   test.setTimeout(360000);
   const title = `Проверка публикации ${info.project.name} ${randomUUID()}`;
   let listingId: string | undefined;
+  let cleanupFailure: { error: unknown } | undefined;
   const visitorContext = await browser.newContext();
   const visitor = await visitorContext.newPage();
   const staffContext = await browser.newContext();
@@ -790,7 +799,7 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
     const edited = await savedEdit;
     expect(edited.status()).toBe(200);
     const editedBody = (await edited.json()) as {
-      revision: { moderationCaseId: string };
+      revision: { moderationCaseId: string; listingVersion: number };
     };
     expect(editedBody).toMatchObject({
       state: 'pending',
@@ -801,10 +810,12 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
       },
       revision: {
         moderationCaseId: expect.any(String),
+        listingVersion: expect.any(Number),
         fields: { description: correctedDescription },
       },
     });
     await expect(page.getByText(/Правки отправлены на проверку/)).toBeVisible();
+    resetE2eRateLimits();
     const publicListingPath = '/listings/' + listingId;
     const publicDescription = visitor.locator('main section').filter({
       has: visitor.getByRole('heading', { name: 'Описание', exact: true }),
@@ -823,6 +834,7 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
     ).toBe(404);
     await approveListing(staff, listingId, title, {
       caseId: editedBody.revision.moderationCaseId,
+      listingVersion: editedBody.revision.listingVersion,
       description: correctedDescription,
       photoId: stagedPhotoId,
     });
@@ -898,20 +910,26 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
       `Активных объявлений: ${baseline.publishedObjects} из 1. Свободных мест: ${baseline.remaining}.`,
     );
   } finally {
-    if (listingId) {
-      const current = await page.request.get(`/api/v1/listings/${listingId}`);
-      if (current.ok()) {
+    try {
+      if (listingId) {
+        resetE2eRateLimits();
+        const current = await page.request.get(
+          `/api/v1/listings/${listingId}`,
+          saveTimeout,
+        );
+        expect(current.status()).toBe(200);
         const listing = (await current.json()) as {
           version: number;
           status: string;
         };
         if (listing.status === 'published') {
-          const csrf = await page.request.get('/api/v1/auth/csrf');
+          const csrf = await page.request.get('/api/v1/auth/csrf', saveTimeout);
           expect(csrf.status()).toBe(200);
           const { csrfToken } = (await csrf.json()) as { csrfToken: string };
           const archived = await page.request.post(
             `/api/v1/listings/${listingId}/transitions`,
             {
+              ...saveTimeout,
               data: { version: listing.version, status: 'archived' },
               headers: {
                 Origin: new URL(page.url()).origin,
@@ -922,14 +940,20 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
           );
           expect(archived.status()).toBe(201);
           expect(
-            (await visitor.request.get(`/listings/${listingId}`)).status(),
+            (
+              await visitor.request.get(`/listings/${listingId}`, saveTimeout)
+            ).status(),
           ).toBe(404);
         }
       }
+    } catch (error) {
+      cleanupFailure = { error };
+      info.annotations.push({ type: 'cleanup', description: String(error) });
+    } finally {
+      await Promise.allSettled([staffContext.close(), visitorContext.close()]);
     }
-    await staffContext.close();
-    await visitorContext.close();
   }
+  if (cleanupFailure) throw cleanupFailure.error;
 });
 
 async function selectApartmentSale(form: Locator) {
