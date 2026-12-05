@@ -144,6 +144,26 @@ test('active listing keeps its public data until an authorized revision is appro
       ).status,
       400,
     );
+    for (const [description, expectedIssue] of [
+      [
+        'Подробности о квартире на https://example.test/flat.',
+        'external_contact',
+      ],
+      ['Квартира после ремонта. Общая площадь 57 м².', 'fact_mismatch'],
+    ]) {
+      const blocked = await request(path, 'PATCH', owner.secret, {
+        ...edit,
+        description,
+      });
+      assert.equal(blocked.status, 400);
+      const result = (await blocked.json()) as {
+        code: string;
+        issues: { code: string }[];
+      };
+      assert.equal(result.code, 'LISTING_TEXT_POLICY');
+      assert.ok(result.issues.some(({ code }) => code === expectedIssue));
+      assert.equal((await snapshot()).title, 'Исходный заголовок');
+    }
     const draft = await ok<{ state: string; revision: Revision }>(
       request(path, 'PATCH', owner.secret, { ...edit, mode: 'draft' }),
     );
@@ -309,27 +329,105 @@ test('active listing keeps its public data until an authorized revision is appro
       ).rows[0].count,
       5,
     );
-    const applied = await ok<{
-      state: string;
-      listing: { version: number; status: string };
-    }>(
+    const pendingMedia = await ok<{ state: string; revision: Revision }>(
       request(path, 'PATCH', owner.secret, {
         ...newBase,
         revision,
         media: { photoIds, rotations: { [replacement]: 90 } },
       }),
     );
+    assert.equal(pendingMedia.state, 'pending');
+    assert.deepEqual(
+      (
+        await pool.query<{ id: string }>(
+          'SELECT id FROM media WHERE listing_id=$1 ORDER BY id',
+          [listing.id],
+        )
+      ).rows.map(({ id }) => id),
+      originalPhotos,
+    );
+    assert.equal(
+      (await request('/media/' + replacement + '/small', 'GET')).status,
+      404,
+    );
+    await ok(
+      request(
+        '/admin/moderation/' +
+          pendingMedia.revision.moderationCaseId +
+          '/decision',
+        'POST',
+        reviewer.secret,
+        { decision: 'approve', reason: 'Фотографии объекта проверены.' },
+      ),
+    );
+    const reorderedPhotoIds = [...photoIds].reverse();
+    const applied = await ok<{
+      state: string;
+      listing: { version: number; status: string };
+    }>(
+      request(path, 'PATCH', owner.secret, {
+        ...newBase,
+        version: 3,
+        media: {
+          photoIds: reorderedPhotoIds,
+          rotations: { [replacement]: 180 },
+        },
+      }),
+    );
     assert.equal(applied.state, 'applied');
-    assert.equal(applied.listing.version, 3);
+    assert.equal(applied.listing.version, 4);
     assert.equal(applied.listing.status, 'published');
     assert.deepEqual(
       (
-        await pool.query(
-          'SELECT id FROM media WHERE listing_id=$1 ORDER BY manual_photo_position',
+        await pool.query<{ id: string; rotation: number }>(
+          'SELECT id,rotation FROM media WHERE listing_id=$1 ORDER BY manual_photo_position',
           [listing.id],
         )
-      ).rows,
-      photoIds.map((id) => ({ id })),
+      ).rows.map(({ id, rotation }) => ({ id, rotation })),
+      reorderedPhotoIds.map((id) => ({
+        id,
+        rotation: id === replacement ? 180 : 0,
+      })),
+    );
+
+    const planDraft = await ok<{ revision: Revision }>(
+      request(path, 'PATCH', owner.secret, {
+        ...newBase,
+        version: applied.listing.version,
+        mode: 'draft',
+      }),
+    );
+    const floorPlanId = randomUUID();
+    await pool.query(
+      `INSERT INTO media(id,active_edit_id,uploaded_by,kind,original_key,mime,state,variants)
+       VALUES($1,$2,$3,'floor_plan','fixtures/plan','image/png','ready','{"small":{"key":"plan","mime":"image/png","width":800,"height":600}}')`,
+      [floorPlanId, planDraft.revision.id, owner.id],
+    );
+    const pendingPlan = await ok<{ state: string; revision: Revision }>(
+      request(path, 'PATCH', owner.secret, {
+        ...newBase,
+        version: applied.listing.version,
+        revision: {
+          id: planDraft.revision.id,
+          version: planDraft.revision.version,
+        },
+        media: { photoIds: reorderedPhotoIds, floorPlanIds: [floorPlanId] },
+      }),
+    );
+    assert.equal(pendingPlan.state, 'pending');
+    await ok(
+      request(
+        '/admin/moderation/' +
+          pendingPlan.revision.moderationCaseId +
+          '/decision',
+        'POST',
+        reviewer.secret,
+        { decision: 'reject', reason: 'Планировка не соответствует объекту.' },
+      ),
+    );
+    assert.equal(
+      (await request('/media/' + floorPlanId + '/small', 'GET')).status,
+      404,
     );
 
     await pool.query(

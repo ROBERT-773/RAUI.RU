@@ -14,6 +14,31 @@ const reply = (value: unknown = {}, status = 200) => ({
   json: async () => value,
 });
 
+test('shows the specific text correction supplied by publication moderation', async () => {
+  const reason = 'Уберите номер телефона из описания объявления.';
+  const correction = { field: 'description', range: { start: 5, end: 15 } };
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(reply({ csrfToken: 'test-session' }))
+      .mockResolvedValueOnce(
+        reply(
+          {
+            code: 'LISTING_TEXT_POLICY',
+            message: reason,
+            issues: [correction],
+          },
+          400,
+        ),
+      ),
+  );
+  const { api } = await import('./client');
+  await expect(
+    api('v1/listings/fixture/transitions', 'POST', { status: 'processing' }),
+  ).rejects.toMatchObject({ status: 400, message: reason, correction });
+});
+
 test('checks the session before transmitting a private inquiry body', async () => {
   const fetcher = vi
     .fn<TestFetch>()

@@ -186,6 +186,123 @@ test('manual decision requires reason and separate confirmation', async () => {
   );
   await screen.findByText('Решение сохранено.');
 });
+
+test('a rejection template fills an editable correction and its section', async () => {
+  setup();
+  await select();
+  const reason = screen.getByLabelText<HTMLTextAreaElement>('Причина решения');
+  fireEvent.change(screen.getByLabelText('Шаблон замечания'), {
+    target: { value: 'contacts' },
+  });
+  expect(reason.value).toContain('Уберите');
+  expect(reason.value).toContain('мессенджеры');
+  expect(
+    screen.getByLabelText<HTMLSelectElement>('Где автору исправить замечание')
+      .value,
+  ).toBe('description');
+  fireEvent.change(reason, {
+    target: { value: 'Уберите телефон из заголовка.' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Отклонить' }));
+  expect(
+    screen.getByRole('group', { name: 'Подтверждение решения' }).textContent,
+  ).toContain('Уберите телефон из заголовка.');
+  expect(
+    screen.getByRole<HTMLInputElement>('checkbox', {
+      name: 'Считать нарушением',
+    }).checked,
+  ).toBe(false);
+  expect(
+    vi.mocked(api).mock.calls.some(([, method]) => method === 'POST'),
+  ).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Подтвердить решение' }));
+  await waitFor(() =>
+    expect(api).toHaveBeenCalledWith(
+      'v1/admin/moderation/case-1/decision',
+      'POST',
+      {
+        decision: 'reject',
+        reason: 'Уберите телефон из заголовка.',
+        section: 'description',
+      },
+      { idempotencyKey: expect.any(String) },
+    ),
+  );
+});
+
+test('the moderator sees the author and can search all pending cases from that account', async () => {
+  setup();
+  const respond = vi.mocked(api).getMockImplementation()!;
+  vi.mocked(api).mockImplementation(async (path, ...args) =>
+    path.endsWith('/materials')
+      ? {
+          ...material,
+          author: {
+            publicId: '71354',
+            displayName: 'Елена Петрова',
+            role: 'agent',
+            organizationName: 'Городские квартиры',
+            totalListings: 17,
+            rejectedByStaff: 4,
+            confirmedViolations: 2,
+          },
+        }
+      : respond(path, ...args),
+  );
+  await select();
+  expect(screen.getByText('Елена Петрова')).toBeTruthy();
+  expect(screen.getByText('Городские квартиры')).toBeTruthy();
+  expect(screen.getByText('71354')).toBeTruthy();
+  expect(
+    screen.getByText('Всего объявлений').nextElementSibling?.textContent,
+  ).toBe('17');
+  expect(
+    screen.getByText('Отклонено модераторами').nextElementSibling?.textContent,
+  ).toBe('4');
+  expect(
+    screen.getByText('Подтверждённые нарушения').nextElementSibling
+      ?.textContent,
+  ).toBe('2');
+  fireEvent.click(screen.getByRole('button', { name: 'Заявки автора' }));
+  await waitFor(() =>
+    expect(api).toHaveBeenCalledWith(
+      'v1/admin/moderation?limit=26&q=author%3A71354',
+    ),
+  );
+});
+
+test('only an explicitly marked rejection records a confirmed violation', async () => {
+  setup(true);
+  await select();
+  expect(
+    screen.queryByRole('checkbox', { name: 'Считать нарушением' }),
+  ).toBeNull();
+  fireEvent.change(screen.getByLabelText('Причина решения'), {
+    target: { value: 'Уберите оскорбление из заголовка.' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Отклонить' }));
+  const checkbox = screen.getByRole<HTMLInputElement>('checkbox', {
+    name: 'Считать нарушением',
+  });
+  fireEvent.click(checkbox);
+  fireEvent.click(screen.getByRole('button', { name: 'Подтвердить решение' }));
+  await screen.findByRole('alert');
+  expect(checkbox.checked).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Подтвердить решение' }));
+  await waitFor(() => {
+    const decisions = vi
+      .mocked(api)
+      .mock.calls.filter(([, method]) => method === 'POST');
+    expect(decisions).toHaveLength(2);
+    expect(decisions[0]?.[2]).toEqual({
+      decision: 'reject',
+      reason: 'Уберите оскорбление из заголовка.',
+      confirmedViolation: true,
+    });
+    expect(decisions[1]).toEqual(decisions[0]);
+  });
+});
+
 test('a saved decision leaves other cases visible if queue refresh fails', async () => {
   const first = {
     id: 'case-1',
@@ -384,6 +501,11 @@ test('safe ready photos and advisory findings require explicit human decision', 
   expect(screen.getByRole('img').getAttribute('src')).toBe(
     '/api/v1/admin/moderation/case-1/media/safe-photo/small',
   );
+  expect(
+    screen
+      .getByRole('link', { name: 'Открыть фотографию объекта' })
+      .getAttribute('href'),
+  ).toBe('/api/v1/admin/moderation/case-1/media/safe-photo/large');
   expect(screen.getAllByRole('img')).toHaveLength(1);
   expect(screen.getByText(/Проверьте условия аванса/)).toBeTruthy();
   expect(screen.getByText(/Проверьте запрос персональных данных/)).toBeTruthy();
