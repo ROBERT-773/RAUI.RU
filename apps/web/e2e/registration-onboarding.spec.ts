@@ -382,8 +382,13 @@ test('new owner registers, saves a draft and publishes after moderation', async 
             const observer = new MutationObserver(() => {
               if (group.hidden) return;
               observer.disconnect();
-              const label = group.querySelector('legend > [tabindex="-1"]');
-              resolve(document.activeElement === label);
+              const heading = group
+                .closest('form')
+                ?.querySelector('h1[tabindex="-1"]');
+              resolve(
+                heading?.textContent === 'Цена и условия' &&
+                  document.activeElement === heading,
+              );
             });
             observer.observe(group, {
               attributes: true,

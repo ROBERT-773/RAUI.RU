@@ -547,9 +547,11 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
     await expect(next).toBeEnabled();
     await next.press('Enter');
     await expect(
-      creation
-        .locator('legend > [tabindex="-1"]')
-        .filter({ hasText: 'Характеристики объекта' }),
+      creation.getByRole('heading', {
+        name: 'Характеристики',
+        exact: true,
+        level: 1,
+      }),
     ).toBeFocused();
     await expect(creation.getByLabel(/Площадь кухни, м²/)).toHaveCount(0);
     await creation
@@ -1421,9 +1423,7 @@ test('checks the same submission after losing the final response', async ({
   await form.getByLabel('Цена, ₽', { exact: true }).fill('8200000');
   const created = await createListingDraft(page, form);
   const { id } = (await created.json()) as { id: string };
-  const editor = page.locator('article.panel').filter({
-    has: page.getByRole('heading', { name: title, exact: true }),
-  });
+  const editor = page.locator('#listing-editor');
   await expect(
     editor.getByRole('heading', { name: 'Фотографии и описание', exact: true }),
   ).toBeVisible();
@@ -2207,9 +2207,11 @@ for (const [
     await expect(form.locator('time')).toBeVisible();
     await next.click();
     await expect(
-      form
-        .getByRole('group', { name: 'Цена и условия', exact: true })
-        .locator('legend[tabindex="-1"], legend > [tabindex="-1"]'),
+      form.getByRole('heading', {
+        name: 'Цена и условия',
+        exact: true,
+        level: 1,
+      }),
     ).toBeFocused(saveTimeout);
     const titleSuffix = randomUUID();
     const titlePrefix = 'Проверка публикации ';
