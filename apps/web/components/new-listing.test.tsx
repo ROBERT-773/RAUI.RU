@@ -866,7 +866,7 @@ test('protects unsaved address edits on reload and releases the warning after sa
     screen.getByRole('button', { name: 'Сохранить в черновики' }),
   );
   await screen.findByText(/Черновик сохранён в кабинете/);
-  expect(canLeave()).toBe(true);
+  await waitFor(() => expect(canLeave()).toBe(true));
 
   fireEvent.change(address, { target: { value: 'Москва, Тверская, 10' } });
   expect(canLeave()).toBe(false);
