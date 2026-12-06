@@ -99,7 +99,11 @@ import {
   saveListingForm,
 } from '../modules/listings/form-drafts';
 import { listingDraftLimit } from '../modules/listings/draft-limit';
-import { addressSchema } from '../modules/geo/geo';
+import {
+  addressSchema,
+  reverseAddressInput,
+  reverseAddressResponse,
+} from '../modules/geo/geo';
 import {
   travelTimeSchema,
   travelAreaResponseSchema,
@@ -523,6 +527,7 @@ const bodyContracts: Record<string, z.ZodType> = {
   }),
 
   'post /v1/geo/layers': geoLayersInput,
+  'post /v1/geo/reverse-geocode': reverseAddressInput,
   'post /v1/geo/travel-time': travelTimeSchema,
   'post /v1/search': searchSchema,
   'post /v1/search/map': searchSchema,
@@ -3227,6 +3232,17 @@ export function enrichOpenApi(document: OpenAPIObject) {
           content: {
             'application/json': {
               schema: z.toJSONSchema(geoLayersResponse) as SchemaObject,
+            },
+          },
+        };
+      }
+      if (operationId === 'post /v1/geo/reverse-geocode') {
+        operation.responses['200'] = {
+          description:
+            'Up to three nearby numbered houses to confirm. An empty array indicates no nearby address in the supported sources.',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(reverseAddressResponse) as SchemaObject,
             },
           },
         };

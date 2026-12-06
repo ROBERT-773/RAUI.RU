@@ -29,7 +29,12 @@ export default function ListingModerationActions({
       {['draft', 'paused', 'rejected', 'processing'].includes(status) && (
         <>
           {children}
-          <button type="button" disabled={previewDisabled} onClick={onPreview}>
+          <button
+            type="button"
+            className="primary"
+            disabled={previewDisabled}
+            onClick={onPreview}
+          >
             Перейти к предпросмотру
           </button>
         </>

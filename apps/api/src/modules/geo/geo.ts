@@ -1,6 +1,9 @@
 import {
+  Body,
   Controller,
   Get,
+  HttpCode,
+  Post,
   Query,
   Injectable,
   Module,
@@ -10,10 +13,13 @@ import { z } from 'zod';
 import { Public, parse } from '../../common/security';
 import { TravelAreas, TravelTimeController } from './travel-time';
 import {
+  hasNumberedHouse,
   lookupOfflineAddresses,
+  reverseOfflineAddresses,
   type OfflineAddressScope,
 } from './offline-addresses';
 import { Database, Sql } from '../database/database';
+import { nearbyPredicate, publicOfferSource } from '../search/nearby';
 import { loadConfig } from '../../config';
 import { join } from 'node:path';
 import {
@@ -33,6 +39,21 @@ export const addressSchema = z
   })
   .strict();
 export type AddressInput = z.infer<typeof addressSchema>;
+export const reverseAddressInput = addressSchema.pick({
+  latitude: true,
+  longitude: true,
+});
+const reverseAddress = addressSchema.omit({ district: true }).extend({
+  regionCode: regionCodeSchema,
+  source: z.enum(['catalogue', 'openstreetmap']),
+  attribution: z.string().optional(),
+  attributionUrl: z.url().optional(),
+  houseHints: z
+    .record(z.string(), z.union([z.string(), z.number()]))
+    .optional(),
+});
+export const reverseAddressResponse = z.array(reverseAddress).max(3);
+const reverseRadiusMeters = 30;
 type AddressScope = OfflineAddressScope;
 export abstract class Geocoder {
   abstract lookup(query: string, scope?: AddressScope): Promise<AddressInput[]>;
@@ -137,6 +158,78 @@ export class AddressSuggestions {
     }
     return this.catalogue(query);
   }
+
+  async reverse(
+    params: unknown,
+  ): Promise<z.infer<typeof reverseAddressResponse>> {
+    const origin = parse(reverseAddressInput, params);
+    const index = process.env.OSM_ADDRESS_DB?.trim();
+    if (index) {
+      try {
+        const houses = reverseOfflineAddresses(
+          index,
+          origin,
+          reverseRadiusMeters,
+        );
+        if (houses.length) return houses;
+      } catch {
+        // An unavailable or incompatible offline index leaves the catalogue available.
+      }
+    }
+
+    const values: number[] = [origin.longitude, origin.latitude];
+    const nearby = nearbyPredicate(
+      { ...origin, radiusMeters: reverseRadiusMeters },
+      (value) => '$' + values.push(value),
+      'v.point',
+    );
+    const candidates = await this.db.rows(
+      `SELECT v.address AS formatted, v.locality, v.region_code AS "regionCode",
+              v.latitude, v.longitude,
+              ST_Distance(v.point::geography, ST_SetSRID(ST_MakePoint($1,$2),4326)::geography) AS distance
+         FROM public_search_listings v
+        WHERE ${nearby} AND v.region_code IS NOT NULL
+          AND EXISTS (
+            SELECT 1 FROM listings l JOIN listing_sources s ON s.id=l.source_id
+             WHERE l.id=v.id AND ${publicOfferSource}
+          )
+        ORDER BY distance, v.id LIMIT 30`,
+      values,
+    );
+    const unique = new Map<string, z.infer<typeof reverseAddress>>();
+    for (const {
+      formatted,
+      locality,
+      regionCode,
+      latitude,
+      longitude,
+    } of candidates) {
+      const match = reverseAddress.safeParse({
+        formatted,
+        locality,
+        regionCode,
+        latitude,
+        longitude,
+        source: 'catalogue',
+      });
+      if (
+        !match.success ||
+        !hasNumberedHouse(match.data.formatted, match.data.locality)
+      )
+        continue;
+      const key = [
+        match.data.regionCode,
+        match.data.locality,
+        match.data.formatted,
+      ]
+        .join(',')
+        .toLocaleLowerCase('ru');
+      if (!unique.has(key)) unique.set(key, match.data);
+      if (unique.size === 3) break;
+    }
+    return [...unique.values()];
+  }
+
   async catalogue(query: {
     q: string;
     address?: string | undefined;
@@ -202,6 +295,11 @@ export class GeoController {
   }
   @Get('geocode') lookup(@Query() params: unknown) {
     return this.suggestions.lookup(params);
+  }
+  @Post('reverse-geocode')
+  @HttpCode(200)
+  reverseLookup(@Body() params: unknown) {
+    return this.suggestions.reverse(params);
   }
 }
 @Module({

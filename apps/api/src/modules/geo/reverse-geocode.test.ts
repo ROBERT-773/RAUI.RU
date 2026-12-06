@@ -1,0 +1,142 @@
+import { BadRequestException } from '@nestjs/common';
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import type { Database } from '../database/database';
+import { AddressSuggestions, GeoController } from './geo';
+import { reverseOfflineAddresses } from './offline-addresses';
+
+const origin = { latitude: 55.7558, longitude: 37.6176 };
+const house = {
+  formatted: 'Москва, Лесная улица, 9',
+  locality: 'Москва',
+  regionCode: 'moscow',
+  latitude: 55.7559,
+  longitude: 37.6177,
+};
+
+function controller(
+  rows: unknown[],
+  queried: (query: string, values: unknown[]) => void = () => {},
+) {
+  return new GeoController(
+    new AddressSuggestions(
+      {
+        lookup: async () =>
+          assert.fail('Reverse lookup must not call the remote geocoder'),
+      },
+      {
+        rows: async (query: string, values: unknown[]) => {
+          queried(query, values);
+          return rows;
+        },
+      } as unknown as Database,
+    ),
+  );
+}
+
+test('reverse lookup returns distinct numbered houses published within the catalogue radius', async () => {
+  const api = controller(
+    [
+      { ...house, formatted: 'Москва, Лесная улица' },
+      { ...house, formatted: 'Москва, Лесная улица, 9, кв. 8' },
+      { ...house, formatted: 'Москва, 9' },
+      house,
+      house,
+    ],
+    (query, values) => {
+      assert.match(query, /FROM public_search_listings/);
+      assert.match(query, /ST_DWithin\(v\.point::geography/i);
+      assert.deepEqual(values.slice(-3), [
+        origin.longitude,
+        origin.latitude,
+        30,
+      ]);
+    },
+  );
+  assert.deepEqual(await api.reverseLookup(origin), [
+    { ...house, source: 'catalogue' },
+  ]);
+});
+
+test('reverse lookup returns an empty list when no catalogue address is close', async () => {
+  assert.deepEqual(await controller([]).reverseLookup(origin), []);
+});
+
+test('reverse lookup rejects invalid coordinates before querying the catalogue', async () => {
+  const api = controller([], () =>
+    assert.fail('Invalid coordinates reached the database'),
+  );
+  await assert.rejects(
+    async () => api.reverseLookup({ ...origin, latitude: 91 }),
+    BadRequestException,
+  );
+  await assert.rejects(
+    async () => api.reverseLookup({ ...origin, longitude: '37.6' }),
+    BadRequestException,
+  );
+  await assert.rejects(
+    async () => api.reverseLookup({ ...origin, detail: 'extra' }),
+    BadRequestException,
+  );
+});
+
+test('a prepared OSM address artifact locates only numbered houses within 30 metres', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'raui-reverse-'));
+  const legacy = join(directory, 'legacy.sqlite');
+  const indexed = join(directory, 'indexed.sqlite');
+  try {
+    const seed = new DatabaseSync(legacy);
+    try {
+      seed.exec(`
+        PRAGMA user_version=1;
+        CREATE TABLE addresses (
+          id INTEGER PRIMARY KEY, street TEXT, street_key TEXT, house TEXT,
+          house_key TEXT, locality TEXT, region_code TEXT, longitude REAL,
+          latitude REAL, levels INTEGER, year INTEGER, metro TEXT
+        );
+        INSERT INTO addresses VALUES
+          (1, 'Лесная улица', 'лесная улица', '9', '9', 'Москва', 'moscow', 37.6177, 55.7559, 5, NULL, NULL),
+          (2, 'Лесная улица', 'лесная улица', '9', '9', 'Москва', 'moscow', 37.6178, 55.7559, 5, NULL, NULL),
+          (3, 'Лесная улица', 'лесная улица', '10', '10', 'Москва', 'moscow', 37.6180, 55.75605, NULL, NULL, NULL),
+          (4, 'Лесная улица', 'лесная улица', '', '', 'Москва', 'moscow', 37.6176, 55.7558, NULL, NULL, NULL);
+      `);
+    } finally {
+      seed.close();
+    }
+
+    const prepareArguments = [
+      resolve('../../infra/geo/add-address-spatial-index.mjs'),
+      legacy,
+      indexed,
+    ];
+    execFileSync(process.execPath, prepareArguments);
+    const firstArtifact = await readFile(indexed);
+    const repeated = spawnSync(process.execPath, prepareArguments, {
+      encoding: 'utf8',
+    });
+    assert.notEqual(repeated.status, 0);
+    assert.match(repeated.stderr, /EEXIST/);
+    assert.deepEqual(await readFile(indexed), firstArtifact);
+    assert.deepEqual(reverseOfflineAddresses(legacy, origin, 30), []);
+    assert.deepEqual(reverseOfflineAddresses(indexed, origin, 30), [
+      {
+        ...house,
+        source: 'openstreetmap',
+        attribution: '© OpenStreetMap contributors · Geofabrik',
+        attributionUrl: 'https://www.openstreetmap.org/copyright',
+        houseHints: { floors: 5 },
+      },
+    ]);
+    assert.deepEqual(
+      reverseOfflineAddresses(indexed, { latitude: 0, longitude: 0 }, 30),
+      [],
+    );
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});

@@ -102,8 +102,141 @@ function searchParts(input: string) {
   return { house: undefined, terms: streetTerms(input) };
 }
 
+export function hasNumberedHouse(formatted: string, locality: string) {
+  const city = normalize(locality);
+  const cityPrefix = /^(?:город|г\.?)\s+/u;
+  const address = normalize(formatted)
+    .split(',')
+    .map((part) => part.trim())
+    .filter((part) => part.replace(cityPrefix, '') !== city)
+    .join(', ');
+  const streetAddress = address.replace(cityPrefix, '');
+  const { house, terms } = searchParts(
+    streetAddress.startsWith(city + ' ')
+      ? streetAddress.slice(city.length).trim()
+      : streetAddress,
+  );
+  return Boolean(
+    house &&
+    terms.some((term) => /\p{L}/u.test(term)) &&
+    !/(?:^|[\s,])(?:кв(?:артира)?|оф(?:ис)?|пом(?:ещение)?)\.?\s*[№#]?\s*\d/u.test(
+      address,
+    ),
+  );
+}
+
 const columns =
   'a.id,a.street,a.street_key,a.house,a.house_key,a.locality,a.region_code,a.longitude,a.latitude,a.levels,a.year,a.metro';
+
+function offlineSuggestion(row: AddressRow) {
+  const houseHints: {
+    floors?: number;
+    building_year?: number;
+    metro?: string;
+  } = {};
+  if (row.levels !== null) houseHints.floors = row.levels;
+  if (row.year !== null) houseHints.building_year = row.year;
+  if (row.metro) houseHints.metro = row.metro;
+  return {
+    formatted: [row.locality, row.street, row.house].join(', '),
+    locality: row.locality,
+    regionCode: row.region_code,
+    longitude: row.longitude,
+    latitude: row.latitude,
+    source: 'openstreetmap' as const,
+    attribution: '© OpenStreetMap contributors · Geofabrik',
+    attributionUrl: 'https://www.openstreetmap.org/copyright',
+    ...(Object.keys(houseHints).length ? { houseHints } : {}),
+  };
+}
+
+export function reverseOfflineAddresses(
+  file: string,
+  { latitude, longitude }: { latitude: number; longitude: number },
+  radiusMeters: number,
+) {
+  const db = new DatabaseSync(file, { readOnly: true, allowExtension: false });
+  try {
+    if (
+      db.prepare('PRAGMA user_version').get()?.user_version !== 1 ||
+      !db
+        .prepare(
+          "SELECT 1 FROM sqlite_schema WHERE name='address_rtree' AND type='table' AND sql LIKE '%USING rtree(%'",
+        )
+        .get()
+    )
+      return [];
+
+    const radians = Math.PI / 180;
+    const latitudeMargin = radiusMeters / 109000;
+    const extreme = Math.min(90, Math.abs(latitude) + latitudeMargin);
+    const longitudeMargin = Math.min(
+      180,
+      latitudeMargin / Math.cos(extreme * radians),
+    );
+    const west = longitude - longitudeMargin;
+    const east = longitude + longitudeMargin;
+    const bounds =
+      longitudeMargin === 180
+        ? [[-180, 180]]
+        : west < -180
+          ? [
+              [west + 360, 180],
+              [-180, east],
+            ]
+          : east > 180
+            ? [
+                [west, 180],
+                [-180, east - 360],
+              ]
+            : [[west, east]];
+    const query = db.prepare(
+      `SELECT ${columns}
+         FROM address_rtree r CROSS JOIN addresses a ON a.id=r.id
+        WHERE r.min_lon <= ? AND r.max_lon >= ?
+          AND r.min_lat <= ? AND r.max_lat >= ?`,
+    );
+    const distance = (row: AddressRow) => {
+      const haversine =
+        Math.sin(((row.latitude - latitude) * radians) / 2) ** 2 +
+        Math.cos(latitude * radians) *
+          Math.cos(row.latitude * radians) *
+          Math.sin(((row.longitude - longitude) * radians) / 2) ** 2;
+      return 12742017.6 * Math.asin(Math.min(1, Math.sqrt(haversine)));
+    };
+    const candidates = bounds
+      .flatMap(([min, max]) =>
+        query.all(
+          max!,
+          min!,
+          latitude + latitudeMargin,
+          latitude - latitudeMargin,
+        ),
+      )
+      .map((row) => ({
+        row: row as unknown as AddressRow,
+        distance: distance(row as unknown as AddressRow),
+      }))
+      .sort((a, b) => a.distance - b.distance || a.row.id - b.row.id);
+    const selected = new Map<string, ReturnType<typeof offlineSuggestion>>();
+    for (const { row, distance } of candidates) {
+      if (distance > radiusMeters) break;
+      if (!row.locality.trim() || !row.street.trim() || !exactHouse(row.house))
+        continue;
+      const key = [
+        row.region_code,
+        normalize(row.locality),
+        row.street_key,
+        row.house_key,
+      ].join(',');
+      if (!selected.has(key)) selected.set(key, offlineSuggestion(row));
+      if (selected.size === 3) break;
+    }
+    return [...selected.values()];
+  } finally {
+    db.close();
+  }
+}
 
 export function lookupOfflineAddresses(
   file: string,
@@ -189,27 +322,7 @@ export function lookupOfflineAddresses(
       if (!near) selected.push(row);
       if (selected.length === 12) break;
     }
-    return selected.map((row) => {
-      const houseHints: {
-        floors?: number;
-        building_year?: number;
-        metro?: string;
-      } = {};
-      if (row.levels !== null) houseHints.floors = row.levels;
-      if (row.year !== null) houseHints.building_year = row.year;
-      if (row.metro) houseHints.metro = row.metro;
-      return {
-        formatted: [row.locality, row.street, row.house].join(', '),
-        locality: row.locality,
-        regionCode: row.region_code,
-        longitude: row.longitude,
-        latitude: row.latitude,
-        source: 'openstreetmap',
-        attribution: '© OpenStreetMap contributors · Geofabrik',
-        attributionUrl: 'https://www.openstreetmap.org/copyright',
-        ...(Object.keys(houseHints).length ? { houseHints } : {}),
-      };
-    });
+    return selected.map(offlineSuggestion);
   } finally {
     db.close();
   }
