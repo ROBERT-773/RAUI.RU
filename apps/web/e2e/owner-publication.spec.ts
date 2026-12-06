@@ -554,14 +554,16 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
       }),
     ).toBeFocused();
     await expect(creation.getByLabel(/Площадь кухни, м²/)).toHaveCount(0);
-    await creation
-      .getByRole('group', { name: 'Класс здания', exact: true })
-      .getByRole('radio', { name: 'B+', exact: true })
-      .click();
-    await creation
-      .getByRole('group', { name: 'Отделка помещения', exact: true })
-      .getByRole('radio', { name: 'С отделкой', exact: true })
-      .click();
+    for (const [name, option] of [
+      ['Класс здания', 'B+'],
+      ['Отделка помещения', 'С отделкой'],
+    ] as const) {
+      const choices = creation.getByRole('group', { name, exact: true });
+      await choices.getByText(option, { exact: true }).click();
+      await expect(
+        choices.getByRole('radio', { name: option, exact: true }),
+      ).toBeChecked();
+    }
     const area = creation.getByLabel('Площадь, м² *', { exact: true });
     await expect(area).toBeEmpty();
     const areaSaved = page.waitForResponse((response) => {
