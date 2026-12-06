@@ -151,8 +151,13 @@ export function ListingCurrentLocation({
           Поставить точку на карте
         </button>
       )}
-      <Link href="/search?mode=map" target="_blank" rel="noopener noreferrer">
-        Посмотреть объявления рядом (в новой вкладке)
+      <Link
+        href="/search?mode=map"
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Посмотреть объявления рядом в новой вкладке"
+      >
+        Посмотреть объявления рядом
       </Link>
     </div>
   );

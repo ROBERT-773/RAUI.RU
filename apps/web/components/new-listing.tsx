@@ -131,6 +131,7 @@ const deals = [
 ];
 const dealKinds = [deals[0]!, { code: 'rent', name: 'Сдать' }];
 const apartmentTypes = ['secondary', 'new_build'];
+const firstPropertyTypes = ['apartment', 'room'];
 function ListingChoices({
   name,
   options,
@@ -304,9 +305,17 @@ export default function NewListing({
   const showDealOptions = !selectedDeal || choosingDeal;
   const showApartmentTypes = splitApartment && choosingApartment;
   const showCategoryOptions = !selectedCategory || choosingCategory;
-  const categoryChoices = categories.filter(
+  const allowedCategoryChoices = categories.filter(
     ({ code }) => !splitApartment || !apartmentTypes.includes(code),
   );
+  const categoryChoices = [
+    ...firstPropertyTypes.flatMap((first) =>
+      allowedCategoryChoices.filter(({ code }) => code === first),
+    ),
+    ...allowedCategoryChoices.filter(
+      ({ code }) => !firstPropertyTypes.includes(code),
+    ),
+  ];
   const visibleDefinitions = listingAttributeFields(
     category,
     dealAttributeFields(definitions ?? [], deal),
@@ -1845,7 +1854,7 @@ export default function NewListing({
             )}
           </div>
         )}
-      {locallySaved ? (
+      {locallySaved && category ? (
         <p role="status">
           {autoSaving
             ? 'Сохраняем черновик в кабинете…'
@@ -2105,9 +2114,7 @@ export default function NewListing({
             <legend>
               <span tabIndex={-1}>Расположение</span>
             </legend>
-            <p>
-              Проверьте адрес и метку на карте перед переходом к фотографиям.
-            </p>
+            <p>Адрес закрепится за объявлением при переходе к фотографиям.</p>
             {step === 1 && !locked && !busy && !disabled && !sessionExpired && (
               <ListingCurrentLocation
                 key={locationRevision}
