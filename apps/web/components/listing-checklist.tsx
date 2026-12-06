@@ -15,6 +15,7 @@ export default function ListingChecklist({
   onSelect,
   heading = 'Что осталось заполнить',
   initiallyExpanded = false,
+  compact = false,
 }: {
   sections: ListingSection[];
   current: string;
@@ -22,12 +23,18 @@ export default function ListingChecklist({
   onSelect: (key: string) => void;
   heading?: string;
   initiallyExpanded?: boolean;
+  compact?: boolean;
 }) {
   const [expanded, setExpanded] = useState(initiallyExpanded);
   const listId = useId();
   const complete = sections.filter(({ hint }) => !hint).length;
   return (
-    <nav className={styles.checklist} aria-label="Разделы объявления">
+    <nav
+      className={
+        compact ? `${styles.checklist} ${styles.compact}` : styles.checklist
+      }
+      aria-label="Разделы объявления"
+    >
       <div className={styles.desktopHeading}>{heading}</div>
       <button
         type="button"

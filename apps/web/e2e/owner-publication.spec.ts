@@ -49,11 +49,7 @@ const saveTimeout = { timeout: 15000 };
 async function openListingCreation(page: Page) {
   await page.goto(creationPath);
   await expect(
-    page.getByRole('heading', {
-      name: 'Новое объявление',
-      level: 1,
-      exact: true,
-    }),
+    page.locator('form.listing-wizard').getByRole('heading', { level: 1 }),
   ).toBeVisible();
 }
 
@@ -219,9 +215,18 @@ async function submitReviewedDraft(
       },
     ),
   ).toBeVisible({ timeout: 15000 });
-  await expect(
-    draft.getByText('Статус: На модерации', { exact: true }),
-  ).toBeVisible();
+  if (new URL(page.url()).pathname === '/account/listings/new') {
+    await expect(
+      page.getByRole('heading', { name: 'На модерации', exact: true }),
+    ).toBeFocused();
+    await expect(
+      page.getByRole('link', { name: 'Мои объявления', exact: true }),
+    ).toHaveAttribute('href', '/account/listings');
+  } else {
+    await expect(
+      draft.getByText('Статус: На модерации', { exact: true }),
+    ).toBeVisible();
+  }
   expect(
     (
       await page.request.get('/api/v1/listings/' + listingId + '/public')
@@ -509,18 +514,19 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
     await openListingCreation(page);
     await expect(quotaPanel).toHaveCount(0);
     const creation = page.locator('form.listing-wizard');
+    await creation.getByRole('button', { name: 'Сдать', exact: true }).click();
     await creation
-      .getByRole('radio', { name: 'Сдать надолго', exact: true })
+      .getByRole('button', { name: 'Сдать надолго', exact: true })
       .click();
     await creation
-      .getByRole('radio', { name: 'Коммерческая недвижимость', exact: true })
+      .getByRole('button', { name: 'Коммерческая недвижимость', exact: true })
       .click();
     await creation
       .getByLabel('Тип коммерческого помещения')
       .selectOption('Офис');
     await expect(creation.locator('time')).toBeVisible();
     const next = creation.getByRole('button', {
-      name: /^(Указать адрес|Далее)/,
+      name: /^(Указать адрес|К характеристикам|К цене и условиям)$/,
     });
     await next.click();
     await creation
@@ -532,25 +538,32 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
     await creation
       .getByLabel('Населённый пункт', { exact: true })
       .fill('Москва');
+    await creation
+      .getByText('Ввести координаты вручную', { exact: true })
+      .click();
     await creation.getByLabel('Долгота', { exact: true }).fill('37.61');
     await creation.getByLabel('Широта', { exact: true }).fill('55.75');
     await expect(creation.locator('time')).toBeVisible();
     await expect(next).toBeEnabled();
     await next.press('Enter');
     await expect(
-      creation
-        .locator('legend > [tabindex="-1"]')
-        .filter({ hasText: 'Характеристики объекта' }),
+      creation.getByRole('heading', {
+        name: 'Характеристики',
+        exact: true,
+        level: 1,
+      }),
     ).toBeFocused();
     await expect(creation.getByLabel(/Площадь кухни, м²/)).toHaveCount(0);
-    await creation
-      .getByRole('group', { name: 'Класс здания', exact: true })
-      .getByRole('radio', { name: 'B+', exact: true })
-      .click();
-    await creation
-      .getByRole('group', { name: 'Отделка помещения', exact: true })
-      .getByRole('radio', { name: 'С отделкой', exact: true })
-      .click();
+    for (const [name, option] of [
+      ['Класс здания', 'B+'],
+      ['Отделка помещения', 'С отделкой'],
+    ] as const) {
+      const choices = creation.getByRole('group', { name, exact: true });
+      await choices.getByText(option, { exact: true }).click();
+      await expect(
+        choices.getByRole('radio', { name: option, exact: true }),
+      ).toBeChecked();
+    }
     const area = creation.getByLabel('Площадь, м² *', { exact: true });
     await expect(area).toBeEmpty();
     const areaSaved = page.waitForResponse((response) => {
@@ -957,10 +970,10 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
 });
 
 async function selectApartmentSale(form: Locator) {
-  await form.getByRole('radio', { name: 'Продать', exact: true }).click();
-  await form.getByRole('radio', { name: 'Квартира', exact: true }).click();
+  await form.getByRole('button', { name: 'Продать', exact: true }).click();
+  await form.getByRole('button', { name: 'Квартира', exact: true }).click();
   await form
-    .getByRole('radio', { name: 'Вторичное жильё', exact: true })
+    .getByRole('button', { name: 'Вторичное жильё', exact: true })
     .click();
 }
 
@@ -969,7 +982,9 @@ async function fillApartmentDetails(
   savePartialAddress?: (address: string) => Promise<void>,
 ) {
   await selectApartmentSale(form);
-  const next = form.getByRole('button', { name: /^(Указать адрес|Далее)/ });
+  const next = form.getByRole('button', {
+    name: /^(Указать адрес|К характеристикам|К цене и условиям)$/,
+  });
   await next.click(saveTimeout);
   const location = form.getByRole('group', {
     name: 'Расположение',
@@ -987,6 +1002,7 @@ async function fillApartmentDetails(
       partialAddress,
     );
   }
+  await form.getByText('Ввести координаты вручную', { exact: true }).click();
   for (const [label, value] of [
     ['Адрес', 'Москва, Тверская улица, 19'],
     ['Населённый пункт', 'Москва'],
@@ -1181,10 +1197,11 @@ test('agency creates its first organization and publishes a listing after modera
   const { id: agencyId } = (await created.json()) as { id: string };
   await page.getByRole('link', { name: 'Перейти к подаче объявления' }).click();
   await expect(page).toHaveURL(/\/account\/listings\/new(?:\?|$)/);
+  expect(new URL(page.url()).searchParams.get('agency')).toBe(agencyId);
   const form = page.locator('form.listing-wizard');
-  await expect(form.getByLabel('От чьего имени')).toHaveValue(agencyId);
   await fillApartmentDetails(form);
-  await expect(form.getByText(`Агентство: ${agencyName}`)).toBeVisible();
+  await expect(form.getByLabel('От чьего имени')).toHaveCount(0);
+  await expect(form.getByText(`Агентство: ${agencyName}`)).toHaveCount(0);
   const title = `Черновик агентства ${randomUUID()}`;
   await form.getByLabel('Заголовок', { exact: true }).fill(title);
   await form.getByLabel('Цена, ₽', { exact: true }).fill('11000000');
@@ -1408,10 +1425,14 @@ test('checks the same submission after losing the final response', async ({
   await form.getByLabel('Цена, ₽', { exact: true }).fill('8200000');
   const created = await createListingDraft(page, form);
   const { id } = (await created.json()) as { id: string };
-  const editor = page.locator('article.panel').filter({
-    has: page.getByRole('heading', { name: title, exact: true }),
-  });
+  const editor = page.locator('#listing-editor');
+  await expect(
+    editor.getByRole('heading', { name: 'Фотографии и описание', exact: true }),
+  ).toBeVisible();
+  await expect(editor.getByText('Шаг 6 из 7', { exact: true })).toBeVisible();
   await prepareDraftPreview(page, editor, id);
+  await expect(page.getByText('Шаг 7 из 7', { exact: true })).toBeVisible();
+  await expect(editor).toBeHidden();
 
   const transitions: string[] = [];
   const routePattern = `**/api/v1/listings/${id}/transitions`;
@@ -1434,6 +1455,9 @@ test('checks the same submission after losing the final response', async ({
       name: 'Проверить статус отправки',
     });
     await expect(check).toBeVisible(saveTimeout);
+    await expect(
+      page.getByRole('heading', { name: 'На модерации', exact: true }),
+    ).toHaveCount(0);
     await context.setOffline(true);
     await check.click();
     await expect(
@@ -1449,8 +1473,8 @@ test('checks the same submission after losing the final response', async ({
       ),
     ).toBeVisible(saveTimeout);
     await expect(
-      editor.getByText('Статус: На модерации', { exact: true }),
-    ).toBeVisible();
+      page.getByRole('heading', { name: 'На модерации', exact: true }),
+    ).toBeFocused();
     expect(transitions).toEqual(['processing', 'moderation']);
     const owned = await page.request.get(
       `/api/v1/listings?${new URLSearchParams({ q: title })}`,
@@ -1471,6 +1495,10 @@ test('checks the same submission after losing the final response', async ({
           entry.after_data.status === 'moderation',
       ),
     ).toHaveLength(1);
+    await page
+      .getByRole('link', { name: 'Мои объявления', exact: true })
+      .click();
+    await expect(page).toHaveURL(/\/account\/listings$/);
   } finally {
     await context.setOffline(false);
     await page.unroute(routePattern);
@@ -1546,8 +1574,11 @@ test('recovers the first address through the inventory before any draft request 
       await route.abort();
     },
   );
-  await form.getByRole('radio', { name: 'Сдать надолго', exact: true }).click();
-  await form.getByRole('radio', { name: 'Квартира', exact: true }).click();
+  await form.getByRole('button', { name: 'Сдать', exact: true }).click();
+  await form
+    .getByRole('button', { name: 'Сдать надолго', exact: true })
+    .click();
+  await form.getByRole('button', { name: 'Квартира', exact: true }).click();
   const next = form.getByRole('button', { name: 'Указать адрес' });
   await expect(next).toBeEnabled();
   await context.setOffline(true);
@@ -2134,11 +2165,13 @@ for (const [
       long_rent: 'Сдать надолго',
       short_rent: 'Сдать посуточно',
     };
+    if (dealType !== 'sale')
+      await form.getByRole('button', { name: 'Сдать', exact: true }).click();
     await form
-      .getByRole('radio', { name: dealName[dealType], exact: true })
+      .getByRole('button', { name: dealName[dealType], exact: true })
       .click();
     await form
-      .getByRole('radio', { name: categoryName[category], exact: true })
+      .getByRole('button', { name: categoryName[category], exact: true })
       .click();
     if (category === 'commercial') {
       await form
@@ -2146,11 +2179,14 @@ for (const [
         .selectOption({ label: 'Склад' });
     }
     await expect(form.locator('time')).toBeVisible();
-    const next = form.getByRole('button', { name: /^(Указать адрес|Далее)/ });
+    const next = form.getByRole('button', {
+      name: /^(Указать адрес|К характеристикам|К цене и условиям)$/,
+    });
     await next.click();
     await form
       .getByRole('combobox', { name: 'Регион', exact: true })
       .selectOption('moscow');
+    await form.getByText('Ввести координаты вручную', { exact: true }).click();
     for (const [label, value] of [
       ['Адрес', 'Москва, Тверская улица, 19'],
       ['Населённый пункт', 'Москва'],
@@ -2173,9 +2209,11 @@ for (const [
     await expect(form.locator('time')).toBeVisible();
     await next.click();
     await expect(
-      form
-        .getByRole('group', { name: 'Цена и условия', exact: true })
-        .locator('legend[tabindex="-1"], legend > [tabindex="-1"]'),
+      form.getByRole('heading', {
+        name: 'Цена и условия',
+        exact: true,
+        level: 1,
+      }),
     ).toBeFocused(saveTimeout);
     const titleSuffix = randomUUID();
     const titlePrefix = 'Проверка публикации ';

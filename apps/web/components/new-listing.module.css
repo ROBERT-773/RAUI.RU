@@ -1,5 +1,126 @@
+.progress {
+  margin: 0 0 0.75rem;
+  color: var(--raui-muted, #52626b);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+div.creationFields > fieldset:not([hidden]) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.creationFields > fieldset > legend {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.creationFields > fieldset > .selectionSummary {
+  margin-block-start: 0;
+}
+
+.creationFields .choices .choice {
+  min-block-size: 52px;
+  padding: 0.75rem 1rem;
+  border-color: #bbcfc3;
+  border-radius: 0.65rem;
+}
+
+.creationFields .choices .choice:hover,
+.creationFields .choices .choice[aria-pressed='true'] {
+  border-color: var(--raui-action, #155642);
+  background: #e8f2eb;
+}
+
+.creationFields .footer {
+  margin-block-start: 1.4rem;
+  padding-block-start: 1rem;
+  border-block-start: 1px solid #d7e1d9;
+}
+
+.addressField,
+.coordinates {
+  grid-column: 1 / -1;
+}
+
+.coordinates summary {
+  display: list-item;
+  min-block-size: 44px;
+  padding-block: 0.6rem;
+  color: var(--raui-action, #155642);
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.coordinates > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.65rem;
+}
+
+.selection {
+  min-inline-size: 0;
+}
+
+.selection > * {
+  grid-column: 1 / -1;
+}
+
+.selection legend {
+  padding-inline: 0.2rem;
+  font-weight: 700;
+}
+
+.choices {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.choices .choice {
+  min-block-size: 48px;
+  min-inline-size: 0;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.choices .choice[aria-pressed='true'] {
+  border-color: var(--raui-action, #155642);
+  background: var(--raui-subtle, #edf2f3);
+  color: var(--raui-action, #155642);
+}
+
+.selectionSummary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  margin-block: 0.25rem 0.625rem;
+}
+
+.selectionSummary button {
+  min-block-size: 44px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--raui-action, #155642);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+@media (min-width: 560px) {
+  .choices {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .currentLocation {
   display: grid;
+  grid-column: 1 / -1;
   justify-items: start;
   gap: 0.375rem;
   margin-block: 0 0.75rem;

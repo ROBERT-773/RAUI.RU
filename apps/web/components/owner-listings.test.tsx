@@ -2008,9 +2008,33 @@ test('save and exit writes unfinished edits even when there are no photos', asyn
   ).toBe(false);
 });
 
-test.each([null, 'processing', 'moderation', 'before moderation'])(
-  'submission advances with fresh versions, including a lost response: %s',
-  async (lostResponse) => {
+test('opening the same submitted listing in the creation route restores the confirmation', async () => {
+  setup('moderation');
+  render(<OwnerListings creationOnly initialListingId={listing.id} />);
+
+  const confirmation = await screen.findByRole('heading', {
+    name: 'На модерации',
+  });
+  expect(document.activeElement).toBe(confirmation);
+  expect(
+    screen.getByRole('link', { name: 'Мои объявления' }).getAttribute('href'),
+  ).toBe('/account/listings');
+  expect(
+    vi.mocked(api).mock.calls.some(([url]) => url.endsWith('/transitions')),
+  ).toBe(false);
+});
+
+test.each([
+  [false, null],
+  [false, 'processing'],
+  [false, 'moderation'],
+  [false, 'before moderation'],
+  [true, null],
+  [true, 'moderation'],
+  [true, 'before moderation'],
+] as const)(
+  'submission advances with fresh versions (creation page: %s, lost response: %s)',
+  async (creationOnly, lostResponse) => {
     setup();
     let status = 'draft',
       version = 3;
@@ -2037,8 +2061,20 @@ test.each([null, 'processing', 'moderation', 'before moderation'])(
       }
       return base(path, method, body, options);
     });
-    render(<OwnerListings />);
-    fireEvent.click(await screen.findByRole('button', { name: listing.title }));
+    render(
+      <OwnerListings
+        creationOnly={creationOnly}
+        initialListingId={creationOnly ? listing.id : ''}
+      />,
+    );
+    if (creationOnly) {
+      await screen.findByRole('heading', { name: 'Фотографии и описание' });
+      expect(screen.getByText('Шаг 6 из 7')).toBeTruthy();
+    } else {
+      fireEvent.click(
+        await screen.findByRole('button', { name: listing.title }),
+      );
+    }
     fireEvent.click(
       await screen.findByRole('button', { name: 'Перейти к предпросмотру' }),
     );
@@ -2047,6 +2083,12 @@ test.each([null, 'processing', 'moderation', 'before moderation'])(
     });
     expect(rules.getAttribute('href')).toBe('/support/placement-rules');
     expect(rules.getAttribute('target')).toBe('_blank');
+    if (creationOnly) {
+      expect(screen.getByText('Шаг 7 из 7')).toBeTruthy();
+      expect(
+        screen.queryByRole('heading', { name: 'Фотографии и описание' }),
+      ).toBeNull();
+    }
     fireEvent.click(
       await screen.findByRole('button', { name: 'Отправить на модерацию' }),
     );
@@ -2054,6 +2096,12 @@ test.each([null, 'processing', 'moderation', 'before moderation'])(
       const checkStatus = await screen.findByRole('button', {
         name: 'Проверить статус отправки',
       });
+      await waitFor(() =>
+        expect((checkStatus as HTMLButtonElement).disabled).toBe(false),
+      );
+      expect(
+        screen.queryByRole('heading', { name: 'На модерации' }),
+      ).toBeNull();
       const writesBeforeCheck = vi
         .mocked(api)
         .mock.calls.filter(([url]) => url.endsWith('/transitions')).length;
@@ -2087,6 +2135,20 @@ test.each([null, 'processing', 'moderation', 'before moderation'])(
       }
     }
     await screen.findByText(/Объявление отправлено на модерацию/);
+    if (creationOnly) {
+      const confirmation = screen.getByRole('heading', {
+        name: 'На модерации',
+      });
+      expect(document.activeElement).toBe(confirmation);
+      expect(
+        screen
+          .getByRole('link', { name: 'Мои объявления' })
+          .getAttribute('href'),
+      ).toBe('/account/listings');
+      expect(
+        screen.queryByRole('heading', { name: 'Предпросмотр объявления' }),
+      ).toBeNull();
+    }
     expect(recordStatisticsGoal).toHaveBeenCalledExactlyOnceWith(
       'listing_submitted',
     );

@@ -49,6 +49,11 @@ import {
 } from '../lib/listing-form-validation';
 import ListingChecklist from './listing-checklist';
 import ListingPropertyFields from './listing-property-fields';
+import {
+  ListingCreationMeter,
+  ListingCreationProgress,
+} from './listing-creation-progress';
+import creationStyles from './listing-creation-progress.module.css';
 import styles from './listing-checklist.module.css';
 import wizardStyles from './new-listing.module.css';
 import ListingTermsFields, {
@@ -129,78 +134,35 @@ const deals = [
   { code: 'long_rent', name: 'Сдать надолго' },
   { code: 'short_rent', name: 'Сдать посуточно' },
 ];
+const dealKinds = [deals[0]!, { code: 'rent', name: 'Сдать' }];
 const apartmentTypes = ['secondary', 'new_build'];
-const choiceIcons: Record<string, string> = {
-  sale: '🏷️',
-  long_rent: '🔑',
-  short_rent: '🗓️',
-  apartment: '🏢',
-  room: '🚪',
-  aparthotel: '🏨',
-  new_build: '🏗️',
-  secondary: '🏢',
-  house: '🏡',
-  townhouse: '🏘️',
-  land: '🌳',
-  commercial: '🏬',
-  parking: '🚗',
-};
-
-function ChoiceCards({
+const firstPropertyTypes = ['apartment', 'room'];
+function ListingChoices({
   name,
-  label,
   options,
   value,
-  issue,
-  onChange,
+  onChoose,
 }: {
   name: string;
-  label: string;
   options: Category[];
   value: string;
-  issue?: string | undefined;
-  onChange: (value: string) => void;
+  onChoose: (value: string) => void;
 }) {
-  const labelId = useId();
   return (
-    <div
-      className={styles.choices}
-      role="radiogroup"
-      aria-labelledby={labelId}
-      aria-required="true"
-      aria-invalid={issue ? true : undefined}
-      aria-describedby={issue ? labelId + '-hint' : undefined}
-    >
-      <p id={labelId}>{label}</p>
-      <div className={styles.cards}>
-        {options.map((option) => (
-          <label key={option.code}>
-            <input
-              type="radio"
-              name={name}
-              value={option.code}
-              checked={value === option.code}
-              required
-              aria-describedby={issue ? labelId + '-hint' : undefined}
-              onChange={() => onChange(option.code)}
-            />
-            <span aria-hidden="true" className={styles.icon}>
-              {choiceIcons[option.code] || '🏠'}
-            </span>
-            {option.name}
-            {value === option.code && (
-              <span aria-hidden="true" className={styles.choiceMark}>
-                ✓
-              </span>
-            )}
-          </label>
-        ))}
-      </div>
-      {issue && (
-        <small id={labelId + '-hint'} className={styles.help}>
-          {issue}
-        </small>
-      )}
+    <div className={wizardStyles.choices}>
+      {options.map((option) => (
+        <button
+          key={option.code}
+          name={name}
+          type="button"
+          value={option.code}
+          className={wizardStyles.choice}
+          aria-pressed={option.code === value}
+          onClick={() => onChoose(option.code)}
+        >
+          {option.name}
+        </button>
+      ))}
     </div>
   );
 }
@@ -287,6 +249,7 @@ export default function NewListing({
   const requiresAgency = sellerRole === 'agency';
   const [agencies, setAgencies] = useState<Organization[]>([]);
   const [organizationId, setOrganizationId] = useState(initialAgencyId);
+  const [restoredPersonalDraft, setRestoredPersonalDraft] = useState(false);
   const [agencyStatus, setAgencyStatus] = useState<
     'loading' | 'ready' | 'error'
   >('loading');
@@ -314,11 +277,11 @@ export default function NewListing({
   }, [canRepresentAgency, agencyRequest]);
   const selectedAgency =
     canRepresentAgency && agencyStatus === 'ready'
-      ? requiresAgency &&
-        agencies.length === 1 &&
-        (!organizationId || organizationId === agencies[0]!.id)
-        ? agencies[0]
-        : agencies.find(({ id }) => id === organizationId)
+      ? organizationId
+        ? agencies.find(({ id }) => id === organizationId)
+        : requiresAgency && !restoredPersonalDraft && agencies.length === 1
+          ? agencies[0]
+          : undefined
       : undefined;
   const needsAgencyChoice =
     (requiresAgency || Boolean(organizationId)) && !selectedAgency;
@@ -333,6 +296,9 @@ export default function NewListing({
     category === 'commercial' &&
     attributes.commercial_property_type === commercialLand;
   const [deal, setDeal] = useState('');
+  const [choosingDeal, setChoosingDeal] = useState(false);
+  const [choosingRentTerm, setChoosingRentTerm] = useState(false);
+  const [choosingCategory, setChoosingCategory] = useState(false);
   const [choosingApartment, setChoosingApartment] = useState(false);
   const selectedDeal = deals.find(({ code }) => code === deal);
   const selectedCategory = categories.find(({ code }) => code === category);
@@ -341,11 +307,20 @@ export default function NewListing({
   );
   const splitApartment =
     deal === 'sale' && apartmentOptions.length === apartmentTypes.length;
-  const showApartmentTypes =
-    splitApartment && (choosingApartment || apartmentTypes.includes(category));
-  const categoryChoices = categories.filter(
+  const showDealOptions = !selectedDeal || choosingDeal;
+  const showApartmentTypes = splitApartment && choosingApartment;
+  const showCategoryOptions = !selectedCategory || choosingCategory;
+  const allowedCategoryChoices = categories.filter(
     ({ code }) => !splitApartment || !apartmentTypes.includes(code),
   );
+  const categoryChoices = [
+    ...firstPropertyTypes.flatMap((first) =>
+      allowedCategoryChoices.filter(({ code }) => code === first),
+    ),
+    ...allowedCategoryChoices.filter(
+      ({ code }) => !firstPropertyTypes.includes(code),
+    ),
+  ];
   const visibleDefinitions = listingAttributeFields(
     category,
     dealAttributeFields(definitions ?? [], deal),
@@ -387,35 +362,67 @@ export default function NewListing({
   const [sessionExpired, setSessionExpired] = useState(false);
   const [completed, setCompleted] = useState(false);
   const [step, setStep] = useState(0);
+  const selectionTitle = showDealOptions
+    ? choosingRentTerm
+      ? 'На какой срок сдаёте?'
+      : 'Что хотите сделать?'
+    : showApartmentTypes
+      ? 'Какую квартиру продаёте?'
+      : 'Тип недвижимости';
+  const screenTitle = step === 0 ? selectionTitle : steps[step]!;
+  const creationStep = step === 0 && showDealOptions ? 1 : step + 2;
+  const choiceMade =
+    step === 0 &&
+    !showDealOptions &&
+    !showCategoryOptions &&
+    !showApartmentTypes;
+  const showChecklist =
+    !completed && Boolean(category) && (step > 0 || choiceMade);
+  const screenKey = choiceMade ? screenTitle + '/' + category : screenTitle;
   const form = useRef<HTMLFormElement>(null);
   const wizardFields = useRef<HTMLDivElement>(null);
+  const creationHeading = useRef<HTMLHeadingElement>(null);
+  const manualCoordinates = useRef<HTMLDetailsElement>(null);
   const [draftOpening, setDraftOpening] = useState(Boolean(initialDraftId));
   const hintId = useId();
   const [attemptedStep, setAttemptedStep] = useState<number | null>(null);
   const focusAfterStep = useRef<string | undefined>(undefined);
   function focusField(name?: string) {
+    if (
+      (name === 'longitude' || name === 'latitude') &&
+      manualCoordinates.current
+    )
+      manualCoordinates.current.open = true;
+    const agencyField =
+      name === 'organizationId'
+        ? form.current?.querySelector<HTMLSelectElement>(
+            'select[name="organizationId"]:enabled',
+          )
+        : undefined;
     const group = wizardFields.current?.querySelector<HTMLElement>(
       ':scope > fieldset:not([hidden])',
     );
     const field = Array.from(
-      group?.querySelectorAll<HTMLInputElement | HTMLSelectElement>(
-        'input,select,textarea',
-      ) ?? [],
+      group?.querySelectorAll<
+        HTMLElement & { name: string; disabled: boolean }
+      >('input,select,textarea,button[name]') ?? [],
     ).find((item) => item.name === name && !item.disabled);
     // Firefox does not focus a legend directly, even with a tabindex.
     (
+      agencyField ??
       field ??
+      creationHeading.current ??
       group?.querySelector<HTMLElement>(':scope > legend > [tabindex="-1"]')
     )?.focus();
   }
-  const previousStep = useRef(step);
+  const previousScreen = useRef(screenKey);
   // Focus the new step before its inputs can receive the first keystroke.
   useLayoutEffect(() => {
-    if (previousStep.current === step) return;
-    previousStep.current = step;
+    if (previousScreen.current === screenKey) return;
+    previousScreen.current = screenKey;
     focusField(focusAfterStep.current);
     focusAfterStep.current = undefined;
-  }, [step]);
+  }, [screenKey]);
   useLayoutEffect(() => {
     if (standalone && !draftOpening) focusField();
   }, [standalone, draftOpening]);
@@ -791,6 +798,7 @@ export default function NewListing({
       readOnly ||
       locked ||
       completed ||
+      needsAgencyChoice ||
       sessionExpired
     )
       return;
@@ -1017,6 +1025,10 @@ export default function NewListing({
     }
   }
   function choosePropertyType(value: string) {
+    setChoosingCategory(false);
+    setChoosingApartment(false);
+    if (value === category) return;
+    markFormChanged();
     const defaults = defaultRentalGuestPolicies(deal, value);
     setTerms(({ childrenPolicy, petsPolicy, smokingPolicy, ...previous }) => {
       const next = { ...previous, ...defaults };
@@ -1028,6 +1040,22 @@ export default function NewListing({
       return next;
     });
     void chooseCategory(value);
+  }
+  function chooseDeal(value: string) {
+    setChoosingDeal(false);
+    setChoosingRentTerm(false);
+    if (value === deal) return;
+    markFormChanged();
+    setDeal(value);
+    setTerms({});
+    setChoosingCategory(false);
+    setChoosingApartment(false);
+    if (category) void chooseCategory('');
+  }
+  function markFormChanged() {
+    setTouched(true);
+    setDraftNotice('');
+    setAutoSavePaused(false);
   }
   const choiceIssues: FieldIssues = {};
   if (!selectedDeal) choiceIssues.deal = 'Выберите сделку.';
@@ -1106,9 +1134,22 @@ export default function NewListing({
       setStep(next);
     }
   }
+  function visitCreationStep(next: number) {
+    if (busy || disabled || locked || sessionExpired) return;
+    if (next <= 2) {
+      setChoosingDeal(next === 1);
+      setChoosingRentTerm(false);
+    }
+    visitStep(Math.max(0, next - 2));
+  }
   async function save(event: FormEvent) {
     event.preventDefault();
     if (saving.current || disabled || completed || sessionExpired) return;
+    if (
+      step === 0 &&
+      (showDealOptions || showCategoryOptions || showApartmentTypes)
+    )
+      return;
     if (!locked) {
       const invalid =
         step === steps.length - 1
@@ -1288,6 +1329,9 @@ export default function NewListing({
     setError('');
     void chooseCategory('');
     setDeal('');
+    setChoosingDeal(false);
+    setChoosingRentTerm(false);
+    setChoosingCategory(false);
     setChoosingApartment(false);
     setRegion(
       regionOptions.find(({ code }) => code === 'moscow')?.code ??
@@ -1303,6 +1347,7 @@ export default function NewListing({
     setTerms({});
     setExternalMedia({});
     setOrganizationId(initialAgencyId);
+    setRestoredPersonalDraft(false);
   }
   function mayLeaveForm() {
     return (
@@ -1535,8 +1580,12 @@ export default function NewListing({
     invalidateAddressLookup();
     void chooseCategory(saved.category, saved.attributes);
     setDeal(saved.deal);
+    setChoosingDeal(false);
+    setChoosingRentTerm(false);
+    setChoosingCategory(false);
     setChoosingApartment(false);
     setOrganizationId(saved.organizationId);
+    setRestoredPersonalDraft(!saved.organizationId);
     setRegion(saved.region);
     setAddress(saved.address);
     setLocality(saved.locality);
@@ -1769,20 +1818,65 @@ export default function NewListing({
         </button>
       </>
     ) : null;
-  const wizard = (
-    <form
-      ref={form}
-      id={inventory ? undefined : 'new-listing'}
-      className="listing-wizard"
-      onSubmit={save}
-      noValidate
-      onChange={() => {
-        setTouched(true);
-        setDraftNotice('');
-        setAutoSavePaused(false);
-      }}
-    >
-      {standalone ? <h1>Новое объявление</h1> : <h2>Новое объявление</h2>}
+  const useCreationLayout = standalone && !completed;
+  const coordinateInputs = (
+    <>
+      <div>
+        <label>
+          Долгота
+          <input
+            required
+            type="number"
+            step="any"
+            min={-180}
+            max={180}
+            {...fieldAttrs('longitude')}
+            value={longitude}
+            onChange={(event) => {
+              clearAddressSuggestion();
+              setLongitude(event.target.value);
+            }}
+          />
+        </label>
+        {fieldHint('longitude')}
+      </div>
+      <div>
+        <label>
+          Широта
+          <input
+            required
+            type="number"
+            step="any"
+            min={-90}
+            max={90}
+            {...fieldAttrs('latitude')}
+            value={latitude}
+            onChange={(event) => {
+              clearAddressSuggestion();
+              setLatitude(event.target.value);
+            }}
+          />
+        </label>
+        {fieldHint('latitude')}
+      </div>
+    </>
+  );
+  const wizardContent = (
+    <>
+      {useCreationLayout ? (
+        <>
+          <ListingCreationMeter step={creationStep} />
+          <h1
+            ref={creationHeading}
+            className={creationStyles.heading}
+            tabIndex={-1}
+          >
+            {step === 1 ? 'Где находится объект?' : screenTitle}
+          </h1>
+        </>
+      ) : (
+        <h2>Новое объявление</h2>
+      )}
       {standalone && draftListMessage && (
         <p role="status">{draftListMessage}</p>
       )}
@@ -1821,6 +1915,7 @@ export default function NewListing({
                 type="button"
                 disabled={busy || disabled}
                 onClick={() => {
+                  focusAfterStep.current = 'organizationId';
                   setStep(0);
                   setError('');
                 }}
@@ -1830,7 +1925,7 @@ export default function NewListing({
             )}
           </div>
         )}
-      {locallySaved ? (
+      {locallySaved && category ? (
         <p role="status">
           {autoSaving
             ? 'Сохраняем черновик в кабинете…'
@@ -1859,8 +1954,72 @@ export default function NewListing({
             'Ваши правки останутся отдельным черновиком в этом браузере.'}
         </p>
       )}
-      <div className={category ? styles.layout : undefined}>
-        {!completed && category && (
+      {!completed && !useCreationLayout && (
+        <p className={wizardStyles.progress}>
+          Шаг {step === 0 && showDealOptions ? 1 : step + 2} из{' '}
+          {steps.length + 1}
+        </p>
+      )}
+      {step === 0 &&
+        !completed &&
+        !locked &&
+        !sessionExpired &&
+        canRepresentAgency &&
+        !selectedAgency && (
+          <div>
+            {agencyLoadFeedback}
+            {choiceMade &&
+              agencyStatus === 'ready' &&
+              (needsAgencyChoice || agencies.length > 0) && (
+                <label>
+                  От чьего имени
+                  <select
+                    {...fieldAttrs('organizationId')}
+                    value={needsAgencyChoice ? '' : 'personal'}
+                    required={needsAgencyChoice}
+                    disabled={autoSaving || busy || disabled}
+                    onChange={(event) => {
+                      const next = event.target.value;
+                      chooseOrganization(next === 'personal' ? '' : next);
+                      if (next !== 'personal') focusField();
+                    }}
+                  >
+                    {needsAgencyChoice && (
+                      <option value="" disabled>
+                        {lostAgency
+                          ? 'Ранее выбранное агентство недоступно'
+                          : 'Выберите агентство'}
+                      </option>
+                    )}
+                    {!requiresAgency && (
+                      <option value="personal">От своего имени</option>
+                    )}
+                    {agencies.map(({ id, name }) => (
+                      <option key={id} value={id}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                  {fieldHint('organizationId')}
+                </label>
+              )}
+            {requiresAgency && agencyStatus === 'ready' && !agencies.length && (
+              <p>
+                Чтобы подать объявление,{' '}
+                <Link href="/account#agencies">
+                  создайте агентство в кабинете
+                </Link>{' '}
+                или получите доступ к существующему.
+              </p>
+            )}
+          </div>
+        )}
+      <div
+        className={
+          !useCreationLayout && showChecklist ? styles.layout : undefined
+        }
+      >
+        {!useCreationLayout && showChecklist && (
           <ListingChecklist
             current={String(step)}
             disabled={disabled || busy || locked || sessionExpired}
@@ -1886,8 +2045,16 @@ export default function NewListing({
             onSelect={(key) => visitStep(Number(key))}
           />
         )}
-        <div className={styles.fields} ref={wizardFields}>
+        <div
+          className={
+            useCreationLayout
+              ? styles.fields + ' ' + wizardStyles.creationFields
+              : styles.fields
+          }
+          ref={wizardFields}
+        >
           <fieldset
+            className={wizardStyles.selection}
             hidden={step !== 0 || completed}
             disabled={
               step !== 0 ||
@@ -1899,102 +2066,87 @@ export default function NewListing({
             }
           >
             <legend>
-              <span tabIndex={-1}>Сделка и объект</span>
+              <span tabIndex={-1}>{selectionTitle}</span>
             </legend>
-            {selectedDeal ? (
-              <p>
-                <strong>{selectedDeal.name}</strong>{' '}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDeal('');
-                    setTerms({});
-                    setChoosingApartment(false);
-                    void chooseCategory('');
-                    requestAnimationFrame(() =>
-                      form.current
-                        ?.querySelector<HTMLInputElement>('input[name="deal"]')
-                        ?.focus(),
-                    );
+            {showDealOptions ? (
+              <>
+                <ListingChoices
+                  name="deal"
+                  options={choosingRentTerm ? deals.slice(1) : dealKinds}
+                  value={
+                    !choosingRentTerm && deal.endsWith('_rent') ? 'rent' : deal
+                  }
+                  onChoose={(value) => {
+                    if (value === 'rent') setChoosingRentTerm(true);
+                    else chooseDeal(value);
                   }}
-                >
-                  Изменить сделку
-                </button>
-              </p>
-            ) : (
-              <ChoiceCards
-                name="deal"
-                label="Что хотите сделать?"
-                options={deals}
-                value={deal}
-                issue={activeIssues.deal}
-                onChange={(value) => {
-                  setDeal(value);
-                  requestAnimationFrame(() =>
-                    form.current
-                      ?.querySelector<HTMLInputElement>(
-                        'input[name="category"]',
-                      )
-                      ?.focus(),
-                  );
-                }}
-              />
-            )}
-            {selectedDeal &&
-              (showApartmentTypes ? (
-                <>
-                  <p>
-                    <strong>Квартира</strong>{' '}
+                />
+                {choosingRentTerm && (
+                  <div className={wizardStyles.selectionSummary}>
                     <button
                       type="button"
-                      onClick={() => {
-                        setChoosingApartment(false);
-                        void chooseCategory('');
-                      }}
+                      onClick={() => setChoosingRentTerm(false)}
+                    >
+                      Назад к выбору сделки
+                    </button>
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <div className={wizardStyles.selectionSummary}>
+                  <strong>{selectedDeal?.name}</strong>
+                  <button type="button" onClick={() => setChoosingDeal(true)}>
+                    Изменить сделку
+                  </button>
+                </div>
+                {showApartmentTypes ? (
+                  <>
+                    <ListingChoices
+                      name="category"
+                      options={apartmentOptions}
+                      value={category}
+                      onChoose={choosePropertyType}
+                    />
+                    <div className={wizardStyles.selectionSummary}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setChoosingApartment(false);
+                          setChoosingCategory(true);
+                        }}
+                      >
+                        Изменить тип недвижимости
+                      </button>
+                    </div>
+                  </>
+                ) : showCategoryOptions ? (
+                  <ListingChoices
+                    name="category"
+                    options={categoryChoices}
+                    value={category}
+                    onChoose={(value) => {
+                      if (splitApartment && value === 'apartment') {
+                        setChoosingApartment(true);
+                      } else {
+                        choosePropertyType(value);
+                      }
+                    }}
+                  />
+                ) : (
+                  <div className={wizardStyles.selectionSummary}>
+                    <strong>{selectedCategory?.name}</strong>
+                    <button
+                      type="button"
+                      onClick={() => setChoosingCategory(true)}
                     >
                       Изменить тип недвижимости
                     </button>
-                  </p>
-                  <ChoiceCards
-                    name="category"
-                    label="Какую квартиру продаёте?"
-                    options={apartmentOptions}
-                    value={category}
-                    issue={activeIssues.category}
-                    onChange={choosePropertyType}
-                  />
-                </>
-              ) : selectedCategory ? (
-                <p>
-                  <strong>{selectedCategory.name}</strong>{' '}
-                  <button type="button" onClick={() => void chooseCategory('')}>
-                    Изменить тип недвижимости
-                  </button>
-                </p>
-              ) : (
-                <ChoiceCards
-                  name="category"
-                  label="Тип недвижимости"
-                  options={categoryChoices}
-                  value={category}
-                  issue={activeIssues.category}
-                  onChange={(value) => {
-                    if (splitApartment && value === 'apartment') {
-                      setChoosingApartment(true);
-                      requestAnimationFrame(() =>
-                        form.current
-                          ?.querySelector<HTMLInputElement>(
-                            'input[name="category"]',
-                          )
-                          ?.focus(),
-                      );
-                    } else {
-                      choosePropertyType(value);
-                    }
-                  }}
-                />
-              ))}
-            {definitionsFailed && (
+                  </div>
+                )}
+              </>
+            )}
+            {choiceMade && definitionsFailed && (
               <button
                 type="button"
                 onClick={() => void chooseCategory(category, attributes)}
@@ -2002,64 +2154,7 @@ export default function NewListing({
                 Повторить загрузку характеристик
               </button>
             )}
-            {canRepresentAgency && (
-              <>
-                {step === 0 && agencyLoadFeedback}
-                {agencyStatus === 'ready' &&
-                  (requiresAgency ||
-                    agencies.length > 0 ||
-                    lostAgency ||
-                    activeDraft?.form.organizationId) && (
-                    <label>
-                      От чьего имени
-                      <select
-                        name="organizationId"
-                        value={
-                          selectedAgency?.id ??
-                          (requiresAgency || lostAgency ? '' : 'personal')
-                        }
-                        required={requiresAgency}
-                        disabled={autoSaving}
-                        onChange={(event) =>
-                          chooseOrganization(
-                            event.target.value === 'personal'
-                              ? ''
-                              : event.target.value,
-                          )
-                        }
-                      >
-                        {(requiresAgency || lostAgency) && (
-                          <option value="" disabled>
-                            {lostAgency
-                              ? 'Ранее выбранное агентство недоступно'
-                              : 'Выберите агентство'}
-                          </option>
-                        )}
-                        {!requiresAgency && (
-                          <option value="personal">От своего имени</option>
-                        )}
-                        {agencies.map(({ id, name }) => (
-                          <option key={id} value={id}>
-                            {name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
-                {requiresAgency &&
-                  agencyStatus === 'ready' &&
-                  agencies.length === 0 && (
-                    <p>
-                      Чтобы подать объявление,{' '}
-                      <Link href="/account#agencies">
-                        создайте агентство в кабинете
-                      </Link>{' '}
-                      или получите доступ к существующему.
-                    </p>
-                  )}
-              </>
-            )}
-            {commercialTypeField && (
+            {choiceMade && commercialTypeField && (
               <div>
                 <label>
                   {commercialTypeField.name}
@@ -2101,9 +2196,7 @@ export default function NewListing({
             <legend>
               <span tabIndex={-1}>Расположение</span>
             </legend>
-            <p>
-              Проверьте адрес и метку на карте перед переходом к фотографиям.
-            </p>
+            <p>Адрес закрепится за объявлением при переходе к фотографиям.</p>
             {step === 1 && !locked && !busy && !disabled && !sessionExpired && (
               <ListingCurrentLocation
                 key={locationRevision}
@@ -2114,16 +2207,12 @@ export default function NewListing({
                 onSelect={(match) => {
                   clearHouseAutofill();
                   setSelectedAddress(match);
-                  setTouched(true);
-                  setDraftNotice('');
-                  setAutoSavePaused(false);
+                  markFormChanged();
                 }}
                 onSelectPoint={({ latitude, longitude }) => {
                   setLatitude(String(Number(latitude.toFixed(6))));
                   setLongitude(String(Number(longitude.toFixed(6))));
-                  setTouched(true);
-                  setDraftNotice('');
-                  setAutoSavePaused(false);
+                  markFormChanged();
                 }}
               />
             )}
@@ -2149,6 +2238,26 @@ export default function NewListing({
             </div>
             <div>
               <label>
+                Населённый пункт
+                <input
+                  required
+                  maxLength={100}
+                  {...fieldAttrs('locality')}
+                  value={locality}
+                  onChange={(event) => {
+                    invalidateAddressLookup();
+                    setLocality(event.target.value);
+                  }}
+                />
+              </label>
+              {fieldHint('locality')}
+            </div>
+            <div
+              className={
+                useCreationLayout ? wizardStyles.addressField : undefined
+              }
+            >
+              <label>
                 Адрес
                 <input
                   required
@@ -2163,22 +2272,6 @@ export default function NewListing({
                 />
               </label>
               {fieldHint('address')}
-            </div>
-            <div>
-              <label>
-                Населённый пункт
-                <input
-                  required
-                  maxLength={100}
-                  {...fieldAttrs('locality')}
-                  value={locality}
-                  onChange={(event) => {
-                    invalidateAddressLookup();
-                    setLocality(event.target.value);
-                  }}
-                />
-              </label>
-              {fieldHint('locality')}
             </div>
             <button
               type="button"
@@ -2365,44 +2458,17 @@ export default function NewListing({
                 ). Проверьте значения.
               </p>
             )}
-            <div>
-              <label>
-                Долгота
-                <input
-                  required
-                  type="number"
-                  step="any"
-                  min={-180}
-                  max={180}
-                  {...fieldAttrs('longitude')}
-                  value={longitude}
-                  onChange={(event) => {
-                    clearAddressSuggestion();
-                    setLongitude(event.target.value);
-                  }}
-                />
-              </label>
-              {fieldHint('longitude')}
-            </div>
-            <div>
-              <label>
-                Широта
-                <input
-                  required
-                  type="number"
-                  step="any"
-                  min={-90}
-                  max={90}
-                  {...fieldAttrs('latitude')}
-                  value={latitude}
-                  onChange={(event) => {
-                    clearAddressSuggestion();
-                    setLatitude(event.target.value);
-                  }}
-                />
-              </label>
-              {fieldHint('latitude')}
-            </div>
+            {useCreationLayout ? (
+              <details
+                ref={manualCoordinates}
+                className={wizardStyles.coordinates}
+              >
+                <summary>Ввести координаты вручную</summary>
+                <div>{coordinateInputs}</div>
+              </details>
+            ) : (
+              coordinateInputs
+            )}
           </fieldset>
           <ListingPropertyFields
             category={category}
@@ -2441,7 +2507,6 @@ export default function NewListing({
               <span tabIndex={-1}>Цена и условия</span>
             </legend>
             <p>Заголовок и цена обязательны.</p>
-            {selectedAgency && <p>Агентство: {selectedAgency.name}</p>}
             {regionName && <p>Регион: {regionName}</p>}
             <p>Адрес объекта: {address.trim()}</p>
             <button
@@ -2517,7 +2582,7 @@ export default function NewListing({
               сохранения их можно изменить в черновике.
             </p>
           )}
-          {!completed && (category || step > 0) && (
+          {!completed && (step > 0 || choiceMade) && (
             <div className={wizardStyles.footer}>
               <div
                 className={wizardStyles.navigation}
@@ -2548,11 +2613,15 @@ export default function NewListing({
                     ? 'Сохраняем…'
                     : locked
                       ? 'Повторить сохранение'
-                      : step < steps.length - 1
-                        ? step === 0
-                          ? 'Указать адрес'
-                          : 'Далее'
-                        : 'Перейти к фотографиям'}
+                      : step === 0
+                        ? 'Указать адрес'
+                        : step === steps.length - 1
+                          ? 'Перейти к фотографиям'
+                          : useCreationLayout
+                            ? step === 1
+                              ? 'К характеристикам'
+                              : 'К цене и условиям'
+                            : 'Далее'}
                 </button>
               </div>
               {firstStepHint && (
@@ -2572,7 +2641,9 @@ export default function NewListing({
                 >
                   <button
                     type="button"
-                    disabled={busy || autoSaving || disabled}
+                    disabled={
+                      busy || autoSaving || disabled || needsAgencyChoice
+                    }
                     onClick={() => void saveIncomplete(draftConflict)}
                   >
                     {draftConflict
@@ -2607,6 +2678,39 @@ export default function NewListing({
           )}
         </div>
       </div>
+    </>
+  );
+  const wizard = (
+    <form
+      ref={form}
+      id={inventory ? undefined : 'new-listing'}
+      className={
+        useCreationLayout
+          ? 'listing-wizard ' + creationStyles.layout
+          : 'listing-wizard'
+      }
+      onSubmit={save}
+      noValidate
+      onChange={markFormChanged}
+    >
+      {useCreationLayout ? (
+        <>
+          <ListingCreationProgress
+            step={creationStep}
+            {...(!busy &&
+              !disabled &&
+              !locked &&
+              !sessionExpired && {
+                onStepSelect: visitCreationStep,
+              })}
+            deal={selectedDeal?.name}
+            property={selectedCategory?.name}
+          />
+          <div className={creationStyles.panel}>{wizardContent}</div>
+        </>
+      ) : (
+        wizardContent
+      )}
     </form>
   );
   return (
