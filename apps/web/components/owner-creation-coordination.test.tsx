@@ -67,6 +67,7 @@ test.each([false, true])(
     window.history.replaceState(null, '', '/account/listings/new');
     render(<OwnerListings creationOnly />);
     await screen.findByRole('group', { name: 'Что хотите сделать?' });
+    expect(screen.getByText('Шаг 1 из 7')).toBeTruthy();
     expect(document.activeElement?.textContent).toBe('Что хотите сделать?');
     expect(screen.queryByRole('table')).toBeNull();
     expect(
@@ -74,10 +75,13 @@ test.each([false, true])(
     ).toBe('/account/listings');
     fireEvent.click(await screen.findByRole('button', { name: 'Продать' }));
     expect(document.activeElement?.textContent).toBe('Тип недвижимости');
+    expect(screen.getByText('Шаг 2 из 7')).toBeTruthy();
     fireEvent.click(await screen.findByRole('button', { name: 'Квартира' }));
     const next = async (group: string) => {
       fireEvent.click(
-        screen.getByRole('button', { name: /^(Далее|Указать адрес)$/ }),
+        screen.getByRole('button', {
+          name: /^(Указать адрес|К характеристикам|К цене и условиям)$/,
+        }),
       );
       await screen.findByRole('group', { name: group });
     };
@@ -91,9 +95,19 @@ test.each([false, true])(
       ).toBe(false),
     );
     await next('Расположение');
+    expect(screen.getByText('Шаг 3 из 7')).toBeTruthy();
     for (const [name, value] of [
       ['Адрес', 'Москва, дом 1'],
       ['Населённый пункт', 'Москва'],
+    ] as const)
+      fireEvent.change(screen.getByLabelText(name), { target: { value } });
+    const coordinateDetails = screen
+      .getByText('Ввести координаты вручную')
+      .closest('details');
+    expect(coordinateDetails?.open).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'К характеристикам' }));
+    expect(coordinateDetails?.open).toBe(true);
+    for (const [name, value] of [
       ['Долгота', '37.6'],
       ['Широта', '55.7'],
     ] as const)
@@ -104,7 +118,7 @@ test.each([false, true])(
       target: { value: 'Новое объявление' },
     });
     const creation = screen
-      .getByRole('heading', { name: 'Новое объявление' })
+      .getByRole('heading', { name: 'Цена и условия', level: 1 })
       .closest('form')!;
     fireEvent.change(within(creation).getByLabelText('Цена, ₽'), {
       target: { value: '10000000' },
@@ -138,7 +152,7 @@ test.each([false, true])(
       fireEvent.click(retry);
     }
     const heading = await screen.findByRole('heading', {
-      name: newListing.title,
+      name: 'Фотографии и описание',
       level: 1,
     });
     await waitFor(() => expect(document.activeElement).toBe(heading));

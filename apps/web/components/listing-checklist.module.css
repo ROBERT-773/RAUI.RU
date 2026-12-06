@@ -169,22 +169,22 @@
   .fields {
     grid-area: 1 / 1;
   }
-  .checklist {
+  .checklist:not(.compact) {
     grid-area: 1 / 2;
     position: sticky;
     top: 1rem;
     max-height: calc(100dvh - 2rem);
     overflow: auto;
   }
-  .desktopHeading {
+  .checklist:not(.compact) .desktopHeading {
     display: block;
     margin: 0.25rem 0.5rem;
     font-weight: 700;
   }
-  .checklist .mobileHeading {
+  .checklist:not(.compact) .mobileHeading {
     display: none;
   }
-  .checklist ol[data-expanded] {
+  .checklist:not(.compact) ol[data-expanded] {
     display: block;
   }
 }

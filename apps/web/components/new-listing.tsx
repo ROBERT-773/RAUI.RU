@@ -49,6 +49,11 @@ import {
 } from '../lib/listing-form-validation';
 import ListingChecklist from './listing-checklist';
 import ListingPropertyFields from './listing-property-fields';
+import {
+  ListingCreationMeter,
+  ListingCreationProgress,
+} from './listing-creation-progress';
+import creationStyles from './listing-creation-progress.module.css';
 import styles from './listing-checklist.module.css';
 import wizardStyles from './new-listing.module.css';
 import ListingTermsFields, {
@@ -365,6 +370,7 @@ export default function NewListing({
       ? 'Какую квартиру продаёте?'
       : 'Тип недвижимости';
   const screenTitle = step === 0 ? selectionTitle : steps[step]!;
+  const creationStep = step === 0 && showDealOptions ? 1 : step + 2;
   const choiceMade =
     step === 0 &&
     !showDealOptions &&
@@ -375,11 +381,18 @@ export default function NewListing({
   const screenKey = choiceMade ? screenTitle + '/' + category : screenTitle;
   const form = useRef<HTMLFormElement>(null);
   const wizardFields = useRef<HTMLDivElement>(null);
+  const creationHeading = useRef<HTMLHeadingElement>(null);
+  const manualCoordinates = useRef<HTMLDetailsElement>(null);
   const [draftOpening, setDraftOpening] = useState(Boolean(initialDraftId));
   const hintId = useId();
   const [attemptedStep, setAttemptedStep] = useState<number | null>(null);
   const focusAfterStep = useRef<string | undefined>(undefined);
   function focusField(name?: string) {
+    if (
+      (name === 'longitude' || name === 'latitude') &&
+      manualCoordinates.current
+    )
+      manualCoordinates.current.open = true;
     const agencyField =
       name === 'organizationId'
         ? form.current?.querySelector<HTMLSelectElement>(
@@ -398,6 +411,7 @@ export default function NewListing({
     (
       agencyField ??
       field ??
+      creationHeading.current ??
       group?.querySelector<HTMLElement>(':scope > legend > [tabindex="-1"]')
     )?.focus();
   }
@@ -1120,6 +1134,14 @@ export default function NewListing({
       setStep(next);
     }
   }
+  function visitCreationStep(next: number) {
+    if (busy || disabled || locked || sessionExpired) return;
+    if (next <= 2) {
+      setChoosingDeal(next === 1);
+      setChoosingRentTerm(false);
+    }
+    visitStep(Math.max(0, next - 2));
+  }
   async function save(event: FormEvent) {
     event.preventDefault();
     if (saving.current || disabled || completed || sessionExpired) return;
@@ -1796,16 +1818,65 @@ export default function NewListing({
         </button>
       </>
     ) : null;
-  const wizard = (
-    <form
-      ref={form}
-      id={inventory ? undefined : 'new-listing'}
-      className="listing-wizard"
-      onSubmit={save}
-      noValidate
-      onChange={markFormChanged}
-    >
-      {standalone ? <h1>Новое объявление</h1> : <h2>Новое объявление</h2>}
+  const useCreationLayout = standalone && !completed;
+  const coordinateInputs = (
+    <>
+      <div>
+        <label>
+          Долгота
+          <input
+            required
+            type="number"
+            step="any"
+            min={-180}
+            max={180}
+            {...fieldAttrs('longitude')}
+            value={longitude}
+            onChange={(event) => {
+              clearAddressSuggestion();
+              setLongitude(event.target.value);
+            }}
+          />
+        </label>
+        {fieldHint('longitude')}
+      </div>
+      <div>
+        <label>
+          Широта
+          <input
+            required
+            type="number"
+            step="any"
+            min={-90}
+            max={90}
+            {...fieldAttrs('latitude')}
+            value={latitude}
+            onChange={(event) => {
+              clearAddressSuggestion();
+              setLatitude(event.target.value);
+            }}
+          />
+        </label>
+        {fieldHint('latitude')}
+      </div>
+    </>
+  );
+  const wizardContent = (
+    <>
+      {useCreationLayout ? (
+        <>
+          <ListingCreationMeter step={creationStep} />
+          <h1
+            ref={creationHeading}
+            className={creationStyles.heading}
+            tabIndex={-1}
+          >
+            {step === 1 ? 'Где находится объект?' : screenTitle}
+          </h1>
+        </>
+      ) : (
+        <h2>Новое объявление</h2>
+      )}
       {standalone && draftListMessage && (
         <p role="status">{draftListMessage}</p>
       )}
@@ -1883,7 +1954,7 @@ export default function NewListing({
             'Ваши правки останутся отдельным черновиком в этом браузере.'}
         </p>
       )}
-      {!completed && (
+      {!completed && !useCreationLayout && (
         <p className={wizardStyles.progress}>
           Шаг {step === 0 && showDealOptions ? 1 : step + 2} из{' '}
           {steps.length + 1}
@@ -1943,8 +2014,12 @@ export default function NewListing({
             )}
           </div>
         )}
-      <div className={showChecklist ? styles.layout : undefined}>
-        {showChecklist && (
+      <div
+        className={
+          !useCreationLayout && showChecklist ? styles.layout : undefined
+        }
+      >
+        {!useCreationLayout && showChecklist && (
           <ListingChecklist
             current={String(step)}
             disabled={disabled || busy || locked || sessionExpired}
@@ -1970,7 +2045,14 @@ export default function NewListing({
             onSelect={(key) => visitStep(Number(key))}
           />
         )}
-        <div className={styles.fields} ref={wizardFields}>
+        <div
+          className={
+            useCreationLayout
+              ? styles.fields + ' ' + wizardStyles.creationFields
+              : styles.fields
+          }
+          ref={wizardFields}
+        >
           <fieldset
             className={wizardStyles.selection}
             hidden={step !== 0 || completed}
@@ -2156,6 +2238,26 @@ export default function NewListing({
             </div>
             <div>
               <label>
+                Населённый пункт
+                <input
+                  required
+                  maxLength={100}
+                  {...fieldAttrs('locality')}
+                  value={locality}
+                  onChange={(event) => {
+                    invalidateAddressLookup();
+                    setLocality(event.target.value);
+                  }}
+                />
+              </label>
+              {fieldHint('locality')}
+            </div>
+            <div
+              className={
+                useCreationLayout ? wizardStyles.addressField : undefined
+              }
+            >
+              <label>
                 Адрес
                 <input
                   required
@@ -2170,22 +2272,6 @@ export default function NewListing({
                 />
               </label>
               {fieldHint('address')}
-            </div>
-            <div>
-              <label>
-                Населённый пункт
-                <input
-                  required
-                  maxLength={100}
-                  {...fieldAttrs('locality')}
-                  value={locality}
-                  onChange={(event) => {
-                    invalidateAddressLookup();
-                    setLocality(event.target.value);
-                  }}
-                />
-              </label>
-              {fieldHint('locality')}
             </div>
             <button
               type="button"
@@ -2372,44 +2458,17 @@ export default function NewListing({
                 ). Проверьте значения.
               </p>
             )}
-            <div>
-              <label>
-                Долгота
-                <input
-                  required
-                  type="number"
-                  step="any"
-                  min={-180}
-                  max={180}
-                  {...fieldAttrs('longitude')}
-                  value={longitude}
-                  onChange={(event) => {
-                    clearAddressSuggestion();
-                    setLongitude(event.target.value);
-                  }}
-                />
-              </label>
-              {fieldHint('longitude')}
-            </div>
-            <div>
-              <label>
-                Широта
-                <input
-                  required
-                  type="number"
-                  step="any"
-                  min={-90}
-                  max={90}
-                  {...fieldAttrs('latitude')}
-                  value={latitude}
-                  onChange={(event) => {
-                    clearAddressSuggestion();
-                    setLatitude(event.target.value);
-                  }}
-                />
-              </label>
-              {fieldHint('latitude')}
-            </div>
+            {useCreationLayout ? (
+              <details
+                ref={manualCoordinates}
+                className={wizardStyles.coordinates}
+              >
+                <summary>Ввести координаты вручную</summary>
+                <div>{coordinateInputs}</div>
+              </details>
+            ) : (
+              coordinateInputs
+            )}
           </fieldset>
           <ListingPropertyFields
             category={category}
@@ -2554,11 +2613,15 @@ export default function NewListing({
                     ? 'Сохраняем…'
                     : locked
                       ? 'Повторить сохранение'
-                      : step < steps.length - 1
-                        ? step === 0
-                          ? 'Указать адрес'
-                          : 'Далее'
-                        : 'Перейти к фотографиям'}
+                      : step === 0
+                        ? 'Указать адрес'
+                        : step === steps.length - 1
+                          ? 'Перейти к фотографиям'
+                          : useCreationLayout
+                            ? step === 1
+                              ? 'К характеристикам'
+                              : 'К цене и условиям'
+                            : 'Далее'}
                 </button>
               </div>
               {firstStepHint && (
@@ -2615,6 +2678,39 @@ export default function NewListing({
           )}
         </div>
       </div>
+    </>
+  );
+  const wizard = (
+    <form
+      ref={form}
+      id={inventory ? undefined : 'new-listing'}
+      className={
+        useCreationLayout
+          ? 'listing-wizard ' + creationStyles.layout
+          : 'listing-wizard'
+      }
+      onSubmit={save}
+      noValidate
+      onChange={markFormChanged}
+    >
+      {useCreationLayout ? (
+        <>
+          <ListingCreationProgress
+            step={creationStep}
+            {...(!busy &&
+              !disabled &&
+              !locked &&
+              !sessionExpired && {
+                onStepSelect: visitCreationStep,
+              })}
+            deal={selectedDeal?.name}
+            property={selectedCategory?.name}
+          />
+          <div className={creationStyles.panel}>{wizardContent}</div>
+        </>
+      ) : (
+        wizardContent
+      )}
     </form>
   );
   return (

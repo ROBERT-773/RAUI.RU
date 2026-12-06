@@ -348,14 +348,16 @@ test('new owner registers, saves a draft and publishes after moderation', async 
     await page.goto('/account/listings/new');
     const form = page.locator('form.listing-wizard');
     await expect(
-      form.getByRole('heading', { name: 'Новое объявление', exact: true }),
+      form.getByRole('heading', { name: 'Что хотите сделать?', exact: true }),
     ).toBeVisible();
     await form.getByRole('button', { name: 'Продать', exact: true }).click();
     await form.getByRole('button', { name: 'Квартира', exact: true }).click();
     await form
       .getByRole('button', { name: 'Вторичное жильё', exact: true })
       .click();
-    const next = form.getByRole('button', { name: /^(Указать адрес|Далее)/ });
+    const next = form.getByRole('button', {
+      name: /^(Указать адрес|К характеристикам|К цене и условиям)$/,
+    });
     await next.click();
     await form
       .getByRole('combobox', { name: 'Регион', exact: true })
@@ -364,6 +366,7 @@ test('new owner registers, saves a draft and publishes after moderation', async 
       .getByLabel('Адрес', { exact: true })
       .fill('Москва, Тверская улица, 17');
     await form.getByLabel('Населённый пункт', { exact: true }).fill('Москва');
+    await form.getByText('Ввести координаты вручную', { exact: true }).click();
     await form.getByLabel('Долгота', { exact: true }).fill('37.62');
     await form.getByLabel('Широта', { exact: true }).fill('55.76');
     await next.click();

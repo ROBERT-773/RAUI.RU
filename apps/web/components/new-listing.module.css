@@ -5,6 +5,65 @@
   font-weight: 600;
 }
 
+div.creationFields > fieldset:not([hidden]) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.creationFields > fieldset > legend {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.creationFields > fieldset > .selectionSummary {
+  margin-block-start: 0;
+}
+
+.creationFields .choices .choice {
+  min-block-size: 52px;
+  padding: 0.75rem 1rem;
+  border-color: #bbcfc3;
+  border-radius: 0.65rem;
+}
+
+.creationFields .choices .choice:hover,
+.creationFields .choices .choice[aria-pressed='true'] {
+  border-color: var(--raui-action, #155642);
+  background: #e8f2eb;
+}
+
+.creationFields .footer {
+  margin-block-start: 1.4rem;
+  padding-block-start: 1rem;
+  border-block-start: 1px solid #d7e1d9;
+}
+
+.addressField,
+.coordinates {
+  grid-column: 1 / -1;
+}
+
+.coordinates summary {
+  display: list-item;
+  min-block-size: 44px;
+  padding-block: 0.6rem;
+  color: var(--raui-action, #155642);
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.coordinates > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.65rem;
+}
+
 .selection {
   min-inline-size: 0;
 }

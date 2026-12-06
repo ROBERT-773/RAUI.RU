@@ -49,11 +49,7 @@ const saveTimeout = { timeout: 15000 };
 async function openListingCreation(page: Page) {
   await page.goto(creationPath);
   await expect(
-    page.getByRole('heading', {
-      name: 'Новое объявление',
-      level: 1,
-      exact: true,
-    }),
+    page.locator('form.listing-wizard').getByRole('heading', { level: 1 }),
   ).toBeVisible();
 }
 
@@ -219,9 +215,18 @@ async function submitReviewedDraft(
       },
     ),
   ).toBeVisible({ timeout: 15000 });
-  await expect(
-    draft.getByText('Статус: На модерации', { exact: true }),
-  ).toBeVisible();
+  if (new URL(page.url()).pathname === '/account/listings/new') {
+    await expect(
+      page.getByRole('heading', { name: 'На модерации', exact: true }),
+    ).toBeFocused();
+    await expect(
+      page.getByRole('link', { name: 'Мои объявления', exact: true }),
+    ).toHaveAttribute('href', '/account/listings');
+  } else {
+    await expect(
+      draft.getByText('Статус: На модерации', { exact: true }),
+    ).toBeVisible();
+  }
   expect(
     (
       await page.request.get('/api/v1/listings/' + listingId + '/public')
@@ -521,7 +526,7 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
       .selectOption('Офис');
     await expect(creation.locator('time')).toBeVisible();
     const next = creation.getByRole('button', {
-      name: /^(Указать адрес|Далее)/,
+      name: /^(Указать адрес|К характеристикам|К цене и условиям)$/,
     });
     await next.click();
     await creation
@@ -533,6 +538,9 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
     await creation
       .getByLabel('Населённый пункт', { exact: true })
       .fill('Москва');
+    await creation
+      .getByText('Ввести координаты вручную', { exact: true })
+      .click();
     await creation.getByLabel('Долгота', { exact: true }).fill('37.61');
     await creation.getByLabel('Широта', { exact: true }).fill('55.75');
     await expect(creation.locator('time')).toBeVisible();
@@ -970,7 +978,9 @@ async function fillApartmentDetails(
   savePartialAddress?: (address: string) => Promise<void>,
 ) {
   await selectApartmentSale(form);
-  const next = form.getByRole('button', { name: /^(Указать адрес|Далее)/ });
+  const next = form.getByRole('button', {
+    name: /^(Указать адрес|К характеристикам|К цене и условиям)$/,
+  });
   await next.click(saveTimeout);
   const location = form.getByRole('group', {
     name: 'Расположение',
@@ -988,6 +998,7 @@ async function fillApartmentDetails(
       partialAddress,
     );
   }
+  await form.getByText('Ввести координаты вручную', { exact: true }).click();
   for (const [label, value] of [
     ['Адрес', 'Москва, Тверская улица, 19'],
     ['Населённый пункт', 'Москва'],
@@ -1413,7 +1424,13 @@ test('checks the same submission after losing the final response', async ({
   const editor = page.locator('article.panel').filter({
     has: page.getByRole('heading', { name: title, exact: true }),
   });
+  await expect(
+    editor.getByRole('heading', { name: 'Фотографии и описание', exact: true }),
+  ).toBeVisible();
+  await expect(editor.getByText('Шаг 6 из 7', { exact: true })).toBeVisible();
   await prepareDraftPreview(page, editor, id);
+  await expect(page.getByText('Шаг 7 из 7', { exact: true })).toBeVisible();
+  await expect(editor).toBeHidden();
 
   const transitions: string[] = [];
   const routePattern = `**/api/v1/listings/${id}/transitions`;
@@ -1436,6 +1453,9 @@ test('checks the same submission after losing the final response', async ({
       name: 'Проверить статус отправки',
     });
     await expect(check).toBeVisible(saveTimeout);
+    await expect(
+      page.getByRole('heading', { name: 'На модерации', exact: true }),
+    ).toHaveCount(0);
     await context.setOffline(true);
     await check.click();
     await expect(
@@ -1451,8 +1471,8 @@ test('checks the same submission after losing the final response', async ({
       ),
     ).toBeVisible(saveTimeout);
     await expect(
-      editor.getByText('Статус: На модерации', { exact: true }),
-    ).toBeVisible();
+      page.getByRole('heading', { name: 'На модерации', exact: true }),
+    ).toBeFocused();
     expect(transitions).toEqual(['processing', 'moderation']);
     const owned = await page.request.get(
       `/api/v1/listings?${new URLSearchParams({ q: title })}`,
@@ -1473,6 +1493,10 @@ test('checks the same submission after losing the final response', async ({
           entry.after_data.status === 'moderation',
       ),
     ).toHaveLength(1);
+    await page
+      .getByRole('link', { name: 'Мои объявления', exact: true })
+      .click();
+    await expect(page).toHaveURL(/\/account\/listings$/);
   } finally {
     await context.setOffline(false);
     await page.unroute(routePattern);
@@ -2153,11 +2177,14 @@ for (const [
         .selectOption({ label: 'Склад' });
     }
     await expect(form.locator('time')).toBeVisible();
-    const next = form.getByRole('button', { name: /^(Указать адрес|Далее)/ });
+    const next = form.getByRole('button', {
+      name: /^(Указать адрес|К характеристикам|К цене и условиям)$/,
+    });
     await next.click();
     await form
       .getByRole('combobox', { name: 'Регион', exact: true })
       .selectOption('moscow');
+    await form.getByText('Ввести координаты вручную', { exact: true }).click();
     for (const [label, value] of [
       ['Адрес', 'Москва, Тверская улица, 19'],
       ['Населённый пункт', 'Москва'],
