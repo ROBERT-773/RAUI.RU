@@ -1436,9 +1436,11 @@ test('checks the same submission after losing the final response', async ({
     await expect(check).toBeVisible(saveTimeout);
     await context.setOffline(true);
     await check.click();
-    await expect(page.getByRole('alert')).toContainText(
-      'Не удалось проверить статус отправки.',
-    );
+    await expect(
+      page
+        .getByRole('alert')
+        .filter({ hasText: 'Не удалось проверить статус отправки.' }),
+    ).toBeVisible();
     await context.setOffline(false);
     await expect(
       page.getByText(
