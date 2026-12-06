@@ -220,10 +220,14 @@ function setup(failFirstListing: boolean | ApiError = false) {
 }
 
 async function chooseApartment(deal = 'Продать') {
-  const dealOption = screen.queryByRole('radio', { name: deal });
+  if (deal.startsWith('Сдать')) {
+    const rent = screen.queryByRole('button', { name: 'Сдать' });
+    if (rent) fireEvent.click(rent);
+  }
+  const dealOption = screen.queryByRole('button', { name: deal });
   if (dealOption) fireEvent.click(dealOption);
   if (!screen.queryByRole('button', { name: 'Изменить тип недвижимости' }))
-    fireEvent.click(await screen.findByRole('radio', { name: 'Квартира' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Квартира' }));
 }
 
 test('requires a deal and the apartment market type before showing the address action', async () => {
@@ -241,16 +245,20 @@ test('requires a deal and the apartment market type before showing the address a
   );
   render(<NewListing onCreated={vi.fn()} sellerRole="owner" />);
   expect(
-    screen.getByRole<HTMLInputElement>('radio', { name: 'Продать' }).checked,
-  ).toBe(false);
-  expect(screen.queryByRole('radio', { name: 'Квартира' })).toBeNull();
+    screen
+      .getByRole('button', { name: 'Продать' })
+      .getAttribute('aria-pressed'),
+  ).toBe('false');
+  expect(screen.getByText('Шаг 1 из 5')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Квартира' })).toBeNull();
   await chooseApartment();
-  expect(screen.queryByRole('radio', { name: 'Дом' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Дом' })).toBeNull();
   expect(
     screen.queryByRole('button', { name: /^(Указать адрес|Далее)/ }),
   ).toBeNull();
-  expect(screen.getByRole('radio', { name: 'Новостройка' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('radio', { name: 'Вторичное жильё' }));
+  expect(screen.getByRole('button', { name: 'Новостройка' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Вторичное жильё' }));
+  expect(screen.getByText('Шаг 2 из 5')).toBeTruthy();
   const next = screen.getByRole<HTMLButtonElement>('button', {
     name: 'Указать адрес',
   });
@@ -261,6 +269,7 @@ test('requires a deal and the apartment market type before showing the address a
     next.compareDocumentPosition(draft) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
   await advanceStep(next);
+  expect(screen.getByText('Шаг 3 из 5')).toBeTruthy();
   const address = screen.getByRole<HTMLInputElement>('textbox', {
     name: 'Адрес',
   });
@@ -278,6 +287,29 @@ test('requires a deal and the apartment market type before showing the address a
   expect([...drafts.values()]).toMatchObject([
     { form: { deal: 'sale', category: 'secondary', step: 1 } },
   ]);
+});
+
+test('rental duration stays on the deal step and choosing the same deal keeps the selected property type', async () => {
+  setup();
+  render(<NewListing onCreated={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Сдать' }));
+  expect(
+    screen.getByRole('group', { name: 'На какой срок сдаёте?' }),
+  ).toBeTruthy();
+  expect(screen.getByText('Шаг 1 из 5')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Квартира' })).toBeNull();
+  await chooseApartment('Сдать надолго');
+  await screen.findByLabelText('Площадь *');
+  fireEvent.click(screen.getByRole('button', { name: 'Изменить сделку' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Сдать' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Сдать надолго' }));
+  expect(
+    screen.getByRole('button', { name: 'Изменить тип недвижимости' }),
+  ).toBeTruthy();
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', { name: 'Указать адрес' })
+      .disabled,
+  ).toBe(false);
 });
 
 test('restores a locally saved address for the same account and saves it when the connection returns', async () => {
@@ -440,7 +472,7 @@ test('a browser draft for an agency stays hidden after the account loses members
   ).toHaveLength(0);
   online.mockReturnValue(false);
   await chooseApartment();
-  fireEvent.click(screen.getByRole('button', { name: /Расположение/ }));
+  await advanceStep();
   fireEvent.change(screen.getByRole('textbox', { name: 'Адрес' }), {
     target: { value: 'Москва, Моя улица, 4' },
   });
@@ -583,7 +615,13 @@ test('switching from personal to agency placement keeps both browser drafts', as
     ]),
   );
   fireEvent.click(screen.getByRole('button', { name: /Продолжить.*Тверская/ }));
-  fireEvent.click(screen.getByRole('button', { name: /Расположение/ }));
+  await waitFor(() =>
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Указать адрес' })
+        .disabled,
+    ).toBe(false),
+  );
+  await advanceStep();
   expect(
     screen.getByRole<HTMLInputElement>('textbox', { name: 'Адрес' }).value,
   ).toBe('Москва, Тверская, 12');
@@ -738,7 +776,7 @@ test('an interrupted step save retries the same draft and opens the saved step o
   await screen.findByLabelText('Площадь *');
   await advanceStep();
   expect(screen.getByRole('alert').textContent).toMatch(/Не удалось сохранить/);
-  expect(screen.getByRole('group', { name: 'Сделка и объект' })).toBeTruthy();
+  expect(screen.getByRole('group', { name: 'Тип недвижимости' })).toBeTruthy();
   await advanceStep();
   expect(screen.getByRole('group', { name: 'Расположение' })).toBeTruthy();
   const saves = vi
@@ -1199,7 +1237,8 @@ test('agent can retry their agency lookup from a restored price step', async () 
   fireEvent.click(
     screen.getByRole('button', { name: 'Повторить загрузку агентств' }),
   );
-  await screen.findByText('Агентство: Город');
+  await waitFor(() => expect(advance.disabled).toBe(false));
+  expect(screen.queryByText('Агентство: Город')).toBeNull();
   expect(screen.getByLabelText<HTMLInputElement>('Заголовок').value).toBe(
     title,
   );
@@ -1233,7 +1272,7 @@ test.each([
     const initial = render(
       <NewListing sellerRole={role} onCreated={created} />,
     );
-    await fill('sale', 'agency-1');
+    await fill('sale', role === 'agent' ? 'agency-1' : undefined);
     if (step === 2)
       fireEvent.click(screen.getByRole('button', { name: 'Назад' }));
     fireEvent.click(
@@ -1281,6 +1320,7 @@ test.each([
     const who = await screen.findByRole<HTMLSelectElement>('combobox', {
       name: 'От чьего имени',
     });
+    expect(document.activeElement).toBe(who);
     expect(who.selectedOptions[0]?.textContent).toContain('недоступно');
     if (role === 'agency' && !replacement) {
       expect(
@@ -1446,12 +1486,13 @@ test('an agency account with multiple organizations submits the explicitly selec
   });
   const created = vi.fn();
   render(<NewListing onCreated={created} sellerRole="agency" />);
+  expect(screen.queryByLabelText('От чьего имени')).toBeNull();
+  await chooseApartment();
   await screen.findByRole('option', { name: 'Квартал' });
   const representation = screen.getByLabelText(
     'От чьего имени',
   ) as HTMLSelectElement;
   expect(representation.value).toBe('');
-  await chooseApartment();
   await screen.findByLabelText('Площадь *');
   expect(
     (
@@ -1461,7 +1502,8 @@ test('an agency account with multiple organizations submits the explicitly selec
     ).disabled,
   ).toBe(true);
   await fill('sale', 'agency-3');
-  expect(screen.getByText('Агентство: Квартал', { exact: true })).toBeTruthy();
+  expect(screen.queryByLabelText('От чьего имени')).toBeNull();
+  expect(screen.queryByText('Агентство: Квартал', { exact: true })).toBeNull();
   fireEvent.click(
     screen.getByRole('button', { name: 'Перейти к фотографиям' }),
   );
@@ -1476,23 +1518,46 @@ test('an agency account with multiple organizations submits the explicitly selec
   );
 });
 test.each([
-  { initialAgencyId: 'agency-1', expected: 'agency-1' },
-  { initialAgencyId: 'agency-2', expected: '' },
+  { initialAgencyId: 'agency-1', available: true },
+  { initialAgencyId: 'agency-2', available: false },
 ])(
-  'an agent link preselects only an active agency ($initialAgencyId)',
-  async ({ initialAgencyId, expected }) => {
+  'an agent link asks for a choice only if the linked agency is unavailable ($initialAgencyId)',
+  async ({ initialAgencyId, available }) => {
     setup();
+    const created = vi.fn();
     render(
       <NewListing
-        onCreated={vi.fn()}
+        onCreated={created}
         sellerRole="agent"
         initialAgencyId={initialAgencyId}
       />,
     );
-    await screen.findByRole('option', { name: 'Город' });
-    expect(
-      (screen.getByLabelText('От чьего имени') as HTMLSelectElement).value,
-    ).toBe(expected);
+    if (!available) {
+      expect(screen.queryByLabelText('От чьего имени')).toBeNull();
+      await chooseApartment();
+      const chooser = await screen.findByRole<HTMLSelectElement>('combobox', {
+        name: 'От чьего имени',
+      });
+      expect(chooser.value).toBe('');
+      expect(chooser.selectedOptions[0]?.textContent).toContain('недоступно');
+      return;
+    }
+
+    await fill();
+    expect(screen.queryByLabelText('От чьего имени')).toBeNull();
+    expect(screen.queryByText('Агентство: Город')).toBeNull();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Перейти к фотографиям' }),
+    );
+    await waitFor(() => expect(created).toHaveBeenCalledWith('listing-1'));
+    expect(api).toHaveBeenCalledWith(
+      'v1/listings',
+      'POST',
+      expect.objectContaining({
+        property: expect.objectContaining({ organizationId: initialAgencyId }),
+      }),
+      expect.any(Object),
+    );
   },
 );
 test('an old agency link requires a personal choice before a developer continues', async () => {
@@ -1522,14 +1587,9 @@ test('an agency account defaults to its only active organization', async () => {
   setup();
   const created = vi.fn();
   render(<NewListing onCreated={created} sellerRole="agency" />);
-  await screen.findByRole('option', { name: 'Город' });
-  expect(
-    (screen.getByLabelText('От чьего имени') as HTMLSelectElement).value,
-  ).toBe('agency-1');
-  expect(
-    screen.queryByRole('option', { name: 'Архивное агентство' }),
-  ).toBeNull();
   await fill();
+  expect(screen.queryByLabelText('От чьего имени')).toBeNull();
+  expect(screen.queryByText('Агентство: Город')).toBeNull();
   fireEvent.click(
     screen.getByRole('button', { name: 'Перейти к фотографиям' }),
   );
@@ -1543,17 +1603,107 @@ test('an agency account defaults to its only active organization', async () => {
     expect.any(Object),
   );
 });
+test.each([
+  { organizationId: 'agency-1', contextId: 'agency-3' },
+  { organizationId: '', contextId: 'agency-1' },
+])(
+  'an agency cabinet restores the saved author of a draft ($organizationId)',
+  async ({ organizationId, contextId }) => {
+    const records = setup();
+    const respond = vi.mocked(api).getMockImplementation()!;
+    if (contextId === 'agency-3') {
+      vi.mocked(api).mockImplementation(async (path, ...args) => {
+        const result = await respond(path, ...args);
+        if (path !== 'v1/organizations' || !Array.isArray(result))
+          return result;
+        return [
+          ...result,
+          {
+            id: 'agency-3',
+            name: 'Квартал',
+            kind: 'agency',
+            active: true,
+            membership_active: true,
+          },
+        ];
+      });
+    }
+    const draftId = 'older-draft';
+    const title = 'Черновик с сохранённым автором';
+    records.set(draftId, {
+      id: draftId,
+      version: 1,
+      updated_at: '2026-03-20T08:00:00.000Z',
+      form: {
+        step: 3,
+        category: 'apartment',
+        deal: 'sale',
+        region: 'moscow',
+        organizationId,
+        locality: 'Москва',
+        address: 'Москва, улица 1',
+        longitude: '37.6',
+        latitude: '55.7',
+        attributes: { area: '40' },
+        title,
+        price: '11000000',
+        terms: {},
+      },
+    });
+    render(
+      <NewListing
+        accountUserId="agent-1"
+        initialAgencyId={contextId}
+        initialDraftId={draftId}
+        sellerRole="agency"
+        onCreated={vi.fn()}
+      />,
+    );
+    const advance = await screen.findByRole<HTMLButtonElement>('button', {
+      name: 'Перейти к фотографиям',
+    });
+    expect(screen.getByLabelText<HTMLInputElement>('Заголовок').value).toBe(
+      title,
+    );
+
+    if (!organizationId) {
+      expect(advance.disabled).toBe(true);
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Сохранить в черновики' }),
+      );
+      expect(
+        vi.mocked(api).mock.calls.filter(([, method]) => method === 'PUT'),
+      ).toHaveLength(0);
+      expect(records.get(draftId)?.form.organizationId).toBe('');
+      return;
+    }
+
+    expect(screen.queryByLabelText('От чьего имени')).toBeNull();
+    fireEvent.click(advance);
+    await waitFor(() =>
+      expect(api).toHaveBeenCalledWith(
+        'v1/listings',
+        'POST',
+        expect.objectContaining({
+          property: expect.objectContaining({ organizationId }),
+          formDraft: expect.objectContaining({ id: draftId }),
+        }),
+        expect.anything(),
+      ),
+    );
+  },
+);
 test('commercial offers select their subtype before moving to the address', async () => {
   setup();
   const created = vi.fn();
   render(<NewListing onCreated={created} />);
-  fireEvent.click(screen.getByRole('radio', { name: 'Продать' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Продать' }));
   fireEvent.click(
-    await screen.findByRole('radio', { name: 'Коммерческая недвижимость' }),
+    await screen.findByRole('button', { name: 'Коммерческая недвижимость' }),
   );
   const subtype = await screen.findByLabelText('Тип коммерческого помещения *');
   await advanceStep();
-  expect(screen.getByRole('group', { name: 'Сделка и объект' })).toBeTruthy();
+  expect(screen.getByRole('group', { name: 'Тип недвижимости' })).toBeTruthy();
   fireEvent.change(subtype, { target: { value: 'Склад' } });
   await advanceStep();
   expect(
@@ -1664,7 +1814,14 @@ test('locating the device fills an empty address with the nearest known house', 
   await screen.findByLabelText('Площадь *');
   await advanceStep();
   expect(locate).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: 'Моё местоположение' }));
+  const nearby = screen.getByRole('link', {
+    name: /Посмотреть объявления рядом/,
+  });
+  expect(nearby.getAttribute('href')).toBe('/search?mode=map');
+  expect(nearby.getAttribute('target')).toBe('_blank');
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Определить адрес объекта' }),
+  );
   await screen.findByText('Проверьте найденный адрес и точку на карте.');
   expect(api).toHaveBeenCalledWith(
     'v1/geo/reverse-geocode',
@@ -1705,7 +1862,9 @@ test.each(['existing address', 'address entered during lookup'])(
       fireEvent.change(address, { target: { value: 'Садовая улица, 11' } });
     }
     if (scenario === 'existing address') typeAddress();
-    fireEvent.click(screen.getByRole('button', { name: 'Моё местоположение' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Определить адрес объекта' }),
+    );
     if (scenario === 'address entered during lookup') typeAddress();
     await act(async () => finish([nearbyAddress]));
     expect(address.value).toBe('Садовая улица, 11');
@@ -1733,7 +1892,9 @@ test('with no address in range, the user can place the device point and enter th
   await chooseApartment();
   await screen.findByLabelText('Площадь *');
   await advanceStep();
-  fireEvent.click(screen.getByRole('button', { name: 'Моё местоположение' }));
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Определить адрес объекта' }),
+  );
   const usePoint = await screen.findByRole('button', {
     name: 'Поставить точку на карте',
   });
@@ -1755,7 +1916,9 @@ test('declining device location keeps the entered address and manual controls', 
   await advanceStep();
   const address = screen.getByLabelText<HTMLInputElement>('Адрес');
   fireEvent.change(address, { target: { value: 'Садовая улица, 11' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Моё местоположение' }));
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Определить адрес объекта' }),
+  );
   await screen.findByText(/Разрешите доступ к местоположению/);
   expect(address.value).toBe('Садовая улица, 11');
   expect(screen.getByRole('button', { name: 'Найти адрес' })).toBeTruthy();
@@ -2102,7 +2265,7 @@ test('changing category clears category-specific values', async () => {
   fireEvent.click(
     screen.getByRole('button', { name: 'Изменить тип недвижимости' }),
   );
-  fireEvent.click(screen.getByRole('radio', { name: 'Участок' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Участок' }));
   await waitFor(() =>
     expect((screen.getByLabelText('Площадь *') as HTMLInputElement).value).toBe(
       '',
@@ -2139,7 +2302,7 @@ test('ignores late definitions from a previous category', async () => {
   fireEvent.click(
     screen.getByRole('button', { name: 'Изменить тип недвижимости' }),
   );
-  fireEvent.click(screen.getByRole('radio', { name: 'Участок' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Участок' }));
   await screen.findByLabelText('Площадь участка *');
   release?.([
     {
@@ -2184,7 +2347,9 @@ test('completed creation cannot resubmit and explicit reset creates a new attemp
 test('parent disabled state prevents new requests', async () => {
   setup();
   render(<NewListing disabled onCreated={() => {}} />);
-  const deal = screen.getByRole<HTMLInputElement>('radio', { name: 'Продать' });
+  const deal = screen.getByRole<HTMLButtonElement>('button', {
+    name: 'Продать',
+  });
   expect(deal.closest('fieldset')?.disabled).toBe(true);
 });
 test('unmount during draft save does not create a listing or notify the parent', async () => {

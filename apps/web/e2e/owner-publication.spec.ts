@@ -509,11 +509,12 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
     await openListingCreation(page);
     await expect(quotaPanel).toHaveCount(0);
     const creation = page.locator('form.listing-wizard');
+    await creation.getByRole('button', { name: 'Сдать', exact: true }).click();
     await creation
-      .getByRole('radio', { name: 'Сдать надолго', exact: true })
+      .getByRole('button', { name: 'Сдать надолго', exact: true })
       .click();
     await creation
-      .getByRole('radio', { name: 'Коммерческая недвижимость', exact: true })
+      .getByRole('button', { name: 'Коммерческая недвижимость', exact: true })
       .click();
     await creation
       .getByLabel('Тип коммерческого помещения')
@@ -957,10 +958,10 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
 });
 
 async function selectApartmentSale(form: Locator) {
-  await form.getByRole('radio', { name: 'Продать', exact: true }).click();
-  await form.getByRole('radio', { name: 'Квартира', exact: true }).click();
+  await form.getByRole('button', { name: 'Продать', exact: true }).click();
+  await form.getByRole('button', { name: 'Квартира', exact: true }).click();
   await form
-    .getByRole('radio', { name: 'Вторичное жильё', exact: true })
+    .getByRole('button', { name: 'Вторичное жильё', exact: true })
     .click();
 }
 
@@ -1181,10 +1182,11 @@ test('agency creates its first organization and publishes a listing after modera
   const { id: agencyId } = (await created.json()) as { id: string };
   await page.getByRole('link', { name: 'Перейти к подаче объявления' }).click();
   await expect(page).toHaveURL(/\/account\/listings\/new(?:\?|$)/);
+  expect(new URL(page.url()).searchParams.get('agency')).toBe(agencyId);
   const form = page.locator('form.listing-wizard');
-  await expect(form.getByLabel('От чьего имени')).toHaveValue(agencyId);
   await fillApartmentDetails(form);
-  await expect(form.getByText(`Агентство: ${agencyName}`)).toBeVisible();
+  await expect(form.getByLabel('От чьего имени')).toHaveCount(0);
+  await expect(form.getByText(`Агентство: ${agencyName}`)).toHaveCount(0);
   const title = `Черновик агентства ${randomUUID()}`;
   await form.getByLabel('Заголовок', { exact: true }).fill(title);
   await form.getByLabel('Цена, ₽', { exact: true }).fill('11000000');
@@ -1546,8 +1548,11 @@ test('recovers the first address through the inventory before any draft request 
       await route.abort();
     },
   );
-  await form.getByRole('radio', { name: 'Сдать надолго', exact: true }).click();
-  await form.getByRole('radio', { name: 'Квартира', exact: true }).click();
+  await form.getByRole('button', { name: 'Сдать', exact: true }).click();
+  await form
+    .getByRole('button', { name: 'Сдать надолго', exact: true })
+    .click();
+  await form.getByRole('button', { name: 'Квартира', exact: true }).click();
   const next = form.getByRole('button', { name: 'Указать адрес' });
   await expect(next).toBeEnabled();
   await context.setOffline(true);
@@ -2134,11 +2139,13 @@ for (const [
       long_rent: 'Сдать надолго',
       short_rent: 'Сдать посуточно',
     };
+    if (dealType !== 'sale')
+      await form.getByRole('button', { name: 'Сдать', exact: true }).click();
     await form
-      .getByRole('radio', { name: dealName[dealType], exact: true })
+      .getByRole('button', { name: dealName[dealType], exact: true })
       .click();
     await form
-      .getByRole('radio', { name: categoryName[category], exact: true })
+      .getByRole('button', { name: categoryName[category], exact: true })
       .click();
     if (category === 'commercial') {
       await form

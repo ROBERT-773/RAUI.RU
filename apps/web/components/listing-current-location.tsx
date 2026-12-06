@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { api } from '../lib/client';
 import MapIcon from './map-icon';
 import styles from './new-listing.module.css';
@@ -124,8 +125,9 @@ export function ListingCurrentLocation({
         onClick={locate}
       >
         <MapIcon name="locate" />
-        Моё местоположение
+        Определить адрес объекта
       </button>
+      <p>Используйте, если вы сейчас у объекта.</p>
       {(pending || message) && (
         <p role="status">{pending ? 'Определяем адрес…' : message}</p>
       )}
@@ -149,6 +151,9 @@ export function ListingCurrentLocation({
           Поставить точку на карте
         </button>
       )}
+      <Link href="/search?mode=map" target="_blank" rel="noopener noreferrer">
+        Посмотреть объявления рядом (в новой вкладке)
+      </Link>
     </div>
   );
 }

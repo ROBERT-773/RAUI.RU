@@ -66,14 +66,15 @@ test.each([false, true])(
     });
     window.history.replaceState(null, '', '/account/listings/new');
     render(<OwnerListings creationOnly />);
-    await screen.findByRole('group', { name: 'Сделка и объект' });
-    expect(document.activeElement?.textContent).toBe('Сделка и объект');
+    await screen.findByRole('group', { name: 'Что хотите сделать?' });
+    expect(document.activeElement?.textContent).toBe('Что хотите сделать?');
     expect(screen.queryByRole('table')).toBeNull();
     expect(
       screen.getByRole('link', { name: 'Мои объявления' }).getAttribute('href'),
     ).toBe('/account/listings');
-    fireEvent.click(await screen.findByRole('radio', { name: 'Продать' }));
-    fireEvent.click(await screen.findByRole('radio', { name: 'Квартира' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Продать' }));
+    expect(document.activeElement?.textContent).toBe('Тип недвижимости');
+    fireEvent.click(await screen.findByRole('button', { name: 'Квартира' }));
     const next = async (group: string) => {
       fireEvent.click(
         screen.getByRole('button', { name: /^(Далее|Указать адрес)$/ }),
@@ -158,7 +159,7 @@ test.each([false, true])(
     fireEvent.click(
       screen.getByRole('button', { name: 'Создать ещё объявление' }),
     );
-    await screen.findByRole('group', { name: 'Сделка и объект' });
+    await screen.findByRole('group', { name: 'Что хотите сделать?' });
     expect(window.location.search).toBe('');
   },
   15_000,
@@ -219,7 +220,9 @@ test.each(['server', 'browser', 'reload'] as const)(
     expect(continueLink.getAttribute('href')).toBe(
       `/account/listings/new?draft=${partialDraftId}`,
     );
-    expect(screen.queryByRole('group', { name: 'Сделка и объект' })).toBeNull();
+    expect(
+      screen.queryByRole('group', { name: 'Что хотите сделать?' }),
+    ).toBeNull();
     table.unmount();
 
     render(
@@ -252,7 +255,9 @@ test('a guest cannot open a draft directly by its id', async () => {
       await screen.findByRole('link', { name: 'Войти или зарегистрироваться' })
     ).getAttribute('href'),
   ).toBe('/account?action=publish');
-  expect(screen.queryByRole('group', { name: 'Сделка и объект' })).toBeNull();
+  expect(
+    screen.queryByRole('group', { name: 'Что хотите сделать?' }),
+  ).toBeNull();
   expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual([
     'v1/auth/me',
   ]);

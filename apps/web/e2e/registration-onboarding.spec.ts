@@ -350,10 +350,10 @@ test('new owner registers, saves a draft and publishes after moderation', async 
     await expect(
       form.getByRole('heading', { name: 'Новое объявление', exact: true }),
     ).toBeVisible();
-    await form.getByRole('radio', { name: 'Продать', exact: true }).click();
-    await form.getByRole('radio', { name: 'Квартира', exact: true }).click();
+    await form.getByRole('button', { name: 'Продать', exact: true }).click();
+    await form.getByRole('button', { name: 'Квартира', exact: true }).click();
     await form
-      .getByRole('radio', { name: 'Вторичное жильё', exact: true })
+      .getByRole('button', { name: 'Вторичное жильё', exact: true })
       .click();
     const next = form.getByRole('button', { name: /^(Указать адрес|Далее)/ });
     await next.click();
