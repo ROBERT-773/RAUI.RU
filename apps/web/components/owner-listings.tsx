@@ -271,11 +271,21 @@ function OwnerListingsWorkspace({
     [media, setMedia] = useState<Media[]>([]),
     [reason, setReason] = useState('');
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [submissionStatusPending, setSubmissionStatusPending] = useState(false);
   const [contacts, setContacts] = useState<ListingContactSettings | null>(null);
   const [publishedEditRejection, setPublishedEditRejection] = useState('');
   const openFromProfile = useEffectEvent((id: string, edit: boolean) => {
     void open(id, edit);
   });
+  const checkSubmissionAfterReconnect = useEffectEvent(() => {
+    void run(checkSubmissionStatus);
+  });
+  useEffect(() => {
+    if (!previewOpen || !submissionStatusPending) return;
+    const check = () => checkSubmissionAfterReconnect();
+    window.addEventListener('online', check);
+    return () => window.removeEventListener('online', check);
+  }, [previewOpen, submissionStatusPending]);
   const explicitOpen = useRef<string | null>(null);
   const [creationListing, setCreationListing] = useState(initialListingId);
   const [resumeFormId, setResumeFormId] = useState(initialDraftId);
@@ -633,6 +643,7 @@ function OwnerListingsWorkspace({
     setEditOnOpen(null);
     setEditorSection('description');
     setPreviewOpen(false);
+    setSubmissionStatusPending(false);
     setLoading(true);
     setListing(null);
     setContacts(null);
@@ -936,6 +947,59 @@ function OwnerListingsWorkspace({
     }, true);
     return saved;
   }
+  async function checkSubmissionStatus() {
+    if (!listing || !previewOpen || !submissionStatusPending) return;
+    const request = epoch.current;
+    const current = await api<Listing>(`v1/listings/${listing.id}`).catch(
+      (error: unknown) => {
+        if (
+          error instanceof ApiError &&
+          error.status < 500 &&
+          error.status !== 408
+        )
+          throw error;
+        throw new Error(
+          'Не удалось проверить статус отправки. Попробуйте после восстановления связи.',
+          { cause: error },
+        );
+      },
+    );
+    if (!mounted.current || request !== epoch.current) return;
+    assign(current);
+    setSubmissionStatusPending(false);
+
+    const nextVersion = current.version === listing.version + 1;
+    if (current.status === 'moderation') {
+      if (
+        listing.status === 'processing' &&
+        nextVersion &&
+        transitionKeys.current.has(
+          `${listing.id}:${listing.version}:moderation`,
+        )
+      ) {
+        recordStatisticsGoal('listing_submitted');
+      }
+      setPreviewOpen(false);
+      setNotice(
+        'Объявление отправлено на модерацию. Оно появится после одобрения.',
+      );
+      return;
+    }
+    if (
+      (current.version === listing.version &&
+        current.status === listing.status) ||
+      (current.status === 'processing' &&
+        nextVersion &&
+        transitionKeys.current.has(
+          `${listing.id}:${listing.version}:processing`,
+        ))
+    ) {
+      setNotice('Отправка ещё не завершена. Можно повторить отправку.');
+      return;
+    }
+    setPreviewOpen(false);
+    setNotice('Статус объявления изменился. Проверьте обновлённые данные.');
+  }
   async function reviewListing(action: 'preview' | 'draft-preview' | 'submit') {
     if (!listing || (action === 'submit' && !previewOpen)) return;
     const request = epoch.current;
@@ -951,6 +1015,7 @@ function OwnerListingsWorkspace({
     if (!mounted.current || request !== epoch.current) return;
     setContacts(currentContacts);
     assign(value);
+    setSubmissionStatusPending(false);
     setMedia(photos);
     setProperty(data?.details ?? null);
     setPropertyDefinitions(data?.fields ?? []);
@@ -1060,9 +1125,31 @@ function OwnerListingsWorkspace({
       );
     }
     let current: Listing = value;
+    const advance = async (
+      item: Listing,
+      target: 'processing' | 'moderation',
+    ) => {
+      try {
+        return await transition(item, target);
+      } catch (error) {
+        if (
+          !mounted.current ||
+          request !== epoch.current ||
+          (error instanceof ApiError &&
+            error.status < 500 &&
+            error.status !== 408)
+        )
+          throw error;
+        setSubmissionStatusPending(true);
+        throw new Error(
+          'Не удалось подтвердить отправку. Проверьте статус после восстановления связи.',
+          { cause: error },
+        );
+      }
+    };
     if (current.status !== 'processing') {
-      current = await transition(current, 'processing');
-      if (!mounted.current) return;
+      current = await advance(current, 'processing');
+      if (!mounted.current || request !== epoch.current) return;
       assign(current);
     }
     if (!['processing', 'moderation'].includes(current.status)) {
@@ -1074,8 +1161,8 @@ function OwnerListingsWorkspace({
     const submitted =
       current.status === 'moderation'
         ? current
-        : await transition(current, 'moderation');
-    if (!mounted.current) return;
+        : await advance(current, 'moderation');
+    if (!mounted.current || request !== epoch.current) return;
     assign(submitted);
     setPreviewOpen(false);
     if (submitted.status !== 'moderation')
@@ -1641,6 +1728,7 @@ function OwnerListingsWorkspace({
     setEditorSection(key);
     if (previewOpen) {
       returnToField.current = target;
+      setSubmissionStatusPending(false);
       setPreviewOpen(false);
     } else {
       target?.focus();
@@ -2972,7 +3060,10 @@ function OwnerListingsWorkspace({
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => setPreviewOpen(false)}
+                onClick={() => {
+                  setSubmissionStatusPending(false);
+                  setPreviewOpen(false);
+                }}
               >
                 Вернуться к редактированию
               </button>
@@ -3006,7 +3097,7 @@ function OwnerListingsWorkspace({
                   <div className="actions">
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || submissionStatusPending}
                       onClick={() => void run(keepDraft)}
                     >
                       Сохранить в черновики
@@ -3014,10 +3105,20 @@ function OwnerListingsWorkspace({
                     <button
                       type="button"
                       className="primary"
-                      disabled={busy || submissionBlocked}
-                      onClick={() => void run(() => reviewListing('submit'))}
+                      disabled={
+                        busy || (!submissionStatusPending && submissionBlocked)
+                      }
+                      onClick={() =>
+                        void run(
+                          submissionStatusPending
+                            ? checkSubmissionStatus
+                            : () => reviewListing('submit'),
+                        )
+                      }
                     >
-                      Отправить на модерацию
+                      {submissionStatusPending
+                        ? 'Проверить статус отправки'
+                        : 'Отправить на модерацию'}
                     </button>
                   </div>
                 </div>

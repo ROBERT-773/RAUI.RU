@@ -2008,12 +2008,13 @@ test('save and exit writes unfinished edits even when there are no photos', asyn
   ).toBe(false);
 });
 
-test.each([null, 'processing', 'moderation'])(
+test.each([null, 'processing', 'moderation', 'before moderation'])(
   'submission advances with fresh versions, including a lost response: %s',
   async (lostResponse) => {
     setup();
     let status = 'draft',
       version = 3;
+    let responseLost = false;
     const base = vi.mocked(api).getMockImplementation()!;
     vi.mocked(api).mockImplementation(async (path, method, body, options) => {
       if (path === `v1/listings/${listing.id}`)
@@ -2021,6 +2022,14 @@ test.each([null, 'processing', 'moderation'])(
       if (path.endsWith('/transitions')) {
         const input = body as { status: string; version: number };
         expect(input.version).toBe(version);
+        if (
+          lostResponse === 'before moderation' &&
+          input.status === 'moderation' &&
+          !responseLost
+        ) {
+          responseLost = true;
+          throw new TypeError('Connection lost');
+        }
         status = input.status;
         version++;
         if (status === lostResponse) throw new Error('Connection lost');
@@ -2042,10 +2051,40 @@ test.each([null, 'processing', 'moderation'])(
       await screen.findByRole('button', { name: 'Отправить на модерацию' }),
     );
     if (lostResponse) {
-      await screen.findByText('Connection lost');
-      fireEvent.click(
-        screen.getByRole('button', { name: 'Отправить на модерацию' }),
-      );
+      const checkStatus = await screen.findByRole('button', {
+        name: 'Проверить статус отправки',
+      });
+      const writesBeforeCheck = vi
+        .mocked(api)
+        .mock.calls.filter(([url]) => url.endsWith('/transitions')).length;
+      expect(
+        screen.queryByRole('button', { name: 'Отправить на модерацию' }),
+      ).toBeNull();
+      if (lostResponse === 'moderation') {
+        const statusReadCount = vi
+          .mocked(api)
+          .mock.calls.filter(
+            ([url]) => url === `v1/listings/${listing.id}`,
+          ).length;
+        fireEvent(window, new Event('online'));
+        await screen.findByText(/Объявление отправлено на модерацию/);
+        expect(
+          vi
+            .mocked(api)
+            .mock.calls.filter(([url]) => url === `v1/listings/${listing.id}`),
+        ).toHaveLength(statusReadCount + 1);
+      } else {
+        fireEvent.click(checkStatus);
+        await screen.findByText(/Отправка ещё не завершена/);
+        expect(
+          vi
+            .mocked(api)
+            .mock.calls.filter(([url]) => url.endsWith('/transitions')),
+        ).toHaveLength(writesBeforeCheck);
+        fireEvent.click(
+          screen.getByRole('button', { name: 'Отправить на модерацию' }),
+        );
+      }
     }
     await screen.findByText(/Объявление отправлено на модерацию/);
     expect(recordStatisticsGoal).toHaveBeenCalledExactlyOnceWith(
@@ -2057,7 +2096,14 @@ test.each([null, 'processing', 'moderation'])(
     expect(requests.map((call) => call[2])).toEqual([
       { version: 3, status: 'processing' },
       { version: 4, status: 'moderation' },
+      ...(lostResponse === 'before moderation'
+        ? [{ version: 4, status: 'moderation' }]
+        : []),
     ]);
+    if (lostResponse === 'before moderation')
+      expect(requests[2]?.[3]?.idempotencyKey).toBe(
+        requests[1]?.[3]?.idempotencyKey,
+      );
     expect(requests[0]?.[3]?.idempotencyKey).not.toBe(
       requests[1]?.[3]?.idempotencyKey,
     );
