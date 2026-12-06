@@ -1389,6 +1389,117 @@ for (const committed of [false, true]) {
   });
 }
 
+test('checks the same submission after losing the final response', async ({
+  page,
+  context,
+  browser,
+}, info) => {
+  test.setTimeout(120000);
+  await login(
+    page,
+    scenarioAgentEmail(info.project.name, 'retry-after'),
+    'Кабинет риелтора',
+  );
+  await openListingCreation(page);
+  const form = page.locator('form.listing-wizard');
+  const title = `Квартира после обрыва ${randomUUID()}`;
+  await fillApartmentDetails(form);
+  await form.getByLabel('Заголовок', { exact: true }).fill(title);
+  await form.getByLabel('Цена, ₽', { exact: true }).fill('8200000');
+  const created = await createListingDraft(page, form);
+  const { id } = (await created.json()) as { id: string };
+  const editor = page.locator('article.panel').filter({
+    has: page.getByRole('heading', { name: title, exact: true }),
+  });
+  await prepareDraftPreview(page, editor, id);
+
+  const transitions: string[] = [];
+  const routePattern = `**/api/v1/listings/${id}/transitions`;
+  await page.route(routePattern, async (route) => {
+    const request = route.request();
+    if (request.method() !== 'POST') return route.continue();
+    const { status } = request.postDataJSON() as { status: string };
+    transitions.push(status);
+    if (status !== 'moderation' || transitions.length !== 2)
+      return route.continue();
+    const committed = await route.fetch();
+    expect(committed.ok()).toBe(true);
+    expect(await committed.json()).toMatchObject({ id, status: 'moderation' });
+    await route.abort('internetdisconnected');
+  });
+
+  try {
+    await page.getByRole('button', { name: 'Отправить на модерацию' }).click();
+    const check = page.getByRole('button', {
+      name: 'Проверить статус отправки',
+    });
+    await expect(check).toBeVisible(saveTimeout);
+    await context.setOffline(true);
+    await check.click();
+    await expect(
+      page
+        .getByRole('alert')
+        .filter({ hasText: 'Не удалось проверить статус отправки.' }),
+    ).toBeVisible();
+    await context.setOffline(false);
+    await expect(
+      page.getByText(
+        'Объявление отправлено на модерацию. Оно появится после одобрения.',
+        { exact: true },
+      ),
+    ).toBeVisible(saveTimeout);
+    await expect(
+      editor.getByText('Статус: На модерации', { exact: true }),
+    ).toBeVisible();
+    expect(transitions).toEqual(['processing', 'moderation']);
+    const owned = await page.request.get(
+      `/api/v1/listings?${new URLSearchParams({ q: title })}`,
+    );
+    expect(owned.ok()).toBe(true);
+    expect(await owned.json()).toMatchObject([{ id, status: 'moderation' }]);
+    const history = await page.request.get(`/api/v1/listings/${id}/history`);
+    expect(history.ok()).toBe(true);
+    expect(
+      (
+        (await history.json()) as {
+          event: string;
+          after_data: { status?: string };
+        }[]
+      ).filter(
+        (entry) =>
+          entry.event === 'listing.status.changed' &&
+          entry.after_data.status === 'moderation',
+      ),
+    ).toHaveLength(1);
+  } finally {
+    await context.setOffline(false);
+    await page.unroute(routePattern);
+  }
+
+  const guest = await browser.newContext();
+  try {
+    const visitor = await guest.newPage();
+    expect(
+      (await visitor.request.get(`/api/v1/listings/${id}/public`)).status(),
+    ).toBe(404);
+    expect((await visitor.request.get(`/listings/${id}`)).status()).toBe(404);
+    const search = new URLSearchParams({
+      definition: JSON.stringify({
+        q: title,
+        category: 'secondary',
+        dealType: 'sale',
+      }),
+    });
+    await visitor.goto(`/search?${search}`);
+    await expect(
+      visitor.getByRole('status', { name: 'Количество объявлений' }),
+    ).toBeVisible();
+    await expect(visitor.locator(`a[href="/listings/${id}"]`)).toHaveCount(0);
+  } finally {
+    await guest.close();
+  }
+});
+
 async function dashboardCounts(page: Page) {
   const response = await page.request.get('/api/v1/listings/summary');
   expect(response.ok()).toBe(true);
