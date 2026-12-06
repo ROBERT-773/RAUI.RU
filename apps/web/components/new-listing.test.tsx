@@ -1,4 +1,4 @@
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import {
   act,
   cleanup,
@@ -1621,6 +1621,149 @@ test('commercial offers select their subtype before moving to the address', asyn
     }),
     expect.any(Object),
   );
+});
+
+function mockDeviceLocation(
+  getCurrentPosition: Geolocation['getCurrentPosition'],
+) {
+  const previous = Object.getOwnPropertyDescriptor(navigator, 'geolocation');
+  const locate = vi.fn(getCurrentPosition);
+  Object.defineProperty(navigator, 'geolocation', {
+    configurable: true,
+    value: { getCurrentPosition: locate },
+  });
+  onTestFinished(() => {
+    if (previous) Object.defineProperty(navigator, 'geolocation', previous);
+    else Reflect.deleteProperty(navigator, 'geolocation');
+  });
+  return locate;
+}
+
+const devicePosition = {
+  coords: { latitude: 55.7606, longitude: 37.6112, accuracy: 18 },
+} as GeolocationPosition;
+const nearbyAddress = {
+  formatted: 'Москва, Тверская улица, 9',
+  locality: 'Москва',
+  regionCode: 'moscow',
+  latitude: 55.7608,
+  longitude: 37.6114,
+};
+
+test('locating the device fills an empty address with the nearest known house', async () => {
+  setup();
+  const respond = vi.mocked(api).getMockImplementation()!;
+  vi.mocked(api).mockImplementation(async (path, ...args) =>
+    path === 'v1/geo/reverse-geocode'
+      ? [nearbyAddress]
+      : respond(path, ...args),
+  );
+  const locate = mockDeviceLocation((resolve) => resolve(devicePosition));
+  render(<NewListing onCreated={vi.fn()} />);
+  await chooseApartment();
+  await screen.findByLabelText('Площадь *');
+  await advanceStep();
+  expect(locate).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Моё местоположение' }));
+  await screen.findByText('Проверьте найденный адрес и точку на карте.');
+  expect(api).toHaveBeenCalledWith(
+    'v1/geo/reverse-geocode',
+    'POST',
+    { latitude: 55.7606, longitude: 37.6112 },
+    { requireSession: true },
+  );
+  expect(screen.getByLabelText<HTMLInputElement>('Адрес').value).toBe(
+    'Москва, Тверская улица, 9',
+  );
+  expect(
+    screen.getByLabelText<HTMLInputElement>('Населённый пункт').value,
+  ).toBe('Москва');
+  expect(screen.getByLabelText<HTMLInputElement>('Широта').value).toBe(
+    '55.7608',
+  );
+});
+
+test.each(['existing address', 'address entered during lookup'])(
+  'device location preserves the %s',
+  async (scenario) => {
+    setup();
+    const respond = vi.mocked(api).getMockImplementation()!;
+    let finish!: (value: [typeof nearbyAddress]) => void;
+    const pending = new Promise<[typeof nearbyAddress]>((resolve) => {
+      finish = resolve;
+    });
+    vi.mocked(api).mockImplementation(async (path, ...args) =>
+      path === 'v1/geo/reverse-geocode' ? pending : respond(path, ...args),
+    );
+    mockDeviceLocation((resolve) => resolve(devicePosition));
+    render(<NewListing onCreated={vi.fn()} />);
+    await chooseApartment();
+    await screen.findByLabelText('Площадь *');
+    await advanceStep();
+    const address = screen.getByLabelText<HTMLInputElement>('Адрес');
+    function typeAddress() {
+      fireEvent.change(address, { target: { value: 'Садовая улица, 11' } });
+    }
+    if (scenario === 'existing address') typeAddress();
+    fireEvent.click(screen.getByRole('button', { name: 'Моё местоположение' }));
+    if (scenario === 'address entered during lookup') typeAddress();
+    await act(async () => finish([nearbyAddress]));
+    expect(address.value).toBe('Садовая улица, 11');
+    const candidate = screen.queryByRole('button', {
+      name: 'Использовать найденный адрес',
+    });
+    if (scenario === 'existing address') {
+      expect(candidate).not.toBeNull();
+      fireEvent.click(candidate!);
+      expect(address.value).toBe(nearbyAddress.formatted);
+    } else {
+      expect(candidate).toBeNull();
+    }
+  },
+);
+
+test('with no address in range, the user can place the device point and enter the address', async () => {
+  setup();
+  const respond = vi.mocked(api).getMockImplementation()!;
+  vi.mocked(api).mockImplementation(async (path, ...args) =>
+    path === 'v1/geo/reverse-geocode' ? [] : respond(path, ...args),
+  );
+  mockDeviceLocation((resolve) => resolve(devicePosition));
+  render(<NewListing onCreated={vi.fn()} />);
+  await chooseApartment();
+  await screen.findByLabelText('Площадь *');
+  await advanceStep();
+  fireEvent.click(screen.getByRole('button', { name: 'Моё местоположение' }));
+  const usePoint = await screen.findByRole('button', {
+    name: 'Поставить точку на карте',
+  });
+  const latitude = screen.getByLabelText<HTMLInputElement>('Широта');
+  expect(latitude.value).toBe('');
+  fireEvent.click(usePoint);
+  expect(latitude.value).toBe('55.7606');
+  expect(screen.getByLabelText<HTMLInputElement>('Адрес').value).toBe('');
+});
+
+test('declining device location keeps the entered address and manual controls', async () => {
+  setup();
+  mockDeviceLocation((_resolve, reject) =>
+    reject?.({ code: 1 } as GeolocationPositionError),
+  );
+  render(<NewListing onCreated={vi.fn()} />);
+  await chooseApartment();
+  await screen.findByLabelText('Площадь *');
+  await advanceStep();
+  const address = screen.getByLabelText<HTMLInputElement>('Адрес');
+  fireEvent.change(address, { target: { value: 'Садовая улица, 11' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Моё местоположение' }));
+  await screen.findByText(/Разрешите доступ к местоположению/);
+  expect(address.value).toBe('Садовая улица, 11');
+  expect(screen.getByRole('button', { name: 'Найти адрес' })).toBeTruthy();
+  expect(
+    vi
+      .mocked(api)
+      .mock.calls.some(([path]) => path === 'v1/geo/reverse-geocode'),
+  ).toBe(false);
 });
 
 test('selecting a geocoded address fills its locality and coordinates', async () => {

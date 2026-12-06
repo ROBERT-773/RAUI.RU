@@ -3,6 +3,10 @@ import { nearestMetro } from '../lib/nearby-metro';
 import { recordStatisticsGoal } from '../lib/metrika';
 import { ListingPointPicker } from './listing-location-map';
 import {
+  ListingCurrentLocation,
+  type ListingAddressSuggestion as AddressSuggestion,
+} from './listing-current-location';
+import {
   useCallback,
   useEffect,
   useEffectEvent,
@@ -107,17 +111,6 @@ interface Organization {
   kind: string;
   active: boolean;
   membership_active: boolean;
-}
-interface AddressSuggestion {
-  source?: 'catalogue' | 'openstreetmap';
-  attribution?: string;
-  attributionUrl?: string;
-  houseHints?: Record<string, string | number>;
-  formatted: string;
-  locality: string;
-  regionCode?: string;
-  longitude: number;
-  latitude: number;
 }
 const osmAddressCredit = {
   attribution: '© OpenStreetMap contributors · Geofabrik',
@@ -376,6 +369,7 @@ export default function NewListing({
   const [externalMedia, setExternalMedia] = useState<ListingExternalMedia>({});
   const [address, setAddress] = useState('');
   const [locality, setLocality] = useState('');
+  const [locationRevision, setLocationRevision] = useState(0);
   const [addressLookup, setAddressLookup] = useState<{
     query: string;
     pending: boolean;
@@ -855,10 +849,23 @@ export default function NewListing({
     }
   }
   function clearAddressSuggestion() {
+    setLocationRevision((previous) => previous + 1);
     addressRequest.current++;
     setAddressLookup(undefined);
     clearHouseAutofill();
     setCoordinateSource('manual');
+  }
+  function setSelectedAddress(match: AddressSuggestion) {
+    addressRequest.current++;
+    setAddressLookup(undefined);
+    if (match.regionCode) setRegion(match.regionCode);
+    setAddress(match.formatted);
+    setLocality(match.locality);
+    setLongitude(String(match.longitude));
+    setLatitude(String(match.latitude));
+    setCoordinateSource(
+      hasOsmAddressCredit(match) ? 'openstreetmap' : 'suggestion',
+    );
   }
   function invalidateAddressLookup() {
     clearAddressSuggestion();
@@ -2095,10 +2102,31 @@ export default function NewListing({
               <span tabIndex={-1}>Расположение</span>
             </legend>
             <p>
-              Укажите регион, адрес, населённый пункт и координаты. Адрес можно
-              уточнить при следующем заполнении. Он закрепится за объявлением,
-              когда вы нажмёте «Перейти к фотографиям».
+              Проверьте адрес и метку на карте перед переходом к фотографиям.
             </p>
+            {step === 1 && !locked && !busy && !disabled && !sessionExpired && (
+              <ListingCurrentLocation
+                key={locationRevision}
+                hasAddress={Boolean(
+                  address.trim() || locality.trim() || longitude || latitude,
+                )}
+                regionOptions={regionOptions}
+                onSelect={(match) => {
+                  clearHouseAutofill();
+                  setSelectedAddress(match);
+                  setTouched(true);
+                  setDraftNotice('');
+                  setAutoSavePaused(false);
+                }}
+                onSelectPoint={({ latitude, longitude }) => {
+                  setLatitude(String(Number(latitude.toFixed(6))));
+                  setLongitude(String(Number(longitude.toFixed(6))));
+                  setTouched(true);
+                  setDraftNotice('');
+                  setAutoSavePaused(false);
+                }}
+              />
+            )}
             <div>
               <label>
                 Регион
@@ -2178,15 +2206,8 @@ export default function NewListing({
                           : undefined
                       }
                       onClick={(event) => {
-                        setAddress(match.formatted);
-                        setLocality(match.locality);
-                        setLongitude(String(match.longitude));
-                        setLatitude(String(match.latitude));
-                        setCoordinateSource(
-                          hasOsmAddressCredit(match)
-                            ? 'openstreetmap'
-                            : 'suggestion',
-                        );
+                        setLocationRevision((previous) => previous + 1);
+                        setSelectedAddress(match);
                         const suggested: Record<string, string> = {};
                         for (const field of definitions ?? []) {
                           const value = match.houseHints?.[field.code];
@@ -2282,7 +2303,6 @@ export default function NewListing({
                           ...previous,
                           ...suggested,
                         }));
-                        setAddressLookup(undefined);
                         if (event.detail === 0) focusField('address');
                       }}
                     >
@@ -2499,7 +2519,11 @@ export default function NewListing({
           )}
           {!completed && (category || step > 0) && (
             <div className={wizardStyles.footer}>
-              <div className={wizardStyles.navigation}>
+              <div
+                className={wizardStyles.navigation}
+                role="group"
+                aria-label="Действия на шаге"
+              >
                 {step > 0 && !locked && (
                   <button
                     type="button"
@@ -2541,7 +2565,11 @@ export default function NewListing({
                 </p>
               )}
               {!locked && !sessionExpired && (
-                <div className={wizardStyles.draftActions}>
+                <div
+                  className={wizardStyles.draftActions}
+                  role="group"
+                  aria-label="Действия с черновиком"
+                >
                   <button
                     type="button"
                     disabled={busy || autoSaving || disabled}

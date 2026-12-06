@@ -67,6 +67,7 @@ import {
   listingAttributeFields,
 } from '../lib/listing-attribute-fields';
 import NewListing from './new-listing';
+import listingStepStyles from './new-listing.module.css';
 import {
   hasReadyPreview,
   readyListingPhotos,
@@ -3094,7 +3095,11 @@ function OwnerListingsWorkspace({
                       Правила размещения объявлений (в новой вкладке)
                     </Link>
                   </p>
-                  <div className="actions">
+                  <div
+                    className={`${listingStepStyles.navigation} ${listingStepStyles.reviewActions}`}
+                    role="group"
+                    aria-label="Действия предпросмотра"
+                  >
                     <button
                       type="button"
                       disabled={busy || submissionStatusPending}
@@ -3104,7 +3109,7 @@ function OwnerListingsWorkspace({
                     </button>
                     <button
                       type="button"
-                      className="primary"
+                      className={`primary ${listingStepStyles.advance}`}
                       disabled={
                         busy || (!submissionStatusPending && submissionBlocked)
                       }
