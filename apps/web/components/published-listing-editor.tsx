@@ -96,6 +96,7 @@ type Props<T extends Listing> = {
   fields: PropertyField[];
   media: ListingFile[];
   sellerRole?: string | undefined;
+  canEditOnlineShowing?: boolean;
   onCancel: () => void;
   onSaved: (result: SaveResult<T>) => void;
   onDirtyChange: (dirty: boolean) => void;
@@ -226,6 +227,7 @@ function PublishedListingForm<T extends Listing>({
   fields,
   media,
   sellerRole,
+  canEditOnlineShowing = false,
   onCancel,
   onSaved,
   onDirtyChange,
@@ -612,6 +614,7 @@ function PublishedListingForm<T extends Listing>({
       price={price}
       description={description}
       terms={terms}
+      canEditOnlineShowing={canEditOnlineShowing}
       dirty={dirty}
       issues={{ ...offer, ...conditions }}
       disabled={busy}
@@ -712,9 +715,9 @@ function PublishedListingForm<T extends Listing>({
                 onChange={(event) => {
                   const next = event.target.value as DealType;
                   setDeal(next);
-                  setTerms(
-                    next === originalDeal
-                      ? (listing.terms ?? {})
+                  setTerms({
+                    ...(next === originalDeal
+                      ? listing.terms
                       : {
                           ...defaultRentalGuestPolicies(
                             next,
@@ -726,8 +729,11 @@ function PublishedListingForm<T extends Listing>({
                           ...(terms.contactName !== undefined && {
                             contactName: terms.contactName,
                           }),
-                        },
-                  );
+                        }),
+                    ...(terms.onlineShowing !== undefined && {
+                      onlineShowing: terms.onlineShowing,
+                    }),
+                  });
                 }}
               >
                 {dealTypes.map((option) => (

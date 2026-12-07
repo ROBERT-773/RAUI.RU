@@ -367,7 +367,12 @@ const moderationMaterials = object({
     price: z.number().nullable(),
     deal_type: z.enum(['sale', 'long_rent', 'short_rent']),
     version,
-    terms: z.record(z.string(), z.unknown()).optional(),
+    terms: z
+      .record(z.string(), z.unknown())
+      .optional()
+      .describe(
+        'May include the author-only boolean onlineShowing preference, which defaults to false.',
+      ),
     externalMedia: listingExternalMedia,
   }),
   property: object({

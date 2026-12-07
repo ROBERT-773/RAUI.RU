@@ -290,6 +290,28 @@ test('seller can search and page private draft summaries, resume and remove an u
     );
     assert.equal((await request(route + '/' + foreign, other)).status, 200);
     const completed = rows[0]!.id;
+    const savedPreference = await request(route + '/' + completed, me, 'PUT', {
+      version: 1,
+      form: { ...form, terms: { ...form.terms, onlineShowing: true } },
+    });
+    assert.equal(
+      savedPreference.status,
+      200,
+      await savedPreference.clone().text(),
+    );
+    const legacySave = await request(route + '/' + completed, me, 'PUT', {
+      version: 2,
+      form: { ...form, title: 'Квартира рядом с парком' },
+    });
+    assert.equal(legacySave.status, 200, await legacySave.clone().text());
+    const resumed = (await legacySave.json()) as {
+      version: number;
+      form: { terms: unknown };
+    };
+    assert.deepEqual(resumed.form.terms, {
+      ...form.terms,
+      onlineShowing: true,
+    });
     const gallery = {
       videoUrl: 'https://video.example.com/watch/17',
       virtualTourUrl: 'https://tour.example.com/view/17',
@@ -310,15 +332,20 @@ test('seller can search and page private draft summaries, resume and remove an u
       price: 1000000,
       terms: { negotiable: true },
       externalMedia: gallery,
-      formDraft: { id: completed, version: 1 },
+      formDraft: { id: completed, version: resumed.version },
     });
     assert.equal(linked.status, 201, await linked.clone().text());
     const publishedDraft = (await linked.json()) as {
       id: string;
       version: number;
       externalMedia: unknown;
+      terms: unknown;
     };
     assert.deepEqual(publishedDraft.externalMedia, gallery);
+    assert.deepEqual(publishedDraft.terms, {
+      negotiable: true,
+      onlineShowing: true,
+    });
     assert.equal(
       (await request(route + '/' + completed, me, 'DELETE', { version: 1 }))
         .status,
@@ -353,7 +380,7 @@ test('seller can search and page private draft summaries, resume and remove an u
       terms: unknown;
     };
     assert.deepEqual(current.externalMedia, gallery);
-    assert.deepEqual(current.terms, { negotiable: false });
+    assert.deepEqual(current.terms, { negotiable: false, onlineShowing: true });
     assert.equal(
       (
         await edit(publishedDraft.version, {
@@ -369,6 +396,7 @@ test('seller can search and page private draft summaries, resume and remove an u
     );
     const pub = await asPublic();
     assert.equal(pub.status, 200);
+    assert.doesNotMatch(await pub.clone().text(), /onlineShowing/);
     const detailPublic = (await pub.json()) as {
       externalMedia: unknown;
       media: unknown[];

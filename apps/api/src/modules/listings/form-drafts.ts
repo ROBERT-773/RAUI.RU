@@ -1,4 +1,6 @@
+import { isDeepStrictEqual } from 'node:util';
 import { requireFreeListingDraftSlot } from './draft-limit';
+import { preserveOnlineShowing, validOnlineShowing } from './online-showing';
 import {
   Body,
   ConflictException,
@@ -64,7 +66,18 @@ export const listingForm = z
     price: z.string().max(100),
     terms: z
       .record(key, z.union([text, z.number(), z.boolean()]))
-      .refine((v) => Object.keys(v).length <= 100),
+      .refine(
+        (v) =>
+          Object.keys(v).length <=
+          (Object.hasOwn(v, 'onlineShowing') ? 101 : 100),
+      )
+      .refine(validOnlineShowing, {
+        path: ['onlineShowing'],
+        message: 'Invalid online showing preference',
+      })
+      .describe(
+        'Includes the author’s optional boolean onlineShowing preference. Omission preserves a saved preference.',
+      ),
   })
   .strict();
 
@@ -272,17 +285,21 @@ export class ListingFormDrafts {
         if (created) return created;
       }
       const [current] = await this.db.rows<
-        SavedForm & { same: boolean; listing_id: string | null }
+        SavedForm & { listing_id: string | null }
       >(
-        `SELECT id,version,form,${savedTime} AS updated_at,listing_id,form=$3::jsonb AS same FROM listing_form_drafts WHERE id=$1 AND owner_id=$2 FOR UPDATE`,
-        [id, actor.id, payload],
+        `SELECT id,version,form,${savedTime} AS updated_at,listing_id FROM listing_form_drafts WHERE id=$1 AND owner_id=$2 FOR UPDATE`,
+        [id, actor.id],
         sql,
       );
       if (!current) throw new NotFoundException('Listing form draft not found');
       if (current.listing_id)
         throw new ConflictException('Listing form draft already completed');
+      const replacement = {
+        ...form,
+        terms: preserveOnlineShowing(form.terms, current.form.terms),
+      };
       if (
-        current.same &&
+        isDeepStrictEqual(current.form, replacement) &&
         (current.version === version || current.version === version + 1)
       )
         return {
@@ -295,7 +312,7 @@ export class ListingFormDrafts {
         throw new ConflictException('Stale listing form draft version');
       const [updated] = await this.db.rows<SavedForm>(
         `UPDATE listing_form_drafts SET form=$2::jsonb,version=version+1,updated_at=now() WHERE id=$1 RETURNING id,version,form,${savedTime} AS updated_at`,
-        [id, payload],
+        [id, JSON.stringify(replacement)],
         sql,
       );
       return updated!;

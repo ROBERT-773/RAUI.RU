@@ -634,6 +634,58 @@ test('organization editors cannot change another seller’s contacts', async () 
   expect(contacts.getByText('Публичный номер пока недоступен.')).toBeTruthy();
   expect(contacts.queryByRole('checkbox')).toBeNull();
 });
+test.each([true, false])(
+  'draft online-showing preference is editable only by its author (%s)',
+  async (canEdit) => {
+    setup('draft', false, 5, canEdit ? 'owner' : 'agency');
+    const fallback = vi.mocked(api).getMockImplementation()!;
+    const current = {
+      ...listing,
+      seller_id: 'author-1',
+      terms: { negotiable: true, onlineShowing: true },
+    };
+    const path = `v1/listings/${listing.id}`;
+    vi.mocked(api).mockImplementation(async (route, method, body, options) => {
+      if (route === 'v1/auth/me') {
+        const session = await fallback(route, method, body, options);
+        return {
+          ...(session as object),
+          id: canEdit ? 'author-1' : 'editor-1',
+        };
+      }
+      if (route === path)
+        return method === 'PATCH'
+          ? { ...current, ...(body as object), version: 4 }
+          : current;
+      return fallback(route, method, body, options);
+    });
+    render(<OwnerListings />);
+    fireEvent.click(await screen.findByRole('button', { name: listing.title }));
+    await screen.findByLabelText('Цена, ₽');
+    if (!canEdit) {
+      expect(
+        screen.queryByRole('checkbox', { name: 'Готов показать онлайн' }),
+      ).toBeNull();
+      return;
+    }
+    const checkbox = screen.getByRole<HTMLInputElement>('checkbox', {
+      name: 'Готов показать онлайн',
+    });
+    expect(checkbox.checked).toBe(true);
+    fireEvent.click(checkbox);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Сохранить изменения' }),
+    );
+    await screen.findByText('Изменения сохранены.');
+    expect(api).toHaveBeenCalledWith(
+      path,
+      'PATCH',
+      expect.objectContaining({
+        terms: { negotiable: true, onlineShowing: false },
+      }),
+    );
+  },
+);
 test.each([
   { role: 'owner', representation: null },
   { role: 'agent', representation: 'От своего имени' },

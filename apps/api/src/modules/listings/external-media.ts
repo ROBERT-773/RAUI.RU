@@ -2,6 +2,7 @@ import { isIP } from 'node:net';
 import { z } from 'zod';
 import type { ListingExternalMedia } from '@raui/types/product';
 import { publicIPv4 } from '../../common/outbound-policy';
+import { preserveOnlineShowing } from './online-showing';
 
 const keys = ['videoUrl', 'virtualTourUrl'] as const;
 
@@ -77,7 +78,7 @@ export function listingTermsForWrite(
   replacement: Terms | undefined,
   changes: z.infer<typeof listingExternalMediaChanges> | undefined,
 ) {
-  const terms = { ...(replacement ?? current) };
+  const terms = preserveOnlineShowing({ ...(replacement ?? current) }, current);
   delete terms.externalMedia;
   const media = readListingExternalMedia(current?.externalMedia);
   for (const key of keys) {

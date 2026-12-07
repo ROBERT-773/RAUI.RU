@@ -35,6 +35,7 @@ export default function ListingTermsFields({
   price = 0,
   terms,
   issues = {},
+  canEditOnlineShowing = false,
   onChange,
 }: {
   deal: string;
@@ -43,6 +44,7 @@ export default function ListingTermsFields({
   price?: number;
   terms: ListingTerms;
   issues?: FieldIssues;
+  canEditOnlineShowing?: boolean;
   onChange: (terms: ListingTerms) => void;
 }) {
   const hintId = useId();
@@ -79,6 +81,17 @@ export default function ListingTermsFields({
     else next[key] = value;
     onChange(next);
   };
+  const onlineShowingChoice = canEditOnlineShowing && (
+    <label className="check-row">
+      <input
+        name="onlineShowing"
+        type="checkbox"
+        checked={terms.onlineShowing === true}
+        onChange={(event) => set('onlineShowing', event.target.checked)}
+      />
+      Готов показать онлайн
+    </label>
+  );
 
   function choices(
     key: string,
@@ -221,6 +234,7 @@ export default function ListingTermsFields({
   if (deal === 'sale') {
     return (
       <>
+        {onlineShowingChoice}
         <label>
           Тип продажи
           <select
@@ -368,6 +382,7 @@ export default function ListingTermsFields({
   }
   return (
     <>
+      {onlineShowingChoice}
       {category && supportsGuestTerms(category) && (
         <div className={styles.guestPolicies}>
           {Object.entries(guestPolicies).map(([key, label]) => (

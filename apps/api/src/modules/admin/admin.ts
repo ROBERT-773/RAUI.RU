@@ -6,6 +6,7 @@ import {
   listingTermsForWrite,
   readListingExternalMedia,
 } from '../listings/external-media';
+import { withoutOnlineShowing } from '../listings/online-showing';
 import {
   Body,
   Controller,
@@ -321,7 +322,9 @@ export class Administration {
           listingExternalMediaChanges.safeParse(proposedExternalMedia).data,
         )
       : (currentTerms ?? {});
-    const { externalMedia, ...dealTerms } = terms;
+    const { externalMedia, ...dealTerms } = withoutOnlineShowing({
+      terms,
+    }).terms;
     return {
       ...materials,
       ...(activeEdit && { activeEdit: true }),

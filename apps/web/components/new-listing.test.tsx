@@ -2358,12 +2358,20 @@ test.each(['long_rent', 'sale'] as const)(
     fireEvent.change(screen.getByLabelText('Заголовок'), {
       target: { value: 'К' },
     });
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: 'Готов показать онлайн' }),
+    );
     await advanceStep(
       screen.getByRole('button', { name: 'Сохранить в черновики' }),
     );
     const [saved] = [...drafts.values()];
     const price = deal === 'long_rent' ? '50000' : '5000000';
-    expect(saved!.form).toMatchObject({ step: 3, title: 'К', price });
+    expect(saved!.form).toMatchObject({
+      step: 3,
+      title: 'К',
+      price,
+      terms: { onlineShowing: true },
+    });
     view.unmount();
 
     render(
@@ -2387,6 +2395,11 @@ test.each(['long_rent', 'sale'] as const)(
         deal === 'long_rent' ? 'Цена, ₽ в месяц' : 'Цена, ₽',
       ).value,
     ).toBe(price);
+    expect(
+      screen.getByRole<HTMLInputElement>('checkbox', {
+        name: 'Готов показать онлайн',
+      }).checked,
+    ).toBe(true);
     expect(created).not.toHaveBeenCalled();
   },
 );

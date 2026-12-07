@@ -13,6 +13,47 @@ import ListingTermsFields, {
 
 afterEach(cleanup);
 
+test.each([
+  ['sale', 'commercial'],
+  ['long_rent', 'parking'],
+  ['short_rent', 'house'],
+])('the author can opt in to online showings for %s / %s', (deal, category) => {
+  const onChange = vi.fn();
+  const existing = { contactMode: 'messages' };
+  const fields = (terms: ListingTerms, canEditOnlineShowing = true) => (
+    <ListingTermsFields
+      deal={deal}
+      category={category}
+      terms={terms}
+      canEditOnlineShowing={canEditOnlineShowing}
+      onChange={onChange}
+    />
+  );
+  const { rerender } = render(fields(existing));
+  const checkbox = screen.getByRole<HTMLInputElement>('checkbox', {
+    name: 'Готов показать онлайн',
+  });
+  expect(checkbox.checked).toBe(false);
+  fireEvent.click(checkbox);
+  expect(onChange).toHaveBeenLastCalledWith({
+    ...existing,
+    onlineShowing: true,
+  });
+
+  rerender(fields({ ...existing, onlineShowing: true }));
+  expect(checkbox.checked).toBe(true);
+  fireEvent.click(checkbox);
+  expect(onChange).toHaveBeenLastCalledWith({
+    ...existing,
+    onlineShowing: false,
+  });
+
+  rerender(fields({ ...existing, onlineShowing: true }, false));
+  expect(
+    screen.queryByRole('checkbox', { name: 'Готов показать онлайн' }),
+  ).toBeNull();
+});
+
 test('residential rentals start with three separate guest rules set to No', () => {
   const terms = defaultRentalGuestPolicies('short_rent', 'house');
   expect(terms).toEqual({
