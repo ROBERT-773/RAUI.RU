@@ -1266,6 +1266,52 @@ test('configurable attributes reject unknown fields, enforce types, enums and pu
       BadRequestException,
     );
 });
+test('optional third and fourth metro stations accept only positive integer route times', () => {
+  const definitions = [
+    { code: 'metro', kind: 'string', required: false, options: [] },
+    { code: 'additional_metro', kind: 'string', required: false, options: [] },
+    ...['metro_3', 'metro_4'].flatMap(
+      (code): Parameters<typeof validateAttributes>[0] => [
+        { code, kind: 'string', required: false, options: [] },
+        {
+          code: `${code}_walk_minutes`,
+          kind: 'number',
+          required: false,
+          options: [],
+        },
+        {
+          code: `${code}_transit_minutes`,
+          kind: 'number',
+          required: false,
+          options: [],
+        },
+      ],
+    ),
+  ] satisfies Parameters<typeof validateAttributes>[0];
+  const legacy = { metro: 'Тверская', additional_metro: 'Пушкинская' };
+  validateAttributes(definitions, legacy, true, 'apartment');
+  validateAttributes(
+    definitions,
+    {
+      ...legacy,
+      metro_3: 'Чеховская',
+      metro_3_walk_minutes: 7,
+      metro_4: 'Маяковская',
+      metro_4_transit_minutes: 13,
+    },
+    true,
+    'apartment',
+  );
+  for (const { code, kind } of definitions) {
+    if (kind !== 'number') continue;
+    for (const value of [0, -1, 0.5, '7', Number.MAX_SAFE_INTEGER + 1])
+      assert.throws(
+        () => validateAttributes(definitions, { [code]: value }),
+        new RegExp(`Invalid attribute: ${code}`),
+      );
+  }
+});
+
 test('individual room details validate area and layout without requiring them in legacy offers', () => {
   const definitions = [
     { code: 'area', kind: 'number' as const, required: true, options: [] },

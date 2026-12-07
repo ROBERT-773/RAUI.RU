@@ -7,6 +7,7 @@ import {
   within,
 } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
+import { useState } from 'react';
 import { api } from '../lib/client';
 import ListingStationChoices from './listing-station-choices';
 
@@ -193,6 +194,71 @@ test('ignores a previous address response and displays no unconfirmed station', 
   expect(screen.queryByRole('list', { name: 'Варианты станций' })).toBeNull();
   expect(props.onChange).not.toHaveBeenCalled();
 });
+
+test.each([
+  ['moscow', 4],
+  ['moscow_oblast', 3],
+] as const)(
+  'adds selected stations in %s up to its limit of %i',
+  async (regionCode, limit) => {
+    request.mockResolvedValue({
+      routes: Array.from({ length: 12 }, (_, index) => ({
+        walkMinutes: index < 4 ? 5 + index : null,
+        transitMinutes: index === 3 ? 8 : null,
+      })),
+    });
+    const saved = vi.fn();
+    function Form() {
+      const [attributes, setAttributes] = useState<Record<string, string>>({
+        metro: 'Станция 01',
+        additional_metro: 'Станция 02',
+      });
+      return (
+        <ListingStationChoices
+          point={moscow}
+          regionCode={regionCode}
+          attributes={attributes}
+          onChange={(patch) => {
+            saved(patch);
+            setAttributes({ ...attributes, ...patch });
+          }}
+        />
+      );
+    }
+    render(<Form />);
+    const stations = within(
+      await screen.findByRole('list', { name: 'Варианты станций' }),
+    );
+    const addStation = () =>
+      screen.getByRole('button', { name: 'Добавить станцию' });
+    fireEvent.click(addStation());
+    expect(
+      (
+        stations.getByRole('button', {
+          name: /Станция 02/,
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    fireEvent.click(stations.getByRole('button', { name: /Станция 03/ }));
+    expect(saved).toHaveBeenLastCalledWith({
+      metro_3: 'Станция 03',
+      metro_3_walk_minutes: '7',
+      metro_3_transit_minutes: '',
+    });
+    if (limit === 4) {
+      fireEvent.click(addStation());
+      fireEvent.click(stations.getByRole('button', { name: /Станция 04/ }));
+      expect(saved).toHaveBeenLastCalledWith({
+        metro_4: 'Станция 04',
+        metro_4_walk_minutes: '8',
+        metro_4_transit_minutes: '8',
+      });
+    }
+    expect(
+      screen.queryByRole('button', { name: 'Добавить станцию' }),
+    ).toBeNull();
+  },
+);
 
 test('keeps restored manual stations visible when routes cannot be confirmed', async () => {
   request.mockRejectedValue(new Error('Routes unavailable'));

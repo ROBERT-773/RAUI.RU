@@ -643,6 +643,25 @@ test('Populated upgrade from the pinned historical commit through current migrat
         ],
       ],
     );
+    addAttributes(
+      ['apartment', 'secondary', 'new_build'],
+      [
+        ['metro_3', 'Третья станция метро или МЦД', 'string'],
+        ['metro_3_walk_minutes', 'До третьей станции пешком, мин', 'number'],
+        [
+          'metro_3_transit_minutes',
+          'До третьей станции на транспорте, мин',
+          'number',
+        ],
+        ['metro_4', 'Четвёртая станция метро или МЦД', 'string'],
+        ['metro_4_walk_minutes', 'До четвёртой станции пешком, мин', 'number'],
+        [
+          'metro_4_transit_minutes',
+          'До четвёртой станции на транспорте, мин',
+          'number',
+        ],
+      ],
+    );
     const keyed = (rows: typeof upgradedAttributes) =>
       new Map(rows.map((row) => [row.category_code + '.' + row.code, row]));
     assert.deepEqual(keyed(upgradedAttributes), keyed(expectedAttributes));

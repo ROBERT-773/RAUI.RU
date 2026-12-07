@@ -50,20 +50,37 @@ const apartmentSaleAddress = 'Москва, Тверская улица, 19';
 const apartmentSaleMetro = 'Тверская';
 const listingPoint = { lat: 55.76, lon: 37.62 };
 const tverskayaRoute = { walkMinutes: 9, transitMinutes: 6 };
+const moreApartmentStations = [
+  { name: 'Театральная', walkMinutes: 7, transitMinutes: null },
+  { name: 'Чеховская', walkMinutes: 12, transitMinutes: 10 },
+  { name: 'Пушкинская', walkMinutes: 13, transitMinutes: null },
+] as const;
+const moreApartmentStationAttributes = {
+  additional_metro: moreApartmentStations[0].name,
+  additional_metro_walk_minutes: moreApartmentStations[0].walkMinutes,
+  metro_3: moreApartmentStations[1].name,
+  metro_3_walk_minutes: moreApartmentStations[1].walkMinutes,
+  metro_3_transit_minutes: moreApartmentStations[1].transitMinutes,
+  metro_4: moreApartmentStations[2].name,
+  metro_4_walk_minutes: moreApartmentStations[2].walkMinutes,
+};
 
 async function openManualAddress(form: Locator) {
   if (!(await form.getByLabel('Долгота', { exact: true }).isVisible()))
     await form.getByText('Уточнить адрес вручную', { exact: true }).click();
 }
 
-async function mockTverskayaRoutes(page: Page) {
-  const station = nearbyMetroStations(listingPoint.lat, listingPoint.lon).find(
-    ({ name }) => name === apartmentSaleMetro,
-  );
-  if (!station)
-    throw new Error(
-      'Тверская отсутствует среди станций рядом с тестовым адресом.',
-    );
+async function mockStationRoutes(page: Page, withAdditionalStations = false) {
+  const nearby = nearbyMetroStations(listingPoint.lat, listingPoint.lon);
+  const stationRoutes = [
+    { name: apartmentSaleMetro, ...tverskayaRoute },
+    ...(withAdditionalStations ? moreApartmentStations : []),
+  ].map(({ name, walkMinutes, transitMinutes }) => {
+    const station = nearby.find((candidate) => candidate.name === name);
+    if (!station)
+      throw new Error(`${name} отсутствует среди станций у тестового адреса.`);
+    return { station, walkMinutes, transitMinutes };
+  });
   await page.route('**/api/v1/geo/travel-time/stations', async (route) => {
     const request = route.request();
     if (request.method() !== 'POST') return route.continue();
@@ -72,14 +89,42 @@ async function mockTverskayaRoutes(page: Page) {
     };
     await route.fulfill({
       json: {
-        routes: targets.map(({ lat, lon }) =>
-          lat === station.lat && lon === station.lng
-            ? tverskayaRoute
-            : { walkMinutes: null, transitMinutes: null },
-        ),
+        routes: targets.map(({ lat, lon }) => {
+          const route = stationRoutes.find(
+            ({ station }) => lat === station.lat && lon === station.lng,
+          );
+          return {
+            walkMinutes: route?.walkMinutes ?? null,
+            transitMinutes: route?.transitMinutes ?? null,
+          };
+        }),
       },
     });
   });
+}
+
+async function selectAdditionalStations(stations: Locator) {
+  const options = stations.getByRole('list', { name: 'Варианты станций' });
+  for (const [
+    index,
+    { name, walkMinutes },
+  ] of moreApartmentStations.entries()) {
+    await stations
+      .getByRole('button', {
+        name: index === 0 ? 'Дополнительная' : 'Добавить станцию',
+        exact: true,
+      })
+      .click(saveTimeout);
+    const option = options.getByRole('button', {
+      name: new RegExp(`^${name}(?:\\s|$)`),
+    });
+    await expect(option).toContainText(
+      `Пешком ${walkMinutes} мин`,
+      saveTimeout,
+    );
+    await option.click();
+    await expect(option).toHaveAttribute('aria-pressed', 'true');
+  }
 }
 
 async function selectTverskaya(form: Locator) {
@@ -87,9 +132,11 @@ async function selectTverskaya(form: Locator) {
     name: 'Ближайшие станции',
     exact: true,
   });
-  const station = stations.getByRole('button', {
-    name: /^Тверская(?:\s|$)/,
-  });
+  const station = stations
+    .getByRole('list', { name: 'Варианты станций' })
+    .getByRole('button', {
+      name: /^Тверская(?:\s|$)/,
+    });
   await expect(station).toContainText('Пешком 9 мин', saveTimeout);
   await expect(station).toContainText('На транспорте 6 мин');
   await station.click();
@@ -1040,13 +1087,15 @@ async function fillApartmentDetails(
     address = apartmentSaleAddress,
     kind,
     savePartialAddress,
+    withAdditionalStations = false,
   }: {
     address?: string;
     kind?: string;
     savePartialAddress?: (address: string) => Promise<void>;
+    withAdditionalStations?: boolean;
   } = {},
 ) {
-  await mockTverskayaRoutes(form.page());
+  await mockStationRoutes(form.page(), withAdditionalStations);
   await selectApartmentSale(form, kind);
   const next = form.getByRole('button', {
     name: /^(Указать адрес|К характеристикам)$/,
@@ -1078,6 +1127,7 @@ async function fillApartmentDetails(
   ] as const)
     await form.getByLabel(label, { exact: true }).fill(value);
   const transit = await selectTverskaya(form);
+  if (withAdditionalStations) await selectAdditionalStations(transit);
   await next.click(saveTimeout);
   await expect(
     form.getByRole('heading', { name: 'Параметры квартиры', exact: true }),
@@ -2006,7 +2056,10 @@ test('independent agent reopens an apartment sale draft, revises its preview and
       .click();
     await expect(page).toHaveURL(isPartialEditor, saveTimeout);
   };
-  await fillApartmentDetails(form, { savePartialAddress });
+  await fillApartmentDetails(form, {
+    savePartialAddress,
+    withAdditionalStations: true,
+  });
   const outdoor = form.getByRole('group', { name: 'Балконы и лоджии' });
   const addBalcony = outdoor.getByRole('button', {
     name: 'Увеличить — Балконы',
@@ -2029,6 +2082,7 @@ test('independent agent reopens an apartment sale draft, revises its preview and
         metro: apartmentSaleMetro,
         metro_walk_minutes: tverskayaRoute.walkMinutes,
         metro_transit_minutes: tverskayaRoute.transitMinutes,
+        ...moreApartmentStationAttributes,
         balcony_count: 2,
         loggia_count: 0,
       },
@@ -2197,6 +2251,7 @@ test('independent agent reopens an apartment sale draft, revises its preview and
       metro: apartmentSaleMetro,
       metro_walk_minutes: tverskayaRoute.walkMinutes,
       metro_transit_minutes: tverskayaRoute.transitMinutes,
+      ...moreApartmentStationAttributes,
       balcony_count: 2,
       loggia_count: 0,
       balcony: true,
@@ -2205,6 +2260,28 @@ test('independent agent reopens an apartment sale draft, revises its preview and
     await expect(
       visitor.getByRole('heading', { name: title, exact: true }),
     ).toBeVisible();
+    for (const name of [
+      apartmentSaleMetro,
+      ...moreApartmentStations.slice(0, 2).map((station) => station.name),
+    ])
+      await expect(
+        visitor.getByText(new RegExp(`^Метро ${name} ·`)),
+      ).toBeVisible();
+    const expandedStations = visitor.locator('details').filter({
+      has: visitor.getByText('Ещё 1 станция', { exact: true }),
+    });
+    const summary = expandedStations.locator('summary');
+    const fourthStation = expandedStations.getByText(
+      'Метро Пушкинская · 13 мин пешком',
+      { exact: true },
+    );
+    await expect(summary).toBeVisible();
+    await expect(fourthStation).toBeHidden();
+    await summary.click();
+    await expect(fourthStation).toBeVisible();
+    await expect(summary.getByText('Свернуть', { exact: true })).toBeVisible();
+    await summary.click();
+    await expect(fourthStation).toBeHidden();
     await expect(
       visitor.getByText('Прямая продажа', { exact: true }),
     ).toBeVisible();
@@ -2617,7 +2694,7 @@ for (const [
     browser,
   }, info) => {
     test.setTimeout(210000);
-    if (dealType === 'long_rent') await mockTverskayaRoutes(page);
+    if (dealType === 'long_rent') await mockStationRoutes(page);
     await login(
       page,
       scenarioAgentEmail(info.project.name, `${category}-${dealType}`),
