@@ -234,6 +234,7 @@ test('public rental terms preserve explicit zero and false without exposing othe
     minimumNights: 2,
     availableFrom: '2026-12-30',
     availableUntil: '2027-01-04',
+    onlineShowing: true,
     privateNote: 'private',
   };
   assert.deepEqual(publicRentalTerms('long_rent', terms), {
@@ -254,6 +255,24 @@ test('public rental terms preserve explicit zero and false without exposing othe
   );
   assert.deepEqual(publicRentalTerms('sale', terms), {});
   assert.deepEqual(publicRentalTerms('short_rent', { guestCapacity: '4' }), {});
+});
+
+test('listing term replacements preserve online showing when omitted and accept an explicit false', () => {
+  const previous = { deposit: 500, onlineShowing: true };
+  assert.deepEqual(
+    listingTermsForWrite(previous, { deposit: 200 }, undefined),
+    { deposit: 200, onlineShowing: true },
+  );
+  assert.deepEqual(
+    listingTermsForWrite(previous, { onlineShowing: false }, undefined),
+    { onlineShowing: false },
+  );
+  assert.deepEqual(listingTermsForWrite(undefined, {}, undefined), {});
+  assert.equal(
+    fields.terms.safeParse({ onlineShowing: 'true' }).success,
+    false,
+  );
+  assert.deepEqual(publicSaleTerms({ onlineShowing: true }), {});
 });
 
 test('public sale terms expose only a recognized sale type and preserve older terms', () => {

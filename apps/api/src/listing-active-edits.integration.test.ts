@@ -381,6 +381,67 @@ test('active listing keeps its public data until an authorized revision is appro
       ).rows,
       [{ reviewer_id: reviewer.id, decision: 'allow', hash_length: 64 }],
     );
+    const listingPath = `/listings/${listing.id}`;
+    type OwnerListing = {
+      version: number;
+      status: string;
+      terms: Record<string, unknown>;
+    };
+    const ownerListing = await ok<OwnerListing>(
+      request(listingPath, 'GET', owner.secret),
+    );
+    const privateDraft = await ok<{
+      state: string;
+      listing: OwnerListing;
+      revision: Revision & { fields: { terms: Record<string, unknown> } };
+    }>(
+      request(path, 'PATCH', owner.secret, {
+        ...newBase,
+        version: ownerListing.version,
+        mode: 'draft',
+        terms: { ...ownerListing.terms, onlineShowing: true },
+      }),
+    );
+    assert.equal(privateDraft.state, 'draft');
+    assert.equal(privateDraft.revision.fields.terms.onlineShowing, true);
+    assert.equal(privateDraft.listing.terms.onlineShowing, undefined);
+    const privateEdit = await ok<{ state: string; listing: OwnerListing }>(
+      request(path, 'PATCH', owner.secret, {
+        ...newBase,
+        version: ownerListing.version,
+        revision: {
+          id: privateDraft.revision.id,
+          version: privateDraft.revision.version,
+        },
+        terms: ownerListing.terms,
+      }),
+    );
+    assert.equal(privateEdit.state, 'applied');
+    assert.equal(privateEdit.listing.status, 'published');
+    assert.equal(privateEdit.listing.terms.onlineShowing, true);
+    assert.equal(
+      (await ok<OwnerListing>(request(listingPath, 'GET', owner.secret))).terms
+        .onlineShowing,
+      true,
+    );
+    assert.doesNotMatch(JSON.stringify(await snapshot()), /onlineShowing/);
+    const [searchResult] = (
+      await pool.query(
+        'SELECT to_jsonb(l) AS item FROM public_search_listings l WHERE id=$1',
+        [listing.id],
+      )
+    ).rows;
+    assert.ok(searchResult?.item);
+    assert.doesNotMatch(JSON.stringify(searchResult.item), /onlineShowing/);
+    const disabled = await ok<{ state: string; listing: OwnerListing }>(
+      request(path, 'PATCH', owner.secret, {
+        ...newBase,
+        version: privateEdit.listing.version,
+        terms: { ...ownerListing.terms, onlineShowing: false },
+      }),
+    );
+    assert.equal(disabled.state, 'applied');
+    assert.equal(disabled.listing.terms.onlineShowing, false);
   } finally {
     await app.close();
     await pool.end();

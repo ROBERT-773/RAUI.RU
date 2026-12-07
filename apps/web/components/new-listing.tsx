@@ -1140,7 +1140,9 @@ export default function NewListing({
     markFormChanged();
     setLegacyApartmentOffer(false);
     setDeal(value);
-    setTerms({});
+    setTerms(({ onlineShowing }) =>
+      onlineShowing === undefined ? {} : { onlineShowing },
+    );
     setChoosingCategory(false);
     setChoosingApartment(false);
     if (category) void chooseCategory('');
@@ -2733,6 +2735,7 @@ export default function NewListing({
               price={Number(price)}
               deal={deal}
               terms={terms}
+              canEditOnlineShowing={!readOnly}
               onChange={setTerms}
               issues={activeIssues}
             />

@@ -94,6 +94,11 @@ import {
   readListingExternalMedia,
 } from './external-media';
 import {
+  preserveOnlineShowing,
+  validOnlineShowing,
+  withoutOnlineShowing,
+} from './online-showing';
+import {
   containsPartnerCommission,
   readPartnerCommission,
   requireValidPartnerCommission,
@@ -151,6 +156,10 @@ export const fields = {
     .refine((terms) => !Object.hasOwn(terms, 'externalMedia'), {
       message: 'Use the externalMedia field to update media links',
     })
+    .refine(validOnlineShowing, {
+      path: ['onlineShowing'],
+      message: 'Invalid online showing preference',
+    })
     .refine(
       (terms) =>
         terms.contactName === undefined ||
@@ -188,6 +197,9 @@ export const fields = {
           z.iso.date().safeParse(availableUntil).success &&
           availableFrom < availableUntil),
       { path: ['availableUntil'], message: 'Invalid availability period' },
+    )
+    .describe(
+      'Includes the author’s optional boolean onlineShowing preference. Omission preserves a saved preference.',
     ),
 };
 const manualDescriptionLimit = 3000;
@@ -249,14 +261,19 @@ type ActiveEditRevision = {
   fields: ActiveEditFields;
   case_id: string | null;
 };
-function clientRevision(record: ActiveEditRevision) {
+function clientListing<T extends Listing>(listing: T, actorId: string) {
+  return listingWithExternalMedia(
+    listing.seller_id === actorId ? listing : withoutOnlineShowing(listing),
+  );
+}
+function clientRevision(record: ActiveEditRevision, isAuthor: boolean) {
   return {
     id: record.id,
     version: record.version,
     status: record.state,
     listingVersion: record.listing_version,
     propertyVersion: record.property_version,
-    fields: record.fields,
+    fields: isAuthor ? record.fields : withoutOnlineShowing(record.fields),
     moderationCaseId: record.case_id,
   };
 }
@@ -326,12 +343,14 @@ export class Listings {
       key,
       input,
       async (sql) => {
+        let terms = input.terms;
         if ('formDraft' in input) {
           const [draft] = await this.db.rows<{
             version: number;
             listing_id: string | null;
+            terms?: Listing['terms'];
           }>(
-            'SELECT version,listing_id FROM listing_form_drafts WHERE id=$1 AND owner_id=$2 FOR UPDATE',
+            "SELECT version, listing_id, form->'terms' AS terms FROM listing_form_drafts WHERE id=$1 AND owner_id=$2 FOR UPDATE",
             [input.formDraft.id, actor.id],
             sql,
           );
@@ -341,6 +360,7 @@ export class Listings {
             throw new ConflictException(
               'Listing form draft is stale or already completed',
             );
+          terms = preserveOnlineShowing(terms, draft.terms);
         }
         const property =
           'propertyId' in input
@@ -386,7 +406,7 @@ export class Listings {
             input.price ?? null,
             input.description,
             JSON.stringify(
-              listingTermsForWrite(undefined, input.terms, input.externalMedia),
+              listingTermsForWrite(undefined, terms, input.externalMedia),
             ),
           ],
           sql,
@@ -537,6 +557,7 @@ export class Listings {
     return this.db.rows(
       `SELECT l.*, resolved.status AS status, ${cabinetExpired} AS publication_expired,
               l.version + (resolved.status <> l.status)::int AS version, a.formatted AS address, p.attributes->>'area' AS area, p.attributes->>'floor' AS floor,
+         CASE WHEN l.seller_id=$1 THEN l.terms ELSE l.terms-'onlineShowing' END AS terms,
          (SELECT m.id FROM media m WHERE m.listing_id=l.id AND m.kind='photo' AND m.state='ready' AND m.variants ? 'small'
           ORDER BY ${listingPhotoOrder} LIMIT 1) AS cover_photo_id,
          (SELECT count(*)::int FROM analytics_events e WHERE e.listing_id=l.id AND e.kind='view' AND e.day>=CURRENT_DATE-13) AS views,
@@ -770,6 +791,13 @@ export class Listings {
         throw new ForbiddenException(
           'Контакты объявления может изменить только автор.',
         );
+      if (
+        listing.seller_id !== actor.id &&
+        input.terms?.onlineShowing !== undefined
+      )
+        throw new ForbiddenException(
+          'Готовность показать онлайн может изменить только автор.',
+        );
       if (input.terms && containsPartnerCommission(input.terms)) {
         const [seller] = await this.db.rows<{ role: string }>(
           'SELECT role FROM users WHERE id=$1',
@@ -839,7 +867,11 @@ export class Listings {
     listingSeller(actor);
     const listing = await this.access.get(actor, id);
     const revision = await this.openActiveEdit(this.db.pool, listing.id);
-    return { revision: revision ? clientRevision(revision) : null };
+    return {
+      revision: revision
+        ? clientRevision(revision, listing.seller_id === actor.id)
+        : null,
+    };
   }
   private async activeEditListing(actor: Actor, id: string, sql: Sql) {
     const reference = await this.access.get(actor, id, sql);
@@ -895,6 +927,13 @@ export class Listings {
       throw new ForbiddenException(
         'Контакты объявления может изменить только автор.',
       );
+    if (
+      listing.seller_id !== actorId &&
+      fields.terms?.onlineShowing !== undefined
+    )
+      throw new ForbiddenException(
+        'Готовность показать онлайн может изменить только автор.',
+      );
     if (containsPartnerCommission(terms)) {
       const [seller] = await this.db.rows<{ role: string }>(
         'SELECT role FROM users WHERE id=$1',
@@ -924,7 +963,10 @@ export class Listings {
       proposed.title !== listing.title ||
       proposed.description !== listing.description ||
       proposed.deal_type !== listing.deal_type ||
-      !isDeepStrictEqual(terms, listing.terms ?? {}) ||
+      !isDeepStrictEqual(
+        withoutOnlineShowing({ terms }).terms,
+        withoutOnlineShowing(listing).terms ?? {},
+      ) ||
       !isDeepStrictEqual(proposedProperty.attributes, property.attributes);
     return { proposed, proposedProperty, material };
   }
@@ -1000,12 +1042,21 @@ export class Listings {
             'Черновик изменений устарел. Откройте редактор снова.',
           );
 
+        const draftOnlineShowing = current?.fields.terms?.onlineShowing;
+        const terms =
+          input.terms?.onlineShowing === undefined &&
+          typeof draftOnlineShowing === 'boolean'
+            ? {
+                ...(input.terms ?? listingWithExternalMedia(listing).terms),
+                onlineShowing: draftOnlineShowing,
+              }
+            : input.terms;
         const proposedFields = parse(activeEditFields, {
           title: input.title,
           description: input.description,
           price: input.price,
           dealType: input.dealType,
-          terms: input.terms,
+          terms,
           externalMedia: input.externalMedia,
           attributes: input.attributes
             ? withBalconyPresence(
@@ -1046,8 +1097,8 @@ export class Listings {
         if (input.mode === 'draft')
           return {
             state: 'draft' as const,
-            listing: listingWithExternalMedia(listing),
-            revision: clientRevision(revision!),
+            listing: clientListing(listing, actor.id),
+            revision: clientRevision(revision!, listing.seller_id === actor.id),
           };
         const minimumPhotos = material
           ? await this.validateActiveEdit(
@@ -1070,7 +1121,7 @@ export class Listings {
           );
           return {
             state: 'applied' as const,
-            listing: listingWithExternalMedia(updated),
+            listing: clientListing(updated, actor.id),
             revision: null,
           };
         }
@@ -1099,12 +1150,11 @@ export class Listings {
         );
         return {
           state: 'pending' as const,
-          listing: listingWithExternalMedia(listing),
-          revision: clientRevision({
-            ...revision!,
-            state: 'pending',
-            case_id: moderation.id,
-          }),
+          listing: clientListing(listing, actor.id),
+          revision: clientRevision(
+            { ...revision!, state: 'pending', case_id: moderation.id },
+            listing.seller_id === actor.id,
+          ),
         };
       },
       (sql) => this.access.get(actor, id, sql),
@@ -1182,6 +1232,9 @@ export class Listings {
       proposedProperty,
     );
     const priceChanged = Number(listing.price) !== Number(proposed.price);
+    const onlineShowingChanged =
+      (listing.terms?.onlineShowing === true) !==
+      (proposed.terms?.onlineShowing === true);
     if (revision.fields.media)
       await applyActiveEditMedia(
         sql,
@@ -1191,7 +1244,13 @@ export class Listings {
         minimumPhotos,
       );
     await this.finishActiveEdit(sql, revision, 'applied');
-    if (!decision && !priceChanged && !revision.fields.media) return listing;
+    if (
+      !decision &&
+      !priceChanged &&
+      !revision.fields.media &&
+      !onlineShowingChanged
+    )
+      return listing;
     const [updated] = await this.db.rows<Listing & { updated_at: Date }>(
       `UPDATE listings SET property_id=$2,title=$3,description=$4,price=$5,deal_type=$6,terms=$7,
         version=version+1,updated_at=statement_timestamp()
@@ -1650,12 +1709,15 @@ export class Listings {
     return source;
   }
   async history(actor: Actor, id: string) {
-    await this.access.get(actor, id);
+    const listing = await this.access.get(actor, id);
     return this.db.rows(
-      `SELECT * FROM (
+      `SELECT recent.*,
+         CASE WHEN $2 OR jsonb_typeof(before_data)<>'object' THEN before_data ELSE before_data #- '{terms,onlineShowing}' END AS before_data,
+         CASE WHEN $2 OR jsonb_typeof(after_data)<>'object' THEN after_data ELSE after_data #- '{terms,onlineShowing}' END AS after_data
+      FROM (
         SELECT * FROM listing_history WHERE listing_id=$1 ORDER BY id DESC LIMIT 200
       ) AS recent ORDER BY id`,
-      [id],
+      [id, listing.seller_id === actor.id],
     );
   }
 }
@@ -1794,7 +1856,7 @@ export class ListingController {
     return this.listings.published(id);
   }
   @Get(':id') async get(@CurrentActor() actor: Actor, @Param('id') id: string) {
-    return listingWithExternalMedia(await this.listings.privateGet(actor, id));
+    return clientListing(await this.listings.privateGet(actor, id), actor.id);
   }
   @Get(':id/manage')
   @HttpCode(204)
@@ -1816,7 +1878,7 @@ export class ListingController {
     @Param('id') id: string,
     @Body() body: unknown,
   ) {
-    return listingWithExternalMedia(await this.listings.patch(actor, id, body));
+    return clientListing(await this.listings.patch(actor, id, body), actor.id);
   }
   @Patch(':id/price') async changePrice(
     @CurrentActor() actor: Actor,
@@ -1824,8 +1886,9 @@ export class ListingController {
     @Body() body: unknown,
     @Headers('idempotency-key') key: unknown,
   ) {
-    return listingWithExternalMedia(
+    return clientListing(
       await this.listings.changePrice(actor, parse(uuid, id), body, key),
+      actor.id,
     );
   }
   @Get(':id/active-edit')
@@ -1864,8 +1927,9 @@ export class ListingController {
     @Body() body: unknown,
     @Headers('idempotency-key') key: unknown,
   ) {
-    return listingWithExternalMedia(
+    return clientListing(
       await this.listings.renew(actor, parse(uuid, id), body, key),
+      actor.id,
     );
   }
   @Post(':id/transitions') async transition(
@@ -1874,8 +1938,9 @@ export class ListingController {
     @Body() body: unknown,
     @Headers('idempotency-key') key: unknown,
   ) {
-    return listingWithExternalMedia(
+    return clientListing(
       await this.listings.transition(actor, parse(uuid, id), body, key),
+      actor.id,
     );
   }
   @Get(':id/source') source(

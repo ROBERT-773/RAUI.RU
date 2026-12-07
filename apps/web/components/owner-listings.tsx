@@ -111,6 +111,7 @@ interface Listing {
   cover_photo_id?: string | null;
   property_id?: string;
   organization_id?: string | null;
+  seller_id?: string;
   title: string;
   price: string | null;
   description: string;
@@ -1379,6 +1380,8 @@ function OwnerListingsWorkspace({
   }
   const editable =
     listing && ['draft', 'paused', 'rejected'].includes(listing.status);
+  const canEditOnlineShowing =
+    accountUserId !== undefined && listing?.seller_id === accountUserId;
   const apartmentSteps = usesApartmentSteps(
     listing?.deal_type,
     property?.category_code,
@@ -2087,6 +2090,7 @@ function OwnerListingsWorkspace({
         price={price}
         description={description}
         terms={terms}
+        canEditOnlineShowing={canEditOnlineShowing}
         dirty={Boolean(dirty)}
         issues={{
           ...currentOfferIssues,
@@ -2731,6 +2735,7 @@ function OwnerListingsWorkspace({
                       fields={propertyDefinitions}
                       media={media}
                       sellerRole={sellerRole}
+                      canEditOnlineShowing={canEditOnlineShowing}
                       onDirtyChange={setPublishedEditDirty}
                       onBusyChange={setPublishedEditBusy}
                       onSignInRequired={requireSignIn}

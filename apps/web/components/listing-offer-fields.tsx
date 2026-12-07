@@ -22,6 +22,7 @@ export default function ListingOfferFields({
   onTermsChange,
   onReset,
   showActions = true,
+  canEditOnlineShowing = false,
   section = 'both',
   children,
 }: {
@@ -43,6 +44,7 @@ export default function ListingOfferFields({
   onTermsChange: (value: ListingTerms) => void;
   onReset?: () => void;
   showActions?: boolean;
+  canEditOnlineShowing?: boolean;
   section?: 'both' | 'description' | 'price';
 }) {
   const hintId = useId();
@@ -195,6 +197,7 @@ export default function ListingOfferFields({
             deal={deal}
             terms={terms}
             issues={issues}
+            canEditOnlineShowing={canEditOnlineShowing}
             onChange={onTermsChange}
           />
           {children}

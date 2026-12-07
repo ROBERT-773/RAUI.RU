@@ -38,6 +38,7 @@ const path = `v1/listings/${listing.id}/active-edit`;
 function renderEditor(
   deal = listing.deal_type,
   category = property.category_code,
+  canEditOnlineShowing = false,
 ) {
   const onSaved = vi.fn();
   const { container } = render(
@@ -65,6 +66,7 @@ function renderEditor(
         },
       ]}
       media={[{ id: 'existing-plan', state: 'ready', kind: 'floor_plan' }]}
+      canEditOnlineShowing={canEditOnlineShowing}
       onCancel={vi.fn()}
       onDirtyChange={vi.fn()}
       onSaved={onSaved}
@@ -74,6 +76,39 @@ function renderEditor(
   );
   return { container, onSaved };
 }
+
+test('active editing retains online showing when changing the deal and sends the choice for review', async () => {
+  const result = { state: 'pending', listing, revision: null };
+  vi.mocked(api).mockImplementation(async (route, method) => {
+    if (route === path && method === 'PATCH') return result;
+    if (route === path) return { revision: null };
+    throw new Error('Unexpected request: ' + route);
+  });
+  const { onSaved } = renderEditor('sale', 'apartment', true);
+  const checkbox = await screen.findByRole<HTMLInputElement>('checkbox', {
+    name: 'Готов показать онлайн',
+  });
+  fireEvent.click(checkbox);
+  fireEvent.change(screen.getByLabelText('Вид сделки'), {
+    target: { value: 'short_rent' },
+  });
+  expect(checkbox.checked).toBe(true);
+  fireEvent.change(screen.getByLabelText('Вид сделки'), {
+    target: { value: 'sale' },
+  });
+  expect(checkbox.checked).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
+  await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(result));
+  expect(api).toHaveBeenCalledWith(
+    path,
+    'PATCH',
+    expect.objectContaining({
+      mode: 'submit',
+      terms: { saleType: 'alternative', onlineShowing: true },
+    }),
+    expect.any(Object),
+  );
+});
 
 test.each([
   ['long_rent', 'apartment'],
