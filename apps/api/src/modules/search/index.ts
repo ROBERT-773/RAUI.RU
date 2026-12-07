@@ -41,6 +41,7 @@ export const listingMapping = {
       price_per_m2: { type: 'double' },
       area: { type: 'double' },
       published_at: { type: 'date' },
+      bonus_bumped_at: { type: 'date' },
       location: { type: 'geo_point' },
       attributes: {
         type: 'nested',
@@ -99,6 +100,7 @@ export class SearchIndex {
           street_sort: listingMapping.mappings.properties.street_sort,
           developer_id: listingMapping.mappings.properties.developer_id,
           complex_id: listingMapping.mappings.properties.complex_id,
+          bonus_bumped_at: listingMapping.mappings.properties.bonus_bumped_at,
         },
       });
       return;

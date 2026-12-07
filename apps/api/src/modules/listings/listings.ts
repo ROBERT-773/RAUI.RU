@@ -1,6 +1,8 @@
 import { requireFreeListingDraftSlot } from './draft-limit';
 import { listingMetrics } from '../analytics/listing-metrics';
 import { listingPhotoOrder } from '../media/photo-order';
+import { bonusHighlightUntil } from '../commerce/bonus-signals';
+import type { ListingMetrics } from '@raui/types/product';
 import { withBalconyPresence } from '../catalog/catalog';
 import { isDeepStrictEqual } from 'node:util';
 import {
@@ -449,7 +451,13 @@ export class Listings {
       [listing.property_id],
     );
     const [[counts], contact, media, professionals] = await Promise.all([
-      this.db.rows(`SELECT ${listingMetrics('$1')} AS metrics`, [id]),
+      this.db.rows<{
+        metrics: ListingMetrics;
+        bonusHighlightUntil: Date | null;
+      }>(
+        `SELECT ${listingMetrics('$1')} AS metrics, ${bonusHighlightUntil('$1', '$2')} AS "bonusHighlightUntil"`,
+        [id, listing.published_at],
+      ),
       publicListingContact(this.db.pool, id),
       this.media.publicAssets(this.db.pool, id),
       this.db.rows<{
@@ -476,6 +484,9 @@ export class Listings {
       description: listing.description,
       sellerType: listing.seller_type,
       metrics: counts?.metrics,
+      ...(counts?.bonusHighlightUntil && {
+        bonusHighlightUntil: counts.bonusHighlightUntil,
+      }),
       ...(typeof listing.terms?.contactName === 'string' &&
         listing.terms.contactName.trim() && {
           contactName: listing.terms.contactName.trim(),

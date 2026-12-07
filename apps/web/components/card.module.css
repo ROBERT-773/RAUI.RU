@@ -46,6 +46,16 @@
 .preview {
   position: relative;
 }
+
+.promotionBadge {
+  margin: 0.25rem 0.625rem 0;
+}
+
+:is(.standalone, .resultCard):has(:global([data-bonus-highlight])) {
+  border-color: #36745f;
+  outline: 1px solid #36745f;
+}
+
 .frame {
   display: block;
   background: var(--raui-canvas, #f5f7f9);

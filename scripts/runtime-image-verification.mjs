@@ -99,6 +99,7 @@ export const migrationNames = [
   '089_listing_project_search.sql',
   '090_index_countryside_land_area.sql',
   '091_listing_additional_metro.sql',
+  '092_bonus_promotion_credits.sql',
 ];
 export async function verifyMigrationPackage(root) {
   const directory = resolve(root, 'apps/api/migrations');

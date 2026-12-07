@@ -13,6 +13,7 @@ import { migrate } from './modules/database/migrate';
 import { hash } from './common/security';
 import { Search, documentOf } from './modules/search/search';
 import { SearchIndex } from './modules/search/index';
+import { sortSpec } from './modules/search/contracts';
 test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => {
   assert.ok(process.env.TEST_DATABASE_URL?.includes('/raui_test_'));
   const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
@@ -130,6 +131,84 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
       .developer_id;
     delete (legacyMapping.mappings.properties as Record<string, unknown>)
       .complex_id;
+    delete (legacyMapping.mappings.properties as Record<string, unknown>)
+      .bonus_bumped_at;
+    await t.test(
+      'bonus bump newest order uses real dates for old documents and keeps search_after compatible',
+      async () => {
+        const rankIndex = index.alias + '-bonus-rank';
+        await index.request('/' + rankIndex, 'PUT', legacyMapping);
+        const moments = [
+          '2026-12-01T10:00:00Z',
+          '2026-12-01T11:00:00Z',
+          '2026-12-01T12:00:00Z',
+        ] as const;
+        async function query(bumps: boolean, after?: unknown[]) {
+          const result = await index.request(
+            '/' + rankIndex + '/_search',
+            'POST',
+            {
+              sort: sortSpec('newest', bumps),
+              _source: false,
+              ...(after && { search_after: after }),
+            },
+          );
+          return (result.hits as { hits: { _id: string; sort: unknown[] }[] })
+            .hits;
+        }
+        try {
+          await index.write(
+            'a',
+            '1',
+            { id: 'a', published_at: moments[0] },
+            rankIndex,
+          );
+          await index.write(
+            'b',
+            '1',
+            { id: 'b', published_at: moments[1] },
+            rankIndex,
+          );
+          await index.request('/' + rankIndex + '/_refresh', 'POST');
+          const legacy = await query(false);
+          assert.deepEqual(
+            legacy.map(({ _id, sort }) => [_id, sort]),
+            [
+              ['b', [Date.parse(moments[1]), 'b']],
+              ['a', [Date.parse(moments[0]), 'a']],
+            ],
+          );
+          // A pre-upgrade index can accept the opted-in sorter before mapping expansion.
+          assert.deepEqual(await query(true), legacy);
+          await index.request('/' + rankIndex + '/_mapping', 'PUT', {
+            properties: { bonus_bumped_at: { type: 'date' } },
+          });
+          await index.write(
+            'a',
+            '2',
+            {
+              id: 'a',
+              published_at: moments[0],
+              bonus_bumped_at: moments[2],
+            },
+            rankIndex,
+          );
+          await index.request('/' + rankIndex + '/_refresh', 'POST');
+          const ranked = await query(true);
+          assert.deepEqual(
+            ranked.map(({ _id, sort }) => [_id, sort]),
+            [
+              ['a', [Date.parse(moments[2]), 'a']],
+              ['b', [Date.parse(moments[1]), 'b']],
+            ],
+          );
+          assert.deepEqual(await query(true, ranked[0]!.sort), ranked.slice(1));
+          assert.deepEqual(await query(false), legacy);
+        } finally {
+          await index.request('/' + rankIndex, 'DELETE');
+        }
+      },
+    );
     const legacyName = index.alias + '-legacy';
     await index.request('/' + legacyName, 'PUT', legacyMapping);
     await index.request('/_aliases', 'POST', {
@@ -895,6 +974,96 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
           }
         } finally {
           await pool.query('DELETE FROM media WHERE id=ANY($1::uuid[])', [ids]);
+        }
+      },
+    );
+    await t.test(
+      'bonus highlight is public and the showcase only returns live regional cards with photos',
+      async () => {
+        const coverId = randomUUID();
+        const { address_id, region_code } = (
+          await pool.query<{
+            address_id: string;
+            region_code: string | null;
+          }>(
+            `SELECT a.id AS address_id, a.region_code FROM listings l
+           JOIN properties p ON p.id=l.property_id JOIN addresses a ON a.id=p.address_id WHERE l.id=$1`,
+            [first],
+          )
+        ).rows[0]!;
+        await pool.query(
+          'INSERT INTO bonus_promotion_balances (user_id,balance) VALUES ($1,10000) ON CONFLICT (user_id) DO NOTHING',
+          [seller],
+        );
+        const { rows: activations } = await pool.query<{ id: string }>(
+          `WITH bonus_values(kind, cost, region_code) AS (VALUES ('highlight',100,NULL),('showcase',300,'moscow'))
+         INSERT INTO bonus_promotion_activations (user_id,listing_id,kind,cost,started_at,ends_at,region_code)
+         SELECT $1,$2,kind,cost,statement_timestamp(),statement_timestamp()+interval '7 days',region_code FROM bonus_values
+         RETURNING id`,
+          [seller, first],
+        );
+        try {
+          await pool.query(
+            "UPDATE addresses SET region_code='moscow' WHERE id=$1",
+            [address_id],
+          );
+          await search.sync();
+          const detail = await call(`listings/${first}/public`, 'GET');
+          assert.equal(detail.status, 200);
+          assert.equal(typeof detail.data.bonusHighlightUntil, 'string');
+          const list = await call('search', 'POST', {});
+          const card = (
+            list.data.items as { id: string; bonusHighlightUntil?: string }[]
+          ).find(({ id }) => id === first);
+          assert.equal(
+            card?.bonusHighlightUntil,
+            detail.data.bonusHighlightUntil,
+          );
+          assert.equal(
+            (await call('search/recent?regionCode=moscow', 'GET')).data
+              .showcase,
+            undefined,
+          );
+          await pool.query(
+            `INSERT INTO media (id,listing_id,uploaded_by,kind,original_key,mime,state,variants)
+           VALUES ($1,$2,$3,'photo',$4,'image/webp','ready',$5)`,
+            [
+              coverId,
+              first,
+              seller,
+              'original/' + coverId,
+              {
+                small: {
+                  width: 100,
+                  height: 80,
+                  mime: 'image/webp',
+                  key: 'preview/' + coverId,
+                },
+              },
+            ],
+          );
+          const feed = await call('search/recent?regionCode=moscow', 'GET');
+          assert.equal(feed.status, 200);
+          assert.deepEqual(
+            (feed.data.showcase as { id: string }[]).map(({ id }) => id),
+            [first],
+          );
+          assert.equal(
+            (await call('search/recent?regionCode=moscow_oblast', 'GET')).data
+              .showcase,
+            undefined,
+          );
+        } finally {
+          await pool.query('DELETE FROM media WHERE id=$1', [coverId]);
+          await pool.query(
+            'DELETE FROM bonus_promotion_activations WHERE id=ANY($1::uuid[])',
+            [activations.map(({ id }) => id)],
+          );
+          await pool.query('UPDATE addresses SET region_code=$2 WHERE id=$1', [
+            address_id,
+            region_code,
+          ]);
+          await search.sync();
         }
       },
     );

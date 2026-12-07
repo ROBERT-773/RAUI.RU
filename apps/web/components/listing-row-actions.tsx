@@ -2,6 +2,7 @@ import Link from 'next/link';
 import styles from './cabinet-listings-table.module.css';
 
 const icons = {
+  promote: <path d="M12 3 10 9l-6 2 6 2 2 6 2-6 6-2-6-2-2-6Z" />,
   edit: (
     <>
       <path d="m14 5 5 5M4 20l5-1 12-12a2 2 0 0 0-5-5L4 14z" />

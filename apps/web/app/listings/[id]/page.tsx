@@ -1,5 +1,6 @@
 import ListingMetrics from '../../../components/listing-metrics';
 import ListingFavorite from '../../../components/listing-favorite';
+import BonusHighlightBadge from '../../../components/bonus-highlight-badge';
 import { stationLines, stationNameKey } from '../../../lib/nearby-metro';
 import {
   listingMetroSlots,
@@ -295,6 +296,9 @@ export default async function Page({
       </nav>
       <div className={photos.length ? styles.hero : styles.summaryOnly}>
         <div className={styles.summary}>
+          {data.bonusHighlightUntil && (
+            <BonusHighlightBadge until={data.bonusHighlightUntil} />
+          )}
           {deal && <p className={styles.deal}>{deal}</p>}
           <h1>{data.title}</h1>
           <p className={styles.address}>{data.property.formatted}</p>

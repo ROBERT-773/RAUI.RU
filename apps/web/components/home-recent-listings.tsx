@@ -10,6 +10,7 @@ import {
   subscribeRegion,
 } from '../lib/region-preference';
 import type { recentListings } from '../lib/server';
+import styles from './home-showcase.module.css';
 
 type Feed = Awaited<ReturnType<typeof recentListings>>;
 type Item = NonNullable<Feed>['items'][number];
@@ -74,52 +75,72 @@ export default function HomeRecentListings({
     else groups.set(label, [item]);
   }
   return (
-    <section className="home-preview" aria-labelledby="home-preview-heading">
-      <div className="home-preview-heading">
-        <h2 id="home-preview-heading">Свежие объявления</h2>
-        <Link
-          href={{
-            pathname: '/search',
-            query: {
-              definition: JSON.stringify(region ? { regionCode: region } : {}),
-            },
-          }}
+    <>
+      {!!feed?.showcase?.length && (
+        <section
+          className="home-preview"
+          aria-labelledby="home-showcase-heading"
         >
-          Все объявления
-        </Link>
-      </div>
-      {feed === undefined ? (
-        <p role="status">Загружаем объявления…</p>
-      ) : feed === null ? (
-        <p role="status">Не удалось загрузить свежие объявления.</p>
-      ) : (
-        groups.size === 0 && (
-          <p>Пока нет свежих объявлений{region ? ' в этом регионе' : ''}.</p>
-        )
-      )}
-      {Array.from(groups, ([label, items]) => (
-        <section key={label} aria-label={label}>
-          <h3>{label}</h3>
-          {[
-            { title: 'Продажа', deal: 'sale' },
-            { title: 'Долгосрочная аренда', deal: 'long_rent' },
-            { title: 'Посуточная аренда', deal: 'short_rent' },
-          ].map(({ title, deal }) => {
-            const offers = items.filter((item) => item.deal_type === deal);
-            if (!offers.length) return null;
-            return (
-              <section key={deal} aria-label={title}>
-                <h4>{title}</h4>
-                <div className="cards">
-                  {offers.map((item) => (
-                    <Card compactHome key={item.id} listing={item} />
-                  ))}
-                </div>
-              </section>
-            );
-          })}
+          <div className="home-preview-heading">
+            <h2 id="home-showcase-heading">Витрина объявлений</h2>
+            <span className={styles.label}>Продвижение</span>
+          </div>
+          <div className={styles.grid}>
+            {feed.showcase.map((listing) => (
+              <Card compactHome key={listing.id} listing={listing} />
+            ))}
+          </div>
         </section>
-      ))}
-    </section>
+      )}
+      <section className="home-preview" aria-labelledby="home-preview-heading">
+        <div className="home-preview-heading">
+          <h2 id="home-preview-heading">Свежие объявления</h2>
+          <Link
+            href={{
+              pathname: '/search',
+              query: {
+                definition: JSON.stringify(
+                  region ? { regionCode: region } : {},
+                ),
+              },
+            }}
+          >
+            Все объявления
+          </Link>
+        </div>
+        {feed === undefined ? (
+          <p role="status">Загружаем объявления…</p>
+        ) : feed === null ? (
+          <p role="status">Не удалось загрузить свежие объявления.</p>
+        ) : (
+          groups.size === 0 && (
+            <p>Пока нет свежих объявлений{region ? ' в этом регионе' : ''}.</p>
+          )
+        )}
+        {Array.from(groups, ([label, items]) => (
+          <section key={label} aria-label={label}>
+            <h3>{label}</h3>
+            {[
+              { title: 'Продажа', deal: 'sale' },
+              { title: 'Долгосрочная аренда', deal: 'long_rent' },
+              { title: 'Посуточная аренда', deal: 'short_rent' },
+            ].map(({ title, deal }) => {
+              const offers = items.filter((item) => item.deal_type === deal);
+              if (!offers.length) return null;
+              return (
+                <section key={deal} aria-label={title}>
+                  <h4>{title}</h4>
+                  <div className="cards">
+                    {offers.map((item) => (
+                      <Card compactHome key={item.id} listing={item} />
+                    ))}
+                  </div>
+                </section>
+              );
+            })}
+          </section>
+        ))}
+      </section>
+    </>
   );
 }

@@ -5,6 +5,50 @@ import { ListingDraftContext } from './listing-form-drafts';
 
 afterEach(cleanup);
 
+test('offers promotion only on current published rows and labels the credit balance', () => {
+  const open = vi.fn();
+  render(
+    <SavedListingsList
+      items={[
+        { id: 'active', title: 'Активная квартира', status: 'published' },
+        { id: 'paused', title: 'Снятый объект', status: 'paused' },
+        {
+          id: 'expired',
+          title: 'Истёкшее объявление',
+          status: 'published',
+          publication_expired: true,
+        },
+      ]}
+      promotion={{
+        balance: 10000,
+        open,
+        activePlacements: () => [],
+        notice: '',
+      }}
+      loadFailed={false}
+      checking={false}
+      more={false}
+      retryDisabled={false}
+      openDisabled={false}
+      loadMoreDisabled={false}
+      onRetry={vi.fn()}
+      onOpen={vi.fn()}
+      onLoadMore={vi.fn()}
+    />,
+  );
+  expect(screen.getByText(/10\s000 бонусов/)).toBeTruthy();
+  expect(screen.getAllByRole('button', { name: /^Продвинуть:/ })).toHaveLength(
+    1,
+  );
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Продвинуть: Активная квартира' }),
+  );
+  expect(open).toHaveBeenCalledWith({
+    id: 'active',
+    title: 'Активная квартира',
+  });
+});
+
 test('retries a failed load and opens a saved listing only when enabled', () => {
   const onRetry = vi.fn();
   const onOpen = vi.fn();

@@ -5,6 +5,7 @@ import { api, ApiError } from '../lib/client';
 import { searchCategories } from '../lib/labels';
 import regionNames from '../content/region-catalog-names.json';
 import s from './account-wallet.module.css';
+import { AccountPromotionBalance } from './listing-promotion';
 
 const kinds = {
   top_up: 'Пополнение',
@@ -160,6 +161,7 @@ export default function AccountWallet() {
           <small id={id + '-payment'}>Приём платежей пока не подключён.</small>
         </div>
       </section>
+      <AccountPromotionBalance />
       <section className="panel" aria-labelledby={id + '-packages'}>
         <h2 id={id + '-packages'}>Мои пакеты</h2>
         {wallet.packages.length === 0 ? (

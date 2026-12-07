@@ -189,6 +189,7 @@ export async function recentListings(regionCode?: string) {
     );
     if (response.ok)
       return (await response.json()) as {
+        showcase?: ListingCard[];
         items: (Pick<
           ListingCard,
           | 'id'
@@ -214,6 +215,23 @@ export async function recentListings(regionCode?: string) {
   }
   return null;
 }
+export async function publicPromotionTariffs() {
+  try {
+    const response = await backendFetch(
+      '/v1/commerce/bonus-tariffs',
+      await headers(),
+    );
+    if (response.ok) {
+      return (await response.json()) as {
+        offers: import('./promotion-tariffs').PromotionOffer[];
+        starterBalance: number;
+      };
+    }
+  } catch {
+    // The guide remains available if the tariff API is temporarily unavailable.
+  }
+  return null;
+}
 export async function searchCatalog(
   definition: SearchDefinition,
 ): Promise<SearchPage | null> {
@@ -229,6 +247,7 @@ export async function searchCatalog(
   }
 }
 export interface Detail {
+  bonusHighlightUntil?: string | null;
   metrics?: import('@raui/types/product').ListingMetrics;
   saleTerms?: import('@raui/types/product').PublicSaleTerms;
   clientCommission?: { type: 'fixed' | 'percent'; amount: number };

@@ -80,6 +80,16 @@
   margin-top: 0.5rem;
 }
 
+.tariffs {
+  display: grid;
+  gap: 1rem;
+}
+
+.tariffs dd {
+  margin: 0.3rem 0 0;
+  color: var(--raui-muted);
+}
+
 .page :focus-visible {
   outline-offset: 2px;
 }
