@@ -1120,6 +1120,9 @@ test('owner spends promotion credits on a published listing', async ({
   const promotion = page.getByRole('dialog', {
     name: 'Продвижение объявления',
   });
+  await expect(
+    promotion.getByRole('link', { name: 'Тарифы и подсказки' }),
+  ).toHaveAttribute('href', '/support/promotion');
   await expect(promotion.getByText(/Разово поднимет объявление/)).toBeVisible();
   await expect(
     promotion.getByText(/Крупная карточка на главной региона/),
@@ -1164,6 +1167,16 @@ test('owner spends promotion credits on a published listing', async ({
       .locator('xpath=..');
     await expect(
       listingSummary.getByText('Выделено', { exact: true }),
+    ).toBeVisible();
+    await publicPage.goto('/support/promotion');
+    await expect(
+      publicPage.getByRole('heading', {
+        name: 'Тарифы и продвижение',
+        level: 1,
+      }),
+    ).toBeVisible();
+    await expect(
+      publicPage.getByText(/Витрина на главной.*300 бонусов/),
     ).toBeVisible();
   } finally {
     await visitor.close();
