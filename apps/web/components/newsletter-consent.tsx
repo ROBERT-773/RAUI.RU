@@ -19,7 +19,12 @@ export default function NewsletterConsent({
         disabled={disabled}
         onChange={onChange}
       />
-      <span>{newsletterConsent.text}</span>
+      <span>
+        {newsletterConsent.text}{' '}
+        <a href="/consent/newsletter" target="_blank" rel="noopener noreferrer">
+          Текст согласия на рассылку
+        </a>
+      </span>
     </label>
   );
 }

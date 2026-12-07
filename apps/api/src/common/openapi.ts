@@ -62,7 +62,10 @@ import { featureInput } from '../modules/commerce/features';
 import { searchSchema } from '../modules/search/contracts';
 import { geoLayersInput, geoLayersResponse } from '../modules/geo/layers';
 import { z } from 'zod';
-import { sessionAcceptanceSchema } from '../modules/auth/registration-acceptance';
+import {
+  registrationProcessingConsentResponse,
+  sessionAcceptanceSchema,
+} from '../modules/auth/registration-acceptance';
 import {
   newsletterConsentInput,
   newsletterConsentResponse,
@@ -1226,6 +1229,24 @@ export function enrichOpenApi(document: OpenAPIObject) {
           content: {
             'application/json': {
               schema: z.toJSONSchema(newsletterConsentResponse) as SchemaObject,
+            },
+          },
+        };
+      }
+      if (path === '/v1/auth/profile/registration-processing-consent') {
+        operation.responses['200'] = {
+          description:
+            'Whether the signed-in account has active optional registration processing consent. Withdrawal does not change account access, document acknowledgment, or newsletter consent.',
+          headers: {
+            'Cache-Control': {
+              schema: { type: 'string', example: 'no-store' },
+            },
+          },
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(
+                registrationProcessingConsentResponse,
+              ) as SchemaObject,
             },
           },
         };

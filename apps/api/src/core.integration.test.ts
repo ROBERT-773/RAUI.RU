@@ -322,12 +322,25 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
       'newsletter consent requires an explicit choice and a current verified address',
       async () => {
         const path = '/auth/newsletter-consent';
+        const processingPath = '/auth/profile/registration-processing-consent';
         const version = '2026-12-08';
         const email = 'newsletter-opt-in@example.test';
         const secondAddress = 'newsletter-changed@example.test';
         const password = 'correct-long-password';
         assert.equal((await call(path)).status, 401);
+        assert.equal((await call(processingPath)).status, 401);
+        assert.equal((await call(processingPath, 'DELETE')).status, 401);
         const plain = await account('newsletter-no-choice', 'buyer');
+        const processingProof = (userId: string) =>
+          pool.query(
+            `SELECT consent_version,collected_at IS NOT NULL AS collected
+             FROM registration_processing_consents WHERE user_id=$1`,
+            [userId],
+          );
+        assert.deepEqual((await processingProof(plain.user.id)).rows, []);
+        assert.deepEqual(await ok(processingPath, 'GET', undefined, plain), {
+          active: false,
+        });
         assert.deepEqual(await ok(path, 'GET', undefined, plain), {
           subscribed: false,
           eligible: false,
@@ -341,13 +354,52 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
           password,
           displayName: 'Newsletter fixture',
           role: 'buyer',
-          acceptance: { ...acceptance, newsletterConsentVersion: version },
+          acceptance: {
+            ...acceptance,
+            newsletterConsentVersion: version,
+            processingConsentVersion: version,
+          },
         });
         const chosen = await ok<Session>('/auth/login', 'POST', {
           email,
           password,
           transport: 'bearer',
         });
+        assert.deepEqual((await processingProof(chosen.user.id)).rows, [
+          { consent_version: version, collected: true },
+        ]);
+        assert.deepEqual(await ok(processingPath, 'GET', undefined, chosen), {
+          active: true,
+        });
+        assert.deepEqual(await ok(processingPath, 'DELETE', undefined, plain), {
+          active: false,
+        });
+        assert.deepEqual(await ok(processingPath, 'GET', undefined, chosen), {
+          active: true,
+        });
+        assert.deepEqual(
+          await ok(processingPath, 'DELETE', undefined, chosen),
+          {
+            active: false,
+          },
+        );
+        assert.deepEqual(
+          await ok(processingPath, 'DELETE', undefined, chosen),
+          {
+            active: false,
+          },
+        );
+        assert.deepEqual(
+          (
+            await pool.query(
+              `SELECT consent_version,collected_at IS NOT NULL AS collected,
+                      withdrawn_at IS NOT NULL AS withdrawn
+               FROM registration_processing_consents WHERE user_id=$1`,
+              [chosen.user.id],
+            )
+          ).rows,
+          [{ consent_version: version, collected: true, withdrawn: true }],
+        );
         assert.deepEqual(await ok(path, 'GET', undefined, chosen), {
           subscribed: true,
           eligible: false,

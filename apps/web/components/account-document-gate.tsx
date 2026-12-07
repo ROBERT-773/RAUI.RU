@@ -28,6 +28,8 @@ export default function AccountDocumentGate({
   if (
     pathname === '/terms' ||
     pathname === '/privacy' ||
+    pathname === '/consent/registration' ||
+    pathname === '/consent/newsletter' ||
     pathname === '/support' ||
     pathname.startsWith('/support/') ||
     publicAccountPages.has(pathname)

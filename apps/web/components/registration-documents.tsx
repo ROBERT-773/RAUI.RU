@@ -1,5 +1,6 @@
 import styles from './registration-documents.module.css';
 import versions from '@raui/config/registration-documents.json';
+import processingConsent from '@raui/config/registration-processing-consent.json';
 import type { ComponentProps } from 'react';
 import NewsletterConsent, {
   newsletterConsentVersion,
@@ -11,6 +12,9 @@ export function registrationAcceptance(form: FormData) {
     ...versions,
     termsAccepted: checked,
     privacyAcknowledged: checked,
+    ...(form.get('processingConsent') === 'on' && {
+      processingConsentVersion: processingConsent.version,
+    }),
     ...(form.get('newsletterConsent') === 'on' && { newsletterConsentVersion }),
   };
 }
@@ -51,7 +55,30 @@ export default function RegistrationDocuments({
           .
         </span>
       </label>
-      {signup && <NewsletterConsent disabled={disabled} />}
+      {signup && (
+        <>
+          <label className={`check-row ${styles.choice}`}>
+            <input
+              type="checkbox"
+              name="processingConsent"
+              autoComplete="off"
+              disabled={disabled}
+            />
+            <span>
+              Даю{' '}
+              <a
+                href="/consent/registration"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                согласие на обработку персональных данных при регистрации
+              </a>
+              . Это добровольно. Без согласия аккаунт тоже можно создать.
+            </span>
+          </label>
+          <NewsletterConsent disabled={disabled} />
+        </>
+      )}
     </>
   );
 }

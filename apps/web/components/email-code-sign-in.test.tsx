@@ -94,7 +94,12 @@ test('a proven new email asks for an unchecked acknowledgement, then confirms th
     name: /Согласен получать от ООО/,
   });
   expect(newsletter.checked).toBe(false);
-  fireEvent.click(newsletter);
+  const processing = screen.getByRole<HTMLInputElement>('checkbox', {
+    name: /согласие на обработку персональных данных при регистрации/i,
+  });
+  expect(processing.checked).toBe(false);
+  fireEvent.click(processing);
+  expect(newsletter.checked).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: 'Создать аккаунт' }));
   expect(api).toHaveBeenCalledTimes(2);
   expect(done).not.toHaveBeenCalled();
@@ -113,7 +118,7 @@ test('a proven new email asks for an unchecked acknowledgement, then confirms th
         privacyAcknowledged: true,
         termsVersion: '2026-11-29',
         privacyVersion: '2026-11-29',
-        newsletterConsentVersion: '2026-12-08',
+        processingConsentVersion: '2026-12-08',
       },
     }),
   );

@@ -116,6 +116,8 @@ test('preserves the current form after sign-in when the new session has already 
 test.each([
   '/terms',
   '/privacy',
+  '/consent/registration',
+  '/consent/newsletter',
   '/support',
   '/account/forgot-password',
   '/account/reset-password',
@@ -123,6 +125,9 @@ test.each([
 ])('keeps %s available without a session check', (path) => {
   vi.mocked(usePathname).mockReturnValue(path);
   renderPage();
+  act(() => {
+    window.dispatchEvent(new Event('raui-documents-required'));
+  });
   expect(screen.getByText('Содержимое раздела')).toBeTruthy();
   expect(api).not.toHaveBeenCalled();
 });

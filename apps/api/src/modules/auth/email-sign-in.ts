@@ -24,9 +24,8 @@ import {
 } from './email-sign-in-delivery';
 import {
   signupAcceptanceSchema,
-  recordRegistrationAcceptance,
+  recordSignupAcceptance,
 } from './registration-acceptance';
-import { writeNewsletterConsent } from './newsletter-consent';
 import { phoneOtpKeySchema } from './phone-otp';
 import { SMTP_DEADLINE_MS, SmtpServiceUnavailable } from './reset-smtp';
 
@@ -310,9 +309,7 @@ export class EmailSignInService {
         [email, await passwordHash(token()), registrationRole ?? 'buyer'],
       );
       if (!created) return null;
-      await recordRegistrationAcceptance(sql, created.id, acceptance);
-      if (acceptance.newsletterConsentVersion)
-        await writeNewsletterConsent(sql, created.id, true);
+      await recordSignupAcceptance(sql, created.id, acceptance);
       await sql.query(
         'INSERT INTO registration_approval_requests(user_id) VALUES($1)',
         [created.id],
