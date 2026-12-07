@@ -2045,7 +2045,11 @@ test('independent agent reopens an apartment sale draft, revises its preview and
         url.searchParams.get('listing') === draft.id,
     );
     await expect(
-      editor.getByRole('heading', { name: 'Цена и условия', exact: true }),
+      editor.getByRole('heading', {
+        name: 'Цена и условия',
+        exact: true,
+        level: 1,
+      }),
     ).toBeVisible(saveTimeout);
     await expect(
       editor.getByLabel('Цена, ₽', { exact: true }),
