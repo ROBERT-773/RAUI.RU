@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { nearbyMetroStations } from '../lib/nearby-metro';
 import type {
   SearchDefinition,
   SearchMapResult,
@@ -359,16 +360,53 @@ test('new owner registers, saves a draft and publishes after moderation', async 
       name: /^(Указать адрес|К характеристикам)$/,
     });
     await next.click();
-    await form
-      .getByRole('combobox', { name: 'Регион', exact: true })
-      .selectOption('moscow');
-    await form
-      .getByLabel('Адрес', { exact: true })
-      .fill('Москва, Тверская улица, 17');
-    await form.getByLabel('Населённый пункт', { exact: true }).fill('Москва');
-    await form.getByText('Ввести координаты вручную', { exact: true }).click();
-    await form.getByLabel('Долгота', { exact: true }).fill('37.62');
-    await form.getByLabel('Широта', { exact: true }).fill('55.76');
+    const address = 'Москва, Тверская улица, 17';
+    const location = { latitude: 55.76, longitude: 37.62 };
+    const tverskaya = nearbyMetroStations(
+      location.latitude,
+      location.longitude,
+    ).find(({ name }) => name === 'Тверская');
+    if (!tverskaya)
+      throw new Error(
+        'Тверская отсутствует среди станций рядом с тестовым адресом.',
+      );
+    await page.route('**/api/v1/geo/geocode?**', (route) =>
+      route.fulfill({
+        json: [
+          {
+            formatted: address,
+            locality: 'Москва',
+            regionCode: 'moscow',
+            source: 'catalogue',
+            ...location,
+          },
+        ],
+      }),
+    );
+    await page.route('**/api/v1/geo/travel-time/stations', async (route) => {
+      const { targets } = route.request().postDataJSON() as {
+        targets: { lat: number; lon: number }[];
+      };
+      await route.fulfill({
+        json: {
+          routes: targets.map(({ lat, lon }) =>
+            lat === tverskaya.lat && lon === tverskaya.lng
+              ? { walkMinutes: 9, transitMinutes: 6 }
+              : { walkMinutes: null, transitMinutes: null },
+          ),
+        },
+      });
+    });
+    const draftAddress = form.getByLabel('Адрес', { exact: true });
+    await draftAddress.fill('Тверская улица, 17');
+    await form.getByRole('button', { name: address, exact: true }).click();
+    await expect(draftAddress).toHaveValue(address);
+    await expect(form.getByLabel('Регион', { exact: true })).toBeHidden();
+    const station = form
+      .getByRole('group', { name: 'Ближайшие станции', exact: true })
+      .getByRole('button', { name: /^Тверская(?:\s|$)/ });
+    await station.click();
+    await expect(station).toHaveAttribute('aria-pressed', 'true');
     await next.click();
     await form.getByLabel('Площадь, м² *', { exact: true }).fill('48');
     await form.getByLabel(/Площадь кухни, м²/).fill('9');
@@ -395,6 +433,11 @@ test('new owner registers, saves a draft and publishes after moderation', async 
       property: {
         category: searchDefinition.category,
         address: { regionCode: searchDefinition.regionCode },
+        attributes: {
+          metro: 'Тверская',
+          metro_walk_minutes: 9,
+          metro_transit_minutes: 6,
+        },
       },
     });
     expect(saved.request().postDataJSON()).not.toHaveProperty('price');

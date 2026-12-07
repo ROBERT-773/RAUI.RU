@@ -52,6 +52,7 @@ import ListingChecklist from './listing-checklist';
 import ListingPropertyFields, {
   metroAttributeCodes,
 } from './listing-property-fields';
+import ListingStationChoices from './listing-station-choices';
 import {
   ListingCreationMeter,
   ListingCreationProgress,
@@ -359,6 +360,8 @@ export default function NewListing({
   const [address, setAddress] = useState('');
   const [locality, setLocality] = useState('');
   const [locationRevision, setLocationRevision] = useState(0);
+  const [manualAddressScope, setManualAddressScope] = useState(false);
+  const [pointLookup, setPointLookup] = useState<'pending' | 'missing'>();
   const [addressLookup, setAddressLookup] = useState<{
     query: string;
     pending: boolean;
@@ -402,17 +405,24 @@ export default function NewListing({
   const form = useRef<HTMLFormElement>(null);
   const wizardFields = useRef<HTMLDivElement>(null);
   const creationHeading = useRef<HTMLHeadingElement>(null);
-  const manualCoordinates = useRef<HTMLDetailsElement>(null);
+  const manualLocation = useRef<HTMLDetailsElement>(null);
   const [draftOpening, setDraftOpening] = useState(Boolean(initialDraftId));
   const hintId = useId();
   const [attemptedStep, setAttemptedStep] = useState<number | null>(null);
   const focusAfterStep = useRef<string | undefined>(undefined);
   function focusField(name?: string) {
     if (
-      (name === 'longitude' || name === 'latitude') &&
-      manualCoordinates.current
+      name &&
+      [
+        'region',
+        'locality',
+        'longitude',
+        'latitude',
+        ...metroAttributeCodes,
+      ].includes(name) &&
+      manualLocation.current
     )
-      manualCoordinates.current.open = true;
+      manualLocation.current.open = true;
     const agencyField =
       name === 'organizationId'
         ? form.current?.querySelector<HTMLSelectElement>(
@@ -876,24 +886,76 @@ export default function NewListing({
       }
     }
   }
+  function clearAddressAutofill() {
+    clearHouseAutofill();
+    if (addressTransportFields.length) {
+      setAttributes((current) => {
+        if (!metroAttributeCodes.some((code) => code in current))
+          return current;
+        const next = { ...current };
+        for (const code of metroAttributeCodes) delete next[code];
+        return next;
+      });
+    }
+  }
   function clearAddressSuggestion() {
     setLocationRevision((previous) => previous + 1);
     addressRequest.current++;
     setAddressLookup(undefined);
-    clearHouseAutofill();
+    setPointLookup(undefined);
+    clearAddressAutofill();
     setCoordinateSource('manual');
   }
-  function setSelectedAddress(match: AddressSuggestion) {
+  function setSelectedAddress(
+    match: AddressSuggestion,
+    point: Pick<AddressSuggestion, 'latitude' | 'longitude'> = match,
+  ) {
     addressRequest.current++;
     setAddressLookup(undefined);
+    setPointLookup(undefined);
+    setManualAddressScope(false);
+    if (manualLocation.current) manualLocation.current.open = false;
     if (match.regionCode) setRegion(match.regionCode);
     setAddress(match.formatted);
     setLocality(match.locality);
-    setLongitude(String(match.longitude));
-    setLatitude(String(match.latitude));
+    setLongitude(String(point.longitude));
+    setLatitude(String(point.latitude));
     setCoordinateSource(
       hasOsmAddressCredit(match) ? 'openstreetmap' : 'suggestion',
     );
+  }
+  async function setMapAddress(
+    point: Pick<AddressSuggestion, 'latitude' | 'longitude'>,
+  ) {
+    clearAddressSuggestion();
+    if (coordinatesFromSuggestion) {
+      setAddress('');
+      setLocality('');
+    }
+    setLatitude(String(point.latitude));
+    setLongitude(String(point.longitude));
+    markFormChanged();
+    setPointLookup('pending');
+    const request = ++addressRequest.current;
+    try {
+      const candidates = await api<AddressSuggestion[]>(
+        'v1/geo/reverse-geocode',
+        'POST',
+        point,
+        { requireSession: true },
+      );
+      if (!mounted.current || request !== addressRequest.current) return;
+      const match = candidates.find(({ regionCode }) =>
+        regionOptions.some(({ code }) => code === regionCode),
+      );
+      if (match) {
+        setSelectedAddress(match, point);
+        markFormChanged();
+      } else setPointLookup('missing');
+    } catch {
+      if (mounted.current && request === addressRequest.current)
+        setPointLookup('missing');
+    }
   }
   function invalidateAddressLookup() {
     clearAddressSuggestion();
@@ -901,13 +963,16 @@ export default function NewListing({
     setLongitude('');
     setLatitude('');
   }
-  const addressQuery = [
-    regionOptions.find(({ code }) => code === region)?.name,
-    locality.trim(),
-    address.trim(),
-  ]
-    .filter(Boolean)
-    .join(', ');
+  const scopedAddressLookup = !standalone || manualAddressScope;
+  const addressQuery = scopedAddressLookup
+    ? [
+        regionOptions.find(({ code }) => code === region)?.name,
+        locality.trim(),
+        address.trim(),
+      ]
+        .filter(Boolean)
+        .join(', ')
+    : address.trim();
   const currentLookup =
     addressLookup?.query === addressQuery ? addressLookup : undefined;
   const creditedSuggestion =
@@ -956,13 +1021,19 @@ export default function NewListing({
           new URLSearchParams({
             q: addressQuery,
             address: address.trim(),
-            locality: locality.trim(),
-            ...(region && { regionCode: region }),
+            ...(scopedAddressLookup && {
+              locality: locality.trim(),
+              ...(region && { regionCode: region }),
+            }),
           }),
       );
       if (!mounted.current || request !== addressRequest.current) return;
       const suggestions = matches.filter(
-        (match) => !match.regionCode || match.regionCode === region,
+        (match) =>
+          !match.regionCode ||
+          (scopedAddressLookup
+            ? match.regionCode === region
+            : regionOptions.some(({ code }) => code === match.regionCode)),
       );
       setAddressLookup({
         query: addressQuery,
@@ -971,7 +1042,7 @@ export default function NewListing({
         ...(!suggestions.length
           ? {
               message:
-                'Адрес не найден. Уточните его или введите координаты вручную.',
+                'Адрес не найден. Уточните его или отметьте дом на карте.',
             }
           : {}),
       });
@@ -980,7 +1051,7 @@ export default function NewListing({
         setAddressLookup({
           query: addressQuery,
           pending: false,
-          message: 'Поиск адресов недоступен. Координаты можно ввести вручную.',
+          message: 'Поиск адресов недоступен. Адрес можно уточнить вручную.',
         });
     }
   }
@@ -1156,6 +1227,7 @@ export default function NewListing({
   const advanceDisabled =
     busy ||
     autoSaving ||
+    (step === 1 && pointLookup === 'pending') ||
     (Boolean(category) && !definitions) ||
     disabled ||
     sessionExpired ||
@@ -1396,6 +1468,7 @@ export default function NewListing({
     );
     setAddress('');
     invalidateAddressLookup();
+    setManualAddressScope(false);
     setLocality('');
     setLongitude('');
     setLatitude('');
@@ -1646,6 +1719,7 @@ export default function NewListing({
     setRegion(saved.region);
     setAddress(saved.address);
     setLocality(saved.locality);
+    setManualAddressScope(false);
     setLongitude(saved.longitude);
     setLatitude(saved.latitude);
     setCoordinateSource(
@@ -1879,6 +1953,55 @@ export default function NewListing({
       </>
     ) : null;
   const useCreationLayout = standalone && !completed;
+  const locationFields = (
+    <>
+      <div>
+        <label>
+          Регион
+          <select
+            {...fieldAttrs('region')}
+            value={region}
+            onChange={(event) => {
+              invalidateAddressLookup();
+              setManualAddressScope(true);
+              setRegion(event.target.value);
+            }}
+          >
+            {regionOptions.map(({ code, name }) => (
+              <option key={code} value={code}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+        {fieldHint('region')}
+      </div>
+      <div>
+        <label>
+          Населённый пункт
+          <input
+            required
+            maxLength={100}
+            {...fieldAttrs('locality')}
+            value={locality}
+            onChange={(event) => {
+              invalidateAddressLookup();
+              setManualAddressScope(true);
+              setLocality(event.target.value);
+            }}
+          />
+        </label>
+        {fieldHint('locality')}
+      </div>
+    </>
+  );
+  const listingPoint =
+    longitude.trim() &&
+    latitude.trim() &&
+    Math.abs(Number(latitude)) <= 90 &&
+    Math.abs(Number(longitude)) <= 180
+      ? { longitude: Number(longitude), latitude: Number(latitude) }
+      : undefined;
   const coordinateInputs = (
     <>
       <div>
@@ -2268,7 +2391,12 @@ export default function NewListing({
                 )}
                 regionOptions={regionOptions}
                 onSelect={(match) => {
-                  clearHouseAutofill();
+                  if (
+                    address !== match.formatted ||
+                    longitude !== String(match.longitude) ||
+                    latitude !== String(match.latitude)
+                  )
+                    clearAddressAutofill();
                   setSelectedAddress(match);
                   markFormChanged();
                 }}
@@ -2279,42 +2407,7 @@ export default function NewListing({
                 }}
               />
             )}
-            <div>
-              <label>
-                Регион
-                <select
-                  {...fieldAttrs('region')}
-                  value={region}
-                  onChange={(event) => {
-                    invalidateAddressLookup();
-                    setRegion(event.target.value);
-                  }}
-                >
-                  {regionOptions.map(({ code, name }) => (
-                    <option key={code} value={code}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {fieldHint('region')}
-            </div>
-            <div>
-              <label>
-                Населённый пункт
-                <input
-                  required
-                  maxLength={100}
-                  {...fieldAttrs('locality')}
-                  value={locality}
-                  onChange={(event) => {
-                    invalidateAddressLookup();
-                    setLocality(event.target.value);
-                  }}
-                />
-              </label>
-              {fieldHint('locality')}
-            </div>
+            {!useCreationLayout && locationFields}
             <div
               className={
                 useCreationLayout ? wizardStyles.addressField : undefined
@@ -2374,8 +2467,9 @@ export default function NewListing({
                               'building_year',
                               'building_type',
                               'floors',
-                              'metro',
-                              'metro_walk_minutes',
+                              ...(!addressTransportFields.length
+                                ? ['metro', 'metro_walk_minutes']
+                                : []),
                             ].includes(field.code)
                           )
                             continue;
@@ -2400,6 +2494,7 @@ export default function NewListing({
                           suggested[field.code] = text;
                         }
                         if (
+                          !addressTransportFields.length &&
                           !attributes.metro?.trim() &&
                           !suggested.metro &&
                           definitions?.some((field) => field.code === 'metro')
@@ -2411,10 +2506,9 @@ export default function NewListing({
                           if (nearby) suggested.metro = nearby.name;
                         }
                         const routeRequest = ++latestMetroRoute.current;
-                        const station = nearestMetro(
-                          match.latitude,
-                          match.longitude,
-                        );
+                        const station = !addressTransportFields.length
+                          ? nearestMetro(match.latitude, match.longitude)
+                          : undefined;
                         if (
                           station &&
                           suggested.metro === station.name &&
@@ -2459,6 +2553,7 @@ export default function NewListing({
                           ...previous,
                           ...suggested,
                         }));
+                        markFormChanged();
                         if (event.detail === 0) focusField('address');
                       }}
                     >
@@ -2491,33 +2586,37 @@ export default function NewListing({
                 key={region}
                 region={region}
                 disabled={locked || busy || disabled || sessionExpired}
-                {...(longitude.trim() &&
-                  latitude.trim() &&
-                  Math.abs(Number(latitude)) <= 90 &&
-                  Math.abs(Number(longitude)) <= 180 && {
-                    point: {
-                      longitude: Number(longitude),
-                      latitude: Number(latitude),
-                    },
-                  })}
-                onConfirm={(p) => {
-                  clearAddressSuggestion();
-                  setLatitude(String(p.latitude));
-                  setLongitude(String(p.longitude));
-                }}
+                {...(listingPoint && { point: listingPoint })}
+                onConfirm={(point) => void setMapAddress(point)}
               />
             )}
-            {addressTransportFields.length > 0 && (
-              <ListingPropertyFields
-                legend="Метро и МЦД"
-                category={category}
-                commercialType={attributes.commercial_property_type}
+            {pointLookup && (
+              <p role="status">
+                {pointLookup === 'pending'
+                  ? 'Определяем адрес по точке…'
+                  : 'Рядом с точкой не найден адрес дома. Уточните адрес вручную.'}
+              </p>
+            )}
+            {step === 1 && addressTransportFields.length > 0 && (
+              <ListingStationChoices
+                point={
+                  listingPoint &&
+                  address.trim() &&
+                  locality.trim() &&
+                  pointLookup !== 'pending'
+                    ? {
+                        lat: listingPoint.latitude,
+                        lon: listingPoint.longitude,
+                      }
+                    : undefined
+                }
+                regionCode={region}
                 attributes={attributes}
-                propertyFields={addressTransportFields}
-                dirty={false}
-                issues={activeIssues}
                 disabled={locked || busy || disabled || sessionExpired}
-                onFieldChange={changePropertyField}
+                onChange={(patch) => {
+                  setAttributes((previous) => ({ ...previous, ...patch }));
+                  markFormChanged();
+                }}
               />
             )}
             {Object.keys(houseAutofill).length > 0 && (
@@ -2536,11 +2635,14 @@ export default function NewListing({
             )}
             {useCreationLayout ? (
               <details
-                ref={manualCoordinates}
+                ref={manualLocation}
                 className={wizardStyles.coordinates}
               >
-                <summary>Ввести координаты вручную</summary>
-                <div>{coordinateInputs}</div>
+                <summary>Уточнить адрес вручную</summary>
+                <div>
+                  {locationFields}
+                  {coordinateInputs}
+                </div>
               </details>
             ) : (
               coordinateInputs

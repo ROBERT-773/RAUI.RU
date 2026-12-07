@@ -29,6 +29,7 @@ import ListingPropertyFields, {
   metroAttributeCodes,
   type PropertyField,
 } from './listing-property-fields';
+import ListingStationChoices from './listing-station-choices';
 import { defaultRentalGuestPolicies, type ListingTerms } from './listing-terms';
 import ListingUploadControl from './listing-upload-controls';
 import styles from './listing-checklist.module.css';
@@ -81,7 +82,12 @@ type Property = {
   version: number;
   category_code: string;
   attributes: Record<string, unknown>;
-  address?: { formatted: string };
+  address?: {
+    formatted: string;
+    latitude?: number;
+    longitude?: number;
+    regionCode?: string;
+  };
 };
 
 type Props<T extends Listing> = {
@@ -580,6 +586,11 @@ function PublishedListingForm<T extends Listing>({
   const transportFields = apartmentSteps
     ? visibleFields.filter(({ code }) => metroAttributeCodes.includes(code))
     : [];
+  const stationPoint =
+    typeof property.address?.latitude === 'number' &&
+    typeof property.address.longitude === 'number'
+      ? { lat: property.address.latitude, lon: property.address.longitude }
+      : undefined;
   const detailsFields = visibleFields.filter(
     (field) => !transportFields.includes(field),
   );
@@ -730,7 +741,18 @@ function PublishedListingForm<T extends Listing>({
               Адрес объекта: {property.address?.formatted ?? listing.address}
             </p>
             <p>Адрес сохранённого объявления изменить нельзя.</p>
-            {transportFields.length > 0 && (
+            {transportFields.length > 0 && stationPoint && (
+              <ListingStationChoices
+                point={stationPoint}
+                regionCode={property.address?.regionCode}
+                attributes={attributeInputs}
+                disabled={busy}
+                onChange={(patch) =>
+                  setAttributeEdits((previous) => ({ ...previous, ...patch }))
+                }
+              />
+            )}
+            {transportFields.length > 0 && !stationPoint && (
               <ListingPropertyFields
                 legend="Метро и МЦД"
                 category={property.category_code}

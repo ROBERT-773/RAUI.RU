@@ -105,6 +105,8 @@ import {
   reverseAddressResponse,
 } from '../modules/geo/geo';
 import {
+  stationRoutesInput,
+  stationRoutesResponse,
   travelTimeSchema,
   travelAreaResponseSchema,
   travelCoverageSchema,
@@ -533,6 +535,7 @@ const bodyContracts: Record<string, z.ZodType> = {
   'post /v1/geo/layers': geoLayersInput,
   'post /v1/geo/reverse-geocode': reverseAddressInput,
   'post /v1/geo/travel-time': travelTimeSchema,
+  'post /v1/geo/travel-time/stations': stationRoutesInput,
   'post /v1/search': searchSchema,
   'post /v1/search/map': searchSchema,
   'post /v1/search/selection': object({
@@ -3270,6 +3273,17 @@ export function enrichOpenApi(document: OpenAPIObject) {
         };
         operation.responses['503'] = {
           description: 'Routing service unavailable',
+        };
+      }
+      if (operationId === 'post /v1/geo/travel-time/stations') {
+        operation.responses['201'] = {
+          description:
+            'One result per target, in request order. Null means the mode returned no verified route, was unavailable, or the target was outside the eight-kilometre search radius.',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(stationRoutesResponse) as SchemaObject,
+            },
+          },
         };
       }
       if (operationId === 'get /v1/geo/catalogue-addresses') {

@@ -10,8 +10,29 @@ import {
 } from '@testing-library/react';
 import NewListing from './new-listing';
 import { readLocalListingDrafts } from '../lib/local-listing-draft';
+import { nearbyMetroStations } from '../lib/nearby-metro';
 import { recordStatisticsGoal } from '../lib/metrika';
 vi.mock('../lib/metrika', () => ({ recordStatisticsGoal: vi.fn() }));
+const map = vi.hoisted(() => ({ simulateSelection: false }));
+vi.mock('./listing-location-map', async (original) => {
+  const { ListingPointPicker } =
+    await original<typeof import('./listing-location-map')>();
+  return {
+    ListingPointPicker: (props: Parameters<typeof ListingPointPicker>[0]) =>
+      map.simulateSelection ? (
+        <button
+          type="button"
+          onClick={() =>
+            props.onConfirm({ latitude: 55.9501, longitude: 37.4948 })
+          }
+        >
+          Подтвердить точку на карте
+        </button>
+      ) : (
+        <ListingPointPicker {...props} />
+      ),
+  };
+});
 import OwnerListings from './owner-listings';
 import { api, ApiError, ListingDraftLimitError } from '../lib/client';
 vi.mock('../lib/client', async (original) => ({
@@ -23,6 +44,7 @@ afterEach(() => {
   localStorage.clear();
   vi.restoreAllMocks();
   vi.resetAllMocks();
+  map.simulateSelection = false;
 });
 async function advanceStep(
   button = screen.getByRole('button', { name: /^(Указать адрес|Далее)/ }),
@@ -2024,15 +2046,77 @@ test('a pending address lookup is ignored after the region changes', async () =>
   expect((screen.getByLabelText('Долгота') as HTMLInputElement).value).toBe('');
   expect(screen.getByRole('button', { name: 'Найти адрес' })).toBeTruthy();
 });
+test('a standalone address fills the region and city and keeps the selected map point', async () => {
+  map.simulateSelection = true;
+  const drafts = setup();
+  const address = {
+    formatted: 'Долгопрудный, Новый бульвар, 22',
+    locality: 'Долгопрудный',
+    regionCode: 'moscow_oblast',
+    latitude: 55.9487,
+    longitude: 37.4901,
+  };
+  const respond = vi.mocked(api).getMockImplementation()!;
+  vi.mocked(api).mockImplementation(async (path, ...args) => {
+    if (path.startsWith('v1/geo/geocode?')) return [address];
+    if (path === 'v1/geo/reverse-geocode')
+      return [{ ...address, formatted: 'Долгопрудный, Новый бульвар, 24' }];
+    return respond(path, ...args);
+  });
+  render(<NewListing standalone accountUserId="owner-a" onCreated={vi.fn()} />);
+  await chooseApartment();
+  await screen.findByLabelText('Площадь *');
+  await advanceStep();
+  const manual = screen.getByText('Уточнить адрес вручную').closest('details');
+  expect(manual?.open).toBe(false);
+  fireEvent.change(screen.getByLabelText('Адрес'), {
+    target: { value: address.formatted },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Найти адрес' }));
+  fireEvent.click(
+    await screen.findByRole('button', { name: address.formatted }),
+  );
+  expect(
+    vi
+      .mocked(api)
+      .mock.calls.find(([path]) => path.startsWith('v1/geo/geocode?'))?.[0],
+  ).not.toContain('regionCode');
+  expect(screen.getByLabelText<HTMLSelectElement>('Регион').value).toBe(
+    'moscow_oblast',
+  );
+  expect(
+    screen.getByLabelText<HTMLInputElement>('Населённый пункт').value,
+  ).toBe('Долгопрудный');
+  expect(manual?.open).toBe(false);
+  await act(async () =>
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Подтвердить точку на карте' }),
+    ),
+  );
+  await advanceStep(
+    screen.getByRole('button', { name: 'Сохранить в черновики' }),
+  );
+  expect([...drafts.values()][0]?.form).toMatchObject({
+    address: 'Долгопрудный, Новый бульвар, 24',
+    locality: 'Долгопрудный',
+    region: 'moscow_oblast',
+    latitude: '55.9501',
+    longitude: '37.4948',
+  });
+});
+
 test.each([
   ['Сдать надолго', 'server'],
   ['Сдать надолго', 'offline'],
   ['Продать', 'server'],
   ['Продать', 'offline'],
 ] as const)(
-  'a standalone apartment keeps auto-filled and edited stations with an address draft (%s, %s)',
+  'a standalone apartment keeps selected stations and their route times with an address draft (%s, %s)',
   async (dealLabel, mode) => {
     const drafts = setup();
+    const latitude = 55.7656;
+    const longitude = 37.604;
+    const stations = nearbyMetroStations(latitude, longitude);
     const respond = vi.mocked(api).getMockImplementation()!;
     vi.mocked(api).mockImplementation(async (path, ...args) => {
       if (path === 'v1/categories/apartment/attributes') {
@@ -2063,11 +2147,20 @@ test.each([
             formatted: 'Москва, улица 1',
             locality: 'Москва',
             regionCode: 'moscow',
-            longitude: 37.6,
-            latitude: 55.7,
-            houseHints: { metro: 'Павелецкая', metro_walk_minutes: 9 },
+            longitude,
+            latitude,
           },
         ];
+      if (path === 'v1/geo/travel-time/stations')
+        return {
+          routes: stations.map(({ name }) =>
+            name === 'Тверская'
+              ? { walkMinutes: 9, transitMinutes: 12 }
+              : name === 'Пушкинская'
+                ? { walkMinutes: 14, transitMinutes: null }
+                : { walkMinutes: null, transitMinutes: null },
+          ),
+        };
       return respond(path, ...args);
     });
     const created = vi.fn();
@@ -2083,9 +2176,9 @@ test.each([
     await screen.findByLabelText('Площадь *');
     await advanceStep();
     const address = within(screen.getByRole('group', { name: 'Расположение' }));
-    const transport = within(
-      address.getByRole('group', { name: 'Метро и МЦД' }),
-    );
+    expect(
+      address.queryByRole('group', { name: 'Ближайшие станции' }),
+    ).toBeNull();
     fireEvent.change(address.getByLabelText('Адрес'), {
       target: { value: 'улица 1' },
     });
@@ -2093,31 +2186,18 @@ test.each([
     fireEvent.click(
       await address.findByRole('button', { name: 'Москва, улица 1' }),
     );
-    expect(
-      transport.getByLabelText<HTMLInputElement>('Метро', { exact: true })
-        .value,
-    ).toBe('Павелецкая');
-    expect(
-      transport.getByLabelText<HTMLInputElement>('Пешком до метро, мин').value,
-    ).toBe('9');
-    const transit = transport.getByLabelText('До метро на транспорте, мин');
-    fireEvent.change(transit, { target: { value: '1.5' } });
-    await advanceStep(
-      screen.getByRole('button', { name: 'К характеристикам' }),
+    const transport = within(
+      await address.findByRole('group', { name: 'Ближайшие станции' }),
     );
-    expect(screen.getByRole('alert').textContent).toBe(
-      'Укажите целое число минут от 1.',
-    );
-    expect(document.activeElement).toBe(transit);
-    fireEvent.change(transit, {
-      target: { value: '12' },
-    });
     fireEvent.click(
-      transport.getByRole('button', { name: 'Добавить станцию метро' }),
+      await transport.findByRole('button', {
+        name: /Тверская.*Пешком 9 мин.*На транспорте 12 мин/,
+      }),
     );
-    fireEvent.change(transport.getByLabelText('Дополнительная станция метро'), {
-      target: { value: 'Долгопрудная' },
-    });
+    fireEvent.click(transport.getByRole('button', { name: 'Дополнительная' }));
+    fireEvent.click(
+      transport.getByRole('button', { name: /Пушкинская.*Пешком 14 мин/ }),
+    );
     const online =
       mode === 'offline'
         ? vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
@@ -2131,10 +2211,11 @@ test.each([
     const expected = {
       step: 1,
       attributes: {
-        metro: 'Павелецкая',
+        metro: 'Тверская',
         metro_walk_minutes: '9',
         metro_transit_minutes: '12',
-        additional_metro: 'Долгопрудная',
+        additional_metro: 'Пушкинская',
+        additional_metro_walk_minutes: '14',
       },
     };
     expect(saved!.form).toMatchObject(expected);
@@ -2149,16 +2230,18 @@ test.each([
       />,
     );
     const restored = within(
-      await screen.findByRole('group', { name: 'Метро и МЦД' }),
+      await screen.findByRole('group', { name: 'Ближайшие станции' }),
     );
     expect(
-      restored.getByLabelText<HTMLInputElement>('Дополнительная станция метро')
-        .value,
-    ).toBe('Долгопрудная');
+      restored.getByRole('button', { name: /Дополнительная.*Пушкинская/ }),
+    ).toBeTruthy();
     expect(
-      restored.getByLabelText<HTMLInputElement>('До метро на транспорте, мин')
-        .value,
-    ).toBe('12');
+      (
+        await restored.findByRole('button', {
+          name: /Тверская.*На транспорте 12 мин/,
+        })
+      ).getAttribute('aria-pressed'),
+    ).toBe('true');
     if (online) {
       online.mockReturnValue(true);
       fireEvent(window, new Event('online'));
