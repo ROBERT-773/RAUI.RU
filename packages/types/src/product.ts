@@ -82,6 +82,8 @@ export interface SearchDefinition {
   locality?: string | undefined;
   district?: string | undefined;
   districts?: string[] | undefined;
+  developerId?: string | undefined;
+  complexId?: string | undefined;
   sellerType?: 'owner' | 'agent' | 'agency' | 'developer' | 'admin' | undefined;
   sourceType?: 'direct' | 'agency' | 'developer' | 'feed' | 'api' | undefined;
   publishedAfter?: string | undefined;

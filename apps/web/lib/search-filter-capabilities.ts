@@ -4,6 +4,7 @@ const searchAttributes = new Set([
   'rooms',
   'room_layout',
   'area',
+  'land_area',
   'floor',
   'floors',
   'building_year',
@@ -66,6 +67,14 @@ const roomCategories = new Set([
 
 export function isSearchAttribute(code: string): boolean {
   return searchAttributes.has(code);
+}
+
+export function squareMetersToSotkas(value: number): number {
+  return Number((value / 100).toPrecision(15));
+}
+
+export function sotkasToSquareMeters(value: number): number {
+  return Number((value * 100).toPrecision(15));
 }
 
 export function supportsRoomFilter(category: string): boolean {

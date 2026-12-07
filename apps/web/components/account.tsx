@@ -64,6 +64,7 @@ import { registrationAcceptance } from './registration-documents';
 import AuthEntryModes from './auth-entry-modes';
 import RegistrationFields from './registration-fields';
 import EmailCodeSignIn from './email-code-sign-in';
+import { MessageReport } from './message-report';
 import ListingSummary from './listing-summary';
 import StaffNavigation from './staff-navigation';
 import AdminSupportIndicator from './admin-support-indicator';
@@ -121,6 +122,9 @@ interface Message {
   id: string;
   body: string;
   created_at: string;
+  sender_id?: string;
+  hidden?: boolean;
+  reported?: boolean;
 }
 export default function Account({
   initialRegister = false,
@@ -1392,12 +1396,21 @@ export default function Account({
               aria-label="Переписка"
             >
               {[...messages].reverse().map((m) => (
-                <p key={m.id}>
-                  {m.body}{' '}
-                  <time dateTime={m.created_at}>
-                    {new Date(m.created_at).toLocaleString('ru-RU')}
-                  </time>
-                </p>
+                <article key={m.id}>
+                  <p>
+                    {m.hidden ? 'Сообщение скрыто после проверки.' : m.body}{' '}
+                    <time dateTime={m.created_at}>
+                      {new Date(m.created_at).toLocaleString('ru-RU')}
+                    </time>
+                  </p>
+                  {m.reported && !m.hidden && <p>Жалоба отправлена.</p>}
+                  {!m.hidden &&
+                    !m.reported &&
+                    m.sender_id &&
+                    m.sender_id !== user.id && (
+                      <MessageReport thread={activeThread} message={m.id} />
+                    )}
+                </article>
               ))}
               {messageCursor && (
                 <Button onClick={() => openThread(activeThread, messageCursor)}>

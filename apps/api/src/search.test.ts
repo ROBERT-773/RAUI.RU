@@ -3,6 +3,30 @@ import assert from 'node:assert/strict';
 import { searchSchema, indexQuery, sortSpec } from './modules/search/contracts';
 import { documentOf, PublicRow, Search } from './modules/search/search';
 import { RegionCatalogue, loadRegionDocuments } from './modules/geo/regions';
+test('developer and complex search match independent UUID terms', () => {
+  const developerId = 'c6047201-b641-44af-9f2b-6e9a205fc0aa';
+  const complexId = '31bb2b08-b949-472e-852d-23a247d1c30e';
+  const { bool } = indexQuery(searchSchema.parse({ developerId, complexId }));
+  assert.ok(
+    bool.filter.some(
+      (item) =>
+        JSON.stringify(item) ===
+        JSON.stringify({ term: { developer_id: developerId } }),
+    ),
+  );
+  assert.ok(
+    bool.filter.some(
+      (item) =>
+        JSON.stringify(item) ===
+        JSON.stringify({ term: { complex_id: complexId } }),
+    ),
+  );
+  assert.equal(
+    searchSchema.safeParse({ developerId: 'company name' }).success,
+    false,
+  );
+});
+
 test('search contract validates finite ranges, strict attributes, bounds and closed polygon', () => {
   for (const value of [
     { price: { min: 10, max: 1 } },
@@ -60,6 +84,41 @@ test('filters stay nested and ranges preserve zero; sort has unique tie-breaker'
     { price: { order: 'asc', missing: '_last' } },
     { id: 'asc' },
   ]);
+});
+test('house search uses independent numeric filters for building and land areas', () => {
+  const { bool } = indexQuery(
+    searchSchema.parse({
+      category: 'house',
+      attributes: { area: { max: 180 }, land_area: { min: 629 } },
+    }),
+  );
+  const areaFilter = (code: string, range: { gte?: number; lte?: number }) => ({
+    nested: {
+      path: 'attributes',
+      query: {
+        bool: {
+          filter: [
+            { term: { 'attributes.code': code } },
+            { range: { 'attributes.number': range } },
+          ],
+        },
+      },
+    },
+  });
+  assert.ok(
+    bool.filter.some(
+      (item) =>
+        JSON.stringify(item) ===
+        JSON.stringify(areaFilter('area', { lte: 180 })),
+    ),
+  );
+  assert.ok(
+    bool.filter.some(
+      (item) =>
+        JSON.stringify(item) ===
+        JSON.stringify(areaFilter('land_area', { gte: 629 })),
+    ),
+  );
 });
 test('metro uses one exact OR on the public station attribute and preserves the independent walking limit', () => {
   const input = searchSchema.parse({
@@ -330,7 +389,7 @@ test('saved-search matching waits for a successful refresh and a newer indexing 
 });
 
 test('public index projection excludes identities and arbitrary private attributes', () => {
-  const doc = documentOf({
+  const listing = {
     id: 'x',
     title: 'Квартира',
     description: '',
@@ -351,11 +410,16 @@ test('public index projection excludes identities and arbitrary private attribut
       rooms: 2,
       metro_walk_minutes: 7,
       refrigerator: false,
+      balcony: true,
+      balcony_count: 2,
+      loggia: false,
+      loggia_count: 0,
       room_details: '[{"layout":"isolated"},{"layout":"passage"}]',
       private_note: 'secret',
     },
     seller_id: 'secret',
-  } as PublicRow);
+  } as PublicRow;
+  const doc = documentOf(listing);
   assert.doesNotMatch(
     JSON.stringify(doc),
     /secret|seller_id|private_note|room_details/,
@@ -367,8 +431,27 @@ test('public index projection excludes identities and arbitrary private attribut
         attribute.keyword === 'Есть проходные',
     ),
   );
+  const house = documentOf({
+    ...listing,
+    category: 'house',
+    attributes: { area: 90, land_area: 800 },
+  });
+  assert.equal(house.area, 90);
+  assert.deepEqual(house.attributes, [
+    { code: 'area', number: 90 },
+    { code: 'land_area', number: 800 },
+  ]);
   assert.deepEqual(doc.location, { lon: 37, lat: 55 });
   assert.equal(doc.street_sort, 'шелепихинская');
+  assert.deepEqual(
+    doc.attributes.filter(({ code }) =>
+      /^(balcony|loggia)(?:_count)?$/.test(code),
+    ),
+    [
+      { code: 'balcony', boolean: true },
+      { code: 'loggia', boolean: false },
+    ],
+  );
   assert.ok(
     doc.attributes.some(
       (attribute) =>

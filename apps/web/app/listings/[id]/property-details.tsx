@@ -47,12 +47,22 @@ export function PropertyFacts({
   if (!items.length) return null;
   const byKey = new Map(items);
   const rooms = readRoomDetails(byKey.get('room_details'));
+  const exactCount = (code: string) => {
+    const value = byKey.get(code);
+    return (
+      typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+    );
+  };
   const ordered = [
     ...primaryKeys
       .filter((key) => byKey.has(key))
       .map((key): [string, unknown] => [key, byKey.get(key)]),
     ...items.filter(
-      ([key]) => key !== 'room_details' && !primaryKeys.includes(key),
+      ([key]) =>
+        key !== 'room_details' &&
+        !primaryKeys.includes(key) &&
+        !(key === 'balcony' && exactCount('balcony_count')) &&
+        !(key === 'loggia' && exactCount('loggia_count')),
     ),
   ];
   return (

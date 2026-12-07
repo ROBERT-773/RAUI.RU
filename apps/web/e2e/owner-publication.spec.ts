@@ -45,6 +45,8 @@ function scenarioAgentEmail(project: string, scenario: string) {
 const listingsPath = '/account/listings';
 const creationPath = listingsPath + '/new';
 const saveTimeout = { timeout: 15000 };
+const apartmentSaleAddress = 'Москва, Тверская улица, 19';
+const apartmentSaleMetro = 'Тверская';
 
 async function openListingCreation(page: Page) {
   await page.goto(creationPath);
@@ -73,7 +75,6 @@ async function prepareDraftPreview(
   listingId: string,
   { withFloorPlan = false } = {},
 ) {
-  const photoInput = draft.getByLabel('Добавить фотографию', { exact: true });
   await expect(
     page.getByRole('button', { name: 'Отправить на модерацию', exact: true }),
   ).toHaveCount(0);
@@ -99,6 +100,18 @@ async function prepareDraftPreview(
   await expect(
     page.getByText('Изменения сохранены.', { exact: true }),
   ).toBeVisible();
+  await uploadDraftPhotos(page, draft, listingId, { withFloorPlan });
+  await expect(descriptionField).toHaveValue(savedDescription);
+  return openDraftPreview(page, draft);
+}
+
+async function uploadDraftPhotos(
+  page: Page,
+  draft: Locator,
+  listingId: string,
+  { withFloorPlan = false, previewAvailableOnStep = true } = {},
+) {
+  const photoInput = draft.getByLabel('Добавить фотографию', { exact: true });
   const photos = await page.evaluate(() => {
     const canvas = document.createElement('canvas');
     canvas.width = 80;
@@ -127,7 +140,7 @@ async function prepareDraftPreview(
     await expect(
       draft.getByText(`Загружено фотографий: ${number} из 21.`),
     ).toBeVisible();
-    if (number < 5)
+    if (number < 5 && previewAvailableOnStep)
       await expect(
         draft.getByRole('button', {
           name: 'Перейти к предпросмотру',
@@ -170,11 +183,13 @@ async function prepareDraftPreview(
   await expect(
     page.getByText('Состояние обновлено.', { exact: true }),
   ).toBeVisible();
+}
+
+async function openDraftPreview(page: Page, draft: Locator) {
   const openPreview = draft.getByRole('button', {
     name: 'Перейти к предпросмотру',
     exact: true,
   });
-  await expect(descriptionField).toHaveValue(savedDescription);
   await expect(
     draft.locator('p').filter({
       hasText:
@@ -408,7 +423,7 @@ async function approveListing(
       .getByRole('button', {
         name: new RegExp(`Открыть проверку ${listingId}, версия`),
       })
-      .click();
+      .click(saveTimeout);
   }
   await expect(
     staff.getByRole('heading', { name: title, exact: true }),
@@ -887,11 +902,8 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
       `Активных объявлений: ${baseline.publishedObjects} из 1. Свободных мест: ${baseline.remaining}.`,
     );
     resetE2eRateLimits();
-    const secondTitle = `Черновик после освобождения места ${info.project.name} ${randomUUID()}`;
     await openListingCreation(page);
     await fillApartmentDetails(creation);
-    await creation.getByLabel('Заголовок', { exact: true }).fill(secondTitle);
-    await creation.getByLabel('Цена, ₽', { exact: true }).fill('11000000');
     const savedSecond = await createListingDraft(page, creation);
     const { id: secondId } = (await savedSecond.json()) as { id: string };
     await expect(page).toHaveURL(
@@ -902,7 +914,7 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
     );
     const secondDraft = page.locator('#listing-editor');
     await expect(
-      secondDraft.getByRole('heading', { name: secondTitle, exact: true }),
+      secondDraft.getByRole('heading', { name: 'Фото и видео', exact: true }),
     ).toBeVisible(saveTimeout);
     await expect(
       secondDraft.getByText('Статус: Черновик', { exact: true }),
@@ -969,21 +981,27 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
   if (cleanupFailure) throw cleanupFailure.error;
 });
 
-async function selectApartmentSale(form: Locator) {
+async function selectApartmentSale(form: Locator, kind = 'Вторичное жильё') {
   await form.getByRole('button', { name: 'Продать', exact: true }).click();
   await form.getByRole('button', { name: 'Квартира', exact: true }).click();
-  await form
-    .getByRole('button', { name: 'Вторичное жильё', exact: true })
-    .click();
+  await form.getByRole('button', { name: kind, exact: true }).click();
 }
 
 async function fillApartmentDetails(
   form: Locator,
-  savePartialAddress?: (address: string) => Promise<void>,
+  {
+    address = apartmentSaleAddress,
+    kind,
+    savePartialAddress,
+  }: {
+    address?: string;
+    kind?: string;
+    savePartialAddress?: (address: string) => Promise<void>;
+  } = {},
 ) {
-  await selectApartmentSale(form);
+  await selectApartmentSale(form, kind);
   const next = form.getByRole('button', {
-    name: /^(Указать адрес|К характеристикам|К цене и условиям)$/,
+    name: /^(Указать адрес|К характеристикам)$/,
   });
   await next.click(saveTimeout);
   const location = form.getByRole('group', {
@@ -1004,22 +1022,29 @@ async function fillApartmentDetails(
   }
   await form.getByText('Ввести координаты вручную', { exact: true }).click();
   for (const [label, value] of [
-    ['Адрес', 'Москва, Тверская улица, 19'],
+    ['Адрес', address],
     ['Населённый пункт', 'Москва'],
     ['Долгота', '37.62'],
     ['Широта', '55.76'],
   ] as const)
     await form.getByLabel(label, { exact: true }).fill(value);
+  const transit = location.getByRole('group', {
+    name: 'Метро и МЦД',
+    exact: true,
+  });
+  await transit.getByLabel('Метро', { exact: true }).fill(apartmentSaleMetro);
   await next.click(saveTimeout);
+  await expect(
+    form.getByRole('heading', { name: 'Параметры квартиры', exact: true }),
+  ).toBeVisible(saveTimeout);
+  await expect(transit).toBeHidden();
   await expect(
     form.getByRole('group', { name: 'Характеристики объекта', exact: true }),
   ).toBeVisible(saveTimeout);
   await form.getByLabel('Площадь, м² *', { exact: true }).fill('48');
   await form.getByLabel(/Площадь кухни, м²/).fill('9');
-  await next.click(saveTimeout);
-  await expect(
-    form.getByRole('group', { name: 'Цена и условия', exact: true }),
-  ).toBeVisible(saveTimeout);
+  await expect(form.getByLabel('Заголовок', { exact: true })).toBeHidden();
+  await expect(form.getByLabel('Цена, ₽', { exact: true })).toBeHidden();
 }
 
 async function createListingDraft(page: Page, form: Locator) {
@@ -1029,12 +1054,198 @@ async function createListingDraft(page: Page, form: Locator) {
       saveTimeout,
     ),
     form
-      .getByRole('button', { name: 'Перейти к фотографиям', exact: true })
+      .getByRole('button', { name: /^(К фото и видео|Перейти к фотографиям)$/ })
       .click(saveTimeout),
   ]);
   expect(response.status(), await response.text()).toBe(201);
   return response;
 }
+
+async function prepareApartmentSalePreview(
+  page: Page,
+  listingId: string,
+  title: string,
+  { price = '11000000', saleType = 'direct', withFloorPlan = false } = {},
+) {
+  const editor = page.locator('#listing-editor');
+  const stage = (name: string) =>
+    editor.getByRole('heading', { name, exact: true, level: 1 });
+  const action = (name: string) =>
+    editor.getByRole('button', { name, exact: true });
+  const listingPath = `/api/v1/listings/${listingId}`;
+  await expect(page).toHaveURL(
+    (url) =>
+      url.pathname === creationPath &&
+      url.searchParams.get('listing') === listingId,
+    saveTimeout,
+  );
+  await expect(stage('Фото и видео')).toBeVisible(saveTimeout);
+  await expect(editor.getByText('Шаг 5 из 8', { exact: true })).toBeVisible();
+  await expect(editor.getByLabel('Описание', { exact: true })).toBeHidden();
+  await expect(editor.getByLabel('Цена, ₽', { exact: true })).toBeHidden();
+  await uploadDraftPhotos(page, editor, listingId, {
+    withFloorPlan,
+    previewAvailableOnStep: false,
+  });
+  await action('К описанию').click();
+  await expect(stage('Описание')).toBeFocused(saveTimeout);
+  const description = 'Тестовое объявление для проверки публикации и поиска.';
+  await editor.getByLabel('Название', { exact: true }).fill(title);
+  await editor.getByLabel('Описание', { exact: true }).fill(description);
+  const [descriptionSaved] = await Promise.all([
+    page.waitForResponse(
+      (response) => endpoint(response, 'PATCH', listingPath),
+      saveTimeout,
+    ),
+    action('К цене и условиям').click(saveTimeout),
+  ]);
+  expect(descriptionSaved.status(), await descriptionSaved.text()).toBe(200);
+  expect(descriptionSaved.request().postDataJSON()).toMatchObject({
+    title,
+    description,
+  });
+  expect(descriptionSaved.request().postDataJSON()).not.toHaveProperty('price');
+
+  await expect(stage('Цена и условия')).toBeFocused(saveTimeout);
+  const priceField = editor.getByLabel('Цена, ₽', { exact: true });
+  await expect(priceField).toBeEmpty();
+  await priceField.fill(price);
+  await editor
+    .getByRole('combobox', { name: 'Тип продажи', exact: true })
+    .selectOption(saleType, saveTimeout);
+  await expect(action('Перейти к предпросмотру')).toBeDisabled();
+  const [priceSaved] = await Promise.all([
+    page.waitForResponse(
+      (response) => endpoint(response, 'PATCH', listingPath),
+      saveTimeout,
+    ),
+    action('Сохранить изменения').click(saveTimeout),
+  ]);
+  expect(priceSaved.status(), await priceSaved.text()).toBe(200);
+  const persisted = await priceSaved.json();
+  expect(Number(persisted.price)).toBe(Number(price));
+  expect(persisted).toMatchObject({
+    id: listingId,
+    title,
+    description,
+    terms: { saleType },
+    status: 'draft',
+  });
+  const preview = await openDraftPreview(page, editor);
+  await expect(page.getByText('Шаг 8 из 8', { exact: true })).toBeVisible();
+  return { editor, preview };
+}
+
+test('opens the photo stage before pricing and publishes an apartment in a new building', async ({
+  page,
+  browser,
+}, info) => {
+  test.setTimeout(150000);
+  await login(
+    page,
+    scenarioAgentEmail(info.project.name, 'new_build-sale'),
+    'Кабинет риелтора',
+  );
+  await openListingCreation(page);
+  const form = page.locator('form.listing-wizard');
+  await fillApartmentDetails(form, { kind: 'Новостройка' });
+  const response = await createListingDraft(page, form);
+  const body = response.request().postDataJSON();
+  expect(body).toMatchObject({
+    dealType: 'sale',
+    property: {
+      category: 'new_build',
+      attributes: { metro: apartmentSaleMetro },
+    },
+  });
+  expect(body).not.toHaveProperty('price');
+  const { id } = (await response.json()) as { id: string };
+  const title = `Продажа новостройки ${randomUUID()}`;
+  const { editor, preview } = await prepareApartmentSalePreview(
+    page,
+    id,
+    title,
+    {
+      withFloorPlan: true,
+    },
+  );
+  await page
+    .getByRole('button', { name: 'Сохранить в черновики', exact: true })
+    .click();
+  await expect(
+    page.getByText(/Черновик сохранён. Продолжить заполнение/),
+  ).toBeVisible();
+  resetE2eRateLimits();
+  await page.goto(listingsPath);
+  await filterOwnerListings(page, title, 'sale');
+  const savedDraft = page.waitForResponse(
+    (value) => endpoint(value, 'GET', `/api/v1/listings/${id}`),
+    saveTimeout,
+  );
+  await page
+    .getByRole('table', { name: 'Черновики' })
+    .getByRole('button', { name: `Продолжить: ${title}`, exact: true })
+    .click(saveTimeout);
+  const reopened = await savedDraft;
+  expect(reopened.ok()).toBe(true);
+  expect(await reopened.json()).toMatchObject({ id, title, status: 'draft' });
+  await expect(
+    editor.getByRole('spinbutton', { name: 'Цена, ₽', exact: true }),
+  ).toHaveJSProperty('valueAsNumber', 11000000);
+  await openDraftPreview(page, editor);
+  await expect(
+    preview.getByText('11 000 000 ₽', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    preview.getByRole('img', { name: 'Фото в предпросмотре' }),
+  ).toHaveCount(5);
+  const guest = await browser.newContext();
+  const staff = await browser.newContext();
+  const publicPath = `/listings/${id}`;
+  try {
+    const visitor = await guest.newPage();
+    expect((await visitor.request.get(publicPath)).status()).toBe(404);
+    await submitReviewedDraft(page, editor, id);
+    expect((await visitor.request.get(publicPath)).status()).toBe(404);
+    resetE2eRateLimits();
+    await approveListing(await staff.newPage(), id, title);
+    expect((await visitor.goto(publicPath))?.status()).toBe(200);
+    await expect(
+      visitor.getByRole('heading', { name: title, exact: true }),
+    ).toBeVisible();
+    await expect(
+      visitor.getByRole('img', { name: 'Планировка объекта', exact: true }),
+    ).toBeVisible();
+    const listing = await visitor.request.get(`/api/v1/listings/${id}/public`);
+    expect(listing.ok()).toBe(true);
+    expect(await listing.json()).toMatchObject({
+      property: {
+        category_code: 'new_build',
+        attributes: { metro: apartmentSaleMetro },
+      },
+    });
+    const searchPath =
+      '/search?' +
+      new URLSearchParams({
+        definition: JSON.stringify({
+          q: title,
+          category: 'new_build',
+          dealType: 'sale',
+        }),
+      });
+    await expect(async () => {
+      await visitor.goto(searchPath);
+      await expect(
+        visitor.getByRole('link', { name: title, exact: true }),
+      ).toHaveAttribute('href', new RegExp(`^${publicPath}(?:\\?|$)`), {
+        timeout: 2000,
+      });
+    }).toPass({ timeout: 20000 });
+  } finally {
+    await staff.close();
+    await guest.close();
+  }
+});
 
 test('owner keeps ten saved drafts and can replace one after reaching the cap', async ({
   page,
@@ -1085,14 +1296,13 @@ test('owner keeps ten saved drafts and can replace one after reaching the cap', 
   }
   await openListingCreation(page);
   const form = page.locator('form.listing-wizard');
-  const title = 'Десятый объект';
   await fillApartmentDetails(form);
-  await form.getByLabel('Заголовок', { exact: true }).fill(title);
-  await form.getByLabel('Цена, ₽', { exact: true }).fill('10000000');
   const created = await createListingDraft(page, form);
   const { id: listingId } = (await created.json()) as { id: string };
   await expect(
-    page.locator('#listing-editor').getByRole('heading', { name: title }),
+    page
+      .locator('#listing-editor')
+      .getByRole('heading', { name: 'Фото и видео', exact: true }),
   ).toBeVisible();
   await page
     .getByRole('button', { name: 'Создать ещё объявление', exact: true })
@@ -1123,10 +1333,16 @@ test('owner keeps ten saved drafts and can replace one after reaching the cap', 
     const anotherPage = await anotherSession.newPage();
     await login(anotherPage, email);
     await anotherPage.goto(`${listingsPath}?status=draft`);
-    await anotherPage.getByRole('button', { name: title, exact: true }).click();
+    await anotherPage
+      .getByRole('table', { name: 'Черновики' })
+      .getByRole('button', {
+        name: `Продолжить: ${apartmentSaleAddress}`,
+        exact: true,
+      })
+      .click();
     const restored = anotherPage.locator('#listing-editor');
     await expect(
-      restored.getByRole('heading', { name: title, exact: true }),
+      restored.getByLabel('Добавить фотографию', { exact: true }),
     ).toBeVisible();
     await expect(
       restored.getByText('Статус: Черновик', { exact: true }),
@@ -1203,14 +1419,10 @@ test('agency creates its first organization and publishes a listing after modera
   await expect(form.getByLabel('От чьего имени')).toHaveCount(0);
   await expect(form.getByText(`Агентство: ${agencyName}`)).toHaveCount(0);
   const title = `Черновик агентства ${randomUUID()}`;
-  await form.getByLabel('Заголовок', { exact: true }).fill(title);
-  await form.getByLabel('Цена, ₽', { exact: true }).fill('11000000');
   const saved = await createListingDraft(page, form);
   const draft = (await saved.json()) as { id: string; organization_id: string };
   expect(draft.organization_id).toBe(agencyId);
-  await expect(
-    page.getByRole('heading', { name: title, exact: true }),
-  ).toBeVisible();
+  const { editor } = await prepareApartmentSalePreview(page, draft.id, title);
   const visitorContext = await browser.newContext();
   const staffContext = await browser.newContext();
   const agentContext = await browser.newContext();
@@ -1282,10 +1494,6 @@ test('agency creates its first organization and publishes a listing after modera
     const visitor = await visitorContext.newPage();
     const listingPath = `/listings/${draft.id}`;
     expect((await visitor.request.get(listingPath)).status()).toBe(404);
-    const editor = page.locator('article.panel').filter({
-      has: page.getByRole('heading', { name: title, exact: true }),
-    });
-    await prepareDraftPreview(page, editor, draft.id);
     await submitReviewedDraft(page, editor, draft.id);
     expect((await visitor.request.get(listingPath)).status()).toBe(404);
     await approveListing(await staffContext.newPage(), draft.id, title);
@@ -1343,15 +1551,19 @@ for (const committed of [false, true]) {
     );
     await openListingCreation(page);
     const form = page.locator('form.listing-wizard');
-    const title = `Квартира у парка ${randomUUID()}`;
-    await fillApartmentDetails(form);
-    await form.getByLabel('Заголовок', { exact: true }).fill(title);
-    await form.getByLabel('Цена, ₽', { exact: true }).fill('8200000');
+    const address = `${apartmentSaleAddress}, тест ${randomUUID()}`;
+    await fillApartmentDetails(form, { address });
     await expect(form.locator('time')).toBeVisible();
+    let formDraftId: string | undefined;
     let listingId: string | undefined;
     const route = '**/api/v1/listings';
     await page.route(route, async (request) => {
       if (request.request().method() !== 'POST') return request.continue();
+      const payload = request.request().postDataJSON();
+      formDraftId = payload.formDraft.id;
+      expect(formDraftId).toBeTruthy();
+      expect(payload).not.toHaveProperty('title');
+      expect(payload).not.toHaveProperty('price');
       if (committed) {
         const response = await request.fetch();
         expect(response.status()).toBe(201);
@@ -1359,44 +1571,47 @@ for (const committed of [false, true]) {
       }
       await request.abort('failed');
     });
-    await form.getByRole('button', { name: 'Перейти к фотографиям' }).click();
+    await form
+      .getByRole('button', { name: 'Перейти к фотографиям', exact: true })
+      .click();
     await expect(form.getByRole('alert')).toBeVisible();
     await page.unroute(route);
     await page.goto(listingsPath);
-    await filterOwnerListings(page, title, 'sale');
+    await filterOwnerListings(page, address, 'sale');
     const table = page.getByRole('table', { name: 'Черновики' });
     if (committed) {
-      await table.getByRole('button', { name: title, exact: true }).click();
-    } else {
       await table
-        .getByRole('link', { name: `Продолжить: ${title}`, exact: true })
+        .getByRole('button', { name: `Продолжить: ${address}`, exact: true })
         .click();
-      await expect(form.getByLabel('Цена, ₽', { exact: true })).toHaveValue(
-        '8200000',
+    } else {
+      await table.getByRole('link', { name: /Продолжить:/ }).click();
+      await expect(page).toHaveURL(
+        (url) =>
+          url.pathname === creationPath &&
+          url.searchParams.get('draft') === formDraftId,
       );
-      await expect(form.getByLabel('Заголовок', { exact: true })).toHaveValue(
-        title,
-      );
-      const created = page.waitForResponse((r) =>
-        endpoint(r, 'POST', '/api/v1/listings'),
-      );
-      await form.getByRole('button', { name: 'Перейти к фотографиям' }).click();
-      const response = await created;
-      expect(response.status()).toBe(201);
+      await expect(
+        form.getByLabel('Площадь, м² *', { exact: true }),
+      ).toHaveValue('48');
+      await expect(form.getByLabel(/Площадь кухни, м²/)).toHaveValue('9');
+      const response = await createListingDraft(page, form);
+      expect(response.request().postDataJSON()).toMatchObject({
+        formDraft: { id: formDraftId },
+      });
       listingId = (await response.json()).id;
     }
     const editor = page.locator('#listing-editor');
     await expect(
-      editor.getByRole('heading', { name: title, exact: true }),
+      editor.getByText('Статус: Черновик', { exact: true }),
     ).toBeVisible();
     await expect(
       editor.getByLabel('Добавить фотографию', { exact: true }),
     ).toBeVisible();
-    const search = new URLSearchParams({ q: title });
+    const search = new URLSearchParams({ q: address });
     const listings = await page.request.get('/api/v1/listings?' + search);
     expect(listings.ok()).toBe(true);
     expect(await listings.json()).toMatchObject([
-      { id: listingId, status: 'draft' },
+      { id: listingId, address, status: 'draft' },
     ]);
     const partial = await page.request.get(
       '/api/v1/account/listing-drafts/page?' + search,
@@ -1421,17 +1636,11 @@ test('checks the same submission after losing the final response', async ({
   const form = page.locator('form.listing-wizard');
   const title = `Квартира после обрыва ${randomUUID()}`;
   await fillApartmentDetails(form);
-  await form.getByLabel('Заголовок', { exact: true }).fill(title);
-  await form.getByLabel('Цена, ₽', { exact: true }).fill('8200000');
   const created = await createListingDraft(page, form);
   const { id } = (await created.json()) as { id: string };
-  const editor = page.locator('#listing-editor');
-  await expect(
-    editor.getByRole('heading', { name: 'Фотографии и описание', exact: true }),
-  ).toBeVisible();
-  await expect(editor.getByText('Шаг 6 из 7', { exact: true })).toBeVisible();
-  await prepareDraftPreview(page, editor, id);
-  await expect(page.getByText('Шаг 7 из 7', { exact: true })).toBeVisible();
+  const { editor } = await prepareApartmentSalePreview(page, id, title, {
+    price: '8200000',
+  });
   await expect(editor).toBeHidden();
 
   const transitions: string[] = [];
@@ -1675,7 +1884,7 @@ test('independent agent reopens an apartment sale draft, revises its preview and
   await openListingCreation(page);
   const form = page.locator('form.listing-wizard');
   let partialId: string | undefined;
-  await fillApartmentDetails(form, async (partialAddress) => {
+  const savePartialAddress = async (partialAddress: string) => {
     const [stored] = await Promise.all([
       page.waitForResponse((response) => {
         const request = response.request();
@@ -1747,17 +1956,35 @@ test('independent agent reopens an apartment sale draft, revises its preview and
       })
       .click();
     await expect(page).toHaveURL(isPartialEditor, saveTimeout);
+  };
+  await fillApartmentDetails(form, { savePartialAddress });
+  const outdoor = form.getByRole('group', { name: 'Балконы и лоджии' });
+  const addBalcony = outdoor.getByRole('button', {
+    name: 'Увеличить — Балконы',
   });
+  await addBalcony.click();
+  await addBalcony.click();
+  await outdoor.getByRole('button', { name: 'Уменьшить — Лоджии' }).click();
   const title = `Объявление риелтора ${randomUUID()}`;
-  await form.getByLabel('Заголовок', { exact: true }).fill(title);
-  await form.getByLabel('Цена, ₽', { exact: true }).fill('11000000');
-  const initialSaleType = form.getByRole('combobox', {
-    name: 'Тип продажи',
-    exact: true,
-  });
-  await expect(initialSaleType).toBeEnabled();
-  await initialSaleType.selectOption('alternative');
+  expect(partialId).toBeTruthy();
   const saved = await createListingDraft(page, form);
+  const initialDraft = saved.request().postDataJSON();
+  expect(initialDraft).toMatchObject({
+    formDraft: { id: partialId },
+    dealType: 'sale',
+    property: {
+      category: 'secondary',
+      attributes: {
+        area: 48,
+        kitchen_area: 9,
+        metro: apartmentSaleMetro,
+        balcony_count: 2,
+        loggia_count: 0,
+      },
+    },
+  });
+  expect(initialDraft).not.toHaveProperty('title');
+  expect(initialDraft).not.toHaveProperty('price');
   const unfinished = await page.request.get('/api/v1/account/listing-drafts');
   expect(unfinished.ok()).toBe(true);
   expect(
@@ -1775,23 +2002,21 @@ test('independent agent reopens an apartment sale draft, revises its preview and
     organization_id: string | null;
   };
   expect(draft.organization_id).toBeNull();
-  await expect(
-    page.getByRole('heading', { name: title, exact: true }),
-  ).toBeVisible();
   const visitorContext = await browser.newContext();
   const staffContext = await browser.newContext();
   try {
     const visitor = await visitorContext.newPage();
     const listingPath = `/listings/${draft.id}`;
     expect((await visitor.request.get(listingPath)).status()).toBe(404);
-    const editor = page.locator('article.panel').filter({
-      has: page.getByRole('heading', { name: title, exact: true }),
-    });
-    await page.goto(listingsPath);
-    await page.getByRole('button', { name: title, exact: true }).click();
-    const preview = await prepareDraftPreview(page, editor, draft.id, {
-      withFloorPlan: true,
-    });
+    const { editor, preview } = await prepareApartmentSalePreview(
+      page,
+      draft.id,
+      title,
+      {
+        saleType: 'alternative',
+        withFloorPlan: true,
+      },
+    );
     await expect(
       preview.getByText('11 000 000 ₽', { exact: true }),
     ).toBeVisible();
@@ -1808,8 +2033,23 @@ test('independent agent reopens an apartment sale draft, revises its preview and
     await expect(
       page.getByText(/Черновик сохранён. Продолжить заполнение/),
     ).toBeVisible();
-    await page.goto(listingsPath);
-    await page.getByRole('button', { name: title, exact: true }).click();
+    await page
+      .getByRole('button', {
+        name: 'Открыть сохранённый черновик',
+        exact: true,
+      })
+      .click();
+    await expect(page).toHaveURL(
+      (url) =>
+        url.pathname === creationPath &&
+        url.searchParams.get('listing') === draft.id,
+    );
+    await expect(
+      editor.getByRole('heading', { name: 'Цена и условия', exact: true }),
+    ).toBeVisible(saveTimeout);
+    await expect(
+      editor.getByLabel('Цена, ₽', { exact: true }),
+    ).toHaveJSProperty('valueAsNumber', 11000000);
     await editor
       .getByRole('button', { name: 'Перейти к предпросмотру', exact: true })
       .click();
@@ -1830,11 +2070,38 @@ test('independent agent reopens an apartment sale draft, revises its preview and
       exact: true,
     });
     await expect(saleType).toHaveValue('alternative');
-    await saleType.selectOption('direct');
-    await editor.getByLabel('Цена, ₽', { exact: true }).fill('10650000');
+    await editor
+      .getByRole('button', { name: 'Назад к описанию', exact: true })
+      .click();
+    await expect(
+      editor.getByRole('heading', { name: 'Описание', exact: true }),
+    ).toBeFocused(saveTimeout);
+    await expect(editor.getByLabel('Название', { exact: true })).toHaveValue(
+      title,
+    );
     await editor
       .getByRole('textbox', { name: 'Описание', exact: true })
       .fill(revisedDescription);
+    const [savedDescription] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          endpoint(response, 'PATCH', `/api/v1/listings/${draft.id}`),
+        saveTimeout,
+      ),
+      editor
+        .getByRole('button', { name: 'К цене и условиям', exact: true })
+        .click(),
+    ]);
+    expect(savedDescription.status(), await savedDescription.text()).toBe(200);
+    const persistedDescription = await savedDescription.json();
+    expect(Number(persistedDescription.price)).toBe(11000000);
+    expect(persistedDescription).toMatchObject({
+      id: draft.id,
+      description: revisedDescription,
+    });
+    await expect(saleType).toHaveValue('alternative');
+    await saleType.selectOption('direct');
+    await editor.getByLabel('Цена, ₽', { exact: true }).fill('10650000');
     await expect(
       editor.getByRole('button', {
         name: 'Перейти к предпросмотру',
@@ -1864,8 +2131,19 @@ test('independent agent reopens an apartment sale draft, revises its preview and
     ).toHaveCount(5);
     await submitReviewedDraft(page, editor, draft.id);
     expect((await visitor.request.get(listingPath)).status()).toBe(404);
+    resetE2eRateLimits();
     await approveListing(await staffContext.newPage(), draft.id, title);
     expect((await visitor.goto(listingPath))?.status()).toBe(200);
+    const publicListing = await visitor.request.get(
+      `/api/v1/listings/${draft.id}/public`,
+    );
+    expect(publicListing.ok()).toBe(true);
+    expect((await publicListing.json()).property.attributes).toMatchObject({
+      balcony_count: 2,
+      loggia_count: 0,
+      balcony: true,
+      loggia: false,
+    });
     await expect(
       visitor.getByRole('heading', { name: title, exact: true }),
     ).toBeVisible();
@@ -2067,7 +2345,7 @@ async function expectRentalFacts(
 async function savePublicationForm(
   page: Page,
   form: Locator,
-  expected: { title: string; price: string; area: string },
+  expected: { title: string; price: string; area: string; step?: number },
 ) {
   const save = form.getByRole('button', {
     name: 'Сохранить в черновики',
@@ -2108,12 +2386,149 @@ async function savePublicationForm(
   expect(read.status(), await read.text()).toBe(200);
   const record = (await read.json()) as { id: string; form: unknown };
   expect(record.form).toMatchObject({
-    step: 3,
+    step: expected.step ?? 3,
     title: expected.title,
     price: expected.price,
     attributes: { area: expected.area },
   });
   return record.id;
+}
+
+async function prepareLongRentalPreview(
+  page: Page,
+  listingId: string,
+  title: string,
+  price: string,
+  priceLabel: string,
+) {
+  const draft = page.locator('#listing-editor');
+  const sameListing = (url: URL) =>
+    url.pathname === creationPath &&
+    url.searchParams.get('listing') === listingId;
+  const next = (name: string) =>
+    draft.getByRole('button', { name, exact: true });
+  const stage = (name: string) =>
+    draft.getByRole('heading', { name, exact: true, level: 1 });
+  await expect(page).toHaveURL(sameListing, saveTimeout);
+  await expect(stage('Фото и видео')).toBeVisible(saveTimeout);
+  await expect(draft.getByLabel('Описание', { exact: true })).toHaveCount(0);
+  await expect(draft.getByLabel(priceLabel, { exact: true })).toHaveCount(0);
+  await expect(next('Отправить на модерацию')).toHaveCount(0);
+  await uploadDraftPhotos(page, draft, listingId, {
+    withFloorPlan: true,
+    previewAvailableOnStep: false,
+  });
+
+  await next('К описанию').click();
+  await expect(stage('Описание')).toBeFocused(saveTimeout);
+  const description = 'Тестовое объявление для проверки публикации и поиска.';
+  const titleField = draft.getByLabel('Название', { exact: true });
+  await titleField.fill(title);
+  await expect(titleField).toHaveValue(title);
+  await draft.getByLabel('Описание', { exact: true }).fill(description);
+  const listingPath = `/api/v1/listings/${listingId}`;
+  const [descriptionSaved] = await Promise.all([
+    page.waitForResponse(
+      (response) => endpoint(response, 'PATCH', listingPath),
+      saveTimeout,
+    ),
+    next('К цене и условиям').click(saveTimeout),
+  ]);
+  expect(descriptionSaved.status(), await descriptionSaved.text()).toBe(200);
+  expect(descriptionSaved.request().postDataJSON()).toMatchObject({
+    title,
+    description,
+  });
+  expect(descriptionSaved.request().postDataJSON()).not.toHaveProperty('price');
+  expect(await descriptionSaved.json()).toMatchObject({
+    id: listingId,
+    title,
+    description,
+    status: 'draft',
+  });
+
+  await expect(stage('Цена и условия')).toBeFocused(saveTimeout);
+  const priceField = draft.getByLabel(priceLabel, { exact: true });
+  await expect(priceField).toBeEmpty();
+  const depositField = draft.getByLabel('Залог, ₽', { exact: true });
+  await depositField.fill('25000');
+  const [partialPriceSaved] = await Promise.all([
+    page.waitForResponse(
+      (response) => endpoint(response, 'PATCH', listingPath),
+      saveTimeout,
+    ),
+    next('Сохранить и выйти').click(saveTimeout),
+  ]);
+  expect(partialPriceSaved.status(), await partialPriceSaved.text()).toBe(200);
+  expect(partialPriceSaved.request().postDataJSON()).toMatchObject({
+    terms: { deposit: 25000 },
+  });
+  expect(partialPriceSaved.request().postDataJSON()).not.toHaveProperty(
+    'price',
+  );
+  expect(await partialPriceSaved.json()).toMatchObject({ id: listingId });
+  await page
+    .getByRole('button', { name: 'Открыть сохранённый черновик' })
+    .click();
+  await expect(page).toHaveURL(sameListing, saveTimeout);
+  await expect(stage('Цена и условия')).toBeVisible(saveTimeout);
+  await expect(depositField).toHaveValue('25000');
+  await expect(priceField).toBeEmpty();
+  await priceField.pressSequentially(price);
+  await priceField.press('Tab');
+  await expect(priceField).toHaveValue(price);
+  await draft
+    .getByRole('group', { name: 'Комиссия агента', exact: true })
+    .getByRole('button', { name: 'Процент', exact: true })
+    .click();
+  for (const [label, value] of apartmentRentals.long_rent.fields) {
+    await draft.getByLabel(label, { exact: true }).fill(value);
+  }
+  const utilities = draft.getByRole('combobox', {
+    name: 'Коммунальные платежи',
+    exact: true,
+  });
+  await utilities.selectOption({ label: 'Оплачиваются отдельно' });
+  const [priceSaved] = await Promise.all([
+    page.waitForResponse(
+      (response) => endpoint(response, 'PATCH', listingPath),
+      saveTimeout,
+    ),
+    next('Сохранить изменения').click(saveTimeout),
+  ]);
+  expect(priceSaved.status(), await priceSaved.text()).toBe(200);
+  expect(priceSaved.request().postDataJSON()).toMatchObject({
+    price: Number(price),
+    terms: { deposit: 25000, commission: 35, utilitiesIncluded: false },
+  });
+  await expect(page).toHaveURL(sameListing, saveTimeout);
+  await page.reload();
+  await expect(page).toHaveURL(sameListing, saveTimeout);
+  await expect(stage('Цена и условия')).toBeVisible(saveTimeout);
+  await expect(priceField).toBeVisible();
+  expect(Number(await priceField.inputValue())).toBe(Number(price));
+  for (const [label, value] of apartmentRentals.long_rent.fields) {
+    await expect(draft.getByLabel(label, { exact: true })).toHaveValue(value);
+  }
+  await expect(utilities.locator('option:checked')).toHaveText(
+    'Оплачиваются отдельно',
+  );
+  const restored = await page.request.get(listingPath);
+  expect(restored.status(), await restored.text()).toBe(200);
+  expect(await restored.json()).toMatchObject({
+    id: listingId,
+    title,
+    description,
+    status: 'draft',
+  });
+  const preview = await openDraftPreview(page, draft);
+  await expect(
+    preview.getByRole('img', {
+      name: 'Планировка в предпросмотре',
+      exact: true,
+    }),
+  ).toBeVisible();
+  return preview;
 }
 
 const publicationCases = [
@@ -2180,7 +2595,7 @@ for (const [
     }
     await expect(form.locator('time')).toBeVisible();
     const next = form.getByRole('button', {
-      name: /^(Указать адрес|К характеристикам|К цене и условиям)$/,
+      name: /^(Указать адрес|К характеристикам|К цене и условиям|К фото и видео|Перейти к фотографиям)$/,
     });
     await next.click();
     await form
@@ -2195,6 +2610,17 @@ for (const [
     ] as const) {
       await form.getByLabel(label, { exact: true }).fill(value);
     }
+    if (dealType === 'long_rent') {
+      const location = form.getByRole('group', { name: 'Расположение' });
+      await location
+        .getByRole('group', { name: 'Метро и МЦД' })
+        .getByLabel('Метро', { exact: true })
+        .fill('Тверская');
+    } else if (dealType === 'sale') {
+      await expect(
+        form.getByRole('group', { name: 'Метро и МЦД', exact: true }),
+      ).toBeHidden();
+    }
     await expect(form.locator('time')).toBeVisible();
     await next.click();
     const area = form.getByLabel(areaLabel, { exact: true });
@@ -2206,91 +2632,129 @@ for (const [
     await expect(area).toHaveValue(size);
     if (category === 'apartment')
       await form.getByLabel(/Площадь кухни, м²/).fill('9');
-    await expect(form.locator('time')).toBeVisible();
-    await next.click();
-    await expect(
-      form.getByRole('heading', {
-        name: 'Цена и условия',
+    if (dealType === 'long_rent') {
+      await expect(
+        form.getByRole('group', { name: 'Метро и МЦД' }),
+      ).toBeHidden();
+      const bathroom = form.getByRole('group', {
+        name: 'Санузел',
         exact: true,
-        level: 1,
-      }),
-    ).toBeFocused(saveTimeout);
+      });
+      const combined = bathroom.getByRole('button', {
+        name: 'Увеличить — Совмещённые санузлы',
+        exact: true,
+      });
+      await combined.click();
+      await combined.click();
+      await bathroom
+        .getByRole('button', {
+          name: 'Увеличить — Раздельные санузлы',
+          exact: true,
+        })
+        .click();
+    }
+    await expect(form.locator('time')).toBeVisible();
     const titleSuffix = randomUUID();
     const titlePrefix = 'Проверка публикации ';
     const title = titlePrefix + titleSuffix;
-    const titleInput = form.getByLabel('Заголовок', { exact: true });
-    await titleInput.fill(titlePrefix);
-    await titleInput.press('End');
-    await titleInput.pressSequentially(titleSuffix);
-    await titleInput.press('Tab');
-    await expect(titleInput).toHaveValue(title);
-    const rental = dealType === 'sale' ? undefined : apartmentRentals[dealType];
-    let restoredDraftId: string | undefined;
-    if (rental) {
-      if (dealType === 'long_rent') {
-        await form
-          .getByRole('group', { name: 'Комиссия агента', exact: true })
-          .getByRole('button', { name: 'Процент', exact: true })
-          .click();
-      }
-      for (const [label, value] of rental.fields) {
-        await form.getByLabel(label, { exact: true }).fill(value);
-      }
-      const utilities = form.getByRole('combobox', {
-        name: 'Коммунальные платежи',
-        exact: true,
-      });
-      if (dealType === 'long_rent') {
-        await utilities.selectOption({ label: 'Оплачиваются отдельно' });
-      }
-      restoredDraftId = await savePublicationForm(page, form, {
-        title,
+    let saved: Response;
+    if (dealType === 'long_rent') {
+      const persistedDraftId = await savePublicationForm(page, form, {
+        step: 2,
+        title: '',
         price: '',
         area: size,
       });
-      await page.goto(listingsPath);
-      await filterOwnerListings(page, title, 'rent');
-      const resume = page
-        .getByRole('table', { name: 'Черновики' })
-        .getByRole('link', { name: `Продолжить: ${title}`, exact: true });
-      await expect(resume).toHaveAttribute(
-        'href',
-        `${creationPath}?draft=${restoredDraftId}`,
-        saveTimeout,
-      );
-      await resume.click(saveTimeout);
-      for (const [label, value] of rental.fields) {
-        await expect(form.getByLabel(label, { exact: true })).toHaveValue(
-          value,
-        );
+      await expect(form.getByLabel('Заголовок', { exact: true })).toBeHidden();
+      await expect(form.getByLabel(priceLabel, { exact: true })).toBeHidden();
+      saved = await createListingDraft(page, form);
+      const initialDraft = saved.request().postDataJSON();
+      expect(initialDraft).toMatchObject({
+        formDraft: { id: persistedDraftId },
+        dealType,
+        property: {
+          category,
+          attributes: {
+            area: Number(size),
+            metro: 'Тверская',
+            combined_bathrooms: 2,
+            separate_bathrooms: 1,
+          },
+        },
+      });
+      expect(initialDraft).not.toHaveProperty('title');
+      expect(initialDraft).not.toHaveProperty('price');
+    } else {
+      await next.click();
+      await expect(
+        form.getByRole('heading', {
+          name: 'Цена и условия',
+          exact: true,
+          level: 1,
+        }),
+      ).toBeFocused(saveTimeout);
+      if (dealType === 'sale') {
+        await expect(
+          form.getByRole('button', {
+            name: 'Перейти к фотографиям',
+            exact: true,
+          }),
+        ).toBeVisible();
       }
-      if (dealType === 'long_rent') {
-        await expect(utilities.locator('option:checked')).toHaveText(
-          'Оплачиваются отдельно',
+      const titleInput = form.getByLabel('Заголовок', { exact: true });
+      await titleInput.fill(titlePrefix);
+      await titleInput.press('End');
+      await titleInput.pressSequentially(titleSuffix);
+      await titleInput.press('Tab');
+      await expect(titleInput).toHaveValue(title);
+      let restoredDraftId: string | undefined;
+      if (dealType === 'short_rent') {
+        const { fields } = apartmentRentals.short_rent;
+        for (const [label, value] of fields) {
+          await form.getByLabel(label, { exact: true }).fill(value);
+        }
+        restoredDraftId = await savePublicationForm(page, form, {
+          title,
+          price: '',
+          area: size,
+        });
+        await page.goto(listingsPath);
+        await filterOwnerListings(page, title, 'rent');
+        const resume = page
+          .getByRole('table', { name: 'Черновики' })
+          .getByRole('link', { name: `Продолжить: ${title}`, exact: true });
+        await expect(resume).toHaveAttribute(
+          'href',
+          `${creationPath}?draft=${restoredDraftId}`,
+          saveTimeout,
         );
+        await resume.click(saveTimeout);
+        for (const [label, value] of fields) {
+          await expect(form.getByLabel(label, { exact: true })).toHaveValue(
+            value,
+          );
+        }
+        await expect(form.getByLabel(priceLabel, { exact: true })).toBeEmpty();
       }
-      await expect(form.getByLabel(priceLabel, { exact: true })).toBeEmpty();
+      const priceInput = form.getByLabel(priceLabel, { exact: true });
+      await priceInput.pressSequentially(price);
+      await priceInput.press('Tab');
+      await expect(priceInput).toHaveValue(price);
+      const persistedDraftId = await savePublicationForm(page, form, {
+        title,
+        price,
+        area: size,
+      });
+      if (restoredDraftId) expect(persistedDraftId).toBe(restoredDraftId);
+      saved = await createListingDraft(page, form);
+      expect(saved.request().postDataJSON()).toMatchObject({
+        formDraft: { id: persistedDraftId },
+        title,
+        price: Number(price),
+      });
     }
-    const priceInput = form.getByLabel(priceLabel, { exact: true });
-    await priceInput.pressSequentially(price);
-    await priceInput.press('Tab');
-    await expect(priceInput).toHaveValue(price);
-    const persistedDraftId = await savePublicationForm(page, form, {
-      title,
-      price,
-      area: size,
-    });
-    if (restoredDraftId) expect(persistedDraftId).toBe(restoredDraftId);
-    await expect(
-      form.getByRole('button', { name: 'Перейти к фотографиям', exact: true }),
-    ).toBeEnabled(saveTimeout);
-    const saved = await createListingDraft(page, form);
-    expect(saved.request().postDataJSON()).toMatchObject({
-      formDraft: { id: persistedDraftId },
-      title,
-      price: Number(price),
-    });
     const { id } = (await saved.json()) as { id: string };
+    const rental = dealType === 'sale' ? undefined : apartmentRentals[dealType];
     const staff = await browser.newContext();
     const guest = await browser.newContext();
     try {
@@ -2299,7 +2763,18 @@ for (const [
       const draft = page.locator('article.panel').filter({
         has: page.getByRole('heading', { name: title, exact: true }),
       });
-      const preview = await prepareDraftPreview(page, draft, id);
+      if (dealType === 'sale') {
+        await expect(
+          draft.getByRole('heading', {
+            name: 'Фотографии и описание',
+            exact: true,
+          }),
+        ).toBeVisible(saveTimeout);
+      }
+      const preview =
+        dealType === 'long_rent'
+          ? await prepareLongRentalPreview(page, id, title, price, priceLabel)
+          : await prepareDraftPreview(page, draft, id);
       if (rental) {
         await expect(
           preview.getByText(rental.price, { exact: true }),
@@ -2343,6 +2818,7 @@ for (const [
         ).toBeVisible({ timeout: 2000 });
       }).toPass({ timeout: 20000 });
 
+      resetE2eRateLimits();
       await page.goto(listingsPath);
       await page.getByRole('button', { name: title, exact: true }).click();
       await expect(
@@ -2374,8 +2850,7 @@ test('guest and unverified seller cannot use publication controls', async ({
   page,
 }) => {
   const submit = page.getByRole('button', {
-    name: 'Перейти к фотографиям',
-    exact: true,
+    name: /^(К фото и видео|Перейти к фотографиям)$/,
   });
   await page.goto(listingsPath);
   await expect(submit).toHaveCount(0);

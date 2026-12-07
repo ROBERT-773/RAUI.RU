@@ -33,6 +33,7 @@ import AdvancedFilters, {
   guestPolicyFilters,
 } from './advanced-filters';
 import { supportsGuestTerms } from '../lib/rental-facts';
+import { supportsProjectFilters } from './project-search-filters';
 import DistrictSearch from './district-search';
 import { ListingRowNote } from './listing-note';
 import { Card } from './card';
@@ -40,6 +41,7 @@ import LocationInput from './location-input';
 import AppliedSearchFilters from './applied-search-filters';
 import {
   isSaleOnlySearchAttribute,
+  sotkasToSquareMeters,
   supportsRoomFilter,
 } from '../lib/search-filter-capabilities';
 import HomeMetroSearch from './home-metro-search';
@@ -164,6 +166,16 @@ function readFilterDraft(
 
   const locality = String(data.get('locality') ?? '').trim() || undefined;
   const next = { ...definition };
+  if (supportsProjectFilters(dealType, filterCategory)) {
+    const developerId = data.get('developerId');
+    const complexId = data.get('complexId');
+    if (typeof developerId === 'string')
+      next.developerId = developerId || undefined;
+    if (typeof complexId === 'string') next.complexId = complexId || undefined;
+  } else {
+    delete next.developerId;
+    delete next.complexId;
+  }
   if (advanced.district && advanced.district !== definition.district)
     delete next.districts;
   if (locality !== definition.locality) {
@@ -181,7 +193,7 @@ function readFilterDraft(
     const max = data.get(code + 'Max');
     const convert = (value: FormDataEntryValue) =>
       code === 'area' && filterCategory === 'land'
-        ? Number((Number(value) * 100).toPrecision(15))
+        ? sotkasToSquareMeters(Number(value))
         : Number(value);
     if (min || max) {
       attributes[code] = {
@@ -1008,6 +1020,8 @@ function SearchView({
                   delete next.bounds;
                   delete next.polygon;
                   delete next.metroStations;
+                  delete next.developerId;
+                  delete next.complexId;
                   update({
                     ...next,
                     ruralPath: undefined,
@@ -1205,6 +1219,7 @@ function SearchView({
               localityDraft={rural?.cityName ?? localityDraft}
               onReadyCategory={setAdvancedCategory}
               onMetroSelect={changeFilterDraft}
+              onProjectSelect={changeFilterDraft}
             />
             <div className={resultStyles.filterActions}>
               <Button

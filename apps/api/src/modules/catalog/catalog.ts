@@ -55,6 +55,45 @@ function roomDetailsValid(raw: string, area: unknown, rooms: unknown) {
   );
 }
 
+const outdoorAreas = [
+  ['balcony_count', 'balcony'],
+  ['loggia_count', 'loggia'],
+] as const;
+const balconyCountCategories = new Set(['apartment', 'secondary', 'new_build']);
+
+function isOutdoorAreaCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+export function withBalconyPresence<T>(
+  category: string,
+  attributes: Record<string, T>,
+  previous: Record<string, unknown> = {},
+): Record<string, T | boolean> {
+  const updated: Record<string, T | boolean> = { ...attributes };
+  for (const [count, presence] of outdoorAreas) {
+    if (Object.hasOwn(attributes, count)) {
+      if (!balconyCountCategories.has(category))
+        throw new BadRequestException(`Unknown attribute: ${count}`);
+      const value = attributes[count];
+      if (!isOutdoorAreaCount(value))
+        throw new BadRequestException(`Invalid attribute: ${count}`);
+      updated[presence] = value > 0;
+    } else {
+      const oldCount = previous[count];
+      if (
+        isOutdoorAreaCount(oldCount) &&
+        previous[presence] === oldCount > 0 &&
+        updated[presence] === previous[presence]
+      ) {
+        // A full attributes update can carry back the flag derived from the removed count.
+        delete updated[presence];
+      }
+    }
+  }
+  return updated;
+}
+
 export function validateAttributes(
   definitions: Attribute[],
   values: Record<string, unknown>,
@@ -72,6 +111,8 @@ export function validateAttributes(
         : typeof value === definition.kind;
     if (
       !valid ||
+      (outdoorAreas.some(([count]) => count === code) &&
+        !isOutdoorAreaCount(value)) ||
       (typeof value === 'number' &&
         (!Number.isFinite(value) ||
           (['area', 'land_area'].includes(code) && value <= 0))) ||

@@ -12,6 +12,17 @@
   gap: 1rem;
 }
 
+.stepActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-block: 0.75rem;
+}
+
+.stepActions button {
+  min-block-size: 44px;
+}
+
 .listingTitle {
   margin: 0 0 0.75rem;
   color: #53665e;

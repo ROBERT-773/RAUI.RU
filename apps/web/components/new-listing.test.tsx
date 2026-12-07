@@ -2024,6 +2024,290 @@ test('a pending address lookup is ignored after the region changes', async () =>
   expect((screen.getByLabelText('Долгота') as HTMLInputElement).value).toBe('');
   expect(screen.getByRole('button', { name: 'Найти адрес' })).toBeTruthy();
 });
+test.each([
+  ['Сдать надолго', 'server'],
+  ['Сдать надолго', 'offline'],
+  ['Продать', 'server'],
+  ['Продать', 'offline'],
+] as const)(
+  'a standalone apartment keeps auto-filled and edited stations with an address draft (%s, %s)',
+  async (dealLabel, mode) => {
+    const drafts = setup();
+    const respond = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation(async (path, ...args) => {
+      if (path === 'v1/categories/apartment/attributes') {
+        return [
+          ...((await respond(path, ...args)) as unknown[]),
+          ...[
+            ['metro', 'Метро', 'string'],
+            ['metro_walk_minutes', 'Пешком до метро, мин', 'number'],
+            ['metro_transit_minutes', 'До метро на транспорте, мин', 'number'],
+            ['additional_metro', 'Дополнительная станция метро', 'string'],
+            [
+              'additional_metro_walk_minutes',
+              'До дополнительной станции пешком, мин',
+              'number',
+            ],
+          ].map(([code, name, kind]) => ({
+            code,
+            name,
+            kind,
+            required: false,
+            options: [],
+          })),
+        ];
+      }
+      if (path.startsWith('v1/geo/geocode?'))
+        return [
+          {
+            formatted: 'Москва, улица 1',
+            locality: 'Москва',
+            regionCode: 'moscow',
+            longitude: 37.6,
+            latitude: 55.7,
+            houseHints: { metro: 'Павелецкая', metro_walk_minutes: 9 },
+          },
+        ];
+      return respond(path, ...args);
+    });
+    const created = vi.fn();
+    const accountUserId = 'owner-a';
+    const view = render(
+      <NewListing
+        standalone
+        accountUserId={accountUserId}
+        onCreated={created}
+      />,
+    );
+    await chooseApartment(dealLabel);
+    await screen.findByLabelText('Площадь *');
+    await advanceStep();
+    const address = within(screen.getByRole('group', { name: 'Расположение' }));
+    const transport = within(
+      address.getByRole('group', { name: 'Метро и МЦД' }),
+    );
+    fireEvent.change(address.getByLabelText('Адрес'), {
+      target: { value: 'улица 1' },
+    });
+    fireEvent.click(address.getByRole('button', { name: 'Найти адрес' }));
+    fireEvent.click(
+      await address.findByRole('button', { name: 'Москва, улица 1' }),
+    );
+    expect(
+      transport.getByLabelText<HTMLInputElement>('Метро', { exact: true })
+        .value,
+    ).toBe('Павелецкая');
+    expect(
+      transport.getByLabelText<HTMLInputElement>('Пешком до метро, мин').value,
+    ).toBe('9');
+    const transit = transport.getByLabelText('До метро на транспорте, мин');
+    fireEvent.change(transit, { target: { value: '1.5' } });
+    await advanceStep(
+      screen.getByRole('button', { name: 'К характеристикам' }),
+    );
+    expect(screen.getByRole('alert').textContent).toBe(
+      'Укажите целое число минут от 1.',
+    );
+    expect(document.activeElement).toBe(transit);
+    fireEvent.change(transit, {
+      target: { value: '12' },
+    });
+    fireEvent.click(
+      transport.getByRole('button', { name: 'Добавить станцию метро' }),
+    );
+    fireEvent.change(transport.getByLabelText('Дополнительная станция метро'), {
+      target: { value: 'Долгопрудная' },
+    });
+    const online =
+      mode === 'offline'
+        ? vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+        : undefined;
+    await advanceStep(
+      screen.getByRole('button', { name: 'Сохранить в черновики' }),
+    );
+    const [saved] = online
+      ? readLocalListingDrafts(accountUserId)
+      : [...drafts.values()];
+    const expected = {
+      step: 1,
+      attributes: {
+        metro: 'Павелецкая',
+        metro_walk_minutes: '9',
+        metro_transit_minutes: '12',
+        additional_metro: 'Долгопрудная',
+      },
+    };
+    expect(saved!.form).toMatchObject(expected);
+    view.unmount();
+
+    render(
+      <NewListing
+        standalone
+        accountUserId={accountUserId}
+        initialDraftId={saved!.id}
+        onCreated={created}
+      />,
+    );
+    const restored = within(
+      await screen.findByRole('group', { name: 'Метро и МЦД' }),
+    );
+    expect(
+      restored.getByLabelText<HTMLInputElement>('Дополнительная станция метро')
+        .value,
+    ).toBe('Долгопрудная');
+    expect(
+      restored.getByLabelText<HTMLInputElement>('До метро на транспорте, мин')
+        .value,
+    ).toBe('12');
+    if (online) {
+      online.mockReturnValue(true);
+      fireEvent(window, new Event('online'));
+      await waitFor(() =>
+        expect(drafts.get(saved!.id)?.form).toMatchObject(expected),
+      );
+    }
+    await advanceStep(
+      screen.getByRole('button', { name: 'К характеристикам' }),
+    );
+    const characteristics = within(
+      screen.getByRole('group', { name: 'Характеристики объекта' }),
+    );
+    expect(
+      characteristics.queryByLabelText('Метро', { exact: true }),
+    ).toBeNull();
+    expect(
+      characteristics.queryByLabelText('До метро на транспорте, мин'),
+    ).toBeNull();
+    expect(
+      characteristics.queryByLabelText('Дополнительная станция метро'),
+    ).toBeNull();
+  },
+);
+
+test.each([
+  ['Сдать надолго', 'long_rent', null],
+  ['Продать', 'sale', null],
+  ['Продать', 'sale', 'Вторичное жильё'],
+  ['Продать', 'sale', 'Новостройка'],
+] as const)(
+  'a standalone apartment retries the same draft conversion before asking for price (%s, %s, %s)',
+  async (dealLabel, dealType, market) => {
+    const drafts = setup(true);
+    if (market) {
+      const respond = vi.mocked(api).getMockImplementation()!;
+      vi.mocked(api).mockImplementation(async (path, ...args) =>
+        path === 'v1/categories'
+          ? [
+              { code: 'apartment', name: 'Квартира' },
+              { code: 'secondary', name: 'Вторичное жильё' },
+              { code: 'new_build', name: 'Новостройка' },
+            ]
+          : respond(path, ...args),
+      );
+    }
+    const created = vi.fn();
+    render(<NewListing standalone onCreated={created} />);
+    await chooseApartment(dealLabel);
+    if (market) fireEvent.click(screen.getByRole('button', { name: market }));
+    await screen.findByLabelText('Площадь *');
+    await advanceStep();
+    for (const [label, value] of [
+      ['Адрес', 'Москва, улица 1'],
+      ['Населённый пункт', 'Москва'],
+      ['Долгота', '37.6'],
+      ['Широта', '55.7'],
+    ] as const)
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    await advanceStep(
+      screen.getByRole('button', { name: 'К характеристикам' }),
+    );
+    fireEvent.change(screen.getByLabelText('Площадь *'), {
+      target: { value: '40' },
+    });
+    if (dealType === 'sale')
+      expect(
+        screen.getByRole('heading', { name: 'Параметры квартиры' }),
+      ).toBeTruthy();
+    expect(screen.getByText('Шаг 4 из 8')).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Цена и условия' })).toBeNull();
+    await advanceStep(
+      screen.getByRole('button', { name: 'Перейти к фотографиям' }),
+    );
+    const convert = () =>
+      vi
+        .mocked(api)
+        .mock.calls.filter(
+          ([path, method]) => path === 'v1/listings' && method === 'POST',
+        );
+    expect(drafts.size).toBe(1);
+    const [draft] = [...drafts.values()];
+    expect(draft!.form).toMatchObject({ step: 2, attributes: { area: '40' } });
+    expect(convert()).toHaveLength(1);
+    expect(convert()[0]).toEqual([
+      'v1/listings',
+      'POST',
+      expect.objectContaining({
+        dealType,
+        property: expect.objectContaining({ attributes: { area: 40 } }),
+        formDraft: { id: draft!.id, version: draft!.version },
+      }),
+      { idempotencyKey: `draft-listing-${draft!.id}-${draft!.version}` },
+    ]);
+    expect(convert()[0]?.[2]).not.toHaveProperty('title');
+    expect(convert()[0]?.[2]).not.toHaveProperty('price');
+
+    await advanceStep(
+      screen.getByRole('button', { name: 'Повторить сохранение' }),
+    );
+    expect(convert()).toHaveLength(2);
+    expect(convert()[1]).toEqual(convert()[0]);
+    expect(created).toHaveBeenCalledExactlyOnceWith('listing-1');
+  },
+);
+
+test.each(['long_rent', 'sale'] as const)(
+  'an existing standalone apartment can return to its saved price step (%s)',
+  async (deal) => {
+    const drafts = setup();
+    const created = vi.fn();
+    const view = render(<NewListing onCreated={created} />);
+    await fill(deal);
+    fireEvent.change(screen.getByLabelText('Заголовок'), {
+      target: { value: 'К' },
+    });
+    await advanceStep(
+      screen.getByRole('button', { name: 'Сохранить в черновики' }),
+    );
+    const [saved] = [...drafts.values()];
+    const price = deal === 'long_rent' ? '50000' : '5000000';
+    expect(saved!.form).toMatchObject({ step: 3, title: 'К', price });
+    view.unmount();
+
+    render(
+      <NewListing
+        standalone
+        accountUserId="owner-a"
+        initialDraftId={saved!.id}
+        onCreated={created}
+      />,
+    );
+    await screen.findByRole('heading', { name: 'Цена и условия' });
+    fireEvent.click(screen.getByRole('button', { name: 'Назад' }));
+    await advanceStep(
+      screen.getByRole('button', { name: 'К цене и условиям' }),
+    );
+    expect(screen.getByLabelText<HTMLInputElement>('Заголовок').value).toBe(
+      'К',
+    );
+    expect(
+      screen.getByLabelText<HTMLInputElement>(
+        deal === 'long_rent' ? 'Цена, ₽ в месяц' : 'Цена, ₽',
+      ).value,
+    ).toBe(price);
+    expect(created).not.toHaveBeenCalled();
+  },
+);
+
 test('long rental offers use rent-specific terms when saving a draft', async () => {
   setup();
   const created = vi.fn();

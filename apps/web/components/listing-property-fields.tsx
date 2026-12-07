@@ -1,6 +1,7 @@
 import { stationNames } from '../lib/nearby-metro';
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { FieldIssues } from '../lib/listing-form-validation';
+import bathroomStyles from './listing-bathroom-counts.module.css';
 import styles from './listing-checklist.module.css';
 import ListingRoomDetails from './listing-room-details';
 
@@ -23,6 +24,126 @@ const amenityCodes = new Set([
   'air_conditioning',
   'dishwasher',
 ]);
+const outdoorPresenceByCount: Readonly<Record<string, string>> = {
+  balcony_count: 'balcony',
+  loggia_count: 'loggia',
+};
+export const metroAttributeCodes: readonly string[] = [
+  'metro',
+  'metro_walk_minutes',
+  'metro_transit_minutes',
+  'additional_metro',
+  'additional_metro_walk_minutes',
+  'additional_metro_transit_minutes',
+];
+
+function PropertyCount({
+  field,
+  value,
+  help,
+  previouslyPresent,
+  onChange,
+}: {
+  field: PropertyField;
+  value: string;
+  help?: string | undefined;
+  previouslyPresent?: boolean;
+  onChange?: ((code: string, value: string) => void) | undefined;
+}) {
+  const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const [local, setLocal] = useState(value);
+  const current = onChange ? value : local;
+  const existing = Number(current);
+  const count = Number.isFinite(existing)
+    ? Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Math.floor(existing)))
+    : 0;
+
+  useEffect(() => {
+    if (onChange) return;
+    const form = input.current?.form;
+    if (!form) return;
+    const reset = () => setLocal(value);
+    form.addEventListener('reset', reset);
+    return () => form.removeEventListener('reset', reset);
+  }, [onChange, value]);
+
+  function change(next: string) {
+    if (onChange) {
+      onChange(field.code, next);
+      return;
+    }
+    const control = input.current;
+    if (!control) return;
+    // Let the owner's existing form onChange observe a native input change.
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )?.set?.call(control, next);
+    control.dispatchEvent(new Event('input', { bubbles: true }));
+    setLocal(next);
+  }
+
+  return (
+    <div className={bathroomStyles.row}>
+      <label htmlFor={id}>
+        {field.name}
+        {field.required && ' *'}
+      </label>
+      <div className={bathroomStyles.controls}>
+        <button
+          type="button"
+          aria-label={`Уменьшить — ${field.name}`}
+          disabled={current !== '' && existing === 0}
+          onClick={() => change(String(Math.max(0, count - 1)))}
+        >
+          −
+        </button>
+        <input
+          ref={input}
+          id={id}
+          name={field.code}
+          type="number"
+          placeholder="Не указано"
+          readOnly
+          aria-required={field.required || undefined}
+          aria-invalid={help ? true : undefined}
+          aria-describedby={help ? `${id}-help` : undefined}
+          {...(onChange ? { value } : { defaultValue: value })}
+        />
+        <button
+          type="button"
+          aria-label={`Увеличить — ${field.name}`}
+          disabled={count >= Number.MAX_SAFE_INTEGER}
+          onClick={() => change(String(count + 1))}
+        >
+          +
+        </button>
+        {current !== '' && (
+          <button
+            type="button"
+            className={bathroomStyles.reset}
+            aria-label={`Сбросить — ${field.name}`}
+            onClick={() => {
+              input.current?.focus();
+              change('');
+            }}
+          >
+            Сбросить
+          </button>
+        )}
+      </div>
+      {help && (
+        <small className={styles.help} id={`${id}-help`}>
+          {help}
+        </small>
+      )}
+      {previouslyPresent && current === '' && (
+        <small>Есть, количество не указано</small>
+      )}
+    </div>
+  );
+}
 
 function suggestedValues(category: string, code: string): string[] {
   const house = category === 'house' || category === 'townhouse';
@@ -75,6 +196,8 @@ export default function ListingPropertyFields({
   roomCount,
   onRoomDetailsChange,
   hidden,
+  apartmentSteps = false,
+  legend = 'Характеристики объекта',
 }: {
   category: string;
   attributes: Record<string, unknown>;
@@ -89,20 +212,14 @@ export default function ListingPropertyFields({
   roomCount?: unknown;
   onRoomDetailsChange?: (value: string) => void;
   hidden?: boolean;
+  apartmentSteps?: boolean;
+  legend?: string;
 }) {
   const hintId = useId();
   const [extraStationOpen, setExtraStationOpen] = useState(false);
   const showExtraStation =
     extraStationOpen || Boolean(attributes.additional_metro);
-  const metroCodes = [
-    'metro',
-    'metro_walk_minutes',
-    'metro_transit_minutes',
-    'additional_metro',
-    'additional_metro_walk_minutes',
-    'additional_metro_transit_minutes',
-  ];
-  const metroFields = metroCodes.flatMap((code) =>
+  const metroFields = metroAttributeCodes.flatMap((code) =>
     propertyFields.filter((field) => field.code === code),
   );
   const [landUnit, setLandUnit] = useState<'m2' | 'sotka'>('m2');
@@ -119,22 +236,110 @@ export default function ListingPropertyFields({
           field.code === 'elevator' ? [field, ...elevatorCounts] : [field],
         )
     : propertyFields;
+  const bathroomCounts = apartmentSteps
+    ? propertyFields.filter(
+        ({ code, kind }) =>
+          kind === 'number' &&
+          (code === 'combined_bathrooms' || code === 'separate_bathrooms'),
+      )
+    : [];
+  const bathroomAnchor = bathroomCounts.length
+    ? orderedFields.find(
+        (field) => field.code === 'bathroom' || bathroomCounts.includes(field),
+      )
+    : undefined;
+  const outdoorCounts = propertyFields.filter(
+    ({ code, kind }) => kind === 'number' && outdoorPresenceByCount[code],
+  );
+  const outdoorPresence = outdoorCounts.map(
+    ({ code }) => outdoorPresenceByCount[code]!,
+  );
+  const isOutdoorField = (field: PropertyField) =>
+    outdoorPresence.includes(field.code) || outdoorCounts.includes(field);
+  const outdoorAnchor = orderedFields.find(isOutdoorField);
   return (
     <fieldset disabled={disabled} hidden={hidden}>
       <legend>
-        <span tabIndex={-1}>Характеристики объекта</span>
+        <span tabIndex={-1}>{legend}</span>
       </legend>
-      <datalist id={hintId + '-stations'}>
-        {stationNames.map((name) => (
-          <option key={name} value={name} />
-        ))}
-      </datalist>
+      {metroFields.some(
+        ({ code }) => code === 'metro' || code === 'additional_metro',
+      ) && (
+        <datalist id={hintId + '-stations'}>
+          {stationNames.map((name) => (
+            <option key={name} value={name} />
+          ))}
+        </datalist>
+      )}
       <p>Поля со звёздочкой обязательны.</p>
       <div className={styles.propertyGrid}>
         {orderedFields
-          .filter((field) => !metroCodes.includes(field.code))
+          .filter((field) => !metroAttributeCodes.includes(field.code))
           .concat(metroFields)
           .map((field) => {
+            if (outdoorAnchor && isOutdoorField(field)) {
+              if (field !== outdoorAnchor) return null;
+              return (
+                <fieldset key="outdoor-counts" className={bathroomStyles.group}>
+                  <legend>Балконы и лоджии</legend>
+                  {outdoorCounts.map((countField) => {
+                    const presenceCode =
+                      outdoorPresenceByCount[countField.code]!;
+                    const presence = String(attributes[presenceCode] ?? '');
+                    return (
+                      <div key={countField.code}>
+                        {propertyFields.some(
+                          ({ code }) => code === presenceCode,
+                        ) && (
+                          <input
+                            type="hidden"
+                            name={presenceCode}
+                            value={presence}
+                          />
+                        )}
+                        <PropertyCount
+                          field={countField}
+                          value={String(attributes[countField.code] ?? '')}
+                          help={issues[countField.code]}
+                          previouslyPresent={presence === 'true'}
+                          onChange={onFieldChange}
+                        />
+                      </div>
+                    );
+                  })}
+                </fieldset>
+              );
+            }
+            if (
+              bathroomAnchor &&
+              (field.code === 'bathroom' || bathroomCounts.includes(field))
+            ) {
+              if (field !== bathroomAnchor) return null;
+              return (
+                <fieldset
+                  key="bathroom-counts"
+                  className={bathroomStyles.group}
+                >
+                  <legend>Санузел</legend>
+                  {propertyFields.some(({ code }) => code === 'bathroom') && (
+                    <input
+                      type="hidden"
+                      name="bathroom"
+                      value={String(attributes.bathroom ?? '')}
+                    />
+                  )}
+                  {bathroomCounts.map((countField) => (
+                    <PropertyCount
+                      key={countField.code}
+                      field={countField}
+                      value={String(attributes[countField.code] ?? '')}
+                      help={issues[countField.code]}
+                      onChange={onFieldChange}
+                    />
+                  ))}
+                </fieldset>
+              );
+            }
             if (field.code.startsWith('additional_metro') && !showExtraStation)
               return null;
             const value = String(attributes[field.code] ?? '');
@@ -287,7 +492,7 @@ export default function ListingPropertyFields({
                       required={field.required}
                       type={field.kind === 'number' ? 'number' : 'text'}
                       step={
-                        metroCodes.includes(field.code) &&
+                        metroAttributeCodes.includes(field.code) &&
                         field.kind === 'number'
                           ? 1
                           : field.kind === 'number'
@@ -295,7 +500,7 @@ export default function ListingPropertyFields({
                             : undefined
                       }
                       min={
-                        metroCodes.includes(field.code) &&
+                        metroAttributeCodes.includes(field.code) &&
                         field.kind === 'number'
                           ? 1
                           : ['area', 'land_area'].includes(field.code)

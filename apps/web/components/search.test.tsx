@@ -146,6 +146,80 @@ test('changing order applies to the whole result set and retains the search filt
   });
 });
 
+test('shares the selected developer and complex across search, map and sorting and removes both on reset', async () => {
+  const fetch = captureSearch();
+  const fallback = fetch.getMockImplementation()!;
+  const developerId = '11111111-1111-4111-8111-111111111111';
+  const complexId = '22222222-2222-4222-8222-222222222222';
+  fetch.mockImplementation(async (url, options) => {
+    if (!url.startsWith('/api/v1/search/projects?'))
+      return fallback(url, options);
+    const params = new URLSearchParams(url.split('?')[1]);
+    const developer = params.get('kind') === 'developer';
+    if (!developer) expect(params.get('developerId')).toBe(developerId);
+    return {
+      ok: true,
+      json: async () => ({
+        items: [
+          {
+            id: developer ? developerId : complexId,
+            name: developer ? 'Парк' : 'Панорама',
+            locality: 'Москва',
+            regionCode: '77',
+          },
+        ],
+      }),
+    };
+  });
+  const view = render(
+    <SearchProduct
+      initialFiltersOpen
+      initialDefinition={{ dealType: 'sale', regionCode: '77' }}
+    />,
+  );
+  fireEvent.change(screen.getByLabelText('Застройщик'), {
+    target: { value: 'Па' },
+  });
+  fireEvent.click(await screen.findByRole('button', { name: 'Парк · Москва' }));
+  fireEvent.change(screen.getByLabelText('ЖК'), { target: { value: 'Па' } });
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Панорама · Москва' }),
+  );
+  await submitReadySearch();
+
+  const selected = routedDefinition().definition;
+  expect(selected).toMatchObject({ developerId, complexId });
+  view.rerender(
+    <SearchProduct initialFiltersOpen initialDefinition={selected} />,
+  );
+  fireEvent.change(screen.getByRole('combobox', { name: 'Сортировка' }), {
+    target: { value: 'newest' },
+  });
+  const sorted = routedDefinition().definition;
+  expect(sorted).toMatchObject({ developerId, complexId, sort: 'newest' });
+  view.rerender(
+    <SearchProduct initialFiltersOpen initialDefinition={sorted} />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Карта' }));
+  expect(routedDefinition().url.searchParams.get('mode')).toBe('map');
+  expect(routedDefinition().definition).toMatchObject({
+    developerId,
+    complexId,
+    sort: 'newest',
+  });
+
+  view.rerender(
+    <SearchProduct
+      initialFiltersOpen
+      initialMode="map"
+      initialDefinition={sorted}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Сбросить фильтры' }));
+  expect(routedDefinition().definition).not.toHaveProperty('developerId');
+  expect(routedDefinition().definition).not.toHaveProperty('complexId');
+});
+
 test.each(['list', 'map'] as const)(
   'shows the same quick filters in %s mode',
   (initialMode) => {
@@ -750,7 +824,84 @@ test('reads plot area in sotkas without changing the square-meter search contrac
     min: 1200,
     max: 1829,
   });
+  expect(routedDefinition().definition.attributes?.land_area).toBeUndefined();
 });
+test.each(['house', 'townhouse'])(
+  'filters the land and building areas independently for %s and keeps old links working',
+  async (category) => {
+    stubFetch(
+      'fetch',
+      vi.fn(async (url: string) => ({
+        ok: true,
+        json: async () =>
+          url.includes('/categories/')
+            ? [
+                {
+                  code: 'land_area',
+                  name: 'Площадь участка, м²',
+                  kind: 'number',
+                  options: [],
+                },
+              ]
+            : { items: [], total: 0, cursor: null, facets: {} },
+      })),
+    );
+    const oldDefinition: SearchDefinition = {
+      category,
+      dealType: 'sale',
+      attributes: { area: { min: 110, max: 180 } },
+    };
+    const view = render(
+      <SearchProduct initialFiltersOpen initialDefinition={oldDefinition} />,
+    );
+    const land = within(
+      await screen.findByRole('group', { name: 'Площадь участка, сот.' }),
+    );
+    expect(screen.getByLabelText('Площадь дома от, м²')).toHaveProperty(
+      'value',
+      '110',
+    );
+    expect(land.getByLabelText('От')).toHaveProperty('value', '');
+    await submitReadySearch();
+    expect(routedDefinition().definition.attributes).toEqual(
+      oldDefinition.attributes,
+    );
+
+    fireEvent.change(land.getByLabelText('От'), { target: { value: '6.29' } });
+    fireEvent.change(land.getByLabelText('До'), { target: { value: '12' } });
+    await submitReadySearch();
+    const appliedDefinition = routedDefinition().definition;
+    expect(appliedDefinition.attributes).toEqual({
+      area: { min: 110, max: 180 },
+      land_area: { min: 629, max: 1200 },
+    });
+
+    view.unmount();
+    render(
+      <SearchProduct
+        initialFiltersOpen
+        initialDefinition={appliedDefinition}
+      />,
+    );
+    const restoredLand = within(
+      await screen.findByRole('group', { name: 'Площадь участка, сот.' }),
+    );
+    expect(restoredLand.getByLabelText('От')).toHaveProperty('value', '6.29');
+    expect(restoredLand.getByLabelText('До')).toHaveProperty('value', '12');
+    expect(screen.getByLabelText('Площадь дома до, м²')).toHaveProperty(
+      'value',
+      '180',
+    );
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Снять фильтр «Площадь участка, сот.: от 6,29 до 12»',
+      }),
+    );
+    expect(routedDefinition().definition.attributes).toEqual(
+      oldDefinition.attributes,
+    );
+  },
+);
 test('a saved enum value omitted by the lookup remains visible and survives until deliberately cleared', async () => {
   stubFetch(
     'fetch',
@@ -834,8 +985,14 @@ test('same-route navigation restores the executed definition, visible fields and
   );
   expect(screen.getByLabelText('Комнат от')).toHaveProperty('value', '2');
   expect(screen.getByLabelText('Комнат до')).toHaveProperty('value', '4');
-  expect(screen.getByLabelText('Площадь от, м²')).toHaveProperty('value', '');
-  expect(screen.getByLabelText('Площадь до, м²')).toHaveProperty('value', '90');
+  expect(screen.getByLabelText('Площадь дома от, м²')).toHaveProperty(
+    'value',
+    '',
+  );
+  expect(screen.getByLabelText('Площадь дома до, м²')).toHaveProperty(
+    'value',
+    '90',
+  );
   expect(
     screen
       .getByRole('button', { name: 'Скрыть панель' })

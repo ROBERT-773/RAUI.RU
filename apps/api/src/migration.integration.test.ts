@@ -117,6 +117,10 @@ test('Populated upgrade from the pinned historical commit through current migrat
       'INSERT INTO inquiry_threads(id,listing_id,buyer_id,seller_id) VALUES($1,$2,$3,$4)',
       [thread, listing, applicant, user],
     );
+    await pool.query(
+      'INSERT INTO inquiry_messages(thread_id,sender_id,body) VALUES($1,$2,$3)',
+      [thread, applicant, 'Pre-existing test message'],
+    );
     const oldMessages = (
       await pool.query(
         "INSERT INTO notifications(user_id,thread_id,kind,read_at) VALUES($1,$2,'message',NULL),($1,$2,'message',now()) RETURNING id::text,read_at",
@@ -131,6 +135,7 @@ test('Populated upgrade from the pinned historical commit through current migrat
       'early_participants',
       'email_sign_in_challenges',
       'email_sign_in_failures',
+      'inquiry_message_reports',
       'launch_interest',
       'legacy_registration_accounts',
       'listing_active_edits',
@@ -600,6 +605,13 @@ test('Populated upgrade from the pinned historical commit through current migrat
       ['concierge', 'Консьерж', 'boolean'],
       ['gated_territory', 'Закрытая территория', 'boolean'],
     ]);
+    addAttributes(
+      ['apartment', 'new_build', 'secondary'],
+      [
+        ['balcony_count', 'Балконы', 'number'],
+        ['loggia_count', 'Лоджии', 'number'],
+      ],
+    );
     addAttributes(land, [
       ['electricity', 'Электричество', 'boolean'],
       ['gas_supply', 'Газ', 'boolean'],

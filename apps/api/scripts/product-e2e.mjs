@@ -171,6 +171,7 @@ async function run() {
         ? [
             'retry-before',
             'retry-after',
+            'new_build-sale',
             'land-sale',
             'house-sale',
             'commercial-sale',

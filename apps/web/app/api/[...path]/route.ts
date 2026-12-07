@@ -217,6 +217,15 @@ async function proxy(
         path[4] === 'reply' &&
         request.method === 'POST' &&
         !request.nextUrl.search));
+  const messageReportsRoute =
+    path[1] === 'admin' &&
+    path[2] === 'message-reports' &&
+    ((path.length === 3 && request.method === 'GET') ||
+      (path.length === 5 &&
+        isUuid(path[3]) &&
+        path[4] === 'decision' &&
+        request.method === 'POST' &&
+        !request.nextUrl.search));
   const feedback =
     ['account', 'admin'].includes(path[1] ?? '') && path[2] === 'feedback';
   const feedbackRoute =
@@ -295,6 +304,7 @@ async function proxy(
       !launchInterest &&
       !publicSupport &&
       !supportQueue &&
+      !messageReportsRoute &&
       !feedbackRoute &&
       !feedTrustRoute &&
       !staffPermissionsRoute &&

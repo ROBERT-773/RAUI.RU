@@ -1,6 +1,7 @@
 import { requireFreeListingDraftSlot } from './draft-limit';
 import { listingMetrics } from '../analytics/listing-metrics';
 import { listingPhotoOrder } from '../media/photo-order';
+import { withBalconyPresence } from '../catalog/catalog';
 import { isDeepStrictEqual } from 'node:util';
 import {
   Injectable,
@@ -995,7 +996,13 @@ export class Listings {
           dealType: input.dealType,
           terms: input.terms,
           externalMedia: input.externalMedia,
-          attributes: input.attributes,
+          attributes: input.attributes
+            ? withBalconyPresence(
+                property.category_code,
+                input.attributes,
+                current?.fields.attributes ?? property.attributes,
+              )
+            : undefined,
           media: input.media,
         });
         const { proposed, proposedProperty, material } =

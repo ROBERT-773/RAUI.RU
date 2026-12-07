@@ -33,6 +33,7 @@ import {
   CatalogModule,
   codeSchema,
   validateAttributes,
+  withBalconyPresence,
 } from '../catalog/catalog';
 import { Geo, GeoModule, addressSchema } from '../geo/geo';
 export const propertyAttributesSchema = z.record(
@@ -128,6 +129,7 @@ export class Properties {
       false,
       input.category,
     );
+    const attributes = withBalconyPresence(input.category, input.attributes);
     if (input.buildingId) {
       const [building] = await this.db.rows<{ organization_id: string }>(
         'SELECT organization_id FROM buildings WHERE id=$1',
@@ -157,7 +159,7 @@ export class Properties {
         input.buildingId ?? null,
         input.floorId ?? null,
         input.unitNumber ?? null,
-        JSON.stringify(input.attributes),
+        JSON.stringify(attributes),
       ],
       sql,
     );
@@ -206,13 +208,19 @@ export class Properties {
         throw new ConflictException(
           'Pause active listings before changing property',
         );
-      const attributes = input.attributes ?? property.attributes;
       validateAttributes(
         await this.catalog.definitions(property.category_code, sql),
-        attributes,
+        input.attributes ?? property.attributes,
         false,
         property.category_code,
       );
+      const attributes = input.attributes
+        ? withBalconyPresence(
+            property.category_code,
+            input.attributes,
+            property.attributes,
+          )
+        : property.attributes;
       const addressId = input.address
         ? await this.geo.create(sql, input.address)
         : property.address_id;

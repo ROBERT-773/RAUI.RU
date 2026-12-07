@@ -2008,6 +2008,231 @@ test('save and exit writes unfinished edits even when there are no photos', asyn
   ).toBe(false);
 });
 
+test('an apartment rental draft opens photos and preserves partial rental terms on the same listing', async () => {
+  setup('draft', false, 0);
+  const fallback = vi.mocked(api).getMockImplementation()!;
+  let rental = {
+    ...listing,
+    deal_type: 'long_rent',
+    property_id: 'property-1',
+    title: '',
+    description: '',
+    price: null as string | null,
+  };
+  vi.mocked(api).mockImplementation(async (path, method, body, options) => {
+    if (path === `v1/listings/${listing.id}`) {
+      if (method === 'PATCH')
+        rental = {
+          ...rental,
+          ...(body as Partial<typeof rental>),
+          version: rental.version + 1,
+        };
+      return rental;
+    }
+    if (path === 'v1/properties/property-1')
+      return {
+        id: 'property-1',
+        version: 1,
+        category_code: 'apartment',
+        attributes: { area: 40 },
+      };
+    if (path === 'v1/categories/apartment/attributes') return [];
+    return fallback(path, method, body, options);
+  });
+  const firstView = render(
+    <OwnerListings creationOnly initialListingId={listing.id} />,
+  );
+
+  await screen.findByRole('heading', { name: 'Фото и видео' });
+  expect(screen.queryByRole('textbox', { name: 'Описание' })).toBeNull();
+  expect(
+    screen.queryByRole('spinbutton', { name: 'Цена, ₽ в месяц' }),
+  ).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'К описанию' }));
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Название' }), {
+    target: { value: 'Квартира рядом с парком' },
+  });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Описание' }), {
+    target: { value: 'Квартира в тихом районе рядом с парком.' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'К цене и условиям' }));
+  await screen.findByRole('spinbutton', { name: 'Цена, ₽ в месяц' });
+  expect(api).toHaveBeenCalledWith(`v1/listings/${listing.id}`, 'PATCH', {
+    version: 3,
+    title: 'Квартира рядом с парком',
+    description: 'Квартира в тихом районе рядом с парком.',
+  });
+  expect(screen.queryByRole('textbox', { name: 'Описание' })).toBeNull();
+  const price = screen.getByRole<HTMLInputElement>('spinbutton', {
+    name: 'Цена, ₽ в месяц',
+  });
+  const depositField = () =>
+    screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Залог, ₽' });
+  function submitWithoutFullValidation(name: string) {
+    const button = screen.getByRole<HTMLButtonElement>('button', { name });
+    expect(button.formNoValidate).toBe(true);
+    // jsdom does not honor a submit button's formNoValidate in requestSubmit.
+    fireEvent(
+      button.form!,
+      new SubmitEvent('submit', {
+        bubbles: true,
+        cancelable: true,
+        submitter: button,
+      }),
+    );
+  }
+  fireEvent.change(depositField(), { target: { value: '20000' } });
+  fireEvent.change(price, { target: { value: '0' } });
+  submitWithoutFullValidation('Сохранить и выйти');
+  expect(
+    vi
+      .mocked(api)
+      .mock.calls.filter(
+        ([path, method]) =>
+          path === `v1/listings/${listing.id}` && method === 'PATCH',
+      ),
+  ).toHaveLength(1);
+
+  fireEvent.change(price, { target: { value: '' } });
+  submitWithoutFullValidation('Сохранить и выйти');
+  await screen.findByText(/Черновик сохранён\. Продолжить заполнение/);
+  expect(api).toHaveBeenCalledWith(`v1/listings/${listing.id}`, 'PATCH', {
+    version: 4,
+    terms: { deposit: 20000 },
+  });
+  firstView.unmount();
+
+  render(<OwnerListings creationOnly initialListingId={listing.id} />);
+  const restoredPrice = await screen.findByRole<HTMLInputElement>(
+    'spinbutton',
+    {
+      name: 'Цена, ₽ в месяц',
+    },
+  );
+  expect(restoredPrice.value).toBe('');
+  expect(depositField().value).toBe('20000');
+  fireEvent.change(depositField(), { target: { value: '22000' } });
+  submitWithoutFullValidation('Назад к описанию');
+  expect(
+    (
+      await screen.findByRole<HTMLTextAreaElement>('textbox', {
+        name: 'Описание',
+      })
+    ).value,
+  ).toBe('Квартира в тихом районе рядом с парком.');
+  expect(api).toHaveBeenCalledWith(`v1/listings/${listing.id}`, 'PATCH', {
+    version: 5,
+    terms: { deposit: 22000 },
+  });
+  expect(
+    vi
+      .mocked(api)
+      .mock.calls.filter(
+        ([path, method]) => path === 'v1/listings' && method === 'POST',
+      ),
+  ).toHaveLength(0);
+  sessionStorage.removeItem('raui:listing-stage:' + listing.id);
+});
+
+test.each([true, false])(
+  'resuming an apartment sale saves terms without a price (creation route: %s)',
+  async (creationOnly) => {
+    setup('draft', false, 0);
+    const fallback = vi.mocked(api).getMockImplementation()!;
+    let sale = {
+      ...listing,
+      deal_type: 'sale',
+      property_id: 'property-1',
+      price: null as string | null,
+      description: 'Квартира с видом на тихий двор.',
+      terms: { saleType: 'alternative', negotiable: true },
+    };
+    vi.mocked(api).mockImplementation(async (path, method, body, options) => {
+      if (path === `v1/listings/${listing.id}`) {
+        if (method === 'PATCH')
+          sale = {
+            ...sale,
+            ...(body as Partial<typeof sale>),
+            version: sale.version + 1,
+          };
+        return sale;
+      }
+      if (path === 'v1/properties/property-1')
+        return {
+          id: 'property-1',
+          version: 1,
+          category_code: 'secondary',
+          attributes: { area: 40, rooms: 2, mortgage: true },
+        };
+      if (path === 'v1/categories/secondary/attributes') return [];
+      return fallback(path, method, body, options);
+    });
+    sessionStorage.removeItem('raui:listing-stage:' + listing.id);
+    const firstView = render(
+      <OwnerListings
+        creationOnly={creationOnly}
+        initialListingId={listing.id}
+      />,
+    );
+
+    if (creationOnly) {
+      await screen.findByRole('heading', { name: 'Фото и видео' });
+      expect(screen.queryByRole('spinbutton', { name: 'Цена, ₽' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'К описанию' }));
+    }
+    expect(
+      await screen.findByRole('textbox', { name: 'Описание' }),
+    ).toHaveProperty('value', sale.description);
+    if (creationOnly)
+      fireEvent.click(
+        screen.getByRole('button', { name: 'К цене и условиям' }),
+      );
+    const price = await screen.findByRole('spinbutton', { name: 'Цена, ₽' });
+    expect(price).toHaveProperty('value', '');
+    const type = screen.getByLabelText('Тип продажи');
+    expect(type).toHaveProperty('value', 'alternative');
+    fireEvent.change(type, { target: { value: 'direct' } });
+    const exit = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Сохранить и выйти',
+    });
+    expect(exit.formNoValidate).toBe(true);
+    fireEvent(
+      exit.form!,
+      new SubmitEvent('submit', {
+        bubbles: true,
+        cancelable: true,
+        submitter: exit,
+      }),
+    );
+    await screen.findByText(/Черновик сохранён\. Продолжить заполнение/);
+    expect(api).toHaveBeenCalledWith(
+      `v1/listings/${listing.id}`,
+      'PATCH',
+      expect.objectContaining({
+        terms: { saleType: 'direct', negotiable: true },
+      }),
+    );
+    expect(sale.price).toBeNull();
+    firstView.unmount();
+
+    render(
+      <OwnerListings
+        creationOnly={creationOnly}
+        initialListingId={listing.id}
+      />,
+    );
+    expect(await screen.findByLabelText('Тип продажи')).toHaveProperty(
+      'value',
+      'direct',
+    );
+    expect(screen.getByRole('spinbutton', { name: 'Цена, ₽' })).toHaveProperty(
+      'value',
+      '',
+    );
+    sessionStorage.removeItem('raui:listing-stage:' + listing.id);
+  },
+);
+
 test('opening the same submitted listing in the creation route restores the confirmation', async () => {
   setup('moderation');
   render(<OwnerListings creationOnly initialListingId={listing.id} />);

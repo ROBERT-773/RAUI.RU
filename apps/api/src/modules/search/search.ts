@@ -89,6 +89,7 @@ import {
   sortSpec,
   SearchInput,
   attributeFilters,
+  projectLookupQuery,
 } from './contracts';
 export interface PublicRow {
   id: string;
@@ -106,6 +107,8 @@ export interface PublicRow {
   attributes: Record<string, unknown>;
   published_at: Date;
   seller_type: string;
+  developer_id?: string | null;
+  complex_id?: string | null;
   source_type: string;
   [key: string]: unknown;
 }
@@ -117,6 +120,9 @@ const sitemapSources = {
 };
 const countrysideSale =
   "v.deal_type='sale' AND v.category IN ('house','land','townhouse')";
+const indexedListings = `SELECT visible.*, project.developer_id, project.complex_id
+  FROM public_search_listings visible
+  LEFT JOIN listing_project_search_links project ON project.listing_id=visible.id`;
 
 const contactActionFields = `'callsAllowed',(${effectiveMode}<>'messages' AND EXISTS(SELECT 1 ${selectedPhones})),
   'messagesAllowed',(${effectiveMode}<>'calls' AND NOT EXISTS(SELECT 1 FROM public_professional_profiles pref
@@ -174,6 +180,8 @@ export function documentOf(row: PublicRow) {
     district: row.district,
     published_at: row.published_at,
     seller_type: row.seller_type,
+    ...(row.developer_id && { developer_id: row.developer_id }),
+    ...(row.complex_id && { complex_id: row.complex_id }),
     source_type: row.source_type,
     location: { lon: row.longitude, lat: row.latitude },
     attributes: Object.entries<unknown>({
@@ -217,8 +225,7 @@ export class Search {
   }
   async publicRows(ids?: string[]) {
     return this.db.rows<PublicRow>(
-      'SELECT * FROM public_search_listings' +
-        (ids ? ' WHERE id=ANY($1::uuid[])' : ''),
+      indexedListings + (ids ? ' WHERE visible.id=ANY($1::uuid[])' : ''),
       ids ? [ids] : [],
     );
   }
@@ -746,6 +753,43 @@ export class Search {
     );
     return { items: rows.map(({ name }) => name) };
   }
+  async projects(query: unknown) {
+    const { kind, q, regionCode, developerId, id } = parse(
+      projectLookupQuery,
+      query,
+    );
+    if (regionCode) this.regions.assertConfigured(regionCode);
+    if (!id && q.length === 1) return { items: [] };
+    const company = kind === 'developer';
+    const idColumn = company ? 'developer_id' : 'complex_id';
+    const nameColumn = company ? 'developer_name' : 'complex_name';
+    const items = await this.db.rows<{
+      id: string;
+      name: string;
+      locality: string;
+      regionCode: string | null;
+      developerId?: string;
+      developerName?: string;
+    }>(
+      `SELECT * FROM (
+         SELECT DISTINCT ON (p.${idColumn}) p.${idColumn} AS id,
+           p.${nameColumn} AS name, visible.locality, visible.region_code AS "regionCode"
+           ${company ? '' : ',p.developer_id AS "developerId",p.developer_name AS "developerName"'}
+         FROM public_search_listings visible
+         JOIN listing_project_search_links p ON p.listing_id=visible.id
+         WHERE visible.deal_type='sale'
+           AND visible.category IN ('apartment','secondary','new_build')
+           AND p.developer_active
+           AND ($1::text IS NULL OR visible.region_code=$1)
+           AND ($2::uuid IS NULL OR p.developer_id=$2)
+           AND ($3::uuid IS NULL OR p.${idColumn}=$3)
+           AND ($4='' OR strpos(professional_directory_text(p.${nameColumn}),professional_directory_text($4))>0)
+         ORDER BY p.${idColumn},visible.region_code,visible.locality
+       ) AS matches ORDER BY professional_directory_text(name),locality,id LIMIT 12`,
+      [regionCode ?? null, developerId ?? null, id ?? null, q],
+    );
+    return { items };
+  }
   // Live filter and geographic revalidation ensures stale derived documents never bypass privacy or current filters.
   async eligible(ids: string[], input: SearchInput): Promise<PublicRow[]>;
   async eligible(
@@ -777,6 +821,16 @@ export class Search {
       source_type: input.sourceType,
     }))
       if (value !== undefined) clauses.push(key + '=' + param(value));
+    if (input.developerId || input.complexId) {
+      const project = ['p.listing_id=v.id', 'p.developer_active'];
+      if (input.developerId)
+        project.push('p.developer_id=' + param(input.developerId));
+      if (input.complexId)
+        project.push('p.complex_id=' + param(input.complexId));
+      clauses.push(
+        `EXISTS(SELECT 1 FROM listing_project_search_links p WHERE ${project.join(' AND ')})`,
+      );
+    }
     const selectedDistricts = districtSelection(input);
     if (selectedDistricts)
       clauses.push('district=ANY(' + param(selectedDistricts) + '::text[])');
@@ -1271,7 +1325,8 @@ export class Search {
       let after = '00000000-0000-0000-0000-000000000000';
       for (;;) {
         const rows = await this.db.rows<PublicRow>(
-          'SELECT * FROM public_search_listings WHERE id>$1 ORDER BY id LIMIT 100',
+          indexedListings +
+            ' WHERE visible.id>$1 ORDER BY visible.id LIMIT 100',
           [after],
         );
         if (!rows.length) break;
@@ -1385,6 +1440,9 @@ export class SearchController {
   }
   @Public() @Get('locations') locations(@Query() query: unknown) {
     return this.search.locations(query);
+  }
+  @Public() @Get('projects') projects(@Query() query: unknown) {
+    return this.search.projects(query);
   }
   @Public() @Get('sitemap/partitions') partitions(@Query() query: unknown) {
     return this.search.sitemapPartitions(query);

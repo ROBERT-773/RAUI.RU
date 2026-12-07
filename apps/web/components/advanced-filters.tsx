@@ -3,10 +3,15 @@ import { useEffect, useState } from 'react';
 import type { SearchDefinition } from '@raui/types/product';
 import { api } from '../lib/client';
 import LocationInput from './location-input';
+import ProjectSearchFilters, {
+  supportsProjectFilters,
+} from './project-search-filters';
 import { supportsGuestTerms } from '../lib/rental-facts';
 import {
   isSaleOnlySearchAttribute,
   isSearchAttribute,
+  sotkasToSquareMeters,
+  squareMetersToSotkas,
 } from '../lib/search-filter-capabilities';
 
 export const guestPolicyFilters = {
@@ -46,9 +51,10 @@ export function advancedDefinition(
     if (value === '') continue;
     if (part === 'min' || part === 'max') {
       const prior = attributes.get(code);
+      const number = Number(value);
       attributes.set(code, {
         ...(typeof prior === 'object' ? prior : {}),
-        [part]: Number(value),
+        [part]: code === 'land_area' ? sotkasToSquareMeters(number) : number,
       });
     } else
       attributes.set(
@@ -78,6 +84,7 @@ export default function AdvancedFilters({
   localityDraft,
   onReadyCategory,
   onMetroSelect,
+  onProjectSelect,
 }: {
   fixedDistrict?: string | undefined;
   category: string;
@@ -86,6 +93,7 @@ export default function AdvancedFilters({
   localityDraft?: string;
   onReadyCategory?: (category: string | null) => void;
   onMetroSelect?: () => void;
+  onProjectSelect?: () => void;
 }) {
   const [request, setRequest] = useState({ category, revision: 0 });
   // A category round trip must not make an earlier ready result current again.
@@ -105,15 +113,27 @@ export default function AdvancedFilters({
   const fields = ready ? lookup.fields : [];
   const sameCategory = category === (definition.category ?? 'apartment');
   const plot = category === 'land';
+  const house = category === 'house' || category === 'townhouse';
+  const areaLabel = plot
+    ? 'Площадь участка'
+    : house
+      ? 'Площадь дома'
+      : 'Площадь';
+  const areaUnit = plot ? 'сот.' : 'м²';
   const area =
     plot === (definition.category === 'land') &&
     typeof definition.attributes?.area === 'object'
       ? definition.attributes.area
       : undefined;
+  const landArea = sameCategory ? definition.attributes?.land_area : undefined;
+  const showLandArea =
+    house &&
+    fields.some(({ code, kind }) => code === 'land_area' && kind === 'number');
   function displayArea(value: number | undefined) {
-    return value !== undefined && plot
-      ? Number((value / 100).toPrecision(15))
-      : value;
+    return plot ? displaySotkas(value) : value;
+  }
+  function displaySotkas(value: number | undefined) {
+    return value === undefined ? undefined : squareMetersToSotkas(value);
   }
   const showGuestPolicies =
     (dealDraft === 'long_rent' || dealDraft === 'short_rent') &&
@@ -184,9 +204,22 @@ export default function AdvancedFilters({
       {ready && (
         <input type="hidden" name="advancedCategory" value={category} />
       )}
+      {supportsProjectFilters(dealDraft, category) && (
+        <ProjectSearchFilters
+          key={JSON.stringify([
+            definition.regionCode,
+            definition.developerId,
+            definition.complexId,
+          ])}
+          regionCode={definition.regionCode}
+          developerId={definition.developerId}
+          complexId={definition.complexId}
+          onChange={onProjectSelect}
+        />
+      )}
       <>
         <label key={plot ? 'plot-area-min' : 'area-min'}>
-          {plot ? 'Площадь участка от, сот.' : 'Площадь от, м²'}
+          {areaLabel} от, {areaUnit}
           <input
             name="areaMin"
             defaultValue={displayArea(area?.min)}
@@ -196,7 +229,7 @@ export default function AdvancedFilters({
           />
         </label>
         <label key={plot ? 'plot-area-max' : 'area-max'}>
-          {plot ? 'Площадь участка до, сот.' : 'Площадь до, м²'}
+          {areaLabel} до, {areaUnit}
           <input
             name="areaMax"
             data-range-start="areaMin"
@@ -206,6 +239,36 @@ export default function AdvancedFilters({
             min="0"
           />
         </label>
+        {showLandArea && (
+          <fieldset key={category + ':land_area'}>
+            <legend>Площадь участка, сот.</legend>
+            <label>
+              От
+              <input
+                name="attribute:land_area:min"
+                type="number"
+                min="0"
+                step="any"
+                defaultValue={displaySotkas(
+                  typeof landArea === 'object' ? landArea.min : undefined,
+                )}
+              />
+            </label>
+            <label>
+              До
+              <input
+                name="attribute:land_area:max"
+                data-range-start="attribute:land_area:min"
+                type="number"
+                min="0"
+                step="any"
+                defaultValue={displaySotkas(
+                  typeof landArea === 'object' ? landArea.max : undefined,
+                )}
+              />
+            </label>
+          </fieldset>
+        )}
         <details className="search-filter-section">
           <summary>Цена за метр и условия объявления</summary>
           <div className="section-fields">
@@ -281,8 +344,9 @@ export default function AdvancedFilters({
             {[
               ...fields.filter(
                 ({ code }) =>
-                  (dealDraft !== 'long_rent' && dealDraft !== 'short_rent') ||
-                  !isSaleOnlySearchAttribute(code),
+                  code !== 'land_area' &&
+                  ((dealDraft !== 'long_rent' && dealDraft !== 'short_rent') ||
+                    !isSaleOnlySearchAttribute(code)),
               ),
               ...rentalFields.filter(
                 ({ code }) =>

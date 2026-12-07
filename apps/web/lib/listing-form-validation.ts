@@ -11,6 +11,17 @@ import { commissionIssue } from './partner-commission';
 import { readRoomDetails } from './listing-room-details';
 
 export type FieldIssues = Record<string, string>;
+
+export function usesApartmentSteps(
+  deal: string | null | undefined,
+  category: string | null | undefined,
+): boolean {
+  return (
+    (category === 'apartment' && (deal === 'long_rent' || deal === 'sale')) ||
+    (deal === 'sale' && (category === 'secondary' || category === 'new_build'))
+  );
+}
+
 type Field = {
   code: string;
   name: string;

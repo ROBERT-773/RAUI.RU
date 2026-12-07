@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import ModerationWorkbench from '../../../components/moderation-workbench';
 import ProfessionalReviewQueue from '../../../components/professional-review-queue';
 import StaffTwoFactor from '../../../components/staff-two-factor';
@@ -13,6 +14,7 @@ export default function Page() {
         <nav className="actions" aria-label="Разделы модерации">
           <a href="#moderation-title">Объявления</a>
           <a href="#professional-reviews">Отзывы о специалистах</a>
+          <Link href="/admin/message-reports">Жалобы на сообщения</Link>
         </nav>
         <ModerationWorkbench />
         <ProfessionalReviewQueue />
