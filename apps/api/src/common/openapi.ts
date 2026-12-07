@@ -59,7 +59,10 @@ import {
 } from '../modules/commerce/commerce';
 import { comparisonResponse } from '../modules/professional/feed-run-comparison';
 import { featureInput } from '../modules/commerce/features';
-import { searchSchema } from '../modules/search/contracts';
+import {
+  searchGetTargetMaxBytes,
+  searchSchema,
+} from '../modules/search/contracts';
 import { geoLayersInput, geoLayersResponse } from '../modules/geo/layers';
 import { z } from 'zod';
 import { sessionAcceptanceSchema } from '../modules/auth/registration-acceptance';
@@ -771,6 +774,7 @@ get /v1/search/countryside/inventory
 get /v1/search/professionals
 get /v1/search/professionals/{id}
 get /v1/search/professionals/{id}/image/{imageId}
+get /v1/search
 post /v1/search
 post /v1/search/selection
 post /v1/search/map
@@ -3269,23 +3273,79 @@ export function enrichOpenApi(document: OpenAPIObject) {
           },
         };
       }
+      const searchGet = operationId === 'get /v1/search';
+      if (searchGet) {
+        operation.summary = 'Search the published listing catalogue';
+        operation.parameters = [
+          ...(operation.parameters ?? []).filter(
+            (parameter: ParameterObject | ReferenceObject) =>
+              !('in' in parameter && parameter.in === 'query'),
+          ),
+          {
+            in: 'query',
+            name: 'definition',
+            required: true,
+            description:
+              'URL-encoded JSON with the same filters as POST search. For the next page, send the same filters, sort and limit with the returned cursor. The cursor expires after 15 minutes.',
+            content: {
+              'application/json': {
+                schema: z.toJSONSchema(searchSchema, {
+                  io: 'input',
+                  unrepresentable: 'any',
+                }) as SchemaObject,
+                example: { regionCode: 'moscow', dealType: 'sale', limit: 20 },
+              },
+            },
+          },
+        ];
+        operation.responses['414'] = {
+          description: `The encoded request target exceeds ${searchGetTargetMaxBytes} bytes.`,
+        };
+      }
       if (
+        searchGet ||
         operationId === 'post /v1/search' ||
         operationId === 'post /v1/search/selection'
       ) {
-        operation.responses['201'] = {
+        operation.responses[searchGet ? '200' : '201'] = {
           description:
             'Public search page. Each item includes photoCount and ordered small photo previews (media). Private, pending and floor-plan images are excluded.',
           content: {
             'application/json': {
               schema: {
                 type: 'object',
+                required: [
+                  'items',
+                  'cursor',
+                  'total',
+                  'totalIsEstimate',
+                  'facets',
+                ],
                 properties: {
+                  cursor: { type: 'string', nullable: true },
+                  total: { type: 'integer', minimum: 0 },
+                  totalIsEstimate: { type: 'boolean' },
+                  facets: { type: 'object', additionalProperties: true },
                   items: {
                     type: 'array',
                     items: {
                       type: 'object',
+                      required: [
+                        'id',
+                        'title',
+                        'price',
+                        'deal_type',
+                        'media',
+                        'photoCount',
+                      ],
                       properties: {
+                        id: { type: 'string', format: 'uuid' },
+                        title: { type: 'string' },
+                        price: { type: 'number' },
+                        deal_type: {
+                          type: 'string',
+                          enum: ['sale', 'long_rent', 'short_rent'],
+                        },
                         photoCount: { type: 'integer', minimum: 0 },
                         bonusHighlightUntil: {
                           type: 'string',

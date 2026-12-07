@@ -6,6 +6,9 @@ async function proxy(
   context: { params: Promise<{ path: string[] }> },
 ) {
   const { path } = await context.params;
+  const target = '/' + path.join('/') + request.nextUrl.search;
+  const publicSearchPage =
+    request.method === 'GET' && path.join('/') === 'v1/search';
   const isUuid = (value: string | undefined) =>
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
       value ?? '',
@@ -330,6 +333,12 @@ async function proxy(
     path.some((s) => !/^[a-zA-Z0-9_-]+$/.test(s))
   )
     return NextResponse.json({ message: 'Not found' }, { status: 404 });
+  // Signed ingress refuses request targets longer than 4096 bytes.
+  if (publicSearchPage && Buffer.byteLength(target) > 4096)
+    return NextResponse.json(
+      { message: 'Search URL too long' },
+      { status: 414 },
+    );
   const mutation = !['GET', 'HEAD'].includes(request.method);
   const csrfRecovery = path.join('/') === 'v1/auth/csrf';
   if (
@@ -351,6 +360,7 @@ async function proxy(
   const signedSupportSubmission =
     publicSupport && path.length === 3 && request.headers.has('x-csrf-token');
   const forwardedHeaders =
+    publicSearchPage ||
     launchInterest ||
     (publicSupport && !signedSupportSubmission) ||
     publicListingEvent ||
@@ -368,7 +378,6 @@ async function proxy(
       process.env.WEB_ORIGIN ?? new URL(request.url).origin,
     );
   try {
-    const target = '/' + path.join('/') + request.nextUrl.search;
     // The API bounds streamed bodies before decoding them.
     const body =
       (uploadPicture ||

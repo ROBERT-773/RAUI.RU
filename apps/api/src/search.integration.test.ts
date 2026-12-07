@@ -790,6 +790,58 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
       },
     );
     await t.test(
+      'anonymous GET search reuses public filters and pagination',
+      async () => {
+        const definition = {
+          q: 'квртира',
+          price: { min: 9000000, max: 22000000 },
+          attributes: { rooms: { min: 2 }, elevator: true },
+          sort: 'price_asc',
+          limit: 1,
+        };
+        const query = (input: unknown) =>
+          'search?' +
+          new URLSearchParams({ definition: JSON.stringify(input) });
+        const firstPage = await call(query(definition), 'GET');
+        assert.equal(firstPage.status, 200);
+        assert.deepEqual(
+          (firstPage.data.items as { id: string }[]).map(({ id }) => id),
+          [first],
+        );
+        assert.equal(firstPage.data.total, 2);
+        assert.equal(firstPage.data.totalIsEstimate, true);
+        assert.ok(firstPage.data.cursor);
+        const post = await call('search', 'POST', definition);
+        assert.deepEqual(firstPage.data.items, post.data.items);
+        assert.deepEqual(firstPage.data.facets, post.data.facets);
+
+        const nextPage = await call(
+          query({ ...definition, cursor: firstPage.data.cursor }),
+          'GET',
+        );
+        assert.equal(nextPage.status, 200);
+        assert.deepEqual(
+          (nextPage.data.items as { id: string }[]).map(({ id }) => id),
+          [second],
+        );
+        assert.equal(nextPage.data.cursor, null);
+        for (const invalid of [
+          'search',
+          'search?definition=%7B',
+          'search?definition=%7B%7D&definition=%7B%7D',
+          'search?definition=%7B%7D&extra=1',
+          query({ ...definition, limit: 51 }),
+          query({ ...definition, cursor: firstPage.data.cursor, q: 'дом' }),
+        ]) {
+          assert.equal((await call(invalid, 'GET')).status, 400, invalid);
+        }
+        assert.equal(
+          (await call(query({ q: 'я'.repeat(800) }), 'GET')).status,
+          414,
+        );
+      },
+    );
+    await t.test(
       'exact addresses and complex titles outrank mentions; manual sorting, cluster selection and pagination agree',
       async () => {
         const ids = (response: Awaited<ReturnType<typeof call>>) => {

@@ -275,6 +275,33 @@ test('public sale terms expose only a recognized sale type and preserve older te
   assert.deepEqual(publicSaleTerms({ saleType: true }), {});
 });
 
+test('public search OpenAPI documents its encoded definition and cursor', () => {
+  const document: OpenAPIObject = {
+    openapi: '3.0.0',
+    info: { title: 'Search', version: '1' },
+    paths: {
+      '/v1/search': {
+        get: { responses: {} },
+        post: { responses: {} },
+      },
+    },
+  };
+  enrichOpenApi(document);
+  const search = document.paths['/v1/search']!;
+  assert.deepEqual(search.get!.security, []);
+  assert.equal(search.get!.requestBody, undefined);
+  assert.equal(search.get!.parameters?.length, 1);
+  const [definition] = search.get!.parameters!;
+  assert.ok(definition && 'in' in definition && definition.in === 'query');
+  assert.equal(definition.name, 'definition');
+  assert.equal(definition.required, true);
+  assert.ok(definition.content?.['application/json']?.schema);
+  assert.ok(search.get!.responses['200']);
+  assert.ok(search.get!.responses['414']);
+  assert.ok(search.post!.requestBody);
+  assert.ok(search.post!.responses['201']);
+});
+
 test('public listing OpenAPI documents an optional sale type without a default', () => {
   const path = '/v1/listings/{id}/public';
   const document: OpenAPIObject = {
