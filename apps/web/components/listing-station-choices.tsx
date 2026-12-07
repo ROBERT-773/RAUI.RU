@@ -46,10 +46,15 @@ function readSelection(
 }
 
 function selectionPatch(slot: ListingMetroSlot, value: Selection) {
+  const extra = slot === 'metro_3' || slot === 'metro_4';
   return {
     [slot]: value.name,
-    [`${slot}_walk_minutes`]: value.walk,
-    [`${slot}_transit_minutes`]: value.transit,
+    [`${slot}_walk_minutes`]: extra
+      ? attributeText(routeMinutes(Number(value.walk)))
+      : value.walk,
+    [`${slot}_transit_minutes`]: extra
+      ? attributeText(routeMinutes(Number(value.transit)))
+      : value.transit,
   };
 }
 

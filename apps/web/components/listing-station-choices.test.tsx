@@ -278,3 +278,41 @@ test('keeps restored manual stations visible when routes cannot be confirmed', a
   expect(screen.queryByRole('list', { name: 'Варианты станций' })).toBeNull();
   expect(onChange).not.toHaveBeenCalled();
 });
+
+test('moving an older station to the third place drops only invalid route times', async () => {
+  request.mockResolvedValue({
+    routes: Array.from({ length: 12 }, (_, index) => ({
+      walkMinutes: index < 3 ? 5 + index : null,
+      transitMinutes: null,
+    })),
+  });
+  const onChange = vi.fn();
+  render(
+    <ListingStationChoices
+      point={moscow}
+      regionCode="moscow"
+      attributes={{
+        metro: 'Станция 01',
+        metro_walk_minutes: '6.5',
+        metro_transit_minutes: 8,
+        additional_metro: 'Станция 02',
+        metro_3: 'Станция 03',
+        metro_3_walk_minutes: '7',
+      }}
+      onChange={onChange}
+    />,
+  );
+  const stations = within(
+    await screen.findByRole('list', { name: 'Варианты станций' }),
+  );
+  fireEvent.click(screen.getByRole('button', { name: /Третья.*Станция 03/ }));
+  fireEvent.click(stations.getByRole('button', { name: /Станция 01/ }));
+  expect(onChange).toHaveBeenLastCalledWith({
+    metro: 'Станция 03',
+    metro_walk_minutes: '7',
+    metro_transit_minutes: '',
+    metro_3: 'Станция 01',
+    metro_3_walk_minutes: '',
+    metro_3_transit_minutes: '8',
+  });
+});
