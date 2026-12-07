@@ -27,6 +27,7 @@ export default function BonusHighlightBadge({
       className={[styles.badge, className].filter(Boolean).join(' ')}
       data-bonus-highlight="true"
     >
+      <span className={styles.badgeIcon} aria-hidden="true" />
       Выделено
     </span>
   );

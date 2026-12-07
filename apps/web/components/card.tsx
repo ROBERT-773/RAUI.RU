@@ -215,12 +215,6 @@ export function Card({
       id={searchContext ? 'result-' + listing.id : undefined}
     >
       <div className={styles.preview}>
-        {listing.bonusHighlightUntil && (
-          <BonusHighlightBadge
-            until={listing.bonusHighlightUntil}
-            className={styles.promotionBadge}
-          />
-        )}
         <h2 className={styles.heading}>
           <Link
             className={styles.link}
@@ -292,6 +286,12 @@ export function Card({
             </span>
           </Link>
         </h2>
+        {listing.bonusHighlightUntil && (
+          <BonusHighlightBadge
+            until={listing.bonusHighlightUntil}
+            className={styles.promotionBadge}
+          />
+        )}
         {video && (
           <a
             className={styles.videoLink}

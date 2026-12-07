@@ -105,6 +105,8 @@
 
 .badge {
   display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
   width: fit-content;
   max-width: 100%;
   padding: 0.2rem 0.45rem;
@@ -114,4 +116,8 @@
   color: #155642;
   font-size: 0.78rem;
   font-weight: 650;
+}
+
+.badgeIcon::before {
+  content: '✦';
 }

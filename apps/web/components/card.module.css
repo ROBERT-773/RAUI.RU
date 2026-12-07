@@ -48,14 +48,12 @@
 }
 
 .promotionBadge {
-  position: absolute;
-  inset: 0.5rem auto auto 0.5rem;
-  z-index: 1;
-  pointer-events: none;
+  margin: 0.25rem 0.625rem 0;
 }
 
 :is(.standalone, .resultCard):has(:global([data-bonus-highlight])) {
-  border-color: #9bbcaa;
+  border-color: #36745f;
+  outline: 1px solid #36745f;
 }
 
 .frame {
