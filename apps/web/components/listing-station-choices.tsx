@@ -2,18 +2,24 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/client';
+import {
+  listingMetroSlots,
+  type ListingMetroSlot,
+} from '../lib/listing-metro-fields';
 import { nearbyMetroStations, stationNameKey } from '../lib/nearby-metro';
 import styles from './listing-station-choices.module.css';
 
 type Point = { lat: number; lon: number };
 type Route = { walkMinutes: number | null; transitMinutes: number | null };
-type Slot = 'metro' | 'additional_metro';
 type Selection = { name: string; walk: string; transit: string };
 const emptySelection: Selection = { name: '', walk: '', transit: '' };
-const slots = [
-  { field: 'metro', label: 'Основная' },
-  { field: 'additional_metro', label: 'Дополнительная' },
-] as const;
+const slotLabels = ['Основная', 'Дополнительная', 'Третья', 'Четвёртая'];
+const removeLabels = [
+  'Убрать основную',
+  'Убрать дополнительную',
+  'Убрать третью',
+  'Убрать четвёртую',
+];
 const routeLimitMinutes = 30;
 
 function routeMinutes(value: unknown): number | null {
@@ -30,7 +36,7 @@ function attributeText(value: unknown) {
 
 function readSelection(
   attributes: Readonly<Record<string, unknown>>,
-  slot: Slot,
+  slot: ListingMetroSlot,
 ): Selection {
   return {
     name: attributeText(attributes[slot]),
@@ -39,11 +45,16 @@ function readSelection(
   };
 }
 
-function selectionPatch(slot: Slot, value: Selection) {
+function selectionPatch(slot: ListingMetroSlot, value: Selection) {
+  const extra = slot === 'metro_3' || slot === 'metro_4';
   return {
     [slot]: value.name,
-    [`${slot}_walk_minutes`]: value.walk,
-    [`${slot}_transit_minutes`]: value.transit,
+    [`${slot}_walk_minutes`]: extra
+      ? attributeText(routeMinutes(Number(value.walk)))
+      : value.walk,
+    [`${slot}_transit_minutes`]: extra
+      ? attributeText(routeMinutes(Number(value.transit)))
+      : value.transit,
   };
 }
 
@@ -60,7 +71,10 @@ export default function ListingStationChoices({
   disabled?: boolean | undefined;
   onChange: (patch: Record<string, string>) => void;
 }) {
-  const [slot, setSlot] = useState<Slot>('metro');
+  const [active, setActive] = useState<{
+    slot: number;
+    point?: Point | undefined;
+  }>({ slot: 0 });
   const latitude = point?.lat;
   const longitude = point?.lon;
   const search = useMemo(() => {
@@ -108,34 +122,56 @@ export default function ListingStationChoices({
     };
   }, [search]);
 
-  const primary = readSelection(attributes, 'metro');
-  const secondary = readSelection(attributes, 'additional_metro');
-  const currentSlot = primary.name ? slot : 'metro';
-  const [selected, other, otherSlot] =
-    currentSlot === 'metro'
-      ? [primary, secondary, 'additional_metro' as const]
-      : [secondary, primary, 'metro' as const];
+  const slots = listingMetroSlots.map((field) => ({
+    field,
+    selection: readSelection(attributes, field),
+  }));
+  const currentIndex =
+    slots[0]!.selection.name &&
+    active.point?.lat === latitude &&
+    active.point?.lon === longitude
+      ? active.slot
+      : 0;
+  const current = slots[currentIndex]!;
+  const hasSelection = slots.some(({ selection }) => selection.name);
+  const limit = regionCode === 'moscow' ? 4 : 3;
   const options =
-    result && result.search === search
-      ? result.options.slice(0, regionCode === 'moscow' ? 4 : 3)
-      : [];
+    result && result.search === search ? result.options.slice(0, limit) : [];
   const loading = search !== undefined && result?.search !== search;
-  if (!loading && !options.length && !primary.name && !secondary.name)
-    return null;
+  if (!loading && !options.length && !hasSelection) return null;
+
+  const byName = new Map(
+    slots
+      .filter(({ selection }) => selection.name)
+      .map((slot) => [stationNameKey(slot.selection.name), slot]),
+  );
+  const nextIndex = slots.findIndex(
+    ({ selection }, index) => index >= 2 && index < limit && !selection.name,
+  );
+  const canAdd =
+    nextIndex >= 2 &&
+    nextIndex !== currentIndex &&
+    slots[1]!.selection.name &&
+    options.some(({ name }) => !byName.has(stationNameKey(name)));
+
+  function activate(slot: number) {
+    setActive({ slot, point });
+  }
 
   function choose(name: string, route: Route) {
     const key = stationNameKey(name);
-    if (key === stationNameKey(selected.name)) return;
-    if (key === stationNameKey(other.name)) {
-      if (currentSlot === 'additional_metro' && !selected.name) return;
+    if (key === stationNameKey(current.selection.name)) return;
+    const other = byName.get(key);
+    if (other) {
+      if (!current.selection.name) return;
       onChange({
-        ...selectionPatch(currentSlot, other),
-        ...selectionPatch(otherSlot, selected),
+        ...selectionPatch(current.field, other.selection),
+        ...selectionPatch(other.field, current.selection),
       });
       return;
     }
     onChange(
-      selectionPatch(currentSlot, {
+      selectionPatch(current.field, {
         name,
         walk: attributeText(route.walkMinutes),
         transit: attributeText(route.transitMinutes),
@@ -144,33 +180,40 @@ export default function ListingStationChoices({
   }
 
   function clearSelection() {
-    if (currentSlot === 'metro' && secondary.name) {
-      onChange({
-        ...selectionPatch('metro', secondary),
-        ...selectionPatch('additional_metro', emptySelection),
+    const following = slots
+      .slice(currentIndex + 1)
+      .map(({ selection }) => selection)
+      .filter(({ name }) => name);
+    const patch = slots
+      .slice(currentIndex)
+      .flatMap(({ field, selection }, index) => {
+        const next = following[index] ?? emptySelection;
+        return selection.name || next.name ? [selectionPatch(field, next)] : [];
       });
-    } else {
-      onChange(selectionPatch(currentSlot, emptySelection));
-    }
+    onChange(Object.assign({}, ...patch));
+    if (currentIndex >= 2 && !following.length) activate(currentIndex - 1);
   }
 
   return (
     <fieldset className={styles.root} disabled={disabled}>
       <legend>Ближайшие станции</legend>
-      {(options.length > 0 || primary.name || secondary.name) && (
+      {(options.length > 0 || hasSelection) && (
         <div className={styles.slots} role="group" aria-label="Выбор станции">
-          {slots.map(({ field, label }) => (
-            <button
-              key={field}
-              type="button"
-              aria-pressed={field === currentSlot}
-              disabled={field === 'additional_metro' && !primary.name}
-              onClick={() => setSlot(field)}
-            >
-              {label}
-              <span>{field === 'metro' ? primary.name : secondary.name}</span>
-            </button>
-          ))}
+          {slots.map(
+            ({ field, selection }, index) =>
+              (index < 2 || selection.name || index === currentIndex) && (
+                <button
+                  key={field}
+                  type="button"
+                  aria-pressed={index === currentIndex}
+                  disabled={index === 1 && !slots[0]!.selection.name}
+                  onClick={() => activate(index)}
+                >
+                  {slotLabels[index]}
+                  {selection.name && <span>{selection.name}</span>}
+                </button>
+              ),
+          )}
         </div>
       )}
       {loading && <p role="status">Проверяем время до станций…</p>}
@@ -182,12 +225,8 @@ export default function ListingStationChoices({
               <li key={key}>
                 <button
                   type="button"
-                  aria-pressed={key === stationNameKey(selected.name)}
-                  disabled={
-                    currentSlot === 'additional_metro' &&
-                    !selected.name &&
-                    key === stationNameKey(other.name)
-                  }
+                  aria-pressed={key === stationNameKey(current.selection.name)}
+                  disabled={!current.selection.name && byName.has(key)}
                   onClick={() => choose(option.name, option)}
                 >
                   {option.name}
@@ -203,15 +242,22 @@ export default function ListingStationChoices({
           })}
         </ul>
       )}
-      {selected.name && (
+      {canAdd && (
+        <button
+          type="button"
+          className={styles.remove}
+          onClick={() => activate(nextIndex)}
+        >
+          Добавить станцию
+        </button>
+      )}
+      {current.selection.name && (
         <button
           type="button"
           className={styles.remove}
           onClick={clearSelection}
         >
-          {currentSlot === 'metro'
-            ? 'Убрать основную'
-            : 'Убрать дополнительную'}
+          {removeLabels[currentIndex]}
         </button>
       )}
     </fieldset>

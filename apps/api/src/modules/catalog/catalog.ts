@@ -115,7 +115,9 @@ export function validateAttributes(
         !isOutdoorAreaCount(value)) ||
       (typeof value === 'number' &&
         (!Number.isFinite(value) ||
-          (['area', 'land_area'].includes(code) && value <= 0))) ||
+          (['area', 'land_area'].includes(code) && value <= 0) ||
+          (/^metro_[34]_(walk|transit)_minutes$/.test(code) &&
+            (!Number.isSafeInteger(value) || value <= 0)))) ||
       (typeof value === 'string' && value.length > 2000)
     )
       throw new BadRequestException(`Invalid attribute: ${code}`);

@@ -1,6 +1,10 @@
 import { stationNames } from '../lib/nearby-metro';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FieldIssues } from '../lib/listing-form-validation';
+import {
+  listingMetroSlots,
+  metroAttributeCodes,
+} from '../lib/listing-metro-fields';
 import bathroomStyles from './listing-bathroom-counts.module.css';
 import styles from './listing-checklist.module.css';
 import ListingRoomDetails from './listing-room-details';
@@ -28,14 +32,9 @@ const outdoorPresenceByCount: Readonly<Record<string, string>> = {
   balcony_count: 'balcony',
   loggia_count: 'loggia',
 };
-export const metroAttributeCodes: readonly string[] = [
-  'metro',
-  'metro_walk_minutes',
-  'metro_transit_minutes',
-  'additional_metro',
-  'additional_metro_walk_minutes',
-  'additional_metro_transit_minutes',
-];
+export { metroAttributeCodes } from '../lib/listing-metro-fields';
+const stationFields: readonly string[] = listingMetroSlots;
+const extraStationFields = listingMetroSlots.slice(2);
 
 function PropertyCount({
   field,
@@ -262,9 +261,7 @@ export default function ListingPropertyFields({
       <legend>
         <span tabIndex={-1}>{legend}</span>
       </legend>
-      {metroFields.some(
-        ({ code }) => code === 'metro' || code === 'additional_metro',
-      ) && (
+      {metroFields.some(({ code }) => stationFields.includes(code)) && (
         <datalist id={hintId + '-stations'}>
           {stationNames.map((name) => (
             <option key={name} value={name} />
@@ -342,6 +339,11 @@ export default function ListingPropertyFields({
             }
             if (field.code.startsWith('additional_metro') && !showExtraStation)
               return null;
+            const extraStation = extraStationFields.find(
+              (slot) =>
+                field.code === slot || field.code.startsWith(`${slot}_`),
+            );
+            if (extraStation && !attributes[extraStation]) return null;
             const value = String(attributes[field.code] ?? '');
             if (field.code === 'room_details') {
               const change = onFieldChange
@@ -483,7 +485,7 @@ export default function ListingPropertyFields({
                     <input
                       {...valid}
                       list={
-                        ['metro', 'additional_metro'].includes(field.code)
+                        stationFields.includes(field.code)
                           ? hintId + '-stations'
                           : undefined
                       }

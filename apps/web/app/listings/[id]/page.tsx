@@ -1,6 +1,10 @@
 import ListingMetrics from '../../../components/listing-metrics';
 import ListingFavorite from '../../../components/listing-favorite';
-import { stationLines } from '../../../lib/nearby-metro';
+import { stationLines, stationNameKey } from '../../../lib/nearby-metro';
+import {
+  listingMetroSlots,
+  metroAttributeCodes,
+} from '../../../lib/listing-metro-fields';
 import { headers } from 'next/headers';
 import { Suspense } from 'react';
 import SimilarListings from './similar-listings';
@@ -159,38 +163,48 @@ export default async function Page({
     'automatic_gates',
   ]);
   const building = attributeEntries.filter(([key]) => buildingKeys.has(key));
-  const routeAttributes = new Set<string>();
-  const stations = ['metro', 'additional_metro'].flatMap((key) => {
-    const name = data.property.attributes[key];
-    if (typeof name !== 'string' || !name.trim()) return [];
-    routeAttributes.add(key);
+  const stationNames = new Set<string>();
+  const stationRows = listingMetroSlots.flatMap((key) => {
+    const rawName = data.property.attributes[key];
+    if (typeof rawName !== 'string') return [];
+    const name = rawName.trim();
+    const nameKey = stationNameKey(name);
+    if (!nameKey || stationNames.has(nameKey)) return [];
+    stationNames.add(nameKey);
     const times = ['walk', 'transit'].flatMap((mode) => {
-      const field = key + '_' + mode + '_minutes';
-      const minutes = Number(data.property.attributes[field]);
+      const value = data.property.attributes[`${key}_${mode}_minutes`];
+      if (typeof value !== 'number' && typeof value !== 'string') return [];
+      const minutes = Number(value);
       if (!Number.isSafeInteger(minutes) || minutes <= 0) return [];
-      routeAttributes.add(field);
       return [
         minutes + (mode === 'walk' ? ' мин пешком' : ' мин на транспорте'),
       ];
     });
+    const lines = stationLines(
+      name,
+      data.property.locality ?? undefined,
+      latitude,
+      longitude,
+    );
     return [
-      {
-        key,
-        name: name.trim(),
-        times,
-        lines: stationLines(
-          name,
-          data.property.locality ?? undefined,
-          latitude,
-          longitude,
-        ),
-      },
+      <p key={key} className={styles.transit}>
+        {lines.map((line) => (
+          <span
+            key={line.line}
+            className="metro-line-dot"
+            title={line.line}
+            style={{ backgroundColor: line.color }}
+          />
+        ))}
+        {['Метро ' + name, ...times].join(' · ')}
+      </p>,
     ];
   });
+  const [first, second, third, fourth] = stationRows;
   const property = attributeEntries.filter(
     ([key]) =>
       !buildingKeys.has(key) &&
-      !routeAttributes.has(key) &&
+      !metroAttributeCodes.includes(key) &&
       (!rentCommission || key !== 'rent_commission'),
   );
   if (data.houseOffer)
@@ -284,19 +298,18 @@ export default async function Page({
           {deal && <p className={styles.deal}>{deal}</p>}
           <h1>{data.title}</h1>
           <p className={styles.address}>{data.property.formatted}</p>
-          {stations.map((station) => (
-            <p key={station.key} className={styles.transit}>
-              {station.lines.map((line) => (
-                <span
-                  key={line.line}
-                  className="metro-line-dot"
-                  title={line.line}
-                  style={{ backgroundColor: line.color }}
-                />
-              ))}
-              {['Метро ' + station.name, ...station.times].join(' · ')}
-            </p>
-          ))}
+          {first}
+          {second}
+          {third}
+          {fourth && (
+            <details className={styles.disclosure}>
+              <summary>
+                <span className={styles.whenClosed}>Ещё 1 станция</span>
+                <span className={styles.whenOpen}>Свернуть</span>
+              </summary>
+              {fourth}
+            </details>
+          )}
           <div className={styles.pricing}>
             <div className={styles.priceDetails}>
               <p className="price">
