@@ -190,6 +190,11 @@ test('keeps password registration and recovery accessible with delivery disabled
     name: /Принимаю Пользовательское соглашение/,
   });
   expect(checkbox.checked).toBe(false);
+  const newsletter = screen.getByRole<HTMLInputElement>('checkbox', {
+    name: /Согласен получать от ООО/,
+  });
+  expect(newsletter.checked).toBe(false);
+  expect(newsletter.required).toBe(false);
   expect(
     screen
       .getByRole('link', { name: 'Пользовательское соглашение' })

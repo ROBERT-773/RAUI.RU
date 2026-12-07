@@ -1,12 +1,17 @@
 import versions from '@raui/config/registration-documents.json';
 import { z } from 'zod';
 import type { Sql } from '../database/database';
+import { newsletterConsentVersionSchema } from './newsletter-consent';
 
 export const registrationAcceptanceSchema = z.strictObject({
   termsAccepted: z.literal(true),
   privacyAcknowledged: z.literal(true),
   termsVersion: z.literal(versions.termsVersion),
   privacyVersion: z.literal(versions.privacyVersion),
+});
+
+export const signupAcceptanceSchema = registrationAcceptanceSchema.extend({
+  newsletterConsentVersion: newsletterConsentVersionSchema.optional(),
 });
 
 export { versions as registrationDocumentVersions };

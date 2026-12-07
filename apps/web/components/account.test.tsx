@@ -2248,6 +2248,88 @@ test('an administrator opens one personal support notification, marks it read an
   expect(requests.some((url) => url.includes('/admin/support'))).toBe(false);
 });
 
+test('loads email marketing separately and saves or withdraws consent explicitly', async () => {
+  const requests: { method: string | undefined; body?: unknown }[] = [];
+  let subscribed = false;
+  let loadFailed = false;
+  let saveFailed = false;
+  const response = (data: unknown, status = 200) => ({
+    ok: status === 200,
+    status,
+    json: async () => data,
+  });
+  stubFetch('fetch', async (url, init) => {
+    if (url.endsWith('/auth/me'))
+      return response({
+        id: 'buyer',
+        role: 'buyer',
+        display_name: 'Покупатель',
+      });
+    if (url.endsWith('/auth/newsletter-consent')) {
+      const body =
+        typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+      requests.push({ method: init?.method, body });
+      if (init?.method === 'PATCH') {
+        if (!saveFailed) {
+          saveFailed = true;
+          return response({}, 503);
+        }
+        subscribed = body.subscribed;
+      } else if (!loadFailed) {
+        loadFailed = true;
+        return response({}, 503);
+      }
+      return response({ subscribed, eligible: false });
+    }
+    return response({ items: [], cursor: null, in_app: true });
+  });
+  render(<Account />);
+  await screen.findByText('Покупатель');
+  fireEvent.click(screen.getByRole('button', { name: 'Уведомления' }));
+  const summary = await screen.findByText(
+    'Новости и предложения РАУИ по почте',
+  );
+  expect(requests).toEqual([]);
+  const details = summary.closest('details')!;
+  details.open = true;
+  fireEvent(details, new Event('toggle'));
+  const label = { name: /Согласен получать от ООО/ };
+  expect(screen.queryByRole('checkbox', label)).toBeNull();
+  expect((await screen.findByRole('alert')).textContent).toContain(
+    'Не удалось загрузить настройку рассылки.',
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку' }));
+  const checkbox = await screen.findByRole<HTMLInputElement>('checkbox', label);
+  expect(checkbox.checked).toBe(false);
+  fireEvent.click(checkbox);
+  expect((await screen.findByRole('alert')).textContent).toContain(
+    'Не удалось сохранить настройку рассылки.',
+  );
+  expect(checkbox.checked).toBe(false);
+  fireEvent.click(checkbox);
+  await waitFor(() => expect(checkbox.checked).toBe(true));
+  expect(
+    screen.getByText(
+      'Подтвердите адрес электронной почты, чтобы получать письма.',
+    ),
+  ).toBeTruthy();
+  fireEvent.click(checkbox);
+  await waitFor(() => expect(checkbox.checked).toBe(false));
+  expect(requests).toEqual([
+    { method: 'GET' },
+    { method: 'GET' },
+    {
+      method: 'PATCH',
+      body: { subscribed: true, consentVersion: '2026-12-08' },
+    },
+    {
+      method: 'PATCH',
+      body: { subscribed: true, consentVersion: '2026-12-08' },
+    },
+    { method: 'PATCH', body: { subscribed: false } },
+  ]);
+});
+
 for (const available of [false, true]) {
   test(`Subscription availability ${available} uses a separate inbox action`, async () => {
     const requests: string[] = [];

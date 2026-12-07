@@ -223,7 +223,7 @@ test('email verification creates one ordinary session and guards account and cre
     [1, 2].map(() =>
       confirm(email, challenge.challengeId, {
         registrationRole: 'agent',
-        acceptance,
+        acceptance: { ...acceptance, newsletterConsentVersion: '2026-12-08' },
       }),
     ),
   );
@@ -252,6 +252,15 @@ test('email verification creates one ordinary session and guards account and cre
       privacy_acknowledged_version: acceptance.privacyVersion,
     },
   ]);
+  assert.deepEqual(
+    (
+      await db.query(
+        'SELECT consent_version, granted FROM newsletter_consent_events WHERE user_id=$1',
+        [session.user.id],
+      )
+    ).rows,
+    [{ consent_version: '2026-12-08', granted: true }],
+  );
   assert.equal(session.user.role, 'agent');
   assert.equal(session.user.registration_approval_state, 'pending');
   assert.notEqual(session.user.display_name, email);
@@ -277,8 +286,18 @@ test('email verification creates one ordinary session and guards account and cre
   const ordinary = await begin(existing);
   const existingSession = await confirm(existing, ordinary.challengeId, {
     registrationRole: 'developer',
+    acceptance: { ...acceptance, newsletterConsentVersion: '2026-12-08' },
   });
   assert.equal(existingSession.status, 201);
+  assert.equal(
+    (
+      await db.query(
+        'SELECT 1 FROM newsletter_consent_events WHERE user_id=$1',
+        [existingId],
+      )
+    ).rowCount,
+    0,
+  );
   assert.equal(
     (
       await db.query(

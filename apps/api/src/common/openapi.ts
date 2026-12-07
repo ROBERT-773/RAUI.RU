@@ -63,6 +63,10 @@ import { searchSchema } from '../modules/search/contracts';
 import { geoLayersInput, geoLayersResponse } from '../modules/geo/layers';
 import { z } from 'zod';
 import { sessionAcceptanceSchema } from '../modules/auth/registration-acceptance';
+import {
+  newsletterConsentInput,
+  newsletterConsentResponse,
+} from '../modules/auth/newsletter-consent';
 import type {
   OpenAPIObject,
   SchemaObject,
@@ -587,6 +591,7 @@ const bodyContracts: Record<string, z.ZodType> = {
     reason: z.string().trim().min(3).max(2000),
   }),
   'post /v1/auth/register': registerSchema,
+  'patch /v1/auth/newsletter-consent': newsletterConsentInput,
   'post /v1/auth/document-acceptance': sessionAcceptanceSchema,
   'post /v1/auth/login': loginSchema,
   'post /v1/auth/staff-sign-in/password': loginSchema,
@@ -1205,6 +1210,22 @@ export function enrichOpenApi(document: OpenAPIObject) {
               schema: z.toJSONSchema(
                 contactResponses[operationId],
               ) as SchemaObject,
+            },
+          },
+        };
+      }
+      if (path === '/v1/auth/newsletter-consent') {
+        operation.responses['200'] = {
+          description:
+            'The signed-in account newsletter choice for its current address. Eligibility also requires a verified address.',
+          headers: {
+            'Cache-Control': {
+              schema: { type: 'string', example: 'no-store' },
+            },
+          },
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(newsletterConsentResponse) as SchemaObject,
             },
           },
         };
