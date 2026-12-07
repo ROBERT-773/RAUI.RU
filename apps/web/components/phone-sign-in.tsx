@@ -781,6 +781,7 @@ export function SignInByCode<T>(
         {signupToken && <RegistrationFields busy={busy} />}
         {emailSignupCode && (
           <RegistrationDocuments
+            signup
             disabled={busy}
             autoFocus={Boolean(emailSignupCode)}
           />

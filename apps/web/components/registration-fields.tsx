@@ -161,6 +161,7 @@ export default function RegistrationFields({
         {error('password')}
       </div>
       <RegistrationDocuments
+        signup
         disabled={busy}
         inputProps={bind('registrationDocuments')}
       />

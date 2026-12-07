@@ -2136,6 +2136,32 @@ test('public registration requires an explicit supported role', () => {
   }
 });
 
+test('signup accepts only the current version of a voluntary newsletter consent', () => {
+  const input = {
+    email: 'newsletter@example.test',
+    password: 'valid-password',
+    displayName: 'Newsletter fixture',
+    role: 'buyer',
+  };
+  assert.equal(
+    registerSchema.safeParse({ ...input, acceptance }).success,
+    true,
+  );
+  for (const [newsletterConsentVersion, expected] of [
+    ['2026-12-08', true],
+    ['2026-11-29', false],
+    [true, false],
+  ] as const) {
+    assert.equal(
+      registerSchema.safeParse({
+        ...input,
+        acceptance: { ...acceptance, newsletterConsentVersion },
+      }).success,
+      expected,
+    );
+  }
+});
+
 test('password recovery applies the account minimum before consuming the link', async () => {
   let staff = false;
   const updates: string[] = [];

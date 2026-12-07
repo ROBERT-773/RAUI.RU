@@ -268,6 +268,11 @@ test('partial codes do not submit; network errors allow manually retrying the sa
     name: /Принимаю Пользовательское соглашение/,
   });
   expect(checkbox.checked).toBe(false);
+  const newsletter = screen.getByRole<HTMLInputElement>('checkbox', {
+    name: /Согласен получать от ООО/,
+  });
+  expect(newsletter.checked).toBe(false);
+  fireEvent.click(newsletter);
   fireEvent.click(checkbox);
   fireEvent.click(screen.getByRole('button', { name: 'Создать аккаунт' }));
   await act(async () => {});
@@ -286,6 +291,7 @@ test('partial codes do not submit; network errors allow manually retrying the sa
         privacyAcknowledged: true,
         termsVersion: '2026-11-29',
         privacyVersion: '2026-11-29',
+        newsletterConsentVersion: '2026-12-08',
       },
     }),
   );

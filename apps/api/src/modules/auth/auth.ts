@@ -5,6 +5,7 @@ import {
   HttpException,
   Controller,
   Get,
+  Patch,
   Post,
   Param,
   Res,
@@ -27,11 +28,16 @@ import { Database, type Sql } from '../database/database';
 import { Audit } from '../audit/audit';
 import {
   recordRegistrationAcceptance,
-  registrationAcceptanceSchema,
+  signupAcceptanceSchema,
   documentsAcceptedSql,
   registrationDocumentVersions,
   sessionAcceptanceSchema,
 } from './registration-acceptance';
+import {
+  newsletterConsentInput,
+  readNewsletterConsent,
+  writeNewsletterConsent,
+} from './newsletter-consent';
 import {
   Actor,
   AuthRequest,
@@ -112,7 +118,7 @@ export const registerSchema = z
     email: emailSchema,
     password: passwordSchema,
     displayName: z.string().trim().min(1).max(100),
-    acceptance: registrationAcceptanceSchema,
+    acceptance: signupAcceptanceSchema,
     role: z.enum(['buyer', 'owner', 'agent', 'agency', 'developer']),
   })
   .strict();
@@ -310,6 +316,8 @@ export class AuthService {
       sql,
     );
     await recordRegistrationAcceptance(sql, created!.id, input.acceptance);
+    if (input.acceptance.newsletterConsentVersion)
+      await writeNewsletterConsent(sql, created!.id, true);
     await sql.query(
       'INSERT INTO registration_approval_requests(user_id) VALUES($1)',
       [created!.id],
@@ -539,6 +547,19 @@ export class AuthService {
       throw new ConflictException('Account changed');
     await recordRegistrationAcceptance(this.db.pool, actor.id, acceptance);
     return { documentsAccepted: true };
+  }
+  newsletterConsent(actor: Actor) {
+    return readNewsletterConsent(this.db.pool, actor.id);
+  }
+  updateNewsletterConsent(actor: Actor, body: unknown) {
+    const { subscribed } = parse(newsletterConsentInput, body);
+    return this.db.transaction(async (sql) => {
+      await sql.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [
+        actor.id,
+      ]);
+      await writeNewsletterConsent(sql, actor.id, subscribed);
+      return readNewsletterConsent(sql, actor.id);
+    });
   }
   async me(actor: Actor) {
     const [user] = await this.db.rows<
@@ -863,6 +884,16 @@ export class AuthController {
     private readonly phoneSignIn: PhoneSignInService,
     private readonly emailSignIn: EmailSignInService,
   ) {}
+  @Get('newsletter-consent')
+  @Header('Cache-Control', 'no-store')
+  newsletterConsent(@CurrentActor() actor: Actor) {
+    return this.auth.newsletterConsent(actor);
+  }
+  @Patch('newsletter-consent')
+  @Header('Cache-Control', 'no-store')
+  updateNewsletterConsent(@CurrentActor() actor: Actor, @Body() body: unknown) {
+    return this.auth.updateNewsletterConsent(actor, body);
+  }
   @Public() @Get('community-count') communityCount(
     @Res({ passthrough: true }) res: Response,
   ) {

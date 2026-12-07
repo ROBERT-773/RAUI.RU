@@ -232,6 +232,8 @@ export class SessionGuard implements CanActivate {
       const path = req.url.split('?')[0];
       const onboarding = new Set([
         'GET /v1/auth/me',
+        'GET /v1/auth/newsletter-consent',
+        'PATCH /v1/auth/newsletter-consent',
         'POST /v1/auth/document-acceptance',
         'GET /v1/auth/csrf',
         'GET /v1/auth/sessions',
@@ -357,6 +359,8 @@ export class SessionGuard implements CanActivate {
 }
 const documentGateRoutes = new Set([
   'GET /v1/auth/me',
+  'GET /v1/auth/newsletter-consent',
+  'PATCH /v1/auth/newsletter-consent',
   'GET /v1/auth/csrf',
   'POST /v1/auth/document-acceptance',
   'POST /v1/auth/logout',

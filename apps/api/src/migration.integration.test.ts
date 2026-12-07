@@ -147,6 +147,7 @@ test('Populated upgrade from the pinned historical commit through current migrat
       'listing_form_drafts',
       'listing_notes',
       'listing_subscriptions',
+      'newsletter_consent_events',
       'organization_invitations',
       'organization_offices',
       'phone_otp_challenges',
@@ -221,7 +222,7 @@ test('Populated upgrade from the pinned historical commit through current migrat
       const sequences = [];
       for (const config of (
         await pool.query(
-          "SELECT sequencename,data_type::text,start_value,min_value,max_value,increment_by,cycle,cache_size FROM pg_sequences WHERE schemaname='public' AND sequencename NOT IN ('users_public_id_seq','listing_daily_candidates_id_seq','subscription_visibility_generation_seq','saved_search_publication_dispatch_order') ORDER BY sequencename",
+          "SELECT sequencename,data_type::text,start_value,min_value,max_value,increment_by,cycle,cache_size FROM pg_sequences WHERE schemaname='public' AND sequencename NOT IN ('users_public_id_seq','listing_daily_candidates_id_seq','subscription_visibility_generation_seq','saved_search_publication_dispatch_order','newsletter_consent_events_id_seq') ORDER BY sequencename",
         )
       ).rows) {
         const state = (

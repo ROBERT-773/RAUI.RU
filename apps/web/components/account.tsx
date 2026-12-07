@@ -69,6 +69,7 @@ import ListingSummary from './listing-summary';
 import StaffNavigation from './staff-navigation';
 import AdminSupportIndicator from './admin-support-indicator';
 import InquiryNotificationSettings from './inquiry-notification-settings';
+import NewsletterConsentSettings from './newsletter-consent-settings';
 import {
   announceFeedbackIdentityChange,
   clearFeedbackDraft,
@@ -1512,6 +1513,10 @@ export default function Account({
           {collectionLoad === 'ready' && (
             <InquiryNotificationSettings key={user.id} role={user.role} />
           )}
+          <NewsletterConsentSettings
+            key={`newsletter-${user.id}`}
+            emailVerified={Boolean(user.email_verified_at)}
+          />
           {savingNotification && <p role="status">Сохраняем настройку…</p>}
           {notificationError && <p role="alert">{notificationError}</p>}
           {collectionLoad === 'ready' &&

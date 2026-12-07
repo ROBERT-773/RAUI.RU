@@ -384,7 +384,10 @@ test('numeric phone OTP preserves committed security boundaries over real HTTP a
           email: 'from-sms@example.test',
           password: 'integration-only-password',
           displayName: 'SMS owner',
-          acceptance,
+          acceptance: {
+            ...acceptance,
+            newsletterConsentVersion: '2026-12-08',
+          },
           role: 'owner',
         };
         assert.equal(
@@ -420,6 +423,17 @@ test('numeric phone OTP preserves committed security boundaries over real HTTP a
             privacy_acknowledged_version: acceptance.privacyVersion,
           },
         ]);
+        assert.deepEqual(
+          (
+            await pool.query(
+              `SELECT c.consent_version,c.granted
+                 FROM newsletter_consent_events c JOIN users u ON u.id=c.user_id
+                 WHERE u.email=$1`,
+              [profile.email],
+            )
+          ).rows,
+          [{ consent_version: '2026-12-08', granted: true }],
+        );
         assert.equal(registered.user.phone, destination);
         assert.ok(registered.user.phone_verified_at);
         assert.equal(registered.user.email_verified_at, null);

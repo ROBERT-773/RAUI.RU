@@ -23,9 +23,10 @@ import {
   EmailSignInDelivery,
 } from './email-sign-in-delivery';
 import {
-  registrationAcceptanceSchema,
+  signupAcceptanceSchema,
   recordRegistrationAcceptance,
 } from './registration-acceptance';
+import { writeNewsletterConsent } from './newsletter-consent';
 import { phoneOtpKeySchema } from './phone-otp';
 import { SMTP_DEADLINE_MS, SmtpServiceUnavailable } from './reset-smtp';
 
@@ -44,7 +45,7 @@ export const emailSignInConfirmSchema = emailSignInRequestSchema.extend({
     .enum(['buyer', 'owner', 'agent', 'agency', 'developer'])
     .optional(),
   existingOnly: z.literal(true).optional(),
-  acceptance: registrationAcceptanceSchema.optional(),
+  acceptance: signupAcceptanceSchema.optional(),
 });
 export const emailSignInRequestResultSchema = z.strictObject({
   challengeId: uuid,
@@ -310,6 +311,8 @@ export class EmailSignInService {
       );
       if (!created) return null;
       await recordRegistrationAcceptance(sql, created.id, acceptance);
+      if (acceptance.newsletterConsentVersion)
+        await writeNewsletterConsent(sql, created.id, true);
       await sql.query(
         'INSERT INTO registration_approval_requests(user_id) VALUES($1)',
         [created.id],
