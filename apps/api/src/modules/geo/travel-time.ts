@@ -32,6 +32,25 @@ export const travelTimeSchema = z
   })
   .strict();
 
+const pointSchema = z.strictObject({
+  lat: z.number().min(-90).max(90),
+  lon: z.number().min(-180).max(180),
+});
+const maxStationTargets = 12;
+export const stationRoutesInput = z.strictObject({
+  from: pointSchema,
+  targets: z.array(pointSchema).min(1).max(maxStationTargets),
+});
+const stationRoute = z.strictObject({
+  walkMinutes: z.number().int().positive().nullable(),
+  transitMinutes: z.number().int().positive().nullable(),
+});
+export const stationRoutesResponse = z.strictObject({
+  routes: z.array(stationRoute).min(1).max(maxStationTargets),
+});
+type Point = z.infer<typeof pointSchema>;
+type StationRoute = z.infer<typeof stationRoute>;
+
 export const travelCoverageSchema = z.object({
   label: z.string(),
   sourceUrl: z.string().url(),
@@ -59,6 +78,15 @@ const collection = z.object({
       }),
     )
     .max(256),
+});
+const transitMatrix = z.object({
+  rows: z.tuple([
+    z.object({ elements: z.array(z.unknown()).max(maxStationTargets) }),
+  ]),
+});
+const transitElement = z.object({
+  status: z.literal('OK'),
+  duration: z.object({ value: z.number().positive() }),
 });
 
 function providerUrl() {
@@ -115,6 +143,42 @@ async function boundedJson(
   }
 }
 
+async function transitMinutes(
+  key: string,
+  from: Point,
+  targets: Point[],
+  signal: AbortSignal,
+) {
+  const coordinates = ({ lat, lon }: Point) => `${lat},${lon}`;
+  const url = new URL('https://api.routing.yandex.net/v2/distancematrix');
+  url.search = new URLSearchParams({
+    apikey: key,
+    origins: coordinates(from),
+    destinations: targets.map(coordinates).join('|'),
+    mode: 'transit',
+  }).toString();
+  try {
+    const response = await fetch(url, { signal, redirect: 'error' });
+    if (!response.ok) {
+      await response.body?.cancel();
+      return;
+    }
+    const matrix = transitMatrix.safeParse(await boundedJson(response, 65536));
+    if (!matrix.success) return;
+    const { elements } = matrix.data.rows[0];
+    if (elements.length !== targets.length) return;
+    return elements.map((element) => {
+      const parsed = transitElement.safeParse(element);
+      if (!parsed.success) return null;
+      const minutes = Math.ceil(parsed.data.duration.value / 60);
+      return Number.isSafeInteger(minutes) ? minutes : null;
+    });
+  } catch {
+    // Transport may be unavailable independently of pedestrian routing.
+    return;
+  }
+}
+
 @Injectable()
 export class TravelAreas {
   private health?: { url: string; until: number; value: Promise<boolean> };
@@ -123,6 +187,7 @@ export class TravelAreas {
     { until: number; bytes: number; area: TravelArea }
   >();
   private cachedBytes = 0;
+  private activeStationRequests = 0;
   private readonly pending = new Map<string, Promise<TravelArea>>();
   private readonly coverage: RoutingCoverage;
   constructor(private readonly db: Database) {
@@ -183,10 +248,7 @@ export class TravelAreas {
     this.health = { url, until: Date.now() + 30000, value };
     return value;
   }
-  async walkMinutes(
-    from: { lat: number; lon: number },
-    to: { lat: number; lon: number },
-  ) {
+  async walkMinutes(from: Point, to: Point) {
     const base = providerUrl();
     const footprint = await this.coverage.load();
     if (!base || !footprint) throw unavailable();
@@ -197,18 +259,35 @@ export class TravelAreas {
       [JSON.stringify(footprint.geometry), from.lon, from.lat, to.lon, to.lat],
     );
     if (!scope?.ok) throw uncovered();
+    const seconds = await this.walkSeconds(
+      base,
+      from,
+      to,
+      AbortSignal.timeout(6000),
+    );
+    return { minutes: Math.max(1, Math.ceil(seconds / 60)) };
+  }
+  private async walkSeconds(
+    base: URL,
+    from: Point,
+    to: Point,
+    signal: AbortSignal,
+  ) {
     const response = await fetch(new URL('route', base), {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       redirect: 'error',
-      signal: AbortSignal.timeout(6000),
+      signal,
       body: JSON.stringify({
         locations: [from, to],
         costing: 'pedestrian',
         directions_type: 'none',
       }),
     });
-    if (!response.ok) throw uncovered();
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw uncovered();
+    }
     const trip = z
       .object({
         trip: z.object({
@@ -217,9 +296,98 @@ export class TravelAreas {
       })
       .safeParse(await boundedJson(response, 512 * 1024));
     if (!trip.success) throw unavailable();
-    return {
-      minutes: Math.max(1, Math.ceil(trip.data.trip.summary.time / 60)),
-    };
+    return trip.data.trip.summary.time;
+  }
+  async stationMinutes(from: Point, targets: Point[]) {
+    const routes = targets.map<StationRoute>(() => ({
+      walkMinutes: null,
+      transitMinutes: null,
+    }));
+    const base = providerUrl();
+    // Selected times become listing attributes. An API key alone does not permit that storage.
+    const transitKey =
+      process.env.YANDEX_TRANSIT_MATRIX_STORAGE_LICENSED === 'true'
+        ? process.env.YANDEX_TRANSIT_MATRIX_API_KEY?.trim()
+        : undefined;
+    if ((!base && !transitKey) || this.activeStationRequests >= 4)
+      return { routes };
+    this.activeStationRequests++;
+    try {
+      const footprint = base ? await this.coverage.load() : undefined;
+      if (!footprint && !transitKey) return { routes };
+      const eligible = await this.db.rows<{ index: number; walk: boolean }>(
+        `WITH origin AS (
+           SELECT ST_SetSRID(ST_MakePoint($1,$2),4326) AS point,
+                  ST_SetSRID(ST_GeomFromGeoJSON($4::text),4326) AS area
+         ), targets AS (
+           SELECT (ordinality-1)::int AS index,
+                  ST_SetSRID(ST_MakePoint((item->>'lon')::float8,(item->>'lat')::float8),4326) AS point
+           FROM jsonb_array_elements($3::jsonb) WITH ORDINALITY AS target(item,ordinality)
+         )
+         SELECT targets.index,
+                COALESCE(ST_Covers(origin.area,origin.point) AND ST_Covers(origin.area,targets.point),false) AS walk
+         FROM targets CROSS JOIN origin
+         WHERE ST_DWithin(origin.point::geography,targets.point::geography,8000)
+         ORDER BY targets.index`,
+        [
+          from.lon,
+          from.lat,
+          JSON.stringify(targets),
+          footprint ? JSON.stringify(footprint.geometry) : null,
+        ],
+      );
+      if (!eligible.length) return { routes };
+      const deadline = AbortSignal.timeout(6500);
+      const walking = eligible.filter(({ walk }) => walk);
+      const runWalks = async () => {
+        if (!base) return;
+        for (
+          let offset = 0;
+          offset < walking.length && !deadline.aborted;
+          offset += 3
+        ) {
+          await Promise.all(
+            walking.slice(offset, offset + 3).map(async ({ index }) => {
+              const signal = AbortSignal.any([
+                deadline,
+                AbortSignal.timeout(2600),
+              ]);
+              const seconds = await this.walkSeconds(
+                base,
+                from,
+                targets[index]!,
+                signal,
+              ).catch(() => null);
+              if (seconds !== null) {
+                routes[index]!.walkMinutes = Math.max(
+                  1,
+                  Math.ceil(seconds / 60),
+                );
+              }
+            }),
+          );
+        }
+      };
+      const [matrix] = await Promise.all([
+        transitKey
+          ? transitMinutes(
+              transitKey,
+              from,
+              eligible.map(({ index }) => targets[index]!),
+              deadline,
+            )
+          : undefined,
+        runWalks(),
+      ]);
+      if (matrix) {
+        eligible.forEach(({ index }, position) => {
+          routes[index]!.transitMinutes = matrix[position] ?? null;
+        });
+      }
+      return { routes };
+    } finally {
+      this.activeStationRequests--;
+    }
   }
   async resolve(filter: TravelTimeFilter): Promise<TravelArea> {
     const base = providerUrl();
@@ -343,15 +511,15 @@ export class TravelAreas {
 export class TravelTimeController {
   constructor(private readonly areas: TravelAreas) {}
   @Post('walk-to-station') walk(@Body() body: unknown) {
-    const point = z.strictObject({
-      lat: z.number().min(-90).max(90),
-      lon: z.number().min(-180).max(180),
-    });
     const { from, to } = parse(
-      z.strictObject({ from: point, to: point }),
+      z.strictObject({ from: pointSchema, to: pointSchema }),
       body,
     );
     return this.areas.walkMinutes(from, to);
+  }
+  @Post('stations') stations(@Body() body: unknown) {
+    const { from, targets } = parse(stationRoutesInput, body);
+    return this.areas.stationMinutes(from, targets);
   }
   @Public() @Post() preview(@Body() body: unknown) {
     return this.areas.resolve(parse(travelTimeSchema, body));

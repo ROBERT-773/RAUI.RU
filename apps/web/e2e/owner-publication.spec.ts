@@ -10,6 +10,7 @@ import {
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { checkProfessionalImage } from './professional-image';
+import { nearbyMetroStations } from '../lib/nearby-metro';
 
 const password = 'E2E-only-password-42!';
 const png = Buffer.from(
@@ -47,6 +48,54 @@ const creationPath = listingsPath + '/new';
 const saveTimeout = { timeout: 15000 };
 const apartmentSaleAddress = 'Москва, Тверская улица, 19';
 const apartmentSaleMetro = 'Тверская';
+const listingPoint = { lat: 55.76, lon: 37.62 };
+const tverskayaRoute = { walkMinutes: 9, transitMinutes: 6 };
+
+async function openManualAddress(form: Locator) {
+  if (!(await form.getByLabel('Долгота', { exact: true }).isVisible()))
+    await form.getByText('Уточнить адрес вручную', { exact: true }).click();
+}
+
+async function mockTverskayaRoutes(page: Page) {
+  const station = nearbyMetroStations(listingPoint.lat, listingPoint.lon).find(
+    ({ name }) => name === apartmentSaleMetro,
+  );
+  if (!station)
+    throw new Error(
+      'Тверская отсутствует среди станций рядом с тестовым адресом.',
+    );
+  await page.route('**/api/v1/geo/travel-time/stations', async (route) => {
+    const request = route.request();
+    if (request.method() !== 'POST') return route.continue();
+    const { targets } = request.postDataJSON() as {
+      targets: { lat: number; lon: number }[];
+    };
+    await route.fulfill({
+      json: {
+        routes: targets.map(({ lat, lon }) =>
+          lat === station.lat && lon === station.lng
+            ? tverskayaRoute
+            : { walkMinutes: null, transitMinutes: null },
+        ),
+      },
+    });
+  });
+}
+
+async function selectTverskaya(form: Locator) {
+  const stations = form.getByRole('group', {
+    name: 'Ближайшие станции',
+    exact: true,
+  });
+  const station = stations.getByRole('button', {
+    name: /^Тверская(?:\s|$)/,
+  });
+  await expect(station).toContainText('Пешком 9 мин', saveTimeout);
+  await expect(station).toContainText('На транспорте 6 мин');
+  await station.click();
+  await expect(station).toHaveAttribute('aria-pressed', 'true');
+  return stations;
+}
 
 async function openListingCreation(page: Page) {
   await page.goto(creationPath);
@@ -544,6 +593,7 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
       name: /^(Указать адрес|К характеристикам|К цене и условиям)$/,
     });
     await next.click();
+    await openManualAddress(creation);
     await creation
       .getByRole('combobox', { name: 'Регион', exact: true })
       .selectOption('moscow');
@@ -553,9 +603,6 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
     await creation
       .getByLabel('Населённый пункт', { exact: true })
       .fill('Москва');
-    await creation
-      .getByText('Ввести координаты вручную', { exact: true })
-      .click();
     await creation.getByLabel('Долгота', { exact: true }).fill('37.61');
     await creation.getByLabel('Широта', { exact: true }).fill('55.75');
     await expect(creation.locator('time')).toBeVisible();
@@ -999,6 +1046,7 @@ async function fillApartmentDetails(
     savePartialAddress?: (address: string) => Promise<void>;
   } = {},
 ) {
+  await mockTverskayaRoutes(form.page());
   await selectApartmentSale(form, kind);
   const next = form.getByRole('button', {
     name: /^(Указать адрес|К характеристикам)$/,
@@ -1009,6 +1057,7 @@ async function fillApartmentDetails(
     exact: true,
   });
   await expect(location).toBeVisible(saveTimeout);
+  await openManualAddress(form);
   await form
     .getByRole('combobox', { name: 'Регион', exact: true })
     .selectOption('moscow');
@@ -1020,19 +1069,15 @@ async function fillApartmentDetails(
       partialAddress,
     );
   }
-  await form.getByText('Ввести координаты вручную', { exact: true }).click();
+  await openManualAddress(form);
   for (const [label, value] of [
     ['Адрес', address],
     ['Населённый пункт', 'Москва'],
-    ['Долгота', '37.62'],
-    ['Широта', '55.76'],
+    ['Долгота', String(listingPoint.lon)],
+    ['Широта', String(listingPoint.lat)],
   ] as const)
     await form.getByLabel(label, { exact: true }).fill(value);
-  const transit = location.getByRole('group', {
-    name: 'Метро и МЦД',
-    exact: true,
-  });
-  await transit.getByLabel('Метро', { exact: true }).fill(apartmentSaleMetro);
+  const transit = await selectTverskaya(form);
   await next.click(saveTimeout);
   await expect(
     form.getByRole('heading', { name: 'Параметры квартиры', exact: true }),
@@ -1221,7 +1266,11 @@ test('opens the photo stage before pricing and publishes an apartment in a new b
     expect(await listing.json()).toMatchObject({
       property: {
         category_code: 'new_build',
-        attributes: { metro: apartmentSaleMetro },
+        attributes: {
+          metro: apartmentSaleMetro,
+          metro_walk_minutes: tverskayaRoute.walkMinutes,
+          metro_transit_minutes: tverskayaRoute.transitMinutes,
+        },
       },
     });
     const searchPath =
@@ -1978,6 +2027,8 @@ test('independent agent reopens an apartment sale draft, revises its preview and
         area: 48,
         kitchen_area: 9,
         metro: apartmentSaleMetro,
+        metro_walk_minutes: tverskayaRoute.walkMinutes,
+        metro_transit_minutes: tverskayaRoute.transitMinutes,
         balcony_count: 2,
         loggia_count: 0,
       },
@@ -2143,6 +2194,9 @@ test('independent agent reopens an apartment sale draft, revises its preview and
     );
     expect(publicListing.ok()).toBe(true);
     expect((await publicListing.json()).property.attributes).toMatchObject({
+      metro: apartmentSaleMetro,
+      metro_walk_minutes: tverskayaRoute.walkMinutes,
+      metro_transit_minutes: tverskayaRoute.transitMinutes,
       balcony_count: 2,
       loggia_count: 0,
       balcony: true,
@@ -2563,6 +2617,7 @@ for (const [
     browser,
   }, info) => {
     test.setTimeout(210000);
+    if (dealType === 'long_rent') await mockTverskayaRoutes(page);
     await login(
       page,
       scenarioAgentEmail(info.project.name, `${category}-${dealType}`),
@@ -2602,27 +2657,23 @@ for (const [
       name: /^(Указать адрес|К характеристикам|К цене и условиям|К фото и видео|Перейти к фотографиям)$/,
     });
     await next.click();
+    await openManualAddress(form);
     await form
       .getByRole('combobox', { name: 'Регион', exact: true })
       .selectOption('moscow');
-    await form.getByText('Ввести координаты вручную', { exact: true }).click();
     for (const [label, value] of [
       ['Адрес', 'Москва, Тверская улица, 19'],
       ['Населённый пункт', 'Москва'],
-      ['Долгота', '37.62'],
-      ['Широта', '55.76'],
+      ['Долгота', String(listingPoint.lon)],
+      ['Широта', String(listingPoint.lat)],
     ] as const) {
       await form.getByLabel(label, { exact: true }).fill(value);
     }
     if (dealType === 'long_rent') {
-      const location = form.getByRole('group', { name: 'Расположение' });
-      await location
-        .getByRole('group', { name: 'Метро и МЦД' })
-        .getByLabel('Метро', { exact: true })
-        .fill('Тверская');
+      await selectTverskaya(form);
     } else if (dealType === 'sale') {
       await expect(
-        form.getByRole('group', { name: 'Метро и МЦД', exact: true }),
+        form.getByRole('group', { name: 'Ближайшие станции', exact: true }),
       ).toBeHidden();
     }
     await expect(form.locator('time')).toBeVisible();
@@ -2638,7 +2689,7 @@ for (const [
       await form.getByLabel(/Площадь кухни, м²/).fill('9');
     if (dealType === 'long_rent') {
       await expect(
-        form.getByRole('group', { name: 'Метро и МЦД' }),
+        form.getByRole('group', { name: 'Ближайшие станции', exact: true }),
       ).toBeHidden();
       const bathroom = form.getByRole('group', {
         name: 'Санузел',
@@ -2680,7 +2731,9 @@ for (const [
           category,
           attributes: {
             area: Number(size),
-            metro: 'Тверская',
+            metro: apartmentSaleMetro,
+            metro_walk_minutes: tverskayaRoute.walkMinutes,
+            metro_transit_minutes: tverskayaRoute.transitMinutes,
             combined_bathrooms: 2,
             separate_bathrooms: 1,
           },

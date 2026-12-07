@@ -101,6 +101,7 @@ import ListingPropertyFields, {
   metroAttributeCodes,
   type PropertyField,
 } from './listing-property-fields';
+import ListingStationChoices from './listing-station-choices';
 interface Listing {
   id: string;
   address?: string;
@@ -128,7 +129,12 @@ interface PropertyDetails {
   version: number;
   category_code: string;
   attributes: Record<string, unknown>;
-  address?: { formatted: string };
+  address?: {
+    formatted: string;
+    latitude?: number;
+    longitude?: number;
+    regionCode?: string;
+  };
 }
 async function propertyEditorData(id: string) {
   const details = await api<PropertyDetails>(`v1/properties/${id}`);
@@ -1375,6 +1381,12 @@ function OwnerListingsWorkspace({
   const transportFields = apartmentSteps
     ? propertyFields.filter(({ code }) => metroAttributeCodes.includes(code))
     : [];
+  const propertyAddress = property?.address;
+  const stationPoint =
+    typeof propertyAddress?.latitude === 'number' &&
+    typeof propertyAddress.longitude === 'number'
+      ? { lat: propertyAddress.latitude, lon: propertyAddress.longitude }
+      : undefined;
   const detailsPropertyFields = propertyFields.filter(
     (field) => !transportFields.includes(field),
   );
@@ -3071,7 +3083,45 @@ function OwnerListingsWorkspace({
                               }, true);
                             }}
                           >
-                            {transportFields.length > 0 && (
+                            {transportFields.length > 0 && stationPoint && (
+                              <>
+                                <ListingStationChoices
+                                  point={stationPoint}
+                                  regionCode={propertyAddress?.regionCode}
+                                  attributes={{
+                                    ...property.attributes,
+                                    ...propertyEdits,
+                                  }}
+                                  disabled={
+                                    busy ||
+                                    creating ||
+                                    Boolean(dirty) ||
+                                    uploadPending ||
+                                    mediaRefreshNeeded
+                                  }
+                                  onChange={(patch) => {
+                                    clearFieldError();
+                                    setPropertyEdits((previous) => ({
+                                      ...previous,
+                                      ...patch,
+                                    }));
+                                  }}
+                                />
+                                {transportFields.map(({ code }) => (
+                                  <input
+                                    key={code}
+                                    type="hidden"
+                                    name={code}
+                                    value={String(
+                                      propertyEdits?.[code] ??
+                                        property.attributes[code] ??
+                                        '',
+                                    )}
+                                  />
+                                ))}
+                              </>
+                            )}
+                            {transportFields.length > 0 && !stationPoint && (
                               <ListingPropertyFields
                                 legend="Метро и МЦД"
                                 category={property.category_code}

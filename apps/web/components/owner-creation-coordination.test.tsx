@@ -103,18 +103,18 @@ test.each([false, true])(
     );
     await next('Расположение');
     expect(screen.getByText('Шаг 3 из 8')).toBeTruthy();
-    for (const [name, value] of [
-      ['Адрес', 'Москва, дом 1'],
-      ['Населённый пункт', 'Москва'],
-    ] as const)
-      fireEvent.change(screen.getByLabelText(name), { target: { value } });
-    const coordinateDetails = screen
-      .getByText('Ввести координаты вручную')
+    fireEvent.change(screen.getByLabelText('Адрес'), {
+      target: { value: 'Москва, дом 1' },
+    });
+    const manualAddressDetails = screen
+      .getByText('Уточнить адрес вручную')
       .closest('details');
-    expect(coordinateDetails?.open).toBe(false);
+    expect(manualAddressDetails?.open).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'К характеристикам' }));
-    expect(coordinateDetails?.open).toBe(true);
+    expect(manualAddressDetails?.open).toBe(true);
     for (const [name, value] of [
+      ['Регион', 'moscow'],
+      ['Населённый пункт', 'Москва'],
       ['Долгота', '37.6'],
       ['Широта', '55.7'],
     ] as const)
