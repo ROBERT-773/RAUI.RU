@@ -1186,7 +1186,7 @@ test('Phase 4A real PostgreSQL and HTTP commercial acceptance', async (t) => {
           },
         );
         const event = { eventId: randomUUID(), kind: 'impression' };
-        const results = await Promise.all([
+        const [first, retry, alternateKey] = await Promise.all([
           commerce.recordAdvertising(
             admin,
             campaignId,
@@ -1206,7 +1206,12 @@ test('Phase 4A real PostgreSQL and HTTP commercial acceptance', async (t) => {
             'ad-impression-new-key',
           ),
         ]);
-        assert.equal(results.filter((r) => r.replayed === false).length, 2);
+        // The same key returns the stored response, regardless of which key won the race.
+        assert.deepEqual(retry, first);
+        assert.equal(
+          [first, alternateKey].filter((r) => !r.replayed).length,
+          1,
+        );
         await assert.rejects(
           commerce.recordAdvertising(
             admin,
