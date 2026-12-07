@@ -156,7 +156,7 @@ test('Phase 4A real PostgreSQL and HTTP commercial acceptance', async (t) => {
       admin = actors[1]!;
     for (const sellerId of [owner.id, actors[3]!.id]) {
       const [address] = await db.rows<{ id: string }>(
-        "INSERT INTO addresses(formatted,locality,point) VALUES('Test address','Москва',ST_SetSRID(ST_MakePoint(37.6,55.7),4326)) RETURNING id",
+        "INSERT INTO addresses(formatted,locality,point,region_code) VALUES('Test address','Москва',ST_SetSRID(ST_MakePoint(37.6,55.7),4326),'moscow') RETURNING id",
       );
       assert.ok(address);
       const [property] = await db.rows<{ id: string }>(
@@ -202,6 +202,341 @@ test('Phase 4A real PostgreSQL and HTTP commercial acceptance', async (t) => {
           /disabled/,
         );
         assert.deepEqual(await paid.signals([listingId]), []);
+      },
+    );
+    await t.test(
+      'anonymous visitors can read the bonus tariff catalogue without account data',
+      async () => {
+        const response = await call('/bonus-tariffs');
+        assert.equal(response.status, 200);
+        assert.deepEqual(await response.json(), {
+          starterBalance: 10000,
+          offers: [
+            { kind: 'highlight', cost: 100, durationHours: 168 },
+            { kind: 'bump', cost: 50, cooldownHours: 24 },
+            { kind: 'showcase', cost: 300, durationHours: 168 },
+          ],
+        });
+        assert.equal(
+          (await pool.query('SELECT 1 FROM bonus_promotion_balances')).rowCount,
+          0,
+        );
+      },
+    );
+    await t.test(
+      'verified sellers can spend one gift balance on independent listing promotions',
+      async () => {
+        type Activation = {
+          balance: number;
+          listingId: string;
+          kind: string;
+          startedAt: string;
+          endsAt: string;
+        };
+        type Credits = Pick<Activation, 'balance'> & {
+          recent: Pick<Activation, 'listingId' | 'kind'>[];
+        };
+        const path = '/v1/account/promotion-credits';
+        const read = (secret?: string) =>
+          fetch(base + path, {
+            headers: secret ? { authorization: 'Bearer ' + secret } : {},
+          });
+        const activate = (
+          kind: 'highlight' | 'bump' | 'showcase',
+          key: string,
+          id = listingId,
+          secret = secrets[0],
+        ) =>
+          fetch(base + path + '/activate', {
+            method: 'POST',
+            headers: {
+              authorization: 'Bearer ' + secret,
+              'content-type': 'application/json',
+              'idempotency-key': key,
+            },
+            body: JSON.stringify({ listingId: id, kind }),
+          });
+        async function expectConflict(response: Response, code: string) {
+          assert.equal(response.status, 409);
+          const error = (await response.json()) as {
+            code: unknown;
+            message: unknown;
+          };
+          assert.equal(error.code, code);
+          assert.equal(typeof error.message, 'string');
+        }
+        assert.equal((await read()).status, 401);
+        assert.equal((await read(secrets[1])).status, 403);
+        assert.equal((await read(secrets[2])).status, 403);
+        await pool.query(
+          "INSERT INTO staff_permission_grants(user_id,permission,granted_by) VALUES($1,'moderation.read',$2)",
+          [actors[3]!.id, admin.id],
+        );
+        assert.equal((await read(secrets[3])).status, 403);
+        assert.equal(
+          (
+            await pool.query(
+              'SELECT 1 FROM bonus_promotion_balances WHERE user_id=$1',
+              [actors[3]!.id],
+            )
+          ).rowCount,
+          0,
+        );
+        await pool.query(
+          'DELETE FROM staff_permission_grants WHERE user_id=$1',
+          [actors[3]!.id],
+        );
+        for (const response of await Promise.all([
+          read(secrets[0]),
+          read(secrets[0]),
+        ])) {
+          assert.equal(response.status, 200);
+          assert.match(response.headers.get('cache-control') ?? '', /no-store/);
+          assert.deepEqual(await response.json(), {
+            balance: 10000,
+            offers: [
+              { kind: 'highlight', cost: 100, durationHours: 168 },
+              { kind: 'bump', cost: 50, cooldownHours: 24 },
+              { kind: 'showcase', cost: 300, durationHours: 168 },
+            ],
+            recent: [],
+          });
+        }
+        assert.equal(
+          (await activate('highlight', 'bonus-foreign-001', otherListingId))
+            .status,
+          403,
+        );
+        const duplicate = await Promise.all([
+          activate('highlight', 'bonus-highlight-001'),
+          activate('highlight', 'bonus-highlight-002'),
+        ]);
+        assert.deepEqual(
+          duplicate.map(({ status }) => status).sort(),
+          [201, 409],
+        );
+        const first = duplicate.findIndex(({ status }) => status === 201);
+        await expectConflict(duplicate[1 - first]!, 'BONUS_PROMOTION_ACTIVE');
+        const highlight = (await duplicate[first]!.json()) as Activation;
+        assert.equal(highlight.balance, 9900);
+        assert.equal(highlight.listingId, listingId);
+        assert.equal(highlight.kind, 'highlight');
+        assert.equal(
+          Date.parse(highlight.endsAt) - Date.parse(highlight.startedAt),
+          168 * 60 * 60 * 1000,
+        );
+        assert.deepEqual(
+          await (
+            await activate('highlight', `bonus-highlight-00${first + 1}`)
+          ).json(),
+          highlight,
+        );
+
+        const initial = await pool.query(
+          'SELECT published_at, (SELECT revision FROM search_jobs WHERE listing_id=$1) AS revision FROM listings WHERE id=$1',
+          [listingId],
+        );
+        const second = await activate('bump', 'bonus-bump-001');
+        assert.equal(second.status, 201);
+        const bump = (await second.json()) as Activation;
+        assert.equal(bump.balance, 9850);
+        assert.equal(bump.kind, 'bump');
+        assert.equal(
+          Date.parse(bump.endsAt) - Date.parse(bump.startedAt),
+          24 * 60 * 60 * 1000,
+        );
+        await expectConflict(
+          await activate('bump', 'bonus-bump-002'),
+          'BONUS_BUMP_COOLDOWN',
+        );
+        const after = await pool.query(
+          'SELECT published_at, (SELECT revision FROM search_jobs WHERE listing_id=$1) AS revision FROM listings WHERE id=$1',
+          [listingId],
+        );
+        assert.deepEqual(
+          after.rows[0].published_at,
+          initial.rows[0].published_at,
+        );
+        assert.ok(
+          BigInt(after.rows[0].revision) > BigInt(initial.rows[0].revision),
+        );
+        const status = (await (await read(secrets[0])).json()) as Credits;
+        assert.equal(status.balance, 9850);
+        assert.deepEqual(status.recent.map(({ kind }) => kind).sort(), [
+          'bump',
+          'highlight',
+        ]);
+
+        const [location] = await db.rows<{ address_id: string }>(
+          'SELECT p.address_id FROM properties p JOIN listings l ON l.property_id=p.id WHERE l.id=$1',
+          [listingId],
+        );
+        assert.ok(location);
+        await pool.query('UPDATE addresses SET region_code=NULL WHERE id=$1', [
+          location.address_id,
+        ]);
+        await expectConflict(
+          await activate('showcase', 'bonus-showcase-no-region'),
+          'BONUS_SHOWCASE_REGION_REQUIRED',
+        );
+        await pool.query(
+          "UPDATE addresses SET region_code='moscow' WHERE id=$1",
+          [location.address_id],
+        );
+        await expectConflict(
+          await activate('showcase', 'bonus-showcase-no-photo'),
+          'BONUS_SHOWCASE_PHOTO_REQUIRED',
+        );
+        await pool.query(
+          `INSERT INTO media(listing_id,uploaded_by,kind,original_key,mime,state,variants)
+           VALUES($1,$2,'photo','bonus-showcase.jpg','image/jpeg','ready','{"small":{"width":800,"height":600}}')`,
+          [listingId, owner.id],
+        );
+        const showcaseResponse = await activate(
+          'showcase',
+          'bonus-showcase-001',
+        );
+        assert.equal(showcaseResponse.status, 201);
+        const showcase = (await showcaseResponse.json()) as Activation;
+        assert.equal(showcase.balance, 9550);
+        assert.equal(showcase.kind, 'showcase');
+        assert.equal(
+          Date.parse(showcase.endsAt) - Date.parse(showcase.startedAt),
+          168 * 60 * 60 * 1000,
+        );
+        assert.equal(
+          (await activate('showcase', 'bonus-showcase-002')).status,
+          409,
+        );
+
+        await pool.query("UPDATE listings SET status='paused' WHERE id=$1", [
+          listingId,
+        ]);
+        assert.deepEqual(
+          ((await (await read(secrets[0])).json()) as Credits).recent,
+          [],
+        );
+        await expectConflict(
+          await activate('bump', 'bonus-bump-paused'),
+          'BONUS_LISTING_NOT_PUBLISHED',
+        );
+        await pool.query("UPDATE listings SET status='published' WHERE id=$1", [
+          listingId,
+        ]);
+        assert.equal(
+          (
+            await pool.query(
+              'SELECT count(*)::int AS count FROM commerce_payment_orders',
+            )
+          ).rows[0].count,
+          0,
+        );
+        assert.equal(
+          (
+            await pool.query(
+              'SELECT count(*)::int AS count FROM commerce_feature_flags WHERE enabled',
+            )
+          ).rows[0].count,
+          0,
+        );
+
+        const [ownReady, ownReadyToo] = (
+          await pool.query<{ id: string }>(
+            `WITH fixture AS (
+             SELECT l.seller_id,l.source_id,p.address_id FROM listings l
+             JOIN properties p ON p.id=l.property_id WHERE l.id=$1
+           ), properties_created AS (
+             INSERT INTO properties(created_by,category_code,address_id,attributes)
+             SELECT f.seller_id,'apartment',f.address_id,'{"area":50}' FROM fixture f, generate_series(1,2)
+             RETURNING id
+           )
+           INSERT INTO listings(property_id,source_id,seller_id,deal_type,title,price,status,published_at)
+           SELECT p.id,f.source_id,f.seller_id,'sale','Bonus showcase test',10000000,'published',now()
+           FROM properties_created p, fixture f RETURNING id`,
+            [listingId],
+          )
+        ).rows;
+        assert.ok(ownReady && ownReadyToo);
+        const contenderIds = [ownReady.id, otherListingId, ownReadyToo.id];
+        await pool.query(
+          `INSERT INTO media(listing_id,uploaded_by,kind,original_key,mime,state,variants)
+           SELECT id,seller_id,'photo','bonus-capacity-' || id,'image/jpeg','ready','{"small":{"width":800,"height":600}}'
+           FROM listings WHERE id=ANY($1::uuid[])`,
+          [contenderIds],
+        );
+        const capacity = await Promise.all(
+          contenderIds.map((id, index) =>
+            activate(
+              'showcase',
+              `bonus-showcase-capacity-${index}`,
+              id,
+              index === 1 ? secrets[3] : secrets[0],
+            ),
+          ),
+        );
+        assert.deepEqual(
+          capacity.map(({ status }) => status).sort(),
+          [201, 201, 409],
+        );
+        await expectConflict(
+          capacity.find(({ status }) => status === 409)!,
+          'BONUS_SHOWCASE_FULL',
+        );
+        assert.equal(
+          (
+            await pool.query(
+              "SELECT COUNT(*)::int AS count FROM bonus_promotion_activations WHERE kind='showcase' AND region_code='moscow'",
+            )
+          ).rows[0].count,
+          3,
+        );
+        assert.equal(
+          (
+            await pool.query(
+              'SELECT SUM(balance)::int AS total FROM bonus_promotion_balances WHERE user_id=ANY($1::uuid[])',
+              [[owner.id, actors[3]!.id]],
+            )
+          ).rows[0].total,
+          18950,
+        );
+
+        // A new publication hides its old display placements and frees the
+        // old showcase slot, but cannot bypass a listing's bump cooldown.
+        await pool.query(
+          'UPDATE listings SET published_at=clock_timestamp() WHERE id=$1',
+          [listingId],
+        );
+        const republished = (
+          (await (await read(secrets[0])).json()) as Credits
+        ).recent.filter((row) => row.listingId === listingId);
+        assert.deepEqual(
+          republished.map(({ kind }) => kind),
+          ['bump'],
+        );
+        assert.equal(
+          (await activate('bump', 'bonus-bump-republished')).status,
+          409,
+        );
+        assert.equal(
+          (await activate('highlight', 'bonus-highlight-republished')).status,
+          201,
+        );
+        assert.equal(
+          (await activate('showcase', 'bonus-showcase-republished')).status,
+          201,
+        );
+        await pool.query(
+          'UPDATE bonus_promotion_balances SET balance=49 WHERE user_id=$1',
+          [owner.id],
+        );
+        await expectConflict(
+          await activate('bump', 'bonus-bump-insufficient', ownReady.id),
+          'BONUS_INSUFFICIENT',
+        );
+        assert.equal(
+          ((await (await read(secrets[0])).json()) as Credits).balance,
+          49,
+        );
       },
     );
     await t.test(

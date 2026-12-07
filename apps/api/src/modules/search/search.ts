@@ -1,5 +1,9 @@
 import { listingMetrics } from '../analytics/listing-metrics';
 import { listingPhotoOrder } from '../media/photo-order';
+import {
+  bonusHighlightUntil,
+  bonusShowcaseSlots,
+} from '../commerce/bonus-signals';
 import { readRoomDetails } from '../catalog/catalog';
 import { districtSelection } from './contracts';
 import { nearbyPredicate, publicOfferSource } from './nearby';
@@ -110,6 +114,7 @@ export interface PublicRow {
   developer_id?: string | null;
   complex_id?: string | null;
   source_type: string;
+  bonus_bumped_at?: Date | null;
   [key: string]: unknown;
 }
 const sitemapScope = z.enum(['listings', 'professionals']).default('listings');
@@ -120,7 +125,11 @@ const sitemapSources = {
 };
 const countrysideSale =
   "v.deal_type='sale' AND v.category IN ('house','land','townhouse')";
-const indexedListings = `SELECT visible.*, project.developer_id, project.complex_id
+const indexedListings = `SELECT visible.*, project.developer_id, project.complex_id,
+    (SELECT bump.started_at FROM bonus_promotion_activations bump
+     WHERE bump.listing_id=visible.id AND bump.kind='bump'
+       AND bump.started_at>=visible.published_at
+     ORDER BY bump.started_at DESC LIMIT 1) AS bonus_bumped_at
   FROM public_search_listings visible
   LEFT JOIN listing_project_search_links project ON project.listing_id=visible.id`;
 
@@ -179,6 +188,7 @@ export function documentOf(row: PublicRow) {
     locality: row.locality,
     district: row.district,
     published_at: row.published_at,
+    ...(row.bonus_bumped_at && { bonus_bumped_at: row.bonus_bumped_at }),
     seller_type: row.seller_type,
     ...(row.developer_id && { developer_id: row.developer_id }),
     ...(row.complex_id && { complex_id: row.complex_id }),
@@ -687,8 +697,9 @@ export class Search {
   async recentWithPhotos(region?: unknown) {
     const regionCode = parse(regionCodeSchema.optional(), region);
     if (regionCode) this.regions.assertConfigured(regionCode);
-    const items = await this.db.rows(
-      `SELECT published.id,published.title,published.price,published.deal_type,published.address,published.locality,published.category,published.attributes,published.longitude,published.latitude,
+    const [items, showcaseRows] = await Promise.all([
+      this.db.rows(
+        `SELECT published.id,published.title,published.price,published.deal_type,published.address,published.locality,published.category,published.attributes,published.longitude,published.latitude,
               flags.contact AS contact,
               flags.overview AS overview,
               ${listingMetrics('published.id')} AS metrics,
@@ -726,9 +737,30 @@ export class Search {
          )
          AND ($1::text IS NULL OR published.region_code=$1)
        ORDER BY published.published_at DESC,published.id DESC LIMIT 6`,
-      [regionCode ?? null],
+        [regionCode ?? null],
+      ),
+      this.db.rows<PublicRow>(
+        `SELECT visible.* FROM public_search_listings visible
+         JOIN LATERAL (
+           SELECT showcase.started_at FROM bonus_promotion_activations showcase
+           WHERE showcase.listing_id=visible.id AND showcase.kind='showcase'
+             AND showcase.region_code=visible.region_code
+             AND showcase.started_at>=visible.published_at
+             AND showcase.started_at<=statement_timestamp() AND showcase.ends_at>statement_timestamp()
+           ORDER BY showcase.started_at DESC LIMIT 1
+         ) active ON true
+         WHERE ($1::text IS NULL OR visible.region_code=$1)
+           AND EXISTS (SELECT 1 FROM media ready
+             WHERE ready.listing_id=visible.id AND ready.kind='photo' AND ready.state='ready'
+               AND ready.variants ? 'small')
+         ORDER BY active.started_at DESC,visible.id DESC LIMIT $2`,
+        [regionCode ?? null, bonusShowcaseSlots],
+      ),
+    ]);
+    const showcase = (await this.cards(showcaseRows)).filter(
+      ({ media }) => media.length > 0,
     );
-    return { items };
+    return { items, ...(showcase.length && { showcase }) };
   }
   async locations(query: unknown) {
     const input = parse(
@@ -987,6 +1019,7 @@ export class Search {
           photo_ids: string[];
           overview: Record<string, unknown>;
           paidPlacement: PaidPlacementSignal | null;
+          bonusHighlightUntil: Date | null;
         }>(
           `SELECT candidate.listing_id,
                   jsonb_strip_nulls(jsonb_build_object(
@@ -1017,7 +1050,8 @@ export class Search {
                     ORDER BY ${listingPhotoOrder}
                     LIMIT 100
                   ) AS photo_ids,
-                  ${paidPlacementProjection} AS "paidPlacement"
+                  ${paidPlacementProjection} AS "paidPlacement",
+                  ${bonusHighlightUntil('candidate.listing_id', 'visible.published_at')} AS "bonusHighlightUntil"
            FROM unnest($1::uuid[]) AS candidate(listing_id)
            JOIN public_search_listings visible ON visible.id = candidate.listing_id
            JOIN listings l ON l.id=visible.id JOIN users u ON u.id=l.seller_id
@@ -1034,12 +1068,21 @@ export class Search {
       if (!asset) return [];
       const row = { ...source };
       delete row.point;
+      delete row.bonus_bumped_at;
       const media = asset.photo_ids.map((id) => ({
         id,
         url: '/v1/media/' + id + '/small',
       }));
       return [
-        { ...row, overview: asset.overview, media, photoCount: media.length },
+        {
+          ...row,
+          overview: asset.overview,
+          media,
+          photoCount: media.length,
+          ...(asset.bonusHighlightUntil && {
+            bonusHighlightUntil: asset.bonusHighlightUntil,
+          }),
+        },
       ];
     });
     return this.paidPlacements.attach(
@@ -1099,7 +1142,7 @@ export class Search {
       {
         size: input.limit + 1,
         query: { bool },
-        sort: sortSpec(sort),
+        sort: sortSpec(sort, sort === 'newest'),
         ...(after ? { search_after: after } : {}),
         track_total_hits: true,
         aggs: {

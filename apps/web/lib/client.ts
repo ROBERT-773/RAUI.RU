@@ -304,6 +304,31 @@ export async function api<T>(
         typeof failure === 'object' &&
         'code' in failure &&
         response.status === 409 &&
+        path === 'v1/account/promotion-credits/activate' &&
+        typeof failure.code === 'string'
+      ) {
+        const messages: Record<string, string> = {
+          BONUS_LISTING_NOT_PUBLISHED:
+            'Продвигать можно только действующее опубликованное объявление.',
+          BONUS_PROMOTION_ACTIVE: 'Эта услуга уже действует для объявления.',
+          BONUS_BUMP_COOLDOWN:
+            'Следующее поднятие доступно через сутки после предыдущего.',
+          BONUS_INSUFFICIENT: 'На балансе недостаточно бонусов.',
+          BONUS_SHOWCASE_FULL:
+            'В витрине региона сейчас нет свободного места. Бонусы сохранены.',
+          BONUS_SHOWCASE_PHOTO_REQUIRED:
+            'Для витрины добавьте в объявление фотографию и дождитесь её обработки.',
+          BONUS_SHOWCASE_REGION_REQUIRED:
+            'Для витрины требуется объявление с выбранным регионом.',
+        };
+        if (Object.hasOwn(messages, failure.code))
+          throw new ApiError(messages[failure.code]!, response.status);
+      }
+      if (
+        failure &&
+        typeof failure === 'object' &&
+        'code' in failure &&
+        response.status === 409 &&
         failure.code === 'LISTING_DRAFT_LIMIT_EXCEEDED'
       ) {
         const limit = 'limit' in failure ? failure.limit : undefined;

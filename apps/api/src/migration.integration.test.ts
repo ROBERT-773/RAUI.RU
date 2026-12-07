@@ -131,6 +131,7 @@ test('Populated upgrade from the pinned historical commit through current migrat
       'account_placement_packages',
       'account_wallet_entries',
       'admin_visitor_first_seen',
+      'bonus_promotion_activations',
       'early_participant_keys',
       'early_participants',
       'email_sign_in_challenges',
@@ -173,6 +174,7 @@ test('Populated upgrade from the pinned historical commit through current migrat
             [
               ...emptyAdditiveTables,
               'attribute_definitions',
+              'bonus_promotion_balances',
               'realtor_client_objects',
               'realtor_client_profiles',
               'registration_approval_requests',
@@ -469,6 +471,11 @@ test('Populated upgrade from the pinned historical commit through current migrat
         `Additive table ${table} starts empty`,
       );
     }
+    assert.deepEqual(
+      (await pool.query('SELECT user_id,balance FROM bonus_promotion_balances'))
+        .rows,
+      [{ user_id: user, balance: 10000 }],
+    );
     assert.deepEqual(
       (
         await pool.query(

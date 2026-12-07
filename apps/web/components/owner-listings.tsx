@@ -48,6 +48,7 @@ import {
 } from '../lib/contact-settings';
 import ListingEditorStatus from './listing-editor-status';
 import SavedListingsList from './saved-listings-list';
+import { useListingPromotions } from './listing-promotion';
 import PartnerDesk from './partner-desk';
 import {
   isWorkspaceRole,
@@ -480,6 +481,10 @@ function OwnerListingsWorkspace({
     setNeedsListingContact(false);
     setNeedsEmail(false);
   }, []);
+  const promotions = useListingPromotions(
+    !creationOnly && allowed && !readOnly,
+    requireSignIn,
+  );
   const [creating, setCreating] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(
     null,
@@ -2632,6 +2637,7 @@ function OwnerListingsWorkspace({
                         key={listFilters}
                         inventory={inventoryLayout}
                         readOnly={readOnly}
+                        promotion={promotions.controls}
                         filters={listFilters}
                         filtersDisabled={
                           busy ||
@@ -2690,6 +2696,7 @@ function OwnerListingsWorkspace({
                         onLoadMore={(reload) => void loadMore(reload)}
                       />
                     )}
+                    {promotions.dialog}
                   </NewListing>
                 )}
                 {creationOnly && draftToReopen && (

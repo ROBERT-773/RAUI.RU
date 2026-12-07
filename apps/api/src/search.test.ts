@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { searchSchema, indexQuery, sortSpec } from './modules/search/contracts';
+import { listingMapping, SearchIndex } from './modules/search/index';
 import { documentOf, PublicRow, Search } from './modules/search/search';
 import { RegionCatalogue, loadRegionDocuments } from './modules/geo/regions';
 test('developer and complex search match independent UUID terms', () => {
@@ -190,6 +191,52 @@ test('result ordering supports all public choices with a stable pagination tie-b
     ],
   );
 });
+test('bonus bumps are opt-in and keep the original two newest cursor keys', () => {
+  assert.deepEqual(sortSpec('newest'), [
+    { published_at: { order: 'desc', missing: '_last' } },
+    { id: 'asc' },
+  ]);
+  const [sort, tieBreaker, ...otherKeys] = sortSpec('newest', true);
+  assert.deepEqual(tieBreaker, { id: 'asc' });
+  assert.deepEqual(otherKeys, []);
+  const script = (
+    sort as {
+      _script?: { type: string; order: string; script: { source: string } };
+    }
+  )._script;
+  assert.equal(script?.type, 'number');
+  assert.equal(script?.order, 'desc');
+  assert.match(
+    script?.script.source ?? '',
+    /doc\.containsKey\('bonus_bumped_at'\)/,
+  );
+  assert.match(script?.script.source ?? '', /doc\['published_at'\]/);
+  assert.deepEqual(sortSpec('price_asc', true), sortSpec('price_asc'));
+  assert.deepEqual(sortSpec('relevance', true), sortSpec('relevance'));
+});
+
+test('bonus bump date extends both new and existing search index mappings', async () => {
+  assert.deepEqual(listingMapping.mappings.properties.bonus_bumped_at, {
+    type: 'date',
+  });
+  let updated = false;
+  await SearchIndex.prototype.initialize.call({
+    alias: 'listings',
+    exists: async () => true,
+    request: async (
+      path: string,
+      method: string,
+      body: { properties: Record<string, unknown> },
+    ) => {
+      assert.equal(path, '/listings/_mapping');
+      assert.equal(method, 'PUT');
+      assert.deepEqual(body.properties.bonus_bumped_at, { type: 'date' });
+      updated = true;
+    },
+  });
+  assert.ok(updated);
+});
+
 test('live metro selection passes one text array to PostgreSQL and an independent maximum', async () => {
   const calls: { sql: string; values: unknown[] }[] = [];
   const search = new Search(

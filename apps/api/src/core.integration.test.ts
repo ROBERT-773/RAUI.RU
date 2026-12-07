@@ -2542,6 +2542,7 @@ get /v1/categories
 get /v1/categories/{code}/attributes
 get /v1/listings/{id}/public
 get /v1/listings/{id}/public/contact
+get /v1/commerce/bonus-tariffs
 get /v1/media/{id}/{variant}
 post /v1/launch-interest
 post /v1/support/tickets/status
@@ -2628,6 +2629,7 @@ post /v1/organizations/{organizationId}/professional/partner-clients
 post /v1/partner/feeds/{id}/apply
 post /v1/partner/listings/bulk-pause
 post /v1/commerce/orders
+post /v1/account/promotion-credits/activate
 post /v1/commerce/ads/campaigns/{id}/events
 post /v1/commerce/reconciliation/{id}/retry
 post /v1/commerce/promotions/activate
@@ -2682,7 +2684,9 @@ patch /v1/commerce/promotions/{code}/{version}`.split('\n'),
           if (hasKey) {
             assert.equal(headers[0]!.required, id !== optionalKey, id);
             assert.equal(headers[0]!.schema?.minLength, 8, id);
-            const commerce = path.startsWith('/v1/commerce/');
+            const commerce =
+              path.startsWith('/v1/commerce/') ||
+              id === 'post /v1/account/promotion-credits/activate';
             assert.equal(
               headers[0]!.schema?.maxLength,
               commerce ? 128 : 100,

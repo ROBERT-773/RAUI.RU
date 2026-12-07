@@ -18,6 +18,13 @@ import { launchInterestInput } from '../modules/product/launch-interest-contract
 import { inquiryPreferenceChanges } from '../modules/product/inquiry-preferences';
 import { walletResponse } from '../modules/commerce/account-wallet';
 import {
+  bonusActivationResponse,
+  bonusConflictResponse,
+  bonusCreditsResponse,
+  bonusPromotionInput,
+  bonusTariffsResponse,
+} from '../modules/commerce/bonus-promotion';
+import {
   analyticsEvent,
   firstVisitInput,
 } from '../modules/analytics/analytics';
@@ -516,6 +523,7 @@ const bodyContracts: Record<string, z.ZodType> = {
     transactional: z.boolean(),
   }),
   'post /v1/commerce/orders': orderInput,
+  'post /v1/account/promotion-credits/activate': bonusPromotionInput,
   'post /v1/commerce/ads/placements': placementInput,
   'post /v1/commerce/ads/campaigns': campaignInput,
   'post /v1/commerce/ads/campaigns/{id}/events': advertisingEventInput,
@@ -743,6 +751,7 @@ get /v1/categories
 get /v1/categories/{code}/attributes
 get /v1/listings/{id}/public
 get /v1/listings/{id}/public/contact
+get /v1/commerce/bonus-tariffs
 get /v1/media/{id}/{variant}
 post /v1/support/tickets
 post /v1/support/tickets/status
@@ -840,6 +849,7 @@ post /v1/organizations/{organizationId}/professional/partner-clients
 post /v1/partner/feeds/{id}/apply
 post /v1/partner/listings/bulk-pause
 post /v1/commerce/orders
+post /v1/account/promotion-credits/activate
 post /v1/commerce/ads/campaigns/{id}/events
 post /v1/commerce/reconciliation/{id}/retry
 post /v1/commerce/promotions/activate
@@ -896,6 +906,9 @@ export function enrichOpenApi(document: OpenAPIObject) {
         };
       const isListingInquiry =
         operationId === 'post /v1/account/inquiries/{id}';
+      const commerceKey =
+        path.startsWith('/v1/commerce/') ||
+        operationId === 'post /v1/account/promotion-credits/activate';
       if (idempotentOperations.has(operationId) || isListingInquiry)
         operation.parameters = [
           ...(operation.parameters ?? []).filter(
@@ -917,8 +930,8 @@ export function enrichOpenApi(document: OpenAPIObject) {
             schema: {
               type: 'string',
               minLength: 8,
-              maxLength: path.startsWith('/v1/commerce/') ? 128 : 100,
-              pattern: path.startsWith('/v1/commerce/')
+              maxLength: commerceKey ? 128 : 100,
+              pattern: commerceKey
                 ? '^[A-Za-z0-9._:-]{8,128}$'
                 : '^[A-Za-z0-9_-]{8,100}$',
             },
@@ -1758,6 +1771,12 @@ export function enrichOpenApi(document: OpenAPIObject) {
               schema: {
                 type: 'object',
                 properties: {
+                  bonusHighlightUntil: {
+                    type: 'string',
+                    format: 'date-time',
+                    description:
+                      'Present while the current publication is highlighted using promotion bonuses.',
+                  },
                   property: {
                     type: 'object',
                     properties: {
@@ -1981,6 +2000,17 @@ export function enrichOpenApi(document: OpenAPIObject) {
           };
         }
       }
+      if (operationId === 'get /v1/commerce/bonus-tariffs') {
+        operation.responses['200'] = {
+          description:
+            'Public bonus promotion catalogue. No account data or payment information.',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(bonusTariffsResponse) as SchemaObject,
+            },
+          },
+        };
+      }
       if (operationId === 'get /v1/account/wallet') {
         operation.parameters = [
           {
@@ -1999,6 +2029,39 @@ export function enrichOpenApi(document: OpenAPIObject) {
             },
           },
         };
+      }
+      if (
+        operationId === 'get /v1/account/promotion-credits' ||
+        operationId === 'post /v1/account/promotion-credits/activate'
+      ) {
+        const read = method === 'get';
+        operation.responses[read ? '200' : '201'] = {
+          description: read
+            ? 'Gift credits and current listing promotions for the approved seller.'
+            : 'A promotion paid with gift credits, with its active period or bump cooldown.',
+          headers: {
+            'Cache-Control': {
+              schema: { type: 'string', example: 'private, no-store' },
+            },
+          },
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(
+                read ? bonusCreditsResponse : bonusActivationResponse,
+              ) as SchemaObject,
+            },
+          },
+        };
+        if (!read)
+          operation.responses['409'] = {
+            description:
+              'Insufficient credits, an ineligible listing, an active promotion, or unavailable showcase capacity.',
+            content: {
+              'application/json': {
+                schema: z.toJSONSchema(bonusConflictResponse) as SchemaObject,
+              },
+            },
+          };
       }
       if (
         operationId === 'get /v1/account/notifications' ||
@@ -2536,7 +2599,26 @@ export function enrichOpenApi(document: OpenAPIObject) {
       }
       if (operationId === 'get /v1/search/recent') {
         operation.description =
-          'Recent manually placed non-developer listings with photos in the requested region; no cross-region fallback.';
+          'Recent manually placed non-developer listings with photos and up to three live bonus showcase listings. Both use the requested region without cross-region fallback.';
+        operation.responses['200'] = {
+          description: 'Recent listings plus the optional promoted showcase.',
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['items'],
+                properties: {
+                  items: { type: 'array', items: { type: 'object' } },
+                  showcase: {
+                    type: 'array',
+                    maxItems: 3,
+                    items: { type: 'object' },
+                  },
+                },
+              },
+            },
+          },
+        };
         operation.parameters = [
           {
             name: 'regionCode',
@@ -3205,6 +3287,10 @@ export function enrichOpenApi(document: OpenAPIObject) {
                       type: 'object',
                       properties: {
                         photoCount: { type: 'integer', minimum: 0 },
+                        bonusHighlightUntil: {
+                          type: 'string',
+                          format: 'date-time',
+                        },
                         media: {
                           type: 'array',
                           items: {

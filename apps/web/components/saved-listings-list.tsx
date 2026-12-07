@@ -11,11 +11,19 @@ import {
 import PublicationDeadline from './publication-deadline';
 import { RowAction } from './listing-row-actions';
 import ListingRowPrice from './listing-row-price';
+import {
+  formatBonusCredits,
+  formatPromotionDate,
+  type ListingPromotionControls,
+} from './listing-promotion';
+import promotionStyles from './listing-promotion.module.css';
+import { promotionTariffsPath } from '../lib/promotion-tariffs';
 
 type Props = {
   headingRef?: Ref<HTMLHeadingElement>;
   inventory?: boolean;
   readOnly?: boolean;
+  promotion?: ListingPromotionControls | undefined;
   items: {
     id: string;
     title: string;
@@ -63,6 +71,7 @@ export default function SavedListingsList({
   headingRef,
   inventory = false,
   readOnly = false,
+  promotion,
   items,
   loadFailed,
   checking,
@@ -194,6 +203,16 @@ export default function SavedListingsList({
       <h2 id="placement-report" ref={headingRef} tabIndex={-1}>
         {listTitle}
       </h2>
+      {promotion && !readOnly && (
+        <>
+          <p className={promotionStyles.balance}>
+            Бонусный баланс{' '}
+            <strong>{formatBonusCredits(promotion.balance)}</strong>{' '}
+            <Link href={promotionTariffsPath}>Тарифы и подсказки</Link>
+          </p>
+          {promotion.notice && <p role="status">{promotion.notice}</p>}
+        </>
+      )}
       {drafts?.loading && <p role="status">Загружаем сохранённые формы…</p>}
       {drafts?.message && <p role="status">{drafts.message}</p>}
       {drafts?.failed && (
@@ -306,6 +325,19 @@ export default function SavedListingsList({
                   {item.status === 'published' && (
                     <>
                       <PublicationDeadline publishedAt={item.published_at} />
+                      {!item.publication_expired &&
+                        promotion
+                          ?.activePlacements(item.id)
+                          .map(({ kind, until }) => (
+                            <small className={styles.address} key={kind}>
+                              {kind === 'highlight'
+                                ? 'Выделено до'
+                                : 'На витрине до'}{' '}
+                              <time dateTime={until}>
+                                {formatPromotionDate(until)}
+                              </time>
+                            </small>
+                          ))}
                       {!readOnly && onRenew && (
                         <button
                           type="button"
@@ -370,6 +402,20 @@ export default function SavedListingsList({
                 ) : null,
               actions: (
                 <>
+                  {!readOnly &&
+                    promotion &&
+                    item.status === 'published' &&
+                    !item.publication_expired && (
+                      <RowAction
+                        icon="promote"
+                        title="Продвинуть"
+                        name={name}
+                        disabled={openDisabled}
+                        onClick={() =>
+                          promotion.open({ id: item.id, title: name })
+                        }
+                      />
+                    )}
                   {!readOnly && item.status === 'draft' && (
                     <button
                       type="button"

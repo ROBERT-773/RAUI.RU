@@ -337,11 +337,31 @@ const sortFields = {
   readonly [string, 'asc' | 'desc']
 >;
 
-export function sortSpec(sort: SearchInput['sort']) {
+const bonusNewestSort = `
+  long publishedAt = doc['published_at'].value.toInstant().toEpochMilli();
+  if (!doc.containsKey('bonus_bumped_at') || doc['bonus_bumped_at'].size() == 0) {
+    return publishedAt;
+  }
+  return Math.max(publishedAt, doc['bonus_bumped_at'].value.toInstant().toEpochMilli());
+`;
+
+export function sortSpec(sort: SearchInput['sort'], includeBonusBumps = false) {
   if (sort === 'relevance') {
     return [
       { _score: 'desc' },
       { published_at: { order: 'desc', missing: '_last' } },
+      { id: 'asc' },
+    ];
+  }
+  if (sort === 'newest' && includeBonusBumps) {
+    return [
+      {
+        _script: {
+          type: 'number',
+          order: 'desc',
+          script: { lang: 'painless', source: bonusNewestSort },
+        },
+      },
       { id: 'asc' },
     ];
   }

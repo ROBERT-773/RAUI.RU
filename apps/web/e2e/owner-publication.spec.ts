@@ -824,6 +824,7 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
     await expect(quotaPanel).toContainText(
       `Активных объявлений: ${baseline.publishedObjects + 1} из 1. Свободных мест: ${baseline.remaining - 1}.`,
     );
+
     await page.goto('/listings/' + listingId);
     await expect(
       page.getByRole('heading', { name: 'Связаться с продавцом' }),
@@ -1073,6 +1074,100 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
     }
   }
   if (cleanupFailure) throw cleanupFailure.error;
+});
+
+test('owner spends promotion credits on a published listing', async ({
+  page,
+  browser,
+}, info) => {
+  test.skip(
+    !['chromium', 'android-chromium'].includes(info.project.name),
+    'The isolated seller has two seeded published listings.',
+  );
+  const title =
+    info.project.name === 'chromium'
+      ? 'Квартира 2 комнаты'
+      : 'Квартира 3 комнаты';
+  resetE2eRateLimits();
+  await login(page, 'seller@e2e.test');
+  await page.goto(listingsPath);
+  const accountListings = await page.request.get('/api/v1/listings?limit=20');
+  expect(accountListings.ok()).toBe(true);
+  const listing = (
+    (await accountListings.json()) as {
+      id: string;
+      title: string;
+      status: string;
+    }[]
+  ).find((item) => item.title === title && item.status === 'published');
+  expect(listing).toBeDefined();
+  const listingId = listing!.id;
+  const balancePath = '/api/v1/account/promotion-credits';
+  const before = await page.request.get(balancePath);
+  expect(before.ok()).toBe(true);
+  const { balance } = (await before.json()) as { balance: number };
+  expect([10000, 9900]).toContain(balance);
+  const balancePattern = (value: number) =>
+    new RegExp(
+      `^${value.toLocaleString('ru-RU').replace(/\s/g, '\\s')} бонусов$`,
+    );
+  await expect(page.getByText(balancePattern(balance))).toBeVisible(
+    saveTimeout,
+  );
+  await page
+    .getByRole('button', { name: `Продвинуть: ${title}`, exact: true })
+    .click(saveTimeout);
+  const promotion = page.getByRole('dialog', {
+    name: 'Продвижение объявления',
+  });
+  await expect(promotion.getByText(/Разово поднимет объявление/)).toBeVisible();
+  await expect(
+    promotion.getByText(/Крупная карточка на главной региона/),
+  ).toBeVisible();
+  expect(
+    await promotion.evaluate(
+      (element) => element.scrollWidth <= element.clientWidth,
+    ),
+  ).toBe(true);
+  await promotion.getByRole('radio', { name: /^Выделить/ }).check();
+  const activation = page.waitForResponse((response) =>
+    endpoint(response, 'POST', balancePath + '/activate'),
+  );
+  await promotion.getByRole('button', { name: 'Списать 100 бонусов' }).click();
+  const promotionResponse = await activation;
+  expect(promotionResponse.status(), await promotionResponse.text()).toBe(201);
+  expect(promotionResponse.request().postDataJSON()).toEqual({
+    listingId,
+    kind: 'highlight',
+  });
+  expect(promotionResponse.request().headers()['idempotency-key']).toMatch(
+    /^[\da-f-]{36}$/,
+  );
+  expect(await promotionResponse.json()).toMatchObject({
+    listingId,
+    kind: 'highlight',
+    balance: balance - 100,
+  });
+  await expect(promotion).toBeHidden();
+  await expect(page.getByText(balancePattern(balance - 100))).toBeVisible();
+  const confirmedBalance = await page.request.get(balancePath);
+  expect(confirmedBalance.ok()).toBe(true);
+  expect(await confirmedBalance.json()).toMatchObject({
+    balance: balance - 100,
+  });
+  const visitor = await browser.newContext();
+  try {
+    const publicPage = await visitor.newPage();
+    await publicPage.goto(`/listings/${listingId}`);
+    const listingSummary = publicPage
+      .getByRole('heading', { level: 1, name: title, exact: true })
+      .locator('xpath=..');
+    await expect(
+      listingSummary.getByText('Выделено', { exact: true }),
+    ).toBeVisible();
+  } finally {
+    await visitor.close();
+  }
 });
 
 async function selectApartmentSale(form: Locator, kind = 'Вторичное жильё') {

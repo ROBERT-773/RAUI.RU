@@ -12,6 +12,7 @@ import ListingPaymentEstimate from './listing-payment-estimate';
 import { ProfessionalIdentity } from './professional-identity';
 import { stationLines } from '../lib/nearby-metro';
 import styles from './card.module.css';
+import BonusHighlightBadge from './bonus-highlight-badge';
 import ListingFavorite from './listing-favorite';
 import ListingComplaintLink from './listing-complaint-link';
 
@@ -75,7 +76,7 @@ export function Card({
         | 'seller_type'
         | 'published_at'
       >
-    >;
+    > & { bonusHighlightUntil?: string | null };
   actions?: React.ReactNode;
   compactHome?: boolean;
   onFavoriteChange?: ((saved: boolean) => void) | undefined;
@@ -214,6 +215,12 @@ export function Card({
       id={searchContext ? 'result-' + listing.id : undefined}
     >
       <div className={styles.preview}>
+        {listing.bonusHighlightUntil && (
+          <BonusHighlightBadge
+            until={listing.bonusHighlightUntil}
+            className={styles.promotionBadge}
+          />
+        )}
         <h2 className={styles.heading}>
           <Link
             className={styles.link}
