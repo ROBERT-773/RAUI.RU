@@ -387,6 +387,7 @@ test('numeric phone OTP preserves committed security boundaries over real HTTP a
           acceptance: {
             ...acceptance,
             newsletterConsentVersion: '2026-12-08',
+            processingConsentVersion: '2026-12-08',
           },
           role: 'owner',
         };
@@ -433,6 +434,17 @@ test('numeric phone OTP preserves committed security boundaries over real HTTP a
             )
           ).rows,
           [{ consent_version: '2026-12-08', granted: true }],
+        );
+        assert.deepEqual(
+          (
+            await pool.query(
+              `SELECT c.consent_version,c.collected_at IS NOT NULL AS collected
+                 FROM registration_processing_consents c JOIN users u ON u.id=c.user_id
+                 WHERE u.email=$1`,
+              [profile.email],
+            )
+          ).rows,
+          [{ consent_version: '2026-12-08', collected: true }],
         );
         assert.equal(registered.user.phone, destination);
         assert.ok(registered.user.phone_verified_at);

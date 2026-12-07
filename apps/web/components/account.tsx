@@ -70,6 +70,7 @@ import StaffNavigation from './staff-navigation';
 import AdminSupportIndicator from './admin-support-indicator';
 import InquiryNotificationSettings from './inquiry-notification-settings';
 import NewsletterConsentSettings from './newsletter-consent-settings';
+import RegistrationConsentSettings from './registration-consent-settings';
 import {
   announceFeedbackIdentityChange,
   clearFeedbackDraft,
@@ -1516,6 +1517,9 @@ export default function Account({
           <NewsletterConsentSettings
             key={`newsletter-${user.id}`}
             emailVerified={Boolean(user.email_verified_at)}
+          />
+          <RegistrationConsentSettings
+            key={`registration-consent-${user.id}`}
           />
           {savingNotification && <p role="status">Сохраняем настройку…</p>}
           {notificationError && <p role="alert">{notificationError}</p>}

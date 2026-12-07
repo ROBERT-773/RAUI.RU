@@ -272,6 +272,11 @@ test('partial codes do not submit; network errors allow manually retrying the sa
     name: /Согласен получать от ООО/,
   });
   expect(newsletter.checked).toBe(false);
+  const processing = screen.getByRole<HTMLInputElement>('checkbox', {
+    name: /согласие на обработку персональных данных при регистрации/i,
+  });
+  expect(processing.checked).toBe(false);
+  fireEvent.click(processing);
   fireEvent.click(newsletter);
   fireEvent.click(checkbox);
   fireEvent.click(screen.getByRole('button', { name: 'Создать аккаунт' }));
@@ -292,6 +297,7 @@ test('partial codes do not submit; network errors allow manually retrying the sa
         termsVersion: '2026-11-29',
         privacyVersion: '2026-11-29',
         newsletterConsentVersion: '2026-12-08',
+        processingConsentVersion: '2026-12-08',
       },
     }),
   );

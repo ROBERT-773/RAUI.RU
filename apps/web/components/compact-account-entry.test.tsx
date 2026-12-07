@@ -190,11 +190,28 @@ test('keeps password registration and recovery accessible with delivery disabled
     name: /Принимаю Пользовательское соглашение/,
   });
   expect(checkbox.checked).toBe(false);
+  const processing = screen.getByRole<HTMLInputElement>('checkbox', {
+    name: /согласие на обработку персональных данных при регистрации/i,
+  });
+  expect(processing.checked).toBe(false);
+  expect(processing.required).toBe(false);
+  expect(
+    screen
+      .getByRole('link', {
+        name: 'согласие на обработку персональных данных при регистрации',
+      })
+      .getAttribute('href'),
+  ).toBe('/consent/registration');
   const newsletter = screen.getByRole<HTMLInputElement>('checkbox', {
     name: /Согласен получать от ООО/,
   });
   expect(newsletter.checked).toBe(false);
   expect(newsletter.required).toBe(false);
+  expect(
+    screen
+      .getByRole('link', { name: 'Текст согласия на рассылку' })
+      .getAttribute('href'),
+  ).toBe('/consent/newsletter');
   expect(
     screen
       .getByRole('link', { name: 'Пользовательское соглашение' })

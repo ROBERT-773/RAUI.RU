@@ -161,6 +161,7 @@ test('Populated upgrade from the pinned historical commit through current migrat
       'public_professional_profiles',
       'public_professional_regions',
       'registration_document_acceptances',
+      'registration_processing_consents',
       'saved_search_publications',
       'seller_contact_phone_challenges',
       'staff_permission_grants',

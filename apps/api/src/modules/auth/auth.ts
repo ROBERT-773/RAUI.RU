@@ -28,6 +28,9 @@ import { Database, type Sql } from '../database/database';
 import { Audit } from '../audit/audit';
 import {
   recordRegistrationAcceptance,
+  recordSignupAcceptance,
+  readRegistrationProcessingConsent,
+  withdrawRegistrationProcessingConsent,
   signupAcceptanceSchema,
   documentsAcceptedSql,
   registrationDocumentVersions,
@@ -315,9 +318,7 @@ export class AuthService {
       [input.email, encoded, input.displayName, input.role, phone],
       sql,
     );
-    await recordRegistrationAcceptance(sql, created!.id, input.acceptance);
-    if (input.acceptance.newsletterConsentVersion)
-      await writeNewsletterConsent(sql, created!.id, true);
+    await recordSignupAcceptance(sql, created!.id, input.acceptance);
     await sql.query(
       'INSERT INTO registration_approval_requests(user_id) VALUES($1)',
       [created!.id],
@@ -547,6 +548,12 @@ export class AuthService {
       throw new ConflictException('Account changed');
     await recordRegistrationAcceptance(this.db.pool, actor.id, acceptance);
     return { documentsAccepted: true };
+  }
+  registrationProcessingConsent(actor: Actor) {
+    return readRegistrationProcessingConsent(this.db.pool, actor.id);
+  }
+  withdrawRegistrationProcessingConsent(actor: Actor) {
+    return withdrawRegistrationProcessingConsent(this.db.pool, actor.id);
   }
   newsletterConsent(actor: Actor) {
     return readNewsletterConsent(this.db.pool, actor.id);
@@ -884,6 +891,16 @@ export class AuthController {
     private readonly phoneSignIn: PhoneSignInService,
     private readonly emailSignIn: EmailSignInService,
   ) {}
+  @Get('profile/registration-processing-consent')
+  @Header('Cache-Control', 'no-store')
+  registrationProcessingConsent(@CurrentActor() actor: Actor) {
+    return this.auth.registrationProcessingConsent(actor);
+  }
+  @Delete('profile/registration-processing-consent')
+  @Header('Cache-Control', 'no-store')
+  withdrawRegistrationProcessingConsent(@CurrentActor() actor: Actor) {
+    return this.auth.withdrawRegistrationProcessingConsent(actor);
+  }
   @Get('newsletter-consent')
   @Header('Cache-Control', 'no-store')
   newsletterConsent(@CurrentActor() actor: Actor) {

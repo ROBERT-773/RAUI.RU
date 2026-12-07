@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import { Geo, addressSchema } from './modules/geo/geo';
 import assert from 'node:assert/strict';
+import { RequestMethod } from '@nestjs/common';
+import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { acceptance } from './test-helpers/registration-acceptance';
 import {
   BadRequestException,
@@ -306,6 +308,7 @@ import { VerificationDelivery } from './modules/auth/delivery';
 import { PhoneOtpService } from './modules/auth/phone-otp';
 import { PhoneSignInService } from './modules/auth/phone-sign-in';
 import { EmailSignInService } from './modules/auth/email-sign-in';
+import { sessionAcceptanceSchema } from './modules/auth/registration-acceptance';
 import { Audit } from './modules/audit/audit';
 import { Organizations } from './modules/organizations/organizations';
 import { ProfessionalPlatform } from './modules/professional/platform';
@@ -2160,6 +2163,60 @@ test('signup accepts only the current version of a voluntary newsletter consent'
       expected,
     );
   }
+});
+
+test('signup accepts separate voluntary processing consent only at the current version', () => {
+  const choice = '2026-12-08';
+  const input = {
+    email: 'processing-consent@example.test',
+    password: 'valid-password',
+    displayName: 'Processing consent fixture',
+    role: 'buyer',
+  };
+  assert.equal(
+    registerSchema.safeParse({ ...input, acceptance }).success,
+    true,
+  );
+  for (const [processingConsentVersion, expected] of [
+    [choice, true],
+    ['2026-11-29', false],
+    [true, false],
+  ] as const) {
+    assert.equal(
+      registerSchema.safeParse({
+        ...input,
+        acceptance: { ...acceptance, processingConsentVersion },
+      }).success,
+      expected,
+    );
+  }
+  const currentUser = {
+    ...acceptance,
+    expectedUserId: '4c621c66-1f93-4eff-afeb-f454e492014f',
+  };
+  assert.equal(sessionAcceptanceSchema.safeParse(currentUser).success, true);
+  assert.equal(
+    sessionAcceptanceSchema.safeParse({
+      ...currentUser,
+      processingConsentVersion: choice,
+    }).success,
+    false,
+  );
+});
+
+test('processing consent has account status and withdrawal routes without a grant route', () => {
+  const methods = Object.values(
+    Object.getOwnPropertyDescriptors(AuthController.prototype),
+  )
+    .map(({ value }) => value)
+    .filter(
+      (handler) =>
+        typeof handler === 'function' &&
+        Reflect.getMetadata(PATH_METADATA, handler) ===
+          'profile/registration-processing-consent',
+    )
+    .map((handler) => Number(Reflect.getMetadata(METHOD_METADATA, handler)));
+  assert.deepEqual(methods.sort(), [RequestMethod.GET, RequestMethod.DELETE]);
 });
 
 test('password recovery applies the account minimum before consuming the link', async () => {

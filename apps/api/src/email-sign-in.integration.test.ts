@@ -223,7 +223,11 @@ test('email verification creates one ordinary session and guards account and cre
     [1, 2].map(() =>
       confirm(email, challenge.challengeId, {
         registrationRole: 'agent',
-        acceptance: { ...acceptance, newsletterConsentVersion: '2026-12-08' },
+        acceptance: {
+          ...acceptance,
+          newsletterConsentVersion: '2026-12-08',
+          processingConsentVersion: '2026-12-08',
+        },
       }),
     ),
   );
@@ -261,6 +265,14 @@ test('email verification creates one ordinary session and guards account and cre
     ).rows,
     [{ consent_version: '2026-12-08', granted: true }],
   );
+  const processingProof = (userId: string) =>
+    db.query(
+      'SELECT consent_version,collected_at IS NOT NULL AS collected FROM registration_processing_consents WHERE user_id=$1',
+      [userId],
+    );
+  assert.deepEqual((await processingProof(session.user.id)).rows, [
+    { consent_version: '2026-12-08', collected: true },
+  ]);
   assert.equal(session.user.role, 'agent');
   assert.equal(session.user.registration_approval_state, 'pending');
   assert.notEqual(session.user.display_name, email);
@@ -286,9 +298,14 @@ test('email verification creates one ordinary session and guards account and cre
   const ordinary = await begin(existing);
   const existingSession = await confirm(existing, ordinary.challengeId, {
     registrationRole: 'developer',
-    acceptance: { ...acceptance, newsletterConsentVersion: '2026-12-08' },
+    acceptance: {
+      ...acceptance,
+      newsletterConsentVersion: '2026-12-08',
+      processingConsentVersion: '2026-12-08',
+    },
   });
   assert.equal(existingSession.status, 201);
+  assert.deepEqual((await processingProof(existingId)).rows, []);
   assert.equal(
     (
       await db.query(

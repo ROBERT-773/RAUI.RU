@@ -2248,6 +2248,46 @@ test('an administrator opens one personal support notification, marks it read an
   expect(requests.some((url) => url.includes('/admin/support'))).toBe(false);
 });
 
+test('withdraws registration data consent from the account without changing the mailbox subscription', async () => {
+  const requests: string[] = [];
+  let active = true;
+  stubFetch('fetch', async (url, init) => {
+    const response = (data: unknown) => ({ ok: true, json: async () => data });
+    if (url.endsWith('/auth/me'))
+      return response({
+        id: 'buyer',
+        role: 'buyer',
+        display_name: 'Покупатель',
+      });
+    if (url.endsWith('/auth/profile/registration-processing-consent')) {
+      requests.push(init?.method ?? 'GET');
+      if (init?.method === 'DELETE') active = false;
+      return response({ active });
+    }
+    if (url.endsWith('/auth/newsletter-consent')) requests.push('newsletter');
+    return response({ items: [], cursor: null });
+  });
+  render(<Account />);
+  await screen.findByText('Покупатель');
+  fireEvent.click(screen.getByRole('button', { name: 'Уведомления' }));
+  const summary = await screen.findByText('Согласие при регистрации');
+  expect(requests).toEqual([]);
+
+  const details = summary.closest('details')!;
+  details.open = true;
+  fireEvent(details, new Event('toggle'));
+  const consent = within(details);
+  expect(
+    consent.getByRole('link', { name: 'Текст согласия на обработку данных' }),
+  ).toHaveProperty('pathname', '/consent/registration');
+  fireEvent.click(
+    await consent.findByRole('button', { name: 'Отозвать согласие' }),
+  );
+  expect(await consent.findByText('Действующего согласия нет.')).toBeTruthy();
+  expect(requests).toEqual(['GET', 'DELETE']);
+  expect(screen.getByText('Покупатель')).toBeTruthy();
+});
+
 test('loads email marketing separately and saves or withdraws consent explicitly', async () => {
   const requests: { method: string | undefined; body?: unknown }[] = [];
   let subscribed = false;
