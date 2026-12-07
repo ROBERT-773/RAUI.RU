@@ -4,6 +4,13 @@ import { travelTimeSchema } from '../geo/travel-time';
 import { ruralNode } from './rural-catalog';
 import { regionCodeSchema } from '../geo/regions';
 import { uuid } from '../../common/security';
+
+// The signed ingress also bounds the encoded request target to 4096 bytes.
+export const searchGetTargetMaxBytes = 4096;
+export const searchGetQuery = z.strictObject({
+  definition: z.string().min(2),
+});
+
 const range = z
   .object({
     min: z.number().finite().optional(),

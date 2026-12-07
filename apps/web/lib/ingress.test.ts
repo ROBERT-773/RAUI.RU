@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-import { POST } from '../app/api/[...path]/route';
+import { GET, POST } from '../app/api/[...path]/route';
 import { verifyIdentity } from '@raui/config/ingress';
 import { detail, publicListingManagement } from './server';
 import { GET as sitemap } from '../app/sitemap.xml/route';
@@ -108,6 +108,60 @@ test('Production web proxy refuses absent ingress identity before contacting API
   );
   expect(response.status).toBe(503);
   expect(fetch).not.toHaveBeenCalled();
+});
+test('guest search GET forwards signed filters without account headers', async () => {
+  const secret = 'synthetic-forwarding-key-'.repeat(2);
+  vi.stubEnv('DEPLOYMENT_ENV', 'production');
+  vi.stubEnv('WEB_ORIGIN', 'https://raui.ru');
+  vi.stubEnv('API_INTERNAL_URL', 'https://api.internal');
+  vi.stubEnv('PROXY_IDENTITY_SECRET', secret);
+  vi.stubEnv('TRUSTED_INGRESS_IP_HEADER', 'x-real-ip');
+  const target =
+    '/v1/search?' + new URLSearchParams({ definition: '{"q":"Москва"}' });
+  const fetcher = vi.fn(async (url: string, options: RequestInit) => {
+    expect(url).toBe('https://api.internal' + target);
+    const forwarded = new Headers(options.headers);
+    expect(forwarded.get('cookie')).toBeNull();
+    expect(forwarded.get('authorization')).toBeNull();
+    expect(forwarded.get('x-csrf-token')).toBeNull();
+    expect(
+      verifyIdentity(Object.fromEntries(forwarded), 'GET', target, secret),
+    ).toBe('8.8.8.8');
+    return Response.json({ items: [], cursor: null });
+  });
+  vi.stubGlobal('fetch', fetcher);
+  const path = { params: Promise.resolve({ path: ['v1', 'search'] }) };
+  const headers = {
+    'x-real-ip': '8.8.8.8',
+    cookie: 'raui_session=' + 'x'.repeat(43),
+    authorization: 'Bearer ' + 'y'.repeat(43),
+    'x-csrf-token': 'test-token',
+  };
+  const oversized = await GET(
+    new NextRequest(
+      'https://raui.ru/api/v1/search?definition=' + '%D1%8F'.repeat(800),
+      { headers },
+    ),
+    path,
+  );
+  expect(oversized.status).toBe(414);
+  expect(fetcher).not.toHaveBeenCalled();
+  const response = await GET(
+    new NextRequest('https://raui.ru/api' + target, { headers }),
+    path,
+  );
+  expect(response.status).toBe(200);
+  expect(fetcher).toHaveBeenCalledOnce();
+  const post = await POST(
+    new NextRequest('https://raui.ru/api/v1/search', {
+      method: 'POST',
+      headers,
+      body: '{}',
+    }),
+    path,
+  );
+  expect(post.status).toBe(403);
+  expect(fetcher).toHaveBeenCalledOnce();
 });
 test('Web proxy signs only the configured ingress identity and overwrites caller signatures', async () => {
   const secret = 'synthetic-forwarding-key-'.repeat(2);

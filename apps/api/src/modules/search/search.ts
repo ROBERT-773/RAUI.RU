@@ -31,7 +31,11 @@ import {
   ForbiddenException,
   Patch,
   Param,
+  Req,
+  HttpException,
+  HttpStatus,
 } from '@nestjs/common';
+import type { Request } from 'express';
 import { z } from 'zod';
 import { GeoModule } from '../geo/geo';
 import { RegionCatalogue, regionCodeSchema } from '../geo/regions';
@@ -94,6 +98,8 @@ import {
   SearchInput,
   attributeFilters,
   projectLookupQuery,
+  searchGetQuery,
+  searchGetTargetMaxBytes,
 } from './contracts';
 export interface PublicRow {
   id: string;
@@ -1492,6 +1498,21 @@ export class SearchController {
   }
   @Public() @Get('sitemap') sitemap(@Query() query: unknown) {
     return this.search.sitemap(query);
+  }
+  @Public() @Get() publicResults(@Query() query: unknown, @Req() req: Request) {
+    if (Buffer.byteLength(req.originalUrl) > searchGetTargetMaxBytes)
+      throw new HttpException(
+        { message: 'Search URL too long' },
+        HttpStatus.URI_TOO_LONG,
+      );
+    const { definition } = parse(searchGetQuery, query);
+    let filters: unknown;
+    try {
+      filters = JSON.parse(definition);
+    } catch {
+      throw new BadRequestException('Invalid search definition JSON');
+    }
+    return this.search.results(filters);
   }
   @Public() @Post() results(@Body() body: unknown) {
     return this.search.results(body);
