@@ -1,6 +1,11 @@
 import { eligibleInboxRows, InboxRow } from './subscription-inbox';
 import { ListingSubscriptions } from './subscriptions';
 import { InquiryPreferences } from './inquiry-preferences';
+import {
+  AccountMessageReportsController,
+  AdminMessageReportsController,
+  MessageReports,
+} from './message-reports';
 import { AccountWalletController } from '../commerce/account-wallet';
 import { FeedbackController } from './feedback';
 import {
@@ -451,8 +456,13 @@ export class Product {
     await this.thread(actor, id);
     const q = parse(page, query);
     const items = await this.db.rows(
-      'SELECT id,sender_id,body,created_at FROM inquiry_messages WHERE thread_id=$1 AND ($2::bigint IS NULL OR id<$2) ORDER BY id DESC LIMIT $3',
-      [id, q.cursor ?? null, q.limit],
+      `SELECT m.id,m.sender_id,
+         CASE WHEN r.state='hidden' THEN '' ELSE m.body END AS body,m.created_at,
+         COALESCE(r.state='hidden',false) AS hidden,
+         COALESCE(r.reporter_id=$4,false) AS reported
+       FROM inquiry_messages m LEFT JOIN inquiry_message_reports r ON r.message_id=m.id
+       WHERE m.thread_id=$1 AND ($2::bigint IS NULL OR m.id<$2) ORDER BY m.id DESC LIMIT $3`,
+      [id, q.cursor ?? null, q.limit, actor.id],
     );
     return {
       items,
@@ -731,6 +741,8 @@ export class ProductController {
   imports: [ListingAccessModule, SearchModule, PublicationQuotaModule],
   controllers: [
     ProductController,
+    AccountMessageReportsController,
+    AdminMessageReportsController,
     AccountWalletController,
     RealtorClientController,
     FeedbackController,
@@ -740,6 +752,7 @@ export class ProductController {
   ],
   providers: [
     Product,
+    MessageReports,
     InquiryPreferences,
     RealtorClientWork,
     SupportTickets,

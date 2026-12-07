@@ -25,6 +25,7 @@ for (const testFile of [
   'publication-quota.integration.test.js',
   'phone-otp.integration.test.js',
   'search.integration.test.js',
+  'listing-project-search.integration.test.js',
   'commerce.integration.test.js',
   'professional.integration.test.js',
   'subscription-daily.integration.test.js',

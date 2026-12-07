@@ -126,6 +126,10 @@ import {
   ticketAnswer,
 } from '../modules/product/support';
 import { feedbackInput } from '../modules/product/feedback';
+import {
+  messageReportDecision,
+  reportMessageInput,
+} from '../modules/product/message-reports';
 import { claimInput } from '../modules/product/early-participant';
 import { professionalImageInput } from '../modules/professional/profile-image';
 import {
@@ -552,6 +556,9 @@ const bodyContracts: Record<string, z.ZodType> = {
   'post /v1/account/threads/{id}/messages': object({
     body: z.string().min(1).max(4000),
   }),
+  'post /v1/account/threads/{thread}/messages/{message}/report':
+    reportMessageInput,
+  'post /v1/admin/message-reports/{id}/decision': messageReportDecision,
   'post /v1/account/listing-subscriptions/{id}': listingSubscriptionSchema,
   'post /v1/account/listing-subscriptions/{id}/disable':
     listingSubscriptionDisableSchema,
@@ -739,6 +746,7 @@ post /v1/support/tickets/status
 get /v1/search/sitemap
 get /v1/search/sitemap/partitions
 get /v1/search/locations
+get /v1/search/projects
 get /v1/search/recent
 post /v1/analytics/public-events
 post /v1/analytics/first-visit
@@ -3388,6 +3396,57 @@ export function enrichOpenApi(document: OpenAPIObject) {
             schema: { type: 'string', maxLength: 150 },
           },
         ];
+      }
+      if (operationId === 'get /v1/search/projects') {
+        operation.parameters = [
+          {
+            name: 'kind',
+            in: 'query',
+            required: true,
+            schema: { type: 'string', enum: ['developer', 'complex'] },
+          },
+          {
+            name: 'q',
+            in: 'query',
+            schema: { type: 'string', maxLength: 100 },
+          },
+          { name: 'regionCode', in: 'query', schema: { type: 'string' } },
+          ...['id', 'developerId'].map((name) => ({
+            name,
+            in: 'query',
+            schema: { type: 'string' as const, format: 'uuid' },
+          })),
+        ];
+        operation.responses['200'] = {
+          description:
+            'Developers or residential complexes with public apartment offers',
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['items'],
+                properties: {
+                  items: {
+                    type: 'array',
+                    maxItems: 12,
+                    items: {
+                      type: 'object',
+                      required: ['id', 'name', 'locality', 'regionCode'],
+                      properties: {
+                        id: { type: 'string', format: 'uuid' },
+                        name: { type: 'string' },
+                        locality: { type: 'string' },
+                        regionCode: { type: 'string', nullable: true },
+                        developerId: { type: 'string', format: 'uuid' },
+                        developerName: { type: 'string' },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        };
       }
       if (
         [

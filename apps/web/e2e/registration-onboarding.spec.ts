@@ -356,7 +356,7 @@ test('new owner registers, saves a draft and publishes after moderation', async 
       .getByRole('button', { name: 'Вторичное жильё', exact: true })
       .click();
     const next = form.getByRole('button', {
-      name: /^(Указать адрес|К характеристикам|К цене и условиям)$/,
+      name: /^(Указать адрес|К характеристикам)$/,
     });
     await next.click();
     await form
@@ -372,69 +372,11 @@ test('new owner registers, saves a draft and publishes after moderation', async 
     await next.click();
     await form.getByLabel('Площадь, м² *', { exact: true }).fill('48');
     await form.getByLabel(/Площадь кухни, м²/).fill('9');
-    const reveal = await form
-      .locator('input[name="title"]')
-      .evaluateHandle((input) => {
-        const group = input.closest('fieldset');
-        if (!group?.hidden) throw new Error('Offer fields should be hidden');
-        return {
-          focused: new Promise<boolean>((resolve) => {
-            const observer = new MutationObserver(() => {
-              if (group.hidden) return;
-              observer.disconnect();
-              const heading = group
-                .closest('form')
-                ?.querySelector('h1[tabindex="-1"]');
-              resolve(
-                heading?.textContent === 'Цена и условия' &&
-                  document.activeElement === heading,
-              );
-            });
-            observer.observe(group, {
-              attributes: true,
-              attributeFilter: ['hidden'],
-            });
-          }),
-        };
-      });
-    await next.click();
-    expect(await reveal.evaluate((probe) => probe.focused)).toBe(true);
-    await reveal.dispose();
     const price = '11000000';
-    const titleInput = form.getByLabel('Заголовок', { exact: true });
-    const priceInput = form.getByLabel('Цена, ₽', { exact: true });
-    // Wait for this edit to reach the server before continuing; saving disables the button.
-    const [persisted] = await Promise.all([
-      page.waitForResponse((response) => {
-        const request = response.request();
-        if (
-          request.method() !== 'PUT' ||
-          !new URL(response.url()).pathname.startsWith(
-            '/api/v1/account/listing-drafts/',
-          )
-        )
-          return false;
-        const draft = request.postDataJSON()?.form;
-        return (
-          draft?.step === 3 && draft.title === title && draft.price === price
-        );
-      }),
-      (async () => {
-        await titleInput.fill(title);
-        await titleInput.press('Tab');
-        await expect(titleInput).toHaveValue(title);
-        await priceInput.pressSequentially(price);
-        await priceInput.press('Tab');
-        await expect(priceInput).toHaveValue(price);
-      })(),
-    ]);
-    expect(persisted.status(), await persisted.text()).toBe(200);
-    const persistedDraft = (await persisted.json()) as {
-      id: string;
-      form: unknown;
-    };
-    expect(persistedDraft.form).toMatchObject({ step: 3, title, price });
-
+    await expect(
+      form.getByRole('heading', { name: 'Параметры квартиры' }),
+    ).toBeVisible();
+    await expect(form.getByLabel('Цена, ₽', { exact: true })).toBeHidden();
     const photosStep = form.getByRole('button', {
       name: 'Перейти к фотографиям',
       exact: true,
@@ -449,14 +391,13 @@ test('new owner registers, saves a draft and publishes after moderation', async 
     expect(saved.status(), await saved.text()).toBe(201);
     expect(saved.request().postDataJSON()).toMatchObject({
       dealType: searchDefinition.dealType,
-      title,
-      price: Number(price),
-      formDraft: { id: persistedDraft.id },
+      formDraft: { id: expect.any(String) },
       property: {
         category: searchDefinition.category,
         address: { regionCode: searchDefinition.regionCode },
       },
     });
+    expect(saved.request().postDataJSON()).not.toHaveProperty('price');
     const { id } = (await saved.json()) as { id: string };
     await expect(page).toHaveURL(
       (url) =>
@@ -466,8 +407,7 @@ test('new owner registers, saves a draft and publishes after moderation', async 
     await expect(
       page.getByText('Статус: Черновик', { exact: true }),
     ).toBeVisible();
-    await page.goto('/account/listings');
-    await page.getByRole('button', { name: title, exact: true }).click();
+    await page.goto('/account/listings?listing=' + id);
     await expect(
       page.getByText('Статус: Черновик', { exact: true }),
     ).toBeVisible();
@@ -477,9 +417,7 @@ test('new owner registers, saves a draft and publishes after moderation', async 
 
     const visitor = await visitorContext.newPage();
     expect((await visitor.request.get('/listings/' + id)).status()).toBe(404);
-    const listing = page.locator('article.panel').filter({
-      has: page.getByRole('heading', { name: title, exact: true }),
-    });
+    const listing = page.locator('#listing-editor');
     const photos = await page.evaluate(() => {
       const canvas = document.createElement('canvas');
       canvas.width = 80;
@@ -531,15 +469,26 @@ test('new owner registers, saves a draft and publishes after moderation', async 
       )
       .toBe(true);
     await listing
-      .getByLabel('Описание', { exact: true })
+      .getByRole('textbox', { name: 'Описание', exact: true })
       .fill('Тестовое объявление для проверки публикации после регистрации.');
+    await listing
+      .getByRole('textbox', { name: 'Название', exact: true })
+      .fill(title);
+    await listing
+      .getByRole('spinbutton', { name: 'Цена, ₽', exact: true })
+      .fill(price);
     const descriptionSaved = page.waitForResponse((response) =>
       endpoint(response, 'PATCH', '/api/v1/listings/' + id),
     );
     await listing
       .getByRole('button', { name: 'Сохранить изменения', exact: true })
       .click();
-    expect((await descriptionSaved).status()).toBe(200);
+    const offerSaved = await descriptionSaved;
+    expect(offerSaved.status()).toBe(200);
+    expect(offerSaved.request().postDataJSON()).toMatchObject({
+      title,
+      price: Number(price),
+    });
     await listing
       .getByRole('button', { name: 'Обновить состояние', exact: true })
       .click();
@@ -584,8 +533,7 @@ test('new owner registers, saves a draft and publishes after moderation', async 
     );
     expect((await visitor.request.get('/listings/' + id)).status()).toBe(404);
 
-    await page.reload();
-    await page.getByRole('button', { name: title, exact: true }).click();
+    await page.goto('/account/listings?listing=' + id);
     await expect(
       listing.getByText('Статус: Отклонено', { exact: true }),
     ).toBeVisible();

@@ -3,6 +3,7 @@ import { nearbySchema } from './nearby';
 import { travelTimeSchema } from '../geo/travel-time';
 import { ruralNode } from './rural-catalog';
 import { regionCodeSchema } from '../geo/regions';
+import { uuid } from '../../common/security';
 const range = z
   .object({
     min: z.number().finite().optional(),
@@ -17,6 +18,7 @@ export const attributeFilters = [
   'rooms',
   'room_layout',
   'area',
+  'land_area',
   'floor',
   'floors',
   'building_year',
@@ -98,6 +100,8 @@ export const searchSchema = z
     sellerType: z
       .enum(['owner', 'agent', 'agency', 'developer', 'admin'])
       .optional(),
+    developerId: uuid.optional(),
+    complexId: uuid.optional(),
     sourceType: z
       .enum(['direct', 'agency', 'developer', 'feed', 'api'])
       .optional(),
@@ -150,6 +154,13 @@ export const searchSchema = z
   })
   .strict();
 export type SearchInput = z.infer<typeof searchSchema>;
+export const projectLookupQuery = z.strictObject({
+  kind: z.enum(['developer', 'complex']),
+  q: z.string().trim().max(100).default(''),
+  regionCode: regionCodeSchema.optional(),
+  developerId: uuid.optional(),
+  id: uuid.optional(),
+});
 export function districtSelection(input: SearchInput) {
   if (!input.districts) return undefined;
   const names = [
@@ -183,6 +194,8 @@ export function indexQuery(input: SearchInput) {
     locality: input.locality,
     district: input.districts ? undefined : input.district,
     seller_type: input.sellerType,
+    developer_id: input.developerId,
+    complex_id: input.complexId,
     source_type: input.sourceType,
   }))
     if (value !== undefined) filter.push({ term: { [key]: value } });

@@ -450,6 +450,11 @@ test('SMS registration opens the pending cabinet after completing the profile', 
   });
   expect(document.activeElement).toBe(cabinet);
   expect(sessionStorage.getItem('raui_csrf')).toBe('sms-csrf');
+  await waitFor(() =>
+    expect(
+      fetch.mock.calls.some(([path]) => path === '/api/v1/listings?limit=3'),
+    ).toBe(true),
+  );
   const paths = fetch.mock.calls.map(([path]) => path);
   expect(paths.filter((path) => path.startsWith('/api/v1/auth/'))).toEqual([
     '/api/v1/auth/me',

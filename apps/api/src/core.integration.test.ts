@@ -2548,6 +2548,7 @@ post /v1/support/tickets/status
 get /v1/search/sitemap
 get /v1/search/sitemap/partitions
 get /v1/search/locations
+get /v1/search/projects
 get /v1/search/recent
 post /v1/analytics/public-events
 post /v1/analytics/first-visit

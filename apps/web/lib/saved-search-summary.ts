@@ -5,6 +5,7 @@ import {
   pricePeriod,
   searchCategories,
 } from './labels';
+import { squareMetersToSotkas } from './search-filter-capabilities';
 
 const deals: Record<string, string> = {
   sale: 'Купить',
@@ -178,12 +179,15 @@ export function describeSearchFilters(
     if (value == null) continue;
     const date =
       key === 'rental_available_from' || key === 'rental_available_until';
+    const landArea = key === 'land_area';
     const format = date
       ? (n: number) => calendarDate(n)?.label ?? String(n)
-      : number;
+      : landArea
+        ? (n: number) => number(squareMetersToSotkas(n))
+        : number;
     add(
       'attributes',
-      attributeLabels[key] ?? key,
+      landArea ? 'Площадь участка, сот.' : (attributeLabels[key] ?? key),
       typeof value === 'object' ? range(value, format) : attributeValue(value),
       [key],
     );

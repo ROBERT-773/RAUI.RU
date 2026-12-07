@@ -1384,6 +1384,218 @@ test('a seller can change characteristics but cannot move an announced property'
   assert.deepEqual(updated.attributes, { area: 55 });
 });
 
+const apartmentBalconyDefinitions = [
+  { code: 'area', kind: 'number', required: true, options: [] },
+  { code: 'balcony', kind: 'boolean', required: false, options: [] },
+  { code: 'loggia', kind: 'boolean', required: false, options: [] },
+  { code: 'balcony_count', kind: 'number', required: false, options: [] },
+  { code: 'loggia_count', kind: 'number', required: false, options: [] },
+] satisfies Parameters<typeof validateAttributes>[0];
+
+test('balcony and loggia counts accept zero and reject inexact numbers', () => {
+  validateAttributes(apartmentBalconyDefinitions, { area: 48, balcony: true });
+  validateAttributes(apartmentBalconyDefinitions, {
+    area: 48,
+    balcony_count: 0,
+    loggia_count: 2,
+  });
+  for (const code of ['balcony_count', 'loggia_count']) {
+    for (const value of [-1, 0.5, '2', Number.MAX_SAFE_INTEGER + 1]) {
+      assert.throws(
+        () =>
+          validateAttributes(apartmentBalconyDefinitions, { [code]: value }),
+        new RegExp(`Invalid attribute: ${code}`),
+      );
+    }
+  }
+});
+
+test('creating and editing a draft keeps legacy balcony presence and clears derived flags with their counts', async () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  const actor: Actor = {
+    id,
+    role: 'owner',
+    session_id: id,
+    email_verified_at: 'now',
+    phone_verified_at: 'now',
+  };
+  const property = {
+    id,
+    version: 1,
+    category_code: 'apartment',
+    address_id: 'existing-address',
+    attributes: { area: 48, loggia: true } as Record<string, unknown>,
+  };
+  const service = Object.assign(Object.create(Properties.prototype) as object, {
+    access: async () => property,
+    catalog: { definitions: async () => apartmentBalconyDefinitions },
+    geo: { create: async () => property.address_id },
+    audit: { history: async () => {}, record: async () => {} },
+    db: {
+      transaction: async (operation: (sql: object) => unknown) =>
+        operation({ query: async () => {} }),
+      rows: async (statement: string, params: unknown[]) => {
+        if (statement.startsWith('SELECT')) return [{ id, status: 'draft' }];
+        const creating = statement.startsWith('INSERT');
+        property.attributes = JSON.parse(String(params[creating ? 7 : 1]));
+        if (!creating) property.version++;
+        return [property];
+      },
+    },
+  }) as unknown as Properties;
+
+  await service.createWithSql(
+    actor,
+    {
+      category: property.category_code,
+      attributes: { area: 48, balcony_count: 0, loggia: true },
+      address: {
+        formatted: 'Москва, Тестовая улица, 9',
+        locality: 'Москва',
+        longitude: 37.6,
+        latitude: 55.7,
+      },
+    },
+    {} as Parameters<Properties['createWithSql']>[2],
+  );
+  assert.deepEqual(property.attributes, {
+    area: 48,
+    balcony_count: 0,
+    balcony: false,
+    loggia: true,
+  });
+  await service.patch(actor, id, {
+    version: property.version,
+    attributes: { area: 48, balcony_count: 2, loggia: true },
+  });
+  assert.deepEqual(property.attributes, {
+    area: 48,
+    balcony_count: 2,
+    balcony: true,
+    loggia: true,
+  });
+  await service.patch(actor, id, {
+    version: property.version,
+    attributes: { area: 48, balcony: true, loggia_count: 0, loggia: true },
+  });
+  assert.deepEqual(property.attributes, {
+    area: 48,
+    loggia_count: 0,
+    loggia: false,
+  });
+  await service.patch(actor, id, {
+    version: property.version,
+    attributes: { area: 48, loggia: false },
+  });
+  assert.deepEqual(property.attributes, { area: 48 });
+});
+
+test('published balcony changes normalize the staged draft before moderation', async () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  const actor: Actor = {
+    id,
+    role: 'owner',
+    session_id: id,
+    email_verified_at: 'now',
+    phone_verified_at: 'now',
+  };
+  const listing = {
+    id,
+    version: 3,
+    deal_type: 'sale',
+    seller_id: id,
+    status: 'published',
+    terms: {},
+  };
+  const property = {
+    version: 1,
+    category_code: 'new_build',
+    attributes: { area: 48 },
+  };
+  const initialRevision = {
+    id: '22222222-2222-4222-8222-222222222222',
+    actor_id: id,
+    state: 'draft',
+    listing_version: 3,
+    property_version: 1,
+  };
+  let revision:
+    (typeof initialRevision & { fields: unknown; version: number }) | undefined;
+  const service = Object.assign(Object.create(Listings.prototype) as object, {
+    activeEditListing: async () => ({ listing, property }),
+    openActiveEdit: async () => revision,
+    idem: {
+      run: async (
+        _actor: Actor,
+        _scope: string,
+        _key: string,
+        _input: unknown,
+        operation: (sql: object) => unknown,
+      ) => operation({}),
+    },
+    db: {
+      rows: async (statement: string, params: unknown[]) => {
+        const fieldsIndex = statement.startsWith('INSERT') ? 4 : 1;
+        revision = {
+          ...initialRevision,
+          version: (revision?.version ?? 0) + 1,
+          fields: JSON.parse(String(params[fieldsIndex])),
+        };
+        return [revision];
+      },
+    },
+  }) as unknown as Listings;
+  const input = {
+    version: listing.version,
+    propertyVersion: property.version,
+    mode: 'draft',
+  };
+
+  await assert.rejects(
+    service.saveActiveEdit(
+      actor,
+      id,
+      { ...input, attributes: { loggia_count: -1 } },
+      'invalid-count',
+    ),
+    /Invalid attribute: loggia_count/,
+  );
+  assert.equal(revision, undefined);
+
+  const first = await service.saveActiveEdit(
+    actor,
+    id,
+    {
+      ...input,
+      attributes: { area: 48, balcony_count: 0, loggia_count: 2 },
+    },
+    'set-counts',
+  );
+  assert.deepEqual(first.revision?.fields.attributes, {
+    area: 48,
+    balcony_count: 0,
+    balcony: false,
+    loggia_count: 2,
+    loggia: true,
+  });
+  const cleared = await service.saveActiveEdit(
+    actor,
+    id,
+    {
+      ...input,
+      revision: { id: first.revision?.id, version: first.revision?.version },
+      attributes: { area: 48, balcony: false, loggia: true, loggia_count: 2 },
+    },
+    'clear-count',
+  );
+  assert.deepEqual(cleared.revision?.fields.attributes, {
+    area: 48,
+    loggia_count: 2,
+    loggia: true,
+  });
+  assert.deepEqual(property.attributes, { area: 48 });
+});
+
 test('required kitchen area may be zero but cannot exceed the total area', () => {
   const definitions = ['area', 'kitchen_area'].map((code) => ({
     code,

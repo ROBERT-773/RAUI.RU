@@ -32,9 +32,11 @@ test.each([false, true])(
       id: '11111111-1111-4111-8111-111111111111',
       version: 1,
       status: 'draft',
-      title: 'Новый черновик',
-      price: '5000000',
+      deal_type: 'sale',
+      title: '',
+      price: null,
       description: '',
+      property_id: 'apartment-property',
     };
     let draftReads = 0;
     let formVersion = 0;
@@ -49,11 +51,16 @@ test.each([false, true])(
         if (++draftReads === 1 && failFirstRead) throw new Error('Read failed');
         return newListing;
       }
+      if (path === `v1/properties/${newListing.property_id}`)
+        return { category_code: 'apartment', attributes: { area: 40 } };
       if (path.startsWith('v1/media/listing/') || path.endsWith('/history'))
         return [];
       if (path === 'v1/categories')
         return [{ code: 'apartment', name: 'Квартира' }];
-      if (path.endsWith('/attributes')) return [];
+      if (path.endsWith('/attributes'))
+        return [
+          { code: 'area', name: 'Площадь', kind: 'number', required: true },
+        ];
       if (path.startsWith('v1/account/listing-drafts/page?'))
         return { items: [], next: null };
       if (path.startsWith('v1/account/listing-drafts/') && method === 'PUT') {
@@ -80,7 +87,7 @@ test.each([false, true])(
     const next = async (group: string) => {
       fireEvent.click(
         screen.getByRole('button', {
-          name: /^(Указать адрес|К характеристикам|К цене и условиям)$/,
+          name: /^(Указать адрес|К характеристикам)$/,
         }),
       );
       await screen.findByRole('group', { name: group });
@@ -95,7 +102,7 @@ test.each([false, true])(
       ).toBe(false),
     );
     await next('Расположение');
-    expect(screen.getByText('Шаг 3 из 7')).toBeTruthy();
+    expect(screen.getByText('Шаг 3 из 8')).toBeTruthy();
     for (const [name, value] of [
       ['Адрес', 'Москва, дом 1'],
       ['Населённый пункт', 'Москва'],
@@ -113,15 +120,11 @@ test.each([false, true])(
     ] as const)
       fireEvent.change(screen.getByLabelText(name), { target: { value } });
     await next('Характеристики объекта');
-    await next('Цена и условия');
-    fireEvent.change(screen.getByLabelText('Заголовок'), {
-      target: { value: 'Новое объявление' },
-    });
     const creation = screen
-      .getByRole('heading', { name: 'Цена и условия', level: 1 })
+      .getByRole('heading', { name: 'Параметры квартиры', level: 1 })
       .closest('form')!;
-    fireEvent.change(within(creation).getByLabelText('Цена, ₽'), {
-      target: { value: '10000000' },
+    fireEvent.change(within(creation).getByLabelText('Площадь *'), {
+      target: { value: '40' },
     });
     await vi.waitFor(() =>
       expect(
@@ -152,7 +155,7 @@ test.each([false, true])(
       fireEvent.click(retry);
     }
     const heading = await screen.findByRole('heading', {
-      name: 'Фотографии и описание',
+      name: 'Фото и видео',
       level: 1,
     });
     await waitFor(() => expect(document.activeElement).toBe(heading));

@@ -48,6 +48,8 @@ export const attributeLabels: Record<string, string> = {
   bathroom: 'Санузел',
   balcony: 'Балкон',
   loggia: 'Лоджия',
+  balcony_count: 'Балконы, шт.',
+  loggia_count: 'Лоджии, шт.',
   ceiling_height: 'Высота потолков, м',
   elevator: 'Лифт',
   parking: 'Парковка',

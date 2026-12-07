@@ -9,24 +9,35 @@ const steps = [
   'Фотографии и описание',
   'Предпросмотр',
 ];
+const splitApartmentSteps = [
+  ...steps.slice(0, 3),
+  'Параметры квартиры',
+  'Фото и видео',
+  'Описание',
+  steps[4]!,
+  steps[6]!,
+];
 
 export function ListingCreationProgress({
   step,
   onStepSelect,
   deal,
   property,
+  apartmentSteps = false,
 }: {
   step: number;
   onStepSelect?: (step: number) => void;
   deal?: string | undefined;
   property?: string | undefined;
+  apartmentSteps?: boolean;
 }) {
+  const labels = apartmentSteps ? splitApartmentSteps : steps;
   return (
     <aside className={styles.sidebar}>
       <p className={styles.asideHeading}>Новое объявление</p>
       <nav aria-label="Шаги подачи">
         <ol className={styles.steps}>
-          {steps.map((label, index) => {
+          {labels.map((label, index) => {
             const number = index + 1;
             const current = number === step ? 'step' : undefined;
             const complete = number < step;
@@ -73,14 +84,21 @@ export function ListingCreationProgress({
   );
 }
 
-export function ListingCreationMeter({ step }: { step: number }) {
+export function ListingCreationMeter({
+  step,
+  apartmentSteps = false,
+}: {
+  step: number;
+  apartmentSteps?: boolean;
+}) {
+  const labels = apartmentSteps ? splitApartmentSteps : steps;
   return (
     <div className={styles.meter}>
       <p className={styles.counter}>
-        Шаг {step} из {steps.length}
+        Шаг {step} из {labels.length}
       </p>
       <div className={styles.track} aria-hidden="true">
-        {steps.map((label, index) => (
+        {labels.map((label, index) => (
           <span key={label} data-on={index < step || undefined} />
         ))}
       </div>

@@ -174,6 +174,119 @@ test('delegated moderation permissions require explicit admin grants and respect
     }
     const otherCase = await pending(other.id),
       ownCase = await pending(staff.id);
+    await t.test(
+      'a report exposes only the selected message to a verified administrator',
+      async () => {
+        const outsider = await account('owner');
+        const threadId = randomUUID();
+        await pool.query(
+          'INSERT INTO inquiry_threads(id,listing_id,buyer_id,seller_id) SELECT $1,listing_id,$2,$3 FROM moderation_cases WHERE id=$4',
+          [threadId, staff.id, other.id, otherCase],
+        );
+        const {
+          rows: [reported, adjacent],
+        } = await pool.query<{ id: string }>(
+          'INSERT INTO inquiry_messages(thread_id,sender_id,body) VALUES($1,$2,$3),($1,$2,$4) RETURNING id::text',
+          [threadId, other.id, 'Reported test text', 'Private adjacent text'],
+        );
+        const thread = `/account/threads/${threadId}/messages`;
+        const request = `${thread}/${reported!.id}/report`;
+        assert.equal(
+          (await call(request, outsider, 'POST', { reason: 'spam' })).status,
+          404,
+        );
+        assert.equal(
+          (await call(request, other, 'POST', { reason: 'spam' })).status,
+          404,
+        );
+        assert.equal((await call('/admin/message-reports', staff)).status, 403);
+        const submitted = await call(request, staff, 'POST', {
+          reason: 'spam',
+        });
+        assert.equal(submitted.status, 201);
+        const { id } = (await submitted.json()) as { id: string };
+        const duplicate = await call(request, staff, 'POST', {
+          reason: 'spam',
+        });
+        assert.equal(duplicate.status, 201);
+        assert.deepEqual(await duplicate.json(), { id });
+        const queue = await call('/admin/message-reports', admin);
+        assert.equal(queue.status, 200);
+        const pendingText = await queue.text();
+        assert.match(pendingText, /Reported test text/);
+        assert.doesNotMatch(pendingText, /Private adjacent text/);
+        const decision = `/admin/message-reports/${id}/decision`;
+        assert.equal(
+          (await call(decision, staff, 'POST', { action: 'hide' })).status,
+          403,
+        );
+        assert.equal(
+          (await call(decision, admin, 'POST', { action: 'hide' })).status,
+          201,
+        );
+        assert.equal(
+          (await call(decision, admin, 'POST', { action: 'dismiss' })).status,
+          409,
+        );
+        for (const actor of [staff, other]) {
+          const messages = await call(thread, actor);
+          assert.equal(messages.status, 200);
+          const { items } = (await messages.json()) as {
+            items: { id: string; hidden: boolean; body: string }[];
+          };
+          assert.deepEqual(
+            items.map(({ id, hidden, body }) => ({ id, hidden, body })),
+            [
+              {
+                id: adjacent!.id,
+                hidden: false,
+                body: 'Private adjacent text',
+              },
+              { id: reported!.id, hidden: true, body: '' },
+            ],
+          );
+        }
+        assert.doesNotMatch(
+          await (await call('/admin/message-reports', admin)).text(),
+          /Reported test text/,
+        );
+        const audit = await pool.query<{ data: unknown }>(
+          "SELECT data FROM audit_events WHERE entity_type='message_report' AND entity_id=$1",
+          [id],
+        );
+        assert.deepEqual(
+          audit.rows.map(({ data }) => data),
+          [{ action: 'hide' }],
+        );
+        const second = await call(
+          `${thread}/${adjacent!.id}/report`,
+          staff,
+          'POST',
+          {
+            reason: 'other',
+          },
+        );
+        assert.equal(second.status, 201);
+        const secondReport = (await second.json()) as { id: string };
+        const dismissed = await call(
+          `/admin/message-reports/${secondReport.id}/decision`,
+          admin,
+          'POST',
+          { action: 'dismiss' },
+        );
+        assert.equal(dismissed.status, 201);
+        assert.deepEqual(await dismissed.json(), { state: 'dismissed' });
+        const updatedThread = await call(thread, staff);
+        assert.equal(updatedThread.status, 200);
+        const updated = (await updatedThread.json()) as {
+          items: { id: string; hidden: boolean; body: string }[];
+        };
+        assert.deepEqual(
+          updated.items.find((item) => item.id === adjacent!.id)?.body,
+          'Private adjacent text',
+        );
+      },
+    );
     const matchingCases = await call('/admin/moderation?q=' + otherCase, staff);
     assert.equal(matchingCases.status, 200);
     const found = (await matchingCases.json()) as {

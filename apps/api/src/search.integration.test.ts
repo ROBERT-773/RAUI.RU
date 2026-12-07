@@ -126,6 +126,10 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
     );
     delete (legacyMapping.mappings.properties as Record<string, unknown>)
       .region_code;
+    delete (legacyMapping.mappings.properties as Record<string, unknown>)
+      .developer_id;
+    delete (legacyMapping.mappings.properties as Record<string, unknown>)
+      .complex_id;
     const legacyName = index.alias + '-legacy';
     await index.request('/' + legacyName, 'PUT', legacyMapping);
     await index.request('/_aliases', 'POST', {

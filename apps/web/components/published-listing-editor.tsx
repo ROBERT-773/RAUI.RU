@@ -16,6 +16,7 @@ import {
   attributeIssues,
   offerIssues,
   termsIssues,
+  usesApartmentSteps,
 } from '../lib/listing-form-validation';
 import { hasReadyPreview, type ListingFile } from '../lib/listing-photo-order';
 import { listingUploadAttempt } from '../lib/listing-upload-attempt';
@@ -25,6 +26,7 @@ import ListingExternalMediaFields from './listing-external-media-fields';
 import ListingMediaGallery from './listing-media-gallery';
 import ListingOfferFields from './listing-offer-fields';
 import ListingPropertyFields, {
+  metroAttributeCodes,
   type PropertyField,
 } from './listing-property-fields';
 import { defaultRentalGuestPolicies, type ListingTerms } from './listing-terms';
@@ -574,17 +576,98 @@ function PublishedListingForm<T extends Listing>({
     });
   }
 
+  const apartmentSteps = usesApartmentSteps(deal, property.category_code);
+  const transportFields = apartmentSteps
+    ? visibleFields.filter(({ code }) => metroAttributeCodes.includes(code))
+    : [];
+  const detailsFields = visibleFields.filter(
+    (field) => !transportFields.includes(field),
+  );
+  const photoSection = {
+    key: 'photos',
+    label: apartmentSteps ? 'Фото и видео' : 'Фотографии и планировка',
+  };
+  const offerSections = [
+    { key: 'description', label: 'Название и описание' },
+    { key: 'price', label: 'Цена и условия' },
+  ];
+  const offerEditor = (
+    <ListingOfferFields
+      key="offer"
+      category={property.category_code}
+      sellerRole={sellerRole}
+      deal={deal}
+      title={title}
+      price={price}
+      description={description}
+      terms={terms}
+      dirty={dirty}
+      issues={{ ...offer, ...conditions }}
+      disabled={busy}
+      showActions={false}
+      onTitleChange={setTitle}
+      onPriceChange={setPrice}
+      onDescriptionChange={setDescription}
+      onTermsChange={setTerms}
+    />
+  );
+  const photosEditor = (
+    <section
+      key="photos"
+      data-listing-section="photos"
+      tabIndex={-1}
+      className={styles.target}
+    >
+      <ListingMediaGallery
+        media={gallery}
+        photoCount={photos.length}
+        refreshNeeded={false}
+        editable
+        removalDisabled={locked}
+        privatePreviews={privatePreviews}
+        previewRotations={rotations}
+        onAddPhotos={(files) => void addFiles(files, 'photo')}
+        onOrder={(order) =>
+          setPhotos([...order, ...photos.filter((id) => !order.includes(id))])
+        }
+        onRotate={(item, rotation) => {
+          const next = { ...rotations };
+          if (rotation === (item.rotation ?? 0)) delete next[item.id];
+          else next[item.id] = rotation;
+          setRotations(next);
+        }}
+        onRemove={removeFile}
+      />
+      <ListingUploadControl
+        kind="floor_plan"
+        disabled={locked || plans.length >= 100}
+        onFiles={(files) => void addFiles(files, 'floor_plan')}
+      />
+      <ListingExternalMediaFields
+        value={externalMedia}
+        onChange={setExternalMedia}
+      />
+    </section>
+  );
+
   return (
     <div className={styles.layout}>
       <ListingChecklist
         sections={[
           { key: 'deal', label: 'Сделка и адрес' },
           ...(visibleAttributes.length
-            ? [{ key: 'property', label: 'Характеристики' }]
+            ? [
+                {
+                  key: 'property',
+                  label: apartmentSteps
+                    ? 'Параметры квартиры'
+                    : 'Характеристики',
+                },
+              ]
             : []),
-          { key: 'description', label: 'Название и описание' },
-          { key: 'price', label: 'Цена и условия' },
-          { key: 'photos', label: 'Фотографии и планировка' },
+          ...(apartmentSteps
+            ? [photoSection, ...offerSections]
+            : [...offerSections, photoSection]),
         ]}
         current={section}
         disabled={busy}
@@ -647,6 +730,19 @@ function PublishedListingForm<T extends Listing>({
               Адрес объекта: {property.address?.formatted ?? listing.address}
             </p>
             <p>Адрес сохранённого объявления изменить нельзя.</p>
+            {transportFields.length > 0 && (
+              <ListingPropertyFields
+                legend="Метро и МЦД"
+                category={property.category_code}
+                attributes={attributeInputs}
+                propertyFields={transportFields}
+                commercialType={commercialType}
+                issues={fieldIssues}
+                disabled={busy}
+                dirty={false}
+                onFieldChange={changeAttribute}
+              />
+            )}
           </section>
           {visibleAttributes.length > 0 && (
             <section
@@ -655,9 +751,10 @@ function PublishedListingForm<T extends Listing>({
               className={styles.target}
             >
               <ListingPropertyFields
+                apartmentSteps={apartmentSteps}
                 category={property.category_code}
                 attributes={attributeInputs}
-                propertyFields={visibleFields}
+                propertyFields={detailsFields}
                 commercialType={commercialType}
                 issues={fieldIssues}
                 disabled={busy}
@@ -666,61 +763,9 @@ function PublishedListingForm<T extends Listing>({
               />
             </section>
           )}
-          <ListingOfferFields
-            category={property.category_code}
-            sellerRole={sellerRole}
-            deal={deal}
-            title={title}
-            price={price}
-            description={description}
-            terms={terms}
-            dirty={dirty}
-            issues={{ ...offer, ...conditions }}
-            disabled={busy}
-            showActions={false}
-            onTitleChange={setTitle}
-            onPriceChange={setPrice}
-            onDescriptionChange={setDescription}
-            onTermsChange={setTerms}
-          />
-          <section
-            data-listing-section="photos"
-            tabIndex={-1}
-            className={styles.target}
-          >
-            <ListingMediaGallery
-              media={gallery}
-              photoCount={photos.length}
-              refreshNeeded={false}
-              editable
-              removalDisabled={locked}
-              privatePreviews={privatePreviews}
-              previewRotations={rotations}
-              onAddPhotos={(files) => void addFiles(files, 'photo')}
-              onOrder={(order) =>
-                setPhotos([
-                  ...order,
-                  ...photos.filter((id) => !order.includes(id)),
-                ])
-              }
-              onRotate={(item, rotation) => {
-                const next = { ...rotations };
-                if (rotation === (item.rotation ?? 0)) delete next[item.id];
-                else next[item.id] = rotation;
-                setRotations(next);
-              }}
-              onRemove={removeFile}
-            />
-            <ListingUploadControl
-              kind="floor_plan"
-              disabled={locked || plans.length >= 100}
-              onFiles={(files) => void addFiles(files, 'floor_plan')}
-            />
-            <ListingExternalMediaFields
-              value={externalMedia}
-              onChange={setExternalMedia}
-            />
-          </section>
+          {apartmentSteps
+            ? [photosEditor, offerEditor]
+            : [offerEditor, photosEditor]}
         </fieldset>
         {mediaError && editId && (
           <button

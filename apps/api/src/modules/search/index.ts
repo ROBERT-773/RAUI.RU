@@ -34,6 +34,8 @@ export const listingMapping = {
       locality: { type: 'keyword' },
       district: { type: 'keyword' },
       seller_type: { type: 'keyword' },
+      developer_id: { type: 'keyword' },
+      complex_id: { type: 'keyword' },
       source_type: { type: 'keyword' },
       price: { type: 'double' },
       price_per_m2: { type: 'double' },
@@ -95,6 +97,8 @@ export class SearchIndex {
         properties: {
           region_code: listingMapping.mappings.properties.region_code,
           street_sort: listingMapping.mappings.properties.street_sort,
+          developer_id: listingMapping.mappings.properties.developer_id,
+          complex_id: listingMapping.mappings.properties.complex_id,
         },
       });
       return;

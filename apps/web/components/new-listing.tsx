@@ -45,10 +45,13 @@ import {
   locationIssues,
   offerIssues,
   termsIssues,
+  usesApartmentSteps,
   type FieldIssues,
 } from '../lib/listing-form-validation';
 import ListingChecklist from './listing-checklist';
-import ListingPropertyFields from './listing-property-fields';
+import ListingPropertyFields, {
+  metroAttributeCodes,
+} from './listing-property-fields';
 import {
   ListingCreationMeter,
   ListingCreationProgress,
@@ -333,6 +336,17 @@ export default function NewListing({
             field.code === 'commercial_property_type' && field.kind === 'enum',
         )
       : undefined;
+  const apartmentFlow = usesApartmentSteps(deal, category);
+  const addressTransportFields =
+    standalone && apartmentFlow
+      ? visibleDefinitions.filter(({ code }) =>
+          metroAttributeCodes.includes(code),
+        )
+      : [];
+  const objectFields = visibleDefinitions.filter(
+    (field) =>
+      field !== commercialTypeField && !addressTransportFields.includes(field),
+  );
   const regionOptions = regions.length ? regions : defaultRegions;
   const [region, setRegion] = useState(
     regionOptions.find(({ code }) => code === 'moscow')?.code ??
@@ -362,6 +376,7 @@ export default function NewListing({
   const [sessionExpired, setSessionExpired] = useState(false);
   const [completed, setCompleted] = useState(false);
   const [step, setStep] = useState(0);
+  const [legacyApartmentOffer, setLegacyApartmentOffer] = useState(false);
   const selectionTitle = showDealOptions
     ? choosingRentTerm
       ? 'На какой срок сдаёте?'
@@ -369,7 +384,12 @@ export default function NewListing({
     : showApartmentTypes
       ? 'Какую квартиру продаёте?'
       : 'Тип недвижимости';
-  const screenTitle = step === 0 ? selectionTitle : steps[step]!;
+  const screenTitle =
+    step === 0
+      ? selectionTitle
+      : step === 2 && standalone && deal === 'sale' && apartmentFlow
+        ? 'Параметры квартиры'
+        : steps[step]!;
   const creationStep = step === 0 && showDealOptions ? 1 : step + 2;
   const choiceMade =
     step === 0 &&
@@ -1029,6 +1049,7 @@ export default function NewListing({
     setChoosingApartment(false);
     if (value === category) return;
     markFormChanged();
+    setLegacyApartmentOffer(false);
     const defaults = defaultRentalGuestPolicies(deal, value);
     setTerms(({ childrenPolicy, petsPolicy, smokingPolicy, ...previous }) => {
       const next = { ...previous, ...defaults };
@@ -1046,6 +1067,7 @@ export default function NewListing({
     setChoosingRentTerm(false);
     if (value === deal) return;
     markFormChanged();
+    setLegacyApartmentOffer(false);
     setDeal(value);
     setTerms({});
     setChoosingCategory(false);
@@ -1077,7 +1099,7 @@ export default function NewListing({
     choiceIssues.commercial_property_type =
       'Выберите тип коммерческого объекта.';
   const objectIssues = attributeIssues(
-    visibleDefinitions.filter((field) => field !== commercialTypeField),
+    objectFields,
     attributes,
     isCommercialLand,
   );
@@ -1085,14 +1107,44 @@ export default function NewListing({
     objectIssues.category = 'Сначала выберите тип недвижимости.';
   const addressIssues = locationIssues(address, locality, longitude, latitude);
   if (!regionName) addressIssues.region = 'Выберите регион.';
+  Object.assign(
+    addressIssues,
+    attributeIssues(addressTransportFields, attributes, false),
+  );
+  for (const { code, kind } of addressTransportFields) {
+    const entered = attributes[code]?.trim();
+    const minutes = Number(entered);
+    if (
+      kind === 'number' &&
+      entered &&
+      !addressIssues[code] &&
+      (!Number.isInteger(minutes) || minutes < 1)
+    )
+      addressIssues[code] = 'Укажите целое число минут от 1.';
+  }
+  const listingPrice = Number(price);
+  const offerFieldIssues = offerIssues(title, listingPrice);
+  const offerTermsIssues = termsIssues(
+    deal,
+    terms,
+    externalMedia,
+    false,
+    category,
+  );
+  const apartmentSteps =
+    standalone &&
+    apartmentFlow &&
+    step !== 3 &&
+    !legacyApartmentOffer &&
+    !(title && offerFieldIssues.title) &&
+    !(price && offerFieldIssues.price) &&
+    Object.keys(offerTermsIssues).length === 0;
+  const finalFormStep = apartmentSteps ? 2 : steps.length - 1;
   const stepIssues = [
     choiceIssues,
     addressIssues,
     objectIssues,
-    {
-      ...offerIssues(title, Number(price)),
-      ...termsIssues(deal, terms, externalMedia, false, category),
-    },
+    { ...offerFieldIssues, ...offerTermsIssues },
   ];
   const activeIssues: FieldIssues =
     attemptedStep === step ? stepIssues[step]! : {};
@@ -1124,6 +1176,9 @@ export default function NewListing({
       )
     );
   }
+  function changePropertyField(code: string, value: string) {
+    setAttributes((current) => ({ ...current, [code]: value }));
+  }
   function visitStep(next: number) {
     const field = Object.keys(stepIssues[next]!)[0];
     if (field) setAttemptedStep(next);
@@ -1152,8 +1207,10 @@ export default function NewListing({
       return;
     if (!locked) {
       const invalid =
-        step === steps.length - 1
-          ? stepIssues.findIndex((issues) => Object.keys(issues).length > 0)
+        step === finalFormStep
+          ? stepIssues
+              .slice(0, finalFormStep + 1)
+              .findIndex((issues) => Object.keys(issues).length > 0)
           : Object.keys(stepIssues[step]!).length > 0
             ? step
             : -1;
@@ -1162,7 +1219,7 @@ export default function NewListing({
         return;
       }
       if (!form.current?.reportValidity()) return;
-      if (step < steps.length - 1) {
+      if (step < finalFormStep) {
         await saveIncomplete(false, step + 1);
         return;
       }
@@ -1181,7 +1238,6 @@ export default function NewListing({
               : value;
       }
       const listingTitle = title.trim();
-      const listingPrice = Number(price);
       attempt.current = {
         property: {
           category,
@@ -1197,8 +1253,8 @@ export default function NewListing({
         },
         listing: {
           dealType: deal,
-          title: listingTitle,
-          price: listingPrice,
+          ...(!apartmentSteps || listingTitle ? { title: listingTitle } : {}),
+          ...(!apartmentSteps || price ? { price: listingPrice } : {}),
           ...(Object.keys(externalMedia).length > 0 && {
             externalMedia: mediaChanges(externalMedia),
           }),
@@ -1326,6 +1382,7 @@ export default function NewListing({
     setTouched(false);
     setDraftNotice('');
     setStep(0);
+    setLegacyApartmentOffer(false);
     setError('');
     void chooseCategory('');
     setDeal('');
@@ -1603,6 +1660,9 @@ export default function NewListing({
     setTitle(saved.title);
     setTerms(saved.terms);
     setExternalMedia(saved.externalMedia ?? {});
+    setLegacyApartmentOffer(
+      saved.step === 3 && usesApartmentSteps(saved.deal, saved.category),
+    );
     setStep(saved.step);
     if (step === saved.step) focusField();
   }
@@ -1865,7 +1925,10 @@ export default function NewListing({
     <>
       {useCreationLayout ? (
         <>
-          <ListingCreationMeter step={creationStep} />
+          <ListingCreationMeter
+            step={creationStep}
+            apartmentSteps={apartmentSteps}
+          />
           <h1
             ref={creationHeading}
             className={creationStyles.heading}
@@ -2444,6 +2507,19 @@ export default function NewListing({
                 }}
               />
             )}
+            {addressTransportFields.length > 0 && (
+              <ListingPropertyFields
+                legend="Метро и МЦД"
+                category={category}
+                commercialType={attributes.commercial_property_type}
+                attributes={attributes}
+                propertyFields={addressTransportFields}
+                dirty={false}
+                issues={activeIssues}
+                disabled={locked || busy || disabled || sessionExpired}
+                onFieldChange={changePropertyField}
+              />
+            )}
             {Object.keys(houseAutofill).length > 0 && (
               <p role="status">
                 Из адресной подсказки заполнены характеристики (
@@ -2472,11 +2548,10 @@ export default function NewListing({
           </fieldset>
           <ListingPropertyFields
             category={category}
+            apartmentSteps={apartmentFlow}
             commercialType={attributes.commercial_property_type}
             attributes={attributes}
-            propertyFields={visibleDefinitions.filter(
-              (field) => field !== commercialTypeField,
-            )}
+            propertyFields={objectFields}
             dirty={false}
             issues={activeIssues}
             hidden={step !== 2 || completed}
@@ -2488,9 +2563,7 @@ export default function NewListing({
               completed ||
               sessionExpired
             }
-            onFieldChange={(code, value) =>
-              setAttributes((current) => ({ ...current, [code]: value }))
-            }
+            onFieldChange={changePropertyField}
           />
           <fieldset
             hidden={step !== 3 || completed}
@@ -2615,7 +2688,7 @@ export default function NewListing({
                       ? 'Повторить сохранение'
                       : step === 0
                         ? 'Указать адрес'
-                        : step === steps.length - 1
+                        : step === finalFormStep
                           ? 'Перейти к фотографиям'
                           : useCreationLayout
                             ? step === 1
@@ -2697,6 +2770,7 @@ export default function NewListing({
         <>
           <ListingCreationProgress
             step={creationStep}
+            apartmentSteps={apartmentSteps}
             {...(!busy &&
               !disabled &&
               !locked &&
