@@ -2260,16 +2260,17 @@ test('independent agent reopens an apartment sale draft, revises its preview and
     await expect(
       visitor.getByRole('heading', { name: title, exact: true }),
     ).toBeVisible();
+    const expandedStations = visitor.locator('details').filter({
+      has: visitor.getByText('Ещё 1 станция', { exact: true }),
+    });
+    const locationSummary = expandedStations.locator('xpath=..');
     for (const name of [
       apartmentSaleMetro,
       ...moreApartmentStations.slice(0, 2).map((station) => station.name),
     ])
       await expect(
-        visitor.getByText(new RegExp(`^Метро ${name} ·`)),
+        locationSummary.getByText(new RegExp(`^Метро ${name} ·`)),
       ).toBeVisible();
-    const expandedStations = visitor.locator('details').filter({
-      has: visitor.getByText('Ещё 1 станция', { exact: true }),
-    });
     const summary = expandedStations.locator('summary');
     const fourthStation = expandedStations.getByText(
       'Метро Пушкинская · 13 мин пешком',
