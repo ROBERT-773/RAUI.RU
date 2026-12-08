@@ -223,14 +223,16 @@ export default function MapCanvas({
       if (yandexTileUrl) addYandexMapAttribution(L, instance);
     }
     layer.current = L.layerGroup().addTo(instance);
-    instance.on('moveend', () => {
+    function handleMoveEnd() {
       reportView(instance);
       if (applyingBounds.current || cameraLocked()) return;
       const b = viewport(instance);
       remember(b);
       moved(b);
-    });
+    }
+    instance.on('moveend', handleMoveEnd);
     return () => {
+      instance.off('moveend', handleMoveEnd);
       tiles.current?.off();
       tiles.current = null;
       instance.remove();
