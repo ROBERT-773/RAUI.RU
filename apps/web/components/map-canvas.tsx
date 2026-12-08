@@ -220,17 +220,22 @@ export default function MapCanvas({
       });
       overlay.on('load', () => setTileFailed(failed.size > 0));
       overlay.addTo(instance);
-      if (yandexTileUrl) addYandexMapAttribution(L, instance);
     }
+    const attribution = yandexTileUrl
+      ? addYandexMapAttribution(L, instance)
+      : undefined;
     layer.current = L.layerGroup().addTo(instance);
-    instance.on('moveend', () => {
+    function handleMoveEnd() {
       reportView(instance);
       if (applyingBounds.current || cameraLocked()) return;
       const b = viewport(instance);
       remember(b);
       moved(b);
-    });
+    }
+    instance.on('moveend', handleMoveEnd);
     return () => {
+      instance.off('moveend', handleMoveEnd);
+      attribution?.remove();
       tiles.current?.off();
       tiles.current = null;
       instance.remove();
