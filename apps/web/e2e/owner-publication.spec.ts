@@ -2814,7 +2814,11 @@ for (const [
       'Кабинет риелтора',
     );
     await page
-      .getByRole('link', { name: 'Разместить объявление', exact: true })
+      .getByRole('button', { name: 'Разместить объявление', exact: true })
+      .click();
+    await page
+      .getByRole('dialog')
+      .getByRole('link', { name: 'Создать объявление', exact: true })
       .click();
     await expect(page).toHaveURL(/\/account\/listings\/new(?:\?|$)/);
     const form = page.locator('form.listing-wizard');
