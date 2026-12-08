@@ -154,6 +154,15 @@
 .site-dialog-title button {
   font-size: 1.5rem;
 }
+.site-publish-choices {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+.site-default-tools .site-publish-choices a {
+  justify-self: stretch;
+  border: 1px solid var(--raui-control-line);
+}
 .site-search-dialog label[hidden] {
   display: none;
 }

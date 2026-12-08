@@ -585,17 +585,18 @@ test('favorites distinguish loading and failure from a confirmed empty list and 
   });
   render(<Account />);
   await screen.findByRole('heading', { name: 'Кабинет покупателя' });
-  expect(screen.queryByText('Здесь пока нет объявлений.')).toBeNull();
+  const empty = 'Сохраняйте объявления, чтобы вернуться к ним позже.';
+  expect(screen.queryByText(empty)).toBeNull();
   expect(screen.getByText('Загружаем раздел…')).toBeTruthy();
   await act(async () => rejectFirst(new TypeError('Failed to fetch')));
   expect((await screen.findByRole('alert')).textContent).toMatch(
     /Проверьте подключение/,
   );
-  expect(screen.queryByText('Здесь пока нет объявлений.')).toBeNull();
+  expect(screen.queryByText(empty)).toBeNull();
   fireEvent.click(
     screen.getByRole('button', { name: 'Повторить загрузку раздела' }),
   );
-  await screen.findByText('Здесь пока нет объявлений.');
+  await screen.findByText(empty);
   expect(
     screen
       .getByRole('link', { name: 'Перейти к поиску объявлений' })
@@ -1028,6 +1029,97 @@ test('Successful send refreshes the selected thread and clears its submitted dra
   );
 });
 
+test('a reply reuses its key after transport failure and blocks duplicate submission', async () => {
+  const keys: Array<string | undefined> = [];
+  let release: (() => void) | undefined;
+  const reply = {
+    id: 'message-b',
+    thread_id: 'thread-a',
+    sender_id: 'buyer',
+    body: 'Встретимся завтра',
+    created_at: '2026-10-06T00:01:00Z',
+  };
+  let messageReads = 0;
+  stubFetch(
+    'fetch',
+    vi.fn(async (url: string, options?: RequestInit) => {
+      let value: unknown = { items: [], cursor: null };
+      if (url.endsWith('/auth/me'))
+        value = { id: 'buyer', display_name: 'Покупатель' };
+      else if (url.endsWith('/account/threads'))
+        value = { items: [{ id: 'thread-a', listing_id: 'a' }], cursor: null };
+      else if (
+        url.endsWith('/thread-a/messages') &&
+        options?.method === 'POST'
+      ) {
+        keys.push(
+          new Headers(options.headers).get('Idempotency-Key') ?? undefined,
+        );
+        if (keys.length === 1) {
+          await new Promise<void>((done) => {
+            release = done;
+          });
+          throw new TypeError('Network failure');
+        }
+        value = reply;
+      } else if (url.endsWith('/thread-a/messages') && ++messageReads > 1) {
+        throw new TypeError('Network failure');
+      }
+      return { ok: true, json: async () => value };
+    }),
+  );
+  render(<Account initialTab="messages" />);
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Открыть переписку' }),
+  );
+  const input = (await screen.findByLabelText('Ответ')) as HTMLTextAreaElement;
+  const form = input.closest('form')!;
+  fireEvent.change(input, { target: { value: reply.body } });
+  fireEvent.submit(form);
+  fireEvent.submit(form);
+  await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+  expect(keys).toEqual([expect.any(String)]);
+  await act(async () => release!());
+  await screen.findByRole('button', { name: 'Отправить' });
+  expect(input.value).toBe(reply.body);
+  fireEvent.submit(form);
+  await screen.findByText(reply.body, { exact: false });
+  expect(input.value).toBe('');
+  expect(keys).toEqual([keys[0], keys[0]]);
+});
+
+test('a message notification remains unread when its conversation fails to load', async () => {
+  const markRead = vi.fn();
+  stubFetch(
+    'fetch',
+    vi.fn(async (url: string) => {
+      let value: unknown = { items: [], cursor: null };
+      if (url.endsWith('/auth/me')) value = { display_name: 'Покупатель' };
+      else if (url.endsWith('/account/notifications'))
+        value = {
+          items: [
+            {
+              id: 'notice-1',
+              kind: 'message',
+              thread_id: 'thread-a',
+              read_at: null,
+            },
+          ],
+          cursor: null,
+        };
+      else if (url.endsWith('/preferences')) value = { in_app: true };
+      else if (url.endsWith('/thread-a/messages'))
+        throw new TypeError('Network failure');
+      else if (url.endsWith('/notice-1/read')) markRead();
+      return { ok: true, json: async () => value };
+    }),
+  );
+  render(<Account initialTab="notifications" />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Прочитать' }));
+  await screen.findByText(/Не удалось загрузить переписку/);
+  expect(markRead).not.toHaveBeenCalled();
+});
+
 test('Selected thread pagination appends older messages and consumes its cursor', async () => {
   stubFetch(
     'fetch',
@@ -1319,7 +1411,20 @@ test('a seller can page through enquiries about their listings and open the conv
     if (u.pathname.endsWith('/account/threads')) {
       requests.push(u.search);
       data = !u.searchParams.has('direction')
-        ? { items: [{ id: 'out', listing_id: 'outgoing' }], cursor: null }
+        ? {
+            items: [
+              {
+                id: 'out',
+                listing_id: 'outgoing',
+                listing_title: 'Квартира на набережной',
+                counterpart_role: 'seller',
+                counterpart_name: 'Татьяна',
+                last_message_at: '2026-01-01T00:00:00Z',
+                last_message_preview: 'Уточните время просмотра.',
+              },
+            ],
+            cursor: null,
+          }
         : u.searchParams.has('after')
           ? {
               items: [
@@ -1337,6 +1442,8 @@ test('a seller can page through enquiries about their listings and open the conv
                   id: 'in',
                   listing_id: 'published',
                   listing_title: 'Квартира у театра',
+                  counterpart_role: 'buyer',
+                  counterpart_name: 'Алексей',
                 },
               ],
               cursor: 'thread-cursor',
@@ -1356,17 +1463,20 @@ test('a seller can page through enquiries about their listings and open the conv
     return { ok: true, json: async () => data };
   });
   render(<Account initialTab="messages" />);
-  await screen.findByRole('link', { name: 'Объявление' });
+  await screen.findByRole('link', { name: 'Квартира на набережной' });
+  expect(screen.getByText('Татьяна', { exact: false })).toBeTruthy();
+  expect(screen.getByText('Уточните время просмотра.')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'По моим объявлениям' }));
   const available = await screen.findByRole('link', {
     name: 'Квартира у театра',
   });
   expect(available.getAttribute('href')).toBe('/listings/published');
+  expect(screen.getByText('Алексей')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Показать ещё' }));
   const unavailable = await screen.findByText('Объявление недоступно');
   expect(unavailable.parentElement!.querySelector('a')).toBeNull();
   fireEvent.click(
-    within(unavailable.parentElement!).getByRole('button', {
+    within(unavailable.closest('article')!).getByRole('button', {
       name: 'Открыть переписку',
     }),
   );
@@ -1381,7 +1491,7 @@ test('a seller can page through enquiries about their listings and open the conv
     { direction: 'incoming', after: 'thread-cursor' },
   ]);
   fireEvent.click(screen.getByRole('button', { name: 'Все переписки' }));
-  await screen.findByRole('link', { name: 'Объявление' });
+  await screen.findByRole('link', { name: 'Квартира на набережной' });
   expect(
     screen.queryByText('Сохранённая переписка', { exact: false }),
   ).toBeNull();

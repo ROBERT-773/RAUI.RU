@@ -335,8 +335,24 @@ export class Product {
     }
     return row!;
   }
-  async reply(actor: Actor, id: string, body: unknown) {
-    return this.db.transaction((sql) => this.send(actor, id, body, sql));
+  async reply(actor: Actor, rawId: string, body: unknown, key?: string) {
+    const id = parse(uuid, rawId);
+    if (key === undefined)
+      return this.db.transaction((sql) => this.send(actor, id, body, sql));
+
+    const input = parse(message, body);
+    const receipt = await this.idem.run(
+      actor,
+      'account.reply:' + id,
+      key,
+      input,
+      async (sql) => {
+        const sent = await this.send(actor, id, input, sql);
+        return { id: sent.id, created_at: sent.created_at };
+      },
+      (sql) => this.thread(actor, id, sql),
+    );
+    return { ...receipt, thread_id: id, sender_id: actor.id, body: input.body };
   }
   async inquire(actor: Actor, listingId: string, body: unknown, key?: string) {
     const input = parse(message, body);
@@ -429,10 +445,6 @@ export class Product {
     const participant = incoming
       ? 't.seller_id=$1'
       : '(t.buyer_id=$1 OR t.seller_id=$1)';
-    const title = incoming
-      ? `, (SELECT l.title FROM listings l JOIN users u ON u.id=l.seller_id
-            WHERE l.id=t.listing_id AND ${publicEligibility}) AS listing_title`
-      : '';
     const cursorJoin = incoming
       ? 'LEFT JOIN inquiry_threads boundary ON boundary.id=$2 AND boundary.seller_id=$1'
       : '';
@@ -441,7 +453,24 @@ export class Product {
       : 't.id>$2';
     const order = incoming ? 't.created_at DESC,t.id DESC' : 't.id';
     const items = await this.db.rows(
-      `SELECT t.id,t.listing_id,t.created_at${title} FROM inquiry_threads t
+      `SELECT t.id,t.listing_id,t.created_at,
+       (SELECT l.title FROM listings l JOIN users u ON u.id=l.seller_id
+         WHERE l.id=t.listing_id AND ${publicEligibility}) AS listing_title,
+       counterpart.display_name AS counterpart_name,
+       CASE WHEN t.seller_id=$1 THEN 'buyer' ELSE 'seller' END AS counterpart_role,
+       COALESCE(last_message.created_at,t.created_at) AS last_message_at,
+       last_message.preview AS last_message_preview
+       FROM inquiry_threads t
+       JOIN users counterpart ON counterpart.id=CASE WHEN t.seller_id=$1 THEN t.buyer_id ELSE t.seller_id END
+       LEFT JOIN LATERAL (
+         SELECT m.created_at, CASE
+           WHEN r.state='hidden' THEN NULL
+           WHEN char_length(m.body)>120 THEN left(m.body,120) || '…'
+           ELSE m.body END AS preview
+         FROM inquiry_messages m
+         LEFT JOIN inquiry_message_reports r ON r.message_id=m.id
+         WHERE m.thread_id=t.id ORDER BY m.id DESC LIMIT 1
+       ) last_message ON true
        ${cursorJoin}
        WHERE ${participant} AND ($2::uuid IS NULL OR ${after})
        ORDER BY ${order} LIMIT $3`,
@@ -707,8 +736,9 @@ export class ProductController {
     @CurrentActor() a: Actor,
     @Param('id') id: string,
     @Body() b: unknown,
+    @Headers('idempotency-key') key?: string,
   ) {
-    return this.product.reply(a, id, b);
+    return this.product.reply(a, id, b, key);
   }
   @Get('notifications')
   @Header('Cache-Control', 'private, no-store')

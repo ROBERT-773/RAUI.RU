@@ -95,6 +95,7 @@ export function Card({
   const overview = listResult ? listing.overview : undefined;
   const complexName =
     listResult || compactHome ? listing.overview?.complexName : undefined;
+  const Heading = compactHome ? 'h5' : 'h2';
   const profiles = overview?.profiles ?? [];
   const video = mediaHref(overview?.videoUrl);
   const published = listing.published_at
@@ -215,7 +216,7 @@ export function Card({
       id={searchContext ? 'result-' + listing.id : undefined}
     >
       <div className={styles.preview}>
-        <h2 className={styles.heading}>
+        <Heading className={styles.heading}>
           <Link
             className={styles.link}
             target={searchContext?.mode === 'map' ? '_blank' : undefined}
@@ -285,7 +286,7 @@ export function Card({
               {listing.title}
             </span>
           </Link>
-        </h2>
+        </Heading>
         {listing.bonusHighlightUntil && (
           <BonusHighlightBadge
             until={listing.bonusHighlightUntil}

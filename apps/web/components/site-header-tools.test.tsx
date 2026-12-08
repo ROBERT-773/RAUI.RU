@@ -115,6 +115,34 @@ test('region selection and search use the public catalog, remember the selection
   ).toBeTruthy();
 });
 
+test('the signed-in publish action offers the draft list and a new listing', () => {
+  const { container } = render(
+    <SiteHeaderTools signedIn regions={regions} preferred="" />,
+  );
+  for (const dialog of container.querySelectorAll('dialog')) {
+    dialog.showModal = () => {
+      dialog.open = true;
+    };
+    dialog.close = () => {
+      dialog.open = false;
+    };
+  }
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Разместить объявление' }),
+  );
+  const choice = screen.getByRole('dialog', { name: 'Разместить объявление' });
+  expect(
+    within(choice)
+      .getByRole('link', { name: 'Продолжить черновик' })
+      .getAttribute('href'),
+  ).toBe('/account/listings?status=draft');
+  expect(
+    within(choice)
+      .getByRole('link', { name: 'Создать объявление' })
+      .getAttribute('href'),
+  ).toBe('/account/listings/new');
+});
+
 test('account routes only show the home return and the open workspace; public navigation is restored on exit', () => {
   const frame = () => (
     <SiteFrame header={<header>Каталог</header>} footer={<SiteFooter />}>

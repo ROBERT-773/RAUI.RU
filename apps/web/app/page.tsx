@@ -102,6 +102,10 @@ export default async function Home({
           </div>
         )}
       </section>
+      <HomeRecentListings
+        initialRegion={regionCode ?? ''}
+        initialListings={listings}
+      />
       <div className={styles.community}>
         {registrations !== null && (
           <p>
@@ -118,10 +122,6 @@ export default async function Home({
       <BetaInvitation
         initialDismissed={preferences.get('raui_beta_closed')?.value === '1'}
         initialOpen={(await searchParams).feedback === '1'}
-      />
-      <HomeRecentListings
-        initialRegion={regionCode ?? ''}
-        initialListings={listings}
       />
       <section
         className="home-preview"

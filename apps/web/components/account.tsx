@@ -119,6 +119,10 @@ interface Thread {
   id: string;
   listing_id: string;
   listing_title?: string | null;
+  counterpart_name?: string | null;
+  counterpart_role?: 'buyer' | 'seller';
+  last_message_at?: string;
+  last_message_preview?: string | null;
 }
 interface Message {
   id: string;
@@ -128,6 +132,17 @@ interface Message {
   hidden?: boolean;
   reported?: boolean;
 }
+interface ReplyAttempt {
+  body: string;
+  key: string;
+  pending: boolean;
+}
+const emptyCollectionCopy = {
+  favorite: 'Сохраняйте объявления, чтобы вернуться к ним позже.',
+  compare:
+    'Добавьте объявления к сравнению, чтобы посмотреть их характеристики рядом.',
+  recent: 'Здесь появятся объявления, которые вы откроете.',
+};
 export default function Account({
   initialRegister = false,
   continueListing = false,
@@ -225,6 +240,7 @@ export default function Account({
     [messages, setMessages] = useState<Message[]>([]),
     [cursor, setCursor] = useState<string | null>(null),
     [messageCursor, setMessageCursor] = useState<string | null>(null),
+    [sendingReplies, setSendingReplies] = useState<string[]>([]),
     [notificationEnabled, setNotificationEnabled] = useState(true),
     [savingNotification, setSavingNotification] = useState(false),
     [notificationError, setNotificationError] = useState('');
@@ -236,6 +252,7 @@ export default function Account({
   const collectionRequest = useRef(0);
   const navigationEpoch = useRef(0);
   const threadRequest = useRef(0);
+  const replyAttempts = useRef(new Map<string, ReplyAttempt>());
   const profileRequest = useRef(0);
   function selectTab(next: Tab, incoming = false) {
     const navigation = ++navigationEpoch.current;
@@ -270,6 +287,8 @@ export default function Account({
   }, [feedbackUser]);
   function clearPrivateState() {
     const epoch = ++identityEpoch.current;
+    replyAttempts.current.clear();
+    setSendingReplies([]);
     setEmailDelivery(undefined);
     newRegistration.current = false;
     setProfileEpoch(epoch);
@@ -437,11 +456,11 @@ export default function Account({
       });
     }
   }
-  async function openThread(id: string, after?: string) {
+  async function openThread(id: string, after?: string, refresh = false) {
     const epoch = identityEpoch.current;
     const navigation = navigationEpoch.current;
     const request = ++threadRequest.current;
-    if (!after) {
+    if (!after && !refresh) {
       setActiveThread(id);
       setMessages([]);
       setMessageCursor(null);
@@ -470,7 +489,12 @@ export default function Account({
         request !== threadRequest.current
       )
         return false;
-      setNotice((e as Error).message);
+      if (!refresh)
+        setNotice(
+          e instanceof TypeError
+            ? 'Не удалось загрузить переписку. Проверьте подключение и откройте её ещё раз.'
+            : (e as Error).message,
+        );
       return false;
     }
   }
@@ -1139,11 +1163,11 @@ export default function Account({
           </Button>
         </>
       )}
-      {['favorite', 'compare', 'recent'].includes(tab) && (
+      {(tab === 'favorite' || tab === 'compare' || tab === 'recent') && (
         <>
           {collectionLoad === 'ready' && items.length === 0 && (
             <>
-              <p>Здесь пока нет объявлений.</p>
+              <p>{emptyCollectionCopy[tab]}</p>
               <Link href="/search">Перейти к поиску объявлений</Link>
             </>
           )}
@@ -1377,19 +1401,47 @@ export default function Account({
                 : 'Напишите продавцу на странице объявления.'}
             </p>
           )}
-          {threads.map((t) => (
-            <div className="panel" key={t.id}>
-              {incomingOnly && t.listing_title === null ? (
-                <span>Объявление недоступно</span>
-              ) : (
-                <Link href={'/listings/' + t.listing_id}>
-                  {t.listing_title || 'Объявление'}
-                </Link>
-              )}{' '}
-              <Button onClick={() => openThread(t.id)}>
+          {threads.map((thread) => (
+            <article className="panel" key={thread.id}>
+              <div id={'thread-context-' + thread.id}>
+                {thread.listing_title === null ? (
+                  <span>Объявление недоступно</span>
+                ) : (
+                  <Link href={'/listings/' + thread.listing_id}>
+                    {thread.listing_title || 'Объявление'}
+                  </Link>
+                )}
+                {thread.counterpart_role && (
+                  <p>
+                    {thread.counterpart_name ||
+                      (thread.counterpart_role === 'buyer'
+                        ? 'Покупатель'
+                        : 'Продавец')}
+                    {thread.last_message_at && (
+                      <>
+                        {' · '}
+                        <time dateTime={thread.last_message_at}>
+                          {new Date(thread.last_message_at).toLocaleString(
+                            'ru-RU',
+                          )}
+                        </time>
+                      </>
+                    )}
+                  </p>
+                )}
+              </div>
+              {thread.last_message_preview && (
+                <p className="thread-message-preview">
+                  {thread.last_message_preview}
+                </p>
+              )}
+              <Button
+                aria-describedby={'thread-context-' + thread.id}
+                onClick={() => openThread(thread.id)}
+              >
                 Открыть переписку
               </Button>
-            </div>
+            </article>
           ))}
           {activeThread && (
             <section
@@ -1415,7 +1467,10 @@ export default function Account({
                 </article>
               ))}
               {messageCursor && (
-                <Button onClick={() => openThread(activeThread, messageCursor)}>
+                <Button
+                  disabled={sendingReplies.includes(activeThread)}
+                  onClick={() => openThread(activeThread, messageCursor)}
+                >
                   Предыдущие сообщения
                 </Button>
               )}
@@ -1427,20 +1482,48 @@ export default function Account({
                   const navigation = navigationEpoch.current;
                   const request = threadRequest.current;
                   const submittedThread = activeThread;
+                  const body = String(
+                    new FormData(form).get('body') ?? '',
+                  ).trim();
+                  const previous = replyAttempts.current.get(submittedThread);
+                  if (previous?.pending || !body) return;
+                  const attempt = {
+                    body,
+                    key:
+                      previous?.body === body
+                        ? previous.key
+                        : crypto.randomUUID(),
+                    pending: true,
+                  };
+                  replyAttempts.current.set(submittedThread, attempt);
+                  setSendingReplies((threads) => [...threads, submittedThread]);
+                  setNotice('');
+                  let accepted = false;
                   try {
-                    await api(
+                    const sent = await api<Message & { thread_id: string }>(
                       'v1/account/threads/' + submittedThread + '/messages',
                       'POST',
-                      { body: new FormData(form).get('body') },
+                      { body },
+                      { idempotencyKey: attempt.key },
                     );
+                    if (epoch !== identityEpoch.current) return;
+                    accepted = true;
                     recordStatisticsGoal('message_sent');
                     if (
-                      epoch !== identityEpoch.current ||
                       navigation !== navigationEpoch.current ||
                       request !== threadRequest.current
                     )
                       return;
-                    if (await openThread(submittedThread)) form.reset();
+                    form.reset();
+                    if (
+                      sent?.thread_id === submittedThread &&
+                      sent.sender_id === user.id
+                    )
+                      setMessages((items) => [
+                        sent,
+                        ...items.filter((item) => item.id !== sent.id),
+                      ]);
+                    await openThread(submittedThread, undefined, true);
                   } catch (error) {
                     if (
                       epoch !== identityEpoch.current ||
@@ -1448,15 +1531,40 @@ export default function Account({
                       request !== threadRequest.current
                     )
                       return;
-                    setNotice((error as Error).message);
+                    setNotice(
+                      error instanceof TypeError
+                        ? 'Не удалось подтвердить отправку. Проверьте подключение и повторите попытку.'
+                        : (error as Error).message,
+                    );
+                  } finally {
+                    if (epoch === identityEpoch.current) {
+                      if (accepted)
+                        replyAttempts.current.delete(submittedThread);
+                      attempt.pending = false;
+                      setSendingReplies((threads) =>
+                        threads.filter((id) => id !== submittedThread),
+                      );
+                    }
                   }
                 }}
               >
                 <label>
                   Ответ
-                  <textarea name="body" required maxLength={4000} />
+                  <textarea
+                    name="body"
+                    required
+                    maxLength={4000}
+                    readOnly={sendingReplies.includes(activeThread)}
+                  />
                 </label>
-                <Button type="submit">Отправить</Button>
+                <Button
+                  type="submit"
+                  disabled={sendingReplies.includes(activeThread)}
+                >
+                  {sendingReplies.includes(activeThread)
+                    ? 'Отправляем…'
+                    : 'Отправить'}
+                </Button>
               </form>
             </section>
           )}
@@ -1536,10 +1644,19 @@ export default function Account({
                   <Button
                     onClick={async () => {
                       const epoch = identityEpoch.current;
-                      const navigation = navigationEpoch.current;
-                      let selectedNavigation = navigation;
+                      const selectedNavigation = selectTab('messages');
                       let selectedThread = threadRequest.current;
                       try {
+                        await load('messages');
+                        if (
+                          epoch !== identityEpoch.current ||
+                          selectedNavigation !== navigationEpoch.current ||
+                          selectedThread !== threadRequest.current
+                        )
+                          return;
+                        const opening = openThread(n.thread_id);
+                        selectedThread = threadRequest.current;
+                        if (!(await opening) || n.read_at) return;
                         await api(
                           'v1/account/notifications/' + n.id + '/read',
                           'POST',
@@ -1551,16 +1668,6 @@ export default function Account({
                         )
                           return;
                         window.dispatchEvent(new Event('raui-inbox-read'));
-                        selectedNavigation = selectTab('messages');
-                        selectedThread = threadRequest.current;
-                        await load('messages');
-                        if (
-                          epoch !== identityEpoch.current ||
-                          selectedNavigation !== navigationEpoch.current ||
-                          selectedThread !== threadRequest.current
-                        )
-                          return;
-                        await openThread(n.thread_id);
                       } catch (e) {
                         if (
                           epoch !== identityEpoch.current ||

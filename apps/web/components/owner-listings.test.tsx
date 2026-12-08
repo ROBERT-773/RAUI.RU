@@ -61,6 +61,7 @@ const listing = {
 };
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   vi.resetAllMocks();
 });
 function setup(
@@ -741,6 +742,94 @@ test('a stale draft keeps the edits and can be saved after reopening', async () 
     expect.objectContaining({ version: 4, price: 9100000 }),
   );
 });
+
+test.each([
+  { committed: false, otherTabEdit: false },
+  { committed: true, otherTabEdit: false },
+  { committed: false, otherTabEdit: true },
+])(
+  'a late draft restores pending details after reload ($committed, $otherTabEdit)',
+  async ({ committed, otherTabEdit }) => {
+    setup();
+    const respond = vi.mocked(api).getMockImplementation()!;
+    const path = `v1/listings/${listing.id}`;
+    const checkpointKey = `raui:listing-offer:draft-owner:${listing.id}`;
+    const newerCheckpoint = JSON.stringify({
+      version: 3,
+      edits: { price: '9200000' },
+    });
+    let online = false;
+    let latest = listing;
+    vi.mocked(api).mockImplementation(async (url, method, ...args) => {
+      if (url === 'v1/auth/me') {
+        const user = (await respond(url, method, ...args)) as object;
+        return { ...user, id: 'draft-owner' };
+      }
+      if (url === path && !method) return latest;
+      if (url === path && method === 'PATCH') {
+        const { price, description } = args[0] as {
+          price: number;
+          description: string;
+        };
+        if (committed || online)
+          latest = {
+            ...latest,
+            price: committed ? `${price}.00` : String(price),
+            description,
+            version: latest.version + 1,
+          };
+        if (!online) throw new TypeError('Connection lost');
+        if (otherTabEdit) localStorage.setItem(checkpointKey, newerCheckpoint);
+        return latest;
+      }
+      return respond(url, method, ...args);
+    });
+
+    const first = render(<OwnerListings />);
+    fireEvent.click(await screen.findByRole('button', { name: listing.title }));
+    fireEvent.change(await screen.findByLabelText('Цена, ₽'), {
+      target: { value: '9100000' },
+    });
+    fireEvent.change(screen.getByLabelText('Описание'), {
+      target: { value: 'Новое описание квартиры рядом с парком' },
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Сохранить изменения' }),
+    );
+    await screen.findByText(/Правки полей сохранены в этом браузере/);
+    first.unmount();
+
+    online = true;
+    render(<OwnerListings />);
+    fireEvent.click(await screen.findByRole('button', { name: listing.title }));
+    expect(
+      (await screen.findByLabelText<HTMLInputElement>('Цена, ₽')).value,
+    ).toBe(committed ? '9100000.00' : '9100000');
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Описание').value).toBe(
+      'Новое описание квартиры рядом с парком',
+    );
+    if (!committed) {
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Сохранить изменения' }),
+      );
+      await screen.findByText('Изменения сохранены.');
+    }
+    expect(latest).toMatchObject({ id: listing.id, version: 4 });
+    expect(Number(latest.price)).toBe(9100000);
+    expect(localStorage.getItem(checkpointKey)).toBe(
+      otherTabEdit ? newerCheckpoint : null,
+    );
+    expect(
+      vi.mocked(api).mock.calls.filter(([, method]) => method === 'PATCH'),
+    ).toEqual(
+      Array.from({ length: committed ? 1 : 2 }, () => [
+        path,
+        'PATCH',
+        expect.objectContaining({ version: 3, price: 9100000 }),
+      ]),
+    );
+  },
+);
 test('published offer must be paused before editing and then uses authoritative fresh data', async () => {
   setup('published');
   render(<OwnerListings />);
@@ -2247,6 +2336,63 @@ test('opening the same submitted listing in the creation route restores the conf
   expect(
     vi.mocked(api).mock.calls.some(([url]) => url.endsWith('/transitions')),
   ).toBe(false);
+});
+
+test('returning to edit before reconnect still confirms the same moderation write', async () => {
+  setup();
+  const respond = vi.mocked(api).getMockImplementation()!;
+  let saved = listing;
+  vi.mocked(api).mockImplementation(async (url, method, body, options) => {
+    if (url === `v1/listings/${listing.id}` && !method) return saved;
+    if (url.endsWith('/transitions')) {
+      const target = body as { version: number; status: string };
+      expect(target.version).toBe(saved.version);
+      saved = { ...saved, status: target.status, version: saved.version + 1 };
+      if (target.status === 'moderation')
+        throw new TypeError('Connection lost');
+      return saved;
+    }
+    return respond(url, method, body, options);
+  });
+
+  render(<OwnerListings creationOnly initialListingId={listing.id} />);
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Перейти к предпросмотру' }),
+  );
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Отправить на модерацию' }),
+  );
+  await screen.findByRole('button', { name: 'Проверить статус отправки' });
+  await waitFor(() =>
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', {
+        name: 'Вернуться к редактированию',
+      }).disabled,
+    ).toBe(false),
+  );
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Вернуться к редактированию' }),
+  );
+  expect(
+    screen.getByRole('button', { name: 'Проверить статус отправки' }),
+  ).toBeTruthy();
+  fireEvent(window, new Event('online'));
+  await screen.findByRole('heading', { name: 'На модерации' });
+  expect(
+    vi
+      .mocked(api)
+      .mock.calls.filter(([url]) => url.endsWith('/transitions'))
+      .map(([url, , body]) => [url, body]),
+  ).toEqual([
+    [
+      `v1/listings/${listing.id}/transitions`,
+      { version: 3, status: 'processing' },
+    ],
+    [
+      `v1/listings/${listing.id}/transitions`,
+      { version: 4, status: 'moderation' },
+    ],
+  ]);
 });
 
 test.each([

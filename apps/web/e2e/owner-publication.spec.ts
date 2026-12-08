@@ -1875,6 +1875,10 @@ test('checks the same submission after losing the final response', async ({
       page.getByRole('heading', { name: 'На модерации', exact: true }),
     ).toHaveCount(0);
     await context.setOffline(true);
+    await page
+      .getByRole('button', { name: 'Вернуться к редактированию' })
+      .click();
+    await expect(check).toBeVisible(saveTimeout);
     await check.click();
     await expect(
       page

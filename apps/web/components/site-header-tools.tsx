@@ -11,6 +11,7 @@ import {
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { api } from '../lib/client';
+import { listingCreationPath } from '../lib/publish-intent';
 import {
   mayPublishListing,
   mayPublishForAgency,
@@ -106,6 +107,8 @@ export function SiteHeaderTools({
 }) {
   const router = useRouter();
   const search = useRef<HTMLDialogElement>(null);
+  const publishChoice = useRef<HTMLDialogElement>(null);
+  const publishTrigger = useRef<HTMLButtonElement>(null);
   const picker = useRef<HTMLSelectElement>(null);
   const query = useRef<HTMLInputElement>(null);
   const accountMenu = useRef<HTMLDetailsElement>(null);
@@ -222,16 +225,30 @@ export function SiteHeaderTools({
             </Entry>
           ))}
         </div>
-        <Entry
-          href={signedIn ? '/account/listings/new' : '/account?action=publish'}
-          intent="publish"
-          signedIn={signedIn}
-          title="Разместить объявление"
-          className="site-post-action"
-        >
-          <Icon name="plus" />
-          <span>Разместить объявление</span>
-        </Entry>
+        {signedIn ? (
+          <button
+            ref={publishTrigger}
+            type="button"
+            aria-haspopup="dialog"
+            aria-label="Разместить объявление"
+            className="site-post-action"
+            onClick={() => publishChoice.current?.showModal()}
+          >
+            <Icon name="plus" />
+            <span>Разместить объявление</span>
+          </button>
+        ) : (
+          <Entry
+            href="/account?action=publish"
+            intent="publish"
+            signedIn={false}
+            title="Разместить объявление"
+            className="site-post-action"
+          >
+            <Icon name="plus" />
+            <span>Разместить объявление</span>
+          </Entry>
+        )}
         {signedIn ? (
           <details
             className="site-account-menu"
@@ -302,6 +319,40 @@ export function SiteHeaderTools({
           </Entry>
         )}
       </div>
+      {signedIn && (
+        <dialog
+          ref={publishChoice}
+          className="site-search-dialog"
+          aria-label="Разместить объявление"
+          onClose={() => publishTrigger.current?.focus()}
+        >
+          <div className="site-dialog-title">
+            <h2>Разместить объявление</h2>
+            <button
+              type="button"
+              aria-label="Закрыть выбор"
+              onClick={() => publishChoice.current?.close()}
+            >
+              ×
+            </button>
+          </div>
+          <div className="site-publish-choices">
+            <Link
+              href="/account/listings?status=draft"
+              onClick={() => publishChoice.current?.close()}
+            >
+              Продолжить черновик
+            </Link>
+            <Link
+              className="site-search-submit"
+              href={listingCreationPath}
+              onClick={() => publishChoice.current?.close()}
+            >
+              Создать объявление
+            </Link>
+          </div>
+        </dialog>
+      )}
       <dialog
         className="site-search-dialog"
         ref={search}

@@ -599,10 +599,15 @@ test('inquiry and account messages', async ({ page }, testInfo) => {
   await personal
     .getByRole('button', { name: 'Сообщения', exact: true })
     .click();
+  await expect(page.getByText(text, { exact: true })).toBeVisible();
   await page
     .getByRole('button', { name: 'Открыть переписку', exact: true })
     .click();
-  await expect(page.getByText(text, { exact: false })).toBeVisible();
+  await expect(
+    page
+      .getByRole('region', { name: 'Переписка', exact: true })
+      .getByText(text, { exact: false }),
+  ).toBeVisible();
 });
 for (const delayed of [false, true]) {
   test(`Account private messages cannot cross identities${delayed ? ' even with a late response' : ''}`, async ({
@@ -673,7 +678,11 @@ for (const delayed of [false, true]) {
       await page
         .getByRole('button', { name: 'Открыть переписку', exact: true })
         .click();
-      await expect(page.getByText(text, { exact: false })).toBeVisible();
+      await expect(
+        page
+          .getByRole('region', { name: 'Переписка', exact: true })
+          .getByText(text, { exact: false }),
+      ).toBeVisible();
     }
     try {
       await personal

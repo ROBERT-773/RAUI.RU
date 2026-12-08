@@ -120,7 +120,9 @@ test('a failed selection can be retried, and navigation ignores its pending retr
   const { calls, view } = mapHarness();
   fireEvent.click(screen.getByRole('button', { name: 'Метка A' }));
   await act(async () => calls[0]!.reject(new Error('Ошибка метки')));
-  expect(screen.getByRole('alert').textContent).toContain('Ошибка метки');
+  expect(screen.getByRole('alert').textContent).toContain(
+    'Не удалось загрузить объявления. Попробуйте ещё раз.',
+  );
   fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
   expect(calls).toHaveLength(2);
   view.rerender(
