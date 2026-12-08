@@ -49,14 +49,14 @@ export default function SiteFooter() {
         ))}
       </div>
       <div className="raui-footer-base">
-        <nav className="raui-footer-contacts" aria-label="Контакты портала">
+        <address className="raui-footer-contacts">
           {supportContacts.map(({ label, href }) => (
             <a key={href} href={href}>
               {label}
             </a>
           ))}
           <Link href={companyDetailsHref}>О компании и реквизиты</Link>
-        </nav>
+        </address>
         <a href="#page-top">
           Наверх <span aria-hidden="true">↑</span>
         </a>

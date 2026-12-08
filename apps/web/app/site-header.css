@@ -321,6 +321,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0 1.25rem;
+  font-style: normal;
 }
 .raui-footer-contacts a {
   display: inline-flex;
