@@ -3,6 +3,11 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import styles from './support.module.css';
 import { NewSupportTicket } from '../../components/support-ticket';
+import {
+  companyDetailsId,
+  portalOperator,
+  supportContacts,
+} from '../../lib/site-operator';
 import { isSupportTopic, supportUuid } from '../../lib/support';
 
 export const metadata: Metadata = {
@@ -163,6 +168,13 @@ export default async function SupportPage({
   return (
     <main id="content" className={styles.page}>
       <h1>Служба поддержки</h1>
+      <ul className={styles.contacts} aria-label="Контакты службы поддержки">
+        {supportContacts.map(({ label, href }) => (
+          <li key={href}>
+            <a href={href}>{label}</a>
+          </li>
+        ))}
+      </ul>
       {params.write === '1' ? (
         <section aria-labelledby="write-title">
           <h2 id="write-title">Напишите нам</h2>
@@ -221,6 +233,23 @@ export default async function SupportPage({
           </p>
         )}
         {(!showAll || query) && <Link href="/support?all=1">Все вопросы</Link>}
+      </section>
+      <section
+        id={companyDetailsId}
+        className={styles.company}
+        aria-labelledby="company-details-title"
+      >
+        <h2 id="company-details-title">Оператор сайта</h2>
+        <dl>
+          <dt>Наименование</dt>
+          <dd>{portalOperator.name}</dd>
+          <dt>ИНН</dt>
+          <dd>{portalOperator.inn}</dd>
+          <dt>ОГРН</dt>
+          <dd>{portalOperator.ogrn}</dd>
+          <dt>Юридический адрес</dt>
+          <dd>{portalOperator.address}</dd>
+        </dl>
       </section>
     </main>
   );

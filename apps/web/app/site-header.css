@@ -307,14 +307,26 @@
 }
 .raui-footer-base {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 0.25rem 1rem;
   padding-block: 0.8rem;
   border-top: 1px solid var(--raui-line);
   color: var(--raui-muted);
   font-size: 0.8rem;
   font-variant-numeric: tabular-nums;
+}
+.raui-footer-contacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.25rem;
+}
+.raui-footer-contacts a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  overflow-wrap: anywhere;
 }
 @media (max-width: 78rem) {
   .site-catalog-inner {

@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { companyDetailsHref, portalOperator } from '../../lib/site-operator';
 import styles from '../legal.module.css';
 
 export const metadata: Metadata = {
@@ -94,11 +95,11 @@ export default function TermsPage() {
       </p>
       <h2>Оператор портала</h2>
       <p>
-        ООО «РАУИ», ИНН 5008060441, ОГРН 1125047019833. Почтовый адрес: 141707,
-        Московская область, г. Долгопрудный, проспект Пацаева, д. 7, корп. 1,
-        офис 2.
+        {portalOperator.name}, ИНН {portalOperator.inn}, ОГРН{' '}
+        {portalOperator.ogrn}. Почтовый адрес: {portalOperator.address}.
       </p>
       <p>
+        <Link href={companyDetailsHref}>О компании и реквизиты</Link> ·{' '}
         <Link href="/support?write=1">Написать в поддержку</Link> ·{' '}
         <Link href="/privacy">Политика конфиденциальности</Link>
       </p>

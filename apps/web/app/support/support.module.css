@@ -8,6 +8,61 @@
   margin: 0 0 1.5rem;
 }
 
+.contacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.25rem;
+  margin: 0 0 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.contacts a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--raui-focus);
+  text-underline-offset: 0.17em;
+}
+
+.company {
+  margin-top: 2rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--raui-line);
+  scroll-margin-top: 6rem;
+}
+
+.company h2 {
+  margin: 0 0 0.9rem;
+}
+
+.company dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.4rem 1.25rem;
+  margin: 0;
+}
+
+.company dt {
+  font-weight: 600;
+}
+
+.company dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 26rem) {
+  .company dl {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.2rem;
+  }
+
+  .company dd:not(:last-child) {
+    margin-bottom: 0.5rem;
+  }
+}
+
 .search {
   margin-bottom: 2rem;
 }
