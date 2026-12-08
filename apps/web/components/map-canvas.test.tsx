@@ -25,50 +25,58 @@ const locationMapProps = {
   onPolygon: () => {},
 };
 
-test('a pending resize does not report the map view after unmounting', () => {
-  vi.useFakeTimers();
-  const fit = vi.spyOn(L.Map.prototype, 'fitBounds');
-  const onViewChange = vi.fn();
-  const onBounds = vi.fn();
-  try {
-    const { unmount } = render(
-      <MapCanvas
-        {...locationMapProps}
-        onBounds={onBounds}
-        onViewChange={onViewChange}
-      />,
-    );
-    const instance = fit.mock.contexts[0] as L.Map;
-    const element = instance.getContainer();
-    let width = 390;
-    Object.defineProperty(element, 'clientWidth', { get: () => width });
-    const resize = () =>
-      instance.invalidateSize({ pan: false, debounceMoveend: true });
+test.each([false, true])(
+  'a pending resize does not report the map view after unmounting (Yandex tiles: %s)',
+  (useYandexTiles) => {
+    vi.useFakeTimers();
+    const fit = vi.spyOn(L.Map.prototype, 'fitBounds');
+    const onViewChange = vi.fn();
+    const onBounds = vi.fn();
+    try {
+      const { unmount } = render(
+        <PublicYandexTiles enabled={useYandexTiles}>
+          <MapCanvas
+            {...locationMapProps}
+            onBounds={onBounds}
+            onViewChange={onViewChange}
+          />
+        </PublicYandexTiles>,
+      );
+      expect(
+        screen.queryByRole('link', { name: 'Открыть в Картах' }) !== null,
+      ).toBe(useYandexTiles);
+      const instance = fit.mock.contexts[0] as L.Map;
+      const element = instance.getContainer();
+      let width = 390;
+      Object.defineProperty(element, 'clientWidth', { get: () => width });
+      const resize = () =>
+        instance.invalidateSize({ pan: false, debounceMoveend: true });
 
-    onViewChange.mockClear();
-    onBounds.mockClear();
-    act(() => {
-      resize();
-      vi.advanceTimersByTime(200);
-    });
-    expect(onViewChange).toHaveBeenCalledOnce();
-    expect(onBounds).toHaveBeenCalledOnce();
+      onViewChange.mockClear();
+      onBounds.mockClear();
+      act(() => {
+        resize();
+        vi.advanceTimersByTime(200);
+      });
+      expect(onViewChange).toHaveBeenCalledOnce();
+      expect(onBounds).toHaveBeenCalledOnce();
 
-    width = 380;
-    act(() => {
-      resize();
+      width = 380;
+      act(() => {
+        resize();
+        vi.advanceTimersByTime(100);
+      });
+      expect(onViewChange).toHaveBeenCalledOnce();
+      unmount();
       vi.advanceTimersByTime(100);
-    });
-    expect(onViewChange).toHaveBeenCalledOnce();
-    unmount();
-    vi.advanceTimersByTime(100);
-    expect(onViewChange).toHaveBeenCalledOnce();
-    expect(onBounds).toHaveBeenCalledOnce();
-  } finally {
-    fit.mockRestore();
-    vi.useRealTimers();
-  }
-});
+      expect(onViewChange).toHaveBeenCalledOnce();
+      expect(onBounds).toHaveBeenCalledOnce();
+    } finally {
+      fit.mockRestore();
+      vi.useRealTimers();
+    }
+  },
+);
 
 function mockLocation() {
   const getCurrentPosition = vi.fn<Geolocation['getCurrentPosition']>();

@@ -220,8 +220,10 @@ export default function MapCanvas({
       });
       overlay.on('load', () => setTileFailed(failed.size > 0));
       overlay.addTo(instance);
-      if (yandexTileUrl) addYandexMapAttribution(L, instance);
     }
+    const attribution = yandexTileUrl
+      ? addYandexMapAttribution(L, instance)
+      : undefined;
     layer.current = L.layerGroup().addTo(instance);
     function handleMoveEnd() {
       reportView(instance);
@@ -233,6 +235,7 @@ export default function MapCanvas({
     instance.on('moveend', handleMoveEnd);
     return () => {
       instance.off('moveend', handleMoveEnd);
+      attribution?.remove();
       tiles.current?.off();
       tiles.current = null;
       instance.remove();

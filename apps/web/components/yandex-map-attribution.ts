@@ -55,8 +55,14 @@ export function addYandexMapAttribution(
     }
     open.href = url.href;
   };
-  control.onAdd = () => toolbar;
-  control.addTo(map);
-  map.whenReady(updateLink);
-  map.on('moveend', updateLink);
+  control.onAdd = () => {
+    map.whenReady(updateLink);
+    map.on('moveend', updateLink);
+    return toolbar;
+  };
+  control.onRemove = () => {
+    map.off('load', updateLink);
+    map.off('moveend', updateLink);
+  };
+  return control.addTo(map);
 }
