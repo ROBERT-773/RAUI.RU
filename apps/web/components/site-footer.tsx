@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { companyDetailsHref, supportContacts } from '../lib/site-operator';
 
 const groups = [
   {
@@ -48,6 +49,14 @@ export default function SiteFooter() {
         ))}
       </div>
       <div className="raui-footer-base">
+        <address className="raui-footer-contacts">
+          {supportContacts.map(({ label, href }) => (
+            <a key={href} href={href}>
+              {label}
+            </a>
+          ))}
+          <Link href={companyDetailsHref}>О компании и реквизиты</Link>
+        </address>
         <a href="#page-top">
           Наверх <span aria-hidden="true">↑</span>
         </a>
