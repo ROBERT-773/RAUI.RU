@@ -2813,6 +2813,7 @@ for (const [
       scenarioAgentEmail(info.project.name, `${category}-${dealType}`),
       'Кабинет риелтора',
     );
+    await page.goto('/');
     await page
       .getByRole('button', { name: 'Разместить объявление', exact: true })
       .click();
