@@ -5,6 +5,8 @@ test('summarizes localized active filters without altering the saved definition'
   const definition = {
     category: 'apartment',
     dealType: 'sale' as const,
+    hasPhotos: true,
+    saleType: 'alternative' as const,
     locality: 'Москва',
     district: 'Центр',
     q: 'метро & парк',
@@ -32,6 +34,8 @@ test('summarizes localized active filters without altering the saved definition'
     [
       'Объект: Квартиры',
       'Сделка: Купить',
+      'Фото: Только с фото',
+      'Вид продажи: Альтернативная продажа',
       'Поиск: метро & парк',
       'Город: Москва',
       'Район: Центр',

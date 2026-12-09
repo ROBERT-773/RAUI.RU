@@ -3,6 +3,7 @@ import {
   attributeLabels,
   attributeValue,
   pricePeriod,
+  saleTypeOption,
   searchCategories,
 } from './labels';
 import { squareMetersToSotkas } from './search-filter-capabilities';
@@ -93,6 +94,11 @@ export function describeSearchFilters(
     'Сделка',
     definition.dealType && (deals[definition.dealType] ?? definition.dealType),
   );
+  if (definition.hasPhotos === true) add('hasPhotos', 'Фото', 'Только с фото');
+  if (definition.dealType === 'sale')
+    add('saleType', 'Вид продажи', saleTypeOption(definition.saleType)?.label);
+  if (definition.dealType === 'long_rent')
+    add('prepayment', 'Предоплата', definition.prepayment);
   add('q', 'Поиск', definition.q);
   if (definition.nearby)
     add(

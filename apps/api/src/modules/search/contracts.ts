@@ -14,7 +14,7 @@ const range = z
     (v) => v.min === undefined || v.max === undefined || v.min <= v.max,
     'Invalid range',
   );
-export const attributeFilters = [
+const existingAttributeFilters = [
   'rooms',
   'room_layout',
   'area',
@@ -68,6 +68,49 @@ export const attributeFilters = [
   'commercial_building_class',
   'commercial_finish',
 ] as const;
+const confirmedAttributeFilterSchema = {
+  window_view: z.string().min(1).max(150),
+  land_status: z.string().min(1).max(150),
+  electricity: z.boolean(),
+  gas_supply: z.boolean(),
+  water_supply: z.boolean(),
+  sewerage: z.boolean(),
+  heating: z.boolean(),
+};
+export const attributeFilters = [
+  ...existingAttributeFilters,
+  ...(Object.keys(confirmedAttributeFilterSchema) as ConfirmedAttributeCode[]),
+] as const;
+type ConfirmedAttributeCode = keyof typeof confirmedAttributeFilterSchema;
+export function isConfirmedAttributeFilter(
+  key: string,
+): key is ConfirmedAttributeCode {
+  return Object.hasOwn(confirmedAttributeFilterSchema, key);
+}
+const attributes = z
+  .partialRecord(
+    z.enum(attributeFilters),
+    z.union([range, z.string().max(150), z.boolean()]),
+  )
+  .superRefine((values, ctx) => {
+    for (const [key, value] of Object.entries(values)) {
+      if (
+        isConfirmedAttributeFilter(key) &&
+        !confirmedAttributeFilterSchema[key].safeParse(value).success
+      )
+        ctx.addIssue({
+          code: 'custom',
+          path: [key],
+          message: 'Invalid property filter',
+        });
+    }
+  });
+const prepayment = z.enum([
+  'Без предоплаты',
+  '1 месяц',
+  '2 месяца',
+  '3 месяца и более',
+]);
 export const searchSchema = z
   .object({
     travelTime: travelTimeSchema.optional(),
@@ -80,6 +123,19 @@ export const searchSchema = z
     q: z.string().trim().max(200).default(''),
     category: z.string().max(40).optional(),
     dealType: z.enum(['sale', 'long_rent', 'short_rent']).optional(),
+    saleType: z
+      .enum(['direct', 'alternative'])
+      .optional()
+      .describe('Active when dealType is sale.'),
+    prepayment: prepayment
+      .optional()
+      .describe('Active when dealType is long_rent.'),
+    hasPhotos: z
+      .boolean()
+      .optional()
+      .describe(
+        'True limits results to listings with a public photo. False and omission do not filter.',
+      ),
     price: range.optional(),
     pricePerM2: range.optional(),
     regionCode: regionCodeSchema.optional(),
@@ -106,12 +162,7 @@ export const searchSchema = z
       .enum(['direct', 'agency', 'developer', 'feed', 'api'])
       .optional(),
     publishedAfter: z.iso.datetime().optional(),
-    attributes: z
-      .partialRecord(
-        z.enum(attributeFilters),
-        z.union([range, z.string().max(150), z.boolean()]),
-      )
-      .default({}),
+    attributes: attributes.default({}),
     sort: z
       .enum([
         'relevance',
@@ -154,6 +205,12 @@ export const searchSchema = z
   })
   .strict();
 export type SearchInput = z.infer<typeof searchSchema>;
+export function selectedDealTerms(input: SearchInput) {
+  return {
+    saleType: input.dealType === 'sale' ? input.saleType : undefined,
+    prepayment: input.dealType === 'long_rent' ? input.prepayment : undefined,
+  };
+}
 export const projectLookupQuery = z.strictObject({
   kind: z.enum(['developer', 'complex']),
   q: z.string().trim().max(100).default(''),
@@ -183,6 +240,7 @@ export function districtSelection(input: SearchInput) {
   return [...new Set(spellings)].sort();
 }
 export function indexQuery(input: SearchInput) {
+  const { saleType, prepayment } = selectedDealTerms(input);
   const filter: unknown[] = [
     { exists: { field: 'location' } },
     { range: { published_at: { gt: 'now-720h' } } },
@@ -190,6 +248,9 @@ export function indexQuery(input: SearchInput) {
   for (const [key, value] of Object.entries({
     category: input.category,
     deal_type: input.dealType,
+    sale_type: saleType,
+    prepayment,
+    has_photos: input.hasPhotos === true ? true : undefined,
     region_code: input.regionCode,
     locality: input.locality,
     district: input.districts ? undefined : input.district,

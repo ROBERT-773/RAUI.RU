@@ -6,7 +6,8 @@ import LocationInput from './location-input';
 import ProjectSearchFilters, {
   supportsProjectFilters,
 } from './project-search-filters';
-import { supportsGuestTerms } from '../lib/rental-facts';
+import { saleTypeOption, saleTypeOptions } from '../lib/labels';
+import { prepaymentOptions, supportsGuestTerms } from '../lib/rental-facts';
 import {
   isSaleOnlySearchAttribute,
   isSearchAttribute,
@@ -31,7 +32,13 @@ export function advancedDefinition(
   savedAttributes: NonNullable<SearchDefinition['attributes']> = {},
 ): Pick<
   SearchDefinition,
-  'attributes' | 'pricePerM2' | 'district' | 'sellerType' | 'publishedAfter'
+  | 'attributes'
+  | 'pricePerM2'
+  | 'district'
+  | 'sellerType'
+  | 'publishedAfter'
+  | 'saleType'
+  | 'prepayment'
 > {
   // Unrendered saved filters survive. A rendered blank field is an explicit clear.
   const attributes = new Map(
@@ -71,6 +78,14 @@ export function advancedDefinition(
     district: String(data.get('district') || '') || undefined,
     sellerType: (String(data.get('sellerType') || '') ||
       undefined) as SearchDefinition['sellerType'],
+    saleType:
+      data.get('dealType') === 'sale'
+        ? saleTypeOption(data.get('saleType'))?.value
+        : undefined,
+    prepayment:
+      data.get('dealType') === 'long_rent'
+        ? prepaymentOptions.find((option) => option === data.get('prepayment'))
+        : undefined,
     publishedAfter: data.get('publishedAfter')
       ? new Date(String(data.get('publishedAfter'))).toISOString()
       : undefined,
@@ -310,6 +325,36 @@ export default function AdvancedFilters({
                 <option value="developer">Застройщик</option>
               </select>
             </label>
+            {dealDraft === 'sale' && (
+              <label>
+                Вид продажи
+                <select
+                  name="saleType"
+                  defaultValue={definition.saleType ?? ''}
+                >
+                  <option value="">Любой</option>
+                  {saleTypeOptions.map(({ value, label }) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {dealDraft === 'long_rent' && (
+              <label>
+                Предоплата
+                <select
+                  name="prepayment"
+                  defaultValue={definition.prepayment ?? ''}
+                >
+                  <option value="">Любая</option>
+                  {prepaymentOptions.map((option) => (
+                    <option key={option}>{option}</option>
+                  ))}
+                </select>
+              </label>
+            )}
             <label>
               Опубликовано после
               <input
