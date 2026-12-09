@@ -243,9 +243,20 @@
   background: #0e4535;
 }
 
-.actions a:focus-visible {
+.action:focus-visible {
   outline: 3px solid var(--raui-focus, #07537b);
   outline-offset: 3px;
+}
+
+.contactShortcut {
+  display: none;
+}
+
+@media (max-width: 51.999rem) {
+  .contactShortcut {
+    display: inline-flex;
+    margin-top: 0.75rem;
+  }
 }
 
 .mediaColumn {

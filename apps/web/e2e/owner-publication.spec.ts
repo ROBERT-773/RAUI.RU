@@ -383,17 +383,27 @@ async function checkPublishedContactModes(
       const response = await guest.goto(card);
       expect(response?.status()).toBe(200);
       expect(await response!.text()).not.toContain(phone);
-      await expect(
-        guest.getByRole('link', {
-          name: 'Связаться с продавцом',
-          exact: true,
-        }),
-      ).toHaveCount(0);
+      const contactShortcut = guest.getByRole('link', {
+        name: 'Связаться с продавцом',
+        exact: true,
+      });
+      const compactContact = await guest.evaluate(
+        () => window.matchMedia('(max-width: 51.999rem)').matches,
+      );
+      if (compactContact) {
+        await expect(contactShortcut).toHaveAttribute(
+          'href',
+          '#seller-contact',
+        );
+      } else {
+        await expect(contactShortcut).toHaveCount(0);
+      }
       const heading = guest.getByRole('heading', {
         name: 'Связаться с продавцом',
         exact: true,
       });
       await expect(heading).toHaveCount(1);
+      await expect(heading).toHaveAttribute('id', 'seller-contact');
       await expect(heading.and(seller.getByRole('heading'))).toBeVisible();
       const actions = guest.getByRole('button', {
         name: 'Действия',
@@ -1875,6 +1885,10 @@ test('checks the same submission after losing the final response', async ({
       page.getByRole('heading', { name: 'На модерации', exact: true }),
     ).toHaveCount(0);
     await context.setOffline(true);
+    await page
+      .getByRole('button', { name: 'Вернуться к редактированию' })
+      .click();
+    await expect(check).toBeVisible(saveTimeout);
     await check.click();
     await expect(
       page
@@ -2809,8 +2823,13 @@ for (const [
       scenarioAgentEmail(info.project.name, `${category}-${dealType}`),
       'Кабинет риелтора',
     );
+    await page.goto('/');
     await page
-      .getByRole('link', { name: 'Разместить объявление', exact: true })
+      .getByRole('button', { name: 'Разместить объявление', exact: true })
+      .click();
+    await page
+      .getByRole('dialog')
+      .getByRole('link', { name: 'Создать объявление', exact: true })
       .click();
     await expect(page).toHaveURL(/\/account\/listings\/new(?:\?|$)/);
     const form = page.locator('form.listing-wizard');

@@ -24,7 +24,7 @@ import {
   formatListingPrice,
   saleTypeOption,
 } from '../../../lib/labels';
-import { rentalFacts } from '../../../lib/rental-facts';
+import { rentalFacts, rentalMoveInAmount } from '../../../lib/rental-facts';
 import { displayPartnerCommission } from '../../../lib/partner-commission';
 import {
   catalogRegionByCode,
@@ -99,6 +99,10 @@ export default async function Page({
     data.dealType,
     data.property.category_code,
   );
+  const moveInAmount =
+    data.dealType === 'long_rent'
+      ? rentalMoveInAmount(data.price, data.rentalTerms)
+      : null;
   const rentCommission = facts.find(({ label }) => label === 'Комиссия');
   const noCommission =
     rentCommission?.value === 'Без комиссии' ||
@@ -270,30 +274,27 @@ export default async function Page({
           { label: data.title, href: '/listings/' + id },
         ]}
       />
-      <nav className="catalog-navigation" aria-label="Навигация по каталогу">
-        {hasSearchContext && (
-          <Link
-            href={{
-              pathname: '/search',
-              query: {
-                definition,
-                mode: mode === 'map' ? 'map' : 'list',
-                ...(filters === '1' && { filters: '1' }),
-              },
-              hash: 'result-' + id,
-            }}
-          >
-            Назад к результатам
-          </Link>
-        )}
-        <Link href={catalog ?? '/search'}>
-          {region
-            ? region.code === 'moscow'
-              ? 'К разделу в Москве'
-              : 'К объявлениям региона'
-            : 'Все объявления'}
-        </Link>
-      </nav>
+      {(hasSearchContext || !catalog) && (
+        <nav className="catalog-navigation" aria-label="Навигация по каталогу">
+          {hasSearchContext ? (
+            <Link
+              href={{
+                pathname: '/search',
+                query: {
+                  definition,
+                  mode: mode === 'map' ? 'map' : 'list',
+                  ...(filters === '1' && { filters: '1' }),
+                },
+                hash: 'result-' + id,
+              }}
+            >
+              Назад к результатам
+            </Link>
+          ) : (
+            <Link href="/search">Все объявления</Link>
+          )}
+        </nav>
+      )}
       <div className={photos.length ? styles.hero : styles.summaryOnly}>
         <div className={styles.summary}>
           {data.bonusHighlightUntil && (
@@ -331,6 +332,14 @@ export default async function Page({
               canComplain={management !== 'owner'}
             />
           </div>
+          {(callsAllowed || messagesAllowed) && (
+            <a
+              className={`${styles.action} ${styles.contactShortcut}`}
+              href="#seller-contact"
+            >
+              Связаться с продавцом
+            </a>
+          )}
           {management && (
             <div className={styles.actions}>
               <Link
@@ -488,6 +497,21 @@ export default async function Page({
             <section className={styles.section}>
               <h2>Условия аренды</h2>
               <dl className={styles.facts}>
+                {moveInAmount !== null && (
+                  <div>
+                    <dt>
+                      {data.rentalTerms?.utilitiesIncluded === true
+                        ? 'Сумма при заселении'
+                        : 'Сумма при заселении без коммунальных платежей'}
+                    </dt>
+                    <dd>
+                      {moveInAmount.toLocaleString('ru-RU', {
+                        maximumFractionDigits: 2,
+                      })}{' '}
+                      ₽
+                    </dd>
+                  </div>
+                )}
                 {facts.map(({ label, value }) => (
                   <div key={label}>
                     <dt>{label}</dt>

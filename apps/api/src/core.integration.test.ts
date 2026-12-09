@@ -2763,7 +2763,10 @@ post /v1/commerce/promotions
 patch /v1/commerce/promotions/{code}/{version}`.split('\n'),
       );
       const optionalSession = 'post /v1/support/tickets';
-      const optionalKey = 'post /v1/account/inquiries/{id}';
+      const optionalKeys = new Set([
+        'post /v1/account/inquiries/{id}',
+        'post /v1/account/threads/{id}/messages',
+      ]);
       const seen = new Set<string>();
       for (const [path, methods] of Object.entries(schema.paths)) {
         for (const [method, raw] of Object.entries(
@@ -2803,10 +2806,10 @@ patch /v1/commerce/promotions/{code}/{version}`.split('\n'),
             (p) =>
               p.in === 'header' && p.name?.toLowerCase() === 'idempotency-key',
           );
-          const hasKey = keys.has(id) || id === optionalKey;
+          const hasKey = keys.has(id) || optionalKeys.has(id);
           assert.equal(headers.length, hasKey ? 1 : 0, id);
           if (hasKey) {
-            assert.equal(headers[0]!.required, id !== optionalKey, id);
+            assert.equal(headers[0]!.required, !optionalKeys.has(id), id);
             assert.equal(headers[0]!.schema?.minLength, 8, id);
             const commerce =
               path.startsWith('/v1/commerce/') ||
@@ -2829,7 +2832,7 @@ patch /v1/commerce/promotions/{code}/{version}`.split('\n'),
         ...partner,
         ...keys,
         optionalSession,
-        optionalKey,
+        ...optionalKeys,
       ]))
         assert.ok(seen.has(id), `Missing operation ${id}`);
       const geo = await fetch(`${base}/v1/geo/layers`, {

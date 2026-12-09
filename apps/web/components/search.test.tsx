@@ -1307,6 +1307,9 @@ test('loading → empty results and accessible filters', async () => {
       .hasAttribute('disabled'),
   ).toBe(true);
   expect(await screen.findByText(/Объявления не найдены/)).toBeTruthy();
+  expect(
+    screen.queryByRole('button', { name: 'Убрать уточняющие фильтры' }),
+  ).toBeNull();
   expect(screen.getByLabelText('Цена до')).toBeTruthy();
   expect(
     screen
@@ -1314,6 +1317,41 @@ test('loading → empty results and accessible filters', async () => {
       .hasAttribute('disabled'),
   ).toBe(false);
 });
+test.each(['list', 'map'] as const)(
+  'empty %s results clear refinements and keep the search context',
+  async (initialMode) => {
+    captureSearch();
+    const base = {
+      regionCode: '77',
+      locality: 'Москва',
+      category: 'apartment',
+      dealType: 'long_rent',
+      sort: 'newest',
+    } as const;
+    const bounds: SearchDefinition['bounds'] =
+      initialMode === 'map' ? [37.58, 55.74, 37.63, 55.77] : undefined;
+    render(
+      <SearchProduct
+        initialMode={initialMode}
+        initialDefinition={{
+          ...base,
+          ...(bounds && { bounds }),
+          q: 'тихий двор',
+          district: 'Арбат',
+          price: { max: 65000 },
+          attributes: { rooms: { min: 2 } },
+        }}
+      />,
+    );
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Убрать уточняющие фильтры' }),
+    );
+    const { url, definition } = routedDefinition();
+    expect(url.searchParams.get('mode')).toBe(initialMode);
+    expect(url.searchParams.has('filters')).toBe(false);
+    expect(definition).toEqual({ ...base, ...(bounds && { bounds }) });
+  },
+);
 test('a network failure explains how to retry without losing the search filters', async () => {
   const attempts: unknown[] = [];
   const definition = { dealType: 'sale', price: { max: 4000000 } } as const;
@@ -1336,6 +1374,32 @@ test('a network failure explains how to retry without losing the search filters'
   await screen.findByText(/Объявления не найдены/);
   expect(attempts).toEqual([definition, definition]);
 });
+test.each(['<html>Gateway error</html>', '{"error":"Gateway error"}'])(
+  'an invalid search response produces a readable error and can be retried (%s)',
+  async (body) => {
+    const attempts: unknown[] = [];
+    const definition = { dealType: 'sale', price: { max: 4000000 } } as const;
+    stubFetch('fetch', async (url, init) => {
+      if (url.includes('/categories/'))
+        return { ok: true, json: async () => [] };
+      if (url === '/api/v1/search') {
+        attempts.push(JSON.parse(String(init?.body)));
+        if (attempts.length === 1) return new Response(body, { status: 200 });
+      }
+      return {
+        ok: true,
+        json: async () => ({ items: [], total: 0, facets: {}, cursor: null }),
+      };
+    });
+    render(<SearchProduct initialDefinition={definition} />);
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'Не удалось загрузить объявления. Попробуйте ещё раз.',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
+    await screen.findByText(/Объявления не найдены/);
+    expect(attempts).toEqual([definition, definition]);
+  },
+);
 
 test('retrying the next page on the map keeps visible offers and uses the same cursor', async () => {
   const requests: (string | null)[] = [];
@@ -1382,6 +1446,16 @@ test('retrying the next page on the map keeps visible offers and uses the same c
   expect(requests).toEqual([null, 'next-page', 'next-page']);
 });
 
+test('a malformed initial response falls back to loading search results', async () => {
+  const fetch = captureSearch();
+  render(
+    <SearchProduct initialPage={JSON.parse('{"error":"Gateway error"}')} />,
+  );
+  await screen.findByText(/Объявления не найдены/);
+  expect(
+    fetch.mock.calls.filter(([url]) => url === '/api/v1/search'),
+  ).toHaveLength(1);
+});
 test('API error is actionable and retry reissues the request', async () => {
   const fetch = vi.fn(async (url: string) =>
     url === '/api/v1/regions'

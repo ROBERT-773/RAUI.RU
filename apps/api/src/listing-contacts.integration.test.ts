@@ -240,6 +240,10 @@ test('listing selection, visibility, and inquiries follow the seller contact pre
               id: string;
               listing_id: string;
               listing_title?: string | null;
+              counterpart_name: string;
+              counterpart_role: 'buyer' | 'seller';
+              last_message_at: string;
+              last_message_preview: string | null;
             }[];
             cursor: string | null;
           };
@@ -277,11 +281,18 @@ test('listing selection, visibility, and inquiries follow the seller contact pre
           all.items.map(({ id }) => id).sort(),
           [threadId, secondId, outboundId].sort(),
         );
-        assert.deepEqual(Object.keys(all.items[0]!).sort(), [
-          'created_at',
-          'id',
-          'listing_id',
-        ]);
+        assert.equal(
+          all.items.find(({ id }) => id === threadId)?.listing_title,
+          'Test property',
+        );
+        assert.equal(
+          all.items.find(({ id }) => id === outboundId)?.counterpart_role,
+          'seller',
+        );
+        assert.equal(
+          all.items.find(({ id }) => id === outboundId)?.last_message_preview,
+          'Уточните условия аренды.',
+        );
         const firstPage = await page(incoming + '&limit=1', seller.secret);
         assert.equal(firstPage.items.length, 1);
         assert.equal(firstPage.cursor, firstPage.items[0]!.id);
@@ -298,12 +309,9 @@ test('listing selection, visibility, and inquiries follow the seller contact pre
         for (const row of inquiries) {
           assert.equal(row.listing_id, listing);
           assert.equal(row.listing_title, 'Test property');
-          assert.deepEqual(Object.keys(row).sort(), [
-            'created_at',
-            'id',
-            'listing_id',
-            'listing_title',
-          ]);
+          assert.equal(row.counterpart_name, 'Test');
+          assert.equal(row.counterpart_role, 'buyer');
+          assert.ok(!Number.isNaN(Date.parse(row.last_message_at)));
         }
         assert.deepEqual(await page(incoming, buyer.secret), {
           items: [],
@@ -378,6 +386,33 @@ test('listing selection, visibility, and inquiries follow the seller contact pre
       seller.id,
     ]);
     assert.equal((await inquire()).status, 403);
+    await t.test(
+      'replies can replay once without a second message or notification',
+      async () => {
+        const path = '/account/threads/' + threadId + '/messages';
+        const replyKey = 'stable-reply-attempt';
+        const reply = (body: string, secret = buyer.secret) =>
+          call(path, secret, 'POST', { body }, replyKey);
+        const body = 'Хочу договориться о просмотре';
+        const before = await pool.query(
+          'SELECT count(*)::int AS count FROM notifications WHERE thread_id=$1',
+          [threadId],
+        );
+        const [sent, replay] = await Promise.all([reply(body), reply(body)]);
+        assert.equal(sent.status, 201);
+        assert.equal(replay.status, 201);
+        assert.deepEqual(await sent.json(), await replay.json());
+        assert.equal((await reply('Другой ответ')).status, 409);
+        assert.equal((await reply(body, coworker.secret)).status, 404);
+        const after = await pool.query(
+          `SELECT (SELECT count(*)::int FROM inquiry_messages WHERE thread_id=$1 AND body=$2) AS messages,
+                (SELECT count(*)::int FROM notifications WHERE thread_id=$1) AS notifications`,
+          [threadId, body],
+        );
+        assert.equal(after.rows[0]!.messages, 1);
+        assert.equal(after.rows[0]!.notifications, before.rows[0]!.count + 1);
+      },
+    );
     assert.equal(
       (
         await call(

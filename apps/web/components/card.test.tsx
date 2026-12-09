@@ -49,6 +49,9 @@ test('a home preview shows walking time and complex name with compact facts', ()
   );
 
   expect(screen.getByText('8 мин пешком', { exact: false })).toBeTruthy();
+  expect(
+    screen.getByRole('heading', { name: /Квартира у парка/, level: 5 }),
+  ).toBeTruthy();
   expect(screen.getByText(/ЖК Четвёртый квартал/)).toBeTruthy();
   expect(screen.queryByText('Полное описание квартиры')).toBeNull();
 });

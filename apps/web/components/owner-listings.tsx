@@ -125,6 +125,112 @@ interface Listing {
   terms?: ListingTerms;
   externalMedia?: ListingExternalMedia;
 }
+
+type DraftOfferEdits = {
+  title?: string;
+  price?: string;
+  description?: string;
+  terms?: Record<string, ListingTerms[string] | null>;
+};
+type DraftOfferCheckpoint = {
+  key: string;
+  stored: string;
+  version: number;
+  edits: DraftOfferEdits;
+};
+
+function draftOfferKey(userId: string, listingId: string) {
+  return `raui:listing-offer:${userId}:${listingId}`;
+}
+
+function readDraftOffer(key: string): DraftOfferCheckpoint | null {
+  try {
+    const stored = localStorage.getItem(key);
+    if (!stored) return null;
+    const { version, edits } = JSON.parse(stored) as Pick<
+      DraftOfferCheckpoint,
+      'version' | 'edits'
+    >;
+    if (!Number.isInteger(version) || !edits || typeof edits !== 'object')
+      return null;
+    const text = ['title', 'price', 'description'] as const;
+    if (
+      text.some(
+        (field) =>
+          edits[field] !== undefined && typeof edits[field] !== 'string',
+      ) ||
+      (edits.terms !== undefined &&
+        (!edits.terms ||
+          typeof edits.terms !== 'object' ||
+          Array.isArray(edits.terms) ||
+          Object.values(edits.terms).some(
+            (value) =>
+              value !== null &&
+              !['string', 'number', 'boolean'].includes(typeof value),
+          )))
+    )
+      return null;
+    return { key, stored, version, edits };
+  } catch {
+    return null;
+  }
+}
+
+function removeDraftOffer(checkpoint: DraftOfferCheckpoint | null) {
+  if (!checkpoint) return;
+  try {
+    if (localStorage.getItem(checkpoint.key) === checkpoint.stored)
+      localStorage.removeItem(checkpoint.key);
+  } catch {
+    return;
+  }
+}
+
+function changedDraftTerms(terms: ListingTerms, saved: ListingTerms) {
+  return Object.fromEntries(
+    [...new Set([...Object.keys(terms), ...Object.keys(saved)])]
+      .filter((name) => terms[name] !== saved[name])
+      .map((name) => [name, terms[name] ?? null]),
+  );
+}
+
+function restoreDraftTerms(
+  terms: ListingTerms,
+  edits: DraftOfferEdits['terms'],
+): ListingTerms {
+  return Object.fromEntries(
+    Object.entries({ ...terms, ...edits }).filter(
+      (entry): entry is [string, ListingTerms[string]] => entry[1] !== null,
+    ),
+  );
+}
+
+function remainingDraftOfferEdits(
+  value: Listing,
+  edits: DraftOfferEdits,
+): DraftOfferEdits {
+  const savedTerms = value.terms ?? {};
+  const nextTerms = changedDraftTerms(
+    restoreDraftTerms(savedTerms, edits.terms),
+    savedTerms,
+  );
+  const savedPrice = String(value.price ?? '');
+  const priceChanged =
+    edits.price !== undefined &&
+    edits.price !== savedPrice &&
+    (!edits.price || !savedPrice || Number(edits.price) !== Number(savedPrice));
+  return {
+    ...(edits.title !== undefined &&
+      edits.title.trim() !== value.title && { title: edits.title }),
+    ...(priceChanged && { price: edits.price }),
+    ...(edits.description !== undefined &&
+      edits.description !== value.description && {
+        description: edits.description,
+      }),
+    ...(Object.keys(nextTerms).length > 0 && { terms: nextTerms }),
+  };
+}
+
 interface PropertyDetails {
   id: string;
   version: number;
@@ -331,11 +437,11 @@ function OwnerListingsWorkspace({
     void run(checkSubmissionStatus);
   });
   useEffect(() => {
-    if (!previewOpen || !submissionStatusPending) return;
+    if (!submissionStatusPending) return;
     const check = () => checkSubmissionAfterReconnect();
     window.addEventListener('online', check);
     return () => window.removeEventListener('online', check);
-  }, [previewOpen, submissionStatusPending]);
+  }, [submissionStatusPending]);
   const explicitOpen = useRef<string | null>(null);
   const [creationListing, setCreationListing] = useState(initialListingId);
   const submissionComplete =
@@ -496,6 +602,7 @@ function OwnerListingsWorkspace({
     mounted = useRef(true),
     acting = useRef(false);
   const transitionKeys = useRef(new Map<string, string>());
+  const draftOffer = useRef<DraftOfferCheckpoint | null>(null);
   const upload = useRef<
     {
       listingId: string;
@@ -731,6 +838,7 @@ function OwnerListingsWorkspace({
     setMediaRefreshNeeded(false);
     setReason('');
     setPublishedEditRejection('');
+    draftOffer.current = null;
     setError('');
     setNotice('');
     upload.current = [];
@@ -749,6 +857,28 @@ function OwnerListingsWorkspace({
       setEditOnOpen(edit && value.status === 'published' ? id : null);
       setDraftToReopen(null);
       assign(value);
+      let restoredEdits: DraftOfferEdits | undefined;
+      if (accountUserId && !readOnly && value.status === 'draft') {
+        const checkpoint = readDraftOffer(draftOfferKey(accountUserId, id));
+        if (checkpoint) {
+          draftOffer.current = checkpoint;
+          const edits = remainingDraftOfferEdits(value, checkpoint.edits);
+          restoredEdits = edits;
+          if (edits.title !== undefined) setTitle(edits.title);
+          if (edits.price !== undefined) setPrice(edits.price);
+          if (edits.description !== undefined)
+            setDescription(edits.description);
+          if (edits.terms)
+            setTerms(restoreDraftTerms(value.terms ?? {}, edits.terms));
+          if (Object.keys(edits).length) {
+            setNotice(
+              checkpoint.version === value.version
+                ? 'Правки из этого браузера восстановлены. Сохраните изменения в кабинете.'
+                : 'Черновик на сервере изменился. Проверьте восстановленные правки перед сохранением.',
+            );
+          }
+        }
+      }
       setContacts(contactSettings);
       if (!creationOnly && createdDraftToFocus.current === id)
         setItems((current) => retainCreatedDraft(current, value));
@@ -777,6 +907,19 @@ function OwnerListingsWorkspace({
             );
             setCommercialType(details.attributes.commercial_property_type);
             setPropertyDefinitions(fields);
+            if (
+              creationOnly &&
+              restoredEdits &&
+              usesApartmentSteps(value.deal_type, details.category_code)
+            ) {
+              if (
+                restoredEdits.title !== undefined ||
+                restoredEdits.description !== undefined
+              )
+                setApartmentStage('description');
+              else if (restoredEdits.price !== undefined || restoredEdits.terms)
+                setApartmentStage('price');
+            }
           }
         } catch {
           if (request === epoch.current && mounted.current)
@@ -834,9 +977,11 @@ function OwnerListingsWorkspace({
         setError(
           savingEdits && e instanceof ApiError && e.status === 409
             ? 'Объявление изменилось. Скопируйте нужные правки, отмените несохранённые изменения и откройте объявление заново.'
-            : e instanceof Error
-              ? e.message
-              : 'Не удалось выполнить действие.',
+            : savingEdits && e instanceof TypeError && draftOffer.current
+              ? 'Нет связи с кабинетом. Правки полей сохранены в этом браузере. После восстановления связи сохраните их в кабинете.'
+              : e instanceof Error
+                ? e.message
+                : 'Не удалось выполнить действие.',
         );
       }
     } finally {
@@ -1031,7 +1176,7 @@ function OwnerListingsWorkspace({
     setNotice(moderationConfirmation);
   }
   async function checkSubmissionStatus() {
-    if (!listing || !previewOpen || !submissionStatusPending) return;
+    if (!listing || !submissionStatusPending) return;
     const request = epoch.current;
     const current = await api<Listing>(`v1/listings/${listing.id}`).catch(
       (error: unknown) => {
@@ -1050,7 +1195,11 @@ function OwnerListingsWorkspace({
     if (!mounted.current || request !== epoch.current) return;
     if (current.id !== listing.id)
       throw new Error('Не удалось проверить статус этого объявления.');
-    assign(current);
+    if (
+      current.version !== listing.version ||
+      current.status !== listing.status
+    )
+      assign(current);
     setSubmissionStatusPending(false);
 
     const nextVersion = current.version === listing.version + 1;
@@ -1084,6 +1233,10 @@ function OwnerListingsWorkspace({
   }
   async function reviewListing(action: 'preview' | 'draft-preview' | 'submit') {
     if (!listing || (action === 'submit' && !previewOpen)) return;
+    if (submissionStatusPending) {
+      await checkSubmissionStatus();
+      return;
+    }
     const request = epoch.current;
     const [{ value, photos }, currentContacts] = await Promise.all([
       refresh(listing.id),
@@ -1311,6 +1464,16 @@ function OwnerListingsWorkspace({
       throw new Error(
         'Статус объявления изменился. Откройте его снова в кабинете.',
       );
+    const checkpoint = draftOffer.current;
+    if (
+      checkpoint &&
+      accountUserId &&
+      checkpoint.key === draftOfferKey(accountUserId, value.id) &&
+      !Object.keys(remainingDraftOfferEdits(value, checkpoint.edits)).length
+    ) {
+      removeDraftOffer(checkpoint);
+      draftOffer.current = null;
+    }
     if (creationOnly) {
       setPropertyEdits(null);
       setPreviewOpen(false);
@@ -1378,7 +1541,9 @@ function OwnerListingsWorkspace({
     }
   }
   const editable =
-    listing && ['draft', 'paused', 'rejected'].includes(listing.status);
+    listing &&
+    (previewOpen || !submissionStatusPending) &&
+    ['draft', 'paused', 'rejected'].includes(listing.status);
   const apartmentSteps = usesApartmentSteps(
     listing?.deal_type,
     property?.category_code,
@@ -1410,6 +1575,33 @@ function OwnerListingsWorkspace({
       linksChanged);
   const hasUnsavedChanges =
     Boolean(dirty) || propertyDirty || publishedEditDirty;
+  useLayoutEffect(() => {
+    if (!accountUserId || readOnly || listing?.status !== 'draft') return;
+    const key = draftOfferKey(accountUserId, listing.id);
+    const previous =
+      draftOffer.current?.key === key ? draftOffer.current : null;
+    const termChanges = changedDraftTerms(terms, listing.terms ?? {});
+    const edits: DraftOfferEdits = {
+      ...(title !== listing.title && { title }),
+      ...(price !== String(listing.price ?? '') && { price }),
+      ...(description !== listing.description && { description }),
+      ...(Object.keys(termChanges).length > 0 && { terms: termChanges }),
+    };
+    if (!Object.keys(edits).length) {
+      removeDraftOffer(previous);
+      draftOffer.current = null;
+      return;
+    }
+    const version = listing.version;
+    const stored = JSON.stringify({ version, edits });
+    if (stored === previous?.stored) return;
+    try {
+      localStorage.setItem(key, stored);
+      draftOffer.current = { key, stored, version, edits };
+    } catch {
+      draftOffer.current = null;
+    }
+  }, [accountUserId, description, listing, price, readOnly, terms, title]);
   function returnToInventory() {
     if (busy || creating || loading || uploadPending) return;
     if (
@@ -1423,6 +1615,8 @@ function OwnerListingsWorkspace({
     listGeneration.current++;
     focusSavedList.current = !creationOnly;
     correctionTarget.current = null;
+    removeDraftOffer(draftOffer.current);
+    draftOffer.current = null;
     setPropertyEdits(null);
     setListing(null);
     setNotice('');
@@ -1849,7 +2043,6 @@ function OwnerListingsWorkspace({
     setEditorSection(key);
     if (previewOpen) {
       returnToField.current = target;
-      setSubmissionStatusPending(false);
       setPreviewOpen(false);
     } else {
       target?.focus();
@@ -1971,14 +2164,25 @@ function OwnerListingsWorkspace({
       return;
     }
     await run(async () => {
+      const unsavedPrice =
+        price !== String(listing.price ?? '') ? price : undefined;
+      const unsavedTerms = changedDraftTerms(terms, listing.terms ?? {});
       const updated = await api<Listing>(`v1/listings/${listing.id}`, 'PATCH', {
         version: listing.version,
         title: title.trim(),
         description,
       });
+      if (!mounted.current) return;
       assign(updated);
-      if (next === 'exit') await closeSavedDraft(updated);
-      else if (mounted.current) showApartmentStage(next);
+      if (unsavedPrice !== undefined || Object.keys(unsavedTerms).length) {
+        if (unsavedPrice !== undefined) setPrice(unsavedPrice);
+        setTerms(restoreDraftTerms(updated.terms ?? {}, unsavedTerms));
+        showApartmentStage('price');
+        setNotice(
+          'Описание сохранено. Проверьте цену и условия перед выходом.',
+        );
+      } else if (next === 'exit') await closeSavedDraft(updated);
+      else showApartmentStage(next);
     }, true);
   }
   if (submissionComplete) {
@@ -2498,6 +2702,15 @@ function OwnerListingsWorkspace({
             </button>
           )}
           {notice && <p role="status">{notice}</p>}
+          {submissionStatusPending && !previewOpen && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void run(checkSubmissionStatus)}
+            >
+              Проверить статус отправки
+            </button>
+          )}
           {allowed && (
             <div hidden={previewOpen}>
               <div hidden={Boolean(inventoryLayout && listing && !readOnly)}>
@@ -3433,9 +3646,18 @@ function OwnerListingsWorkspace({
                         )}
                         <ListingModerationActions
                           status={listing.status}
-                          withdrawDisabled={busy || creating || loading}
+                          withdrawDisabled={
+                            busy ||
+                            creating ||
+                            loading ||
+                            submissionStatusPending
+                          }
                           previewDisabled={
-                            busy || creating || loading || previewBlocked
+                            busy ||
+                            creating ||
+                            loading ||
+                            previewBlocked ||
+                            submissionStatusPending
                           }
                           onWithdraw={() =>
                             void run(async () => {
@@ -3518,10 +3740,7 @@ function OwnerListingsWorkspace({
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => {
-                  setSubmissionStatusPending(false);
-                  setPreviewOpen(false);
-                }}
+                onClick={() => setPreviewOpen(false)}
               >
                 Вернуться к редактированию
               </button>

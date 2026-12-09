@@ -5,6 +5,30 @@ export function supportsGuestTerms(category?: string) {
   return !category || !['parking', 'land', 'commercial'].includes(category);
 }
 
+export function rentalMoveInAmount(
+  monthlyRent: string,
+  terms?: PublicRentalTerms | null,
+) {
+  const months =
+    terms?.prepayment === '1 месяц'
+      ? 1
+      : terms?.prepayment === '2 месяца'
+        ? 2
+        : 0;
+  if (months === 0 || !terms) return null;
+
+  const rent = Number(monthlyRent);
+  const { deposit, commission, commissionFixed } = terms;
+  if (!Number.isFinite(rent) || rent <= 0 || deposit === undefined) return null;
+
+  const fee =
+    commissionFixed ??
+    (commission === undefined ? undefined : (rent * commission) / 100);
+  if (fee === undefined) return null;
+
+  return rent * months + deposit + fee;
+}
+
 export function rentalFacts(
   terms: PublicRentalTerms | Record<string, unknown>,
   deal?: string,

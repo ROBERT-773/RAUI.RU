@@ -26,8 +26,9 @@ import { encodeSearchDefinition } from '../lib/search-url-definition';
 import { searchHeading } from '../lib/search-heading';
 import { catalogHref } from '../lib/catalog-links';
 import { type ResultMapView, searchAreaDefinition } from '../lib/map-bounds';
-import { api, track } from '../lib/client';
+import { ApiError, api, track } from '../lib/client';
 import { createRegionDirectory } from '../lib/search-region-directory';
+import { describeSearchFilters } from '../lib/saved-search-summary';
 import AdvancedFilters, {
   advancedDefinition,
   guestPolicyFilters,
@@ -56,9 +57,30 @@ const MapPanel = dynamic(() => import('./map'), {
 function searchError(cause: unknown) {
   if (cause instanceof TypeError)
     return 'Не удалось загрузить объявления. Проверьте подключение к интернету.';
-  return cause instanceof Error && cause.message
+  return cause instanceof ApiError
     ? cause.message
     : 'Не удалось загрузить объявления. Попробуйте ещё раз.';
+}
+
+function isSearchPage(page: unknown): page is SearchPage {
+  return (
+    typeof page === 'object' &&
+    page !== null &&
+    'items' in page &&
+    Array.isArray(page.items) &&
+    'total' in page &&
+    typeof page.total === 'number' &&
+    Number.isFinite(page.total)
+  );
+}
+
+async function fetchSearchPage(
+  path: 'v1/search' | 'v1/search/selection',
+  body: SearchDefinition | { ids: string[]; definition: SearchDefinition },
+) {
+  const page = await api<unknown>(path, 'POST', body);
+  if (!isSearchPage(page)) throw new Error('Invalid search page');
+  return page;
 }
 
 const listingNumber = new Intl.NumberFormat('ru-RU');
@@ -257,7 +279,7 @@ export default function SearchProduct({
       filterFocus={filterFocus}
       definition={initialDefinition}
       mode={initialMode}
-      initialPage={initialPage}
+      initialPage={isSearchPage(initialPage) ? initialPage : null}
       title={title ?? searchHeading(initialDefinition)}
       rural={rural}
     >
@@ -400,7 +422,7 @@ function SearchView({
         defaultCategory,
       );
       if (!draft) return;
-      void api<SearchPage>('v1/search', 'POST', {
+      void fetchSearchPage('v1/search', {
         ...draft,
         cursor: undefined,
         limit: 1,
@@ -495,7 +517,7 @@ function SearchView({
       return;
     }
     let active = true;
-    api<SearchPage>('v1/search', 'POST', definition)
+    fetchSearchPage('v1/search', definition)
       .then((r) => {
         if (active) {
           setPage(r);
@@ -538,7 +560,7 @@ function SearchView({
       const pending = { ids };
       setSelection(pending);
       try {
-        const result = await api<SearchPage>('v1/search/selection', 'POST', {
+        const result = await fetchSearchPage('v1/search/selection', {
           ids,
           definition,
         });
@@ -583,7 +605,7 @@ function SearchView({
       const request = { page: current, error: '' };
       setPagination(request);
       try {
-        const next = await api<SearchPage>('v1/search', 'POST', {
+        const next = await fetchSearchPage('v1/search', {
           ...definition,
           cursor: current.cursor,
         });
@@ -732,6 +754,37 @@ function SearchView({
       : undefined;
   const approximateFilterCount =
     filterCount && filterCount.totalIsEstimate !== false;
+  const broaderSearch: SearchDefinition = {
+    regionCode: definition.regionCode,
+    locality: definition.locality,
+    category: definition.category,
+    dealType: definition.dealType,
+    ruralPath: definition.ruralPath,
+    polygon: definition.polygon,
+    ...(definition.sort !== undefined && { sort: definition.sort }),
+    ...(definition.limit !== undefined && { limit: definition.limit }),
+    ...(definition.bounds !== undefined && { bounds: definition.bounds }),
+    ...(rural?.areaName && { district: definition.district }),
+  };
+  const canBroadenSearch =
+    !selection &&
+    visiblePage?.items.length === 0 &&
+    describeSearchFilters(definition).some(
+      ({ field }) => !Object.hasOwn(broaderSearch, field),
+    );
+  function resetFilters(next: SearchDefinition) {
+    filterForm.current?.reset();
+    setFilterCategory(next.category ?? defaultCategory);
+    setDealDraft(next.dealType ?? '');
+    setLocalityDraft(rural?.cityName ?? next.locality ?? '');
+    setFilterPreview(undefined);
+    setFilterRevision(0);
+    if (rangeError) rangeError.field.setCustomValidity('');
+    setRangeError(null);
+    setNotice('');
+    update(next);
+  }
+
   function changeFilterDraft() {
     setFilterRevision((revision) => revision + 1);
     if (rangeError) {
@@ -1224,17 +1277,8 @@ function SearchView({
             <div className={resultStyles.filterActions}>
               <Button
                 type="button"
-                onClick={(event) => {
-                  event.currentTarget.form?.reset();
-                  setFilterCategory(rural?.category ?? defaultCategory);
-                  setDealDraft(rural ? 'sale' : '');
-                  setLocalityDraft(rural?.cityName ?? '');
-                  setFilterPreview(undefined);
-                  setFilterRevision(0);
-                  if (rangeError) rangeError.field.setCustomValidity('');
-                  setRangeError(null);
-                  setNotice('');
-                  update({
+                onClick={() =>
+                  resetFilters({
                     ...(definition.regionCode && {
                       regionCode: definition.regionCode,
                     }),
@@ -1243,8 +1287,8 @@ function SearchView({
                       category: rural.category ?? undefined,
                       dealType: 'sale',
                     }),
-                  });
-                }}
+                  })
+                }
               >
                 Сбросить фильтры
               </Button>
@@ -1499,6 +1543,16 @@ function SearchView({
                       }}
                     >
                       Искать без дат
+                    </Button>
+                  </div>
+                ) : canBroadenSearch ? (
+                  <div>
+                    <p>Объявления не найдены.</p>
+                    <Button
+                      type="button"
+                      onClick={() => resetFilters(broaderSearch)}
+                    >
+                      Убрать уточняющие фильтры
                     </Button>
                   </div>
                 ) : (

@@ -914,10 +914,13 @@ export function enrichOpenApi(document: OpenAPIObject) {
         };
       const isListingInquiry =
         operationId === 'post /v1/account/inquiries/{id}';
+      const allowsOptionalIdempotency =
+        isListingInquiry ||
+        operationId === 'post /v1/account/threads/{id}/messages';
       const commerceKey =
         path.startsWith('/v1/commerce/') ||
         operationId === 'post /v1/account/promotion-credits/activate';
-      if (idempotentOperations.has(operationId) || isListingInquiry)
+      if (idempotentOperations.has(operationId) || allowsOptionalIdempotency)
         operation.parameters = [
           ...(operation.parameters ?? []).filter(
             (parameter: ParameterObject | ReferenceObject) =>
@@ -930,10 +933,10 @@ export function enrichOpenApi(document: OpenAPIObject) {
           {
             in: 'header',
             name: 'Idempotency-Key',
-            required: !isListingInquiry,
-            ...(isListingInquiry && {
+            required: !allowsOptionalIdempotency,
+            ...(allowsOptionalIdempotency && {
               description:
-                'Reuse the same key for a retry of the same message to this listing.',
+                'Reuse the same key for a retry of the same message.',
             }),
             schema: {
               type: 'string',
@@ -1061,7 +1064,24 @@ export function enrichOpenApi(document: OpenAPIObject) {
                           type: 'string',
                           nullable: true,
                           description:
-                            'Included for incoming threads. Null when the listing is no longer publicly visible.',
+                            'Null when the listing is no longer publicly visible.',
+                        },
+                        counterpart_name: { type: 'string', nullable: true },
+                        counterpart_role: {
+                          type: 'string',
+                          enum: ['buyer', 'seller'],
+                        },
+                        last_message_at: {
+                          type: 'string',
+                          format: 'date-time',
+                          description:
+                            'Thread creation time when there are no messages.',
+                        },
+                        last_message_preview: {
+                          type: 'string',
+                          nullable: true,
+                          description:
+                            'Excerpt of the latest message if it has not been hidden.',
                         },
                       },
                     },
@@ -1424,10 +1444,11 @@ export function enrichOpenApi(document: OpenAPIObject) {
             'The number is already the primary phone or both additional contact slots are in use.',
         };
       }
-      if (isListingInquiry) {
+      if (allowsOptionalIdempotency)
         operation.responses['409'] = {
           description: 'The same key was already used for a different message.',
         };
+      if (isListingInquiry) {
         operation.responses['403'] = {
           description:
             'Forbidden, invalid CSRF, or LISTING_MESSAGES_DISABLED when the seller accepts only calls on the listing.',
