@@ -1,6 +1,6 @@
 import type { FieldIssues } from '../lib/listing-form-validation';
 import { saleTypeOption, saleTypeOptions } from '../lib/labels';
-import { supportsGuestTerms } from '../lib/rental-facts';
+import { prepaymentOptions, supportsGuestTerms } from '../lib/rental-facts';
 import styles from './listing-checklist.module.css';
 import { useId } from 'react';
 import { displayPartnerCommission } from '../lib/partner-commission';
@@ -397,12 +397,7 @@ export default function ListingTermsFields({
       </div>
       {deal === 'long_rent' ? (
         <>
-          {choices('prepayment', 'Предоплата', [
-            'Без предоплаты',
-            '1 месяц',
-            '2 месяца',
-            '3 месяца и более',
-          ])}
+          {choices('prepayment', 'Предоплата', prepaymentOptions)}
           {agentCommission}
           <label>
             Коммунальные платежи

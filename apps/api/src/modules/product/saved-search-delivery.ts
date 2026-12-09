@@ -77,10 +77,7 @@ export async function savedSearchEmailContent(
        ON wanted.id=l.id AND wanted.version=l.version
      JOIN LATERAL (
        SELECT m.id FROM media m
-       WHERE m.listing_id=v.id AND m.kind='photo' AND m.state='ready'
-         AND jsonb_typeof(m.variants->'small'->'key')='string'
-         AND btrim(m.variants->'small'->>'key')<>''
-         AND m.variants->'small'->>'mime' IN ('image/webp','image/jpeg','image/png','image/avif')
+       WHERE m.listing_id=v.id AND public_search_photo(m.kind,m.state,m.variants)
        ORDER BY ${listingPhotoOrder} LIMIT 1
      ) photo ON true
      WHERE p.published_at>$3

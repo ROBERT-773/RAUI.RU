@@ -13,7 +13,7 @@ import { migrate } from './modules/database/migrate';
 import { hash } from './common/security';
 import { Search, documentOf } from './modules/search/search';
 import { SearchIndex } from './modules/search/index';
-import { sortSpec } from './modules/search/contracts';
+import { searchSchema, sortSpec } from './modules/search/contracts';
 test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => {
   assert.ok(process.env.TEST_DATABASE_URL?.includes('/raui_test_'));
   const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
@@ -131,8 +131,15 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
       .developer_id;
     delete (legacyMapping.mappings.properties as Record<string, unknown>)
       .complex_id;
-    delete (legacyMapping.mappings.properties as Record<string, unknown>)
-      .bonus_bumped_at;
+    for (const field of [
+      'bonus_bumped_at',
+      'sale_type',
+      'prepayment',
+      'has_photos',
+    ])
+      delete (legacyMapping.mappings.properties as Record<string, unknown>)[
+        field
+      ];
     await t.test(
       'bonus bump newest order uses real dates for old documents and keeps search_after compatible',
       async () => {
@@ -365,7 +372,61 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
             'house',
             'whole',
           );
+          const houseAttributes = {
+            window_view: 'Во двор',
+            land_status: 'ИЖС',
+            electricity: true,
+            gas_supply: true,
+            water_supply: true,
+            sewerage: true,
+            heating: false,
+          };
+          await pool.query(
+            'UPDATE properties p SET attributes=p.attributes || $2::jsonb FROM listings l WHERE l.id=$1 AND p.id=l.property_id',
+            [one, JSON.stringify(houseAttributes)],
+          );
+          await pool.query(
+            'UPDATE listings SET terms=terms || CASE WHEN id=$1 THEN \'{"saleType":"direct"}\'::jsonb ELSE \'{"prepayment":"1 месяц"}\'::jsonb END WHERE id IN ($1,$2)',
+            [one, rental],
+          );
           await sync();
+          for (const [definition, id] of [
+            [
+              {
+                ruralPath: burla,
+                category: 'house',
+                dealType: 'sale',
+                saleType: 'direct',
+                attributes: houseAttributes,
+              },
+              one,
+            ],
+            [
+              {
+                category: 'house',
+                dealType: 'long_rent',
+                prepayment: '1 месяц',
+              },
+              rental,
+            ],
+          ] as const) {
+            const results = await call('search', 'POST', definition);
+            assert.equal(results.status, 201);
+            assert.deepEqual(
+              (results.data.items as { id: string }[]).map(
+                (listing) => listing.id,
+              ),
+              [id],
+            );
+            assert.deepEqual(
+              await search.savedSearchMatches(searchSchema.parse(definition), [
+                one,
+                rental,
+                two,
+              ]),
+              { matched: [id], waiting: [] },
+            );
+          }
           assert.deepEqual(await searchIds(burla), [one, two, town].sort());
           assert.deepEqual(await searchIds(burla + '/severnaya-ulitsa'), [one]);
           assert.deepEqual(
@@ -915,9 +976,17 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
       },
     );
     await t.test(
-      'list and map selection expose only ordered small public photos',
+      'photo filtering shares eligible small public photos across list, map, selection and saved matching',
       async () => {
-        const ids = Array.from({ length: 5 }, () => randomUUID());
+        const ids = Array.from({ length: 6 }, () => randomUUID());
+        const photosOnly = searchSchema.parse({ hasPhotos: true });
+        const sync = async () => {
+          while (await search.sync()) {
+            /* Drain durable media updates. */
+          }
+        };
+        const matched = (result: { data: Record<string, unknown> }) =>
+          (result.data.items as { id: string }[]).map(({ id }) => id);
         try {
           for (let i = 0; i < ids.length; i++) {
             await pool.query(
@@ -925,33 +994,37 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
              VALUES ($1,$2,$3,$4,$5,'image/webp',$6,$7,$8)`,
               [
                 ids[i],
-                first,
+                i < 2 ? first : second,
                 seller,
                 i === 2 ? 'floor_plan' : 'photo',
                 'private-original/' + ids[i],
                 i === 3 ? 'queued' : 'ready',
                 i === 4
                   ? {}
-                  : {
-                      small: {
-                        width: 100,
-                        height: 80,
-                        mime: 'image/webp',
-                        key: 'private-small',
+                  : i === 5
+                    ? { small: { key: ' ', mime: 'image/webp' } }
+                    : {
+                        small: {
+                          width: 100,
+                          height: 80,
+                          mime: 'image/webp',
+                          key: 'private-small',
+                        },
                       },
-                    },
                 i === 0 ? 1 : i === 1 ? 0 : null,
               ],
             );
           }
+          await sync();
           for (const res of [
-            await call('search', 'POST', {}),
+            await call('search', 'POST', { hasPhotos: true }),
             await call('search/selection', 'POST', {
-              ids: [first],
-              definition: {},
+              ids: [first, second],
+              definition: { hasPhotos: true },
             }),
           ]) {
             assert.equal(res.status, 201);
+            assert.deepEqual(matched(res), [first]);
             const row = (
               res.data.items as {
                 id: string;
@@ -969,11 +1042,52 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
             );
             assert.doesNotMatch(
               JSON.stringify(row),
-              /private-small|private-original/,
+              /private-small|private-original|has_photos/,
             );
           }
+          assert.ok(
+            matched(
+              await call('search', 'POST', { hasPhotos: false }),
+            ).includes(second),
+          );
+          const map = await call('search/map', 'POST', {
+            hasPhotos: true,
+            bounds: [37, 55, 39, 57],
+          });
+          assert.equal(map.data.matched, 1);
+          assert.deepEqual(
+            await search.savedSearchMatches(photosOnly, [first, second]),
+            {
+              matched: [first],
+              waiting: [],
+            },
+          );
+          await pool.query("UPDATE media SET state='ready' WHERE id=$1", [
+            ids[3],
+          ]);
+          assert.deepEqual(
+            await search.savedSearchMatches(photosOnly, [second]),
+            {
+              matched: [],
+              waiting: [second],
+            },
+          );
+          await sync();
+          assert.deepEqual(
+            await search.savedSearchMatches(photosOnly, [second]),
+            {
+              matched: [second],
+              waiting: [],
+            },
+          );
+          await pool.query('DELETE FROM media WHERE id=$1', [ids[3]]);
+          assert.deepEqual(
+            matched(await call('search', 'POST', { hasPhotos: true })),
+            [first],
+          );
         } finally {
           await pool.query('DELETE FROM media WHERE id=ANY($1::uuid[])', [ids]);
+          await sync();
         }
       },
     );

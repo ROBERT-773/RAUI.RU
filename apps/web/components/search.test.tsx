@@ -570,6 +570,29 @@ test('long rental utilities filter restores explicit false and clears on sale', 
     'utilities_included',
   );
 });
+test.each(['list', 'map'] as const)(
+  'restores and applies the photo filter in %s mode',
+  async (initialMode) => {
+    captureSearch();
+    render(
+      <SearchProduct
+        initialFiltersOpen
+        initialMode={initialMode}
+        initialDefinition={{ hasPhotos: true }}
+      />,
+    );
+    const filter = screen.getByLabelText('Только с фото');
+    expect(filter).toHaveProperty('checked', true);
+    fireEvent.click(filter);
+    await submitReadySearch();
+    expect(routedDefinition().definition).not.toHaveProperty('hasPhotos');
+    fireEvent.click(filter);
+    await submitReadySearch();
+    const { url, definition } = routedDefinition();
+    expect(url.searchParams.get('mode')).toBe(initialMode);
+    expect(definition.hasPhotos).toBe(true);
+  },
+);
 test('pending or failed advanced lookup blocks form submission until retry safely restores saved attributes', async () => {
   const replies: {
     resolve: (value: unknown) => void;

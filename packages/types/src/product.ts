@@ -73,6 +73,9 @@ export interface SearchDefinition {
   q?: string | undefined;
   category?: string | undefined;
   dealType?: 'sale' | 'long_rent' | 'short_rent' | undefined;
+  hasPhotos?: boolean | undefined;
+  saleType?: SaleType | undefined;
+  prepayment?: PublicRentalTerms['prepayment'] | undefined;
   price?: { min?: number; max?: number };
   pricePerM2?: { min?: number; max?: number };
   attributes?: Record<

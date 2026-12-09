@@ -53,6 +53,13 @@ const searchAttributes = new Set([
   'commercial_property_type',
   'commercial_building_class',
   'commercial_finish',
+  'window_view',
+  'land_status',
+  'electricity',
+  'gas_supply',
+  'water_supply',
+  'sewerage',
+  'heating',
 ]);
 
 const roomCategories = new Set([

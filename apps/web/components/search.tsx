@@ -208,6 +208,7 @@ function readFilterDraft(
     q: String(data.get('q') ?? ''),
     category,
     dealType,
+    hasPhotos: data.get('hasPhotos') === 'true' ? true : undefined,
     price: {
       ...(data.get('min') ? { min: Number(data.get('min')) } : {}),
       ...(data.get('max') ? { max: Number(data.get('max')) } : {}),
@@ -1127,6 +1128,15 @@ function SearchView({
             Ещё фильтры
           </summary>
           <div className="filters" ref={filterContent}>
+            <label className="check-row">
+              <input
+                type="checkbox"
+                name="hasPhotos"
+                value="true"
+                defaultChecked={definition.hasPhotos === true}
+              />
+              Только с фото
+            </label>
             {dealDraft === 'short_rent' && (
               <>
                 <label>
