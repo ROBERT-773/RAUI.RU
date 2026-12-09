@@ -383,17 +383,27 @@ async function checkPublishedContactModes(
       const response = await guest.goto(card);
       expect(response?.status()).toBe(200);
       expect(await response!.text()).not.toContain(phone);
-      await expect(
-        guest.getByRole('link', {
-          name: 'Связаться с продавцом',
-          exact: true,
-        }),
-      ).toHaveCount(0);
+      const contactShortcut = guest.getByRole('link', {
+        name: 'Связаться с продавцом',
+        exact: true,
+      });
+      const compactContact = await guest.evaluate(
+        () => window.matchMedia('(max-width: 51.999rem)').matches,
+      );
+      if (compactContact) {
+        await expect(contactShortcut).toHaveAttribute(
+          'href',
+          '#seller-contact',
+        );
+      } else {
+        await expect(contactShortcut).toHaveCount(0);
+      }
       const heading = guest.getByRole('heading', {
         name: 'Связаться с продавцом',
         exact: true,
       });
       await expect(heading).toHaveCount(1);
+      await expect(heading).toHaveAttribute('id', 'seller-contact');
       await expect(heading.and(seller.getByRole('heading'))).toBeVisible();
       const actions = guest.getByRole('button', {
         name: 'Действия',
