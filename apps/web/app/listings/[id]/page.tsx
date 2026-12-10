@@ -1,7 +1,12 @@
 import ListingMetrics from '../../../components/listing-metrics';
 import ListingFavorite from '../../../components/listing-favorite';
 import BonusHighlightBadge from '../../../components/bonus-highlight-badge';
-import { stationLines, stationNameKey } from '../../../lib/nearby-metro';
+import {
+  listingStationLabel,
+  nearbyListingStations,
+  stationLines,
+  stationNameKey,
+} from '../../../lib/nearby-metro';
 import {
   listingMetroSlots,
   metroAttributeCodes,
@@ -191,7 +196,18 @@ export default async function Page({
       latitude,
       longitude,
     );
-    return [
+    return [{ key, name, lines, times }];
+  });
+  const displayStations = stationRows.length
+    ? stationRows
+    : nearbyListingStations(latitude, longitude).map((station) => ({
+        key: 'nearby-' + station.line + '-' + station.name,
+        name: station.name,
+        lines: [station],
+        times: [],
+      }));
+  const [first, second, third, fourth] = displayStations.map(
+    ({ key, name, lines, times }) => (
       <p key={key} className={styles.transit}>
         {lines.map((line) => (
           <span
@@ -201,11 +217,10 @@ export default async function Page({
             style={{ backgroundColor: line.color }}
           />
         ))}
-        {['Метро ' + name, ...times].join(' · ')}
-      </p>,
-    ];
-  });
-  const [first, second, third, fourth] = stationRows;
+        {[listingStationLabel(name, lines), ...times].join(' · ')}
+      </p>
+    ),
+  );
   const property = attributeEntries.filter(
     ([key]) =>
       !buildingKeys.has(key) &&

@@ -56,6 +56,54 @@ test('a home preview shows walking time and complex name with compact facts', ()
   expect(screen.queryByText('Полное описание квартиры')).toBeNull();
 });
 
+test('a home preview prefers nearby metro and falls back to MCD without adding route minutes', () => {
+  const { rerender } = render(
+    <Card
+      compactHome
+      listing={{ ...listing, latitude: 55.941, longitude: 37.522 }}
+    />,
+  );
+
+  expect(screen.getByText('Метро Физтех')).toBeTruthy();
+  expect(screen.queryByText('МЦД Долгопрудная')).toBeNull();
+  expect(screen.queryByText(/мин пешком|мин на транспорте/)).toBeNull();
+
+  rerender(
+    <Card
+      compactHome
+      listing={{ ...listing, latitude: 56.013512, longitude: 37.484861 }}
+    />,
+  );
+
+  expect(screen.getByText('МЦД Лобня')).toBeTruthy();
+  expect(screen.getByTitle('МЦД-1').style.backgroundColor).toBe(
+    'rgb(245, 165, 40)',
+  );
+  expect(screen.queryByText(/мин пешком|мин на транспорте/)).toBeNull();
+});
+
+test('a saved later station takes priority over an automatic suggestion', () => {
+  render(
+    <Card
+      listing={{
+        ...listing,
+        latitude: 55.941,
+        longitude: 37.522,
+        attributes: {
+          ...listing.attributes,
+          metro_3: 'Физтех',
+          metro_3_transit_minutes: 12,
+          metro_4: ' физтех ',
+        },
+      }}
+    />,
+  );
+
+  expect(screen.getAllByText('Метро Физтех')).toHaveLength(1);
+  expect(screen.getByText(/12 мин на транспорте/)).toBeTruthy();
+  expect(screen.queryByText('МЦД Долгопрудная')).toBeNull();
+});
+
 test.each(['home', 'list', 'map'] as const)(
   'keeps contact actions in the detailed card for %s previews',
   (mode) => {

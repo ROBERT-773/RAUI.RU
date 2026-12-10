@@ -10,7 +10,13 @@ import { mediaHref } from '../lib/listing-external-media';
 import ListingMetrics from './listing-metrics';
 import ListingPaymentEstimate from './listing-payment-estimate';
 import { ProfessionalIdentity } from './professional-identity';
-import { stationLines } from '../lib/nearby-metro';
+import {
+  listingStationLabel,
+  nearbyListingStations,
+  stationLines,
+  stationNameKey,
+} from '../lib/nearby-metro';
+import { listingMetroSlots } from '../lib/listing-metro-fields';
 import styles from './card.module.css';
 import BonusHighlightBadge from './bonus-highlight-badge';
 import ListingFavorite from './listing-favorite';
@@ -115,10 +121,14 @@ export function Card({
     listing.deal_type === 'long_rent'
       ? numericValue(attributes?.rent_commission)
       : null;
-  const metroRows = ['metro', 'additional_metro'].flatMap((key) => {
+  const savedStationNames = new Set<string>();
+  const savedMetroRows = listingMetroSlots.flatMap((key) => {
     const raw = attributes?.[key];
     if (typeof raw !== 'string' || !raw.trim()) return [];
     const name = raw.trim();
+    const nameKey = stationNameKey(name);
+    if (savedStationNames.has(nameKey)) return [];
+    savedStationNames.add(nameKey);
     const lines = stationLines(
       name,
       listing.locality,
@@ -128,13 +138,28 @@ export function Card({
     return [
       {
         key,
-        name,
+        label: listingStationLabel(name, lines),
         lines,
         walk: numericValue(attributes?.[key + '_walk_minutes']),
         transit: numericValue(attributes?.[key + '_transit_minutes']),
       },
     ];
   });
+  const nearby = savedMetroRows.length
+    ? []
+    : nearbyListingStations(listing.latitude, listing.longitude);
+  const primaryMetro = compactHome
+    ? nearby.find(({ line }) => !line.startsWith('МЦД-'))
+    : undefined;
+  const metroRows = savedMetroRows.length
+    ? savedMetroRows
+    : (primaryMetro ? [primaryMetro] : nearby).map((station) => ({
+        key: 'nearby-' + station.line + '-' + station.name,
+        label: listingStationLabel(station.name, [station]),
+        lines: [station],
+        walk: null,
+        transit: null,
+      }));
   const facts = [];
   if (area !== null && area > 0)
     facts.push(`${area.toLocaleString('ru-RU')} м²`);
@@ -379,8 +404,9 @@ export function Card({
             <p className={styles.facts}>{facts.join(' · ')}</p>
           )}
           <div className={styles.metro}>
-            {(compactHome ? metroRows.slice(0, 1) : metroRows).map(
-              ({ key, name, lines, walk, transit }) => (
+            {metroRows
+              .slice(0, compactHome ? 1 : 2)
+              .map(({ key, label, lines, walk, transit }) => (
                 <p key={key}>
                   {lines.map((line) => (
                     <span
@@ -390,7 +416,7 @@ export function Card({
                       title={line.line}
                     />
                   ))}
-                  Метро {name}
+                  {label}
                   {walk !== null && walk > 0 && (
                     <span>
                       {' '}
@@ -405,8 +431,7 @@ export function Card({
                     </span>
                   )}
                 </p>
-              ),
-            )}
+              ))}
           </div>
           <p className={styles.address} title={listing.address}>
             {listing.address}
