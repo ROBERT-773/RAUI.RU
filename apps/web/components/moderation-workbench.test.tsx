@@ -16,6 +16,7 @@ vi.mock('../lib/client', async (original) => ({
 const material = {
   caseId: 'case-1',
   listingVersion: 2,
+  canDecide: true,
   listing: {
     id: 'listing-1',
     title: 'Квартира',
@@ -186,6 +187,90 @@ test('manual decision requires reason and separate confirmation', async () => {
   );
   await screen.findByText('Решение сохранено.');
 });
+test('read-only moderation includes the materials and excludes the decision form', async () => {
+  setup();
+  const respond = vi.mocked(api).getMockImplementation()!;
+  vi.mocked(api).mockImplementation(async (path, method, ...args) => {
+    if (path.endsWith('/materials'))
+      return { ...material, canDecide: false, activeEdit: true };
+    return respond(path, method, ...args);
+  });
+  await select();
+  expect(screen.getByText('Проверка правок активного объявления')).toBeTruthy();
+  expect(screen.getByText('Реальный объект')).toBeTruthy();
+  expect(screen.queryByLabelText('Причина решения')).toBeNull();
+  expect(
+    screen.queryByRole('button', { name: /Одобрить|Отклонить/ }),
+  ).toBeNull();
+});
+test.each([false, true])(
+  'rechecks decision permission after a forbidden POST (permission retained: %s)',
+  async (canDecide) => {
+    setup();
+    const respond = vi.mocked(api).getMockImplementation()!;
+    let responseForbidden = false;
+    vi.mocked(api).mockImplementation(async (path, method, ...args) => {
+      if (method === 'POST') {
+        responseForbidden = true;
+        throw new ApiError('Forbidden', 403);
+      }
+      if (responseForbidden && path.endsWith('/materials'))
+        return { ...material, canDecide };
+      return respond(path, method, ...args);
+    });
+    await select();
+    fireEvent.change(screen.getByLabelText('Причина решения'), {
+      target: { value: 'Сверены материалы' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Отклонить' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Подтвердить решение' }),
+    );
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(
+      canDecide
+        ? 'Решение не подтверждено сервером.'
+        : 'Право принимать решение по этому объявлению недоступно.',
+    );
+    expect(screen.getByText('Реальный объект')).toBeTruthy();
+    expect(
+      Boolean(screen.queryByRole('button', { name: 'Подтвердить решение' })),
+    ).toBe(canDecide);
+    expect(Boolean(screen.queryByLabelText('Причина решения'))).toBe(canDecide);
+  },
+);
+test.each([
+  [401, 'Сессия завершилась.'],
+  [403, 'Доступ к материалам завершился.'],
+  [404, 'Материалы недоступны или изменились.'],
+])(
+  'hides the materials when the permission recheck returns %s',
+  async (status, message) => {
+    setup();
+    const respond = vi.mocked(api).getMockImplementation()!;
+    let responseForbidden = false;
+    vi.mocked(api).mockImplementation(async (path, method, ...args) => {
+      if (method === 'POST') {
+        responseForbidden = true;
+        throw new ApiError('Forbidden', 403);
+      }
+      if (responseForbidden && path.endsWith('/materials'))
+        throw new ApiError('Unavailable', status);
+      return respond(path, method, ...args);
+    });
+    await select();
+    fireEvent.change(screen.getByLabelText('Причина решения'), {
+      target: { value: 'Сверены материалы' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Отклонить' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Подтвердить решение' }),
+    );
+    expect((await screen.findByRole('alert')).textContent).toContain(message);
+    expect(screen.queryByText('Реальный объект')).toBeNull();
+    expect(screen.queryByLabelText('Причина решения')).toBeNull();
+  },
+);
 test('a saved decision leaves other cases visible if queue refresh fails', async () => {
   const first = {
     id: 'case-1',

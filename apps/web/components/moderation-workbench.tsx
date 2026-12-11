@@ -21,6 +21,7 @@ type Materials = {
   activeEdit?: boolean;
   caseId: string;
   listingVersion: number;
+  canDecide: boolean;
   listing: {
     id: string;
     title: string;
@@ -105,6 +106,16 @@ function queuePath(query: string, after = '') {
   if (after) params.set('after', after);
   return 'v1/admin/moderation?' + params.toString();
 }
+async function loadMaterials(caseId: string, version: number) {
+  const value = await api<Materials>(`v1/admin/moderation/${caseId}/materials`);
+  if (
+    value.caseId !== caseId ||
+    value.listingVersion !== version ||
+    value.listing.version !== version
+  )
+    throw new ApiError('Материалы изменились.', 409);
+  return value;
+}
 export default function ModerationWorkbench() {
   const [queue, setQueue] = useState<Case[]>([]);
   const [queryInput, setQueryInput] = useState('');
@@ -153,18 +164,8 @@ export default function ModerationWorkbench() {
     setNotice('');
     setLoading(true);
     try {
-      const value = await api<Materials>(
-        `v1/admin/moderation/${item.id}/materials`,
-      );
-      if (current === generation.current) {
-        if (
-          value.caseId !== item.id ||
-          value.listingVersion !== item.listing_version ||
-          value.listing.version !== value.listingVersion
-        )
-          throw new Error('stale');
-        setMaterials(value);
-      }
+      const value = await loadMaterials(item.id, item.listing_version);
+      if (current === generation.current) setMaterials(value);
     } catch (failure) {
       if (current === generation.current) {
         if (queueAccessLost(failure)) {
@@ -212,7 +213,8 @@ export default function ModerationWorkbench() {
     }
   }
   function prepare(decision: Action['decision']) {
-    if (!materials || reason.trim().length < 3 || busy) return;
+    if (materials?.canDecide !== true || reason.trim().length < 3 || busy)
+      return;
     setError('');
     setAction({
       caseId: materials.caseId,
@@ -223,7 +225,7 @@ export default function ModerationWorkbench() {
     });
   }
   async function confirm() {
-    if (!action || busy) return;
+    if (!action || materials?.canDecide !== true || busy) return;
     const current = generation.current;
     setBusy(true);
     setError('');
@@ -263,25 +265,60 @@ export default function ModerationWorkbench() {
         }
       }
     } catch (failure) {
-      if (current === generation.current) {
-        if (isSessionExpired(failure)) {
-          setSessionExpired(true);
-          setQueue([]);
-          setMaterials(undefined);
-          setAction(undefined);
-          setReason('');
-          setNotice('');
-          setError(
-            'Сессия завершилась. Войдите снова, чтобы продолжить проверку.',
+      if (current !== generation.current) return;
+      let accessLost = isSessionExpired(failure) ? failure : undefined;
+      if (failure instanceof ApiError && failure.status === 403) {
+        try {
+          const currentMaterials = await loadMaterials(
+            action.caseId,
+            materials.listingVersion,
           );
-          return;
+          if (current !== generation.current) return;
+          if (currentMaterials.canDecide === false) {
+            setMaterials(currentMaterials);
+            setAction(undefined);
+            setReason('');
+            setSection('');
+            setError('Право принимать решение по этому объявлению недоступно.');
+            return;
+          }
+        } catch (checkFailure) {
+          if (current !== generation.current) return;
+          if (queueAccessLost(checkFailure)) accessLost = checkFailure;
+          else if (
+            checkFailure instanceof ApiError &&
+            [404, 409].includes(checkFailure.status)
+          ) {
+            setMaterials(undefined);
+            setAction(undefined);
+            setReason('');
+            setSection('');
+            setError('Материалы недоступны или изменились. Обновите очередь.');
+            return;
+          }
         }
-        setError(
-          failure instanceof ApiError && failure.status === 409
-            ? failure.message
-            : 'Решение не подтверждено сервером. Проверьте доступ или повторите запрос.',
-        );
       }
+      if (accessLost) {
+        const expired = isSessionExpired(accessLost);
+        setSessionExpired(expired);
+        setQueue([]);
+        setMaterials(undefined);
+        setAction(undefined);
+        setReason('');
+        setSection('');
+        setNotice('');
+        setError(
+          expired
+            ? 'Сессия завершилась. Войдите снова, чтобы продолжить проверку.'
+            : 'Доступ к материалам завершился. Проверьте вход и права.',
+        );
+        return;
+      }
+      setError(
+        failure instanceof ApiError && failure.status === 409
+          ? failure.message
+          : 'Решение не подтверждено сервером. Проверьте доступ или повторите запрос.',
+      );
     } finally {
       if (current === generation.current) setBusy(false);
     }
@@ -556,57 +593,61 @@ export default function ModerationWorkbench() {
           ) : (
             <p>Текстовые подсказки отсутствуют. Ручная проверка обязательна.</p>
           )}
-          <label>
-            Причина решения
-            <textarea
-              value={reason}
-              maxLength={2000}
-              disabled={busy || !!action}
-              onChange={(event) => setReason(event.target.value)}
-            />
-          </label>
-          <label>
-            Где автору исправить замечание
-            <select
-              value={section}
-              disabled={busy || !!action}
-              onChange={(event) => setSection(event.target.value)}
-            >
-              <option value="">Всё объявление</option>
-              <option value="property">Характеристики</option>
-              <option value="description">Заголовок и описание</option>
-              <option value="price">Цена и условия</option>
-              <option value="contacts">Контакты</option>
-              <option value="photos">Фотографии и планировка</option>
-            </select>
-          </label>
-          <button
-            disabled={busy || !!action || reason.trim().length < 3}
-            onClick={() => prepare('approve')}
-          >
-            {materials.activeEdit ? 'Одобрить правки' : 'Одобрить'}
-          </button>
-          <button
-            disabled={busy || !!action || reason.trim().length < 3}
-            onClick={() => prepare('reject')}
-          >
-            {materials.activeEdit ? 'Отклонить правки' : 'Отклонить'}
-          </button>
-          {action && (
-            <div role="group" aria-label="Подтверждение решения">
-              <p>
-                {action.decision === 'approve' ? 'Одобрить' : 'Отклонить'}{' '}
-                {materials.activeEdit ? 'правки объявления' : 'объявление'}?
-                {' Причина: '}
-                {action.reason}
-              </p>
-              <button disabled={busy} onClick={() => void confirm()}>
-                Подтвердить решение
+          {materials.canDecide === true && (
+            <>
+              <label>
+                Причина решения
+                <textarea
+                  value={reason}
+                  maxLength={2000}
+                  disabled={busy || !!action}
+                  onChange={(event) => setReason(event.target.value)}
+                />
+              </label>
+              <label>
+                Где автору исправить замечание
+                <select
+                  value={section}
+                  disabled={busy || !!action}
+                  onChange={(event) => setSection(event.target.value)}
+                >
+                  <option value="">Всё объявление</option>
+                  <option value="property">Характеристики</option>
+                  <option value="description">Заголовок и описание</option>
+                  <option value="price">Цена и условия</option>
+                  <option value="contacts">Контакты</option>
+                  <option value="photos">Фотографии и планировка</option>
+                </select>
+              </label>
+              <button
+                disabled={busy || !!action || reason.trim().length < 3}
+                onClick={() => prepare('approve')}
+              >
+                {materials.activeEdit ? 'Одобрить правки' : 'Одобрить'}
               </button>
-              <button disabled={busy} onClick={() => setAction(undefined)}>
-                Отмена
+              <button
+                disabled={busy || !!action || reason.trim().length < 3}
+                onClick={() => prepare('reject')}
+              >
+                {materials.activeEdit ? 'Отклонить правки' : 'Отклонить'}
               </button>
-            </div>
+              {action && (
+                <div role="group" aria-label="Подтверждение решения">
+                  <p>
+                    {action.decision === 'approve' ? 'Одобрить' : 'Отклонить'}{' '}
+                    {materials.activeEdit ? 'правки объявления' : 'объявление'}?
+                    {' Причина: '}
+                    {action.reason}
+                  </p>
+                  <button disabled={busy} onClick={() => void confirm()}>
+                    Подтвердить решение
+                  </button>
+                  <button disabled={busy} onClick={() => setAction(undefined)}>
+                    Отмена
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </article>
       )}

@@ -328,11 +328,14 @@ test('delegated moderation permissions require explicit admin grants and respect
       staff,
     );
     assert.equal(materials.status, 200);
+    assert.equal(materials.headers.get('cache-control'), 'private, no-store');
     const materialData = (await materials.json()) as {
+      canDecide: boolean;
       complaints: string[] | null;
       listing: { id: string; externalMedia: Record<string, string> };
     };
     assert.deepEqual(Object.keys(materialData).sort(), [
+      'canDecide',
       'caseId',
       'complaints',
       'listing',
@@ -340,6 +343,7 @@ test('delegated moderation permissions require explicit admin grants and respect
       'media',
       'property',
     ]);
+    assert.equal(materialData.canDecide, false);
     assert.deepEqual(Object.keys(materialData.listing).sort(), [
       'deal_type',
       'description',
@@ -399,12 +403,27 @@ test('delegated moderation permissions require explicit admin grants and respect
     );
     assert.equal((await decide(otherCase)).status, 403);
     assert.equal((await grant('moderation.decide', true)).status, 200);
+    async function canDecide(actor: { secret: string }, caseId: string) {
+      const response = await call(
+        `/admin/moderation/${caseId}/materials`,
+        actor,
+      );
+      assert.equal(response.status, 200);
+      return ((await response.json()) as { canDecide: boolean }).canDecide;
+    }
+    assert.equal(await canDecide(admin, otherCase), true);
+    assert.equal(await canDecide(staff, otherCase), true);
+    assert.equal(await canDecide(staff, ownCase), false);
     assert.equal((await decide(ownCase)).status, 403);
     assert.equal((await decide(otherCase)).status, 201);
     assert.equal(
       (await call(`/admin/moderation/${otherCase}/materials`, staff)).status,
       404,
     );
+    const revokedCase = await pending(other.id);
+    assert.equal((await grant('moderation.decide', false)).status, 200);
+    assert.equal(await canDecide(staff, revokedCase), false);
+    assert.equal((await decide(revokedCase)).status, 403);
     assert.equal((await grant('moderation.read', false)).status, 200);
     assert.deepEqual(await readPermissions(staff), []);
     assert.equal(
@@ -417,8 +436,6 @@ test('delegated moderation permissions require explicit admin grants and respect
       403,
     );
     assert.equal((await call('/admin/moderation', staff)).status, 403);
-    assert.equal((await grant('moderation.decide', false)).status, 200);
-    assert.equal((await decide(await pending(other.id))).status, 403);
     assert.equal((await call('/admin/moderation', admin)).status, 200);
     const row = (
       await pool.query('SELECT role FROM users WHERE id=$1', [staff.id])

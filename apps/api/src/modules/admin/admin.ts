@@ -10,6 +10,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   Headers,
   Injectable,
   Module,
@@ -283,9 +284,15 @@ export class Administration {
       [input.q, input.after ?? null, input.limit],
     );
   }
-  async materials(id: string) {
+  async materials(id: string, reviewer?: Actor) {
     const [row] = await this.db.rows(
       `SELECT c.id AS "caseId",c.listing_version AS "listingVersion",(e.id IS NOT NULL) AS "activeEdit",
+        EXISTS (SELECT 1 FROM users u
+          WHERE u.id=$2 AND u.id<>l.seller_id AND u.active
+          AND u.registration_approval_state='approved'
+          AND u.email_verified_at IS NOT NULL AND u.phone_verified_at IS NOT NULL
+          AND (u.role='admin' OR EXISTS (SELECT 1 FROM staff_permission_grants g
+            WHERE g.user_id=u.id AND g.permission='moderation.decide'))) AS "canDecide",
         jsonb_build_object('id',l.id,'title',coalesce(e.fields->>'title',l.title),
           'description',coalesce(e.fields->>'description',l.description),
           'price',coalesce((e.fields->>'price')::numeric,l.price),
@@ -307,7 +314,7 @@ export class Administration {
        JOIN properties p ON p.id=l.property_id JOIN addresses a ON a.id=p.address_id
        LEFT JOIN listing_active_edits e ON c.active_edit_id=e.id
        WHERE c.id=$1 AND c.state IN ('pending','pending_edit') AND ${reviewableListing} AND c.listing_version=l.version`,
-      [parse(uuid, id)],
+      [parse(uuid, id), reviewer?.id ?? null],
     );
     if (!row) throw new NotFoundException();
     const {
@@ -646,8 +653,9 @@ export class AdminController {
   }
   @StaffPermissionOnly('moderation.read')
   @Get('moderation/:id/materials')
-  materials(@Param('id') id: string) {
-    return this.admin.materials(id);
+  @Header('Cache-Control', 'private, no-store')
+  materials(@CurrentActor() reviewer: Actor, @Param('id') id: string) {
+    return this.admin.materials(id, reviewer);
   }
   @StaffPermissionOnly('moderation.read')
   @Get('moderation/:id/media/:mediaId/:variant')

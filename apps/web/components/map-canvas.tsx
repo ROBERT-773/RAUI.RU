@@ -90,6 +90,7 @@ export default function MapCanvas({
     map = useRef<L.Map | null>(null),
     layer = useRef<L.LayerGroup | null>(null),
     applyingBounds = useRef(false),
+    resizeSearch = useRef<number>(undefined),
     pendingBounds = useRef<string[]>([]),
     toolButton = useRef<HTMLButtonElement>(null),
     rulerButton = useRef<HTMLButtonElement>(null),
@@ -168,9 +169,11 @@ export default function MapCanvas({
   const remember = (b: NonNullable<SearchDefinition['bounds']>) => {
     pendingBounds.current = [...pendingBounds.current.slice(-15), b.join(',')];
   };
-  const moved = useEffectEvent((b: [number, number, number, number]) =>
-    onBounds(b),
-  );
+  const reportBounds = useEffectEvent((instance: L.Map) => {
+    const b = viewport(instance);
+    remember(b);
+    onBounds(b);
+  });
   const firstView = useRef(initialView);
   const reportView = useEffectEvent((instance: L.Map) => {
     const center = instance.getCenter();
@@ -189,6 +192,7 @@ export default function MapCanvas({
     if (!element.current) return;
     const instance = L.map(element.current, {
       zoomControl: false,
+      trackResize: false,
       scrollWheelZoom,
       worldCopyJump: false,
       minZoom: 0,
@@ -228,9 +232,8 @@ export default function MapCanvas({
     function handleMoveEnd() {
       reportView(instance);
       if (applyingBounds.current || cameraLocked()) return;
-      const b = viewport(instance);
-      remember(b);
-      moved(b);
+      window.clearTimeout(resizeSearch.current);
+      reportBounds(instance);
     }
     instance.on('moveend', handleMoveEnd);
     return () => {
@@ -246,6 +249,7 @@ export default function MapCanvas({
   useEffect(() => {
     const instance = map.current;
     if (!instance || !pickingTravelPoint) return;
+    window.clearTimeout(resizeSearch.current);
     const choose = (event: L.LeafletMouseEvent) =>
       chooseTravelPoint(event.latlng);
     instance.on('click', choose);
@@ -308,13 +312,33 @@ export default function MapCanvas({
     };
   }, [readyMap, highlighted]);
   useEffect(() => {
-    if (!readyMap || !element.current || typeof ResizeObserver === 'undefined')
-      return;
-    const observer = new ResizeObserver(() =>
-      readyMap.invalidateSize({ pan: false, debounceMoveend: true }),
-    );
-    observer.observe(element.current);
-    return () => observer.disconnect();
+    if (!readyMap || !element.current) return;
+    const resize = () => {
+      const previousSize = readyMap.getSize();
+      // Update the drawing surface now. A delayed Leaflet moveend could run
+      // after the tool closes and treat this resize as a new search area.
+      applyingBounds.current = true;
+      try {
+        readyMap.invalidateSize({ pan: false });
+      } finally {
+        applyingBounds.current = false;
+      }
+      if (previousSize.equals(readyMap.getSize())) return;
+      window.clearTimeout(resizeSearch.current);
+      if (cameraLocked()) return;
+      resizeSearch.current = window.setTimeout(() => {
+        if (map.current === readyMap && !cameraLocked()) reportBounds(readyMap);
+      }, 200);
+    };
+    const observer =
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(resize);
+    if (observer) observer.observe(element.current);
+    else window.addEventListener('resize', resize);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', resize);
+      window.clearTimeout(resizeSearch.current);
+    };
   }, [readyMap]);
   const [west, south, east, north] = bounds;
   useEffect(() => {
@@ -483,6 +507,8 @@ export default function MapCanvas({
     };
   }, [polygon, scrollWheelZoom]);
   function finish() {
+    // Apply a size change the observer has not delivered while the camera is still locked.
+    map.current?.invalidateSize({ pan: false });
     onDrawingChange?.(false);
     setDraftMap(null);
     (tool === 'area' ? toolButton : rulerButton).current?.focus({
@@ -496,6 +522,7 @@ export default function MapCanvas({
       finish();
       return;
     }
+    window.clearTimeout(resizeSearch.current);
     // Leaflet emits moveend from stop(), even without an active animation.
     applyingBounds.current = true;
     try {
