@@ -891,10 +891,21 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
       name: 'Файлы объявления',
     });
     const firstPhoto = files.getByRole('listitem').first();
-    await firstPhoto.hover();
-    await firstPhoto
-      .getByRole('button', { name: 'Удалить фото', exact: true })
-      .click();
+    if (info.project.use.hasTouch) {
+      const editPhoto = firstPhoto.getByRole('button', {
+        name: /^Редактировать — /,
+      });
+      await expect(editPhoto).toBeVisible();
+      await editPhoto.tap();
+    } else {
+      await firstPhoto.hover();
+    }
+    const removePhoto = firstPhoto.getByRole('button', {
+      name: 'Удалить фото',
+      exact: true,
+    });
+    await expect(removePhoto).toBeVisible();
+    await removePhoto.click();
     await expect(
       files.getByText('Загружено фотографий: 4 из 21.'),
     ).toBeVisible();
