@@ -1,73 +1,82 @@
-'use client';
+import { searchCategories } from '../lib/labels';
+import styles from './home-property-search.module.css';
 
-import type { PointerEvent, ReactNode } from 'react';
-function clearPress(event: PointerEvent<HTMLDivElement>) {
-  event.currentTarget
-    .querySelector('a[data-pressed]')
-    ?.removeAttribute('data-pressed');
-}
+const dealOptions = [
+  ['sale', 'Купить'],
+  ['long_rent', 'Снять надолго'],
+  ['short_rent', 'Посуточно'],
+] as const;
+
 export default function HomePropertySearch({
   regionCode,
-  children,
+  formId,
 }: {
   regionCode?: string | undefined;
-  children?: ReactNode;
+  formId: string;
 }) {
-  const formId = 'home-location-search';
   return (
-    <div className="home-search-panel">
-      <form
-        id={formId}
-        action="/search"
-        method="get"
-        className="home-search"
-        role="search"
-        aria-label="Поиск недвижимости"
-      >
-        {regionCode && <input name="region" type="hidden" value={regionCode} />}
-        <span className="home-search-icon" aria-hidden="true" />
-        <input
-          name="q"
-          type="search"
-          aria-label="Город, ЖК, район, метро или адрес"
-          placeholder="Город, ЖК, район, метро или адрес"
-          maxLength={200}
-        />
-        <button
-          type="submit"
-          className="primary home-search-submit"
-          aria-label="Найти"
+    <form
+      id={formId}
+      action="/search"
+      method="get"
+      className={styles.form}
+      role="search"
+      aria-label="Поиск недвижимости"
+    >
+      {regionCode && <input name="region" type="hidden" value={regionCode} />}
+      <fieldset className={styles.deals}>
+        <legend className={styles.hidden}>Тип сделки</legend>
+        {dealOptions.map(([value, label]) => (
+          <label key={value} className={styles.deal}>
+            <input
+              className={styles.hidden}
+              type="radio"
+              name="deal"
+              value={value}
+              defaultChecked={value === 'sale'}
+            />
+            <span>{label}</span>
+          </label>
+        ))}
+      </fieldset>
+      <div className={styles.controls}>
+        <select
+          name="category"
+          defaultValue="apartment"
+          aria-label="Тип недвижимости"
+          className={styles.category}
         >
-          Найти
-        </button>
-      </form>
-      <nav className="home-shortcuts" aria-label="Быстрый поиск недвижимости">
-        <div
-          className="home-deal-links"
-          onPointerDown={(event) => {
-            if (
-              event.pointerType === 'touch' &&
-              event.target instanceof HTMLAnchorElement
-            )
-              event.target.dataset.pressed = 'true';
-          }}
-          onPointerUp={clearPress}
-          onPointerCancel={clearPress}
-          onPointerLeave={clearPress}
-        >
-          {children}
+          <option value="">Вся недвижимость</option>
+          {searchCategories.map(({ code, label }) => (
+            <option value={code} key={code}>
+              {label}
+            </option>
+          ))}
+        </select>
+        <div className={styles.query}>
+          <input
+            name="q"
+            type="search"
+            aria-label="Город, ЖК, район, метро или адрес"
+            placeholder="Город, ЖК, район, метро или адрес"
+            maxLength={200}
+          />
+          <button type="submit" className={styles.submit} aria-label="Найти">
+            <span aria-hidden="true" />
+          </button>
         </div>
         <button
-          className="home-map-action"
-          form={formId}
           type="submit"
-          name="mode"
-          value="map"
+          name="filters"
+          value="1"
+          className={styles.filters}
         >
-          <span className="home-map-pin" aria-hidden="true" />
+          Фильтры
+        </button>
+        <button type="submit" name="mode" value="map" className={styles.map}>
           На карте
         </button>
-      </nav>
-    </div>
+      </div>
+    </form>
   );
 }

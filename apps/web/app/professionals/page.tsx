@@ -1,7 +1,9 @@
+import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
+import { cache } from 'react';
 import { regionPreferenceCookie } from '../../lib/region-preference';
 import Link from 'next/link';
-import { publicProfessionals, publicRegions } from '../../lib/server';
+import { publicProfessionals, publicRegions, site } from '../../lib/server';
 import { ProfessionalIdentity } from '../../components/professional-identity';
 import { ProfessionalFacts } from '../../components/professional-facts';
 import {
@@ -15,13 +17,31 @@ import {
 } from '../../lib/professional-directory';
 import styles from './directory.module.css';
 
-export const metadata = { title: 'Агенты и агентства — RAUI.RU' };
+type Props = { searchParams: Promise<PageQuery> };
 
-export default async function Page({
+const readNationalDirectory = cache(() =>
+  publicProfessionals(undefined, 'agent'),
+);
+
+export async function generateMetadata({
   searchParams,
-}: {
-  searchParams: Promise<PageQuery>;
-}) {
+}: Props): Promise<Metadata> {
+  const query = await searchParams;
+  const directory = Object.keys(query).length
+    ? null
+    : await readNationalDirectory();
+  const counts = directory?.counts;
+  return {
+    title: 'Агенты и агентства — RAUI.RU',
+    alternates: { canonical: site + '/professionals' },
+    robots: {
+      index: Boolean(counts && (counts.agent > 0 || counts.agency > 0)),
+      follow: true,
+    },
+  };
+}
+
+export default async function Page({ searchParams }: Props) {
   const [query, regions, preferences] = await Promise.all([
     searchParams,
     publicRegions(),
@@ -35,7 +55,10 @@ export default async function Page({
   const kind = query.kind === 'agency' ? 'agency' : 'agent';
   const page = pageNumber(query.page);
   const filters = directoryFilters(query);
-  const results = await publicProfessionals(region, kind, page, filters);
+  const results =
+    !region && kind === 'agent' && page === 1 && !Object.keys(filters).length
+      ? await readNationalDirectory()
+      : await publicProfessionals(region, kind, page, filters);
   const current = directoryParams(region, kind, filters, page);
   const href = (tab: ProfessionalKind, targetPage = 1) =>
     '/professionals?' + directoryParams(region, tab, filters, targetPage);

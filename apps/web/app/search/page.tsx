@@ -2,6 +2,7 @@ import { cookies } from 'next/headers';
 import { preferredCatalogRegion } from '../../lib/region-catalog';
 import type { Metadata } from 'next';
 import { decodeSearchDefinition } from '../../lib/search-url-definition';
+import { searchCategories } from '../../lib/labels';
 import Link from 'next/link';
 import { countrysideHref, readCountryside } from '../../lib/countryside';
 import SearchProduct from '../../components/search';
@@ -19,16 +20,29 @@ export default async function Page({
     metro?: string | string[];
     q?: string;
     deal?: string;
+    category?: string;
     city?: string;
     region?: string;
     budget?: string;
   }>;
 }) {
-  const { definition, mode, filters, metro, q, deal, city, region, budget } =
-    await searchParams;
+  const {
+    definition,
+    mode,
+    filters,
+    metro,
+    q,
+    deal,
+    category,
+    city,
+    region,
+    budget,
+  } = await searchParams;
   let initial: import('@raui/types/product').SearchDefinition = { limit: 20 };
   if (deal === 'sale' || deal === 'long_rent' || deal === 'short_rent')
     initial.dealType = deal;
+  if (category && searchCategories.some(({ code }) => code === category))
+    initial.category = category;
   if (typeof region === 'string' && /^[a-z][a-z0-9_]{0,49}$/.test(region))
     initial.regionCode = region;
   if (typeof metro === 'string' && metro.trim() && metro.trim().length <= 100)

@@ -6,7 +6,11 @@ import {
   within,
 } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
-import { detail, type Detail } from '../../../lib/server';
+import {
+  detail,
+  publicListingManagement,
+  type Detail,
+} from '../../../lib/server';
 import Page from './page';
 
 vi.mock('../../../lib/server', () => ({
@@ -19,8 +23,12 @@ vi.mock('./similar-listings', () => ({ default: () => null }));
 
 afterEach(cleanup);
 
-async function openListing(attributes: Detail['property']['attributes']) {
+async function openListing(
+  attributes: Detail['property']['attributes'],
+  management: Awaited<ReturnType<typeof publicListingManagement>> = null,
+) {
   const id = '00000000-0000-4000-8000-000000000001';
+  vi.mocked(publicListingManagement).mockResolvedValue(management);
   vi.mocked(detail).mockResolvedValue({
     id,
     title: 'Квартира',
@@ -44,6 +52,19 @@ async function openListing(attributes: Detail['property']['attributes']) {
     }),
   );
 }
+
+test('the owner can reach the edit link before three inferred stations', async () => {
+  await openListing({}, 'owner');
+
+  const edit = screen.getByRole('link', { name: 'Редактировать объявление' });
+  const stations = screen.getAllByText(/^Метро /);
+  expect(stations).toHaveLength(3);
+  for (const station of stations) {
+    expect(
+      edit.compareDocumentPosition(station) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  }
+});
 
 test('three saved stations remain visible and the fourth can be opened and closed', async () => {
   await openListing({

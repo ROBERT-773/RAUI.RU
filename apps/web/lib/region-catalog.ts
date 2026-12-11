@@ -5,6 +5,13 @@ import { regionGuides } from './editorial';
 import { moscowPath } from './moscow-search';
 
 export type RegionIntent = 'all' | 'sale' | 'long_rent';
+export const dolgoprudnyCatalog = {
+  slug: 'dolgoprudny',
+  regionCode: 'moscow_oblast',
+  locality: 'Долгопрудный',
+  location: 'в Долгопрудном',
+  path: '/kupit-kvartiru/dolgoprudny',
+} as const;
 const locations: Record<string, { slug: string; location: string }> = names;
 export const catalogRegions = regionGuides.map((guide) => {
   const location = locations[guide.code];
@@ -47,7 +54,7 @@ export function nationalCatalogPath(intent: Exclude<RegionIntent, 'all'>) {
   return intent === 'sale' ? '/kupit' : '/snyat';
 }
 export function catalogTitle(
-  region: CatalogRegion | null,
+  region: Pick<CatalogRegion, 'location'> | null,
   intent: RegionIntent,
 ) {
   if (!region)
@@ -70,6 +77,16 @@ export function catalogDefinition(
     ...(intent !== 'all' && { dealType: intent }),
     ...(region && intent !== 'all' && { category: 'apartment' }),
     limit: 20,
+  };
+}
+export function dolgoprudnyCatalogDefinition(limit = 20): SearchDefinition {
+  const { regionCode, locality } = dolgoprudnyCatalog;
+  return {
+    regionCode,
+    locality,
+    dealType: 'sale',
+    category: 'apartment',
+    limit,
   };
 }
 export type CatalogCounts = {

@@ -1,7 +1,12 @@
 import ListingMetrics from '../../../components/listing-metrics';
 import ListingFavorite from '../../../components/listing-favorite';
 import BonusHighlightBadge from '../../../components/bonus-highlight-badge';
-import { stationLines, stationNameKey } from '../../../lib/nearby-metro';
+import {
+  listingStationLabel,
+  nearbyListingStations,
+  stationLines,
+  stationNameKey,
+} from '../../../lib/nearby-metro';
 import {
   listingMetroSlots,
   metroAttributeCodes,
@@ -191,7 +196,18 @@ export default async function Page({
       latitude,
       longitude,
     );
-    return [
+    return [{ key, name, lines, times }];
+  });
+  const displayStations = stationRows.length
+    ? stationRows
+    : nearbyListingStations(latitude, longitude).map((station) => ({
+        key: 'nearby-' + station.line + '-' + station.name,
+        name: station.name,
+        lines: [station],
+        times: [],
+      }));
+  const [first, second, third, fourth] = displayStations.map(
+    ({ key, name, lines, times }) => (
       <p key={key} className={styles.transit}>
         {lines.map((line) => (
           <span
@@ -201,11 +217,26 @@ export default async function Page({
             style={{ backgroundColor: line.color }}
           />
         ))}
-        {['Метро ' + name, ...times].join(' · ')}
-      </p>,
-    ];
-  });
-  const [first, second, third, fourth] = stationRows;
+        {[listingStationLabel(name, lines), ...times].join(' · ')}
+      </p>
+    ),
+  );
+  const transitDetails = (
+    <>
+      {first}
+      {second}
+      {third}
+      {fourth && (
+        <details className={styles.disclosure}>
+          <summary>
+            <span className={styles.whenClosed}>Ещё 1 станция</span>
+            <span className={styles.whenOpen}>Свернуть</span>
+          </summary>
+          {fourth}
+        </details>
+      )}
+    </>
+  );
   const property = attributeEntries.filter(
     ([key]) =>
       !buildingKeys.has(key) &&
@@ -303,18 +334,7 @@ export default async function Page({
           {deal && <p className={styles.deal}>{deal}</p>}
           <h1>{data.title}</h1>
           <p className={styles.address}>{data.property.formatted}</p>
-          {first}
-          {second}
-          {third}
-          {fourth && (
-            <details className={styles.disclosure}>
-              <summary>
-                <span className={styles.whenClosed}>Ещё 1 станция</span>
-                <span className={styles.whenOpen}>Свернуть</span>
-              </summary>
-              {fourth}
-            </details>
-          )}
+          {!management && transitDetails}
           <div className={styles.pricing}>
             <div className={styles.priceDetails}>
               <p className="price">
@@ -341,17 +361,20 @@ export default async function Page({
             </a>
           )}
           {management && (
-            <div className={styles.actions}>
-              <Link
-                className={styles.action}
-                prefetch={false}
-                href={
-                  '/account/listings?listing=' + id + '&edit=1#listing-editor'
-                }
-              >
-                Редактировать объявление
-              </Link>
-            </div>
+            <>
+              <div className={styles.actions}>
+                <Link
+                  className={styles.action}
+                  prefetch={false}
+                  href={
+                    '/account/listings?listing=' + id + '&edit=1#listing-editor'
+                  }
+                >
+                  Редактировать объявление
+                </Link>
+              </div>
+              {transitDetails}
+            </>
           )}
           {data.metrics && (
             <ListingMetrics id={data.id} counts={data.metrics} />

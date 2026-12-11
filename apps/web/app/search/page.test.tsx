@@ -26,6 +26,22 @@ test.each([
     { deal: 'sale', region: 'tatarstan', q: ' Казань ' },
     { dealType: 'sale', regionCode: 'tatarstan', q: 'Казань' },
   ],
+  [
+    { deal: 'long_rent', region: 'moscow', category: 'house' },
+    { dealType: 'long_rent', regionCode: 'moscow', category: 'house' },
+  ],
+  [
+    {
+      category: 'house',
+      definition: JSON.stringify({
+        limit: 20,
+        category: 'room',
+        dealType: 'short_rent',
+      }),
+    },
+    { category: 'room', dealType: 'short_rent' },
+  ],
+  [{ category: 'unknown' }, {}],
   [{ deal: 'unknown' }, {}],
 ])(
   'keeps the geographic scope explicitly supplied by the search link %j',

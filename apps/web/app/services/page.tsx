@@ -1,8 +1,12 @@
 import Link from 'next/link';
 import type { Metadata } from 'next';
+import { site } from '../../lib/server';
 import styles from './services.module.css';
 
-export const metadata: Metadata = { title: 'Сервисы — RAUI.RU' };
+export const metadata: Metadata = {
+  title: 'Сервисы — RAUI.RU',
+  alternates: { canonical: site + '/services' },
+};
 
 export default function Services() {
   return (

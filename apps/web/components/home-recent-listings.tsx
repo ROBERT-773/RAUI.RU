@@ -114,7 +114,12 @@ export default function HomeRecentListings({
           <p role="status">Не удалось загрузить свежие объявления.</p>
         ) : (
           groups.size === 0 && (
-            <p>Пока нет свежих объявлений{region ? ' в этом регионе' : ''}.</p>
+            <div className={styles.empty}>
+              <p>Станьте первым в этой подборке</p>
+              <Link href="/account?action=publish" prefetch={false}>
+                Разместить объявление
+              </Link>
+            </div>
           )
         )}
         {Array.from(groups, ([label, items]) => (

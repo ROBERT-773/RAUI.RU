@@ -46,6 +46,7 @@ export default async function Layout({ children }: { children: ReactNode }) {
         </a>
         <SiteFrame
           footer={<SiteFooter />}
+          homeFooter={<SiteFooter variant="home" />}
           header={
             <header className="site-header">
               <div className="site-utility-band">

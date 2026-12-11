@@ -3727,6 +3727,12 @@ export function enrichOpenApi(document: OpenAPIObject) {
                     description:
                       'Whether a public countryside sale is available; returned only for the listings scope.',
                   },
+                  hasProfiles: {
+                    type: 'boolean',
+                    enum: [false],
+                    description:
+                      'Present when the professionals scope has no published profiles.',
+                  },
                   cursors: {
                     type: 'array',
                     minItems: 1,

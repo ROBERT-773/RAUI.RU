@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
-import DirectoryPage from './page';
+import DirectoryPage, { generateMetadata as directoryMetadata } from './page';
 import ProfilePage, { generateMetadata } from './[id]/page';
 import { backendFetch } from '../../lib/backend';
 import { publicProfessionals, site } from '../../lib/server';
@@ -39,6 +39,56 @@ afterEach(() => {
   cleanup();
   backend.mockReset();
 });
+
+test.each([
+  { counts: { agent: 0, agency: 0 }, index: false },
+  { counts: { agent: 2, agency: 0 }, index: true },
+  { counts: { agent: 0, agency: 2 }, index: true },
+  { counts: null, index: false },
+])(
+  'only indexes the national directory when public inventory is confirmed ($counts)',
+  async ({ counts, index }) => {
+    backend.mockResolvedValue(
+      counts
+        ? Response.json({ counts, items: [], hasMore: false })
+        : new Response(null, { status: 503 }),
+    );
+
+    const metadata = await directoryMetadata({
+      searchParams: Promise.resolve({}),
+    });
+
+    expect(metadata.alternates?.canonical).toBe(site + '/professionals');
+    expect(metadata.robots).toEqual({ index, follow: true });
+    expect(backend.mock.calls.map(([path]) => path)).toEqual([
+      '/v1/search/professionals?kind=agent&page=1',
+    ]);
+  },
+);
+
+test.each([
+  { kind: 'agency' },
+  { role: 'agent' },
+  { region: 'moscow' },
+  { q: 'Анна' },
+  { service: 'buy' },
+  { specialization: 'new_build' },
+  { district: 'Арбат' },
+  { page: '2' },
+  { sort: 'rating' },
+  { kind: ['agent', 'agency'] },
+])(
+  'uses the national canonical URL for directory variants (%j)',
+  async (params) => {
+    const metadata = await directoryMetadata({
+      searchParams: Promise.resolve(params),
+    });
+
+    expect(metadata.alternates?.canonical).toBe(site + '/professionals');
+    expect(metadata.robots).toEqual({ index: false, follow: true });
+    expect(backend).not.toHaveBeenCalled();
+  },
+);
 
 test('filtering, pagination, tabs, profile navigation and reset retain the intended directory scope', async () => {
   const filters = {
@@ -278,6 +328,13 @@ test('a person with no published reviews has a public identity without review ma
     'script[type="application/ld+json"]',
   )!.textContent!;
   expect(markup).not.toContain('<');
+  const metadata = await generateMetadata({
+    params: Promise.resolve({ id: profile.id }),
+    searchParams: Promise.resolve({ region: 'moscow', page: '2' }),
+  });
+  expect(metadata.alternates?.canonical).toBe(
+    site + '/professionals/' + profile.id,
+  );
   expect(JSON.parse(markup)['@graph']).toContainEqual(
     expect.objectContaining({ '@type': 'Person', name: 'Иван <Петров>' }),
   );

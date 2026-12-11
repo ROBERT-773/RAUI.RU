@@ -223,6 +223,7 @@ test.each([
       'articles',
       'hotels',
       'regions',
+      'services',
       'start',
       listingCursor,
       'professionals-start',
@@ -231,6 +232,108 @@ test.each([
       expect(body).toContain(`/sitemaps/${shardName}.xml`);
     }
     expect(fetcher).toHaveBeenCalledTimes(2);
+  },
+);
+
+test('services sitemap links only the two canonical service pages', async () => {
+  const fetcher = vi.fn();
+  vi.stubGlobal('fetch', fetcher);
+  const response = await shard(
+    new Request('https://raui.ru/sitemaps/services.xml?regionCode=moscow'),
+    { params: Promise.resolve({ cursor: 'services.xml' }) },
+  );
+  expect(response.status).toBe(200);
+  const body = await response.text();
+  expect(
+    [...body.matchAll(/<loc>https?:\/\/[^/]+([^<]+)<\/loc>/g)].map(
+      ([, path]) => path,
+    ),
+  ).toEqual(['/services', '/services/apartment-prices']);
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
+test('sitemap drops empty professional shards and keeps eligible listing and region shards', async () => {
+  vi.stubEnv('API_INTERNAL_URL', 'http://127.0.0.1:3001');
+  vi.stubEnv('DEPLOYMENT_ENV', 'development');
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      const target = new URL(url);
+      if (target.pathname === '/v1/search/sitemap') {
+        expect(target.searchParams.get('scope')).toBe('professionals');
+        return Response.json([]);
+      }
+      expect(target.pathname).toBe('/v1/search/sitemap/partitions');
+      return Response.json({
+        pageSize: 49999,
+        cursors: [null],
+        ...(target.searchParams.get('scope') === 'professionals' && {
+          hasProfiles: false,
+        }),
+      });
+    }),
+  );
+  const index = await sitemap(new Request('https://raui.ru/sitemap.xml'));
+  expect(index.status).toBe(200);
+  const body = await index.text();
+  expect(body).toContain('/sitemaps/start.xml');
+  expect(body).toContain('/sitemaps/regions.xml');
+  expect(body).toContain('/sitemaps/services.xml');
+  expect(body).not.toContain('/sitemaps/professionals');
+  const oldShard = await shard(
+    new Request('https://raui.ru/sitemaps/professionals-start.xml'),
+    { params: Promise.resolve({ cursor: 'professionals-start.xml' }) },
+  );
+  expect(oldShard.status).toBe(404);
+});
+
+test.each(['available', 'empty', 'unavailable'])(
+  'regions sitemap checks the matching Dolgoprudny inventory when %s',
+  async (availability) => {
+    vi.stubEnv('API_INTERNAL_URL', 'http://127.0.0.1:3001');
+    vi.stubEnv('DEPLOYMENT_ENV', 'development');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, options: RequestInit) => {
+        const target = new URL(url);
+        if (target.pathname === '/v1/search/region-counts')
+          return Response.json({
+            totals: { sale: 1, longRent: 0 },
+            items: [
+              {
+                code: 'moscow_oblast',
+                count: 1,
+                apartmentsForSale: 1,
+                apartmentsForRent: 0,
+              },
+            ],
+          });
+        expect(target.pathname).toBe('/v1/search');
+        expect(options.method).toBe('POST');
+        expect(JSON.parse(String(options.body))).toEqual({
+          regionCode: 'moscow_oblast',
+          locality: 'Долгопрудный',
+          dealType: 'sale',
+          category: 'apartment',
+          limit: 1,
+        });
+        return availability === 'unavailable'
+          ? new Response(null, { status: 503 })
+          : Response.json({
+              items: availability === 'available' ? [{ id: 'listing' }] : [],
+            });
+      }),
+    );
+    const response = await shard(
+      new Request('https://raui.ru/sitemaps/regions.xml'),
+      { params: Promise.resolve({ cursor: 'regions.xml' }) },
+    );
+    expect(response.status).toBe(200);
+    const body = await response.text();
+    expect(body).toContain('/region/moskovskaya-oblast');
+    expect(body.includes('/kupit-kvartiru/dolgoprudny')).toBe(
+      availability === 'available',
+    );
   },
 );
 
