@@ -1495,7 +1495,9 @@ export class Listings {
             [id],
           );
         await sql.query(
-          "UPDATE listings SET deleted_at=statement_timestamp(), updated_at=statement_timestamp(), status='archived', version=version+1 WHERE id=$1",
+          `UPDATE listings SET deleted_at=statement_timestamp(),updated_at=statement_timestamp(),
+              status='archived',version=version+1,title='Удалённое объявление',description='',terms='{}'::jsonb
+            WHERE id=$1`,
           [id],
         );
         await sql.query(

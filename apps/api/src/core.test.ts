@@ -112,6 +112,78 @@ test('new manual listings accept descriptions up to 3000 characters', () => {
   );
 });
 
+test('explicit listing removal clears the offer text and terms without copying them into removal history', async () => {
+  const actor: Actor = {
+    id: 'owner',
+    role: 'owner',
+    session_id: 'session',
+    email_verified_at: '2026-01-01',
+    phone_verified_at: '2026-01-01',
+    registration_approval_state: 'approved',
+  };
+  const id = '4c4a0f53-bdf2-4551-9ea1-4522c6129713';
+  const writes: [string, unknown[]][] = [];
+  const history: unknown[][] = [];
+  const sql = {
+    async query(statement: string, values: unknown[]) {
+      writes.push([statement, values]);
+    },
+  };
+  const listings = new Listings(
+    {} as never,
+    {
+      get: async () => ({
+        status: 'draft',
+        version: 3,
+        title: 'Private title',
+        description: 'Private description',
+        terms: { contactName: 'Private contact' },
+      }),
+    } as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {
+      history: async (...args: unknown[]) => {
+        history.push(args);
+      },
+    } as never,
+    {
+      run: async (
+        _actor: unknown,
+        _scope: unknown,
+        _key: unknown,
+        _body: unknown,
+        work: (transaction: typeof sql) => unknown,
+      ) => work(sql),
+    } as never,
+  );
+  await assert.rejects(
+    listings.remove(actor, id, { version: 2 }, 'remove-1'),
+    ConflictException,
+  );
+  assert.equal(writes.length, 0);
+
+  assert.deepEqual(
+    await listings.remove(actor, id, { version: 3 }, 'remove-1'),
+    { id, deleted: true },
+  );
+  const [update, parameters] = writes[0]!;
+  assert.match(update, /UPDATE listings SET deleted_at=/);
+  assert.match(
+    update,
+    /title='Удалённое объявление',description='',terms='\{\}'::jsonb/,
+  );
+  assert.deepEqual(parameters, [id]);
+  assert.deepEqual(history[0]?.slice(1), [
+    actor.id,
+    id,
+    'listing.removed',
+    { status: 'draft', version: 3 },
+    { status: 'archived', deleted: true, version: 4 },
+  ]);
+});
+
 test('editing a manual listing enforces the description limit without discarding legacy text', async () => {
   const actor: Actor = {
     id: 'seller',
