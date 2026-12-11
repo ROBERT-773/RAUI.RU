@@ -7,9 +7,11 @@ import {
   waitFor,
 } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
+import { useState } from 'react';
 import L from 'leaflet';
 import MapCanvas from './map-canvas';
 import { money } from '../lib/client';
+import { constrainViewport } from '../lib/map-bounds';
 import { PublicYandexTiles } from './public-yandex-tiles';
 
 afterEach(() => {
@@ -24,6 +26,134 @@ const locationMapProps = {
   onSelect: () => {},
   onPolygon: () => {},
 };
+
+test.each(['observer', 'window'] as const)(
+  '%s resize inside the ruler does not report bounds after Escape',
+  (resizeSource) => {
+    vi.useFakeTimers();
+    const fit = vi.spyOn(L.Map.prototype, 'fitBounds');
+    const onBounds = vi.fn();
+    const onPolygon = vi.fn();
+    const onViewChange = vi.fn();
+    let notifyObserver: (() => void) | undefined;
+    class ObservedResize {
+      constructor(notify: () => void) {
+        notifyObserver = notify;
+      }
+      observe() {}
+      disconnect() {}
+    }
+    vi.stubGlobal(
+      'ResizeObserver',
+      resizeSource === 'observer' ? ObservedResize : undefined,
+    );
+    function MapWithRuler() {
+      const [drawing, setDrawing] = useState(false);
+      return (
+        <MapCanvas
+          {...locationMapProps}
+          drawing={drawing}
+          onDrawingChange={setDrawing}
+          onBounds={onBounds}
+          onPolygon={onPolygon}
+          onViewChange={onViewChange}
+        />
+      );
+    }
+
+    try {
+      render(<MapWithRuler />);
+      const instance = fit.mock.contexts[0] as L.Map;
+      let width = 640;
+      Object.defineProperty(instance.getContainer(), 'clientWidth', {
+        get: () => width,
+      });
+      Object.defineProperty(instance.getContainer(), 'clientHeight', {
+        value: 500,
+      });
+      const signalResize = () => {
+        if (resizeSource === 'observer') {
+          expect(notifyObserver).toBeDefined();
+          notifyObserver!();
+        } else {
+          window.dispatchEvent(new Event('resize'));
+        }
+      };
+      onBounds.mockClear();
+      act(() => {
+        signalResize();
+        vi.advanceTimersByTime(250);
+      });
+      expect(onBounds).toHaveBeenCalledOnce();
+      act(() => instance.setView([55.77, 37.65], 10, { animate: false }));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Выделить область' }));
+      const area = screen.getByRole('group', { name: 'Рисование области' });
+      fireEvent.keyDown(area, { key: 'Enter' });
+      fireEvent.keyDown(area, { key: 'ArrowRight', shiftKey: true });
+      fireEvent.keyDown(area, { key: 'Enter' });
+      fireEvent.keyDown(area, { key: 'ArrowDown', shiftKey: true });
+      fireEvent.keyDown(area, { key: 'Enter' });
+      width = 460;
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Применить область' }),
+      );
+      const bounds = instance.getBounds();
+      expect(instance.getSize().x).toBe(460);
+      expect(onPolygon).toHaveBeenCalledExactlyOnceWith(
+        constrainViewport([
+          bounds.getWest(),
+          bounds.getSouth(),
+          bounds.getEast(),
+          bounds.getNorth(),
+        ]),
+        expect.any(Array),
+      );
+      onBounds.mockClear();
+      onViewChange.mockClear();
+
+      const ruler = screen.getByRole('button', { name: 'Линейка' });
+      fireEvent.click(ruler);
+      const surface = screen.getByRole('group', {
+        name: 'Измерение расстояния',
+      });
+      width = 400;
+      act(() => {
+        signalResize();
+        vi.advanceTimersByTime(30);
+      });
+      expect(instance.getSize().x).toBe(400);
+      fireEvent.keyDown(surface, { key: 'Escape' });
+      expect(document.activeElement).toBe(ruler);
+      act(() => vi.advanceTimersByTime(250));
+      expect(onViewChange).toHaveBeenCalled();
+      expect(onBounds).not.toHaveBeenCalled();
+
+      width = 410;
+      act(() => signalResize());
+      fireEvent.click(ruler);
+      fireEvent.keyDown(
+        screen.getByRole('group', {
+          name: 'Измерение расстояния',
+        }),
+        { key: 'Escape' },
+      );
+      act(() => vi.advanceTimersByTime(250));
+      expect(onBounds).not.toHaveBeenCalled();
+
+      width = 420;
+      act(() => {
+        signalResize();
+        instance.panBy([24, 0], { animate: false });
+        vi.advanceTimersByTime(250);
+      });
+      expect(onBounds).toHaveBeenCalledOnce();
+    } finally {
+      fit.mockRestore();
+      vi.useRealTimers();
+    }
+  },
+);
 
 test.each([false, true])(
   'a pending resize does not report the map view after unmounting (Yandex tiles: %s)',

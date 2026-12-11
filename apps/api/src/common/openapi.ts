@@ -374,6 +374,7 @@ const activeEditMediaUpload = object({
 const moderationMaterials = object({
   caseId: uuid,
   listingVersion: version,
+  canDecide: z.boolean(),
   activeEdit: z.literal(true).optional(),
   listing: object({
     id: uuid,
@@ -2746,9 +2747,14 @@ export function enrichOpenApi(document: OpenAPIObject) {
       }
       if (operationId === 'get /v1/admin/moderation/{id}/materials') {
         operation.description =
-          'Current pending-case materials for an administrator or staff with moderation.read. For activeEdit cases, the listing and media describe the proposed revision while the published listing remains visible. listing.externalMedia contains submitted video and tour links. Excludes private contacts, storage keys and authentication data.';
+          'Current pending-case materials for an administrator or staff with moderation.read. canDecide reflects the current reviewer’s decision permission for this listing. For activeEdit cases, the listing and media describe the proposed revision while the published listing remains visible. listing.externalMedia contains submitted video and tour links. Excludes private contacts, storage keys and authentication data.';
         operation.responses['200'] = {
           description: 'Review materials for the current case version.',
+          headers: {
+            'Cache-Control': {
+              schema: { type: 'string', example: 'private, no-store' },
+            },
+          },
           content: {
             'application/json': {
               schema: z.toJSONSchema(moderationMaterials) as SchemaObject,

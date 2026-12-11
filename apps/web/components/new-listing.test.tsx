@@ -311,6 +311,122 @@ test('requires a deal and the apartment market type before showing the address a
   ]);
 });
 
+test.each(['saved', 'changed choice', 'conflict', 'lost response'] as const)(
+  'one address click waits for the in-flight draft write: %s',
+  async (backgroundOutcome) => {
+    const drafts = setup();
+    const respond = vi.mocked(api).getMockImplementation()!;
+    let finishBackground!: () => void;
+    const backgroundReply = new Promise<void>((resolve) => {
+      finishBackground = resolve;
+    });
+    const writes: {
+      path: string;
+      version: number;
+      step: number;
+      deal: string;
+      category: string;
+    }[] = [];
+    const changedChoice = backgroundOutcome === 'changed choice';
+    vi.mocked(api).mockImplementation(async (path, method, body, options) => {
+      if (path === 'v1/categories')
+        return [
+          { code: 'apartment', name: 'Квартира' },
+          { code: 'secondary', name: 'Вторичное жильё' },
+          { code: 'new_build', name: 'Новостройка' },
+        ];
+      if (path.startsWith('v1/account/listing-drafts/') && method === 'PUT') {
+        const { version, form } = body as {
+          version: number;
+          form: { step: number; deal: string; category: string };
+        };
+        const { step, deal, category } = form;
+        writes.push({ path, version, step, deal, category });
+        if (writes.length === 1) {
+          await backgroundReply;
+          if (backgroundOutcome === 'conflict')
+            throw new ApiError('Conflict', 409);
+          if (backgroundOutcome === 'lost response') {
+            await respond(path, method, body, options);
+            throw new Error('Connection interrupted after saving');
+          }
+        }
+      }
+      return respond(path, method, body, options);
+    });
+
+    render(
+      <NewListing
+        accountUserId="owner-address-autosave"
+        sellerRole="owner"
+        onCreated={vi.fn()}
+      />,
+    );
+    await chooseApartment();
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: changedChoice ? 'Новостройка' : 'Вторичное жильё',
+      }),
+    );
+    await waitFor(() => expect(writes).toHaveLength(1), { timeout: 3000 });
+    expect(writes[0]).toMatchObject({
+      version: 0,
+      step: 0,
+      deal: 'sale',
+      category: changedChoice ? 'new_build' : 'secondary',
+    });
+
+    if (changedChoice) {
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Изменить тип недвижимости' }),
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Квартира' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Вторичное жильё' }));
+    }
+    const next = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Указать адрес',
+    });
+    if (changedChoice) await waitFor(() => expect(next.disabled).toBe(false));
+    await advanceStep(next);
+    if (changedChoice) fireEvent.submit(next.closest('form')!);
+    expect(writes).toHaveLength(1);
+    expect(screen.queryByRole('textbox', { name: 'Адрес' })).toBeNull();
+    await act(async () => finishBackground());
+
+    if (backgroundOutcome === 'conflict') {
+      await screen.findByText(/Черновик изменился или уже завершён/);
+      expect(screen.queryByRole('textbox', { name: 'Адрес' })).toBeNull();
+      expect(writes).toHaveLength(1);
+      return;
+    }
+    if (backgroundOutcome === 'lost response') {
+      await screen.findByText(/Не удалось сохранить форму в кабинете/);
+      expect(screen.queryByRole('textbox', { name: 'Адрес' })).toBeNull();
+      expect(writes).toHaveLength(1);
+      expect(readLocalListingDrafts('owner-address-autosave')).toMatchObject([
+        { inFlight: { version: 0, form: { step: 0, category: 'secondary' } } },
+      ]);
+      return;
+    }
+
+    await screen.findByRole('textbox', { name: 'Адрес' });
+    const nextVersion = changedChoice ? 2 : 1;
+    expect(writes).toEqual([
+      writes[0],
+      ...(changedChoice
+        ? [{ ...writes[0], version: 1, category: 'secondary' }]
+        : []),
+      { ...writes[0], version: nextVersion, step: 1, category: 'secondary' },
+    ]);
+    expect([...drafts.values()]).toMatchObject([
+      {
+        version: nextVersion + 1,
+        form: { step: 1, deal: 'sale', category: 'secondary' },
+      },
+    ]);
+  },
+);
+
 test('rental duration stays on the deal step and choosing the same deal keeps the selected property type', async () => {
   setup();
   render(<NewListing onCreated={vi.fn()} />);

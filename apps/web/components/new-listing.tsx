@@ -464,6 +464,9 @@ export default function NewListing({
   const [error, setError] = useState('');
   const attempt = useRef<Attempt | undefined>(undefined);
   const saving = useRef(false);
+  const backgroundDraftSave =
+    useRef<Promise<AccountListingDraft | null> | null>(null);
+  const addressAdvancePending = useRef(false);
   const definitionRequest = useRef(0);
   const addressRequest = useRef(0);
   const [coordinateSource, setCoordinateSource] = useState<
@@ -822,8 +825,13 @@ export default function NewListing({
     }
   }
   async function saveIncomplete(asCopy = false, nextStep = step) {
+    const background =
+      !asCopy && step === 0 && nextStep === 1
+        ? backgroundDraftSave.current
+        : null;
     if (
-      saving.current ||
+      addressAdvancePending.current ||
+      (saving.current && !background) ||
       disabled ||
       readOnly ||
       locked ||
@@ -848,18 +856,44 @@ export default function NewListing({
       setActiveDraft(null);
       setDraftConflict(false);
     }
-    const draft = { ...formData, step: nextStep };
-    if (!navigator.onLine && rememberForm(draft)) {
+    let draft = { ...formData, step: nextStep };
+    if (!background && !navigator.onLine && rememberForm(draft)) {
       setStep(nextStep);
       return;
     }
-    saving.current = true;
+    if (background) {
+      addressAdvancePending.current = true;
+      rememberForm(formData);
+    } else {
+      saving.current = true;
+    }
     setBusy(true);
     onBusyChange?.(true);
     setError('');
     setDraftNotice('');
     try {
-      await persistDraft(asCopy ? null : activeDraft, draft);
+      let base = asCopy ? null : activeDraft;
+      if (background) {
+        const saved = await background;
+        const latest = latestEditorForm.current ?? formData;
+        if (
+          !saved ||
+          !mounted.current ||
+          !allowed.current ||
+          saved.id !== pendingDraftId.current ||
+          latest.step !== step ||
+          latest.organizationId !== saved.form.organizationId
+        )
+          return;
+        base = saved;
+        draft = { ...latest, step: nextStep };
+        if (!navigator.onLine && rememberForm(draft)) {
+          setStep(nextStep);
+          return;
+        }
+        saving.current = true;
+      }
+      await persistDraft(base, draft);
       if (mounted.current) {
         setAutoSavePaused(false);
         void reloadDrafts();
@@ -879,6 +913,7 @@ export default function NewListing({
           setStep(nextStep);
       }
     } finally {
+      addressAdvancePending.current = false;
       saving.current = false;
       if (mounted.current) {
         setBusy(false);
@@ -1221,12 +1256,11 @@ export default function NewListing({
     attemptedStep === step ? stepIssues[step]! : {};
   const firstStepHint =
     step === 0 && !locked && !sessionExpired
-      ? Object.values(choiceIssues)[0] ||
-        (autoSaving ? 'Сохраняем изменения…' : undefined)
+      ? Object.values(choiceIssues)[0]
       : undefined;
   const advanceDisabled =
     busy ||
-    autoSaving ||
+    (autoSaving && step !== 0) ||
     (step === 1 && pointLookup === 'pending') ||
     (Boolean(category) && !definitions) ||
     disabled ||
@@ -1271,7 +1305,14 @@ export default function NewListing({
   }
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (saving.current || disabled || completed || sessionExpired) return;
+    if (
+      addressAdvancePending.current ||
+      (saving.current && !(step === 0 && backgroundDraftSave.current)) ||
+      disabled ||
+      completed ||
+      sessionExpired
+    )
+      return;
     if (
       step === 0 &&
       (showDealOptions || showCategoryOptions || showApartmentTypes)
@@ -1818,6 +1859,7 @@ export default function NewListing({
       draftConflict ||
       (autoSavePaused && !reconnected) ||
       !navigator.onLine ||
+      addressAdvancePending.current ||
       saving.current ||
       !category ||
       needsAgencyChoice ||
@@ -1831,20 +1873,29 @@ export default function NewListing({
       return;
     saving.current = true;
     setAutoSaving(true);
-    try {
-      await persistDraft();
-      if (mounted.current) {
-        setAutoSavePaused(false);
-        setError('');
-      }
-    } catch (failure) {
-      if (mounted.current) handleDraftError(failure);
-    } finally {
-      saving.current = false;
-      if (mounted.current) setAutoSaving(false);
-    }
+    const write = persistDraft()
+      .then((saved) => {
+        if (mounted.current) {
+          setAutoSavePaused(false);
+          setError('');
+        }
+        return saved;
+      })
+      .catch((failure) => {
+        if (mounted.current) handleDraftError(failure);
+        return null;
+      })
+      .finally(() => {
+        backgroundDraftSave.current = null;
+        saving.current = false;
+        if (mounted.current) setAutoSaving(false);
+      });
+    backgroundDraftSave.current = write;
+    await write;
   });
   const writeLocalDraft = useEffectEvent(() => {
+    // The pending transition owns the checkpoint until its target step is saved.
+    if (addressAdvancePending.current) return false;
     if (hasUnsavedChanges && !completed) return rememberForm(formData);
     if (
       !pendingWrite.current &&
