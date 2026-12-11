@@ -1,9 +1,12 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import type { SearchDefinition } from '@raui/types/product';
 
 test('preserves selected metro stations and the walking limit on reload and between list and map', async ({
   page,
+  isMobile,
 }) => {
+  const activateStation = (station: Locator) =>
+    isMobile ? station.tap() : station.click();
   const fixture = [
     { station: 'Сокол', minutes: 5 },
     { station: 'Тверская', minutes: 10 },
@@ -80,19 +83,23 @@ test('preserves selected metro stations and the walking limit on reload and betw
   const removeSokol = selection.getByRole('button', {
     name: 'Убрать станцию «Сокол»',
   });
-  await mapStation.click();
+  await activateStation(mapStation);
   await expect(removeSokol).toBeVisible();
   await expect(removeSokol).toHaveCSS(
     'border-inline-start-color',
     'rgb(79, 176, 79)',
   );
-  await mapStation.click();
+  await activateStation(mapStation);
   await expect(mapStation).toHaveAttribute('aria-pressed', 'false');
   await expect(removeSokol).toHaveCount(0);
-  await mapStation.click();
-  await diagram
-    .getByRole('button', { name: 'Тверская, Замоскворецкая', exact: true })
-    .click();
+  await activateStation(mapStation);
+  await expect(mapStation).toHaveAttribute('aria-pressed', 'true');
+  const tverskaya = diagram.getByRole('button', {
+    name: 'Тверская, Замоскворецкая',
+    exact: true,
+  });
+  await activateStation(tverskaya);
+  await expect(tverskaya).toHaveAttribute('aria-pressed', 'true');
   await expect(
     selection.getByRole('button', { name: 'Убрать станцию «Тверская»' }),
   ).toBeVisible();

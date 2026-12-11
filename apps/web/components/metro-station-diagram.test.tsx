@@ -45,6 +45,27 @@ test('tapping and keyboard selection use canonical names, with one tab stop per 
   expect(toggle).toHaveBeenCalledTimes(2);
 });
 
+test('prioritizes station hit targets where a neighboring label overlaps', () => {
+  const toggle = vi.fn();
+  render(
+    <MetroStationDiagram
+      regionCode="moscow"
+      selected={['Маяковская']}
+      onToggle={toggle}
+    />,
+  );
+  fireEvent.change(screen.getByRole('combobox', { name: 'Линия метро' }), {
+    target: { value: '2' },
+  });
+  const label = screen.getByText('Маяковская', { selector: 'text' });
+  const stop = screen.getByRole('button', { name: 'Тверская, Замоскворецкая' });
+  expect(
+    label.compareDocumentPosition(stop) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  fireEvent.click(label);
+  expect(toggle).toHaveBeenLastCalledWith('Маяковская', '#4FB04F');
+});
+
 test('opens with the full diagram and restores it after zooming or switching lines', () => {
   render(
     <MetroStationDiagram

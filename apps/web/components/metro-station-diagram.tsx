@@ -441,6 +441,21 @@ function CityDiagram({
                 strokeLinecap="round"
               />
             ))}
+            {/* Station hit targets must sit above neighboring labels where they overlap. */}
+            {labels.map(({ stop, x, y }) => (
+              <text
+                key={stop.id}
+                x={x}
+                y={y}
+                className={styles.label}
+                style={{ fontSize: labelSize }}
+                data-selected={selected.includes(stop.name)}
+                onClick={() => onToggle(stop.name, stop.color)}
+                aria-hidden="true"
+              >
+                {stop.name}
+              </text>
+            ))}
             {diagram.stops.map((s) => {
               const checked = selected.includes(s.name);
               return (
@@ -498,20 +513,6 @@ function CityDiagram({
                 </g>
               );
             })}
-            {labels.map(({ stop, x, y }) => (
-              <text
-                key={stop.id}
-                x={x}
-                y={y}
-                className={styles.label}
-                style={{ fontSize: labelSize }}
-                data-selected={selected.includes(stop.name)}
-                onClick={() => onToggle(stop.name, stop.color)}
-                aria-hidden="true"
-              >
-                {stop.name}
-              </text>
-            ))}
           </svg>
         </div>
         <div
