@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
-import type { PublicAgency } from '../../lib/professional-directory';
+import type { PublicAgency } from '../../lib/professional-team';
 import styles from './directory.module.css';
 
 type AgencyPage = { items: PublicAgency[]; hasMore: boolean };

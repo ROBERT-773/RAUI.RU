@@ -1352,18 +1352,20 @@ test('an agent sees organization membership separately and keeps edits in their 
   await screen.findByText(personal);
   expect(screen.getAllByText(personal)).toHaveLength(1);
   const summary = screen.getByText(personal);
-  const name = await within(summary.closest('details')!).findByRole('textbox', {
-    name: 'Публичное имя',
+  const profile = within(summary.closest('details')!);
+  const name = await profile.findByRole('textbox', {
+    name: 'Имя',
   });
-  fireEvent.change(name, { target: { value: 'Новое публичное имя' } });
+  const surname = profile.getByRole('textbox', {
+    name: 'Фамилия',
+  });
+  fireEvent.change(name, { target: { value: 'Анна' } });
+  fireEvent.change(surname, { target: { value: 'Смирнова' } });
   fireEvent.click(screen.getByText('Регионы работы', { selector: 'summary' }));
   expect(screen.getAllByText(personal)).toHaveLength(1);
   expect(screen.queryByText(agency)).toBeNull();
-  expect(
-    within(summary.closest('details')!).getByDisplayValue(
-      'Новое публичное имя',
-    ),
-  ).toBe(name);
+  expect(profile.getByDisplayValue('Анна')).toBe(name);
+  expect(profile.getByDisplayValue('Смирнова')).toBe(surname);
 });
 
 test.each(['developer', 'owner', 'admin'])(

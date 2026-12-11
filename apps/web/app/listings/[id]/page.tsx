@@ -47,6 +47,7 @@ import { catalogHref } from '../../../lib/catalog-links';
 import Breadcrumbs from '../../../components/breadcrumbs';
 import { nearbyHotels } from '../../../lib/hotels';
 import { dealGuidePath, guideForListing } from '../../../lib/deal-guides';
+import { professionalListingReturn } from '../../../lib/professional-listing-return';
 export async function generateMetadata({
   params,
 }: {
@@ -83,13 +84,19 @@ export default async function Page({
     showMap?: string;
     photo?: string;
     filters?: string;
+    professionalFrom?: string;
   }>;
 }) {
   const { id } = await params,
     data = await detail(id);
   if (!data) notFound();
-  const { definition, mode, photo, filters, showMap, video } =
+  const { definition, mode, photo, filters, showMap, video, professionalFrom } =
     await searchParams;
+  const profileContext = professionalListingReturn(
+    professionalFrom,
+    id,
+    data.professionals ?? [],
+  );
   const requestHeaders = await headers();
   const management = await publicListingManagement(id, requestHeaders);
   const callsAllowed =
@@ -305,7 +312,7 @@ export default async function Page({
           { label: data.title, href: '/listings/' + id },
         ]}
       />
-      {(hasSearchContext || !catalog) && (
+      {(hasSearchContext || profileContext || !catalog) && (
         <nav className="catalog-navigation" aria-label="Навигация по каталогу">
           {hasSearchContext ? (
             <Link
@@ -321,6 +328,8 @@ export default async function Page({
             >
               Назад к результатам
             </Link>
+          ) : profileContext ? (
+            <Link href={profileContext}>К объявлениям профиля</Link>
           ) : (
             <Link href="/search">Все объявления</Link>
           )}
