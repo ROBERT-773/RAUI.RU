@@ -249,7 +249,9 @@ export default async function Page({ params, searchParams }: Props) {
             <ul className={styles.professionalAgencies} role="list">
               {profile.agencies?.map((agency) => (
                 <li key={agency.id}>
-                  <Link href={'/professionals/' + encodeURIComponent(agency.id)}>
+                  <Link
+                    href={'/professionals/' + encodeURIComponent(agency.id)}
+                  >
                     {agency.name}
                   </Link>
                 </li>
