@@ -21,6 +21,7 @@ import styles from './card.module.css';
 import BonusHighlightBadge from './bonus-highlight-badge';
 import ListingFavorite from './listing-favorite';
 import ListingComplaintLink from './listing-complaint-link';
+import { profileListingAnchorPrefix } from '../lib/professional-listing-return';
 
 function numericValue(value: unknown) {
   const number =
@@ -56,6 +57,7 @@ export function Card({
   summary,
   metrics = listing.overview?.metrics,
   searchContext,
+  professionalFrom,
   onFavoriteChange,
   onOpenResult,
   initialPhotoId,
@@ -93,6 +95,7 @@ export function Card({
     mode: 'list' | 'map';
     filters?: string;
   };
+  professionalFrom?: string;
   onOpenResult?: (photoId: string | undefined) => void;
   initialPhotoId?: string | undefined;
   onHighlight?: ((id: string | null) => void) | undefined;
@@ -244,11 +247,20 @@ export function Card({
         <Heading className={styles.heading}>
           <Link
             className={styles.link}
+            id={
+              professionalFrom
+                ? profileListingAnchorPrefix + listing.id
+                : undefined
+            }
             target={searchContext?.mode === 'map' ? '_blank' : undefined}
             rel={searchContext?.mode === 'map' ? 'noopener' : undefined}
             href={{
               pathname: '/listings/' + listing.id,
-              query: { ...searchContext, ...photoQuery },
+              query: {
+                ...searchContext,
+                ...photoQuery,
+                ...(professionalFrom && { professionalFrom }),
+              },
             }}
             onPointerDown={() => {
               suppressClick.current = false;

@@ -52,6 +52,363 @@ afterEach(() => {
   request.mockReset();
 });
 
+test('a PDF stays in the owner cabinet until its individual visibility setting is saved', async () => {
+  const certificate = '92c9ce99-fa71-4b6b-8f18-af71f1bb3286';
+  const title = 'Диплом о квалификации';
+  const route = personal + '/certificates';
+  const document = {
+    id: certificate,
+    mediaType: 'application/pdf',
+    title,
+    published: false,
+  };
+  request.mockImplementation(async (path, method, data) => {
+    if (path === 'v1/regions') return regions;
+    if (path === personal) return { profile: { ...profile, published: true } };
+    if (path === route && method === 'POST') return document;
+    if (path === route + '/' + certificate && method === 'PATCH')
+      return { ...document, ...(data as object) };
+    if (path === route + '/' + certificate && method === 'DELETE')
+      return { removed: true };
+    throw Error(path);
+  });
+  show();
+  const input = await screen.findByLabelText('Фото или PDF');
+  fireEvent.change(screen.getByLabelText('Название документа'), {
+    target: { value: title },
+  });
+  const file = new File(['%PDF-1.7'], 'scan.pdf');
+  fireEvent.change(input, { target: { files: [file] } });
+  fireEvent.submit(input.closest('form')!);
+  await screen.findByText('Документ сохранён в кабинете.');
+  expect(request).toHaveBeenCalledWith(
+    route,
+    'POST',
+    {
+      filename: 'scan.pdf',
+      mime: 'application/pdf',
+      base64: 'JVBERi0xLjc=',
+      title,
+    },
+    { requireSession: true },
+  );
+  const documentLink = screen.getByRole('link', { name: title });
+  expect(documentLink.getAttribute('href')).toBe(
+    '/api/' + route + '/' + certificate,
+  );
+  expect(documentLink.getAttribute('download')).toBe('certificate.pdf');
+  expect(screen.getByText('PDF · Виден в кабинете')).toBeTruthy();
+  const checkbox = screen.getByRole<HTMLInputElement>('checkbox', {
+    name: 'Показывать документ «' + title + '» в публичном профиле',
+  });
+  expect(checkbox.checked).toBe(false);
+  fireEvent.click(checkbox);
+  await screen.findByText('PDF · В публичном профиле');
+  expect(checkbox.checked).toBe(true);
+  fireEvent.click(checkbox);
+  await screen.findByText('PDF · Виден в кабинете');
+  expect(checkbox.checked).toBe(false);
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Удалить документ «' + title + '»' }),
+  );
+  await screen.findByText('Документ удалён.');
+  expect(screen.queryByRole('link', { name: title })).toBeNull();
+  expect(
+    request.mock.calls.some(
+      ([, method, data]) =>
+        method === 'PATCH' &&
+        (data as { published?: boolean }).published === false,
+    ),
+  ).toBe(true);
+});
+
+test.each([false, true])(
+  'saving rating visibility keeps a public profile published (agency=%s)',
+  async (agency) => {
+    const path = agency ? company : personal;
+    const initial = { ...profile, published: true, showRating: true };
+    request.mockImplementation(async (route, method, data) => {
+      if (route === 'v1/regions') return regions;
+      if (route.startsWith('v1/account/professional-reviews/'))
+        return {
+          items: [],
+          rating: 4,
+          reviewCount: 2,
+          writtenReviewCount: 1,
+          page: 1,
+          hasMore: false,
+        };
+      if (route === path && method === 'PATCH')
+        return { ...initial, ...(data as object) };
+      if (route === path) return { profile: initial };
+      throw Error(route);
+    });
+    render(
+      agency ? (
+        <AgentPublicProfile agencyId="organization" expanded />
+      ) : (
+        <AgentPublicProfile expanded />
+      ),
+    );
+    const setting = await screen.findByRole<HTMLInputElement>('checkbox', {
+      name: 'Показывать общий рейтинг',
+    });
+    expect(setting.checked).toBe(true);
+    expect(
+      document.getElementById(setting.getAttribute('aria-describedby')!)
+        ?.textContent,
+    ).toContain('Текстовые отзывы');
+    fireEvent.click(setting);
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить профиль' }));
+    await screen.findByText('Общий рейтинг скрыт на сайте.');
+    expect(screen.getByText('4 из 5')).toBeTruthy();
+    expect(screen.getByText('Оценки (2)')).toBeTruthy();
+    expect(screen.getByText('Отзывы (1)')).toBeTruthy();
+
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: 'Показывать общий рейтинг' }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить профиль' }));
+    await waitFor(() =>
+      expect(screen.queryByText('Общий рейтинг скрыт на сайте.')).toBeNull(),
+    );
+    const mutations = request.mock.calls.filter(
+      ([, method]) => method === 'PATCH',
+    );
+    expect(
+      mutations.map(([route, , data]) => [
+        route,
+        (data as { showRating: boolean }).showRating,
+      ]),
+    ).toEqual([
+      [path, false],
+      [path, true],
+    ]);
+    expect(screen.getByRole('link', { name: 'Как на сайте' })).toBeTruthy();
+  },
+);
+
+test.each([false, true])(
+  'saving and publication are distinct, and hiding preserves dirty metadata (agency=%s)',
+  async (agency) => {
+    const path = agency ? company : personal;
+    const nameParts = {
+      lastName: 'Соколова',
+      firstName: 'Анна',
+      middleName: 'Ильинична',
+    };
+    const name = agency ? 'Агентство РАУИ' : 'Соколова Анна Ильинична';
+    let stored:
+      | (typeof profile & { about?: string; nameParts?: typeof nameParts })
+      | null = null;
+    request.mockImplementation(async (route, method, data) => {
+      if (route === 'v1/regions') return regions;
+      if (route === path && method === 'PATCH') {
+        const input = data as { about: string; published?: boolean };
+        expect(input).not.toHaveProperty('published');
+        stored = {
+          ...profile,
+          name,
+          about: input.about,
+          published: stored?.published ?? false,
+          ...(agency ? {} : { nameParts }),
+        };
+        return stored;
+      }
+      if (route === path + '/publication' && method === 'PATCH') {
+        const { published } = data as { published: boolean };
+        if (!stored) throw Error('Profile must be saved first');
+        stored = { ...stored, published };
+        if (published) throw new ApiError('Lost response', 503);
+        return stored;
+      }
+      if (route === path) return { profile: stored };
+      if (route === 'v1/search/professionals/' + profile.id)
+        return { id: profile.id, kind: 'agency', listingCount: 0 };
+      throw Error(route);
+    });
+    show(agency);
+    const publish = await screen.findByRole<HTMLButtonElement>('button', {
+      name: 'Опубликовать',
+    });
+    expect(publish.disabled).toBe(true);
+    if (agency) {
+      expect(
+        screen.queryByRole('spinbutton', { name: 'Стаж в недвижимости, лет' }),
+      ).toBeNull();
+      fireEvent.change(
+        screen.getByRole('textbox', { name: 'Название агентства' }),
+        {
+          target: { value: name },
+        },
+      );
+    } else {
+      fireEvent.change(screen.getByRole('textbox', { name: 'Фамилия' }), {
+        target: { value: nameParts.lastName },
+      });
+      fireEvent.change(screen.getByRole('textbox', { name: 'Имя' }), {
+        target: { value: nameParts.firstName },
+      });
+      fireEvent.change(
+        screen.getByRole('textbox', { name: 'Отчество (при наличии)' }),
+        {
+          target: { value: nameParts.middleName },
+        },
+      );
+    }
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Москва' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить профиль' }));
+    await screen.findByText('Профиль сохранён.');
+    expect(publish.disabled).toBe(false);
+    expect(screen.getByText('Профиль скрыт в каталоге')).toBeTruthy();
+    expect(request).toHaveBeenCalledWith(
+      path,
+      'PATCH',
+      expect.objectContaining(agency ? { name } : { nameParts }),
+    );
+    fireEvent.click(publish);
+    await screen.findByText('Профиль опубликован.');
+    expect(screen.getByText('Профиль виден в каталоге')).toBeTruthy();
+    expect(request).toHaveBeenCalledWith(
+      path + '/publication',
+      'PATCH',
+      { published: true },
+      { requireSession: true },
+    );
+    const draft = screen.getByRole<HTMLTextAreaElement>('textbox', {
+      name: agency ? 'О компании' : 'О себе',
+    });
+    fireEvent.change(draft, { target: { value: 'Несохранённое описание' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Снять с публикации' }));
+    await screen.findByText('Публикация снята.');
+    expect(draft.value).toBe('Несохранённое описание');
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', {
+        name: 'Опубликовать',
+      }).disabled,
+    ).toBe(true);
+    expect(request).toHaveBeenLastCalledWith(
+      path + '/publication',
+      'PATCH',
+      { published: false },
+      { requireSession: true },
+    );
+  },
+);
+
+test('a legacy public name is kept when saving other fields of an existing visible profile', async () => {
+  const legacy = {
+    ...profile,
+    name: 'Анна «Новое имя»',
+    published: true,
+    nameParts: null,
+  };
+  request.mockImplementation(async (route, method) => {
+    if (route === 'v1/regions') return regions;
+    if (route === personal)
+      return method === 'PATCH' ? legacy : { profile: legacy };
+    throw Error(route);
+  });
+  show();
+  await screen.findByText('Сейчас в карточке — ' + legacy.name);
+  expect(
+    screen.getByRole<HTMLInputElement>('textbox', { name: 'Фамилия' }).value,
+  ).toBe('');
+  expect(
+    screen.getByRole<HTMLInputElement>('textbox', { name: 'Имя' }).value,
+  ).toBe('');
+  fireEvent.change(screen.getByRole('textbox', { name: 'О себе' }), {
+    target: { value: 'Новое описание' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить профиль' }));
+  await screen.findByText('Профиль сохранён.');
+  expect(screen.getByText('Профиль виден в каталоге')).toBeTruthy();
+  const save = request.mock.calls.find(([, method]) => method === 'PATCH');
+  expect(save?.[2]).toMatchObject({
+    name: legacy.name,
+    about: 'Новое описание',
+  });
+  expect(save?.[2]).not.toHaveProperty('published');
+  expect(save?.[2]).not.toHaveProperty('nameParts');
+});
+
+test('ordinary agent profile saves a changed experience, clears it and preserves it when omitted', async () => {
+  let stored: typeof profile & { experienceYears: number | null } = {
+    ...profile,
+    experienceYears: 7,
+  };
+  request.mockImplementation(async (route, method, data) => {
+    if (route === 'v1/regions') return regions;
+    if (route !== personal) throw Error(route);
+    if (method !== 'PATCH') return { profile: stored };
+    const input = data as { experienceYears?: number | null };
+    stored = { ...stored, ...input };
+    return stored;
+  });
+  show();
+  const experience = await screen.findByRole<HTMLInputElement>('spinbutton', {
+    name: 'Стаж в недвижимости, лет',
+  });
+  expect(experience.value).toBe('7');
+  const save = screen.getByRole('button', { name: 'Сохранить профиль' });
+  function patches() {
+    return request.mock.calls.filter(([, method]) => method === 'PATCH');
+  }
+  fireEvent.click(save);
+  await screen.findByText('Профиль сохранён.');
+  expect(patches()[0]?.[2]).not.toHaveProperty('experienceYears');
+
+  for (const [value, expected] of [
+    ['0', 0],
+    ['', null],
+  ] as const) {
+    const count = patches().length + 1;
+    fireEvent.change(experience, { target: { value } });
+    fireEvent.click(save);
+    await screen.findByText('Профиль сохранён.');
+    expect(patches()).toHaveLength(count);
+    expect(patches().at(-1)?.[2]).toMatchObject({ experienceYears: expected });
+  }
+
+  fireEvent.change(experience, { target: { value: '81' } });
+  fireEvent.submit(experience.form!);
+  expect(
+    screen.getByText('Укажите стаж целым числом от 0 до 80 лет.'),
+  ).toBeTruthy();
+  expect(document.activeElement).toBe(experience);
+  expect(patches()).toHaveLength(3);
+});
+
+test('a change typed while saving remains unsaved and blocks publication', async () => {
+  let confirm: (() => void) | undefined;
+  request.mockImplementation(async (route, method) => {
+    if (route === 'v1/regions') return regions;
+    if (route === personal && method === 'PATCH')
+      return new Promise((resolve) => {
+        confirm = () => resolve({ ...profile, about: 'Отправленный текст' });
+      });
+    if (route === personal) return { profile };
+    throw Error(route);
+  });
+  show();
+  const about = await screen.findByRole<HTMLTextAreaElement>('textbox', {
+    name: 'О себе',
+  });
+  fireEvent.change(about, { target: { value: 'Отправленный текст' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить профиль' }));
+  expect(confirm).toBeTypeOf('function');
+  fireEvent.change(about, {
+    target: { value: 'Текст после начала сохранения' },
+  });
+  await act(async () => confirm?.());
+  await screen.findByText('Профиль сохранён.');
+  expect(about.value).toBe('Текст после начала сохранения');
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', { name: 'Опубликовать' })
+      .disabled,
+  ).toBe(true);
+});
+
 test('saves a new unpublished profile first, then adds, replaces and removes its private portrait', async () => {
   let created = false;
   request.mockImplementation(async (path, method) => {
@@ -75,7 +432,10 @@ test('saves a new unpublished profile first, then adds, replaces and removes its
   show();
   await screen.findByText('Сохраните профиль, чтобы добавить фото агента.');
   expect(screen.queryByLabelText('Файл изображения')).toBeNull();
-  fireEvent.change(screen.getByRole('textbox', { name: 'Публичное имя' }), {
+  fireEvent.change(screen.getByRole('textbox', { name: 'Фамилия' }), {
+    target: { value: 'Соколова' },
+  });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Имя' }), {
     target: { value: 'Анна' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Сохранить профиль' }));
@@ -128,9 +488,12 @@ test('on an agency conflict shows the current logo and requires an explicit new 
   });
   show(true);
   await screen.findByRole('region', { name: 'Логотип агентства' });
-  fireEvent.change(screen.getByRole('textbox', { name: 'Публичное имя' }), {
-    target: { value: 'Название в работе' },
-  });
+  fireEvent.change(
+    screen.getByRole('textbox', { name: 'Название агентства' }),
+    {
+      target: { value: 'Название в работе' },
+    },
+  );
   choose(png());
   fireEvent.click(screen.getByRole('button', { name: 'Заменить логотип' }));
   await screen.findByText(/Изображение уже изменилось/);
@@ -144,8 +507,9 @@ test('on an agency conflict shows the current logo and requires an explicit new 
       .disabled,
   ).toBe(true);
   expect(
-    screen.getByRole<HTMLInputElement>('textbox', { name: 'Публичное имя' })
-      .value,
+    screen.getByRole<HTMLInputElement>('textbox', {
+      name: 'Название агентства',
+    }).value,
   ).toBe('Название в работе');
   expect(request.mock.calls.filter(([, verb]) => verb === 'PUT')).toHaveLength(
     1,
@@ -429,7 +793,6 @@ test.each([false, true])(
       showRating: true,
       name: 'Анна',
       regionCodes: ['moscow'],
-      published: false,
       services: ['sell', 'rent'],
       specializations: ['new_build'],
       districts: [

@@ -118,17 +118,24 @@ test('Populated upgrade from the pinned historical commit through current migrat
       [thread, listing, applicant, user],
     );
     await pool.query(
-      'INSERT INTO inquiry_messages(thread_id,sender_id,body) VALUES($1,$2,$3)',
-      [thread, applicant, 'Pre-existing test message'],
+      `INSERT INTO inquiry_messages(thread_id,sender_id,body,created_at) VALUES
+        ($1,$2,'Previously unread','2026-01-03T00:00:00Z'),
+        ($1,$2,'Previously read','2026-01-02T00:00:00Z'),
+        ($1,$2,'No legacy notification','2026-01-01T00:00:00Z')`,
+      [thread, applicant],
     );
     const oldMessages = (
       await pool.query(
-        "INSERT INTO notifications(user_id,thread_id,kind,read_at) VALUES($1,$2,'message',NULL),($1,$2,'message',now()) RETURNING id::text,read_at",
+        `INSERT INTO notifications(user_id,thread_id,kind,created_at,read_at) VALUES
+          ($1,$2,'message','2026-01-03T00:00:00Z',NULL),
+          ($1,$2,'message','2026-01-02T00:00:00Z','2026-01-03T00:00:00Z')
+        RETURNING id::text,read_at`,
         [user, thread],
       )
     ).rows;
     const emptyAdditiveTables = [
       'account_placement_packages',
+      'account_notebook_notes',
       'account_wallet_entries',
       'admin_visitor_first_seen',
       'bonus_promotion_activations',
@@ -158,9 +165,10 @@ test('Populated upgrade from the pinned historical commit through current migrat
       'professional_certificates',
       'professional_feed_link_drafts',
       'professional_photo_cleanup',
-      'professional_reviews',
-      'public_professional_profiles',
-      'public_professional_regions',
+      'professional_review_appeals',
+      'professional_review_replies',
+      'realtor_client_notes',
+      'realtor_client_selections',
       'registration_document_acceptances',
       'registration_processing_consents',
       'saved_search_publications',
@@ -178,6 +186,9 @@ test('Populated upgrade from the pinned historical commit through current migrat
               ...emptyAdditiveTables,
               'attribute_definitions',
               'bonus_promotion_balances',
+              'professional_reviews',
+              'public_professional_profiles',
+              'public_professional_regions',
               'realtor_client_objects',
               'realtor_client_profiles',
               'registration_approval_requests',
@@ -197,6 +208,7 @@ test('Populated upgrade from the pinned historical commit through current migrat
           "to_jsonb(t)-'public_id'-'registration_approval_state'-'phone_sign_in_enrolled_at'-'contact_mode'",
         notifications:
           "to_jsonb(t)-'listing_id'-'subscription_version'-'listing_version'-'dedupe_key'-'payload'-'captured_frequency'-'daily_run_id'-'ticket_id'",
+        inquiry_messages: "to_jsonb(t)-'recipient_read_at'",
         notification_preferences: "to_jsonb(t)-'inquiry_cities'",
         memberships:
           "to_jsonb(t)-'first_name'-'last_name'-'work_phone'-'work_email'-'office_id'",
@@ -272,6 +284,34 @@ test('Populated upgrade from the pinned historical commit through current migrat
     await migrate(pool, directory);
     assert.deepEqual(await snapshot(), before);
 
+    const legacyProfile = randomUUID();
+    const legacyAgentProfile = randomUUID();
+    await pool.query(
+      "INSERT INTO public_professional_profiles(id,agent_id,display_name) VALUES($1,$2,'Legacy agent profile')",
+      [legacyAgentProfile, user],
+    );
+    await pool.query(
+      `INSERT INTO public_professional_profiles(id,agency_id,display_name,published_at)
+       VALUES($1,$2,'Legacy professional profile','2026-01-03T00:00:00Z')`,
+      [legacyProfile, organization],
+    );
+    await pool.query(
+      "INSERT INTO public_professional_regions(profile_id,region_code) VALUES($1,'moscow')",
+      [legacyProfile],
+    );
+    const insertReview = (author: string, text: string) =>
+      pool.query(
+        `INSERT INTO professional_reviews(profile_id,author_id,author_name,rating,body)
+         VALUES($1,$2,'Legacy professional review',4,$3) RETURNING *`,
+        [legacyProfile, author, text],
+      );
+    const legacyReview = (
+      await insertReview(applicant, 'Legacy written review')
+    ).rows[0];
+    await assert.rejects(
+      insertReview(user, ''),
+      /professional_reviews_body_check/,
+    );
     await pool.query(
       "UPDATE users SET registration_approval_state='pending' WHERE id=$1",
       [applicant],
@@ -284,6 +324,55 @@ test('Populated upgrade from the pinned historical commit through current migrat
     ).rows[0];
     const attributesAt053 = await attributes();
     await migrate(pool);
+    assert.deepEqual(
+      (
+        await pool.query(
+          'SELECT display_name,experience_years FROM public_professional_profiles WHERE id=$1',
+          [legacyAgentProfile],
+        )
+      ).rows,
+      [{ display_name: 'Legacy agent profile', experience_years: null }],
+    );
+    assert.deepEqual(
+      (
+        await pool.query('SELECT * FROM professional_reviews WHERE id=$1', [
+          legacyReview.id,
+        ])
+      ).rows,
+      [legacyReview],
+    );
+    await assert.rejects(
+      insertReview(user, 'x'.repeat(2001)),
+      /professional_reviews_body_check/,
+    );
+    await assert.rejects(
+      insertReview(user, ' '),
+      /professional_reviews_body_check/,
+    );
+    const ratingOnly = (await insertReview(user, '')).rows[0];
+    assert.equal(ratingOnly.body, '');
+    assert.equal(ratingOnly.state, 'pending');
+    assert.deepEqual(
+      (
+        await pool.query(
+          `SELECT agency_id,display_name,published_at,name_last,name_first,name_middle,region_code
+           FROM public_professional_profiles p JOIN public_professional_regions r ON r.profile_id=p.id
+           WHERE p.id=$1`,
+          [legacyProfile],
+        )
+      ).rows,
+      [
+        {
+          agency_id: organization,
+          display_name: 'Legacy professional profile',
+          published_at: new Date('2026-01-03T00:00:00Z'),
+          name_last: null,
+          name_first: null,
+          name_middle: null,
+          region_code: 'moscow',
+        },
+      ],
+    );
     const upgradedLedger = (
       await pool.query('SELECT * FROM schema_migrations ORDER BY name')
     ).rows;
@@ -709,6 +798,19 @@ test('Populated upgrade from the pinned historical commit through current migrat
     assert.deepEqual(
       preserved.map(({ id, read_at }) => ({ id, read_at })),
       oldMessages,
+    );
+    assert.deepEqual(
+      (
+        await pool.query(
+          'SELECT body,recipient_read_at IS NULL AS unread FROM inquiry_messages WHERE thread_id=$1 ORDER BY created_at DESC',
+          [thread],
+        )
+      ).rows,
+      [
+        { body: 'Previously unread', unread: true },
+        { body: 'Previously read', unread: false },
+        { body: 'No legacy notification', unread: false },
+      ],
     );
     for (const row of preserved)
       for (const field of [

@@ -12,6 +12,28 @@ export const specializationLabels = {
 
 export type Service = keyof typeof serviceLabels;
 export type Specialization = keyof typeof specializationLabels;
+export const maxProfessionalExperienceYears = 80;
+const experiencePlural = new Intl.PluralRules('ru-RU');
+const experienceUnits: Partial<Record<Intl.LDMLPluralRule, string>> = {
+  one: 'год',
+  few: 'года',
+};
+
+export function validProfessionalExperience(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= 0 &&
+    value <= maxProfessionalExperienceYears
+  );
+}
+
+export function professionalExperienceLabel(years?: number | null) {
+  if (!validProfessionalExperience(years)) return null;
+  if (years === 0) return 'В недвижимости меньше года';
+  return `В недвижимости ${years} ${experienceUnits[experiencePlural.select(years)] ?? 'лет'}`;
+}
+
 export type ProfessionalFields = {
   services?: Service[];
   specializations?: Specialization[];
@@ -20,14 +42,34 @@ export type ProfessionalFields = {
   showRating?: boolean;
   allowChat?: boolean;
   certificates?: string[];
+  certificateDocuments?: ProfessionalCertificate[];
   about?: string;
   publicInn?: string | null;
   websiteUrl?: string | null;
   rating?: number | null;
   reviewCount?: number;
+  writtenReviewCount?: number;
   listingCount?: number;
 };
-export type PublicAgency = { id: string; name: string };
+export type ProfessionalCertificate = {
+  id: string;
+  published: boolean;
+  mediaType: 'image/webp' | 'application/pdf';
+  title?: string | null;
+};
+
+export function professionalCertificates(
+  profile: ProfessionalFields,
+): ProfessionalCertificate[] {
+  return (
+    profile.certificateDocuments ??
+    (profile.certificates ?? []).map((id) => ({
+      id,
+      published: true,
+      mediaType: 'image/webp',
+    }))
+  );
+}
 export type DirectoryFilters = {
   q?: string;
   service?: Service;
@@ -37,16 +79,20 @@ export type DirectoryFilters = {
 };
 export type PageQuery = Record<string, string | string[] | undefined>;
 export type ProfessionalKind = 'agent' | 'agency';
+export type ProfessionalDeal = 'sale' | 'rent';
 export type DirectoryLayout = 'list' | 'tiles';
 export const directoryResultAnchors = {
   profile: 'professional-result-',
   reviews: 'professional-result-reviews-',
   listings: 'professional-result-listings-',
+  compose: 'professional-result-compose-',
 } as const;
 export type DirectoryEntry = keyof typeof directoryResultAnchors;
 
 export function directoryEntry(value: PageQuery[string]): DirectoryEntry {
-  return value === 'reviews' || value === 'listings' ? value : 'profile';
+  return value === 'reviews' || value === 'listings' || value === 'compose'
+    ? value
+    : 'profile';
 }
 
 export function directorySource(query: string, entry: DirectoryEntry) {

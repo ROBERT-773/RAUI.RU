@@ -1,18 +1,32 @@
 'use client';
 import fieldStyles from './partner-desk.module.css';
 import { mediaHref } from '../lib/listing-external-media';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import Link from 'next/link';
 import { api, ApiError } from '../lib/client';
-import ProfileImageEditor, { readImage } from './profile-image-editor';
+import ProfileImageEditor, { readFileBase64 } from './profile-image-editor';
+import ProfessionalCertificates from './professional-certificates';
 import AgencyPublicInventory from './agency-public-inventory';
+import ProfessionalOwnerReviews from './professional-owner-reviews';
 import DeskHelp from './desk-help';
 import deskStyles from './agent-desk.module.css';
+import profileStyles from './professional-profile-editor.module.css';
 
 import {
+  maxProfessionalExperienceYears,
   serviceLabels,
   specializationLabels,
+  validProfessionalExperience,
   validPublicInn,
+  professionalCertificates,
+  type ProfessionalCertificate,
   type ProfessionalFields,
 } from '../lib/professional-directory';
 
@@ -22,7 +36,36 @@ type Profile = ProfessionalFields & {
   regionCodes: string[];
   published: boolean;
   imageId?: string | null;
+  experienceYears?: number | null;
+  nameParts?: {
+    lastName: string;
+    firstName: string;
+    middleName: string | null;
+  } | null;
 };
+
+function formSignature(form: HTMLFormElement) {
+  return JSON.stringify([...new FormData(form).entries()]);
+}
+
+function profileIdentity(
+  data: FormData,
+  agency: boolean,
+  existingName?: string,
+) {
+  if (agency) return { name: String(data.get('name') ?? '').trim() };
+  const lastName = String(data.get('lastName') ?? '').trim();
+  const firstName = String(data.get('firstName') ?? '').trim();
+  const middleName = String(data.get('middleName') ?? '').trim();
+  if (existingName && !lastName && !firstName && !middleName)
+    return { name: existingName };
+  if (!lastName || !firstName) throw new Error('Укажите фамилию и имя.');
+  if ([lastName, firstName, middleName].filter(Boolean).join(' ').length > 120)
+    throw new Error(
+      'Фамилия, имя и отчество вместе могут занимать до 120 символов.',
+    );
+  return { nameParts: { lastName, firstName, middleName: middleName || null } };
+}
 
 export default function AgentPublicProfile({
   agencyId,
@@ -57,7 +100,7 @@ function EditorGroup({
   children,
 }: {
   label: string;
-  hint: string;
+  hint?: string;
   compact: boolean;
   children: ReactNode;
 }) {
@@ -65,7 +108,7 @@ function EditorGroup({
   return (
     <details className={deskStyles.editorGroup}>
       <summary>
-        {label} <DeskHelp label={label} text={hint} />
+        {label} {hint && <DeskHelp label={label} text={hint} />}
       </summary>
       {children}
     </details>
@@ -91,11 +134,22 @@ function ProfileEditor({
   const [profile, setProfile] = useState<Profile | null>(null);
   const [regions, setRegions] = useState<{ code: string; name: string }[]>([]);
   const [status, setStatus] = useState('Загружаем профиль…');
+  const [certificateStatus, setCertificateStatus] = useState('');
   const [ready, setReady] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [unsaved, setUnsaved] = useState(false);
   const [selectedRegions, setSelectedRegions] = useState<string[]>([]);
   const [districtText, setDistrictText] = useState<Record<string, string>>({});
   const mounted = useRef(false);
+  const profileAction = useRef(false);
+  const savedForm = useRef('');
+  const savedExperience = useRef<FormDataEntryValue | null>(null);
+  const attachForm = useCallback((element: HTMLFormElement | null) => {
+    if (element) {
+      savedForm.current = formSignature(element);
+      savedExperience.current = new FormData(element).get('experienceYears');
+    }
+  }, []);
   useEffect(() => {
     if (!ready) return;
     function focusField() {
@@ -187,6 +241,129 @@ function ProfileEditor({
       mounted.current = false;
     };
   }, [path]);
+
+  async function changeVisibility(published: boolean) {
+    if (!profile || saving || profileAction.current) return;
+    if (published && (unsaved || !profile.regionCodes.length)) return;
+    profileAction.current = true;
+    setSaving(true);
+    setStatus('');
+    try {
+      let updated: Profile;
+      try {
+        updated = await api<Profile>(
+          path + '/publication',
+          'PATCH',
+          { published },
+          { requireSession: true },
+        );
+      } catch (failure) {
+        if (!(
+          failure instanceof TypeError ||
+          (failure instanceof ApiError && failure.status >= 500)
+        ))
+          throw failure;
+        const latest = await api<{ profile: Profile | null }>(path).catch(
+          () => undefined,
+        );
+        if (
+          latest?.profile?.id !== profile.id ||
+          latest.profile.published !== published
+        )
+          throw failure;
+        updated = latest.profile;
+      }
+      if (!mounted.current) return;
+      setProfile(updated);
+      window.dispatchEvent(new Event('raui-profile-saved'));
+      setStatus(published ? 'Профиль опубликован.' : 'Публикация снята.');
+    } catch (failure) {
+      if (!mounted.current) return;
+      if (failure instanceof ApiError && failure.status === 401) denyAccess();
+      else if (failure instanceof ApiError && failure.status === 403)
+        setStatus('Проверьте права на профиль и подтвердите почту и телефон.');
+      else
+        setStatus(
+          'Не удалось подтвердить изменение видимости. Попробуйте ещё раз.',
+        );
+    } finally {
+      profileAction.current = false;
+      if (mounted.current) setSaving(false);
+    }
+  }
+  function setCertificates(
+    update: (records: ProfessionalCertificate[]) => ProfessionalCertificate[],
+  ) {
+    setProfile((current) => {
+      if (!current) return current;
+      const certificateDocuments = update(professionalCertificates(current));
+      return {
+        ...current,
+        certificateDocuments,
+        certificates: certificateDocuments.map(({ id }) => id),
+      };
+    });
+  }
+  async function changeCertificate(
+    action: () => Promise<
+      { document: ProfessionalCertificate } | { removed: string } | null
+    >,
+    success: string,
+    failure: string,
+  ) {
+    if (!profile || saving || profileAction.current) return false;
+    profileAction.current = true;
+    setSaving(true);
+    setCertificateStatus('');
+    try {
+      const result = await action();
+      if (!result || !mounted.current) return false;
+      if ('document' in result) {
+        const document = result.document;
+        setCertificates((records) =>
+          records.some(({ id }) => id === document.id)
+            ? records.map((entry) =>
+                entry.id === document.id ? document : entry,
+              )
+            : [...records, document],
+        );
+      } else {
+        setCertificates((records) =>
+          records.filter(({ id }) => id !== result.removed),
+        );
+      }
+      setCertificateStatus(success);
+      return true;
+    } catch (error) {
+      if (!mounted.current) return false;
+      if (error instanceof ApiError && [401, 403].includes(error.status)) {
+        denyAccess();
+        return false;
+      }
+      if (
+        error instanceof TypeError ||
+        (error instanceof ApiError && error.status >= 500)
+      ) {
+        const fresh = await api<{ profile: Profile | null }>(path).catch(
+          () => undefined,
+        );
+        if (!mounted.current) return false;
+        if (fresh?.profile?.id === profile.id) {
+          const records = professionalCertificates(fresh.profile);
+          setCertificates(() => records);
+        }
+      }
+      setCertificateStatus(
+        error instanceof ApiError && error.status < 500
+          ? error.message
+          : failure,
+      );
+      return false;
+    } finally {
+      profileAction.current = false;
+      if (mounted.current) setSaving(false);
+    }
+  }
   const imageEditor =
     ready &&
     (profile ? (
@@ -225,14 +402,7 @@ function ProfileEditor({
           Имя из регистрации уже подставлено. Сохраните его, чтобы выбрать
           фотографию.
         </p>
-        <button
-          type="submit"
-          form={formId}
-          disabled={saving}
-          onClick={() => {
-            photoRequested.current = true;
-          }}
-        >
+        <button type="submit" form={formId} disabled={saving} data-focus-photo>
           Сохранить имя и добавить фото
         </button>
       </div>
@@ -243,7 +413,7 @@ function ProfileEditor({
           : 'Сохраните профиль, чтобы добавить фото агента.'}
       </p>
     ));
-  return (
+  const editor = (
     <details
       id={agency ? undefined : 'personal-editor'}
       open={expanded || undefined}
@@ -253,104 +423,125 @@ function ProfileEditor({
       </summary>
       {compact && imageEditor}
       {profile && !privateSetup && (
-        <EditorGroup
-          compact={compact}
-          label="Сертификаты"
-          hint="Добавьте документы, подтверждающие квалификацию."
-        >
-          <section aria-label="Сертификаты">
-            <h3>Сертификаты</h3>
-            <p id={formId + '-certificate-hint'}>
-              JPG, PNG или WebP, до 10 МБ каждый.
-            </p>
-            <p aria-live="polite">
-              Добавлено {profile.certificates?.length ?? 0} из 10
-            </p>
-            {(profile.certificates ?? []).map((id, index) => (
-              <p key={id}>
-                Сертификат {index + 1}{' '}
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={async () => {
-                    setSaving(true);
-                    try {
-                      await api(path + '/certificates/' + id, 'DELETE');
-                      setProfile(
-                        (current) =>
-                          current && {
-                            ...current,
-                            certificates: (current.certificates ?? []).filter(
-                              (item) => item !== id,
-                            ),
-                          },
-                      );
-                    } catch {
-                      setStatus('Не удалось удалить сертификат.');
-                    } finally {
-                      setSaving(false);
-                    }
-                  }}
-                >
-                  Удалить
-                </button>
-              </p>
-            ))}
-            <label>
-              Добавить сертификат
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                aria-describedby={formId + '-certificate-hint'}
-                disabled={saving || (profile.certificates?.length ?? 0) >= 10}
-                onChange={async (event) => {
-                  const file = event.currentTarget.files?.[0];
-                  event.currentTarget.value = '';
-                  if (!file) return;
-                  if (file.size > 10 * 1024 * 1024) {
-                    setStatus('Выберите изображение до 10 МБ.');
-                    return;
-                  }
-                  setSaving(true);
-                  try {
-                    const result = await api<{ id: string }>(
-                      path + '/certificates',
-                      'POST',
-                      {
-                        filename: file.name,
-                        mime: file.type,
-                        base64: await readImage(file),
-                      },
-                    );
-                    setProfile(
-                      (current) =>
-                        current && {
-                          ...current,
-                          certificates: [
-                            ...(current.certificates ?? []),
-                            result.id,
-                          ],
-                        },
-                    );
-                    setStatus('Сертификат сохранён.');
-                  } catch {
-                    setStatus('Не удалось сохранить сертификат.');
-                  } finally {
-                    setSaving(false);
-                  }
-                }}
-              />
-            </label>
-          </section>
+        <EditorGroup compact={compact} label="Сертификаты">
+          <ProfessionalCertificates
+            records={professionalCertificates(profile)}
+            profilePublished={profile.published}
+            path={path}
+            busy={saving}
+            status={certificateStatus}
+            onUpload={(file, mime, title) =>
+              changeCertificate(
+                async () => {
+                  const base64 = await readFileBase64(file);
+                  if (!mounted.current) return null;
+                  const document = await api<ProfessionalCertificate>(
+                    path + '/certificates',
+                    'POST',
+                    {
+                      filename: file.name,
+                      mime,
+                      base64,
+                      title,
+                    },
+                    { requireSession: true },
+                  );
+                  return { document };
+                },
+                'Документ сохранён в кабинете.',
+                'Не удалось подтвердить загрузку. Проверьте список документов.',
+              )
+            }
+            onVisibility={(id, published) =>
+              void changeCertificate(
+                async () => ({
+                  document: await api<ProfessionalCertificate>(
+                    path + '/certificates/' + encodeURIComponent(id),
+                    'PATCH',
+                    { published },
+                    { requireSession: true },
+                  ),
+                }),
+                published
+                  ? 'Показ документа включён.'
+                  : 'Документ скрыт из публичного профиля.',
+                'Не удалось подтвердить изменение видимости.',
+              )
+            }
+            onDelete={(id) =>
+              void changeCertificate(
+                async () => {
+                  await api(
+                    path + '/certificates/' + encodeURIComponent(id),
+                    'DELETE',
+                    undefined,
+                    { requireSession: true },
+                  );
+                  return { removed: id };
+                },
+                'Документ удалён.',
+                'Не удалось подтвердить удаление документа.',
+              )
+            }
+          />
         </EditorGroup>
       )}
       {ready && (
         <form
+          ref={attachForm}
           id={formId}
+          onChange={(event) => {
+            const form = event.currentTarget;
+            setUnsaved(formSignature(form) !== savedForm.current);
+            if (
+              event.target instanceof HTMLInputElement &&
+              event.target.name === 'regions'
+            ) {
+              requestAnimationFrame(() => {
+                if (mounted.current && form.isConnected)
+                  setUnsaved(formSignature(form) !== savedForm.current);
+              });
+            }
+          }}
           onSubmit={async (event) => {
             event.preventDefault();
-            if (saving) return;
-            const data = new FormData(event.currentTarget);
+            if (saving || profileAction.current) return;
+            const form = event.currentTarget;
+            const photoAfterSave =
+              (event.nativeEvent as SubmitEvent).submitter?.hasAttribute(
+                'data-focus-photo',
+              ) ?? false;
+            const data = new FormData(form);
+            const submittedForm = formSignature(form);
+            const experience = data.get('experienceYears');
+            const experienceYears =
+              typeof experience !== 'string' ||
+              experience === savedExperience.current
+                ? undefined
+                : experience === ''
+                  ? null
+                  : Number(experience);
+            if (
+              typeof experienceYears === 'number' &&
+              !validProfessionalExperience(experienceYears)
+            ) {
+              setStatus('Укажите стаж целым числом от 0 до 80 лет.');
+              form
+                .querySelector<HTMLInputElement>('[name="experienceYears"]')
+                ?.focus();
+              return;
+            }
+            let identity: ReturnType<typeof profileIdentity>;
+            try {
+              identity = profileIdentity(
+                data,
+                agency,
+                profile?.nameParts ? undefined : profile?.name,
+              );
+            } catch (error) {
+              setStatus((error as Error).message);
+              return;
+            }
             const districts = selectedRegions.flatMap((regionCode) =>
               Array.from(
                 new Set(
@@ -384,16 +575,17 @@ function ProfileEditor({
               );
               return;
             }
+            profileAction.current = true;
             setSaving(true);
             setStatus('');
             try {
               const saved = await api<Profile>(path, 'PATCH', {
-                name: String(data.get('name') ?? ''),
+                ...identity,
+                ...(experienceYears !== undefined && { experienceYears }),
                 regionCodes: data.getAll('regions').map(String),
                 showRating: data.has('showRating'),
                 allowChat: data.has('allowChat'),
                 about: String(data.get('about') ?? '').trim(),
-                published: !privateSetup && data.has('published'),
                 services: data.getAll('services').map(String),
                 specializations: data.getAll('specializations').map(String),
                 districts,
@@ -403,6 +595,10 @@ function ProfileEditor({
                 }),
               });
               if (!mounted.current) return;
+              savedForm.current = submittedForm;
+              savedExperience.current = experience;
+              photoRequested.current = photoAfterSave;
+              setUnsaved(formSignature(form) !== submittedForm);
               setProfile(saved);
               window.dispatchEvent(new Event('raui-profile-saved'));
               setStatus('Профиль сохранён.');
@@ -415,23 +611,25 @@ function ProfileEditor({
                 denyAccess();
               else setStatus((error as Error).message);
             } finally {
+              profileAction.current = false;
               if (mounted.current) setSaving(false);
             }
           }}
         >
-          <EditorGroup
-            compact={compact}
-            label="Видимость и сообщения"
-            hint="Выберите, показывать ли ваш рейтинг и принимать ли сообщения клиентов."
-          >
+          <EditorGroup compact={compact} label="Видимость и сообщения">
             <label className="check-row">
               <input
                 type="checkbox"
                 name="showRating"
+                aria-describedby={formId + '-rating-hint'}
                 defaultChecked={profile?.showRating ?? true}
               />
-              <span>Показывать меня в рейтинге</span>
+              <span>Показывать общий рейтинг</span>
             </label>
+            <p className={profileStyles.hint} id={formId + '-rating-hint'}>
+              Настройка действует на средний балл и число оценок. Текстовые
+              отзывы и оценки в них остаются видны.
+            </p>
             <label className="check-row">
               <input
                 type="checkbox"
@@ -449,16 +647,88 @@ function ProfileEditor({
               ))}
             </section>
           )}
-          <label className={fieldStyles.nameLabel}>
-            Публичное имя
-            <input
-              className={fieldStyles.companyNameField}
-              name="name"
-              required
-              maxLength={120}
-              defaultValue={profile?.name ?? initialName}
-            />
-          </label>
+          {agency ? (
+            <label className={fieldStyles.nameLabel}>
+              Название агентства
+              <input
+                className={fieldStyles.companyNameField}
+                name="name"
+                required
+                maxLength={120}
+                defaultValue={profile?.name ?? initialName}
+              />
+            </label>
+          ) : (
+            <>
+              {profile && !profile.nameParts && (
+                <p className={profileStyles.hint}>
+                  Сейчас в карточке — {profile.name}
+                </p>
+              )}
+              <div className={profileStyles.names}>
+                <label>
+                  Фамилия
+                  <input
+                    name="lastName"
+                    autoComplete="family-name"
+                    required={!profile || Boolean(profile.nameParts)}
+                    maxLength={60}
+                    defaultValue={profile?.nameParts?.lastName}
+                  />
+                </label>
+                <label>
+                  Имя
+                  <input
+                    name="firstName"
+                    autoComplete="given-name"
+                    required={!profile || Boolean(profile.nameParts)}
+                    maxLength={60}
+                    defaultValue={
+                      profile?.nameParts?.firstName ??
+                      (!profile &&
+                      initialName &&
+                      /^\S{1,60}$/.test(initialName.trim())
+                        ? initialName.trim()
+                        : undefined)
+                    }
+                  />
+                </label>
+                <label>
+                  Отчество <span>(при наличии)</span>
+                  <input
+                    name="middleName"
+                    autoComplete="additional-name"
+                    maxLength={60}
+                    defaultValue={profile?.nameParts?.middleName ?? ''}
+                  />
+                </label>
+              </div>
+              {!privateSetup && (
+                <div className={profileStyles.experience}>
+                  <label htmlFor={formId + '-experience'}>
+                    Стаж в недвижимости, лет
+                  </label>
+                  <input
+                    id={formId + '-experience'}
+                    name="experienceYears"
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    max={maxProfessionalExperienceYears}
+                    step={1}
+                    defaultValue={profile?.experienceYears ?? ''}
+                    aria-describedby={formId + '-experience-hint'}
+                  />
+                  <span
+                    className={profileStyles.hint}
+                    id={formId + '-experience-hint'}
+                  >
+                    Если стаж меньше года, укажите 0. Поле необязательное.
+                  </span>
+                </div>
+              )}
+            </>
+          )}
           <EditorGroup
             compact={compact}
             label="О себе"
@@ -510,6 +780,7 @@ function ProfileEditor({
                 <label key={region.code}>
                   Районы работы — {region.name} (по одному в строке)
                   <textarea
+                    name={'district-' + region.code}
                     rows={2}
                     value={districtText[region.code] ?? ''}
                     onChange={(event) =>
@@ -602,20 +873,52 @@ function ProfileEditor({
               сможете показать её в каталоге.
             </p>
           ) : (
-            <label className="check-row">
-              <input
-                type="checkbox"
-                name="published"
-                defaultChecked={profile?.published ?? false}
-              />
-              <span>Показывать в каталоге</span>
-            </label>
+            <div className={profileStyles.publication}>
+              <p>
+                {profile?.published
+                  ? 'Профиль виден в каталоге'
+                  : 'Профиль скрыт в каталоге'}
+              </p>
+              {!profile?.published && (unsaved || !profile) && (
+                <p className={profileStyles.hint}>
+                  Сохраните профиль, чтобы опубликовать его.
+                </p>
+              )}
+              {profile &&
+                !profile.published &&
+                !unsaved &&
+                !profile.regionCodes.length && (
+                  <p className={profileStyles.hint}>
+                    Выберите и сохраните хотя бы один регион работы.
+                  </p>
+                )}
+            </div>
           )}
-          <button type="submit" disabled={saving}>
-            {privateSetup && !profile
-              ? 'Сохранить карточку'
-              : 'Сохранить профиль'}
-          </button>
+          <div className={profileStyles.actions}>
+            <button type="submit" disabled={saving}>
+              {privateSetup && !profile
+                ? 'Сохранить карточку'
+                : 'Сохранить профиль'}
+            </button>
+            {!privateSetup && (
+              <button
+                type="button"
+                className={
+                  profile?.published
+                    ? profileStyles.hide
+                    : profileStyles.publish
+                }
+                disabled={
+                  saving ||
+                  (!profile?.published &&
+                    (!profile || unsaved || !profile.regionCodes.length))
+                }
+                onClick={() => void changeVisibility(!profile?.published)}
+              >
+                {profile?.published ? 'Снять с публикации' : 'Опубликовать'}
+              </button>
+            )}
+          </div>
           {privateSetup && profile && (
             <Link href="/account">Вернуться к обзору</Link>
           )}
@@ -635,5 +938,12 @@ function ProfileEditor({
       {!compact && imageEditor}
       <p role="status">{status}</p>
     </details>
+  );
+  return expanded && !privateSetup ? (
+    <ProfessionalOwnerReviews profile={profile} agency={agency}>
+      {editor}
+    </ProfessionalOwnerReviews>
+  ) : (
+    editor
   );
 }
