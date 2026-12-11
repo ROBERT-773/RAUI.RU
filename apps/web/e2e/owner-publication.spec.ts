@@ -890,10 +890,10 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
     const files = activeEditor.getByRole('region', {
       name: 'Файлы объявления',
     });
-    page.once('dialog', (dialog) => void dialog.accept());
-    await files
+    const firstPhoto = files.getByRole('listitem').first();
+    await firstPhoto.hover();
+    await firstPhoto
       .getByRole('button', { name: 'Удалить фото', exact: true })
-      .first()
       .click();
     await expect(
       files.getByText('Загружено фотографий: 4 из 21.'),
