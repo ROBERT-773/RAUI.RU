@@ -12,6 +12,7 @@ async function partitions(target: string, headers: Headers) {
     pageSize: number;
     cursors: (string | null)[];
     hasCountryside?: boolean;
+    hasProfiles?: boolean;
   };
   if (data.pageSize !== sitemapPageSize || !Array.isArray(data.cursors))
     throw new Error('Sitemap partitions invalid');
@@ -29,7 +30,7 @@ export async function GET(request: Request) {
       sitemapIndex(
         listings.cursors,
         undefined,
-        professionals.cursors,
+        professionals.hasProfiles === false ? [] : professionals.cursors,
         listings.hasCountryside !== false,
       ),
     );

@@ -5,6 +5,9 @@ import {
   catalogRegionByCode,
   catalogRegionBySlug,
   catalogRegions,
+  catalogTitle,
+  dolgoprudnyCatalog,
+  dolgoprudnyCatalogDefinition,
   inventoryCatalogPaths,
   regionalCatalogPath,
   type CatalogCounts,
@@ -13,6 +16,27 @@ import { regionGuides } from './editorial';
 import { regionCatalogSitemap, sitemapIndex } from './sitemap';
 
 describe('canonical regional catalog', () => {
+  test('Dolgoprudny has a dedicated purchase catalog and enters the sitemap only with inventory', () => {
+    expect(dolgoprudnyCatalogDefinition()).toEqual({
+      regionCode: 'moscow_oblast',
+      locality: 'Долгопрудный',
+      dealType: 'sale',
+      category: 'apartment',
+      limit: 20,
+    });
+    expect(dolgoprudnyCatalogDefinition(1).limit).toBe(1);
+    expect(catalogTitle(dolgoprudnyCatalog, 'sale')).toBe(
+      'Купить квартиру в Долгопрудном',
+    );
+    const inventory = { totals: { sale: 0, longRent: 0 }, items: [] };
+    const origin = 'https://example.test';
+    expect(regionCatalogSitemap(inventory, origin)).not.toContain(
+      dolgoprudnyCatalog.path,
+    );
+    expect(regionCatalogSitemap(inventory, origin, true)).toContain(
+      `<loc>${origin}/kupit-kvartiru/dolgoprudny</loc>`,
+    );
+  });
   test('each guide has three distinct destinations that carry its public region', () => {
     const paths = new Set<string>();
     expect(catalogRegions.map((r) => r.code).sort()).toEqual(

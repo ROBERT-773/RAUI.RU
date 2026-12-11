@@ -7,9 +7,12 @@ import SearchProduct from './search';
 import { countrysideHref } from '../lib/countryside';
 import { catalogHref } from '../lib/catalog-links';
 import {
+  catalogRegionByCode,
   catalogRegionBySlug,
   catalogTitle,
   catalogDefinition,
+  dolgoprudnyCatalog,
+  dolgoprudnyCatalogDefinition,
   nationalCatalogPath,
   regionalCatalogPath,
   type RegionIntent,
@@ -18,28 +21,42 @@ import { searchCatalog, site } from '../lib/server';
 
 export type RegionParams = { params: Promise<{ region: string }> };
 const readCatalog = cache(async (slug: string | null, intent: RegionIntent) => {
+  const locality =
+    intent === 'sale' && slug === dolgoprudnyCatalog.slug
+      ? dolgoprudnyCatalog
+      : null;
   const region =
-    slug === null ? null : (catalogRegionBySlug(slug) ?? notFound());
+    slug === null
+      ? null
+      : ((locality
+          ? catalogRegionByCode(locality.regionCode)
+          : catalogRegionBySlug(slug)) ?? notFound());
   if (!region && intent === 'all') notFound();
-  const definition = catalogDefinition(region, intent);
+  const definition = locality
+    ? dolgoprudnyCatalogDefinition()
+    : catalogDefinition(region, intent);
   const result = await searchCatalog(definition);
   if (!result) throw new Error('Public catalog search unavailable');
-  const title = catalogTitle(region, intent);
-  const path = region
-    ? regionalCatalogPath(region, intent)
-    : nationalCatalogPath(intent === 'long_rent' ? 'long_rent' : 'sale');
-  const description = region
-    ? {
-        all: 'Объявления о продаже и аренде недвижимости',
-        sale: 'Квартиры в продаже',
-        long_rent: 'Квартиры для долгосрочной аренды',
-      }[intent] +
-      ' ' +
-      region.location +
-      '. Посмотрите адреса и цены, выберите район или откройте предложения на карте.'
-    : title +
-      '. Выберите регион, вид объекта и цену, чтобы открыть подходящие объявления.';
-  return { region, definition, result, title, path, description };
+  const title = catalogTitle(locality ?? region, intent);
+  const path =
+    locality?.path ??
+    (region
+      ? regionalCatalogPath(region, intent)
+      : nationalCatalogPath(intent === 'long_rent' ? 'long_rent' : 'sale'));
+  const description = locality
+    ? 'Квартиры в продаже в Долгопрудном. Сравните цены, площадь и адреса объявлений. Посмотрите подходящие квартиры на карте.'
+    : region
+      ? {
+          all: 'Объявления о продаже и аренде недвижимости',
+          sale: 'Квартиры в продаже',
+          long_rent: 'Квартиры для долгосрочной аренды',
+        }[intent] +
+        ' ' +
+        region.location +
+        '. Посмотрите адреса и цены, выберите район или откройте предложения на карте.'
+      : title +
+        '. Выберите регион, вид объекта и цену, чтобы открыть подходящие объявления.';
+  return { region, locality, definition, result, title, path, description };
 });
 export async function catalogMetadata(
   slug: string | null,
@@ -61,13 +78,16 @@ export default async function RegionalCatalogPage({
   slug: string | null;
   intent: RegionIntent;
 }) {
-  const { region, definition, result, title, path } = await readCatalog(
-    slug,
-    intent,
-  );
+  const { region, locality, definition, result, title, path } =
+    await readCatalog(slug, intent);
   const crumbs = [{ label: 'Главная', href: '/' }];
   if (region && intent !== 'all')
     crumbs.push({ label: region.name, href: regionalCatalogPath(region) });
+  if (locality && region)
+    crumbs.push({
+      label: catalogTitle(region, 'sale'),
+      href: regionalCatalogPath(region, 'sale'),
+    });
   crumbs.push({ label: title, href: path });
   return (
     <main id="content">
@@ -88,9 +108,11 @@ export default async function RegionalCatalogPage({
               </Link>
               <Link
                 href={regionalCatalogPath(region, 'sale')}
-                aria-current={intent === 'sale' ? 'page' : undefined}
+                aria-current={
+                  intent === 'sale' && !locality ? 'page' : undefined
+                }
               >
-                Купить квартиру
+                {locality ? 'Квартиры по всей области' : 'Купить квартиру'}
               </Link>
               <Link
                 href={regionalCatalogPath(region, 'long_rent')}
@@ -120,6 +142,13 @@ export default async function RegionalCatalogPage({
               Купить дом или участок
             </Link>
           )}
+          {!locality &&
+            intent === 'sale' &&
+            region?.code === dolgoprudnyCatalog.regionCode && (
+              <Link href={dolgoprudnyCatalog.path}>
+                Купить квартиру в Долгопрудном
+              </Link>
+            )}
           <Link href={catalogHref(definition) + '&mode=map'}>На карте</Link>
         </nav>
       </SearchProduct>

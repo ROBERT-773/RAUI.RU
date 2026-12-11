@@ -4,7 +4,11 @@ import { site } from './server';
 import { countrysideHref } from './countryside';
 import { archiveArticles, regionGuides } from './editorial';
 import { hotels, hotelCities } from './hotels';
-import { inventoryCatalogPaths, type CatalogCounts } from './region-catalog';
+import {
+  dolgoprudnyCatalog,
+  inventoryCatalogPaths,
+  type CatalogCounts,
+} from './region-catalog';
 import { dealGuides, dealGuideHub, dealGuidePath } from './deal-guides';
 export const sitemapPageSize = 49999;
 export const sitemapCursor =
@@ -53,9 +57,12 @@ export function sitemapIndex(
     'articles',
     'hotels',
     'regions',
+    'services',
     ...(hasCountryside ? ['countryside'] : []),
     ...shardNames(cursors, ''),
-    ...shardNames(professionalCursors, 'professionals-'),
+    ...(professionalCursors.length
+      ? shardNames(professionalCursors, 'professionals-')
+      : []),
   ];
   if (names.length > 50000) throw new Error('Sitemap index limit exceeded');
   return xml(
@@ -86,7 +93,7 @@ export function professionalSitemap(
   }
   if (paths.size !== rows.length)
     throw new Error('Duplicate professional sitemap ID');
-  if (first) paths.add('/professionals');
+  if (first && paths.size) paths.add('/professionals');
   return xml(
     'urlset',
     [...paths]
@@ -115,10 +122,24 @@ export function sitemapPage(
       listings.join(''),
   );
 }
-export function regionCatalogSitemap(counts: CatalogCounts, origin = site) {
+export function regionCatalogSitemap(
+  counts: CatalogCounts,
+  origin = site,
+  dolgoprudnyAvailable = false,
+) {
+  const paths = inventoryCatalogPaths(counts);
+  if (dolgoprudnyAvailable) paths.push(dolgoprudnyCatalog.path);
   return xml(
     'urlset',
-    inventoryCatalogPaths(counts)
+    paths
+      .map((path) => '<url><loc>' + escape(origin + path) + '</loc></url>')
+      .join(''),
+  );
+}
+export function servicesSitemap(origin = site) {
+  return xml(
+    'urlset',
+    ['/services', '/services/apartment-prices']
       .map((path) => '<url><loc>' + escape(origin + path) + '</loc></url>')
       .join(''),
   );

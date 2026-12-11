@@ -1309,6 +1309,7 @@ export class Search {
     const [partitions] = await this.db.rows<{
       cursors: string[];
       has_countryside: boolean;
+      has_entries: boolean;
     }>(
       `WITH numbered AS (
          SELECT id, row_number() OVER (ORDER BY id) AS rn, count(*) OVER () AS total,
@@ -1316,13 +1317,15 @@ export class Search {
          FROM (${sitemapSources[scope]}) v
        )
        SELECT COALESCE(array_agg(id ORDER BY id) FILTER (WHERE rn % 49999=0 AND rn<total), ARRAY[]::uuid[]) AS cursors,
-         COALESCE(bool_or(countryside), false) AS has_countryside
+         COALESCE(bool_or(countryside), false) AS has_countryside,
+         count(*) > 0 AS has_entries
        FROM numbered`,
     );
     return {
       pageSize: 49999,
       cursors: [null, ...partitions!.cursors],
       ...(listingScope ? { hasCountryside: partitions!.has_countryside } : {}),
+      ...(!listingScope && !partitions!.has_entries && { hasProfiles: false }),
     };
   }
   async sync(limit = 100, target = this.index.alias) {
