@@ -133,7 +133,7 @@ export default function ProfessionalReviewQueue() {
               </p>
               <p>Оценка: {review.rating} из 5</p>
               <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-                {review.text}
+                {review.text || 'Оценка без комментария'}
               </p>
               <div className="actions">
                 <button
@@ -141,14 +141,14 @@ export default function ProfessionalReviewQueue() {
                   disabled={deciding}
                   onClick={() => void decide(review, 'approve')}
                 >
-                  Опубликовать отзыв
+                  {review.text ? 'Опубликовать отзыв' : 'Опубликовать оценку'}
                 </button>
                 <button
                   type="button"
                   disabled={deciding}
                   onClick={() => void decide(review, 'reject')}
                 >
-                  Отклонить отзыв
+                  {review.text ? 'Отклонить отзыв' : 'Отклонить оценку'}
                 </button>
               </div>
             </article>

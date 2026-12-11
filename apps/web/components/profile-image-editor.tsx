@@ -7,7 +7,7 @@ import styles from './professional-identity.module.css';
 const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
 const fileHint = 'JPG, PNG или WebP, до 10 МБ.';
 
-export function readImage(file: File): Promise<string> {
+export function readFileBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result).split(',')[1]!);
@@ -107,7 +107,7 @@ export default function ProfileImageEditor({
         if (!file) return;
         let base64: string;
         try {
-          base64 = await readImage(file);
+          base64 = await readFileBase64(file);
         } catch {
           if (active.current) {
             clearFile();
