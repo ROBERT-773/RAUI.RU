@@ -10,10 +10,12 @@ import styles from './staff-overview.module.css';
 export default function SiteFrame({
   header,
   footer,
+  homeFooter,
   children,
 }: {
   header: ReactNode;
   footer: ReactNode;
+  homeFooter?: ReactNode;
   children: ReactNode;
 }) {
   const segment = useSelectedLayoutSegment();
@@ -50,7 +52,7 @@ export default function SiteFrame({
     <>
       {header}
       {children}
-      {footer}
+      {segment === null ? (homeFooter ?? footer) : footer}
     </>
   );
 }

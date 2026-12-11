@@ -16,6 +16,28 @@
   font-size: 0.875rem;
 }
 
+.empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 0.75rem;
+}
+
+.empty p {
+  margin: 0;
+  color: var(--raui-muted);
+}
+
+.empty a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--raui-action);
+  font-weight: 650;
+  text-underline-offset: 0.2em;
+}
+
 @media (max-width: 46rem) {
   .grid {
     grid-template-columns: minmax(0, 1fr);
