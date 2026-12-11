@@ -6,6 +6,8 @@ import Image from 'next/image';
 import type { Metadata } from 'next';
 import { HomeGeography } from '../components/home-geography';
 import HomePropertySearch from '../components/home-property-search';
+import HomeHoliday from '../components/home-holiday';
+import { Suspense } from 'react';
 import BetaInvitation from '../components/beta-invitation';
 import styles from './home-design.module.css';
 import { jsonLd } from '../lib/security';
@@ -14,6 +16,7 @@ import { specializationLabels } from '../lib/professional-directory';
 import { preferredCatalogRegion } from '../lib/region-catalog';
 import {
   publicProfessionals,
+  publicPromotionTariffs,
   publicRegistrationCount,
   publicRegions,
   recentListings,
@@ -198,6 +201,28 @@ async function homeProfessionals(
   return [...selected.values()].slice(0, profileLimit);
 }
 
+function seasonalHomepageState() {
+  const now = Date.now();
+  const newYear = Date.parse('2027-01-01T00:00:00+03:00');
+  const seasonEnd = Date.parse('2027-01-11T00:00:00+03:00');
+  return {
+    inSeason: now < seasonEnd,
+    seconds: Math.max(0, Math.ceil((newYear - now) / 1000)),
+  };
+}
+
+async function SeasonalHomepage() {
+  const initial = seasonalHomepageState();
+  if (!initial.inSeason) return null;
+  const tariffs = initial.seconds > 0 ? await publicPromotionTariffs() : null;
+  return (
+    <HomeHoliday
+      initial={initial}
+      starterBalance={tariffs?.starterBalance ?? null}
+    />
+  );
+}
+
 export default async function Home({
   searchParams,
 }: {
@@ -236,6 +261,9 @@ export default async function Home({
           </a>
         </div>
       </section>
+      <Suspense fallback={null}>
+        <SeasonalHomepage />
+      </Suspense>
       <HomeRecentListings
         initialRegion={regionCode ?? ''}
         initialListings={listings}
