@@ -64,11 +64,15 @@ test('public directory uses the services, specializations, districts and agency 
         publicInn?: string | null;
         rating?: number | null;
         reviewCount?: number;
+        reviewExcerpt?: string | null;
+        agencies?: { id: string; name: string }[];
+        agencyCount?: number;
         services?: string[];
         districts?: { regionCode: string; name: string }[];
       }[];
       counts: { agent: number; agency: number };
       hasMore: boolean;
+      agencyFilter?: { id: string; name: string } | null;
     }>;
   }
   const agent = await account('agent'),
@@ -544,5 +548,198 @@ test('public directory uses the services, specializations, districts and agency 
   assert.equal(
     (await fetch(base + 'professionals/' + agentProfile + '/reviews')).status,
     404,
+  );
+
+  await t.test(
+    'catalogue additions run on schema 097 and return only public data',
+    async () => {
+      const schema = await db.query<{ name: string }>(
+        'SELECT name FROM schema_migrations ORDER BY name DESC LIMIT 1',
+      );
+      assert.match(schema.rows[0]!.name, /^097_/);
+      await db.query(
+        "UPDATE rate_limits SET reset_at=now()-interval '1 second' WHERE key='api:127.0.0.1'",
+      );
+      const featured = await account('agent');
+      const unlinked = await account('agent');
+      const moderator = await account('admin');
+      async function addAgent(userId: string, name: string) {
+        const id = randomUUID();
+        await db.query(
+          'INSERT INTO public_professional_profiles(id,agent_id,display_name,published_at) VALUES($1,$2,$3,now())',
+          [id, userId, name],
+        );
+        await db.query(
+          "INSERT INTO public_professional_regions(profile_id,region_code) VALUES($1,'moscow')",
+          [id],
+        );
+        return id;
+      }
+      const featuredId = await addAgent(featured.id, 'Release Featured');
+      const unlinkedId = await addAgent(unlinked.id, 'Release Unlinked');
+      async function addAgency(
+        name: string,
+        published = true,
+        memberActive = true,
+        agencyActive = true,
+      ) {
+        const id = randomUUID();
+        const organizationId = randomUUID();
+        await db.query(
+          "INSERT INTO organizations(id,name,kind,created_by,active) VALUES($1,'Private organization identifier','agency',$2,$3)",
+          [organizationId, manager.id, agencyActive],
+        );
+        await db.query(
+          'INSERT INTO public_professional_profiles(id,agency_id,display_name,published_at) VALUES($1,$2,$3,CASE WHEN $4 THEN now() END)',
+          [id, organizationId, name, published],
+        );
+        await db.query(
+          "INSERT INTO public_professional_regions(profile_id,region_code) VALUES($1,'moscow_oblast'),($1,'tatarstan')",
+          [id],
+        );
+        await db.query(
+          "INSERT INTO memberships(organization_id,user_id,role,active) VALUES($1,$2,'member',$3)",
+          [organizationId, featured.id, memberActive],
+        );
+        return { id, name };
+      }
+      const alpha = await addAgency('Release Alfa');
+      const beta = await addAgency('Release Bravo');
+      const selected = await addAgency('Release Charlie');
+      const hidden = await addAgency('Release Hidden', false);
+      const former = await addAgency('Release Former', true, false);
+      const disabled = await addAgency('Release Disabled', true, true, false);
+
+      async function addReview(
+        profileId: string,
+        body: string,
+        state: string,
+        day: number,
+      ) {
+        const { id } = await account('buyer');
+        await db.query(
+          `INSERT INTO professional_reviews(profile_id,author_id,author_name,rating,body,state,created_at,decided_at,decided_by)
+         VALUES($1,$2,'Private author identifier',4,$3,$4,$5,CASE WHEN $4='pending' THEN NULL ELSE now() END,
+          CASE WHEN $4='pending' THEN NULL ELSE $6::uuid END)`,
+          [
+            profileId,
+            id,
+            body,
+            state,
+            new Date(Date.UTC(2026, 9, day)),
+            moderator.id,
+          ],
+        );
+      }
+      await addReview(featuredId, 'Earlier review text', 'approved', 1);
+      await addReview(
+        featuredId,
+        'Новый\tотзыв\n' + '🙂'.repeat(170),
+        'approved',
+        2,
+      );
+      await addReview(featuredId, ' \t\n\u00a0 ', 'approved', 3);
+      await addReview(featuredId, 'Pending review text', 'pending', 4);
+      await addReview(featuredId, 'Rejected review text', 'rejected', 5);
+      await addReview(selected.id, 'Отзыв\u00a0об агентстве', 'approved', 1);
+
+      const allAgents = await find({ kind: 'agent', q: 'Release' });
+      const card = allAgents.items.find(({ id }) => id === featuredId)!;
+      assert.equal(card.reviewExcerpt, 'Новый отзыв ' + '🙂'.repeat(147) + '…');
+      assert.deepEqual(card.agencies, [alpha, beta]);
+      assert.equal(card.agencyCount, 3);
+      const empty = allAgents.items.find(({ id }) => id === unlinkedId)!;
+      assert.equal(empty.reviewExcerpt, null);
+      assert.deepEqual(empty.agencies, []);
+      assert.equal(empty.agencyCount, 0);
+      assert.ok(
+        !JSON.stringify(allAgents).includes('Private author identifier'),
+      );
+
+      const filtered = await find({
+        kind: 'agent',
+        agency: selected.id,
+        q: 'Release',
+      });
+      assert.deepEqual(
+        filtered.items.map(({ id }) => id),
+        [featuredId],
+      );
+      assert.deepEqual(filtered.items[0]!.agencies, [selected, alpha]);
+      assert.equal(filtered.items[0]!.agencyCount, 3);
+      assert.deepEqual(filtered.agencyFilter, selected);
+      assert.equal(filtered.counts.agency, allAgents.counts.agency);
+      for (const id of [hidden.id, disabled.id, randomUUID()]) {
+        const unavailable = await find({
+          kind: 'agent',
+          agency: id,
+          q: 'Release',
+        });
+        assert.deepEqual(unavailable.items, []);
+        assert.equal(unavailable.agencyFilter, null);
+      }
+      const inactiveMember = await find({
+        kind: 'agent',
+        agency: former.id,
+        q: 'Release',
+      });
+      assert.deepEqual(inactiveMember.items, []);
+      assert.deepEqual(inactiveMember.agencyFilter, former);
+
+      const detail = await fetch(base + 'professionals/' + featuredId);
+      assert.equal(detail.status, 200);
+      assert.deepEqual(
+        ((await detail.json()) as { agencies: object[] }).agencies,
+        [alpha, beta, selected],
+      );
+      const agencies = await find({
+        kind: 'agency',
+        regionCode: 'moscow_oblast',
+        q: 'Release Charlie',
+        agency: 'ignored',
+      });
+      assert.equal(agencies.items[0]!.reviewExcerpt, 'Отзыв об агентстве');
+      assert.equal(Object.hasOwn(agencies, 'agencyFilter'), false);
+      assert.equal(Object.hasOwn(agencies.items[0]!, 'agencies'), false);
+      const compact = await find({ q: 'Release Featured', agency: 'ignored' });
+      assert.deepEqual(Object.keys(compact.items[0]!).sort(), [
+        'id',
+        'kind',
+        'name',
+      ]);
+
+      async function options(query: Record<string, string>) {
+        const response = await fetch(
+          base + 'professional-agency-options?' + new URLSearchParams(query),
+        );
+        assert.equal(response.status, 200);
+        return response.json() as Promise<{
+          items: { id: string; name: string }[];
+          hasMore: boolean;
+        }>;
+      }
+      assert.deepEqual(await options({ q: 'release' }), {
+        items: [alpha, beta, selected, former],
+        hasMore: false,
+      });
+      assert.deepEqual(await options({ q: '%' }), {
+        items: [],
+        hasMore: false,
+      });
+      for (let i = 0; i < 13; i++)
+        await addAgency('Paging ' + String(i).padStart(2, '0'));
+      const firstOptions = await options({ q: 'paging' });
+      assert.equal(firstOptions.hasMore, true);
+      assert.equal(firstOptions.items.length, 12);
+      assert.deepEqual(await options({ q: 'paging', page: '2' }), {
+        items: [
+          {
+            id: (await options({ q: 'paging 12' })).items[0]!.id,
+            name: 'Paging 12',
+          },
+        ],
+        hasMore: false,
+      });
+    },
   );
 });

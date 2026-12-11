@@ -4,11 +4,14 @@ import { cache } from 'react';
 import { regionPreferenceCookie } from '../../lib/region-preference';
 import Link from 'next/link';
 import { publicProfessionals, publicRegions, site } from '../../lib/server';
-import { ProfessionalIdentity } from '../../components/professional-identity';
-import { ProfessionalFacts } from '../../components/professional-facts';
+import ProfessionalProfileFocus from '../../components/professional-profile-focus';
+import DirectoryResults from './directory-results';
+import DirectoryAgencyFilter from './directory-agency-filter';
 import {
   directoryParams,
   directoryFilters,
+  directoryLayout,
+  directoryResultAnchors,
   pageNumber,
   serviceLabels,
   specializationLabels,
@@ -55,13 +58,16 @@ export default async function Page({ searchParams }: Props) {
   const kind = query.kind === 'agency' ? 'agency' : 'agent';
   const page = pageNumber(query.page);
   const filters = directoryFilters(query);
+  if (kind === 'agency') delete filters.agency;
+  const layout = directoryLayout(query.layout);
   const results =
     !region && kind === 'agent' && page === 1 && !Object.keys(filters).length
       ? await readNationalDirectory()
       : await publicProfessionals(region, kind, page, filters);
-  const current = directoryParams(region, kind, filters, page);
+  const current = directoryParams(region, kind, filters, page, layout);
   const href = (tab: ProfessionalKind, targetPage = 1) =>
-    '/professionals?' + directoryParams(region, tab, filters, targetPage);
+    '/professionals?' +
+    directoryParams(region, tab, filters, targetPage, layout);
   return (
     <main id="content" className={styles.directory}>
       <h1>Агенты и агентства</h1>
@@ -80,13 +86,16 @@ export default async function Page({ searchParams }: Props) {
         ))}
       </nav>
       <form
-        key={current}
+        key={directoryParams(region, kind, filters, page)}
         action="/professionals"
         method="get"
         className={styles.filters}
         aria-label="Найти специалиста"
       >
         <input name="kind" type="hidden" value={kind} />
+        {layout === 'tiles' && (
+          <input name="layout" type="hidden" value={layout} />
+        )}
         <label>
           {kind === 'agent' ? 'ФИО агента' : 'Название или ИНН агентства'}
           <input
@@ -145,79 +154,85 @@ export default async function Page({ searchParams }: Props) {
             placeholder="Название района"
           />
         </label>
+        {kind === 'agent' && (
+          <DirectoryAgencyFilter
+            appliedId={filters.agency}
+            appliedAgency={results?.agencyFilter}
+          />
+        )}
         <div className={styles.actions}>
           <button className="primary" type="submit">
             Найти
           </button>
-          <Link href={'/professionals?' + directoryParams(region, kind, {})}>
+          <Link
+            href={
+              '/professionals?' + directoryParams(region, kind, {}, 1, layout)
+            }
+          >
             Сбросить фильтры
           </Link>
         </div>
       </form>
-      {!results ? (
-        <p>Каталог специалистов временно недоступен.</p>
-      ) : results.items.length === 0 ? (
-        <p>
-          {page > 1
-            ? 'На этой странице нет профилей.'
-            : Object.keys(filters).length
-              ? 'По этому запросу ничего не найдено.'
-              : region
-                ? 'В этом регионе пока нет опубликованных профилей.'
-                : 'Пока нет опубликованных профилей.'}
-        </p>
-      ) : (
-        <ul className={styles.results}>
-          {results.items.map((profile) => {
-            const profileHref =
-              '/professionals/' +
-              encodeURIComponent(profile.id) +
-              '?' +
-              new URLSearchParams({ from: current });
-            return (
-              <li key={profile.id}>
-                <ProfessionalIdentity
-                  profile={profile}
-                  profileHref={profileHref}
-                />
-                {typeof profile.reviewCount === 'number' && (
-                  <p>
-                    {profile.showRating === false || profile.rating == null
-                      ? 'Оценок пока нет'
-                      : 'Рейтинг ' +
-                        profile.rating.toLocaleString('ru-RU', {
-                          maximumFractionDigits: 1,
-                        }) +
-                        ' из 5'}
-                    {' · Отзывы: ' +
-                      profile.reviewCount.toLocaleString('ru-RU')}
-                  </p>
-                )}
-                <ProfessionalFacts profile={profile} regions={regions} />
-                {typeof profile.listingCount === 'number' && (
-                  <Link href={profileHref + '#professional-listings'}>
-                    Активные объявления (
-                    {profile.listingCount.toLocaleString('ru-RU')})
-                  </Link>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {(page > 1 || results?.hasMore) && (
-        <nav className={styles.pagination} aria-label="Страницы специалистов">
-          {page > 1 && (
-            <Link href={href(kind, results?.items.length ? page - 1 : 1)}>
-              {results?.items.length ? 'Предыдущая' : 'На первую страницу'}
+      <section
+        id="professional-results"
+        aria-label="Результаты каталога"
+        tabIndex={-1}
+      >
+        <ProfessionalProfileFocus
+          anchorPrefix={Object.values(directoryResultAnchors)}
+          sectionId="professional-results"
+          scope={current}
+        />
+        <nav className={styles.layoutSwitch} aria-label="Вид каталога">
+          {(['list', 'tiles'] as const).map((view) => (
+            <Link
+              key={view}
+              href={
+                '/professionals?' +
+                directoryParams(region, kind, filters, page, view)
+              }
+              scroll={false}
+              aria-current={view === layout ? 'page' : undefined}
+            >
+              {view === 'list' ? 'Список' : 'Плитки'}
             </Link>
-          )}
-          <span>Страница {page}</span>
-          {results?.hasMore && (
-            <Link href={href(kind, page + 1)}>Следующая</Link>
-          )}
+          ))}
         </nav>
-      )}
+        {!results ? (
+          <p>Каталог специалистов временно недоступен.</p>
+        ) : results.items.length === 0 ? (
+          <p>
+            {page > 1
+              ? 'На этой странице нет профилей.'
+              : Object.keys(filters).length
+                ? 'По этому запросу ничего не найдено.'
+                : region
+                  ? 'В этом регионе пока нет опубликованных профилей.'
+                  : 'Пока нет опубликованных профилей.'}
+          </p>
+        ) : (
+          <DirectoryResults
+            items={results.items}
+            directoryQuery={current}
+            layout={layout}
+            kind={kind}
+            regions={regions}
+          />
+        )}
+        {(page > 1 || results?.hasMore) && (
+          <nav className={styles.pagination} aria-label="Страницы специалистов">
+            {page > 1 && (
+              <Link href={href(kind, results?.items.length ? page - 1 : 1)}>
+                {results?.items.length ? 'Предыдущая' : 'На первую страницу'}
+              </Link>
+            )}
+            <span>Страница {page}</span>
+            {results?.hasMore && (
+              <Link href={href(kind, page + 1)}>Следующая</Link>
+            )}
+          </nav>
+        )}
+      </section>
     </main>
   );
 }

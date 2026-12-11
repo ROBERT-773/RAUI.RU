@@ -119,6 +119,38 @@ export interface PublicRow {
   bonus_bumped_at?: Date | null;
   [key: string]: unknown;
 }
+const professionalPageInput = z
+  .string()
+  .regex(/^[1-9][0-9]{0,8}$/)
+  .transform(Number)
+  .default(1);
+const professionalNameSearch = z
+  .string()
+  .trim()
+  .max(120)
+  .refine((value) => !value.includes('\0'))
+  .default('');
+function publicAffiliatedAgencies(agentId: 'i.agent_id' | 'profile.agent_id') {
+  return `SELECT DISTINCT p.id,p.display_name AS name
+          ${visibleProfessionals} AND p.agency_id IS NOT NULL AND EXISTS (
+            SELECT 1 FROM memberships m
+            WHERE m.user_id=${agentId} AND m.organization_id=p.agency_id AND m.active
+          )`;
+}
+
+const publicWrittenReview = "v.state='approved' AND v.body<>''";
+const publicReviewOrder = 'v.created_at DESC,v.id DESC';
+// POSIX space alone can omit the Unicode separators in databases using C locale.
+const reviewSpaces = String.raw`U&'[[:space:]\0085\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF]+'`;
+const recentProfessionalReviewExcerpt = `(
+  SELECT CASE WHEN char_length(excerpt.text)>160
+         THEN rtrim(left(excerpt.text,159),' …') || '…' ELSE excerpt.text END
+  FROM professional_reviews v
+  CROSS JOIN LATERAL (SELECT btrim(regexp_replace(v.body,${reviewSpaces},' ','g')) AS text) excerpt
+  WHERE v.profile_id=p.id AND ${publicWrittenReview} AND excerpt.text<>''
+  ORDER BY ${publicReviewOrder} LIMIT 1
+)`;
+
 interface IndexedRow extends PublicRow {
   sale_type?: string | null;
   prepayment?: string | null;
@@ -407,35 +439,49 @@ export class Search {
     });
   }
   async professionals(query: unknown) {
-    const { regionCode, kind, page, q, service, specialization, district } =
-      parse(
-        z.object({
-          regionCode: regionCodeSchema.optional(),
-          kind: z.enum(['agent', 'agency']).optional(),
-          service: professionalService.optional(),
-          specialization: professionalSpecialization.optional(),
-          district: z.string().trim().max(100).default(''),
-          q: z.string().trim().max(120).default(''),
-          page: z
-            .string()
-            .regex(/^[1-9][0-9]{0,8}$/)
-            .transform(Number)
-            .default(1),
-        }),
-        query,
-      );
+    const {
+      regionCode,
+      kind,
+      page,
+      q,
+      service,
+      specialization,
+      district,
+      agency,
+    } = parse(
+      z.object({
+        regionCode: regionCodeSchema.optional(),
+        kind: z.enum(['agent', 'agency']).optional(),
+        agency: z.unknown().optional(),
+        service: professionalService.optional(),
+        specialization: professionalSpecialization.optional(),
+        district: z.string().trim().max(100).default(''),
+        q: professionalNameSearch,
+        page: professionalPageInput,
+      }),
+      query,
+    );
     if (regionCode) this.regions.assertConfigured(regionCode);
+    const agencyId =
+      kind === 'agent' ? parse(uuid.optional(), agency) : undefined;
     const offset = kind ? (page - 1) * 12 : 0;
     const [directory] = await this.db.rows<{
       items: (Partial<ProfessionalCard> & {
         id: string;
         name: string;
         kind: 'agent' | 'agency';
+        reviewExcerpt?: string | null;
+        agencies?: { id: string; name: string }[];
+        agencyCount?: number;
       })[];
       counts: { agent: number; agency: number };
+      agencyFilter: { id: string; name: string } | null;
     }>(
-      `WITH visible AS (
-        SELECT DISTINCT p.id, p.display_name AS name,
+      `WITH agency_filter AS (
+        SELECT DISTINCT p.id,p.agency_id,p.display_name AS name
+        ${visibleProfessionals} AND p.id=$9::uuid AND p.agency_id IS NOT NULL
+      ), visible AS (
+        SELECT DISTINCT p.id,p.agent_id,p.display_name AS name,
           CASE WHEN p.agent_id IS NOT NULL THEN 'agent' ELSE 'agency' END AS kind
         ${visibleProfessionals} AND ($1::text IS NULL OR r.region_code = $1)
           AND ($5::text='' OR strpos(professional_directory_text(p.display_name), professional_directory_text($5)) > 0
@@ -444,20 +490,34 @@ export class Search {
           AND ($7::text IS NULL OR $7=ANY(p.specializations))
           AND ($8::text='' OR EXISTS(SELECT 1 FROM unnest(r.district_names) AS district(name)
                WHERE strpos(professional_directory_text(district.name), professional_directory_text($8)) > 0))
+          AND ($9::uuid IS NULL OR p.agent_id IS NULL OR EXISTS (
+            SELECT 1 FROM agency_filter a JOIN memberships m ON m.organization_id=a.agency_id
+            WHERE m.user_id=p.agent_id AND m.active
+          ))
       ), ranked AS (
         SELECT *, row_number() OVER (PARTITION BY kind ORDER BY name, id) AS position
         FROM visible
       ), page_items AS (
-        SELECT id, name, kind, position FROM ranked
+        SELECT id,agent_id,name,kind,position FROM ranked
         WHERE ($2::text IS NULL OR kind = $2)
           AND position > $3::bigint AND position <= $4::bigint
       )
       SELECT (SELECT COALESCE(jsonb_agg(jsonb_build_object(
                 'id', i.id, 'name', i.name, 'kind', i.kind
               ) || CASE WHEN $2::text IS NULL THEN '{}'::jsonb ELSE to_jsonb(details) END
+              || CASE WHEN $2='agent' THEN (
+                SELECT jsonb_build_object(
+                  'agencies',COALESCE(jsonb_agg(jsonb_build_object('id',a.id,'name',a.name) ORDER BY a.position)
+                    FILTER (WHERE a.position<=2),'[]'::jsonb),
+                  'agencyCount',count(*)::int
+                )
+                FROM (SELECT id,name,row_number() OVER (ORDER BY (id=$9::uuid) DESC,name,id) AS position
+                      FROM (${publicAffiliatedAgencies('i.agent_id')}) affiliations) a
+              ) ELSE '{}'::jsonb END
               ORDER BY i.kind,i.position), '[]'::jsonb)
               FROM page_items i JOIN public_professional_profiles p ON p.id=i.id
               CROSS JOIN LATERAL (SELECT p.image_id AS "imageId",${professionalDetails},rating.*,
+                CASE WHEN $2::text IS NOT NULL THEN ${recentProfessionalReviewExcerpt} END AS "reviewExcerpt",
                 (SELECT count(*)::int FROM listings l JOIN public_search_listings v ON v.id=l.id
                   WHERE (p.agent_id IS NOT NULL AND l.seller_id=p.agent_id)
                      OR (p.agency_id IS NOT NULL AND l.organization_id=p.agency_id)) AS "listingCount"
@@ -465,7 +525,8 @@ export class Search {
              jsonb_build_object(
                'agent', count(*) FILTER (WHERE kind = 'agent'),
                'agency', count(*) FILTER (WHERE kind = 'agency')
-             ) AS counts
+             ) AS counts,
+             (SELECT jsonb_build_object('id',id,'name',name) FROM agency_filter) AS "agencyFilter"
       FROM visible`,
       [
         regionCode ?? null,
@@ -476,14 +537,32 @@ export class Search {
         service ?? null,
         specialization ?? null,
         district,
+        agencyId ?? null,
       ],
     );
     if (!directory)
       throw new Error('Professional directory query returned no result');
+    const { agencyFilter, ...result } = directory;
     return {
-      ...directory,
+      ...result,
+      ...(agencyId && { agencyFilter }),
       hasMore: !!kind && offset + 12 < directory.counts[kind],
     };
+  }
+  async professionalAgencyOptions(query: unknown) {
+    const { q, page } = parse(
+      z.object({ q: professionalNameSearch, page: professionalPageInput }),
+      query,
+    );
+    const pageSize = 12;
+    const rows = await this.db.rows<{ id: string; name: string }>(
+      `SELECT DISTINCT p.id,p.display_name AS name
+       ${visibleProfessionals} AND p.agency_id IS NOT NULL
+         AND ($1::text='' OR strpos(professional_directory_text(p.display_name), professional_directory_text($1)) > 0)
+       ORDER BY name,id LIMIT $2::int OFFSET $3::bigint`,
+      [q, pageSize + 1, (page - 1) * pageSize],
+    );
+    return { items: rows.slice(0, pageSize), hasMore: rows.length > pageSize };
   }
   async professional(
     id: string,
@@ -506,6 +585,7 @@ export class Search {
         id: string;
         name: string;
         kind: 'agent' | 'agency';
+        agencies: { id: string; name: string }[];
         regionCodes: string[];
         listings: unknown[];
         listingCount: number;
@@ -532,7 +612,10 @@ export class Search {
        )
        SELECT profile.id, profile.name, profile.kind, profile."regionCodes", profile."imageId",
               profile.services,profile.specializations,profile.districts,profile.certificates,profile."showRating",profile."allowChat",profile."officeAddresses",profile.about,profile."publicInn",profile."websiteUrl",rating.*,
+              COALESCE((SELECT jsonb_agg(agency ORDER BY agency.name,agency.id)
+                FROM (${publicAffiliatedAgencies('profile.agent_id')}) agency), '[]'::jsonb) AS agencies,
               COALESCE(listings.items, '[]'::jsonb) AS listings,
+
               (SELECT COALESCE(sum(total), 0)::int FROM counts) AS "listingCount",
               (SELECT ceil(COALESCE(sum(total), 0) / $4::int)::int
                  FROM counts WHERE $2::text IS NULL OR region_code = $2) AS "listingPageCount",
@@ -1508,6 +1591,11 @@ export class SearchController {
   }
   @Public() @Get('professionals') professionals(@Query() query: unknown) {
     return this.search.professionals(query);
+  }
+  @Public() @Get('professional-agency-options') professionalAgencyOptions(
+    @Query() query: unknown,
+  ) {
+    return this.search.professionalAgencyOptions(query);
   }
   @Public() @Get('professionals/:id') professional(
     @Param('id') id: string,

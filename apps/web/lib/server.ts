@@ -2,6 +2,7 @@ import 'server-only';
 import type {
   DirectoryFilters,
   ProfessionalFields,
+  PublicAgency,
 } from './professional-directory';
 import type {
   ListingCard,
@@ -47,6 +48,12 @@ export type ProfessionalSummary = {
   imageId?: string | null;
   registeredMonth?: string | null;
 };
+export type ProfessionalDirectoryEntry = ProfessionalSummary &
+  ProfessionalFields & {
+    agencies?: PublicAgency[];
+    agencyCount?: number;
+    reviewExcerpt?: string | null;
+  };
 export type SellerType = 'owner' | 'agent' | 'agency' | 'developer' | 'other';
 export async function publicRegistrationCount(): Promise<number | null> {
   try {
@@ -89,6 +96,7 @@ export async function publicProfessional(
   return (await response.json()) as ProfessionalSummary &
     ProfessionalFields & {
       regionCodes: string[];
+      agencies?: PublicAgency[];
       listingCount: number;
       listingPageCount: number;
       listingCountsByRegion: Record<string, number>;
@@ -153,7 +161,8 @@ export async function publicProfessionals(
     );
     if (response.ok)
       return (await response.json()) as {
-        items: (ProfessionalSummary & ProfessionalFields)[];
+        items: ProfessionalDirectoryEntry[];
+        agencyFilter?: PublicAgency | null;
         hasMore: boolean;
         counts: { agent: number; agency: number };
       };
