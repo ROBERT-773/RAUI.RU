@@ -217,13 +217,8 @@
   border: 1px solid #a4b5ad;
   border-radius: 0.6rem;
 }
-.choice input:checked + span {
-  background: #e2f4e8;
-  border-color: #25834a;
-  color: #124c2b;
-}
 .choice input:focus-visible + span {
-  outline: 2px solid #176a3d;
+  outline: 2px solid var(--raui-focus, #176a3d);
   outline-offset: 2px;
 }
 .termChoice {
@@ -234,10 +229,11 @@
   background: white;
   color: #17384b;
 }
-.termChoice[aria-pressed='true'] {
-  border-color: #25834a;
-  background: #e2f4e8;
-  color: #124c2b;
+.termChoice[aria-pressed='true'],
+.choice input:checked + span {
+  border-color: var(--raui-action, #25834a);
+  background: var(--raui-action-tint, #e2f4e8);
+  color: var(--raui-action, #124c2b);
 }
 .guestPolicies {
   display: flex;

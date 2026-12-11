@@ -13,6 +13,13 @@ async function proxy(
   const publicListingEvent =
     request.method === 'POST' &&
     path.join('/') === 'v1/analytics/public-events';
+  const listingAnalyticsRoute =
+    path.length === 4 &&
+    path[1] === 'analytics' &&
+    path[2] === 'listings' &&
+    isUuid(path[3]) &&
+    request.method === 'GET' &&
+    !request.nextUrl.search;
   const publicApartmentPrices =
     request.method === 'POST' &&
     path.join('/') === 'v1/analytics/apartment-prices';
@@ -298,6 +305,7 @@ async function proxy(
     (!publicListingEvent &&
       !firstVisit &&
       !publicApartmentPrices &&
+      !listingAnalyticsRoute &&
       !reviewQueue &&
       !adminDirectoryRoute &&
       !adminAuditRoute &&
@@ -409,7 +417,9 @@ async function proxy(
       headers: {
         'Content-Type':
           response.headers.get('Content-Type') ?? 'application/json',
-        'Cache-Control': 'no-store',
+        'Cache-Control': listingAnalyticsRoute
+          ? 'private, no-store'
+          : 'no-store',
         'X-Content-Type-Options': 'nosniff',
       },
     });

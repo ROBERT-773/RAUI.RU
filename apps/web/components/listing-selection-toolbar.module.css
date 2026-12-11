@@ -1,0 +1,226 @@
+.selection {
+  min-inline-size: 0;
+  margin-block-end: 0.75rem;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.selection:has(> .resultNotice:only-child:empty) {
+  margin-block-end: 0;
+}
+
+.bar {
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--raui-line);
+  border-radius: 0.75rem;
+  background: var(--raui-surface);
+}
+
+.bar[data-active='true'] {
+  padding-block-end: 0.75rem;
+  border-color: var(--raui-selection-line, #b7cfc3);
+  background: var(--raui-selection-surface, #f3f8f5);
+}
+
+.selectionRow,
+.selectionSummary,
+.toggleAll {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.selectionRow {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  column-gap: 1rem;
+  row-gap: 0;
+}
+
+.selectionSummary {
+  flex-wrap: wrap;
+}
+
+.toggleAll {
+  min-block-size: 2.75rem;
+  margin: 0;
+  cursor: pointer;
+}
+
+.toggleAll input[type='checkbox'] {
+  flex: none;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  margin: 0;
+  accent-color: var(--raui-action);
+  cursor: inherit;
+}
+
+.toggleAll:has(:disabled) {
+  cursor: default;
+}
+
+.count {
+  color: var(--raui-action);
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+
+.commands {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.commands li {
+  min-inline-size: 0;
+  max-inline-size: 16rem;
+}
+
+.bar :is(.command, .cancel) {
+  min-block-size: 2.75rem;
+  max-inline-size: 100%;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--raui-control-line);
+  border-radius: 0.5rem;
+  background: var(--raui-surface);
+  color: var(--raui-ink);
+  font: inherit;
+  font-weight: 650;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.bar .command {
+  inline-size: 100%;
+}
+
+.bar .command[data-action='renew'] {
+  border-color: var(--raui-action);
+  background: var(--raui-action);
+  color: var(--raui-surface);
+}
+
+.bar .command[data-action='archive'] {
+  border-color: #b17c59;
+  background: #fff6ed;
+  color: #76412d;
+}
+
+.bar .command[data-action='delete'] {
+  border-color: #b66b75;
+  color: #a02434;
+}
+
+.bar .command[data-action='renew']:hover:not([aria-disabled]) {
+  background: var(--raui-action-hover);
+}
+
+.bar .command[data-action='archive']:hover:not([aria-disabled]) {
+  background: #f9ecdc;
+}
+
+.bar .command[data-action='delete']:hover:not([aria-disabled]) {
+  background: #fbedef;
+}
+
+.bar .command[aria-disabled='true'] {
+  border-color: var(--raui-line);
+  background: var(--raui-canvas);
+  color: var(--raui-muted);
+  cursor: default;
+}
+
+.bar .cancel {
+  border-color: transparent;
+  background: transparent;
+  color: var(--raui-action);
+}
+
+.bar .cancel:hover:enabled {
+  background: var(--raui-action-tint);
+}
+
+.selection :is(input, button, summary):focus-visible {
+  outline: 3px solid var(--raui-focus);
+  outline-offset: 2px;
+}
+
+.resultNotice p,
+.resultDetails {
+  margin-block: 0.5rem 0;
+  padding: 0.625rem 0.75rem;
+  border-radius: 0.625rem;
+  background: var(--raui-action-tint);
+  overflow-wrap: anywhere;
+}
+
+.resultNotice strong {
+  color: var(--raui-action);
+}
+
+.resultDetails {
+  padding-block: 0;
+  border: 1px solid var(--raui-line);
+  background: var(--raui-surface);
+}
+
+.resultDetails summary {
+  min-block-size: 2.75rem;
+  padding-block: 0.75rem;
+  color: var(--raui-action);
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.resultDetails ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.resultDetails li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 0.5rem;
+  padding-block: 0.625rem;
+  border-block-start: 1px solid var(--raui-line);
+}
+
+.resultDetails li .reason {
+  grid-column: 1 / -1;
+}
+
+.reason {
+  margin: 0.25rem 0 0;
+  color: var(--raui-muted);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.outcome {
+  color: var(--raui-action);
+  font-weight: 650;
+}
+
+.outcome[data-outcome='skipped'] {
+  color: #774a15;
+}
+
+@media (max-width: 33rem) {
+  .commands {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .commands li {
+    max-inline-size: none;
+  }
+
+  .commands li:first-child {
+    grid-column: 1 / -1;
+  }
+}

@@ -2,6 +2,7 @@ import Link from 'next/link';
 import {
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
@@ -95,12 +96,15 @@ type Property = {
   };
 };
 
+export type PublishedListingSection = 'photos' | 'description' | 'property';
+
 type Props<T extends Listing> = {
   listing: T;
   property: Property;
   fields: PropertyField[];
   media: ListingFile[];
   sellerRole?: string | undefined;
+  initialSection?: PublishedListingSection | undefined;
   onCancel: () => void;
   onSaved: (result: SaveResult<T>) => void;
   onDirtyChange: (dirty: boolean) => void;
@@ -231,6 +235,7 @@ function PublishedListingForm<T extends Listing>({
   fields,
   media,
   sellerRole,
+  initialSection,
   onCancel,
   onSaved,
   onDirtyChange,
@@ -248,6 +253,7 @@ function PublishedListingForm<T extends Listing>({
   const originalPlans = mediaIds(media, 'floor_plan');
   const initial = session.revision?.fields;
   const form = useRef<HTMLFormElement>(null);
+  const openingSection = useRef(initialSection);
   const request = useRef<{ payload: string; key: string }>(null);
   const working = useRef(false);
   const [revision, setRevision] = useState(session.revision);
@@ -549,14 +555,24 @@ function PublishedListingForm<T extends Listing>({
     });
   }
 
-  function selectSection(key: string) {
-    setSection(key);
+  function selectSection(key: string, block: ScrollLogicalPosition = 'center') {
     const target = form.current?.querySelector<HTMLElement>(
       '[data-listing-section="' + key + '"]',
     );
-    target?.focus({ preventScroll: true });
-    target?.scrollIntoView?.({ block: 'center' });
+    if (!target) return;
+    setSection(key);
+    target.focus({ preventScroll: true });
+    target.scrollIntoView?.({ block });
   }
+
+  const selectOpeningSection = useEffectEvent(() => {
+    const key = openingSection.current;
+    openingSection.current = undefined;
+    if (key && !locked) selectSection(key, 'start');
+  });
+  useLayoutEffect(() => {
+    selectOpeningSection();
+  }, []);
 
   function changeAttribute(code: string, value: string) {
     setAttributeEdits((previous) => ({ ...previous, [code]: value }));
@@ -665,6 +681,9 @@ function PublishedListingForm<T extends Listing>({
     key: 'photos',
     label: apartmentSteps ? 'Фото и видео' : 'Фотографии и планировка',
   };
+  const propertyLabel = apartmentSteps
+    ? 'Параметры квартиры'
+    : 'Характеристики';
   const offerSections = [
     { key: 'description', label: 'Название и описание' },
     { key: 'price', label: 'Цена и условия' },
@@ -692,6 +711,7 @@ function PublishedListingForm<T extends Listing>({
   const photosEditor = (
     <section
       key="photos"
+      aria-label={photoSection.label}
       data-listing-section="photos"
       tabIndex={-1}
       className={styles.target}
@@ -732,14 +752,7 @@ function PublishedListingForm<T extends Listing>({
         sections={[
           { key: 'deal', label: 'Сделка и адрес' },
           ...(visibleAttributes.length
-            ? [
-                {
-                  key: 'property',
-                  label: apartmentSteps
-                    ? 'Параметры квартиры'
-                    : 'Характеристики',
-                },
-              ]
+            ? [{ key: 'property', label: propertyLabel }]
             : []),
           ...(apartmentSteps
             ? [photoSection, ...offerSections]
@@ -833,6 +846,7 @@ function PublishedListingForm<T extends Listing>({
           </section>
           {visibleAttributes.length > 0 && (
             <section
+              aria-label={propertyLabel}
               data-listing-section="property"
               tabIndex={-1}
               className={styles.target}

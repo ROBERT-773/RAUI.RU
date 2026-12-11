@@ -1,0 +1,50 @@
+.extra {
+  min-inline-size: 0;
+  align-self: flex-start;
+}
+
+.extra summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-block-size: 2.75rem;
+  padding-inline: 0.75rem;
+  border: 1px solid var(--raui-control-line);
+  border-radius: 0.5rem;
+  background: var(--raui-surface);
+  color: var(--raui-action);
+  cursor: pointer;
+  list-style: none;
+}
+
+.extra summary::-webkit-details-marker {
+  display: none;
+}
+
+.extra summary::after {
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  margin-inline-start: auto;
+  border-inline-end: 1.5px solid currentColor;
+  border-block-end: 1.5px solid currentColor;
+  content: '';
+  transform: translateY(-0.15rem) rotate(45deg);
+}
+
+.extra[open] summary::after {
+  transform: translateY(0.1rem) rotate(225deg);
+}
+
+.extra[open] label {
+  margin-block-start: 0.5rem;
+}
+
+.extra summary:focus-visible {
+  outline: 3px solid var(--raui-focus);
+  outline-offset: 2px;
+}
+
+.compact button,
+.compact :is(input, select) {
+  min-block-size: 2.75rem;
+}

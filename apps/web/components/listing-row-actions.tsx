@@ -1,5 +1,7 @@
 import Link from 'next/link';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import styles from './cabinet-listings-table.module.css';
+import menuStyles from './listing-row-menu.module.css';
 
 const icons = {
   promote: <path d="M12 3 10 9l-6 2 6 2 2 6 2-6 6-2-6-2-2-6Z" />,
@@ -24,6 +26,9 @@ const icons = {
       <path d="M14 3h7v7m0-7L10 14M10 5H4v15h15v-6" />
     </>
   ),
+  flag: <path d="M5 21V4m0 1h9l-1 3 1 3H5" />,
+  renew: <path d="M20 8v5h-5m5 0a8 8 0 1 1-2-6" />,
+  publish: <path d="M12 17V4m-5 5 5-5 5 5M5 16v4h14v-4" />,
   remove: (
     <>
       <path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7" />
@@ -38,6 +43,7 @@ export function RowAction({
   disabled,
   onClick,
   href,
+  menu = false,
 }: {
   icon: keyof typeof icons;
   title: string;
@@ -45,6 +51,7 @@ export function RowAction({
   disabled: boolean;
   onClick?: () => void;
   href?: string;
+  menu?: boolean;
 }) {
   const label = title + ': ' + name;
   const graphic = (
@@ -60,7 +67,7 @@ export function RowAction({
       >
         {icons[icon]}
       </svg>
-      <span className={styles.actionLabel}>{title}</span>
+      <span className={menu ? undefined : styles.actionLabel}>{title}</span>
     </>
   );
   return href && !disabled ? (
@@ -70,6 +77,8 @@ export function RowAction({
       rel="noopener noreferrer"
       aria-label={label + ' (в новой вкладке)'}
       title={title + ' (в новой вкладке)'}
+      className={menu ? menuStyles.action : undefined}
+      data-action={menu ? icon : undefined}
     >
       {graphic}
     </Link>
@@ -78,10 +87,126 @@ export function RowAction({
       type="button"
       aria-label={label}
       title={title}
+      className={menu ? menuStyles.action : undefined}
+      data-action={menu ? icon : undefined}
       disabled={disabled}
       onClick={onClick}
     >
       {graphic}
     </button>
+  );
+}
+
+export function ListingRowMenu({
+  name,
+  children,
+  onOpenChange,
+}: {
+  name: string;
+  children: ReactNode;
+  onOpenChange?: (open: boolean) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const items = useRef<HTMLDivElement>(null);
+  const id = useId();
+
+  function updateOpen(value: boolean) {
+    setOpen(value);
+    onOpenChange?.(value);
+  }
+
+  function close(restoreFocus: boolean) {
+    const node = dialog.current;
+    if (node?.open) {
+      if (typeof node.close === 'function') node.close();
+      else node.open = false;
+    }
+    updateOpen(false);
+    if (restoreFocus) trigger.current?.focus({ preventScroll: true });
+  }
+
+  function show() {
+    const node = dialog.current;
+    const bounds = trigger.current?.getBoundingClientRect();
+    if (!node || !bounds || node.open) return;
+    const spaceBelow = window.innerHeight - bounds.bottom;
+    const placement =
+      spaceBelow >= 360 ? 'below' : bounds.top >= 360 ? 'above' : 'center';
+    node.dataset.placement = placement;
+    node.style.setProperty(
+      '--row-menu-top',
+      (placement === 'above' ? bounds.top - 8 : bounds.bottom + 8) + 'px',
+    );
+    node.style.setProperty(
+      '--row-menu-right',
+      Math.max(12, window.innerWidth - bounds.right) + 'px',
+    );
+    if (typeof node.showModal === 'function') node.showModal();
+    else node.open = true;
+    updateOpen(true);
+    items.current
+      ?.querySelector<HTMLElement>('button:not(:disabled), a[href]')
+      ?.focus();
+  }
+
+  return (
+    <>
+      <button
+        ref={trigger}
+        type="button"
+        className={menuStyles.trigger}
+        aria-label={'Действия: ' + name}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={show}
+      >
+        <span aria-hidden="true">⋯</span>
+      </button>
+      <dialog
+        ref={dialog}
+        id={id}
+        className={menuStyles.dialog}
+        aria-label={'Действия: ' + name}
+        onCancel={(event) => {
+          event.preventDefault();
+          close(true);
+        }}
+        onClose={() => {
+          if (open && !dialog.current?.open) updateOpen(false);
+        }}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) close(true);
+        }}
+      >
+        <div className={menuStyles.header}>
+          <strong className={menuStyles.title}>{name}</strong>
+          <button
+            type="button"
+            className={menuStyles.close}
+            aria-label="Закрыть меню"
+            onClick={() => close(true)}
+          >
+            <span aria-hidden="true">×</span>
+          </button>
+        </div>
+        <div
+          ref={items}
+          className={menuStyles.items}
+          onClickCapture={(event) => {
+            if (
+              event.target instanceof Element &&
+              event.target.closest('button:not(:disabled), a[href]')
+            ) {
+              close(false);
+            }
+          }}
+        >
+          {children}
+        </div>
+      </dialog>
+    </>
   );
 }

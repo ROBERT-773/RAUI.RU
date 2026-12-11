@@ -1136,6 +1136,9 @@ test('owner spends promotion credits on a published listing', async ({
     saveTimeout,
   );
   await page
+    .getByRole('button', { name: `Действия: ${title}`, exact: true })
+    .click(saveTimeout);
+  await page
     .getByRole('button', { name: `Продвинуть: ${title}`, exact: true })
     .click(saveTimeout);
   const promotion = page.getByRole('dialog', {
@@ -1758,8 +1761,29 @@ async function filterOwnerListings(
   status: 'draft' | 'published' = 'draft',
 ) {
   const filters = page.getByRole('form', { name: 'Фильтры моих объявлений' });
-  await filters.getByRole('searchbox').fill(query);
-  await filters.getByLabel('Фильтр по сделке').selectOption(deal);
+  const search = filters.getByRole('searchbox');
+  await expect(search).toBeVisible();
+  const exactStatus = filters.getByText('Точный статус', { exact: true });
+  if (await exactStatus.isVisible()) {
+    const dealToggle = page
+      .getByRole('region', { name: 'Объявления по статусу' })
+      .getByRole('button', {
+        name:
+          deal === 'sale'
+            ? /^Продажа(?:\s+[\d\s]+)?$/u
+            : /^Аренда(?:\s+[\d\s]+)?$/u,
+      });
+    if ((await dealToggle.getAttribute('aria-pressed')) !== 'true') {
+      await dealToggle.click();
+      await expect(dealToggle).toHaveAttribute('aria-pressed', 'true');
+    }
+    if (!(await filters.getByLabel('Фильтр по статусу').isVisible())) {
+      await exactStatus.click();
+    }
+  } else {
+    await filters.getByLabel('Фильтр по сделке').selectOption(deal);
+  }
+  await search.fill(query);
   await filters.getByLabel('Фильтр по статусу').selectOption(status);
   await filters.getByRole('button', { name: 'Найти объявления' }).click();
 }
@@ -1849,6 +1873,91 @@ for (const committed of [false, true]) {
   });
 }
 
+test('returning to inventory keeps unsynced edits on the same saved draft', async ({
+  page,
+}, info) => {
+  test.setTimeout(90000);
+  await login(page, `agent-${info.project.name}@e2e.test`, 'Кабинет риелтора');
+  await openListingCreation(page);
+  const form = page.locator('form.listing-wizard');
+  const address = `${apartmentSaleAddress}, тест ${randomUUID()}`;
+  await fillApartmentDetails(form, { address });
+  const created = await createListingDraft(page, form);
+  const { id } = (await created.json()) as { id: string };
+  const draftPath = `/api/v1/listings/${id}`;
+
+  await page.goto(listingsPath);
+  await filterOwnerListings(page, address, 'sale');
+  const drafts = page.getByRole('table', { name: 'Черновики' });
+  const resume = drafts.getByRole('button', { name: `Продолжить: ${address}` });
+  await resume.click();
+  const editor = page.locator('#listing-editor');
+  const title = editor.getByLabel('Название', { exact: true });
+  const price = editor.getByLabel('Цена, ₽', { exact: true });
+  const description = editor.getByRole('textbox', {
+    name: 'Описание',
+    exact: true,
+  });
+  const save = editor.getByRole('button', {
+    name: 'Сохранить изменения',
+    exact: true,
+  });
+  const original = await page.request.get(draftPath);
+  expect(original.ok()).toBe(true);
+  const originalDraft = await original.json();
+  const localTitle = 'Квартира рядом с парком';
+  const localDescription = 'Просторная квартира рядом с парком и остановкой.';
+  await title.fill(localTitle);
+  await price.fill('9100000');
+  await description.fill(localDescription);
+
+  const interrupted = `**${draftPath}`;
+  await page.route(interrupted, (route) =>
+    route.request().method() === 'PATCH'
+      ? route.abort('failed')
+      : route.continue(),
+  );
+  await save.click();
+  await expect(
+    page.getByText(/Правки полей сохранены в этом браузере/),
+  ).toBeVisible();
+  await page.unroute(interrupted);
+
+  await editor.getByRole('button', { name: /К списку объявлений/ }).click();
+  await expect(
+    page.getByText(/Правки черновика остались в этом браузере/),
+  ).toBeVisible();
+  await expect(drafts.locator('tbody tr')).toHaveCount(1);
+  const stillOnServer = await page.request.get(draftPath);
+  expect(await stillOnServer.json()).toMatchObject({
+    id,
+    version: originalDraft.version,
+    description: originalDraft.description,
+  });
+  const reopened = page.waitForResponse((response) =>
+    endpoint(response, 'GET', draftPath),
+  );
+  await resume.click();
+  expect((await reopened).ok()).toBe(true);
+  await expect(title).toHaveValue(localTitle);
+  await expect(price).toHaveValue('9100000');
+  await expect(description).toHaveValue(localDescription);
+  const saved = page.waitForResponse((response) =>
+    endpoint(response, 'PATCH', draftPath),
+  );
+  await save.click();
+  const result = await saved;
+  expect(result.ok()).toBe(true);
+  const updated = await result.json();
+  expect(updated).toMatchObject({
+    id,
+    description: localDescription,
+    status: 'draft',
+  });
+  expect(Number(updated.price)).toBe(9100000);
+  expect(updated.version).toBe(originalDraft.version + 1);
+});
+
 test('checks the same submission after losing the final response', async ({
   page,
   context,
@@ -1887,11 +1996,25 @@ test('checks the same submission after losing the final response', async ({
   });
 
   try {
-    await page.getByRole('button', { name: 'Отправить на модерацию' }).click();
+    const send = page.getByRole('button', { name: 'Отправить на модерацию' });
+    await expect(send).toHaveCSS('background-color', 'rgb(0, 106, 145)');
+    await expect(send).toHaveCSS('font-size', '14px');
+    await send.click();
     const check = page.getByRole('button', {
       name: 'Проверить статус отправки',
     });
     await expect(check).toBeVisible(saveTimeout);
+    const reviewActions = page.getByRole('group', {
+      name: 'Действия предпросмотра',
+    });
+    const sendFeedback = reviewActions.getByRole('alert');
+    await expect(sendFeedback).toContainText(
+      'Не удалось подтвердить отправку.',
+    );
+    await expect(sendFeedback).toBeInViewport();
+    await expect(check).toHaveAccessibleDescription(
+      /Не удалось подтвердить отправку/,
+    );
     await expect(
       page.getByRole('heading', { name: 'На модерации', exact: true }),
     ).toHaveCount(0);
@@ -1936,9 +2059,12 @@ test('checks the same submission after losing the final response', async ({
           entry.after_data.status === 'moderation',
       ),
     ).toHaveLength(1);
-    await page
-      .getByRole('link', { name: 'Мои объявления', exact: true })
-      .click();
+    const inventory = page.getByRole('link', {
+      name: 'Мои объявления',
+      exact: true,
+    });
+    await expect(inventory).toHaveCSS('background-color', 'rgb(0, 106, 145)');
+    await inventory.click();
     await expect(page).toHaveURL(/\/account\/listings$/);
   } finally {
     await context.setOffline(false);
@@ -3098,7 +3224,9 @@ for (const [
         draft.getByText('Статус: Опубликовано', { exact: true }),
       ).toBeVisible();
       page.once('dialog', (dialog) => dialog.accept());
-      await draft.getByRole('button', { name: 'В архив', exact: true }).click();
+      await draft
+        .getByRole('button', { name: 'Перенести в архив', exact: true })
+        .click();
       await expect(
         draft.getByText('Статус: В архиве', { exact: true }),
       ).toBeVisible();

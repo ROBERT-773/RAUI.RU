@@ -27,6 +27,7 @@ import { Database } from '../database/database';
 import { ListingAccess, ListingAccessModule } from '../listings/access';
 import { publicListingContact } from '../listings/contact-settings';
 import { apartmentPrices } from './apartment-prices';
+import { analyticsUtcDay } from './listing-metrics';
 export const analyticsEvent = z
   .object({
     schemaVersion: z.literal(1),
@@ -46,6 +47,19 @@ export const marketQuery = z
     dealType: z.enum(['sale', 'long_rent', 'short_rent']).optional(),
   })
   .strict();
+
+type ListingDailyMetrics = {
+  day: Date;
+  views: number;
+  unique_views: number;
+  contact_reveals: number;
+  promoted_views: number;
+};
+type ListingReportRow = {
+  period: { startDate: string; endDate: string };
+  totals: { favorites: number; leads: number; messages: number };
+} & (ListingDailyMetrics | { [Key in keyof ListingDailyMetrics]: null });
+
 @Injectable()
 export class Analytics {
   constructor(
@@ -69,11 +83,11 @@ export class Analytics {
         throw new NotFoundException();
       if (actor)
         await sql.query(
-          'INSERT INTO analytics_daily_keys(day) VALUES(CURRENT_DATE) ON CONFLICT DO NOTHING',
+          `INSERT INTO analytics_daily_keys(day) VALUES(${analyticsUtcDay}) ON CONFLICT DO NOTHING`,
         );
       const [pseudonym] = actor
         ? await this.db.rows<{ hash: string }>(
-            "SELECT encode(hmac($1,secret,'sha256'),'hex') AS hash FROM analytics_daily_keys WHERE day=CURRENT_DATE",
+            `SELECT encode(hmac($1,secret,'sha256'),'hex') AS hash FROM analytics_daily_keys WHERE day=${analyticsUtcDay}`,
             [actor.id],
             sql,
           )
@@ -101,7 +115,7 @@ export class Analytics {
         return { accepted: true, schemaVersion: 1 };
       }
       await sql.query(
-        `INSERT INTO analytics_events(schema_version,event_key,listing_id,actor_hash,kind,promoted) VALUES(1,$1,$2,$3,$4,EXISTS(SELECT 1 FROM commerce_promotion_activations WHERE listing_id=$2 AND status='active' AND starts_at<=now() AND ends_at>now()) AND EXISTS(SELECT 1 FROM commerce_feature_flags WHERE code='promotions' AND enabled)) ON CONFLICT(event_key) DO NOTHING`,
+        `INSERT INTO analytics_events(schema_version,event_key,listing_id,day,actor_hash,kind,promoted) VALUES(1,$1,$2,${analyticsUtcDay},$3,$4,EXISTS(SELECT 1 FROM commerce_promotion_activations WHERE listing_id=$2 AND status='active' AND starts_at<=now() AND ends_at>now()) AND EXISTS(SELECT 1 FROM commerce_feature_flags WHERE code='promotions' AND enabled)) ON CONFLICT(event_key) DO NOTHING`,
         [input.eventId, input.listingId, pseudonym?.hash ?? null, input.kind],
       );
       return { accepted: true, schemaVersion: 1 };
@@ -117,19 +131,50 @@ export class Analytics {
       (listing.organization_id !== null || listing.seller_id !== actor.id)
     )
       verified(actor);
-    const daily = await this.db.rows(
-      `SELECT day,count(*) FILTER(WHERE kind='view')::int AS views,count(DISTINCT actor_hash) FILTER(WHERE kind='view')::int AS unique_views,count(*) FILTER(WHERE kind='contact_reveal')::int AS contact_reveals,count(*) FILTER(WHERE promoted AND kind='view')::int AS promoted_views FROM analytics_events WHERE listing_id=$1 AND day>=CURRENT_DATE-13 GROUP BY day ORDER BY day`,
+    // Keep each stored calendar bucket and serialize it at UTC midnight
+    // regardless of the API host's timezone.
+    const report = await this.db.rows<ListingReportRow>(
+      `WITH report_end AS (
+         SELECT ${analyticsUtcDay} AS end_date
+       ), report_window AS (
+         SELECT end_date-13 AS start_date,end_date FROM report_end
+       ), daily AS (
+         SELECT e.day,
+           (count(*) FILTER(WHERE e.kind='view'))::int AS views,
+           (count(DISTINCT e.actor_hash) FILTER(WHERE e.kind='view'))::int AS unique_views,
+           (count(*) FILTER(WHERE e.kind='contact_reveal'))::int AS contact_reveals,
+           (count(*) FILTER(WHERE e.promoted AND e.kind='view'))::int AS promoted_views
+         FROM analytics_events e CROSS JOIN report_window w
+         WHERE e.listing_id=$1 AND e.day BETWEEN w.start_date AND w.end_date
+         GROUP BY e.day
+       ), totals AS (
+         SELECT
+           (SELECT count(*)::int FROM account_listings WHERE listing_id=$1 AND kind='favorite') AS favorites,
+           (SELECT count(*)::int FROM inquiry_threads WHERE listing_id=$1) AS leads,
+           (SELECT count(*)::int FROM inquiry_messages m JOIN inquiry_threads t ON t.id=m.thread_id
+            WHERE t.listing_id=$1 AND m.sender_id=t.buyer_id) AS messages
+       )
+       SELECT jsonb_build_object('startDate',to_char(w.start_date,'YYYY-MM-DD'),
+                 'endDate',to_char(w.end_date,'YYYY-MM-DD')) AS period,
+         to_jsonb(t) AS totals, d.day::timestamp AT TIME ZONE 'UTC' AS day,
+         d.views,d.unique_views,d.contact_reveals,d.promoted_views
+       FROM report_window w CROSS JOIN totals t LEFT JOIN daily d ON true
+       ORDER BY d.day`,
       [id],
     );
-    const [totals] = await this.db.rows(
-      `SELECT (SELECT count(*)::int FROM account_listings WHERE listing_id=$1 AND kind='favorite') AS favorites,(SELECT count(*)::int FROM inquiry_threads WHERE listing_id=$1) AS leads,(SELECT count(*)::int FROM inquiry_messages m JOIN inquiry_threads t ON t.id=m.thread_id WHERE t.listing_id=$1 AND m.sender_id=t.buyer_id) AS messages`,
-      [id],
+    const { period, totals } = report[0]!;
+    const daily = report.flatMap(
+      ({ day, views, unique_views, contact_reveals, promoted_views }) =>
+        day === null
+          ? []
+          : [{ day, views, unique_views, contact_reveals, promoted_views }],
     );
     const views = daily.reduce((sum, x) => sum + Number(x.views), 0),
       contacts = daily.reduce((sum, x) => sum + Number(x.contact_reveals), 0);
     return {
       schemaVersion: 1,
       windowDays: 14,
+      period,
       metricWindows: {
         views: 'last-14-UTC-days',
         contacts: 'last-14-UTC-days',

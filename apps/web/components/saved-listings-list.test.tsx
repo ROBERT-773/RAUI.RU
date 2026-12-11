@@ -1,5 +1,11 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react';
 import SavedListingsList from './saved-listings-list';
 import { ListingDraftContext } from './listing-form-drafts';
 
@@ -37,16 +43,248 @@ test('offers promotion only on current published rows and labels the credit bala
     />,
   );
   expect(screen.getByText(/10\s000 бонусов/)).toBeTruthy();
-  expect(screen.getAllByRole('button', { name: /^Продвинуть:/ })).toHaveLength(
-    1,
+  expect(screen.queryByRole('button', { name: /^Продвинуть:/ })).toBeNull();
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Действия: Активная квартира' }),
   );
   fireEvent.click(
-    screen.getByRole('button', { name: 'Продвинуть: Активная квартира' }),
+    within(screen.getByRole('dialog')).getByRole('button', {
+      name: 'Продвинуть: Активная квартира',
+    }),
   );
   expect(open).toHaveBeenCalledWith({
     id: 'active',
     title: 'Активная квартира',
   });
+});
+
+test('opens the same listing by its cover and restores focus after closing its menu', () => {
+  const onOpen = vi.fn();
+  render(
+    <SavedListingsList
+      inventory
+      items={[
+        {
+          id: 'one',
+          title: 'Квартира',
+          status: 'published',
+          cover_photo_id: 'photo',
+        },
+      ]}
+      loadFailed={false}
+      checking={false}
+      more={false}
+      retryDisabled={false}
+      openDisabled={false}
+      loadMoreDisabled={false}
+      onRetry={vi.fn()}
+      onOpen={onOpen}
+      onLoadMore={vi.fn()}
+    />,
+  );
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Открыть карточку: Квартира' }),
+  );
+  expect(onOpen).toHaveBeenLastCalledWith('one', false);
+  const trigger = screen.getByRole('button', { name: 'Действия: Квартира' });
+  fireEvent.click(trigger);
+  const dialog = screen.getByRole('dialog', { name: 'Действия: Квартира' });
+  expect(
+    within(dialog).getByRole('button', { name: 'Открыть карточку: Квартира' }),
+  ).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Закрыть меню' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+});
+
+test.each([false, true])(
+  'activity respects read-only inventory (%s)',
+  (readOnly) => {
+    const onActivity = vi.fn();
+    render(
+      <SavedListingsList
+        readOnly={readOnly}
+        items={[
+          {
+            id: 'own',
+            title: 'Квартира',
+            status: 'published',
+            canViewActivity: true,
+          },
+        ]}
+        loadFailed={false}
+        checking={false}
+        more={false}
+        retryDisabled={false}
+        openDisabled={false}
+        loadMoreDisabled={false}
+        onRetry={vi.fn()}
+        onOpen={vi.fn()}
+        onActivity={onActivity}
+        onLoadMore={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Действия: Квартира' }));
+    const menu = within(screen.getByRole('dialog'));
+    const activity = menu.queryByRole('button', {
+      name: 'Статистика объявления: Квартира',
+    });
+    if (readOnly) {
+      expect(activity).toBeNull();
+      expect(onActivity).not.toHaveBeenCalled();
+    } else {
+      expect(activity).toBeTruthy();
+      fireEvent.click(activity!);
+      expect(onActivity).toHaveBeenCalledExactlyOnceWith('own');
+    }
+  },
+);
+
+test('shows the full address once and the stored station and commission in an inventory row', () => {
+  const address = 'Долгопрудный, Примерная улица, 73';
+  render(
+    <SavedListingsList
+      inventory
+      items={[
+        {
+          id: 'one',
+          title: '2-комн. квартира, 60,4 м², Примерная улица, 73',
+          address,
+          status: 'published',
+          version: 3,
+          deal_type: 'sale',
+          price: '14194000',
+          area: '60.4',
+          terms: { commission: 25, deposit: 55000 },
+          cabinet_locality: 'Долгопрудный',
+          cabinet_latitude: 55.934,
+          cabinet_longitude: 37.52,
+          cabinet_metro: [
+            { name: 'Долгопрудная', walk_minutes: 9 },
+            { name: 'Водники', transit_minutes: 14 },
+            { name: 'Новодачная' },
+            { name: 'Физтех' },
+          ],
+        },
+        { id: 'two', title: 'Квартира', status: 'draft', version: 1 },
+      ]}
+      loadFailed={false}
+      checking={false}
+      more={false}
+      retryDisabled={false}
+      openDisabled={false}
+      loadMoreDisabled={false}
+      onRetry={vi.fn()}
+      onOpen={vi.fn()}
+      onLoadMore={vi.fn()}
+      onBulkAction={vi.fn()}
+    />,
+  );
+  const identity = screen
+    .getByRole('button', { name: '2-комн. квартира, 60,4 м²' })
+    .closest('td');
+  expect(identity).toBeTruthy();
+  expect(
+    identity && within(identity).getAllByText(/Примерная улица/),
+  ).toHaveLength(1);
+  expect(identity && within(identity).getByText(address)).toBeTruthy();
+  const stations = screen.getByRole('list', { name: 'Метро и МЦД' });
+  expect(within(stations).getByText(/Долгопрудная/)).toBeTruthy();
+  expect(within(stations).getByText('9 мин пешком')).toBeTruthy();
+  expect(within(stations).getByText('14 мин на транспорте')).toBeTruthy();
+  expect(within(stations).queryByText(/Физтех/)).toBeNull();
+  expect(screen.getByText('Комиссия: 25%')).toBeTruthy();
+  expect(screen.getByText(/Залог: 55\s000 ₽/)).toBeTruthy();
+  expect(
+    screen.getAllByRole('list', { name: 'Цена за площадь и условия' }),
+  ).toHaveLength(1);
+  expect(screen.getByText(/235\s000\s₽\/м²/)).toBeTruthy();
+});
+
+test('uses a single grouped command and reports only the confirmed date updates', async () => {
+  const onBulkAction = vi.fn().mockResolvedValue({
+    action: 'renew',
+    total: 2,
+    applied: 1,
+    items: [
+      { id: 'one', title: 'Квартира', outcome: 'applied' },
+      {
+        id: 'two',
+        title: 'Дача',
+        outcome: 'skipped',
+        reason: 'Объявление на модерации.',
+      },
+    ],
+  });
+  render(
+    <SavedListingsList
+      inventory
+      items={[
+        { id: 'one', title: 'Квартира', status: 'published', version: 3 },
+        { id: 'two', title: 'Дача', status: 'moderation', version: 1 },
+      ]}
+      loadFailed={false}
+      checking={false}
+      more={false}
+      retryDisabled={false}
+      openDisabled={false}
+      loadMoreDisabled={false}
+      onRetry={vi.fn()}
+      onOpen={vi.fn()}
+      onLoadMore={vi.fn()}
+      onBulkAction={onBulkAction}
+    />,
+  );
+  expect(
+    screen.queryByRole('button', { name: 'Обновить дату размещения' }),
+  ).toBeNull();
+  fireEvent.click(
+    screen.getByRole('checkbox', { name: 'Выбрать все показанные' }),
+  );
+  expect(screen.getByText('Выбрано 2')).toBeTruthy();
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Обновить дату размещения' }),
+  );
+  expect(onBulkAction).toHaveBeenCalledExactlyOnceWith('renew', ['one', 'two']);
+  expect(await screen.findByText(/1 из 2/)).toBeTruthy();
+  expect(screen.getByText('Выбрано 1')).toBeTruthy();
+  expect(
+    (
+      screen.getByRole('checkbox', {
+        name: 'Выбрать: Дача',
+      }) as HTMLInputElement
+    ).checked,
+  ).toBe(true);
+});
+
+test('preserves the selected deal and needs-action status when searching the inventory', () => {
+  const search = vi.fn();
+  render(
+    <SavedListingsList
+      inventory
+      items={[]}
+      filters="deal=sale&status=needs_action"
+      loadFailed={false}
+      checking={false}
+      more={false}
+      retryDisabled={false}
+      openDisabled={false}
+      loadMoreDisabled={false}
+      onRetry={vi.fn()}
+      onOpen={vi.fn()}
+      onLoadMore={vi.fn()}
+      onSearch={search}
+    />,
+  );
+  expect(screen.queryByLabelText('Фильтр по сделке')).toBeNull();
+  fireEvent.change(screen.getByRole('searchbox'), {
+    target: { value: 'Сокол' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Найти объявления' }));
+  const applied = new URLSearchParams(search.mock.calls[0]?.[0]);
+  expect(applied.get('q')).toBe('Сокол');
+  expect(applied.get('deal')).toBe('sale');
+  expect(applied.get('status')).toBe('needs_action');
 });
 
 test('retries a failed load and opens a saved listing only when enabled', () => {

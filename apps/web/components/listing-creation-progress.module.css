@@ -1,7 +1,7 @@
 .layout {
   --creation-ink: #172f2a;
   --creation-line: #d7e1d9;
-  --creation-tint: #e8f2eb;
+  --creation-tint: var(--raui-action-tint, #e8f2eb);
   --creation-muted: #53665e;
   --creation-action: var(--raui-action, #155642);
   display: grid;

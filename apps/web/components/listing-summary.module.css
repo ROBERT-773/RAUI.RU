@@ -17,8 +17,8 @@
   border: 1px solid var(--raui-line, #d7e1e7);
 }
 .inList .groups [aria-pressed='true'] {
-  background: #e8f1eb;
-  border-color: #a4c4b1;
+  background: var(--raui-selection-tint, #e8f1eb);
+  border-color: var(--raui-selection-line, #a4c4b1);
   color: var(--raui-action, #155642);
 }
 .inList .groups strong {
@@ -80,8 +80,8 @@
   font: inherit;
 }
 .groups [aria-pressed='true'] {
-  background: #e8f1eb;
-  border-color: #a4c4b1;
+  background: var(--raui-selection-tint, #e8f1eb);
+  border-color: var(--raui-selection-line, #a4c4b1);
   color: var(--raui-action, #155642);
 }
 .groups strong {

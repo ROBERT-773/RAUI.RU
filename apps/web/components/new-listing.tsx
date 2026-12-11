@@ -2912,8 +2912,8 @@ export default function NewListing({
       id={inventory ? undefined : 'new-listing'}
       className={
         useCreationLayout
-          ? 'listing-wizard ' + creationStyles.layout
-          : 'listing-wizard'
+          ? `listing-wizard ${wizardStyles.publication} ${creationStyles.layout}`
+          : `listing-wizard ${wizardStyles.publication}`
       }
       onSubmit={save}
       noValidate

@@ -28,6 +28,7 @@ import { Database, type Sql } from '../database/database';
 import { uploadSchema, validateImage } from '../media/media';
 import { ObjectStorage } from '../media/storage';
 import { Organizations } from '../organizations/organizations';
+import { publicCertificateRows } from './public-certificate-visibility';
 import { visibleProfessionals } from './public-profile-visibility';
 
 export const professionalImageInput = uploadSchema
@@ -195,14 +196,16 @@ export class ProfessionalProfileImages {
     });
   }
   async certificate(id: string, certificate: string, res: Response) {
-    const rows = await this.db.rows<{ image: Buffer }>(
-      `SELECT c.image FROM professional_certificates c
-      WHERE c.id=$2 AND EXISTS(SELECT 1 ${visibleProfessionals} AND p.id=$1 AND p.id=c.profile_id)`,
+    const [file] = await publicCertificateRows<{ image: Buffer }>(
+      this.db,
+      (predicate) => `SELECT cert.image FROM professional_certificates cert
+      WHERE cert.id=$2 AND ${predicate}
+        AND EXISTS(SELECT 1 ${visibleProfessionals} AND p.id=$1 AND p.id=cert.profile_id)`,
       [parse(uuid, id), parse(uuid, certificate)],
     );
-    if (!rows[0]) throw new NotFoundException();
+    if (!file) throw new NotFoundException();
     res.setHeader('Cache-Control', 'private, no-store');
-    res.type('image/webp').send(rows[0].image);
+    res.type('image/webp').send(file.image);
   }
 
   async remove(actor: Actor, id: string, agencyId?: string) {

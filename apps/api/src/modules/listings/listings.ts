@@ -1,5 +1,5 @@
 import { requireFreeListingDraftSlot } from './draft-limit';
-import { listingMetrics } from '../analytics/listing-metrics';
+import { analyticsUtcDay, listingMetrics } from '../analytics/listing-metrics';
 import { listingPhotoOrder } from '../media/photo-order';
 import { bonusHighlightUntil } from '../commerce/bonus-signals';
 import type { ListingMetrics } from '@raui/types/product';
@@ -538,12 +538,29 @@ export class Listings {
     return this.db.rows(
       `SELECT l.*, resolved.status AS status, ${cabinetExpired} AS publication_expired,
               l.version + (resolved.status <> l.status)::int AS version, a.formatted AS address, p.attributes->>'area' AS area, p.attributes->>'floor' AS floor,
+              a.locality AS cabinet_locality, ST_Y(a.point) AS cabinet_latitude, ST_X(a.point) AS cabinet_longitude,
+              (SELECT COALESCE(jsonb_agg(jsonb_build_object(
+                 'name', route.name,
+                 'walk_minutes', CASE WHEN jsonb_typeof(route.walk) IN ('number','string') THEN route.walk END,
+                 'transit_minutes', CASE WHEN jsonb_typeof(route.transit) IN ('number','string') THEN route.transit END
+               ) ORDER BY station.position), '[]'::jsonb)
+               FROM (VALUES (1,'metro'), (2,'additional_metro'), (3,'metro_3'), (4,'metro_4')) AS station(position, field)
+               CROSS JOIN LATERAL (SELECT
+                 regexp_replace(p.attributes->>station.field, '^[[:space:]]+|[[:space:]]+$', '', 'g') AS name,
+                 p.attributes->(station.field || '_walk_minutes') AS walk,
+                 p.attributes->(station.field || '_transit_minutes') AS transit
+               ) AS route
+               WHERE jsonb_typeof(p.attributes->station.field)='string' AND route.name<>'') AS cabinet_metro,
          (SELECT m.id FROM media m WHERE m.listing_id=l.id AND m.kind='photo' AND m.state='ready' AND m.variants ? 'small'
           ORDER BY ${listingPhotoOrder} LIMIT 1) AS cover_photo_id,
-         (SELECT count(*)::int FROM analytics_events e WHERE e.listing_id=l.id AND e.kind='view' AND e.day>=CURRENT_DATE-13) AS views,
+         (SELECT count(*)::int FROM analytics_events e WHERE e.listing_id=l.id AND e.kind='view'
+          AND e.day BETWEEN ${analyticsUtcDay}-13 AND ${analyticsUtcDay}) AS views,
          CASE WHEN l.seller_id=$1 THEN (SELECT count(*)::int FROM account_listings f WHERE f.listing_id=l.id AND f.kind='favorite') END AS favorites,
-         CASE WHEN l.seller_id=$1 THEN (SELECT count(DISTINCT e.actor_hash)::int FROM analytics_events e WHERE e.listing_id=l.id AND e.kind='contact_reveal' AND e.day=CURRENT_DATE) END AS unique_contacts_today,
-         CASE WHEN l.seller_id=$1 THEN (SELECT count(*)::int FROM analytics_events e WHERE e.listing_id=l.id AND e.kind='contact_reveal' AND e.day>=CURRENT_DATE-13) END AS contact_reveals
+         CASE WHEN l.seller_id=$1 THEN (SELECT count(DISTINCT e.actor_hash)::int FROM analytics_events e
+          WHERE e.listing_id=l.id AND e.kind='contact_reveal' AND e.day=${analyticsUtcDay}) END AS unique_contacts_today,
+         CASE WHEN l.seller_id=$1 THEN (SELECT count(*)::int FROM analytics_events e
+          WHERE e.listing_id=l.id AND e.kind='contact_reveal'
+          AND e.day BETWEEN ${analyticsUtcDay}-13 AND ${analyticsUtcDay}) END AS contact_reveals
        FROM (${cabinetListings(actor)}) AS l JOIN properties p ON p.id=l.property_id
        JOIN addresses a ON a.id=p.address_id
        CROSS JOIN LATERAL (SELECT ${cabinetStatus} AS status) AS resolved

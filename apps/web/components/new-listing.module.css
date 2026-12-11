@@ -1,3 +1,10 @@
+.publication {
+  --raui-action: var(--raui-brand-focus);
+  --raui-action-hover: #07537b;
+  --raui-action-tint: var(--raui-brand-tint);
+  --raui-focus: var(--raui-brand-focus);
+}
+
 .progress {
   margin: 0 0 0.75rem;
   color: var(--raui-muted, #52626b);
@@ -35,7 +42,7 @@ div.creationFields > fieldset:not([hidden]) {
 .creationFields .choices .choice:hover,
 .creationFields .choices .choice[aria-pressed='true'] {
   border-color: var(--raui-action, #155642);
-  background: #e8f2eb;
+  background: var(--raui-action-tint, #e8f2eb);
 }
 
 .creationFields .footer {
@@ -91,7 +98,7 @@ div.creationFields > fieldset:not([hidden]) {
 
 .choices .choice[aria-pressed='true'] {
   border-color: var(--raui-action, #155642);
-  background: var(--raui-subtle, #edf2f3);
+  background: var(--raui-action-tint, #edf2f3);
   color: var(--raui-action, #155642);
 }
 
@@ -182,7 +189,27 @@ div.creationFields > fieldset:not([hidden]) {
   margin-block: 1rem 0;
 }
 
+.reviewFeedback {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 0.5rem 0.625rem;
+  border-radius: 0.5rem;
+  background: var(--raui-surface, #fff);
+  color: var(--raui-ink, #152b3a);
+  overflow-wrap: anywhere;
+}
+
+.reviewFeedback[role='alert'] {
+  background: #fff3dd;
+  color: #704b11;
+}
+
 .reviewActions > button {
+  min-inline-size: 0;
+  justify-self: start;
+  padding: 0.25rem 0.625rem;
+  font-size: 0.875rem;
+  line-height: 1.25;
   overflow-wrap: anywhere;
 }
 
@@ -231,7 +258,8 @@ div.creationFields > fieldset:not([hidden]) {
   }
 
   .reviewActions > button {
-    padding-inline: 0.5rem;
+    justify-self: stretch;
+    padding-inline: 0.375rem;
   }
 
   .draftActions {

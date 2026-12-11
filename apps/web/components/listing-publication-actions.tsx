@@ -55,18 +55,32 @@ export default function ListingPublicationActions({
             Обновить дату публикации
           </button>
           <p>После обновления объявление останется в каталоге ещё 30 дней.</p>
-          <button type="button" disabled={disabled} onClick={onPause}>
-            Приостановить
-          </button>
         </>
       )}
-      <button
-        type="button"
-        disabled={disabled || hasUnsavedChanges}
-        onClick={onArchive}
+      <div
+        className={styles.stateActions}
+        role="group"
+        aria-label="Управление публикацией"
       >
-        В архив
-      </button>
+        {status === 'published' && (
+          <button
+            type="button"
+            className={styles.pauseAction}
+            disabled={disabled}
+            onClick={onPause}
+          >
+            Приостановить
+          </button>
+        )}
+        <button
+          type="button"
+          className={styles.archiveAction}
+          disabled={disabled || hasUnsavedChanges}
+          onClick={onArchive}
+        >
+          Перенести в архив
+        </button>
+      </div>
     </>
   );
 }
