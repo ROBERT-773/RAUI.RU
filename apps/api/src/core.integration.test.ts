@@ -2682,6 +2682,7 @@ get /v1/search/professionals/{id}/reviews
 get /v1/search/region-counts
 get /v1/search/countryside
 get /v1/search/countryside/inventory
+get /v1/search/professional-agency-options
 get /v1/search/professionals
 get /v1/search/professionals/{id}
 get /v1/search/professionals/{id}/image/{imageId}
