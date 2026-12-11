@@ -1405,7 +1405,9 @@ function SearchView({
                     }}
                   >
                     <MapIcon name={sidebarHidden ? 'expand' : 'collapse'} />
-                    <span>{sidebarHidden ? 'Показать панель' : 'Скрыть панель'}</span>
+                    <span>
+                      {sidebarHidden ? 'Показать панель' : 'Скрыть панель'}
+                    </span>
                   </button>
                   <button
                     type="button"
