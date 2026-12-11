@@ -11,6 +11,7 @@ import { useState } from 'react';
 import L from 'leaflet';
 import MapCanvas from './map-canvas';
 import { money } from '../lib/client';
+import { constrainViewport } from '../lib/map-bounds';
 import { PublicYandexTiles } from './public-yandex-tiles';
 
 afterEach(() => {
@@ -32,6 +33,7 @@ test.each(['observer', 'window'] as const)(
     vi.useFakeTimers();
     const fit = vi.spyOn(L.Map.prototype, 'fitBounds');
     const onBounds = vi.fn();
+    const onPolygon = vi.fn();
     const onViewChange = vi.fn();
     let notifyObserver: (() => void) | undefined;
     class ObservedResize {
@@ -53,6 +55,7 @@ test.each(['observer', 'window'] as const)(
           drawing={drawing}
           onDrawingChange={setDrawing}
           onBounds={onBounds}
+          onPolygon={onPolygon}
           onViewChange={onViewChange}
         />
       );
@@ -82,6 +85,30 @@ test.each(['observer', 'window'] as const)(
         vi.advanceTimersByTime(250);
       });
       expect(onBounds).toHaveBeenCalledOnce();
+      act(() => instance.setView([55.77, 37.65], 10, { animate: false }));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Выделить область' }));
+      const area = screen.getByRole('group', { name: 'Рисование области' });
+      fireEvent.keyDown(area, { key: 'Enter' });
+      fireEvent.keyDown(area, { key: 'ArrowRight', shiftKey: true });
+      fireEvent.keyDown(area, { key: 'Enter' });
+      fireEvent.keyDown(area, { key: 'ArrowDown', shiftKey: true });
+      fireEvent.keyDown(area, { key: 'Enter' });
+      width = 460;
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Применить область' }),
+      );
+      const bounds = instance.getBounds();
+      expect(instance.getSize().x).toBe(460);
+      expect(onPolygon).toHaveBeenCalledExactlyOnceWith(
+        constrainViewport([
+          bounds.getWest(),
+          bounds.getSouth(),
+          bounds.getEast(),
+          bounds.getNorth(),
+        ]),
+        expect.any(Array),
+      );
       onBounds.mockClear();
       onViewChange.mockClear();
 

@@ -508,7 +508,7 @@ export default function MapCanvas({
   }, [polygon, scrollWheelZoom]);
   function finish() {
     // Apply a size change the observer has not delivered while the camera is still locked.
-    map.current?.invalidateSize({ pan: false });
+    if (drawing) map.current?.invalidateSize({ pan: false });
     onDrawingChange?.(false);
     setDraftMap(null);
     (tool === 'area' ? toolButton : rulerButton).current?.focus({
@@ -537,9 +537,9 @@ export default function MapCanvas({
   function apply(next?: SearchDefinition['polygon']) {
     const instance = map.current;
     if (!instance) return;
+    finish();
     const b = viewport(instance);
     remember(b);
-    finish();
     onPolygon?.(b, next);
   }
   return (
