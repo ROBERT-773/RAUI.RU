@@ -65,12 +65,14 @@ import {
   ProfessionalReviewsController,
   ProfessionalReviews,
   professionalRating,
+  publicProfessionalRating,
 } from '../professional/reviews';
 import { effectiveMode, selectedPhones } from '../listings/public-contact-sql';
 import {
   visibleProfessionals,
   profileRegistrationMonth,
 } from '../professional/public-profile-visibility';
+import { publicCertificateRows } from '../professional/public-certificate-visibility';
 import {
   ProfessionalProfileImageController,
   ProfessionalProfileImages,
@@ -329,7 +331,7 @@ export class Search {
       }
     >(
       `SELECT p.id, p.image_id AS "imageId", p.display_name AS name, p.published_at IS NOT NULL AS published,
-              ${professionalDetails}, rating.rating, rating."reviewCount",
+              ${professionalDetails()}, rating.rating, rating."reviewCount",
               ARRAY(SELECT r.region_code FROM public_professional_regions r WHERE r.profile_id=p.id ORDER BY r.region_code) AS "regionCodes"
        FROM public_professional_profiles p CROSS JOIN LATERAL (${professionalRating('p.id')}) rating WHERE p.${ownerColumn}=$1`,
       [id],
@@ -465,7 +467,7 @@ export class Search {
     const agencyId =
       kind === 'agent' ? parse(uuid.optional(), agency) : undefined;
     const offset = kind ? (page - 1) * 12 : 0;
-    const [directory] = await this.db.rows<{
+    const [directory] = await publicCertificateRows<{
       items: (Partial<ProfessionalCard> & {
         id: string;
         name: string;
@@ -477,7 +479,8 @@ export class Search {
       counts: { agent: number; agency: number };
       agencyFilter: { id: string; name: string } | null;
     }>(
-      `WITH agency_filter AS (
+      this.db,
+      (certificatePredicate) => `WITH agency_filter AS (
         SELECT DISTINCT p.id,p.agency_id,p.display_name AS name
         ${visibleProfessionals} AND p.id=$9::uuid AND p.agency_id IS NOT NULL
       ), visible AS (
@@ -516,12 +519,12 @@ export class Search {
               ) ELSE '{}'::jsonb END
               ORDER BY i.kind,i.position), '[]'::jsonb)
               FROM page_items i JOIN public_professional_profiles p ON p.id=i.id
-              CROSS JOIN LATERAL (SELECT p.image_id AS "imageId",${professionalDetails},rating.*,
+              CROSS JOIN LATERAL (SELECT p.image_id AS "imageId",${professionalDetails(certificatePredicate)},rating.*,
                 CASE WHEN $2::text IS NOT NULL THEN ${recentProfessionalReviewExcerpt} END AS "reviewExcerpt",
                 (SELECT count(*)::int FROM listings l JOIN public_search_listings v ON v.id=l.id
                   WHERE (p.agent_id IS NOT NULL AND l.seller_id=p.agent_id)
                      OR (p.agency_id IS NOT NULL AND l.organization_id=p.agency_id)) AS "listingCount"
-                FROM (${professionalRating('p.id')}) rating) details) AS items,
+                FROM (${publicProfessionalRating('p')}) rating) details) AS items,
              jsonb_build_object(
                'agent', count(*) FILTER (WHERE kind = 'agent'),
                'agency', count(*) FILTER (WHERE kind = 'agency')
@@ -580,7 +583,7 @@ export class Search {
     const pageSize = 12;
     const regionCode = parse(regionCodeSchema.optional(), region);
     if (regionCode) this.regions.assertConfigured(regionCode);
-    const [profile] = await this.db.rows<
+    const [profile] = await publicCertificateRows<
       ProfessionalCard & {
         id: string;
         name: string;
@@ -593,9 +596,10 @@ export class Search {
         listingCountsByRegion: Record<string, number>;
       }
     >(
-      `WITH profile AS (
-        SELECT p.id, p.agent_id, p.agency_id, p.display_name AS name, p.image_id AS "imageId",
-              ${professionalDetails},
+      this.db,
+      (certificatePredicate) => `WITH profile AS (
+        SELECT p.id, p.agent_id, p.agency_id, p.display_name AS name, p.image_id AS "imageId", p.show_rating,
+              ${professionalDetails(certificatePredicate)},
               CASE WHEN p.agent_id IS NULL THEN 'agency' ELSE 'agent' END AS kind,
               array_agg(r.region_code ORDER BY r.region_code) AS "regionCodes"
        ${visibleProfessionals} AND p.id = $1
@@ -621,7 +625,7 @@ export class Search {
                  FROM counts WHERE $2::text IS NULL OR region_code = $2) AS "listingPageCount",
               (SELECT COALESCE(jsonb_object_agg(region_code, total)
                 FILTER (WHERE region_code IS NOT NULL), '{}'::jsonb) FROM counts) AS "listingCountsByRegion"
-       FROM profile CROSS JOIN LATERAL (${professionalRating('profile.id')}) rating
+       FROM profile CROSS JOIN LATERAL (${publicProfessionalRating('profile')}) rating
        LEFT JOIN LATERAL (
          SELECT jsonb_agg(item ORDER BY item.published_at DESC, item.id DESC) AS items
          FROM (

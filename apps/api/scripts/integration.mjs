@@ -28,6 +28,7 @@ for (const testFile of [
   'listing-project-search.integration.test.js',
   'commerce.integration.test.js',
   'professional.integration.test.js',
+  'professional-privacy-rollback.integration.test.js',
   'subscription-daily.integration.test.js',
   'subscription-visibility.integration.test.js',
   'ai-trust.integration.test.js',
