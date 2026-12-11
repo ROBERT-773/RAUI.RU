@@ -53,6 +53,13 @@ export function professionalRating(profileId: 'p.id' | 'profile.id') {
   return `SELECT round(avg(v.rating),1)::float8 AS rating,count(*)::int AS "reviewCount"
           FROM professional_reviews v WHERE v.profile_id=${profileId} AND v.state='approved'`;
 }
+export function publicProfessionalRating(profile: 'p' | 'profile') {
+  // This version of the public interface calls this count "Отзывы".
+  return `SELECT CASE WHEN ${profile}.show_rating THEN round(avg(v.rating),1)::float8 END AS rating,
+          count(*) FILTER (WHERE v.body<>'')::int AS "reviewCount"
+          FROM professional_reviews v WHERE v.profile_id=${profile}.id AND v.state='approved'`;
+}
+
 const reviewFields = `v.id,v.rating,v.body AS text,v.author_name AS "authorName",v.created_at AS "createdAt"`;
 const affiliated = `(p.agent_id IS NOT DISTINCT FROM $2::uuid OR EXISTS(
   SELECT 1 FROM memberships m WHERE m.organization_id=p.agency_id AND m.user_id=$2 AND m.active))`;
@@ -71,12 +78,12 @@ export class ProfessionalReviews {
       rating: number | null;
       reviewCount: number;
     }>(
-      `WITH profile AS (SELECT p.id ${visibleProfessionals} AND p.id=$1 LIMIT 1)
+      `WITH profile AS (SELECT p.id,p.show_rating ${visibleProfessionals} AND p.id=$1 LIMIT 1)
        SELECT summary.*,COALESCE((SELECT jsonb_agg(row ORDER BY row."createdAt" DESC,row.id DESC)
          FROM (SELECT ${reviewFields} FROM professional_reviews v
-           WHERE v.profile_id=profile.id AND v.state='approved'
+           WHERE v.profile_id=profile.id AND v.state='approved' AND v.body<>''
            ORDER BY v.created_at DESC,v.id DESC LIMIT 10 OFFSET $2) AS row), '[]'::jsonb) AS items
-       FROM profile CROSS JOIN LATERAL (${professionalRating('profile.id')}) summary`,
+       FROM profile CROSS JOIN LATERAL (${publicProfessionalRating('profile')}) summary`,
       [parse(uuid, id), (page - 1) * 10],
     );
     if (!result) throw new NotFoundException();

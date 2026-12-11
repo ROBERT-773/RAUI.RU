@@ -67,7 +67,8 @@ export interface ProfessionalCard extends ProfessionalFacts {
 }
 
 // All district names are self-declared against one of the published work regions.
-export const professionalDetails = `ARRAY(SELECT cert.id FROM professional_certificates cert WHERE cert.profile_id=p.id ORDER BY cert.id) AS "certificates",p.show_rating AS "showRating",p.allow_chat AS "allowChat",ARRAY(SELECT DISTINCT office.address FROM organization_offices office
+export function professionalDetails(certificatePredicate = 'true') {
+  return `ARRAY(SELECT cert.id FROM professional_certificates cert WHERE cert.profile_id=p.id AND ${certificatePredicate} ORDER BY cert.id) AS "certificates",p.show_rating AS "showRating",p.allow_chat AS "allowChat",ARRAY(SELECT DISTINCT office.address FROM organization_offices office
   WHERE office.organization_id=p.agency_id OR EXISTS (
     SELECT 1 FROM memberships member WHERE member.user_id=p.agent_id AND member.active
     AND member.organization_id=office.organization_id AND member.office_id=office.id)
@@ -77,3 +78,4 @@ export const professionalDetails = `ARRAY(SELECT cert.id FROM professional_certi
             FROM public_professional_regions r
             CROSS JOIN LATERAL unnest(r.district_names) AS d(name) WHERE r.profile_id=p.id),
            '[]'::jsonb) AS districts`;
+}
