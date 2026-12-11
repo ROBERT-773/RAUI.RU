@@ -141,6 +141,7 @@ export default function MapInfrastructure({
         type="button"
         title="Инфраструктура рядом"
         aria-label="Слои инфраструктуры"
+        data-map-tool="infrastructure"
         aria-expanded={open}
         aria-controls={id}
         onClick={() => setOpen(!open)}

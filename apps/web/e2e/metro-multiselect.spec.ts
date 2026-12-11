@@ -62,17 +62,48 @@ test('preserves selected metro stations and the walking limit on reload and betw
   await page.getByRole('button', { name: 'По метро' }).click();
   const dialog = page.getByRole('dialog', { name: 'Поиск по метро' });
   const diagram = dialog.getByRole('group', { name: 'Схема метро Москвы' });
+  const selection = dialog.getByRole('group', { name: 'Выбранные станции' });
+  await expect(
+    dialog.getByRole('searchbox', { name: 'Найти станцию' }),
+  ).toBeInViewport();
+  await expect(
+    dialog.getByRole('button', { name: 'Применить' }),
+  ).toBeInViewport();
+  await expect(diagram).toBeInViewport({ ratio: 0.95 });
   await dialog
     .getByRole('combobox', { name: 'Линия метро' })
     .selectOption({ label: 'Замоскворецкая' });
-  for (const station of ['Сокол', 'Тверская']) {
-    const button = diagram.getByRole('button', {
-      name: station + ', Замоскворецкая',
-      exact: true,
-    });
-    await button.click();
-    await expect(button).toHaveAttribute('aria-pressed', 'true');
-  }
+  const mapStation = diagram.getByRole('button', {
+    name: 'Сокол, Замоскворецкая',
+    exact: true,
+  });
+  const removeSokol = selection.getByRole('button', {
+    name: 'Убрать станцию «Сокол»',
+  });
+  await mapStation.click();
+  await expect(removeSokol).toBeVisible();
+  await expect(removeSokol).toHaveCSS(
+    'border-inline-start-color',
+    'rgb(79, 176, 79)',
+  );
+  await mapStation.click();
+  await expect(mapStation).toHaveAttribute('aria-pressed', 'false');
+  await expect(removeSokol).toHaveCount(0);
+  await mapStation.click();
+  await diagram
+    .getByRole('button', { name: 'Тверская, Замоскворецкая', exact: true })
+    .click();
+  await expect(
+    selection.getByRole('button', { name: 'Убрать станцию «Тверская»' }),
+  ).toBeVisible();
+  await removeSokol.click();
+  await expect(mapStation).toHaveAttribute('aria-pressed', 'false');
+  const searchStation = dialog.getByRole('searchbox', {
+    name: 'Найти станцию',
+  });
+  await searchStation.fill('Сокол');
+  await searchStation.press('Enter');
+  await expect(mapStation).toHaveAttribute('aria-pressed', 'true');
   await dialog
     .getByRole('spinbutton', { name: 'Пешком до метро, не более (мин)' })
     .fill('12');
@@ -117,7 +148,7 @@ test('preserves selected metro stations and the walking limit on reload and betw
   const expectedMetroFilters = {
     regionCode: 'moscow',
     dealType: 'sale',
-    metroStations: ['Сокол', 'Тверская'],
+    metroStations: ['Тверская', 'Сокол'],
     attributes: { metro_walk_minutes: { max: 12 } },
   };
   const map = page.getByLabel('Карта недвижимости');

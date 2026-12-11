@@ -288,19 +288,48 @@ export class FeedPhotos {
       await Promise.all(
         results.rows.slice(i, i + 6).map(async (row) => {
           try {
-            const deletions = await Promise.allSettled(
-              [...new Set(row.object_keys)].map((key) =>
-                this.storage.delete(key),
+            const keys = [
+              ...new Set(
+                row.object_keys.filter((key) => typeof key === 'string'),
               ),
+            ];
+            // Legacy or imported records can point at the same bytes. An
+            // archived listing is not proof that its object key is unowned.
+            const unowned = await this.db.pool.query<{ key: string }>(
+              `SELECT candidate.key FROM unnest($1::text[]) AS candidate(key)
+               WHERE NOT EXISTS (
+                 SELECT 1 FROM media m WHERE m.original_key=candidate.key OR EXISTS (
+                   SELECT 1 FROM jsonb_each(
+                     CASE WHEN jsonb_typeof(m.variants)='object' THEN m.variants ELSE '{}'::jsonb END
+                   ) AS variant(name,value)
+                   WHERE variant.value->>'key'=candidate.key OR
+                     (jsonb_typeof(variant.value)='string' AND variant.value #>> '{}' = candidate.key)
+                 )
+               )`,
+              [keys],
+            );
+            const removable = new Set(unowned.rows.map(({ key }) => key));
+            const deletions = await Promise.allSettled(
+              [...removable].map((key) => this.storage.delete(key)),
             );
             if (deletions.some((result) => result.status === 'rejected')) {
               console.error('feed_photo_cleanup_deferred');
               return;
             }
-            await this.db.pool.query(
-              'DELETE FROM professional_photo_cleanup WHERE media_id=$1 AND cleaning',
-              [row.media_id],
-            );
+            const retained = keys.filter((key) => !removable.has(key));
+            if (retained.length) {
+              await this.db.pool.query(
+                `UPDATE professional_photo_cleanup
+                 SET object_keys=$2, cleaning=false, available_at=clock_timestamp()+interval '1 day'
+                 WHERE media_id=$1 AND cleaning`,
+                [row.media_id, retained],
+              );
+            } else {
+              await this.db.pool.query(
+                'DELETE FROM professional_photo_cleanup WHERE media_id=$1 AND cleaning',
+                [row.media_id],
+              );
+            }
           } catch {
             console.error('feed_photo_cleanup_deferred');
           }

@@ -1,6 +1,13 @@
 import type { PublicRentalTerms } from '@raui/types/product';
 import { attributeValue } from './labels';
 
+export const prepaymentOptions = [
+  'Без предоплаты',
+  '1 месяц',
+  '2 месяца',
+  '3 месяца и более',
+] as const satisfies readonly NonNullable<PublicRentalTerms['prepayment']>[];
+
 export function supportsGuestTerms(category?: string) {
   return !category || !['parking', 'land', 'commercial'].includes(category);
 }

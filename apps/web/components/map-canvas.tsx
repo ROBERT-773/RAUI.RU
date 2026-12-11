@@ -533,7 +533,6 @@ export default function MapCanvas({
           inert={drawing}
           aria-label="Карта недвижимости"
         />
-        {navigation}
         {onPolygon && !drawing && !pickingTravelPoint && (
           <button
             type="button"
@@ -581,57 +580,62 @@ export default function MapCanvas({
             </button>
           </div>
         )}
-        {(onPolygon || infrastructureAvailable || travelTool) && (
-          <>
-            <div className={styles.controls}>
-              {travelTool}
-              {infrastructureAvailable && readyMap && (
-                <MapInfrastructure
-                  map={readyMap}
-                  disabled={drawing || pickingTravelPoint}
-                />
-              )}
-              {onPolygon && !pickingTravelPoint && (
-                <>
-                  <button
-                    title="Выделить область"
-                    aria-label="Выделить область"
-                    type="button"
-                    ref={toolButton}
-                    aria-pressed={drawing && tool === 'area'}
-                    disabled={drawing ? tool !== 'area' : !ready}
-                    onClick={() => startTool('area')}
-                  >
-                    <MapIcon name="area" />
-                  </button>
-                  <button
-                    type="button"
-                    title="Линейка"
-                    aria-label="Линейка"
-                    ref={rulerButton}
-                    aria-pressed={drawing && tool === 'ruler'}
-                    disabled={drawing && tool !== 'ruler'}
-                    onClick={() => startTool('ruler')}
-                  >
-                    <MapIcon name="ruler" />
-                  </button>
-                  {!drawing && polygon && (
-                    <button type="button" onClick={() => apply()}>
-                      Сбросить область
+        {(navigation || onPolygon || infrastructureAvailable || travelTool) && (
+          <div className={styles.toolbar}>
+            {navigation}
+            {(onPolygon || infrastructureAvailable || travelTool) && (
+              <div className={styles.controls}>
+                {travelTool}
+                {infrastructureAvailable && readyMap && (
+                  <MapInfrastructure
+                    map={readyMap}
+                    disabled={drawing || pickingTravelPoint}
+                  />
+                )}
+                {onPolygon && !pickingTravelPoint && (
+                  <>
+                    <button
+                      title="Выделить область"
+                      aria-label="Выделить область"
+                      data-map-tool="area"
+                      type="button"
+                      ref={toolButton}
+                      aria-pressed={drawing && tool === 'area'}
+                      disabled={drawing ? tool !== 'area' : !ready}
+                      onClick={() => startTool('area')}
+                    >
+                      <MapIcon name="area" />
                     </button>
-                  )}
-                </>
-              )}
-            </div>
-            {drawing && draftMap && (
-              <MapAreaTool
-                map={draftMap}
-                mode={tool}
-                onApply={apply}
-                onCancel={finish}
-              />
+                    <button
+                      type="button"
+                      title="Линейка"
+                      aria-label="Линейка"
+                      data-map-tool="ruler"
+                      ref={rulerButton}
+                      aria-pressed={drawing && tool === 'ruler'}
+                      disabled={drawing && tool !== 'ruler'}
+                      onClick={() => startTool('ruler')}
+                    >
+                      <MapIcon name="ruler" />
+                    </button>
+                    {!drawing && polygon && (
+                      <button type="button" onClick={() => apply()}>
+                        Сбросить область
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
             )}
-          </>
+          </div>
+        )}
+        {drawing && draftMap && (
+          <MapAreaTool
+            map={draftMap}
+            mode={tool}
+            onApply={apply}
+            onCancel={finish}
+          />
         )}
       </div>
       {onShowList && (!tileUrl || tileFailed) && (

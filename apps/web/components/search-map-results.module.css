@@ -335,8 +335,9 @@
 
 @media (min-width: 1000px) {
   .layout {
+    --result-map-height: clamp(520px, 82dvh, 980px);
     display: grid;
-    grid-template-columns: minmax(320px, 0.7fr) minmax(0, 1.3fr);
+    grid-template-columns: minmax(320px, 0.62fr) minmax(0, 1.38fr);
     grid-template-areas: 'results map';
     gap: 12px;
     align-items: start;
@@ -354,17 +355,16 @@
     top: 0.5rem;
   }
   .results {
-    max-height: 80dvh;
+    box-sizing: border-box;
+    height: var(--result-map-height);
     overflow-y: auto;
     overscroll-behavior: contain;
-  }
-  .mapColumn :global(.leaflet-map),
-  .results {
-    height: clamp(450px, 74dvh, 960px);
-  }
-  .results {
     scrollbar-gutter: stable;
   }
+}
+.mapColumn :global(.leaflet-map) {
+  box-sizing: border-box;
+  height: var(--result-map-height, clamp(410px, 72dvh, 760px));
 }
 
 :global(main):has(.layout) {
@@ -375,14 +375,9 @@
 
 .toolbar {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  position: absolute;
-  z-index: 3;
-  inset: 12px auto auto 12px;
-  max-width: calc(100% - 24px);
   gap: 2px;
-  padding: 3px;
+  padding: 2px;
   border: 1px solid var(--raui-line, #d7e1e7);
   border-radius: 0.75rem;
   background: var(--raui-surface, #fff);
@@ -394,6 +389,7 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
+  min-width: 44px;
   min-height: 44px;
   padding: 0 10px;
   border: 0;
@@ -404,7 +400,15 @@
   font-size: 0.875rem;
   font-weight: 600;
   line-height: 1.2;
+  white-space: nowrap;
   cursor: pointer;
+}
+.toolbar .sidebarToggle {
+  background: #e2f2e9;
+  color: #17613d;
+}
+.toolbar svg {
+  flex: none;
 }
 
 @media (hover: hover) {
@@ -428,6 +432,15 @@
   width: 44px;
   height: 44px;
 }
+.mapColumn :global(.leaflet-control-zoom-in) {
+  border-bottom-color: #9ac5b2;
+  background: #e2f2e9;
+  color: #17613d;
+}
+.mapColumn :global(.leaflet-control-zoom-out) {
+  background: #fbecea;
+  color: #983a2d;
+}
 .mapColumn :global(.leaflet-control-zoom a:focus-visible) {
   outline: 3px solid var(--raui-focus, #07537b);
   outline-offset: -3px;
@@ -442,12 +455,28 @@
 }
 @media (max-width: 640px) {
   :global(main):has(.layout) {
-    width: calc(100% - 1rem);
+    box-sizing: border-box;
+    width: 100%;
+    padding-inline: 0.5rem;
   }
+}
+@media (max-width: 540px) {
+  .toolbar button {
+    padding-inline: 5px;
+  }
+  .toolbar button span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+@media (max-width: 360px) {
   .toolbar {
-    top: 8px;
-    left: 8px;
-    max-width: calc(100% - 16px);
+    gap: 0;
+    padding: 0;
+    border: 0;
   }
 }
 

@@ -93,7 +93,9 @@ import {
   sortSpec,
   SearchInput,
   attributeFilters,
+  isConfirmedAttributeFilter,
   projectLookupQuery,
+  selectedDealTerms,
 } from './contracts';
 export interface PublicRow {
   id: string;
@@ -117,6 +119,11 @@ export interface PublicRow {
   bonus_bumped_at?: Date | null;
   [key: string]: unknown;
 }
+interface IndexedRow extends PublicRow {
+  sale_type?: string | null;
+  prepayment?: string | null;
+  has_photos?: boolean;
+}
 const sitemapScope = z.enum(['listings', 'professionals']).default('listings');
 const sitemapSources = {
   listings:
@@ -125,13 +132,27 @@ const sitemapSources = {
 };
 const countrysideSale =
   "v.deal_type='sale' AND v.category IN ('house','land','townhouse')";
-const indexedListings = `SELECT visible.*, project.developer_id, project.complex_id,
+const smallSearchPhoto = 'public_search_photo(m.kind,m.state,m.variants)';
+const hasPublicSearchPhoto = (listingId: string) =>
+  `EXISTS(SELECT 1 FROM media m WHERE m.listing_id=${listingId} AND ${smallSearchPhoto})`;
+const indexedListings = (
+  includeFilters = false,
+) => `SELECT visible.*, project.developer_id, project.complex_id,
     (SELECT bump.started_at FROM bonus_promotion_activations bump
      WHERE bump.listing_id=visible.id AND bump.kind='bump'
        AND bump.started_at>=visible.published_at
      ORDER BY bump.started_at DESC LIMIT 1) AS bonus_bumped_at
+    ${
+      includeFilters
+        ? `,
+      CASE WHEN visible.deal_type='sale' THEN terms.terms->>'saleType' END AS sale_type,
+      CASE WHEN visible.deal_type='long_rent' THEN terms.terms->>'prepayment' END AS prepayment,
+      ${hasPublicSearchPhoto('visible.id')} AS has_photos`
+        : ''
+    }
   FROM public_search_listings visible
-  LEFT JOIN listing_project_search_links project ON project.listing_id=visible.id`;
+  LEFT JOIN listing_project_search_links project ON project.listing_id=visible.id
+  ${includeFilters ? 'JOIN listings terms ON terms.id=visible.id' : ''}`;
 
 const contactActionFields = `'callsAllowed',(${effectiveMode}<>'messages' AND EXISTS(SELECT 1 ${selectedPhones})),
   'messagesAllowed',(${effectiveMode}<>'calls' AND NOT EXISTS(SELECT 1 FROM public_professional_profiles pref
@@ -172,7 +193,7 @@ function roomLayoutOf(row: Pick<PublicRow, 'attributes' | 'category'>) {
     return 'Все изолированные';
 }
 
-export function documentOf(row: PublicRow) {
+export function documentOf(row: IndexedRow) {
   return {
     id: row.id,
     title: row.title,
@@ -181,6 +202,9 @@ export function documentOf(row: PublicRow) {
     street_sort: streetSortKey(row.address, row.locality),
     category: row.category,
     deal_type: row.deal_type,
+    ...(row.sale_type && { sale_type: row.sale_type }),
+    ...(row.prepayment && { prepayment: row.prepayment }),
+    ...(row.has_photos && { has_photos: true }),
     price: row.price,
     price_per_m2: row.price_per_m2,
     area: typeof row.attributes.area === 'number' ? row.attributes.area : null,
@@ -235,7 +259,7 @@ export class Search {
   }
   async publicRows(ids?: string[]) {
     return this.db.rows<PublicRow>(
-      indexedListings + (ids ? ' WHERE visible.id=ANY($1::uuid[])' : ''),
+      indexedListings() + (ids ? ' WHERE visible.id=ANY($1::uuid[])' : ''),
       ids ? [ids] : [],
     );
   }
@@ -853,6 +877,16 @@ export class Search {
       source_type: input.sourceType,
     }))
       if (value !== undefined) clauses.push(key + '=' + param(value));
+    const { saleType, prepayment } = selectedDealTerms(input);
+    if (saleType !== undefined)
+      clauses.push(
+        `EXISTS(SELECT 1 FROM listings l WHERE l.id=v.id AND l.terms->>'saleType'=${param(saleType)})`,
+      );
+    if (prepayment !== undefined)
+      clauses.push(
+        `EXISTS(SELECT 1 FROM listings l WHERE l.id=v.id AND l.terms->>'prepayment'=${param(prepayment)})`,
+      );
+    if (input.hasPhotos === true) clauses.push(hasPublicSearchPhoto('v.id'));
     if (input.developerId || input.complexId) {
       const project = ['p.listing_id=v.id', 'p.developer_active'];
       if (input.developerId)
@@ -885,6 +919,12 @@ export class Search {
     for (const [key, value] of Object.entries(input.attributes)) {
       if (key === 'room_layout' || (key === 'metro' && input.metroStations))
         continue;
+      if (isConfirmedAttributeFilter(key)) {
+        clauses.push(
+          `(attributes->${param(key)}::text)=${param(JSON.stringify(value))}::jsonb`,
+        );
+        continue;
+      }
       const field = 'attributes->>' + param(key);
       if (typeof value === 'object') {
         const numeric =
@@ -1045,8 +1085,7 @@ export class Search {
                   )) AS overview,
                   ARRAY(
                     SELECT m.id FROM media m
-                    WHERE m.listing_id = visible.id AND m.kind = 'photo'
-                      AND m.state = 'ready' AND m.variants ? 'small'
+                    WHERE m.listing_id = visible.id AND ${smallSearchPhoto}
                     ORDER BY ${listingPhotoOrder}
                     LIMIT 100
                   ) AS photo_ids,
@@ -1336,7 +1375,12 @@ export class Search {
     if (!jobs.length) return 0;
     const ids = jobs.map(({ listing_id }) => listing_id);
     const rows = new Map(
-      (await this.publicRows(ids)).map((row) => [row.id, row]),
+      (
+        await this.db.rows<IndexedRow>(
+          indexedListings(true) + ' WHERE visible.id=ANY($1::uuid[])',
+          [ids],
+        )
+      ).map((row) => [row.id, row]),
     );
     for (const job of jobs) {
       const row = rows.get(job.listing_id);
@@ -1370,8 +1414,8 @@ export class Search {
       await this.index.request('/' + name, 'PUT', listingMapping);
       let after = '00000000-0000-0000-0000-000000000000';
       for (;;) {
-        const rows = await this.db.rows<PublicRow>(
-          indexedListings +
+        const rows = await this.db.rows<IndexedRow>(
+          indexedListings(true) +
             ' WHERE visible.id>$1 ORDER BY visible.id LIMIT 100',
           [after],
         );

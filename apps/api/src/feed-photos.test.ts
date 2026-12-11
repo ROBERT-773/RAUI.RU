@@ -150,6 +150,8 @@ test('real derivatives are reserved before writes; partial storage failures are 
               .filter(([, r]) => r.due)
               .map(([media_id, r]) => ({ media_id, object_keys: r.keys })),
           };
+        else if (sql.startsWith('SELECT candidate.key FROM unnest'))
+          return { rows: (args[0] as string[]).map((key) => ({ key })) };
         else if (sql.startsWith('DELETE FROM professional_photo_cleanup'))
           reservations.delete(args[0] as string);
         else throw new Error('Unexpected SQL');
@@ -355,13 +357,17 @@ test('the upload worker publishes four readable variants with one object per siz
     .toBuffer();
   await storage.put(originalKey, data, 'image/png');
   const writes: { statement: string; args: unknown[] }[] = [];
+  let canRenew = true;
   const transaction = {
     query: async (statement: string, args: unknown[]) => {
       writes.push({ statement, args });
+      if (!canRenew && statement.includes('UPDATE media_jobs SET lease_until'))
+        return { rowCount: 0, rows: [] };
       return { rowCount: 1, rows: [] };
     },
   };
   const db = {
+    pool: transaction,
     transaction: async (work: (sql: typeof transaction) => Promise<unknown>) =>
       work(transaction),
     rows: async (sql: string) =>
@@ -378,6 +384,12 @@ test('the upload worker publishes four readable variants with one object per siz
   const worker = new MediaWorker(db as never, storage, audit as never);
   assert.equal(await worker.once(), true);
   assert.deepEqual(events, ['media.processed']);
+  const heartbeat = writes.find((w) =>
+    w.statement.includes('UPDATE media_jobs SET lease_until'),
+  );
+  assert.ok(heartbeat);
+  assert.ok(heartbeat.statement.includes('l.deleted_at IS NULL'));
+  assert.deepEqual(heartbeat.args, ['job', 1]);
   const done = writes.find((w) => w.statement.includes("SET state='done'"));
   assert.deepEqual(done?.args, ['job', 1]);
   const result = writes.find((w) => w.statement.includes("SET state='ready'"))!;
@@ -400,6 +412,13 @@ test('the upload worker publishes four readable variants with one object per siz
     assert.equal(info.height, name === 'thumb' ? 80 : 83);
   }
   assert.deepEqual(await storage.get(originalKey), data);
+
+  canRenew = false;
+  events.length = 0;
+  const put = t.mock.method(storage, 'put');
+  assert.equal(await worker.once(), true);
+  assert.equal(put.mock.callCount(), 0);
+  assert.deepEqual(events, ['media.retry']);
 });
 
 test('listing derivatives have a single lower-right raui.ru mark after orientation at every published size', async () => {

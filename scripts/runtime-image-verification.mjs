@@ -103,6 +103,8 @@ export const migrationNames = [
   '093_newsletter_consents.sql',
   '094_registration_processing_consents.sql',
   '095_listing_photo_scenes.sql',
+  '096_search_public_photos.sql',
+  '097_listing_media_retirement.sql',
 ];
 export async function verifyMigrationPackage(root) {
   const directory = resolve(root, 'apps/api/migrations');
