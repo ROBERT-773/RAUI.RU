@@ -164,6 +164,9 @@
 }
 
 .imageBox {
+  --photo-icon: #e4f7ed;
+  --photo-icon-edge: var(--raui-action-hover, #0e4535);
+  --photo-caption: rgb(14 69 53 / 88%);
   position: relative;
   display: grid;
   align-items: center;
@@ -219,9 +222,17 @@
   place-items: center;
   inline-size: 1.75rem;
   block-size: 1.75rem;
-  border-radius: 0.4375rem;
-  background: rgb(10 35 26 / 76%);
-  color: white;
+  color: var(--photo-icon);
+}
+
+.iconEdge {
+  display: none;
+}
+
+.imageBox .iconEdge {
+  display: inline;
+  stroke: var(--photo-icon-edge);
+  stroke-width: 4.5;
 }
 
 .previewIcon svg {
@@ -276,8 +287,8 @@
   min-inline-size: 44px;
   padding-inline: 0.5rem;
   border-radius: 0.5rem;
-  background: rgb(10 35 26 / 80%);
-  color: #fff;
+  background: var(--photo-caption);
+  color: var(--photo-icon);
   font-size: 0.75rem;
   font-weight: 650;
   line-height: 1.15;
@@ -287,9 +298,23 @@
 
 .positionField {
   position: relative;
+  isolation: isolate;
   gap: 0.1875rem;
   min-block-size: 44px;
   margin: 0;
+  background: transparent;
+}
+
+.positionField::before {
+  position: absolute;
+  z-index: -1;
+  inset-inline: 0;
+  inset-block-start: 50%;
+  block-size: 1.625rem;
+  border-radius: 0.375rem;
+  background: var(--photo-caption);
+  transform: translateY(-50%);
+  content: '';
 }
 
 .positionField svg {
@@ -322,7 +347,7 @@
 }
 
 .photoPosition[data-current='true'] :is(.positionField, .photoNumber) {
-  background: rgb(12 88 65 / 86%);
+  --photo-caption: rgb(21 86 66 / 94%);
 }
 
 .tile
@@ -339,10 +364,17 @@
   padding: 0;
   border: 0;
   border-radius: 0.5rem;
-  background: rgb(245 250 247 / 84%);
-  color: #174536;
+  background: transparent;
+  color: var(--photo-icon);
   font: inherit;
   cursor: pointer;
+}
+
+.tile
+  :is(.rotateAction, .coverAction, .kindAction, .removeAction, .editToggle)
+  svg {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
 }
 
 .tile .kindAction {
@@ -356,7 +388,6 @@
   display: none;
   inset-inline-end: 0.25rem;
   inset-block-end: 0.25rem;
-  box-shadow: 0 1px 5px rgb(9 42 27 / 22%);
 }
 
 .imageBox[data-editing] .editToggle {
@@ -365,12 +396,19 @@
   inset-block-end: auto;
 }
 
-.tile :is(.coverAction, .kindAction, .editToggle) {
-  backdrop-filter: blur(5px);
+.imageBox[data-editing] .editToggle svg {
+  inline-size: 1.375rem;
+  block-size: 1.375rem;
+  stroke-width: 2.5;
+}
+
+.imageBox[data-editing] .editToggle .iconEdge {
+  stroke-width: 5.5;
 }
 
 .tile .removeAction {
-  color: #972e24;
+  --photo-icon: #ffd8d4;
+  --photo-icon-edge: #732b2c;
 }
 
 .photoActions {
@@ -379,33 +417,15 @@
   inline-size: max-content;
   max-inline-size: calc(100% - 0.5rem);
   margin-inline: auto;
-  border-radius: 0.5rem;
-  background: rgb(245 250 247 / 84%);
-  box-shadow: 0 2px 8px rgb(9 42 27 / 22%);
-  backdrop-filter: blur(5px);
 }
 
-.photoActions :is(.rotateAction, .removeAction) {
+.tile
+  .imageBox
+  :is(.rotateAction, .coverAction, .kindAction, .removeAction, .editToggle):not(
+    :disabled
+  ):is(:hover, :focus-visible) {
   background: transparent;
-}
-
-.photoActions button:not(:last-child) {
-  border-start-end-radius: 0;
-  border-end-end-radius: 0;
-}
-
-.photoActions button + button {
-  border-inline-start: 1px solid #d5e5dc;
-  border-start-start-radius: 0;
-  border-end-start-radius: 0;
-}
-
-.tile :is(.rotateAction, .coverAction, .kindAction):not(:disabled):hover {
-  background: rgb(220 238 228 / 94%);
-}
-
-.tile .removeAction:not(:disabled):hover {
-  background: rgb(249 222 216 / 94%);
+  color: #fff;
 }
 
 .tile button:disabled {
@@ -420,7 +440,7 @@
 }
 
 .positionField:has(select:focus-visible) {
-  outline-color: #fff;
+  outline-color: var(--photo-icon);
 }
 
 @media (hover: hover) and (pointer: fine) {
