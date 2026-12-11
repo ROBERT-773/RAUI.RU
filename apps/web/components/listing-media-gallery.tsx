@@ -11,21 +11,15 @@ import {
 } from '../lib/listing-photo-order';
 
 const photoScenes = [
-  ['room', 'Комната'],
-  ['kitchen', 'Кухня'],
-  ['bathroom', 'Санузел'],
-  ['hallway', 'Прихожая'],
-  ['balcony', 'Балкон'],
-  ['window_view', 'Вид из окна'],
-  ['facade', 'Фасад дома'],
-  ['entrance', 'Подъезд'],
-  ['elevator', 'Лифт'],
-  ['surroundings', 'Окрестности'],
-] as const satisfies readonly (readonly [PhotoScene, string])[];
-
-const suggestedScenes = [
+  ['room', 'Комната', 'Добавить фото комнаты'],
   ['kitchen', 'Кухня', 'Добавить фото кухни'],
+  ['bathroom', 'Санузел', 'Добавить фото санузла'],
+  ['hallway', 'Прихожая', 'Добавить фото прихожей'],
   ['balcony', 'Балкон', 'Добавить фото балкона'],
+  ['window_view', 'Вид из окна', 'Добавить фото вида из окна'],
+  ['facade', 'Фасад дома', 'Добавить фото фасада дома'],
+  ['entrance', 'Подъезд', 'Добавить фото подъезда'],
+  ['elevator', 'Лифт', 'Добавить фото лифта'],
   ['surroundings', 'Окрестности', 'Добавить фото окрестностей'],
 ] as const satisfies readonly (readonly [PhotoScene, string, string])[];
 
@@ -80,6 +74,7 @@ function ActionIcon({
       strokeLinecap="round"
       strokeLinejoin="round"
     >
+      <path className={styles.iconEdge} d={paths[kind]} />
       <path d={paths[kind]} />
     </svg>
   );
@@ -251,10 +246,14 @@ export default function ListingMediaGallery({
     hasRecognition || photographs.some((photo) => photo.sceneStatus === 'done');
   const showScenes = hasScenes && !sortByOrder;
   const residential = !category || residentialCategories.has(category);
+  const privateHouse = category === 'house' || category === 'townhouse';
   const suggested = analysisUsed
-    ? suggestedScenes.filter(
+    ? photoScenes.filter(
         ([scene]) =>
-          (residential || scene === 'surroundings') &&
+          (residential ||
+            scene === 'surroundings' ||
+            (scene === 'facade' && category !== 'land')) &&
+          !(privateHouse && (scene === 'entrance' || scene === 'elevator')) &&
           !photographs.some((photo) => photo.scene === scene),
       )
     : [];
@@ -623,16 +622,7 @@ export default function ListingMediaGallery({
                           aria-label={removeLabel}
                           title={removeLabel}
                           disabled={removalDisabled}
-                          onClick={() => {
-                            if (
-                              window.confirm(
-                                localFiles[item.id]
-                                  ? `Удалить ${plan ? 'планировку' : 'фото'} ${number} «${name}» из объявления?`
-                                  : `Удалить «${name}» из объявления?`,
-                              )
-                            )
-                              onRemove(item);
-                          }}
+                          onClick={() => onRemove(item)}
                         >
                           <ActionIcon kind="remove" />
                         </button>
