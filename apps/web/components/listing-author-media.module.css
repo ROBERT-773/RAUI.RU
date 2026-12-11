@@ -359,6 +359,12 @@
   box-shadow: 0 1px 5px rgb(9 42 27 / 22%);
 }
 
+.imageBox[data-editing] .editToggle {
+  display: inline-flex;
+  inset-block-start: 3.125rem;
+  inset-block-end: auto;
+}
+
 .tile :is(.coverAction, .kindAction, .editToggle) {
   backdrop-filter: blur(5px);
 }
@@ -418,7 +424,7 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .imageBox:not(:hover, :has(:focus-visible))
+  .imageBox:not(:hover, [data-editing], :has(:focus-visible))
     :is(
       .photoPosition:not([data-current], [data-scene]),
       .photoActions,
@@ -458,11 +464,6 @@
 
   .imageBox:not([data-editing]) .positionField svg {
     display: none;
-  }
-
-  .imageBox[data-editing] .editToggle {
-    inset-block-start: 3.125rem;
-    inset-block-end: auto;
   }
 }
 

@@ -92,6 +92,7 @@ function ReadyThumbnail({
   previewRotation,
   showZoomIcon,
   scene,
+  onTouchEdit,
 }: {
   item: Media;
   name: string;
@@ -99,6 +100,7 @@ function ReadyThumbnail({
   previewRotation?: number | undefined;
   showZoomIcon: boolean;
   scene: string | undefined;
+  onTouchEdit?: (() => void) | undefined;
 }) {
   const [failed, setFailed] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -118,7 +120,16 @@ function ReadyThumbnail({
         aria-label={'Увеличить «' + name + '»'}
         aria-description={scene}
         aria-haspopup="dialog"
-        onClick={() => {
+        onClick={(event) => {
+          if (
+            onTouchEdit &&
+            event.detail > 0 &&
+            ((event.nativeEvent as PointerEvent).pointerType === 'touch' ||
+              window.matchMedia?.('(hover: none), (pointer: coarse)').matches)
+          ) {
+            onTouchEdit();
+            return;
+          }
           setExpanded(true);
           viewer.current?.showModal();
         }}
@@ -350,6 +361,8 @@ export default function ListingMediaGallery({
             const targetKind = plan ? 'photo' : 'floor_plan';
             const canRemove =
               ready || failed || Boolean(privatePreviews?.[item.id]);
+            const canEdit =
+              editable && Boolean(rotate || canRemove || changeKind);
             const number =
               (plan ? plans : photographs).findIndex(
                 ({ id }) => id === item.id,
@@ -477,11 +490,16 @@ export default function ListingMediaGallery({
                       previewRotation={previewRotations?.[item.id]}
                       showZoomIcon={!changeKind}
                       scene={sceneDescription}
+                      onTouchEdit={
+                        canEdit && !editing
+                          ? () => setEditingId(item.id)
+                          : undefined
+                      }
                     />
                   ) : (
                     <LocalThumbnail file={localFiles[item.id]} />
                   )}
-                  {editable && (rotate || canRemove || changeKind) && (
+                  {canEdit && (
                     <button
                       type="button"
                       className={styles.editToggle}
