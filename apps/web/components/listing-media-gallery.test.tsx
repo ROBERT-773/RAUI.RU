@@ -14,13 +14,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-test('only removable files emit a deletion after confirmation', () => {
+test('one click removes the chosen removable file without a dialog', () => {
   const photo = { id: 'failed', kind: 'photo', state: 'failed' };
   const onRemove = vi.fn();
-  const confirm = vi
-    .spyOn(window, 'confirm')
-    .mockReturnValueOnce(false)
-    .mockReturnValueOnce(true);
+  const confirm = vi.spyOn(window, 'confirm');
   render(
     <ListingMediaGallery
       media={[photo, { id: 'queued', kind: 'photo', state: 'queued' }]}
@@ -37,17 +34,12 @@ test('only removable files emit a deletion after confirmation', () => {
   const remove = screen.getByRole('button', { name: 'Удалить фото с ошибкой' });
   expect(screen.getAllByRole('button', { name: /Удалить/ })).toHaveLength(1);
   fireEvent.click(remove);
-  expect(onRemove).not.toHaveBeenCalled();
-  fireEvent.click(remove);
-  expect(confirm).toHaveBeenCalledTimes(2);
-  expect(confirm).toHaveBeenLastCalledWith(
-    'Удалить «Фотография 1» из объявления?',
-  );
-  expect(onRemove).toHaveBeenCalledWith(photo);
+  expect(confirm).not.toHaveBeenCalled();
+  expect(onRemove).toHaveBeenCalledExactlyOnceWith(photo);
 });
 
 test('counts ready, pending and failed photos independently of plans and names the exact removal', () => {
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  const onRemove = vi.fn();
   const media = [
     { id: 'one', kind: 'photo', state: 'ready' },
     { id: 'two', kind: 'photo', state: 'queued' },
@@ -63,7 +55,7 @@ test('counts ready, pending and failed photos independently of plans and names t
       localFiles={{ three: new File(['test'], 'кухня.webp') }}
       editable
       removalDisabled={false}
-      onRemove={vi.fn()}
+      onRemove={onRemove}
     />,
   );
   expect(screen.getByText('Загружено фотографий: 4 из 21.')).toBeTruthy();
@@ -75,9 +67,7 @@ test('counts ready, pending and failed photos independently of plans and names t
   fireEvent.click(
     screen.getByRole('button', { name: 'Удалить фото с ошибкой' }),
   );
-  expect(confirm).toHaveBeenLastCalledWith(
-    'Удалить фото 3 «кухня.webp» из объявления?',
-  );
+  expect(onRemove).toHaveBeenCalledExactlyOnceWith(media[2]);
 });
 
 test('changes the cover, photo position and rotation before removing the chosen photo', () => {
@@ -92,7 +82,6 @@ test('changes the cover, photo position and rotation before removing the chosen 
   const onOrder = vi.fn();
   const onRotate = vi.fn();
   const onRemove = vi.fn();
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
   const gallery = (
     media: ListingFile[],
     previewRotations: Record<string, number> = {},
@@ -133,7 +122,6 @@ test('changes the cover, photo position and rotation before removing the chosen 
   expect(onRotate).toHaveBeenLastCalledWith(second, 90);
 
   fireEvent.click(photo(3).getByRole('button', { name: 'Удалить фото' }));
-  expect(confirm).toHaveBeenCalledWith('Удалить «Фотография 3» из объявления?');
   expect(onRemove).toHaveBeenCalledExactlyOnceWith(second);
 });
 
@@ -237,6 +225,11 @@ test('accepts twenty files together and clears only suggestions supplied by the 
     within(screen.getByRole('region', { name: 'Что ещё показать' }));
   expect(suggestions().getByLabelText('Добавить планировку')).toBeTruthy();
   expect(suggestions().getByLabelText('Добавить фото кухни')).toBeTruthy();
+  expect(suggestions().getByLabelText('Добавить фото подъезда')).toBeTruthy();
+  expect(suggestions().getByLabelText('Добавить фото лифта')).toBeTruthy();
+  expect(
+    suggestions().queryByLabelText('Добавить фото фасада дома'),
+  ).toBeNull();
   rerender(
     gallery([
       outside,
@@ -260,6 +253,16 @@ test('accepts twenty files together and clears only suggestions supplied by the 
       { id: 'kitchen', kind: 'photo', state: 'ready', scene: 'kitchen' },
       { id: 'balcony', kind: 'photo', state: 'ready', scene: 'balcony' },
       { id: 'yard', kind: 'photo', state: 'ready', scene: 'surroundings' },
+      ...(
+        [
+          'room',
+          'bathroom',
+          'hallway',
+          'window_view',
+          'entrance',
+          'elevator',
+        ] as const
+      ).map((scene) => ({ id: scene, kind: 'photo', state: 'ready', scene })),
     ]),
   );
   expect(screen.queryByRole('region', { name: 'Что ещё показать' })).toBeNull();
