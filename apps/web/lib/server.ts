@@ -1,9 +1,14 @@
 import 'server-only';
 import type {
   DirectoryFilters,
+  ProfessionalDeal,
   ProfessionalFields,
-  PublicAgency,
 } from './professional-directory';
+import type {
+  ProfessionalReviewPage,
+  PublicProfessionalReview,
+} from './professional-reviews';
+import type { PublicAgency, PublicTeam } from './professional-team';
 import type {
   ListingCard,
   ListingExternalMedia,
@@ -47,12 +52,13 @@ export type ProfessionalSummary = {
   kind: 'agent' | 'agency';
   imageId?: string | null;
   registeredMonth?: string | null;
+  experienceYears?: number | null;
+  reviewExcerpt?: string | null;
 };
 export type ProfessionalDirectoryEntry = ProfessionalSummary &
   ProfessionalFields & {
     agencies?: PublicAgency[];
     agencyCount?: number;
-    reviewExcerpt?: string | null;
   };
 export type SellerType = 'owner' | 'agent' | 'agency' | 'developer' | 'other';
 export async function publicRegistrationCount(): Promise<number | null> {
@@ -83,10 +89,12 @@ export async function publicProfessional(
   id: string,
   regionCode?: string,
   page = 1,
+  deal: ProfessionalDeal | '' = '',
 ) {
   if (!/^[a-f0-9-]{36}$/i.test(id)) return null;
   const query = new URLSearchParams({ page: String(page) });
   if (regionCode) query.set('regionCode', regionCode);
+  if (deal) query.set('deal', deal);
   const response = await backendFetch(
     '/v1/search/professionals/' + id + '?' + query,
     await headers(),
@@ -96,10 +104,12 @@ export async function publicProfessional(
   return (await response.json()) as ProfessionalSummary &
     ProfessionalFields & {
       regionCodes: string[];
-      agencies?: PublicAgency[];
       listingCount: number;
+      listingPortfolioCount?: number;
+      listingDeals?: ProfessionalDeal[];
       listingPageCount: number;
       listingCountsByRegion: Record<string, number>;
+      agencies?: PublicAgency[];
       listings: Pick<
         ListingCard,
         | 'id'
@@ -112,19 +122,30 @@ export async function publicProfessional(
       >[];
     };
 }
-export type ProfessionalReviews = {
-  items: {
-    id: string;
-    rating: number;
-    text: string;
-    authorName: string;
-    createdAt: string;
-  }[];
-  rating: number | null;
-  reviewCount: number;
-  page: number;
-  hasMore: boolean;
-};
+export async function publicProfessionalTeam(
+  id: string,
+  search: string,
+  page: number,
+): Promise<PublicTeam | null> {
+  if (!/^[a-f0-9-]{36}$/i.test(id)) return null;
+  try {
+    const query = new URLSearchParams({ page: String(page) });
+    if (search) query.set('q', search);
+    const result = await backendFetch(
+      '/v1/search/professionals/' + id + '/team?' + query,
+      await headers(),
+    );
+    if (result.ok) {
+      const body = (await result.json()) as PublicTeam | null;
+      if (body && Array.isArray(body.items)) return body;
+    }
+  } catch {
+    // Keep the agency profile available if the team cannot be loaded.
+  }
+  return null;
+}
+export type ProfessionalReviews =
+  ProfessionalReviewPage<PublicProfessionalReview>;
 export async function publicProfessionalReviews(
   id: string,
   page: number,
@@ -154,6 +175,7 @@ export async function publicProfessionals(
       query.set('kind', kind);
       query.set('page', String(page));
       for (const [key, value] of Object.entries(filters)) query.set(key, value);
+      if (kind === 'agency') query.delete('agency');
     }
     const response = await backendFetch(
       '/v1/search/professionals?' + query,
@@ -162,9 +184,9 @@ export async function publicProfessionals(
     if (response.ok)
       return (await response.json()) as {
         items: ProfessionalDirectoryEntry[];
-        agencyFilter?: PublicAgency | null;
         hasMore: boolean;
         counts: { agent: number; agency: number };
+        agencyFilter?: { id: string; name: string } | null;
       };
   } catch {
     // Keep the homepage available when the directory is unavailable.
