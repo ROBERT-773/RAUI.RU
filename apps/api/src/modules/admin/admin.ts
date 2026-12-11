@@ -55,13 +55,16 @@ const reviewMedia = `(
   AND m.active_edit_discarded_at IS NULL
   AND (
     (e.fields->'media' IS NULL AND m.listing_id=l.id)
-    OR (m.kind='photo' AND (e.fields #> '{media,photoIds}') ? m.id::text)
-    OR (m.kind='floor_plan' AND (
-      (e.fields #> '{media,floorPlanIds}') ? m.id::text
-      OR ((e.fields #> '{media,floorPlanIds}') IS NULL AND m.listing_id=l.id)
-    ))
+    OR (e.fields #> '{media,photoIds}') ? m.id::text
+    OR (e.fields #> '{media,floorPlanIds}') ? m.id::text
+    OR (m.kind='floor_plan' AND (e.fields #> '{media,floorPlanIds}') IS NULL AND m.listing_id=l.id)
   )
 )`;
+const reviewMediaKind = `CASE
+  WHEN (e.fields #> '{media,photoIds}') ? m.id::text THEN 'photo'
+  WHEN (e.fields #> '{media,floorPlanIds}') ? m.id::text THEN 'floor_plan'
+  ELSE m.kind
+END`;
 
 @Injectable()
 export class Administration {
@@ -292,11 +295,11 @@ export class Administration {
         (SELECT jsonb_agg(t.message ORDER BY t.created_at) FROM support_tickets t WHERE t.moderation_case_id=c.id) AS complaints,
         jsonb_build_object('id',p.id,'category_code',p.category_code,
           'attributes',coalesce(e.fields->'attributes',p.attributes),'address',a.formatted) AS property,
-        coalesce((SELECT jsonb_agg(jsonb_build_object('id',m.id,'kind',m.kind,'state',m.state,
+        coalesce((SELECT jsonb_agg(jsonb_build_object('id',m.id,'kind',${reviewMediaKind},'state',m.state,
           'rotation',coalesce((e.fields #>> ARRAY['media','rotations',m.id::text])::integer,m.rotation))
-          ORDER BY m.kind='photo' DESC,coalesce((
+          ORDER BY (${reviewMediaKind})='photo' DESC,coalesce((
             SELECT item.position FROM jsonb_array_elements_text(
-              e.fields #> ARRAY['media',CASE WHEN m.kind='photo' THEN 'photoIds' ELSE 'floorPlanIds' END]
+              e.fields #> ARRAY['media',CASE WHEN (${reviewMediaKind})='photo' THEN 'photoIds' ELSE 'floorPlanIds' END]
             ) WITH ORDINALITY AS item(id,position) WHERE item.id=m.id::text
           ),m.manual_photo_position,m.feed_photo_position) NULLS LAST,m.created_at,m.id)
           FROM media m WHERE ${reviewMedia}),'[]'::jsonb) AS media

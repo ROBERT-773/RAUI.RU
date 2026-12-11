@@ -2947,6 +2947,84 @@ test('processed photos unlock submission without a manual refresh', async () => 
 });
 
 test.each([false, true])(
+  'moves the cover photo to plans and back, even if the first response is lost: %s',
+  async (lostResponse) => {
+    setup();
+    const base = vi.mocked(api).getMockImplementation()!;
+    const mediaPath = 'v1/media/listing/' + listing.id;
+    const kindPath = mediaPath + '/file/photo-0/kind';
+    const photo = {
+      id: 'photo-0',
+      state: 'ready',
+      kind: 'photo',
+      rotation: 90,
+    };
+    const second = { id: 'photo-1', state: 'ready', kind: 'photo' };
+    let files = [photo, second];
+    let version = listing.version;
+    vi.mocked(api).mockImplementation(async (path, method, body, options) => {
+      if (path === kindPath && method === 'PUT') {
+        const change = body as { version: number; kind: string };
+        expect(change.version).toBe(version);
+        files = [second, { ...photo, kind: change.kind }];
+        version++;
+        if (lostResponse && change.kind === 'floor_plan')
+          throw new TypeError('Failed to fetch');
+        return { version };
+      }
+      if (path === mediaPath) return files;
+      if (path === 'v1/listings/' + listing.id) return { ...listing, version };
+      return base(path, method, body, options);
+    });
+
+    render(<OwnerListings />);
+    fireEvent.click(await screen.findByRole('button', { name: listing.title }));
+    const gallery = within(
+      await screen.findByRole('region', { name: 'Файлы объявления' }),
+    );
+    fireEvent.click(
+      gallery.getAllByRole('button', { name: 'Отметить как планировку' })[0]!,
+    );
+    await screen.findByText('Снимок перенесён в планировки.');
+    expect(api).toHaveBeenCalledWith(kindPath, 'PUT', {
+      version: 3,
+      kind: 'floor_plan',
+    });
+    expect(gallery.getByText('Планировок: 1.')).toBeTruthy();
+    expect(
+      gallery
+        .getByRole('img', { name: 'Фотография объекта' })
+        .getAttribute('src'),
+    ).toContain('/photo-1/');
+    expect(
+      gallery
+        .getByRole('img', { name: 'Планировка объекта' })
+        .getAttribute('src'),
+    ).toContain('/photo-0/small?rotation=90');
+
+    fireEvent.click(
+      gallery.getByRole('button', { name: 'Вернуть в фотографии' }),
+    );
+    await screen.findByText('Планировка перенесена в фотографии.');
+    expect(api).toHaveBeenCalledWith(kindPath, 'PUT', {
+      version: 4,
+      kind: 'photo',
+    });
+    expect(
+      gallery.queryByRole('button', { name: 'Вернуть в фотографии' }),
+    ).toBeNull();
+    expect(
+      gallery
+        .getAllByRole('img', { name: 'Фотография объекта' })
+        .map((image) => image.getAttribute('src')),
+    ).toEqual([
+      expect.stringContaining('/photo-1/'),
+      expect.stringContaining('/photo-0/small?rotation=90'),
+    ]);
+  },
+);
+
+test.each([false, true])(
   'failed photo removal recovers when refresh fails: %s',
   async (failRefresh) => {
     setup();

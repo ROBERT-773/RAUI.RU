@@ -1189,6 +1189,7 @@ export class Listings {
         revision.id,
         revision.fields.media,
         minimumPhotos,
+        this.media,
       );
     await this.finishActiveEdit(sql, revision, 'applied');
     if (!decision && !priceChanged && !revision.fields.media) return listing;

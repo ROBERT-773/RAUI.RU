@@ -7,15 +7,65 @@ import {
   hasReadyPreview,
   readyListingPhotos,
   type ListingFile as Media,
+  type PhotoScene,
 } from '../lib/listing-photo-order';
 
-function ActionIcon({ kind }: { kind: 'cover' | 'remove' | 'left' | 'right' }) {
+const photoScenes = [
+  ['room', 'Комната'],
+  ['kitchen', 'Кухня'],
+  ['bathroom', 'Санузел'],
+  ['hallway', 'Прихожая'],
+  ['balcony', 'Балкон'],
+  ['window_view', 'Вид из окна'],
+  ['facade', 'Фасад дома'],
+  ['entrance', 'Подъезд'],
+  ['elevator', 'Лифт'],
+  ['surroundings', 'Окрестности'],
+] as const satisfies readonly (readonly [PhotoScene, string])[];
+
+const suggestedScenes = [
+  ['kitchen', 'Кухня', 'Добавить фото кухни'],
+  ['balcony', 'Балкон', 'Добавить фото балкона'],
+  ['surroundings', 'Окрестности', 'Добавить фото окрестностей'],
+] as const satisfies readonly (readonly [PhotoScene, string, string])[];
+
+const residentialCategories = new Set([
+  'apartment',
+  'room',
+  'aparthotel',
+  'new_build',
+  'secondary',
+  'house',
+  'townhouse',
+]);
+
+function ActionIcon({
+  kind,
+}: {
+  kind:
+    | 'chevron'
+    | 'close'
+    | 'cover'
+    | 'edit'
+    | 'plan'
+    | 'photo'
+    | 'remove'
+    | 'left'
+    | 'right'
+    | 'zoom';
+}) {
   const paths = {
+    chevron: 'm7 10 5 5 5-5',
+    close: 'M6 6l12 12M18 6 6 18',
     cover:
       'm12 3 2.8 5.7 6.3.9-4.6 4.5 1.1 6.3-5.6-3-5.6 3 1.1-6.3L3 9.6l6.2-.9Z',
-    remove: 'M6 6l12 12M18 6 6 18',
-    left: 'M4 5v6h6M4 11a8 8 0 1 1 1.5 7',
-    right: 'M20 5v6h-6m6 0a8 8 0 1 0-1.5 7',
+    edit: 'm14 6 4 4M4 20l5-1 11-11a1.4 1.4 0 0 0 0-2l-2-2a1.4 1.4 0 0 0-2 0L5 15z',
+    plan: 'M3 3h18v18H3zM11 3v7m0 4v7M3 10h8m3 4h7',
+    photo: 'M3 4h18v16H3zM3 16l5-5 5 5 3-3 5 5M16 8h.01',
+    remove: 'M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5',
+    left: 'M3 11a8 8 0 1 1 2.4 6.7M3 5v6h6',
+    right: 'M21 11a8 8 0 1 0-2.4 6.7M21 5v6h-6',
+    zoom: 'M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5',
   };
   return (
     <svg
@@ -40,11 +90,15 @@ function ReadyThumbnail({
   name,
   privatePreview,
   previewRotation,
+  showZoomIcon,
+  scene,
 }: {
   item: Media;
   name: string;
   privatePreview?: string | undefined;
   previewRotation?: number | undefined;
+  showZoomIcon: boolean;
+  scene: string | undefined;
 }) {
   const [failed, setFailed] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -62,6 +116,7 @@ function ReadyThumbnail({
         type="button"
         className={styles.openPreview}
         aria-label={'Увеличить «' + name + '»'}
+        aria-description={scene}
         aria-haspopup="dialog"
         onClick={() => {
           setExpanded(true);
@@ -82,6 +137,11 @@ function ReadyThumbnail({
               : 'Фотография объекта'
           }
         />
+        {showZoomIcon && (
+          <span className={styles.previewIcon}>
+            <ActionIcon kind="zoom" />
+          </span>
+        )}
       </button>
       <dialog
         ref={viewer}
@@ -98,7 +158,7 @@ function ReadyThumbnail({
             className={styles.viewerClose}
             onClick={() => viewer.current?.close()}
           >
-            <ActionIcon kind="remove" />
+            <ActionIcon kind="close" />
             Закрыть
           </button>
           {expanded && (
@@ -122,28 +182,34 @@ function ReadyThumbnail({
 }
 export default function ListingMediaGallery({
   media,
+  category,
   photoCount,
   refreshNeeded,
   editable,
   removalDisabled,
   onRemove,
   onAddPhotos,
+  onAddFloorPlan,
   onOrder,
   onRotate,
+  onChangeKind,
   localFiles = {},
   privatePreviews,
   previewRotations,
 }: {
   media: Media[];
+  category?: string | undefined;
   localFiles?: Record<string, File>;
   photoCount: number;
   refreshNeeded: boolean;
   editable: boolean;
   removalDisabled: boolean;
   onAddPhotos?: (files: File[]) => void;
+  onAddFloorPlan?: (files: File[]) => void;
   onRemove: (item: Media) => void;
   onOrder?: (ids: string[]) => void;
   onRotate?: (item: Media, rotation: number) => void;
+  onChangeKind?: (item: Media, kind: 'photo' | 'floor_plan') => void;
   privatePreviews?: Record<string, string> | undefined;
   previewRotations?: Record<string, number> | undefined;
 }) {
@@ -155,9 +221,51 @@ export default function ListingMediaGallery({
   } | null>(null);
   const moved = useRef(false);
   const [targetId, setTargetId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [sortByOrder, setSortByOrder] = useState(false);
   const photographs = media.filter((item) => item.kind === 'photo');
+  const plans = media.filter((item) => item.kind === 'floor_plan');
+  const planCount = plans.length;
+  const needsFloorPlan = !plans.some((plan) => plan.state !== 'failed');
   const photoIds = readyListingPhotos(media).map((item) => item.id);
   const readyCount = photoIds.length;
+  const uploadPhotos = editable ? onAddPhotos : undefined;
+  const uploadFloorPlan = editable ? onAddFloorPlan : undefined;
+  const hasRecognition = photographs.some((photo) => photo.scene);
+  const hasScenes = hasRecognition || planCount > 0;
+  const analysing = photographs.some(
+    (photo) => photo.sceneStatus === 'pending',
+  );
+  const analysisUsed =
+    hasRecognition || photographs.some((photo) => photo.sceneStatus === 'done');
+  const showScenes = hasScenes && !sortByOrder;
+  const residential = !category || residentialCategories.has(category);
+  const suggested = analysisUsed
+    ? suggestedScenes.filter(
+        ([scene]) =>
+          (residential || scene === 'surroundings') &&
+          !photographs.some((photo) => photo.scene === scene),
+      )
+    : [];
+  const visiblePhotos = showScenes
+    ? [
+        ...photoScenes.flatMap(([scene, title]) =>
+          photographs
+            .filter((photo) => photo.scene === scene)
+            .map((item) => ({ item, title })),
+        ),
+        ...photographs
+          .filter((photo) => !photo.scene)
+          .map((item) => ({
+            item,
+            title:
+              hasRecognition && hasReadyPreview(item)
+                ? 'Другие фото'
+                : undefined,
+          })),
+        ...plans.map((item) => ({ item, title: undefined })),
+      ]
+    : media.map((item) => ({ item, title: undefined }));
   function move(from: number, to: number) {
     const ids = [...photoIds];
     const [moved] = ids.splice(from, 1);
@@ -171,37 +279,86 @@ export default function ListingMediaGallery({
   const processingCount = photographs.filter((item) =>
     ['queued', 'pending', 'processing'].includes(item.state),
   ).length;
-  let photos = 0;
-  let plans = 0;
   return (
-    <section aria-label="Файлы объявления">
-      <h3>Фотографии</h3>
-      <p>Загружено фотографий: {photoCount} из 21.</p>
-      <p>
-        Планировок: {media.filter((item) => item.kind === 'floor_plan').length}.
-      </p>
-      <p aria-live="polite">
-        Готовые фото: {readyCount}.
-        {readyCount < 5 && (
-          <> До пяти готовых фото для модерации осталось: {5 - readyCount}.</>
+    <section aria-label="Файлы объявления" className={styles.photoGallery}>
+      <div className={styles.galleryHeader}>
+        <h3>Фотографии</h3>
+        <p className={styles.photoCount}>
+          Загружено фотографий: {photoCount} из 21.
+        </p>
+        {photoCount === 0 && (
+          <p className={styles.photoTip}>
+            {residential
+              ? 'Покажите комнаты, кухню, санузел и вид из окна.'
+              : 'Покажите объект с разных сторон и что находится рядом.'}
+          </p>
         )}
-        {processingCount > 0 && (
-          <> В очереди или обработке: {processingCount}.</>
-        )}
-        {failedCount > 0 && <> С ошибкой: {failedCount}.</>}
-      </p>
+      </div>
+      <div className={styles.gallerySummary}>
+        <p aria-live="polite">
+          Готовые фото: {readyCount}.
+          {readyCount < 5 && (
+            <> До пяти готовых фото для модерации осталось: {5 - readyCount}.</>
+          )}
+          {processingCount > 0 && (
+            <> В очереди или обработке: {processingCount}.</>
+          )}
+          {failedCount > 0 && <> С ошибкой: {failedCount}.</>}
+        </p>
+        {planCount > 0 && <p>Планировок: {planCount}.</p>}
+        {analysing && <p role="status">Подбираем ракурсы…</p>}
+      </div>
       {refreshNeeded && (
         <p role="status">Список файлов не обновился. Проверяем его повторно.</p>
       )}
-      {(media.length > 0 || (editable && onAddPhotos)) && (
+      {hasScenes && (
+        <div
+          className={styles.galleryModes}
+          role="group"
+          aria-label="Вид галереи"
+        >
+          <button
+            type="button"
+            aria-pressed={showScenes}
+            onClick={() => setSortByOrder(false)}
+          >
+            По ракурсам
+          </button>
+          <button
+            type="button"
+            aria-pressed={!showScenes}
+            onClick={() => setSortByOrder(true)}
+          >
+            Порядок показа
+          </button>
+        </div>
+      )}
+      {(media.length > 0 || uploadPhotos) && (
         <ul className={styles.gallery}>
-          {media.map((item) => {
+          {visiblePhotos.map(({ item, title }) => {
             const plan = item.kind === 'floor_plan';
             const ready = item.state === 'ready';
             const preview = hasReadyPreview(item);
             const position = photoIds.indexOf(item.id);
             const failed = item.state === 'failed';
-            const number = plan ? ++plans : ++photos;
+            const rotate = position >= 0 ? onRotate : undefined;
+            const changeKind =
+              editable && ready && preview ? onChangeKind : undefined;
+            const changeKindLabel = plan
+              ? 'Вернуть в фотографии'
+              : 'Отметить как планировку';
+            const targetKind = plan ? 'photo' : 'floor_plan';
+            const canRemove =
+              ready || failed || Boolean(privatePreviews?.[item.id]);
+            const number =
+              (plan ? plans : photographs).findIndex(
+                ({ id }) => id === item.id,
+              ) + 1;
+            const editing = editingId === item.id;
+            const positionText =
+              title ?? (position === 0 ? 'Обложка' : position + 1);
+            const sceneDescription =
+              position === 0 && title ? 'Обложка. ' + title : title;
             const removeLabel = plan
               ? 'Удалить планировку'
               : failed
@@ -229,12 +386,15 @@ export default function ListingMediaGallery({
                 className={styles.tile}
                 data-pos={position >= 0 ? position : undefined}
                 data-drop-target={targetId === item.id || undefined}
+                data-cover={position === 0 || undefined}
               >
                 <div
                   className={styles.imageBox}
+                  data-editing={editing || undefined}
                   data-movable={
                     (editable &&
                       !!onOrder &&
+                      !showScenes &&
                       !removalDisabled &&
                       position >= 0 &&
                       readyCount > 1) ||
@@ -315,118 +475,221 @@ export default function ListingMediaGallery({
                       name={name}
                       privatePreview={privatePreviews?.[item.id]}
                       previewRotation={previewRotations?.[item.id]}
+                      showZoomIcon={!changeKind}
+                      scene={sceneDescription}
                     />
                   ) : (
                     <LocalThumbnail file={localFiles[item.id]} />
                   )}
-                  {position >= 0 &&
-                    (editable && onOrder && readyCount > 1 ? (
-                      <select
-                        className={styles.rank}
-                        aria-label={'Позиция — ' + name}
-                        value={position + 1}
-                        disabled={removalDisabled}
-                        onChange={(event) =>
-                          move(position, Number(event.target.value) - 1)
-                        }
-                      >
-                        {photoIds.map((id, index) => (
-                          <option key={id} value={index + 1}>
-                            {index + 1}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <span className={styles.rank}>{position + 1}</span>
-                    ))}
-                  {position === 0 && (
-                    <span className={styles.mainPhoto}>Обложка</span>
-                  )}
-                  {editable &&
-                    position >= 0 &&
-                    onRotate &&
-                    [-90, 90].map((step) => {
-                      const label =
-                        step < 0 ? 'Повернуть влево' : 'Повернуть вправо';
-                      return (
-                        <button
-                          key={step}
-                          type="button"
-                          className={
-                            step < 0 ? styles.rotateLeft : styles.rotateRight
-                          }
-                          aria-label={label}
-                          title={label}
-                          disabled={removalDisabled}
-                          onClick={() =>
-                            onRotate(
-                              item,
-                              ((previewRotations?.[item.id] ??
-                                item.rotation ??
-                                0) +
-                                step +
-                                360) %
-                                360,
-                            )
-                          }
-                        >
-                          <ActionIcon kind={step < 0 ? 'left' : 'right'} />
-                        </button>
-                      );
-                    })}
-                  {editable && onOrder && position > 0 && (
+                  {editable && (rotate || canRemove || changeKind) && (
                     <button
                       type="button"
-                      className={styles.coverAction}
-                      aria-label="Сделать обложкой"
-                      title="Сделать обложкой"
-                      disabled={removalDisabled}
-                      onClick={() => move(position, 0)}
+                      className={styles.editToggle}
+                      aria-expanded={editing}
+                      aria-label={
+                        (editing ? 'Скрыть действия — ' : 'Редактировать — ') +
+                        name
+                      }
+                      onClick={() => setEditingId(editing ? null : item.id)}
                     >
-                      <ActionIcon kind="cover" />
+                      <ActionIcon kind={editing ? 'close' : 'edit'} />
                     </button>
                   )}
-                  {editable &&
-                    (plan || item.kind === 'photo') &&
-                    (ready || failed || privatePreviews?.[item.id]) && (
-                      <button
-                        type="button"
-                        className={styles.removeAction}
-                        aria-label={removeLabel}
-                        title={removeLabel}
-                        disabled={removalDisabled}
-                        onClick={() => {
-                          if (
-                            window.confirm(
-                              localFiles[item.id]
-                                ? `Удалить ${plan ? 'планировку' : 'фото'} ${number} «${name}» из объявления?`
-                                : `Удалить «${name}» из объявления?`,
+                  {position >= 0 && (
+                    <div
+                      className={styles.photoPosition}
+                      data-current={position === 0 || undefined}
+                      data-scene={Boolean(title) || undefined}
+                    >
+                      {editable && onOrder && readyCount > 1 ? (
+                        <label className={styles.positionField}>
+                          <span aria-hidden="true">{positionText}</span>
+                          <ActionIcon
+                            kind={title && position === 0 ? 'cover' : 'chevron'}
+                          />
+                          <select
+                            className={styles.rank}
+                            aria-label={'Позиция — ' + name}
+                            aria-description={sceneDescription}
+                            title={sceneDescription}
+                            value={position + 1}
+                            disabled={removalDisabled}
+                            onChange={(event) =>
+                              move(position, Number(event.target.value) - 1)
+                            }
+                          >
+                            {photoIds.map((id, index) => (
+                              <option key={id} value={index + 1}>
+                                {index === 0 ? '1 · Обложка' : index + 1}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      ) : (
+                        <span className={styles.photoNumber}>
+                          {positionText}
+                        </span>
+                      )}
+                      {editable && onOrder && position > 0 && !title && (
+                        <button
+                          type="button"
+                          className={styles.coverAction}
+                          aria-label="Сделать обложкой"
+                          title="Сделать обложкой"
+                          disabled={removalDisabled}
+                          onClick={() => move(position, 0)}
+                        >
+                          <ActionIcon kind="cover" />
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {plan && preview && (
+                    <span className={styles.planBadge}>Планировка</span>
+                  )}
+                  {changeKind && (
+                    <button
+                      type="button"
+                      className={styles.kindAction}
+                      aria-label={changeKindLabel}
+                      title={changeKindLabel}
+                      disabled={
+                        removalDisabled ||
+                        (plan ? photoCount >= 21 : planCount >= 100)
+                      }
+                      onClick={() => changeKind(item, targetKind)}
+                    >
+                      <ActionIcon
+                        kind={targetKind === 'floor_plan' ? 'plan' : 'photo'}
+                      />
+                    </button>
+                  )}
+                  {editable && (rotate || canRemove) && (
+                    <div
+                      className={styles.photoActions}
+                      role="group"
+                      aria-label={'Действия — ' + name}
+                    >
+                      {rotate &&
+                        [-90, 90].map((step) => {
+                          const label =
+                            step < 0 ? 'Повернуть влево' : 'Повернуть вправо';
+                          return (
+                            <button
+                              key={step}
+                              type="button"
+                              className={styles.rotateAction}
+                              aria-label={label}
+                              title={label}
+                              disabled={removalDisabled}
+                              onClick={() =>
+                                rotate(
+                                  item,
+                                  ((previewRotations?.[item.id] ??
+                                    item.rotation ??
+                                    0) +
+                                    step +
+                                    360) %
+                                    360,
+                                )
+                              }
+                            >
+                              <ActionIcon kind={step < 0 ? 'left' : 'right'} />
+                            </button>
+                          );
+                        })}
+                      {canRemove && (
+                        <button
+                          type="button"
+                          className={styles.removeAction}
+                          aria-label={removeLabel}
+                          title={removeLabel}
+                          disabled={removalDisabled}
+                          onClick={() => {
+                            if (
+                              window.confirm(
+                                localFiles[item.id]
+                                  ? `Удалить ${plan ? 'планировку' : 'фото'} ${number} «${name}» из объявления?`
+                                  : `Удалить «${name}» из объявления?`,
+                              )
                             )
-                          )
-                            onRemove(item);
-                        }}
-                      >
-                        <ActionIcon kind="remove" />
-                      </button>
-                    )}
+                              onRemove(item);
+                          }}
+                        >
+                          <ActionIcon kind="remove" />
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
                 {localFiles[item.id] && <small>{name}</small>}
-                <span className={styles.status}>
+                <span
+                  className={
+                    ready && preview && !localFiles[item.id]
+                      ? styles.quietStatus
+                      : styles.photoStatus
+                  }
+                >
                   {ready && !preview ? 'Изображение недоступно' : status}
                 </span>
               </li>
             );
           })}
-          {editable && onAddPhotos && (
-            <li>
+          {uploadPhotos && (
+            <li className={styles.uploadSlot}>
               <ListingUploadControl
                 kind="photo"
                 disabled={removalDisabled || photoCount >= 21}
-                onFiles={onAddPhotos}
+                onFiles={uploadPhotos}
               />
             </li>
           )}
         </ul>
+      )}
+      {uploadFloorPlan && !needsFloorPlan && (
+        <div className={styles.extraPlan}>
+          <ListingUploadControl
+            kind="floor_plan"
+            suggestion={{
+              title: 'Добавить ещё планировку',
+              inputLabel: 'Добавить планировку',
+            }}
+            disabled={removalDisabled || planCount >= 100}
+            onFiles={uploadFloorPlan}
+          />
+        </div>
+      )}
+      {((uploadFloorPlan && needsFloorPlan) ||
+        (uploadPhotos && suggested.length > 0)) && (
+        <section
+          className={styles.photoSuggestions}
+          aria-label="Что ещё показать"
+        >
+          <h4>Что ещё показать</h4>
+          <div className={styles.suggestionGrid}>
+            {uploadFloorPlan && needsFloorPlan && (
+              <ListingUploadControl
+                kind="floor_plan"
+                suggestion={{
+                  title: 'Планировка',
+                  inputLabel: 'Добавить планировку',
+                }}
+                disabled={removalDisabled || planCount >= 100}
+                onFiles={uploadFloorPlan}
+              />
+            )}
+            {uploadPhotos &&
+              suggested.map(([scene, title, inputLabel]) => (
+                <ListingUploadControl
+                  key={scene}
+                  kind="photo"
+                  suggestion={{ title, inputLabel }}
+                  disabled={removalDisabled || photoCount >= 21}
+                  onFiles={uploadPhotos}
+                />
+              ))}
+          </div>
+        </section>
       )}
     </section>
   );

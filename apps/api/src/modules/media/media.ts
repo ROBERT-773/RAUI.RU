@@ -36,6 +36,8 @@ import { ListingAccess, ListingAccessModule } from '../listings/access';
 import { activeEditMediaLimits } from '../listings/active-edit-media';
 import { ObjectStorage, StorageModule, MediaDelivery } from './storage';
 import { listingPhotoOrder, photoOrderInput } from './photo-order';
+import type { PhotoScene } from './photo-scene';
+import { listingVariantKeys, storeImageVariants } from './image-variants';
 import {
   brandLegacyRendition,
   isStampedKey,
@@ -55,7 +57,15 @@ export const uploadSchema = z
   })
   .strict();
 export const activeEditUploadSchema = uploadSchema.omit({ listingId: true });
+export const mediaKindInput = z
+  .object({
+    version: z.number().int().positive(),
+    kind: z.enum(['photo', 'floor_plan']),
+  })
+  .strict();
 const variantSchema = z.enum(['thumb', 'small', 'large', 'avif']);
+const uploadMatchKind = `(kind=$2 OR
+  ($2='photo' AND kind='floor_plan' AND scene_status IN ('pending','done') AND scene IS NULL))`;
 export async function validateImage(
   bytes: Buffer,
   mime: string,
@@ -112,6 +122,7 @@ export interface MediaRow {
   active_edit_id?: string | null;
   original_key: string;
   rotation?: number;
+  scene: PhotoScene | null;
   mime: string;
   state: string;
   variants: Record<
@@ -124,6 +135,13 @@ interface ActiveMediaEdit {
   actor_id: string;
   state: string;
 }
+type AuthorMedia = Pick<
+  MediaRow,
+  'id' | 'kind' | 'state' | 'rotation' | 'variants' | 'scene'
+> & {
+  created_at: Date;
+  sceneStatus?: 'pending' | 'done' | null;
+};
 
 @Injectable()
 export class Media {
@@ -158,15 +176,17 @@ export class Media {
           );
           if (!['draft', 'paused', 'rejected'].includes(listing.status))
             throw new ConflictException('Listing must be editable');
-          const [existing] = await this.db.rows<Pick<MediaRow, 'id' | 'state'>>(
-            `SELECT id,state FROM media
-             WHERE listing_id=$1 AND kind=$2 AND content_sha256=$3
+          const [existing] = await this.db.rows<
+            Pick<MediaRow, 'id' | 'state' | 'kind'>
+          >(
+            `SELECT id,state,kind FROM media
+             WHERE listing_id=$1 AND ${uploadMatchKind} AND content_sha256=$3
                AND feed_photo_position IS NULL AND state IN ('queued','processing','ready')
-             ORDER BY created_at,id LIMIT 1`,
+             ORDER BY (kind=$2) DESC,created_at,id LIMIT 1`,
             [listing.id, input.kind, fingerprint],
             sql,
           );
-          if (existing) return { id: existing.id, state: existing.state };
+          if (existing) return existing;
           if (input.kind === 'photo') {
             const [photos] = await this.db.rows<{ count: string }>(
               "SELECT count(*) AS count FROM media WHERE listing_id=$1 AND kind='photo'",
@@ -212,7 +232,7 @@ export class Media {
             { status: listing.status, version: listing.version },
             { mediaId: id, status: 'draft', version: listing.version + 1 },
           );
-          return { id: row!.id, state: row!.state };
+          return { id: row!.id, state: row!.state, kind: row!.kind };
         },
         (sql) => this.access.get(actor, input.listingId, sql),
       );
@@ -226,8 +246,9 @@ export class Media {
   }
   async list(actor: Actor, listingId: string) {
     await this.access.get(actor, listingId);
-    return this.db.rows(
-      `SELECT id,kind,state,rotation,variants,created_at FROM media m WHERE listing_id=$1 ORDER BY ${listingPhotoOrder} LIMIT 100`,
+    return this.db.rows<AuthorMedia>(
+      `SELECT m.id,m.kind,m.state,m.rotation,m.variants,m.scene,m.scene_status AS "sceneStatus",m.created_at
+       FROM media m WHERE listing_id=$1 ORDER BY ${listingPhotoOrder} LIMIT 100`,
       [listingId],
     );
   }
@@ -276,12 +297,14 @@ export class Media {
         key,
         input,
         async (sql) => {
-          const [existing] = await this.db.rows<Pick<MediaRow, 'id' | 'state'>>(
-            `SELECT id,state FROM media
-             WHERE active_edit_id=$1 AND kind=$2 AND content_sha256=$3
+          const [existing] = await this.db.rows<
+            Pick<MediaRow, 'id' | 'state' | 'kind'>
+          >(
+            `SELECT id,state,kind FROM media
+             WHERE active_edit_id=$1 AND ${uploadMatchKind} AND content_sha256=$3
                AND active_edit_discarded_at IS NULL
                AND state IN ('queued','processing','ready')
-             ORDER BY created_at,id LIMIT 1`,
+             ORDER BY (kind=$2) DESC,created_at,id LIMIT 1`,
             [editId, input.kind, fingerprint],
             sql,
           );
@@ -307,9 +330,11 @@ export class Media {
           const objectKey = `originals/${mediaId}.${source.mime.split('/')[1]}`;
           uploaded = { id: mediaId, key: objectKey };
           await this.storage.put(objectKey, source.bytes, source.mime);
-          const [row] = await this.db.rows<Pick<MediaRow, 'id' | 'state'>>(
+          const [row] = await this.db.rows<
+            Pick<MediaRow, 'id' | 'state' | 'kind'>
+          >(
             `INSERT INTO media(id,active_edit_id,uploaded_by,kind,original_key,mime,content_sha256)
-             VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,state`,
+             VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,state,kind`,
             [
               mediaId,
               editId,
@@ -353,12 +378,8 @@ export class Media {
   async listActiveEdit(actor: Actor, id: string) {
     const editId = parse(uuid, id);
     await this.activeEdit(actor, editId);
-    const rows = await this.db.rows<
-      Pick<MediaRow, 'id' | 'kind' | 'state' | 'rotation' | 'variants'> & {
-        created_at: Date;
-      }
-    >(
-      `SELECT m.id,m.kind,m.state,m.rotation,m.variants,m.created_at FROM media m
+    const rows = await this.db.rows<AuthorMedia>(
+      `SELECT m.id,m.kind,m.state,m.rotation,m.variants,m.scene,m.scene_status AS "sceneStatus",m.created_at FROM media m
        JOIN listing_active_edits e ON e.id=m.active_edit_id
        WHERE m.active_edit_id=$1 AND e.actor_id=$2 AND e.state='draft'
          AND m.active_edit_discarded_at IS NULL
@@ -532,6 +553,103 @@ export class Media {
       return { version: version + 1 };
     });
   }
+  async reclassifyReady(
+    sql: Sql,
+    media: Pick<MediaRow, 'id' | 'original_key'>,
+    kind: MediaRow['kind'],
+  ) {
+    const bytes = await this.storage.get(media.original_key);
+    // Keep the live rendition keys intact until the type change commits.
+    const variants = await storeImageVariants(
+      this.storage,
+      media.id,
+      bytes,
+      kind,
+      undefined,
+      { reclassified: true },
+    );
+    await sql.query(
+      'UPDATE media SET kind=$2,manual_photo_position=NULL,variants=$3 WHERE id=$1',
+      [media.id, kind, JSON.stringify(variants)],
+    );
+  }
+  async setKind(
+    actor: Actor,
+    listingId: string,
+    mediaId: string,
+    body: unknown,
+  ) {
+    listingSeller(actor);
+    const { version, kind } = parse(mediaKindInput, body);
+    return this.db.transaction(async (sql) => {
+      const listing = await this.access.get(actor, listingId, sql, true);
+      if (!['draft', 'paused', 'rejected'].includes(listing.status))
+        throw new ConflictException('Listing must be editable');
+      const [media] = await this.db.rows<
+        Pick<MediaRow, 'id' | 'kind' | 'original_key'> & {
+          content_sha256: string | null;
+          ready: boolean;
+          can_change_kind: boolean;
+        }
+      >(
+        `SELECT m.id,m.kind,m.original_key,m.content_sha256,
+           m.state='ready' AND m.variants ? 'small' AS ready,
+           m.feed_photo_position IS NULL AND NOT EXISTS (
+             SELECT 1 FROM media_jobs j WHERE j.media_id=m.id AND j.state<>'done'
+           ) AS can_change_kind
+         FROM media m WHERE m.listing_id=$1 AND m.id=$2 FOR UPDATE OF m`,
+        [listing.id, mediaId],
+        sql,
+      );
+      if (!media) throw new NotFoundException('Media not found');
+      if (media.kind === kind) return { version: listing.version };
+      if (listing.version !== version)
+        throw new ConflictException('Объявление изменилось.');
+      if (!media.ready || !media.can_change_kind)
+        throw new ConflictException('У этого файла нельзя изменить тип.');
+      const [destination] = await this.db.rows<{
+        count: string;
+        duplicate: boolean;
+      }>(
+        `SELECT count(*) AS count,coalesce(bool_or(content_sha256=$3 AND state<>'failed'),false) AS duplicate
+         FROM media WHERE listing_id=$1 AND kind=$2`,
+        [listing.id, kind, media.content_sha256],
+        sql,
+      );
+      if (destination!.duplicate)
+        throw new ConflictException('Этот файл уже есть в выбранной группе.');
+      if (Number(destination!.count) >= activeEditMediaLimits[kind])
+        throw new ConflictException(
+          kind === 'photo'
+            ? 'Можно добавить до 21 фотографии.'
+            : 'Можно добавить до 100 планировок.',
+        );
+      await this.reclassifyReady(sql, media, kind);
+      if (kind === 'photo')
+        await sql.query(
+          `WITH ranked AS (
+             SELECT m.id,(row_number() OVER (ORDER BY (m.id=$2), ${listingPhotoOrder})-1)::smallint AS position
+             FROM media m WHERE m.listing_id=$1 AND m.kind='photo'
+           )
+           UPDATE media m SET manual_photo_position=ranked.position
+           FROM ranked WHERE m.id=ranked.id`,
+          [listing.id, media.id],
+        );
+      await sql.query(
+        'UPDATE listings SET version=version+1,updated_at=now() WHERE id=$1',
+        [listing.id],
+      );
+      await this.audit.history(
+        sql,
+        actor.id,
+        listing.id,
+        'listing.media.kind_changed',
+        { mediaId: media.id, kind: media.kind, version },
+        { mediaId: media.id, kind, version: version + 1 },
+      );
+      return { version: version + 1 };
+    });
+  }
   async removeImage(actor: Actor, mediaId: string) {
     listingSeller(actor);
     const id = parse(uuid, mediaId);
@@ -578,7 +696,7 @@ export class Media {
       );
       return new Set([
         media.original_key,
-        ...Object.values(media.variants).map(({ key }) => key),
+        ...listingVariantKeys(media.id, media.variants),
       ]);
     });
     await Promise.all(
@@ -743,6 +861,23 @@ export class MediaController {
       actor,
       parse(uuid, id),
       parse(uuid, photoId),
+      body,
+    );
+  }
+  @ApiOperation({
+    summary: 'Change a ready listing file to a photo or floor plan',
+  })
+  @Put('listing/:id/file/:mediaId/kind')
+  setKind(
+    @CurrentActor() actor: Actor,
+    @Param('id') id: string,
+    @Param('mediaId') mediaId: string,
+    @Body() body: unknown,
+  ) {
+    return this.media.setKind(
+      actor,
+      parse(uuid, id),
+      parse(uuid, mediaId),
       body,
     );
   }

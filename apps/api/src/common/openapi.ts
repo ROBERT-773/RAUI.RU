@@ -90,7 +90,11 @@ import {
   loginSchema,
   passwordSchema,
 } from '../modules/auth/auth';
-import { activeEditUploadSchema, uploadSchema } from '../modules/media/media';
+import {
+  activeEditUploadSchema,
+  mediaKindInput,
+  uploadSchema,
+} from '../modules/media/media';
 import { photoOrderInput } from '../modules/media/photo-order';
 import { createSchema } from '../modules/properties/properties';
 import {
@@ -362,7 +366,11 @@ const activeEditMediaState = z.enum([
   'failed',
 ]);
 const activeEditMediaKind = z.enum(['photo', 'floor_plan']);
-const activeEditMediaUpload = object({ id: uuid, state: activeEditMediaState });
+const activeEditMediaUpload = object({
+  id: uuid,
+  state: activeEditMediaState,
+  kind: activeEditMediaKind.optional(),
+});
 const moderationMaterials = object({
   caseId: uuid,
   listingVersion: version,
@@ -411,6 +419,10 @@ const activeEditResponses: Record<
       revision: activeEditRevision.nullable(),
     }),
   },
+  'post /v1/media': {
+    description: 'Queued image or its existing match in the editable listing.',
+    schema: activeEditMediaUpload,
+  },
   'post /v1/media/active-edit/{id}': {
     description:
       'Staged image in the authenticated author’s private edit draft.',
@@ -423,6 +435,8 @@ const activeEditResponses: Record<
       activeEditMediaUpload.extend({
         kind: activeEditMediaKind,
         rotation: z.number().int(),
+        scene: z.string().nullable(),
+        sceneStatus: z.enum(['pending', 'done']).nullable(),
         variants: z.record(
           z.string(),
           object({
@@ -451,6 +465,9 @@ const contactResponses: Record<string, z.ZodType> = {
   'get /v1/listings/{id}/contact-settings': listingContactSettings,
   'put /v1/listings/{id}/contact-settings': listingContactSettings,
   'put /v1/media/listing/{id}/photo-order': z.object({
+    version: z.number().int().positive(),
+  }),
+  'put /v1/media/listing/{id}/file/{mediaId}/kind': z.object({
     version: z.number().int().positive(),
   }),
   'get /v1/account/feeds/drafts': z.array(feedDraftSummary),
@@ -706,6 +723,7 @@ const bodyContracts: Record<string, z.ZodType> = {
   'post /v1/media': uploadSchema,
   'post /v1/media/active-edit/{id}': activeEditUploadSchema,
   'put /v1/media/listing/{id}/photo-order': photoOrderInput,
+  'put /v1/media/listing/{id}/file/{mediaId}/kind': mediaKindInput,
   'post /v1/structures/complexes': object({
     organizationId: uuid,
     name,

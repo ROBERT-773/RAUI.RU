@@ -15,12 +15,19 @@ const renditions = [
   ['avif', 1600, 'avif'],
 ] as const;
 type MediaKind = 'photo' | 'floor_plan';
-function objectKey(id: string, name: string, format: string, stamped: boolean) {
+function objectKey(
+  id: string,
+  name: string,
+  format: string,
+  stamped: boolean,
+  reclassified = false,
+) {
   return (
     'processed/' +
     id +
     '/' +
     (stamped ? watermarkDirectory + '/' : '') +
+    (reclassified ? 'reclassified/' : '') +
     name +
     '.' +
     format
@@ -30,6 +37,18 @@ export function variantKeys(id: string, stamped: boolean) {
   return renditions.map(([name, , format]) =>
     objectKey(id, name, format, stamped),
   );
+}
+
+export function listingVariantKeys(id: string, variants: MediaRow['variants']) {
+  const keys = Object.values(variants).map(({ key }) => key);
+  if (!keys.some((key) => key.includes('/reclassified/'))) return keys;
+  for (const [name, , format] of renditions) {
+    for (const stamped of [false, true]) {
+      keys.push(objectKey(id, name, format, stamped));
+      keys.push(objectKey(id, name, format, stamped, true));
+    }
+  }
+  return keys;
 }
 
 // Old feed renditions are branded on public delivery. Replay should keep their ID and original hash.
@@ -66,6 +85,7 @@ export async function storeImageVariants(
   bytes: Buffer,
   kind: MediaKind,
   heartbeat?: () => Promise<void>,
+  options?: { reclassified: boolean },
 ) {
   const variants: MediaRow['variants'] = {};
   const stored = new Map<string, MediaRow['variants'][string]>();
@@ -101,7 +121,7 @@ export async function storeImageVariants(
           'Не удалось прочитать пиксели изображения.',
         );
       });
-    const key = objectKey(id, name, format, stamped),
+    const key = objectKey(id, name, format, stamped, options?.reclassified),
       mime = 'image/' + format;
     await heartbeat?.();
     await storage.put(key, data, mime);

@@ -27,7 +27,6 @@ import ListingRowPrice from './listing-row-price';
 import ListingMediaGallery from './listing-media-gallery';
 import ListingModerationActions from './listing-moderation-actions';
 import ListingModerationHints from './listing-moderation-hints';
-import ListingUploadControl from './listing-upload-controls';
 import ListingUploadProgress, {
   type UploadProgress,
   type UploadFile,
@@ -1458,6 +1457,61 @@ function OwnerListingsWorkspace({
       'Порядок фотографий изменился. Проверьте обновлённый список и повторите действие.',
     );
   }
+  async function saveMediaKind(item: Media, kind: 'photo' | 'floor_plan') {
+    if (
+      !listing ||
+      !editable ||
+      hasUnsavedChanges ||
+      uploadPending ||
+      mediaRefreshNeeded ||
+      !hasReadyPreview(item) ||
+      item.kind === kind
+    )
+      return;
+    const request = epoch.current;
+    let failure: unknown;
+    try {
+      await api(`v1/media/listing/${listing.id}/file/${item.id}/kind`, 'PUT', {
+        version: listing.version,
+        kind,
+      });
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) throw error;
+      failure = error;
+    }
+    if (!mounted.current || request !== epoch.current) return;
+    let fresh: Awaited<ReturnType<typeof refresh>>;
+    try {
+      fresh = await refresh(listing.id);
+    } catch (error) {
+      if (!mounted.current || request !== epoch.current) return;
+      if (error instanceof ApiError && error.status === 401) throw error;
+      setMediaRefreshNeeded(true);
+      throw new Error(
+        'Не удалось проверить тип файла. Обновите список файлов.',
+        { cause: error },
+      );
+    }
+    if (!mounted.current || request !== epoch.current) return;
+    assign(fresh.value);
+    setMedia(fresh.photos);
+    setMediaRefreshNeeded(false);
+    if (
+      fresh.photos.some((file) => file.id === item.id && file.kind === kind)
+    ) {
+      setNotice(
+        kind === 'floor_plan'
+          ? 'Снимок перенесён в планировки.'
+          : 'Планировка перенесена в фотографии.',
+      );
+      return;
+    }
+    if (failure instanceof ApiError) throw failure;
+    throw new Error(
+      'Тип файла не изменился. Проверьте список файлов и попробуйте ещё раз.',
+      { cause: failure },
+    );
+  }
   async function closeSavedDraft(value: Listing) {
     if (!mounted.current) return;
     if (value.status !== 'draft')
@@ -2372,8 +2426,15 @@ function OwnerListingsWorkspace({
       )}
       {listing.status !== 'published' && (
         <ListingMediaGallery
+          category={property?.category_code}
           onAddPhotos={(files) => queueImages(listing.id, 'photo', files)}
+          onAddFloorPlan={(files) =>
+            queueImages(listing.id, 'floor_plan', files)
+          }
           onOrder={(ids) => void run(() => savePhotoOrder(ids))}
+          onChangeKind={(item, kind) =>
+            void run(() => saveMediaKind(item, kind))
+          }
           onRotate={(photo, rotation) =>
             void run(async () => {
               const request = epoch.current;
@@ -2440,22 +2501,6 @@ function OwnerListingsWorkspace({
             })
           }
         />
-      )}
-      {editable && (
-        <section aria-label="Планировка объекта">
-          <h3>Планировка</h3>
-          <ListingUploadControl
-            kind="floor_plan"
-            disabled={
-              busy ||
-              creating ||
-              hasUnsavedChanges ||
-              uploadPending ||
-              mediaRefreshNeeded
-            }
-            onFiles={(files) => queueImages(listing.id, 'floor_plan', files)}
-          />
-        </section>
       )}
       {editable && (
         <ListingExternalMediaFields

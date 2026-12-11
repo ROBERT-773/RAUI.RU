@@ -10,6 +10,11 @@ import sharp from 'sharp';
 import type { Actor } from '../../common/security';
 import type { Sql } from '../database/database';
 import {
+  activeEditMediaSchema,
+  applyActiveEditMedia,
+  validateActiveEditMedia,
+} from '../listings/active-edit-media';
+import {
   retireActiveEditMedia,
   retireListingMedia,
 } from './active-edit-storage';
@@ -26,7 +31,10 @@ const seller: Actor = {
   phone_verified_at: 'now',
 };
 
-function fixture(stagedCount = 0) {
+function fixture(
+  stagedCount = 0,
+  existing?: { id: string; state: string; kind: 'photo' | 'floor_plan' },
+) {
   const writes: string[] = [];
   const operations: string[] = [];
   const headers = new Map<string, string>();
@@ -62,13 +70,14 @@ function fixture(stagedCount = 0) {
       transaction: async (run: (transaction: Sql) => unknown) => run(sql),
       rows: async (query: string, values: unknown[]) => {
         if (query.includes('FROM listing_active_edits')) return [revision];
-        if (query.includes('content_sha256=$3')) return [];
+        if (query.includes('content_sha256=$3'))
+          return existing ? [existing] : [];
         if (query.includes('count(*)')) return [{ count: String(stagedCount) }];
         if (query.startsWith('INSERT INTO media')) {
           assert.match(query, /active_edit_id/);
           assert.equal(values[1], editId);
           operations.push(query);
-          return [{ id: values[0], state: 'queued' }];
+          return [{ id: values[0], state: 'queued', kind: values[3] }];
         }
         return query.startsWith('SELECT m.id,m.kind,m.state,m.rotation,')
           ? [
@@ -184,6 +193,31 @@ test('staged floor plans are capped before writing a file to storage', async () 
       'stage-upload',
     ),
     ConflictException,
+  );
+  assert.deepEqual(writes, []);
+});
+
+test('retrying a photo upload returns the ready staged plan and writes no duplicate', async () => {
+  const plan = { id: mediaId, state: 'ready', kind: 'floor_plan' as const };
+  const { service, writes } = fixture(0, plan);
+  const png = await sharp({
+    create: { width: 16, height: 16, channels: 3, background: '#456b56' },
+  })
+    .png()
+    .toBuffer();
+  assert.deepEqual(
+    await service.uploadActiveEdit(
+      seller,
+      editId,
+      {
+        kind: 'photo',
+        filename: 'layout.png',
+        mime: 'image/png',
+        base64: png.toString('base64'),
+      },
+      'repeat-plan',
+    ),
+    plan,
   );
   assert.deepEqual(writes, []);
 });
@@ -305,4 +339,169 @@ test('retiring live photos requires each requested ready photo to belong to the 
   );
   assert.equal(operations.length, 1);
   assert.match(operations[0]!, /m.listing_id=\$1.*m.state='ready'/);
+});
+
+test('draft file type changes keep the same asset and prepare fresh variants in both directions', async () => {
+  const original = `originals/${mediaId}.png`;
+  const legacy = `processed/${mediaId}/small.webp`;
+  const bytes = await sharp({
+    create: { width: 96, height: 72, channels: 3, background: '#385a65' },
+  })
+    .png()
+    .toBuffer();
+  const objects = new Map<string, Buffer>([
+    [original, bytes],
+    [legacy, Buffer.from('published rendition')],
+  ]);
+  const photo: {
+    id: string;
+    original_key: string;
+    kind: 'photo' | 'floor_plan';
+    content_sha256: string;
+    ready: boolean;
+    can_change_kind: boolean;
+  } = {
+    id: mediaId,
+    original_key: original,
+    kind: 'photo',
+    content_sha256: 'a'.repeat(64),
+    ready: true,
+    can_change_kind: true,
+  };
+  let version = 3;
+  let destinationCount = 0;
+  let duplicate = false;
+  const operations: string[] = [];
+  const sql = {
+    query: async (statement: string, args: unknown[]) => {
+      operations.push(statement);
+      if (statement.startsWith('UPDATE media SET kind=')) {
+        assert.equal(args[0], mediaId);
+        photo.kind = args[1] as typeof photo.kind;
+      }
+      if (statement.startsWith('UPDATE listings SET version=')) version++;
+    },
+  } as unknown as Sql;
+  const service = new Media(
+    {
+      transaction: async (run: (transaction: Sql) => unknown) => run(sql),
+      rows: async (statement: string) =>
+        statement.startsWith('SELECT count(*)')
+          ? [{ count: String(destinationCount), duplicate }]
+          : [photo],
+    } as never,
+    { get: async () => ({ id: listingId, status: 'draft', version }) } as never,
+    {
+      get: async (key: string) => {
+        assert.equal(key, original);
+        return objects.get(key)!;
+      },
+      put: async (key: string, data: Buffer) => objects.set(key, data),
+    } as never,
+    {} as never,
+    { history: async () => {} } as never,
+    {} as never,
+  );
+  const setKind = (kind: typeof photo.kind, expectedVersion = version) =>
+    service.setKind(seller, listingId, mediaId, {
+      version: expectedVersion,
+      kind,
+    });
+
+  await assert.rejects(setKind('floor_plan', 2), ConflictException);
+  photo.ready = false;
+  await assert.rejects(setKind('floor_plan'), ConflictException);
+  photo.ready = true;
+  destinationCount = 100;
+  await assert.rejects(setKind('floor_plan'), ConflictException);
+  destinationCount = 1;
+  duplicate = true;
+  await assert.rejects(setKind('floor_plan'), ConflictException);
+  assert.equal(objects.size, 2);
+
+  destinationCount = 0;
+  duplicate = false;
+  assert.deepEqual(await setKind('floor_plan'), { version: 4 });
+  assert.equal(photo.kind, 'floor_plan');
+  assert(objects.has(`processed/${mediaId}/reclassified/small.webp`));
+  assert.equal(objects.get(legacy)?.toString(), 'published rendition');
+  assert(!operations.some((statement) => statement.includes('row_number()')));
+
+  destinationCount = 21;
+  await assert.rejects(setKind('photo'), ConflictException);
+  destinationCount = 20;
+  assert.deepEqual(await setKind('photo'), { version: 5 });
+  assert.equal(photo.kind, 'photo');
+  assert(objects.has(`processed/${mediaId}/raui-v1/reclassified/thumb.webp`));
+  assert(
+    operations.some((statement) => statement.includes('ORDER BY (m.id=$2)')),
+  );
+});
+
+test('active edit validates proposed file types and regenerates only the converted asset', async () => {
+  const coverId = '55555555-5555-4555-8555-555555555555';
+  const asset = {
+    id: mediaId,
+    original_key: `originals/${mediaId}.jpg`,
+    content_sha256: 'a'.repeat(64),
+    kind: 'photo',
+    listed: true,
+    ready: true,
+    can_change_kind: true,
+  };
+  const operations: { statement: string; args: unknown[] }[] = [];
+  const sql = {
+    query: async (statement: string, args: unknown[]) => {
+      operations.push({ statement, args });
+      return { rows: [asset, { ...asset, id: coverId }] };
+    },
+  } as unknown as Sql;
+  const selection = activeEditMediaSchema.parse({
+    photoIds: [coverId],
+    floorPlanIds: [mediaId],
+    rotations: { [mediaId]: 90 },
+  });
+  const validated = await validateActiveEditMedia(
+    sql,
+    listingId,
+    editId,
+    selection,
+    1,
+  );
+  assert.deepEqual(validated.removed, []);
+  assert.deepEqual(validated.kindChanges, [{ asset, kind: 'floor_plan' }]);
+  await assert.rejects(
+    validateActiveEditMedia(sql, listingId, editId, selection, 5),
+    BadRequestException,
+  );
+  asset.can_change_kind = false;
+  await assert.rejects(
+    validateActiveEditMedia(sql, listingId, editId, selection, 1),
+    ConflictException,
+  );
+  asset.can_change_kind = true;
+
+  const changed: string[] = [];
+  await applyActiveEditMedia(sql, listingId, editId, selection, 1, {
+    async reclassifyReady(transaction, file, kind) {
+      assert.equal(transaction, sql);
+      changed.push(file.id + ':' + kind);
+    },
+  });
+  assert.deepEqual(changed, [mediaId + ':floor_plan']);
+  const order = operations.find(({ statement }) =>
+    statement.includes('ORDINALITY'),
+  );
+  const rotations = JSON.stringify({ [mediaId]: 90 });
+  assert.deepEqual(order?.args, [listingId, editId, [coverId], rotations]);
+  const planRotation = operations.find(({ statement }) =>
+    statement.includes('m.id=ANY($3::uuid[])'),
+  );
+  assert.deepEqual(planRotation?.args, [
+    listingId,
+    editId,
+    [mediaId],
+    rotations,
+  ]);
+  assert(!operations.some(({ statement }) => statement.startsWith('DELETE')));
 });
