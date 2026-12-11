@@ -2722,7 +2722,9 @@ get /v1/search/countryside/inventory
 get /v1/search/professional-agency-options
 get /v1/search/professionals
 get /v1/search/professionals/{id}
+get /v1/search/professionals/{id}/team
 get /v1/search/professionals/{id}/image/{imageId}
+get /v1/search/professionals/{id}/certificates/{cert}
 post /v1/search
 post /v1/search/selection
 post /v1/search/map

@@ -4,16 +4,24 @@ import Link from 'next/link';
 import { cache } from 'react';
 import { jsonLd } from '../../../lib/security';
 import { ProfessionalFacts } from '../../../components/professional-facts';
+import AgencyPublicTeam from '../../../components/agency-public-team';
+import ProfessionalProfileFocus from '../../../components/professional-profile-focus';
 import {
-  directoryEntry,
   directoryFilters,
+  directoryEntry,
   directoryLayout,
-  directoryParams,
   directoryResultAnchors,
   directorySource,
+  directoryParams,
   pageNumber,
+  professionalDeal,
+  professionalCertificates,
   type PageQuery,
+  type ProfessionalDeal,
 } from '../../../lib/professional-directory';
+import { agencyReturn, teamSearch } from '../../../lib/professional-team';
+import { publicWrittenReviewCount } from '../../../lib/professional-reviews';
+import { profileListingAnchorPrefix } from '../../../lib/professional-listing-return';
 import styles from '../directory.module.css';
 import { notFound, redirect } from 'next/navigation';
 import { ProfessionalReviewForm } from '../../../components/professional-review-form';
@@ -21,6 +29,7 @@ import { Card } from '../../../components/card';
 import {
   publicProfessional,
   publicProfessionalReviews,
+  publicProfessionalTeam,
   publicRegions,
   site,
   type ProfessionalReviews,
@@ -34,10 +43,15 @@ type Props = {
 };
 
 const loadProfile = cache(
-  async (id: string, region: string | undefined, page: number) => {
+  async (
+    id: string,
+    region: string | undefined,
+    page: number,
+    deal: ProfessionalDeal | '' = '',
+  ) => {
     const regions = await publicRegions();
     const selected = regions.find(({ code }) => code === region);
-    const profile = await publicProfessional(id, selected?.code, page);
+    const profile = await publicProfessional(id, selected?.code, page, deal);
     if (!profile) notFound();
     const workRegions = regions.filter(({ code }) =>
       profile.regionCodes.includes(code),
@@ -54,17 +68,25 @@ export async function generateMetadata({
   params,
   searchParams,
 }: Props): Promise<Metadata> {
-  const [{ id }, { region, page }] = await Promise.all([params, searchParams]);
+  const [{ id }, { region, page, deal }] = await Promise.all([
+    params,
+    searchParams,
+  ]);
   const { profile, workRegions } = await loadProfile(
     id,
     typeof region === 'string' ? region : undefined,
     pageNumber(page),
+    professionalDeal(deal),
   );
   const role =
     profile.kind === 'agency'
       ? 'агентство недвижимости'
       : 'агент по недвижимости';
   const title = profile.name + ' — ' + role + ' | RAUI.RU';
+  const writtenReviewCount = publicWrittenReviewCount(
+    profile,
+    profile.showRating,
+  );
   const description = [
     profile.name + ' — ' + role + '.',
     ...(workRegions.length
@@ -77,9 +99,16 @@ export async function generateMetadata({
             (workRegions.length > 3 ? ' и другие регионы.' : '.'),
         ]
       : []),
-    'Активных объявлений — ' + profile.listingCount + '.',
-    ...(profile.reviewCount
-      ? ['Отзывов клиентов — ' + profile.reviewCount + '.']
+    'Активных объявлений — ' +
+      (profile.listingPortfolioCount ?? profile.listingCount) +
+      '.',
+    ...(profile.showRating !== false &&
+    profile.writtenReviewCount !== undefined &&
+    profile.reviewCount
+      ? ['Оценок — ' + profile.reviewCount + '.']
+      : []),
+    ...(writtenReviewCount
+      ? ['Отзывов клиентов — ' + writtenReviewCount + '.']
       : []),
   ].join(' ');
   const canonical = profileUrl(profile);
@@ -100,7 +129,6 @@ function profileSchema(
   const publicReviews =
     profile.showRating !== false &&
     reviews &&
-    reviews.items.length > 0 &&
     reviews.reviewCount > 0 &&
     reviews.rating != null;
   return {
@@ -119,7 +147,8 @@ function profileSchema(
               '@type': 'AggregateRating',
               itemReviewed,
               ratingValue: reviews.rating,
-              reviewCount: reviews.reviewCount,
+              ratingCount: reviews.reviewCount,
+              reviewCount: reviews.writtenReviewCount ?? reviews.reviewCount,
               worstRating: 1,
               bestRating: 5,
             },
@@ -143,11 +172,22 @@ function profileSchema(
 }
 
 export default async function Page({ params, searchParams }: Props) {
-  const [{ id }, { region, page, from, reviewsPage }] = await Promise.all([
-    params,
-    searchParams,
-  ]);
+  const [
+    { id },
+    {
+      region,
+      page,
+      deal,
+      from,
+      review,
+      reviewsPage,
+      teamQ,
+      teamPage,
+      teamFrom,
+    },
+  ] = await Promise.all([params, searchParams]);
   const currentPage = pageNumber(page);
+  const selectedDeal = professionalDeal(deal);
   const reviewPage = pageNumber(reviewsPage);
   const [{ profile, regions, selected, workRegions }, reviews, incoming] =
     await Promise.all([
@@ -155,17 +195,38 @@ export default async function Page({ params, searchParams }: Props) {
         id,
         typeof region === 'string' ? region : undefined,
         currentPage,
+        selectedDeal,
       ),
       publicProfessionalReviews(id, reviewPage),
       headers(),
     ]);
+  const teamPageNumber = pageNumber(teamPage);
+  const openReview = review === '1' && profile.kind === 'agent';
+  const nameSearch = teamSearch(teamQ);
+  const team =
+    profile.kind === 'agency'
+      ? await publicProfessionalTeam(id, nameSearch, teamPageNumber)
+      : null;
+  const agencyOrigin =
+    profile.kind === 'agent'
+      ? agencyReturn(
+          teamFrom,
+          profile.id,
+          profile.agencies ?? [],
+          regions.map(({ code }) => code),
+        )
+      : null;
   const rating =
     profile.showRating === false
       ? null
       : reviews
         ? reviews.rating
         : profile.rating;
-  const reviewCount = reviews?.reviewCount ?? profile.reviewCount;
+  const ratingCount = reviews?.reviewCount ?? profile.reviewCount;
+  const writtenReviewCount = publicWrittenReviewCount(
+    reviews ?? profile,
+    profile.showRating,
+  );
   const previous =
     typeof from === 'string'
       ? Object.fromEntries(new URLSearchParams(from))
@@ -180,29 +241,54 @@ export default async function Page({ params, searchParams }: Props) {
     pageNumber(previous.page),
     directoryLayout(previous.layout),
   );
-  const directoryAnchor = directoryEntry(previous.entry);
+  const entry = directoryEntry(previous.entry);
   const directoryHref =
     '/professionals?' +
     directoryQuery +
     (typeof from === 'string'
-      ? '#' + directoryResultAnchors[directoryAnchor] + encodeURIComponent(id)
+      ? '#' + directoryResultAnchors[entry] + encodeURIComponent(id)
       : '');
+  function pageParams(
+    number: number,
+    regionCode = selected?.code,
+    review = reviewPage,
+    listingDeal = selectedDeal,
+  ) {
+    const query = new URLSearchParams();
+    if (regionCode) query.set('region', regionCode);
+    if (listingDeal) query.set('deal', listingDeal);
+    if (typeof from === 'string')
+      query.set('from', directorySource(directoryQuery, entry));
+    if (number > 1) query.set('page', String(number));
+    if (review > 1) query.set('reviewsPage', String(review));
+    if (profile.kind === 'agency') {
+      if (nameSearch) query.set('teamQ', nameSearch);
+      if (teamPageNumber > 1) query.set('teamPage', String(teamPageNumber));
+    }
+    if (agencyOrigin) query.set('teamFrom', agencyOrigin.source);
+    return query;
+  }
   function pageHref(
     number: number,
     regionCode = selected?.code,
     review = reviewPage,
+    listingDeal = selectedDeal,
   ) {
-    const query = new URLSearchParams();
-    if (regionCode) query.set('region', regionCode);
-    if (typeof from === 'string') {
-      query.set('from', directorySource(directoryQuery, directoryAnchor));
-    }
-    if (number > 1) query.set('page', String(number));
-    if (review > 1) query.set('reviewsPage', String(review));
+    const query = pageParams(number, regionCode, review, listingDeal);
     return '/professionals/' + id + (query.size ? '?' + query : '');
   }
   if (currentPage > Math.max(1, profile.listingPageCount))
     redirect(pageHref(Math.max(1, profile.listingPageCount)));
+
+  const dealFilters = { '': 'Все', sale: 'Продажа', rent: 'Аренда' } as const;
+  const certificates = professionalCertificates(profile).filter(
+    ({ published }) => published,
+  );
+  const showDealFilters =
+    Boolean(selectedDeal) || (profile.listingDeals?.length ?? 0) > 1;
+  const listingSource = pageParams(currentPage);
+  listingSource.set('profile', profile.id);
+  const professionalFrom = listingSource.toString();
 
   return (
     <main id="content" className={styles.profile}>
@@ -213,8 +299,11 @@ export default async function Page({ params, searchParams }: Props) {
           __html: jsonLd(profileSchema(profile, reviews)),
         }}
       />
-      <Link className={styles.profileBack} href={directoryHref}>
-        Агенты и агентства
+      <Link
+        className={styles.profileBack}
+        href={agencyOrigin?.href ?? directoryHref}
+      >
+        {agencyOrigin ? 'К команде агентства' : 'Агенты и агентства'}
       </Link>
       <header className={styles.profileHero}>
         <div className={styles.profileOverview}>
@@ -228,13 +317,25 @@ export default async function Page({ params, searchParams }: Props) {
           )}
         </div>
         <nav className={styles.profileLinks} aria-label="Разделы профиля">
-          <Link href={pageHref(1, '') + '#professional-listings'}>
-            Активные объявления ({profile.listingCount.toLocaleString('ru-RU')})
+          {profile.kind === 'agency' && (
+            <a href="#agency-team">
+              Команда
+              {team ? ' (' + team.total.toLocaleString('ru-RU') + ')' : ''}
+            </a>
+          )}
+          <Link
+            href={pageHref(1, '', reviewPage, '') + '#professional-listings'}
+          >
+            Активные объявления (
+            {(
+              profile.listingPortfolioCount ?? profile.listingCount
+            ).toLocaleString('ru-RU')}
+            )
           </Link>
           <a href="#professional-reviews">
             Отзывы
-            {typeof reviewCount === 'number'
-              ? ' (' + reviewCount.toLocaleString('ru-RU') + ')'
+            {typeof writtenReviewCount === 'number'
+              ? ' (' + writtenReviewCount.toLocaleString('ru-RU') + ')'
               : ''}
           </a>
         </nav>
@@ -246,11 +347,15 @@ export default async function Page({ params, searchParams }: Props) {
             <h2 id="professional-agencies">
               {profile.agencies?.length === 1 ? 'Агентство' : 'Агентства'}
             </h2>
-            <ul className={styles.professionalAgencies} role="list">
+            <ul className={styles.professionalAgencies}>
               {profile.agencies?.map((agency) => (
                 <li key={agency.id}>
                   <Link
-                    href={'/professionals/' + encodeURIComponent(agency.id)}
+                    href={
+                      '/professionals/' +
+                      encodeURIComponent(agency.id) +
+                      '#agency-team'
+                    }
                   >
                     {agency.name}
                   </Link>
@@ -259,21 +364,34 @@ export default async function Page({ params, searchParams }: Props) {
             </ul>
           </section>
         )}
-        {Boolean(profile.certificates?.length) && (
-          <section aria-label="Сертификаты">
-            <h2>Сертификаты</h2>
+        {certificates.length > 0 && (
+          <section aria-labelledby="professional-certificates">
+            <h2 id="professional-certificates">Дипломы и сертификаты</h2>
             <ul className={styles.certificates}>
-              {profile.certificates?.map((id, index) => (
+              {certificates.map(({ id, title, mediaType }, index) => (
                 <li key={id}>
                   <a
                     href={
                       '/api/v1/search/professionals/' +
-                      profile.id +
+                      encodeURIComponent(profile.id) +
                       '/certificates/' +
-                      id
+                      encodeURIComponent(id)
                     }
+                    {...(mediaType === 'application/pdf' && {
+                      download: 'certificate.pdf',
+                    })}
                   >
-                    Сертификат {index + 1}
+                    <span className={styles.certificateTitle}>
+                      {title || 'Сертификат ' + (index + 1)}
+                    </span>
+                    {mediaType === 'application/pdf' && (
+                      <span
+                        className={styles.certificateType}
+                        aria-hidden="true"
+                      >
+                        PDF
+                      </span>
+                    )}
                   </a>
                 </li>
               ))}
@@ -291,6 +409,15 @@ export default async function Page({ params, searchParams }: Props) {
           </section>
         )}
       </div>
+      {profile.kind === 'agency' && (
+        <AgencyPublicTeam
+          id={profile.id}
+          team={team}
+          query={nameSearch}
+          page={teamPageNumber}
+          profileQuery={pageParams(currentPage)}
+        />
+      )}
       <section
         aria-labelledby="professional-reviews"
         className={styles.reviews}
@@ -300,6 +427,14 @@ export default async function Page({ params, searchParams }: Props) {
           <p>
             Средняя оценка{' '}
             {rating.toLocaleString('ru-RU', { maximumFractionDigits: 1 })} из 5.
+          </p>
+        )}
+        {ratingCount !== undefined && writtenReviewCount !== undefined && (
+          <p>
+            {profile.showRating !== false && (
+              <>Оценки: {ratingCount.toLocaleString('ru-RU')} · </>
+            )}
+            Отзывы: {writtenReviewCount.toLocaleString('ru-RU')}
           </p>
         )}
         {reviews ? (
@@ -316,6 +451,16 @@ export default async function Page({ params, searchParams }: Props) {
                       })}
                     </time>
                     <p>{review.text}</p>
+                    {review.ownerReply && (
+                      <div className={styles.reviewReply}>
+                        <h3>
+                          {profile.kind === 'agency'
+                            ? 'Ответ агентства'
+                            : 'Ответ риелтора'}
+                        </h3>
+                        <p>{review.ownerReply.text}</p>
+                      </div>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -354,12 +499,47 @@ export default async function Page({ params, searchParams }: Props) {
         ) : (
           <p>Не удалось загрузить отзывы.</p>
         )}
-        <ProfessionalReviewForm key={id} profileId={id} />
+        <ProfessionalReviewForm
+          key={id + ':' + openReview}
+          profileId={id}
+          initiallyOpen={openReview}
+        />
       </section>
       <section aria-labelledby="professional-listings">
-        <h2 id="professional-listings">Активные объявления</h2>
+        <h2 id="professional-listings" tabIndex={-1}>
+          Активные объявления
+        </h2>
+        <ProfessionalProfileFocus
+          anchorPrefix={profileListingAnchorPrefix}
+          sectionId="professional-listings"
+          scope={professionalFrom}
+        />
+        {showDealFilters && (
+          <nav
+            className={`toolbar ${styles.profileRegions} ${styles.profileDeals}`}
+            aria-label="Тип объявления"
+          >
+            {(Object.keys(dealFilters) as (keyof typeof dealFilters)[]).map(
+              (option) => (
+                <Link
+                  key={option}
+                  href={
+                    pageHref(1, selected?.code, reviewPage, option) +
+                    '#professional-listings'
+                  }
+                  aria-current={selectedDeal === option ? 'page' : undefined}
+                >
+                  {dealFilters[option]}
+                </Link>
+              ),
+            )}
+          </nav>
+        )}
         {workRegions.length > 0 && (
-          <nav className="toolbar" aria-label="Фильтр объявлений по региону">
+          <nav
+            className={`toolbar ${styles.profileRegions}`}
+            aria-label="Фильтр объявлений по региону"
+          >
             <Link
               href={pageHref(1, '')}
               aria-current={!selected ? 'page' : undefined}
@@ -384,14 +564,20 @@ export default async function Page({ params, searchParams }: Props) {
         {profile.listings.length > 0 ? (
           <div className="cards">
             {profile.listings.map((listing) => (
-              <Card key={listing.id} listing={listing} />
+              <Card
+                key={listing.id}
+                listing={listing}
+                professionalFrom={professionalFrom}
+              />
             ))}
           </div>
         ) : (
           <p>
-            {selected
-              ? 'В этом регионе пока нет опубликованных объявлений.'
-              : 'У этого профиля пока нет опубликованных объявлений.'}
+            {selectedDeal
+              ? 'По выбранным условиям пока нет объявлений.'
+              : selected
+                ? 'В этом регионе пока нет опубликованных объявлений.'
+                : 'У этого профиля пока нет опубликованных объявлений.'}
           </p>
         )}
         {profile.listingPageCount > 1 && (

@@ -8,14 +8,17 @@ import {
   type DirectoryLayout,
 } from '../../lib/professional-directory';
 import type { ProfessionalDirectoryEntry } from '../../lib/server';
+import { publicWrittenReviewCount } from '../../lib/professional-reviews';
 import styles from './directory.module.css';
 
 type Profile = ProfessionalDirectoryEntry;
 
 function Rating({ profile, href }: { profile: Profile; href: string }) {
-  const { rating, reviewCount, showRating } = profile;
-  if (reviewCount === undefined) return null;
-  if (reviewCount === 0)
+  const { rating, reviewCount, writtenReviewCount, showRating } = profile;
+  const written = publicWrittenReviewCount(profile, showRating);
+  const visibleCount = showRating === false ? written : reviewCount;
+  if (visibleCount === undefined) return null;
+  if (visibleCount === 0)
     return <p className={styles.resultRating}>Пока нет отзывов</p>;
   const paintedRating = Math.round((rating ?? 0) * 2) / 2;
   return (
@@ -43,12 +46,19 @@ function Rating({ profile, href }: { profile: Profile; href: string }) {
           </strong>
         </>
       )}
-      <Link
-        id={directoryResultAnchors.reviews + profile.id}
-        href={href + '#professional-reviews'}
-      >
-        Отзывы: {reviewCount.toLocaleString('ru-RU')}
-      </Link>
+      {showRating !== false &&
+        reviewCount !== undefined &&
+        writtenReviewCount !== undefined && (
+          <span>Оценки: {reviewCount.toLocaleString('ru-RU')}</span>
+        )}
+      {written !== undefined && (
+        <Link
+          id={directoryResultAnchors.reviews + profile.id}
+          href={href + '#professional-reviews'}
+        >
+          Отзывы: {written.toLocaleString('ru-RU')}
+        </Link>
+      )}
     </p>
   );
 }
@@ -124,15 +134,30 @@ export default function DirectoryResults({
                 rating
               )}
               <ProfessionalFacts profile={profile} regions={regions} />
-              {typeof profile.listingCount === 'number' && (
+              {(typeof profile.listingCount === 'number' ||
+                profile.kind === 'agent') && (
                 <div className={styles.resultActions}>
-                  <Link
-                    id={directoryResultAnchors.listings + profile.id}
-                    href={href('listings') + '#professional-listings'}
-                  >
-                    Активные объявления (
-                    {profile.listingCount.toLocaleString('ru-RU')})
-                  </Link>
+                  {typeof profile.listingCount === 'number' && (
+                    <Link
+                      id={directoryResultAnchors.listings + profile.id}
+                      href={href('listings') + '#professional-listings'}
+                    >
+                      Активные объявления (
+                      {profile.listingCount.toLocaleString('ru-RU')})
+                    </Link>
+                  )}
+                  {profile.kind === 'agent' && (
+                    <Link
+                      className={styles.resultCompose}
+                      id={directoryResultAnchors.compose + profile.id}
+                      href={
+                        href('compose') + '&review=1#professional-review-form'
+                      }
+                      aria-label={'Оценить и оставить отзыв · ' + profile.name}
+                    >
+                      Оценить и оставить отзыв
+                    </Link>
+                  )}
                 </div>
               )}
             </li>

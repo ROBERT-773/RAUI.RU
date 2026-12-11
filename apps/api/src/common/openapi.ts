@@ -8,9 +8,21 @@ import { trustDecision, duplicateDecision } from '../modules/trust/trust';
 import {
   professionalService,
   professionalSpecialization,
+  professionalAgencyProfileInput,
+  professionalExperienceYears,
+  professionalNameParts,
   professionalProfileInput,
+  professionalPublicationInput,
 } from '../modules/professional/directory';
 import {
+  certificateDocument,
+  professionalCertificateInput,
+  professionalCertificateVisibility,
+} from '../modules/professional/certificate-files';
+import {
+  professionalAppealDecision,
+  professionalOwnerAppeal,
+  professionalOwnerReply,
   professionalReviewInput,
   professionalReviewDecision,
 } from '../modules/professional/reviews';
@@ -238,7 +250,25 @@ const directoryAttributes = {
 };
 const reputation = {
   rating: z.number().min(1).max(5).nullable(),
-  reviewCount: z.number().int().nonnegative(),
+  reviewCount: z
+    .number()
+    .int()
+    .nonnegative()
+    .describe('Approved ratings, including ratings without text.'),
+  writtenReviewCount: z
+    .number()
+    .int()
+    .nonnegative()
+    .describe('Approved ratings with a written review.'),
+};
+const publicReputation = {
+  ...reputation,
+  rating: reputation.rating.describe(
+    'Average approved rating, or null when the profile hides its rating.',
+  ),
+  reviewCount: reputation.reviewCount.describe(
+    'Approved ratings, or only written reviews when the profile hides its rating.',
+  ),
 };
 const reviewRow = {
   id: uuid,
@@ -246,6 +276,21 @@ const reviewRow = {
   text: z.string(),
   authorName: z.string(),
   createdAt: z.string(),
+};
+const publicReviewReply = object({
+  text: z.string(),
+  createdAt: z.iso.datetime({ offset: true }),
+});
+const ownerReviewRow = {
+  ...reviewRow,
+  ownerReply: publicReviewReply.extend({ version }).nullable(),
+  appeal: object({
+    state: z.enum(['pending', 'dismissed', 'removed']),
+    reason: z.string(),
+    explanation: z.string().nullable(),
+    createdAt: z.iso.datetime({ offset: true }),
+    decidedAt: z.iso.datetime({ offset: true }).nullable(),
+  }).nullable(),
 };
 const reviewPageParameter: ParameterObject = {
   name: 'page',
@@ -507,6 +552,12 @@ const bodyContracts: Record<string, z.ZodType> = {
   'post /v1/search/professionals/{id}/reviews': professionalReviewInput,
   'post /v1/admin/professional-reviews/{id}/decision':
     professionalReviewDecision,
+  'patch /v1/account/professional-reviews/{profileId}/{reviewId}/reply':
+    professionalOwnerReply,
+  'post /v1/account/professional-reviews/{profileId}/{reviewId}/appeal':
+    professionalOwnerAppeal,
+  'post /v1/admin/professional-review-appeals/{reviewId}/decision':
+    professionalAppealDecision,
   'post /v1/organizations/{organizationId}/feeds': feedInput,
   'post /v1/organizations/{organizationId}/feeds/link': feedLinkInput,
   'post /v1/account/feeds/link': feedLinkInput,
@@ -798,7 +849,9 @@ get /v1/search/countryside/inventory
 get /v1/search/professional-agency-options
 get /v1/search/professionals
 get /v1/search/professionals/{id}
+get /v1/search/professionals/{id}/team
 get /v1/search/professionals/{id}/image/{imageId}
+get /v1/search/professionals/{id}/certificates/{cert}
 post /v1/search
 post /v1/search/selection
 post /v1/search/map
@@ -2985,39 +3038,71 @@ export function enrichOpenApi(document: OpenAPIObject) {
       }
       if (
         [
-          'patch /v1/search/professional-profile',
-          'patch /v1/search/professional-profile/agency/{id}',
-        ].includes(operationId)
-      ) {
-        operation.requestBody = {
-          required: true,
-          content: {
-            'application/json': {
-              schema: z.toJSONSchema(professionalProfileInput) as SchemaObject,
-            },
-          },
-        };
-      }
-      if (
-        [
           '/v1/search/professional-profile',
           '/v1/search/professional-profile/agency/{id}',
+          '/v1/search/professional-profile/publication',
+          '/v1/search/professional-profile/agency/{id}/publication',
         ].includes(path) &&
         (method === 'get' || method === 'patch')
       ) {
+        const publication = path.endsWith('/publication');
+        const agency = path.includes('/agency/');
+        if (method === 'patch') {
+          const input = publication
+            ? professionalPublicationInput
+            : agency
+              ? professionalAgencyProfileInput
+              : professionalProfileInput;
+          operation.requestBody = {
+            required: true,
+            description: publication
+              ? 'Sets public visibility on an existing profile. Publishing requires a saved work region.'
+              : 'Saves profile details. Omitted visibility is preserved. New profiles are private by default.',
+            content: {
+              'application/json': {
+                schema: z.toJSONSchema(input) as SchemaObject,
+              },
+            },
+          };
+          operation.responses['400'] = {
+            description:
+              'Invalid input or no work region for a public profile.',
+          };
+        }
+        operation.responses['403'] = {
+          description:
+            'Profile permission or publication requirements are missing.',
+        };
+        if (publication)
+          operation.responses['404'] = {
+            description: 'Save the profile before changing its visibility.',
+          };
         const profile = object({
           id: uuid,
           imageId: uuid.nullable(),
           name: z.string(),
+          nameParts: agency ? z.null() : professionalNameParts.nullable(),
+          ...(agency
+            ? {}
+            : { experienceYears: professionalExperienceYears.optional() }),
           regionCodes: z.array(z.string()),
           published: z.boolean(),
+          certificates: z.array(uuid),
+          certificateDocuments: z.array(certificateDocument),
+          showRating: z.boolean(),
+          allowChat: z.boolean(),
+          officeAddresses: z.array(z.string()),
+          about: z.string(),
           ...directoryAttributes,
+          ...reputation,
         });
         operation.responses['200'] = {
           description:
             method === 'get'
               ? 'Current editable profile, if created.'
-              : 'Saved profile.',
+              : publication
+                ? 'Saved profile with the requested visibility.'
+                : 'Saved profile.',
           content: {
             'application/json': {
               schema: z.toJSONSchema(
@@ -3027,6 +3112,69 @@ export function enrichOpenApi(document: OpenAPIObject) {
               ) as SchemaObject,
             },
           },
+        };
+      }
+      if (
+        path.startsWith('/v1/search/professional') &&
+        path.includes('/certificates')
+      ) {
+        if (method === 'get') {
+          operation.responses['200'] = {
+            description:
+              'Certificate bytes. PDF is sent as a fixed-name attachment.',
+            headers: {
+              'Content-Disposition': {
+                schema: {
+                  type: 'string',
+                  example: 'attachment; filename="certificate.pdf"',
+                },
+              },
+              'Cache-Control': {
+                schema: { type: 'string', example: 'private, no-store' },
+              },
+            },
+            content: {
+              'image/webp': { schema: { type: 'string', format: 'binary' } },
+              'application/pdf': {
+                schema: { type: 'string', format: 'binary' },
+              },
+            },
+          };
+        } else {
+          if (method === 'post' || method === 'patch') {
+            operation.requestBody = {
+              required: true,
+              content: {
+                'application/json': {
+                  schema: z.toJSONSchema(
+                    method === 'post'
+                      ? professionalCertificateInput
+                      : professionalCertificateVisibility,
+                  ) as SchemaObject,
+                },
+              },
+            };
+          }
+          operation.responses[method === 'post' ? '201' : '200'] = {
+            description:
+              method === 'post'
+                ? 'New private certificate.'
+                : method === 'patch'
+                  ? 'Certificate visibility.'
+                  : 'Certificate removed or already absent.',
+            content: {
+              'application/json': {
+                schema: z.toJSONSchema(
+                  method === 'delete'
+                    ? object({ removed: z.literal(true) })
+                    : certificateDocument,
+                ) as SchemaObject,
+              },
+            },
+          };
+        }
+        operation.responses['404'] = {
+          description: 'Certificate or profile unavailable for this request.',
         };
       }
       if (
@@ -3079,6 +3227,11 @@ export function enrichOpenApi(document: OpenAPIObject) {
             reviewPageParameter,
           ];
         const staff = path.includes('/admin/');
+        if (!staff)
+          operation.description =
+            method === 'post'
+              ? 'Submit one rating for moderation. An omitted or blank text is saved as a rating without a written review.'
+              : 'Page of approved written reviews. The profile controls whether the public response includes its overall rating and count of all ratings.';
         const result =
           method === 'post'
             ? object({
@@ -3102,8 +3255,16 @@ export function enrichOpenApi(document: OpenAPIObject) {
               : object({
                   page: version,
                   hasMore: z.boolean(),
-                  ...reputation,
-                  items: z.array(object(reviewRow)).max(10),
+                  ...publicReputation,
+                  items: z
+                    .array(
+                      object({
+                        ...reviewRow,
+                        text: z.string().min(1).max(2000),
+                        ownerReply: publicReviewReply.nullable(),
+                      }),
+                    )
+                    .max(10),
                 });
         operation.responses[method === 'post' && !staff ? '201' : '200'] = {
           description: 'Professional reviews',
@@ -3114,10 +3275,76 @@ export function enrichOpenApi(document: OpenAPIObject) {
           },
         };
       }
+      if (
+        path.startsWith('/v1/account/professional-reviews/') ||
+        path.startsWith('/v1/admin/professional-review-appeals')
+      ) {
+        const ownerList =
+          path === '/v1/account/professional-reviews/{profileId}';
+        const staffList = path === '/v1/admin/professional-review-appeals';
+        if (ownerList || staffList)
+          operation.parameters = [
+            ...(operation.parameters ?? []),
+            reviewPageParameter,
+          ];
+        operation.description = staffList
+          ? 'Pending review appeals for authorized staff, excluding cases where the staff member has a conflict of interest.'
+          : 'Private review and appeal information for the authorized profile owner or moderator.';
+        const item = object(ownerReviewRow);
+        const result = ownerList
+          ? object({
+              page: version,
+              hasMore: z.boolean(),
+              ...reputation,
+              items: z.array(item).max(10),
+            })
+          : staffList
+            ? object({
+                page: version,
+                hasMore: z.boolean(),
+                canDecide: z.boolean(),
+                items: z
+                  .array(
+                    item.extend({
+                      profileId: uuid,
+                      profileName: z.string(),
+                    }),
+                  )
+                  .max(25),
+              })
+            : item;
+        const status = path.endsWith('/appeal') ? '201' : '200';
+        operation.responses[status] = {
+          description: 'Private review information',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(result) as SchemaObject,
+            },
+          },
+        };
+        if (!staffList)
+          operation.responses['404'] = {
+            description: 'The profile or review is unavailable.',
+          };
+        if (method === 'patch' || method === 'post')
+          operation.responses['409'] = {
+            description:
+              method === 'patch'
+                ? 'The reply changed, the review was removed, or this is a rating without text (professional_review_text_required).'
+                : 'The current appeal no longer matches the requested change.',
+          };
+      }
       if (operationId === 'get /v1/search/professionals/{id}') {
         operation.parameters = [
           ...(operation.parameters ?? []),
           { name: 'regionCode', in: 'query', schema: { type: 'string' } },
+          {
+            name: 'deal',
+            in: 'query',
+            description:
+              'Filter public listings by sale or rental. Rent includes both long and short terms.',
+            schema: { type: 'string', enum: ['sale', 'rent'] },
+          },
           {
             name: 'page',
             in: 'query',
@@ -3139,28 +3366,80 @@ export function enrichOpenApi(document: OpenAPIObject) {
                   'id',
                   'name',
                   'kind',
+                  'agencies',
                   'regionCodes',
                   'imageId',
+                  'certificates',
+                  'certificateDocuments',
                   'listings',
-                  'agencies',
+                  'listingDeals',
+                  'listingPortfolioCount',
                   'listingCount',
                   'listingPageCount',
                   'listingCountsByRegion',
                   ...Object.keys(directoryAttributes),
-                  ...Object.keys(reputation),
+                  ...Object.keys(publicReputation),
                 ],
                 properties: {
                   id: { type: 'string', format: 'uuid' },
                   name: { type: 'string' },
                   kind: { type: 'string', enum: ['agent', 'agency'] },
+                  experienceYears: z.toJSONSchema(
+                    professionalExperienceYears.describe(
+                      'Self-reported whole years of experience. Present only on agent profiles.',
+                    ),
+                  ) as SchemaObject,
+                  agencies: {
+                    type: 'array',
+                    description:
+                      'Visible agency affiliations for a published agent.',
+                    items: z.toJSONSchema(
+                      object({ id: uuid, name: z.string() }),
+                    ) as SchemaObject,
+                  },
                   regionCodes: { type: 'array', items: { type: 'string' } },
                   imageId: { type: 'string', format: 'uuid', nullable: true },
-                  listingCount: { type: 'integer', minimum: 0 },
-                  listingPageCount: { type: 'integer', minimum: 0 },
+                  certificates: {
+                    type: 'array',
+                    items: { type: 'string', format: 'uuid' },
+                  },
+                  certificateDocuments: z.toJSONSchema(
+                    z.array(
+                      certificateDocument.extend({
+                        published: z.literal(true),
+                      }),
+                    ),
+                  ) as SchemaObject,
+                  listingDeals: {
+                    type: 'array',
+                    uniqueItems: true,
+                    maxItems: 2,
+                    description:
+                      'Deal groups in the full public portfolio, regardless of the current selection.',
+                    items: { type: 'string', enum: ['sale', 'rent'] },
+                  },
+                  listingPortfolioCount: {
+                    type: 'integer',
+                    minimum: 0,
+                    description:
+                      'Total active public listings in the full portfolio, regardless of the current selection.',
+                  },
+                  listingCount: {
+                    type: 'integer',
+                    minimum: 0,
+                    description:
+                      'Total matching listings across all regions for the chosen deal filter.',
+                  },
+                  listingPageCount: {
+                    type: 'integer',
+                    minimum: 0,
+                    description:
+                      'Pages of matching listings in the selected region, or all regions when omitted.',
+                  },
                   ...Object.fromEntries(
                     Object.entries({
                       ...directoryAttributes,
-                      ...reputation,
+                      ...publicReputation,
                     }).map(([key, value]) => [
                       key,
                       z.toJSONSchema(value) as SchemaObject,
@@ -3168,14 +3447,8 @@ export function enrichOpenApi(document: OpenAPIObject) {
                   ),
                   listingCountsByRegion: {
                     type: 'object',
+                    description: 'Counts by region for the chosen deal filter.',
                     additionalProperties: { type: 'integer', minimum: 0 },
-                  },
-                  agencies: {
-                    type: 'array',
-                    description: 'All public agency affiliations of an agent.',
-                    items: z.toJSONSchema(
-                      object({ id: uuid, name: z.string() }),
-                    ) as SchemaObject,
                   },
                   listings: {
                     type: 'array',
@@ -3191,6 +3464,55 @@ export function enrichOpenApi(document: OpenAPIObject) {
           description: 'Public profile not found',
         };
       }
+      if (operationId === 'get /v1/search/professionals/{id}/team') {
+        operation.parameters = [
+          ...(operation.parameters ?? []),
+          {
+            name: 'q',
+            in: 'query',
+            schema: { type: 'string', maxLength: 100 },
+          },
+          reviewPageParameter,
+        ];
+        operation.responses['200'] = {
+          description:
+            'Up to twelve published agents who are active agency members. All query terms match the public name in any order.',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(
+                object({
+                  items: z
+                    .array(
+                      object({
+                        id: uuid,
+                        name: z.string(),
+                        kind: z.literal('agent'),
+                        imageId: uuid.nullable(),
+                        ...publicReputation,
+                      }),
+                    )
+                    .max(12),
+                  total: z
+                    .number()
+                    .int()
+                    .nonnegative()
+                    .describe('All visible members of the agency'),
+                  matched: z
+                    .number()
+                    .int()
+                    .nonnegative()
+                    .describe('Visible members matching the name filter'),
+                  page: version,
+                  hasMore: z.boolean(),
+                }),
+              ) as SchemaObject,
+            },
+          },
+        };
+        operation.responses['404'] = {
+          description: 'Published agency profile not found.',
+        };
+      }
       if (operationId === 'get /v1/search/professional-agency-options') {
         operation.parameters = [
           {
@@ -3198,16 +3520,7 @@ export function enrichOpenApi(document: OpenAPIObject) {
             in: 'query',
             schema: { type: 'string', maxLength: 120 },
           },
-          {
-            name: 'page',
-            in: 'query',
-            schema: {
-              type: 'integer',
-              minimum: 1,
-              maximum: 999999999,
-              default: 1,
-            },
-          },
+          reviewPageParameter,
         ];
         operation.responses['200'] = {
           description:
@@ -3315,7 +3628,7 @@ export function enrichOpenApi(document: OpenAPIObject) {
                         ...Object.fromEntries(
                           Object.entries({
                             ...directoryAttributes,
-                            ...reputation,
+                            ...publicReputation,
                           }).map(([key, value]) => [
                             key,
                             z.toJSONSchema(value) as SchemaObject,
@@ -3324,7 +3637,23 @@ export function enrichOpenApi(document: OpenAPIObject) {
                         imageId: z.toJSONSchema(
                           uuid.nullable(),
                         ) as SchemaObject,
+                        certificates: {
+                          type: 'array',
+                          items: { type: 'string', format: 'uuid' },
+                        },
+                        certificateDocuments: z.toJSONSchema(
+                          z.array(
+                            certificateDocument.extend({
+                              published: z.literal(true),
+                            }),
+                          ),
+                        ) as SchemaObject,
                         listingCount: { type: 'integer', minimum: 0 },
+                        experienceYears: z.toJSONSchema(
+                          professionalExperienceYears.describe(
+                            'Self-reported whole years of experience. Present only in full agent results.',
+                          ),
+                        ) as SchemaObject,
                         reviewExcerpt: {
                           type: 'string',
                           maxLength: 160,
