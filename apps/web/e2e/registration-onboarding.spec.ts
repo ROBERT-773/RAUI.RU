@@ -686,7 +686,9 @@ test('new owner registers, saves a draft and publishes after moderation', async 
       listing.getByText('Статус: Опубликовано', { exact: true }),
     ).toBeVisible();
     page.once('dialog', (dialog) => dialog.accept());
-    await listing.getByRole('button', { name: 'В архив', exact: true }).click();
+    await listing
+      .getByRole('button', { name: 'Перенести в архив', exact: true })
+      .click();
     await expect(
       listing.getByText('Статус: В архиве', { exact: true }),
     ).toBeVisible();

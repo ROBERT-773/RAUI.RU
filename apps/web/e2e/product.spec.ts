@@ -32,6 +32,21 @@ async function login(page: Page) {
 
 type Bounds = [number, number, number, number];
 type SavedRow = { id: string; name: string; definition: unknown };
+// Published listings from earlier browser projects share this test index.
+// Use the original seed district when a scenario needs a specific listing.
+const fixtureSearch =
+  '/search?' +
+  new URLSearchParams({
+    definition: JSON.stringify({
+      regionCode: 'moscow',
+      locality: 'Москва',
+      district: 'Центр',
+      category: 'apartment',
+      dealType: 'sale',
+      limit: 20,
+    } satisfies SearchDefinition),
+    mode: 'list',
+  });
 const centerX = (b: Bounds) => (b[0] + b[2]) / 2;
 const width = (b: Bounds) => b[2] - b[0];
 function currentBounds(page: Page): Bounds {
@@ -282,8 +297,13 @@ test('search → filter → detail → favorite and comparison', async ({ page }
   await login(page);
   await page.goto('/');
   await page.getByRole('link', { name: 'Все объявления', exact: true }).click();
+  await expect(page).toHaveURL(/\/search(?:[?#]|$)/);
+  await page.goto(fixtureSearch);
   await expect(
     page.getByRole('heading', { name: 'Квартира 2 комнаты' }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Квартира 3 комнаты' }),
   ).toBeVisible();
   await applyMaxPrice(page, 15000000);
   await expect(
@@ -571,7 +591,7 @@ test('saved search create, rename, reopen and delete persist', async ({
   expect(await savedArticle(page, created.id)).toBeNull();
 });
 async function sendInquiry(page: Page, text: string) {
-  await page.goto('/search');
+  await page.goto(fixtureSearch);
   await page
     .getByRole('link', { name: 'Квартира 2 комнаты', exact: true })
     .click();
@@ -748,8 +768,9 @@ for (const delayed of [false, true]) {
 test('accessibility and responsive search baseline', async ({ page }) => {
   await page.goto('/search');
   await expect(
-    page.getByRole('heading', { name: 'Квартира 2 комнаты' }),
+    page.getByRole('status', { name: 'Количество объявлений' }),
   ).toBeVisible();
+  await expect(page.locator('a[href^="/listings/"]').first()).toBeVisible();
   const results = await new AxeBuilder({ page }).analyze();
   expect(results.violations).toEqual([]);
   expect(
@@ -764,7 +785,7 @@ test('accessibility and responsive search baseline', async ({ page }) => {
 test('listing SEO metadata and unavailable pages are safe', async ({
   page,
 }) => {
-  await page.goto('/search');
+  await page.goto(fixtureSearch);
   await page
     .getByRole('link', { name: 'Квартира 2 комнаты', exact: true })
     .click();
