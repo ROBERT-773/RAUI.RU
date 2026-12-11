@@ -9,6 +9,10 @@ vi.mock('next/headers', () => ({
   headers: async () => new Headers(),
   cookies: async () => new Map(),
 }));
+vi.mock('next/navigation', async (original) => ({
+  ...(await original<object>()),
+  useRouter: () => ({ replace: vi.fn() }),
+}));
 vi.mock('../../lib/backend', () => ({ backendFetch: vi.fn() }));
 const backend = vi.mocked(backendFetch);
 const regions = [
@@ -38,6 +42,59 @@ function href(name: string | RegExp) {
 afterEach(() => {
   cleanup();
   backend.mockReset();
+});
+
+test('public agent experience is visible in both directory layouts and in the profile', async () => {
+  const agent = {
+    ...profile,
+    kind: 'agent',
+    name: 'Анна Орлова',
+    experienceYears: 9,
+    registeredMonth: '2023-02',
+    listings: [],
+    listingPageCount: 1,
+    listingCountsByRegion: {},
+  };
+  backend.mockImplementation(async (path) => {
+    if (path === '/v1/regions') return Response.json({ items: regions });
+    if (path.includes('/reviews?')) return Response.json({ items: [] });
+    if (path.startsWith('/v1/search/professionals/' + profile.id))
+      return Response.json(agent);
+    return Response.json({
+      items: [
+        path.includes('kind=agent')
+          ? agent
+          : { ...profile, experienceYears: agent.experienceYears },
+      ],
+      counts: { agent: 1, agency: 1 },
+      hasMore: false,
+    });
+  });
+
+  const label = 'В недвижимости 9 лет';
+  for (const layout of ['list', 'tiles']) {
+    const view = render(
+      await DirectoryPage({
+        searchParams: Promise.resolve({ kind: 'agent', layout }),
+      }),
+    );
+    expect(screen.getByText(label)).toBeTruthy();
+    expect(view.container.querySelector('time')?.dateTime).toBe('2023-02');
+    view.unmount();
+  }
+  const detail = render(
+    await ProfilePage({
+      params: Promise.resolve({ id: profile.id }),
+      searchParams: Promise.resolve({}),
+    }),
+  );
+  expect(screen.getByText(label)).toBeTruthy();
+  detail.unmount();
+
+  render(
+    await DirectoryPage({ searchParams: Promise.resolve({ kind: 'agency' }) }),
+  );
+  expect(screen.queryByText(label)).toBeNull();
 });
 
 test('agent rows and tiles show the selected public workplace first and link to the full agent profile', async () => {
@@ -128,23 +185,24 @@ test.each(['agent', 'agency'] as const)(
       showRating: false,
       rating: 4.5,
       reviewCount: 1,
+      writtenReviewCount: 1,
       reviewExcerpt: `  ${text}  `,
     };
-    const noReviews = {
+    const scoreOnly = {
       ...listed,
       id: '729594ed-5642-4e16-a26d-c6c76c98166c',
       name: 'Профиль без текстовых отзывов',
       imageId: null,
       showRating: true,
-      rating: null,
-      reviewCount: 0,
+      rating: 3,
+      writtenReviewCount: 0,
       reviewExcerpt: null,
     };
     backend.mockImplementation(async (path) =>
       path === '/v1/regions'
         ? Response.json({ items: regions })
         : Response.json({
-            items: [listed, noReviews],
+            items: [listed, scoreOnly],
             counts: { agent: 2, agency: 2 },
             hasMore: false,
           }),
@@ -159,7 +217,7 @@ test.each(['agent', 'agency'] as const)(
     expect(quoted[0]?.querySelector('img')).toBeNull();
     expect(screen.queryByText('4,5 из 5')).toBeNull();
     expect(href('Отзывы: 1').hash).toBe('#professional-reviews');
-    expect(screen.getByText('Пока нет отзывов')).toBeTruthy();
+    expect(screen.getByText('3 из 5')).toBeTruthy();
 
     rerender(
       await DirectoryPage({
@@ -187,7 +245,7 @@ test('switching list and tiles preserves the same page, filters and profile retu
     q: 'Анна',
     service: 'buy',
     district: 'Арбат',
-    agency: '02ab2869-8aa2-4507-8fd6-1b87c8de188b',
+    agency: '22222222-2222-4222-8222-222222222222',
     page: '2',
   };
   backend.mockImplementation(async (path) => {
@@ -262,6 +320,9 @@ test('switching list and tiles preserves the same page, filters and profile retu
   ).toBeTruthy();
   const profileLink = href(first.name);
   const reviewsLink = href('Отзывы: 12');
+  const compose = href('Оценить и оставить отзыв · ' + first.name);
+  expect(compose.searchParams.get('review')).toBe('1');
+  expect(compose.hash).toBe('#professional-review-form');
   expect(reviewsLink.hash).toBe('#professional-reviews');
   expect(screen.getByRole('link', { name: 'Отзывы: 12' }).id).toBe(
     'professional-result-reviews-' + first.id,
@@ -292,6 +353,16 @@ test('switching list and tiles preserves the same page, filters and profile retu
   expect(Object.fromEntries(reviewsBack.searchParams)).toEqual(tiles);
   expect(reviewsBack.hash).toBe('#professional-result-reviews-' + first.id);
   reviewsView.unmount();
+  render(
+    await ProfilePage({
+      params: Promise.resolve({ id: first.id }),
+      searchParams: Promise.resolve(Object.fromEntries(compose.searchParams)),
+    }),
+  );
+  expect(screen.getByRole('combobox', { name: 'Оценка' })).toBeTruthy();
+  const composeBack = href('Агенты и агентства');
+  expect(Object.fromEntries(composeBack.searchParams)).toEqual(tiles);
+  expect(composeBack.hash).toBe('#professional-result-compose-' + first.id);
 });
 
 test.each([
@@ -330,6 +401,7 @@ test.each([
   { district: 'Арбат' },
   { page: '2' },
   { sort: 'rating' },
+  { layout: 'tiles' },
   { kind: ['agent', 'agency'] },
 ])(
   'uses the national canonical URL for directory variants (%j)',
@@ -438,6 +510,9 @@ test('filtering, pagination, tabs, profile navigation and reset retain the inten
   expect(listingLink.searchParams.has('region')).toBe(false);
   const target = href('Восток');
   expect(target.pathname).toBe('/professionals/' + profile.id);
+  expect(screen.getByRole('link', { name: 'Восток' }).id).toBe(
+    'professional-result-' + profile.id,
+  );
   view.unmount();
   render(
     await ProfilePage({
@@ -448,11 +523,7 @@ test('filtering, pagination, tabs, profile navigation and reset retain the inten
   const listings = href('Активные объявления (14)');
   expect(listings.hash).toBe('#professional-listings');
   expect(listings.searchParams.has('region')).toBe(false);
-  expect(
-    screen
-      .getByRole('link', { name: 'Квартира на Арбате' })
-      .getAttribute('href'),
-  ).toBe('/listings/active');
+  expect(href('Квартира на Арбате').pathname).toBe('/listings/active');
   expect(screen.getByText('Средняя оценка 4,5 из 5.')).toBeTruthy();
   expect(screen.getByText('Быстро нашли квартиру.')).toBeTruthy();
   const canonical = site + '/professionals/' + profile.id;
@@ -495,11 +566,52 @@ test('filtering, pagination, tabs, profile navigation and reset retain the inten
   expect(Object.fromEntries(href('Агенты и агентства').searchParams)).toEqual(
     query,
   );
+  expect(href('Агенты и агентства').hash).toBe(
+    '#professional-result-' + profile.id,
+  );
   const otherRegion = href('Татарстан (0)');
   expect(otherRegion.searchParams.get('region')).toBe('tatarstan');
   expect(otherRegion.searchParams.get('from')).toBe(
     target.searchParams.get('from'),
   );
+});
+
+test('filtering listings inside a profile keeps an explicit all-regions directory return', async () => {
+  const directory = {
+    kind: 'agency',
+    q: 'Восток',
+    service: 'buy',
+    region: 'all',
+    page: '2',
+  };
+  const from = new URLSearchParams(directory).toString();
+  backend.mockImplementation(async (path) => {
+    if (path === '/v1/regions') return Response.json({ items: regions });
+    if (path.startsWith(`/v1/search/professionals/${profile.id}/reviews`))
+      return Response.json({ items: [], reviewCount: 0, rating: null });
+    return Response.json({
+      ...profile,
+      listings: [],
+      listingPageCount: 1,
+      listingCountsByRegion: {},
+    });
+  });
+
+  render(
+    await ProfilePage({
+      params: Promise.resolve({ id: profile.id }),
+      searchParams: Promise.resolve({ from, region: 'moscow' }),
+    }),
+  );
+
+  expect(href('Агенты и агентства').pathname).toBe('/professionals');
+  expect(Object.fromEntries(href('Агенты и агентства').searchParams)).toEqual(
+    directory,
+  );
+  expect(href('Агенты и агентства').hash).toBe(
+    '#professional-result-' + profile.id,
+  );
+  expect(href('Татарстан (0)').searchParams.get('from')).toBe(from);
 });
 
 test('agent lookup ignores invalid options and distinguishes zero matches from a failed directory read', async () => {
@@ -595,6 +707,54 @@ test('a person with no published reviews has a public identity without review ma
   expect(markup).not.toMatch(/"@type":"(?:Review|AggregateRating)"/);
 });
 
+test('a public profile links only to published certificate metadata and downloads PDF documents', async () => {
+  const visible = '63c935d6-dbd2-443c-9037-b34d3ba057e3';
+  const hidden = '7ebb18fb-5981-4d2e-932c-c2d4806a6e16';
+  backend.mockImplementation(async (path) => {
+    if (path === '/v1/regions') return Response.json({ items: regions });
+    if (path.includes('/reviews?')) return new Response(null, { status: 503 });
+    return Response.json({
+      ...profile,
+      kind: 'agent',
+      certificates: [visible, hidden],
+      certificateDocuments: [
+        {
+          id: visible,
+          published: true,
+          mediaType: 'application/pdf',
+          title: 'Открытый диплом',
+        },
+        {
+          id: hidden,
+          published: false,
+          mediaType: 'image/webp',
+          title: 'Закрытый документ',
+        },
+      ],
+      listings: [],
+      listingCount: 0,
+      listingPageCount: 1,
+      listingCountsByRegion: {},
+    });
+  });
+  render(
+    await ProfilePage({
+      params: Promise.resolve({ id: profile.id }),
+      searchParams: Promise.resolve({}),
+    }),
+  );
+  const section = within(
+    screen.getByRole('region', { name: 'Дипломы и сертификаты' }),
+  );
+  const link = section.getByRole('link', { name: 'Открытый диплом' });
+  expect(link.getAttribute('download')).toBe('certificate.pdf');
+  expect(link.getAttribute('href')).toBe(
+    '/api/v1/search/professionals/' + profile.id + '/certificates/' + visible,
+  );
+  expect(section.queryByText('Закрытый документ')).toBeNull();
+  expect(section.getAllByRole('link')).toHaveLength(1);
+});
+
 test('a review list outage keeps the known rating and the active inventory available', async () => {
   backend.mockImplementation(async (path) => {
     if (path === '/v1/regions') return Response.json({ items: regions });
@@ -620,4 +780,431 @@ test('a review list outage keeps the known rating and the active inventory avail
   )!.textContent!;
   expect(schema).not.toMatch(/"@type":"(?:Review|AggregateRating)"/);
   expect(href('Активные объявления (0)').hash).toBe('#professional-listings');
+});
+
+test('a rating without text changes the average and total while only written reviews appear in the list', async () => {
+  const summary = {
+    ...profile,
+    kind: 'agent',
+    reviewCount: 2,
+    writtenReviewCount: 1,
+    rating: 4,
+  };
+  backend.mockImplementation(async (path) => {
+    if (path === '/v1/regions') return Response.json({ items: regions });
+    if (path.includes('/reviews?'))
+      return Response.json({
+        rating: 4,
+        reviewCount: 2,
+        writtenReviewCount: 1,
+        items: [
+          {
+            id: 'written',
+            rating: 5,
+            text: 'Хорошо прошёл показ.',
+            authorName: 'Анна',
+            createdAt: '2026-12-10T12:00:00Z',
+          },
+        ],
+        hasMore: false,
+      });
+    if (path.startsWith('/v1/search/professionals?'))
+      return Response.json({
+        counts: { agent: 1, agency: 0 },
+        items: [summary],
+        hasMore: false,
+      });
+    return Response.json({
+      ...summary,
+      listings: [],
+      listingCount: 0,
+      listingPageCount: 1,
+      listingCountsByRegion: {},
+    });
+  });
+  const catalog = render(
+    await DirectoryPage({ searchParams: Promise.resolve({}) }),
+  );
+  expect(screen.getByText('Оценки: 2')).toBeTruthy();
+  expect(href('Отзывы: 1').hash).toBe('#professional-reviews');
+  catalog.unmount();
+  const props = {
+    params: Promise.resolve({ id: profile.id }),
+    searchParams: Promise.resolve({}),
+  };
+  const metadata = await generateMetadata(props);
+  expect(metadata.description).toMatch(/Оценок — 2\. Отзывов клиентов — 1\./);
+  render(await ProfilePage(props));
+  expect(screen.getByText('Средняя оценка 4 из 5.')).toBeTruthy();
+  expect(screen.getByText('Оценки: 2 · Отзывы: 1')).toBeTruthy();
+  expect(screen.getByText('Хорошо прошёл показ.')).toBeTruthy();
+  expect(screen.queryByRole('link', { name: 'Следующие отзывы' })).toBeNull();
+  const graph = JSON.parse(
+    document.querySelector('script[type="application/ld+json"]')!.textContent!,
+  )['@graph'];
+  expect(graph).toContainEqual(
+    expect.objectContaining({
+      '@type': 'AggregateRating',
+      ratingValue: 4,
+      ratingCount: 2,
+      reviewCount: 1,
+    }),
+  );
+  expect(
+    graph.filter((item: { '@type': string }) => item['@type'] === 'Review'),
+  ).toHaveLength(1);
+});
+
+test('a profile with only a numeric rating shows its aggregate and no individual review', async () => {
+  backend.mockImplementation(async (path) => {
+    if (path === '/v1/regions') return Response.json({ items: regions });
+    if (path.includes('/reviews?'))
+      return Response.json({
+        items: [],
+        rating: 5,
+        reviewCount: 1,
+        writtenReviewCount: 0,
+      });
+    return Response.json({
+      ...profile,
+      kind: 'agent',
+      listings: [],
+      listingCount: 0,
+      listingPageCount: 1,
+      listingCountsByRegion: {},
+    });
+  });
+  render(
+    await ProfilePage({
+      params: Promise.resolve({ id: profile.id }),
+      searchParams: Promise.resolve({}),
+    }),
+  );
+  expect(screen.getByText('Средняя оценка 5 из 5.')).toBeTruthy();
+  expect(screen.getByText('Оценки: 1 · Отзывы: 0')).toBeTruthy();
+  const graph = JSON.parse(
+    document.querySelector('script[type="application/ld+json"]')!.textContent!,
+  )['@graph'];
+  expect(graph).toContainEqual(
+    expect.objectContaining({
+      '@type': 'AggregateRating',
+      ratingCount: 1,
+      reviewCount: 0,
+    }),
+  );
+  expect(
+    graph.filter((item: { '@type': string }) => item['@type'] === 'Review'),
+  ).toHaveLength(0);
+});
+
+test.each([1, 0, undefined])(
+  'a hidden aggregate stays private with an old written-review count of %s',
+  async (writtenReviewCount) => {
+    const summary = {
+      ...profile,
+      kind: 'agent',
+      showRating: false,
+      rating: 4,
+      reviewCount: 2,
+      writtenReviewCount,
+    };
+    backend.mockImplementation(async (path) => {
+      if (path === '/v1/regions') return Response.json({ items: regions });
+      if (path.includes('/reviews?'))
+        return Response.json({
+          rating: 4,
+          reviewCount: 2,
+          writtenReviewCount,
+          items:
+            writtenReviewCount === 0
+              ? []
+              : [
+                  {
+                    id: 'public-written',
+                    rating: 5,
+                    text: 'Всё объяснили на показе.',
+                    authorName: 'Анна',
+                    createdAt: '2026-12-10T12:00:00Z',
+                  },
+                ],
+          hasMore: false,
+        });
+      if (path.startsWith('/v1/search/professionals?'))
+        return Response.json({
+          counts: { agent: 1, agency: 0 },
+          items: [summary],
+          hasMore: false,
+        });
+      return Response.json({
+        ...summary,
+        listings: [],
+        listingCount: 0,
+        listingPageCount: 1,
+        listingCountsByRegion: {},
+      });
+    });
+    const directory = render(
+      await DirectoryPage({ searchParams: Promise.resolve({}) }),
+    );
+    expect(screen.queryByText('4 из 5')).toBeNull();
+    expect(screen.queryByText('Оценки: 2')).toBeNull();
+    if (writtenReviewCount === 1) {
+      expect(href('Отзывы: 1').hash).toBe('#professional-reviews');
+    } else {
+      expect(screen.queryByRole('link', { name: /Отзывы:/ })).toBeNull();
+      if (writtenReviewCount === 0)
+        expect(screen.getByText('Пока нет отзывов')).toBeTruthy();
+    }
+    directory.unmount();
+    const props = {
+      params: Promise.resolve({ id: profile.id }),
+      searchParams: Promise.resolve({}),
+    };
+    const metadata = await generateMetadata(props);
+    if (writtenReviewCount === 1)
+      expect(metadata.description).toMatch(/Отзывов клиентов — 1/);
+    else expect(metadata.description).not.toContain('Отзывов клиентов —');
+    expect(metadata.description).not.toContain('Оценок —');
+    render(await ProfilePage(props));
+    expect(screen.queryByText(/Средняя оценка/)).toBeNull();
+    expect(screen.queryByText(/Оценки: 2/)).toBeNull();
+    const reviews = within(
+      screen.getByRole('region', { name: 'Рейтинг и отзывы клиентов' }),
+    );
+    if (writtenReviewCount === undefined) {
+      expect(reviews.queryByText(/Отзывы:/)).toBeNull();
+    } else {
+      expect(reviews.getByText('Отзывы: ' + writtenReviewCount)).toBeTruthy();
+    }
+    if (writtenReviewCount !== 0) {
+      expect(reviews.getByText('Всё объяснили на показе.')).toBeTruthy();
+      expect(reviews.getByText('5 из 5')).toBeTruthy();
+    }
+    expect(
+      document.querySelector('script[type="application/ld+json"]')!.textContent,
+    ).not.toContain('AggregateRating');
+  },
+);
+
+test('opening a team member preserves the search page, directory context and focus target', async () => {
+  const member = {
+    id: '729594ed-5642-4e16-a26d-c6c76c98166c',
+    kind: 'agent',
+    name: 'Ёлкина Анна',
+    imageId: null,
+    rating: null,
+    reviewCount: 2,
+    writtenReviewCount: 2,
+  };
+  const another = {
+    id: 'b3e50505-22c6-437b-b17e-9ab5d3eb6583',
+    name: 'Другое агентство',
+  };
+  const directory = new URLSearchParams({
+    kind: 'agency',
+    q: 'Восток',
+    region: 'all',
+    page: '2',
+  }).toString();
+  const location = {
+    from: directory,
+    region: 'tatarstan',
+    deal: 'sale',
+    page: '2',
+    reviewsPage: '3',
+    teamQ: 'елкина',
+    teamPage: '2',
+  };
+  backend.mockImplementation(async (path) => {
+    if (path === '/v1/regions') return Response.json({ items: regions });
+    if (path.includes('/reviews?'))
+      return Response.json({ items: [], reviewCount: 0, rating: null });
+    if (path.includes('/team?')) {
+      expect(path).toBe(
+        '/v1/search/professionals/' +
+          profile.id +
+          '/team?' +
+          new URLSearchParams({ page: '2', q: 'елкина' }),
+      );
+      return Response.json({
+        items: [member],
+        total: 14,
+        matched: 13,
+        page: 2,
+        hasMore: false,
+      });
+    }
+    return Response.json({
+      ...(path.includes(member.id)
+        ? {
+            ...member,
+            agencies: [another, { id: profile.id, name: profile.name }],
+            regionCodes: ['moscow'],
+          }
+        : profile),
+      listings: [],
+      listingCount: 0,
+      listingPageCount: 2,
+      listingCountsByRegion: {},
+    });
+  });
+  const view = render(
+    await ProfilePage({
+      params: Promise.resolve({ id: profile.id }),
+      searchParams: Promise.resolve(location),
+    }),
+  );
+  const team = within(
+    screen.getByRole('region', { name: 'Команда агентства' }),
+  );
+  expect(
+    team.getByRole<HTMLInputElement>('searchbox', { name: 'Найти в команде' })
+      .value,
+  ).toBe('елкина');
+  expect(team.getByText('14 сотрудников')).toBeTruthy();
+  expect(team.getByText('Найдено: 13')).toBeTruthy();
+  expect(team.getByText('Отзывы: 2')).toBeTruthy();
+  expect(
+    team.getByRole('heading', { name: 'Сотрудники без фото' }),
+  ).toBeTruthy();
+  const previous = new URL(
+    team.getByRole('link', { name: 'Предыдущая' }).getAttribute('href')!,
+    'https://raui.example',
+  );
+  expect(previous.searchParams.get('teamPage')).toBeNull();
+  expect(previous.searchParams.get('teamQ')).toBe('елкина');
+  const memberLink = href('Ёлкина Анна');
+  const target = 'agency-team-member-' + member.id;
+  expect(team.getByRole('link', { name: member.name }).id).toBe(target);
+  view.unmount();
+  render(
+    await ProfilePage({
+      params: Promise.resolve({ id: member.id }),
+      searchParams: Promise.resolve(
+        Object.fromEntries(memberLink.searchParams),
+      ),
+    }),
+  );
+  const back = href('К команде агентства');
+  expect(back.pathname).toBe('/professionals/' + profile.id);
+  expect(back.hash).toBe('#' + target);
+  expect(Object.fromEntries(back.searchParams)).toEqual(location);
+  expect(href(another.name).pathname).toBe('/professionals/' + another.id);
+});
+
+test('listing type, region and pagination keep each other and the originating directory', async () => {
+  const listingId = '93ee89b0-85d5-4db4-b0bb-734683ee0f92';
+  const from = 'kind=agency&region=all';
+  const location = { region: 'moscow', deal: 'rent', page: '2', from };
+  backend.mockImplementation(async (path) => {
+    if (path === '/v1/regions') return Response.json({ items: regions });
+    if (path.includes('/reviews?'))
+      return Response.json({ items: [], reviewCount: 0, rating: null });
+    if (path.includes('/team?')) return new Response(null, { status: 503 });
+    const url = new URL(path, 'https://raui.example');
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      page: '2',
+      deal: 'rent',
+      regionCode: 'moscow',
+    });
+    return Response.json({
+      ...profile,
+      listingDeals: ['sale', 'rent'],
+      listingCount: 28,
+      listingPortfolioCount: 52,
+      listingPageCount: 3,
+      listingCountsByRegion: { moscow: 27, tatarstan: 1 },
+      listings: [
+        {
+          id: listingId,
+          title: 'Квартира посуточно',
+          media: [],
+          attributes: {},
+          deal_type: 'short_rent',
+          price: 2500,
+          address: 'Москва',
+        },
+      ],
+    });
+  });
+  const props = {
+    params: Promise.resolve({ id: profile.id }),
+    searchParams: Promise.resolve(location),
+  };
+  const metadata = await generateMetadata(props);
+  expect(metadata.alternates?.canonical).toBe(
+    site + '/professionals/' + profile.id,
+  );
+  expect(metadata.description).toMatch(/Активных объявлений — 52/);
+  render(await ProfilePage(props));
+  expect(
+    Object.fromEntries(href('Активные объявления (52)').searchParams),
+  ).toEqual({ from });
+  const deals = within(
+    screen.getByRole('navigation', { name: 'Тип объявления' }),
+  );
+  expect(
+    deals.getByRole('link', { name: 'Аренда', current: 'page' }),
+  ).toBeTruthy();
+  expect(Object.fromEntries(href('Продажа').searchParams)).toEqual({
+    region: 'moscow',
+    deal: 'sale',
+    from,
+  });
+  expect(Object.fromEntries(href('Все').searchParams)).toEqual({
+    region: 'moscow',
+    from,
+  });
+  expect(Object.fromEntries(href('Татарстан (1)').searchParams)).toEqual({
+    region: 'tatarstan',
+    deal: 'rent',
+    from,
+  });
+  expect(Object.fromEntries(href('Следующая').searchParams)).toEqual({
+    ...location,
+    page: '3',
+  });
+  const listing = screen.getByRole('link', { name: 'Квартира посуточно' });
+  expect(listing.id).toBe('professional-listing-' + listingId);
+  expect(
+    Object.fromEntries(
+      new URLSearchParams(
+        href('Квартира посуточно').searchParams.get('professionalFrom')!,
+      ),
+    ),
+  ).toEqual({ ...location, profile: profile.id });
+});
+
+test('a direct deal filter can be cleared even when only one type is available', async () => {
+  backend.mockImplementation(async (path) => {
+    if (path === '/v1/regions') return Response.json({ items: regions });
+    if (path.includes('/reviews?') || path.includes('/team?'))
+      return new Response(null, { status: 503 });
+    return Response.json({
+      ...profile,
+      listingDeals: ['sale'],
+      listingCount: 0,
+      listingPageCount: 0,
+      listingCountsByRegion: {},
+      listings: [],
+    });
+  });
+  const props = { params: Promise.resolve({ id: profile.id }) };
+  const view = render(
+    await ProfilePage({ ...props, searchParams: Promise.resolve({}) }),
+  );
+  expect(
+    screen.queryByRole('navigation', { name: 'Тип объявления' }),
+  ).toBeNull();
+  view.unmount();
+  render(
+    await ProfilePage({
+      ...props,
+      searchParams: Promise.resolve({ deal: 'rent' }),
+    }),
+  );
+  expect(
+    screen.getByText('По выбранным условиям пока нет объявлений.'),
+  ).toBeTruthy();
+  expect(href('Все').searchParams.get('deal')).toBeNull();
 });

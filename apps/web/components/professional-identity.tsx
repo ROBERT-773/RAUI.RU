@@ -2,6 +2,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import type { ProfessionalSummary, SellerType } from '../lib/server';
+import { professionalExperienceLabel } from '../lib/professional-directory';
 import styles from './professional-identity.module.css';
 
 const roles: Record<SellerType, string> = {
@@ -30,6 +31,10 @@ export function ProfessionalIdentity({
   showRole?: boolean;
 }) {
   const href = '/professionals/' + encodeURIComponent(profile.id);
+  const experience =
+    profile.kind === 'agent'
+      ? professionalExperienceLabel(profile.experienceYears)
+      : null;
   const month = profile.registeredMonth;
   const registration =
     month && /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(month)
@@ -65,6 +70,7 @@ export function ProfessionalIdentity({
           </Link>
         )}
         {showRole && <p>{roles[profile.kind]}</p>}
+        {experience && <p>{experience}</p>}
         {registration && (
           <p>
             На РАУИ с{' '}
