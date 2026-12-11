@@ -227,6 +227,64 @@
   background: white;
   font-size: 0.75rem;
 }
+.toolbar {
+  position: absolute;
+  z-index: 3;
+  inset: 9px 9px auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4px;
+  pointer-events: none;
+}
+.toolbar > * {
+  pointer-events: auto;
+}
+.toolbar .controls {
+  position: relative;
+  inset: auto;
+  max-width: 100%;
+  box-sizing: border-box;
+  flex-wrap: wrap;
+  margin-inline-start: auto;
+  padding: 2px;
+}
+.toolbar .controls > button,
+.toolbar .controls > div > button:first-child {
+  padding: 0.25rem;
+  background: var(--tool-background, #fff);
+  color: var(--tool-color, #155642);
+}
+.toolbar [data-map-tool='travel'] {
+  --tool-background: #e7f2fa;
+  --tool-color: #235a83;
+}
+.toolbar [data-map-tool='infrastructure'] {
+  --tool-background: #f0eafa;
+  --tool-color: #633d89;
+}
+.toolbar [data-map-tool='area'] {
+  --tool-background: #e2f2e9;
+  --tool-color: #17613d;
+}
+.toolbar [data-map-tool='ruler'] {
+  --tool-background: #faf0dc;
+  --tool-color: #844d16;
+}
+@media (max-width: 360px) {
+  .toolbar {
+    inset-inline: 4px;
+    gap: 2px;
+  }
+  .toolbar .controls {
+    gap: 0;
+    padding: 0;
+  }
+}
+.frame > .controls {
+  top: 64px;
+}
 .locate {
   bottom: 124px;
   right: 10px;

@@ -121,6 +121,91 @@ test('house search uses independent numeric filters for building and land areas'
     ),
   );
 });
+test('confirmed property filters use their stored value types and deal terms need the matching deal', () => {
+  const attributes = {
+    window_view: 'Во двор',
+    land_status: 'ИЖС',
+    electricity: true,
+    gas_supply: true,
+    water_supply: true,
+    sewerage: true,
+    heating: false,
+  };
+  const sale = indexQuery(
+    searchSchema.parse({
+      attributes,
+      dealType: 'sale',
+      saleType: 'alternative',
+      prepayment: '1 месяц',
+      hasPhotos: true,
+    }),
+  ).bool.filter;
+  assert.ok(
+    sale.some(
+      (filter) =>
+        JSON.stringify(filter) === '{"term":{"sale_type":"alternative"}}',
+    ),
+  );
+  assert.ok(
+    sale.some(
+      (filter) => JSON.stringify(filter) === '{"term":{"has_photos":true}}',
+    ),
+  );
+  assert.doesNotMatch(JSON.stringify(sale), /prepayment/);
+  for (const [code, value] of Object.entries(attributes)) {
+    const typed = typeof value === 'string' ? 'keyword' : 'boolean';
+    assert.ok(
+      sale.some(
+        (filter) =>
+          JSON.stringify(filter) ===
+          JSON.stringify({
+            nested: {
+              path: 'attributes',
+              query: {
+                bool: {
+                  filter: [
+                    { term: { 'attributes.code': code } },
+                    { term: { ['attributes.' + typed]: value } },
+                  ],
+                },
+              },
+            },
+          }),
+      ),
+    );
+  }
+  const rental = indexQuery(
+    searchSchema.parse({
+      dealType: 'long_rent',
+      saleType: 'alternative',
+      prepayment: '1 месяц',
+      hasPhotos: false,
+    }),
+  ).bool.filter;
+  assert.ok(
+    rental.some(
+      (filter) =>
+        JSON.stringify(filter) === '{"term":{"prepayment":"1 месяц"}}',
+    ),
+  );
+  assert.doesNotMatch(JSON.stringify(rental), /sale_type|has_photos/);
+  const anyDeal = indexQuery(
+    searchSchema.parse({
+      saleType: 'alternative',
+      prepayment: '1 месяц',
+    }),
+  ).bool.filter;
+  assert.doesNotMatch(JSON.stringify(anyDeal), /sale_type|prepayment/);
+  for (const filter of [
+    { hasPhotos: 'true' },
+    { saleType: 'urgent' },
+    { prepayment: 'Неизвестно' },
+    { attributes: { electricity: 'true' } },
+    { attributes: { window_view: true } },
+    { attributes: { online_viewing: true } },
+  ])
+    assert.equal(searchSchema.safeParse(filter).success, false);
+});
 test('metro uses one exact OR on the public station attribute and preserves the independent walking limit', () => {
   const input = searchSchema.parse({
     metroStations: ['Тверская', 'Сокол', 'Сокол'],
@@ -463,13 +548,14 @@ test('public index projection excludes identities and arbitrary private attribut
       loggia_count: 0,
       room_details: '[{"layout":"isolated"},{"layout":"passage"}]',
       private_note: 'secret',
+      online_viewing: true,
     },
     seller_id: 'secret',
   } as PublicRow;
   const doc = documentOf(listing);
   assert.doesNotMatch(
     JSON.stringify(doc),
-    /secret|seller_id|private_note|room_details/,
+    /secret|seller_id|private_note|room_details|online_viewing/,
   );
   assert.ok(
     doc.attributes.some(

@@ -33,9 +33,13 @@ function objectKey(
     format
   );
 }
-export function variantKeys(id: string, stamped: boolean) {
+export function variantKeys(
+  id: string,
+  stamped: boolean,
+  reclassified = false,
+) {
   return renditions.map(([name, , format]) =>
-    objectKey(id, name, format, stamped),
+    objectKey(id, name, format, stamped, reclassified),
   );
 }
 

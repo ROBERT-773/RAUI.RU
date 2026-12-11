@@ -148,6 +148,7 @@ export default function TravelTimeTool({
         ref={button}
         title="Поиск по времени в пути"
         aria-label="По времени в пути"
+        data-map-tool="travel"
         aria-expanded={open}
         onClick={() => (open ? cancel() : setOpen(true))}
       >

@@ -145,6 +145,7 @@ test('Populated upgrade from the pinned historical commit through current migrat
       'listing_daily_items',
       'listing_daily_runs',
       'listing_form_drafts',
+      'listing_media_retirements',
       'listing_notes',
       'listing_subscriptions',
       'newsletter_consent_events',

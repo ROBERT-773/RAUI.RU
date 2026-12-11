@@ -70,6 +70,7 @@ import {
   applyActiveEditMedia,
 } from './active-edit-media';
 import { retireActiveEditMedia } from '../media/active-edit-storage';
+import { scheduleListingMediaRetirement } from '../media/listing-deletion-media';
 import {
   ListingContacts,
   ListingContactController,
@@ -1494,9 +1495,17 @@ export class Listings {
             [id],
           );
         await sql.query(
-          "UPDATE listings SET deleted_at=statement_timestamp(), updated_at=statement_timestamp(), status='archived', version=version+1 WHERE id=$1",
+          `UPDATE listings SET deleted_at=statement_timestamp(),updated_at=statement_timestamp(),
+              status='archived',version=version+1,title='Удалённое объявление',description='',terms='{}'::jsonb
+            WHERE id=$1`,
           [id],
         );
+        await sql.query(
+          `UPDATE listing_active_edits SET state='cancelled',version=version+1,
+              updated_at=statement_timestamp() WHERE listing_id=$1 AND state='draft'`,
+          [id],
+        );
+        await scheduleListingMediaRetirement(sql, id);
         if (visible)
           await enqueueImmediateListingNotifications(sql, {
             listingId: id,

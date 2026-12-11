@@ -30,6 +30,9 @@ export const listingMapping = {
       street_sort: { type: 'keyword' },
       category: { type: 'keyword' },
       deal_type: { type: 'keyword' },
+      sale_type: { type: 'keyword' },
+      prepayment: { type: 'keyword' },
+      has_photos: { type: 'boolean' },
       region_code: { type: 'keyword' },
       locality: { type: 'keyword' },
       district: { type: 'keyword' },
@@ -96,6 +99,9 @@ export class SearchIndex {
       // Expand existing strict mappings before workers emit the new field.
       await this.request('/' + this.alias + '/_mapping', 'PUT', {
         properties: {
+          sale_type: listingMapping.mappings.properties.sale_type,
+          prepayment: listingMapping.mappings.properties.prepayment,
+          has_photos: listingMapping.mappings.properties.has_photos,
           region_code: listingMapping.mappings.properties.region_code,
           street_sort: listingMapping.mappings.properties.street_sort,
           developer_id: listingMapping.mappings.properties.developer_id,

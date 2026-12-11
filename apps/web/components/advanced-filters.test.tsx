@@ -101,10 +101,14 @@ test('advertises only indexed attributes and excludes purchase conditions from r
       elevator,
       { code: 'mortgage', name: 'Ипотека', kind: 'boolean', options: [] },
       { code: 'window_view', name: 'Вид из окон', kind: 'string', options: [] },
+      { code: 'security', name: 'Охрана', kind: 'boolean', options: [] },
     ]),
   );
-  expect(screen.queryByLabelText('Вид из окон')).toBeNull();
+  expect(screen.getByLabelText('Вид из окон')).toBeTruthy();
+  expect(screen.queryByLabelText('Охрана')).toBeNull();
   expect(screen.getByLabelText('Ипотека')).toBeTruthy();
+  expect(screen.getByLabelText('Вид продажи')).toBeTruthy();
+  expect(screen.queryByLabelText('Предоплата')).toBeNull();
   view.rerender(
     <AdvancedFilters
       category="apartment"
@@ -114,6 +118,28 @@ test('advertises only indexed attributes and excludes purchase conditions from r
   );
   expect(screen.queryByLabelText('Ипотека')).toBeNull();
   expect(screen.getByLabelText('Лифт')).toBeTruthy();
+  expect(screen.queryByLabelText('Вид продажи')).toBeNull();
+  expect(screen.getByLabelText('Предоплата')).toBeTruthy();
+});
+test('only submits terms applicable to the selected deal', () => {
+  const data = new FormData();
+  data.set('saleType', 'alternative');
+  data.set('prepayment', 'Без предоплаты');
+  data.set('dealType', 'sale');
+  expect(advancedDefinition(data)).toMatchObject({
+    saleType: 'alternative',
+    prepayment: undefined,
+  });
+  data.set('dealType', 'long_rent');
+  expect(advancedDefinition(data)).toMatchObject({
+    saleType: undefined,
+    prepayment: 'Без предоплаты',
+  });
+  data.set('dealType', 'short_rent');
+  expect(advancedDefinition(data)).toMatchObject({
+    saleType: undefined,
+    prepayment: undefined,
+  });
 });
 test('rental guest filters match only explicit permissions and can be cleared', () => {
   deferredLookups();

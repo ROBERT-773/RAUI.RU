@@ -1,7 +1,7 @@
 'use client';
 
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { PointerEvent } from 'react';
+import type { PointerEvent, ReactNode } from 'react';
 import catalogue from '../lib/metro-stations.json';
 import geometry from '../lib/metro-diagram-points.json';
 import styles from './metro-station-diagram.module.css';
@@ -10,9 +10,12 @@ type RegionCode = keyof typeof geometry;
 type Props = {
   regionCode: RegionCode;
   selected: readonly string[];
-  onToggle: (name: string) => void;
+  onToggle: (name: string, color?: string) => void;
+  sidebar?: ReactNode;
+  searchControls?: ReactNode;
 };
 type Point = { x: number; y: number };
+type ViewportSize = Point & { aspect: number };
 type Stop = Point & { name: string; color: string; line: string; id: string };
 type Line = { id: string; name: string; color: string; stations: string[] };
 type Box = Point & { w: number; h: number };
@@ -43,10 +46,49 @@ function sections({ id, stations }: Line): string[][] {
   }
 }
 
-// Projected station coordinates from api.hh.ru/metro/1 and /2, November 2026.
-// Using local coordinates keeps filtering usable without a map provider.
-function network(region: RegionCode, lineId: string) {
+function schematicProjection(
+  coords: Record<string, Record<string, number[]>>,
+  aspect: number,
+) {
+  const points = Object.values(coords).flatMap((line) => Object.values(line));
+  const xExtent = Math.max(1, ...points.map(([x]) => Math.abs(x ?? 0)));
+  const yExtent = Math.max(1, ...points.map(([, y]) => Math.abs(y ?? 0)));
+  const horizontalScale = Math.min(
+    1.28,
+    Math.max(0.92, (aspect * (2 * yExtent + 210)) / (2 * xExtent + 480)),
+  );
+  const density = 1.1;
+  const spread = (value: number, extent: number) =>
+    (extent * Math.asinh((density * value) / extent)) / Math.asinh(density);
+  const project = ({ x, y }: Point): Point => ({
+    x: Math.round(spread(x, xExtent) * horizontalScale * 100) / 100,
+    y: Math.round(spread(y, yExtent) * 100) / 100,
+  });
+  return { project, horizontalScale };
+}
+
+function routeSegment(from: Point, to: Point): string {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const x = Math.abs(dx);
+  const y = Math.abs(dy);
+  const length = Math.max(x, y);
+  const surplus = Math.abs(x - y);
+  const diagonal = Math.min(x, y);
+  if (length < 25 || surplus < length * 0.13 || diagonal < length * 0.13)
+    return `L${to.x} ${to.y}`;
+
+  const lead = surplus / 2;
+  const offsetX = x > y ? Math.sign(dx) * lead : 0;
+  const offsetY = y > x ? Math.sign(dy) * lead : 0;
+  return `L${from.x + offsetX} ${from.y + offsetY} L${to.x - offsetX} ${to.y - offsetY} L${to.x} ${to.y}`;
+}
+
+// Draw a schematic from the local station graph. The monotone projection gives
+// the central network more room without changing station order or connections.
+function network(region: RegionCode, lineId: string, aspect: number) {
   const coords: Record<string, Record<string, number[]>> = geometry[region];
+  const { project, horizontalScale } = schematicProjection(coords, aspect);
   const stops: Stop[] = [];
   const lines = catalogue[region].filter(
     (line) => !lineId || line.id === lineId,
@@ -58,10 +100,10 @@ function network(region: RegionCode, lineId: string) {
     for (const name of used) {
       const [x, y] = coords[line.id]?.[name] ?? [];
       if (x === undefined || y === undefined) continue;
-      points.set(name, { x, y });
+      const location = project({ x, y });
+      points.set(name, location);
       stops.push({
-        x,
-        y,
+        ...location,
         name,
         line: line.name,
         color: line.color,
@@ -74,8 +116,10 @@ function network(region: RegionCode, lineId: string) {
         .map((name, index) => {
           const point = points.get(name);
           if (!point) return '';
-          const move = index === 0 || !points.has(part[index - 1] ?? '');
-          return (move ? 'M' : 'L') + point.x + ' ' + point.y;
+          const previous = points.get(part[index - 1] ?? '');
+          return previous
+            ? routeSegment(previous, point)
+            : `M${point.x} ${point.y}`;
         })
         .join(' '),
     }));
@@ -87,6 +131,7 @@ function network(region: RegionCode, lineId: string) {
   return {
     paths,
     stops,
+    horizontalScale,
     left,
     top,
     width: Math.max(...xs) + 260 - left,
@@ -95,66 +140,85 @@ function network(region: RegionCode, lineId: string) {
 }
 
 function placeLabels(
-  stops: Stop[],
+  diagram: ReturnType<typeof network>,
   selected: readonly string[],
   active: string,
+  fontSize: number,
+  markerRadius: number,
 ) {
+  const { stops, left, top, width, height } = diagram;
   const chosen = new Set(selected);
   const rank = (s: Stop) => (s.id === active ? 0 : chosen.has(s.name) ? 1 : 2);
+  const lineHeight = fontSize + 4;
   const occupied: Box[] = stops.map(({ x, y }) => ({
-    x: x - 5,
-    y: y - 5,
-    w: 10,
-    h: 10,
+    x: x - markerRadius,
+    y: y - markerRadius,
+    w: markerRadius * 2,
+    h: markerRadius * 2,
   }));
   const seen = new Map<string, Point>();
   const labels = [];
   for (const stop of [...stops].sort((a, b) => rank(a) - rank(b))) {
     const other = seen.get(stop.name);
     if (other && Math.hypot(other.x - stop.x, other.y - stop.y) < 60) continue;
-    const w = 7.5 * stop.name.length + 5;
+    const w = 0.58 * fontSize * stop.name.length + 5;
+    const offset = markerRadius + 6;
     const choices = [
-      [10, -14],
-      [-w - 10, -14],
-      [10, 3],
-      [-w - 10, 3],
-      [-w / 2, -25],
-      [-w / 2, 12],
+      [offset, -fontSize - 1],
+      [-w - offset, -fontSize - 1],
+      [offset, 3],
+      [-w - offset, 3],
+      [-w / 2, -lineHeight - offset],
+      [-w / 2, offset],
     ] as const;
     const free = choices.find(([dx, dy]) => {
       const x = stop.x + dx,
         y = stop.y + dy;
-      return occupied.every(
-        (b) =>
-          x >= b.x + b.w || x + w <= b.x || y >= b.y + b.h || y + 17 <= b.y,
+      return (
+        x >= left &&
+        x + w <= left + width &&
+        y >= top &&
+        y + lineHeight <= top + height &&
+        occupied.every(
+          (b) =>
+            x >= b.x + b.w ||
+            x + w <= b.x ||
+            y >= b.y + b.h ||
+            y + lineHeight <= b.y,
+        )
       );
     });
     if (!free && rank(stop) === 2) continue;
     const [dx, dy] = free ?? choices[0];
-    const x = stop.x + dx,
-      y = stop.y + dy;
-    occupied.push({ x, y, w, h: 17 });
+    const x = Math.max(left, Math.min(stop.x + dx, left + width - w));
+    const y = Math.max(top, Math.min(stop.y + dy, top + height - lineHeight));
+    occupied.push({ x, y, w, h: lineHeight });
     seen.set(stop.name, stop);
-    labels.push({ stop, x, y: y + 13 });
+    labels.push({ stop, x, y: y + fontSize });
   }
   return labels.reverse();
 }
 
-const scales = [0.75, 1, 1.4, 2, 2.8];
+const zoomSteps = 6;
+const maximumScale = 2.8;
 
-function CityDiagram({ regionCode, selected, onToggle }: Props) {
+function CityDiagram({
+  regionCode,
+  selected,
+  onToggle,
+  sidebar,
+  searchControls,
+}: Props) {
   const viewport = useRef<HTMLDivElement>(null);
   const [lineId, setLineId] = useState('');
-  const [zoom, setZoom] = useState(1);
+  const [zoom, setZoom] = useState(0);
+  const [viewportSize, setViewportSize] = useState<ViewportSize | null>(null);
   const [active, setActive] = useState('');
   const [tabStop, setTabStop] = useState('');
+  const aspect = viewportSize?.aspect ?? 1;
   const diagram = useMemo(
-    () => network(regionCode, lineId),
-    [regionCode, lineId],
-  );
-  const labels = useMemo(
-    () => placeLabels(diagram.stops, selected, active),
-    [diagram, selected, active],
+    () => network(regionCode, lineId, aspect),
+    [regionCode, lineId, aspect],
   );
   const center = useRef<Point | null>(null);
   const drag = useRef<{
@@ -164,8 +228,18 @@ function CityDiagram({ regionCode, selected, onToggle }: Props) {
     top: number;
   } | null>(null);
   const dragged = useRef(false);
-  const initialSelected = useRef(selected);
-  const scale = scales[zoom] ?? 1;
+  const fitScale = viewportSize
+    ? Math.min(viewportSize.x / diagram.width, viewportSize.y / diagram.height)
+    : 1;
+  const scale =
+    fitScale * Math.pow(Math.max(maximumScale / fitScale, 2), zoom / zoomSteps);
+  const labelSize = Math.max(13, Math.round(11.5 / scale));
+  const stationRadius = Math.max(6, 3.8 / scale);
+  const selectedRadius = Math.max(9, 7 / scale);
+  const labels = useMemo(
+    () => placeLabels(diagram, selected, active, labelSize, stationRadius),
+    [diagram, selected, active, labelSize, stationRadius],
+  );
   const entry =
     diagram.stops.find((s) => s.id === tabStop) ??
     diagram.stops.find((s) => selected.includes(s.name)) ??
@@ -210,41 +284,74 @@ function CityDiagram({ regionCode, selected, onToggle }: Props) {
   useLayoutEffect(() => {
     const el = viewport.current;
     if (!el) return;
-    const near = diagram.stops.find((s) =>
-      initialSelected.current.includes(s.name),
-    );
-    const middle = lineId
-      ? diagram.stops[Math.floor(diagram.stops.length / 2)]
-      : { x: 0, y: 0 };
-    const target = center.current ?? near ?? middle ?? { x: 0, y: 0 };
-    function position() {
-      if (!el || !el.clientWidth || !el.clientHeight) return false;
-      el.scrollLeft = (target.x - diagram.left) * scale - el.clientWidth / 2;
-      el.scrollTop = (target.y - diagram.top) * scale - el.clientHeight / 2;
-      return true;
+    function measure() {
+      if (!el?.clientWidth || !el.clientHeight) return;
+      const { clientWidth: x, clientHeight: y, offsetWidth, offsetHeight } = el;
+      const aspect = offsetHeight ? offsetWidth / offsetHeight : x / y;
+      setViewportSize((previous) =>
+        previous?.x === x && previous.y === y && previous.aspect === aspect
+          ? previous
+          : { x, y, aspect },
+      );
     }
-    // The parent dialog calls showModal after mounting its children.
-    if (position() || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => {
-      if (position()) observer.disconnect();
-    });
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [diagram, scale, lineId]);
+  }, []);
+
+  useLayoutEffect(() => {
+    const el = viewport.current;
+    if (!el) return;
+    if (!zoom) {
+      el.scrollLeft = el.scrollTop = 0;
+      return;
+    }
+    const target = center.current
+      ? {
+          x: center.current.x * diagram.horizontalScale,
+          y: center.current.y,
+        }
+      : {
+          x: diagram.left + diagram.width / 2,
+          y: diagram.top + diagram.height / 2,
+        };
+    el.scrollLeft = (target.x - diagram.left) * scale - el.clientWidth / 2;
+    el.scrollTop = (target.y - diagram.top) * scale - el.clientHeight / 2;
+  }, [diagram, scale, zoom, viewportSize]);
 
   function changeZoom(value: number) {
     const el = viewport.current;
     if (!el) return;
-    center.current = {
-      x: (el.scrollLeft + el.clientWidth / 2) / scale + diagram.left,
-      y: (el.scrollTop + el.clientHeight / 2) / scale + diagram.top,
-    };
+    if (zoom === 0) {
+      const station =
+        diagram.stops.find((s) => s.id === active) ??
+        diagram.stops.find((s) => selected.includes(s.name));
+      center.current = station
+        ? { x: station.x / diagram.horizontalScale, y: station.y }
+        : null;
+    } else {
+      center.current = {
+        x:
+          (el.scrollLeft +
+            Math.min(el.clientWidth, diagram.width * scale) / 2) /
+            scale +
+          diagram.left,
+        y:
+          (el.scrollTop +
+            Math.min(el.clientHeight, diagram.height * scale) / 2) /
+            scale +
+          diagram.top,
+      };
+      center.current.x /= diagram.horizontalScale;
+    }
     setZoom(value);
   }
 
   function startDrag(e: PointerEvent<HTMLDivElement>) {
     dragged.current = false;
-    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    if (!zoom || e.pointerType !== 'mouse' || e.button !== 0) return;
     drag.current = {
       x: e.clientX,
       y: e.clientY,
@@ -266,151 +373,181 @@ function CityDiagram({ regionCode, selected, onToggle }: Props) {
   }
 
   return (
-    <div className={styles.panel}>
-      <div className={styles.toolbar}>
-        <select
-          aria-label="Линия метро"
-          value={lineId}
-          onChange={(e) => {
-            initialSelected.current = selected;
-            center.current = null;
-            setActive('');
-            setLineId(e.target.value);
+    <div className={styles.panel} data-sidebar={sidebar ? 'true' : undefined}>
+      <div className={styles.tools}>
+        {searchControls}
+        <div className={styles.toolbar}>
+          <select
+            aria-label="Линия метро"
+            value={lineId}
+            onChange={(e) => {
+              center.current = null;
+              setActive('');
+              setLineId(e.target.value);
+              setZoom(0);
+            }}
+          >
+            <option value="">Все линии</option>
+            {catalogue[regionCode].map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        {sidebar}
+      </div>
+      <div className={styles.canvas}>
+        <div
+          ref={viewport}
+          className={styles.viewport}
+          data-zoomed={zoom > 0}
+          onPointerDown={startDrag}
+          onPointerMove={moveDrag}
+          onPointerUp={() => {
+            drag.current = null;
+          }}
+          onPointerCancel={() => {
+            drag.current = null;
+          }}
+          onClickCapture={(e) => {
+            if (dragged.current && e.detail) e.stopPropagation();
           }}
         >
-          <option value="">Все линии</option>
-          {catalogue[regionCode].map((l) => (
-            <option key={l.id} value={l.id}>
-              {l.name}
-            </option>
-          ))}
-        </select>
-        <button
-          type="button"
-          aria-label="Уменьшить схему"
-          disabled={zoom === 0}
-          onClick={() => changeZoom(zoom - 1)}
-        >
-          −
-        </button>
-        <button
-          type="button"
-          aria-label="Увеличить схему"
-          disabled={zoom === scales.length - 1}
-          onClick={() => changeZoom(zoom + 1)}
-        >
-          +
-        </button>
-      </div>
-      <div
-        ref={viewport}
-        className={styles.viewport}
-        onPointerDown={startDrag}
-        onPointerMove={moveDrag}
-        onPointerUp={() => {
-          drag.current = null;
-        }}
-        onPointerCancel={() => {
-          drag.current = null;
-        }}
-        onClickCapture={(e) => {
-          if (dragged.current && e.detail) e.stopPropagation();
-        }}
-      >
-        <svg
-          role="group"
-          aria-label={
-            regionCode === 'moscow'
-              ? 'Схема метро Москвы'
-              : 'Схема метро Санкт-Петербурга'
-          }
-          width={diagram.width * scale}
-          height={diagram.height * scale}
-          viewBox={[
-            diagram.left,
-            diagram.top,
-            diagram.width,
-            diagram.height,
-          ].join(' ')}
-        >
-          {diagram.paths.map((path, i) => (
-            <path
-              key={i}
-              d={path.points}
-              stroke={path.color}
-              fill="none"
-              strokeWidth="4"
-              strokeLinejoin="round"
-              strokeLinecap="round"
-            />
-          ))}
-          {diagram.stops.map((s) => {
-            const checked = selected.includes(s.name);
-            return (
-              <g
-                key={s.id}
-                role="button"
-                data-stop={s.id}
-                tabIndex={s.id === entry?.id ? 0 : -1}
-                aria-label={s.name + ', ' + s.line}
-                aria-pressed={checked}
-                className={styles.stop}
-                transform={`translate(${s.x} ${s.y})`}
-                onPointerEnter={(e) => {
-                  if (e.pointerType === 'mouse' && !e.buttons) setActive(s.id);
-                }}
-                onPointerLeave={() => setActive('')}
-                onFocus={() => {
-                  setActive(s.id);
-                  setTabStop(s.id);
-                }}
-                onBlur={() => setActive('')}
-                onClick={() => onToggle(s.name)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    if (!e.repeat) onToggle(s.name);
-                  } else if (focusNeighbour(s, e.key)) e.preventDefault();
-                }}
+          <svg
+            role="group"
+            aria-label={
+              regionCode === 'moscow'
+                ? 'Схема метро Москвы'
+                : 'Схема метро Санкт-Петербурга'
+            }
+            width={zoom ? diagram.width * scale : '100%'}
+            height={zoom ? diagram.height * scale : '100%'}
+            viewBox={[
+              diagram.left,
+              diagram.top,
+              diagram.width,
+              diagram.height,
+            ].join(' ')}
+          >
+            {diagram.paths.map((path, i) => (
+              <path
+                key={i}
+                d={path.points}
+                stroke={path.color}
+                fill="none"
+                strokeWidth={Math.max(4, 2 / scale)}
+                strokeLinejoin="round"
+                strokeLinecap="round"
+              />
+            ))}
+            {/* Station hit targets must sit above neighboring labels where they overlap. */}
+            {labels.map(({ stop, x, y }) => (
+              <text
+                key={stop.id}
+                x={x}
+                y={y}
+                className={styles.label}
+                style={{ fontSize: labelSize }}
+                data-selected={selected.includes(stop.name)}
+                onClick={() => onToggle(stop.name, stop.color)}
+                aria-hidden="true"
               >
-                <title>
-                  {s.name} · {s.line}
-                </title>
-                <circle r="18" fill="transparent" />
-                <circle
-                  className={styles.ring}
-                  r={checked ? 9 : 5.5}
-                  fill={checked ? '#00685b' : 'white'}
-                  stroke={checked ? '#fff' : s.color}
-                  strokeWidth="3"
-                />
-                {checked && (
-                  <path
-                    d="m-4 0 2.6 2.6 5.8-6"
-                    fill="none"
-                    stroke="white"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
+                {stop.name}
+              </text>
+            ))}
+            {diagram.stops.map((s) => {
+              const checked = selected.includes(s.name);
+              return (
+                <g
+                  key={s.id}
+                  role="button"
+                  data-stop={s.id}
+                  tabIndex={s.id === entry?.id ? 0 : -1}
+                  aria-label={s.name + ', ' + s.line}
+                  aria-pressed={checked}
+                  className={styles.stop}
+                  transform={`translate(${s.x} ${s.y})`}
+                  onPointerEnter={(e) => {
+                    if (e.pointerType === 'mouse' && !e.buttons)
+                      setActive(s.id);
+                  }}
+                  onPointerLeave={() => setActive('')}
+                  onFocus={() => {
+                    setActive(s.id);
+                    setTabStop(s.id);
+                  }}
+                  onBlur={() => setActive('')}
+                  onClick={() => onToggle(s.name, s.color)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      if (!e.repeat) onToggle(s.name, s.color);
+                    } else if (focusNeighbour(s, e.key)) e.preventDefault();
+                  }}
+                >
+                  <title>
+                    {s.name} · {s.line}
+                  </title>
+                  <circle r="18" fill="transparent" />
+                  <circle
+                    className={styles.ring}
+                    r={checked ? selectedRadius : stationRadius}
+                    fill={checked ? '#00685b' : 'white'}
+                    stroke={checked ? '#fff' : s.color}
+                    strokeWidth={Math.max(3, 1.25 / scale)}
+                    pointerEvents="none"
                   />
-                )}
-              </g>
-            );
-          })}
-          {labels.map(({ stop, x, y }) => (
-            <text
-              key={stop.id}
-              x={x}
-              y={y}
-              className={styles.label}
-              data-selected={selected.includes(stop.name)}
-              onClick={() => onToggle(stop.name)}
-              aria-hidden="true"
-            >
-              {stop.name}
-            </text>
-          ))}
-        </svg>
+                  {checked && (
+                    <path
+                      d="m-4 0 2.6 2.6 5.8-6"
+                      transform={`scale(${selectedRadius / 9})`}
+                      fill="none"
+                      stroke="white"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      pointerEvents="none"
+                    />
+                  )}
+                </g>
+              );
+            })}
+          </svg>
+        </div>
+        <div
+          className={styles.zoomControls}
+          role="group"
+          aria-label="Масштаб схемы"
+        >
+          <button
+            type="button"
+            className={styles.zoomOut}
+            aria-label="Уменьшить схему"
+            disabled={zoom === 0}
+            onClick={() => changeZoom(zoom - 1)}
+          >
+            −
+          </button>
+          <button
+            type="button"
+            className={styles.zoomIn}
+            aria-label="Увеличить схему"
+            disabled={zoom === zoomSteps}
+            onClick={() => changeZoom(zoom + 1)}
+          >
+            +
+          </button>
+          <button
+            type="button"
+            className={styles.fitButton}
+            aria-label="Показать всю схему"
+            disabled={zoom === 0}
+            onClick={() => changeZoom(0)}
+          >
+            Целиком
+          </button>
+        </div>
       </div>
     </div>
   );
