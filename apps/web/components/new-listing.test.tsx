@@ -2994,19 +2994,31 @@ test('approved agency without a confirmed phone reads its photos, metrics and un
       .getAttribute('href'),
   ).toBe('/account?section=contacts#verify-primary-phone');
   const published = within(
-    table.getByText('Квартира на Тверской').closest('tr')!,
+    table.getByRole('row', { name: /Квартира на Тверской/ }),
   );
   expect(published.getAllByText('Просмотры: 0')).toHaveLength(2);
-  expect(published.getAllByText('Запросы контактов: 4')).toHaveLength(2);
+  expect(published.getAllByText('Открытия телефона: 4')).toHaveLength(2);
+  const menu = published.getByRole('button', {
+    name: 'Действия: Квартира на Тверской',
+  });
+  expect(table.getAllByRole('button')).toEqual([menu]);
+  fireEvent.click(menu);
+  const actions = within(published.getByRole('dialog'));
+  expect(actions.getAllByRole('link')).toHaveLength(1);
   expect(
-    table
+    actions
       .getByRole('link', { name: /Открыть в каталоге/ })
       .getAttribute('href'),
   ).toBe('/listings/published-id');
   expect(
+    actions
+      .getAllByRole('button')
+      .map((button) => button.getAttribute('aria-label')),
+  ).toEqual(['Закрыть меню']);
+  fireEvent.click(actions.getByRole('button', { name: 'Закрыть меню' }));
+  expect(
     document.querySelector('img[src="/api/v1/media/cover-id/small"]'),
   ).toBeTruthy();
-  expect(table.queryByRole('button')).toBeNull();
   expect(document.querySelector('form.listing-wizard')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Черновики 1' }));
   await waitFor(() =>
