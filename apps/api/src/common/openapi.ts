@@ -795,6 +795,7 @@ get /v1/search/professionals/{id}/reviews
 get /v1/search/region-counts
 get /v1/search/countryside
 get /v1/search/countryside/inventory
+get /v1/search/professional-agency-options
 get /v1/search/professionals
 get /v1/search/professionals/{id}
 get /v1/search/professionals/{id}/image/{imageId}
@@ -3111,6 +3112,7 @@ export function enrichOpenApi(document: OpenAPIObject) {
                   'regionCodes',
                   'imageId',
                   'listings',
+                  'agencies',
                   'listingCount',
                   'listingPageCount',
                   'listingCountsByRegion',
@@ -3138,6 +3140,13 @@ export function enrichOpenApi(document: OpenAPIObject) {
                     type: 'object',
                     additionalProperties: { type: 'integer', minimum: 0 },
                   },
+                  agencies: {
+                    type: 'array',
+                    description: 'All public agency affiliations of an agent.',
+                    items: z.toJSONSchema(
+                      object({ id: uuid, name: z.string() }),
+                    ) as SchemaObject,
+                  },
                   listings: {
                     type: 'array',
                     maxItems: 12,
@@ -3152,6 +3161,41 @@ export function enrichOpenApi(document: OpenAPIObject) {
           description: 'Public profile not found',
         };
       }
+      if (operationId === 'get /v1/search/professional-agency-options') {
+        operation.parameters = [
+          {
+            name: 'q',
+            in: 'query',
+            schema: { type: 'string', maxLength: 120 },
+          },
+          {
+            name: 'page',
+            in: 'query',
+            schema: {
+              type: 'integer',
+              minimum: 1,
+              maximum: 999999999,
+              default: 1,
+            },
+          },
+        ];
+        operation.responses['200'] = {
+          description:
+            'Up to twelve published agencies from all regions, ordered by public name and profile ID.',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(
+                object({
+                  items: z
+                    .array(object({ id: uuid, name: z.string() }))
+                    .max(12),
+                  hasMore: z.boolean(),
+                }),
+              ) as SchemaObject,
+            },
+          },
+        };
+      }
       if (operationId === 'get /v1/search/professionals') {
         operation.parameters = [
           {
@@ -3164,6 +3208,13 @@ export function enrichOpenApi(document: OpenAPIObject) {
             name: 'kind',
             in: 'query',
             schema: { type: 'string', enum: ['agent', 'agency'] },
+          },
+          {
+            name: 'agency',
+            in: 'query',
+            description:
+              'Public agency profile ID. Filters active members in agent mode only.',
+            schema: { type: 'string', format: 'uuid' },
           },
           {
             name: 'page',
@@ -3209,6 +3260,13 @@ export function enrichOpenApi(document: OpenAPIObject) {
                 required: ['items', 'hasMore', 'counts'],
                 properties: {
                   hasMore: { type: 'boolean' },
+                  agencyFilter: z.toJSONSchema(
+                    object({ id: uuid, name: z.string() })
+                      .nullable()
+                      .describe(
+                        'Shown for an agent agency filter. Null if the public agency is unavailable.',
+                      ),
+                  ) as SchemaObject,
                   counts: {
                     type: 'object',
                     required: ['agent', 'agency'],
@@ -3237,6 +3295,28 @@ export function enrichOpenApi(document: OpenAPIObject) {
                           uuid.nullable(),
                         ) as SchemaObject,
                         listingCount: { type: 'integer', minimum: 0 },
+                        reviewExcerpt: {
+                          type: 'string',
+                          maxLength: 160,
+                          nullable: true,
+                          description:
+                            'Short text from the newest approved written review. Only present in kind-scoped results.',
+                        },
+                        agencies: {
+                          type: 'array',
+                          maxItems: 2,
+                          description:
+                            'Public agency affiliations, with the selected agency first when filtering. Only present in agent results.',
+                          items: z.toJSONSchema(
+                            object({ id: uuid, name: z.string() }),
+                          ) as SchemaObject,
+                        },
+                        agencyCount: {
+                          type: 'integer',
+                          minimum: 0,
+                          description:
+                            'All distinct public agency affiliations. Only present in agent results.',
+                        },
                         id: { type: 'string', format: 'uuid' },
                         name: { type: 'string' },
                         kind: { type: 'string', enum: ['agent', 'agency'] },

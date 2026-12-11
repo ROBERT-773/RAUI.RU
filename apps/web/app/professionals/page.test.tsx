@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import DirectoryPage, { generateMetadata as directoryMetadata } from './page';
 import ProfilePage, { generateMetadata } from './[id]/page';
 import { backendFetch } from '../../lib/backend';
@@ -38,6 +38,260 @@ function href(name: string | RegExp) {
 afterEach(() => {
   cleanup();
   backend.mockReset();
+});
+
+test('agent rows and tiles show the selected public workplace first and link to the full agent profile', async () => {
+  const selected = {
+    id: '729594ed-5642-4e16-a26d-c6c76c98166c',
+    name: 'Фильтрованное агентство',
+  };
+  const second = {
+    id: 'ec6903d8-470c-4bdf-b953-472de25c5f96',
+    name: 'Бюро сопровождения сделок и консультирования по недвижимости',
+  };
+  const agent = {
+    ...profile,
+    kind: 'agent',
+    name: 'Анна Орлова',
+    agencies: [selected, second],
+    agencyCount: 3,
+  };
+  const unaffiliated = {
+    ...agent,
+    id: 'e77bffcd-4641-4f92-9b48-19be66582d5d',
+    name: 'Агент без агентства',
+    agencies: [],
+    agencyCount: 0,
+  };
+  backend.mockImplementation(async (path) => {
+    if (path === '/v1/regions') return Response.json({ items: regions });
+    const params = new URL(path, 'https://raui.example').searchParams;
+    const isAgency = params.get('kind') === 'agency';
+    return Response.json({
+      items: isAgency
+        ? [{ ...profile, agencies: [second], agencyCount: 1 }]
+        : params.has('agency')
+          ? [agent]
+          : [agent, unaffiliated],
+      counts: { agent: 2, agency: 1 },
+      agencyFilter: selected,
+      hasMore: false,
+    });
+  });
+
+  const query = { kind: 'agent', region: 'all' };
+  const { rerender } = render(
+    await DirectoryPage({ searchParams: Promise.resolve(query) }),
+  );
+  function expectAffiliations(agency: string | null) {
+    const work = screen.getByRole('list', { name: 'Агентства риелтора' });
+    expect(screen.queryByText('Агент по недвижимости')).toBeNull();
+    expect(
+      within(work)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual([selected.name, second.name, 'Ещё 1 в профиле']);
+    expect(within(work).queryByRole('link')).toBeNull();
+    const agentHref = href(agent.name);
+    expect(agentHref.pathname).toBe('/professionals/' + agent.id);
+    expect(
+      new URLSearchParams(agentHref.searchParams.get('from') ?? '').get(
+        'agency',
+      ),
+    ).toBe(agency);
+  }
+  expectAffiliations(null);
+  expect(screen.getByRole('link', { name: unaffiliated.name })).toBeTruthy();
+  rerender(
+    await DirectoryPage({
+      searchParams: Promise.resolve({
+        ...query,
+        agency: selected.id,
+        layout: 'tiles',
+      }),
+    }),
+  );
+  expectAffiliations(selected.id);
+  rerender(
+    await DirectoryPage({ searchParams: Promise.resolve({ kind: 'agency' }) }),
+  );
+  expect(screen.queryByRole('list', { name: 'Агентства риелтора' })).toBeNull();
+});
+
+test.each(['agent', 'agency'] as const)(
+  'only list rows quote published review excerpts for %s profiles',
+  async (kind) => {
+    const text = 'Понравилась работа. <img src="quote-test.png">';
+    const listed = {
+      ...profile,
+      kind,
+      showRating: false,
+      rating: 4.5,
+      reviewCount: 1,
+      reviewExcerpt: `  ${text}  `,
+    };
+    const noReviews = {
+      ...listed,
+      id: '729594ed-5642-4e16-a26d-c6c76c98166c',
+      name: 'Профиль без текстовых отзывов',
+      imageId: null,
+      showRating: true,
+      rating: null,
+      reviewCount: 0,
+      reviewExcerpt: null,
+    };
+    backend.mockImplementation(async (path) =>
+      path === '/v1/regions'
+        ? Response.json({ items: regions })
+        : Response.json({
+            items: [listed, noReviews],
+            counts: { agent: 2, agency: 2 },
+            hasMore: false,
+          }),
+    );
+
+    const { container, rerender } = render(
+      await DirectoryPage({ searchParams: Promise.resolve({ kind }) }),
+    );
+    const quoted = container.querySelectorAll('q');
+    expect(quoted).toHaveLength(1);
+    expect(quoted[0]?.textContent).toBe(text);
+    expect(quoted[0]?.querySelector('img')).toBeNull();
+    expect(screen.queryByText('4,5 из 5')).toBeNull();
+    expect(href('Отзывы: 1').hash).toBe('#professional-reviews');
+    expect(screen.getByText('Пока нет отзывов')).toBeTruthy();
+
+    rerender(
+      await DirectoryPage({
+        searchParams: Promise.resolve({ kind, layout: 'tiles' }),
+      }),
+    );
+    expect(container.querySelector('q')).toBeNull();
+    expect(href('Отзывы: 1').hash).toBe('#professional-reviews');
+  },
+);
+
+test('switching list and tiles preserves the same page, filters and profile return target', async () => {
+  const first = { ...profile, kind: 'agent', name: 'Анна Орлова' } as const;
+  const second = {
+    ...first,
+    id: '729594ed-5642-4e16-a26d-c6c76c98166c',
+    name: 'Анна Крылова',
+    imageId: null,
+    reviewCount: 0,
+    rating: null,
+  };
+  const location = {
+    kind: 'agent',
+    region: 'all',
+    q: 'Анна',
+    service: 'buy',
+    district: 'Арбат',
+    agency: '02ab2869-8aa2-4507-8fd6-1b87c8de188b',
+    page: '2',
+  };
+  backend.mockImplementation(async (path) => {
+    if (path === '/v1/regions') return Response.json({ items: regions });
+    if (path.includes('/reviews?'))
+      return Response.json({ items: [], reviewCount: 12, rating: 4.5 });
+    if (path.startsWith('/v1/search/professionals/' + first.id))
+      return Response.json({
+        ...first,
+        listings: [],
+        listingPageCount: 1,
+        listingCountsByRegion: {},
+      });
+    const url = new URL(path, 'https://raui.example');
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      kind: 'agent',
+      q: 'Анна',
+      service: 'buy',
+      district: 'Арбат',
+      agency: location.agency,
+      page: '2',
+    });
+    return Response.json({
+      items: [first, second],
+      counts: { agent: 17, agency: 2 },
+      hasMore: true,
+      agencyFilter: { id: location.agency, name: 'Риелторское бюро' },
+    });
+  });
+  const view = render(
+    await DirectoryPage({ searchParams: Promise.resolve(location) }),
+  );
+  function showSameProfiles() {
+    expect(screen.getByRole('link', { name: first.name }).id).toBe(
+      'professional-result-' + first.id,
+    );
+    const plain = within(
+      screen.getByRole('region', { name: 'Агенты без фото' }),
+    );
+    expect(plain.getByRole('link', { name: second.name })).toBeTruthy();
+    expect(plain.getByText('Пока нет отзывов')).toBeTruthy();
+    expect(screen.getByText('4,5 из 5')).toBeTruthy();
+  }
+  showSameProfiles();
+  expect(
+    screen.getByRole('link', { name: 'Список', current: 'page' }),
+  ).toBeTruthy();
+  const tiles = Object.fromEntries(href('Плитки').searchParams);
+  expect(tiles).toEqual({ ...location, layout: 'tiles' });
+  view.unmount();
+  const tileView = render(
+    await DirectoryPage({ searchParams: Promise.resolve(tiles) }),
+  );
+  showSameProfiles();
+  expect(
+    screen.getByRole('link', { name: 'Плитки', current: 'page' }),
+  ).toBeTruthy();
+  expect(Object.fromEntries(href('Список').searchParams)).toEqual(location);
+  expect(href('Следующая').searchParams.get('layout')).toBe('tiles');
+  expect(href('Следующая').searchParams.get('agency')).toBe(location.agency);
+  expect(href('Сбросить фильтры').searchParams.get('layout')).toBe('tiles');
+  expect(href('Сбросить фильтры').searchParams.has('agency')).toBe(false);
+  expect(href(/Агентства\s*2/).searchParams.get('layout')).toBe('tiles');
+  expect(href(/Агентства\s*2/).searchParams.has('agency')).toBe(false);
+  const form = screen.getByRole<HTMLFormElement>('form', {
+    name: 'Найти специалиста',
+  });
+  expect(new FormData(form).get('layout')).toBe('tiles');
+  expect(new FormData(form).get('agency')).toBe(location.agency);
+  expect(
+    within(form).getByRole('button', { name: 'Агентство Риелторское бюро' }),
+  ).toBeTruthy();
+  const profileLink = href(first.name);
+  const reviewsLink = href('Отзывы: 12');
+  expect(reviewsLink.hash).toBe('#professional-reviews');
+  expect(screen.getByRole('link', { name: 'Отзывы: 12' }).id).toBe(
+    'professional-result-reviews-' + first.id,
+  );
+  tileView.unmount();
+  const profileView = render(
+    await ProfilePage({
+      params: Promise.resolve({ id: first.id }),
+      searchParams: Promise.resolve(
+        Object.fromEntries(profileLink.searchParams),
+      ),
+    }),
+  );
+  const back = href('Агенты и агентства');
+  expect(screen.queryByRole('combobox', { name: 'Оценка' })).toBeNull();
+  expect(Object.fromEntries(back.searchParams)).toEqual(tiles);
+  expect(back.hash).toBe('#professional-result-' + first.id);
+  profileView.unmount();
+  const reviewsView = render(
+    await ProfilePage({
+      params: Promise.resolve({ id: first.id }),
+      searchParams: Promise.resolve(
+        Object.fromEntries(reviewsLink.searchParams),
+      ),
+    }),
+  );
+  const reviewsBack = href('Агенты и агентства');
+  expect(Object.fromEntries(reviewsBack.searchParams)).toEqual(tiles);
+  expect(reviewsBack.hash).toBe('#professional-result-reviews-' + first.id);
+  reviewsView.unmount();
 });
 
 test.each([

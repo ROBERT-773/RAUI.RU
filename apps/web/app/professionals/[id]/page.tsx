@@ -5,8 +5,12 @@ import { cache } from 'react';
 import { jsonLd } from '../../../lib/security';
 import { ProfessionalFacts } from '../../../components/professional-facts';
 import {
+  directoryEntry,
   directoryFilters,
+  directoryLayout,
   directoryParams,
+  directoryResultAnchors,
+  directorySource,
   pageNumber,
   type PageQuery,
 } from '../../../lib/professional-directory';
@@ -170,11 +174,19 @@ export default async function Page({ params, searchParams }: Props) {
     (item) => item.code === previous.region,
   )?.code;
   const directoryQuery = directoryParams(
-    previousRegion ?? selected?.code,
+    previous.region === 'all' ? undefined : (previousRegion ?? selected?.code),
     profile.kind,
     directoryFilters(previous),
     pageNumber(previous.page),
+    directoryLayout(previous.layout),
   );
+  const directoryAnchor = directoryEntry(previous.entry);
+  const directoryHref =
+    '/professionals?' +
+    directoryQuery +
+    (typeof from === 'string'
+      ? '#' + directoryResultAnchors[directoryAnchor] + encodeURIComponent(id)
+      : '');
   function pageHref(
     number: number,
     regionCode = selected?.code,
@@ -182,7 +194,9 @@ export default async function Page({ params, searchParams }: Props) {
   ) {
     const query = new URLSearchParams();
     if (regionCode) query.set('region', regionCode);
-    if (typeof from === 'string') query.set('from', directoryQuery);
+    if (typeof from === 'string') {
+      query.set('from', directorySource(directoryQuery, directoryAnchor));
+    }
     if (number > 1) query.set('page', String(number));
     if (review > 1) query.set('reviewsPage', String(review));
     return '/professionals/' + id + (query.size ? '?' + query : '');
@@ -199,10 +213,7 @@ export default async function Page({ params, searchParams }: Props) {
           __html: jsonLd(profileSchema(profile, reviews)),
         }}
       />
-      <Link
-        className={styles.profileBack}
-        href={'/professionals?' + directoryQuery}
-      >
+      <Link className={styles.profileBack} href={directoryHref}>
         Агенты и агентства
       </Link>
       <header className={styles.profileHero}>
@@ -230,6 +241,22 @@ export default async function Page({ params, searchParams }: Props) {
       </header>
       <div className={styles.profileDetails}>
         <ProfessionalFacts profile={profile} regions={regions} />
+        {Boolean(profile.agencies?.length) && (
+          <section aria-labelledby="professional-agencies">
+            <h2 id="professional-agencies">
+              {profile.agencies?.length === 1 ? 'Агентство' : 'Агентства'}
+            </h2>
+            <ul className={styles.professionalAgencies} role="list">
+              {profile.agencies?.map((agency) => (
+                <li key={agency.id}>
+                  <Link href={'/professionals/' + encodeURIComponent(agency.id)}>
+                    {agency.name}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         {Boolean(profile.certificates?.length) && (
           <section aria-label="Сертификаты">
             <h2>Сертификаты</h2>

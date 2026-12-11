@@ -27,27 +27,60 @@ export type ProfessionalFields = {
   reviewCount?: number;
   listingCount?: number;
 };
+export type PublicAgency = { id: string; name: string };
 export type DirectoryFilters = {
   q?: string;
   service?: Service;
   specialization?: Specialization;
   district?: string;
+  agency?: string;
 };
 export type PageQuery = Record<string, string | string[] | undefined>;
 export type ProfessionalKind = 'agent' | 'agency';
+export type DirectoryLayout = 'list' | 'tiles';
+export const directoryResultAnchors = {
+  profile: 'professional-result-',
+  reviews: 'professional-result-reviews-',
+  listings: 'professional-result-listings-',
+} as const;
+export type DirectoryEntry = keyof typeof directoryResultAnchors;
+
+export function directoryEntry(value: PageQuery[string]): DirectoryEntry {
+  return value === 'reviews' || value === 'listings' ? value : 'profile';
+}
+
+export function directorySource(query: string, entry: DirectoryEntry) {
+  if (entry === 'profile') return query;
+  const source = new URLSearchParams(query);
+  source.set('entry', entry);
+  return source.toString();
+}
+
+export function directoryLayout(value: PageQuery[string]): DirectoryLayout {
+  return value === 'tiles' ? 'tiles' : 'list';
+}
+
+export function professionalDeal(value: PageQuery[string]) {
+  return value === 'sale' || value === 'rent' ? value : '';
+}
 
 function text(value: PageQuery[string], max: number) {
   return typeof value === 'string' ? value.trim().slice(0, max) : '';
 }
+
+const profileUuid =
+  /^(?:[a-f\d]{8}-[a-f\d]{4}-[1-8][a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$/i;
 
 export function directoryFilters(query: PageQuery): DirectoryFilters {
   const q = text(query.q, 120),
     district = text(query.district, 100);
   const service = text(query.service, 12),
     specialization = text(query.specialization, 20);
+  const agency = typeof query.agency === 'string' ? query.agency : '';
   return {
     ...(q && { q }),
     ...(district && { district }),
+    ...(profileUuid.test(agency) && { agency: agency.toLowerCase() }),
     ...(Object.hasOwn(serviceLabels, service) && {
       service: service as Service,
     }),
@@ -68,10 +101,13 @@ export function directoryParams(
   kind: ProfessionalKind,
   filters: DirectoryFilters,
   page = 1,
+  layout: DirectoryLayout = 'list',
 ) {
   const params = new URLSearchParams({ kind, ...filters });
+  if (kind === 'agency') params.delete('agency');
   params.set('region', region ?? 'all');
   if (page > 1) params.set('page', String(page));
+  if (layout === 'tiles') params.set('layout', layout);
   return params.toString();
 }
 

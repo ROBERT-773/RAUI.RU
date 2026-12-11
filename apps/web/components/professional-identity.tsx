@@ -1,5 +1,6 @@
 import Image from 'next/image';
 import Link from 'next/link';
+import type { ReactNode } from 'react';
 import type { ProfessionalSummary, SellerType } from '../lib/server';
 import styles from './professional-identity.module.css';
 
@@ -15,10 +16,18 @@ export function ProfessionalIdentity({
   profile,
   heading = false,
   profileHref,
+  profileLinkId,
+  className,
+  children,
+  showRole = true,
 }: {
   profile: ProfessionalSummary;
   heading?: boolean;
   profileHref?: string;
+  profileLinkId?: string;
+  className?: string | undefined;
+  children?: ReactNode;
+  showRole?: boolean;
 }) {
   const href = '/professionals/' + encodeURIComponent(profile.id);
   const month = profile.registeredMonth;
@@ -27,7 +36,11 @@ export function ProfessionalIdentity({
       ? new Date(month + '-01T12:00:00Z')
       : null;
   return (
-    <div className={styles.identity}>
+    <div
+      className={
+        className ? styles.identity + ' ' + className : styles.identity
+      }
+    >
       {profile.imageId && (
         <Image
           className={profile.kind === 'agency' ? styles.logo : styles.portrait}
@@ -47,9 +60,11 @@ export function ProfessionalIdentity({
         {heading ? (
           <h1>{profile.name}</h1>
         ) : (
-          <Link href={profileHref ?? href}>{profile.name}</Link>
+          <Link href={profileHref ?? href} id={profileLinkId}>
+            {profile.name}
+          </Link>
         )}
-        <p>{roles[profile.kind]}</p>
+        {showRole && <p>{roles[profile.kind]}</p>}
         {registration && (
           <p>
             На РАУИ с{' '}
@@ -65,6 +80,7 @@ export function ProfessionalIdentity({
             </time>
           </p>
         )}
+        {children}
       </div>
     </div>
   );
