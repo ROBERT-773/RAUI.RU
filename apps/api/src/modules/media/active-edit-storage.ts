@@ -1,6 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 import type { Sql } from '../database/database';
-import { variantKeys } from './image-variants';
+import { listingVariantKeys, variantKeys } from './image-variants';
 import type { MediaRow } from './media';
 
 type RetiredMedia = Pick<
@@ -15,7 +15,7 @@ async function queueObjects(sql: Sql, media: RetiredMedia, staged: boolean) {
   if (media.feed_photo_position !== null) return;
   const keys = new Set([
     media.original_key,
-    ...Object.values(media.variants).map(({ key }) => key),
+    ...listingVariantKeys(media.id, media.variants),
     ...(staged ? variantKeys(media.id, media.kind === 'photo') : []),
   ]);
   await sql.query(

@@ -7,6 +7,7 @@ import {
 } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api } from '../lib/client';
+import type { ListingFile } from '../lib/listing-photo-order';
 import PublishedListingEditor from './published-listing-editor';
 
 vi.mock('../lib/client', async (original) => ({
@@ -38,6 +39,9 @@ const path = `v1/listings/${listing.id}/active-edit`;
 function renderEditor(
   deal = listing.deal_type,
   category = property.category_code,
+  media: ListingFile[] = [
+    { id: 'existing-plan', state: 'ready', kind: 'floor_plan' },
+  ],
 ) {
   const onSaved = vi.fn();
   const { container } = render(
@@ -64,7 +68,7 @@ function renderEditor(
           options: [],
         },
       ]}
-      media={[{ id: 'existing-plan', state: 'ready', kind: 'floor_plan' }]}
+      media={media}
       onCancel={vi.fn()}
       onDirtyChange={vi.fn()}
       onSaved={onSaved}
@@ -74,6 +78,151 @@ function renderEditor(
   );
   return { container, onSaved };
 }
+
+test('moves existing files between photos and plans and retries the same save', async () => {
+  const media = Array.from({ length: 6 }, (_, index) => ({
+    id: 'photo-' + index,
+    state: 'ready',
+    kind: 'photo',
+  }));
+  const result = { state: 'pending', listing, revision: null };
+  let submissions = 0;
+  vi.mocked(api).mockImplementation(async (route, method) => {
+    if (route === path && method === 'PATCH') {
+      if (++submissions === 1) throw new TypeError('Failed to fetch');
+      return result;
+    }
+    if (route === path) return { revision: null };
+    throw new Error('Unexpected request: ' + route);
+  });
+  const { onSaved } = renderEditor(listing.deal_type, property.category_code, [
+    ...media,
+    { id: 'existing-plan', state: 'ready', kind: 'floor_plan' },
+  ]);
+  const gallery = within(
+    await screen.findByRole('region', { name: 'Файлы объявления' }),
+  );
+  fireEvent.click(
+    gallery.getAllByRole('button', { name: 'Повернуть вправо' })[0]!,
+  );
+  fireEvent.click(
+    gallery.getAllByRole('button', { name: 'Отметить как планировку' })[0]!,
+  );
+  expect(
+    gallery
+      .getAllByRole('img', { name: 'Фотография объекта' })[0]
+      ?.getAttribute('src'),
+  ).toContain('/photo-1/');
+  expect(gallery.getByText('Планировок: 2.')).toBeTruthy();
+  fireEvent.click(
+    gallery.getAllByRole('button', { name: 'Вернуть в фотографии' })[0]!,
+  );
+  expect(gallery.getByText('Планировок: 1.')).toBeTruthy();
+  expect(
+    gallery
+      .getByRole('img', { name: 'Планировка объекта' })
+      .getAttribute('src'),
+  ).toContain('/photo-0/');
+  expect(vi.mocked(api).mock.calls.filter(([, method]) => method)).toEqual([]);
+
+  const save = screen.getByRole('button', { name: 'Сохранить изменения' });
+  fireEvent.click(save);
+  await screen.findByRole('alert');
+  fireEvent.click(save);
+  await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(result));
+  const writes = vi
+    .mocked(api)
+    .mock.calls.filter(([, method]) => method === 'PATCH');
+  expect(writes[0]).toEqual([
+    path,
+    'PATCH',
+    {
+      version: 3,
+      propertyVersion: 4,
+      mode: 'submit',
+      media: {
+        photoIds: [...media.slice(1).map(({ id }) => id), 'existing-plan'],
+        floorPlanIds: ['photo-0'],
+        rotations: { 'photo-0': 90 },
+      },
+    },
+    { idempotencyKey: expect.any(String) },
+  ]);
+  expect(writes).toEqual([writes[0], writes[0]]);
+});
+
+test.each(['ready', 'queued'] as const)(
+  'uses the server plan type when the upload response is %s',
+  async (state) => {
+    const photos = Array.from({ length: 5 }, (_, index) => ({
+      id: 'photo-' + index,
+      state: 'ready',
+      kind: 'photo',
+    }));
+    const revision = {
+      id: 'revision-1',
+      version: 1,
+      status: 'draft',
+      listingVersion: 3,
+      propertyVersion: 4,
+      fields: {},
+    };
+    const privateMedia = 'v1/media/active-edit/' + revision.id;
+    const plan = { id: 'classified-plan', kind: 'floor_plan', state: 'ready' };
+    const result = { state: 'applied', listing, revision: null };
+    vi.mocked(api).mockImplementation(async (route, method, body) => {
+      if (route === path && method === 'PATCH')
+        return (body as { mode: string }).mode === 'draft'
+          ? { ...result, state: 'draft', revision }
+          : result;
+      if (route === path) return { revision: null };
+      if (route === privateMedia && method === 'POST')
+        return state === 'ready'
+          ? plan
+          : { id: plan.id, kind: 'photo', state: 'queued' };
+      if (route === privateMedia) return [plan];
+      throw new Error('Unexpected request: ' + route);
+    });
+    const { onSaved } = renderEditor(
+      listing.deal_type,
+      property.category_code,
+      photos,
+    );
+    const gallery = within(
+      await screen.findByRole('region', { name: 'Файлы объявления' }),
+    );
+    fireEvent.change(gallery.getAllByLabelText('Добавить фотографию')[0]!, {
+      target: {
+        files: [new File(['test-image'], 'plan.png', { type: 'image/png' })],
+      },
+    });
+    await gallery.findByRole(
+      'img',
+      { name: 'Планировка объекта' },
+      { timeout: 3500 },
+    );
+    expect(
+      gallery.getAllByRole('img', { name: 'Фотография объекта' }),
+    ).toHaveLength(5);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Сохранить изменения' }),
+    );
+    await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(result));
+    expect(api).toHaveBeenCalledWith(
+      path,
+      'PATCH',
+      expect.objectContaining({
+        mode: 'submit',
+        media: {
+          photoIds: photos.map(({ id }) => id),
+          floorPlanIds: [plan.id],
+          rotations: {},
+        },
+      }),
+      { idempotencyKey: expect.any(String) },
+    );
+  },
+);
 
 test.each([
   ['long_rent', 'apartment'],

@@ -890,11 +890,22 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
     const files = activeEditor.getByRole('region', {
       name: 'Файлы объявления',
     });
-    page.once('dialog', (dialog) => void dialog.accept());
-    await files
-      .getByRole('button', { name: 'Удалить фото', exact: true })
-      .first()
-      .click();
+    const firstPhoto = files.getByRole('listitem').first();
+    if (info.project.use.hasTouch) {
+      const editPhoto = firstPhoto.getByRole('button', {
+        name: /^Редактировать — /,
+      });
+      await expect(editPhoto).toBeVisible();
+      await editPhoto.tap();
+    } else {
+      await firstPhoto.hover();
+    }
+    const removePhoto = firstPhoto.getByRole('button', {
+      name: 'Удалить фото',
+      exact: true,
+    });
+    await expect(removePhoto).toBeVisible();
+    await removePhoto.click();
     await expect(
       files.getByText('Загружено фотографий: 4 из 21.'),
     ).toBeVisible();

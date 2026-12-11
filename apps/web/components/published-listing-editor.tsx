@@ -1,5 +1,11 @@
 import Link from 'next/link';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import type { DealType } from '@raui/types/core';
 import { api, ApiError } from '../lib/client';
 import { dealLabel } from '../lib/labels';
@@ -31,7 +37,6 @@ import ListingPropertyFields, {
 } from './listing-property-fields';
 import ListingStationChoices from './listing-station-choices';
 import { defaultRentalGuestPolicies, type ListingTerms } from './listing-terms';
-import ListingUploadControl from './listing-upload-controls';
 import styles from './listing-checklist.module.css';
 
 type ActiveMedia = {
@@ -300,10 +305,15 @@ function PublishedListingForm<T extends Listing>({
   const available = new Map(
     [...media, ...staged].map((file) => [file.id, file]),
   );
-  const gallery = [...photos, ...plans].flatMap((id) => {
-    const file = available.get(id);
-    return file ? [file] : [];
-  });
+  const selectedFiles = (ids: string[], kind: 'photo' | 'floor_plan') =>
+    ids.flatMap((id) => {
+      const file = available.get(id);
+      return file ? [{ ...file, kind }] : [];
+    });
+  const gallery = [
+    ...selectedFiles(photos, 'photo'),
+    ...selectedFiles(plans, 'floor_plan'),
+  ];
   const editId = revision?.id;
   const privatePreviews = Object.fromEntries(
     staged.map(({ id }) => [id, '/api/' + mediaPath(editId!) + '/' + id + '/']),
@@ -324,10 +334,12 @@ function PublishedListingForm<T extends Listing>({
         ? 'Дождитесь обработки фотографий и планировки.'
         : photos.length === 0
           ? 'Оставьте хотя бы одну фотографию.'
-          : gallery.length !== photos.length + plans.length ||
-              gallery.some((file) => !hasReadyPreview(file))
-            ? 'Удалите файлы с ошибкой обработки или загрузите замену.'
-            : undefined);
+          : plans.length > 100
+            ? 'Оставьте не больше 100 планировок.'
+            : gallery.length !== photos.length + plans.length ||
+                gallery.some((file) => !hasReadyPreview(file))
+              ? 'Удалите файлы с ошибкой обработки или загрузите замену.'
+              : undefined);
   const visibleFields = dealAttributeFields(fields, deal);
   const savedAttributes = initial?.attributes ?? property.attributes;
   const attributeInputs = { ...savedAttributes, ...attributeEdits };
@@ -382,6 +394,27 @@ function PublishedListingForm<T extends Listing>({
     }),
   };
   const dirty = Object.keys(updates).length > 0;
+  function syncStaged(files: ListingFile[]) {
+    const detectedPlans = files
+      .filter(
+        ({ id, kind, state }) =>
+          state === 'ready' &&
+          kind === 'floor_plan' &&
+          photos.includes(id) &&
+          staged.some((file) => file.id === id && file.state !== 'ready'),
+      )
+      .map(({ id }) => id);
+    if (detectedPlans.length > 0) {
+      setPhotos((ids) => ids.filter((id) => !detectedPlans.includes(id)));
+      setPlans((ids) => [
+        ...ids,
+        ...detectedPlans.filter((id) => !ids.includes(id)),
+      ]);
+    }
+    setStaged(files);
+  }
+  const syncStagedAfterPoll = useEffectEvent(syncStaged);
+
   useEffect(() => {
     onDirtyChange(dirty || Boolean(editId));
     return () => onDirtyChange(false);
@@ -393,7 +426,7 @@ function PublishedListingForm<T extends Listing>({
     const timeout = window.setTimeout(() => {
       void api<ListingFile[]>(mediaPath(editId))
         .then((files) => {
-          if (current) setStaged(files);
+          if (current) syncStagedAfterPoll(files);
         })
         .catch(() => {
           if (current) setMediaError(true);
@@ -488,7 +521,11 @@ function PublishedListingForm<T extends Listing>({
           base64,
           crypto.randomUUID(),
         );
-        const result = await api<{ id: string; state: string }>(
+        const result = await api<{
+          id: string;
+          state: string;
+          kind?: 'photo' | 'floor_plan';
+        }>(
           mediaPath(current.id),
           'POST',
           { kind, filename: file.name, mime: file.type, base64 },
@@ -497,11 +534,15 @@ function PublishedListingForm<T extends Listing>({
         if (!result.id)
           throw new Error('Сервер не вернул идентификатор файла.');
         attempt.clear();
+        const acceptedKind = result.kind ?? kind;
         setStaged((previous) => [
           ...previous.filter(({ id }) => id !== result.id),
-          { ...result, kind },
+          { ...result, kind: acceptedKind },
         ]);
-        (kind === 'photo' ? setPhotos : setPlans)((previous) =>
+        (acceptedKind === 'photo' ? setPlans : setPhotos)((previous) =>
+          previous.filter((id) => id !== result.id),
+        );
+        (acceptedKind === 'photo' ? setPhotos : setPlans)((previous) =>
           previous.includes(result.id) ? previous : [...previous, result.id],
         );
       }
@@ -540,6 +581,32 @@ function PublishedListingForm<T extends Listing>({
       });
     } else {
       detach();
+    }
+  }
+
+  function changeFileKind(item: ListingFile, kind: 'photo' | 'floor_plan') {
+    if (
+      locked ||
+      working.current ||
+      !hasReadyPreview(item) ||
+      item.kind === kind
+    )
+      return;
+    if (kind === 'photo' && photos.length >= 21) {
+      setError('Можно добавить до 21 фотографии.');
+      return;
+    }
+    if (kind === 'floor_plan' && plans.length >= 100) {
+      setError('Можно добавить до 100 планировок.');
+      return;
+    }
+    setError('');
+    if (kind === 'photo') {
+      setPlans((ids) => ids.filter((id) => id !== item.id));
+      setPhotos((ids) => [...ids, item.id]);
+    } else {
+      setPhotos((ids) => ids.filter((id) => id !== item.id));
+      setPlans((ids) => [...ids, item.id]);
     }
   }
 
@@ -630,6 +697,7 @@ function PublishedListingForm<T extends Listing>({
       className={styles.target}
     >
       <ListingMediaGallery
+        category={property.category_code}
         media={gallery}
         photoCount={photos.length}
         refreshNeeded={false}
@@ -638,9 +706,11 @@ function PublishedListingForm<T extends Listing>({
         privatePreviews={privatePreviews}
         previewRotations={rotations}
         onAddPhotos={(files) => void addFiles(files, 'photo')}
+        onAddFloorPlan={(files) => void addFiles(files, 'floor_plan')}
         onOrder={(order) =>
           setPhotos([...order, ...photos.filter((id) => !order.includes(id))])
         }
+        onChangeKind={changeFileKind}
         onRotate={(item, rotation) => {
           const next = { ...rotations };
           if (rotation === (item.rotation ?? 0)) delete next[item.id];
@@ -648,11 +718,6 @@ function PublishedListingForm<T extends Listing>({
           setRotations(next);
         }}
         onRemove={removeFile}
-      />
-      <ListingUploadControl
-        kind="floor_plan"
-        disabled={locked || plans.length >= 100}
-        onFiles={(files) => void addFiles(files, 'floor_plan')}
       />
       <ListingExternalMediaFields
         value={externalMedia}
@@ -795,7 +860,7 @@ function PublishedListingForm<T extends Listing>({
             disabled={busy}
             onClick={() =>
               void run(async () => {
-                setStaged(await api<ListingFile[]>(mediaPath(editId)));
+                syncStaged(await api<ListingFile[]>(mediaPath(editId)));
                 setMediaError(false);
               })
             }
