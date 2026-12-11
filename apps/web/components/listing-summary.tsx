@@ -129,7 +129,7 @@ export default function ListingSummary({
           );
         })}
       </div>
-      {onFilter && typeof counts === 'object' && (
+      {onFilter && (
         <div className={styles.groups} aria-label="Тип сделки">
           {(['total', 'rent', 'sale'] as const).map((key) => {
             const value = key === 'total' ? '' : key;
@@ -147,7 +147,9 @@ export default function ListingSummary({
                 }}
               >
                 {key === 'total' ? 'Все' : labels[key]}{' '}
-                <strong>{number.format(counts[key])}</strong>
+                {typeof counts === 'object' && (
+                  <strong>{number.format(counts[key])}</strong>
+                )}
               </button>
             );
           })}

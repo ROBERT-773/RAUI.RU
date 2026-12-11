@@ -1,14 +1,19 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
   screen,
   within,
 } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api } from '../lib/client';
 import type { ListingFile } from '../lib/listing-photo-order';
-import PublishedListingEditor from './published-listing-editor';
+import type { PropertyField } from './listing-property-fields';
+import PublishedListingEditor, {
+  type PublishedListingSection,
+} from './published-listing-editor';
 
 vi.mock('../lib/client', async (original) => ({
   ...(await original<typeof import('../lib/client')>()),
@@ -42,6 +47,10 @@ function renderEditor(
   media: ListingFile[] = [
     { id: 'existing-plan', state: 'ready', kind: 'floor_plan' },
   ],
+  options: {
+    initialSection?: PublishedListingSection;
+    fields?: PropertyField[];
+  } = {},
 ) {
   const onSaved = vi.fn();
   const { container } = render(
@@ -52,23 +61,26 @@ function renderEditor(
         ...(deal === 'sale' && { terms: { saleType: 'alternative' } }),
       }}
       property={{ ...property, category_code: category }}
-      fields={[
-        {
-          code: 'area',
-          name: 'Площадь',
-          kind: 'number',
-          required: true,
-          options: [],
-        },
-        {
-          code: 'metro',
-          name: 'Метро',
-          kind: 'string',
-          required: false,
-          options: [],
-        },
-      ]}
+      fields={
+        options.fields ?? [
+          {
+            code: 'area',
+            name: 'Площадь',
+            kind: 'number',
+            required: true,
+            options: [],
+          },
+          {
+            code: 'metro',
+            name: 'Метро',
+            kind: 'string',
+            required: false,
+            options: [],
+          },
+        ]
+      }
       media={media}
+      initialSection={options.initialSection}
       onCancel={vi.fn()}
       onDirtyChange={vi.fn()}
       onSaved={onSaved}
@@ -78,6 +90,121 @@ function renderEditor(
   );
   return { container, onSaved };
 }
+
+test.each([
+  ['photos', 'Фото и видео'],
+  ['description', 'Название и описание'],
+  ['property', 'Параметры квартиры'],
+] as const)(
+  'starts in the %s section after the edit session loads',
+  async (initialSection, label) => {
+    const savedScroll = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      'scrollIntoView',
+    );
+    const scroll = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scroll,
+    });
+    try {
+      let openSession!: (result: { revision: null }) => void;
+      vi.mocked(api).mockReturnValueOnce(
+        new Promise((resolve) => {
+          openSession = resolve;
+        }),
+      );
+      renderEditor(undefined, undefined, undefined, { initialSection });
+      const heading = screen.getByRole('heading', {
+        name: 'Редактирование объявления',
+      });
+      expect(document.activeElement).toBe(heading);
+      expect(scroll).not.toHaveBeenCalled();
+
+      await act(async () => {
+        openSession({ revision: null });
+      });
+      const section = screen.getByRole('region', { name: label });
+      const navigation = within(
+        screen.getByRole('navigation', { name: 'Разделы объявления' }),
+      );
+      expect(document.activeElement).toBe(section);
+      expect(section.getAttribute('tabindex')).toBe('-1');
+      expect(
+        navigation
+          .getByText(label)
+          .closest('button')
+          ?.getAttribute('aria-current'),
+      ).toBe('step');
+      expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: 'start' });
+
+      const deal = navigation.getByText('Сделка и адрес').closest('button')!;
+      deal.focus();
+      await userEvent.setup().keyboard('{Enter}');
+      expect(document.activeElement).toBe(
+        screen.getByLabelText('Вид сделки').closest('section'),
+      );
+      expect(deal.getAttribute('aria-current')).toBe('step');
+      expect(scroll).toHaveBeenLastCalledWith({ block: 'center' });
+    } finally {
+      if (savedScroll)
+        Object.defineProperty(
+          HTMLElement.prototype,
+          'scrollIntoView',
+          savedScroll,
+        );
+      else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+    }
+  },
+);
+
+test.each([undefined, 'property'] as const)(
+  'leaves the default focus when the opening section is %s and no property fields are available',
+  async (initialSection) => {
+    vi.mocked(api).mockResolvedValue({ revision: null });
+    renderEditor(undefined, undefined, undefined, {
+      ...(initialSection && { initialSection }),
+      fields: [],
+    });
+    const navigation = within(
+      await screen.findByRole('navigation', { name: 'Разделы объявления' }),
+    );
+    expect(
+      navigation
+        .getByText('Сделка и адрес')
+        .closest('button')
+        ?.getAttribute('aria-current'),
+    ).toBe('step');
+    expect(navigation.queryByText('Параметры квартиры')).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole('heading', { name: 'Редактирование объявления' }),
+    );
+  },
+);
+
+test('keeps a pending revision read-only when opening from advice', async () => {
+  vi.mocked(api).mockResolvedValue({
+    revision: {
+      id: 'revision-1',
+      version: 1,
+      status: 'pending',
+      listingVersion: listing.version,
+      propertyVersion: property.version,
+      fields: {},
+    },
+  });
+  renderEditor(undefined, undefined, undefined, {
+    initialSection: 'description',
+  });
+  await screen.findByText('Правки уже на проверке.');
+  expect(
+    screen.queryByRole('navigation', { name: 'Разделы объявления' }),
+  ).toBeNull();
+  expect(screen.getByRole('button', { name: 'К объявлению' })).toBeTruthy();
+  expect(document.activeElement).toBe(
+    screen.getByRole('heading', { name: 'Редактирование объявления' }),
+  );
+});
 
 test('moves existing files between photos and plans and retries the same save', async () => {
   const media = Array.from({ length: 6 }, (_, index) => ({

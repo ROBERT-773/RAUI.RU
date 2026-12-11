@@ -1268,6 +1268,23 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
           agency.id,
         );
         accessibleIds.push(memberOffer.id);
+        // Include values from older imports and leave an empty middle slot.
+        await pool.query(
+          'UPDATE properties SET attributes=attributes || $2::jsonb WHERE id=$1',
+          [
+            memberOffer.property_id,
+            JSON.stringify({
+              metro: ' Тверская ',
+              metro_walk_minutes: 5,
+              additional_metro: ' \t ',
+              additional_metro_walk_minutes: 7,
+              metro_3: 'Чеховская',
+              metro_3_transit_minutes: '12',
+              metro_4: 'Маяковская',
+              metro_4_walk_minutes: true,
+            }),
+          ],
+        );
         await ok(
           '/account/listing-drafts/' + randomUUID(),
           'PUT',
@@ -1281,22 +1298,42 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
           },
           agent,
         );
-        const firstPage = await ok<Entity[]>(
+        type CabinetRow = Entity & {
+          cabinet_locality: string | null;
+          cabinet_latitude: number | null;
+          cabinet_longitude: number | null;
+          cabinet_metro: unknown[];
+        };
+        const firstPage = await ok<CabinetRow[]>(
           '/listings',
           'GET',
           undefined,
           agent,
         );
         assert.equal(firstPage.length, 20);
-        const nextPage = await ok<Entity[]>(
+        const nextPage = await ok<CabinetRow[]>(
           '/listings?after=' + firstPage.at(-1)!.id,
           'GET',
           undefined,
           agent,
         );
+        const allRows = [...firstPage, ...nextPage];
         assert.deepEqual(
-          [...firstPage, ...nextPage].map(({ id }) => id),
+          allRows.map(({ id }) => id),
           accessibleIds.sort(),
+        );
+        const row = allRows.find(({ id }) => id === memberOffer.id)!;
+        assert.equal(row.cabinet_locality, address.locality);
+        assert.equal(row.cabinet_latitude, address.latitude);
+        assert.equal(row.cabinet_longitude, address.longitude);
+        assert.deepEqual(row.cabinet_metro, [
+          { name: 'Тверская', walk_minutes: 5, transit_minutes: null },
+          { name: 'Чеховская', walk_minutes: null, transit_minutes: '12' },
+          { name: 'Маяковская', walk_minutes: null, transit_minutes: null },
+        ]);
+        assert.deepEqual(
+          allRows.find(({ id }) => id === personal.id)?.cabinet_metro,
+          [],
         );
         const agencyCounts = {
           total: 21,

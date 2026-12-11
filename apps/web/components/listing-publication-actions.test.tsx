@@ -31,8 +31,12 @@ test('shows publication actions by status and blocks archive with unsaved change
   expect(screen.getByRole('link').getAttribute('href')).toBe(
     '/listings/example',
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Приостановить' }));
+  const states = within(
+    screen.getByRole('group', { name: 'Управление публикацией' }),
+  );
+  fireEvent.click(states.getByRole('button', { name: 'Приостановить' }));
   expect(onPause).toHaveBeenCalledOnce();
+  expect(onArchive).not.toHaveBeenCalled();
   expect(onStartEdit).not.toHaveBeenCalled();
   fireEvent.click(
     screen.getByRole('button', { name: 'Обновить дату публикации' }),
@@ -45,11 +49,11 @@ test('shows publication actions by status and blocks archive with unsaved change
   ).toBeNull();
   expect(screen.queryByRole('link')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Приостановить' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'В архив' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Перенести в архив' }));
   expect(onArchive).not.toHaveBeenCalled();
 
   rerender(actions('paused'));
-  fireEvent.click(screen.getByRole('button', { name: 'В архив' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Перенести в архив' }));
   expect(onArchive).toHaveBeenCalledOnce();
 
   rerender(actions('archived'));

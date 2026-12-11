@@ -8,15 +8,74 @@ type Row = {
   id: string;
   object: ReactNode;
   cover?: string | null | undefined;
+  coverLabel?: string;
+  openCover?: () => void;
+  highlighted?: boolean;
+  selected?: boolean;
+  onSelect?: (selected: boolean) => void;
+  selectionLabel?: string;
+  selectionDisabled?: boolean;
+  metro?: ReactNode;
   stats?: ReactNode;
+  statsSummary?: ReactNode;
   price?: string | null | undefined;
   dealType?: string | undefined;
   area?: string | null | undefined;
   floor?: string | null | undefined;
   status: string;
   actions?: ReactNode;
+  priceDetails?: ReactNode;
   priceEditor?: ReactNode;
 };
+
+function RowControls({ row }: { row: Row }) {
+  const {
+    cover,
+    coverLabel,
+    openCover,
+    onSelect,
+    selected,
+    selectionDisabled,
+    selectionLabel,
+  } = row;
+  const thumbnail = cover && (
+    <Image
+      unoptimized
+      className={styles.cover}
+      src={'/api/v1/media/' + cover + '/small'}
+      alt=""
+      width={80}
+      height={64}
+    />
+  );
+  return (
+    <>
+      {onSelect && (
+        <label className={styles.selection}>
+          <input
+            type="checkbox"
+            aria-label={selectionLabel ?? 'Выбрать объявление'}
+            checked={selected ?? false}
+            disabled={selectionDisabled}
+            onChange={(event) => onSelect(event.currentTarget.checked)}
+          />
+        </label>
+      )}
+      {thumbnail && openCover ? (
+        <button
+          className={styles.coverButton}
+          type="button"
+          aria-label={coverLabel ?? 'Открыть карточку объявления'}
+          onClick={openCover}
+        >
+          {thumbnail}
+        </button>
+      ) : (
+        thumbnail
+      )}
+    </>
+  );
+}
 
 export default function CabinetListingsTable({
   label,
@@ -30,7 +89,10 @@ export default function CabinetListingsTable({
   if (!rows.length) return null;
   if (inventory)
     return (
-      <table className={styles.inventory} aria-label={label}>
+      <table
+        className={`${styles.inventory}${rows.some((row) => row.onSelect) ? ' ' + styles.inventoryCards : ''}`}
+        aria-label={label}
+      >
         <thead>
           <tr>
             <th scope="col">Объект</th>
@@ -47,26 +109,27 @@ export default function CabinetListingsTable({
               row.floor && 'Этаж ' + row.floor,
             ].filter(Boolean);
             return (
-              <tr key={row.id}>
+              <tr
+                key={row.id}
+                className={row.onSelect ? styles.selectable : undefined}
+                data-highlighted={row.highlighted || undefined}
+                data-selected={(row.onSelect && row.selected) || undefined}
+              >
                 <td>
                   <div className={styles.object}>
-                    {row.cover && (
-                      <Image
-                        unoptimized
-                        className={styles.cover}
-                        src={'/api/v1/media/' + row.cover + '/small'}
-                        alt=""
-                        width={80}
-                        height={64}
-                      />
-                    )}
+                    <RowControls row={row} />
                     <div className={styles.identity}>
                       {row.object}
+                      {row.onSelect && row.metro && (
+                        <div className={styles.metro}>{row.metro}</div>
+                      )}
                       {details.length > 0 && <span>{details.join(' · ')}</span>}
                     </div>
                   </div>
                 </td>
-                <td>
+                <td
+                  className={row.onSelect ? styles.inventoryPrice : undefined}
+                >
                   <strong>
                     {row.price == null
                       ? '—'
@@ -75,11 +138,21 @@ export default function CabinetListingsTable({
                   <span className={styles.badge} data-status={row.status}>
                     {listingStatusLabel(row.status)}
                   </span>
+                  {row.onSelect && row.priceDetails && (
+                    <div className={styles.priceDetails}>
+                      {row.priceDetails}
+                    </div>
+                  )}
                   {row.priceEditor}
                 </td>
                 <td className={styles.figures}>
                   <span className={styles.period}>За 14 дней</span>
                   <div className={styles.fullFigures}>{row.stats ?? '—'}</div>
+                  {row.onSelect && row.statsSummary && (
+                    <div className={styles.statsSummary}>
+                      {row.statsSummary}
+                    </div>
+                  )}
                   {row.stats && (
                     <details className={styles.mobileFigures}>
                       <summary>Статистика</summary>
@@ -97,10 +170,12 @@ export default function CabinetListingsTable({
       </table>
     );
   const hasActions = rows.some((row) => row.actions != null);
+  const cardLayout =
+    hasActions || rows.some((row) => row.cover || row.onSelect);
   return (
     <div className={styles.container}>
       <table
-        className={`${styles.table} ${hasActions ? styles.actionTable : ''}`}
+        className={`${styles.table} ${cardLayout ? styles.actionTable : ''}`}
         aria-label={label}
       >
         <thead>
@@ -131,10 +206,22 @@ export default function CabinetListingsTable({
         <tbody>
           {rows.map((row) => {
             const deal = dealLabel(row.dealType ?? '') ?? '—';
+            const hasControls = row.cover || row.onSelect;
             return (
-              <tr key={row.id}>
-                <td>
-                  {row.object}
+              <tr
+                key={row.id}
+                data-highlighted={row.highlighted || undefined}
+                data-selected={(row.onSelect && row.selected) || undefined}
+              >
+                <td className={hasControls ? styles.leadCell : undefined}>
+                  {hasControls ? (
+                    <div className={styles.object}>
+                      <RowControls row={row} />
+                      <div className={styles.identity}>{row.object}</div>
+                    </div>
+                  ) : (
+                    row.object
+                  )}
                   <details className={styles.mobile}>
                     <summary>Параметры</summary>
                     <span>{deal}</span>

@@ -1488,6 +1488,9 @@ export function enrichOpenApi(document: OpenAPIObject) {
         };
       }
       if (operationId === 'get /v1/listings') {
+        const metroMinutes = {
+          oneOf: [{ type: 'number' }, { type: 'string', nullable: true }],
+        };
         operation.parameters = [
           {
             in: 'query',
@@ -1531,19 +1534,46 @@ export function enrichOpenApi(document: OpenAPIObject) {
         ];
         operation.responses['200'] = {
           description:
-            'Accessible cabinet listings with address, area in square metres and floor. Missing property attributes are null.',
+            'Accessible cabinet listings with property details and metro stations. Missing address context is null and no stations are represented by an empty array.',
           content: {
             'application/json': {
               schema: {
                 type: 'array',
                 items: {
                   type: 'object',
-                  required: ['id', 'address', 'area', 'floor'],
+                  required: [
+                    'id',
+                    'address',
+                    'area',
+                    'floor',
+                    'cabinet_locality',
+                    'cabinet_latitude',
+                    'cabinet_longitude',
+                    'cabinet_metro',
+                  ],
                   properties: {
                     id: { type: 'string', format: 'uuid' },
                     address: { type: 'string' },
                     area: { type: 'string', nullable: true },
                     floor: { type: 'string', nullable: true },
+                    cabinet_locality: { type: 'string', nullable: true },
+                    cabinet_latitude: { type: 'number', nullable: true },
+                    cabinet_longitude: { type: 'number', nullable: true },
+                    cabinet_metro: {
+                      type: 'array',
+                      maxItems: 4,
+                      description:
+                        'Stations in the order saved on the property.',
+                      items: {
+                        type: 'object',
+                        required: ['name', 'walk_minutes', 'transit_minutes'],
+                        properties: {
+                          name: { type: 'string' },
+                          walk_minutes: metroMinutes,
+                          transit_minutes: metroMinutes,
+                        },
+                      },
+                    },
                     cover_photo_id: {
                       type: 'string',
                       format: 'uuid',
@@ -3477,6 +3507,149 @@ export function enrichOpenApi(document: OpenAPIObject) {
             },
           },
         };
+      }
+      if (operationId === 'get /v1/analytics/listings/{id}') {
+        const count = { type: 'integer', minimum: 0 };
+        const date = { type: 'string', format: 'date' };
+        const last14Days = { type: 'string', enum: ['last-14-UTC-days'] };
+        const allTime = { type: 'string', enum: ['all-time'] };
+        operation.summary = 'Get private statistics for a listing you sell';
+        operation.parameters = [
+          {
+            in: 'path',
+            name: 'id',
+            required: true,
+            schema: { type: 'string', format: 'uuid' },
+          },
+        ];
+        operation.responses['200'] = {
+          description:
+            'Seller-only aggregate results. The period is the current UTC date and the previous 13 calendar dates. Both ends are included, even when no events were recorded.',
+          headers: {
+            'Cache-Control': {
+              schema: { type: 'string', enum: ['private, no-store'] },
+            },
+          },
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: [
+                  'schemaVersion',
+                  'windowDays',
+                  'period',
+                  'metricWindows',
+                  'daily',
+                  'totals',
+                  'contactConversion',
+                  'privacy',
+                  'promotionEffect',
+                ],
+                properties: {
+                  schemaVersion: { type: 'integer', enum: [1] },
+                  windowDays: { type: 'integer', enum: [14] },
+                  period: {
+                    type: 'object',
+                    required: ['startDate', 'endDate'],
+                    properties: { startDate: date, endDate: date },
+                  },
+                  metricWindows: {
+                    type: 'object',
+                    required: [
+                      'views',
+                      'contacts',
+                      'favorites',
+                      'leads',
+                      'messages',
+                    ],
+                    properties: {
+                      views: last14Days,
+                      contacts: last14Days,
+                      favorites: { type: 'string', enum: ['current'] },
+                      leads: allTime,
+                      messages: allTime,
+                    },
+                  },
+                  daily: {
+                    type: 'array',
+                    description:
+                      'Only dates with recorded view or contact events. Missing dates have zero recorded events.',
+                    items: {
+                      type: 'object',
+                      required: [
+                        'day',
+                        'views',
+                        'unique_views',
+                        'contact_reveals',
+                        'promoted_views',
+                      ],
+                      properties: {
+                        day: {
+                          type: 'string',
+                          format: 'date-time',
+                          description:
+                            'UTC midnight for the calendar date of the stored events.',
+                        },
+                        views: count,
+                        unique_views: {
+                          ...count,
+                          description:
+                            'Authenticated views deduplicated by pseudonym within each day.',
+                        },
+                        contact_reveals: count,
+                        promoted_views: count,
+                      },
+                    },
+                  },
+                  totals: {
+                    type: 'object',
+                    required: [
+                      'favorites',
+                      'leads',
+                      'messages',
+                      'views',
+                      'contactReveals',
+                    ],
+                    properties: {
+                      favorites: {
+                        ...count,
+                        description: 'Current saves in favorites.',
+                      },
+                      leads: {
+                        ...count,
+                        description: 'All-time inquiry threads.',
+                      },
+                      messages: {
+                        ...count,
+                        description:
+                          'All-time buyer messages in inquiry threads.',
+                      },
+                      views: {
+                        ...count,
+                        description: 'Recorded views within the period.',
+                      },
+                      contactReveals: {
+                        ...count,
+                        description:
+                          'Recorded contact reveals within the period.',
+                      },
+                    },
+                  },
+                  contactConversion: {
+                    type: 'number',
+                    minimum: 0,
+                    nullable: true,
+                    description:
+                      'Contact reveals divided by views within the period. Null when no views were recorded.',
+                  },
+                  privacy: { type: 'string' },
+                  promotionEffect: { type: 'string' },
+                },
+              },
+            },
+          },
+        };
+        operation.responses['404'] = { description: 'Listing not found.' };
       }
       if (operationId === 'post /v1/analytics/apartment-prices') {
         operation.responses['201'] = {
