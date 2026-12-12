@@ -55,26 +55,36 @@
   isolation: isolate;
   overflow: hidden;
   margin-block-end: var(--home-section-gap);
-  border-bottom: 1px solid #dbe8ef;
-  background:
-    radial-gradient(ellipse at 88% 2%, #daedf9 0%, transparent 51%),
-    radial-gradient(ellipse at 8% 82%, #def0eb 0%, transparent 48%),
-    linear-gradient(140deg, #f8fcff, #eef5fb 62%, #f5fafc);
-  color: var(--raui-ink);
+  border-bottom: 1px solid #23324c;
+  background: #0f172a;
+  color: #f8fafc;
 }
 
 .hero::before {
   position: absolute;
   z-index: -1;
   inset: 0;
-  mask-image: radial-gradient(ellipse at 91% 13%, #000 0%, transparent 59%);
-  background: radial-gradient(
-      circle,
-      rgb(29 97 131 / 27%) 1px,
-      transparent 1.15px
-    )
-    0 0 / 1.5rem 1.5rem;
-  opacity: 0.58;
+  background: url('/raui-home-blueprint.svg') right -3rem bottom -1rem /
+    min(110vw, 46rem) auto no-repeat;
+  mask-image: linear-gradient(90deg, transparent 4%, #000 64%);
+  opacity: 0.14;
+  pointer-events: none;
+  content: '';
+}
+
+.hero::after {
+  position: absolute;
+  z-index: -2;
+  inset: -6%;
+  background:
+    radial-gradient(
+      ellipse at 82% 42%,
+      #25344f 0%,
+      #192840 31%,
+      transparent 65%
+    ),
+    linear-gradient(112deg, #0d1629, #101c31 52%, #15243b);
+  translate: 0 var(--home-parallax-y, 0);
   pointer-events: none;
   content: '';
 }
@@ -87,7 +97,7 @@
 
 .heroContent h1 {
   margin: 0 0 clamp(1.2rem, 2.7vw, 2rem);
-  color: var(--raui-ink);
+  color: inherit;
   font-size: clamp(2rem, 4.65vw, 4rem);
   font-weight: 750;
   line-height: 1.04;
@@ -212,15 +222,9 @@
     --home-section-gap: clamp(4.5rem, 5.2vw, 6rem);
   }
 
-  .hero {
-    border-bottom-color: #23324c;
-    background: #0f172a;
-    color: #f8fafc;
-  }
-
   .hero::before {
-    background: url('/raui-home-blueprint.svg') right -2vw bottom -2.75rem /
-      min(73vw, 62rem) auto no-repeat;
+    background-position: right -2vw bottom -2.75rem;
+    background-size: min(73vw, 62rem) auto;
     mask-image: linear-gradient(
       90deg,
       transparent 26%,
@@ -231,44 +235,14 @@
     opacity: 0.18;
   }
 
-  .hero::after {
-    position: absolute;
-    z-index: -2;
-    inset: -6%;
-    background:
-      radial-gradient(
-        ellipse at 82% 42%,
-        #25344f 0%,
-        #192840 31%,
-        transparent 65%
-      ),
-      linear-gradient(112deg, #0d1629, #101c31 52%, #15243b);
-    translate: 0 var(--home-parallax-y, 0);
-    pointer-events: none;
-    content: '';
-  }
-
   .heroContent {
     padding-block: clamp(4.5rem, 6vw, 6rem) clamp(2.75rem, 4vw, 4rem);
   }
 
   .heroContent h1 {
-    color: inherit;
     font-size: 4rem;
     font-weight: 780;
     letter-spacing: -0.052em;
-  }
-
-  .hero .geographyJump {
-    color: #d3e2f5;
-  }
-
-  .hero .geographyJump:hover {
-    color: #fff;
-  }
-
-  .hero .geographyJump:focus-visible {
-    outline-color: #b7d4ff;
   }
 
   .categoryTile {
@@ -363,15 +337,23 @@
   }
 }
 
-.geographyJump {
+.hero .geographyJump {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
   gap: 0.4rem;
   margin-block-start: 0.65rem;
-  color: #134a64;
+  color: #d3e2f5;
   font-weight: 650;
   text-underline-offset: 0.2em;
+}
+
+.hero .geographyJump:hover {
+  color: #fff;
+}
+
+.hero .geographyJump:focus-visible {
+  outline-color: #b7d4ff;
 }
 
 .developments {

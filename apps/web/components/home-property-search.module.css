@@ -163,7 +163,8 @@
 }
 
 .query input::placeholder {
-  color: #607789;
+  color: #2a4357;
+  opacity: 1;
 }
 
 .submit {
@@ -218,14 +219,9 @@
   }
 }
 
-@media (max-width: 43rem) {
+@media (max-width: 50rem) {
   .form {
     gap: 0.45rem;
-  }
-
-  .deals {
-    inline-size: 100%;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .controls {
@@ -250,6 +246,13 @@
   }
 }
 
+@media (max-width: 43rem) {
+  .deals {
+    inline-size: 100%;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 @media (min-width: 90rem) {
   .form {
     padding: 0.75rem 0.9rem;
@@ -264,15 +267,10 @@
       0 1.85rem 4.3rem -1.3rem rgb(10 68 108 / 43%),
       0 0 1.125rem rgb(43 156 206 / 16%);
   }
-
-  .query input::placeholder {
-    color: #2a4357;
-    opacity: 1;
-  }
 }
 
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-  @media (min-width: 90rem) and (prefers-reduced-transparency: no-preference) {
+  @media (prefers-reduced-transparency: no-preference) {
     .form {
       --search-line: rgb(39 86 113 / 15%);
       border-color: rgb(255 255 255 / 50%);
