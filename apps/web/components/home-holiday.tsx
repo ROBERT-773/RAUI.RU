@@ -12,8 +12,16 @@ export type HomeHolidayState = {
 
 const timeLabels = ['дни', 'часы', 'минуты', 'секунды'];
 const agencyBenefits = [
-  ['Бесплатное размещение', 'Никаких комиссий за лиды.'],
-  ['Удобная загрузка', 'Прямая интеграция через XML-фиды.'],
+  [
+    'Бесплатное размещение',
+    'Никаких комиссий за лиды.',
+    'M3 11 12 4l9 7M5.5 10v9h13v-9M9 14.5l2 2 4-4',
+  ],
+  [
+    'Удобная загрузка',
+    'Прямая интеграция через XML-фиды.',
+    'M8 5H5v14h3m8-14h3v14h-3M8 12h8m-3-3 3 3-3 3',
+  ],
 ] as const;
 
 export default function HomeHoliday({
@@ -84,7 +92,11 @@ export default function HomeHoliday({
   const benefits = bonus
     ? [
         ...agencyBenefits,
-        [bonus + ' бонусов на старте', 'Для продвижения ваших объектов.'],
+        [
+          bonus + ' бонусов на старте',
+          'Для продвижения ваших объектов.',
+          'M12 3.5 20.5 9 12 20.5 3.5 9 12 3.5ZM3.5 9h17M12 3.5 9 9l3 11.5L15 9l-3-5.5',
+        ],
       ]
     : agencyBenefits;
 
@@ -96,6 +108,27 @@ export default function HomeHoliday({
     >
       {showCountdown && (
         <section className={styles.offer} aria-labelledby="home-holiday-offer">
+          <svg
+            className={styles.offerGraphic}
+            viewBox="0 0 640 560"
+            fill="none"
+            aria-hidden="true"
+            preserveAspectRatio="xMidYMid slice"
+            stroke="currentColor"
+          >
+            <path
+              opacity=".36"
+              d="M37 406 302 255l300 134-265 150L37 406Zm40 18 265-151M122 444l265-151m-220 171 265-151M212 484l265-151M256 504l265-151M301 524l265-151M81 381l300 134M125 356l300 134M169 331l300 134M213 306l300 134M257 281l300 134"
+            />
+            <path
+              opacity=".85"
+              d="M351 90 430 44l98 44-79 45-98-43Zm0 0v241l98 43 79-45V88m-79 45v241m-79-276v241m19-232v241m20-232v241m20-232v241m39-244v241m20-252v241m20-252v241M177 250l63-36 80 36-63 37-80-37Zm0 0v114l80 36 63-36V250m-63 37v113m-61-142v115m20-107v115m21-105v114m41-115v114m21-126v114"
+            />
+            <path
+              opacity=".58"
+              d="M462 299l61-35 77 34-61 36-77-35Zm0 0v121l77 36 61-35V298m-61 36v122m-57-148v122m19-113v122m19-114v122m39-125v123m20-136v124"
+            />
+          </svg>
           <div className={styles.offerCopy}>
             <h2 id="home-holiday-offer">РАУИ для агентов и агентств</h2>
             <p>
@@ -103,11 +136,10 @@ export default function HomeHoliday({
               Площадка, где вам не придется переплачивать.
             </p>
             <ul className={styles.benefits}>
-              {benefits.map(([label, description]) => (
+              {benefits.map(([label, description, icon]) => (
                 <li key={label}>
                   <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                    <circle cx="12" cy="12" r="9" />
-                    <path d="m8 12 2.5 2.5 5.5-5.5" />
+                    <path d={icon} />
                   </svg>
                   <div>
                     <strong>{label}</strong>
