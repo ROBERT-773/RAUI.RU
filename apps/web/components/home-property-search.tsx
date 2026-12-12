@@ -2,10 +2,7 @@
 
 import { useState } from 'react';
 import { searchCategories } from '../lib/labels';
-import {
-  apartmentSaleGroup,
-  apartmentSaleGroupLabel,
-} from '../lib/search-category';
+import { apartmentSaleGroup } from '../lib/search-category';
 import styles from './home-property-search.module.css';
 
 const dealOptions = [
@@ -63,9 +60,7 @@ export default function HomePropertySearch({
         >
           <option value="">Вся недвижимость</option>
           {deal === 'sale' && (
-            <option value={apartmentSaleGroup}>
-              {apartmentSaleGroupLabel}
-            </option>
+            <option value={apartmentSaleGroup}>Квартиры и новостройки</option>
           )}
           {searchCategories.map(({ code, label }) => (
             <option value={code} key={code}>

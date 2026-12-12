@@ -3,7 +3,6 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { promotionTariffsPath } from '../lib/promotion-tariffs';
 import styles from './home-holiday.module.css';
 
 export type HomeHolidayState = {
@@ -12,6 +11,10 @@ export type HomeHolidayState = {
 };
 
 const timeLabels = ['дни', 'часы', 'минуты', 'секунды'];
+const agencyBenefits = [
+  ['Бесплатное размещение', 'Никаких комиссий за лиды.'],
+  ['Удобная загрузка', 'Прямая интеграция через XML-фиды.'],
+] as const;
 
 export default function HomeHoliday({
   initial,
@@ -74,6 +77,16 @@ export default function HomeHoliday({
     seconds % 60,
   ];
   const paused = reducedMotion || !motionEnabled;
+  const bonus =
+    starterBalance && starterBalance > 0
+      ? new Intl.NumberFormat('ru-RU').format(starterBalance)
+      : null;
+  const benefits = bonus
+    ? [
+        ...agencyBenefits,
+        [bonus + ' бонусов на старте', 'Для продвижения ваших объектов.'],
+      ]
+    : agencyBenefits;
 
   return (
     <div
@@ -84,36 +97,50 @@ export default function HomeHoliday({
       {showCountdown && (
         <section className={styles.offer} aria-labelledby="home-holiday-offer">
           <div className={styles.offerCopy}>
-            <h2 id="home-holiday-offer">Присоединяйтесь к РАУИ</h2>
-            <p>Подавайте объявления о продаже и аренде бесплатно.</p>
+            <h2 id="home-holiday-offer">РАУИ для агентов и агентств</h2>
+            <p>
+              Присоединяйтесь, пока конкуренты тратят бюджеты на рекламу.
+              Площадка, где вам не придется переплачивать.
+            </p>
+            <ul className={styles.benefits}>
+              {benefits.map(([label, description]) => (
+                <li key={label}>
+                  <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="m8 12 2.5 2.5 5.5-5.5" />
+                  </svg>
+                  <div>
+                    <strong>{label}</strong>
+                    <span>{description}</span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className={styles.offerAside}>
+            {bonus !== null && (
+              <div className={styles.bonus}>
+                <strong>{bonus}</strong>
+                <p>бонусов на баланс</p>
+              </div>
+            )}
             <div className={styles.actions}>
               <Link
                 className={styles.join}
-                href="/account?action=register"
+                href="/account?action=register&role=agency"
                 prefetch={false}
               >
-                Зарегистрироваться
+                Подключить агентство
               </Link>
               <Link
                 className={styles.publish}
                 href="/account/listings/new"
                 prefetch={false}
               >
-                Разместить объявление
+                Разместить объект
               </Link>
             </div>
           </div>
-          {starterBalance !== null && starterBalance > 0 && (
-            <div className={styles.bonus}>
-              <strong>
-                {new Intl.NumberFormat('ru-RU').format(starterBalance)}
-              </strong>
-              <p>бонусов на баланс после подтверждения кабинета размещения</p>
-              <Link href={promotionTariffsPath} prefetch={false}>
-                Как использовать бонусы
-              </Link>
-            </div>
-          )}
         </section>
       )}
       <section

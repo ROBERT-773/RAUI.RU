@@ -16,9 +16,10 @@ export default async function Page({
     tab?: string | string[];
     direction?: string | string[];
     section?: string | string[];
+    role?: string | string[];
   }>;
 }) {
-  const [{ action, tab, section, direction, thread }, channels] =
+  const [{ action, tab, section, direction, thread, role }, channels] =
     await Promise.all([searchParams, signInCapabilities()]);
   if (
     action === 'recover' &&
@@ -57,6 +58,7 @@ export default async function Page({
       ? thread
       : '';
   const initialIncoming = initialTab === 'messages' && direction === 'incoming';
+  const registerAgency = action === 'register' && role === 'agency';
   return (
     <main id="content" className="account-page">
       <AccountPageEntry
@@ -67,6 +69,7 @@ export default async function Page({
           agentSection,
           initialThread,
           action,
+          registerAgency,
         ].join('-')}
         initialContacts={section === 'contacts'}
         {...(agentSection && { agentSection })}
@@ -76,6 +79,7 @@ export default async function Page({
         initialIncoming={initialIncoming}
         {...channels}
         initialRegister={action === 'register'}
+        registerAgency={registerAgency}
         recoverAccess={action === 'recover'}
         continueListing={action === 'publish'}
         continueFeedback={action === 'feedback'}

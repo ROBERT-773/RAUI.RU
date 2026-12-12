@@ -145,6 +145,7 @@ const emptyCollectionCopy = {
 };
 export default function Account({
   initialRegister = false,
+  registerAgency = false,
   continueListing = false,
   continueFeedback = false,
   initialTab = 'favorite',
@@ -164,6 +165,7 @@ export default function Account({
   renderEntry,
 }: {
   initialRegister?: boolean;
+  registerAgency?: boolean;
   continueListing?: boolean;
   continueFeedback?: boolean;
   initialTab?: Tab;
@@ -890,6 +892,7 @@ export default function Account({
             <RegistrationFields
               busy={passwordSubmitting}
               email={identifier.includes('@') ? identifier : ''}
+              registerAgency={registerAgency}
             />
           ) : identifierEntry ? (
             <>

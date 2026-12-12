@@ -68,7 +68,7 @@
 
 .controls {
   display: grid;
-  grid-template-columns: minmax(8.5rem, 12rem) minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(17rem, 24%) minmax(0, 1fr) auto auto;
   gap: 0.45rem;
   min-width: 0;
 }
@@ -86,7 +86,7 @@
 
 .category {
   width: 100%;
-  padding: 0 0.5rem;
+  padding: 0 0.625rem;
   background-color: #fff;
   color: #152b3a;
   font: inherit;
@@ -134,6 +134,16 @@
   margin: -0.15rem 0.15rem 0 0;
   border: 2px solid currentColor;
   border-radius: 50%;
+}
+
+.submit:hover {
+  background: var(--home-accent);
+  color: #fff;
+}
+
+.submit:active {
+  background: var(--raui-focus);
+  color: #fff;
 }
 
 .submit span::after {

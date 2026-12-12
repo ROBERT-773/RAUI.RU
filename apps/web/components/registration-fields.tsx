@@ -35,9 +35,11 @@ function isValid(field: Field, input: Control) {
 export default function RegistrationFields({
   busy,
   email = '',
+  registerAgency = false,
 }: {
   busy: boolean;
   email?: string;
+  registerAgency?: boolean;
 }) {
   const id = useId();
   const [invalid, setInvalid] = useState<Partial<Record<Field, boolean>>>({});
@@ -84,7 +86,7 @@ export default function RegistrationFields({
           {...bind('role', id + '-role-help')}
           autoFocus
           required
-          defaultValue=""
+          defaultValue={registerAgency ? 'agency' : ''}
           disabled={busy}
         >
           <option value="" disabled>
