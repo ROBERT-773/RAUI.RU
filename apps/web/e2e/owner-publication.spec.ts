@@ -3480,11 +3480,15 @@ for (const [
         await expect(
           form.getByLabel('Комнат в аренду', { exact: true }),
         ).toBeHidden();
-      for (const [, label, , choice] of parkingFields)
-        await form
-          .getByRole('group', { name: label, exact: true })
-          .getByRole('radio', { name: choice, exact: true })
-          .check();
+      for (const [, label, , choice] of parkingFields) {
+        const group = form.getByRole('group', { name: label, exact: true });
+        const option = group.getByText(choice, { exact: true });
+        if (info.project.use.hasTouch) await option.tap();
+        else await option.click();
+        await expect(
+          group.getByRole('radio', { name: choice, exact: true }),
+        ).toBeChecked();
+      }
     }
     await expect(form.locator('time')).toBeVisible();
     const titleSuffix = randomUUID();
@@ -3629,6 +3633,7 @@ for (const [
         }
       }
       const priceInput = form.getByLabel(priceLabel, { exact: true });
+      await expect(priceInput).toBeEditable(saveTimeout);
       await priceInput.pressSequentially(price);
       await priceInput.press('Tab');
       await expect(priceInput).toHaveValue(price);
