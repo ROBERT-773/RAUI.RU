@@ -20,6 +20,43 @@ function post(body,headers={}) {
   return { method:'POST',headers:{ 'content-type':'application/json', origin, ...headers },body:JSON.stringify(body) };
 }
 
+async function authenticate(account) {
+  assert.match(account.email,/^rollback-(?:buyer|agent|agency)@e2e\.test$/);
+  const login=await request(api,'/v1/auth/login',201,post(account));
+  const cookie=login.headers.getSetCookie().map((entry)=>entry.split(';',1)[0]).join('; ');
+  assert.match(cookie,/raui_session=/);
+  const csrf=await (await request(api,'/v1/auth/csrf',200,{headers:{cookie,origin}})).json();
+  assert.ok(csrf.csrfToken);
+  return {cookie,'x-csrf-token':csrf.csrfToken};
+}
+
+async function checkOldDraftEditor(data) {
+  const headers=await authenticate(data.accounts.agency);
+  const id=data.listings.agency.draft;
+  const before=await (await request(api,`/v1/listings/${id}`,200,{headers})).json();
+  assert.equal(before.id,id);
+  assert.equal(before.organization_id,data.companies.agency);
+  assert.equal(before.status,'draft');
+  const propertyPath=`/v1/properties/${before.property_id}`;
+  const property=await (await request(api,propertyPath,200,{headers})).json();
+  assert.equal(property.attributes.accessible_building_entrance,true);
+  const description='Синтетическое сохранение черновика с помощью API предыдущего выпуска.';
+  const price=Number(before.price)+5000;
+  await request(api,`/v1/listings/${id}`,200,{...post({version:before.version,description,price},headers),method:'PATCH'});
+  const after=await (await request(api,`/v1/listings/${id}`,200,{headers})).json();
+  const afterProperty=await (await request(api,propertyPath,200,{headers})).json();
+  assert.equal(after.id,before.id);
+  assert.equal(after.organization_id,before.organization_id);
+  assert.equal(after.property_id,before.property_id);
+  assert.equal(after.seller_id,before.seller_id);
+  assert.equal(after.status,before.status);
+  assert.equal(after.version,before.version+1);
+  assert.equal(after.description,description);
+  assert.equal(Number(after.price),price);
+  assert.deepEqual(afterProperty,property);
+  return {id,organizationId:after.organization_id,propertyId:after.property_id,version:after.version,price,attributes:afterProperty.attributes};
+}
+
 async function main() {
   const data=JSON.parse(await readFile(fixture,'utf8'));
   const listingId=data.listings.owner.published;
@@ -41,17 +78,12 @@ async function main() {
   assert.ok(search.items.some(({id})=>id===listingId),'Indexed fixture absent from search');
 
   // Each phase uses a different synthetic account for an actual fresh old-API insert.
-  const buyer=data.accounts[phase==='before'?'buyer':'agent'];
-  assert.match(buyer.email,/^rollback-(?:buyer|agent)@e2e\.test$/);
-  const logIn=await request(api,'/v1/auth/login',201,post(buyer));
-  const cookie=logIn.headers.getSetCookie().map((entry)=>entry.split(';',1)[0]).join('; ');
-  assert.match(cookie,/raui_session=/);
-  const csrf=await (await request(api,'/v1/auth/csrf',200,{headers:{cookie,origin}})).json();
-  assert.ok(csrf.csrfToken);
-  await request(api,'/v1/account/collections/favorite',201,post({listingId},{cookie,'x-csrf-token':csrf.csrfToken}));
+  const favoriteUser=await authenticate(data.accounts[phase==='before'?'buyer':'agent']);
+  await request(api,'/v1/account/collections/favorite',201,post({listingId},favoriteUser));
   const eventId=randomUUID();
   await request(api,'/v1/analytics/public-events',201,post({schemaVersion:1,listingId,kind:'view',eventId}));
-  process.stdout.write(JSON.stringify({phase,listingId,eventId,photoIds:listing.media.map(({id})=>id),responses},null,2));
+  const draft=phase==='after'?await checkOldDraftEditor(data):undefined;
+  process.stdout.write(JSON.stringify({phase,listingId,eventId,photoIds:listing.media.map(({id})=>id),responses,...(draft&&{draft})},null,2));
 }
 
 main().catch((error)=>{ console.error(error.message);process.exitCode=1; });

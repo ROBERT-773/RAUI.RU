@@ -191,7 +191,8 @@ start_app() {
   wait_until 60 curl --noproxy '*' -fsS http://127.0.0.1:44170/health
 }
 start_app
-docker run --rm "${runtime[@]}" "$image" search --reindex > "$output/baseline-reindex.log"
+timeout 120s docker run --rm "${runtime[@]}" "$image" search --reindex --once \
+  > "$output/baseline-reindex.log"
 
 record_ledger() {
   psql_db -Atc "SELECT checksum || '  apps/api/migrations/' || name FROM schema_migrations ORDER BY name" > "$1"
@@ -232,9 +233,15 @@ test "$role_proof" = 'rollback_runtime|f|f|f|t|t|t|f'
 printf '%s\n' "$role_proof" > "$output/activity-grants.txt"
 test "$(psql_db -Atc "SELECT recorded_views||'|'||favorite_additions FROM listing_activity_totals WHERE listing_id='$listing_id'")" = '1|0'
 
+stage=post-migration-draft-fixture
+docker run --rm -i "${runtime[@]}" -e "DATABASE_URL=$owner_dsn" --entrypoint node \
+  "$image" /qa-engine/fixtures.cjs prepare-draft-121 < "$output/browser-fixture.json" \
+  > "$output/draft-121-prepared.json"
+
 stage=old-services-rollback
 phase=after
 start_app
+timeout 120s docker run --rm "${runtime[@]}" "$image" search --once > "$output/after-search-queue.log"
 node "$engine/probe.cjs" after "$output/browser-fixture.json" > "$output/after-probes.json"
 test "$(psql_db -Atc "SELECT recorded_views||'|'||favorite_additions FROM listing_activity_totals WHERE listing_id='$listing_id'")" = '2|1'
 record_ledger "$output/ledger-121-after-rollback.txt"

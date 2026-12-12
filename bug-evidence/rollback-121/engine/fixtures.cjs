@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { randomBytes, randomUUID } = require('node:crypto');
-const { mkdir, writeFile } = require('node:fs/promises');
+const { mkdir, readFile, writeFile } = require('node:fs/promises');
 const { join } = require('node:path');
 const { createRequire } = require('node:module');
 
@@ -93,6 +93,7 @@ async function seed(sql) {
   for (const number of [1,2]) {
     listings.agency.published.push(await createListing({seller:'agency',title:`Тестовая квартира агентства ${number}`,organization:companies.agency}));
   }
+  listings.agency.draft = await createListing({seller:'agency',title:'Тестовый черновик агентства для старого API',organization:companies.agency,status:'draft',photoCount:5});
 
   const photos = [];
   const sharp = api('sharp');
@@ -146,6 +147,25 @@ async function main() {
   if (process.argv[2] === 'migrate') {
     assert.equal(process.argv[3], '/qa-migrations');
     await migrate(pool, process.argv[3]);
+    return;
+  }
+  if (process.argv[2] === 'prepare-draft-121') {
+    const fixture=JSON.parse(await readFile('/dev/stdin','utf8'));
+    const listingId=fixture.listings.agency.draft;
+    const orgId=fixture.companies.agency;
+    const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+    assert.match(listingId,uuid);
+    assert.match(orgId,uuid);
+    const result=await pool.query(`UPDATE properties p
+      SET attributes=p.attributes||'{"accessible_building_entrance":true}'::jsonb
+      FROM listings l JOIN users u ON u.id=l.seller_id
+      WHERE p.id=l.property_id AND l.id=$1 AND l.organization_id=$2 AND p.organization_id=$2
+        AND l.status='draft' AND u.email='rollback-agency@e2e.test'
+        AND (SELECT count(*) FROM schema_migrations)=121
+        AND EXISTS(SELECT 1 FROM attribute_definitions WHERE category_code=p.category_code AND code='accessible_building_entrance')
+      RETURNING p.id,p.organization_id,p.attributes`,[listingId,orgId]);
+    assert.equal(result.rowCount,1);
+    console.log(JSON.stringify({listingId,...result.rows[0]}));
     return;
   }
   assert.equal(process.argv[2], 'seed');
