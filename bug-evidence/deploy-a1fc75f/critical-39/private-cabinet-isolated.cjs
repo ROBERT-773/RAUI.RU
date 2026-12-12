@@ -34,6 +34,7 @@ replace("  'owner-inventory-active': '/account/listings?status=published',", `  
   'agency-cancelDelete': '/account/listings?status=published',
   'agency-cancel-delete-selection': '/account/listings?status=published',`);
 replace('published-editor-(deal|property|photos|description|price)$', 'published-editor-(deal|property|accessibility|photos|description|price)$');
+replace("  '/api/v1/admin/search', '/api/v1/admin/directory',", "  '/api/v1/admin/search', '/api/v1/admin/directory', '/api/v1/geo/travel-time/stations',");
 replace("    return (await section.isVisible()) ? 'Секция редактора видна' : null;", `    if (!(await section.isVisible())) return null;
     if (editor === 'photos' && !(await section.locator('img').count())) return null;
     return 'Секция редактора с данными тестовой квартиры видна';`);

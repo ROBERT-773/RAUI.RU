@@ -39,7 +39,10 @@ for component in "$web" "$api"; do
   test "$(docker inspect --format '{{.Image}}' "$component")" = "$selected_image"
 done
 
+card_result=0
 RAUI_LAB_REVISION="$selected" node "$directory/published-isolated.cjs" \
-  "$output/browser-fixture.json" "$output/published-cards"
+  "$output/browser-fixture.json" "$output/published-cards" || card_result=$?
+cabinet_result=0
 RAUI_LAB_REVISION="$selected" node "$directory/private-cabinet-isolated.cjs" \
-  "$output/browser-fixture.json" "$output/private-cabinet"
+  "$output/browser-fixture.json" "$output/private-cabinet" || cabinet_result=$?
+test "$card_result" -eq 0 && test "$cabinet_result" -eq 0

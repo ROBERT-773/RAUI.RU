@@ -31,6 +31,8 @@ async function check(browser, fixture, role, width) {
       if (url.origin !== origin) return route.abort();
       if (['GET', 'HEAD', 'OPTIONS'].includes(request.method())) return route.continue();
       if (request.method() === 'POST' && url.pathname === '/api/v1/geo/travel-time/stations') return route.continue();
+      if (request.method() === 'POST' && url.pathname === '/api/v1/account/collections/recent' &&
+        request.postDataJSON()?.listingId === listingId) return route.continue();
       if (/^\/api\/v1\/analytics\/(events|public-events)$/.test(url.pathname)) return route.fulfill({ status: 204 });
       result.blockedMutations.push({ path: url.pathname, method: request.method() });
       return route.abort();
