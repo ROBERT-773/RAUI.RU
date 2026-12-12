@@ -1,6 +1,8 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { execFile } = require('node:child_process');
+const { promisify } = require('node:util');
 
 const [fixturePath, output] = process.argv.slice(2);
 const playwright = process.env.RAUI_QA_PLAYWRIGHT;
@@ -14,6 +16,9 @@ const sections = {
   photos: 'Фото и видео', description: 'Название и описание', price: 'Цена и условия',
 };
 const widths = [1440, 768, 375];
+const runCommand = promisify(execFile);
+const labDatabase = process.env.RAUI_LAB_RATE_CONTAINER;
+assert.match(labDatabase, /^raui-rb121-[A-Za-z0-9]{8}-pg$/);
 
 async function check(browser, fixture, role, width) {
   const { email, password } = fixture.accounts[role];
@@ -55,6 +60,8 @@ async function check(browser, fixture, role, width) {
     assert.equal(documentStatus, 200);
     const editor = page.locator('#listing-editor');
     await expect(editor.getByRole('heading', { name: 'Редактирование объявления', exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(editor.getByText('Загружаем редактор…', { exact: true })).toBeHidden({ timeout: 20000 });
+    await expect(editor.locator('[data-listing-section="deal"]')).toBeVisible({ timeout: 18000 });
     await expect(page).toHaveURL(origin + editorPath);
 
     async function record(id, action) {
@@ -73,8 +80,10 @@ async function check(browser, fixture, role, width) {
       }
       await expect(panel).toBeVisible({ timeout: 10000 });
       if (section === 'photos') {
-        await expect(panel.locator('img').first()).toBeVisible({ timeout: 10000 });
-        await expect.poll(() => panel.locator('img').first().evaluate((element) => element.complete && element.naturalWidth > 0)).toBe(true);
+        const image = panel.locator('img').first();
+        await expect(image).toBeVisible({ timeout: 10000 });
+        await image.scrollIntoViewIfNeeded();
+        await expect.poll(() => image.evaluate((element) => element.complete && element.naturalWidth > 0)).toBe(true);
       }
       await record(`${role}-published-editor-${section}`, `Раздел «${label}» открыт, данные доступны`);
     }
@@ -91,7 +100,9 @@ async function check(browser, fixture, role, width) {
     }
     for (const [key, values] of Object.entries(errors)) assert.deepEqual(values, [], key);
   } catch (error) {
-    for (const row of rows) row.status = 'observed-evidence-incomplete';
+    for (const row of rows) {
+      if (row.console.length || row.httpErrors.length || row.blockedMutations.length) row.status = 'observed-evidence-incomplete';
+    }
     rows.push({ role, width, status: 'failed', pageStatus: documentStatus, ...errors,
       failure: String(error.message).replaceAll(email, '[synthetic-email]').replaceAll(password, '[redacted]') });
   } finally {
@@ -104,10 +115,14 @@ async function main() {
   const fixture = JSON.parse(await fs.readFile(fixturePath, 'utf8'));
   await fs.mkdir(output, { recursive: true });
   const browser = await chromium.launch({ headless: true });
-  const report = { revision, origin, environment: 'isolated production image and synthetic 121 schema', browser: browser.version(), rows: [] };
+  const report = { revision, origin, environment: 'isolated production image and synthetic 121 schema', browser: browser.version(), rows: [], rateBudget: [] };
   try {
     for (const role of ['owner', 'agent']) {
-      for (const width of widths) report.rows.push(...await check(browser, fixture, role, width));
+      for (const width of widths) {
+        const budget = await runCommand('bash', [path.join(__dirname, 'editor-rate-budget.sh'), labDatabase], { timeout: 68000 });
+        report.rateBudget.push({ role, width, ...JSON.parse(budget.stdout) });
+        report.rows.push(...await check(browser, fixture, role, width));
+      }
     }
   } finally {
     await browser.close();
