@@ -91,10 +91,9 @@
 
 .controls {
   display: grid;
-  grid-template-columns: minmax(17rem, 27%) minmax(
-      0,
-      1fr
-    ) max-content max-content;
+  grid-template-columns:
+    minmax(17rem, 27%) minmax(0, 1fr)
+    max-content max-content;
   align-items: center;
   gap: 0.25rem;
   min-inline-size: 0;
@@ -248,6 +247,30 @@
 
   .query::before {
     content: none;
+  }
+}
+
+@media (min-width: 90rem) {
+  .form {
+    padding: 0.75rem 0.9rem;
+    box-shadow:
+      0 1.65rem 4rem -1.45rem rgb(10 68 108 / 39%),
+      0 0.4rem 1rem rgb(19 72 102 / 9%);
+  }
+
+  .form:is(:hover, :focus-within) {
+    border-color: #9eccdf;
+    box-shadow:
+      0 1.85rem 4.3rem -1.3rem rgb(10 68 108 / 43%),
+      0 0 1.125rem rgb(43 156 206 / 16%);
+  }
+}
+
+@media (min-width: 90rem) and (prefers-reduced-motion: no-preference) {
+  .form {
+    transition:
+      border-color 200ms ease,
+      box-shadow 230ms ease;
   }
 }
 

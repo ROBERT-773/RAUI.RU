@@ -264,6 +264,62 @@
   }
 }
 
+@media (min-width: 90rem) {
+  .offer {
+    background:
+      radial-gradient(ellipse at 89% -14%, #1c5571 0%, transparent 54%),
+      radial-gradient(ellipse at 100% 106%, #223d68 0%, transparent 52%),
+      linear-gradient(124deg, #081b2b 28%, #0c2438 100%);
+    box-shadow: 0 2.375rem 4.5rem -2.75rem rgb(12 41 65 / 70%);
+  }
+
+  .bonus::after {
+    position: absolute;
+    z-index: -1;
+    inset: -18% -30%;
+    background: linear-gradient(
+      109deg,
+      transparent 37%,
+      rgb(175 224 254 / 15%) 51%,
+      transparent 68%
+    );
+    opacity: 0;
+    transform: translateX(-27%);
+    pointer-events: none;
+    content: '';
+  }
+
+  .bonus strong {
+    font-size: clamp(5.625rem, 6.5vw, 7rem);
+  }
+}
+
+@media (min-width: 90rem) and (hover: hover) and (pointer: fine) {
+  .bonus:hover strong {
+    filter: drop-shadow(0 0 1.3rem rgb(141 220 255 / 58%));
+  }
+
+  .bonus:hover::after {
+    opacity: 1;
+  }
+}
+
+@media (min-width: 90rem) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .bonus::after {
+    transition:
+      opacity 340ms ease,
+      transform 680ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .bonus strong {
+    transition: filter 240ms ease;
+  }
+
+  .bonus:hover::after {
+    transform: translateX(24%);
+  }
+}
+
 .countdown {
   display: grid;
   grid-template-columns: minmax(0, 1fr) max-content max-content;

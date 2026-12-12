@@ -371,6 +371,11 @@ export function Card({
                   {current ? 'Не удалось загрузить фото' : 'Фото пока нет'}
                 </span>
               )}
+              {homeFeed && current && failed !== current.id && (
+                <span className={styles.homePhotoAction} aria-hidden="true">
+                  Смотреть
+                </span>
+              )}
             </span>
             {compactHome && formattedPrice && (
               <span className={'price ' + styles.homePrice}>

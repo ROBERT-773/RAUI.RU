@@ -598,3 +598,67 @@
 .homeFeed .homeActions {
   display: flex;
 }
+
+.homePhotoAction {
+  display: none;
+}
+
+@media (min-width: 90rem) and (hover: hover) and (pointer: fine) {
+  .homeFeed:is(:hover, :has(.link:focus-visible)) {
+    border-color: #b2cfe0;
+    box-shadow:
+      0 12px 25px -14px #14334b66,
+      0 27px 48px -23px #103d6070;
+  }
+
+  .homeFeed .frame:has(.homePhotoAction) {
+    position: relative;
+    isolation: isolate;
+  }
+
+  .homeFeed .frame:has(.homePhotoAction)::after {
+    position: absolute;
+    inset: 45% 0 0;
+    z-index: 1;
+    background: linear-gradient(180deg, #10263700, #10263770);
+    content: '';
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .homePhotoAction {
+    position: absolute;
+    inset: auto auto 12px 12px;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    padding: 6px 12px;
+    border: 1px solid #ffffff80;
+    border-radius: 6px;
+    background: #152b3af2;
+    box-shadow: 0 3px 12px #10263740;
+    color: #fff;
+    font-size: 0.78rem;
+    font-weight: 650;
+    line-height: 1.25;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .homeFeed:is(:hover, :has(.link:focus-visible))
+    .frame:has(.homePhotoAction)::after,
+  .homeFeed:is(:hover, :has(.link:focus-visible)) .homePhotoAction {
+    opacity: 1;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .homeFeed:is(:hover, :has(.link:focus-visible)) {
+      transform: translateY(-5px);
+    }
+
+    .homeFeed .frame:has(.homePhotoAction)::after,
+    .homePhotoAction {
+      transition: opacity 160ms ease-out;
+    }
+  }
+}

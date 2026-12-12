@@ -1,5 +1,6 @@
 import { cookies, headers } from 'next/headers';
 import HomeRecentListings from '../components/home-recent-listings';
+import HomeDesktopReveal from '../components/home-desktop-reveal';
 import type { SearchDefinition } from '@raui/types/product';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -275,6 +276,7 @@ export default async function Home({
   }
   return (
     <main id="content" className={`home-page ${styles.page}`}>
+      <HomeDesktopReveal />
       <script
         type="application/ld+json"
         nonce={incoming.get('x-nonce') ?? undefined}

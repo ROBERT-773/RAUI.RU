@@ -184,6 +184,100 @@
   }
 }
 
+@media (min-width: 90rem) {
+  .page {
+    --home-content-width: clamp(75rem, 80vw, 87.5rem);
+    --home-section-gap: clamp(4.5rem, 5.2vw, 6rem);
+  }
+
+  .hero {
+    background: linear-gradient(126deg, #f8fcff 10%, #edf6fc 67%, #f0f8f8);
+  }
+
+  .hero::after {
+    position: absolute;
+    z-index: -2;
+    inset: -36% -16%;
+    background:
+      radial-gradient(ellipse at 82% 25%, #b8dff8 0%, transparent 42%),
+      radial-gradient(ellipse at 21% 74%, #bde8df 0%, transparent 43%),
+      radial-gradient(ellipse at 66% 94%, #d2e0fa 0%, transparent 36%);
+    opacity: 0.8;
+    pointer-events: none;
+    content: '';
+  }
+
+  .heroContent {
+    padding-block: clamp(4.5rem, 6vw, 6rem) clamp(2.75rem, 4vw, 4rem);
+  }
+
+  .heroContent h1 {
+    font-size: 4rem;
+    font-weight: 780;
+    letter-spacing: -0.052em;
+  }
+
+  .categoryTile {
+    min-block-size: 5.5rem;
+    padding-inline: 1.125rem;
+  }
+
+  .categoryIcon {
+    inline-size: 3.25rem;
+    border-radius: 0.9rem;
+    background: linear-gradient(
+      148deg,
+      #fff 2%,
+      var(--tile-tint) 48%,
+      color-mix(in srgb, var(--tile-tint) 85%, var(--tile-tone))
+    );
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--tile-tone) 15%, transparent),
+      0 0.375rem 0.75rem -0.475rem var(--tile-tone);
+  }
+
+  .categoryIcon svg {
+    inline-size: 1.55rem;
+    block-size: 1.55rem;
+    filter: drop-shadow(0 1px 0 #ffffffcf);
+  }
+}
+
+@media (min-width: 90rem) and (prefers-reduced-motion: no-preference) {
+  .hero::after {
+    animation: desktop-mesh-drift 29s ease-in-out infinite alternate;
+  }
+
+  .categoryIcon {
+    transition: transform 230ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+@media (min-width: 90rem) and (hover: hover) and (pointer: fine) {
+  .categoryTile:hover {
+    box-shadow: 0 1rem 2rem -1.125rem rgb(18 55 80 / 46%);
+  }
+}
+
+@media (min-width: 90rem) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .categoryTile:hover {
+    transform: translateY(-4px);
+  }
+
+  .categoryTile:hover .categoryIcon {
+    transform: scale(1.09);
+  }
+}
+
+@keyframes desktop-mesh-drift {
+  from {
+    transform: translate3d(-2%, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(4%, -3%, 0) scale(1.12);
+  }
+}
+
 .geographyJump {
   display: inline-flex;
   align-items: center;
