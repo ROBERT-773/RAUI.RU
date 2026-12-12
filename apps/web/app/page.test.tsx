@@ -28,6 +28,12 @@ afterEach(cleanup);
 
 test('homepage exposes the public sections and live service destinations', async () => {
   render(await Home({ searchParams: Promise.resolve({}) }));
+  expect(
+    screen.getByRole('heading', {
+      name: 'Найдите идеальную недвижимость',
+      level: 1,
+    }),
+  ).toBeTruthy();
   const headings = screen.getAllByRole('heading', { level: 2 });
   const titles = headings.map((heading) => heading.textContent);
   expect(titles).toEqual([
@@ -70,7 +76,9 @@ test('map and filters submit the same homepage search values', async () => {
       name: 'Поиск недвижимости',
     });
     expect(form.getAttribute('action')).toBe('/search');
-    fireEvent.click(within(form).getByRole('radio', { name: 'Снять надолго' }));
+    fireEvent.click(
+      within(form).getByRole('radio', { name: 'Снять', exact: true }),
+    );
     fireEvent.change(within(form).getByRole('combobox'), {
       target: { value: 'house' },
     });
