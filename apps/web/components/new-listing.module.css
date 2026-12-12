@@ -56,6 +56,63 @@ div.creationFields > fieldset:not([hidden]) {
   grid-column: 1 / -1;
 }
 
+.addressField {
+  position: relative;
+  min-inline-size: 0;
+}
+
+.addressSearch {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: end;
+  gap: 0.5rem;
+}
+
+.addressSearch label {
+  min-inline-size: 0;
+}
+
+.addressSearch input {
+  inline-size: 100%;
+  min-block-size: 44px;
+}
+
+.addressSearch .addressSearchButton {
+  inline-size: 8rem;
+  min-block-size: 44px;
+  justify-self: end;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+}
+
+.addressProviderHint {
+  display: block;
+  margin-block-start: 0.25rem;
+  color: var(--raui-muted, #52626b);
+}
+
+.addressSuggestions {
+  position: absolute;
+  z-index: 4;
+  inset-inline: 0;
+  max-block-size: 16rem;
+  margin: 0.25rem 0 0;
+  overflow: auto;
+  padding: 0.25rem;
+  border: 1px solid var(--raui-border, #d7e1d9);
+  border-radius: 0.5rem;
+  background: var(--raui-surface, white);
+  box-shadow: 0 0.375rem 1rem #19334d26;
+  list-style: none;
+}
+
+.addressSuggestions button {
+  min-block-size: 44px;
+  inline-size: 100%;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
 .coordinates summary {
   display: list-item;
   min-block-size: 44px;
