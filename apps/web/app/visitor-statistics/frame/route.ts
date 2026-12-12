@@ -19,9 +19,10 @@ export function GET(request: Request) {
   const policy = [
     "default-src 'none'",
     'sandbox allow-scripts',
-    "script-src 'nonce-" + nonce + "' " + metrikaOrigin + '/metrika/tag.js',
+    `script-src 'nonce-${nonce}' ${metrikaOrigin}/metrika/tag.js ${metrikaOrigin}/metrika/tag_phono.js`,
     'connect-src ' + metrikaOrigin,
     'img-src ' + metrikaOrigin,
+    `frame-src ${metrikaOrigin}/metrika/match.html`,
     'frame-ancestors ' + portalOrigin + ' https://www.raui.ru',
     "form-action 'none'",
     "base-uri 'none'",
