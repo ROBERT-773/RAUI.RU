@@ -51,23 +51,35 @@ export default function HomePropertySearch({
         ))}
       </fieldset>
       <div className={styles.controls}>
-        <select
-          name={category === apartmentSaleGroup ? 'categoryGroup' : 'category'}
-          value={category}
-          onChange={(event) => setCategory(event.currentTarget.value)}
-          aria-label="Тип недвижимости"
-          className={styles.category}
-        >
-          <option value="">Вся недвижимость</option>
-          {deal === 'sale' && (
-            <option value={apartmentSaleGroup}>Квартиры и новостройки</option>
-          )}
-          {searchCategories.map(({ code, label }) => (
-            <option value={code} key={code}>
-              {label}
-            </option>
-          ))}
-        </select>
+        <div className={styles.categoryField}>
+          <select
+            name={
+              category === apartmentSaleGroup ? 'categoryGroup' : 'category'
+            }
+            value={category}
+            onChange={(event) => setCategory(event.currentTarget.value)}
+            aria-label="Тип недвижимости"
+            className={styles.category}
+          >
+            <option value="">Вся недвижимость</option>
+            {deal === 'sale' && (
+              <option value={apartmentSaleGroup}>Квартиры и новостройки</option>
+            )}
+            {searchCategories.map(({ code, label }) => (
+              <option value={code} key={code}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <svg
+            viewBox="0 0 16 16"
+            fill="none"
+            aria-hidden="true"
+            className={styles.chevron}
+          >
+            <path d="m4 6 4 4 4-4" />
+          </svg>
+        </div>
         <div className={styles.query}>
           <input
             name="q"
@@ -76,8 +88,11 @@ export default function HomePropertySearch({
             placeholder="Адрес, метро или ЖК"
             maxLength={200}
           />
-          <button type="submit" className={styles.submit} aria-label="Найти">
-            <span aria-hidden="true" />
+          <button type="submit" className={styles.submit}>
+            <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <path d="M13.5 13.5 17 17m-1.6-7.9a6.3 6.3 0 1 1-12.6 0 6.3 6.3 0 0 1 12.6 0Z" />
+            </svg>
+            Найти
           </button>
         </div>
         <button
