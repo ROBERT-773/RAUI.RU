@@ -56,6 +56,10 @@ import { FeedPhotos, type PreparedFeedPhoto } from './feed-photos';
 import { FeedPhotoFetcher } from './feed-photos-fetch';
 import { StorageModule } from '../media/storage';
 import {
+  listingContactPhoneRequired,
+  selectDefaultListingPhone,
+} from '../listings/contact-settings';
+import {
   PublicationQuotaModule,
   PublicationQuotas,
 } from '../listings/publication-quota';
@@ -944,8 +948,11 @@ export class ProfessionalImports {
                 ],
                 sql,
               );
-              const [listing] = await this.db.rows<{ id: string }>(
-                'INSERT INTO listings(property_id,source_id,seller_id,organization_id,deal_type,title,price,description) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *',
+              const [listing] = await this.db.rows<{
+                id: string;
+                seller_id: string;
+              }>(
+                'INSERT INTO listings(property_id,source_id,seller_id,organization_id,deal_type,title,price,description) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,seller_id',
                 [
                   propertyId,
                   source!.id,
@@ -959,6 +966,7 @@ export class ProfessionalImports {
                 sql,
               );
               listingId = listing!.id;
+              if (publishing) await selectDefaultListingPhone(sql, listing!);
               await this.audit.history(
                 sql,
                 actor.id,
@@ -1023,6 +1031,8 @@ export class ProfessionalImports {
         ))
           throw e;
         const parsed = importItem.safeParse(raw);
+        const response =
+          e instanceof BadRequestException ? e.getResponse() : null;
         if (duplicate)
           errors = [
             {
@@ -1089,7 +1099,21 @@ export class ProfessionalImports {
               message: coordinateError,
             });
           }
-        } else if (e instanceof ConflictException)
+        } else if (
+          response &&
+          typeof response === 'object' &&
+          'code' in response &&
+          response.code === listingContactPhoneRequired
+        )
+          errors = [
+            {
+              code: 'validation',
+              field: 'contact',
+              message:
+                'Проверьте подтверждённый контактный номер автора в профиле.',
+            },
+          ];
+        else if (e instanceof ConflictException)
           errors = [
             {
               code: 'conflict',

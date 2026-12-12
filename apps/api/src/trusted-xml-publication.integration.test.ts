@@ -176,6 +176,15 @@ test(
       }
       const agent = await account('agent'),
         admin = await account('admin');
+      const verifiedPhone = '+79000000011';
+      await db.pool.query(
+        "UPDATE users SET contact_mode='both',phone=$2 WHERE id=$1",
+        [agent.id, verifiedPhone],
+      );
+      await db.pool.query(
+        'INSERT INTO seller_contact_phones(user_id,phone,slot,verified_at) VALUES($1,$2,0,now())',
+        [agent.id, verifiedPhone],
+      );
       const { feed, preview } = await feeds.createFromLink(
         agent,
         null,
@@ -253,6 +262,10 @@ test(
         assert.ok(row && photo);
         const card = await listings.published(id);
         assert.equal(card.sellerType, 'agent');
+        assert.deepEqual(card.contact, {
+          messagesAllowed: true,
+          phones: [verifiedPhone],
+        });
         assert.deepEqual(card.professionals, []);
         assert.equal(card.media.length, 1);
         assert.equal(card.media[0]!.id, photo.id);

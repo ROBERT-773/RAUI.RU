@@ -42,6 +42,18 @@ export const listingContactSelectionSchema = z
     expectedPhoneIds: z.array(uuid).max(2).optional(),
   })
   .strict();
+export const listingContactPhoneRequired = 'LISTING_CONTACT_PHONE_REQUIRED';
+
+export async function selectDefaultListingPhone(
+  sql: Sql,
+  listing: Pick<Listing, 'id' | 'seller_id'>,
+) {
+  await sql.query(
+    `INSERT INTO listing_contact_phones(listing_id,seller_id,phone_id,position)
+     SELECT $1,user_id,id,1 FROM seller_contact_phones WHERE user_id=$2 AND slot=0`,
+    [listing.id, listing.seller_id],
+  );
+}
 
 function sameSelection(current: string[], other: string[]) {
   return (
@@ -52,7 +64,7 @@ function sameSelection(current: string[], other: string[]) {
 function requirePhone(forPublication = false) {
   throw new BadRequestException({
     statusCode: 400,
-    code: 'LISTING_CONTACT_PHONE_REQUIRED',
+    code: listingContactPhoneRequired,
     message: forPublication
       ? 'Выберите свой контактный номер для подачи объявления.'
       : 'Для звонков выберите хотя бы один номер из профиля.',
