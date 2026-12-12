@@ -25,6 +25,7 @@ import styles from './listing-summary.module.css';
 import {
   attributeLabels,
   listingAttributeValue,
+  listingContactCopy,
   dealLabel,
   formatListingPrice,
   houseOfferFieldLabel,
@@ -114,6 +115,7 @@ export default async function Page({
   const hasSearchContext =
     typeof definition === 'string' && definition.length <= 16000;
   const deal = dealLabel(data.dealType);
+  const contactCopy = listingContactCopy(data.dealType);
   const facts = rentalFacts(
     { ...data.rentalTerms, commercialLeaseType: data.commercialLeaseType },
     data.dealType,
@@ -377,7 +379,7 @@ export default async function Page({
               className={`${styles.action} ${styles.contactShortcut}`}
               href="#seller-contact"
             >
-              Связаться с продавцом
+              {contactCopy.action}
             </a>
           )}
           {management && (
@@ -424,7 +426,7 @@ export default async function Page({
         </div>
       </div>
       <div className={styles.details}>
-        <aside className={styles.seller} aria-label="Продавец">
+        <aside className={styles.seller} aria-label={contactCopy.label}>
           {data.contactName && <p>Контактное лицо — {data.contactName}</p>}
           <DetailActions
             key={id}

@@ -139,6 +139,11 @@ test('shares the canonical listing link and restores focus on Escape', async () 
   const options = screen.getByRole('group', {
     name: 'Способы поделиться объявлением',
   });
+  const field = within(options).getByRole<HTMLInputElement>('textbox', {
+    name: 'Ссылка на объявление',
+  });
+  expect(field.value).toBe(canonical);
+  expect(field.readOnly).toBe(true);
   expect(
     new URL(
       within(options)
@@ -199,9 +204,9 @@ test('keeps a readable link when clipboard access fails', async () => {
     screen.getByRole('button', { name: 'Поделиться объявлением' }),
   );
   fireEvent.click(screen.getByRole('button', { name: 'Скопировать ссылку' }));
-  const input = await screen.findByRole('textbox', {
+  const input = screen.getByRole('textbox', {
     name: 'Ссылка на объявление',
   });
   expect(input).toHaveProperty('value', canonical);
-  expect(document.activeElement).toBe(input);
+  await vi.waitFor(() => expect(document.activeElement).toBe(input));
 });

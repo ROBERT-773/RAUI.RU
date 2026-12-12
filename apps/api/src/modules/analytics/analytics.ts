@@ -27,7 +27,7 @@ import { Database } from '../database/database';
 import { ListingAccess, ListingAccessModule } from '../listings/access';
 import { publicListingContact } from '../listings/contact-settings';
 import { apartmentPrices } from './apartment-prices';
-import { analyticsUtcDay } from './listing-metrics';
+import { analyticsRetentionDays, analyticsUtcDay } from './listing-metrics';
 export const analyticsEvent = z
   .object({
     schemaVersion: z.literal(1),
@@ -215,9 +215,13 @@ export class Analytics {
       await sql.query(
         "DELETE FROM admin_visitor_first_seen WHERE first_seen_at < now() - interval '90 days'",
       );
-      await sql.query('DELETE FROM analytics_events WHERE day<CURRENT_DATE-90');
       await sql.query(
-        'DELETE FROM analytics_daily_keys WHERE day<CURRENT_DATE-90',
+        `DELETE FROM analytics_events WHERE day<${analyticsUtcDay}-$1::int`,
+        [analyticsRetentionDays],
+      );
+      await sql.query(
+        `DELETE FROM analytics_daily_keys WHERE day<${analyticsUtcDay}-$1::int`,
+        [analyticsRetentionDays],
       );
     });
   }

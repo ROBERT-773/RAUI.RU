@@ -22,9 +22,19 @@ export default function ListingFavorite({
   );
   async function toggle() {
     const epoch = identity.current;
-    if (favorite) await api('v1/account/collections/favorite/' + id, 'DELETE');
+    if (favorite)
+      await api('v1/account/collections/favorite/' + id, 'DELETE', undefined, {
+        requireSession: true,
+      });
     else
-      await api('v1/account/collections/favorite', 'POST', { listingId: id });
+      await api(
+        'v1/account/collections/favorite',
+        'POST',
+        { listingId: id },
+        {
+          requireSession: true,
+        },
+      );
     if (epoch !== identity.current) return;
     publishFavorite(id, !favorite);
     track({

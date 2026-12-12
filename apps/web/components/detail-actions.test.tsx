@@ -16,6 +16,35 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
+test.each(['long_rent', 'short_rent'])(
+  'rental contact labels refer to the author for %s',
+  async (dealType) => {
+    vi.mocked(api).mockImplementation(async (path) => {
+      if (path === 'v1/auth/me') throw new ApiError('Гость', 401);
+      return {};
+    });
+    render(
+      <DetailActions
+        id="listing"
+        messagesAllowed
+        callsAllowed={false}
+        listing={{
+          title: 'Квартира',
+          address: 'Москва',
+          price: 40_000,
+          dealType,
+        }}
+      />,
+    );
+    expect(
+      screen.getByRole('heading', { name: 'Связаться с автором' }),
+    ).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Написать автору' }));
+    expect(await screen.findByLabelText('Сообщение автору')).toBeDefined();
+    expect(screen.queryByLabelText('Сообщение продавцу')).toBeNull();
+  },
+);
+
 test('a guest can choose a question and sees why signing in is required', async () => {
   vi.mocked(api).mockImplementation(async (path) => {
     if (path === 'v1/auth/me') throw new ApiError('Гость', 401);
@@ -269,9 +298,12 @@ test.each([
     expect(api).not.toHaveBeenCalledWith('v1/auth/me');
     fireEvent.click(trigger);
     await screen.findByRole('dialog', { name: heading });
-    expect(api).toHaveBeenCalledWith('v1/account/collections/' + kind, 'POST', {
-      listingId: 'listing-target',
-    });
+    expect(api).toHaveBeenCalledWith(
+      'v1/account/collections/' + kind,
+      'POST',
+      { listingId: 'listing-target' },
+      ...(kind === 'favorite' ? [{ requireSession: true }] : []),
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Закрыть' }));
     await vi.waitFor(() =>
       expect(history.state?.rauiAccountAction).toBeUndefined(),

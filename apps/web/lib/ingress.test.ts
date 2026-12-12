@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { afterEach, expect, test, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-import { POST } from '../app/api/[...path]/route';
+import { GET, POST } from '../app/api/[...path]/route';
+import { guestSessionProbeHeader } from './session-probe';
 import { verifyIdentity } from '@raui/config/ingress';
 import { detail, publicListingManagement } from './server';
 import { GET as sitemap } from '../app/sitemap.xml/route';
@@ -14,6 +15,43 @@ vi.mock('next/headers', () => ({
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+});
+test('only explicit browser probes without a session cookie get a private empty response', async () => {
+  vi.stubEnv('API_INTERNAL_URL', 'http://127.0.0.1:3001');
+  vi.stubEnv('DEPLOYMENT_ENV', 'local');
+  const fetcher = vi.fn(async () => Response.json({}, { status: 401 }));
+  vi.stubGlobal('fetch', fetcher);
+  function probe(endpoint: string, search: string, headers: HeadersInit) {
+    return GET(
+      new NextRequest('https://raui.ru/api/' + endpoint + search, { headers }),
+      {
+        params: Promise.resolve({ path: endpoint.split('/') }),
+      },
+    );
+  }
+  const browser = { [guestSessionProbeHeader]: '1' };
+  for (const [endpoint, search] of [
+    ['v1/auth/me', ''],
+    ['v1/auth/csrf', ''],
+    ['v1/account/listing-marks', '?ids=listing-id'],
+  ] as const) {
+    const response = await probe(endpoint, search, browser);
+    expect(response.status).toBe(204);
+    expect(response.headers.get('Cache-Control')).toBe('private, no-store');
+    expect(await response.text()).toBe('');
+  }
+  expect(fetcher).not.toHaveBeenCalled();
+  expect((await probe('v1/auth/me', '', {})).status).toBe(401);
+  expect(
+    (
+      await probe('v1/auth/me', '', {
+        ...browser,
+        cookie: 'raui_session=expired',
+      })
+    ).status,
+  ).toBe(401);
+  expect((await probe('v1/account/profile', '', browser)).status).toBe(401);
+  expect(fetcher).toHaveBeenCalledTimes(3);
 });
 test('public listing management uses the private listing permission only for signed-in visitors', async () => {
   vi.stubEnv('API_INTERNAL_URL', 'http://127.0.0.1:3001');

@@ -203,6 +203,30 @@ test('membership needs targeted, current and revocable consent, including reacti
   );
   const desk = '/organizations/' + org + '/workspace';
   assert.equal((await call(outsider, desk)).status, 403);
+  const activity = '/organizations/' + org + '/activity';
+  assert.equal((await call(outsider, activity)).status, 403);
+  assert.equal((await call(owner, activity + '?period=invalid')).status, 400);
+  const week = await call(owner, activity);
+  assert.equal(week.status, 200);
+  const activityData = z
+    .object({
+      daily: z.array(
+        z.object({
+          date: z.iso.date(),
+          views: z.number(),
+          reveals: z.number(),
+          placements: z.number(),
+        }),
+      ),
+    })
+    .parse(await week.json());
+  assert.equal(activityData.daily.length, 7);
+  assert.ok(
+    activityData.daily.every(
+      ({ views, reveals, placements }) =>
+        views === 0 && reveals === 0 && placements === 0,
+    ),
+  );
   const stats = z
     .object({
       offices: z.array(z.object({ id: z.uuid() })),

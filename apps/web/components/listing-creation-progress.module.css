@@ -30,8 +30,7 @@
 .heading {
   margin: 0 0 1.25rem;
   color: var(--creation-ink, #172f2a);
-  font-size: clamp(1.875rem, 4vw, 3rem);
-  line-height: 1.12;
+  font-size: var(--raui-cabinet-heading-size);
   letter-spacing: -0.035em;
   overflow-wrap: anywhere;
 }

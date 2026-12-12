@@ -1,5 +1,6 @@
 export const analyticsUtcDay =
   "(transaction_timestamp() AT TIME ZONE 'UTC')::date";
+export const analyticsRetentionDays = 90;
 
 // Only call with a source-controlled SQL reference or bind placeholder.
 export function listingMetrics(reference: 'l.id' | 'published.id' | '$1') {

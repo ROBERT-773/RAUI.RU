@@ -156,7 +156,7 @@ export default function RoleWorkspace({
               !rejected &&
               (developerView === 'projects' ? (
                 <section aria-label="Проекты застройщика">
-                  <h2>Проекты застройщика</h2>
+                  <h2>Доступ к проектам</h2>
                   <p>
                     Жилые комплексы, корпуса и помещения вашей организации
                     станут доступны после одобрения регистрации.

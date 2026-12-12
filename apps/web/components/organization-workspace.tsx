@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { api, ApiError } from '../lib/client';
 import AgencyMembers from './agency-members';
+import OrganizationActivity from './organization-activity';
 import s from './partner-desk.module.css';
 export type Office = { id: string; name: string; address: string };
 type Stats = {
@@ -93,32 +94,42 @@ export default function OrganizationWorkspace({
               </div>
             ))}
           </div>
-          <h4>Интерес к объявлениям за 14 дней</h4>
-          <dl className={s.activityChart}>
-            {(
-              [
-                ['Просмотры', data.stats.views],
-                ['Запросы телефона', data.stats.reveals],
-              ] as const
-            ).map(([label, value]) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>
-                  <strong>{value.toLocaleString('ru-RU')}</strong>
-                  <span aria-hidden="true" className={s.activityTrack}>
-                    <span
-                      style={{
-                        width:
-                          (100 * value) /
-                            Math.max(1, data.stats.views, data.stats.reveals) +
-                          '%',
-                      }}
-                    />
-                  </span>
-                </dd>
-              </div>
-            ))}
-          </dl>
+          {view === 'analytics' && !developer ? (
+            <OrganizationActivity key={id} organizationId={id} />
+          ) : (
+            <>
+              <h4>Интерес к объявлениям за 14 дней</h4>
+              <dl className={s.activityChart}>
+                {(
+                  [
+                    ['Просмотры', data.stats.views],
+                    ['Запросы телефона', data.stats.reveals],
+                  ] as const
+                ).map(([label, value]) => (
+                  <div key={label}>
+                    <dt>{label}</dt>
+                    <dd>
+                      <strong>{value.toLocaleString('ru-RU')}</strong>
+                      <span aria-hidden="true" className={s.activityTrack}>
+                        <span
+                          style={{
+                            width:
+                              (100 * value) /
+                                Math.max(
+                                  1,
+                                  data.stats.views,
+                                  data.stats.reveals,
+                                ) +
+                              '%',
+                          }}
+                        />
+                      </span>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </>
+          )}
         </>
       )}
       {data && view === 'company' && (

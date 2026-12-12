@@ -173,6 +173,11 @@
   margin: 0.375rem 0.625rem;
   font-size: 0.875rem;
 }
+.shareOptions label {
+  display: grid;
+  min-inline-size: 0;
+  gap: 0.375rem;
+}
 
 .shareOptions input {
   box-sizing: border-box;

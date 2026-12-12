@@ -266,7 +266,7 @@ function Directory({
       className={styles.directory}
     >
       <div className={styles.heading}>
-        <h3>Сотрудники</h3>
+        <h3>{kind === 'developer' ? 'Список сотрудников' : 'Сотрудники'}</h3>
         {canManage && members && (
           <a className={styles.invite} href={'#' + invitationInput}>
             Пригласить сотрудника

@@ -12,6 +12,18 @@
   --raui-line: #d7e1e7;
   --raui-control-line: #718490;
   --raui-focus: #07537b;
+  --raui-control-target: 44px;
+  --raui-cabinet-heading-size: 2rem;
+}
+@media (max-width: 62rem) {
+  :root {
+    --raui-cabinet-heading-size: 1.75rem;
+  }
+}
+@media (max-width: 47.5rem) {
+  :root {
+    --raui-cabinet-heading-size: 1.5rem;
+  }
 }
 
 .home-geography {
@@ -848,9 +860,11 @@ dd {
 .profile-contact .contact-action-row input[inputmode='numeric'] {
   width: 8rem;
 }
-.profile-contact .contact-action-row button,
 .profile-contact .contact-action-row input {
   min-height: 42px;
+}
+.profile-contact .contact-action-row button {
+  min-block-size: var(--raui-control-target);
 }
 .profile-contact .contact-code-toggle {
   justify-self: start;

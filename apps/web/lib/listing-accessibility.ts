@@ -13,7 +13,7 @@ const accessibilityDoors = {
   interior_door_width: 'Двери комнат и кухни',
 };
 
-export const accessibilityFieldLabels = {
+export const accessibilityFieldLabels: Readonly<Record<string, string>> = {
   ...accessibilityFeatures,
   ...accessibilityDoors,
 };
@@ -34,7 +34,7 @@ export const accessibilityGroups = [
     key: 'width',
     label: 'Ширина дверных проёмов',
     codes: Object.keys(accessibilityDoors),
-    hint: 'Измерьте свободный проход в самом узком месте открытого проёма.',
+    hint: 'Измерьте свободный проход при открытой двери. Для комнат и кухни укажите самый узкий проём.',
   },
 ];
 

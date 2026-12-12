@@ -9,7 +9,7 @@ import {
   type FormEvent,
 } from 'react';
 import { api, ApiError, track } from '../lib/client';
-import { formatListingPrice } from '../lib/labels';
+import { formatListingPrice, listingContactCopy } from '../lib/labels';
 import { reportListingEvent } from '../lib/listing-event';
 import { recordStatisticsGoal } from '../lib/metrika';
 import { useAccountAction } from './use-account-action';
@@ -43,6 +43,7 @@ export default function SellerContact({
   messagesAllowed: boolean;
   countReveal?: boolean;
 }) {
+  const contactCopy = listingContactCopy(listing?.dealType);
   const [contact, setContact] = useState<{
     phones: string[];
     messagesAllowed: boolean;
@@ -147,11 +148,7 @@ export default function SellerContact({
         'v1/listings/' + id + '/public/contact',
       );
       setContact(current);
-      setPhoneNotice(
-        current.phones.length
-          ? ''
-          : 'Продавец отключил звонки по этому объявлению.',
-      );
+      setPhoneNotice(current.phones.length ? '' : contactCopy.callsDisabled);
       if (countReveal && current.phones.length)
         void reportListingEvent(id, 'contact_reveal', crypto.randomUUID());
     } catch (error) {
@@ -326,7 +323,7 @@ export default function SellerContact({
               ))}
             </div>
             <label>
-              Сообщение продавцу
+              {contactCopy.message}
               <textarea
                 ref={input}
                 value={draft}

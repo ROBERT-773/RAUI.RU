@@ -304,6 +304,13 @@
   display: flex;
   gap: 0.5rem;
 }
+@media (max-width: 767px) {
+  .visitor-statistics-choice {
+    position: static;
+    margin: 0.75rem auto;
+    box-shadow: none;
+  }
+}
 .visitor-statistics-choice button,
 .visitor-statistics-link {
   font: inherit;

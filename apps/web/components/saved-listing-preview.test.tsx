@@ -211,7 +211,7 @@ test('показывает сохранённые условия продажи 
           ownerCount: '2',
           minorOwners: true,
           registeredResidents: '0',
-          minorResidents: false,
+          minorResidents: true,
           commission: 0,
         },
       }}
@@ -219,12 +219,12 @@ test('показывает сохранённые условия продажи 
   );
   expect(screen.getByText('Альтернативная продажа')).toBeTruthy();
   expect(screen.queryByText('Не указан')).toBeNull();
+  expect(screen.queryByText('Есть несовершеннолетние жильцы')).toBeNull();
   for (const [label, value] of [
     ['Срок владения', 'От 3 до 5 лет'],
     ['Собственников', '2'],
     ['Есть несовершеннолетние собственники', 'Да'],
     ['Зарегистрировано жильцов', '0'],
-    ['Есть несовершеннолетние жильцы', 'Нет'],
     ['Комиссия агента для клиента', 'Без комиссии'],
   ] as const) {
     expect(screen.getByText(label).nextElementSibling?.textContent).toBe(value);

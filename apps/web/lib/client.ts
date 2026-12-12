@@ -1,5 +1,9 @@
 'use client';
 import type { AnalyticsAdapter, AnalyticsEvent } from '@raui/types/product';
+import {
+  guestSessionProbeHeader,
+  isBrowserSessionProbe,
+} from './session-probe';
 export function setCsrf(value: string) {
   sessionStorage.setItem('raui_csrf', value);
 }
@@ -76,8 +80,11 @@ let recovery: Promise<string | undefined> | undefined;
 function recoverCsrf(): Promise<string | undefined> {
   if (!recovery) {
     recovery = (async () => {
-      const response = await fetch('/api/v1/auth/csrf', { cache: 'no-store' });
-      if (response.status === 401) return undefined;
+      const response = await fetch('/api/v1/auth/csrf', {
+        cache: 'no-store',
+        headers: { [guestSessionProbeHeader]: '1' },
+      });
+      if (response.status === 204 || response.status === 401) return undefined;
       if (!response.ok)
         throw new ApiError(
           'Не удалось выполнить запрос. Попробуйте ещё раз.',
@@ -124,10 +131,12 @@ export async function api<T>(
   }
   if (options?.requireSession && !token)
     throw new ApiError('Войдите в аккаунт, чтобы продолжить.', 401);
+  const sessionProbe = isBrowserSessionProbe(path, method);
   const response = await fetch('/api/' + path, {
     method,
     headers: {
       'Content-Type': 'application/json',
+      ...(sessionProbe ? { [guestSessionProbeHeader]: '1' } : {}),
       ...(options?.idempotencyKey
         ? { 'Idempotency-Key': options.idempotencyKey }
         : {}),
@@ -136,6 +145,8 @@ export async function api<T>(
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     cache: 'no-store',
   });
+  if (sessionProbe && response.status === 204)
+    throw new ApiError('Войдите в аккаунт, чтобы продолжить.', 401);
   if (!response.ok) {
     if (response.status === 428) {
       const body = await response.json().catch(() => null);

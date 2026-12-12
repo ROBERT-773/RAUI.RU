@@ -47,7 +47,6 @@ const saleTermFields = [
   ['ownerCount', 'Собственников'],
   ['minorOwners', 'Есть несовершеннолетние собственники'],
   ['registeredResidents', 'Зарегистрировано жильцов'],
-  ['minorResidents', 'Есть несовершеннолетние жильцы'],
   ['negotiable', 'Возможен торг'],
 ] as const;
 

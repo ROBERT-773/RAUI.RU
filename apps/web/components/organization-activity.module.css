@@ -1,0 +1,143 @@
+.activity {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 12px;
+  margin-top: 20px;
+}
+.activity :is(h3, h4, p, dl) {
+  margin: 0;
+}
+.activity :is(button, select, summary) {
+  min-height: 44px;
+}
+.activity :is(button, select) {
+  border-radius: 8px;
+}
+.activity :is(button, select, summary, .tableWrap):focus-visible {
+  outline: 3px solid #086786;
+  outline-offset: 2px;
+}
+.title,
+.periods,
+.range,
+.date {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.title,
+.range {
+  justify-content: space-between;
+}
+.title :is(h3, h4) {
+  font-size: 1rem;
+}
+.periods {
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background: #e7f2f6;
+}
+.periods button {
+  flex: 1 0 auto;
+  min-width: 44px;
+  padding-inline: 5px;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.activity button[aria-pressed='true'] {
+  border-color: var(--series, #397b91);
+  box-shadow: inset 0 0 0 1px var(--series, #397b91);
+}
+.range {
+  flex-wrap: nowrap;
+}
+.range button {
+  min-width: 44px;
+}
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+.metrics button {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: 8px;
+  text-align: left;
+  color: var(--series);
+  background: color-mix(in srgb, var(--series) 9%, white);
+  border: 1px solid color-mix(in srgb, var(--series) 27%, white);
+}
+.metrics button span,
+.note {
+  font-size: 0.875rem;
+}
+.metrics button strong {
+  font-size: 1rem;
+}
+.metrics button:disabled {
+  opacity: 1;
+}
+.graph {
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line, #dce4e8);
+  border-radius: 12px;
+}
+.chart {
+  min-width: 0;
+  height: 190px;
+}
+.note {
+  color: var(--muted, #526878);
+}
+.dayValues {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.dayValues div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 0.875rem;
+}
+.dayValues dd {
+  margin: 0;
+  font-weight: 600;
+}
+.activity summary {
+  display: list-item;
+  padding-block: 10px;
+  cursor: pointer;
+}
+.tableWrap {
+  min-width: 0;
+  max-width: 100%;
+  overflow: auto;
+}
+.tableWrap table {
+  min-width: 540px;
+  width: 100%;
+  border-collapse: collapse;
+}
+.tableWrap :is(th, td) {
+  text-align: left;
+  padding: 6px;
+  border-bottom: 1px solid var(--line, #dce4e8);
+}
+
+@media (max-width: 860px) {
+  .metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .metrics button:last-child {
+    grid-column: 1 / -1;
+  }
+}

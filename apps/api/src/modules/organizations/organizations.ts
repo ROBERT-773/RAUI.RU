@@ -24,9 +24,20 @@ import {
 } from '../../common/security';
 import { Database, Sql } from '../database/database';
 import { Audit, AuditModule } from '../audit/audit';
+import {
+  analyticsRetentionDays,
+  analyticsUtcDay,
+} from '../analytics/listing-metrics';
 const invitationInput = z
   .object({ userId: uuid, role: z.enum(['admin', 'member']) })
   .strict();
+export const organizationActivityInput = z
+  .object({
+    period: z.enum(['1', '7', '14', '30', '180', '365', 'all']).default('7'),
+    offset: z.coerce.number().int().min(0).max(3650).default(0),
+  })
+  .strict()
+  .refine(({ period, offset }) => period !== 'all' || offset === 0);
 
 @Injectable()
 export class Organizations {
@@ -153,11 +164,68 @@ export class Organizations {
         count(*) FILTER (WHERE e.kind='view')::int AS views,
         count(*) FILTER (WHERE e.kind='contact_reveal')::int AS reveals
         FROM analytics_events e JOIN listings l ON l.id=e.listing_id
-        WHERE l.organization_id=$1 AND l.deleted_at IS NULL AND e.day>=CURRENT_DATE-13`,
+        WHERE l.organization_id=$1 AND l.deleted_at IS NULL
+          AND e.day BETWEEN ${analyticsUtcDay}-13 AND ${analyticsUtcDay}`,
         [id],
         sql,
       );
       return { offices, stats };
+    });
+  }
+  async activity(actor: Actor, id: string, query: unknown) {
+    const { period, offset } = parse(organizationActivityInput, query);
+    const days = period === 'all' ? null : Number(period);
+    return this.db.transaction(async (sql) => {
+      await this.permission(actor, id, false, sql);
+      const daily = await this.db.rows<{
+        date: string;
+        views: number | null;
+        reveals: number | null;
+        placements: number;
+      }>(
+        `WITH bounds AS (
+           SELECT ${analyticsUtcDay} AS today, ${analyticsUtcDay}-$3::int AS last_day
+         ), events AS (
+           SELECT e.day, count(*) FILTER (WHERE e.kind='view')::int AS views,
+                   count(*) FILTER (WHERE e.kind='contact_reveal')::int AS reveals
+           FROM analytics_events e JOIN listings l ON l.id=e.listing_id
+           CROSS JOIN bounds b
+           WHERE l.organization_id=$1
+             AND e.day BETWEEN greatest(b.today-$4::int, b.last_day-$2::int+1) AND b.last_day
+           GROUP BY e.day
+         ), publications AS (
+           SELECT (h.created_at AT TIME ZONE 'UTC')::date AS day, count(*)::int AS total
+           FROM listing_history h JOIN listings l ON l.id=h.listing_id
+           CROSS JOIN bounds b
+           WHERE l.organization_id=$1
+             AND h.event IN ('moderation.decided','professional.feed.published')
+             AND h.after_data->>'status'='published'
+             AND h.before_data->>'status' IS DISTINCT FROM 'published'
+             AND ($2::int IS NULL OR h.created_at >= ((b.last_day-$2::int+1)::timestamp AT TIME ZONE 'UTC'))
+             AND h.created_at < ((b.last_day+1)::timestamp AT TIME ZONE 'UTC')
+           GROUP BY 1
+         ), calendar AS (
+           SELECT b.today, b.last_day - number AS day
+           FROM bounds b CROSS JOIN LATERAL generate_series(0, $2::int-1) AS days(number)
+           UNION ALL
+           SELECT b.today, b.last_day - number
+           FROM bounds b
+           CROSS JOIN (SELECT min(day) AS day FROM (
+             SELECT day FROM events UNION ALL SELECT day FROM publications
+           ) tracked) first
+           CROSS JOIN LATERAL generate_series(0, b.last_day-first.day) AS days(number)
+           WHERE $2::int IS NULL
+         )
+         SELECT to_char(c.day,'YYYY-MM-DD') AS date,
+           CASE WHEN c.day>=c.today-$4::int THEN coalesce(e.views,0) END AS views,
+           CASE WHEN c.day>=c.today-$4::int THEN coalesce(e.reveals,0) END AS reveals,
+           coalesce(p.total,0) AS placements
+         FROM calendar c LEFT JOIN events e ON e.day=c.day LEFT JOIN publications p ON p.day=c.day
+         ORDER BY c.day`,
+        [id, days, offset, analyticsRetentionDays],
+        sql,
+      );
+      return { daily, retentionDays: analyticsRetentionDays };
     });
   }
   async saveOffice(actor: Actor, id: string, body: unknown) {
@@ -620,6 +688,13 @@ export class OrganizationController {
     @Param('id') id: string,
   ) {
     return this.organizations.workspace(actor, id);
+  }
+  @Get(':id/activity') activity(
+    @CurrentActor() actor: Actor,
+    @Param('id') id: string,
+    @Query() query: unknown,
+  ) {
+    return this.organizations.activity(actor, id, query);
   }
   @Patch(':id/offices') saveOffice(
     @CurrentActor() actor: Actor,

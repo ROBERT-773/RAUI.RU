@@ -346,7 +346,8 @@
   outline-offset: 2px;
 }
 .termChoice {
-  min-height: 44px;
+  min-inline-size: var(--raui-control-target);
+  min-block-size: var(--raui-control-target);
   padding: 0.35rem 0.8rem;
   border: 1px solid #a4b5ad;
   border-radius: 0.6rem;

@@ -151,6 +151,15 @@ export default function ListingSecondaryActions({
           hidden={!shareOpen}
           className={styles.shareOptions}
         >
+          <label>
+            Ссылка на объявление
+            <input
+              ref={shareInput}
+              value={shareUrl}
+              readOnly
+              onFocus={(event) => event.currentTarget.select()}
+            />
+          </label>
           <button type="button" onClick={() => void copyListingLink()}>
             Скопировать ссылку
           </button>
@@ -188,17 +197,6 @@ export default function ListingSecondaryActions({
             </button>
           )}
           {shareResult === 'copied' && <p role="status">Ссылка скопирована.</p>}
-          {shareResult === 'manual' && (
-            <label>
-              Ссылка на объявление
-              <input
-                ref={shareInput}
-                value={shareUrl}
-                readOnly
-                onFocus={(event) => event.currentTarget.select()}
-              />
-            </label>
-          )}
         </div>
         <div
           id={menuId}

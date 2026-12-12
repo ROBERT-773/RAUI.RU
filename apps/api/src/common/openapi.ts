@@ -2492,6 +2492,52 @@ export function enrichOpenApi(document: OpenAPIObject) {
           };
         }
       }
+      if (path === '/v1/organizations/{id}/activity' && method === 'get') {
+        operation.description =
+          'UTC daily activity for the requested organization. Requires active membership. Null views or reveals indicate dates outside event retention.';
+        operation.parameters = [
+          ...(operation.parameters ?? []),
+          {
+            in: 'query',
+            name: 'period',
+            schema: {
+              type: 'string',
+              enum: ['1', '7', '14', '30', '180', '365', 'all'],
+              default: '7',
+            },
+          },
+          {
+            in: 'query',
+            name: 'offset',
+            description:
+              'Days before the current date. Must be zero for all history.',
+            schema: { type: 'integer', minimum: 0, maximum: 3650, default: 0 },
+          },
+        ];
+        operation.responses = {
+          ...operation.responses,
+          '200': {
+            description: 'Report dates, recorded activity and event retention',
+            content: {
+              'application/json': {
+                schema: z.toJSONSchema(
+                  object({
+                    retentionDays: z.number().int().positive(),
+                    daily: z.array(
+                      object({
+                        date: z.iso.date(),
+                        views: z.number().int().nonnegative().nullable(),
+                        reveals: z.number().int().nonnegative().nullable(),
+                        placements: z.number().int().nonnegative(),
+                      }),
+                    ),
+                  }),
+                ) as SchemaObject,
+              },
+            },
+          },
+        };
+      }
       if (path.startsWith('/v1/account/listing-subscriptions')) {
         operation.description =
           'Own-account listing subscriptions. Favorites do not imply consent. Saving preferences does not establish delivery; worker/channel configuration and current preferences govern notifications.';

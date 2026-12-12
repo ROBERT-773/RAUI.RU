@@ -306,7 +306,7 @@ export default function PartnerClients() {
         </button>
       )}
       <h2 ref={heading} tabIndex={-1}>
-        {profile ? profile.name : 'Мои клиенты'}
+        {profile ? profile.name : 'Список клиентов'}
       </h2>
       {!profile && (
         <>

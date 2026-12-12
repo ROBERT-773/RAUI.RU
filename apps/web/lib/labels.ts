@@ -43,6 +43,23 @@ export function houseOfferFieldLabel(deal?: string): string {
   return deal === 'long_rent' ? 'Что сдаётся' : 'Что продаётся';
 }
 
+export function listingContactCopy(deal?: string) {
+  if (deal === 'long_rent' || deal === 'short_rent') {
+    return {
+      label: 'Автор объявления',
+      action: 'Связаться с автором',
+      message: 'Сообщение автору',
+      callsDisabled: 'Автор отключил звонки по этому объявлению.',
+    };
+  }
+  return {
+    label: 'Продавец',
+    action: 'Связаться с продавцом',
+    message: 'Сообщение продавцу',
+    callsDisabled: 'Продавец отключил звонки по этому объявлению.',
+  };
+}
+
 export const searchCategories = [
   { code: 'apartment', label: 'Квартиры', genitive: 'квартир' },
   { code: 'room', label: 'Комнаты', genitive: 'комнат' },

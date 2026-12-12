@@ -82,6 +82,22 @@ test('HTTP failures expose status without exposing backend error details', async
   });
 });
 
+test('a guest session probe produces the local sign-in state without parsing an empty body', async () => {
+  const json = vi.fn();
+  const fetcher = vi.fn(async () => ({ status: 204, ok: true, json }));
+  vi.stubGlobal('fetch', fetcher);
+  const { api } = await import('./client');
+  await expect(api('v1/auth/me')).rejects.toMatchObject({ status: 401 });
+  await expect(
+    api('v1/account/listing-marks?ids=example'),
+  ).rejects.toMatchObject({ status: 401 });
+  await expect(
+    api('v1/account/collections/recent', 'POST', {}, { requireSession: true }),
+  ).rejects.toMatchObject({ status: 401 });
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  expect(json).not.toHaveBeenCalled();
+});
+
 test.each([
   {
     limit: 10,

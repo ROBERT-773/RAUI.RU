@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { recordFirstVisit } from '../lib/first-visit';
 import {
@@ -129,6 +130,29 @@ export default function VisitorStatistics() {
     choose(value);
     setEditing(false);
   }
+  const choicePanel = (
+    <section
+      className="visitor-statistics-choice"
+      aria-label="Статистика посещений"
+    >
+      <p>
+        Разрешить РАУИ учитывать первое посещение этого браузера, а Яндекс
+        Метрике — источник перехода, открытые разделы и действия на портале?{' '}
+        <a href="/privacy#statistics">Подробнее</a>
+      </p>
+      <div>
+        <button type="button" onClick={() => save('yes')}>
+          Разрешить
+        </button>
+        <button type="button" onClick={() => save('no')}>
+          Отказаться
+        </button>
+      </div>
+    </section>
+  );
+  const headerSlot = choice
+    ? null
+    : document.getElementById('visitor-statistics-choice-slot');
   return (
     <>
       {choice === 'yes' && page && <PageViews path={path} page={page} />}
@@ -140,25 +164,10 @@ export default function VisitorStatistics() {
         >
           Настройки статистики
         </button>
+      ) : headerSlot ? (
+        createPortal(choicePanel, headerSlot)
       ) : (
-        <section
-          className="visitor-statistics-choice"
-          aria-label="Статистика посещений"
-        >
-          <p>
-            Разрешить РАУИ учитывать первое посещение этого браузера, а Яндекс
-            Метрике — источник перехода, открытые разделы и действия на портале?{' '}
-            <a href="/privacy#statistics">Подробнее</a>
-          </p>
-          <div>
-            <button type="button" onClick={() => save('yes')}>
-              Разрешить
-            </button>
-            <button type="button" onClick={() => save('no')}>
-              Отказаться
-            </button>
-          </div>
-        </section>
+        choicePanel
       )}
     </>
   );

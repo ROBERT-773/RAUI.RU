@@ -19,6 +19,7 @@ export default function SiteFrame({
   children: ReactNode;
 }) {
   const segment = useSelectedLayoutSegment();
+  const statisticsChoice = <div id="visitor-statistics-choice-slot" />;
   if (segment === 'admin') {
     return (
       <>
@@ -32,6 +33,7 @@ export default function SiteFrame({
             <StaffLogout />
           </nav>
         </header>
+        {statisticsChoice}
         {children}
       </>
     );
@@ -44,6 +46,7 @@ export default function SiteFrame({
             <span aria-hidden="true">←</span> На главную
           </a>
         </div>
+        {statisticsChoice}
         {children}
       </>
     );
@@ -51,6 +54,7 @@ export default function SiteFrame({
   return (
     <>
       {header}
+      {statisticsChoice}
       {children}
       {segment === null ? (homeFooter ?? footer) : footer}
     </>

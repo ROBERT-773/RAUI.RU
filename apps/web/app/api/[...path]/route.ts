@@ -1,18 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { backendFetch } from '../../../lib/backend';
 import { browserAuditEvents, validAuditQuery } from '../../../lib/admin-audit';
+import {
+  guestSessionProbeHeader,
+  isBrowserSessionProbe,
+} from '../../../lib/session-probe';
 async function proxy(
   request: NextRequest,
   context: { params: Promise<{ path: string[] }> },
 ) {
   const { path } = await context.params;
+  const endpoint = path.join('/');
   const isUuid = (value: string | undefined) =>
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
       value ?? '',
     );
   const publicListingEvent =
+    request.method === 'POST' && endpoint === 'v1/analytics/public-events';
+  const authenticatedListingEvent =
     request.method === 'POST' &&
-    path.join('/') === 'v1/analytics/public-events';
+    endpoint === 'v1/analytics/events' &&
+    !request.nextUrl.search;
   const listingAnalyticsRoute =
     path.length === 4 &&
     path[1] === 'analytics' &&
@@ -107,7 +115,8 @@ async function proxy(
         ((path[3] === 'members' && ['GET', 'PATCH'].includes(request.method)) ||
           (path[3] === 'workspace' &&
             request.method === 'GET' &&
-            !request.nextUrl.search))));
+            !request.nextUrl.search) ||
+          (path[3] === 'activity' && request.method === 'GET'))));
   const personalFeeds = path[1] === 'account' && path[2] === 'feeds';
   const formDrafts = path[1] === 'account' && path[2] === 'listing-drafts';
   const formDraftItem = formDrafts && path.length === 4 && isUuid(path[3]);
@@ -348,6 +357,7 @@ async function proxy(
     (personalFeeds && !ownFeedsRoute && !personalDraftRoute) ||
     (feedback && !feedbackRoute) ||
     (!publicListingEvent &&
+      !authenticatedListingEvent &&
       !firstVisit &&
       !publicApartmentPrices &&
       !listingAnalyticsRoute &&
@@ -385,7 +395,7 @@ async function proxy(
   )
     return NextResponse.json({ message: 'Not found' }, { status: 404 });
   const mutation = !['GET', 'HEAD'].includes(request.method);
-  const csrfRecovery = path.join('/') === 'v1/auth/csrf';
+  const csrfRecovery = endpoint === 'v1/auth/csrf';
   if (
     csrfRecovery &&
     ((request.headers.get('origin') !== null &&
@@ -401,6 +411,18 @@ async function proxy(
       (process.env.WEB_ORIGIN ?? new URL(request.url).origin)
   )
     return NextResponse.json({ message: 'Invalid origin' }, { status: 403 });
+  if (
+    isBrowserSessionProbe(endpoint, request.method) &&
+    request.headers.get(guestSessionProbeHeader) === '1' &&
+    !request.cookies.has('raui_session')
+  )
+    return new NextResponse(null, {
+      status: 204,
+      headers: {
+        'Cache-Control': 'private, no-store',
+        Vary: 'Cookie, ' + guestSessionProbeHeader,
+      },
+    });
   const headers = new Headers();
   const signedSupportSubmission =
     publicSupport && path.length === 3 && request.headers.has('x-csrf-token');
@@ -431,6 +453,7 @@ async function proxy(
         publicSupport ||
         reviewAppealRoute ||
         publicListingEvent ||
+        authenticatedListingEvent ||
         firstVisit ||
         publicApartmentPrices) &&
       request.body

@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import {
+  accessibilityFieldLabels,
   accessibilityGroups,
   accessibilityLegend,
   accessibilityWidthLabels,
@@ -44,7 +45,7 @@ export default function ListingAccessibilityFields({
                 return (
                   <div key={field.code}>
                     <label>
-                      {field.name}
+                      {accessibilityFieldLabels[field.code] ?? field.name}
                       <select
                         name={field.code}
                         aria-invalid={Boolean(error) || undefined}

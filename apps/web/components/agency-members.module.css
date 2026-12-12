@@ -1,5 +1,6 @@
 .directory {
   min-width: 0;
+  container: agency-directory / inline-size;
 }
 .heading,
 .controls {
@@ -18,7 +19,7 @@
 .invite {
   display: inline-flex;
   align-items: center;
-  min-height: 38px;
+  min-block-size: var(--raui-control-target);
   padding: 0.4rem 0.85rem;
   border-radius: 0.5rem;
   background: #087452;
@@ -45,6 +46,7 @@
   border-radius: 0.65rem;
 }
 .tabs button {
+  min-block-size: var(--raui-control-target);
   padding: 0.4rem 0.75rem;
   background: transparent;
   border: 1px solid transparent;
@@ -97,7 +99,7 @@
 }
 .actions button {
   background: transparent;
-  min-height: 30px;
+  min-block-size: var(--raui-control-target);
   padding: 0.2rem 0.35rem;
   font-size: 0.86rem;
   text-align: start;
@@ -165,7 +167,7 @@
   display: block;
   width: 100%;
 }
-@media (max-width: 600px) {
+@container agency-directory (width < 35rem) {
   .controls input {
     width: 100%;
   }

@@ -11,6 +11,7 @@ import { useAccountAction } from './use-account-action';
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { api, track } from '../lib/client';
+import { listingContactCopy } from '../lib/labels';
 import styles from './detail-actions.module.css';
 export function ListingCollectionActions({
   id,
@@ -85,21 +86,25 @@ export default function DetailActions({
   listing?: ContactListing;
 }) {
   const view = useRef<{ listingId: string; key: string } | null>(null);
+  const contactCopy = listingContactCopy(listing?.dealType);
   useEffect(() => {
     if (countVisit && view.current?.listingId !== id) {
       view.current = { listingId: id, key: crypto.randomUUID() };
       void reportListingEvent(id, 'view', view.current.key);
     }
     track({ type: 'listing_viewed', listingId: id });
-    void api('v1/account/collections/recent', 'POST', { listingId: id }).catch(
-      () => {},
-    );
+    void api(
+      'v1/account/collections/recent',
+      'POST',
+      { listingId: id },
+      { requireSession: true },
+    ).catch(() => {});
   }, [id, countVisit]);
   return (
     <section className="panel" aria-label="Действия с объявлением">
       {(messagesAllowed || callsAllowed) && (
         <h2 id="seller-contact" className={styles.contactHeading} tabIndex={-1}>
-          Связаться с продавцом
+          {contactCopy.action}
         </h2>
       )}
       <SellerContact

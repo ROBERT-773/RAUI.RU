@@ -28,6 +28,7 @@ export default function ListingRowPrice({
         type="button"
         ref={edit}
         disabled={disabled}
+        data-listing-price-trigger=""
         aria-label={'Изменить цену: ' + name}
         onClick={() => setEditingVersion(version)}
       >

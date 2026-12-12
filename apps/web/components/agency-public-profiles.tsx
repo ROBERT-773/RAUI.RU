@@ -79,6 +79,10 @@ export default function AgencyPublicProfiles({
     : developer
       ? 'Организации застройщика'
       : 'Агентства';
+  const sectionHeading =
+    developer && sectionName === 'Мои организации'
+      ? 'Членство в организациях'
+      : sectionName;
   useEffect(() => {
     let active = true;
     api<Organization[]>('v1/organizations')
@@ -193,9 +197,9 @@ export default function AgencyPublicProfiles({
       <div className={s.sectionHead}>
         <h2>
           {view === 'projects'
-            ? 'Проекты застройщика'
+            ? 'Жилые комплексы и помещения'
             : view === 'all'
-              ? sectionName
+              ? sectionHeading
               : view === 'home'
                 ? 'Моя компания'
                 : view === 'team'
