@@ -15,8 +15,25 @@ test('preserves selected metro stations and the walking limit on reload and betw
   ];
   // The result fixture represents an anonymous visitor. Its session probe
   // must be independent of rate limits and logins in the live E2E suite.
-  await page.route('**/api/v1/auth/csrf', (route) =>
-    route.fulfill({ status: 401, json: { message: 'Unauthorized' } }),
+  await page.route(
+    (url) =>
+      /^\/api\/v1\/(?:auth\/(?:me|csrf)|account\/listing-marks)$/.test(
+        url.pathname,
+      ),
+    (route) => route.fulfill({ status: 204 }),
+  );
+  // These lookups share the search client's read scheduler. Keep them on the
+  // same fixture so a backend Retry-After cannot suppress the search requests.
+  await page.route('**/api/v1/regions', (route) =>
+    route.fulfill({ json: { items: [{ code: 'moscow', name: 'Москва' }] } }),
+  );
+  await page.route('**/api/v1/search/region-counts', (route) =>
+    route.fulfill({
+      json: { items: [{ code: 'moscow', count: fixture.length }] },
+    }),
+  );
+  await page.route('**/api/v1/categories/*/attributes', (route) =>
+    route.fulfill({ json: [] }),
   );
   await page.route('**/api/v1/search', async (route) => {
     const definition = route.request().postDataJSON() as SearchDefinition;
@@ -163,28 +180,31 @@ test('preserves selected metro stations and the walking limit on reload and betw
     { button: 'Карта', mode: 'map', path: '/api/v1/search/map' },
     { button: 'Список', mode: 'list', path: '/api/v1/search' },
   ]) {
-    const searchResponse = page.waitForResponse(
-      (response) =>
-        response.request().method() === 'POST' &&
-        new URL(response.url()).pathname === path,
-    );
-    await page.getByRole('button', { name: button, exact: true }).click();
-    const response = await searchResponse;
-    expect(response.ok()).toBe(true);
-    expect(response.request().postDataJSON()).toMatchObject(
-      expectedMetroFilters,
-    );
-    await expect(map).toHaveCount(mode === 'map' ? 1 : 0);
-    await expect(sokol).toBeVisible();
-    await expect(
-      chips.getByRole('button', { name: 'Снять фильтр «Метро: Тверская»' }),
-    ).toBeVisible();
-    await expect(page.locator('article.card')).toHaveCount(2);
-    const params = new URL(page.url()).searchParams;
-    expect(params.get('mode')).toBe(mode);
-    expect(JSON.parse(params.get('definition')!)).toMatchObject(
-      expectedMetroFilters,
-    );
+    await test.step(`switch to ${mode} and verify POST ${path}`, async () => {
+      const [response] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            response.request().method() === 'POST' &&
+            new URL(response.url()).pathname === path,
+        ),
+        page.getByRole('button', { name: button, exact: true }).click(),
+      ]);
+      expect(response.ok()).toBe(true);
+      expect(response.request().postDataJSON()).toMatchObject(
+        expectedMetroFilters,
+      );
+      await expect(map).toHaveCount(mode === 'map' ? 1 : 0);
+      await expect(sokol).toBeVisible();
+      await expect(
+        chips.getByRole('button', { name: 'Снять фильтр «Метро: Тверская»' }),
+      ).toBeVisible();
+      await expect(page.locator('article.card')).toHaveCount(2);
+      const params = new URL(page.url()).searchParams;
+      expect(params.get('mode')).toBe(mode);
+      expect(JSON.parse(params.get('definition')!)).toMatchObject(
+        expectedMetroFilters,
+      );
+    });
   }
   const filtered = page.waitForResponse((response) => {
     const request = response.request();

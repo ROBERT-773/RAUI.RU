@@ -156,6 +156,7 @@ export async function api<T>(
   const request = scheduleRead ? fetchApiRead : fetch;
   const response = await request('/api/' + path, {
     method,
+    ...(readOnlyPost ? { credentials: 'omit' } : {}),
     headers: {
       'Content-Type': 'application/json',
       ...(sessionProbe ? { [guestSessionProbeHeader]: '1' } : {}),
