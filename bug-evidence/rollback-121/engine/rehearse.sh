@@ -33,9 +33,10 @@ search=$tag-search
 web=$tag-web
 api=$tag-api
 relay=$tag-relay
-postgres_image='postgis/postgis:17-3.5@sha256:01a6a70e41e6c4467c8f55f6063555ed72db2d6662cd0d571040d42eadaeb6f6'
-redis_image='redis:7.4-alpine@sha256:858f009f9709ce576febc734aa78b6d624b82571f9ddb6bda4377c833b3499'
-search_image='opensearchproject/opensearch:3.3.2@sha256:798cf28e226a32f5c928dd1ed9478dd3a33d2212176aad3679020088ad3afa1a'
+dependencies=$(docker compose --env-file "$source_dir/.env.example" -f "$source_dir/infra/compose.yaml" config --images)
+postgres_image=$(grep -Ex 'postgis/postgis:[^[:space:]]+@sha256:[0-9a-f]{64}' <<< "$dependencies")
+redis_image=$(grep -Ex 'redis:[^[:space:]]+@sha256:[0-9a-f]{64}' <<< "$dependencies")
+search_image=$(grep -Ex 'opensearchproject/opensearch:[^[:space:]]+@sha256:[0-9a-f]{64}' <<< "$dependencies")
 
 {
   printf '#!/usr/bin/env bash\nset -u\n'
@@ -102,8 +103,11 @@ ln -s /app/apps "$state/entry-root/apps"
 stage=isolated-services
 docker network create --internal "$network" > /dev/null
 for pinned in "$postgres_image" "$redis_image" "$search_image"; do
+  [[ "$pinned" =~ @sha256:[a-f0-9]{64}$ ]] || { printf 'Invalid pinned reference: %s\n' "$pinned" >&2; exit 1; }
+  stage="pull-infrastructure-${pinned%%@*}"
   docker image inspect "$pinned" >/dev/null 2>&1 || docker pull "$pinned" >/dev/null
 done
+stage=start-isolated-infrastructure
 owner_password=$(openssl rand -hex 24)
 runtime_password=$(openssl rand -hex 24)
 docker run -d --name "$db" --network "$network" -e POSTGRES_USER=rollback_owner \
@@ -123,8 +127,11 @@ wait_until() {
 psql_db() {
   docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 -U rollback_owner -d rollback_121 "$@"
 }
+stage=postgres-readiness
 wait_until 60 docker exec "$db" pg_isready -h 127.0.0.1 -U rollback_owner -d rollback_121
+stage=redis-readiness
 wait_until 30 docker exec "$redis" redis-cli ping
+stage=opensearch-readiness
 wait_until 75 docker exec "$search" curl --noproxy '*' -fsS 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=2s'
 
 owner_dsn="postgresql://rollback_owner:$owner_password@127.0.0.1:5432/rollback_121"

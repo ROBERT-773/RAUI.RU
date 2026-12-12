@@ -92,8 +92,8 @@ function plannedCheck({ id, role, route }) {
   if (missingInBaseline.has(id)) return 'baseline-unavailable';
   if (/^(PUB-HOME|PUB-SEARCH|PUB-LISTING-SALE)$/.test(id) ||
       /(?:drawer-|quick-)(search|chat|support)$|personal-tools$|inventory-(actions|selection|active|drafts|attention|paused|archive)$|published-editor-(deal|property|photos|description|price)$/.test(id) ||
-      ['owner-support', 'agent-support', 'agency-cancelDelete', 'agency-cancel-delete-selection', 'support-start'].includes(id) ||
-      id.endsWith('submission-resume')) {
+      ['owner-support', 'agent-support', 'agency-cancelDelete', 'agency-cancel-delete-selection', 'support-start', 'support-status'].includes(id) ||
+      /submission-(resume|description|price|preview)$/.test(id)) {
     return 'interaction';
   }
   if (role === 'public' || readOnlyChecks.has(id) || /staff-(reviews|review-appeals)|guest-|support-|published-object|published-editor$|submission-kind|submission-photos|agency-company|developer-company|inventory-quality|(?:^|-)home$|(?:^|-)personal-|buyer-|feed$|quality$/.test(id) ||
@@ -158,10 +158,51 @@ async function reopenDraft(page, fixture, role) {
   return 'Кнопка «Продолжить» открыла тот же ID, цена и версия сохранены, в списке один черновик';
 }
 
+async function observeDraftStep(page, fixture, role, step) {
+  const id = fixture.listings?.[role]?.draft;
+  if (typeof id !== 'string' || !exactUuid.test(id)) return null;
+  const saved = await readJson(page, '/api/v1/listings/' + id);
+  assert.equal(saved.id, id);
+  assert.equal(saved.status, 'draft');
+  const checklist = page.getByRole('navigation', { name: 'Разделы объявления', exact: true }).first();
+  const names = { description: /Описание/i, price: /Цена и условия/, preview: /Предпросмотр и отправка/ };
+  const control = checklist.getByRole('button', { name: names[step] }).first();
+  if (!(await control.isVisible())) {
+    const collapsed = checklist.locator('button[aria-expanded="false"]').first();
+    await clickVisible(collapsed);
+  }
+  if (!(await control.isVisible()) || await control.isDisabled()) return null;
+  const editor = page.locator('#listing-editor');
+  if (step === 'description') {
+    await control.click();
+    const description = editor.getByRole('textbox', { name: /Описание/ }).first();
+    return await description.isVisible() && await description.inputValue() === saved.description
+      ? 'Раздел описания показывает сохранённое значение черновика' : null;
+  }
+  if (step === 'price') {
+    await control.click();
+    const price = editor.locator('input[name="price"]').first();
+    return await price.isVisible() && Number((await price.inputValue()).replaceAll(/\s/g, '')) === Number(saved.price)
+      ? 'Раздел цены показывает сохранённое значение черновика' : null;
+  }
+  const media = await readJson(page, '/api/v1/media/listing/' + id);
+  const ready = Array.isArray(media) && media.filter(({ kind, state }) => kind === 'photo' && state === 'ready').length;
+  if (!ready || ready < 5) return null;
+  await control.click();
+  const preview = page.getByRole('region', { name: 'Сохранённые данные объявления', exact: true });
+  const name = preview.getByText(saved.title, { exact: true }).first();
+  const visible = await name.waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false);
+  return visible && await preview.getByRole('img', { name: 'Фото в предпросмотре', exact: true }).count() >= 5
+    ? 'В предпросмотре видны название и пять фотографий черновика. Отправки не было'
+    : null;
+}
+
 async function observeState(page, { id, role, title }, targetRoute, fixture) {
   const heading = (name) => page.getByRole('heading', { name, exact: true }).first();
   const button = (name) => page.getByRole('button', { name: name, exact: true });
   if (id.endsWith('submission-resume')) return reopenDraft(page, fixture, role);
+  const draftStep = id.match(/submission-(description|price|preview)$/)?.[1];
+  if (draftStep) return observeDraftStep(page, fixture, role, draftStep);
   if (id === 'support-start') {
     const summary = page.locator('main details > summary').first();
     if (!(await summary.isVisible())) return null;
@@ -174,6 +215,27 @@ async function observeState(page, { id, role, title }, targetRoute, fixture) {
     const message = page.getByRole('textbox', { name: 'Сообщение', exact: true }).first();
     return await message.isVisible() && await submit.isVisible() && await submit.isDisabled()
       ? 'Форма обращения видна и блокирует отправку без сообщения' : null;
+  }
+  if (id === 'support-status-no-link') {
+    return await page.getByText(/Обращение не найдено/).first().isVisible()
+      ? 'Без личной ссылки показано предусмотренное сообщение' : null;
+  }
+  if (id === 'support-status') {
+    const reply = page.getByRole('heading', { name: 'Ответ поддержки', exact: true }).first();
+    await reply.waitFor({ state: 'visible', timeout: 5000 });
+    const restored = page.getByText('Синтетическое обращение для проверки статуса после отката.', { exact: true }).first();
+    await restored.waitFor({ state: 'visible', timeout: 3000 });
+    const check = button('Проверить ответ').first();
+    if (!(await check.isVisible())) {
+      const answer = page.getByText('Проверка отката: обращение обработано.', { exact: true }).first();
+      return await answer.isVisible() ? 'Показаны текст обращения и сохранённый ответ поддержки' : null;
+    }
+    const response = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === '/api/v1/support/tickets/status' && response.request().method() === 'POST');
+    await check.click();
+    assert.equal((await response).status(), 200);
+    await reply.waitFor({ state: 'visible', timeout: 5000 });
+    return 'Обращение открывается по синтетической ссылке и повторно читается';
   }
   if (id === 'guest-registration') {
     const submit = button('Создать и войти').first();
@@ -195,6 +257,15 @@ async function observeState(page, { id, role, title }, targetRoute, fixture) {
   if (id === 'agency-profile-about') {
     const field = page.getByRole('textbox', { name: /О компании/ }).first();
     return await field.isVisible() ? 'Поле описания компании открывается для чтения' : null;
+  }
+  if (id === 'PUB-PROFILE-AGENT' && typeof fixture.profile === 'string' && exactUuid.test(fixture.profile) &&
+      [fixture.certificates?.public, fixture.certificates?.private].every((id) => typeof id === 'string' && exactUuid.test(id))) {
+    const certificates = page.getByRole('region', { name: 'Дипломы и сертификаты', exact: true });
+    const base = '/api/v1/search/professionals/' + fixture.profile + '/certificates/';
+    const available = certificates.locator('a[href="' + base + fixture.certificates.public + '"]');
+    const restricted = page.locator('a[href="' + base + fixture.certificates.private + '"]');
+    return await available.isVisible() && await restricted.count() === 0
+      ? 'Публичный сертификат виден, закрытого сертификата в карточке нет' : null;
   }
   if (id.endsWith('submission-photos')) {
     const editor = page.locator('#listing-editor');
@@ -334,6 +405,7 @@ async function runRole(browser, role, items, fixture, report) {
   const context = await browser.newContext({ locale: 'ru-RU', timezoneId: 'Europe/Moscow', serviceWorkers: 'block' });
   let diagnostics = null;
   let signingIn = false;
+  let supportReceipt = null;
   const sandboxAborted = new Set();
   await context.route(/^https?:\/\//, (route) => {
     const request = route.request();
@@ -348,6 +420,12 @@ async function runRole(browser, role, items, fixture, report) {
     if (headers['next-router-prefetch'] || headers['next-router-segment-prefetch'] ||
         /^\/api\/v1\/analytics\/(events|public-events)$/.test(target.pathname)) {
       return route.fulfill({ status: 204 });
+    }
+    if (method === 'POST' && supportReceipt && target.pathname === '/api/v1/support/tickets/status') {
+      try {
+        const body = request.postDataJSON();
+        if (body.receipt === supportReceipt && Object.keys(body).length === 1) return route.continue();
+      } catch {}
     }
     if (['GET', 'HEAD', 'OPTIONS'].includes(method) ||
         method === 'POST' && (pathsForReadOnlyPost.has(target.pathname) ||
@@ -385,9 +463,19 @@ async function runRole(browser, role, items, fixture, report) {
     for (const screen of items) {
       const route = routeFor(screen, fixture);
       const plan = plannedCheck(screen);
+      supportReceipt = null;
       if (!route) {
         report.rows.push({ ...screen, plan, status: 'fixture-required', reason: 'нужен URL для синтетической записи' });
         continue;
+      }
+      if (screen.id === 'support-status') {
+        const address = new URL(route, origin);
+        const receipt = address.hash.slice(1);
+        if (address.pathname === '/support/status' && exactUuid.test(receipt)) supportReceipt = receipt;
+        if (!supportReceipt) {
+          report.rows.push({ ...screen, plan, status: 'fixture-required', reason: 'нет синтетического ID обращения' });
+          continue;
+        }
       }
       const record = { ...screen, plan, route: clean(route).split('?')[0], widths: [] };
       for (const width of widths) {
@@ -424,7 +512,7 @@ async function runRole(browser, role, items, fixture, report) {
           diagnostics.error = clean(error.message);
         }
         try {
-          if (new URL(page.url()).origin === origin) {
+          if (new URL(page.url()).origin === origin && diagnostics.finalPath) {
             await page.screenshot({ path: path.join(output, 'screenshots', screenshot), animations: 'disabled', timeout: 6000 });
             diagnostics.screenshot = 'screenshots/' + screenshot;
           }
@@ -450,8 +538,10 @@ async function store(report) {
 
 async function main() {
   if (process.argv.includes('--fixture-plan')) {
-    assert.ok(fixturePath && path.isAbsolute(fixturePath), 'Set the absolute RAUI_QA_FIXTURE path');
-    const fixture = JSON.parse(await fs.readFile(fixturePath, 'utf8'));
+    assert.ok(fixturePath && (fixturePath === '-' || path.isAbsolute(fixturePath)), 'Set an absolute RAUI_QA_FIXTURE path or - for stdin');
+    const chunks = [];
+    if (fixturePath === '-') for await (const chunk of process.stdin) chunks.push(chunk);
+    const fixture = JSON.parse(fixturePath === '-' ? Buffer.concat(chunks).toString('utf8') : await fs.readFile(fixturePath, 'utf8'));
     const missingAccounts = [...new Set(selected.map(({ role }) => role))].filter((role) =>
       !['public', 'guest'].includes(role) && !fixture.accounts?.[role]);
     console.log(JSON.stringify({

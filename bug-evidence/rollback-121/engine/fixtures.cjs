@@ -6,7 +6,7 @@ const { createRequire } = require('node:module');
 
 const api = createRequire('/app/apps/api/package.json');
 const { Pool } = api('pg');
-const { passwordHash } = api('./dist/common/security.js');
+const { hash, passwordHash } = api('./dist/common/security.js');
 const { registrationDocumentVersions, recordRegistrationAcceptance } = api('./dist/modules/auth/registration-acceptance.js');
 const { migrate } = api('./dist/modules/database/migrate.js');
 const database = new URL(process.env.DATABASE_URL);
@@ -54,36 +54,59 @@ async function seed(sql) {
   const address = randomUUID();
   await sql.query(`INSERT INTO addresses (id,formatted,region_code,locality,point)
     VALUES ($1,'Москва, Тестовый проезд, 121','moscow','Москва',ST_SetSRID(ST_MakePoint(37.61,55.75),4326))`, [address]);
-  const listings = {};
+  const listings = { public:{} };
+  const attachments = [];
+  const standardAttributes = { area:54, rooms:2, kitchen_area:10 };
+  async function createListing({seller, title, status='published', organization=null, category='apartment', deal='sale', attributes=standardAttributes, photoCount=1}) {
+    const property = randomUUID();
+    const source = randomUUID();
+    const id = randomUUID();
+    const description = 'Синтетическое объявление для проверки чтения после обновления схемы.';
+    await sql.query(`INSERT INTO properties (id,created_by,category_code,address_id,attributes,organization_id)
+      VALUES ($1,$2,$3,$4,$5,$6)`, [property,people[seller],category,address,JSON.stringify(attributes),organization]);
+    await sql.query('INSERT INTO listing_sources (id,kind,organization_id) VALUES ($1,$2,$3)',[source,organization?'agency':'direct',organization]);
+    await sql.query(`INSERT INTO listings (id,property_id,source_id,seller_id,deal_type,title,description,price,status,published_at,organization_id)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,CASE WHEN $9='published' THEN now() END,$10)`,
+    [id,property,source,people[seller],deal,title,description,deal==='sale'?6500000:45000,status,organization]);
+    attachments.push({listing:id,seller:people[seller],photoCount});
+    return id;
+  }
+
   for (const key of ['owner', 'agent']) {
     listings[key] = {};
     for (const status of ['published', 'draft']) {
-      const property = randomUUID();
-      const source = randomUUID();
-      const id = randomUUID();
-      await sql.query(`INSERT INTO properties (id,created_by,category_code,address_id,attributes)
-        VALUES ($1,$2,'apartment',$3,$4)`, [property,people[key],address,JSON.stringify({ area:54, rooms:2, kitchen_area:10 })]);
-      await sql.query("INSERT INTO listing_sources (id,kind) VALUES ($1,'direct')",[source]);
-      await sql.query(`INSERT INTO listings (id,property_id,source_id,seller_id,deal_type,title,description,price,status,published_at)
-        VALUES ($1,$2,$3,$4,'sale',$5,$6,6500000,$7,CASE WHEN $7='published' THEN now() END)`,
-      [id,property,source,people[key],`Тестовая квартира отката ${key} ${status}`,
-        'Синтетическое объявление для проверки чтения после обновления схемы.',status]);
-      listings[key][status] = id;
+      listings[key][status] = await createListing({seller:key,title:`Тестовая квартира отката ${key} ${status}`,status,photoCount:5});
     }
+  }
+  for (const [key, category, deal, title, attributes] of [
+    ['rent','apartment','long_rent','Квартира в аренду',standardAttributes],
+    ['room','room','sale','Комната',{area:24,rooms:1,kitchen_area:9}],
+    ['country','house','sale','Загородный дом',{area:124,land_area:10,rooms:4}],
+    ['land','land','sale','Земельный участок',{area:12,land_area:12}],
+    ['newBuild','new_build','sale','Квартира в новостройке',standardAttributes],
+    ['office','commercial','sale','Офис',{area:80,commercial_property_type:'Офис'}],
+    ['parking','parking','sale','Машино-место',{area:15,parking:'Подземная'}],
+  ]) {
+    listings.public[key] = await createListing({seller:'owner',title:`Тест отката · ${title}`,category,deal,attributes});
+  }
+  listings.agency = { published:[] };
+  for (const number of [1,2]) {
+    listings.agency.published.push(await createListing({seller:'agency',title:`Тестовая квартира агентства ${number}`,organization:companies.agency}));
   }
 
   const photos = [];
   const sharp = api('sharp');
   await mkdir(join(storage,'objects','rollback-121'), { recursive:true });
-  for (const role of ['owner','agent']) {
-    const listing = listings[role].published;
-    for (const [position, color] of ['#46788c','#847255','#af674b','#476943','#b09b52'].entries()) {
+  const backgrounds = ['#46788c','#847255','#af674b','#476943','#b09b52'];
+  const photoBytes = await Promise.all(backgrounds.map((background)=>sharp({create:{width:720,height:480,channels:3,background}}).webp().toBuffer()));
+  for (const {listing,seller,photoCount} of attachments) {
+    for (let position=0;position<photoCount;position++) {
       const photo = randomUUID();
       const key = `rollback-121/${photo}.webp`;
-      await writeFile(join(storage,'objects',key),await sharp({create:{width:720,height:480,channels:3,background:color}}).webp().toBuffer(),{flag:'wx'});
+      await writeFile(join(storage,'objects',key),photoBytes[position],{flag:'wx'});
       const variants = JSON.stringify(Object.fromEntries(['thumb','small','large'].map((name)=>[name,{key,mime:'image/webp',width:720,height:480}])));
       await sql.query(`INSERT INTO media (id,listing_id,uploaded_by,kind,original_key,mime,state,variants,manual_photo_position)
-        VALUES ($1,$2,$3,'photo',$4,'image/webp','ready',$5,$6)`,[photo,listing,people[role],key,variants,position+1]);
+        VALUES ($1,$2,$3,'photo',$4,'image/webp','ready',$5,$6)`,[photo,listing,seller,key,variants,position+1]);
       photos.push(photo);
     }
   }
@@ -92,6 +115,15 @@ async function seed(sql) {
   await sql.query(`INSERT INTO public_professional_profiles (id,agent_id,display_name,published_at,services,experience_years,show_rating)
     VALUES ($1,$2,'Тестовый риелтор отката',now(),ARRAY['rent'],9,false)`,[profile,people.agent]);
   await sql.query("INSERT INTO public_professional_regions (profile_id,region_code) VALUES ($1,'moscow')",[profile]);
+  const agencyProfile=randomUUID();
+  await sql.query(`INSERT INTO public_professional_profiles (id,agency_id,display_name,published_at,services,show_rating)
+    VALUES ($1,$2,'Тестовое агентство отката',now(),ARRAY['rent'],false)`,[agencyProfile,companies.agency]);
+  await sql.query("INSERT INTO public_professional_regions (profile_id,region_code) VALUES ($1,'moscow')",[agencyProfile]);
+
+  const receipt = randomUUID();
+  await sql.query(`INSERT INTO support_tickets (receipt_hash,topic,message,reply,replied_at,replied_by)
+    VALUES ($1,'other','Синтетическое обращение для проверки статуса после отката.',
+      'Проверка отката: обращение обработано.',now(),$2)`,[hash(receipt),people.staff]);
   await mkdir(join(storage,'objects','profile-certificates'),{recursive:true});
   const certificates = {};
   for (const [status,published,color] of [['public',true,'#437363'],['private',false,'#d78983']]) {
@@ -102,7 +134,12 @@ async function seed(sql) {
       VALUES ($1,$2,$3,'image/webp',$4,$5)`,[id,profile,published,`Синтетический документ ${status}`,key]);
     certificates[status]=id;
   }
-  return { accounts, routes:{}, listings, companies, profile, certificates, photos };
+  const routes = {
+    'PUB-PROFILE-AGENT': `/professionals/${profile}?region=moscow`,
+    'PUB-PROFILE-AGENCY': `/professionals/${agencyProfile}?region=moscow`,
+    'support-status': `/support/status#${receipt}`,
+  };
+  return { accounts, routes, listings, companies, profile, certificates, photos };
 }
 
 async function main() {
