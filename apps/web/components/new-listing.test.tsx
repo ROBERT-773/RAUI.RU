@@ -2200,7 +2200,9 @@ test.each([true, false])(
       address: secondAddress.formatted,
       attributes: { floors: '9' },
     });
-    expect(saved?.attributes.building_year).toBe(hasYear ? '2006' : undefined);
+    if (hasYear)
+      expect(saved?.attributes).toHaveProperty('building_year', '2006');
+    else expect(saved?.attributes).not.toHaveProperty('building_year');
     expect(saved?.houseAutofill).toEqual(
       hasYear ? { building_year: '2006' } : undefined,
     );
