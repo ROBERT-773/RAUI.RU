@@ -7,7 +7,7 @@ import styles from './home-property-search.module.css';
 
 const dealOptions = [
   ['sale', 'Купить'],
-  ['long_rent', 'Снять надолго'],
+  ['long_rent', 'Снять'],
   ['short_rent', 'Посуточно'],
 ] as const;
 
@@ -73,7 +73,7 @@ export default function HomePropertySearch({
             name="q"
             type="search"
             aria-label="Город, ЖК, район, метро или адрес"
-            placeholder="Город, адрес, метро"
+            placeholder="Адрес, метро или ЖК"
             maxLength={200}
           />
           <button type="submit" className={styles.submit} aria-label="Найти">

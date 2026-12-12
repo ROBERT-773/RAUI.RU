@@ -282,7 +282,7 @@ export default async function Home({
       />
       <section className={styles.hero} aria-labelledby="home-title">
         <div className={styles.heroContent}>
-          <h1 id="home-title">Недвижимость по всей России</h1>
+          <h1 id="home-title">Найдите идеальную недвижимость</h1>
           <HomePropertySearch formId={searchFormId} regionCode={regionCode} />
           <nav aria-label="Популярные категории недвижимости">
             <ul className={styles.categoryGrid}>
