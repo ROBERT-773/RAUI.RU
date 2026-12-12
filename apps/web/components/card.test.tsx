@@ -30,6 +30,104 @@ const listing = {
   media: [{ id: 'photo', url: '/v1/media/photo/small' }],
 };
 
+test('commercial rent cards show monthly and annual rates only for a known non-coworking subtype', () => {
+  const rent = {
+    ...listing,
+    category: 'commercial',
+    deal_type: 'long_rent',
+    price: 180000,
+  };
+  const { rerender } = render(
+    <Card
+      listing={{
+        ...rent,
+        attributes: { area: 120, commercial_property_type: 'Офис' },
+      }}
+    />,
+  );
+  expect(
+    screen.getByText(/1\s500\s₽\/м²\/мес\.\s·\s18\s000\s₽\/м²\/год/),
+  ).toBeTruthy();
+  rerender(
+    <Card
+      listing={{
+        ...rent,
+        attributes: { area: 120, commercial_property_type: 'Коворкинг' },
+      }}
+    />,
+  );
+  expect(screen.queryByText(/₽\/м²\/мес/)).toBeNull();
+  expect(screen.queryByText(/₽\/м²\/год/)).toBeNull();
+});
+
+test('compact house cards show an explicitly specified part and leave unknown offers unlabelled', () => {
+  const { rerender } = render(
+    <Card
+      listing={{
+        ...listing,
+        category: 'house',
+        deal_type: 'long_rent',
+        houseOffer: 'part',
+      }}
+    />,
+  );
+  expect(screen.getByText('Часть дома', { exact: false })).toBeTruthy();
+  rerender(
+    <Card
+      listing={{ ...listing, category: 'house', deal_type: 'long_rent' }}
+    />,
+  );
+  expect(screen.queryByText('Часть дома', { exact: false })).toBeNull();
+  expect(screen.queryByText('Дом целиком', { exact: false })).toBeNull();
+});
+
+test('compact cards show an explicit completion and finish from the listing data', () => {
+  const { rerender } = render(
+    <Card
+      listing={{
+        ...listing,
+        category: 'new_build',
+        newBuild: {
+          completionYear: 2027,
+          completionQuarter: 3,
+          finish: 'pre_fine',
+        },
+      }}
+    />,
+  );
+  expect(
+    screen.getByText('Сдача: 3-й квартал 2027', { exact: false }),
+  ).toBeTruthy();
+  expect(screen.getByText('Предчистовая', { exact: false })).toBeTruthy();
+  rerender(
+    <Card
+      listing={{
+        ...listing,
+        category: 'new_build',
+        newBuild: { completionStatus: 'completed', completionYear: 2027 },
+      }}
+    />,
+  );
+  expect(screen.getByText('Сдан', { exact: false })).toBeTruthy();
+  expect(screen.queryByText('квартал 2027', { exact: false })).toBeNull();
+  rerender(
+    <Card
+      listing={{
+        ...listing,
+        category: 'room',
+        attributes: {
+          ...listing.attributes,
+          room_area: 16.5,
+          rooms_in_apartment: 3,
+        },
+      }}
+    />,
+  );
+  expect(screen.getByText('Комната 16,5 м²', { exact: false })).toBeTruthy();
+  expect(screen.getByText('3 комн. в квартире', { exact: false })).toBeTruthy();
+  expect(screen.queryByText('2 комн.', { exact: false })).toBeNull();
+});
+
 test('a home preview shows walking time and complex name with compact facts', () => {
   render(
     <Card
@@ -41,6 +139,7 @@ test('a home preview shows walking time and complex name with compact facts', ()
           ...listing.attributes,
           metro: 'Сокол',
           metro_walk_minutes: 8,
+          additional_metro: 'Аэропорт',
         },
         overview: { complexName: 'Четвёртый квартал' },
       }}
@@ -49,6 +148,8 @@ test('a home preview shows walking time and complex name with compact facts', ()
   );
 
   expect(screen.getByText('8 мин пешком', { exact: false })).toBeTruthy();
+  expect(screen.getAllByRole('listitem')).toHaveLength(1);
+  expect(screen.queryByText('Аэропорт')).toBeNull();
   expect(
     screen.getByRole('heading', { name: /Квартира у парка/, level: 5 }),
   ).toBeTruthy();
@@ -64,8 +165,8 @@ test('a home preview prefers nearby metro and falls back to MCD without adding r
     />,
   );
 
-  expect(screen.getByText('Метро Физтех')).toBeTruthy();
-  expect(screen.queryByText('МЦД Долгопрудная')).toBeNull();
+  expect(screen.getByText('Физтех')).toBeTruthy();
+  expect(screen.queryByText('Долгопрудная')).toBeNull();
   expect(screen.queryByText(/мин пешком|мин на транспорте/)).toBeNull();
 
   rerender(
@@ -75,10 +176,11 @@ test('a home preview prefers nearby metro and falls back to MCD without adding r
     />,
   );
 
-  expect(screen.getByText('МЦД Лобня')).toBeTruthy();
-  expect(screen.getByTitle('МЦД-1').style.backgroundColor).toBe(
-    'rgb(245, 165, 40)',
-  );
+  expect(screen.getByText('Лобня')).toBeTruthy();
+  expect(screen.getByText('МЦД-1').hasAttribute('aria-hidden')).toBe(false);
+  const mark = screen.getByTitle('МЦД-1');
+  expect(mark.textContent).toBe('М');
+  expect(mark.style.getPropertyValue('--metro-line-color')).toBe('#F5A528');
   expect(screen.queryByText(/мин пешком|мин на транспорте/)).toBeNull();
 });
 
@@ -99,9 +201,76 @@ test('a saved later station takes priority over an automatic suggestion', () => 
     />,
   );
 
-  expect(screen.getAllByText('Метро Физтех')).toHaveLength(1);
+  expect(screen.getAllByText('Физтех')).toHaveLength(1);
   expect(screen.getByText(/12 мин на транспорте/)).toBeTruthy();
-  expect(screen.queryByText('МЦД Долгопрудная')).toBeNull();
+  expect(screen.queryByText('Долгопрудная')).toBeNull();
+});
+
+test.each(['list', 'map'] as const)(
+  'shows three saved stations and their confirmed route details in %s',
+  (mode) => {
+    render(
+      <Card
+        listing={{
+          ...listing,
+          locality: 'Москва',
+          attributes: {
+            ...listing.attributes,
+            metro: 'Белорусская',
+            metro_walk_minutes: 7,
+            metro_transit_minutes: 4,
+            additional_metro: 'Сокол',
+            additional_metro_walk_minutes: 0,
+            metro_3: 'Физтех',
+            metro_4: 'Аэропорт',
+          },
+        }}
+        searchContext={{ definition: '{}', mode }}
+      />,
+    );
+
+    const stations = within(screen.getByRole('list', { name: 'Метро и МЦД' }));
+    const rows = stations.getAllByRole('listitem');
+    expect(rows).toHaveLength(3);
+    const first = within(rows[0]!);
+    expect(first.getByText('Белорусская')).toBeTruthy();
+    expect(first.getByText('МЦД-1')).toBeTruthy();
+    expect(first.getByText('МЦД-4')).toBeTruthy();
+    expect(within(rows[1]!).getByText('Сокол')).toBeTruthy();
+    expect(within(rows[2]!).getByText('Физтех')).toBeTruthy();
+    expect(stations.queryByText('Аэропорт')).toBeNull();
+    expect(stations.queryByText(/^Метро /)).toBeNull();
+    expect(stations.getByText(/7 мин пешком/)).toBeTruthy();
+    expect(stations.getByText(/4 мин на транспорте/)).toBeTruthy();
+    expect(stations.queryByText(/0 мин/)).toBeNull();
+    const lines = 'Замоскворецкая, Кольцевая, МЦД-1, МЦД-4';
+    const mark = stations.getByTitle(lines);
+    expect(mark.textContent).toBe('М');
+    expect(mark.style.getPropertyValue('--metro-line-color')).toBe('#4FB04F');
+    expect(
+      first.getByText('Замоскворецкая, Кольцевая').hasAttribute('aria-hidden'),
+    ).toBe(false);
+  },
+);
+
+test('a saved station with an unknown line has a neutral badge and keeps its exact name', () => {
+  render(
+    <Card
+      listing={{ ...listing, attributes: { metro: 'Станция Северная' } }}
+    />,
+  );
+  const station = within(screen.getByRole('listitem'));
+  expect(station.getByText('Станция Северная')).toBeTruthy();
+  const mark = station.getByText('М');
+  expect(mark.style.getPropertyValue('--metro-line-color')).toBe('');
+  expect(mark.hasAttribute('title')).toBe(false);
+  expect(station.queryByText(/МЦД-/)).toBeNull();
+});
+
+test('omits the metro section without saved stations or nearby rail', () => {
+  render(<Card listing={{ ...listing, latitude: 56.9, longitude: 38.1 }} />);
+
+  expect(screen.queryByRole('list', { name: 'Метро и МЦД' })).toBeNull();
 });
 
 test.each(['home', 'list', 'map'] as const)(

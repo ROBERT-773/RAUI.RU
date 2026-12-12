@@ -1,4 +1,5 @@
 import { requireFreeListingDraftSlot } from './draft-limit';
+import { cabinetSearchClause } from './cabinet-search';
 import {
   Body,
   ConflictException,
@@ -23,11 +24,21 @@ import {
   listingSeller,
   uuid,
 } from '../../common/security';
+import {
+  hasLongRentDurationScope,
+  longRentDurationTermsOpenApi,
+  optionalLongRentDuration,
+} from '../../common/long-rent-duration';
+import {
+  commercialLeaseTypeOpenApi,
+  readCommercialLeaseType,
+} from '../../common/commercial-lease-type';
+import { validNewBuildSaleContract } from '../../common/new-build-facts';
 import { Database } from '../database/database';
 
 const key = z.string().min(1).max(64);
 const text = z.string().max(2000);
-export const listingForm = z
+const listingFormObject = z
   .object({
     step: z.number().int().min(0).max(3),
     category: z.string().max(100),
@@ -64,9 +75,52 @@ export const listingForm = z
     price: z.string().max(100),
     terms: z
       .record(key, z.union([text, z.number(), z.boolean()]))
-      .refine((v) => Object.keys(v).length <= 100),
+      .refine((v) => Object.keys(v).length <= 100)
+      .refine(
+        (terms) =>
+          optionalLongRentDuration.safeParse(terms.longRentDuration).success,
+        { path: ['longRentDuration'], message: 'Invalid rental duration' },
+      )
+      .meta({
+        properties: {
+          ...longRentDurationTermsOpenApi.properties,
+          commercialLeaseType: commercialLeaseTypeOpenApi,
+        },
+      }),
   })
   .strict();
+export const listingForm = listingFormObject
+  .refine(
+    ({ terms, deal, category }) =>
+      terms.commercialLeaseType === undefined ||
+      readCommercialLeaseType(terms.commercialLeaseType, deal, category) !==
+        undefined,
+    {
+      path: ['terms', 'commercialLeaseType'],
+      message: 'Lease type applies to long-term commercial rentals',
+    },
+  )
+  .refine(
+    ({ terms, deal, category }) =>
+      terms.longRentDuration === undefined ||
+      hasLongRentDurationScope(deal, category),
+    {
+      path: ['terms', 'longRentDuration'],
+      message: 'Rental duration applies to residential long-term rentals',
+    },
+  )
+  .refine(
+    ({ attributes, deal, category }) =>
+      validNewBuildSaleContract(
+        deal,
+        category,
+        attributes.new_build_sale_contract || undefined,
+      ),
+    {
+      path: ['attributes', 'new_build_sale_contract'],
+      message: 'A new-build contract requires a primary-market sale',
+    },
+  );
 
 const draftVersion = z.number().int().min(1).max(2147483647);
 export const savedListingForm = z.object({
@@ -98,7 +152,7 @@ const cursor = z
   });
 export const listingDraftSummary = savedListingForm.extend({
   updated_at: z.iso.datetime(),
-  form: listingForm
+  form: listingFormObject
     .pick({
       step: true,
       category: true,
@@ -175,8 +229,16 @@ export class ListingFormDrafts {
            'title',form->'title','address',form->'address','locality',form->'locality','price',form->'price',
            'attributes',jsonb_strip_nulls(jsonb_build_object('area',form#>'{attributes,area}','floor',form#>'{attributes,floor}'))) AS form
        FROM listing_form_drafts WHERE owner_id=$1 AND listing_id IS NULL ${pendingFormFilter(actor)}
-         AND ($2::text IS NULL OR id::text=lower($2) OR strpos(lower(form->>'address'),lower($2))>0
-           OR strpos(lower(form->>'locality'),lower($2))>0 OR strpos(lower(form->>'title'),lower($2))>0 OR strpos(lower(form#>>'{attributes,metro}'),lower($2))>0 OR strpos(lower(form->>'description'),lower($2))>0)
+         AND ${cabinetSearchClause('$2', 'id', [
+           "form->>'address'",
+           "form->>'locality'",
+           "form->>'title'",
+           "form->>'description'",
+           "form#>>'{attributes,metro}'",
+           "form#>>'{attributes,additional_metro}'",
+           "form#>>'{attributes,metro_3}'",
+           "form#>>'{attributes,metro_4}'",
+         ])}
          AND ($7::text IS NULL OR form->>'category'=$7)
          AND ($3::text IS NULL OR ($3='sale' AND form->>'deal'='sale')
            OR ($3='rent' AND form->>'deal' IN ('long_rent','short_rent')))

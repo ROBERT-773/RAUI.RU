@@ -31,7 +31,14 @@ export const listingMapping = {
       category: { type: 'keyword' },
       deal_type: { type: 'keyword' },
       sale_type: { type: 'keyword' },
+      house_offer: { type: 'keyword' },
+      commercial_lease_type: { type: 'keyword' },
       prepayment: { type: 'keyword' },
+      long_rent_duration: { type: 'keyword' },
+      new_build_completion_status: { type: 'keyword' },
+      new_build_completion_year: { type: 'integer' },
+      new_build_finish: { type: 'keyword' },
+      new_build_sale_contract: { type: 'keyword' },
       has_photos: { type: 'boolean' },
       region_code: { type: 'keyword' },
       locality: { type: 'keyword' },
@@ -100,7 +107,19 @@ export class SearchIndex {
       await this.request('/' + this.alias + '/_mapping', 'PUT', {
         properties: {
           sale_type: listingMapping.mappings.properties.sale_type,
+          house_offer: listingMapping.mappings.properties.house_offer,
+          commercial_lease_type:
+            listingMapping.mappings.properties.commercial_lease_type,
           prepayment: listingMapping.mappings.properties.prepayment,
+          long_rent_duration:
+            listingMapping.mappings.properties.long_rent_duration,
+          new_build_completion_status:
+            listingMapping.mappings.properties.new_build_completion_status,
+          new_build_completion_year:
+            listingMapping.mappings.properties.new_build_completion_year,
+          new_build_finish: listingMapping.mappings.properties.new_build_finish,
+          new_build_sale_contract:
+            listingMapping.mappings.properties.new_build_sale_contract,
           has_photos: listingMapping.mappings.properties.has_photos,
           region_code: listingMapping.mappings.properties.region_code,
           street_sort: listingMapping.mappings.properties.street_sort,

@@ -18,6 +18,12 @@ import {
 } from '../../common/security';
 import { Database, Sql } from '../database/database';
 import { Audit } from '../audit/audit';
+import { validCountryPropertyAttribute } from '../../common/country-property-attributes';
+import { validCommercialOfficeAttribute } from '../../common/commercial-office-attributes';
+import { validAccessibilityAttribute } from '../../common/accessibility-attributes';
+import { validateParkingAttributes } from '../../common/parking-attributes';
+import { validateRoomAttributes } from '../../common/room-attributes';
+import { validateNewBuildAttributes } from '../../common/new-build-facts';
 export const codeSchema = z.string().regex(/^[a-z][a-z0-9_]{0,49}$/);
 export interface Attribute {
   code: string;
@@ -111,6 +117,9 @@ export function validateAttributes(
         : typeof value === definition.kind;
     if (
       !valid ||
+      !validCountryPropertyAttribute(code, value, category) ||
+      !validCommercialOfficeAttribute(code, value, category) ||
+      !validAccessibilityAttribute(code, value, category) ||
       (outdoorAreas.some(([count]) => count === code) &&
         !isOutdoorAreaCount(value)) ||
       (typeof value === 'number' &&
@@ -123,6 +132,9 @@ export function validateAttributes(
       throw new BadRequestException(`Invalid attribute: ${code}`);
   }
   const { floor, floors, area, kitchen_area: kitchen } = values;
+  validateRoomAttributes(category, values);
+  validateNewBuildAttributes(category, values);
+  validateParkingAttributes(category, values);
   if (
     typeof values.room_details === 'string' &&
     values.room_details !== '' &&

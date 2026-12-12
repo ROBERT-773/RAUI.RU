@@ -1,7 +1,12 @@
 import { cookies } from 'next/headers';
 import { preferredCatalogRegion } from '../../lib/region-catalog';
 import type { Metadata } from 'next';
-import { decodeSearchDefinition } from '../../lib/search-url-definition';
+import {
+  decodeSearchDefinition,
+  normalizeSearchDefinition,
+} from '../../lib/search-url-definition';
+import { apartmentSaleGroup } from '../../lib/search-category';
+import { readLongRentDuration } from '../../lib/rental-facts';
 import { searchCategories } from '../../lib/labels';
 import Link from 'next/link';
 import { countrysideHref, readCountryside } from '../../lib/countryside';
@@ -21,6 +26,8 @@ export default async function Page({
     q?: string;
     deal?: string;
     category?: string;
+    categoryGroup?: string;
+    longRentDuration?: string;
     city?: string;
     region?: string;
     budget?: string;
@@ -34,6 +41,8 @@ export default async function Page({
     q,
     deal,
     category,
+    categoryGroup,
+    longRentDuration,
     city,
     region,
     budget,
@@ -43,6 +52,10 @@ export default async function Page({
     initial.dealType = deal;
   if (category && searchCategories.some(({ code }) => code === category))
     initial.category = category;
+  if (categoryGroup === apartmentSaleGroup)
+    initial.categoryGroup = categoryGroup;
+  const duration = readLongRentDuration(longRentDuration);
+  if (duration) initial.longRentDuration = duration;
   if (typeof region === 'string' && /^[a-z][a-z0-9_]{0,49}$/.test(region))
     initial.regionCode = region;
   if (typeof metro === 'string' && metro.trim() && metro.trim().length <= 100)
@@ -63,6 +76,7 @@ export default async function Page({
     initial.price = { max: Number(budget) };
   if (typeof definition === 'string')
     initial = decodeSearchDefinition(definition) ?? initial;
+  initial = normalizeSearchDefinition(initial);
   if (
     mode === 'map' &&
     !definition &&

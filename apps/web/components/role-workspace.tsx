@@ -15,7 +15,7 @@ import OrganizationInvitations, {
   InvitationCode,
 } from './organization-invitations';
 import OwnerHomeListings from './owner-home-listings';
-import PartnerDesk, { deskPages, type DeskPage } from './partner-desk';
+import PartnerDesk, { deskPageLabel, type DeskPage } from './partner-desk';
 
 type Role = Exclude<WorkspaceRole, 'agent'>;
 export default function RoleWorkspace({
@@ -65,14 +65,17 @@ export default function RoleWorkspace({
     ? roleTitle
     : page === 'activity'
       ? tabTitle
-      : page === 'contact'
-        ? 'Профиль и контакты'
-        : page === 'analytics' && (role === 'owner' || role === 'developer')
-          ? 'Статистика объявлений'
-          : deskPages[page];
+      : deskPageLabel(page, role);
   const seller = role !== 'buyer';
   const unavailable = 'Раздел откроется после одобрения регистрации.';
-  const projects = role === 'developer' && (home || page === 'projects');
+  const developerView =
+    role !== 'developer'
+      ? undefined
+      : home || page === 'projects'
+        ? 'projects'
+        : page === 'company' || page === 'team' || page === 'analytics'
+          ? page
+          : undefined;
   const company =
     role === 'agency' && (home || page === 'company' || page === 'team');
   return (
@@ -137,18 +140,21 @@ export default function RoleWorkspace({
           {page === 'activity' &&
             !canReadAccountTab(role, access, tab) &&
             !rejected && <p>{unavailable}</p>}
-          {projects &&
+          {developerView &&
             (approved ? (
               <AgencyPublicProfiles
-                view="projects"
+                key={`${user.id}-${developerView}`}
+                view={developerView}
                 userId={user.id}
                 kind="developer"
-                canCreate={false}
+                canCreate={developerView === 'company'}
                 canList={false}
                 canCreateDeveloperProject={verified}
+                onVerifyContacts={verified ? undefined : onContacts}
               />
             ) : (
-              !rejected && (
+              !rejected &&
+              (developerView === 'projects' ? (
                 <section aria-label="Проекты застройщика">
                   <h2>Проекты застройщика</h2>
                   <p>
@@ -156,7 +162,9 @@ export default function RoleWorkspace({
                     станут доступны после одобрения регистрации.
                   </p>
                 </section>
-              )
+              ) : (
+                <p>{unavailable}</p>
+              ))
             ))}
           {company && !rejected && (
             <section
@@ -172,10 +180,8 @@ export default function RoleWorkspace({
               )}
             </section>
           )}
-          {((home && role !== 'owner') ||
-            (page === 'analytics' &&
-              (role === 'owner' || role === 'developer'))) &&
-            seller &&
+          {((home && role === 'agency') ||
+            (page === 'analytics' && role === 'owner')) &&
             !rejected && <ListingSummary key={user.id} />}
           {home && continueListing && approved && seller && (
             <p>
@@ -214,6 +220,7 @@ export default function RoleWorkspace({
           {page === 'contact' && <section>{profile}</section>}
           {access === 'pending' &&
             !home &&
+            !developerView &&
             ![
               'activity',
               'contact',

@@ -921,6 +921,7 @@ test('Phase 4B real PostgreSQL and HTTP acceptance', async (t) => {
             complexId: complex.id,
             name: 'Building',
             address: row.address,
+            completionDate: '2020-03-31',
           },
           token(),
         );
@@ -953,6 +954,101 @@ test('Phase 4B real PostgreSQL and HTTP acceptance', async (t) => {
         assert.equal(hierarchy.units.length, 1);
         assert.equal(hierarchy.units[0]!.floor_id, floor.id);
         assert.equal(hierarchy.buildings[0]!.complex_id, complex.id);
+        assert.equal(hierarchy.buildings[0]!.completion_date, '2020-03-31');
+        assert.equal(hierarchy.buildings[0]!.completion_status, null);
+        assert.equal(hierarchy.buildings[0]!.version, 1);
+        const createdWithStatus = await call(
+          '/v1/structures/buildings',
+          'POST',
+          {
+            organizationId: developer,
+            complexId: complex.id,
+            name: 'Planned building',
+            address: row.address,
+            completionDate: '2028-12-31',
+            completionStatus: 'under_construction',
+          },
+          3,
+          token(),
+        );
+        assert.equal(createdWithStatus.status, 201);
+        const plannedBuilding = (await createdWithStatus.json()) as {
+          completion_status: string;
+          version: number;
+        };
+        assert.equal(plannedBuilding.completion_status, 'under_construction');
+        assert.equal(plannedBuilding.version, 1);
+        const buildingPath = '/v1/structures/buildings/' + building.id;
+        const update = { version: 1, completionStatus: 'completed' };
+        assert.equal(
+          (await call(buildingPath, 'PATCH', update, 0, token())).status,
+          403,
+        );
+        assert.equal(
+          (await call(buildingPath, 'PATCH', { version: 1 }, 3, token()))
+            .status,
+          400,
+        );
+        assert.equal(
+          (
+            await call(
+              buildingPath,
+              'PATCH',
+              { ...update, completionStatus: 'unknown' },
+              3,
+              token(),
+            )
+          ).status,
+          400,
+        );
+        const key = token();
+        const completed = {
+          id: building.id,
+          completion_date: '2020-03-31',
+          completion_status: 'completed',
+          version: 2,
+        };
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const response = await call(buildingPath, 'PATCH', update, 3, key);
+          assert.equal(response.status, 200);
+          assert.deepEqual(await response.json(), completed);
+        }
+        assert.equal(
+          (await call(buildingPath, 'PATCH', update, 3, token())).status,
+          409,
+        );
+        const planned = await call(
+          buildingPath,
+          'PATCH',
+          {
+            version: 2,
+            completionStatus: 'under_construction',
+            completionDate: '2029-09-30',
+          },
+          3,
+          token(),
+        );
+        assert.equal(planned.status, 200);
+        assert.deepEqual(await planned.json(), {
+          ...completed,
+          completion_date: '2029-09-30',
+          completion_status: 'under_construction',
+          version: 3,
+        });
+        const cleared = await call(
+          buildingPath,
+          'PATCH',
+          { version: 3, completionDate: null, completionStatus: null },
+          3,
+          token(),
+        );
+        assert.equal(cleared.status, 200);
+        assert.deepEqual(await cleared.json(), {
+          ...completed,
+          completion_date: null,
+          completion_status: null,
+          version: 4,
+        });
         assert.equal(
           (
             await call(

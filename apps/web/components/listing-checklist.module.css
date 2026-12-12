@@ -129,6 +129,130 @@
   inline-size: 100%;
   max-inline-size: 12rem;
 }
+.accessibilityFields {
+  min-inline-size: 0;
+  margin-block: 0.75rem;
+}
+.floorFilter {
+  min-inline-size: 0;
+  grid-column: 1 / -1;
+}
+.floorPresets,
+.floorRange {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.floorRange > label {
+  flex: 1 1 6rem;
+  max-inline-size: 9rem;
+  min-inline-size: 0;
+}
+.floorRange input {
+  box-sizing: border-box;
+  inline-size: 100%;
+}
+.floorFilter > p {
+  margin: 0.4rem 0;
+  color: #455e6b;
+  font-size: 0.875rem;
+}
+.accessibilityGroup {
+  min-inline-size: 0;
+  margin: 0.65rem 0 0;
+  padding: 0;
+  border: 0;
+}
+.accessibilityGroup > legend {
+  margin-block-end: 0.25rem;
+  font-weight: 650;
+}
+.addressCorrection {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+  margin-block: 0.75rem;
+}
+.addressCorrection label {
+  inline-size: min(100%, 30rem);
+}
+.addressCorrection input,
+.addressCorrection > section {
+  box-sizing: border-box;
+  inline-size: 100%;
+}
+.addressCorrection ul {
+  margin: 0;
+  padding-inline-start: 1.15rem;
+}
+.addressCorrection p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.addressCorrection li button {
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.accessibilityHint {
+  margin: 0.25rem 0 0.6rem;
+  color: #455e6b;
+  font-size: 0.875rem;
+}
+.accessibilityGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.6rem 0.85rem;
+}
+.accessibilityGrid > div {
+  min-inline-size: 0;
+}
+.accessibilityGrid label {
+  display: grid;
+  gap: 0.25rem;
+}
+.accessibilityGrid select {
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 2.75rem;
+}
+.requiredMark {
+  color: var(--raui-danger, #a12632);
+  font-weight: 700;
+}
+.infrastructureFields {
+  min-inline-size: 0;
+  margin-block: 0.75rem;
+}
+.infrastructureGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.5rem 0.85rem;
+  margin-block-start: 0.5rem;
+}
+.infrastructureGrid label {
+  display: grid;
+  gap: 0.25rem;
+}
+.infrastructureGrid select {
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 2.75rem;
+}
+.apartmentGrid > details,
+.apartmentGrid > [data-metric='rooms'] {
+  grid-column: 1 / -1;
+}
+@media (min-width: 500px) {
+  .apartmentGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .apartmentGrid > [data-metric='area'],
+  .apartmentGrid > [data-metric='kitchen_area'],
+  .apartmentGrid > [data-metric='floor'] {
+    grid-column: 1;
+  }
+}
 .choices p {
   color: #17384b;
   font-weight: 650;

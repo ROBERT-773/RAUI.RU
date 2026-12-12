@@ -5,13 +5,20 @@ import { useRef, useState, type TouchEvent } from 'react';
 import Image from 'next/image';
 import type { ListingCard } from '@raui/types/product';
 import { money, track } from '../lib/client';
-import { dealLabel, pricePeriod } from '../lib/labels';
+import {
+  commercialLeaseTypeLabels,
+  dealLabel,
+  houseOfferLabels,
+  pricePeriod,
+} from '../lib/labels';
+import { displayNewBuildFacts } from '../lib/new-build-facts';
+import { supportsAnnualCommercialRent } from '../lib/search-filter-capabilities';
 import { mediaHref } from '../lib/listing-external-media';
 import ListingMetrics from './listing-metrics';
 import ListingPaymentEstimate from './listing-payment-estimate';
+import ListingStation from './listing-station';
 import { ProfessionalIdentity } from './professional-identity';
 import {
-  listingStationLabel,
   nearbyListingStations,
   stationLines,
   stationNameKey,
@@ -78,11 +85,15 @@ export function Card({
       Pick<
         ListingCard,
         | 'locality'
+        | 'category'
         | 'latitude'
         | 'longitude'
         | 'overview'
         | 'seller_type'
         | 'published_at'
+        | 'newBuild'
+        | 'houseOffer'
+        | 'commercialLeaseType'
       >
     > & { bonusHighlightUntil?: string | null };
   actions?: React.ReactNode;
@@ -118,8 +129,18 @@ export function Card({
       ? money(price) + pricePeriod(listing.deal_type)
       : null;
   const attributes = listing.attributes;
+  const commercialType = attributes?.commercial_property_type;
+  const commercialRate =
+    supportsAnnualCommercialRent(listing.deal_type, listing.category) &&
+    typeof commercialType === 'string' &&
+    commercialType.trim() !== '' &&
+    commercialType !== 'Коворкинг';
   const area = numericValue(attributes?.area);
-  const rooms = numericValue(attributes?.rooms);
+  const room = listing.category === 'room';
+  const roomArea = room ? numericValue(attributes?.room_area) : null;
+  const rooms = numericValue(
+    room ? attributes?.rooms_in_apartment : attributes?.rooms,
+  );
   const commission =
     listing.deal_type === 'long_rent'
       ? numericValue(attributes?.rent_commission)
@@ -141,7 +162,7 @@ export function Card({
     return [
       {
         key,
-        label: listingStationLabel(name, lines),
+        name,
         lines,
         walk: numericValue(attributes?.[key + '_walk_minutes']),
         transit: numericValue(attributes?.[key + '_transit_minutes']),
@@ -158,20 +179,43 @@ export function Card({
     ? savedMetroRows
     : (primaryMetro ? [primaryMetro] : nearby).map((station) => ({
         key: 'nearby-' + station.line + '-' + station.name,
-        label: listingStationLabel(station.name, [station]),
+        name: station.name,
         lines: [station],
         walk: null,
         transit: null,
       }));
+  const visibleMetroRows = metroRows.slice(0, compactHome ? 1 : 3);
   const facts = [];
+  if (listing.houseOffer) facts.push(houseOfferLabels[listing.houseOffer]);
+  if (listing.commercialLeaseType)
+    facts.push(commercialLeaseTypeLabels[listing.commercialLeaseType]);
+  if (roomArea !== null && roomArea > 0)
+    facts.push(`Комната ${roomArea.toLocaleString('ru-RU')} м²`);
   if (area !== null && area > 0)
-    facts.push(`${area.toLocaleString('ru-RU')} м²`);
-  if (rooms !== null && Number.isSafeInteger(rooms) && rooms >= 0)
-    facts.push(rooms === 0 ? 'Студия' : `${rooms} комн.`);
+    facts.push(`${area.toLocaleString('ru-RU')} м²${room ? ' всего' : ''}`);
+  if (rooms !== null && Number.isSafeInteger(rooms) && rooms >= (room ? 1 : 0))
+    facts.push(
+      room
+        ? `${rooms} комн. в квартире`
+        : rooms === 0
+          ? 'Студия'
+          : `${rooms} комн.`,
+    );
+  const newBuild = displayNewBuildFacts(listing.newBuild);
+  if (newBuild.completion)
+    facts.push(
+      listing.newBuild?.completionYear &&
+        listing.newBuild.completionStatus !== 'completed'
+        ? `Сдача: ${newBuild.completion}`
+        : newBuild.completion,
+    );
+  if (newBuild.finish) facts.push(newBuild.finish);
+  if (listing.deal_type === 'sale' && newBuild.saleContract)
+    facts.push(newBuild.saleContract);
   const floor = floorLabel(attributes?.floor, attributes?.floors);
   if (floor) facts.push(floor);
   const pricePerM2 =
-    listing.deal_type === 'sale' &&
+    (listing.deal_type === 'sale' || commercialRate) &&
     price !== null &&
     price > 0 &&
     area !== null &&
@@ -399,7 +443,20 @@ export function Card({
                 </p>
               )}
               {pricePerM2 !== null && Number.isFinite(pricePerM2) && (
-                <p>{pricePerM2 < 1 ? 'Менее 1 ₽' : money(pricePerM2)}/м²</p>
+                <p>
+                  {pricePerM2 < 1 ? 'Менее 1 ₽' : money(pricePerM2)}/м²
+                  {commercialRate && '/мес.'}
+                  {commercialRate && Number.isFinite(pricePerM2 * 12) && (
+                    <>
+                      {' '}
+                      ·{' '}
+                      {pricePerM2 * 12 < 1
+                        ? 'менее 1 ₽'
+                        : money(pricePerM2 * 12)}
+                      /м²/год
+                    </>
+                  )}
+                </p>
               )}
             </div>
           )}
@@ -415,36 +472,28 @@ export function Card({
           {facts.length > 0 && (
             <p className={styles.facts}>{facts.join(' · ')}</p>
           )}
-          <div className={styles.metro}>
-            {metroRows
-              .slice(0, compactHome ? 1 : 2)
-              .map(({ key, label, lines, walk, transit }) => (
-                <p key={key}>
-                  {lines.map((line) => (
-                    <span
-                      key={line.line}
-                      className="metro-line-dot"
-                      style={{ backgroundColor: line.color }}
-                      title={line.line}
+          {visibleMetroRows.length > 0 && (
+            <ul className={styles.metro} role="list" aria-label="Метро и МЦД">
+              {visibleMetroRows.map(({ key, name, lines, walk, transit }) => {
+                const walking =
+                  walk !== null && walk > 0 ? `${walk} мин пешком` : '';
+                const transport =
+                  transit !== null && transit > 0 && (!compactHome || !walking)
+                    ? `${transit} мин на транспорте`
+                    : '';
+                return (
+                  <li key={key}>
+                    <ListingStation
+                      name={name}
+                      lines={lines}
+                      times={[walking, transport].filter(Boolean)}
+                      compact={compactHome}
                     />
-                  ))}
-                  {label}
-                  {walk !== null && walk > 0 && (
-                    <span>
-                      {' '}
-                      · <span aria-hidden="true">🚶</span> {walk} мин пешком
-                    </span>
-                  )}
-                  {!compactHome && transit !== null && transit > 0 && (
-                    <span>
-                      {' '}
-                      · <span aria-hidden="true">▣</span> {transit} мин на
-                      транспорте
-                    </span>
-                  )}
-                </p>
-              ))}
-          </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
           <p className={styles.address} title={listing.address}>
             {listing.address}
           </p>

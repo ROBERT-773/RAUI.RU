@@ -1,6 +1,24 @@
+import {
+  supportsCommercialLeaseType,
+  supportsHouseOffer,
+  supportsLongRentDuration,
+} from '@raui/types/product';
 import type { FieldIssues } from '../lib/listing-form-validation';
-import { saleTypeOption, saleTypeOptions } from '../lib/labels';
-import { prepaymentOptions, supportsGuestTerms } from '../lib/rental-facts';
+import {
+  commercialLeaseTypeLabels,
+  houseOfferFieldLabel,
+  houseOfferLabels,
+  readCommercialLeaseType,
+  readHouseOffer,
+  saleTypeOption,
+  saleTypeOptions,
+} from '../lib/labels';
+import {
+  longRentDurationLabels,
+  prepaymentOptions,
+  readLongRentDuration,
+  supportsGuestTerms,
+} from '../lib/rental-facts';
 import styles from './listing-checklist.module.css';
 import { useId } from 'react';
 import { displayPartnerCommission } from '../lib/partner-commission';
@@ -79,6 +97,23 @@ export default function ListingTermsFields({
     else next[key] = value;
     onChange(next);
   };
+  const houseOffer = supportsHouseOffer(deal, category) && (
+    <label>
+      {houseOfferFieldLabel(deal)}
+      <select
+        {...attributes('houseOffer')}
+        value={readHouseOffer(terms.houseOffer) ?? ''}
+        onChange={(event) => set('houseOffer', event.currentTarget.value)}
+      >
+        <option value="">Не указано</option>
+        {Object.entries(houseOfferLabels).map(([value, name]) => (
+          <option key={value} value={value}>
+            {name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
 
   function choices(
     key: string,
@@ -257,39 +292,14 @@ export default function ListingTermsFields({
           'townhouse',
           'secondary',
           'new_build',
-        ].includes(category ?? '') && (
-          <>
-            {choices('registeredResidents', 'Зарегистрировано жильцов', [
-              '0',
-              '1',
-              '2',
-              '3+',
-            ])}
-            <label className="check-row">
-              <input
-                type="checkbox"
-                checked={terms.minorResidents === true}
-                onChange={(event) =>
-                  set('minorResidents', event.target.checked)
-                }
-              />
-              Есть несовершеннолетние жильцы
-            </label>
-          </>
-        )}
-        {category === 'house' && (
-          <label>
-            Что продаётся
-            <select
-              value={String(terms.houseOffer ?? '')}
-              onChange={(event) => set('houseOffer', event.target.value)}
-            >
-              <option value="">Не указано</option>
-              <option value="whole">Дом целиком</option>
-              <option value="part">Часть дома</option>
-            </select>
-          </label>
-        )}
+        ].includes(category ?? '') &&
+          choices('registeredResidents', 'Зарегистрировано жильцов', [
+            '0',
+            '1',
+            '2',
+            '3+',
+          ])}
+        {houseOffer}
         <label className="check-row">
           <input
             type="checkbox"
@@ -368,6 +378,26 @@ export default function ListingTermsFields({
   }
   return (
     <>
+      {houseOffer}
+      {supportsCommercialLeaseType(deal, category) && (
+        <label>
+          Вид аренды
+          <select
+            {...attributes('commercialLeaseType')}
+            value={readCommercialLeaseType(terms.commercialLeaseType) ?? ''}
+            onChange={(event) =>
+              set('commercialLeaseType', event.currentTarget.value)
+            }
+          >
+            <option value="">Не указан</option>
+            {Object.entries(commercialLeaseTypeLabels).map(([value, name]) => (
+              <option key={value} value={value}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {category && supportsGuestTerms(category) && (
         <div className={styles.guestPolicies}>
           {Object.entries(guestPolicies).map(([key, label]) => (
@@ -397,6 +427,27 @@ export default function ListingTermsFields({
       </div>
       {deal === 'long_rent' ? (
         <>
+          {supportsLongRentDuration(category) && (
+            <label>
+              Срок аренды
+              <select
+                {...attributes('longRentDuration')}
+                value={readLongRentDuration(terms.longRentDuration) ?? ''}
+                onChange={(event) =>
+                  set('longRentDuration', event.currentTarget.value)
+                }
+              >
+                <option value="">Не указан</option>
+                {Object.entries(longRentDurationLabels).map(
+                  ([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ),
+                )}
+              </select>
+            </label>
+          )}
           {choices('prepayment', 'Предоплата', prepaymentOptions)}
           {agentCommission}
           <label>

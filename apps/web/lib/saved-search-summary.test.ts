@@ -77,6 +77,18 @@ test('empty ranges and navigation metadata do not appear as filters', () => {
   ).toBe('Все объекты · Все сделки');
 });
 
+test('shows the common apartment market in a saved sale search', () => {
+  expect(
+    savedSearchSummary({
+      categoryGroup: 'apartments_for_sale',
+      dealType: 'sale',
+      attributes: { rooms: { min: 2 } },
+    }),
+  ).toBe(
+    'Объект: Квартиры: новостройки и вторичка · Сделка: Купить · Комнаты: от 2',
+  );
+});
+
 test('shows the dates and guest count entered for a short stay across New Year', () => {
   expect(
     savedSearchSummary({

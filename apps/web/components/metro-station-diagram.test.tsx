@@ -6,7 +6,7 @@ import geometry from '../lib/metro-diagram-points.json';
 
 afterEach(cleanup);
 
-test('every searchable station has projected coordinates on its own line', () => {
+test('every station shown on the schematic has projected coordinates on its own line', () => {
   for (const city of ['moscow', 'saint_petersburg'] as const) {
     const coords: Record<string, Record<string, number[]>> = geometry[city];
     for (const line of catalogue[city]) {

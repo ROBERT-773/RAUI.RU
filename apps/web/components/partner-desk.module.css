@@ -437,10 +437,17 @@
     border: 1px solid var(--line);
     border-radius: 9px;
     background: white;
-    color: var(--ink);
+    color: #006a91;
     font: inherit;
     font-weight: 650;
     cursor: pointer;
+  }
+  .menuToggle[aria-expanded='true'] {
+    background: #dbeef5;
+  }
+  .menuToggle:focus-visible {
+    outline: 2px solid #006a91;
+    outline-offset: 2px;
   }
   .sections {
     grid-template-columns: repeat(auto-fit, minmax(min(158px, 100%), 1fr));
@@ -449,7 +456,9 @@
     display: none;
   }
   .side nav a {
+    box-sizing: border-box;
     min-width: 0;
+    min-height: 44px;
     overflow-wrap: anywhere;
     padding: 9px;
   }
@@ -503,6 +512,22 @@ input.companyNameField {
   width: min(100%, 24rem);
   max-width: 24rem;
   box-sizing: border-box;
+}
+.companySelection {
+  display: grid;
+  gap: 4px;
+  width: min(100%, 24rem);
+  min-width: 0;
+}
+.companySelection select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+}
+.companySelection select:focus-visible {
+  outline: 2px solid #006a91;
+  outline-offset: 2px;
 }
 input.innField {
   width: min(100%, 15ch);

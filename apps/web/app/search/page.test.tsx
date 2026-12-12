@@ -31,6 +31,42 @@ test.each([
     { dealType: 'long_rent', regionCode: 'moscow', category: 'house' },
   ],
   [
+    { deal: 'long_rent', category: 'room', longRentDuration: 'year_or_longer' },
+    {
+      dealType: 'long_rent',
+      category: 'room',
+      longRentDuration: 'year_or_longer',
+    },
+  ],
+  [
+    { deal: 'long_rent', longRentDuration: 'several_months' },
+    { dealType: 'long_rent', longRentDuration: 'several_months' },
+  ],
+  [
+    {
+      deal: 'short_rent',
+      category: 'room',
+      longRentDuration: 'year_or_longer',
+    },
+    { dealType: 'short_rent', category: 'room' },
+  ],
+  [
+    { deal: 'sale', categoryGroup: 'apartments_for_sale' },
+    { dealType: 'sale', categoryGroup: 'apartments_for_sale' },
+  ],
+  [
+    { deal: 'long_rent', categoryGroup: 'apartments_for_sale' },
+    { dealType: 'long_rent' },
+  ],
+  [
+    {
+      deal: 'sale',
+      categoryGroup: 'apartments_for_sale',
+      category: 'new_build',
+    },
+    { dealType: 'sale', category: 'new_build' },
+  ],
+  [
     {
       category: 'house',
       definition: JSON.stringify({

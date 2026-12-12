@@ -521,6 +521,15 @@ export class Organizations {
           'UPDATE memberships SET active=false WHERE organization_id=$1 AND user_id=$2',
           [id, input.userId],
         );
+        // An unsubmitted revision occupies the only editor slot for its listing.
+        // Retiring it lets current members edit, and the media worker clears staged uploads.
+        await sql.query(
+          `UPDATE listing_active_edits e
+           SET state='cancelled',version=e.version+1,updated_at=statement_timestamp()
+           FROM listings l WHERE l.id=e.listing_id AND l.organization_id=$1
+             AND e.actor_id=$2 AND e.state='draft'`,
+          [id, input.userId],
+        );
       }
       const revocationReason = !input.active
         ? 'membership_offboarded'

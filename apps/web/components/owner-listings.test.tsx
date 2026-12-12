@@ -507,6 +507,79 @@ test('removal and permanent deletion are distinct confirmed actions and update s
   }
 });
 
+test('a restorable archive entry moves to removed with the same ID after confirmation', async () => {
+  setup('archived');
+  const fallback = vi.mocked(api).getMockImplementation()!;
+  const path = `v1/listings/${listing.id}/transitions`;
+  let restored = false;
+  vi.mocked(api).mockImplementation(async (route, method, body, options) => {
+    const current = {
+      ...listing,
+      status: restored ? 'paused' : 'archived',
+      version: restored ? 4 : 3,
+      can_restore_archive: !restored,
+    };
+    if (route.split('?')[0] === 'v1/listings/summary')
+      return {
+        total: 1,
+        sale: 1,
+        rent: 0,
+        active: 0,
+        drafts: 0,
+        removed: Number(restored),
+        archived: Number(!restored),
+      };
+    if (route.startsWith('v1/listings?limit=20')) return [current];
+    if (route === path) {
+      restored = true;
+      return { ...current, status: 'paused', version: 4 };
+    }
+    return fallback(route, method, body, options);
+  });
+  const confirm = vi
+    .spyOn(window, 'confirm')
+    .mockReturnValueOnce(false)
+    .mockReturnValueOnce(true);
+  try {
+    render(<OwnerListings initialStatus="archived" />);
+    const restore = async () =>
+      fireEvent.click(
+        (await openRowActions()).getByRole('button', {
+          name: 'Восстановить из архива: ' + listing.title,
+        }),
+      );
+    await restore();
+    expect(api).not.toHaveBeenCalledWith(
+      path,
+      'POST',
+      expect.anything(),
+      expect.anything(),
+    );
+    await restore();
+    expect(
+      await screen.findByText(/восстановлено в разделе «Снятые»/),
+    ).toBeTruthy();
+    expect(api).toHaveBeenCalledWith(
+      path,
+      'POST',
+      { version: 3, status: 'paused' },
+      { idempotencyKey: expect.any(String) },
+    );
+    expect(screen.queryByRole('button', { name: listing.title })).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Снятые 1' }));
+    expect(
+      await screen.findByRole('button', { name: listing.title }),
+    ).toBeTruthy();
+    expect(
+      (await openRowActions()).queryByRole('button', {
+        name: /Восстановить из архива/,
+      }),
+    ).toBeNull();
+  } finally {
+    confirm.mockRestore();
+  }
+});
+
 test('bulk renewal only changes selected active listings and reconciles conflicts without reporting unknown writes as successful', async () => {
   setup('published');
   const fallback = vi.mocked(api).getMockImplementation()!;
@@ -1194,7 +1267,7 @@ test('owner sees the saved published card and can cancel editing without pausing
     name: 'Файлы объявления',
   });
   expect(document.activeElement).toBe(
-    targetGallery.closest('[data-listing-section="photos"]'),
+    within(targetGallery).getByLabelText('Добавить планировку'),
   );
   expect(window.location.href).toBe(before);
   const description = await screen.findByRole('textbox', { name: 'Описание' });
@@ -1246,36 +1319,42 @@ test('owner sees the saved published card and can cancel editing without pausing
   ).toHaveLength(5);
 });
 
-test('a direct published correction link focuses its requested editor section', async () => {
-  setup('published');
-  const fallback = vi.mocked(api).getMockImplementation()!;
-  const active = { ...listing, status: 'published', property_id: 'property' };
-  vi.mocked(api).mockImplementation(async (path, method, body, options) => {
-    if (path === `v1/listings/${listing.id}`) return active;
-    if (path === `v1/listings/${listing.id}/active-edit`)
-      return { revision: null };
-    if (path === 'v1/properties/property')
-      return { version: 2, category_code: 'apartment', attributes: {} };
-    if (path === 'v1/categories/apartment/attributes') return [];
-    return fallback(path, method, body, options);
-  });
-  const previousUrl = window.location.href;
-  const previousState = window.history.state;
-  window.history.replaceState(
-    null,
-    '',
-    `/account/listings?listing=${listing.id}&edit=1&section=description`,
-  );
-  try {
-    render(<OwnerListings />);
-    const description = await screen.findByRole('region', {
-      name: 'Название и описание',
+test.each([
+  ['description', 'Название и описание'],
+  ['photos', 'Фото и видео'],
+])(
+  'a direct published correction link focuses its %s section',
+  async (section, heading) => {
+    setup('published');
+    const fallback = vi.mocked(api).getMockImplementation()!;
+    const active = { ...listing, status: 'published', property_id: 'property' };
+    vi.mocked(api).mockImplementation(async (path, method, body, options) => {
+      if (path === `v1/listings/${listing.id}`) return active;
+      if (path === `v1/listings/${listing.id}/active-edit`)
+        return { revision: null };
+      if (path === 'v1/properties/property')
+        return { version: 2, category_code: 'apartment', attributes: {} };
+      if (path === 'v1/categories/apartment/attributes') return [];
+      return fallback(path, method, body, options);
     });
-    expect(document.activeElement).toBe(description);
-  } finally {
-    window.history.replaceState(previousState, '', previousUrl);
-  }
-});
+    const previousUrl = window.location.href;
+    const previousState = window.history.state;
+    window.history.replaceState(
+      null,
+      '',
+      `/account/listings?listing=${listing.id}&edit=1&section=${section}#listing-editor`,
+    );
+    try {
+      render(<OwnerListings />);
+      const target = await screen.findByRole('region', {
+        name: heading,
+      });
+      expect(document.activeElement).toBe(target);
+    } finally {
+      window.history.replaceState(previousState, '', previousUrl);
+    }
+  },
+);
 
 test('one save sends the edited published offer for review and keeps the original card', async () => {
   setup('published');
@@ -1425,7 +1504,28 @@ test.each(['save', 'cancel'] as const)(
       if (route === 'v1/listings/' + listing.id) return active;
       if (route === 'v1/properties/property')
         return { version: 2, category_code: 'apartment', attributes: {} };
-      if (route === 'v1/categories/apartment/attributes') return [];
+      if (route === 'v1/categories/apartment/attributes')
+        return [
+          {
+            code: 'living_area',
+            name: 'Жилая площадь',
+            kind: 'number',
+            required: false,
+            options: [],
+          },
+        ];
+      if (route === 'v1/media/listing/' + listing.id) {
+        const photos = (await fallback(
+          route,
+          method,
+          body,
+          options,
+        )) as unknown[];
+        return [
+          ...photos,
+          { id: 'existing-plan', state: 'ready', kind: 'floor_plan' },
+        ];
+      }
       if (route === privateMedia) return { id: 'replacement', state: 'ready' };
       if (route === path && method === 'PATCH') {
         if ((body as { mode: string }).mode === 'draft')
@@ -1452,11 +1552,46 @@ test.each(['save', 'cancel'] as const)(
       return fallback(route, method, body, options);
     });
     render(<OwnerListings />);
-    fireEvent.click(
-      (await openRowActions()).getByRole('button', {
-        name: 'Редактировать: ' + listing.title,
-      }),
-    );
+    if (action === 'save') {
+      const table = await screen.findByRole('table', {
+        name: 'Список объявлений',
+      });
+      fireEvent.click(
+        within(table).getByRole('button', { name: listing.title }),
+      );
+      const preview = within(
+        await screen.findByRole('region', {
+          name: 'Сохранённые данные объявления',
+        }),
+      );
+      await preview.findByText('Указать жилую площадь');
+      fireEvent.click(preview.getByRole('button', { name: 'Улучшить' }));
+      const livingArea = await screen.findByLabelText('Жилая площадь');
+      expect(document.activeElement).toBe(livingArea);
+      fireEvent.change(livingArea, { target: { value: '24' } });
+      const tabs = within(
+        screen.getByRole('navigation', { name: 'Разделы объявления' }),
+      );
+      expect(
+        tabs
+          .getByText('Параметры квартиры')
+          .closest('button')
+          ?.getAttribute('aria-current'),
+      ).toBe('step');
+      fireEvent.click(tabs.getByText('Фото и видео').closest('button')!);
+      expect(
+        tabs
+          .getByText('Фото и видео')
+          .closest('button')
+          ?.getAttribute('aria-current'),
+      ).toBe('step');
+    } else {
+      fireEvent.click(
+        (await openRowActions()).getByRole('button', {
+          name: 'Редактировать: ' + listing.title,
+        }),
+      );
+    }
     const gallery = within(
       await screen.findByRole('region', { name: 'Файлы объявления' }),
     );
@@ -1492,8 +1627,13 @@ test.each(['save', 'cancel'] as const)(
       },
       { idempotencyKey: expect.any(String) },
     );
-    expect(gallery.getAllByRole('img').at(-1)?.getAttribute('src')).toContain(
-      '/api/' + privateMedia + '/replacement/',
+    expect(
+      gallery.getAllByRole('img').map((image) => image.getAttribute('src')),
+    ).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('/api/' + privateMedia + '/replacement/'),
+        expect.stringContaining('/api/v1/media/existing-plan/'),
+      ]),
     );
     if (action === 'save') {
       fireEvent.click(
@@ -1508,6 +1648,7 @@ test.each(['save', 'cancel'] as const)(
           propertyVersion: 2,
           mode: 'submit',
           revision: { id: 'revision-1', version: 1 },
+          attributes: { living_area: 24 },
           media: {
             photoIds: [
               'photo-1',
@@ -1516,7 +1657,7 @@ test.each(['save', 'cancel'] as const)(
               'photo-4',
               'replacement',
             ],
-            floorPlanIds: [],
+            floorPlanIds: ['existing-plan'],
             rotations: {},
           },
         },

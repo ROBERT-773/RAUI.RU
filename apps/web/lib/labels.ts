@@ -1,4 +1,47 @@
-import type { SaleType } from '@raui/types/product';
+import {
+  commercialLeaseTypes,
+  houseOffers,
+  type CommercialLeaseType,
+  type HouseOffer,
+  type SaleType,
+} from '@raui/types/product';
+import {
+  accessibilityFieldLabels,
+  accessibilityWidthLabels,
+  isAccessibilityDoor,
+} from './listing-accessibility';
+
+export const commercialLeaseTypeLabels = {
+  direct: 'Прямая аренда',
+  sublease: 'Субаренда',
+} satisfies Record<CommercialLeaseType, string>;
+
+export function readCommercialLeaseType(
+  value: unknown,
+): CommercialLeaseType | undefined {
+  return commercialLeaseTypes.find((type) => type === value);
+}
+
+export function readCommercialLeaseTypes(
+  value: unknown,
+): CommercialLeaseType[] | undefined {
+  if (!Array.isArray(value)) return;
+  const selected = commercialLeaseTypes.filter((type) => value.includes(type));
+  return selected.length ? selected : undefined;
+}
+
+export const houseOfferLabels = {
+  whole: 'Дом целиком',
+  part: 'Часть дома',
+} satisfies Record<HouseOffer, string>;
+
+export function readHouseOffer(value: unknown): HouseOffer | undefined {
+  return houseOffers.find((offer) => offer === value);
+}
+
+export function houseOfferFieldLabel(deal?: string): string {
+  return deal === 'long_rent' ? 'Что сдаётся' : 'Что продаётся';
+}
 
 export const searchCategories = [
   { code: 'apartment', label: 'Квартиры', genitive: 'квартир' },
@@ -23,8 +66,12 @@ export const mapZoomTitles = {
 };
 
 export const attributeLabels: Record<string, string> = {
+  ...accessibilityFieldLabels,
   area: 'Площадь, м²',
   rooms: 'Комнаты',
+  rooms_in_apartment: 'Комнат в квартире',
+  rooms_for_rent: 'Комнат в аренду',
+  room_area: 'Площадь комнаты, м²',
   floor: 'Этаж',
   floors: 'Этажей в доме',
   building_year: 'Год постройки',
@@ -38,12 +85,19 @@ export const attributeLabels: Record<string, string> = {
   gated_territory: 'Закрытая территория',
   electricity: 'Электричество',
   gas_supply: 'Газ',
+  country_gas_source: 'Газоснабжение',
   water_supply: 'Водоснабжение',
   sewerage: 'Канализация',
   heating: 'Отопление',
   garage_on_site: 'Гараж',
   bathhouse: 'Баня',
   swimming_pool: 'Бассейн',
+  terrace: 'Терраса',
+  country_house_use: 'Назначение дома',
+  country_house_material: 'Материал дома',
+  country_heating_type: 'Тип отопления',
+  country_bedroom_count: 'Количество спален',
+  country_indoor_bathroom: 'Санузел в доме',
   renovation: 'Ремонт',
   bathroom: 'Санузел',
   balcony: 'Балкон',
@@ -53,6 +107,10 @@ export const attributeLabels: Record<string, string> = {
   ceiling_height: 'Высота потолков, м',
   elevator: 'Лифт',
   parking: 'Парковка',
+  parking_unit_type: 'Тип объекта',
+  parking_facility_type: 'Вид паркинга',
+  parking_status: 'Статус',
+  fire_suppression: 'Пожаротушение',
   furniture: 'Мебель',
   kitchen_furniture: 'Мебель на кухне',
   room_furniture: 'Мебель в комнатах',
@@ -62,6 +120,7 @@ export const attributeLabels: Record<string, string> = {
   market: 'Рынок',
   metro: 'Метро',
   metro_walk_minutes: 'Пешком до метро, мин',
+  metro_transit_minutes: 'До метро на транспорте, мин',
   kitchen_area: 'Площадь кухни, м²',
   living_area: 'Жилая площадь, м²',
   room_details: 'Площади и планировка комнат',
@@ -78,6 +137,9 @@ export const attributeLabels: Record<string, string> = {
   highway: 'Шоссе',
   highway_distance: 'До шоссе, км',
   commercial_property_type: 'Тип коммерческого помещения',
+  commercial_building_use: 'Назначение здания',
+  commercial_access: 'Доступ',
+  commercial_has_parking: 'Парковка на объекте',
   commercial_building_class: 'Класс здания',
   commercial_finish: 'Отделка помещения',
   automatic_gates: 'Автоматические ворота',
@@ -95,6 +157,86 @@ export const attributeLabels: Record<string, string> = {
 };
 export const attributeValue = (value: unknown) =>
   typeof value === 'boolean' ? (value ? 'Да' : 'Нет') : String(value ?? '—');
+
+export const listingOptionLabels: Record<
+  string,
+  Readonly<Record<string, string>>
+> = {
+  commercial_building_use: {
+    business_center: 'Бизнес-центр',
+    office_building: 'Офисное здание',
+    administrative_building: 'Административное здание',
+    mixed_use: 'Многофункциональный комплекс',
+    flexible_use: 'Здание свободного назначения',
+    residential_building: 'Жилое здание',
+    mansion: 'Особняк',
+  },
+  commercial_access: {
+    open: 'Открытый',
+    passes: 'По пропускам',
+  },
+  parking_unit_type: {
+    garage: 'Гараж',
+    parking_space: 'Машино-место',
+    box: 'Бокс',
+  },
+  parking_facility_type: {
+    ground: 'Наземный',
+    multilevel: 'Многоуровневый',
+    underground: 'Подземный',
+  },
+  parking_status: {
+    owned: 'Собственность',
+    cooperative: 'Кооператив',
+    negotiable: 'По договорённости',
+  },
+  country_house_use: {
+    seasonal: 'Сезонное проживание',
+    permanent: 'Постоянное проживание',
+  },
+  country_house_material: {
+    brick: 'Кирпичный',
+    wood: 'Деревянный',
+    monolithic: 'Монолитный',
+    panel: 'Панельный',
+    frame: 'Каркасный',
+    aerated_concrete: 'Газобетон',
+    gas_silicate: 'Газосиликат',
+    foam_concrete: 'Пенобетон',
+  },
+  country_heating_type: {
+    central_gas: 'Центральное газовое',
+    coal: 'Угольное',
+    stove: 'Печное',
+    fireplace: 'Камин',
+    electric: 'Электрическое',
+    autonomous_gas: 'Автономное газовое',
+    diesel: 'Дизельное',
+    solid_fuel_boiler: 'Твердотопливный котёл',
+    none: 'Без отопления',
+  },
+  country_gas_source: {
+    connected: 'Подключён',
+    connection_possible: 'Можно подключить',
+    gasholder: 'Газгольдер',
+    none: 'Нет газа',
+  },
+};
+
+export function listingAttributeValue(code: string, value: unknown): string {
+  if (
+    isAccessibilityDoor(code) &&
+    typeof value === 'string' &&
+    Object.hasOwn(accessibilityWidthLabels, value)
+  )
+    return accessibilityWidthLabels[value]!;
+  if (typeof value === 'string' && Object.hasOwn(listingOptionLabels, code)) {
+    const options = listingOptionLabels[code];
+    if (options && Object.hasOwn(options, value))
+      return options[value] ?? value;
+  }
+  return attributeValue(value);
+}
 
 export const pricePeriod = (dealType: string) => {
   if (dealType === 'long_rent') return ' / мес.';

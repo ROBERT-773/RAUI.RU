@@ -6,6 +6,7 @@ import Image from 'next/image';
 import type { Metadata } from 'next';
 import { HomeGeography } from '../components/home-geography';
 import HomePropertySearch from '../components/home-property-search';
+import { apartmentSaleGroup } from '../lib/search-category';
 import HomeHoliday from '../components/home-holiday';
 import { Suspense } from 'react';
 import BetaInvitation from '../components/beta-invitation';
@@ -64,7 +65,7 @@ const quickSearchGroups: {
     links: [
       {
         label: 'Купить квартиру',
-        filters: { dealType: 'sale', category: 'apartment' },
+        filters: { dealType: 'sale', categoryGroup: apartmentSaleGroup },
       },
       {
         label: 'Новостройки',

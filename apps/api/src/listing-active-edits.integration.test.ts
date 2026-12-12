@@ -160,6 +160,7 @@ test('active listing keeps its public data until an authorized revision is appro
     );
     assert.deepEqual(await ok(request(path, 'GET', owner.secret)), {
       revision: null,
+      addressChangeAllowed: true,
     });
 
     const key = randomUUID();

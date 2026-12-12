@@ -1,12 +1,64 @@
-import type { SearchDefinition } from '@raui/types/product';
+import {
+  commercialInfrastructureLabels,
+  supportsCommercialLeaseType,
+  supportsHouseOffer,
+  supportsNewBuildSearch,
+  type NewBuildSaleContract,
+  type CommercialLeaseType,
+  type CommercialInfrastructureCode,
+  type SearchDistrict,
+  type SearchDefinition,
+} from '@raui/types/product';
+import { readCommercialInfrastructure } from './commercial-infrastructure';
+import {
+  apartmentSaleGroup,
+  apartmentSaleGroupLabel,
+  normalizeSearchCategory,
+} from './search-category';
+import {
+  longRentDurationLabels,
+  readLongRentDuration,
+  supportsGuestTerms,
+  supportsLongRentDurationFilter,
+} from './rental-facts';
 import {
   attributeLabels,
-  attributeValue,
+  commercialLeaseTypeLabels,
+  houseOfferFieldLabel,
+  houseOfferLabels,
+  listingAttributeValue,
   pricePeriod,
+  readCommercialLeaseTypes,
+  readHouseOffer,
   saleTypeOption,
   searchCategories,
 } from './labels';
-import { squareMetersToSotkas } from './search-filter-capabilities';
+import {
+  annualCommercialRentLabel,
+  guestSearchAttributes,
+  isSearchEnumAttribute,
+  numericSearchSelection,
+  officeFloorPreset,
+  officeFloorPresets,
+  roomSearchAttributes,
+  searchAreaLabels,
+  searchEnumSelection,
+  squareMetersToSotkas,
+  supportsAnnualCommercialRent,
+  supportsCommercialOfficeSearchAttribute,
+  supportsCountryGasSearch,
+  supportsCountrySearchAttribute,
+  supportsParkingSearchAttribute,
+  supportsRoomSearchAttribute,
+} from './search-filter-capabilities';
+import {
+  newBuildCompletion,
+  newBuildFinishLabels,
+  newBuildFinishSelection,
+  newBuildSaleContractLabels,
+  newBuildSaleContractSelection,
+} from './new-build-facts';
+import { readSearchGeoAreas } from './search-geo-definition';
 
 const deals: Record<string, string> = {
   sale: 'Купить',
@@ -64,9 +116,14 @@ type Field = Exclude<
 >;
 export type SearchFilterPart = {
   field: Field | 'attributes';
+  geo?: { regionCode: string; district?: SearchDistrict };
   label: string;
   value: string;
   attributes?: string[];
+  contract?: NewBuildSaleContract;
+  commercialLeaseType?: CommercialLeaseType;
+  commercialInfrastructure?: CommercialInfrastructureCode;
+  enumValue?: string;
 };
 export function describeSearchFilters(
   definition: SearchDefinition,
@@ -89,16 +146,94 @@ export function describeSearchFilters(
         ?.label ??
         definition.category),
   );
+  if (normalizeSearchCategory(definition).categoryGroup === apartmentSaleGroup)
+    add('categoryGroup', 'Объект', apartmentSaleGroupLabel);
   add(
     'dealType',
     'Сделка',
     definition.dealType && (deals[definition.dealType] ?? definition.dealType),
   );
   if (definition.hasPhotos === true) add('hasPhotos', 'Фото', 'Только с фото');
+  if (
+    definition.countryGasAvailable === true &&
+    supportsCountryGasSearch(definition.category)
+  )
+    add('countryGasAvailable', 'Газ или подключение', 'Да');
   if (definition.dealType === 'sale')
     add('saleType', 'Вид продажи', saleTypeOption(definition.saleType)?.label);
+  if (definition.category === 'commercial') {
+    for (const commercialInfrastructure of readCommercialInfrastructure(
+      definition.commercialInfrastructure,
+    ) ?? []) {
+      parts.push({
+        field: 'commercialInfrastructure',
+        label: 'Инфраструктура',
+        value: commercialInfrastructureLabels[commercialInfrastructure],
+        commercialInfrastructure,
+      });
+    }
+  }
+  if (supportsCommercialLeaseType(definition.dealType, definition.category)) {
+    const leaseTypes = readCommercialLeaseTypes(
+      definition.commercialLeaseTypes,
+    );
+    for (const commercialLeaseType of leaseTypes ?? []) {
+      parts.push({
+        field: 'commercialLeaseTypes',
+        label: 'Вид аренды',
+        value: commercialLeaseTypeLabels[commercialLeaseType],
+        commercialLeaseType,
+      });
+    }
+  }
+  const houseOffer = readHouseOffer(definition.houseOffer);
+  if (
+    houseOffer &&
+    supportsHouseOffer(definition.dealType, definition.category)
+  )
+    add(
+      'houseOffer',
+      houseOfferFieldLabel(definition.dealType),
+      houseOfferLabels[houseOffer],
+    );
   if (definition.dealType === 'long_rent')
     add('prepayment', 'Предоплата', definition.prepayment);
+  const duration = readLongRentDuration(definition.longRentDuration);
+  if (
+    duration &&
+    supportsLongRentDurationFilter(definition.dealType, definition.category)
+  )
+    add('longRentDuration', 'Срок аренды', longRentDurationLabels[duration]);
+  if (supportsNewBuildSearch(normalizeSearchCategory(definition))) {
+    const completion = newBuildCompletion(definition.newBuildCompletion);
+    if (completion)
+      add(
+        'newBuildCompletion',
+        'Срок сдачи ЖК',
+        [
+          ...(completion.completed ? ['Сдан'] : []),
+          ...(completion.years ?? []),
+          ...(completion.fromYear ? [`с ${completion.fromYear} года`] : []),
+        ].join(', '),
+      );
+    const finishes = newBuildFinishSelection(definition.newBuildFinishes);
+    if (finishes)
+      add(
+        'newBuildFinishes',
+        'Отделка новостройки',
+        finishes.map((finish) => newBuildFinishLabels[finish]).join(', '),
+      );
+    for (const contract of newBuildSaleContractSelection(
+      definition.newBuildSaleContracts,
+    ) ?? []) {
+      parts.push({
+        field: 'newBuildSaleContracts',
+        label: 'Условия продажи',
+        value: newBuildSaleContractLabels[contract],
+        contract,
+      });
+    }
+  }
   add('q', 'Поиск', definition.q);
   if (definition.nearby)
     add(
@@ -121,19 +256,60 @@ export function describeSearchFilters(
   for (const name of new Set(definition.districts ?? [])) {
     if (name !== definition.district) add('districts', 'Район', name);
   }
+  for (const { regionCode, districts } of readSearchGeoAreas(
+    definition.geoAreas,
+  ) ?? []) {
+    if (!districts) {
+      parts.push({
+        field: 'geoAreas',
+        label: 'Регион',
+        value: regionCode,
+        geo: { regionCode },
+      });
+      continue;
+    }
+    for (const district of districts) {
+      parts.push({
+        field: 'geoAreas',
+        label: 'Район',
+        value: `${district.district}, ${district.locality}`,
+        geo: { regionCode, district },
+      });
+    }
+  }
+  const commercialRent = supportsAnnualCommercialRent(
+    definition.dealType,
+    definition.category,
+  );
   for (const [field, label, value, unit] of [
     [
       'price',
-      'Цена',
+      commercialRent ? 'Цена помещения' : 'Цена',
       definition.price,
       '₽' + pricePeriod(definition.dealType ?? ''),
     ],
-    ['pricePerM2', 'Цена за м²', definition.pricePerM2, '₽/м²'],
+    [
+      'pricePerM2',
+      commercialRent ? 'Месячная ставка' : 'Цена за м²',
+      definition.pricePerM2,
+      commercialRent ? '₽/м²/мес.' : '₽/м²',
+    ],
+    [
+      'commercialRentPricePerM2Year',
+      'Годовая ставка',
+      commercialRent ? definition.commercialRentPricePerM2Year : undefined,
+      annualCommercialRentLabel.unit,
+    ],
   ] as const) {
     const text = value && range(value);
     if (text) add(field, label, `${text} ${unit}`);
   }
   const attributes = { ...definition.attributes };
+  const acceptsGuests = supportsGuestTerms(definition.category);
+  if (!acceptsGuests)
+    for (const code of guestSearchAttributes) delete attributes[code];
+  else if (definition.dealType !== 'short_rent')
+    delete attributes.guest_capacity;
   if (
     Array.isArray(definition.metroStations) &&
     definition.metroStations.length
@@ -167,8 +343,17 @@ export function describeSearchFilters(
         stay.push('rental_minimum_nights');
         delete attributes.rental_minimum_nights;
       }
-      add('attributes', 'Заезд', arrival.label, stay);
-      add('attributes', 'Выезд', departure.label, stay);
+      if (acceptsGuests) {
+        add('attributes', 'Заезд', arrival.label, stay);
+        add('attributes', 'Выезд', departure.label, stay);
+      } else {
+        add(
+          'attributes',
+          'Период доступности',
+          `с ${arrival.label} по ${departure.label}`,
+          stay,
+        );
+      }
     }
     const guests = attributes.guest_capacity;
     if (
@@ -183,9 +368,48 @@ export function describeSearchFilters(
   }
   for (const [key, value] of Object.entries(attributes)) {
     if (value == null) continue;
+    const floorPreset =
+      key === 'floor' &&
+      definition.category === 'commercial' &&
+      attributes.commercial_property_type === 'Офис'
+        ? officeFloorPreset(value)
+        : undefined;
+    if (floorPreset) {
+      add('attributes', 'Этаж', officeFloorPresets[floorPreset].label, [key]);
+      continue;
+    }
+    if (
+      !supportsCommercialOfficeSearchAttribute(key, definition.category) ||
+      !supportsCountrySearchAttribute(key, definition.category) ||
+      !supportsParkingSearchAttribute(key, definition.category)
+    )
+      continue;
+    if (isSearchEnumAttribute(key)) {
+      for (const enumValue of searchEnumSelection(key, value)) {
+        parts.push({
+          field: 'attributes',
+          attributes: [key],
+          label: attributeLabels[key] ?? key,
+          value: listingAttributeValue(key, enumValue),
+          enumValue,
+        });
+      }
+      continue;
+    }
+    if (
+      roomSearchAttributes.some((code) => key === code) &&
+      !supportsRoomSearchAttribute(
+        key,
+        definition.category,
+        definition.dealType,
+      )
+    )
+      continue;
     const date =
       key === 'rental_available_from' || key === 'rental_available_until';
-    const landArea = key === 'land_area';
+    const landArea =
+      key === 'land_area' || (key === 'area' && definition.category === 'land');
+    const areaLabel = searchAreaLabels(definition.category ?? '');
     const format = date
       ? (n: number) => calendarDate(n)?.label ?? String(n)
       : landArea
@@ -193,8 +417,20 @@ export function describeSearchFilters(
         : number;
     add(
       'attributes',
-      landArea ? 'Площадь участка, сот.' : (attributeLabels[key] ?? key),
-      typeof value === 'object' ? range(value, format) : attributeValue(value),
+      landArea
+        ? 'Площадь участка, сот.'
+        : key === 'area'
+          ? `${areaLabel.name}, ${areaLabel.unit}`
+          : definition.category === 'room' && key === 'rooms'
+            ? 'Комнаты (старый фильтр)'
+            : definition.category === 'commercial' && key === 'floors'
+              ? 'Этажей в здании'
+              : (attributeLabels[key] ?? key),
+      typeof value === 'object'
+        ? key === 'rooms_in_apartment' && Array.isArray(value.in)
+          ? numericSearchSelection(value.in).map(number).join(', ')
+          : range(value, format)
+        : listingAttributeValue(key, value),
       [key],
     );
   }

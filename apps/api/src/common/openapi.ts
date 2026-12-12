@@ -3,6 +3,10 @@ import {
   listingSubscriptionDisableSchema,
 } from '../modules/product/subscription-contract';
 import { savedSearchSubscriptionInput } from '../modules/product/saved-search-delivery';
+import { longRentDurationSchema } from './long-rent-duration';
+import { commercialLeaseTypeOpenApi } from './commercial-lease-type';
+import { roomAttributesOpenApi } from './room-attributes';
+import { publicNewBuildFactsSchema } from './new-build-facts';
 import { aiRequest, flagRequest } from '../modules/ai/contracts';
 import { trustDecision, duplicateDecision } from '../modules/trust/trust';
 import {
@@ -71,7 +75,11 @@ import {
 } from '../modules/commerce/commerce';
 import { comparisonResponse } from '../modules/professional/feed-run-comparison';
 import { featureInput } from '../modules/commerce/features';
-import { searchSchema } from '../modules/search/contracts';
+import {
+  searchSchema,
+  searchWithoutCursorSchema,
+} from '../modules/search/contracts';
+import { districtLookupItem } from '../modules/search/geography';
 import { geoLayersInput, geoLayersResponse } from '../modules/geo/layers';
 import { z } from 'zod';
 import {
@@ -108,7 +116,15 @@ import {
   uploadSchema,
 } from '../modules/media/media';
 import { photoOrderInput } from '../modules/media/photo-order';
-import { createSchema } from '../modules/properties/properties';
+import {
+  createSchema,
+  propertyAttributesSchema,
+} from '../modules/properties/properties';
+import {
+  buildingCompletionFields,
+  buildingCompletionResponse,
+  buildingCompletionUpdate,
+} from '../modules/properties/structures';
 import {
   activeEditFields,
   activeEditReference,
@@ -131,6 +147,7 @@ import {
 import { listingDraftLimit } from '../modules/listings/draft-limit';
 import {
   addressSchema,
+  publishedEditAddressSchema,
   reverseAddressInput,
   reverseAddressResponse,
 } from '../modules/geo/geo';
@@ -436,6 +453,8 @@ const moderationMaterials = object({
     category_code: z.string(),
     attributes: z.record(z.string(), z.unknown()),
     address: z.string(),
+    originalAddress: z.string().optional(),
+    proposedAddress: publishedEditAddressSchema.optional(),
   }),
   complaints: z.array(z.string()).nullable(),
   media: z.array(
@@ -451,8 +470,11 @@ const activeEditResponses: Record<
 > = {
   'get /v1/listings/{id}/active-edit': {
     description:
-      'Current private edit revision for this published listing, if any.',
-    schema: object({ revision: activeEditRevision.nullable() }),
+      'Current private edit revision and permission to propose a verified address for this published listing.',
+    schema: object({
+      revision: activeEditRevision.nullable(),
+      addressChangeAllowed: z.boolean(),
+    }),
   },
   'patch /v1/listings/{id}/active-edit': {
     description:
@@ -629,11 +651,11 @@ const bodyContracts: Record<string, z.ZodType> = {
   'post /v1/account/collections/{kind}': object({ listingId: uuid }),
   'post /v1/account/saved-searches': object({
     name: z.string().min(1).max(100),
-    definition: searchSchema.omit({ cursor: true }),
+    definition: searchWithoutCursorSchema,
   }),
   'patch /v1/account/saved-searches/{id}': object({
     name: z.string().min(1).max(100),
-    definition: searchSchema.omit({ cursor: true }),
+    definition: searchWithoutCursorSchema,
   }),
   'post /v1/account/saved-searches/{id}/subscription':
     savedSearchSubscriptionInput,
@@ -734,12 +756,7 @@ const bodyContracts: Record<string, z.ZodType> = {
   'post /v1/properties': createSchema,
   'patch /v1/properties/{id}': object({
     version,
-    attributes: z
-      .record(
-        z.string().max(50),
-        z.union([z.string().max(2000), z.number(), z.boolean()]),
-      )
-      .optional(),
+    attributes: propertyAttributesSchema.optional(),
     address: addressSchema
       .optional()
       .describe(
@@ -786,8 +803,9 @@ const bodyContracts: Record<string, z.ZodType> = {
     name,
     address: addressSchema,
     complexId: uuid.optional(),
-    completionDate: z.iso.date().optional(),
+    ...buildingCompletionFields,
   }),
+  'patch /v1/structures/buildings/{id}': buildingCompletionUpdate,
   'post /v1/structures/sections': object({
     buildingId: uuid,
     name: z.string().min(1).max(100),
@@ -910,6 +928,7 @@ post /v1/media
 post /v1/media/active-edit/{id}
 post /v1/structures/complexes
 post /v1/structures/buildings
+patch /v1/structures/buildings/{id}
 post /v1/structures/sections
 post /v1/structures/floors
 post /v1/admin/media-jobs/{id}/retry
@@ -1644,6 +1663,34 @@ export function enrichOpenApi(document: OpenAPIObject) {
                       description:
                         'Recorded contact requests over the last 14 days',
                     },
+                    recorded_views: {
+                      type: 'integer',
+                      minimum: 0,
+                      nullable: true,
+                      description:
+                        'Author-only views from retained history and subsequent activity.',
+                    },
+                    lifetime_inquiries: {
+                      type: 'integer',
+                      minimum: 0,
+                      nullable: true,
+                      description:
+                        'Author-only number of unique buyer threads.',
+                    },
+                    recorded_favorite_additions: {
+                      type: 'integer',
+                      minimum: 0,
+                      nullable: true,
+                      description:
+                        'Author-only favorite additions since tracking began.',
+                    },
+                    recorded_call_clicks: {
+                      type: 'integer',
+                      minimum: 0,
+                      nullable: true,
+                      description:
+                        'Author-only telephone-link activations since tracking began.',
+                    },
                   },
                   additionalProperties: true,
                 },
@@ -1807,6 +1854,22 @@ export function enrichOpenApi(document: OpenAPIObject) {
           },
         };
       }
+      if (operationId === 'patch /v1/structures/buildings/{id}') {
+        operation.responses['200'] = {
+          description: 'Updated planned date, explicit status, and version',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(
+                buildingCompletionResponse,
+              ) as SchemaObject,
+            },
+          },
+        };
+        operation.responses['404'] = { description: 'Building missing' };
+        operation.responses['409'] = {
+          description: 'Stale building version or reused idempotency key',
+        };
+      }
       if (operationId === 'get /v1/account/listing-drafts/page') {
         operation.description =
           'Personal unfinished form summaries. Approved agencies with a verified email can read this page before phone verification.';
@@ -1937,6 +2000,11 @@ export function enrichOpenApi(document: OpenAPIObject) {
               schema: {
                 type: 'object',
                 properties: {
+                  newBuild: z.toJSONSchema(
+                    publicNewBuildFactsSchema,
+                  ) as SchemaObject,
+                  houseOffer: { type: 'string', enum: ['whole', 'part'] },
+                  commercialLeaseType: commercialLeaseTypeOpenApi,
                   bonusHighlightUntil: {
                     type: 'string',
                     format: 'date-time',
@@ -1953,6 +2021,7 @@ export function enrichOpenApi(document: OpenAPIObject) {
                           'Configured region of the public property address.',
                       },
                       district: { type: 'string', nullable: true },
+                      attributes: { type: 'object', ...roomAttributesOpenApi },
                     },
                   },
                   contact: z.toJSONSchema(publicContact) as SchemaObject,
@@ -2048,6 +2117,11 @@ export function enrichOpenApi(document: OpenAPIObject) {
                       childrenPolicy: { type: 'string', enum: ['Да', 'Нет'] },
                       petsPolicy: { type: 'string', enum: ['Да', 'Нет'] },
                       smokingPolicy: { type: 'string', enum: ['Да', 'Нет'] },
+                      longRentDuration: z.toJSONSchema(
+                        longRentDurationSchema.describe(
+                          'Included only when specified for a residential long-term rental.',
+                        ),
+                      ) as SchemaObject,
                       prepayment: {
                         type: 'string',
                         enum: [
@@ -2831,7 +2905,7 @@ export function enrichOpenApi(document: OpenAPIObject) {
       }
       if (operationId === 'get /v1/admin/moderation/{id}/materials') {
         operation.description =
-          'Current pending-case materials for an administrator or staff with moderation.read. canDecide reflects the current reviewer’s decision permission for this listing. For activeEdit cases, the listing and media describe the proposed revision while the published listing remains visible. listing.externalMedia contains submitted video and tour links. Excludes private contacts, storage keys and authentication data.';
+          'Current pending-case materials for an administrator or staff with moderation.read. canDecide reflects the current reviewer’s decision permission for this listing. For activeEdit cases, the listing and media describe the proposed revision while the published listing remains visible. A relocation includes property.originalAddress and property.proposedAddress. listing.externalMedia contains submitted video and tour links. Excludes private contacts, storage keys and authentication data.';
         operation.responses['200'] = {
           description: 'Review materials for the current case version.',
           headers: {
@@ -3812,6 +3886,11 @@ export function enrichOpenApi(document: OpenAPIObject) {
                     items: {
                       type: 'object',
                       properties: {
+                        newBuild: z.toJSONSchema(
+                          publicNewBuildFactsSchema,
+                        ) as SchemaObject,
+                        houseOffer: { type: 'string', enum: ['whole', 'part'] },
+                        commercialLeaseType: commercialLeaseTypeOpenApi,
                         photoCount: { type: 'integer', minimum: 0 },
                         bonusHighlightUntil: {
                           type: 'string',
@@ -4151,20 +4230,41 @@ export function enrichOpenApi(document: OpenAPIObject) {
             name: 'kind',
             in: 'query',
             required: true,
-            schema: { type: 'string', enum: ['city', 'metro'] },
+            schema: { type: 'string', enum: ['city', 'metro', 'district'] },
           },
           {
             name: 'q',
             in: 'query',
             schema: { type: 'string', maxLength: 100 },
           },
-          { name: 'regionCode', in: 'query', schema: { type: 'string' } },
+          {
+            name: 'regionCode',
+            in: 'query',
+            description: 'Required for district lookup.',
+            schema: { type: 'string' },
+          },
           {
             name: 'locality',
             in: 'query',
             schema: { type: 'string', maxLength: 150 },
           },
         ];
+        operation.responses['200'] = {
+          description:
+            'City or metro names, or exact district pairs with their region code.',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(
+                object({
+                  items: z.union([
+                    z.array(z.string()),
+                    z.array(districtLookupItem),
+                  ]),
+                }),
+              ) as SchemaObject,
+            },
+          },
+        };
       }
       if (operationId === 'get /v1/search/projects') {
         operation.parameters = [

@@ -116,6 +116,19 @@ export const migrationNames = [
   '106_professional_rating_without_text.sql',
   '107_professional_certificate_documents.sql',
   '108_professional_agent_experience.sql',
+  '109_listing_activity_totals.sql',
+  '110_room_offer_attributes.sql',
+  '111_building_completion_status.sql',
+  '112_new_build_search_facts.sql',
+  '113_country_house_search_attributes.sql',
+  '114_index_house_offer.sql',
+  '115_new_build_sale_contract.sql',
+  '116_country_property_details.sql',
+  '117_parking_search_attributes.sql',
+  '118_commercial_office_attributes.sql',
+  '119_apartment_accessibility.sql',
+  '120_commercial_infrastructure.sql',
+  '121_index_additional_search_attributes.sql',
 ];
 export async function verifyMigrationPackage(root) {
   const directory = resolve(root, 'apps/api/migrations');

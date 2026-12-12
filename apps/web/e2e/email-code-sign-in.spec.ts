@@ -3,7 +3,11 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { openSignInOptions } from './sign-in';
+import {
+  createScenarioPassword,
+  openSignInOptions,
+  readFixturePassword,
+} from './sign-in';
 
 test.skip(
   process.env.E2E_EMAIL_CODE !== 'true',
@@ -154,21 +158,21 @@ for (const [prefix, heading, expectedRole] of [
 }
 
 async function setCabinetPassword(page: Page) {
+  const password = createScenarioPassword();
   await expect(page.getByLabel('Текущий пароль', { exact: true })).toHaveCount(
     0,
   );
-  await page
-    .getByLabel('Новый пароль', { exact: true })
-    .fill('E2E-changed-password-84!');
+  await page.getByLabel('Новый пароль', { exact: true }).fill(password);
   await page
     .getByLabel('Повторите новый пароль', { exact: true })
-    .fill('E2E-changed-password-84!');
+    .fill(password);
   await page
     .getByRole('button', { name: 'Сохранить пароль', exact: true })
     .click();
   await expect(
     page.getByText('Пароль сохранён.', { exact: true }),
   ).toBeVisible();
+  return password;
 }
 
 async function signInByPassword(page: Page, address: string, password: string) {
@@ -186,7 +190,7 @@ test('an existing agent requests a fresh code from their profile and chooses a n
 }, info) => {
   const address = 'code-change-' + info.project.name + '@e2e.test';
   await openEmailSignIn(page);
-  await signInByPassword(page, address, 'E2E-only-password-42!');
+  await signInByPassword(page, address, readFixturePassword());
   await page
     .getByRole('button', { name: 'Профиль и подтверждение контактов' })
     .click();
@@ -199,10 +203,10 @@ test('an existing agent requests a fresh code from their profile and chooses a n
   ).toBeVisible();
   await page.getByRole('button', { name: 'Получить код на почту' }).click();
   await enterEmailCode(page, address, { existingOnly: true });
-  await setCabinetPassword(page);
+  const password = await setCabinetPassword(page);
   await page.getByRole('button', { name: 'Выйти', exact: true }).click();
   await openEmailSignIn(page);
-  await signInByPassword(page, address, 'E2E-changed-password-84!');
+  await signInByPassword(page, address, password);
   await expect(
     page.getByRole('heading', { name: 'Кабинет риелтора', level: 1 }),
   ).toBeVisible();
@@ -220,7 +224,7 @@ test('forgotten password opens the existing agent cabinet with email code and pr
     level: 1,
   });
   async function passwordSignIn() {
-    await signInByPassword(page, address, 'E2E-only-password-42!');
+    await signInByPassword(page, address, readFixturePassword());
     await expect(cabinet).toBeVisible();
     const response = await page.request.get('/api/v1/auth/me');
     expect(response.status()).toBe(200);

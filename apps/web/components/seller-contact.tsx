@@ -236,9 +236,15 @@ export default function SellerContact({
               ref={index === 0 ? firstPhone : undefined}
               href={'tel:' + phone}
               aria-label={'Телефон ' + (index + 1) + ' · ' + phone}
-              onClick={() =>
-                track({ type: 'contact_initiated', listingId: id })
-              }
+              onClick={() => {
+                track({ type: 'contact_initiated', listingId: id });
+                if (countReveal)
+                  void reportListingEvent(
+                    id,
+                    'call_click',
+                    crypto.randomUUID(),
+                  );
+              }}
             >
               {phone.replace(
                 /^(\+7)(\d{3})(\d{3})(\d{2})(\d{2})$/,

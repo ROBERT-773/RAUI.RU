@@ -21,7 +21,7 @@ describe('canonical regional catalog', () => {
       regionCode: 'moscow_oblast',
       locality: 'Долгопрудный',
       dealType: 'sale',
-      category: 'apartment',
+      categoryGroup: 'apartments_for_sale',
       limit: 20,
     });
     expect(dolgoprudnyCatalogDefinition(1).limit).toBe(1);
@@ -54,7 +54,9 @@ describe('canonical regional catalog', () => {
             : {
                 regionCode: r.code,
                 dealType: intent,
-                category: 'apartment',
+                ...(intent === 'sale'
+                  ? { categoryGroup: 'apartments_for_sale' }
+                  : { category: 'apartment' }),
                 limit: 20,
               },
         );
@@ -69,6 +71,10 @@ describe('canonical regional catalog', () => {
     );
     expect(catalogDefinition(null, 'long_rent')).toEqual({
       dealType: 'long_rent',
+      limit: 20,
+    });
+    expect(catalogDefinition(null, 'sale')).toEqual({
+      dealType: 'sale',
       limit: 20,
     });
   });

@@ -32,6 +32,7 @@ type Props = {
   userId: string;
   role: string;
   offices?: Office[];
+  kind?: 'agency' | 'developer';
 };
 type CorporateProfile = {
   firstName: string;
@@ -180,7 +181,13 @@ export default function AgencyMembers(props: Props) {
   return <Directory key={props.agencyId} {...props} />;
 }
 
-function Directory({ agencyId, userId, role, offices }: Props) {
+function Directory({
+  agencyId,
+  userId,
+  role,
+  offices,
+  kind = 'agency',
+}: Props) {
   const path = 'v1/organizations/' + agencyId + '/members';
   const id = useId();
   const [members, setMembers] = useState<Member[]>();
@@ -252,7 +259,12 @@ function Directory({ agencyId, userId, role, offices }: Props) {
   const activeCount = members?.filter((member) => member.active).length ?? 0;
 
   return (
-    <section aria-label="Сотрудники агентства" className={styles.directory}>
+    <section
+      aria-label={
+        kind === 'developer' ? 'Сотрудники застройщика' : 'Сотрудники агентства'
+      }
+      className={styles.directory}
+    >
       <div className={styles.heading}>
         <h3>Сотрудники</h3>
         {canManage && members && (

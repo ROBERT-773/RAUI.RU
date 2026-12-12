@@ -8,15 +8,13 @@ import {
 import { execFileSync } from 'node:child_process';
 import AxeBuilder from '@axe-core/playwright';
 import type { SearchDefinition, SearchMapResult } from '@raui/types/product';
-import { continueWithIdentifier } from './sign-in';
+import { continueWithIdentifier, readFixturePassword } from './sign-in';
 test.beforeEach(() => {
   execFileSync(process.execPath, ['../api/scripts/e2e-reset-limits.mjs']);
 });
 async function enterPassword(page: Page, email: string) {
   await continueWithIdentifier(page, email);
-  await page
-    .getByLabel('Пароль', { exact: true })
-    .fill('E2E-only-password-42!');
+  await page.getByLabel('Пароль', { exact: true }).fill(readFixturePassword());
   await page.getByRole('button', { name: 'Войти', exact: true }).click();
 }
 async function login(page: Page) {

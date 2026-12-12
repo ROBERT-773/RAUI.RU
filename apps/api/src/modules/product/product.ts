@@ -61,7 +61,8 @@ import {
 } from '../listings/access';
 import { lockContactSeller } from '../listings/contact-settings';
 import { Search, SearchModule } from '../search/search';
-import { searchSchema } from '../search/contracts';
+import { searchWithoutCursorSchema } from '../search/contracts';
+import { assertSearchRegions } from '../search/geography';
 import {
   PublicationQuotaModule,
   PublicationQuotas,
@@ -94,9 +95,7 @@ const inboxPage = z
 const saved = z
   .object({
     name: z.string().trim().min(1).max(100),
-    definition: searchSchema
-      .omit({ cursor: true })
-      .transform((v) => ({ ...v, cursor: undefined })),
+    definition: searchWithoutCursorSchema,
   })
   .strict();
 const message = z.object({ body: z.string().trim().min(1).max(4000) }).strict();
@@ -217,8 +216,7 @@ export class Product {
   }
   async save(actor: Actor, body: unknown, id?: string) {
     const input = parse(saved, body);
-    if (input.definition.regionCode)
-      this.search.regions.assertConfigured(input.definition.regionCode);
+    assertSearchRegions(this.search.regions, input.definition);
     if (id) {
       const [row] = await this.db.rows(
         'UPDATE saved_searches SET name=$3,definition=$4,version=version+1 WHERE id=$1 AND user_id=$2 RETURNING *',

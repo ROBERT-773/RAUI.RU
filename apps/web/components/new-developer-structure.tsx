@@ -9,6 +9,53 @@ export type StructureTarget =
       parent: { id: string; name: string };
     };
 
+export const buildingCompletionLabels = {
+  under_construction: 'Строится',
+  completed: 'Сдан',
+} as const;
+export type BuildingCompletionStatus = keyof typeof buildingCompletionLabels;
+
+export function readBuildingCompletion(fields: FormData) {
+  const status = fields.get('completionStatus');
+  return {
+    completionDate: String(fields.get('completionDate') ?? '') || null,
+    completionStatus:
+      status === 'under_construction' || status === 'completed' ? status : null,
+  };
+}
+
+export function BuildingCompletionFields({
+  date,
+  status,
+}: {
+  date?: string | null | undefined;
+  status?: BuildingCompletionStatus | null | undefined;
+}) {
+  return (
+    <div className="actions">
+      <label>
+        Плановая дата сдачи
+        <input
+          name="completionDate"
+          type="date"
+          defaultValue={date?.slice(0, 10) ?? ''}
+        />
+      </label>
+      <label>
+        Статус сдачи
+        <select name="completionStatus" defaultValue={status ?? ''}>
+          <option value="">Не указан</option>
+          {Object.entries(buildingCompletionLabels).map(([code, label]) => (
+            <option key={code} value={code}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+    </div>
+  );
+}
+
 const forms = {
   complex: {
     title: 'Новый жилой комплекс',
@@ -81,10 +128,16 @@ function structureInput(
     name,
     address: { locality, formatted, latitude, longitude },
   };
+  const { completionDate, completionStatus } = readBuildingCompletion(fields);
   return target.kind === 'complex'
     ? { body, notice: 'ЖК «' + name + '» создан.' }
     : {
-        body: { ...body, complexId: target.parent.id },
+        body: {
+          ...body,
+          complexId: target.parent.id,
+          ...(completionDate && { completionDate }),
+          ...(completionStatus && { completionStatus }),
+        },
         notice: 'Корпус «' + name + '» добавлен.',
       };
 }
@@ -218,6 +271,7 @@ export default function NewDeveloperStructure({
             </label>
           </>
         )}
+        {target.kind === 'building' && <BuildingCompletionFields />}
         {error && <p role="alert">{error}</p>}
         <div className="actions">
           <Button type="submit">{busy ? 'Сохраняем…' : create}</Button>

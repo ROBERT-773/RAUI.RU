@@ -101,10 +101,12 @@ export function ListingRowMenu({
   name,
   children,
   onOpenChange,
+  emphasizeTrigger = false,
 }: {
   name: string;
   children: ReactNode;
   onOpenChange?: (open: boolean) => void;
+  emphasizeTrigger?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -161,6 +163,7 @@ export function ListingRowMenu({
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={id}
+        data-emphasized={emphasizeTrigger || undefined}
         onClick={show}
       >
         <span aria-hidden="true">⋯</span>

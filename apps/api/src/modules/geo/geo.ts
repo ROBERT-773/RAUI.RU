@@ -7,14 +7,17 @@ import {
   Query,
   Injectable,
   Module,
+  BadRequestException,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { z } from 'zod';
 import { Public, parse } from '../../common/security';
 import { TravelAreas, TravelTimeController } from './travel-time';
 import {
+  addressDistanceMeters,
   hasNumberedHouse,
   lookupOfflineAddresses,
+  normalizeAddressText,
   reverseOfflineAddresses,
   type OfflineAddressScope,
 } from './offline-addresses';
@@ -39,6 +42,26 @@ export const addressSchema = z
   })
   .strict();
 export type AddressInput = z.infer<typeof addressSchema>;
+export const publishedEditAddressSchema = addressSchema
+  .extend({ regionCode: regionCodeSchema })
+  .describe('House address and coordinates confirmed by the address provider.');
+export type PublishedEditAddress = z.infer<typeof publishedEditAddressSchema>;
+
+export function sameHouseAddress(
+  left: Pick<PublishedEditAddress, 'formatted' | 'locality'> & {
+    regionCode?: string | null | undefined;
+  },
+  right: PublishedEditAddress,
+) {
+  return (
+    left.regionCode === right.regionCode &&
+    normalizeAddressText(left.locality) ===
+      normalizeAddressText(right.locality) &&
+    normalizeAddressText(left.formatted) ===
+      normalizeAddressText(right.formatted)
+  );
+}
+
 export const reverseAddressInput = addressSchema.pick({
   latitude: true,
   longitude: true,
@@ -96,12 +119,58 @@ export class Geo {
   constructor(
     private readonly db: Database,
     private readonly regions: RegionCatalogue,
+    private readonly geocoder: Geocoder,
   ) {}
-  async create(sql: Sql, address: AddressInput) {
+  async confirmPublishedEditAddress(
+    address: PublishedEditAddress,
+  ): Promise<PublishedEditAddress> {
+    this.regions.assertConfigured(address.regionCode);
+    if (!hasNumberedHouse(address.formatted, address.locality))
+      throw new BadRequestException('Укажите подтверждённый адрес дома.');
+
+    let candidates: AddressInput[];
+    try {
+      candidates = await this.geocoder.lookup(address.formatted, {
+        regionCode: address.regionCode,
+        locality: address.locality,
+      });
+    } catch {
+      throw new ServiceUnavailableException(
+        'Проверка адреса временно недоступна. Повторите попытку.',
+      );
+    }
+
+    const closest = candidates
+      .filter((candidate) => sameHouseAddress(candidate, address))
+      .map((candidate) => ({
+        candidate,
+        distance: addressDistanceMeters(candidate, address),
+      }))
+      .sort((left, right) => left.distance - right.distance)
+      .find(({ distance }) => distance <= reverseRadiusMeters)?.candidate;
+    if (!closest)
+      throw new BadRequestException(
+        'Адрес и точка не совпали с подсказкой. Выберите адрес дома ещё раз.',
+      );
+
+    return {
+      formatted: closest.formatted,
+      locality: closest.locality,
+      regionCode: address.regionCode,
+      latitude: closest.latitude,
+      longitude: closest.longitude,
+      ...(closest.district && { district: closest.district }),
+    };
+  }
+  async create(
+    sql: Sql,
+    address: AddressInput,
+    provider: 'manual' | 'geocoder' = 'manual',
+  ) {
     if (address.regionCode !== undefined)
       this.regions.assertConfigured(address.regionCode);
     const [row] = await this.db.rows<{ id: string }>(
-      'INSERT INTO addresses(formatted,locality,district,point,region_code) VALUES($1,$2,$3,ST_SetSRID(ST_MakePoint($4,$5),4326),$6) RETURNING id',
+      'INSERT INTO addresses(formatted,locality,district,point,region_code,provider) VALUES($1,$2,$3,ST_SetSRID(ST_MakePoint($4,$5),4326),$6,$7) RETURNING id',
       [
         address.formatted,
         address.locality,
@@ -109,13 +178,23 @@ export class Geo {
         address.longitude,
         address.latitude,
         address.regionCode ?? null,
+        provider,
       ],
       sql,
     );
     return row!.id;
   }
   async read(id: string, sql: Sql = this.db.pool) {
-    const [row] = await this.db.rows(
+    const [row] = await this.db.rows<{
+      id: string;
+      formatted: string;
+      locality: string;
+      district: string | null;
+      longitude: number;
+      latitude: number;
+      provider: string | null;
+      regionCode: string | null;
+    }>(
       'SELECT id,formatted,locality,district,ST_X(point) AS longitude,ST_Y(point) AS latitude,provider,region_code AS "regionCode" FROM addresses WHERE id=$1',
       [id],
       sql,

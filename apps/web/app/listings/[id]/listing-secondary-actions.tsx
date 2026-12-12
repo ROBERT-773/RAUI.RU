@@ -12,22 +12,33 @@ const mapId = 'object-map';
 
 export default function ListingSecondaryActions({
   listingId,
+  shareUrl,
   point,
   initiallyOpen = false,
   canComplain,
 }: {
   listingId: string;
+  shareUrl: string;
   point?: { latitude: number; longitude: number } | undefined;
   initiallyOpen?: boolean;
   canComplain: boolean;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [mapOpen, setMapOpen] = useState(initiallyOpen);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareResult, setShareResult] = useState<'copied' | 'manual' | null>(
+    null,
+  );
   const menuId = useId();
+  const shareId = useId();
   const menuButton = useRef<HTMLButtonElement>(null);
+  const shareButton = useRef<HTMLButtonElement>(null);
+  const shareMenu = useRef<HTMLDivElement>(null);
+  const shareInput = useRef<HTMLInputElement>(null);
   const mapContainer = useRef<HTMLDivElement>(null);
   const focusMap = useRef(false);
   const mapLabel = mapOpen ? 'Скрыть карту' : 'Показать на карте';
+  const encodedLink = encodeURIComponent(shareUrl);
 
   useEffect(() => {
     if (!mapOpen || !focusMap.current) return;
@@ -37,11 +48,54 @@ export default function ListingSecondaryActions({
     region?.scrollIntoView?.({ block: 'nearest' });
   }, [mapOpen]);
 
+  useEffect(() => {
+    if (!shareOpen) return;
+    function dismiss(event: PointerEvent) {
+      const target = event.target;
+      if (
+        target instanceof Node &&
+        !shareMenu.current?.contains(target) &&
+        !shareButton.current?.contains(target)
+      )
+        setShareOpen(false);
+    }
+    document.addEventListener('pointerdown', dismiss);
+    return () => document.removeEventListener('pointerdown', dismiss);
+  }, [shareOpen]);
+
+  useEffect(() => {
+    if (shareOpen && shareResult === 'manual') shareInput.current?.focus();
+  }, [shareOpen, shareResult]);
+
+  async function copyListingLink() {
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setShareResult('copied');
+    } catch {
+      setShareResult('manual');
+    }
+  }
+
+  async function shareWithDevice() {
+    try {
+      await navigator.share({ url: shareUrl });
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return;
+      await copyListingLink();
+    }
+  }
+
   return (
     <>
       <div
         className={styles.secondaryActions}
         onKeyDown={(event) => {
+          if (shareOpen && event.key === 'Escape' && !event.defaultPrevented) {
+            event.preventDefault();
+            setShareOpen(false);
+            shareButton.current?.focus();
+            return;
+          }
           if (
             event.key !== 'Escape' ||
             !menuOpen ||
@@ -64,11 +118,88 @@ export default function ListingSecondaryActions({
           title="Действия"
           aria-expanded={menuOpen}
           aria-controls={menuId}
-          onClick={() => setMenuOpen(!menuOpen)}
+          onClick={() => {
+            setShareOpen(false);
+            setMenuOpen(!menuOpen);
+          }}
         >
           <span className={styles.secondaryToggleLabel}>Действия</span>
           <span aria-hidden="true">⋯</span>
         </button>
+        <button
+          ref={shareButton}
+          type="button"
+          className={styles.shareButton}
+          aria-label="Поделиться объявлением"
+          title="Поделиться"
+          aria-controls={shareId}
+          aria-expanded={shareOpen}
+          onClick={() => {
+            setMenuOpen(false);
+            setShareResult(null);
+            if (!shareOpen) shareButton.current?.focus({ preventScroll: true });
+            setShareOpen(!shareOpen);
+          }}
+        >
+          <MapIcon name="share" />
+        </button>
+        <div
+          id={shareId}
+          ref={shareMenu}
+          role="group"
+          aria-label="Способы поделиться объявлением"
+          hidden={!shareOpen}
+          className={styles.shareOptions}
+        >
+          <button type="button" onClick={() => void copyListingLink()}>
+            Скопировать ссылку
+          </button>
+          <a
+            href={'https://vk.com/share.php?url=' + encodedLink}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            ВКонтакте
+          </a>
+          <a
+            href={'https://connect.ok.ru/offer?url=' + encodedLink}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Одноклассники
+          </a>
+          <a
+            href={'https://t.me/share/url?url=' + encodedLink}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Telegram
+          </a>
+          <a
+            href={'https://max.ru/:share?text=' + encodedLink}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            MAX
+          </a>
+          {shareOpen && typeof navigator.share === 'function' && (
+            <button type="button" onClick={() => void shareWithDevice()}>
+              Другие способы
+            </button>
+          )}
+          {shareResult === 'copied' && <p role="status">Ссылка скопирована.</p>}
+          {shareResult === 'manual' && (
+            <label>
+              Ссылка на объявление
+              <input
+                ref={shareInput}
+                value={shareUrl}
+                readOnly
+                onFocus={(event) => event.currentTarget.select()}
+              />
+            </label>
+          )}
+        </div>
         <div
           id={menuId}
           role="group"

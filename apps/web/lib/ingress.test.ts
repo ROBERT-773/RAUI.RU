@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { afterEach, expect, test, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { POST } from '../app/api/[...path]/route';
@@ -110,7 +111,7 @@ test('Production web proxy refuses absent ingress identity before contacting API
   expect(fetch).not.toHaveBeenCalled();
 });
 test('Web proxy signs only the configured ingress identity and overwrites caller signatures', async () => {
-  const secret = 'synthetic-forwarding-key-'.repeat(2);
+  const secret = randomBytes(32).toString('hex');
   vi.stubEnv('DEPLOYMENT_ENV', 'production');
   vi.stubEnv('WEB_ORIGIN', 'https://raui.ru');
   vi.stubEnv('API_INTERNAL_URL', 'https://api.internal');
@@ -150,7 +151,7 @@ test('Web proxy signs only the configured ingress identity and overwrites caller
   expect(ip).toBe('8.8.8.8');
 });
 test('Production SSR detail and sitemap sign every internal API request', async () => {
-  const secret = 'synthetic-forwarding-key-'.repeat(2);
+  const secret = randomBytes(32).toString('hex');
   vi.stubEnv('DEPLOYMENT_ENV', 'production');
   vi.stubEnv('API_INTERNAL_URL', 'https://api.internal');
   vi.stubEnv('PROXY_IDENTITY_SECRET', secret);
@@ -314,7 +315,7 @@ test.each(['available', 'empty', 'unavailable'])(
           regionCode: 'moscow_oblast',
           locality: 'Долгопрудный',
           dealType: 'sale',
-          category: 'apartment',
+          categoryGroup: 'apartments_for_sale',
           limit: 1,
         });
         return availability === 'unavailable'

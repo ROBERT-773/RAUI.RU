@@ -97,6 +97,45 @@ test('opens the same listing by its cover and restores focus after closing its m
   expect(document.activeElement).toBe(trigger);
 });
 
+test('shows attributed metrics and a metro line mark in the inventory row', () => {
+  render(
+    <SavedListingsList
+      inventory
+      items={[
+        {
+          id: 'one',
+          title: 'Квартира',
+          status: 'published',
+          recorded_views: 26,
+          lifetime_inquiries: 2,
+          recorded_favorite_additions: 0,
+          recorded_call_clicks: 5,
+          cabinet_locality: 'Москва',
+          cabinet_metro: [{ name: 'Физтех', walk_minutes: 8 }],
+        },
+      ]}
+      loadFailed={false}
+      checking={false}
+      more={false}
+      retryDisabled={false}
+      openDisabled={false}
+      loadMoreDisabled={false}
+      onRetry={vi.fn()}
+      onOpen={vi.fn()}
+      onLoadMore={vi.fn()}
+    />,
+  );
+  const statistics = screen.getByLabelText('Статистика объявления');
+  expect(within(statistics).getByText('Доступный период')).toBeTruthy();
+  expect(within(statistics).getByText('За всё время')).toBeTruthy();
+  expect(within(statistics).getByText('0')).toBeTruthy();
+  expect(within(statistics).getByText('Нажатия «Позвонить»')).toBeTruthy();
+  const metro = screen.getByRole('list', { name: 'Метро и МЦД' });
+  expect(within(metro).getByText('М')).toBeTruthy();
+  expect(within(metro).getByText('Физтех')).toBeTruthy();
+  expect(within(metro).queryByText('Метро Физтех')).toBeNull();
+});
+
 test.each([false, true])(
   'activity respects read-only inventory (%s)',
   (readOnly) => {

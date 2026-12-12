@@ -1,9 +1,10 @@
-import { continueWithIdentifier } from './sign-in';
+import { continueWithIdentifier, readFixturePassword } from './sign-in';
 import {
   test,
   expect,
   type Locator,
   type Page,
+  type Request,
   type Response,
   type Route,
 } from '@playwright/test';
@@ -12,7 +13,6 @@ import { randomUUID } from 'node:crypto';
 import { checkProfessionalImage } from './professional-image';
 import { nearbyMetroStations } from '../lib/nearby-metro';
 
-const password = 'E2E-only-password-42!';
 const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWP4//8/AAX+Av5Y8msOAAAAAElFTkSuQmCC',
   'base64',
@@ -30,7 +30,7 @@ async function login(
 ) {
   await page.goto('/account');
   await continueWithIdentifier(page, email);
-  await page.getByLabel('Пароль', { exact: true }).fill(password);
+  await page.getByLabel('Пароль', { exact: true }).fill(readFixturePassword());
   await page.getByRole('button', { name: 'Войти', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: heading, exact: true }),
@@ -678,7 +678,9 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
       ['Отделка помещения', 'С отделкой'],
     ] as const) {
       const choices = creation.getByRole('group', { name, exact: true });
-      await choices.getByText(option, { exact: true }).click();
+      const label = choices.getByText(option, { exact: true });
+      if (info.project.use.hasTouch) await label.tap();
+      else await label.click();
       await expect(
         choices.getByRole('radio', { name: option, exact: true }),
       ).toBeChecked();
@@ -1873,6 +1875,94 @@ for (const committed of [false, true]) {
   });
 }
 
+test('one click continues the same apartment draft during address autosave', async ({
+  page,
+}, info) => {
+  test.setTimeout(90000);
+  await login(page, `agent-${info.project.name}@e2e.test`, 'Кабинет риелтора');
+  await openListingCreation(page);
+  const form = page.locator('form.listing-wizard');
+  await selectApartmentSale(form);
+  await form.getByRole('button', { name: 'Указать адрес' }).click();
+  await openManualAddress(form);
+  const address = 'Москва, Тверская улица, 19';
+  const draftRoute = /\/api\/v1\/account\/listing-drafts\/[a-f0-9-]+$/;
+  const isAddressAutosave = (request: Request) => {
+    if (request.method() !== 'PUT' || !draftRoute.test(request.url()))
+      return false;
+    const saved = request.postDataJSON()?.form;
+    return (
+      saved?.step === 1 &&
+      saved.address === address &&
+      saved.locality === 'Москва' &&
+      String(saved.longitude) === String(listingPoint.lon) &&
+      String(saved.latitude) === String(listingPoint.lat)
+    );
+  };
+  let releaseAutosave!: () => void;
+  const autosaveGate = new Promise<void>(
+    (resolve) => (releaseAutosave = resolve),
+  );
+  let intercepted = false;
+  await page.route(draftRoute, async (route) => {
+    if (intercepted || !isAddressAutosave(route.request()))
+      return route.continue();
+    intercepted = true;
+    const response = await route.fetch();
+    await autosaveGate;
+    await route.fulfill({ response });
+  });
+  let draftPath: string | undefined;
+  try {
+    const autosave = page.waitForRequest(isAddressAutosave, saveTimeout);
+    for (const [label, value] of [
+      ['Адрес', address],
+      ['Населённый пункт', 'Москва'],
+      ['Долгота', String(listingPoint.lon)],
+      ['Широта', String(listingPoint.lat)],
+    ] as const)
+      await form.getByLabel(label, { exact: true }).fill(value);
+    const saving = await autosave;
+    const path = new URL(saving.url()).pathname;
+    draftPath = path;
+    const advance = form.getByRole('button', { name: 'К характеристикам' });
+    await expect(advance).toBeEnabled({ timeout: 3000 });
+    const nextSaved = page.waitForResponse(
+      (response) =>
+        endpoint(response, 'PUT', path) &&
+        response.request().postDataJSON()?.form?.step === 2,
+      saveTimeout,
+    );
+    await advance.click();
+    await expect(
+      form.getByRole('heading', { name: 'Где находится объект?' }),
+    ).toBeVisible();
+    releaseAutosave();
+    const confirmation = await nextSaved;
+    expect(confirmation.status()).toBe(200);
+    expect(await confirmation.json()).toMatchObject({
+      id: path.split('/').at(-1),
+      version: saving.postDataJSON().version + 2,
+      form: { address, step: 2 },
+    });
+    await expect(
+      form.getByRole('heading', { name: 'Параметры квартиры', exact: true }),
+    ).toBeVisible();
+  } finally {
+    releaseAutosave();
+    if (!page.isClosed()) {
+      await page.unrouteAll({ behavior: 'wait' });
+      if (draftPath) {
+        const current = await page.request.get(draftPath);
+        if (current.ok()) {
+          const { version } = await current.json();
+          await page.request.delete(draftPath, { data: { version } });
+        }
+      }
+    }
+  }
+});
+
 test('returning to inventory keeps unsynced edits on the same saved draft', async ({
   page,
 }, info) => {
@@ -2500,13 +2590,32 @@ test('independent agent reopens an apartment sale draft, revises its preview and
     await submitReviewedDraft(page, editor, draft.id);
     expect((await visitor.request.get(listingPath)).status()).toBe(404);
     resetE2eRateLimits();
-    await approveListing(await staffContext.newPage(), draft.id, title);
+    const staff = await staffContext.newPage();
+    await approveListing(staff, draft.id, title);
     expect((await visitor.goto(listingPath))?.status()).toBe(200);
-    const publicListing = await visitor.request.get(
-      `/api/v1/listings/${draft.id}/public`,
-    );
-    expect(publicListing.ok()).toBe(true);
-    expect((await publicListing.json()).property.attributes).toMatchObject({
+    const publicSnapshot = async () => {
+      const response = await visitor.request.get(
+        `/api/v1/listings/${draft.id}/public`,
+      );
+      expect(response.status()).toBe(200);
+      const { property, media } = (await response.json()) as {
+        property: { attributes: Record<string, unknown> };
+        media: { id: string; kind: 'photo' | 'floor_plan' }[];
+      };
+      return {
+        attributes: property.attributes,
+        photoIds: media
+          .filter(({ kind }) => kind === 'photo')
+          .map(({ id }) => id),
+        floorPlanIds: media
+          .filter(({ kind }) => kind === 'floor_plan')
+          .map(({ id }) => id),
+      };
+    };
+    const { attributes, photoIds, floorPlanIds } = await publicSnapshot();
+    expect(photoIds).toHaveLength(5);
+    expect(floorPlanIds).toHaveLength(1);
+    expect(attributes).toMatchObject({
       metro: apartmentSaleMetro,
       metro_walk_minutes: tverskayaRoute.walkMinutes,
       metro_transit_minutes: tverskayaRoute.transitMinutes,
@@ -2522,23 +2631,28 @@ test('independent agent reopens an apartment sale draft, revises its preview and
     const expandedStations = visitor.locator('details').filter({
       has: visitor.getByText('Ещё 1 станция', { exact: true }),
     });
-    const locationSummary = expandedStations.locator('xpath=..');
+    const locationSummary = visitor.getByRole('group', {
+      name: 'Метро и МЦД',
+      exact: true,
+    });
     for (const name of [
       apartmentSaleMetro,
       ...moreApartmentStations.slice(0, 2).map((station) => station.name),
     ])
       await expect(
-        locationSummary.getByText(new RegExp(`^Метро ${name} ·`)),
+        locationSummary.getByText(name, { exact: true }),
       ).toBeVisible();
     const summary = expandedStations.locator('summary');
-    const fourthStation = expandedStations.getByText(
-      'Метро Пушкинская · 13 мин пешком',
-      { exact: true },
-    );
+    const fourthStation = expandedStations.getByText('Пушкинская', {
+      exact: true,
+    });
     await expect(summary).toBeVisible();
     await expect(fourthStation).toBeHidden();
     await summary.click();
     await expect(fourthStation).toBeVisible();
+    await expect(
+      expandedStations.getByText('13 мин пешком', { exact: true }),
+    ).toBeVisible();
     await expect(summary.getByText('Свернуть', { exact: true })).toBeVisible();
     await summary.click();
     await expect(fourthStation).toBeHidden();
@@ -2674,6 +2788,156 @@ test('independent agent reopens an apartment sale draft, revises its preview and
     expect(south).toBeLessThan(55.76);
     expect(north).toBeGreaterThan(55.76);
     await checkProfessionalImage(page, visitor, draft.id);
+    await page.goto(listingPath);
+    const photoEdit = page.getByRole('link', {
+      name: 'Редактировать фото',
+      exact: true,
+    });
+    await expect(photoEdit).toHaveAttribute(
+      'href',
+      `${listingsPath}?listing=${draft.id}&edit=1&section=photos#listing-editor`,
+    );
+    await photoEdit.click();
+    const activeEditor = page.locator('#listing-editor');
+    const photoSection = activeEditor.getByRole('region', {
+      name: 'Фото и видео',
+      exact: true,
+    });
+    await expect(photoSection).toBeFocused(saveTimeout);
+    await activeEditor
+      .getByRole('button', { name: 'Отмена', exact: true })
+      .click();
+
+    const savedCard = activeEditor.getByRole('region', {
+      name: 'Сохранённые данные объявления',
+    });
+    await expect(
+      savedCard.getByRole('button', {
+        name: 'Указать жилую площадь',
+        exact: true,
+      }),
+    ).toBeVisible();
+    await savedCard
+      .getByRole('button', { name: 'Улучшить', exact: true })
+      .click();
+    const livingArea = activeEditor.getByLabel(/^Жилая площадь/);
+    await expect(livingArea).toBeFocused(saveTimeout);
+    await livingArea.fill('24');
+    const editorNavigation = activeEditor.getByRole('navigation', {
+      name: 'Разделы объявления',
+    });
+    await expect(
+      editorNavigation.getByRole('button', {
+        name: /^Параметры квартиры(?:\s|$)/u,
+      }),
+    ).toHaveAttribute('aria-current', 'step');
+    await editorNavigation
+      .getByRole('button', { name: /^Фото и видео(?:\s|$)/u })
+      .click();
+    await expect(photoSection).toBeFocused();
+
+    const editorFiles = photoSection.getByRole('region', {
+      name: 'Файлы объявления',
+      exact: true,
+    });
+    const removedPhotoId = photoIds.at(-1)!;
+    const oldPhoto = editorFiles.getByRole('listitem').filter({
+      has: page.locator(`img[src*="/${removedPhotoId}/"]`),
+    });
+    if (info.project.use.hasTouch) {
+      await oldPhoto.getByRole('button', { name: /^Редактировать — / }).tap();
+    } else await oldPhoto.hover();
+    await oldPhoto
+      .getByRole('button', { name: 'Удалить фото', exact: true })
+      .click();
+    await expect(oldPhoto).toHaveCount(0);
+    const replacementImage = await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 80;
+      canvas.height = 40;
+      const context = canvas.getContext('2d')!;
+      context.fillStyle = '#c49bea';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL('image/png').split(',')[1]!;
+    });
+    const [upload] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === 'POST' &&
+          new URL(response.url()).pathname.startsWith(
+            '/api/v1/media/active-edit/',
+          ),
+        saveTimeout,
+      ),
+      editorFiles
+        .getByLabel('Добавить фотографию', { exact: true })
+        .setInputFiles({
+          name: 'replacement-acceptance.png',
+          mimeType: 'image/png',
+          buffer: Buffer.from(replacementImage, 'base64'),
+        }),
+    ]);
+    expect(upload.status()).toBe(201);
+    const { id: replacementId } = (await upload.json()) as { id: string };
+    const replacementPath = `/api/v1/media/${replacementId}/small`;
+    const nextPhotoIds = [...photoIds.slice(0, -1), replacementId];
+    await expect(
+      editorFiles.getByText('Готовые фото: 5.', { exact: false }),
+    ).toBeVisible(saveTimeout);
+
+    const [savedEdit] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          endpoint(
+            response,
+            'PATCH',
+            `/api/v1/listings/${draft.id}/active-edit`,
+          ),
+        saveTimeout,
+      ),
+      activeEditor
+        .getByRole('button', { name: 'Сохранить изменения', exact: true })
+        .click(),
+    ]);
+    expect(savedEdit.request().postDataJSON()).toMatchObject({
+      attributes: { living_area: 24 },
+      media: { photoIds: nextPhotoIds, floorPlanIds },
+    });
+    expect(savedEdit.status(), await savedEdit.text()).toBe(200);
+    const edit = (await savedEdit.json()) as {
+      state: string;
+      revision: { moderationCaseId: string; listingVersion: number };
+    };
+    expect(edit.state).toBe('pending');
+    await expect(page.getByText(/Правки отправлены на проверку/)).toBeVisible();
+    expect(await publicSnapshot()).toEqual({
+      attributes,
+      photoIds,
+      floorPlanIds,
+    });
+    expect((await visitor.request.get(replacementPath)).status()).toBe(404);
+
+    resetE2eRateLimits();
+    await approveListing(staff, draft.id, title, {
+      caseId: edit.revision.moderationCaseId,
+      listingVersion: edit.revision.listingVersion,
+      description: revisedDescription,
+      photoId: replacementId,
+    });
+    expect(await publicSnapshot()).toEqual({
+      attributes: { ...attributes, living_area: 24 },
+      photoIds: nextPhotoIds,
+      floorPlanIds,
+    });
+    expect((await visitor.request.get(replacementPath)).status()).toBe(200);
+    expect((await visitor.goto(listingPath))?.status()).toBe(200);
+    await expect(
+      plans.getByRole('img', { name: 'Планировка объекта' }),
+    ).toBeVisible();
+    await expect(
+      visitor.getByRole('link', { name: 'Редактировать фото', exact: true }),
+    ).toHaveCount(0);
+
     const searchPath =
       '/search?' +
       new URLSearchParams({
@@ -2740,7 +3004,14 @@ async function expectRentalFacts(
 async function savePublicationForm(
   page: Page,
   form: Locator,
-  expected: { title: string; price: string; area: string; step?: number },
+  expected: {
+    title: string;
+    price: string;
+    area: string;
+    step?: number;
+    attributes?: Record<string, string>;
+    terms?: Record<string, string>;
+  },
 ) {
   const save = form.getByRole('button', {
     name: 'Сохранить в черновики',
@@ -2784,7 +3055,8 @@ async function savePublicationForm(
     step: expected.step ?? 3,
     title: expected.title,
     price: expected.price,
-    attributes: { area: expected.area },
+    attributes: { area: expected.area, ...expected.attributes },
+    ...(expected.terms && { terms: expected.terms }),
   });
   return record.id;
 }
@@ -2928,8 +3200,33 @@ async function prepareLongRentalPreview(
 
 const publicationCases = [
   ['land', 'sale', 'Площадь участка, м² *', '750', '3500000', 'Цена, ₽'],
+  [
+    'land',
+    'long_rent',
+    'Площадь участка, м² *',
+    '750',
+    '35000',
+    'Цена, ₽ в месяц',
+  ],
   ['house', 'sale', 'Площадь дома, м² *', '120', '9500000', 'Цена, ₽'],
+  [
+    'house',
+    'long_rent',
+    'Площадь дома, м² *',
+    '120',
+    '59000',
+    'Цена, ₽ в месяц',
+  ],
   ['commercial', 'sale', 'Площадь, м² *', '320', '15000000', 'Цена, ₽'],
+  [
+    'commercial',
+    'long_rent',
+    'Площадь, м² *',
+    '320',
+    '59000',
+    'Цена, ₽ в месяц',
+    'Офис',
+  ],
   ['apartment', 'long_rent', 'Площадь, м² *', '48', '50000', 'Цена, ₽ в месяц'],
   [
     'apartment',
@@ -2939,7 +3236,75 @@ const publicationCases = [
     '4500',
     'Цена, ₽ за сутки',
   ],
+  [
+    'room',
+    'long_rent',
+    'Общая площадь, м² *',
+    '48',
+    '24000',
+    'Цена, ₽ в месяц',
+  ],
+  ['room', 'sale', 'Общая площадь, м² *', '48', '2400000', 'Цена, ₽'],
+  ['parking', 'sale', 'Площадь, м² *', '22', '1800000', 'Цена, ₽'],
+  ['parking', 'long_rent', 'Площадь, м² *', '15', '8000', 'Цена, ₽ в месяц'],
+  [
+    'house',
+    'short_rent',
+    'Площадь дома, м² *',
+    '120',
+    '4500',
+    'Цена, ₽ за сутки',
+  ],
+  ['townhouse', 'sale', 'Площадь дома, м² *', '120', '9500000', 'Цена, ₽'],
+  [
+    'townhouse',
+    'long_rent',
+    'Площадь дома, м² *',
+    '120',
+    '59000',
+    'Цена, ₽ в месяц',
+  ],
+  [
+    'aparthotel',
+    'long_rent',
+    'Площадь, м² *',
+    '48',
+    '50000',
+    'Цена, ₽ в месяц',
+  ],
+  [
+    'commercial',
+    'long_rent',
+    'Площадь участка, м² *',
+    '750',
+    '35000',
+    'Цена, ₽ в месяц',
+    'Коммерческая земля',
+  ],
 ] as const;
+
+const roomPublicationFields = [
+  ['rooms_in_apartment', 'Комнат в квартире', 3],
+  ['rooms_for_rent', 'Комнат в аренду', 1],
+  ['room_area', 'Площадь комнаты, м²', 16.5],
+] as const;
+
+const parkingPublicationFields = {
+  sale: [
+    ['parking_unit_type', 'Тип объекта', 'garage', 'Гараж'],
+    ['parking_facility_type', 'Вид паркинга', 'ground', 'Наземный'],
+    ['parking_status', 'Статус', 'owned', 'Собственность'],
+    ['electricity', 'Электричество', true, 'Да'],
+    ['fire_suppression', 'Пожаротушение', false, 'Нет'],
+  ],
+  long_rent: [
+    ['parking_unit_type', 'Тип объекта', 'parking_space', 'Машино-место'],
+    ['parking_facility_type', 'Вид паркинга', 'underground', 'Подземный'],
+    ['parking_status', 'Статус', 'negotiable', 'По договорённости'],
+    ['heating', 'Отопление', false, 'Нет'],
+    ['fire_suppression', 'Пожаротушение', true, 'Да'],
+  ],
+} as const;
 
 for (const [
   category,
@@ -2948,16 +3313,54 @@ for (const [
   size,
   price,
   priceLabel,
+  commercialType,
 ] of publicationCases) {
-  test(`publishes ${category} for ${dealType} and a guest finds it`, async ({
+  const isCommercialLand = commercialType === 'Коммерческая земля';
+  const scenarioType = isCommercialLand ? 'commercial-land' : category;
+  test(`publishes ${scenarioType} for ${dealType} and a guest finds it`, async ({
     page,
     browser,
   }, info) => {
     test.setTimeout(210000);
-    if (dealType === 'long_rent') await mockStationRoutes(page);
+    const apartmentLongRental =
+      category === 'apartment' && dealType === 'long_rent';
+    const roomLongRental = category === 'room' && dealType === 'long_rent';
+    const landLongRental = category === 'land' && dealType === 'long_rent';
+    const roomFields =
+      category === 'room'
+        ? roomPublicationFields.filter(
+            ([key]) => roomLongRental || key !== 'rooms_for_rent',
+          )
+        : [];
+    const parkingFields =
+      category === 'parking' ? parkingPublicationFields[dealType] : [];
+    const verifyProperty = roomFields.length > 0 || parkingFields.length > 0;
+    const propertyAttributes = Object.fromEntries(
+      [...roomFields, ...parkingFields].map(([key, , value]) => [key, value]),
+    );
+    const draftAttributes = Object.fromEntries(
+      Object.entries(propertyAttributes).map(([key, value]) => [
+        key,
+        String(value),
+      ]),
+    );
+    const rentDuration = roomLongRental ? 'several_months' : undefined;
+    const houseOffer =
+      category === 'house' && dealType === 'long_rent' ? 'part' : undefined;
+    const commercialLeaseType =
+      commercialType === 'Офис' ? 'sublease' : undefined;
+    const termsToVerify =
+      rentDuration || houseOffer || commercialLeaseType
+        ? {
+            ...(rentDuration && { longRentDuration: rentDuration }),
+            ...(houseOffer && { houseOffer }),
+            ...(commercialLeaseType && { commercialLeaseType }),
+          }
+        : undefined;
+    if (apartmentLongRental) await mockStationRoutes(page);
     await login(
       page,
-      scenarioAgentEmail(info.project.name, `${category}-${dealType}`),
+      scenarioAgentEmail(info.project.name, `${scenarioType}-${dealType}`),
       'Кабинет риелтора',
     );
     await page.goto('/');
@@ -2975,6 +3378,10 @@ for (const [
       house: 'Дом/коттедж',
       commercial: 'Коммерческая недвижимость',
       apartment: 'Квартира',
+      room: 'Комната',
+      parking: 'Гараж/парковка',
+      townhouse: 'Таунхаус',
+      aparthotel: 'Апартаменты',
     };
     const dealName = {
       sale: 'Продать',
@@ -2992,7 +3399,7 @@ for (const [
     if (category === 'commercial') {
       await form
         .getByLabel(/Тип коммерческого помещения/)
-        .selectOption({ label: 'Склад' });
+        .selectOption({ label: commercialType ?? 'Склад' });
     }
     await expect(form.locator('time')).toBeVisible();
     const next = form.getByRole('button', {
@@ -3011,7 +3418,7 @@ for (const [
     ] as const) {
       await form.getByLabel(label, { exact: true }).fill(value);
     }
-    if (dealType === 'long_rent') {
+    if (apartmentLongRental) {
       await selectTverskaya(form);
     } else if (dealType === 'sale') {
       await expect(
@@ -3027,9 +3434,15 @@ for (const [
     await area.pressSequentially(size);
     await area.press('Tab');
     await expect(area).toHaveValue(size);
-    if (category === 'apartment')
+    if (category === 'apartment' || category === 'aparthotel')
       await form.getByLabel(/Площадь кухни, м²/).fill('9');
-    if (dealType === 'long_rent') {
+    if (category === 'townhouse')
+      await form.getByLabel('Площадь участка, м²', { exact: true }).fill('750');
+    if (isCommercialLand) {
+      await expect(form.getByLabel('Комнаты', { exact: true })).toHaveCount(0);
+      await expect(form.getByLabel('Этаж', { exact: true })).toHaveCount(0);
+    }
+    if (apartmentLongRental) {
       await expect(
         form.getByRole('group', { name: 'Ближайшие станции', exact: true }),
       ).toBeHidden();
@@ -3050,12 +3463,35 @@ for (const [
         })
         .click();
     }
+    if (verifyProperty) {
+      await expect(form.getByLabel('Комнаты', { exact: true })).toHaveCount(0);
+      for (const [, label, value] of roomFields)
+        await form.getByLabel(label, { exact: true }).fill(String(value));
+      if (roomLongRental) {
+        const offered = form.getByLabel('Комнат в аренду', { exact: true });
+        await offered.fill('4');
+        await next.click();
+        await expect(form.getByRole('alert')).toHaveText(
+          'Сдаваемых комнат не может быть больше, чем комнат в квартире.',
+        );
+        await offered.fill('1');
+      }
+      if (category === 'room' && dealType === 'sale')
+        await expect(
+          form.getByLabel('Комнат в аренду', { exact: true }),
+        ).toBeHidden();
+      for (const [, label, , choice] of parkingFields)
+        await form
+          .getByRole('group', { name: label, exact: true })
+          .getByRole('radio', { name: choice, exact: true })
+          .check();
+    }
     await expect(form.locator('time')).toBeVisible();
     const titleSuffix = randomUUID();
     const titlePrefix = 'Проверка публикации ';
     const title = titlePrefix + titleSuffix;
     let saved: Response;
-    if (dealType === 'long_rent') {
+    if (apartmentLongRental) {
       const persistedDraftId = await savePublicationForm(page, form, {
         step: 2,
         title: '',
@@ -3107,18 +3543,54 @@ for (const [
       await titleInput.press('Tab');
       await expect(titleInput).toHaveValue(title);
       let restoredDraftId: string | undefined;
-      if (dealType === 'short_rent') {
-        const { fields } = apartmentRentals.short_rent;
+      if (
+        (category === 'apartment' && dealType === 'short_rent') ||
+        verifyProperty ||
+        termsToVerify ||
+        landLongRental
+      ) {
+        const fields =
+          category === 'apartment' ? apartmentRentals.short_rent.fields : [];
+        const duration = form.getByRole('combobox', {
+          name: 'Срок аренды',
+          exact: true,
+        });
+        const houseOfferField = form.getByRole('combobox', {
+          name: 'Что сдаётся',
+          exact: true,
+        });
+        const commercialLeaseField = form.getByRole('combobox', {
+          name: 'Вид аренды',
+          exact: true,
+        });
         for (const [label, value] of fields) {
           await form.getByLabel(label, { exact: true }).fill(value);
+        }
+        if (rentDuration)
+          await duration.selectOption({ label: 'На несколько месяцев' });
+        if (houseOffer)
+          await houseOfferField.selectOption({ label: 'Часть дома' });
+        if (commercialLeaseType)
+          await commercialLeaseField.selectOption({ label: 'Субаренда' });
+        if (category === 'room' && dealType === 'sale')
+          await expect(duration).toBeHidden();
+        if (landLongRental) {
+          await expect(houseOfferField).toBeHidden();
+          await expect(commercialLeaseField).toBeHidden();
         }
         restoredDraftId = await savePublicationForm(page, form, {
           title,
           price: '',
           area: size,
+          attributes: draftAttributes,
+          ...(termsToVerify && { terms: termsToVerify }),
         });
         await page.goto(listingsPath);
-        await filterOwnerListings(page, title, 'rent');
+        await filterOwnerListings(
+          page,
+          title,
+          dealType === 'sale' ? 'sale' : 'rent',
+        );
         const resume = page
           .getByRole('table', { name: 'Черновики' })
           .getByRole('link', { name: `Продолжить: ${title}`, exact: true });
@@ -3134,6 +3606,27 @@ for (const [
           );
         }
         await expect(form.getByLabel(priceLabel, { exact: true })).toBeEmpty();
+        if (rentDuration) await expect(duration).toHaveValue(rentDuration);
+        if (houseOffer) await expect(houseOfferField).toHaveValue(houseOffer);
+        if (commercialLeaseType)
+          await expect(commercialLeaseField).toHaveValue(commercialLeaseType);
+        if (verifyProperty) {
+          await form
+            .getByRole('button', { name: 'Назад', exact: true })
+            .click();
+          await expect(area).toHaveValue(size);
+          for (const [, label, value] of roomFields)
+            await expect(form.getByLabel(label, { exact: true })).toHaveValue(
+              String(value),
+            );
+          for (const [, label, , choice] of parkingFields)
+            await expect(
+              form
+                .getByRole('group', { name: label, exact: true })
+                .getByRole('radio', { name: choice, exact: true }),
+            ).toBeChecked();
+          await next.click();
+        }
       }
       const priceInput = form.getByLabel(priceLabel, { exact: true });
       await priceInput.pressSequentially(price);
@@ -3143,6 +3636,8 @@ for (const [
         title,
         price,
         area: size,
+        attributes: draftAttributes,
+        ...(termsToVerify && { terms: termsToVerify }),
       });
       if (restoredDraftId) expect(persistedDraftId).toBe(restoredDraftId);
       saved = await createListingDraft(page, form);
@@ -3150,10 +3645,27 @@ for (const [
         formDraft: { id: persistedDraftId },
         title,
         price: Number(price),
+        ...((verifyProperty ||
+          landLongRental ||
+          houseOffer ||
+          commercialLeaseType) && {
+          property: {
+            category,
+            attributes: {
+              area: Number(size),
+              ...propertyAttributes,
+              ...(commercialType && {
+                commercial_property_type: commercialType,
+              }),
+            },
+          },
+        }),
+        ...(termsToVerify && { terms: termsToVerify }),
       });
     }
     const { id } = (await saved.json()) as { id: string };
-    const rental = dealType === 'sale' ? undefined : apartmentRentals[dealType];
+    const rental =
+      category === 'apartment' ? apartmentRentals[dealType] : undefined;
     const staff = await browser.newContext();
     const guest = await browser.newContext();
     try {
@@ -3170,10 +3682,11 @@ for (const [
           }),
         ).toBeVisible(saveTimeout);
       }
-      const preview =
-        dealType === 'long_rent'
-          ? await prepareLongRentalPreview(page, id, title, price, priceLabel)
-          : await prepareDraftPreview(page, draft, id);
+      const preview = apartmentLongRental
+        ? await prepareLongRentalPreview(page, id, title, price, priceLabel)
+        : await prepareDraftPreview(page, draft, id, {
+            withFloorPlan: category === 'room',
+          });
       if (rental) {
         await expect(
           preview.getByText(rental.price, { exact: true }),
@@ -3189,6 +3702,59 @@ for (const [
         exact: true,
       });
       await expect(heading).toBeVisible();
+      if (
+        verifyProperty ||
+        landLongRental ||
+        houseOffer ||
+        commercialLeaseType
+      ) {
+        const publicListing = await visitor.request.get(
+          `/api/v1/listings/${id}/public`,
+        );
+        expect(publicListing.ok()).toBe(true);
+        const listing = await publicListing.json();
+        expect(listing.property.attributes).toMatchObject({
+          area: Number(size),
+          ...propertyAttributes,
+        });
+        if (category === 'parking')
+          expect(listing.property.attributes).not.toHaveProperty(
+            'water_supply',
+          );
+        if (rentDuration)
+          expect(listing.rentalTerms.longRentDuration).toBe(rentDuration);
+        if (category === 'room' && dealType === 'sale') {
+          expect(listing.property.attributes).not.toHaveProperty(
+            'rooms_for_rent',
+          );
+          expect(listing.rentalTerms).not.toHaveProperty('longRentDuration');
+        }
+        if (houseOffer) {
+          expect(listing.houseOffer).toBe(houseOffer);
+          const characteristics = visitor.locator('section').filter({
+            has: visitor.getByRole('heading', {
+              name: 'Характеристики',
+              exact: true,
+            }),
+          });
+          await expectRentalFacts(characteristics, [
+            ['Что сдаётся', 'Часть дома'],
+          ]);
+        }
+        if (commercialLeaseType) {
+          expect(listing.property.attributes.commercial_property_type).toBe(
+            'Офис',
+          );
+          expect(listing.commercialLeaseType).toBe(commercialLeaseType);
+          const terms = visitor.locator('section').filter({
+            has: visitor.getByRole('heading', {
+              name: 'Условия аренды',
+              exact: true,
+            }),
+          });
+          await expectRentalFacts(terms, [['Вид аренды', 'Субаренда']]);
+        }
+      }
       if (rental) {
         await expect(heading.locator('..').locator('p.price')).toHaveText(
           rental.price,
@@ -3208,6 +3774,22 @@ for (const [
             q: title,
             category,
             dealType,
+            ...(category === 'room' && {
+              ...(rentDuration && { longRentDuration: rentDuration }),
+              attributes: {
+                rooms_in_apartment: { in: [3] },
+                ...(roomLongRental && { rooms_for_rent: { min: 1, max: 1 } }),
+                room_area: { min: 16.5, max: 16.5 },
+              },
+            }),
+            ...(category === 'parking' && { attributes: propertyAttributes }),
+            ...(commercialType && {
+              attributes: { commercial_property_type: commercialType },
+            }),
+            ...(houseOffer && { houseOffer }),
+            ...(commercialLeaseType && {
+              commercialLeaseTypes: [commercialLeaseType],
+            }),
           }),
         });
       await expect(async () => {

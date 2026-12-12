@@ -1,7 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFile, unlink } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { continueWithIdentifier } from './sign-in';
+import {
+  continueWithIdentifier,
+  createScenarioPassword,
+  readFixturePassword,
+} from './sign-in';
 
 test.skip(process.env.E2E_SMS !== 'true', 'requires the isolated SMS fixture');
 test.use({ trace: 'off', screenshot: 'off', video: 'off' });
@@ -103,9 +107,7 @@ test('a guest can choose password sign-in when SMS is available', async ({
     .getByRole('button', { name: 'Другой способ', exact: true })
     .click();
   await continueWithIdentifier(page, 'buyer@e2e.test');
-  await page
-    .getByLabel('Пароль', { exact: true })
-    .fill('E2E-only-password-42!');
+  await page.getByLabel('Пароль', { exact: true }).fill(readFixturePassword());
   await page.getByRole('button', { name: 'Войти', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: 'Кабинет покупателя', exact: true }),
@@ -151,7 +153,7 @@ test('new phone opens profile setup without granting publication approval', asyn
     .fill(`sms-owner-${info.project.name}@e2e.test`);
   await page
     .getByLabel('Пароль', { exact: true })
-    .fill('E2E-only-password-42!');
+    .fill(createScenarioPassword());
   await page
     .getByRole('checkbox', { name: /Принимаю Пользовательское соглашение/ })
     .check();

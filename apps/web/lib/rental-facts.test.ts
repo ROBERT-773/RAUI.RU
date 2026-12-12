@@ -1,6 +1,46 @@
 import { expect, test } from 'vitest';
 import { rentalFacts, rentalMoveInAmount } from './rental-facts';
 
+test('public commercial rental facts label only an explicit lease type', () => {
+  expect(
+    rentalFacts({ commercialLeaseType: 'sublease' }, 'long_rent', 'commercial'),
+  ).toEqual([{ label: 'Вид аренды', value: 'Субаренда' }]);
+  expect(rentalFacts({}, 'long_rent', 'commercial')).toEqual([]);
+  expect(
+    rentalFacts(
+      { commercialLeaseType: 'sublease' },
+      'short_rent',
+      'commercial',
+    ),
+  ).toEqual([]);
+});
+
+test('only an explicitly specified house part is shown in long rent terms', () => {
+  expect(rentalFacts({ houseOffer: 'part' }, 'long_rent', 'house')).toEqual([
+    { label: 'Что сдаётся', value: 'Часть дома' },
+  ]);
+  expect(rentalFacts({}, 'long_rent', 'house')).toEqual([]);
+  expect(rentalFacts({ houseOffer: 'part' }, 'short_rent', 'house')).toEqual(
+    [],
+  );
+});
+
+test('displays a stated long rental duration separately from prepayment', () => {
+  const terms = {
+    prepayment: '1 месяц',
+    longRentDuration: 'several_months',
+  };
+  expect(rentalFacts(terms, 'long_rent', 'room')).toEqual([
+    { label: 'Срок аренды', value: 'На несколько месяцев' },
+    { label: 'Предоплата', value: '1 месяц' },
+  ]);
+  expect(rentalFacts(terms, 'long_rent', 'parking')).toEqual([
+    { label: 'Предоплата', value: '1 месяц' },
+  ]);
+  expect(rentalFacts(terms, 'short_rent', 'room')).toEqual([]);
+  expect(rentalFacts({}, 'long_rent', 'room')).toEqual([]);
+});
+
 test('calculates the move-in amount from explicit rent, deposit and commission', () => {
   expect(
     rentalMoveInAmount('50000.00', {

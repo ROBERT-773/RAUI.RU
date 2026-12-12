@@ -25,6 +25,13 @@ import {
   publicSaleTerms,
 } from './modules/listings/listings';
 import { validateAttributes } from './modules/catalog/catalog';
+import { validNewBuildSaleContract } from './common/new-build-facts';
+import {
+  publicRoomAttributes,
+  validateManualRoomArea,
+  validateOfferedRoomCount,
+  validateRoomAttributes,
+} from './common/room-attributes';
 import {
   listingExternalMediaChanges,
   listingTermsForWrite,
@@ -41,7 +48,10 @@ import type { Pool } from 'pg';
 import { Database } from './modules/database/database';
 import { RegionCatalogue, loadRegionDocuments } from './modules/geo/regions';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { ListingFormDrafts } from './modules/listings/form-drafts';
+import {
+  ListingFormDrafts,
+  saveListingForm,
+} from './modules/listings/form-drafts';
 
 test('a stale wizard account cannot save or create under a different signed-in actor', async () => {
   const actor: Actor = {
@@ -330,6 +340,110 @@ test('public rental terms preserve explicit zero and false without exposing othe
   assert.deepEqual(publicRentalTerms('short_rent', { guestCapacity: '4' }), {});
 });
 
+test('a residential long rental stores and exposes its explicit duration separately from prepayment', () => {
+  const longRentDuration = 'several_months';
+  const terms = fields.terms.parse({ longRentDuration, prepayment: '1 месяц' });
+  assert.equal(
+    fields.terms.safeParse({ longRentDuration: '1 месяц' }).success,
+    false,
+  );
+  assert.deepEqual(publicRentalTerms('long_rent', terms, 'room'), terms);
+  assert.deepEqual(publicRentalTerms('long_rent', terms, 'commercial'), {
+    prepayment: '1 месяц',
+  });
+  assert.deepEqual(publicRentalTerms('short_rent', terms, 'room'), {});
+  assert.deepEqual(
+    publicRentalTerms('long_rent', { longRentDuration: 'unknown' }, 'room'),
+    {},
+  );
+
+  const form = {
+    step: 3,
+    category: 'room',
+    deal: 'long_rent',
+    region: 'moskva',
+    organizationId: '',
+    locality: 'Москва',
+    address: 'Москва, Лесная улица, 9',
+    longitude: '',
+    latitude: '',
+    attributes: {},
+    title: '',
+    price: '',
+    terms,
+  };
+  assert.deepEqual(
+    saveListingForm.parse({ version: 1, form }).form.terms,
+    terms,
+  );
+  assert.equal(
+    saveListingForm.safeParse({
+      version: 1,
+      form: { ...form, deal: 'short_rent' },
+    }).success,
+    false,
+  );
+  assert.equal(
+    saveListingForm.safeParse({
+      version: 1,
+      form: { ...form, category: 'land' },
+    }).success,
+    false,
+  );
+  assert.deepEqual(
+    publicRentalTerms(
+      'long_rent',
+      listingTermsForWrite(terms, {}, undefined),
+      'room',
+    ),
+    {},
+  );
+});
+
+test('explicit room facts have independent numbers and leave ambiguous legacy fields intact', () => {
+  const room = {
+    rooms_in_apartment: 3,
+    rooms_for_rent: 2,
+    room_area: 16.25,
+    area: 55,
+  };
+  assert.doesNotThrow(() => validateRoomAttributes('room', room));
+  assert.throws(
+    () => validateRoomAttributes('apartment', room),
+    /Invalid attribute/,
+  );
+  assert.throws(
+    () => validateRoomAttributes('room', { ...room, rooms_in_apartment: 1.5 }),
+    /Invalid attribute/,
+  );
+  assert.throws(
+    () => validateRoomAttributes('room', { ...room, rooms_for_rent: 4 }),
+    /exceed rooms in apartment/,
+  );
+  assert.throws(
+    () => validateManualRoomArea('room', { ...room, area: 12 }),
+    /exceeds total area/,
+  );
+  assert.doesNotThrow(() =>
+    validateManualRoomArea('room', { ...room, area: 12 }, { area: 12 }),
+  );
+  assert.throws(
+    () => validateOfferedRoomCount(room.rooms_for_rent, 'sale'),
+    /apply to long-term/,
+  );
+  assert.doesNotThrow(() =>
+    validateOfferedRoomCount(room.rooms_for_rent, 'sale', room.rooms_for_rent),
+  );
+  assert.deepEqual(publicRoomAttributes(room, 'room', 'long_rent'), room);
+  assert.deepEqual(publicRoomAttributes(room, 'room', 'sale'), {
+    rooms_in_apartment: 3,
+    room_area: 16.25,
+    area: 55,
+  });
+  const legacy = { rooms: 2, area: 18, room_details: '[{"area":12}]' };
+  assert.deepEqual(publicRoomAttributes(legacy, 'room', 'long_rent'), legacy);
+});
+
 test('public sale terms expose only a recognized sale type and preserve older terms', () => {
   const ownershipPeriod = 'Более 5 лет';
   for (const saleType of ['direct', 'alternative']) {
@@ -490,6 +604,16 @@ test('organization offboarding does not depend on current user eligibility', asy
     writes.some(({ text }) => text.startsWith('INSERT INTO memberships')),
     false,
   );
+  const cancelledDrafts = writes.find(({ text }) =>
+    text.startsWith('UPDATE listing_active_edits e'),
+  );
+  assert.ok(cancelledDrafts);
+  assert.match(
+    cancelledDrafts.text,
+    /l.id=e.listing_id AND l.organization_id=\$1/,
+  );
+  assert.match(cancelledDrafts.text, /e.actor_id=\$2 AND e.state='draft'/);
+  assert.deepEqual(cancelledDrafts.values, [organizationId, memberId]);
   assert.ok(
     writes.some(
       ({ text, values }) =>
@@ -1717,6 +1841,158 @@ test('published balcony changes normalize the staged draft before moderation', a
   assert.deepEqual(property.attributes, { area: 48 });
 });
 
+test('a published rental can stage a duration change without changing its current terms', async () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  const actor: Actor = {
+    id,
+    role: 'owner',
+    session_id: id,
+    email_verified_at: 'now',
+    phone_verified_at: 'now',
+  };
+  const listing = {
+    id,
+    version: 3,
+    deal_type: 'long_rent',
+    seller_id: id,
+    status: 'published',
+    terms: { longRentDuration: 'year_or_longer', prepayment: '1 месяц' },
+  };
+  const property = { version: 1, category_code: 'apartment', attributes: {} };
+  const service = Object.assign(Object.create(Listings.prototype) as object, {
+    activeEditListing: async () => ({ listing, property }),
+    openActiveEdit: async () => undefined,
+    idem: {
+      run: async (
+        _actor: Actor,
+        _scope: string,
+        _key: string,
+        _input: unknown,
+        operation: (sql: object) => unknown,
+      ) => operation({}),
+    },
+    db: {
+      rows: async (_statement: string, params: unknown[]) => [
+        {
+          id: '22222222-2222-4222-8222-222222222222',
+          state: 'draft',
+          version: 1,
+          fields: JSON.parse(String(params[4])),
+        },
+      ],
+    },
+  }) as unknown as Listings;
+  const draft = { version: 3, propertyVersion: 1, mode: 'draft' };
+  const terms = { longRentDuration: 'several_months', prepayment: '1 месяц' };
+  const saved = await service.saveActiveEdit(
+    actor,
+    id,
+    { ...draft, terms },
+    'valid',
+  );
+  assert.deepEqual(saved.revision?.fields.terms, terms);
+  assert.equal(listing.terms.longRentDuration, 'year_or_longer');
+  await assert.rejects(
+    service.saveActiveEdit(
+      actor,
+      id,
+      { ...draft, terms, dealType: 'short_rent' },
+      'invalid',
+    ),
+    /Rental duration applies to residential long-term rentals/,
+  );
+});
+
+test('a new-build sale can stage a contract without changing public fields, while a rental cannot', async () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  const actor: Actor = {
+    id,
+    role: 'owner',
+    session_id: id,
+    email_verified_at: 'now',
+    phone_verified_at: 'now',
+  };
+  const listing = {
+    id,
+    version: 3,
+    deal_type: 'sale',
+    seller_id: id,
+    status: 'published',
+    terms: { saleType: 'direct' },
+  };
+  const property = {
+    version: 1,
+    category_code: 'new_build',
+    attributes: { area: 48, new_build_sale_contract: 'participation' },
+  };
+  const service = Object.assign(Object.create(Listings.prototype) as object, {
+    activeEditListing: async () => ({ listing, property }),
+    openActiveEdit: async () => undefined,
+    idem: {
+      run: async (
+        _actor: Actor,
+        _scope: string,
+        _key: string,
+        _input: unknown,
+        operation: (sql: object) => unknown,
+      ) => operation({}),
+    },
+    db: {
+      rows: async (_statement: string, params: unknown[]) => [
+        {
+          id: '22222222-2222-4222-8222-222222222222',
+          state: 'draft',
+          version: 1,
+          fields: JSON.parse(String(params[4])),
+        },
+      ],
+    },
+  }) as unknown as Listings;
+  const draft = { version: 3, propertyVersion: 1, mode: 'draft' };
+  const attributes = { area: 48, new_build_sale_contract: 'assignment' };
+  const saved = await service.saveActiveEdit(
+    actor,
+    id,
+    { ...draft, attributes },
+    'valid',
+  );
+  assert.deepEqual(saved.revision?.fields.attributes, attributes);
+  assert.equal(property.attributes.new_build_sale_contract, 'participation');
+  assert.equal(listing.terms.saleType, 'direct');
+  await assert.rejects(
+    service.saveActiveEdit(
+      actor,
+      id,
+      { ...draft, attributes, dealType: 'long_rent' },
+      'invalid',
+    ),
+    /Вид договора можно указать только при продаже новостройки/,
+  );
+  await assert.rejects(
+    service.saveActiveEdit(
+      actor,
+      id,
+      { ...draft, dealType: 'long_rent' },
+      'inherited',
+    ),
+    /Вид договора можно указать только при продаже новостройки/,
+  );
+  const rental = await service.saveActiveEdit(
+    actor,
+    id,
+    { ...draft, attributes: { area: 48 }, dealType: 'long_rent' },
+    'cleared',
+  );
+  assert.deepEqual(rental.revision?.fields.attributes, { area: 48 });
+  assert.ok(validNewBuildSaleContract('sale', 'new_build', 'investment'));
+  assert.ok(validNewBuildSaleContract('long_rent', 'new_build', undefined));
+  assert.equal(
+    validNewBuildSaleContract('sale', 'secondary', 'assignment'),
+    false,
+  );
+  assert.equal(validNewBuildSaleContract('sale', 'new_build', 'direct'), false);
+});
+
 test('required kitchen area may be zero but cannot exceed the total area', () => {
   const definitions = ['area', 'kitchen_area'].map((code) => ({
     code,
@@ -1790,8 +2066,9 @@ test('commercial land retains optional legacy building attributes without applyi
 });
 test('publication validates stored title, description and price before checking media', async () => {
   let photoChecks = 0;
+  let property = { category_code: 'apartment', attributes: {} };
   const service: Listings = Object.assign(Object.create(Listings.prototype), {
-    properties: { access: async () => ({}), complete: async () => {} },
+    properties: { access: async () => property, complete: async () => {} },
     media: {
       ready: async () => {
         photoChecks++;
@@ -1804,6 +2081,7 @@ test('publication validates stored title, description and price before checking 
     title: 'Fixture listing',
     description: 'A valid test description',
     price: '5000000',
+    deal_type: 'sale',
   } as Parameters<Listings['validate']>[1];
   const sql = {
     query: async () => ({ rows: [{ missing: false }] }),
@@ -1824,6 +2102,16 @@ test('publication validates stored title, description and price before checking 
   assert.equal(photoChecks, 0);
   await service.validate(sql, listing, actor);
   assert.equal(photoChecks, 1);
+  property = {
+    category_code: 'new_build',
+    attributes: { new_build_sale_contract: 'assignment' },
+  };
+  await assert.rejects(
+    () => service.validate(sql, { ...listing, deal_type: 'long_rent' }, actor),
+    /Вид договора можно указать только при продаже новостройки/,
+  );
+  await service.validate(sql, listing, actor);
+  assert.equal(photoChecks, 2);
 });
 test('removing a photo requires an editable listing and completed processing', async () => {
   const id = '11111111-1111-4111-8111-111111111111';
@@ -2046,7 +2334,7 @@ test('Geo validates catalogue membership before writing an address', async () =>
       return [{ id: 'fixture' }];
     },
   } as unknown as Database;
-  const geo = new Geo(db, catalogue);
+  const geo = new Geo(db, catalogue, { lookup: async () => [] });
   const address = {
     formatted: 'Fixture address',
     locality: 'Fixture',

@@ -190,6 +190,10 @@ test('seller can search and page private draft summaries, resume and remove an u
         ...form,
         deal: i === 46 ? 'long_rent' : 'sale',
         title: i === 46 ? 'Вид на парк' : form.title,
+        attributes:
+          i === 46
+            ? { ...form.attributes, additional_metro: 'Водники' }
+            : form.attributes,
       },
     }));
     await pool.query(
@@ -241,7 +245,13 @@ test('seller can search and page private draft summaries, resume and remove an u
       20,
     );
     const target = rows[46]!.id;
-    for (const q of ['тверская', 'МОСКВА', 'парк', target.toUpperCase()]) {
+    for (const q of [
+      'тверская',
+      'МОСКВА',
+      'парк',
+      'водники',
+      target.toUpperCase(),
+    ]) {
       const matches = await getPage(
         new URLSearchParams({ q, deal: 'rent', status: 'draft' }),
       );

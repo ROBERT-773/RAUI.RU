@@ -6,6 +6,7 @@ import {
   useRef,
   useEffect,
   useId,
+  type MouseEvent,
   type ReactNode,
   type RefCallback,
 } from 'react';
@@ -49,6 +50,15 @@ export const deskPages = {
   projects: 'Проекты застройщика',
 } as const;
 export type DeskPage = keyof typeof deskPages;
+export function deskPageLabel(page: DeskPage, role: WorkspaceRole) {
+  if (page === 'contact') return 'Профиль и контакты';
+  if (page === 'analytics' && role === 'owner') return 'Статистика объявлений';
+  if (role === 'developer') {
+    if (page === 'company') return 'Компания';
+    if (page === 'analytics') return 'Аналитика компании';
+  }
+  return deskPages[page];
+}
 export function deskHref(page: DeskPage) {
   if (page === 'search') return '/search';
   if (page === 'favorite') return '/account?tab=favorite';
@@ -129,6 +139,8 @@ const roleLinks = {
     'home',
     'projects',
     'listings',
+    'company',
+    'team',
     'analytics',
     'organizations',
     'contact',
@@ -183,8 +195,29 @@ export default function PartnerDesk({
     [regions, setRegions] = useState<{ code: string; name: string }[]>([]),
     [unread, setUnread] = useState(false);
   const [logoutError, setLogoutError] = useState('');
-  const [sectionsOpen, setSectionsOpen] = useState(true);
+  const [expandedPage, setExpandedPage] = useState<DeskPage | null>(
+    access === 'approved' ? null : page,
+  );
+  const sectionsOpen = expandedPage === page;
+  const menuToggle = useRef<HTMLButtonElement>(null);
   const sectionsId = useId();
+  function closeMobileSections(event: MouseEvent<HTMLAnchorElement>) {
+    const toggle = menuToggle.current;
+    if (
+      !sectionsOpen ||
+      !toggle ||
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey ||
+      window.getComputedStyle(toggle).display === 'none'
+    )
+      return;
+    setExpandedPage(null);
+    toggle.focus({ preventScroll: true });
+  }
   const fullAccess = access === 'approved';
   const [photo, setPhoto] = useState<{
     userId: string;
@@ -276,7 +309,11 @@ export default function PartnerDesk({
   return (
     <div className={s.desk}>
       <aside className={s.side}>
-        <Link className={s.person} href={deskHref('contact')}>
+        <Link
+          className={s.person}
+          href={deskHref('contact')}
+          onClick={closeMobileSections}
+        >
           <span className={s.avatar} aria-hidden="true">
             {role === 'agent' && photo && photo.userId === userId ? (
               <Image
@@ -307,28 +344,25 @@ export default function PartnerDesk({
           }
         >
           <button
+            ref={menuToggle}
             type="button"
             className={s.menuToggle}
             aria-expanded={sectionsOpen}
             aria-controls={sectionsId}
-            onClick={() => setSectionsOpen((value) => !value)}
+            onClick={() => setExpandedPage(sectionsOpen ? null : page)}
           >
             Разделы кабинета{' '}
             <span aria-hidden="true">{sectionsOpen ? '▴' : '▾'}</span>
           </button>
           <div id={sectionsId} className={s.sections} data-open={sectionsOpen}>
             {links.map((k) => {
-              const label =
-                k === 'contact'
-                  ? 'Профиль и контакты'
-                  : k === 'analytics' &&
-                      (role === 'owner' || role === 'developer')
-                    ? 'Статистика объявлений'
-                    : deskPages[k];
+              const label = deskPageLabel(k, role);
               const locked =
                 access === 'pending' &&
                 (['clients', 'wallet', 'feeds', 'organizations'].includes(k) ||
-                  (role === 'agency' && k === 'analytics'));
+                  (role === 'agency' && k === 'analytics') ||
+                  (role === 'developer' &&
+                    ['company', 'team', 'analytics'].includes(k)));
               return (
                 <div className={s.menuRow} key={k}>
                   {locked ? (
@@ -343,6 +377,7 @@ export default function PartnerDesk({
                   ) : (
                     <Link
                       href={deskHref(k)}
+                      onClick={closeMobileSections}
                       aria-current={
                         page === k ||
                         (k === 'favorite' &&
@@ -379,7 +414,10 @@ export default function PartnerDesk({
               );
             })}
             {role === 'agency' && (
-              <Link href={deskHref('contact') + '#verify-primary-phone'}>
+              <Link
+                href={deskHref('contact') + '#verify-primary-phone'}
+                onClick={closeMobileSections}
+              >
                 Подтверждение телефона
               </Link>
             )}
@@ -525,7 +563,9 @@ export default function PartnerDesk({
           /{' '}
           {page === 'activity' || page === 'analytics'
             ? heading
-            : deskPages[page]}
+            : page === 'company' && role === 'developer'
+              ? 'Компания'
+              : deskPages[page]}
         </div>
         <h1 tabIndex={-1} ref={headingRef}>
           {heading}

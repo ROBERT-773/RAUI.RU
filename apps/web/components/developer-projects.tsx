@@ -1,15 +1,35 @@
 'use client';
 
 import { Button } from '@raui/ui';
-import { useEffect, useState, type ReactNode } from 'react';
-import { api } from '../lib/client';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
+import { api, ApiError } from '../lib/client';
 import NewDeveloperStructure, {
+  BuildingCompletionFields,
+  buildingCompletionLabels,
+  readBuildingCompletion,
+  type BuildingCompletionStatus,
   type StructureTarget,
 } from './new-developer-structure';
 import DeveloperFloorBoard from './developer-floor-board';
 
 type Named = { id: string; name: string };
-type Building = Named & { complex_id: string | null };
+type BuildingCompletion = {
+  id: string;
+  completion_date: string | null;
+  completion_status: BuildingCompletionStatus | null;
+  version: number;
+};
+type Building = Named & {
+  complex_id: string | null;
+} & Partial<BuildingCompletion>;
+type ProjectAction =
+  StructureTarget | { kind: 'buildingCompletion'; id: string };
 type Section = Named & { building_id: string };
 type Floor = { id: string; section_id: string; number: number };
 export type DeveloperHierarchy = {
@@ -31,14 +51,107 @@ export type DeveloperHierarchy = {
   }[];
 };
 
+function BuildingCompletionEditor({
+  building,
+  onCancel,
+  onReload,
+  onSaved,
+}: {
+  building: Building & { version: number };
+  onCancel: () => void;
+  onReload: () => void;
+  onSaved: (result: BuildingCompletion) => void;
+}) {
+  const form = useRef<HTMLFormElement>(null);
+  const writing = useRef(false);
+  const attempt = useRef<{ signature: string; key: string }>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [conflict, setConflict] = useState(false);
+  useEffect(() => {
+    form.current?.querySelector('input')?.focus();
+  }, []);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (writing.current || conflict) return;
+    const body = {
+      version: building.version,
+      ...readBuildingCompletion(new FormData(event.currentTarget)),
+    };
+    const signature = JSON.stringify(body);
+    if (attempt.current?.signature !== signature)
+      attempt.current = { signature, key: crypto.randomUUID() };
+    writing.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      onSaved(
+        await api<BuildingCompletion>(
+          'v1/structures/buildings/' + encodeURIComponent(building.id),
+          'PATCH',
+          body,
+          { idempotencyKey: attempt.current.key, requireSession: true },
+        ),
+      );
+    } catch (failure) {
+      if (failure instanceof ApiError && failure.status === 409) {
+        setConflict(true);
+        setError(
+          'Данные корпуса изменились. Загрузите текущую версию, чтобы продолжить.',
+        );
+      } else {
+        setError(
+          failure instanceof ApiError && failure.status === 403
+            ? 'Нет права изменять этот корпус.'
+            : 'Не удалось сохранить данные корпуса. Повторите попытку.',
+        );
+      }
+    } finally {
+      writing.current = false;
+      setBusy(false);
+    }
+  }
+
+  const label = 'Срок и статус сдачи · ' + building.name;
+  return (
+    <form
+      ref={form}
+      aria-label={label}
+      onSubmit={(event) => void submit(event)}
+    >
+      <fieldset disabled={busy}>
+        <legend>{label}</legend>
+        <BuildingCompletionFields
+          date={building.completion_date}
+          status={building.completion_status}
+        />
+        {error && <p role="alert">{error}</p>}
+        <div className="actions">
+          {conflict ? (
+            <Button onClick={onReload}>Загрузить текущую версию</Button>
+          ) : (
+            <Button type="submit" className="primary">
+              {busy ? 'Сохраняем…' : 'Сохранить срок и статус'}
+            </Button>
+          )}
+          <Button onClick={onCancel}>Отмена</Button>
+        </div>
+      </fieldset>
+    </form>
+  );
+}
+
 function ProjectHierarchy({
   complexes,
   buildings,
   sections,
   floors,
   creationAction,
+  completionAction,
 }: DeveloperHierarchy & {
   creationAction: (target: StructureTarget) => ReactNode;
+  completionAction: (building: Building) => ReactNode;
 }) {
   if (
     !complexes.length &&
@@ -77,6 +190,19 @@ function ProjectHierarchy({
         {items.map((building) => (
           <li key={building.id}>
             Корпус · <strong>{building.name}</strong>
+            <p>
+              {building.completion_status
+                ? buildingCompletionLabels[building.completion_status]
+                : 'Статус сдачи не указан'}
+              {building.completion_date &&
+                ' · Плановая дата сдачи ' +
+                  building.completion_date
+                    .slice(0, 10)
+                    .split('-')
+                    .reverse()
+                    .join('.')}
+            </p>
+            {completionAction(building)}
             {creationAction({ kind: 'section', parent: building })}
             {sectionList(
               sections.filter((section) => section.building_id === building.id),
@@ -164,7 +290,7 @@ function OrganizationProjects({
   const [hierarchy, setHierarchy] = useState<DeveloperHierarchy>();
   const [failed, setFailed] = useState(false);
   const [revision, setRevision] = useState(0);
-  const [target, setTarget] = useState<StructureTarget | null>(null);
+  const [target, setTarget] = useState<ProjectAction | null>(null);
   const [notice, setNotice] = useState('');
   function creationAction(option: StructureTarget) {
     if (!canCreate) return null;
@@ -203,6 +329,45 @@ function OrganizationProjects({
         }}
       >
         {label}
+      </Button>
+    );
+  }
+  function completionAction(building: Building) {
+    if (!canCreate || building.version === undefined) return null;
+    if (target?.kind === 'buildingCompletion' && target.id === building.id)
+      return (
+        <BuildingCompletionEditor
+          building={{ ...building, version: building.version }}
+          onCancel={() => setTarget(null)}
+          onReload={() => {
+            setTarget(null);
+            reload();
+          }}
+          onSaved={(result) => {
+            setHierarchy(
+              (current) =>
+                current && {
+                  ...current,
+                  buildings: current.buildings.map((row) =>
+                    row.id === building.id ? { ...row, ...result } : row,
+                  ),
+                },
+            );
+            setTarget(null);
+            setNotice('Срок и статус сдачи корпуса сохранены.');
+          }}
+        />
+      );
+    return (
+      <Button
+        disabled={target !== null}
+        aria-label={'Изменить срок и статус сдачи · ' + building.name}
+        onClick={() => {
+          setNotice('');
+          setTarget({ kind: 'buildingCompletion', id: building.id });
+        }}
+      >
+        Изменить срок и статус сдачи
       </Button>
     );
   }
@@ -249,7 +414,11 @@ function OrganizationProjects({
         </>
       ) : hierarchy ? (
         <>
-          <ProjectHierarchy {...hierarchy} creationAction={creationAction} />
+          <ProjectHierarchy
+            {...hierarchy}
+            creationAction={creationAction}
+            completionAction={completionAction}
+          />
           <DeveloperFloorBoard {...hierarchy} />
           {creationAction({ kind: 'complex' })}
         </>

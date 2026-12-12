@@ -1,6 +1,7 @@
 import type { SearchDefinition } from '@raui/types/product';
 import regionNames from '../content/region-catalog-names.json';
 import { searchCategories } from './labels';
+import { apartmentSaleGroup, normalizeSearchCategory } from './search-category';
 
 const cityLocations = new Map([
   ['москва', regionNames.moscow.location],
@@ -14,7 +15,10 @@ export function searchHeading(definition: SearchDefinition): string {
   const category = searchCategories.find(
     ({ code }) => code === definition.category,
   );
-  const object = category?.genitive ?? 'недвижимости';
+  const object =
+    normalizeSearchCategory(definition).categoryGroup === apartmentSaleGroup
+      ? 'квартир в новостройках и на вторичном рынке'
+      : (category?.genitive ?? 'недвижимости');
   const { dealType } = definition;
   let heading = category?.label ?? 'Недвижимость';
   if (dealType === 'sale') heading = 'Продажа ' + object;

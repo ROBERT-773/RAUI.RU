@@ -1,7 +1,13 @@
 'use client';
 
 import Image from 'next/image';
-import { useLayoutEffect, useRef, useState, type TouchEvent } from 'react';
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type TouchEvent,
+} from 'react';
 import styles from './public-photo-gallery.module.css';
 
 type Photo = { src: string; thumbnail?: string; width: number; height: number };
@@ -124,29 +130,32 @@ export default function PublicPhotoGallery({
       move(dx < 0 ? 1 : -1);
     }
   }
-  const navigation = (
-    <div className={styles.controls}>
-      {multiple && (
+  const count = index + 1 + ' из ' + photos.length;
+  const navigation = multiple && (
+    <div
+      className={styles.arrowLayer}
+      style={{ '--photo-ratio': photo.width / photo.height } as CSSProperties}
+    >
+      <div
+        className={
+          failed || zoomed
+            ? styles.arrowRail + ' ' + styles.fullRail
+            : styles.arrowRail
+        }
+      >
         <button
+          className={styles.previous}
           type="button"
           aria-label="Предыдущее фото"
           onClick={() => move(-1)}
-        >
-          ‹
-        </button>
-      )}
-      <span aria-live="polite" aria-atomic="true">
-        {index + 1} из {photos.length}
-      </span>
-      {multiple && (
+        />
         <button
+          className={styles.next}
           type="button"
           aria-label="Следующее фото"
           onClick={() => move(1)}
-        >
-          ›
-        </button>
-      )}
+        />
+      </div>
     </div>
   );
   return (
@@ -227,38 +236,46 @@ export default function PublicPhotoGallery({
                   Загружаем фото…
                 </span>
               )}
-              <span className={styles.expand} aria-hidden="true">
-                ⛶
-              </span>
             </>
           )}
         </button>
-        {multiple && !expanded && navigation}
+        {!expanded && navigation}
       </div>
       {multiple && (
-        <div
-          ref={thumbs}
-          className={styles.thumbs}
-          role="group"
-          aria-label="Миниатюры фотографий"
-        >
-          {photos.map((item, position) => (
-            <button
-              key={item.src}
-              type="button"
-              aria-label={'Показать фото ' + (position + 1)}
-              aria-pressed={position === index}
-              onClick={() => select(item.src)}
+        <div className={styles.galleryMeta}>
+          <div
+            ref={thumbs}
+            className={styles.thumbs}
+            role="group"
+            aria-label="Миниатюры фотографий"
+          >
+            {photos.map((item, position) => (
+              <button
+                key={item.src}
+                type="button"
+                aria-label={'Показать фото ' + (position + 1)}
+                aria-pressed={position === index}
+                onClick={() => select(item.src)}
+              >
+                <Image
+                  src={item.thumbnail ?? item.src}
+                  width={100}
+                  height={72}
+                  alt=""
+                  unoptimized
+                />
+              </button>
+            ))}
+          </div>
+          {!expanded && (
+            <span
+              className={styles.count}
+              aria-live="polite"
+              aria-atomic="true"
             >
-              <Image
-                src={item.thumbnail ?? item.src}
-                width={100}
-                height={72}
-                alt=""
-                unoptimized
-              />
-            </button>
-          ))}
+              {count}
+            </span>
+          )}
         </div>
       )}
       {expanded && (
@@ -272,6 +289,13 @@ export default function PublicPhotoGallery({
           }}
         >
           <div className={styles.toolbar}>
+            <span
+              className={styles.viewerCount}
+              aria-live="polite"
+              aria-atomic="true"
+            >
+              {count}
+            </span>
             {waiting && <span role="status">Загружаем фото…</span>}
             <button
               type="button"

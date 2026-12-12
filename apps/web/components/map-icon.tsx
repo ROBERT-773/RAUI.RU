@@ -46,6 +46,14 @@ const shapes: Record<string, ReactNode> = {
   heart: (
     <path d="M20.5 4.8a5.1 5.1 0 0 0-7.3 0L12 6.1l-1.2-1.3a5.1 5.1 0 0 0-7.3 7.1L12 20l8.5-8.1a5 5 0 0 0 0-7.1Z" />
   ),
+  share: (
+    <>
+      <circle cx="6" cy="12" r="2.5" />
+      <circle cx="18" cy="5" r="2.5" />
+      <circle cx="18" cy="19" r="2.5" />
+      <path d="m8.2 10.7 7.6-4.4m-7.6 7 7.6 4.4" />
+    </>
+  ),
   clock: (
     <>
       <circle cx="12" cy="12" r="9" />

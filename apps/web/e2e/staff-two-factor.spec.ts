@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
-import { continueWithIdentifier } from './sign-in';
+import { continueWithIdentifier, readFixturePassword } from './sign-in';
 
 test.skip(
   process.env.E2E_STAFF_TOTP !== 'true',
@@ -42,7 +42,7 @@ test('staff enrolls in the browser and a separate session remains locked', async
   browser,
   baseURL,
 }, info) => {
-  const password = 'E2E-only-password-42!';
+  const password = readFixturePassword();
   async function submit(
     target: Page,
     name: string,

@@ -2,7 +2,42 @@ import { requireFreeListingDraftSlot } from './draft-limit';
 import { analyticsUtcDay, listingMetrics } from '../analytics/listing-metrics';
 import { listingPhotoOrder } from '../media/photo-order';
 import { bonusHighlightUntil } from '../commerce/bonus-signals';
-import type { ListingMetrics } from '@raui/types/product';
+import {
+  supportsCommercialLeaseType,
+  supportsHouseOffer,
+  type ListingMetrics,
+} from '@raui/types/product';
+import {
+  commercialLeaseTypeOpenApi,
+  optionalCommercialLeaseType,
+  readCommercialLeaseType,
+  requireCommercialLeaseType,
+} from '../../common/commercial-lease-type';
+import {
+  publicRoomAttributes,
+  validateManualRoomArea,
+  validateOfferedRoomCount,
+  validateRoomAttributes,
+} from '../../common/room-attributes';
+import {
+  newBuildFactsOf,
+  newBuildFactsSelect,
+  publicNewBuildAttributes,
+  validateNewBuildAttributes,
+  validateNewBuildSaleContract,
+} from '../../common/new-build-facts';
+import { validateParkingAttributes } from '../../common/parking-attributes';
+import {
+  publicAccessibilityAttributes,
+  validateAccessibilityAttributes,
+} from '../../common/accessibility-attributes';
+import {
+  hasLongRentDurationScope,
+  longRentDurationSchema,
+  longRentDurationTermsOpenApi,
+  optionalLongRentDuration,
+  requireLongRentDurationScope,
+} from '../../common/long-rent-duration';
 import { withBalconyPresence } from '../catalog/catalog';
 import { isDeepStrictEqual } from 'node:util';
 import {
@@ -52,12 +87,17 @@ import {
   ListingAccessModule,
 } from './access';
 import {
+  canRelocatePublishedProperty,
   createSchema as propertySchema,
   propertyAttributesSchema,
   type Property,
   Properties,
   PropertiesModule,
 } from '../properties/properties';
+import {
+  publishedEditAddressSchema,
+  type PublishedEditAddress,
+} from '../geo/geo';
 import {
   Organizations,
   OrganizationsModule,
@@ -103,14 +143,16 @@ import {
   ListingQualityController,
   ListingQualityReports,
 } from './listing-quality';
+import { cabinetSearchClause } from './cabinet-search';
 
+const archiveRestoreSources = ['direct', 'agency', 'developer'];
 export const transitions: Record<ListingState, ListingState[]> = {
   draft: ['processing'],
   processing: ['draft', 'moderation'],
   moderation: ['draft'],
   published: ['paused', 'archived', 'sold', 'rented'],
   paused: ['processing', 'archived', 'sold', 'rented'],
-  archived: [],
+  archived: ['paused'],
   sold: [],
   rented: [],
   rejected: ['draft', 'processing'],
@@ -181,6 +223,20 @@ export const fields = {
       { path: ['guestCapacity'], message: 'Invalid guest capacity' },
     )
     .refine(
+      (terms) =>
+        optionalLongRentDuration.safeParse(terms.longRentDuration).success,
+      { path: ['longRentDuration'], message: 'Invalid rental duration' },
+    )
+    .refine(
+      (terms) =>
+        optionalCommercialLeaseType.safeParse(terms.commercialLeaseType)
+          .success,
+      {
+        path: ['commercialLeaseType'],
+        message: 'Invalid commercial lease type',
+      },
+    )
+    .refine(
       ({ availableFrom, availableUntil }) =>
         (availableFrom === undefined && availableUntil === undefined) ||
         (typeof availableFrom === 'string' &&
@@ -189,7 +245,13 @@ export const fields = {
           z.iso.date().safeParse(availableUntil).success &&
           availableFrom < availableUntil),
       { path: ['availableUntil'], message: 'Invalid availability period' },
-    ),
+    )
+    .meta({
+      properties: {
+        ...longRentDurationTermsOpenApi.properties,
+        commercialLeaseType: commercialLeaseTypeOpenApi,
+      },
+    }),
 };
 const manualDescriptionLimit = 3000;
 export const editableDescription = fields.description.describe(
@@ -224,6 +286,7 @@ export const activeEditFields = z
     terms: fields.terms.optional(),
     externalMedia: listingExternalMediaChanges.optional(),
     attributes: propertyAttributesSchema.optional(),
+    address: publishedEditAddressSchema.optional(),
     media: activeEditMediaSchema.optional(),
   })
   .strict();
@@ -321,6 +384,11 @@ export class Listings {
         'Учётная запись изменилась. Откройте кабинет заново.',
       );
     requireValidPartnerCommission(input.terms, input.dealType, actor.role);
+    if ('property' in input)
+      validateOfferedRoomCount(
+        input.property.attributes.rooms_for_rent,
+        input.dealType,
+      );
     return this.idem.run(
       actor,
       'listing.create',
@@ -347,12 +415,27 @@ export class Listings {
           'propertyId' in input
             ? await this.properties.access(actor, input.propertyId, sql, true)
             : await this.properties.createWithSql(actor, input.property, sql);
+        validateNewBuildSaleContract(
+          input.dealType,
+          property.category_code,
+          property.attributes.new_build_sale_contract,
+        );
+        requireLongRentDurationScope(
+          input.terms.longRentDuration,
+          input.dealType,
+          property.category_code,
+        );
+        requireCommercialLeaseType(
+          input.terms.commercialLeaseType,
+          input.dealType,
+          property.category_code,
+        );
         if (
           input.terms.houseOffer !== undefined &&
-          (input.dealType !== 'sale' || property.category_code !== 'house')
+          !supportsHouseOffer(input.dealType, property.category_code)
         )
           throw new BadRequestException(
-            'House offer applies to houses for sale',
+            'House offer applies to houses for sale or long-term rent',
           );
         let kind = 'direct';
         if (property.organization_id)
@@ -440,17 +523,25 @@ export class Listings {
   async published(id: string) {
     const listing = await this.access.visible(id);
     if (!listing) throw new NotFoundException();
-    const [property] = await this.db.rows(
+    const [propertyRow] = await this.db.rows(
       `SELECT p.id,p.category_code,
               p.attributes || jsonb_strip_nulls(jsonb_build_object(
                 'floor',f.number,'building_year',EXTRACT(YEAR FROM b.completion_date)
               )) AS attributes,
-              a.formatted,a.locality,a.district,a.region_code,ST_X(a.point) AS longitude,ST_Y(a.point) AS latitude
+              a.formatted,a.locality,a.district,a.region_code,ST_X(a.point) AS longitude,ST_Y(a.point) AS latitude,
+              (SELECT row_to_json(facts) FROM (
+                SELECT ${newBuildFactsSelect} FROM listing_new_build_facts new_build WHERE new_build.listing_id=$2
+              ) facts) AS new_build_facts
        FROM properties p JOIN addresses a ON a.id=p.address_id
        LEFT JOIN floors f ON f.id=p.floor_id LEFT JOIN buildings b ON b.id=p.building_id
        WHERE p.id=$1`,
-      [listing.property_id],
+      [listing.property_id, id],
     );
+    const { new_build_facts: newBuildFactsRow, ...property } =
+      propertyRow ?? {};
+    const newBuild = newBuildFactsRow
+      ? newBuildFactsOf(newBuildFactsRow)
+      : undefined;
     const [[counts], contact, media, professionals] = await Promise.all([
       this.db.rows<{
         metrics: ListingMetrics;
@@ -477,6 +568,11 @@ export class Listings {
         [listing.seller_id, listing.organization_id],
       ),
     ]);
+    const commercialLeaseType = readCommercialLeaseType(
+      listing.terms?.commercialLeaseType,
+      listing.deal_type,
+      property?.category_code,
+    );
     return {
       id: listing.id,
       title: listing.title,
@@ -492,12 +588,12 @@ export class Listings {
         listing.terms.contactName.trim() && {
           contactName: listing.terms.contactName.trim(),
         }),
-      ...(property?.category_code === 'house' &&
-        listing.deal_type === 'sale' &&
+      ...(supportsHouseOffer(listing.deal_type, property?.category_code) &&
         (listing.terms?.houseOffer === 'whole' ||
           listing.terms?.houseOffer === 'part') && {
           houseOffer: listing.terms.houseOffer,
         }),
+      ...(commercialLeaseType && { commercialLeaseType }),
       rentalTerms: publicRentalTerms(
         listing.deal_type,
         listing.terms,
@@ -514,7 +610,20 @@ export class Listings {
       externalMedia: readListingExternalMedia(listing.terms?.externalMedia),
       contact,
       professionals,
-      property,
+      ...(newBuild && { newBuild }),
+      property: propertyRow && {
+        ...property,
+        attributes: publicNewBuildAttributes(
+          publicAccessibilityAttributes(
+            publicRoomAttributes(
+              property.attributes,
+              property.category_code,
+              listing.deal_type,
+            ),
+            property.category_code,
+          ),
+        ),
+      },
       media,
     };
   }
@@ -537,6 +646,7 @@ export class Listings {
     );
     return this.db.rows(
       `SELECT l.*, resolved.status AS status, ${cabinetExpired} AS publication_expired,
+              l.status='archived' AND s.kind=ANY($8::text[]) AS can_restore_archive,
               l.version + (resolved.status <> l.status)::int AS version, a.formatted AS address, p.attributes->>'area' AS area, p.attributes->>'floor' AS floor,
               a.locality AS cabinet_locality, ST_Y(a.point) AS cabinet_latitude, ST_X(a.point) AS cabinet_longitude,
               (SELECT COALESCE(jsonb_agg(jsonb_build_object(
@@ -560,14 +670,29 @@ export class Listings {
           WHERE e.listing_id=l.id AND e.kind='contact_reveal' AND e.day=${analyticsUtcDay}) END AS unique_contacts_today,
          CASE WHEN l.seller_id=$1 THEN (SELECT count(*)::int FROM analytics_events e
           WHERE e.listing_id=l.id AND e.kind='contact_reveal'
-          AND e.day BETWEEN ${analyticsUtcDay}-13 AND ${analyticsUtcDay}) END AS contact_reveals
+          AND e.day BETWEEN ${analyticsUtcDay}-13 AND ${analyticsUtcDay}) END AS contact_reveals,
+         CASE WHEN l.seller_id=$1 THEN COALESCE(activity.recorded_views,0)::double precision END AS recorded_views,
+         CASE WHEN l.seller_id=$1 THEN (SELECT count(*)::int FROM inquiry_threads t
+          WHERE t.listing_id=l.id AND t.seller_id=l.seller_id) END AS lifetime_inquiries,
+         CASE WHEN l.seller_id=$1 THEN COALESCE(activity.favorite_additions,0)::double precision END AS recorded_favorite_additions,
+         CASE WHEN l.seller_id=$1 THEN COALESCE(activity.call_clicks,0)::double precision END AS recorded_call_clicks
        FROM (${cabinetListings(actor)}) AS l JOIN properties p ON p.id=l.property_id
        JOIN addresses a ON a.id=p.address_id
+       JOIN listing_sources s ON s.id=l.source_id
+       LEFT JOIN listing_activity_totals activity ON activity.listing_id=l.id AND l.seller_id=$1
        CROSS JOIN LATERAL (SELECT ${cabinetStatus} AS status) AS resolved
        WHERE ($2::uuid IS NULL OR l.id>$2)
          AND ($4::text IS NULL OR resolved.status::text=$4 OR ($4='needs_action' AND ${cabinetNeedsAction}))
          AND ($5::text IS NULL OR ($5='sale' AND l.deal_type='sale') OR ($5='rent' AND l.deal_type IN ('long_rent','short_rent')))
-         AND ($6::text IS NULL OR l.id::text=lower($6) OR strpos(lower(l.title),lower($6))>0 OR strpos(lower(a.formatted),lower($6))>0 OR strpos(lower(p.attributes->>'metro'),lower($6))>0 OR strpos(lower(l.description),lower($6))>0)
+         AND ${cabinetSearchClause('$6', 'l.id', [
+           'l.title',
+           'a.formatted',
+           'l.description',
+           "p.attributes->>'metro'",
+           "p.attributes->>'additional_metro'",
+           "p.attributes->>'metro_3'",
+           "p.attributes->>'metro_4'",
+         ])}
          AND ($7::text IS NULL OR p.category_code=$7)
        ORDER BY l.id LIMIT $3`,
       [
@@ -578,6 +703,7 @@ export class Listings {
         input.deal ?? null,
         input.q || null,
         input.category || null,
+        archiveRestoreSources,
       ],
     );
   }
@@ -654,7 +780,7 @@ export class Listings {
                 (count(*) FILTER (WHERE e.kind='contact_reveal'))::int AS reveals
          FROM analytics_events e JOIN personal p ON p.id=e.listing_id
          CROSS JOIN report_window w
-         WHERE e.day BETWEEN w.today-13 AND w.today
+         WHERE e.kind IN ('view', 'contact_reveal') AND e.day BETWEEN w.today-13 AND w.today
          GROUP BY e.day
        ), inquiries AS (
          SELECT (t.created_at AT TIME ZONE 'UTC')::date AS day, count(*)::int AS leads
@@ -800,16 +926,33 @@ export class Listings {
           seller?.role ?? '',
         );
       }
-      if (input.terms?.houseOffer !== undefined) {
+      if (
+        input.terms?.houseOffer !== undefined ||
+        input.terms?.longRentDuration !== undefined ||
+        input.terms?.commercialLeaseType !== undefined
+      ) {
         const [property] = await this.db.rows<{ category_code: string }>(
           'SELECT category_code FROM properties WHERE id=$1',
           [listing.property_id],
           sql,
         );
-        if (listing.deal_type !== 'sale' || property?.category_code !== 'house')
+        if (
+          input.terms.houseOffer !== undefined &&
+          !supportsHouseOffer(listing.deal_type, property?.category_code)
+        )
           throw new BadRequestException(
-            'House offer applies to houses for sale',
+            'House offer applies to houses for sale or long-term rent',
           );
+        requireLongRentDurationScope(
+          input.terms.longRentDuration,
+          listing.deal_type,
+          property?.category_code,
+        );
+        requireCommercialLeaseType(
+          input.terms.commercialLeaseType,
+          listing.deal_type,
+          property?.category_code,
+        );
       }
       if (listing.status !== 'draft')
         await requireFreeListingDraftSlot(sql, listing.seller_id);
@@ -855,9 +998,19 @@ export class Listings {
   }
   async activeEdit(actor: Actor, id: string) {
     listingSeller(actor);
-    const listing = await this.access.get(actor, id);
-    const revision = await this.openActiveEdit(this.db.pool, listing.id);
-    return { revision: revision ? clientRevision(revision) : null };
+    return this.db.transaction(async (sql) => {
+      const listing = await this.access.get(actor, id, sql);
+      const revision = await this.openActiveEdit(sql, listing.id);
+      const published = await this.access.visible(listing.id, sql);
+      return {
+        revision: revision ? clientRevision(revision) : null,
+        addressChangeAllowed:
+          !!published &&
+          canRelocatePublishedProperty(
+            await this.properties.access(actor, listing.property_id, sql),
+          ),
+      };
+    });
   }
   private async activeEditListing(actor: Actor, id: string, sql: Sql) {
     const reference = await this.access.get(actor, id, sql);
@@ -896,6 +1049,30 @@ export class Listings {
         'Описание должно содержать не более 3 000 символов.',
       );
     const dealType = fields.dealType ?? listing.deal_type;
+    if (fields.attributes) {
+      validateRoomAttributes(property.category_code, fields.attributes);
+      validateNewBuildAttributes(property.category_code, fields.attributes);
+      validateParkingAttributes(property.category_code, fields.attributes);
+      validateAccessibilityAttributes(
+        property.category_code,
+        fields.attributes,
+      );
+      validateManualRoomArea(
+        property.category_code,
+        fields.attributes,
+        property.attributes,
+      );
+      validateOfferedRoomCount(
+        fields.attributes.rooms_for_rent,
+        dealType,
+        property.attributes.rooms_for_rent,
+      );
+    }
+    requireLongRentDurationScope(
+      fields.terms?.longRentDuration,
+      dealType,
+      property.category_code,
+    );
     const terms =
       fields.terms || fields.externalMedia
         ? listingTermsForWrite(
@@ -903,7 +1080,23 @@ export class Listings {
             fields.terms,
             fields.externalMedia,
           )
-        : (listing.terms ?? {});
+        : { ...listing.terms };
+    if (
+      dealType !== listing.deal_type &&
+      !hasLongRentDurationScope(dealType, property.category_code)
+    )
+      delete terms.longRentDuration;
+    if (
+      fields.terms?.commercialLeaseType === undefined &&
+      dealType !== listing.deal_type &&
+      !supportsCommercialLeaseType(dealType, property.category_code)
+    )
+      delete terms.commercialLeaseType;
+    requireCommercialLeaseType(
+      terms.commercialLeaseType,
+      dealType,
+      property.category_code,
+    );
     if (
       listing.seller_id !== actorId &&
       ['contactMode', 'contactName'].some(
@@ -923,9 +1116,11 @@ export class Listings {
     }
     if (
       terms.houseOffer !== undefined &&
-      (dealType !== 'sale' || property.category_code !== 'house')
+      !supportsHouseOffer(dealType, property.category_code)
     )
-      throw new BadRequestException('House offer applies to houses for sale');
+      throw new BadRequestException(
+        'House offer applies to houses for sale or long-term rent',
+      );
     const proposed = {
       ...listing,
       title: fields.title ?? listing.title,
@@ -934,14 +1129,27 @@ export class Listings {
       deal_type: dealType,
       terms,
     };
-    const proposedProperty = {
-      ...property,
-      attributes: fields.attributes ?? property.attributes,
-    };
+    let attributes = fields.attributes ?? property.attributes;
+    if (
+      property.category_code === 'room' &&
+      listing.deal_type === 'long_rent' &&
+      dealType !== listing.deal_type &&
+      attributes.rooms_for_rent !== undefined
+    ) {
+      attributes = { ...attributes };
+      delete attributes.rooms_for_rent;
+    }
+    validateNewBuildSaleContract(
+      dealType,
+      property.category_code,
+      attributes.new_build_sale_contract,
+    );
+    const proposedProperty = { ...property, attributes };
     const material =
       proposed.title !== listing.title ||
       proposed.description !== listing.description ||
       proposed.deal_type !== listing.deal_type ||
+      fields.address !== undefined ||
       !isDeepStrictEqual(terms, listing.terms ?? {}) ||
       !isDeepStrictEqual(proposedProperty.attributes, property.attributes);
     return { proposed, proposedProperty, material };
@@ -1025,6 +1233,14 @@ export class Listings {
           dealType: input.dealType,
           terms: input.terms,
           externalMedia: input.externalMedia,
+          address: input.address
+            ? await this.properties.resolveActiveEditAddress(
+                sql,
+                property,
+                input.address,
+                current?.fields.address,
+              )
+            : undefined,
           attributes: input.attributes
             ? withBalconyPresence(
                 property.category_code,
@@ -1162,22 +1378,26 @@ export class Listings {
     listing: Listing,
     before: Property,
     proposed: Property,
+    address?: PublishedEditAddress,
   ) {
-    if (isDeepStrictEqual(before.attributes, proposed.attributes))
+    if (!address && isDeepStrictEqual(before.attributes, proposed.attributes))
       return before.id;
     const [linked] = await this.db.rows<{ shared: boolean }>(
       'SELECT EXISTS(SELECT 1 FROM listings WHERE property_id=$1 AND id<>$2 AND deleted_at IS NULL) AS shared',
       [before.id, listing.id],
       sql,
     );
+    const addressId = address
+      ? await this.properties.createActiveEditAddress(sql, before, address)
+      : before.address_id;
     const [updated] = await this.db.rows<{ id: string }>(
       linked?.shared
         ? // The other listing retains the same property and public values.
           `INSERT INTO properties(created_by,organization_id,category_code,address_id,building_id,floor_id,unit_number,attributes)
-           SELECT created_by,organization_id,category_code,address_id,building_id,floor_id,unit_number,$2
+           SELECT created_by,organization_id,category_code,$3,building_id,floor_id,unit_number,$2
            FROM properties WHERE id=$1 RETURNING id`
-        : 'UPDATE properties SET attributes=$2,version=version+1,updated_at=statement_timestamp() WHERE id=$1 RETURNING id',
-      [before.id, JSON.stringify(proposed.attributes)],
+        : 'UPDATE properties SET attributes=$2,address_id=$3,version=version+1,updated_at=statement_timestamp() WHERE id=$1 RETURNING id',
+      [before.id, JSON.stringify(proposed.attributes), addressId],
       sql,
     );
     return updated!.id;
@@ -1198,6 +1418,7 @@ export class Listings {
       listing,
       property,
       proposedProperty,
+      revision.fields.address,
     );
     const priceChanged = Number(listing.price) !== Number(proposed.price);
     if (revision.fields.media)
@@ -1418,6 +1639,16 @@ export class Listings {
       listing.property_id,
       sql,
     );
+    validateNewBuildSaleContract(
+      listing.deal_type,
+      property.category_code,
+      property.attributes.new_build_sale_contract,
+    );
+    requireCommercialLeaseType(
+      listing.terms?.commercialLeaseType,
+      listing.deal_type,
+      property.category_code,
+    );
     await this.properties.complete(property, sql);
     this.validateOfferPrice(listing);
     await requirePublicationContact(sql, listing);
@@ -1622,6 +1853,17 @@ export class Listings {
         if (listing.version !== input.version)
           throw new ConflictException('Stale listing version');
         assertTransition(listing.status, input.status, listing.deal_type);
+        if (listing.status === 'archived') {
+          const [source] = await this.db.rows<{ kind: string }>(
+            'SELECT kind FROM listing_sources WHERE id=$1',
+            [listing.source_id],
+            sql,
+          );
+          if (!archiveRestoreSources.includes(source?.kind ?? ''))
+            throw new ConflictException(
+              'Восстановите объявление в источнике, из которого оно было загружено.',
+            );
+        }
         if (input.status === 'draft' && listing.status !== 'draft')
           await requireFreeListingDraftSlot(sql, listing.seller_id);
         if (input.status === 'moderation') {
@@ -1748,6 +1990,10 @@ export function publicRentalTerms(
   }
   if (deposit.success) result.deposit = deposit.data;
   if (deal === 'long_rent') {
+    if (hasLongRentDurationScope(deal, category)) {
+      const duration = longRentDurationSchema.safeParse(terms.longRentDuration);
+      if (duration.success) result.longRentDuration = duration.data;
+    }
     const commission = z.number().min(0).max(100).safeParse(terms.commission);
     const fixed = z
       .number()

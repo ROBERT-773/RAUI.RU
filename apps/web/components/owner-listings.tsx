@@ -24,6 +24,7 @@ import { useBeforeUnload } from '../lib/use-before-unload';
 import ListingPublicationActions from './listing-publication-actions';
 import ListingActivity from './listing-activity';
 import PublishedListingEditor, {
+  type PublishedListingField,
   type PublishedListingSection,
 } from './published-listing-editor';
 import ListingRowPrice from './listing-row-price';
@@ -131,10 +132,15 @@ interface Listing {
   description: string;
   status: string;
   publication_expired?: boolean;
+  can_restore_archive?: boolean;
   published_at?: string | null;
   updated_at?: string;
   views?: number;
   contact_reveals?: number | null;
+  recorded_views?: number | null;
+  lifetime_inquiries?: number | null;
+  recorded_favorite_additions?: number | null;
+  recorded_call_clicks?: number | null;
   version: number;
   deal_type: string;
   terms?: ListingTerms;
@@ -504,6 +510,7 @@ function OwnerListingsWorkspace({
   const [publishedEditTarget, setPublishedEditTarget] = useState<{
     listingId: string;
     section?: PublishedListingSection;
+    field?: PublishedListingField;
   } | null>(null);
   const [publishedEditDirty, setPublishedEditDirty] = useState(false);
   const [publishedEditBusy, setPublishedEditBusy] = useState(false);
@@ -1162,7 +1169,10 @@ function OwnerListingsWorkspace({
     assign(updated);
     setNotice('Размещение приостановлено.');
   }
-  function startPublishedEdit(section?: PublishedListingSection) {
+  function startPublishedEdit(
+    section?: PublishedListingSection,
+    field?: PublishedListingField,
+  ) {
     if (listing?.status !== 'published' || busy || creating || loading) return;
     listGeneration.current++;
     setError('');
@@ -1171,6 +1181,7 @@ function OwnerListingsWorkspace({
     setPublishedEditTarget({
       listingId: listing.id,
       ...(section && { section }),
+      ...(field && { field }),
     });
   }
   function closePublishedEditor() {
@@ -1226,18 +1237,27 @@ function OwnerListingsWorkspace({
     const row = items.find((item) => item.id === id);
     if (!row) return;
     const name = row.title || row.address || 'Без названия';
-    const confirm =
-      status === 'paused'
+    const restoring = row.status === 'archived';
+    if (restoring && (status !== 'paused' || !row.can_restore_archive)) return;
+    const confirmation = restoring
+      ? `Восстановить «${name}» из архива? Объявление появится в разделе «Снятые».`
+      : status === 'paused'
         ? `Снять «${name}» с публикации? Объявление исчезнет из каталога.`
         : `Перенести «${name}» в архив?`;
-    if (!window.confirm(confirm)) return;
+    if (!window.confirm(confirmation)) return;
     void run(async () => {
-      updateRow(await transition(row, status));
+      const updated = await transition(row, status);
+      updateRow({
+        ...updated,
+        ...(restoring && { can_restore_archive: false }),
+      });
       if (mounted.current)
         setNotice(
-          status === 'paused'
-            ? 'Объявление снято с публикации.'
-            : 'Объявление перенесено в архив.',
+          restoring
+            ? 'Объявление восстановлено в разделе «Снятые». Проверьте данные перед повторной подачей.'
+            : status === 'paused'
+              ? 'Объявление снято с публикации.'
+              : 'Объявление перенесено в архив.',
         );
     });
   }
@@ -3339,6 +3359,7 @@ function OwnerListingsWorkspace({
                       sellerRole={sellerRole}
                       {...(publishedEditTarget?.section && {
                         initialSection: publishedEditTarget.section,
+                        initialField: publishedEditTarget.field,
                       })}
                       onDirtyChange={setPublishedEditDirty}
                       onBusyChange={setPublishedEditBusy}
@@ -3763,6 +3784,7 @@ function OwnerListingsWorkspace({
                             )}
                             <ListingPropertyFields
                               category={property.category_code}
+                              deal={listing.deal_type}
                               apartmentSteps={apartmentSteps}
                               attributes={{
                                 ...property.attributes,

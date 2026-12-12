@@ -1705,6 +1705,189 @@ test.each([false, true])(
   },
 );
 
+test('developer company, employees, analytics and projects share only the selected active developer organization', async () => {
+  const first = {
+    id: 'first-dev',
+    name: 'Первая компания',
+    kind: 'developer',
+    active: true,
+    membership_role: 'owner',
+    membership_active: true,
+  };
+  const second = {
+    ...first,
+    id: 'second-dev',
+    name: 'Вторая компания',
+    membership_role: 'member',
+  };
+  const requests: string[] = [];
+  let revoked = false;
+  sessionStorage.setItem('raui-org-builder', 'agency');
+  sessionStorage.setItem('raui-org-other-builder-developer', 'first-dev');
+  stubFetch('fetch', async (url) => {
+    requests.push(url);
+    let result: unknown = { items: [], cursor: null };
+    let status = 200;
+    if (url.endsWith('/auth/me')) {
+      result = {
+        id: 'builder',
+        display_name: 'Застройщик',
+        role: 'developer',
+        email_verified_at: 'now',
+        phone_verified_at: 'now',
+      };
+    } else if (url.endsWith('/v1/organizations')) {
+      result = [
+        { ...first, id: 'agency', name: 'Агентство', kind: 'agency' },
+        first,
+        second,
+        { ...first, id: 'inactive', active: false },
+        { ...first, id: 'removed', membership_active: false },
+      ];
+    } else if (url.endsWith('/workspace')) {
+      const selectedSecond = url.includes('/second-dev/');
+      if (selectedSecond && revoked) status = 403;
+      else
+        result = {
+          offices: [],
+          stats: {
+            employees: 4,
+            agents: 2,
+            listings: selectedSecond ? 5 : 6,
+            views: selectedSecond ? 22 : 36,
+            reveals: 0,
+          },
+        };
+    } else if (url.endsWith('/second-dev/members')) {
+      result = [
+        {
+          user_id: 'employee',
+          display_name: 'Сотрудник второй компании',
+          role: 'member',
+          active: true,
+        },
+      ];
+    } else if (url.endsWith('/second-dev') && url.includes('/structures/')) {
+      result = {
+        complexes: [{ id: 'complex', name: 'ЖК второй компании' }],
+        buildings: [],
+        sections: [],
+        floors: [],
+        units: [],
+      };
+    }
+    return { ok: status === 200, status, json: async () => result };
+  });
+  const account = render(<Account deskPage="analytics" />);
+  await screen.findByRole('heading', { name: 'Аналитика компании', level: 1 });
+  expect(
+    screen.getByRole('link', { name: 'Компания' }).getAttribute('href'),
+  ).toBe('/account?section=company');
+  expect(
+    screen.getByRole('link', { name: 'Сотрудники' }).getAttribute('href'),
+  ).toBe('/account?section=team');
+  const selection = () =>
+    screen.findByRole<HTMLSelectElement>('combobox', {
+      name: 'Организация застройщика',
+    });
+  const initial = await selection();
+  expect(Array.from(initial.options, ({ value }) => value)).toEqual([
+    'first-dev',
+    'second-dev',
+  ]);
+  const analytics = within(
+    await screen.findByRole('region', { name: 'Данные компании' }),
+  );
+  await analytics.findByText('36');
+  fireEvent.change(initial, { target: { value: 'second-dev' } });
+  const updatedAnalytics = within(
+    await screen.findByRole('region', { name: 'Данные компании' }),
+  );
+  await updatedAnalytics.findByText('22');
+  expect(updatedAnalytics.queryByText('36')).toBeNull();
+  expect(updatedAnalytics.queryByText('Риелторы')).toBeNull();
+  expect(sessionStorage.getItem('raui-org-builder-developer')).toBe(
+    'second-dev',
+  );
+  expect(sessionStorage.getItem('raui-org-other-builder-developer')).toBe(
+    'first-dev',
+  );
+
+  account.rerender(<Account deskPage="company" />);
+  await screen.findByRole('heading', { name: 'Компания', level: 1 });
+  expect((await selection()).value).toBe('second-dev');
+  await screen.findByRole('heading', { name: 'Офисы · 0' });
+  expect(screen.queryByRole('button', { name: 'Добавить офис' })).toBeNull();
+  account.rerender(<Account deskPage="team" />);
+  expect((await selection()).value).toBe('second-dev');
+  const staff = within(
+    await screen.findByRole('region', { name: 'Сотрудники застройщика' }),
+  );
+  await staff.findByText('Сотрудник второй компании');
+  expect(
+    staff.queryByRole('link', { name: 'Пригласить сотрудника' }),
+  ).toBeNull();
+  account.rerender(<Account deskPage="projects" />);
+  expect((await selection()).value).toBe('second-dev');
+  await screen.findByText('ЖК второй компании');
+
+  revoked = true;
+  account.rerender(<Account deskPage="analytics" />);
+  expect((await selection()).value).toBe('second-dev');
+  const deniedAnalytics = within(
+    await screen.findByRole('region', { name: 'Данные компании' }),
+  );
+  expect((await deniedAnalytics.findByRole('alert')).textContent).toContain(
+    'Нет доступа к этой компании.',
+  );
+  expect(deniedAnalytics.queryByText('22')).toBeNull();
+  expect(
+    requests.some(
+      (url) =>
+        url.endsWith('/listings/summary') ||
+        url.includes('/organizations/agency/') ||
+        url.includes('/structures/agency'),
+    ),
+  ).toBe(false);
+});
+
+test.each(['pending', 'rejected'])(
+  '%s developer sees the registration status without requesting company data directly',
+  async (approval) => {
+    const requests: string[] = [];
+    stubFetch('fetch', async (url) => {
+      requests.push(url);
+      return {
+        ok: true,
+        status: 200,
+        json: async () =>
+          url.endsWith('/auth/me')
+            ? {
+                id: 'builder',
+                display_name: 'Застройщик',
+                role: 'developer',
+                registration_approval_state: approval,
+              }
+            : { items: [], cursor: null },
+      };
+    });
+    render(<Account deskPage="analytics" />);
+    await screen.findByText(
+      approval === 'pending'
+        ? /^Регистрация на проверке/
+        : /^Регистрация отклонена/,
+    );
+    expect(
+      screen.queryByRole('combobox', { name: 'Организация застройщика' }),
+    ).toBeNull();
+    expect(
+      requests.some((url) =>
+        /\/(?:organizations|structures|listings\/summary)\b/u.test(url),
+      ),
+    ).toBe(false);
+  },
+);
+
 test('a verified seller can retry unavailable counters and see confirmed zeros', async () => {
   let attempts = 0;
   const seller = {

@@ -5,14 +5,27 @@ import {
   fireEvent,
   render,
   screen,
+  within,
 } from '@testing-library/react';
 import AdvancedFilters, { advancedDefinition } from './advanced-filters';
+import { describeSearchFilters } from '../lib/saved-search-summary';
+import {
+  decodeSearchDefinition,
+  encodeSearchDefinition,
+} from '../lib/search-url-definition';
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
 const floor = { code: 'floor', name: 'Этаж', kind: 'number', options: [] };
+const floors = { code: 'floors', name: 'Этажей', kind: 'number', options: [] };
+const commercialType = {
+  code: 'commercial_property_type',
+  name: 'Тип коммерческого помещения',
+  kind: 'enum',
+  options: ['Офис', 'Склад'],
+};
 const elevator = {
   code: 'elevator',
   name: 'Лифт',
@@ -34,6 +47,131 @@ function deferredLookups() {
   );
   return replies;
 }
+test('office floor shortcuts round-trip as ranges, keep the building floor count and restore manual bounds', async () => {
+  const replies = deferredLookups();
+  const definition = {
+    category: 'commercial',
+    dealType: 'long_rent' as const,
+    attributes: {
+      commercial_property_type: 'Офис',
+      floor: { min: -1, max: 4 },
+      floors: { min: 8 },
+    },
+  };
+  const { container } = render(
+    <form>
+      <AdvancedFilters
+        category="commercial"
+        dealDraft="long_rent"
+        definition={definition}
+      />
+    </form>,
+  );
+  await vi.waitFor(() => expect(replies).toHaveLength(1));
+  await act(async () => replies[0]!.resolve([floor, floors, commercialType]));
+  const form = container.querySelector('form')!;
+  const range = within(screen.getByRole('group', { name: 'Этаж' }));
+  const min = range.getByLabelText<HTMLInputElement>('От');
+  const max = range.getByLabelText<HTMLInputElement>('До');
+  const first = range.getByRole<HTMLInputElement>('checkbox', {
+    name: 'Только первый',
+  });
+  const above = range.getByRole<HTMLInputElement>('checkbox', {
+    name: 'Без цоколя и подвала',
+  });
+  expect(min.value).toBe('-1');
+  expect(max.value).toBe('4');
+  const fromForm = () =>
+    advancedDefinition(new FormData(form), definition.attributes).attributes;
+  fireEvent.click(first);
+  expect(min.readOnly).toBe(true);
+  expect(max.value).toBe('1');
+  expect(fromForm()).toEqual({
+    commercial_property_type: 'Офис',
+    floor: { min: 1, max: 1 },
+    floors: { min: 8 },
+  });
+
+  fireEvent.click(above);
+  expect(first.checked).toBe(false);
+  expect(max.value).toBe('');
+  const search = { ...definition, attributes: fromForm() ?? {} };
+  const restored = decodeSearchDefinition(encodeSearchDefinition(search));
+  expect(restored?.attributes?.floor).toEqual({ min: 1 });
+  expect(describeSearchFilters(search)).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        label: 'Этаж',
+        value: 'Без цоколя и подвала',
+        attributes: ['floor'],
+      }),
+      expect.objectContaining({
+        label: 'Этажей в здании',
+        value: 'от 8',
+        attributes: ['floors'],
+      }),
+    ]),
+  );
+
+  fireEvent.click(above);
+  expect(min.readOnly).toBe(false);
+  expect(fromForm()?.floor).toEqual({ min: -1, max: 4 });
+  fireEvent.change(min, { target: { value: '0' } });
+  expect(fromForm()?.floor).toEqual({ min: 0, max: 4 });
+  fireEvent.change(screen.getByLabelText('Тип коммерческого помещения'), {
+    target: { value: 'Склад' },
+  });
+  expect(range.queryByRole('checkbox', { name: 'Только первый' })).toBeNull();
+  expect(fromForm()?.floor).toEqual({ min: 0, max: 4 });
+  act(() => form.reset());
+  expect(fromForm()).toEqual(definition.attributes);
+});
+
+test('reopens the first-floor choice and preserves an older exact office filter', async () => {
+  const replies = deferredLookups();
+  const { container, rerender } = render(
+    <form>
+      <AdvancedFilters
+        category="commercial"
+        definition={{
+          category: 'commercial',
+          attributes: {
+            commercial_property_type: 'Офис',
+            floor: { min: 1, max: 1 },
+          },
+        }}
+      />
+    </form>,
+  );
+  await vi.waitFor(() => expect(replies).toHaveLength(1));
+  await act(async () => replies[0]!.resolve([floor, commercialType]));
+  const first = screen.getByRole<HTMLInputElement>('checkbox', {
+    name: 'Только первый',
+  });
+  expect(first.checked).toBe(true);
+  fireEvent.click(first);
+  expect(
+    advancedDefinition(new FormData(container.querySelector('form')!))
+      .attributes?.floor,
+  ).toBeUndefined();
+  rerender(
+    <form>
+      <AdvancedFilters
+        category="commercial"
+        definition={{
+          category: 'commercial',
+          attributes: { commercial_property_type: 'Офис', floor: '0' },
+        }}
+      />
+    </form>,
+  );
+  expect(screen.getByText('Сохранённое значение: 0.')).toBeTruthy();
+  expect(
+    advancedDefinition(new FormData(container.querySelector('form')!))
+      .attributes?.floor,
+  ).toBe('0');
+});
+
 test('serialization preserves unrendered attributes and treats blank rendered endpoints as deliberate clears', () => {
   const data = new FormData();
   data.set('attribute:floor:min', '');

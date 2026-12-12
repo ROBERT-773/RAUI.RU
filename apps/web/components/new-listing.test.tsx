@@ -427,6 +427,80 @@ test.each(['saved', 'changed choice', 'conflict', 'lost response'] as const)(
   },
 );
 
+test.each(['saved', 'conflict', 'closed'] as const)(
+  'one click advances the same address once its autosave finishes: %s',
+  async (outcome) => {
+    const drafts = setup();
+    const respond = vi.mocked(api).getMockImplementation()!;
+    const address = 'Москва, Тверская улица, 19';
+    const writes: { path: string; version: number; step: number }[] = [];
+    let finishAutosave!: () => void;
+    const autosave = new Promise<void>((resolve) => (finishAutosave = resolve));
+    let awaitingAutosave = false;
+    vi.mocked(api).mockImplementation(async (path, method, body, options) => {
+      if (path.startsWith('v1/account/listing-drafts/') && method === 'PUT') {
+        const { version, form } = body as {
+          version: number;
+          form: { address: string; step: number };
+        };
+        writes.push({ path, version, step: form.step });
+        if (!awaitingAutosave && form.step === 1 && form.address === address) {
+          awaitingAutosave = true;
+          await autosave;
+          if (outcome === 'conflict') throw new ApiError('Conflict', 409);
+        }
+      }
+      return respond(path, method, body, options);
+    });
+
+    const view = render(
+      <NewListing
+        standalone
+        accountUserId="owner-address-step-two"
+        onCreated={vi.fn()}
+      />,
+    );
+    await chooseApartment();
+    await screen.findByLabelText('Площадь *');
+    await advanceStep();
+    for (const [label, value] of [
+      ['Адрес', address],
+      ['Населённый пункт', 'Москва'],
+      ['Долгота', '37.62'],
+      ['Широта', '55.76'],
+    ] as const)
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    await waitFor(() => expect(awaitingAutosave).toBe(true), { timeout: 3000 });
+    const pending = writes.at(-1)!;
+    const advance = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'К характеристикам',
+    });
+    expect(advance.disabled).toBe(false);
+    await advanceStep(advance);
+    fireEvent.submit(advance.form!);
+    expect(writes.at(-1)).toBe(pending);
+    expect(
+      screen.queryByRole('heading', { name: 'Параметры квартиры' }),
+    ).toBeNull();
+    if (outcome === 'closed') view.unmount();
+    await act(async () => finishAutosave());
+
+    if (outcome === 'saved') {
+      await screen.findByRole('heading', { name: 'Параметры квартиры' });
+      expect(writes.filter(({ step }) => step === 2)).toEqual([
+        { path: pending.path, version: pending.version + 1, step: 2 },
+      ]);
+      expect([...drafts.values()]).toMatchObject([
+        { version: pending.version + 2, form: { address, step: 2 } },
+      ]);
+    } else {
+      expect(writes.at(-1)).toBe(pending);
+      if (outcome === 'conflict')
+        await screen.findByText(/Черновик изменился или уже завершён/);
+    }
+  },
+);
+
 test('rental duration stays on the deal step and choosing the same deal keeps the selected property type', async () => {
   setup();
   render(<NewListing onCreated={vi.fn()} />);
@@ -1978,6 +2052,96 @@ test('locating the device fills an empty address with the nearest known house', 
   );
 });
 
+test('a standalone address suggestion fills only empty house fields and keeps manual changes when replaced', async () => {
+  const drafts = setup();
+  const firstAddress = {
+    ...nearbyAddress,
+    houseHints: {
+      floors: 9,
+      building_year: 1980,
+      building_type: 'Кирпичный',
+      ceiling_height: 3,
+      highway_distance: 2,
+      metro_walk_minutes: 4,
+    },
+  };
+  const secondAddress = {
+    ...firstAddress,
+    formatted: 'Москва, Тверская улица, 11',
+    latitude: 55.7609,
+    houseHints: { floors: 14, building_year: 2006, building_type: 'Другой' },
+  };
+  let suggestion: typeof firstAddress | typeof secondAddress = firstAddress;
+  const respond = vi.mocked(api).getMockImplementation()!;
+  vi.mocked(api).mockImplementation(async (path, ...args) => {
+    if (path === 'v1/geo/reverse-geocode') return [suggestion];
+    if (path === 'v1/categories/apartment/attributes')
+      return [
+        ...((await respond(path, ...args)) as object[]),
+        {
+          code: 'building_year',
+          name: 'Год постройки',
+          kind: 'number',
+          required: false,
+          options: [],
+        },
+        {
+          code: 'building_type',
+          name: 'Тип дома',
+          kind: 'enum',
+          required: false,
+          options: ['Кирпичный'],
+        },
+      ];
+    return respond(path, ...args);
+  });
+  mockDeviceLocation((resolve) => resolve(devicePosition));
+  render(<NewListing standalone onCreated={vi.fn()} />);
+  await chooseApartment();
+  await screen.findByLabelText('Площадь *');
+  await advanceStep();
+  function locate() {
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Определить адрес объекта' }),
+    );
+  }
+  locate();
+  const houseHint = await screen.findByText(
+    /Из адресной подсказки заполнены характеристики/,
+  );
+  expect(houseHint.textContent).toContain('Этажей — 9');
+  expect(houseHint.textContent).toContain('Год постройки — 1980');
+  expect(houseHint.textContent).toContain('Тип дома — Кирпичный');
+  await advanceStep(screen.getByRole('button', { name: 'К характеристикам' }));
+  const floors = screen.getByLabelText<HTMLInputElement>('Этажей');
+  fireEvent.change(floors, { target: { value: '10' } });
+  fireEvent.change(floors, { target: { value: '9' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Назад' }));
+
+  suggestion = secondAddress;
+  locate();
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Использовать найденный адрес' }),
+  );
+  const updatedHint = await screen.findByText(
+    /Из адресной подсказки заполнены характеристики/,
+  );
+  expect(updatedHint.textContent).toContain('Год постройки — 2006');
+  expect(updatedHint.textContent).not.toContain('Этажей');
+  expect(updatedHint.textContent).not.toContain('Тип дома');
+  await advanceStep(
+    screen.getByRole('button', { name: 'Сохранить в черновики' }),
+  );
+  expect([...drafts.values()][0]?.form).toMatchObject({
+    address: secondAddress.formatted,
+    attributes: { floors: '9', building_year: '2006' },
+    houseAutofill: { building_year: '2006' },
+  });
+  expect([...drafts.values()][0]?.form.attributes).not.toHaveProperty(
+    'building_type',
+  );
+});
+
 test.each(['existing address', 'address entered during lookup'])(
   'device location preserves the %s',
   async (scenario) => {
@@ -2516,6 +2680,9 @@ test('long rental offers use rent-specific terms when saving a draft', async () 
   fireEvent.change(screen.getByLabelText('Залог, ₽'), {
     target: { value: '10000' },
   });
+  fireEvent.change(screen.getByLabelText('Срок аренды'), {
+    target: { value: 'several_months' },
+  });
   fireEvent.change(
     screen.getByRole('combobox', { name: 'Коммунальные платежи' }),
     {
@@ -2532,6 +2699,7 @@ test('long rental offers use rent-specific terms when saving a draft', async () 
     expect.objectContaining({
       dealType: 'long_rent',
       terms: {
+        longRentDuration: 'several_months',
         deposit: 10000,
         utilitiesIncluded: false,
         childrenPolicy: 'Нет',
@@ -2542,6 +2710,236 @@ test('long rental offers use rent-specific terms when saving a draft', async () 
     expect.any(Object),
   );
 });
+test('a resumed new build draft can keep incomplete handover and finish details', async () => {
+  const drafts = setup();
+  const id = '11111111-1111-4111-8111-111111111111';
+  const attributes = {
+    area: '60',
+    new_build_completion_status: 'under_construction',
+    new_build_completion_quarter: '2',
+    new_build_finish: 'pre_fine',
+  };
+  drafts.set(id, {
+    id,
+    version: 1,
+    form: {
+      step: 2,
+      category: 'new_build',
+      deal: 'sale',
+      region: 'moscow',
+      organizationId: '',
+      locality: 'Москва',
+      address: 'Москва, улица 1',
+      longitude: '37.6',
+      latitude: '55.7',
+      attributes,
+      title: 'Квартира рядом с парком',
+      price: '7500000',
+      terms: {},
+    },
+  });
+  const respond = vi.mocked(api).getMockImplementation()!;
+  vi.mocked(api).mockImplementation(async (path, ...args) => {
+    if (path === 'v1/categories')
+      return [{ code: 'new_build', name: 'Новостройка' }];
+    if (path === 'v1/categories/new_build/attributes')
+      return [
+        {
+          code: 'area',
+          name: 'Площадь',
+          kind: 'number',
+          required: true,
+          options: [],
+        },
+        {
+          code: 'new_build_completion_status',
+          name: 'Статус сдачи',
+          kind: 'enum',
+          required: false,
+          options: ['under_construction', 'completed'],
+        },
+        {
+          code: 'new_build_completion_year',
+          name: 'Плановый год сдачи',
+          kind: 'number',
+          required: false,
+          options: [],
+        },
+        {
+          code: 'new_build_completion_quarter',
+          name: 'Плановый квартал сдачи',
+          kind: 'number',
+          required: false,
+          options: [],
+        },
+        {
+          code: 'new_build_finish',
+          name: 'Отделка новостройки',
+          kind: 'enum',
+          required: false,
+          options: ['pre_fine', 'fine'],
+        },
+      ];
+    return respond(path, ...args);
+  });
+  render(
+    <NewListing
+      accountUserId="owner-1"
+      initialDraftId={id}
+      onCreated={vi.fn()}
+    />,
+  );
+  expect(await screen.findByLabelText('Плановый квартал сдачи')).toHaveProperty(
+    'value',
+    '2',
+  );
+  expect(screen.getByLabelText('Плановый год сдачи')).toHaveProperty(
+    'value',
+    '',
+  );
+  expect(screen.getByRole('radio', { name: 'Предчистовая' })).toHaveProperty(
+    'checked',
+    true,
+  );
+  fireEvent.click(screen.getByRole('radio', { name: 'Чистовая' }));
+  const save = screen.getByRole('button', { name: 'Сохранить в черновики' });
+  await vi.waitFor(() => expect(save).toHaveProperty('disabled', false));
+  fireEvent.click(save);
+  await vi.waitFor(() =>
+    expect(drafts.get(id)?.form.attributes).toEqual({
+      ...attributes,
+      new_build_finish: 'fine',
+    }),
+  );
+});
+
+test('resuming a room offer restores apartment count, rented count and both areas', async () => {
+  const drafts = setup();
+  const id = '11111111-1111-4111-8111-111111111111';
+  const attributes = {
+    rooms_in_apartment: '3',
+    rooms_for_rent: '2',
+    area: '60',
+    room_area: '17.5',
+    room_details: '[{"area":14,"layout":"isolated"}]',
+  };
+  drafts.set(id, {
+    id,
+    version: 1,
+    form: {
+      step: 2,
+      category: 'room',
+      deal: 'long_rent',
+      region: 'moscow',
+      organizationId: '',
+      locality: 'Москва',
+      address: 'Москва, улица 1',
+      longitude: '37.6',
+      latitude: '55.7',
+      attributes,
+      title: 'Комната рядом с парком',
+      price: '25000',
+      terms: {},
+    },
+  });
+  const respond = vi.mocked(api).getMockImplementation()!;
+  vi.mocked(api).mockImplementation(async (path, ...args) => {
+    if (path === 'v1/categories') return [{ code: 'room', name: 'Комната' }];
+    if (path === 'v1/categories/room/attributes')
+      return [
+        ['rooms_in_apartment', 'Комнат в квартире'],
+        ['rooms_for_rent', 'Комнат в аренду'],
+        ['area', 'Площадь'],
+        ['room_area', 'Площадь комнаты, м²'],
+        ['room_details', 'Площади и планировка комнат'],
+      ].map(([code, name]) => ({
+        code,
+        name,
+        kind: code === 'room_details' ? 'string' : 'number',
+        required: code === 'area',
+        options: [],
+      }));
+    return respond(path, ...args);
+  });
+  const created = vi.fn();
+  render(
+    <NewListing
+      accountUserId="owner-1"
+      initialDraftId={id}
+      onCreated={created}
+    />,
+  );
+  expect(await screen.findByLabelText('Комнат в квартире')).toHaveProperty(
+    'value',
+    '3',
+  );
+  expect(screen.getByLabelText('Комнат в аренду')).toHaveProperty('value', '2');
+  expect(screen.getByLabelText(/Общая площадь/)).toHaveProperty('value', '60');
+  expect(screen.getByLabelText('Площадь комнаты, м²')).toHaveProperty(
+    'value',
+    '17.5',
+  );
+  expect(screen.queryByLabelText('Площадь комнаты 1, м²')).toBeNull();
+  await advanceStep();
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Перейти к фотографиям' }),
+  );
+  await waitFor(() => expect(created).toHaveBeenCalledWith('listing-1'));
+  expect(vi.mocked(api)).toHaveBeenCalledWith(
+    'v1/listings',
+    'POST',
+    expect.objectContaining({
+      property: expect.objectContaining({
+        attributes: {
+          rooms_in_apartment: 3,
+          rooms_for_rent: 2,
+          area: 60,
+          room_area: 17.5,
+          room_details: attributes.room_details,
+        },
+      }),
+    }),
+    expect.any(Object),
+  );
+});
+
+test('resuming a long rental draft restores its duration and prepayment independently', async () => {
+  const drafts = setup();
+  const id = '11111111-1111-4111-8111-111111111111';
+  drafts.set(id, {
+    id,
+    version: 1,
+    form: {
+      step: 3,
+      category: 'apartment',
+      deal: 'long_rent',
+      region: 'moscow',
+      organizationId: '',
+      locality: 'Москва',
+      address: 'Москва, улица 1',
+      longitude: '37.6',
+      latitude: '55.7',
+      attributes: { area: '40' },
+      title: 'Квартира рядом с парком',
+      price: '55000',
+      terms: { longRentDuration: 'year_or_longer', prepayment: '1 месяц' },
+    },
+  });
+  render(
+    <NewListing
+      accountUserId="owner-1"
+      initialDraftId={id}
+      onCreated={vi.fn()}
+    />,
+  );
+  const duration = await screen.findByLabelText('Срок аренды');
+  expect(duration).toHaveProperty('value', 'year_or_longer');
+  const prepayment = screen.getByRole('group', { name: 'Предоплата' });
+  expect(
+    within(prepayment).getByRole('button', { name: '1 месяц' }),
+  ).toHaveProperty('ariaPressed', 'true');
+});
+
 test('an invalid checkout stays editable and a corrected stay can proceed to photos', async () => {
   setup();
   const created = vi.fn();

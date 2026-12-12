@@ -6,7 +6,11 @@ import {
   attributeValue,
   dealLabel,
   formatListingPrice,
+  houseOfferFieldLabel,
+  houseOfferLabels,
+  listingAttributeValue,
   saleTypeOption,
+  readHouseOffer,
   searchCategories,
 } from '../lib/labels';
 import {
@@ -21,6 +25,11 @@ import {
 } from '../lib/listing-metro-fields';
 import { listingStationLabel, stationLines } from '../lib/nearby-metro';
 import { rentalFacts } from '../lib/rental-facts';
+import {
+  displayNewBuildFacts,
+  newBuildAttributeCodes,
+  newBuildFactsFromAttributes,
+} from '../lib/new-build-facts';
 import { displayPartnerCommission } from '../lib/partner-commission';
 import type { ListingTerms } from './listing-terms';
 import styles from './saved-listing-preview.module.css';
@@ -28,7 +37,10 @@ import { PreviewContacts } from './listing-contacts';
 import type { ListingContactSettings } from '../lib/contact-settings';
 import { hasReadyPreview, type ListingFile } from '../lib/listing-photo-order';
 import { usesApartmentSteps } from '../lib/listing-form-validation';
-import type { PublishedListingSection } from './published-listing-editor';
+import type {
+  PublishedListingField,
+  PublishedListingSection,
+} from './published-listing-editor';
 
 const saleTermFields = [
   ['ownershipPeriod', 'Срок владения'],
@@ -39,7 +51,11 @@ const saleTermFields = [
   ['negotiable', 'Возможен торг'],
 ] as const;
 
-const completionFields = ['living_area', 'window_view', 'renovation'] as const;
+const completionFields = [
+  ['living_area', 'Указать жилую площадь'],
+  ['window_view', 'Указать вид из окон'],
+  ['renovation', 'Указать тип ремонта'],
+] as const;
 
 export default function SavedListingPreview({
   listing,
@@ -70,7 +86,10 @@ export default function SavedListingPreview({
   propertyFields: { code: string; name: string; required: boolean }[];
   media: ListingFile[];
   contacts?: ListingContactSettings | null;
-  onComplete?: (section: PublishedListingSection) => void;
+  onComplete?: (
+    section: PublishedListingSection,
+    field: PublishedListingField,
+  ) => void;
 }) {
   const attributes = property?.attributes ?? {};
   const completionId = useId();
@@ -112,10 +131,20 @@ export default function SavedListingPreview({
   const savedFields = applicableFields.filter(
     ({ code }) =>
       !metroAttributeCodes.includes(code) &&
+      !newBuildAttributeCodes.some((newBuildCode) => code === newBuildCode) &&
       attributes[code] != null &&
       attributes[code] !== '',
   );
+  const newBuild = displayNewBuildFacts(
+    property?.category_code === 'new_build'
+      ? newBuildFactsFromAttributes(attributes)
+      : undefined,
+  );
   const terms = listing.terms ?? {};
+  const houseOffer =
+    property?.category_code === 'house'
+      ? readHouseOffer(terms.houseOffer)
+      : undefined;
   const clientCommission =
     typeof terms.commissionFixed === 'number'
       ? terms.commissionFixed
@@ -142,9 +171,10 @@ export default function SavedListingPreview({
     );
   const suggestions: {
     section: PublishedListingSection;
+    field: PublishedListingField;
     label: string;
-    details?: string;
   }[] = [];
+  let needsBasics = false;
   if (onComplete) {
     const alreadyAdded = (kind: string) =>
       media.some(
@@ -152,33 +182,50 @@ export default function SavedListingPreview({
           file.kind === kind &&
           ['queued', 'processing', 'ready'].includes(file.state),
       );
-    if (!alreadyAdded('photo')) {
-      suggestions.push({ section: 'photos', label: 'Добавить фотографии' });
-    } else if (
+    const hasPhotos = alreadyAdded('photo');
+    const hasDescription = Boolean(listing.description.trim());
+    needsBasics = !hasPhotos || !hasDescription;
+    if (!hasPhotos) {
+      suggestions.push({
+        section: 'photos',
+        field: 'photo',
+        label: 'Добавить фотографии',
+      });
+    }
+    if (!hasDescription) {
+      suggestions.push({
+        section: 'description',
+        field: 'description',
+        label: 'Добавить описание',
+      });
+    }
+    if (
+      hasPhotos &&
       usesApartmentSteps(listing.deal_type, property?.category_code) &&
       !alreadyAdded('floor_plan')
     ) {
-      suggestions.push({ section: 'photos', label: 'Добавить планировку' });
-    }
-    if (!listing.description.trim()) {
-      suggestions.push({ section: 'description', label: 'Добавить описание' });
-    }
-    const missingNames = completionFields.flatMap((code) => {
-      const field = applicableFields.find((item) => item.code === code);
-      const value = attributes[code];
-      return field &&
-        (value == null || (typeof value === 'string' && !value.trim()))
-        ? [listingAttributeName(field, isCommercialLand)]
-        : [];
-    });
-    if (missingNames.length > 0) {
       suggestions.push({
-        section: 'property',
-        label: 'Заполнить характеристики',
-        details: missingNames.join(' · '),
+        section: 'photos',
+        field: 'floor_plan',
+        label: 'Добавить планировку',
       });
     }
+    for (const [field, label] of completionFields) {
+      const value = attributes[field];
+      if (
+        applicableFields.some(({ code }) => code === field) &&
+        (value == null || (typeof value === 'string' && !value.trim()))
+      ) {
+        suggestions.push({ section: 'property', field, label });
+      }
+    }
   }
+  const firstSuggestion = suggestions[0];
+  const completionLabel = needsBasics
+    ? 'Нужны основные сведения'
+    : firstSuggestion
+      ? 'Можно дополнить'
+      : 'Рекомендации выполнены';
   return (
     <section
       className={styles.preview}
@@ -220,27 +267,44 @@ export default function SavedListingPreview({
         </p>
       )}
       {address?.formatted && <p>{address.formatted}</p>}
-      {suggestions.length > 0 && (
-        <section className={styles.completion} aria-label="Что можно дополнить">
-          <h4>Что можно дополнить</h4>
-          <ul role="list">
-            {suggestions.map(({ section, label, details }) => (
-              <li key={section}>
-                <button
-                  type="button"
-                  aria-describedby={
-                    details ? completionId + '-' + section : undefined
-                  }
-                  onClick={() => onComplete?.(section)}
-                >
-                  {label}
-                </button>
-                {details && (
-                  <span id={completionId + '-' + section}>{details}</span>
-                )}
-              </li>
-            ))}
-          </ul>
+      {onComplete && (
+        <section className={styles.completion} aria-labelledby={completionId}>
+          <div className={styles.completionHeader}>
+            <div>
+              <h4 id={completionId}>Информативность</h4>
+              <p>{completionLabel}</p>
+            </div>
+            {firstSuggestion && (
+              <button
+                type="button"
+                className={`primary ${styles.improve}`}
+                aria-describedby={completionId + '-' + firstSuggestion.field}
+                onClick={() =>
+                  onComplete(firstSuggestion.section, firstSuggestion.field)
+                }
+              >
+                Улучшить
+              </button>
+            )}
+          </div>
+          {firstSuggestion && (
+            <section aria-labelledby={completionId + '-suggestions'}>
+              <h5 id={completionId + '-suggestions'}>Что можно дополнить</h5>
+              <ul role="list">
+                {suggestions.map(({ section, field, label }) => (
+                  <li key={field}>
+                    <button
+                      type="button"
+                      id={completionId + '-' + field}
+                      onClick={() => onComplete(section, field)}
+                    >
+                      {label}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
         </section>
       )}
       {savedMetro.length > 0 && (
@@ -287,12 +351,10 @@ export default function SavedListingPreview({
               </div>
             );
           })}
-          {(terms.houseOffer === 'part' || terms.houseOffer === 'whole') && (
+          {houseOffer && (
             <div>
-              <dt>Что продаётся</dt>
-              <dd>
-                {terms.houseOffer === 'part' ? 'Часть дома' : 'Дом целиком'}
-              </dd>
+              <dt>{houseOfferFieldLabel(listing.deal_type)}</dt>
+              <dd>{houseOfferLabels[houseOffer]}</dd>
             </div>
           )}
           {typeof clientCommission === 'number' && (
@@ -332,10 +394,36 @@ export default function SavedListingPreview({
               <dd>{category.label}</dd>
             </div>
           )}
+          {newBuild.completion && (
+            <div>
+              <dt>Срок сдачи ЖК</dt>
+              <dd>{newBuild.completion}</dd>
+            </div>
+          )}
+          {newBuild.finish && (
+            <div>
+              <dt>Отделка новостройки</dt>
+              <dd>{newBuild.finish}</dd>
+            </div>
+          )}
+          {listing.deal_type === 'sale' && newBuild.saleContract && (
+            <div>
+              <dt>Вид договора</dt>
+              <dd>{newBuild.saleContract}</dd>
+            </div>
+          )}
           {savedFields.map((field) => (
             <div key={field.code}>
-              <dt>{listingAttributeName(field, isCommercialLand)}</dt>
-              <dd>{attributeValue(attributes[field.code])}</dd>
+              <dt>
+                {listingAttributeName(
+                  field,
+                  isCommercialLand,
+                  property?.category_code,
+                )}
+              </dt>
+              <dd>
+                {listingAttributeValue(field.code, attributes[field.code])}
+              </dd>
             </div>
           ))}
         </dl>

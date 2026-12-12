@@ -18,6 +18,7 @@ type Row = {
   metro?: ReactNode;
   stats?: ReactNode;
   statsSummary?: ReactNode;
+  recordedStats?: ReactNode;
   price?: string | null | undefined;
   dealType?: string | undefined;
   area?: string | null | undefined;
@@ -90,17 +91,23 @@ export default function CabinetListingsTable({
   if (inventory)
     return (
       <table
-        className={`${styles.inventory}${rows.some((row) => row.onSelect) ? ' ' + styles.inventoryCards : ''}`}
+        className={`${styles.inventory}${rows.some((row) => row.onSelect || row.status === 'draft') ? ' ' + styles.inventoryCards : ''}`}
         aria-label={label}
       >
-        <thead>
-          <tr>
-            <th scope="col">Объект</th>
-            <th scope="col">Цена и статус</th>
-            <th scope="col">За 14 дней</th>
-            <th scope="col">Действия</th>
-          </tr>
-        </thead>
+        {rows.some((row) => row.status !== 'draft') && (
+          <thead>
+            <tr>
+              <th scope="col">Объект</th>
+              <th scope="col">Цена и статус</th>
+              <th scope="col">
+                {rows.some((row) => row.recordedStats)
+                  ? 'Статистика'
+                  : 'За 14 дней'}
+              </th>
+              <th scope="col">Действия</th>
+            </tr>
+          </thead>
+        )}
         <tbody>
           {rows.map((row) => {
             const details = [
@@ -108,6 +115,51 @@ export default function CabinetListingsTable({
               row.area && row.area + ' м²',
               row.floor && 'Этаж ' + row.floor,
             ].filter(Boolean);
+            if (row.status === 'draft') {
+              return (
+                <tr
+                  key={row.id}
+                  className={styles.draftRow}
+                  data-highlighted={row.highlighted || undefined}
+                  data-selected={(row.onSelect && row.selected) || undefined}
+                >
+                  <td colSpan={4}>
+                    <div className={styles.draftCard}>
+                      <div className={styles.object}>
+                        <RowControls row={row} />
+                        <div className={styles.identity}>
+                          <small className={styles.draftStatus}>
+                            {listingStatusLabel(row.status)}
+                          </small>
+                          {row.object}
+                          {row.metro && (
+                            <div className={styles.metro}>{row.metro}</div>
+                          )}
+                          {details.length > 0 && (
+                            <span>{details.join(' · ')}</span>
+                          )}
+                          {row.price != null && (
+                            <strong>
+                              {formatListingPrice(
+                                row.price,
+                                row.dealType ?? '',
+                              )}
+                            </strong>
+                          )}
+                          {row.priceDetails}
+                          {row.priceEditor}
+                        </div>
+                      </div>
+                      <div
+                        className={`${styles.rowActions} ${styles.draftCardActions}`}
+                      >
+                        {row.actions}
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+              );
+            }
             return (
               <tr
                 key={row.id}
@@ -120,7 +172,7 @@ export default function CabinetListingsTable({
                     <RowControls row={row} />
                     <div className={styles.identity}>
                       {row.object}
-                      {row.onSelect && row.metro && (
+                      {row.metro && (
                         <div className={styles.metro}>{row.metro}</div>
                       )}
                       {details.length > 0 && <span>{details.join(' · ')}</span>}
@@ -145,19 +197,28 @@ export default function CabinetListingsTable({
                   )}
                   {row.priceEditor}
                 </td>
-                <td className={styles.figures}>
-                  <span className={styles.period}>За 14 дней</span>
-                  <div className={styles.fullFigures}>{row.stats ?? '—'}</div>
-                  {row.onSelect && row.statsSummary && (
-                    <div className={styles.statsSummary}>
-                      {row.statsSummary}
-                    </div>
-                  )}
-                  {row.stats && (
-                    <details className={styles.mobileFigures}>
-                      <summary>Статистика</summary>
-                      {row.stats}
-                    </details>
+                <td
+                  className={styles.figures}
+                  data-recorded={row.recordedStats ? true : undefined}
+                >
+                  {row.recordedStats ?? (
+                    <>
+                      <span className={styles.period}>За 14 дней</span>
+                      <div className={styles.fullFigures}>
+                        {row.stats ?? '—'}
+                      </div>
+                      {row.onSelect && row.statsSummary && (
+                        <div className={styles.statsSummary}>
+                          {row.statsSummary}
+                        </div>
+                      )}
+                      {row.stats && (
+                        <details className={styles.mobileFigures}>
+                          <summary>Статистика</summary>
+                          {row.stats}
+                        </details>
+                      )}
+                    </>
                   )}
                 </td>
                 <td>

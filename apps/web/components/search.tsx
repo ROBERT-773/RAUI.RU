@@ -1,5 +1,6 @@
 'use client';
 import { Button } from '@raui/ui';
+import { supportsAccessibilitySearch } from '@raui/types/product';
 import { useAnimate } from 'motion/react-mini';
 import {
   useCallback,
@@ -22,7 +23,14 @@ import type {
   RuralCatalogPage,
 } from '@raui/types/product';
 import { searchCategories } from '../lib/labels';
-import { encodeSearchDefinition } from '../lib/search-url-definition';
+import {
+  apartmentSaleGroup,
+  apartmentSaleGroupLabel,
+} from '../lib/search-category';
+import {
+  encodeSearchDefinition,
+  normalizeSearchDefinition,
+} from '../lib/search-url-definition';
 import { searchHeading } from '../lib/search-heading';
 import { catalogHref } from '../lib/catalog-links';
 import { type ResultMapView, searchAreaDefinition } from '../lib/map-bounds';
@@ -40,10 +48,19 @@ import { ListingRowNote } from './listing-note';
 import { Card } from './card';
 import LocationInput from './location-input';
 import AppliedSearchFilters from './applied-search-filters';
+import SearchGeoAreas from './search-geo-areas';
+import { readSearchGeoAreas } from '../lib/search-geo-definition';
 import {
+  annualCommercialRentLabel,
+  isCountryHouse,
   isSaleOnlySearchAttribute,
+  searchAreaInputs,
+  searchAreaLabels,
+  rangeInputs,
   sotkasToSquareMeters,
+  supportsAnnualCommercialRent,
   supportsRoomFilter,
+  type RangeInputs,
 } from '../lib/search-filter-capabilities';
 import HomeMetroSearch from './home-metro-search';
 import MapIcon from './map-icon';
@@ -136,13 +153,70 @@ function dateField(value: number | undefined) {
     : '';
 }
 
+function QuickRangeFilter({
+  name,
+  label,
+  range,
+  onChange,
+}: {
+  name: string;
+  label: ReturnType<typeof searchAreaLabels>;
+  range: RangeInputs;
+  onChange: (end: keyof RangeInputs, value: string) => void;
+}) {
+  return (
+    <details className={resultStyles.quickOption} name="quick-search-filter">
+      <summary>
+        {label.name}, {label.unit}
+      </summary>
+      <div
+        className={resultStyles.quickPanel}
+        role="group"
+        aria-label={`${label.name}, быстрый фильтр`}
+      >
+        <label>
+          От, {label.unit}
+          <input
+            name={name + 'Min'}
+            type="number"
+            min={0}
+            step="any"
+            value={range.min}
+            onChange={(event) => onChange('min', event.currentTarget.value)}
+          />
+        </label>
+        <label>
+          До, {label.unit}
+          <input
+            name={name + 'Max'}
+            data-range-start={name + 'Min'}
+            type="number"
+            min={0}
+            step="any"
+            value={range.max}
+            onChange={(event) => onChange('max', event.currentTarget.value)}
+          />
+        </label>
+        <Button type="submit" className="primary">
+          Применить
+        </Button>
+      </div>
+    </details>
+  );
+}
+
 function readFilterDraft(
   data: FormData,
   definition: SearchDefinition,
   defaultCategory: string,
 ): SearchDefinition | undefined {
-  const category = String(data.get('category') || '') || undefined;
-  const filterCategory = category ?? defaultCategory;
+  const choice = String(data.get('category') || '');
+  const categoryGroup =
+    choice === apartmentSaleGroup ? apartmentSaleGroup : undefined;
+  const category = categoryGroup ? undefined : choice || undefined;
+  const filterCategory = categoryGroup
+    ? 'apartment'
+    : (category ?? defaultCategory);
   const dealType = (String(data.get('dealType') || '') ||
     undefined) as SearchDefinition['dealType'];
   const advanced = advancedDefinition(
@@ -167,7 +241,8 @@ function readFilterDraft(
   if (!rental || !supportsGuestTerms(filterCategory)) {
     for (const code of Object.keys(guestPolicyFilters)) delete attributes[code];
   }
-  if (dealType !== 'short_rent') delete attributes.guest_capacity;
+  if (dealType !== 'short_rent' || !supportsGuestTerms(filterCategory))
+    delete attributes.guest_capacity;
   delete attributes.rental_available_from;
   delete attributes.rental_available_until;
   delete attributes.rental_minimum_nights;
@@ -186,7 +261,10 @@ function readFilterDraft(
     attributes.rental_minimum_nights = { max: nights };
   }
 
-  const locality = String(data.get('locality') ?? '').trim() || undefined;
+  const groupedAreas = readSearchGeoAreas(definition.geoAreas);
+  const locality = groupedAreas
+    ? undefined
+    : String(data.get('locality') ?? '').trim() || undefined;
   const next = { ...definition };
   if (supportsProjectFilters(dealType, filterCategory)) {
     const developerId = data.get('developerId');
@@ -203,11 +281,10 @@ function readFilterDraft(
   if (locality !== definition.locality) {
     delete next.districts;
     if (!definition.polygon) delete next.bounds;
-    if (next.metroStations?.length) {
-      delete next.metroStations;
-      delete attributes.metro;
-      delete attributes.metro_walk_minutes;
-    }
+    delete next.metroStations;
+    delete attributes.metro;
+    delete attributes.metro_walk_minutes;
+    delete attributes.metro_transit_minutes;
   }
 
   for (const code of ['rooms', 'area']) {
@@ -224,11 +301,12 @@ function readFilterDraft(
       };
     }
   }
-  return {
+  return normalizeSearchDefinition({
     ...next,
     ...advanced,
     q: String(data.get('q') ?? ''),
     category,
+    categoryGroup,
     dealType,
     hasPhotos: data.get('hasPhotos') === 'true' ? true : undefined,
     price: {
@@ -238,7 +316,7 @@ function readFilterDraft(
     locality,
     attributes,
     sort: definition.sort ?? 'relevance',
-  };
+  });
 }
 
 export default function SearchProduct({
@@ -262,11 +340,12 @@ export default function SearchProduct({
   const scrollToMapRequested = useRef(false);
   const filterFocus = useRef<number | null>(null);
   const [regionDirectory] = useState(createRegionDirectory);
+  const definition = normalizeSearchDefinition(initialDefinition);
   // A camera or polygon update changes the results while the same Leaflet map stays mounted.
   const viewKey =
     initialMode === 'map'
-      ? { ...initialDefinition, bounds: undefined, polygon: undefined }
-      : initialDefinition;
+      ? { ...definition, bounds: undefined, polygon: undefined }
+      : definition;
   return (
     <SearchView
       key={JSON.stringify([
@@ -278,10 +357,10 @@ export default function SearchProduct({
       regionDirectory={regionDirectory}
       scrollToMapRequested={scrollToMapRequested}
       filterFocus={filterFocus}
-      definition={initialDefinition}
+      definition={definition}
       mode={initialMode}
       initialPage={isSearchPage(initialPage) ? initialPage : null}
-      title={title ?? searchHeading(initialDefinition)}
+      title={title ?? searchHeading(definition)}
       rural={rural}
     >
       {children}
@@ -395,9 +474,33 @@ function SearchView({
     [loading, setLoading] = useState(!initialPage),
     [selection, setSelection] = useState<MapSelection | null>(null),
     [notice, setNotice] = useState(''),
-    [filterCategory, setFilterCategory] = useState(
-      definition.category ?? (rural ? 'house' : 'apartment'),
+    [categoryDraft, setCategoryDraft] = useState(
+      definition.categoryGroup ?? definition.category ?? '',
     );
+  const filterCategory =
+    categoryDraft === apartmentSaleGroup
+      ? 'apartment'
+      : categoryDraft || defaultCategory;
+  const [areaDraft, setAreaDraft] = useState(() => ({
+    land: searchAreaInputs(definition, 'land'),
+    building: searchAreaInputs(definition, 'house'),
+    plot: searchAreaInputs(definition, 'land', 'land_area'),
+  }));
+  const areaScope = filterCategory === 'land' ? 'land' : 'building';
+  const area = areaDraft[areaScope];
+  const areaLabel = searchAreaLabels(filterCategory);
+  const countryHouseScope = isCountryHouse(categoryDraft);
+  const acceptsGuests = supportsGuestTerms(filterCategory);
+  function changeArea(
+    scope: keyof typeof areaDraft,
+    end: keyof RangeInputs,
+    value: string,
+  ) {
+    setAreaDraft((current) => ({
+      ...current,
+      [scope]: { ...current[scope], [end]: value },
+    }));
+  }
   const [sidebarHidden, setSidebarHidden] = useState(false);
   const [filterRevision, setFilterRevision] = useState(0);
   const [filterPreview, setFilterPreview] = useState<{
@@ -478,6 +581,16 @@ function SearchView({
   const [regionAttempt, setRegionAttempt] = useState(0);
   const [localityDraft, setLocalityDraft] = useState(definition.locality ?? '');
   const [dealDraft, setDealDraft] = useState(definition.dealType ?? '');
+  const [annualRent, setAnnualRent] = useState(() =>
+    rangeInputs(definition.commercialRentPricePerM2Year),
+  );
+  const annualRentScope = supportsAnnualCommercialRent(
+    dealDraft,
+    categoryDraft,
+  );
+  function changeAnnualRent(end: keyof RangeInputs, value: string) {
+    setAnnualRent((current) => ({ ...current, [end]: value }));
+  }
   useEffect(() => {
     let active = true;
     regionDirectory
@@ -537,7 +650,7 @@ function SearchView({
     };
   }, [definition, initialPage, requestRevision]);
   function update(d: SearchDefinition, nextMode = mode) {
-    const next = { ...d, cursor: undefined };
+    const next = normalizeSearchDefinition({ ...d, cursor: undefined });
     const query = new URLSearchParams({
       definition: encodeSearchDefinition(next),
       mode: nextMode,
@@ -757,8 +870,10 @@ function SearchView({
     filterCount && filterCount.totalIsEstimate !== false;
   const broaderSearch: SearchDefinition = {
     regionCode: definition.regionCode,
+    geoAreas: definition.geoAreas,
     locality: definition.locality,
     category: definition.category,
+    categoryGroup: definition.categoryGroup,
     dealType: definition.dealType,
     ruralPath: definition.ruralPath,
     polygon: definition.polygon,
@@ -775,8 +890,14 @@ function SearchView({
     );
   function resetFilters(next: SearchDefinition) {
     filterForm.current?.reset();
-    setFilterCategory(next.category ?? defaultCategory);
+    setCategoryDraft(next.categoryGroup ?? next.category ?? '');
     setDealDraft(next.dealType ?? '');
+    setAnnualRent(rangeInputs(next.commercialRentPricePerM2Year));
+    setAreaDraft({
+      land: searchAreaInputs(next, 'land'),
+      building: searchAreaInputs(next, 'house'),
+      plot: searchAreaInputs(next, 'land', 'land_area'),
+    });
     setLocalityDraft(rural?.cityName ?? next.locality ?? '');
     setFilterPreview(undefined);
     setFilterRevision(0);
@@ -800,11 +921,24 @@ function SearchView({
       regionName={
         regions.find((region) => region.code === definition.regionCode)?.name
       }
+      regions={regions}
       onChange={update}
       focusIndexRef={filterFocus}
       queryInput={queryInput}
     />
   );
+  const geoAreas = readSearchGeoAreas(definition.geoAreas);
+  function applyGeoAreas(areas: SearchDefinition['geoAreas']) {
+    if (!areas?.length && definition.geoAreas === undefined) return;
+    const next = { ...definition };
+    delete next.regionCode;
+    delete next.locality;
+    delete next.district;
+    delete next.districts;
+    if (areas?.length) next.geoAreas = areas;
+    else delete next.geoAreas;
+    update(next);
+  }
   return (
     <>
       {dialog}
@@ -818,7 +952,11 @@ function SearchView({
         onSubmit={(e) => {
           e.preventDefault();
           const data = new FormData(e.currentTarget);
-          const submittedCategory = data.get('category') || defaultCategory;
+          const submittedChoice = data.get('category');
+          const submittedCategory =
+            submittedChoice === apartmentSaleGroup
+              ? 'apartment'
+              : submittedChoice || defaultCategory;
           if (
             data.get('advancedCategory') !== submittedCategory &&
             hasSavedAttributes
@@ -856,7 +994,9 @@ function SearchView({
           const draft = readFilterDraft(data, definition, defaultCategory);
           if (!draft) {
             setNotice(
-              'Укажите даты заезда и выезда. Выезд должен быть позже заезда.',
+              acceptsGuests
+                ? 'Укажите даты заезда и выезда. Выезд должен быть позже заезда.'
+                : 'Укажите даты доступности. Конец периода должен быть позже начала.',
             );
             return;
           }
@@ -927,7 +1067,15 @@ function SearchView({
                       name="dealType"
                       value={value}
                       checked={dealDraft === value}
-                      onChange={() => setDealDraft(value!)}
+                      onChange={(event) => {
+                        const nextDeal = event.currentTarget.value;
+                        setDealDraft(nextDeal);
+                        if (
+                          categoryDraft === apartmentSaleGroup &&
+                          nextDeal !== 'sale'
+                        )
+                          setCategoryDraft(nextDeal ? 'apartment' : '');
+                      }}
                     />
                     <span>{label}</span>
                   </label>
@@ -942,12 +1090,8 @@ function SearchView({
             <span className={resultStyles.visuallyHidden}>Объект</span>
             <select
               name="category"
-              defaultValue={definition.category ?? ''}
-              onChange={(e) =>
-                setFilterCategory(
-                  e.target.value || (rural ? 'house' : 'apartment'),
-                )
-              }
+              value={categoryDraft}
+              onChange={(event) => setCategoryDraft(event.currentTarget.value)}
             >
               {rural ? (
                 <>
@@ -970,8 +1114,12 @@ function SearchView({
                 </>
               ) : (
                 <>
-                  {' '}
                   <option value="">Все объекты</option>
+                  {dealDraft === 'sale' && (
+                    <option value={apartmentSaleGroup}>
+                      {apartmentSaleGroupLabel}
+                    </option>
+                  )}
                   {searchCategories.map(({ code, label }) => (
                     <option value={code} key={code}>
                       {label}
@@ -981,56 +1129,84 @@ function SearchView({
               )}
             </select>
           </label>
-          {supportsRoomFilter(filterCategory) && (
-            <details
-              className={resultStyles.quickOption}
-              name="quick-search-filter"
-            >
-              <summary>Комнаты</summary>
-              <div className={resultStyles.quickPanel}>
-                <label>
-                  Комнат от
-                  <input
-                    name="roomsMin"
-                    defaultValue={
-                      typeof definition.attributes?.rooms === 'object'
-                        ? definition.attributes.rooms.min
-                        : undefined
-                    }
-                    type="number"
-                    min="0"
-                    max="50"
-                  />
-                </label>
-                <label>
-                  Комнат до
-                  <input
-                    name="roomsMax"
-                    data-range-start="roomsMin"
-                    defaultValue={
-                      typeof definition.attributes?.rooms === 'object'
-                        ? definition.attributes.rooms.max
-                        : undefined
-                    }
-                    type="number"
-                    min="0"
-                    max="50"
-                  />
-                </label>
-                <Button type="submit" className="primary">
-                  Применить
-                </Button>
-              </div>
-            </details>
+          {supportsRoomFilter(filterCategory) &&
+            (filterCategory !== 'room' ||
+              definition.attributes?.rooms !== undefined) && (
+              <details
+                className={resultStyles.quickOption}
+                name="quick-search-filter"
+              >
+                <summary>
+                  {filterCategory === 'room'
+                    ? 'Комнаты (старый фильтр)'
+                    : 'Комнаты'}
+                </summary>
+                <div className={resultStyles.quickPanel}>
+                  <label>
+                    Комнат от
+                    <input
+                      name="roomsMin"
+                      defaultValue={
+                        typeof definition.attributes?.rooms === 'object'
+                          ? definition.attributes.rooms.min
+                          : undefined
+                      }
+                      type="number"
+                      min="0"
+                      max="50"
+                    />
+                  </label>
+                  <label>
+                    Комнат до
+                    <input
+                      name="roomsMax"
+                      data-range-start="roomsMin"
+                      defaultValue={
+                        typeof definition.attributes?.rooms === 'object'
+                          ? definition.attributes.rooms.max
+                          : undefined
+                      }
+                      type="number"
+                      min="0"
+                      max="50"
+                    />
+                  </label>
+                  <Button type="submit" className="primary">
+                    Применить
+                  </Button>
+                </div>
+              </details>
+            )}
+          {(countryHouseScope || categoryDraft === 'land') && (
+            <QuickRangeFilter
+              name="quickArea"
+              label={areaLabel}
+              range={area}
+              onChange={(end, value) => changeArea(areaScope, end, value)}
+            />
+          )}
+          {countryHouseScope && (
+            <QuickRangeFilter
+              name="quickPlotArea"
+              label={searchAreaLabels('land')}
+              range={areaDraft.plot}
+              onChange={(end, value) => changeArea('plot', end, value)}
+            />
           )}
           <details
             className={resultStyles.quickOption}
             name="quick-search-filter"
           >
-            <summary>Цена</summary>
+            <summary>
+              {annualRentScope ? 'Цена помещения, ₽/мес.' : 'Цена'}
+            </summary>
             <div className={resultStyles.quickPanel}>
               <label>
-                {dealDraft === 'short_rent' ? 'Цена за сутки от' : 'Цена от'}
+                {annualRentScope
+                  ? 'Цена помещения от, ₽/мес.'
+                  : dealDraft === 'short_rent'
+                    ? 'Цена за сутки от'
+                    : 'Цена от'}
                 <input
                   name="min"
                   defaultValue={definition.price?.min}
@@ -1039,7 +1215,11 @@ function SearchView({
                 />
               </label>
               <label>
-                {dealDraft === 'short_rent' ? 'Цена за сутки до' : 'Цена до'}
+                {annualRentScope
+                  ? 'Цена помещения до, ₽/мес.'
+                  : dealDraft === 'short_rent'
+                    ? 'Цена за сутки до'
+                    : 'Цена до'}
                 <input
                   name="max"
                   data-range-start="min"
@@ -1053,59 +1233,70 @@ function SearchView({
               </Button>
             </div>
           </details>
+          {annualRentScope && (
+            <QuickRangeFilter
+              name="quickAnnualRent"
+              label={annualCommercialRentLabel}
+              range={annualRent}
+              onChange={changeAnnualRent}
+            />
+          )}
           <div className={resultStyles.geography}>
-            <label className={resultStyles.quickSelect}>
-              <span className={resultStyles.visuallyHidden}>Регион</span>
-              <select
-                name="regionCode"
-                value={definition.regionCode ?? ''}
-                disabled={regionStatus !== 'ready' || regions.length === 0}
-                onChange={(event) => {
-                  const attributes = { ...definition.attributes };
-                  for (const code of [
-                    'metro',
-                    'metro_walk_minutes',
-                    'okrug',
-                    'highway',
-                    'highway_distance',
-                  ])
-                    delete attributes[code];
-                  const next = { ...definition };
-                  delete next.bounds;
-                  delete next.polygon;
-                  delete next.metroStations;
-                  delete next.developerId;
-                  delete next.complexId;
-                  update({
-                    ...next,
-                    ruralPath: undefined,
-                    regionCode: event.target.value || undefined,
-                    locality: undefined,
-                    district: undefined,
-                    districts: undefined,
-                    attributes,
-                  });
-                }}
-              >
-                <option value="">Все регионы</option>
-                {definition.regionCode &&
-                  !regions.some(
-                    (region) => region.code === definition.regionCode,
-                  ) && (
-                    <option value={definition.regionCode}>
-                      Выбранный регион ({definition.regionCode})
+            {!geoAreas && (
+              <label className={resultStyles.quickSelect}>
+                <span className={resultStyles.visuallyHidden}>Регион</span>
+                <select
+                  name="regionCode"
+                  value={definition.regionCode ?? ''}
+                  disabled={regionStatus !== 'ready' || regions.length === 0}
+                  onChange={(event) => {
+                    const attributes = { ...definition.attributes };
+                    for (const code of [
+                      'metro',
+                      'metro_walk_minutes',
+                      'metro_transit_minutes',
+                      'okrug',
+                      'highway',
+                      'highway_distance',
+                    ])
+                      delete attributes[code];
+                    const next = { ...definition };
+                    delete next.bounds;
+                    delete next.polygon;
+                    delete next.metroStations;
+                    delete next.developerId;
+                    delete next.complexId;
+                    update({
+                      ...next,
+                      ruralPath: undefined,
+                      regionCode: event.target.value || undefined,
+                      locality: undefined,
+                      district: undefined,
+                      districts: undefined,
+                      attributes,
+                    });
+                  }}
+                >
+                  <option value="">Все регионы</option>
+                  {definition.regionCode &&
+                    !regions.some(
+                      (region) => region.code === definition.regionCode,
+                    ) && (
+                      <option value={definition.regionCode}>
+                        Выбранный регион ({definition.regionCode})
+                      </option>
+                    )}
+                  {regions.map((region) => (
+                    <option key={region.code} value={region.code}>
+                      {region.name}
+                      {regionalCounts[region.code] !== undefined &&
+                        ` (${regionalCounts[region.code]!.toLocaleString('ru-RU')})`}
                     </option>
-                  )}
-                {regions.map((region) => (
-                  <option key={region.code} value={region.code}>
-                    {region.name}
-                    {regionalCounts[region.code] !== undefined &&
-                      ` (${regionalCounts[region.code]!.toLocaleString('ru-RU')})`}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {!rural && (
+                  ))}
+                </select>
+              </label>
+            )}
+            {!rural && !geoAreas && (
               <DistrictSearch
                 definition={definition}
                 onApply={update}
@@ -1129,6 +1320,13 @@ function SearchView({
                     </div>
                   </details>
                 }
+              />
+            )}
+            {!rural && regions.length > 0 && (
+              <SearchGeoAreas
+                regions={regions}
+                geoAreas={geoAreas}
+                onApply={applyGeoAreas}
               />
             )}
             <HomeMetroSearch
@@ -1191,93 +1389,120 @@ function SearchView({
               Только с фото
             </label>
             {dealDraft === 'short_rent' && (
-              <>
-                <label>
-                  Заезд
-                  <input
-                    name="arrival"
-                    type="date"
-                    defaultValue={dateField(
-                      typeof definition.attributes?.rental_available_from ===
-                        'object'
-                        ? definition.attributes.rental_available_from.max
-                        : undefined,
-                    )}
-                  />
-                </label>
-                <label>
-                  Выезд
-                  <input
-                    name="departure"
-                    type="date"
-                    defaultValue={dateField(
-                      typeof definition.attributes?.rental_available_until ===
-                        'object'
-                        ? definition.attributes.rental_available_until.min
-                        : undefined,
-                    )}
-                  />
-                </label>
-                <label>
-                  Число гостей
-                  <input
-                    name="attribute:guest_capacity:min"
-                    type="number"
-                    min={1}
-                    max={9999}
-                    step={1}
-                    defaultValue={
-                      typeof definition.attributes?.guest_capacity === 'object'
-                        ? definition.attributes.guest_capacity.min
-                        : undefined
-                    }
-                  />
-                </label>
-              </>
-            )}
-            <details className="search-filter-section">
-              <summary>Расположение</summary>
-              <div className="section-fields">
-                <label>
-                  {rural ? 'Населённый пункт' : 'Город'}
-                  {rural?.cityName ? (
-                    <input readOnly value={rural.cityName} />
-                  ) : (
-                    <LocationInput
-                      kind="city"
-                      name="locality"
-                      initial={definition.locality}
-                      region={definition.regionCode}
-                      onValueChange={setLocalityDraft}
+              <fieldset className="search-filter-section">
+                <legend>
+                  {acceptsGuests ? 'Даты аренды' : 'Период доступности'}
+                </legend>
+                <div className="section-fields">
+                  <label>
+                    {acceptsGuests ? 'Заезд' : 'Доступно с'}
+                    <input
+                      name="arrival"
+                      type="date"
+                      defaultValue={dateField(
+                        typeof definition.attributes?.rental_available_from ===
+                          'object'
+                          ? definition.attributes.rental_available_from.max
+                          : undefined,
+                      )}
                     />
+                  </label>
+                  <label>
+                    {acceptsGuests ? 'Выезд' : 'Доступно до'}
+                    <input
+                      name="departure"
+                      type="date"
+                      defaultValue={dateField(
+                        typeof definition.attributes?.rental_available_until ===
+                          'object'
+                          ? definition.attributes.rental_available_until.min
+                          : undefined,
+                      )}
+                    />
+                  </label>
+                  {acceptsGuests && (
+                    <label>
+                      Число гостей
+                      <input
+                        name="attribute:guest_capacity:min"
+                        type="number"
+                        min={1}
+                        max={9999}
+                        step={1}
+                        defaultValue={
+                          typeof definition.attributes?.guest_capacity ===
+                          'object'
+                            ? definition.attributes.guest_capacity.min
+                            : undefined
+                        }
+                      />
+                    </label>
                   )}
-                </label>
-                {regionStatus === 'error' && (
-                  <div role="alert">
-                    <p>Не удалось загрузить регионы.</p>
-                    <Button
-                      type="button"
-                      onClick={() => {
-                        setRegionStatus('loading');
-                        setRegionAttempt((attempt) => attempt + 1);
-                      }}
-                    >
-                      Повторить загрузку регионов
-                    </Button>
-                  </div>
-                )}
-                {regionAttempt > 0 && regionStatus === 'loading' && (
-                  <p role="status">Загрузка регионов…</p>
-                )}
-                {regionStatus === 'ready' && regions.length === 0 && (
-                  <p role="status">В справочнике пока нет регионов.</p>
-                )}
-              </div>
-            </details>
+                </div>
+              </fieldset>
+            )}
+            {!geoAreas && (
+              <details className="search-filter-section">
+                <summary>Расположение</summary>
+                <div className="section-fields">
+                  <label>
+                    {rural ? 'Населённый пункт' : 'Город'}
+                    {rural?.cityName ? (
+                      <input readOnly value={rural.cityName} />
+                    ) : (
+                      <LocationInput
+                        kind="city"
+                        name="locality"
+                        initial={definition.locality}
+                        region={definition.regionCode}
+                        onValueChange={setLocalityDraft}
+                      />
+                    )}
+                  </label>
+                  {regionStatus === 'error' && (
+                    <div role="alert">
+                      <p>Не удалось загрузить регионы.</p>
+                      <Button
+                        type="button"
+                        onClick={() => {
+                          setRegionStatus('loading');
+                          setRegionAttempt((attempt) => attempt + 1);
+                        }}
+                      >
+                        Повторить загрузку регионов
+                      </Button>
+                    </div>
+                  )}
+                  {regionAttempt > 0 && regionStatus === 'loading' && (
+                    <p role="status">Загрузка регионов…</p>
+                  )}
+                  {regionStatus === 'ready' && regions.length === 0 && (
+                    <p role="status">В справочнике пока нет регионов.</p>
+                  )}
+                </div>
+              </details>
+            )}
             <AdvancedFilters
               category={filterCategory}
               definition={definition}
               dealDraft={dealDraft}
+              areaInputs={area}
+              onAreaChange={(end, value) => changeArea(areaScope, end, value)}
+              plotInputs={areaDraft.plot}
+              onPlotChange={(end, value) => changeArea('plot', end, value)}
+              countryHouseScope={countryHouseScope}
+              annualRentScope={annualRentScope}
+              annualRentInputs={annualRent}
+              onAnnualRentChange={changeAnnualRent}
+              newBuildScope={
+                dealDraft === 'sale' &&
+                (categoryDraft === 'new_build' ||
+                  categoryDraft === apartmentSaleGroup)
+              }
+              accessibilityScope={
+                categoryDraft === apartmentSaleGroup ||
+                supportsAccessibilitySearch(categoryDraft)
+              }
               fixedDistrict={rural?.areaName ?? undefined}
               localityDraft={rural?.cityName ?? localityDraft}
               onReadyCategory={setAdvancedCategory}
@@ -1292,6 +1517,7 @@ function SearchView({
                     ...(definition.regionCode && {
                       regionCode: definition.regionCode,
                     }),
+                    ...(geoAreas && { geoAreas }),
                     ...(rural && {
                       ruralPath: definition.ruralPath,
                       category: rural.category ?? undefined,

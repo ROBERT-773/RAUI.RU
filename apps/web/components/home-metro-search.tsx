@@ -12,8 +12,7 @@ import {
 import { createPortal } from 'react-dom';
 import type { SearchDefinition } from '@raui/types/product';
 import { encodeSearchDefinition } from '../lib/search-url-definition';
-import { metroSuggestions } from '../lib/metro-catalog';
-import catalogue from '../lib/metro-stations.json';
+import { metroStationColor, metroSuggestions } from '../lib/metro-catalog';
 import MetroStationDiagram from './metro-station-diagram';
 import styles from './metro-search.module.css';
 
@@ -21,7 +20,20 @@ const cities = {
   moscow: 'Москва',
   saint_petersburg: 'Санкт-Петербург',
 } as const;
+const travelModes = {
+  walking: {
+    code: 'metro_walk_minutes',
+    label: 'Пешком',
+    limitLabel: 'Пешком до метро, не более (мин)',
+  },
+  transit: {
+    code: 'metro_transit_minutes',
+    label: 'На транспорте',
+    limitLabel: 'До метро на транспорте, не более (мин)',
+  },
+} as const;
 type City = keyof typeof cities;
+type TravelMode = keyof typeof travelModes;
 type StationSelection = { name: string; color?: string };
 
 function schemeCity(region?: string, locality?: string): City | undefined {
@@ -70,13 +82,29 @@ function MetroDialog({
     [selection],
   );
   const [query, setQuery] = useState('');
-  const savedWalk = definition?.attributes?.metro_walk_minutes;
-  const minimum = typeof savedWalk === 'object' ? savedWalk.min : undefined;
-  const [minutes, setMinutes] = useState(
-    String(typeof savedWalk === 'object' ? (savedWalk.max ?? '') : ''),
-  );
-  const matches =
-    query.trim() && city ? metroSuggestions(city, undefined, query) : [];
+  const [travel, setTravel] = useState(() => {
+    const saved = definition?.attributes;
+    const mode: TravelMode =
+      !saved?.metro_walk_minutes && saved?.metro_transit_minutes
+        ? 'transit'
+        : 'walking';
+    const range = saved?.[travelModes[mode].code];
+    return {
+      mode,
+      minutes: typeof range === 'object' ? String(range.max ?? '') : '',
+      replaced: false,
+    };
+  });
+  const timeFilter = travelModes[travel.mode];
+  const savedTime = definition?.attributes?.[timeFilter.code];
+  const minimum =
+    !travel.replaced && typeof savedTime === 'object'
+      ? savedTime.min
+      : undefined;
+  const catalogueRegion = city ?? regionCode;
+  const matches = query.trim()
+    ? metroSuggestions(catalogueRegion, undefined, query)
+    : [];
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     event.stopPropagation();
@@ -87,18 +115,22 @@ function MetroDialog({
     delete next.cursor;
     const attributes = { ...next.attributes };
     delete attributes.metro;
-    if (minutes || minimum !== undefined)
-      attributes.metro_walk_minutes = {
+    if (travel.replaced) {
+      delete attributes.metro_walk_minutes;
+      delete attributes.metro_transit_minutes;
+    }
+    if (travel.minutes || minimum !== undefined)
+      attributes[timeFilter.code] = {
         ...(minimum !== undefined && { min: minimum }),
-        ...(minutes && { max: Number(minutes) }),
+        ...(travel.minutes && { max: Number(travel.minutes) }),
       };
-    else delete attributes.metro_walk_minutes;
+    else delete attributes[timeFilter.code];
     if (Object.keys(attributes).length) next.attributes = attributes;
     else delete next.attributes;
     if (selected.length) next.metroStations = selected;
     else delete next.metroStations;
     const targetRegion =
-      regionCode ?? (selected.length || minutes ? city : undefined);
+      regionCode ?? (selected.length || travel.minutes ? city : undefined);
     if (targetRegion && targetRegion !== next.regionCode) {
       next.regionCode = targetRegion;
       delete next.bounds;
@@ -140,12 +172,7 @@ function MetroDialog({
       {selection.length ? (
         <ul className={styles.chips} role="list">
           {selection.map(({ name, color }) => {
-            const lineColor =
-              color ??
-              (city
-                ? catalogue[city].find((line) => line.stations.includes(name))
-                    ?.color
-                : undefined);
+            const lineColor = color ?? metroStationColor(catalogueRegion, name);
             return (
               <li key={name}>
                 <button
@@ -183,6 +210,11 @@ function MetroDialog({
               setCity(event.target.value as City);
               setSelection([]);
               setQuery('');
+              setTravel((current) => ({
+                ...current,
+                minutes: '',
+                replaced: true,
+              }));
             }}
           >
             {Object.entries(cities).map(([value, name]) => (
@@ -301,22 +333,43 @@ function MetroDialog({
           </>
         )}
         <div className={styles.footer}>
-          <label>
-            <span>Пешком до метро</span>
-            <input
-              aria-label="Пешком до метро, не более (мин)"
-              type="number"
-              step="1"
-              min={minimum ?? 0}
-              value={minutes}
-              onChange={(event) => setMinutes(event.target.value)}
-            />{' '}
-            <span>мин</span>
-          </label>
+          <div className={styles.travelFilter}>
+            <select
+              aria-label="Как добраться до метро"
+              value={travel.mode}
+              onChange={(event) =>
+                setTravel({
+                  mode: event.target.value as TravelMode,
+                  minutes: '',
+                  replaced: true,
+                })
+              }
+            >
+              {Object.entries(travelModes).map(([mode, { label }]) => (
+                <option key={mode} value={mode}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <label>
+              <input
+                aria-label={timeFilter.limitLabel}
+                type="number"
+                step="1"
+                min={minimum ?? 0}
+                value={travel.minutes}
+                onChange={(event) => {
+                  const minutes = event.target.value;
+                  setTravel((current) => ({ ...current, minutes }));
+                }}
+              />
+              <span>мин</span>
+            </label>
+          </div>
           <button
             type="submit"
             className="primary"
-            disabled={!definition && !selected.length && !minutes}
+            disabled={!definition && !selected.length && !travel.minutes}
           >
             Применить
           </button>

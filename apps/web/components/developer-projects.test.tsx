@@ -9,7 +9,7 @@ import {
 } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import AgencyPublicProfiles from './agency-public-profiles';
-import { api } from '../lib/client';
+import { api, ApiError } from '../lib/client';
 
 vi.mock('../lib/client', async (original) => ({
   ...(await original<typeof import('../lib/client')>()),
@@ -32,7 +32,14 @@ const tree = {
   ...empty,
   complexes: [{ id: 'complex', name: 'Северный парк' }],
   buildings: [
-    { id: 'building', name: 'Башня А', complex_id: 'complex' },
+    {
+      id: 'building',
+      name: 'Башня А',
+      complex_id: 'complex',
+      completion_date: '2020-03-31',
+      completion_status: null,
+      version: 1,
+    },
     { id: 'standalone', name: 'Отдельный дом', complex_id: null },
     { id: 'missing', name: 'Корпус вне выборки', complex_id: 'absent' },
   ],
@@ -354,11 +361,15 @@ test.each([
       'Адрес корпуса': 'Тестовый проезд, 4',
       Широта: '56.1',
       Долгота: '38.7',
+      'Плановая дата сдачи': '2029-09-30',
+      'Статус сдачи': 'under_construction',
     },
     payload: {
       organizationId: 'one',
       complexId: 'complex',
       name: 'Новая башня',
+      completionDate: '2029-09-30',
+      completionStatus: 'under_construction',
       address: {
         locality: 'Тестоград',
         formatted: 'Тестовый проезд, 4',
@@ -452,6 +463,105 @@ test('a reader sees the hierarchy without building, section or floor creation ac
   expect(
     screen.queryByRole('button', { name: /Добавить (корпус|секцию|этаж)/ }),
   ).toBeNull();
+  expect(
+    screen.queryByRole('button', { name: /Изменить срок и статус сдачи/ }),
+  ).toBeNull();
+});
+
+test('a historical planned date stays separate from the explicit status, including a retry', async () => {
+  const attempts: (string | undefined)[] = [];
+  setup((path, method, body, options) => {
+    if (path === 'v1/structures/buildings/building' && method === 'PATCH') {
+      expect(body).toEqual({
+        version: 1,
+        completionDate: '2020-03-31',
+        completionStatus: 'completed',
+      });
+      attempts.push(options?.idempotencyKey);
+      if (attempts.length === 1) throw new Error('Lost response');
+      return {
+        id: 'building',
+        completion_date: '2020-03-31',
+        completion_status: 'completed',
+        version: 2,
+      };
+    }
+    return tree;
+  });
+  await show(true);
+  const button = await screen.findByRole('button', {
+    name: 'Изменить срок и статус сдачи · Башня А',
+  });
+  const building = within(button.closest('li')!);
+  expect(
+    building.getByText(
+      'Статус сдачи не указан · Плановая дата сдачи 31.03.2020',
+    ),
+  ).toBeTruthy();
+  fireEvent.click(button);
+  const form = building.getByRole('form');
+  fireEvent.change(within(form).getByLabelText('Статус сдачи'), {
+    target: { value: 'completed' },
+  });
+  fireEvent.submit(form);
+  await within(form).findByRole('alert');
+  fireEvent.submit(form);
+  await building.findByText('Сдан · Плановая дата сдачи 31.03.2020');
+  expect(attempts[0]).toBeTruthy();
+  expect(attempts).toEqual([attempts[0], attempts[0]]);
+  fireEvent.click(
+    building.getByRole('button', { name: /Изменить срок и статус сдачи/ }),
+  );
+  expect(building.getByLabelText<HTMLSelectElement>('Статус сдачи').value).toBe(
+    'completed',
+  );
+});
+
+test('a stale version preserves the entered changes until the developer reloads the building', async () => {
+  let latest = false;
+  const writes: unknown[] = [];
+  setup((path, method, body) => {
+    if (method === 'PATCH') {
+      writes.push(body);
+      latest = true;
+      throw new ApiError('Stale building version', 409);
+    }
+    return !latest
+      ? tree
+      : {
+          ...tree,
+          buildings: tree.buildings.map((row) =>
+            row.id === 'building'
+              ? { ...row, completion_date: '2029-09-30', version: 2 }
+              : row,
+          ),
+        };
+  });
+  await show(true);
+  const edit = { name: 'Изменить срок и статус сдачи · Башня А' };
+  fireEvent.click(await screen.findByRole('button', edit));
+  const form = screen.getByRole('form', {
+    name: 'Срок и статус сдачи · Башня А',
+  });
+  fireEvent.change(within(form).getByLabelText('Плановая дата сдачи'), {
+    target: { value: '' },
+  });
+  fireEvent.submit(form);
+  await within(form).findByRole('alert');
+  expect(
+    within(form).getByLabelText<HTMLInputElement>('Плановая дата сдачи').value,
+  ).toBe('');
+  fireEvent.submit(form);
+  expect(writes).toEqual([
+    { version: 1, completionDate: null, completionStatus: null },
+  ]);
+  fireEvent.click(
+    within(form).getByRole('button', { name: 'Загрузить текущую версию' }),
+  );
+  fireEvent.click(await screen.findByRole('button', edit));
+  expect(
+    screen.getByLabelText<HTMLInputElement>('Плановая дата сдачи').value,
+  ).toBe('2029-09-30');
 });
 
 test('a loaded floor keeps its number when only its section is outside the hierarchy sample', async () => {
