@@ -7,11 +7,33 @@
   line-height: 1.55;
 }
 
-.page > :global(.home-preview) {
+.page > :global(.home-preview),
+.openingCover > :global(.home-preview) {
   inline-size: min(100% - 2rem, var(--home-content-width));
   max-inline-size: none;
   margin: 0 auto var(--home-section-gap);
   padding: 0;
+}
+
+.stickyAnchor {
+  position: sticky;
+  z-index: 20;
+  inset-block-start: 0;
+  block-size: 0;
+  pointer-events: none;
+}
+
+.stickyAnchor > :global([role='search']) {
+  position: absolute;
+  inset: max(0.4rem, env(safe-area-inset-top)) 0 auto;
+}
+
+.page :where(a, button, input, select, [tabindex]) {
+  scroll-margin-block-start: 4.5rem;
+}
+
+.dockMarker {
+  block-size: 0;
 }
 
 .page :global(.home-preview-heading) {
@@ -199,10 +221,11 @@
     z-index: -2;
     inset: -36% -16%;
     background:
-      radial-gradient(ellipse at 82% 25%, #b8dff8 0%, transparent 42%),
-      radial-gradient(ellipse at 21% 74%, #bde8df 0%, transparent 43%),
-      radial-gradient(ellipse at 66% 94%, #d2e0fa 0%, transparent 36%);
-    opacity: 0.8;
+      radial-gradient(ellipse at 82% 34%, #a6d6f2 0%, transparent 48%),
+      radial-gradient(ellipse at 18% 68%, #ace0d4 0%, transparent 44%),
+      radial-gradient(ellipse at 57% 75%, #c3d6f8 0%, transparent 38%);
+    opacity: 0.92;
+    translate: 0 var(--home-parallax-y, 0);
     pointer-events: none;
     content: '';
   }
@@ -244,6 +267,35 @@
 }
 
 @media (min-width: 90rem) and (prefers-reduced-motion: no-preference) {
+  .opening {
+    position: relative;
+    isolation: isolate;
+  }
+
+  .opening > .hero {
+    position: sticky;
+    inset-block-start: 0;
+    margin-block-end: 0;
+  }
+
+  .openingCover {
+    position: relative;
+    z-index: 1;
+    padding-block: 1.65rem 0.125rem;
+    background: linear-gradient(180deg, #f8fbfd, #fcfdff);
+    box-shadow: 0 -1.25rem 3.75rem -2.25rem rgb(26 72 102 / 36%);
+  }
+
+  .openingCover::before {
+    position: absolute;
+    inset: -1.65rem 0 auto;
+    block-size: 1.7rem;
+    background: inherit;
+    clip-path: polygon(0 95%, 100% 0, 100% 100%, 0 100%);
+    pointer-events: none;
+    content: '';
+  }
+
   .hero::after {
     animation: desktop-mesh-drift 29s ease-in-out infinite alternate;
   }

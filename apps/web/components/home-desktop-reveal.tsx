@@ -16,6 +16,7 @@ const revealBlocks = [
   '[aria-labelledby="home-professionals-heading"]',
   '[aria-labelledby="home-quick-search-heading"]',
   '[aria-labelledby="home-geography-title"]',
+  '[data-home-opening-cover] .home-preview article',
   'div:has(> section[aria-labelledby="home-holiday-offer"])',
 ].join(',');
 
@@ -38,8 +39,8 @@ function observeSections(main: HTMLElement) {
   );
 
   function observeSectionsBelowViewport() {
-    for (const block of main.children) {
-      if (observed.has(block) || !block.matches(revealBlocks)) continue;
+    for (const block of main.querySelectorAll(revealBlocks)) {
+      if (observed.has(block)) continue;
       observed.add(block);
       if (block.getBoundingClientRect().top > window.innerHeight + 24)
         intersections.observe(block);
@@ -54,6 +55,8 @@ function observeSections(main: HTMLElement) {
   // Seasonal content may stream into the page after the first render.
   const mutations = new MutationObserver(observeSectionsBelowViewport);
   mutations.observe(main, { childList: true });
+  const feed = main.querySelector('[data-home-opening-cover]');
+  if (feed) mutations.observe(feed, { childList: true, subtree: true });
   main.addEventListener('focusin', finishOnFocus);
   observeSectionsBelowViewport();
   return () => {
@@ -65,6 +68,45 @@ function observeSections(main: HTMLElement) {
   };
 }
 
+function moveBackdrop(main: HTMLElement) {
+  const hero = main.querySelector<HTMLElement>('[data-home-parallax]');
+  const opening = hero?.parentElement;
+  if (!hero || !opening) return () => undefined;
+  let origin = 0;
+  let previous = -1;
+  let frame = 0;
+
+  function draw() {
+    frame = 0;
+    const distance = Math.min(
+      96,
+      Math.max(0, Math.round((window.scrollY - origin) * 0.18)),
+    );
+    if (distance === previous) return;
+    previous = distance;
+    hero!.style.setProperty('--home-parallax-y', `${distance}px`);
+  }
+
+  function schedule() {
+    if (!frame) frame = requestAnimationFrame(draw);
+  }
+
+  function measure() {
+    origin = opening!.getBoundingClientRect().top + window.scrollY;
+    schedule();
+  }
+
+  measure();
+  window.addEventListener('scroll', schedule, { passive: true });
+  window.addEventListener('resize', measure);
+  return () => {
+    window.removeEventListener('scroll', schedule);
+    window.removeEventListener('resize', measure);
+    cancelAnimationFrame(frame);
+    hero.style.removeProperty('--home-parallax-y');
+  };
+}
+
 export default function HomeDesktopReveal() {
   useEffect(() => {
     const main = document.querySelector<HTMLElement>('main.home-page');
@@ -73,7 +115,16 @@ export default function HomeDesktopReveal() {
     let stop: (() => void) | undefined;
     const syncPreference = () => {
       stop?.();
-      stop = media.matches ? observeSections(main) : undefined;
+      if (!media.matches) {
+        stop = undefined;
+        return;
+      }
+      const stopReveal = observeSections(main);
+      const stopParallax = moveBackdrop(main);
+      stop = () => {
+        stopReveal();
+        stopParallax();
+      };
     };
     syncPreference();
     media.addEventListener('change', syncPreference);

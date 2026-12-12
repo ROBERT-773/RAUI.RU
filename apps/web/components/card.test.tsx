@@ -472,3 +472,54 @@ test('search previews distinguish taps, horizontal swipes, vertical scrolling an
   );
   expect(screen.getByText('3 из 3')).toBeTruthy();
 });
+
+test('homepage previews navigate real photos and keep listing and favorite actions separate', () => {
+  const media = ['cover', 'kitchen', 'bedroom'].map((id) => ({
+    id,
+    url: `/v1/media/${id}/small`,
+  }));
+  const { rerender } = render(
+    <div onClick={(event) => event.preventDefault()}>
+      <Card homeFeed listing={{ ...listing, media }} />
+    </div>,
+  );
+  const article = screen.getByRole('article');
+  const detail = screen.getByRole('link', { name: /Квартира у парка/ });
+  const next = screen.getByRole('button', { name: 'Следующее фото' });
+  expect(
+    new URL(detail.getAttribute('href')!, 'https://example.test').pathname,
+  ).toBe('/listings/flat-17');
+  expect(next.closest('a')).toBeNull();
+  fireEvent.click(next);
+  expect(article.querySelector('img')?.getAttribute('src')).toBe(
+    '/api/v1/media/kitchen/small',
+  );
+  expect(screen.getByText('2 из 3')).toBeTruthy();
+  const frame = article.querySelector('img')!.parentElement!;
+  fireEvent.touchStart(frame, { touches: [{ clientX: 120, clientY: 120 }] });
+  fireEvent.touchEnd(frame, {
+    touches: [],
+    changedTouches: [{ clientX: 44, clientY: 118 }],
+  });
+  fireEvent.click(frame, { detail: 1 });
+  expect(track).not.toHaveBeenCalled();
+  expect(article.querySelector('img')?.getAttribute('src')).toBe(
+    '/api/v1/media/bedroom/small',
+  );
+  expect(
+    new URL(
+      detail.getAttribute('href')!,
+      'https://example.test',
+    ).searchParams.get('photo'),
+  ).toBe('bedroom');
+  expect(
+    screen
+      .getByRole('button', { name: 'Добавить в избранное' })
+      .getAttribute('aria-pressed'),
+  ).toBe('false');
+  rerender(<Card homeFeed listing={{ ...listing, media: [media[0]!] }} />);
+  expect(
+    screen.queryByRole('button', { name: /Следующее фото|Предыдущее фото/ }),
+  ).toBeNull();
+  expect(screen.queryByText('1 из 1')).toBeNull();
+});

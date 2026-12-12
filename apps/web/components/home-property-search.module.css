@@ -264,6 +264,47 @@
       0 1.85rem 4.3rem -1.3rem rgb(10 68 108 / 43%),
       0 0 1.125rem rgb(43 156 206 / 16%);
   }
+
+  .query input::placeholder {
+    color: #40596c;
+    opacity: 1;
+  }
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  @media (min-width: 90rem) and (prefers-reduced-transparency: no-preference) {
+    .form {
+      --search-line: rgb(39 86 113 / 15%);
+      border-color: rgb(255 255 255 / 50%);
+      background: rgb(255 255 255 / 75%);
+      -webkit-backdrop-filter: blur(16px);
+      backdrop-filter: blur(16px);
+      box-shadow:
+        0 1.65rem 4rem -1.45rem rgb(10 68 108 / 39%),
+        0 0.4rem 1rem rgb(19 72 102 / 9%),
+        inset 0 1px 0 rgb(255 255 255 / 80%);
+    }
+
+    .form:is(:hover, :focus-within) {
+      border-color: rgb(255 255 255 / 90%);
+      box-shadow:
+        0 1.85rem 4.3rem -1.3rem rgb(10 68 108 / 43%),
+        0 0 1.125rem rgb(49 142 184 / 24%),
+        inset 0 1px 0 #fff;
+    }
+
+    .deals {
+      background: rgb(29 76 103 / 8%);
+    }
+
+    .deal span {
+      color: #354e60;
+    }
+
+    .deal input:checked + span {
+      background: rgb(255 255 255 / 92%);
+    }
+  }
 }
 
 @media (min-width: 90rem) and (prefers-reduced-motion: no-preference) {

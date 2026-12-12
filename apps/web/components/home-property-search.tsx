@@ -1,8 +1,15 @@
 'use client';
 
 import { useState } from 'react';
+import { homeSearchDefinition } from '../lib/home-search-definition';
 import { searchCategories } from '../lib/labels';
 import { apartmentSaleGroup } from '../lib/search-category';
+import { encodeSearchDefinition } from '../lib/search-url-definition';
+import HomeSearchAutocomplete, {
+  type HomeSearchChoice,
+} from './home-search-autocomplete';
+import HomeStickySearch from './home-sticky-search';
+import { supportsProjectFilters } from './project-search-filters';
 import styles from './home-property-search.module.css';
 
 const dealOptions = [
@@ -20,6 +27,25 @@ export default function HomePropertySearch({
 }) {
   const [deal, setDeal] = useState<(typeof dealOptions)[number][0]>('sale');
   const [category, setCategory] = useState<string>(apartmentSaleGroup);
+  const [query, setQuery] = useState<{
+    value: string;
+    choice?: HomeSearchChoice | undefined;
+  }>({ value: '' });
+  const allowComplex = supportsProjectFilters(
+    deal,
+    category === apartmentSaleGroup ? undefined : category,
+  );
+  const definition = homeSearchDefinition({
+    choice: query.choice,
+    deal,
+    category,
+    regionCode,
+    allowComplex,
+  });
+
+  function changeQuery(value: string, choice?: HomeSearchChoice) {
+    setQuery({ value, choice });
+  }
   return (
     <form
       id={formId}
@@ -30,6 +56,13 @@ export default function HomePropertySearch({
       aria-label="Поиск недвижимости"
     >
       {regionCode && <input name="region" type="hidden" value={regionCode} />}
+      {definition && (
+        <input
+          name="definition"
+          type="hidden"
+          value={encodeSearchDefinition(definition)}
+        />
+      )}
       <fieldset className={styles.deals}>
         <legend className={styles.hidden}>Тип сделки</legend>
         {dealOptions.map(([value, label]) => (
@@ -81,12 +114,12 @@ export default function HomePropertySearch({
           </svg>
         </div>
         <div className={styles.query}>
-          <input
+          <HomeSearchAutocomplete
             name="q"
-            type="search"
-            aria-label="Город, ЖК, район, метро или адрес"
-            placeholder="Адрес, метро или ЖК"
-            maxLength={200}
+            value={query.value}
+            onChange={changeQuery}
+            regionCode={regionCode}
+            allowComplex={allowComplex}
           />
           <button type="submit" className={styles.submit}>
             <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
@@ -107,6 +140,13 @@ export default function HomePropertySearch({
           На карте
         </button>
       </div>
+      <HomeStickySearch
+        formId={formId}
+        query={query.value}
+        onQueryChange={changeQuery}
+        regionCode={regionCode}
+        allowComplex={allowComplex}
+      />
     </form>
   );
 }

@@ -282,48 +282,62 @@ export default async function Home({
         nonce={incoming.get('x-nonce') ?? undefined}
         dangerouslySetInnerHTML={{ __html: homeMarkup }}
       />
-      <section className={styles.hero} aria-labelledby="home-title">
-        <div className={styles.heroContent}>
-          <h1 id="home-title">Найдите идеальную недвижимость</h1>
-          <HomePropertySearch formId={searchFormId} regionCode={regionCode} />
-          <nav aria-label="Популярные категории недвижимости">
-            <ul className={styles.categoryGrid}>
-              {quickCategories.map(({ label, category, tone, icon }) => (
-                <li key={category}>
-                  <Link
-                    className={styles.categoryTile}
-                    data-tone={tone}
-                    href={regionalSearch({ category })}
-                    prefetch={false}
-                  >
-                    <span className={styles.categoryIcon} aria-hidden="true">
-                      <svg viewBox="0 0 24 24" fill="none">
-                        <path d={icon} />
-                      </svg>
-                    </span>
-                    <span>{label}</span>
-                    <svg
-                      className={styles.categoryArrow}
-                      viewBox="0 0 20 20"
-                      fill="none"
-                      aria-hidden="true"
-                    >
-                      <path d="M4 10h11m-4-4 4 4-4 4" />
-                    </svg>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </nav>
-          <a className={styles.geographyJump} href="#home-geography-title">
-            Города и регионы <span aria-hidden="true">↓</span>
-          </a>
-        </div>
-      </section>
-      <HomeRecentListings
-        initialRegion={regionCode ?? ''}
-        initialListings={listings}
+      <div
+        id="home-sticky-search-target"
+        className={styles.stickyAnchor}
+        data-home-sticky-search
       />
+      <div className={styles.opening}>
+        <section
+          className={styles.hero}
+          aria-labelledby="home-title"
+          data-home-parallax
+        >
+          <div className={styles.heroContent}>
+            <h1 id="home-title">Найдите идеальную недвижимость</h1>
+            <HomePropertySearch formId={searchFormId} regionCode={regionCode} />
+            <nav aria-label="Популярные категории недвижимости">
+              <ul className={styles.categoryGrid}>
+                {quickCategories.map(({ label, category, tone, icon }) => (
+                  <li key={category}>
+                    <Link
+                      className={styles.categoryTile}
+                      data-tone={tone}
+                      href={regionalSearch({ category })}
+                      prefetch={false}
+                    >
+                      <span className={styles.categoryIcon} aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none">
+                          <path d={icon} />
+                        </svg>
+                      </span>
+                      <span>{label}</span>
+                      <svg
+                        className={styles.categoryArrow}
+                        viewBox="0 0 20 20"
+                        fill="none"
+                        aria-hidden="true"
+                      >
+                        <path d="M4 10h11m-4-4 4 4-4 4" />
+                      </svg>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+            <a className={styles.geographyJump} href="#home-geography-title">
+              Города и регионы <span aria-hidden="true">↓</span>
+            </a>
+          </div>
+        </section>
+        <div className={styles.openingCover} data-home-opening-cover>
+          <div className={styles.dockMarker} aria-hidden="true" />
+          <HomeRecentListings
+            initialRegion={regionCode ?? ''}
+            initialListings={listings}
+          />
+        </div>
+      </div>
       <Suspense fallback={null}>
         <SeasonalHomepage />
       </Suspense>

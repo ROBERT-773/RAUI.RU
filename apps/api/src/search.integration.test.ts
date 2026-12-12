@@ -2619,6 +2619,7 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
       'bonus highlight is public and the showcase only returns live regional cards with photos',
       async () => {
         const coverId = randomUUID();
+        const secondPhotoId = randomUUID();
         const { address_id, region_code } = (
           await pool.query<{
             address_id: string;
@@ -2662,26 +2663,44 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
               .showcase,
             undefined,
           );
-          await pool.query(
-            `INSERT INTO media (id,listing_id,uploaded_by,kind,original_key,mime,state,variants)
-           VALUES ($1,$2,$3,'photo',$4,'image/webp','ready',$5)`,
-            [
-              coverId,
-              first,
-              seller,
-              'original/' + coverId,
-              {
-                small: {
-                  width: 100,
-                  height: 80,
-                  mime: 'image/webp',
-                  key: 'preview/' + coverId,
+          for (const [id, position] of [
+            [secondPhotoId, 2],
+            [coverId, 1],
+          ] as const) {
+            await pool.query(
+              `INSERT INTO media (id,listing_id,uploaded_by,kind,original_key,mime,state,variants,manual_photo_position)
+               VALUES ($1,$2,$3,'photo',$4,'image/webp','ready',$5,$6)`,
+              [
+                id,
+                first,
+                seller,
+                'original/' + id,
+                {
+                  small: {
+                    width: 100,
+                    height: 80,
+                    mime: 'image/webp',
+                    key: 'preview/' + id,
+                  },
                 },
-              },
-            ],
-          );
+                position,
+              ],
+            );
+          }
           const feed = await call('search/recent?regionCode=moscow', 'GET');
           assert.equal(feed.status, 200);
+          assert.deepEqual(
+            (
+              feed.data.items as {
+                id: string;
+                media: { id: string; url: string }[];
+              }[]
+            ).find(({ id }) => id === first)?.media,
+            [coverId, secondPhotoId].map((id) => ({
+              id,
+              url: `/v1/media/${id}/small`,
+            })),
+          );
           assert.deepEqual(
             (feed.data.showcase as { id: string }[]).map(({ id }) => id),
             [first],
@@ -2692,7 +2711,9 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
             undefined,
           );
         } finally {
-          await pool.query('DELETE FROM media WHERE id=$1', [coverId]);
+          await pool.query('DELETE FROM media WHERE id=ANY($1::uuid[])', [
+            [coverId, secondPhotoId],
+          ]);
           await pool.query(
             'DELETE FROM bonus_promotion_activations WHERE id=ANY($1::uuid[])',
             [activations.map(({ id }) => id)],

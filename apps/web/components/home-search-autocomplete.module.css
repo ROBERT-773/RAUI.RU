@@ -1,0 +1,101 @@
+.root {
+  display: flex;
+  flex: 1 1 0;
+  min-inline-size: 0;
+}
+
+.root > input {
+  width: 100%;
+  min-inline-size: 0;
+}
+
+.popup {
+  position: fixed;
+  z-index: 45;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0.4rem;
+  border: 1px solid #ccdfe9;
+  border-radius: 0.875rem;
+  background: #fff;
+  box-shadow: 0 0.8rem 2rem rgb(20 49 67 / 17%);
+  color: var(--raui-ink);
+}
+
+.group + .group {
+  border-block-start: 1px solid #e4ecf1;
+}
+
+.group > p {
+  margin: 0;
+  padding: 0.35rem 0.55rem 0.15rem;
+  color: #526977;
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+
+.option {
+  display: grid;
+  grid-template-columns: 3.8rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.35rem 0.55rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.option:hover,
+.option[aria-selected='true'] {
+  background: #eaf5fa;
+}
+
+.tag {
+  justify-self: start;
+  padding: 0.14rem 0.34rem;
+  border-radius: 0.28rem;
+  background: #e1eef4;
+  color: #075478;
+  font-size: 0.6875rem;
+  line-height: 1.3;
+}
+
+.option[data-kind='metro'] .tag {
+  background: #eee9f7;
+  color: #564383;
+}
+
+.option[data-kind='complex'] .tag {
+  background: #f7efdd;
+  color: #6e4915;
+}
+
+.place {
+  display: grid;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.place strong {
+  font-size: 0.875rem;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.place small,
+.message {
+  color: #526977;
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+
+.message {
+  margin: 0;
+  padding: 0.45rem 0.55rem;
+}

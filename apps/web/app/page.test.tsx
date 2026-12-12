@@ -70,11 +70,11 @@ test('map and filters submit the same homepage search values', async () => {
       name: 'Поиск недвижимости',
     });
     expect(form.getAttribute('action')).toBe('/search');
-    fireEvent.click(within(form).getByRole('radio', { name: 'Снять надолго' }));
-    fireEvent.change(within(form).getByRole('combobox'), {
+    fireEvent.click(within(form).getByRole('radio', { name: 'Снять' }));
+    fireEvent.change(within(form).getByLabelText('Тип недвижимости'), {
       target: { value: 'house' },
     });
-    fireEvent.change(within(form).getByRole('searchbox'), {
+    fireEvent.change(within(form).getByPlaceholderText('Адрес, метро или ЖК'), {
       target: { value: 'Арбат' },
     });
     for (const [label, expected] of [

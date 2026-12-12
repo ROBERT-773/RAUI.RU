@@ -1,0 +1,86 @@
+.bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content max-content;
+  align-items: center;
+  gap: 0.375rem;
+  width: min(100% - 1rem, 48rem);
+  margin: 0 auto;
+  padding: 0.375rem;
+  border: 1px solid #d5e4ec;
+  border-radius: 0.875rem;
+  background: #f9fcff;
+  color: var(--raui-ink);
+  box-shadow: 0 0.6rem 1.75rem rgb(15 49 69 / 17%);
+  pointer-events: auto;
+}
+
+.bar input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding: 0.35rem 0.6rem;
+  border: 0;
+  border-radius: 0.55rem;
+  background: transparent;
+  color: var(--raui-ink);
+  font: inherit;
+}
+
+.bar input::placeholder {
+  color: #40596c;
+  opacity: 1;
+}
+
+.submit,
+.filters {
+  min-height: 44px;
+  padding: 0.35rem clamp(0.55rem, 1.2vw, 0.875rem);
+  border: 0;
+  border-radius: 0.6rem;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.submit {
+  background: var(--raui-brand-focus);
+  color: #fff;
+}
+
+.submit:hover {
+  background: var(--raui-focus);
+}
+
+.filters {
+  background: #e8f1f7;
+  color: var(--raui-focus);
+}
+
+.filters:hover {
+  background: #dcecf6;
+}
+
+.bar :is(input, button):focus-visible {
+  outline: 2px solid var(--raui-focus);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bar {
+    animation: arrive 180ms ease-out both;
+  }
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    translate: 0 -0.5rem;
+  }
+
+  to {
+    opacity: 1;
+    translate: 0;
+  }
+}

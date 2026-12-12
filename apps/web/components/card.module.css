@@ -463,7 +463,8 @@
 
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .homeFeed:hover {
-    transform: translateY(-2px);
+    transform: perspective(900px) translateY(-2px)
+      rotateX(var(--home-tilt-x, 0deg)) rotateY(var(--home-tilt-y, 0deg));
     border-color: #b7d3e2;
     box-shadow:
       0 4px 10px #152b3a0d,
@@ -653,12 +654,86 @@
 
   @media (prefers-reduced-motion: no-preference) {
     .homeFeed:is(:hover, :has(.link:focus-visible)) {
-      transform: translateY(-5px);
+      transform: perspective(900px) translateY(-5px)
+        rotateX(var(--home-tilt-x, 0deg)) rotateY(var(--home-tilt-y, 0deg));
     }
 
     .homeFeed .frame:has(.homePhotoAction)::after,
     .homePhotoAction {
       transition: opacity 160ms ease-out;
     }
+  }
+}
+
+.homePhotoControls > :is(.photoPrevious, .photoNext, .photoRetry) {
+  position: absolute;
+  inset-block-start: 50%;
+  display: grid;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  place-items: center;
+  transform: translateY(-50%);
+  border: 1px solid #ffffff80;
+  background: #152b3ae6;
+}
+
+.homePhotoControls > :is(.photoPrevious, .photoNext) {
+  padding: 0;
+  font-size: 1.65rem;
+  line-height: 1;
+}
+
+.homePhotoControls > .photoPrevious {
+  inset-inline-start: 8px;
+}
+
+.homePhotoControls > .photoNext {
+  inset-inline-end: 8px;
+}
+
+.homePhotoControls > .photoRetry {
+  inset-inline-start: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.homePhotoControls > span {
+  position: absolute;
+  inset: auto auto 8px 50%;
+  margin: 0;
+  transform: translateX(-50%);
+  background: #152b3ae6;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 701px) and (hover: hover) and (pointer: fine) {
+  .homeFeed:not(:hover, :focus-within)
+    .homePhotoControls
+    > :is(.photoPrevious, .photoNext, span) {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .homeFeed :global(.card-body) > button[aria-pressed] > svg {
+    transition: transform 140ms ease-out;
+  }
+
+  .homeFeed :global(.card-body) > button[aria-pressed]:active > svg {
+    transform: scale(0.88);
+  }
+
+  .homeFeed
+    :global(.card-body)
+    > button[aria-pressed='true']:is(:hover, :focus-visible)
+    > svg {
+    animation: homeHeartPop 230ms ease-out;
+  }
+}
+
+@keyframes homeHeartPop {
+  35% {
+    transform: scale(1.2);
   }
 }
