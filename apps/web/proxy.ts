@@ -13,6 +13,7 @@ export function proxy(request: NextRequest) {
       : {}),
     development: process.env.NODE_ENV === 'development',
     https: process.env.DEPLOYMENT_ENV === 'production',
+    yandexAddressMaps: Boolean(process.env.YANDEX_MAPS_JS_API_KEY?.trim()),
   });
   const headers = new Headers(request.headers);
   headers.set('x-nonce', nonce);

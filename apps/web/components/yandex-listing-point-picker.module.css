@@ -1,0 +1,44 @@
+.picker {
+  grid-column: 1 / -1;
+  min-inline-size: 0;
+}
+
+.viewport {
+  position: relative;
+  isolation: isolate;
+  block-size: 22rem;
+  margin-block-start: 0.75rem;
+  border: 1px solid var(--raui-border, #d7e1d9);
+  border-radius: 0.75rem;
+  background: var(--raui-surface-subtle, #f3f6f7);
+}
+
+.canvas {
+  block-size: 100%;
+  inline-size: 100%;
+  border-radius: inherit;
+  overflow: hidden;
+}
+
+.canvas:focus-visible {
+  outline: 3px solid var(--raui-focus, #07537b);
+  outline-offset: 3px;
+}
+
+.status {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 1rem;
+  color: var(--raui-muted, #52626b);
+  text-align: center;
+  pointer-events: none;
+}
+
+@media (max-width: 40rem) {
+  .viewport {
+    block-size: 17rem;
+  }
+}

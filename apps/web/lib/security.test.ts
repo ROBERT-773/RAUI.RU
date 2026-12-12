@@ -64,4 +64,22 @@ describe('Phase 4D web security and SEO guardrails', () => {
       'tiles.api-maps.yandex.ru',
     );
   });
+
+  it('permits SDK resources for the configured address map without weakening script checks', () => {
+    const nonce = 'YWJjZGVmZ2hpamtsbW5vcA==';
+    const base = contentSecurityPolicy(nonce);
+    const configured = contentSecurityPolicy(nonce, {
+      yandexAddressMaps: true,
+    });
+    expect(base).not.toContain('api-maps.yandex.ru');
+    expect(configured).toMatch(/img-src [^;]*https:\/\/\*\.maps\.yandex\.net/);
+    expect(configured).toMatch(
+      /connect-src [^;]*https:\/\/geocode-maps\.yandex\.ru/,
+    );
+    expect(configured).toMatch(/style-src [^;]*blob:/);
+    expect(configured.match(/script-src [^;]+/)?.[0]).toBe(
+      base.match(/script-src [^;]+/)?.[0],
+    );
+    expect(configured).toContain("frame-ancestors 'none'");
+  });
 });

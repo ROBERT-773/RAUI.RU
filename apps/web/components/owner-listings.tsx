@@ -364,6 +364,7 @@ function tableProperty(property: PropertyDetails) {
 }
 type OwnerListingsProps = {
   creationOnly?: boolean;
+  addressMap?: { apiKey: string };
   initialDraftId?: string;
   initialListingId?: string;
   regions?: { code: string; name: string }[];
@@ -441,6 +442,7 @@ export default function OwnerListings(props: OwnerListingsProps = {}) {
 
 function OwnerListingsWorkspace({
   creationOnly = false,
+  addressMap,
   initialDraftId = '',
   initialListingId = '',
   regions = [],
@@ -3224,6 +3226,7 @@ function OwnerListingsWorkspace({
                     accountUserId={accountUserId}
                     hideComposer={!creationOnly}
                     standalone={creationOnly}
+                    {...(addressMap && { addressMap })}
                     initialDraftId={resumeFormId}
                     readOnly={readOnly}
                     onDirtyChange={setWizardDirty}

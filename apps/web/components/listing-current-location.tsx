@@ -26,11 +26,13 @@ export function ListingCurrentLocation({
   regionOptions,
   onSelect,
   onSelectPoint,
+  reverseGeocode,
 }: {
   hasAddress: boolean;
   regionOptions: readonly { code: string }[];
   onSelect: (match: ListingAddressSuggestion) => void;
   onSelectPoint: (point: Point) => void;
+  reverseGeocode?: (point: Point) => Promise<ListingAddressSuggestion[]>;
 }) {
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState('');
@@ -60,12 +62,14 @@ export function ListingCurrentLocation({
     }
     const point = { latitude: coords.latitude, longitude: coords.longitude };
     try {
-      const addresses = await api<ListingAddressSuggestion[]>(
-        'v1/geo/reverse-geocode',
-        'POST',
-        point,
-        { requireSession: true },
-      );
+      const addresses = reverseGeocode
+        ? await reverseGeocode(point)
+        : await api<ListingAddressSuggestion[]>(
+            'v1/geo/reverse-geocode',
+            'POST',
+            point,
+            { requireSession: true },
+          );
       if (!active.current) return;
       const match = addresses.find(({ regionCode }) =>
         regionOptions.some(({ code }) => code === regionCode),

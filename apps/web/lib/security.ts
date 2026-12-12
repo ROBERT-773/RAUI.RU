@@ -39,6 +39,7 @@ export function contentSecurityPolicy(
     tileUrl?: string;
     development?: boolean;
     https?: boolean;
+    yandexAddressMaps?: boolean;
   } = {},
 ): string {
   if (!/^[A-Za-z0-9+/]{22,43}={0,2}$/.test(nonce))
@@ -56,15 +57,18 @@ export function contentSecurityPolicy(
       throw new Error('Invalid tile origin');
     tileOrigin = wildcard ? url.origin.replace('://a.', '://*.') : url.origin;
   }
+  const yandexMaps = options.yandexAddressMaps
+    ? ' https://api-maps.yandex.ru https://*.api-maps.yandex.ru https://*.maps.yandex.net https://yandex.ru'
+    : '';
   return [
     "default-src 'self'",
     "media-src 'self' https:",
-    "frame-src 'self' https://rutube.ru https://www.youtube.com",
+    `frame-src 'self' https://rutube.ru https://www.youtube.com${yandexMaps ? ' https://api-maps.yandex.ru' : ''}`,
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${options.development ? " 'unsafe-eval'" : ''}`,
-    "style-src 'self' 'unsafe-inline'",
-    `img-src 'self' data: blob:${tileOrigin ? ' ' + tileOrigin : ''}`,
+    `style-src 'self' 'unsafe-inline'${yandexMaps ? ' blob:' : ''}`,
+    `img-src 'self' data: blob:${tileOrigin ? ' ' + tileOrigin : ''}${yandexMaps}`,
     "font-src 'self' data:",
-    `connect-src 'self'${options.development ? ' ws:' : ''}`,
+    `connect-src 'self'${options.development ? ' ws:' : ''}${yandexMaps}${yandexMaps ? ' https://geocode-maps.yandex.ru' : ''}`,
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",

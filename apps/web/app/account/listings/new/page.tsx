@@ -27,6 +27,9 @@ export default async function Page({
       <OwnerListings
         key={JSON.stringify([agency, draft, listing])}
         creationOnly
+        addressMap={{
+          apiKey: process.env.YANDEX_MAPS_JS_API_KEY?.trim() ?? '',
+        }}
         regions={regions}
         initialAgencyId={typeof agency === 'string' ? agency : ''}
         initialDraftId={
