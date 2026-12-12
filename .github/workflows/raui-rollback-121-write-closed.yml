@@ -34,8 +34,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: candidate/.nvmrc
-          cache: pnpm
-          cache-dependency-path: candidate/pnpm-lock.yaml
       - name: Fetch exact previous production image
         uses: actions/download-artifact@v4
         with:
@@ -79,3 +77,4 @@ jobs:
           if test -f "$ROLLBACK_OUTPUT_DIR/cleanup.sh"; then
             bash "$ROLLBACK_OUTPUT_DIR/cleanup.sh"
           fi
+
