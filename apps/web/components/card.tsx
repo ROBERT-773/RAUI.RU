@@ -68,6 +68,7 @@ export function Card({
   actions,
   homeFeed = false,
   compactHome = homeFeed,
+  eagerCover = false,
   summary,
   metrics = listing.overview?.metrics,
   searchContext,
@@ -106,6 +107,7 @@ export function Card({
   actions?: React.ReactNode;
   homeFeed?: boolean;
   compactHome?: boolean;
+  eagerCover?: boolean;
   onFavoriteChange?: ((saved: boolean) => void) | undefined;
   summary?: string;
   metrics?: NonNullable<ListingCard['overview']>['metrics'];
@@ -422,7 +424,7 @@ export function Card({
                   width={640}
                   height={480}
                   sizes="(max-width: 700px) 100vw, 33vw"
-                  loading="lazy"
+                  loading={eagerCover && !hasSelection ? 'eager' : 'lazy'}
                   unoptimized
                   onError={() => setFailed(current.id)}
                 />

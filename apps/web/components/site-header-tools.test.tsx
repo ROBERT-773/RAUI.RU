@@ -37,11 +37,25 @@ test('guest links retain sign-in and publishing dialogs, and signed-in utilities
   const { rerender } = render(
     <SiteHeaderTools signedIn={false} regions={regions} preferred="" />,
   );
+  const signIn = screen.getByRole('link', { name: 'Вход и регистрация' });
+  expect(signIn.getAttribute('aria-haspopup')).toBe('dialog');
+  expect(signIn.getAttribute('href')).toBe('/account');
+  expect(signIn.querySelector('svg')).toBeNull();
   expect(
     screen
-      .getByRole('link', { name: 'Вход и регистрация' })
-      .getAttribute('aria-haspopup'),
-  ).toBe('dialog');
+      .getByRole('button', { name: 'Поиск недвижимости' })
+      .querySelector('svg[aria-hidden="true"]'),
+  ).toBeTruthy();
+  for (const [name, href] of [
+    ['Сообщения', '/account?tab=messages'],
+    ['Избранное', '/account?tab=favorite'],
+    ['Уведомления', '/account?tab=notifications'],
+  ] as const) {
+    const tool = screen.getByRole('link', { name });
+    expect(tool.getAttribute('href')).toBe(href);
+    expect(tool.getAttribute('aria-haspopup')).toBe('dialog');
+    expect(tool.querySelector('svg[aria-hidden="true"]')).toBeTruthy();
+  }
   expect(
     screen
       .getByRole('link', { name: 'Разместить объявление' })

@@ -61,6 +61,23 @@
   background: var(--raui-action-tint);
   color: var(--raui-action);
 }
+.site-tool-links :is(.site-search-trigger, .site-personal-tools a) {
+  border-radius: 0.6rem;
+  color: #274658;
+}
+.site-tool-links :is(.site-search-trigger, .site-personal-tools a):hover {
+  background: #e4f0f7;
+  color: var(--raui-focus);
+}
+.site-default-tools
+  :is(
+    .site-search-trigger,
+    .site-personal-tools a,
+    .site-login-action
+  ):focus-visible {
+  outline: 2px solid var(--raui-brand-focus);
+  outline-offset: 2px;
+}
 .site-default-tools .site-region-trigger {
   justify-content: flex-start;
   min-width: 44px;
@@ -93,9 +110,25 @@
 }
 .site-default-tools .site-login-action {
   min-height: 44px;
-  border: 1px solid var(--raui-control-line);
-  color: var(--raui-action);
-  background: var(--raui-surface);
+  padding-inline: 0.9rem;
+  border: 1px solid #718b9c;
+  border-radius: 0.6rem;
+  color: var(--raui-focus);
+  background: transparent;
+}
+.site-default-tools .site-login-action:hover {
+  border-color: var(--raui-brand-focus);
+  color: var(--raui-focus);
+  background: #edf6fb;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .site-tool-links
+    :is(.site-search-trigger, .site-personal-tools a, .site-login-action) {
+    transition:
+      background-color 140ms ease,
+      border-color 140ms ease,
+      color 140ms ease;
+  }
 }
 .site-login-compact-label {
   display: none;
@@ -448,7 +481,6 @@
     font-size: 0.8rem;
   }
   .site-login-label,
-  .site-default-tools .site-login-action svg,
   .site-region-trigger svg:last-child {
     display: none;
   }

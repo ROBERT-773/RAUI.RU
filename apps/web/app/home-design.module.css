@@ -213,25 +213,36 @@
   }
 
   .hero {
-    border-bottom-color: #1c2a43;
+    border-bottom-color: #23324c;
     background: #0f172a;
     color: #f8fafc;
   }
 
   .hero::before {
-    display: none;
+    background: url('/raui-home-blueprint.svg') right -2vw bottom -2.75rem /
+      min(73vw, 62rem) auto no-repeat;
+    mask-image: linear-gradient(
+      90deg,
+      transparent 26%,
+      #000 68%,
+      #000 95%,
+      transparent
+    );
+    opacity: 0.18;
   }
 
   .hero::after {
     position: absolute;
     z-index: -2;
-    inset: -36% -16%;
-    background: radial-gradient(
-      ellipse at 52% 43%,
-      #263653 0%,
-      #1b2942 31%,
-      rgb(15 23 42 / 0%) 67%
-    );
+    inset: -6%;
+    background:
+      radial-gradient(
+        ellipse at 82% 42%,
+        #25344f 0%,
+        #192840 31%,
+        transparent 65%
+      ),
+      linear-gradient(112deg, #0d1629, #101c31 52%, #15243b);
     translate: 0 var(--home-parallax-y, 0);
     pointer-events: none;
     content: '';
@@ -317,7 +328,7 @@
   }
 
   .hero::after {
-    animation: desktop-mesh-drift 29s ease-in-out infinite alternate;
+    animation: desktop-blueprint-glow 48s ease-in-out -8s infinite alternate;
   }
 
   .categoryIcon {
@@ -341,12 +352,14 @@
   }
 }
 
-@keyframes desktop-mesh-drift {
+@keyframes desktop-blueprint-glow {
   from {
-    transform: translate3d(-2%, 0, 0) scale(1);
+    transform: translate3d(-1%, 0, 0) scale(1.02);
+    opacity: 0.79;
   }
   to {
-    transform: translate3d(4%, -3%, 0) scale(1.12);
+    transform: translate3d(1%, -0.75%, 0) scale(1.06);
+    opacity: 1;
   }
 }
 

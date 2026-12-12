@@ -83,11 +83,15 @@ export default function HomeRecentListings({
         >
           <div className={styles.heading}>
             <h2 id="home-showcase-heading">Витрина объявлений</h2>
-            <span className={styles.label}>Продвижение</span>
           </div>
           <div className={styles.showcaseGrid}>
-            {feed.showcase.map((listing) => (
-              <Card homeFeed key={listing.id} listing={listing} />
+            {feed.showcase.map((listing, index) => (
+              <Card
+                homeFeed
+                eagerCover={index === 0}
+                key={listing.id}
+                listing={listing}
+              />
             ))}
           </div>
         </section>

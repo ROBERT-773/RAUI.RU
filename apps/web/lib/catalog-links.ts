@@ -19,5 +19,5 @@ export const catalogNavigation = [
   { label: 'Новости', href: '/news' },
   { label: 'Полезное', href: '/articles' },
   { label: 'Сервисы', href: '/services' },
-  { label: 'Мобильная версия', href: '/services#mobile' },
+  { label: 'Мобильная версия', href: '/services#mobile', compactOnly: true },
 ];
