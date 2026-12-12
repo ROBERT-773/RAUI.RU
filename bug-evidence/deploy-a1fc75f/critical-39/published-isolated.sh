@@ -16,6 +16,20 @@ test "$(docker image inspect --format '{{ index .Config.Labels "org.opencontaine
 # The shared engine creates a disposable network, database, storage and search.
 source "$directory/../../rollback-121/engine/rehearse.sh"
 test "$(psql_db -Atc 'SELECT count(*) FROM schema_migrations')" -eq 121
+psql_db --quiet <<'SQL'
+WITH owner_property AS (
+  SELECT l.property_id, l.source_id, l.seller_id, l.deal_type, l.price
+  FROM listings l JOIN users u ON u.id=l.seller_id
+  WHERE u.email='rollback-owner@e2e.test' AND l.title='Тестовая квартира отката owner published'
+)
+INSERT INTO listings (property_id,source_id,seller_id,deal_type,title,description,price,status)
+SELECT property_id,source_id,seller_id,deal_type,'Синтетика QA · ' || seeded.status,'Тест кабинета',price,seeded.status
+FROM owner_property CROSS JOIN (VALUES ('rejected'),('paused'),('archived')) seeded(status);
+UPDATE properties p SET attributes=p.attributes||'{"accessible_building_entrance":true}'::jsonb
+FROM listings l JOIN users u ON u.id=l.seller_id
+WHERE l.property_id=p.id AND u.email IN ('rollback-owner@e2e.test','rollback-agent@e2e.test')
+  AND l.status='published';
+SQL
 docker rm -f "$web" "$api" >/dev/null
 docker run -d --name "$api" "${runtime[@]}" "$selected_image" api >/dev/null
 docker run -d --name "$web" "${runtime[@]}" "$selected_image" web >/dev/null
@@ -27,3 +41,5 @@ done
 
 RAUI_LAB_REVISION="$selected" node "$directory/published-isolated.cjs" \
   "$output/browser-fixture.json" "$output/published-cards"
+RAUI_LAB_REVISION="$selected" node "$directory/private-cabinet-isolated.cjs" \
+  "$output/browser-fixture.json" "$output/private-cabinet"

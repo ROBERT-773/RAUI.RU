@@ -13,10 +13,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      ROLLBACK_ARTIFACT_DIR: ${{ runner.temp }}/raui-previous-image
-      ROLLBACK_CANDIDATE_ARTIFACT_DIR: ${{ runner.temp }}/raui-production-image
+      ROLLBACK_ARTIFACT_DIR: ${{ github.workspace }}/.qa/previous-image
+      ROLLBACK_CANDIDATE_ARTIFACT_DIR: ${{ github.workspace }}/.qa/production-image
       ROLLBACK_SOURCE_DIR: ${{ github.workspace }}/candidate
-      ROLLBACK_OUTPUT_DIR: ${{ runner.temp }}/raui-critical-39
+      ROLLBACK_OUTPUT_DIR: ${{ github.workspace }}/.qa/critical-39
       ROLLBACK_KEEP_RUNNING: '1'
     steps:
       - uses: actions/checkout@v4
@@ -59,7 +59,9 @@ jobs:
         if: always()
         with:
           name: raui-critical-39-published-cards
-          path: ${{ env.ROLLBACK_OUTPUT_DIR }}/published-cards/
+          path: |
+            ${{ env.ROLLBACK_OUTPUT_DIR }}/published-cards/
+            ${{ env.ROLLBACK_OUTPUT_DIR }}/private-cabinet/
           if-no-files-found: warn
           retention-days: 14
       - name: Stop the isolated test services
