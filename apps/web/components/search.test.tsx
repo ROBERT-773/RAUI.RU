@@ -101,10 +101,14 @@ test('apartment type on the home page sends a group for sale and an exact catego
     name: 'Поиск недвижимости',
   });
   const selection = within(form).getByLabelText('Тип недвижимости');
+  expect(
+    within(form).getByRole('option', { name: 'Все квартиры' }),
+  ).toHaveProperty('selected', true);
+  expect(within(form).getByPlaceholderText('Адрес, метро или ЖК')).toBeTruthy();
   expect(selection).toHaveProperty('value', 'apartments_for_sale');
   expect(new FormData(form).get('categoryGroup')).toBe('apartments_for_sale');
   expect(new FormData(form).has('category')).toBe(false);
-  fireEvent.click(within(form).getByLabelText('Снять надолго'));
+  fireEvent.click(within(form).getByLabelText('Снять'));
   expect(selection).toHaveProperty('value', 'apartment');
   expect(new FormData(form).get('category')).toBe('apartment');
   expect(new FormData(form).has('categoryGroup')).toBe(false);

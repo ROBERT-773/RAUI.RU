@@ -2,15 +2,12 @@
 
 import { useState } from 'react';
 import { searchCategories } from '../lib/labels';
-import {
-  apartmentSaleGroup,
-  apartmentSaleGroupLabel,
-} from '../lib/search-category';
+import { apartmentSaleGroup } from '../lib/search-category';
 import styles from './home-property-search.module.css';
 
 const dealOptions = [
   ['sale', 'Купить'],
-  ['long_rent', 'Снять надолго'],
+  ['long_rent', 'Снять'],
   ['short_rent', 'Посуточно'],
 ] as const;
 
@@ -63,9 +60,7 @@ export default function HomePropertySearch({
         >
           <option value="">Вся недвижимость</option>
           {deal === 'sale' && (
-            <option value={apartmentSaleGroup}>
-              {apartmentSaleGroupLabel}
-            </option>
+            <option value={apartmentSaleGroup}>Все квартиры</option>
           )}
           {searchCategories.map(({ code, label }) => (
             <option value={code} key={code}>
@@ -78,7 +73,7 @@ export default function HomePropertySearch({
             name="q"
             type="search"
             aria-label="Город, ЖК, район, метро или адрес"
-            placeholder="Город, ЖК, район, метро или адрес"
+            placeholder="Адрес, метро или ЖК"
             maxLength={200}
           />
           <button type="submit" className={styles.submit} aria-label="Найти">
