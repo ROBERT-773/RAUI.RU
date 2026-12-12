@@ -345,7 +345,7 @@ async function submitReviewedDraft(
   ).toBe(404);
 }
 
-async function checkPublishedContactModes(
+async function checkPublishedRentalContactModes(
   owner: Page,
   guest: Page,
   listingId: string,
@@ -356,15 +356,16 @@ async function checkPublishedContactModes(
     await profile.goto('/account?section=contacts');
     const setting = profile.getByLabel('Способ связи для всех объявлений');
     const card = '/listings/' + listingId;
-    const seller = guest.getByRole('complementary', {
-      name: 'Продавец',
+    const contactAction = 'Связаться с автором';
+    const author = guest.getByRole('complementary', {
+      name: 'Автор объявления',
       exact: true,
     });
-    const reveal = seller.getByRole('button', {
+    const reveal = author.getByRole('button', {
       name: 'Показать телефон',
       exact: true,
     });
-    const message = seller.getByRole('button', {
+    const message = author.getByRole('button', {
       name: 'Написать автору',
       exact: true,
     });
@@ -384,7 +385,7 @@ async function checkPublishedContactModes(
       expect(response?.status()).toBe(200);
       expect(await response!.text()).not.toContain(phone);
       const contactShortcut = guest.getByRole('link', {
-        name: 'Связаться с продавцом',
+        name: contactAction,
         exact: true,
       });
       const compactContact = await guest.evaluate(
@@ -399,12 +400,12 @@ async function checkPublishedContactModes(
         await expect(contactShortcut).toHaveCount(0);
       }
       const heading = guest.getByRole('heading', {
-        name: 'Связаться с продавцом',
+        name: contactAction,
         exact: true,
       });
       await expect(heading).toHaveCount(1);
       await expect(heading).toHaveAttribute('id', 'seller-contact');
-      await expect(heading.and(seller.getByRole('heading'))).toBeVisible();
+      await expect(heading.and(author.getByRole('heading'))).toBeVisible();
       const actions = guest.getByRole('button', {
         name: 'Действия',
         exact: true,
@@ -777,7 +778,7 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
     // Public visibility is checked through an independent visitor with no seller session.
     const publicResponse = await visitor.goto(`/listings/${listingId}`);
     expect(publicResponse?.status()).toBe(200);
-    await checkPublishedContactModes(page, visitor, listingId, phone);
+    await checkPublishedRentalContactModes(page, visitor, listingId, phone);
     await expect(
       visitor.getByRole('heading', { name: title, exact: true }),
     ).toBeVisible();
@@ -838,9 +839,7 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
     );
 
     await page.goto('/listings/' + listingId);
-    await expect(
-      page.getByRole('heading', { name: 'Связаться с продавцом' }),
-    ).toHaveCount(0);
+    await expect(page.locator('#seller-contact')).toHaveCount(0);
     await expect(
       page.getByRole('link', { name: 'Редактировать объявление' }),
     ).toBeInViewport();
