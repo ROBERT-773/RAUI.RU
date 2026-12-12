@@ -1,0 +1,93 @@
+name: RAUI rollback rehearsal on schema 121
+
+on:
+  push:
+    branches: [review/rollback-121-88e4f5c]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: raui-rollback-121-rehearsal
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    name: Previous production image on schema 121
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ROLLBACK_ARTIFACT_DIR: ${{ runner.temp }}/raui-previous-image
+      ROLLBACK_SOURCE_DIR: ${{ github.workspace }}/candidate
+      ROLLBACK_OUTPUT_DIR: ${{ runner.temp }}/raui-rollback-121
+      ROLLBACK_KEEP_RUNNING: '1'
+      RAUI_QA_WIDTHS: '1440,768,375'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 88e4f5c5733ada398068603c91e28ad6731afff4
+          path: candidate
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: candidate/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: candidate/.nvmrc
+          cache: pnpm
+          cache-dependency-path: candidate/pnpm-lock.yaml
+      - name: Fetch exact previous production image
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48867402603
+          name: raui-production-runtime-715fbfece82916db02dcfaaed10a4b8e2f1a1c74
+          path: ${{ env.ROLLBACK_ARTIFACT_DIR }}
+      - name: Install browser test dependencies
+        working-directory: candidate
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @raui/web exec playwright install --with-deps chromium
+      - name: Migrate synthetic data and restore previous services
+        run: bash bug-evidence/rollback-121/engine/rehearse.sh
+      - name: Recheck the 227 acceptance states in Chromium
+        run: |
+          export RAUI_QA_PLAYWRIGHT="$ROLLBACK_SOURCE_DIR/apps/web/node_modules/@playwright/test"
+          export RAUI_QA_FIXTURE="$ROLLBACK_OUTPUT_DIR/browser-fixture.json"
+          export RAUI_QA_OUTPUT="$ROLLBACK_OUTPUT_DIR/browser"
+          node bug-evidence/rollback-121/qa/run.cjs
+      - name: Apply the rollback acceptance criteria
+        run: |
+          node - "$ROLLBACK_OUTPUT_DIR/browser/report.json" <<'JS'
+          const fs = require('node:fs');
+          const report = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+          const observed = report.counts.observed || 0;
+          console.log(JSON.stringify({ expected: 227, observed, counts: report.counts }));
+          if (report.totalManifest !== 227 || report.rows.length !== 227 || observed !== 227) {
+            process.exitCode = 1;
+          }
+          JS
+      - name: Preserve rehearsal evidence
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: raui-rollback-121-rehearsal
+          path: |
+            ${{ env.ROLLBACK_OUTPUT_DIR }}/*.json
+            ${{ env.ROLLBACK_OUTPUT_DIR }}/*.txt
+            ${{ env.ROLLBACK_OUTPUT_DIR }}/*.log
+            !${{ env.ROLLBACK_OUTPUT_DIR }}/browser-fixture.json
+            ${{ env.ROLLBACK_OUTPUT_DIR }}/browser/**
+          include-hidden-files: false
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Tear down rehearsal resources
+        if: always()
+        run: |
+          if test -f "$ROLLBACK_OUTPUT_DIR/cleanup.sh"; then
+            bash "$ROLLBACK_OUTPUT_DIR/cleanup.sh"
+          fi
