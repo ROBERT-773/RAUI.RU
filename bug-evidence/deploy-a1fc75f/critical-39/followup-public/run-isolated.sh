@@ -35,6 +35,7 @@ stage=public-browser-a1fc75f
 RAUI_LAB_REVISION="$revision" node "$directory/run.cjs" \
   "$output/browser-fixture.json" "$output/followup-public" "$@"
 if [[ "${RAUI_QA_SECONDARY:-0}" == 1 ]]; then
-  RAUI_LAB_REVISION="$revision" node "$directory/../private-cabinet-isolated.cjs" \
-    "$output/browser-fixture.json" "$output/secondary-agent" --secondary
+  stage=agent-inventory-browser-a1fc75f
+  RAUI_LAB_REVISION="$revision" RAUI_LAB_RATE_CONTAINER="$db" node "$directory/agent-inventory.cjs" \
+    "$output/browser-fixture.json" "$output/secondary-agent"
 fi
