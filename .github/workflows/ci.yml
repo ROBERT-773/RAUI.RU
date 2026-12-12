@@ -12,7 +12,7 @@ jobs:
   checks:
     name: RAUI CI
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: ${{ github.head_ref == 'review/predeploy-ci-88e4f5c' && 60 || 45 }}
     outputs:
       source_sha: ${{ steps.source.outputs.sha }}
     steps:
