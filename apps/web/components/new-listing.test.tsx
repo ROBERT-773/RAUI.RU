@@ -1787,12 +1787,64 @@ test('an old agency link requires a personal choice before a developer continues
     name: /^(Указать адрес|Далее)/,
   });
   expect(next.disabled).toBe(true);
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Продолжить от своего имени' }),
-  );
+  const chooser = await screen.findByRole('combobox', {
+    name: 'От чьего имени',
+  });
+  fireEvent.change(chooser, { target: { value: 'personal' } });
   expect(next.disabled).toBe(false);
   await advanceStep(next);
   expect(screen.getByRole('group', { name: 'Расположение' })).toBeTruthy();
+});
+
+test('a developer can create a listing for an active company they belong to', async () => {
+  setup();
+  const respond = vi.mocked(api).getMockImplementation()!;
+  vi.mocked(api).mockImplementation(async (path, ...args) => {
+    const result = await respond(path, ...args);
+    if (path !== 'v1/organizations' || !Array.isArray(result)) return result;
+    return [
+      ...result,
+      {
+        id: 'developer-1',
+        name: 'Стройка',
+        kind: 'developer',
+        active: true,
+        membership_active: true,
+      },
+      {
+        id: 'developer-inactive',
+        name: 'Другое строительство',
+        kind: 'developer',
+        active: true,
+        membership_active: false,
+      },
+    ];
+  });
+
+  const created = vi.fn();
+  render(<NewListing onCreated={created} sellerRole="developer" />);
+  await chooseApartment();
+  await screen.findByRole('option', { name: 'Стройка' });
+  expect(
+    screen.queryByRole('option', { name: 'Другое строительство' }),
+  ).toBeNull();
+  expect(screen.queryByRole('option', { name: 'Город' })).toBeNull();
+  fireEvent.change(screen.getByLabelText('От чьего имени'), {
+    target: { value: 'developer-1' },
+  });
+  await fill();
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Перейти к фотографиям' }),
+  );
+  await waitFor(() => expect(created).toHaveBeenCalledWith('listing-1'));
+  expect(api).toHaveBeenCalledWith(
+    'v1/listings',
+    'POST',
+    expect.objectContaining({
+      property: expect.objectContaining({ organizationId: 'developer-1' }),
+    }),
+    expect.any(Object),
+  );
 });
 
 test('an agency account defaults to its only active organization', async () => {

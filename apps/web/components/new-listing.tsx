@@ -213,7 +213,10 @@ export default function NewListing({
   initialDraftId?: string;
   regions?: { code: string; name: string }[];
 }) {
-  const canRepresentAgency = !readOnly && mayPublishForAgency(sellerRole);
+  const isDeveloper = sellerRole === 'developer';
+  const organizationKind = isDeveloper ? 'developer' : 'agency';
+  const canRepresentAgency =
+    !readOnly && (mayPublishForAgency(sellerRole) || isDeveloper);
   const composer = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     if (!inventory || readOnly) return;
@@ -268,7 +271,9 @@ export default function NewListing({
         setAgencies(
           items.filter(
             (item) =>
-              item.kind === 'agency' && item.active && item.membership_active,
+              item.kind === organizationKind &&
+              item.active &&
+              item.membership_active,
           ),
         );
         setAgencyStatus('ready');
@@ -279,7 +284,7 @@ export default function NewListing({
     return () => {
       active = false;
     };
-  }, [canRepresentAgency, agencyRequest]);
+  }, [canRepresentAgency, agencyRequest, organizationKind]);
   const selectedAgency =
     canRepresentAgency && agencyStatus === 'ready'
       ? organizationId
@@ -2045,12 +2050,13 @@ export default function NewListing({
     onMore: loadMoreDrafts,
     onRetry: reloadDrafts,
   };
+  const organizationsLabel = isDeveloper ? 'организации' : 'агентства';
   const agencyLoadFeedback =
     agencyStatus === 'loading' ? (
-      <p role="status">Загружаем агентства…</p>
+      <p role="status">Загружаем {organizationsLabel}…</p>
     ) : agencyStatus === 'error' ? (
       <>
-        <p role="alert">Не удалось загрузить агентства.</p>
+        <p role="alert">Не удалось загрузить {organizationsLabel}.</p>
         <button
           type="button"
           disabled={busy || disabled || sessionExpired}
@@ -2059,7 +2065,9 @@ export default function NewListing({
             setAgencyRequest((value) => value + 1);
           }}
         >
-          Повторить загрузку агентств
+          {isDeveloper
+            ? 'Повторить загрузку организаций'
+            : 'Повторить загрузку агентств'}
         </button>
       </>
     ) : null;
@@ -2283,9 +2291,11 @@ export default function NewListing({
                   >
                     {needsAgencyChoice && (
                       <option value="" disabled>
-                        {lostAgency
-                          ? 'Ранее выбранное агентство недоступно'
-                          : 'Выберите агентство'}
+                        {isDeveloper
+                          ? 'Ранее выбранная организация недоступна'
+                          : lostAgency
+                            ? 'Ранее выбранное агентство недоступно'
+                            : 'Выберите агентство'}
                       </option>
                     )}
                     {!requiresAgency && (
