@@ -213,18 +213,25 @@
   }
 
   .hero {
-    background: linear-gradient(126deg, #f8fcff 10%, #edf6fc 67%, #f0f8f8);
+    border-bottom-color: #1c2a43;
+    background: #0f172a;
+    color: #f8fafc;
+  }
+
+  .hero::before {
+    display: none;
   }
 
   .hero::after {
     position: absolute;
     z-index: -2;
     inset: -36% -16%;
-    background:
-      radial-gradient(ellipse at 82% 34%, #a6d6f2 0%, transparent 48%),
-      radial-gradient(ellipse at 18% 68%, #ace0d4 0%, transparent 44%),
-      radial-gradient(ellipse at 57% 75%, #c3d6f8 0%, transparent 38%);
-    opacity: 0.92;
+    background: radial-gradient(
+      ellipse at 52% 43%,
+      #263653 0%,
+      #1b2942 31%,
+      rgb(15 23 42 / 0%) 67%
+    );
     translate: 0 var(--home-parallax-y, 0);
     pointer-events: none;
     content: '';
@@ -235,9 +242,22 @@
   }
 
   .heroContent h1 {
+    color: inherit;
     font-size: 4rem;
     font-weight: 780;
     letter-spacing: -0.052em;
+  }
+
+  .hero .geographyJump {
+    color: #d3e2f5;
+  }
+
+  .hero .geographyJump:hover {
+    color: #fff;
+  }
+
+  .hero .geographyJump:focus-visible {
+    outline-color: #b7d4ff;
   }
 
   .categoryTile {
