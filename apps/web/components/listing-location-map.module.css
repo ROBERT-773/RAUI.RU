@@ -18,6 +18,17 @@
   grid-column: 1 / -1;
   min-width: 0;
 }
+.picker[data-address-map='osm'] .map {
+  block-size: 22rem;
+  isolation: isolate;
+  overflow: hidden;
+  transition: none;
+}
+@media (max-width: 40rem) {
+  .picker[data-address-map='osm'] .map {
+    block-size: 17rem;
+  }
+}
 .pickerPin {
   background: var(--raui-action, #155642);
   cursor: grab;

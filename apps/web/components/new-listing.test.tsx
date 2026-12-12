@@ -2390,6 +2390,8 @@ test('a standalone address fills the region and city and keeps the selected map 
   };
   const respond = vi.mocked(api).getMockImplementation()!;
   vi.mocked(api).mockImplementation(async (path, ...args) => {
+    if (path === 'v1/geo/nominatim')
+      return { candidates: [address], status: 'ok' };
     if (path.startsWith('v1/geo/geocode?')) return [address];
     if (path === 'v1/geo/reverse-geocode')
       return [{ ...address, formatted: 'Долгопрудный, Новый бульвар, 24' }];
@@ -2408,11 +2410,12 @@ test('a standalone address fills the region and city and keeps the selected map 
   fireEvent.click(
     await screen.findByRole('button', { name: address.formatted }),
   );
-  expect(
-    vi
-      .mocked(api)
-      .mock.calls.find(([path]) => path.startsWith('v1/geo/geocode?'))?.[0],
-  ).not.toContain('regionCode');
+  expect(api).toHaveBeenCalledWith(
+    'v1/geo/nominatim',
+    'POST',
+    { q: address.formatted },
+    { requireSession: true },
+  );
   expect(screen.getByLabelText<HTMLSelectElement>('Регион').value).toBe(
     'moscow_oblast',
   );
@@ -2473,16 +2476,19 @@ test.each([
           })),
         ];
       }
-      if (path.startsWith('v1/geo/geocode?'))
-        return [
-          {
-            formatted: 'Москва, улица 1',
-            locality: 'Москва',
-            regionCode: 'moscow',
-            longitude,
-            latitude,
-          },
-        ];
+      if (path === 'v1/geo/nominatim')
+        return {
+          status: 'ok',
+          candidates: [
+            {
+              formatted: 'Москва, улица 1',
+              locality: 'Москва',
+              regionCode: 'moscow',
+              longitude,
+              latitude,
+            },
+          ],
+        };
       if (path === 'v1/geo/travel-time/stations')
         return {
           routes: stations.map(({ name }) =>

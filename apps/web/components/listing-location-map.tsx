@@ -23,18 +23,23 @@ export function ListingPointPicker({
   point,
   onConfirm,
   disabled = false,
+  addressWizard = false,
 }: {
   region: string;
   point?: Point;
   onConfirm: (point: Point) => void;
   disabled?: boolean;
+  addressWizard?: boolean;
 }) {
   const [failed, setFailed] = useState(false);
   const [canvas, setCanvas] = useState<{ map: LeafletMap; marker: Marker }>();
   const element = useRef<HTMLDivElement>(null);
+  const lastRegion = useRef(region);
   const instructions = useId();
   const yandexTileUrl = usePublicYandexTiles();
-  const tileUrl = yandexTileUrl ?? process.env.NEXT_PUBLIC_MAP_TILE_URL;
+  const tileUrl = addressWizard
+    ? 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+    : (yandexTileUrl ?? process.env.NEXT_PUBLIC_MAP_TILE_URL);
   const latitude = point?.latitude;
   const longitude = point?.longitude;
 
@@ -50,16 +55,20 @@ export function ListingPointPicker({
   }
   const applyPoint = useEffectEvent(choose);
   const getInitialPoint = useEffectEvent(() => point);
+  const getInitialRegion = useEffectEvent(() => region);
 
   useEffect(() => {
     const container = element.current;
     if (!container) return;
     let active = true;
     let map: LeafletMap | undefined;
+    let resize: ResizeObserver | undefined;
     async function initialize() {
       const { default: L } = await import('leaflet');
       if (!active || !container) return;
-      const view = initialViews[region] ?? {
+      const currentRegion = getInitialRegion();
+      lastRegion.current = currentRegion;
+      const view = initialViews[currentRegion] ?? {
         center: [61, 90] as [number, number],
         zoom: 3,
       };
@@ -68,6 +77,12 @@ export function ListingPointPicker({
         scrollWheelZoom: false,
         minZoom: 2,
         maxZoom: 19,
+        ...(addressWizard && {
+          trackResize: false,
+          zoomAnimation: false,
+          fadeAnimation: false,
+          markerZoomAnimation: false,
+        }),
       });
       map = instance;
       L.control.zoom(mapZoomTitles).addTo(instance);
@@ -91,10 +106,13 @@ export function ListingPointPicker({
       instance.on('click', (event) => applyPoint(event.latlng, marker));
       if (tileUrl) {
         const tiles = L.tileLayer(tileUrl, {
-          attribution: yandexTileUrl
-            ? ''
-            : (process.env.NEXT_PUBLIC_MAP_ATTRIBUTION ?? ''),
+          attribution: addressWizard
+            ? '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+            : yandexTileUrl
+              ? ''
+              : (process.env.NEXT_PUBLIC_MAP_ATTRIBUTION ?? ''),
           maxZoom: 19,
+          ...(addressWizard && { updateWhenIdle: true, keepBuffer: 1 }),
         });
         tiles.on('tileerror', () => {
           if (active) setFailed(true);
@@ -103,7 +121,29 @@ export function ListingPointPicker({
           if (active) setFailed(false);
         });
         tiles.addTo(instance);
-        if (yandexTileUrl) addYandexMapAttribution(L, instance);
+        if (yandexTileUrl && !addressWizard)
+          addYandexMapAttribution(L, instance);
+      }
+      if (addressWizard && typeof ResizeObserver !== 'undefined') {
+        let { clientWidth: width, clientHeight: height } = container;
+        resize = new ResizeObserver(() => {
+          if (!active) return;
+          const { clientWidth, clientHeight } = container;
+          if (
+            !clientWidth ||
+            !clientHeight ||
+            (width === clientWidth && height === clientHeight)
+          )
+            return;
+          width = clientWidth;
+          height = clientHeight;
+          instance.invalidateSize({
+            animate: false,
+            pan: false,
+            debounceMoveend: true,
+          });
+        });
+        resize.observe(container);
       }
       setCanvas({ map: instance, marker });
     }
@@ -112,14 +152,24 @@ export function ListingPointPicker({
     });
     return () => {
       active = false;
+      resize?.disconnect();
       map?.remove();
     };
-  }, [region, tileUrl, yandexTileUrl]);
+  }, [addressWizard, tileUrl, yandexTileUrl]);
 
   useEffect(() => {
     if (!canvas) return;
     const { map, marker } = canvas;
+    const regionChanged = lastRegion.current !== region;
+    lastRegion.current = region;
     if (latitude === undefined || longitude === undefined) {
+      if (regionChanged) {
+        const view = initialViews[region] ?? {
+          center: [61, 90] as [number, number],
+          zoom: 3,
+        };
+        map.setView(view.center, view.zoom, { animate: false });
+      }
       marker.setLatLng(map.getCenter()).setOpacity(0.65);
       return;
     }
@@ -128,7 +178,7 @@ export function ListingPointPicker({
     if (marker.getLatLng().equals(position)) return;
     marker.setLatLng(position);
     map.setView(position, 16, { animate: false });
-  }, [canvas, latitude, longitude]);
+  }, [canvas, latitude, longitude, region]);
 
   useEffect(() => {
     if (!canvas) return;
@@ -137,7 +187,10 @@ export function ListingPointPicker({
   }, [canvas, disabled]);
 
   return (
-    <div className={styles.picker}>
+    <div
+      className={styles.picker}
+      data-address-map={addressWizard ? 'osm' : undefined}
+    >
       <p id={instructions}>
         Нажмите на дом на карте или перетащите метку, чтобы уточнить место. С
         клавиатуры передвиньте карту стрелками и нажмите Enter.
