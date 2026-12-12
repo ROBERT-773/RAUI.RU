@@ -151,6 +151,7 @@ import {
   reverseAddressInput,
   reverseAddressResponse,
 } from '../modules/geo/geo';
+import { houseInfoInput, houseInfoResponse } from '../modules/geo/house-info';
 import {
   stationRoutesInput,
   stationRoutesResponse,
@@ -639,6 +640,7 @@ const bodyContracts: Record<string, z.ZodType> = {
   }),
 
   'post /v1/geo/layers': geoLayersInput,
+  'post /v1/geo/house-info': houseInfoInput,
   'post /v1/geo/reverse-geocode': reverseAddressInput,
   'post /v1/geo/travel-time': travelTimeSchema,
   'post /v1/geo/travel-time/stations': stationRoutesInput,
@@ -4134,6 +4136,18 @@ export function enrichOpenApi(document: OpenAPIObject) {
           content: {
             'application/json': {
               schema: z.toJSONSchema(reverseAddressResponse) as SchemaObject,
+            },
+          },
+        };
+      }
+      if (operationId === 'post /v1/geo/house-info') {
+        delete operation.responses['201'];
+        operation.responses['200'] = {
+          description:
+            'Confirmed facts for one matching numbered building. An empty object indicates no unambiguous record in the four supported regions.',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(houseInfoResponse) as SchemaObject,
             },
           },
         };

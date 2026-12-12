@@ -144,6 +144,7 @@ test('Populated upgrade from the pinned historical commit through current migrat
       'early_participants',
       'email_sign_in_challenges',
       'email_sign_in_failures',
+      'house_info',
       'inquiry_message_reports',
       'launch_interest',
       'legacy_registration_accounts',

@@ -2,7 +2,35 @@ import { expect, test } from 'vitest';
 import {
   commercialLand,
   listingAttributeFields,
+  publicListingAttributeEntries,
 } from './listing-attribute-fields';
+
+test('listing forms and public facts omit entrance counts and keep entrance accessibility', () => {
+  const accessibility = {
+    code: 'accessible_building_entrance',
+    name: 'Доступный подъезд',
+    required: false,
+  };
+  expect(
+    listingAttributeFields('apartment', [
+      { code: 'entrance_count', required: true },
+      { code: 'old_entrances', name: 'Количество подъездов', required: false },
+      accessibility,
+    ]),
+  ).toEqual([accessibility]);
+  expect(
+    publicListingAttributeEntries(
+      {
+        entrances: 5,
+        entrances_count: 5,
+        'Количество подъездов': 5,
+        [accessibility.code]: true,
+      },
+      'apartment',
+      'sale',
+    ),
+  ).toEqual([[accessibility.code, true]]);
+});
 
 test('automatic gates are relevant to warehouses and production', () => {
   const fields = [{ code: 'automatic_gates', required: false }];

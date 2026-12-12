@@ -57,6 +57,14 @@ const commercialLandFields = new Set([
 ]);
 export const commercialLand = 'Коммерческая земля';
 
+function isEntranceCount(code: string, name?: string) {
+  return (
+    /^(?:entrances|(?:building_)?entrances?_count|количество подъездов)$/iu.test(
+      code,
+    ) || name?.trim().toLocaleLowerCase('ru-RU') === 'количество подъездов'
+  );
+}
+
 export function isPositiveCountField(code: string): boolean {
   return (
     code === 'rooms_in_apartment' ||
@@ -135,8 +143,9 @@ function attributeAppliesToCategory(
 }
 
 export function listingAttributeFields<
-  T extends { code: string; required: boolean },
+  T extends { code: string; required: boolean; name?: string },
 >(category: string, fields: T[], commercialType?: unknown): T[] {
+  fields = fields.filter(({ code, name }) => !isEntranceCount(code, name));
   if (
     category === 'room' &&
     fields.some(({ code }) => code === 'rooms_in_apartment')
@@ -207,7 +216,12 @@ export function publicListingAttributeEntries(
 ) {
   const commercialType = attributes.commercial_property_type;
   return Object.entries(attributes).filter(([code, value]) => {
-    if (value == null || value === '' || !attributeAppliesToDeal(code, deal))
+    if (
+      isEntranceCount(code) ||
+      value == null ||
+      value === '' ||
+      !attributeAppliesToDeal(code, deal)
+    )
       return false;
     if (isCommercialInfrastructureCode(code))
       return category === 'commercial' && value === true;

@@ -24,6 +24,7 @@ import {
 import { Database, Sql } from '../database/database';
 import { nearbyPredicate, publicOfferSource } from '../search/nearby';
 import { loadConfig } from '../../config';
+import { HouseInfo, HouseInfoController } from './house-info';
 import { join } from 'node:path';
 import {
   RegionCatalogue,
@@ -382,10 +383,16 @@ export class GeoController {
   }
 }
 @Module({
-  controllers: [GeoController, RegionsController, TravelTimeController],
+  controllers: [
+    GeoController,
+    HouseInfoController,
+    RegionsController,
+    TravelTimeController,
+  ],
   providers: [
     Geo,
     AddressSuggestions,
+    HouseInfo,
     TravelAreas,
     { provide: Geocoder, useClass: HttpGeocoder },
     {

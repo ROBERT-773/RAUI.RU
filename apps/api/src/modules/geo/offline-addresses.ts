@@ -62,15 +62,28 @@ function streetTerms(value: string) {
   return expanded.match(/[\p{L}\p{N}]+/gu) ?? [];
 }
 
-function exactHouse(value: string) {
-  const compact = normalize(value)
+function compactHouseNumber(value: string) {
+  return normalize(value)
     .replace(/^(?:дом|д)\.?\s*(?=\d)/u, '')
     .replace(/корп(?:ус)?\.?/gu, 'к')
     .replace(/строение|стр\.?/gu, 'с')
     .replace(/литера|лит\./gu, 'лит')
     .replace(/[\s.]+/gu, '')
     .replace(/(\d)-([а-яa-z])(?=$|[/кс])/gu, '$1$2');
+}
+
+function exactHouse(value: string) {
+  const compact = compactHouseNumber(value);
   return /^\d{1,5}[а-яa-z]?(?:(?:\/|к|с|лит)\d{1,5}[а-яa-z]?|лит[а-яa-z]){0,3}$/u.test(
+    compact,
+  )
+    ? compact
+    : undefined;
+}
+
+export function normalizeHouseNumber(value: string) {
+  const compact = compactHouseNumber(value);
+  return /^\d{1,5}[а-яa-z]?(?:-\d{1,5}[а-яa-z]?)?(?:(?:\/\d{1,5}[а-яa-z]?|(?:[кс]|лит)(?:\d{1,5}[а-яa-z]?|[а-яa-z]))){0,3}$/u.test(
     compact,
   )
     ? compact
