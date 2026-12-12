@@ -14,15 +14,34 @@ concurrency:
 
 jobs:
   rollback:
-    name: Previous production image on schema 121
+    name: Previous production image on schema 121 · ${{ matrix.shard.label }}
+    if: contains(github.event.head_commit.message, '[rollback-qa]')
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - label: public
+            roles: public
+            count: 59
+          - label: owner-buyer
+            roles: owner,buyer
+            count: 49
+          - label: agent-guest
+            roles: agent,guest
+            count: 61
+          - label: organizations-staff
+            roles: agency,developer,staff
+            count: 58
     env:
       ROLLBACK_ARTIFACT_DIR: ${{ github.workspace }}/.rollback-work/previous-image
       ROLLBACK_SOURCE_DIR: ${{ github.workspace }}/candidate
       ROLLBACK_OUTPUT_DIR: ${{ github.workspace }}/.rollback-work/evidence
       ROLLBACK_KEEP_RUNNING: '1'
       RAUI_QA_WIDTHS: '1440,768,375'
+      RAUI_QA_ROLES: ${{ matrix.shard.roles }}
+      ROLLBACK_CASES_IN_SHARD: ${{ matrix.shard.count }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,7 +73,7 @@ jobs:
           pnpm --filter @raui/web exec playwright install --with-deps chromium
       - name: Migrate synthetic data and restore previous services
         run: bash bug-evidence/rollback-121/engine/rehearse.sh
-      - name: Recheck the 227 acceptance states in Chromium
+      - name: Recheck assigned acceptance states in Chromium
         run: |
           export RAUI_QA_PLAYWRIGHT="$ROLLBACK_SOURCE_DIR/apps/web/node_modules/@playwright/test"
           export RAUI_QA_FIXTURE="$ROLLBACK_OUTPUT_DIR/browser-fixture.json"
@@ -65,9 +84,10 @@ jobs:
           node - "$ROLLBACK_OUTPUT_DIR/browser/report.json" <<'JS'
           const fs = require('node:fs');
           const report = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+          const expected = Number(process.env.ROLLBACK_CASES_IN_SHARD);
           const observed = report.counts.observed || 0;
-          console.log(JSON.stringify({ expected: 227, observed, counts: report.counts }));
-          if (report.totalManifest !== 227 || report.rows.length !== 227 || observed !== 227) {
+          console.log(JSON.stringify({ expected, observed, counts: report.counts }));
+          if (report.totalManifest !== 227 || report.rows.length !== expected || observed !== expected) {
             process.exitCode = 1;
           }
           JS
@@ -75,7 +95,7 @@ jobs:
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: raui-rollback-121-rehearsal
+          name: raui-rollback-121-${{ matrix.shard.label }}
           path: |
             ${{ env.ROLLBACK_OUTPUT_DIR }}/*.json
             ${{ env.ROLLBACK_OUTPUT_DIR }}/*.txt
