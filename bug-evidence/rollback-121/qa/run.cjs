@@ -1,14 +1,17 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const { execFile, spawnSync } = require('node:child_process');
 const { createRequire } = require('node:module');
 const { setTimeout: delay } = require('node:timers/promises');
+const { promisify } = require('node:util');
 const screens = require('./manifest.json');
 
 const origin = 'http://127.0.0.1:44170';
 const fixturePath = process.env.RAUI_QA_FIXTURE;
 const output = process.env.RAUI_QA_OUTPUT;
+const budgetHelper = path.resolve(__dirname, '../engine/await-api-budget.sh');
+const runCommand = promisify(execFile);
 const widths = (process.env.RAUI_QA_WIDTHS ?? '1440').split(',').map(Number);
 const roles = new Set((process.env.RAUI_QA_ROLES ?? '').split(',').filter(Boolean));
 const selected = screens.filter(({ role }) => !roles.size || roles.has(role));
@@ -131,6 +134,27 @@ function createPacer(interval) {
   };
 }
 
+async function awaitApiBudget(summary) {
+  if (!summary.enabled) return null;
+  const unavailable = { status: 'unavailable', requests: null, waitedSeconds: 0, secondsToReset: null };
+  summary.checks++;
+  try {
+    const { stdout } = await runCommand('bash', [budgetHelper], { timeout: 75_000, maxBuffer: 4096 });
+    const result = JSON.parse(stdout);
+    const { status, requests, waitedSeconds, secondsToReset } = result;
+    if (!['ready', 'waited'].includes(status) || !Number.isInteger(requests) || requests < 0 ||
+        !Number.isFinite(waitedSeconds) || waitedSeconds < 0 || waitedSeconds > 61 ||
+        !(secondsToReset === null || Number.isFinite(secondsToReset) && secondsToReset >= 0 && secondsToReset <= 61))
+      throw new Error('Invalid rate budget reply');
+    if (status === 'waited') summary.waits++;
+    summary.waitedSeconds += waitedSeconds;
+    return { status, requests, waitedSeconds, secondsToReset };
+  } catch {
+    if (++summary.unavailable === 1) console.warn('Read-only rollback rate budget unavailable. Browser pacing remains active.');
+    return unavailable;
+  }
+}
+
 async function login(context, account, role, pacer) {
   const result = { method: 'browser-context-bff', expectedRole: authRoles[role] ?? role, requests: [] };
   if (typeof account.email !== 'string' || !syntheticEmail.test(account.email) ||
@@ -188,7 +212,13 @@ async function clickVisible(locator) {
 
 async function readJson(page, endpoint) {
   const response = await page.request.get(origin + endpoint, { maxRedirects: 0, timeout: 5000 });
-  assert.equal(response.status(), 200, 'Authenticated synthetic read: ' + endpoint.split('/').slice(0, 5).join('/'));
+  const status = response.status();
+  if (status !== 200) {
+    const error = new Error('Authenticated synthetic read gave HTTP ' + status);
+    error.http = { method: 'GET', path: new URL(endpoint, origin).pathname, status, expected: false,
+      at: new Date().toISOString(), retryAfter: status === 429 ? retryAfterMs(response.headers()['retry-after']) : undefined };
+    throw error;
+  }
   return response.json();
 }
 
@@ -349,9 +379,12 @@ async function observeState(page, { id, role, title }, targetRoute, fixture) {
   }
   if (id === 'PUB-LISTING-SALE') {
     const gallery = page.getByRole('region', { name: 'Фотографии', exact: true });
-    const open = gallery.getByRole('button', { name: 'Открыть фотографию на весь экран', exact: true });
+    const viewer = gallery.getByRole('dialog', { name: 'Просмотр фотографий', exact: true });
+    assert.ok(!(await viewer.isVisible()), 'Photo viewer was already visible before the open action');
+    const open = gallery.getByRole('button', { name: 'Открыть фотографию на весь экран', exact: true }).first();
     if (!(await clickVisible(open))) return null;
-    return (await page.getByRole('dialog').last().isVisible()) ? 'Фото открывается в полноэкранном просмотре' : null;
+    await viewer.waitFor({ state: 'visible', timeout: 2500 });
+    return 'Фото открывается в полноэкранном просмотре';
   }
   if (id === 'staff-reviews' || id === 'staff-review-appeals') {
     const locator = page.locator(id === 'staff-reviews' ? '#professional-reviews' : '#professional-review-appeals');
@@ -555,9 +588,10 @@ async function runRole(browser, role, items, fixture, report, pacer) {
       for (const width of widths) {
         async function takeAttempt(attempt) {
           await pacer.waitForSlot();
+          const rateBudget = await awaitApiBudget(report.rateBudget);
           sandboxAborted.clear();
           diagnostics = {
-            width, attempt, startedAt: new Date().toISOString(), console: [], qaConsole: [], httpErrors: [],
+            width, attempt, rateBudget, startedAt: new Date().toISOString(), console: [], qaConsole: [], httpErrors: [],
             blockedExternal: [], blockedWrites: [],
           };
           const screenshot = `${screen.id}-${width}${attempt > 1 ? '-retry' : ''}.png`;
@@ -587,6 +621,7 @@ async function runRole(browser, role, items, fixture, report, pacer) {
           } catch (error) {
             diagnostics.status = 'failed';
             diagnostics.error = clean(error.message);
+            if (error.http) diagnostics.httpErrors.push(error.http);
           }
           try {
             const actual = new URL(page.url());
@@ -602,7 +637,21 @@ async function runRole(browser, role, items, fixture, report, pacer) {
             diagnostics.screenshot = null;
             diagnostics.screenshotError = clean(error.message);
           }
-          if (diagnostics.httpErrors.some(({ status, expected }) => !expected && (status >= 500 || status === 429)) ||
+          if (screen.id === 'PUB-LISTING-SALE') {
+            const viewer = page.getByRole('dialog', { name: 'Просмотр фотографий', exact: true });
+            try {
+              if (await viewer.isVisible()) {
+                await viewer.getByRole('button', { name: 'Закрыть', exact: true }).click({ timeout: 2500 });
+                await viewer.waitFor({ state: 'hidden', timeout: 2500 });
+                diagnostics.galleryClosed = true;
+              }
+            } catch (error) {
+              diagnostics.status = 'failed';
+              diagnostics.galleryCloseError = clean(error.message);
+            }
+          }
+          if (diagnostics.httpErrors.some(({ status, expected }) => !expected &&
+              (status >= 500 || status === 429 || status === 400 && !missingInBaseline.has(screen.id))) ||
               diagnostics.console.some(({ level, message }) => level === 'pageerror' || /Minified React error #/.test(message)))
             diagnostics.status = 'failed';
           diagnostics.backoffMs = pacer.afterThrottle(diagnostics.httpErrors);
@@ -686,7 +735,8 @@ async function main() {
     const utcSecond = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
     await fs.writeFile(path.join(diagnosticDirectory, 'browser-start.txt'), utcSecond + '\n');
   }
-  const report = { origin, widths, attemptInterval, selected: selected.length, totalManifest: screens.length, auth: {}, rows: [] };
+  const rateBudget = { enabled: !!diagnosticDirectory, checks: 0, waits: 0, unavailable: 0, waitedSeconds: 0 };
+  const report = { origin, widths, attemptInterval, rateBudget, selected: selected.length, totalManifest: screens.length, auth: {}, rows: [] };
   let browser;
   try {
     browser = await chromium.launch({
