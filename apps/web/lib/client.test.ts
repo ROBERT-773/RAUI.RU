@@ -15,6 +15,158 @@ const reply = (value: unknown = {}, status = 200) => ({
   json: async () => value,
 });
 
+test('joins concurrent browser session reads and reads fresh after they finish', async () => {
+  let release!: (response: ReturnType<typeof reply>) => void;
+  const fetcher = vi
+    .fn<TestFetch>()
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    )
+    .mockResolvedValueOnce(reply({ id: 'later' }));
+  vi.stubGlobal('fetch', fetcher);
+  const { api } = await import('./client');
+
+  const gate = api('v1/auth/me');
+  const inventory = api('v1/auth/me', 'get');
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  const response = { ...reply(), json: vi.fn(async () => ({ id: 'account' })) };
+  release(response);
+  await expect(Promise.all([gate, inventory])).resolves.toEqual([
+    { id: 'account' },
+    { id: 'account' },
+  ]);
+  expect(response.json).toHaveBeenCalledTimes(1);
+  await expect(api('v1/auth/me')).resolves.toEqual({ id: 'later' });
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+test('does not share a pending response across a browser session change', async () => {
+  let releaseOld!: (response: ReturnType<typeof reply>) => void;
+  let releaseNext!: (response: ReturnType<typeof reply>) => void;
+  const fetcher = vi
+    .fn<TestFetch>()
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          releaseOld = resolve;
+        }),
+    )
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          releaseNext = resolve;
+        }),
+    );
+  vi.stubGlobal('fetch', fetcher);
+  const { api } = await import('./client');
+  const previous = api('v1/auth/me');
+  const reload = vi.fn(() => api('v1/auth/me'));
+  window.addEventListener('raui-session-changed', reload);
+  try {
+    window.dispatchEvent(new Event('raui-session-changed'));
+    const current = reload.mock.results[0]!.value;
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    releaseOld(reply({ id: 'previous' }));
+    await expect(previous).resolves.toEqual({ id: 'previous' });
+    const secondConsumer = api('v1/auth/me');
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    releaseNext(reply({ id: 'current' }));
+    await expect(Promise.all([current, secondConsumer])).resolves.toEqual([
+      { id: 'current' },
+      { id: 'current' },
+    ]);
+  } finally {
+    window.removeEventListener('raui-session-changed', reload);
+  }
+});
+
+test.each(['v1/auth/login', 'v1/auth/logout', 'v1/auth/role'])(
+  'revalidates after a pending session read when %s changes the session',
+  async (path) => {
+    let release!: (response: ReturnType<typeof reply>) => void;
+    let firstRead = true;
+    const fetcher = vi.fn<TestFetch>((url) => {
+      if (url.endsWith('auth/me') && firstRead) {
+        firstRead = false;
+        return new Promise((resolve) => {
+          release = resolve;
+        });
+      }
+      if (url.endsWith('auth/me'))
+        return Promise.resolve(reply({ role: 'owner' }));
+      if (url.endsWith('auth/csrf'))
+        return Promise.resolve(reply({ csrfToken: 'test-session' }));
+      return Promise.resolve(reply({ ok: true }, 201));
+    });
+    vi.stubGlobal('fetch', fetcher);
+    const { api } = await import('./client');
+    const previous = api('v1/auth/me');
+    await expect(api(path, 'POST', {})).resolves.toEqual({ ok: true });
+    await expect(api('v1/auth/me')).resolves.toEqual({ role: 'owner' });
+    release(reply({ role: 'agent' }));
+    await previous;
+
+    expect(
+      fetcher.mock.calls.filter(([url]) => url.endsWith('auth/me')),
+    ).toHaveLength(2);
+    expect(
+      fetcher.mock.calls.filter(([url]) => url === '/api/' + path),
+    ).toHaveLength(1);
+  },
+);
+
+test.each([204, 401, 403, 429])(
+  'does not keep a shared session failure with HTTP %s',
+  async (status) => {
+    vi.useFakeTimers();
+    try {
+      const failure = reply({}, status);
+      failure.headers.set('Retry-After', '12');
+      const fetcher = vi
+        .fn<TestFetch>()
+        .mockResolvedValueOnce(failure)
+        .mockResolvedValueOnce(reply({ id: 'recovered' }));
+      vi.stubGlobal('fetch', fetcher);
+      const { api } = await import('./client');
+      const reads = [api('v1/auth/me'), api('v1/auth/me')];
+      const expectedStatus = status === 204 ? 401 : status;
+      await Promise.all(
+        reads.map((read) =>
+          expect(read).rejects.toMatchObject({ status: expectedStatus }),
+        ),
+      );
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(12000);
+      await expect(api('v1/auth/me')).resolves.toEqual({ id: 'recovered' });
+      expect(fetcher).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+test('does not share session data across server or unrelated API requests', async () => {
+  vi.stubGlobal('window', undefined);
+  const fetcher = vi
+    .fn<TestFetch>()
+    .mockResolvedValueOnce(reply({ id: 'server-one' }))
+    .mockResolvedValueOnce(reply({ id: 'server-two' }))
+    .mockResolvedValueOnce(reply({ id: 'public-one' }))
+    .mockResolvedValueOnce(reply({ id: 'public-two' }));
+  vi.stubGlobal('fetch', fetcher);
+  const { api } = await import('./client');
+  await expect(
+    Promise.all([api('v1/auth/me'), api('v1/auth/me')]),
+  ).resolves.toEqual([{ id: 'server-one' }, { id: 'server-two' }]);
+  await expect(
+    Promise.all([api('v1/categories'), api('v1/categories')]),
+  ).resolves.toEqual([{ id: 'public-one' }, { id: 'public-two' }]);
+  expect(fetcher).toHaveBeenCalledTimes(4);
+});
+
 test.each(['v1/search', 'v1/search/map', 'v1/search/selection'])(
   'sends the public read-only POST for %s without cookies or a CSRF probe',
   async (path) => {

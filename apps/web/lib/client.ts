@@ -1,12 +1,14 @@
 'use client';
 import type { AnalyticsAdapter, AnalyticsEvent } from '@raui/types/product';
 import { fetchApiRead, isReadOnlyPost } from './api-read-scheduler';
+import { feedbackIdentityEvent } from './feedback-draft';
 import { retryAfterMs } from './retry-after';
 import {
   guestSessionProbeHeader,
   isBrowserSessionProbe,
 } from './session-probe';
 export function setCsrf(value: string) {
+  invalidateAuthMe();
   sessionStorage.setItem('raui_csrf', value);
 }
 export class ApiError extends Error {
@@ -120,11 +122,73 @@ function recoverCsrf(): Promise<string | undefined> {
   }
   return recovery;
 }
-export async function api<T>(
+type ApiOptions = { idempotencyKey?: string; requireSession?: boolean };
+
+let pendingAuthMe: Promise<unknown> | undefined;
+let watchingBrowserSession = false;
+
+function invalidateAuthMe() {
+  pendingAuthMe = undefined;
+}
+
+function browserAuthMe<T>(): Promise<T> {
+  if (!watchingBrowserSession) {
+    watchingBrowserSession = true;
+    // Invalidate before any consumer refreshes in response to a session change.
+    window.addEventListener('raui-session-changed', invalidateAuthMe, true);
+    window.addEventListener('raui-documents-required', invalidateAuthMe, true);
+    window.addEventListener('pagehide', invalidateAuthMe);
+    window.addEventListener(
+      'storage',
+      (event) => {
+        if (event.key === feedbackIdentityEvent || event.key === null)
+          invalidateAuthMe();
+      },
+      true,
+    );
+  }
+  if (!pendingAuthMe) {
+    const request = requestApi<unknown>('v1/auth/me').finally(() => {
+      if (pendingAuthMe === request) invalidateAuthMe();
+    });
+    pendingAuthMe = request;
+  }
+  return pendingAuthMe as Promise<T>;
+}
+
+export function api<T>(
   path: string,
   method = 'GET',
   body?: unknown,
-  options?: { idempotencyKey?: string; requireSession?: boolean },
+  options?: ApiOptions,
+): Promise<T> {
+  if (typeof window !== 'undefined') {
+    const normalizedMethod = method.toUpperCase();
+    if (
+      path === 'v1/auth/me' &&
+      normalizedMethod === 'GET' &&
+      body === undefined &&
+      options === undefined
+    )
+      return browserAuthMe<T>();
+    if (
+      /^v1\/(?:auth\/|account\/contact-)/.test(path) &&
+      !['GET', 'HEAD', 'OPTIONS'].includes(normalizedMethod)
+    ) {
+      invalidateAuthMe();
+      return requestApi<T>(path, method, body, options).finally(
+        invalidateAuthMe,
+      );
+    }
+  }
+  return requestApi<T>(path, method, body, options);
+}
+
+async function requestApi<T>(
+  path: string,
+  method = 'GET',
+  body?: unknown,
+  options?: ApiOptions,
 ): Promise<T> {
   let token: string | undefined;
   const normalizedMethod = method.toUpperCase();
