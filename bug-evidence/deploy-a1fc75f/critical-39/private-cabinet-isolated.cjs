@@ -35,6 +35,20 @@ replace("  'owner-inventory-active': '/account/listings?status=published',", `  
   'agency-cancel-delete-selection': '/account/listings?status=published',`);
 replace('published-editor-(deal|property|photos|description|price)$', 'published-editor-(deal|property|accessibility|photos|description|price)$');
 replace("  '/api/v1/admin/search', '/api/v1/admin/directory',", "  '/api/v1/admin/search', '/api/v1/admin/directory', '/api/v1/geo/travel-time/stations',");
+replace('            diagnostics.state = !failedRoute', `            if (!failedRoute) {
+              if (screen.id.includes('published-editor')) {
+                await page.getByRole('heading', { name: 'Редактирование объявления', exact: true })
+                  .waitFor({ state: 'visible', timeout: 12000 });
+              } else {
+                await page.getByRole('heading', { name: 'Список объявлений', exact: true })
+                  .waitFor({ state: 'visible', timeout: 12000 });
+                if (screen.id.startsWith('agency-cancel')) {
+                  await page.getByRole('checkbox', { name: /^Выбрать: / }).filter({ visible: true }).nth(1)
+                    .waitFor({ state: 'visible', timeout: 9000 });
+                }
+              }
+            }
+            diagnostics.state = !failedRoute`);
 replace("    return (await section.isVisible()) ? 'Секция редактора видна' : null;", `    if (!(await section.isVisible())) return null;
     if (editor === 'photos' && !(await section.locator('img').count())) return null;
     return 'Секция редактора с данными тестовой квартиры видна';`);
@@ -48,7 +62,7 @@ try {
   fs.writeFileSync(adapted, runner, { flag: 'wx' });
   const result = spawnSync(process.execPath, [adapted], {
     env: { ...process.env, ROLLBACK_OUTPUT_DIR: '', RAUI_QA_OUTPUT: output, RAUI_QA_FIXTURE: fixture,
-      RAUI_QA_WIDTHS: '1440,768,375', RAUI_QA_PAUSE_MS: '7200' },
+      RAUI_QA_WIDTHS: '1440,768,375', RAUI_QA_PAUSE_MS: '21000' },
     stdio: 'inherit',
   });
   if (result.error) throw result.error;
@@ -65,3 +79,4 @@ try {
 } finally {
   if (fs.existsSync(adapted)) fs.unlinkSync(adapted);
 }
+
