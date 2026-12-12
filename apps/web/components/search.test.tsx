@@ -102,7 +102,7 @@ test('apartment type on the home page sends a group for sale and an exact catego
   });
   const selection = within(form).getByLabelText('Тип недвижимости');
   expect(
-    within(form).getByRole('option', { name: 'Все квартиры', exact: true }),
+    within(form).getByRole('option', { name: 'Все квартиры' }),
   ).toHaveProperty('selected', true);
   expect(within(form).getByPlaceholderText('Адрес, метро или ЖК')).toBeTruthy();
   expect(selection).toHaveProperty('value', 'apartments_for_sale');

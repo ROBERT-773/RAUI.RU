@@ -76,9 +76,7 @@ test('map and filters submit the same homepage search values', async () => {
       name: 'Поиск недвижимости',
     });
     expect(form.getAttribute('action')).toBe('/search');
-    fireEvent.click(
-      within(form).getByRole('radio', { name: 'Снять', exact: true }),
-    );
+    fireEvent.click(within(form).getByRole('radio', { name: 'Снять' }));
     fireEvent.change(within(form).getByRole('combobox'), {
       target: { value: 'house' },
     });
