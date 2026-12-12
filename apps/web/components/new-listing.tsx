@@ -1,6 +1,5 @@
 'use client';
 import { supportsLongRentDuration } from '@raui/types/product';
-import { nearestMetro } from '../lib/nearby-metro';
 import { recordStatisticsGoal } from '../lib/metrika';
 import { ListingPointPicker } from './listing-location-map';
 import {
@@ -480,14 +479,13 @@ export default function NewListing({
     'manual' | 'suggestion' | 'openstreetmap'
   >('manual');
   const coordinatesFromSuggestion = coordinateSource !== 'manual';
-  const latestMetroRoute = useRef(0);
-  const routeAttributes = useRef(attributes);
-  routeAttributes.current = attributes;
+  const currentAttributes = useRef(attributes);
+  currentAttributes.current = attributes;
+  const houseLookupEdits = useRef(new Set<string>());
   const [houseAutofill, setHouseAutofill] = useState<Record<string, string>>(
     {},
   );
   function clearHouseAutofill() {
-    latestMetroRoute.current++;
     if (!Object.keys(houseAutofill).length) return;
     setAttributes((current) => {
       const next = { ...current };
@@ -948,7 +946,13 @@ export default function NewListing({
     match: AddressSuggestion,
     point: Pick<AddressSuggestion, 'latitude' | 'longitude'> = match,
   ) {
-    addressRequest.current++;
+    const request = ++addressRequest.current;
+    const changed =
+      address !== match.formatted ||
+      longitude !== String(point.longitude) ||
+      latitude !== String(point.latitude);
+    const obsoleteFacts = changed ? houseAutofill : {};
+    if (changed) clearAddressAutofill();
     setAddressLookup(undefined);
     setPointLookup(undefined);
     setManualAddressScope(false);
@@ -961,36 +965,56 @@ export default function NewListing({
     setCoordinateSource(
       hasOsmAddressCredit(match) ? 'openstreetmap' : 'suggestion',
     );
-  }
-  function applyLocatedAddress(match: AddressSuggestion) {
-    const changed =
-      address !== match.formatted ||
-      longitude !== String(match.longitude) ||
-      latitude !== String(match.latitude);
-    if (changed) clearAddressAutofill();
-    const hints: Record<string, string> = {};
-    for (const field of definitions ?? []) {
-      if (!['building_year', 'building_type', 'floors'].includes(field.code))
-        continue;
-      const current = attributes[field.code]?.trim();
-      if (current && !(changed && houseAutofill[field.code] === current))
-        continue;
-      const text = String(match.houseHints?.[field.code] ?? '').trim();
-      if (
-        !text ||
-        text.length > 150 ||
-        (field.kind === 'number' && !Number.isFinite(Number(text))) ||
-        (field.kind === 'enum' && !field.options.includes(text))
-      )
-        continue;
-      hints[field.code] = text;
-    }
-    if (Object.keys(hints).length) {
-      setAttributes((current) => ({ ...current, ...hints }));
-      setHouseAutofill((current) => ({ ...current, ...hints }));
-    }
-    setSelectedAddress(match);
     markFormChanged();
+    const fieldCodes = (['floors', 'building_year'] as const).filter((code) =>
+      objectFields.some(
+        (field) => field.code === code && field.kind === 'number',
+      ),
+    );
+    if (!fieldCodes.length) return;
+    const categoryRequest = definitionRequest.current;
+    const edited = new Set<string>();
+    houseLookupEdits.current = edited;
+    void api<{ floors?: number; building_year?: number }>(
+      'v1/geo/house-info',
+      'POST',
+      {
+        address: match.formatted,
+        latitude: match.latitude,
+        longitude: match.longitude,
+        regionCode: match.regionCode ?? region,
+      },
+      { requireSession: true },
+    )
+      .then((facts) => {
+        if (
+          !mounted.current ||
+          request !== addressRequest.current ||
+          categoryRequest !== definitionRequest.current
+        )
+          return;
+        const hints: Record<string, string> = {};
+        for (const code of fieldCodes) {
+          const current = currentAttributes.current[code]?.trim();
+          const value = facts[code];
+          if (
+            edited.has(code) ||
+            (current && current !== obsoleteFacts[code]) ||
+            typeof value !== 'number' ||
+            !Number.isSafeInteger(value) ||
+            value < 1
+          )
+            continue;
+          hints[code] = String(value);
+        }
+        if (!Object.keys(hints).length) return;
+        setAttributes((current) => ({ ...current, ...hints }));
+        setHouseAutofill((current) => ({ ...current, ...hints }));
+        markFormChanged();
+      })
+      .catch(() => {
+        // The address and both manual fields remain usable without house data.
+      });
   }
   async function setMapAddress(
     point: Pick<AddressSuggestion, 'latitude' | 'longitude'>,
@@ -1016,10 +1040,8 @@ export default function NewListing({
       const match = candidates.find(({ regionCode }) =>
         regionOptions.some(({ code }) => code === regionCode),
       );
-      if (match) {
-        setSelectedAddress(match, point);
-        markFormChanged();
-      } else setPointLookup('missing');
+      if (match) setSelectedAddress(match, point);
+      else setPointLookup('missing');
     } catch {
       if (mounted.current && request === addressRequest.current)
         setPointLookup('missing');
@@ -1358,6 +1380,8 @@ export default function NewListing({
     );
   }
   function changePropertyField(code: string, value: string) {
+    if (code === 'floors' || code === 'building_year')
+      houseLookupEdits.current.add(code);
     setAttributes((current) => ({ ...current, [code]: value }));
     setHouseAutofill((current) => {
       if (!Object.hasOwn(current, code)) return current;
@@ -2548,7 +2572,7 @@ export default function NewListing({
                   address.trim() || locality.trim() || longitude || latitude,
                 )}
                 regionOptions={regionOptions}
-                onSelect={applyLocatedAddress}
+                onSelect={setSelectedAddress}
                 onSelectPoint={({ latitude, longitude }) => {
                   setLatitude(String(Number(latitude.toFixed(6))));
                   setLongitude(String(Number(longitude.toFixed(6))));
@@ -2628,103 +2652,6 @@ export default function NewListing({
                         onClick={(event) => {
                           setLocationRevision((previous) => previous + 1);
                           setSelectedAddress(match);
-                          const suggested: Record<string, string> = {};
-                          for (const field of definitions ?? []) {
-                            const value = match.houseHints?.[field.code];
-                            if (
-                              value == null ||
-                              attributes[field.code]?.trim() ||
-                              ![
-                                'building_year',
-                                'building_type',
-                                'floors',
-                                ...(!addressTransportFields.length
-                                  ? ['metro', 'metro_walk_minutes']
-                                  : []),
-                              ].includes(field.code)
-                            )
-                              continue;
-                            const text = String(value).trim();
-                            if (
-                              !text ||
-                              text.length > 150 ||
-                              (field.kind === 'number' &&
-                                !Number.isFinite(Number(text))) ||
-                              (field.kind === 'enum' &&
-                                !field.options.includes(text))
-                            )
-                              continue;
-                            if (
-                              field.code === 'metro_walk_minutes' &&
-                              (!match.houseHints?.metro ||
-                                (attributes.metro?.trim() &&
-                                  attributes.metro.trim() !==
-                                    String(match.houseHints.metro).trim()))
-                            )
-                              continue;
-                            suggested[field.code] = text;
-                          }
-                          if (
-                            !addressTransportFields.length &&
-                            !attributes.metro?.trim() &&
-                            !suggested.metro &&
-                            definitions?.some((field) => field.code === 'metro')
-                          ) {
-                            const nearby = nearestMetro(
-                              match.latitude,
-                              match.longitude,
-                            );
-                            if (nearby) suggested.metro = nearby.name;
-                          }
-                          const routeRequest = ++latestMetroRoute.current;
-                          const station = !addressTransportFields.length
-                            ? nearestMetro(match.latitude, match.longitude)
-                            : undefined;
-                          if (
-                            station &&
-                            suggested.metro === station.name &&
-                            !suggested.metro_walk_minutes &&
-                            !attributes.metro_walk_minutes
-                          ) {
-                            void api<{ minutes: number }>(
-                              'v1/geo/travel-time/walk-to-station',
-                              'POST',
-                              {
-                                from: {
-                                  lat: match.latitude,
-                                  lon: match.longitude,
-                                },
-                                to: { lat: station.lat, lon: station.lng },
-                              },
-                            )
-                              .then(({ minutes }) => {
-                                if (
-                                  !mounted.current ||
-                                  routeRequest !== latestMetroRoute.current ||
-                                  routeAttributes.current.metro !==
-                                    station.name ||
-                                  routeAttributes.current.metro_walk_minutes ||
-                                  !Number.isSafeInteger(minutes) ||
-                                  minutes < 1
-                                )
-                                  return;
-                                setAttributes((previous) => ({
-                                  ...previous,
-                                  metro_walk_minutes: String(minutes),
-                                }));
-                                setHouseAutofill((previous) => ({
-                                  ...previous,
-                                  metro_walk_minutes: String(minutes),
-                                }));
-                              })
-                              .catch(() => {});
-                          }
-                          setHouseAutofill(suggested);
-                          setAttributes((previous) => ({
-                            ...previous,
-                            ...suggested,
-                          }));
-                          markFormChanged();
                           if (event.detail === 0) focusField('address');
                         }}
                       >

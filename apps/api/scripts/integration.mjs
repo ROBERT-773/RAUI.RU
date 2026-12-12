@@ -19,6 +19,7 @@ for (const testFile of [
   'listing-form-drafts.integration.test.js',
   'listing-active-edits.integration.test.js',
   'listing-active-address.integration.test.js',
+  'house-info.integration.test.js',
   'listing-lifetime.integration.test.js',
   'staff-permissions.integration.test.js',
   'staff-assurance.integration.test.js',

@@ -2104,95 +2104,120 @@ test('locating the device fills an empty address with the nearest known house', 
   );
 });
 
-test('a standalone address suggestion fills only empty house fields and keeps manual changes when replaced', async () => {
-  const drafts = setup();
-  const firstAddress = {
-    ...nearbyAddress,
-    houseHints: {
-      floors: 9,
-      building_year: 1980,
-      building_type: 'Кирпичный',
-      ceiling_height: 3,
-      highway_distance: 2,
-      metro_walk_minutes: 4,
-    },
-  };
-  const secondAddress = {
-    ...firstAddress,
-    formatted: 'Москва, Тверская улица, 11',
-    latitude: 55.7609,
-    houseHints: { floors: 14, building_year: 2006, building_type: 'Другой' },
-  };
-  let suggestion: typeof firstAddress | typeof secondAddress = firstAddress;
-  const respond = vi.mocked(api).getMockImplementation()!;
-  vi.mocked(api).mockImplementation(async (path, ...args) => {
-    if (path === 'v1/geo/reverse-geocode') return [suggestion];
-    if (path === 'v1/categories/apartment/attributes')
-      return [
-        ...((await respond(path, ...args)) as object[]),
-        {
-          code: 'building_year',
-          name: 'Год постройки',
-          kind: 'number',
-          required: false,
-          options: [],
-        },
-        {
-          code: 'building_type',
-          name: 'Тип дома',
-          kind: 'enum',
-          required: false,
-          options: ['Кирпичный'],
-        },
-      ];
-    return respond(path, ...args);
-  });
-  mockDeviceLocation((resolve) => resolve(devicePosition));
-  render(<NewListing standalone onCreated={vi.fn()} />);
-  await chooseApartment();
-  await screen.findByLabelText('Площадь *');
-  await advanceStep();
-  function locate() {
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Определить адрес объекта' }),
+test.each([true, false])(
+  'changing the building preserves manual floors and only sets the new known year (%s)',
+  async (hasYear) => {
+    const drafts = setup();
+    const firstAddress = {
+      ...nearbyAddress,
+      houseHints: {
+        floors: 9,
+        building_year: 1980,
+        building_type: 'Кирпичный',
+        ceiling_height: 3,
+        highway_distance: 2,
+        metro_walk_minutes: 4,
+      },
+    };
+    const secondAddress = {
+      ...firstAddress,
+      formatted: 'Москва, Тверская улица, 11',
+      latitude: 55.7609,
+      houseHints: { floors: 14, building_year: 2006, building_type: 'Другой' },
+    };
+    let suggestion: typeof firstAddress | typeof secondAddress = firstAddress;
+    const respond = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation(async (path, ...args) => {
+      if (path === 'v1/geo/reverse-geocode') return [suggestion];
+      if (path === 'v1/geo/house-info')
+        return suggestion === firstAddress
+          ? { floors: 9, building_year: 1980 }
+          : { floors: 14, ...(hasYear ? { building_year: 2006 } : {}) };
+      if (path === 'v1/categories/apartment/attributes')
+        return [
+          ...((await respond(path, ...args)) as object[]),
+          {
+            code: 'building_year',
+            name: 'Год постройки',
+            kind: 'number',
+            required: false,
+            options: [],
+          },
+          {
+            code: 'building_type',
+            name: 'Тип дома',
+            kind: 'enum',
+            required: false,
+            options: ['Кирпичный'],
+          },
+        ];
+      return respond(path, ...args);
+    });
+    mockDeviceLocation((resolve) => resolve(devicePosition));
+    render(<NewListing standalone onCreated={vi.fn()} />);
+    await chooseApartment();
+    await screen.findByLabelText('Площадь *');
+    await advanceStep();
+    function locate() {
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Определить адрес объекта' }),
+      );
+    }
+    locate();
+    const houseHint = await screen.findByText(
+      /Из адресной подсказки заполнены характеристики/,
     );
-  }
-  locate();
-  const houseHint = await screen.findByText(
-    /Из адресной подсказки заполнены характеристики/,
-  );
-  expect(houseHint.textContent).toContain('Этажей — 9');
-  expect(houseHint.textContent).toContain('Год постройки — 1980');
-  expect(houseHint.textContent).toContain('Тип дома — Кирпичный');
-  await advanceStep(screen.getByRole('button', { name: 'К характеристикам' }));
-  const floors = screen.getByLabelText<HTMLInputElement>('Этажей');
-  fireEvent.change(floors, { target: { value: '10' } });
-  fireEvent.change(floors, { target: { value: '9' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Назад' }));
+    expect(houseHint.textContent).toContain('Этажей — 9');
+    expect(houseHint.textContent).toContain('Год постройки — 1980');
+    expect(houseHint.textContent).not.toContain('Тип дома');
+    await advanceStep(
+      screen.getByRole('button', { name: 'К характеристикам' }),
+    );
+    const floors = screen.getByLabelText<HTMLInputElement>('Этажей');
+    fireEvent.change(floors, { target: { value: '10' } });
+    fireEvent.change(floors, { target: { value: '9' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Назад' }));
 
-  suggestion = secondAddress;
-  locate();
-  fireEvent.click(
-    await screen.findByRole('button', { name: 'Использовать найденный адрес' }),
-  );
-  const updatedHint = await screen.findByText(
-    /Из адресной подсказки заполнены характеристики/,
-  );
-  expect(updatedHint.textContent).toContain('Год постройки — 2006');
-  expect(updatedHint.textContent).not.toContain('Этажей');
-  expect(updatedHint.textContent).not.toContain('Тип дома');
-  await advanceStep(
-    screen.getByRole('button', { name: 'Сохранить в черновики' }),
-  );
-  expect([...drafts.values()][0]?.form).toMatchObject({
-    address: secondAddress.formatted,
-    attributes: { floors: '9', building_year: '2006' },
-    houseAutofill: { building_year: '2006' },
-  });
-  expect([...drafts.values()][0]?.form.attributes).not.toHaveProperty(
-    'building_type',
-  );
-});
+    suggestion = secondAddress;
+    locate();
+    const useAddress = await screen.findByRole('button', {
+      name: 'Использовать найденный адрес',
+    });
+    await act(async () => fireEvent.click(useAddress));
+    const updatedHint = screen.queryByText(
+      /Из адресной подсказки заполнены характеристики/,
+    );
+    if (hasYear) {
+      expect(updatedHint?.textContent).toContain('Год постройки — 2006');
+      expect(updatedHint?.textContent).not.toContain('Этажей');
+      expect(updatedHint?.textContent).not.toContain('Тип дома');
+    } else expect(updatedHint).toBeNull();
+    await advanceStep(
+      screen.getByRole('button', { name: 'Сохранить в черновики' }),
+    );
+    const saved = [...drafts.values()][0]?.form;
+    expect(saved).toMatchObject({
+      address: secondAddress.formatted,
+      attributes: { floors: '9' },
+    });
+    expect(saved?.attributes.building_year).toBe(hasYear ? '2006' : undefined);
+    expect(saved?.houseAutofill).toEqual(
+      hasYear ? { building_year: '2006' } : undefined,
+    );
+    expect(saved?.attributes).not.toHaveProperty('building_type');
+    expect(api).toHaveBeenCalledWith(
+      'v1/geo/house-info',
+      'POST',
+      {
+        address: secondAddress.formatted,
+        latitude: secondAddress.latitude,
+        longitude: secondAddress.longitude,
+        regionCode: secondAddress.regionCode,
+      },
+      { requireSession: true },
+    );
+  },
+);
 
 test.each(['existing address', 'address entered during lookup'])(
   'device location preserves the %s',
