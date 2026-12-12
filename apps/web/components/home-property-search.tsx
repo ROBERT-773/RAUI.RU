@@ -60,7 +60,7 @@ export default function HomePropertySearch({
         >
           <option value="">Вся недвижимость</option>
           {deal === 'sale' && (
-            <option value={apartmentSaleGroup}>Квартиры и новостройки</option>
+            <option value={apartmentSaleGroup}>Все квартиры</option>
           )}
           {searchCategories.map(({ code, label }) => (
             <option value={code} key={code}>
