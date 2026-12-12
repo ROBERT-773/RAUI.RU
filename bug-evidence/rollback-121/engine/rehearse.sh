@@ -76,7 +76,9 @@ docker load -i "$archive" > "$output/previous-image-load.log"
 test "$(docker image inspect --format '{{.Id}}' "$image")" = "$image"
 test "$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$image")" = "$previous"
 docker run --rm --network none --entrypoint node "$image" /app/scripts/runtime-image-check.mjs > "$output/previous-image-contract.log"
-docker run --rm --network none --entrypoint cat "$image" /app/migration-sha256.txt > "$output/previous-image-migration-sha256.txt"
+docker run --rm --network none --entrypoint cat "$image" /app/migration-sha256.txt > "$output/previous-image-migration-sha256-raw.txt"
+# The image emits checksums in filesystem enumeration order. Compare by migration path.
+LC_ALL=C sort -k2,2 "$output/previous-image-migration-sha256-raw.txt" > "$output/previous-image-migration-sha256.txt"
 
 stage=exact-source-migrations
 mkdir "$state/git" "$state/entry-root" "$state/private" "$state/sockets"
@@ -88,7 +90,7 @@ find "$migration_dir" -type d -exec chmod 755 {} +
 find "$migration_dir" -type f -exec chmod 644 {} +
 (
   cd "$state/git"
-  find apps/api/migrations -maxdepth 1 -name '*.sql' -type f -print0 | sort -z | xargs -0 sha256sum
+  find apps/api/migrations -maxdepth 1 -name '*.sql' -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum
 ) > "$output/candidate-migration-sha256.txt"
 test "$(wc -l < "$output/candidate-migration-sha256.txt")" -eq 121
 head -108 "$output/candidate-migration-sha256.txt" | cmp - "$output/previous-image-migration-sha256.txt"

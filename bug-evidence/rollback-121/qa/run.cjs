@@ -52,6 +52,12 @@ const individual = {
   'PUB-LISTING-OFFICE': ['public', 'office'],
   'PUB-LISTING-PARKING': ['public', 'parking'],
 };
+const exactUuid = new RegExp('^' + uuid.source + '$', 'i');
+const readOnlyChecks = new Set([
+  'guest-registration', 'guest-recovery', 'guest-reset', 'guest-verify-email',
+  'support-start', 'support-write', 'support-status-no-link', 'buyer-save-search',
+  'agency-profile-about', 'PUB-PROFILE-AGENT', 'PUB-PROFILE-AGENCY',
+]);
 
 function routeFor(screen, fixture) {
   const { id, role } = screen;
@@ -61,12 +67,15 @@ function routeFor(screen, fixture) {
     return override;
   }
   if (id === 'support-status') return null;
+  if (id === 'PUB-PROFILE-AGENT' && typeof fixture.profile === 'string' && exactUuid.test(fixture.profile)) {
+    return screen.route.replace(uuid, fixture.profile);
+  }
   const base = routeOverrides[id] ?? screen.route;
   if (!uuid.test(base)) return base;
   const listingKey = individual[id] ??
     (id.includes('published-') ? [role, 'published'] : id.includes('submission-') ? [role, 'draft'] : null);
   const replacement = listingKey ? fixture.listings?.[listingKey[0]]?.[listingKey[1]] : null;
-  return typeof replacement === 'string' && new RegExp('^' + uuid.source + '$', 'i').test(replacement)
+  return typeof replacement === 'string' && exactUuid.test(replacement)
     ? base.replace(uuid, replacement)
     : null;
 }
@@ -83,10 +92,11 @@ function plannedCheck({ id, role, route }) {
   if (missingInBaseline.has(id)) return 'baseline-unavailable';
   if (/^(PUB-HOME|PUB-SEARCH|PUB-LISTING-SALE)$/.test(id) ||
       /(?:drawer-|quick-)(search|chat|support)$|personal-tools$|inventory-(actions|selection|active|drafts|attention|paused|archive)$|published-editor-(deal|property|photos|description|price)$/.test(id) ||
-      ['owner-support', 'agent-support', 'agency-cancelDelete', 'agency-cancel-delete-selection'].includes(id)) {
+      ['owner-support', 'agent-support', 'agency-cancelDelete', 'agency-cancel-delete-selection', 'support-start'].includes(id) ||
+      id.endsWith('submission-resume')) {
     return 'interaction';
   }
-  if (role === 'public' || /staff-(reviews|review-appeals)|guest-|support-|published-object|published-editor$|submission-kind|inventory-quality|(?:^|-)home$|(?:^|-)personal-|buyer-|feed$|quality$/.test(id) ||
+  if (role === 'public' || readOnlyChecks.has(id) || /staff-(reviews|review-appeals)|guest-|support-|published-object|published-editor$|submission-kind|submission-photos|agency-company|developer-company|inventory-quality|(?:^|-)home$|(?:^|-)personal-|buyer-|feed$|quality$/.test(id) ||
       pathUse.get(role + ' ' + new URL(route, origin).pathname) === 1) return 'content';
   return 'route-only';
 }
@@ -102,7 +112,7 @@ async function login(page, account, role) {
     new URL(response.url()).pathname === '/api/v1/auth/login' && response.request().method() === 'POST');
   await page.getByRole('button', { name: 'Войти', exact: true }).first().click();
   assert.ok((await response).ok(), 'Synthetic sign-in rejected');
-  const identity = await page.request.get(origin + '/api/v1/auth/me');
+  const identity = await page.request.get(origin + '/api/v1/auth/me', { maxRedirects: 0 });
   assert.ok(identity.ok(), 'Synthetic account identity unavailable');
   const accountState = await identity.json();
   assert.equal((accountState.user ?? accountState).role, authRoles[role] ?? role);
@@ -115,9 +125,82 @@ async function clickVisible(locator) {
   return true;
 }
 
-async function observeState(page, { id, role, title }, targetRoute) {
+async function readJson(page, endpoint) {
+  const response = await page.request.get(origin + endpoint, { maxRedirects: 0, timeout: 5000 });
+  assert.equal(response.status(), 200, 'Authenticated synthetic read: ' + endpoint.split('/').slice(0, 5).join('/'));
+  return response.json();
+}
+
+async function reopenDraft(page, fixture, role) {
+  const id = fixture.listings?.[role]?.draft;
+  if (typeof id !== 'string' || !exactUuid.test(id)) return null;
+  const before = await readJson(page, '/api/v1/listings/' + id);
+  assert.equal(before.id, id);
+  assert.equal(before.status, 'draft');
+  assert.ok(typeof before.title === 'string' && before.title.length > 0);
+  const options = { name: 'Продолжить: ' + before.title, exact: true };
+  const control = page.getByRole('button', options).or(page.getByRole('link', options)).first();
+  await control.waitFor({ state: 'visible', timeout: 5000 });
+  await control.click({ timeout: 5000 });
+  const editor = page.locator('#listing-editor');
+  await editor.waitFor({ state: 'visible', timeout: 7000 });
+  await editor.getByRole('heading', { name: before.title, exact: true }).first()
+    .waitFor({ state: 'visible', timeout: 5000 });
+  const after = await readJson(page, '/api/v1/listings/' + id);
+  assert.deepEqual(
+    { id: after.id, status: after.status, title: after.title, price: after.price, version: after.version },
+    { id: before.id, status: before.status, title: before.title, price: before.price, version: before.version },
+  );
+  const own = await readJson(page, '/api/v1/listings');
+  assert.ok(Array.isArray(own));
+  assert.deepEqual(own.filter(({ title }) => title === before.title).map(({ id, status }) => ({ id, status })),
+    [{ id, status: 'draft' }]);
+  return 'Кнопка «Продолжить» открыла тот же ID, цена и версия сохранены, в списке один черновик';
+}
+
+async function observeState(page, { id, role, title }, targetRoute, fixture) {
   const heading = (name) => page.getByRole('heading', { name, exact: true }).first();
   const button = (name) => page.getByRole('button', { name: name, exact: true });
+  if (id.endsWith('submission-resume')) return reopenDraft(page, fixture, role);
+  if (id === 'support-start') {
+    const summary = page.locator('main details > summary').first();
+    if (!(await summary.isVisible())) return null;
+    const details = summary.locator('..');
+    if (!(await details.evaluate((node) => node.open))) await summary.click();
+    return await details.evaluate((node) => node.open) ? 'Ответ справки раскрывается' : null;
+  }
+  if (id === 'support-write') {
+    const submit = button('Отправить обращение').first();
+    const message = page.getByRole('textbox', { name: 'Сообщение', exact: true }).first();
+    return await message.isVisible() && await submit.isVisible() && await submit.isDisabled()
+      ? 'Форма обращения видна и блокирует отправку без сообщения' : null;
+  }
+  if (id === 'guest-registration') {
+    const submit = button('Создать и войти').first();
+    if (!(await submit.isVisible())) return null;
+    const invalid = await page.locator('input[required], select[required]').evaluateAll((fields) =>
+      fields.some((field) => field.getClientRects().length > 0 && !field.validity.valid));
+    return (invalid || await submit.isDisabled()) ? 'В форме регистрации видны обязательные поля' : null;
+  }
+  if (id === 'guest-recovery') {
+    const back = page.getByRole('link', { name: 'Вернуться ко входу', exact: true }).first();
+    if (!(await back.isVisible())) return null;
+    const href = await back.getAttribute('href');
+    return href && new URL(href, origin).href === origin + '/account' ? 'Показана ссылка для возврата ко входу' : null;
+  }
+  if (id === 'buyer-save-search') {
+    const save = page.getByRole('button', { name: /Сохранить поиск/ }).first();
+    return await save.isVisible() ? 'Кнопка сохранения поиска видна, сохранение не выполнялось' : null;
+  }
+  if (id === 'agency-profile-about') {
+    const field = page.getByRole('textbox', { name: /О компании/ }).first();
+    return await field.isVisible() ? 'Поле описания компании открывается для чтения' : null;
+  }
+  if (id.endsWith('submission-photos')) {
+    const editor = page.locator('#listing-editor');
+    const photo = editor.getByLabel('Добавить фотографию', { exact: true }).first();
+    return await editor.isVisible() && await photo.count() > 0 ? 'У сохранённого черновика есть поле добавления фото' : null;
+  }
   if (id === 'PUB-HOME') {
     const rent = page.getByRole('radio', { name: 'Снять надолго', exact: true }).first();
     if (!(await rent.count())) return null;
@@ -322,7 +405,7 @@ async function runRole(browser, role, items, fixture, report) {
           const wantedPath = new URL(route, origin).pathname;
           const failedRoute = actual.origin !== origin || actual.pathname !== wantedPath ||
             !diagnostics.httpStatus || diagnostics.httpStatus >= 400;
-          diagnostics.state = !failedRoute && !missingInBaseline.has(screen.id) && await observeState(page, screen, route);
+          diagnostics.state = !failedRoute && !missingInBaseline.has(screen.id) && await observeState(page, screen, route, fixture);
           diagnostics.status = failedRoute ? 'failed' : missingInBaseline.has(screen.id) ? 'baseline-unavailable' :
             diagnostics.state ? 'observed' : 'route-only';
           if (missingInBaseline.has(screen.id)) diagnostics.state = missingInBaseline.get(screen.id);
@@ -366,6 +449,20 @@ async function store(report) {
 }
 
 async function main() {
+  if (process.argv.includes('--fixture-plan')) {
+    assert.ok(fixturePath && path.isAbsolute(fixturePath), 'Set the absolute RAUI_QA_FIXTURE path');
+    const fixture = JSON.parse(await fs.readFile(fixturePath, 'utf8'));
+    const missingAccounts = [...new Set(selected.map(({ role }) => role))].filter((role) =>
+      !['public', 'guest'].includes(role) && !fixture.accounts?.[role]);
+    console.log(JSON.stringify({
+      totalManifest: screens.length,
+      selected: selected.length,
+      missingAccounts,
+      missingRoutes: selected.filter((item) => !routeFor(item, fixture)).map(({ id }) => id),
+      missingDrafts: ['owner', 'agent'].filter((role) => !fixture.listings?.[role]?.draft),
+    }));
+    return;
+  }
   if (process.argv.includes('--plan')) {
     const count = {};
     for (const screen of selected) {
