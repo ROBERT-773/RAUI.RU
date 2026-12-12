@@ -18,9 +18,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      ROLLBACK_ARTIFACT_DIR: ${{ runner.temp }}/raui-previous-image
+      ROLLBACK_ARTIFACT_DIR: ${{ github.workspace }}/.rollback-work/previous-image
       ROLLBACK_SOURCE_DIR: ${{ github.workspace }}/candidate
-      ROLLBACK_OUTPUT_DIR: ${{ runner.temp }}/raui-rollback-121
+      ROLLBACK_OUTPUT_DIR: ${{ github.workspace }}/.rollback-work/evidence
       ROLLBACK_KEEP_RUNNING: '1'
       RAUI_QA_WIDTHS: '1440,768,375'
     steps:
