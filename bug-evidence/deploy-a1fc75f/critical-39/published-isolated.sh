@@ -43,6 +43,11 @@ card_result=0
 RAUI_LAB_REVISION="$selected" node "$directory/published-isolated.cjs" \
   "$output/browser-fixture.json" "$output/published-cards" || card_result=$?
 cabinet_result=0
-RAUI_LAB_REVISION="$selected" node "$directory/private-cabinet-isolated.cjs" \
-  "$output/browser-fixture.json" "$output/private-cabinet" || cabinet_result=$?
+if [[ "${RAUI_QA_GROUPED_EDITOR:-0}" == 1 ]]; then
+  RAUI_LAB_REVISION="$selected" node "$directory/editor-sections-isolated.cjs" \
+    "$output/browser-fixture.json" "$output/editor-sections" || cabinet_result=$?
+else
+  RAUI_LAB_REVISION="$selected" node "$directory/private-cabinet-isolated.cjs" \
+    "$output/browser-fixture.json" "$output/private-cabinet" || cabinet_result=$?
+fi
 test "$card_result" -eq 0 && test "$cabinet_result" -eq 0

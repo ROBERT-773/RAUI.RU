@@ -18,6 +18,7 @@ jobs:
       ROLLBACK_SOURCE_DIR: ${{ github.workspace }}/candidate
       ROLLBACK_OUTPUT_DIR: ${{ github.workspace }}/.qa/critical-39
       ROLLBACK_KEEP_RUNNING: '1'
+      RAUI_QA_GROUPED_EDITOR: '1'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -62,6 +63,7 @@ jobs:
           path: |
             ${{ env.ROLLBACK_OUTPUT_DIR }}/published-cards/
             ${{ env.ROLLBACK_OUTPUT_DIR }}/private-cabinet/
+            ${{ env.ROLLBACK_OUTPUT_DIR }}/editor-sections/
           if-no-files-found: warn
           retention-days: 14
       - name: Stop the isolated test services
