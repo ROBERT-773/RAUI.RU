@@ -55,8 +55,8 @@
   isolation: isolate;
   overflow: hidden;
   margin-block-end: var(--home-section-gap);
-  border-bottom: 1px solid #23324c;
-  background: #0f172a;
+  border-bottom: 1px solid #172749;
+  background: #0a1128;
   color: #f8fafc;
 }
 
@@ -67,7 +67,7 @@
   background: url('/raui-home-blueprint.svg') right -3rem bottom -1rem /
     min(110vw, 46rem) auto no-repeat;
   mask-image: linear-gradient(90deg, transparent 4%, #000 64%);
-  opacity: 0.14;
+  opacity: 0.16;
   pointer-events: none;
   content: '';
 }
@@ -78,12 +78,16 @@
   inset: -6%;
   background:
     radial-gradient(
-      ellipse at 82% 42%,
-      #25344f 0%,
-      #192840 31%,
-      transparent 65%
+      ellipse at 78% 29%,
+      rgb(91 55 175 / 34%) 0%,
+      transparent 45%
     ),
-    linear-gradient(112deg, #0d1629, #101c31 52%, #15243b);
+    radial-gradient(
+      ellipse at 16% 38%,
+      rgb(25 69 143 / 41%) 0%,
+      transparent 53%
+    ),
+    linear-gradient(114deg, #071029 0%, #0b1535 46%, #080d21 100%);
   translate: 0 var(--home-parallax-y, 0);
   pointer-events: none;
   content: '';
@@ -232,7 +236,7 @@
       #000 95%,
       transparent
     );
-    opacity: 0.18;
+    opacity: 0.19;
   }
 
   .heroContent {
