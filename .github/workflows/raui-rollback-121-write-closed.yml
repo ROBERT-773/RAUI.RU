@@ -1,0 +1,81 @@
+name: RAUI write-closed rollback rehearsal
+
+on:
+  push:
+    branches: [review/rollback-121-write-closed]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  rehearse:
+    if: contains(github.event.head_commit.message, '[write-closed-qa]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ROLLBACK_ARTIFACT_DIR: ${{ github.workspace }}/.rollback-work/previous-image
+      ROLLBACK_CANDIDATE_ARTIFACT_DIR: ${{ github.workspace }}/.rollback-work/selected-image
+      ROLLBACK_SOURCE_DIR: ${{ github.workspace }}/candidate
+      ROLLBACK_OUTPUT_DIR: ${{ github.workspace }}/.rollback-work/evidence
+      ROLLBACK_KEEP_RUNNING: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 88e4f5c5733ada398068603c91e28ad6731afff4
+          path: candidate
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: candidate/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: candidate/.nvmrc
+          cache: pnpm
+          cache-dependency-path: candidate/pnpm-lock.yaml
+      - name: Fetch exact previous production image
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48867402603
+          name: raui-production-runtime-715fbfece82916db02dcfaaed10a4b8e2f1a1c74
+          path: ${{ env.ROLLBACK_ARTIFACT_DIR }}
+      - name: Fetch exact selected production image
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48976367830
+          name: raui-production-runtime-a1fc75f8f22d05e542c5181f35f13d9547b20ebd
+          path: ${{ env.ROLLBACK_CANDIDATE_ARTIFACT_DIR }}
+      - name: Install Chromium and the browser runner
+        working-directory: candidate
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @raui/web exec playwright install --with-deps chromium
+      - name: Simulate the rollout and revert with the public gate closed
+        run: |
+          export RAUI_QA_PLAYWRIGHT="$ROLLBACK_SOURCE_DIR/apps/web/node_modules/@playwright/test"
+          bash bug-evidence/rollback-121/write-closed/rehearse-closed.sh
+      - name: Preserve rehearsal evidence
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: raui-write-closed-rollback-evidence
+          path: |
+            ${{ env.ROLLBACK_OUTPUT_DIR }}/*.json
+            ${{ env.ROLLBACK_OUTPUT_DIR }}/*.txt
+            ${{ env.ROLLBACK_OUTPUT_DIR }}/*.log
+            ${{ env.ROLLBACK_OUTPUT_DIR }}/*.png
+            !${{ env.ROLLBACK_OUTPUT_DIR }}/browser-fixture.json
+          include-hidden-files: false
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Tear down rehearsal resources
+        if: always()
+        run: |
+          if test -f "$ROLLBACK_OUTPUT_DIR/cleanup.sh"; then
+            bash "$ROLLBACK_OUTPUT_DIR/cleanup.sh"
+          fi

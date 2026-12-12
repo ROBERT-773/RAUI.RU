@@ -1,0 +1,49 @@
+(raui_write_closed) {
+	@rauiClosedApi {
+		path /api /api/* /v1 /v1/* /webhooks /webhooks/*
+		not {
+			file {
+				root /data/raui-rollback
+				try_files /write-open
+			}
+		}
+	}
+	@rauiClosed {
+		not {
+			file {
+				root /data/raui-rollback
+				try_files /write-open
+			}
+		}
+	}
+	header @rauiClosedApi Content-Type "application/json; charset=utf-8"
+	header @rauiClosedApi Cache-Control no-store
+	header @rauiClosedApi Retry-After 120
+	respond @rauiClosedApi `{"statusCode":503,"code":"maintenance","message":"РАУИ временно недоступен. Повторите попытку через несколько минут."}` 503
+	header @rauiClosed Content-Type "text/html; charset=utf-8"
+	header @rauiClosed Cache-Control no-store
+	header @rauiClosed Retry-After 120
+	respond @rauiClosed <<HTML
+		<!doctype html>
+		<html lang="ru">
+		<head>
+			<meta charset="utf-8">
+			<meta name="viewport" content="width=device-width, initial-scale=1">
+			<link rel="icon" href="data:,">
+			<title>Временное обслуживание · РАУИ</title>
+			<style>
+				body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f5f8fc;color:#17283f;font:16px/1.5 system-ui,sans-serif}
+				main{width:min(32rem,calc(100% - 3rem));padding:2rem 0}
+				strong{color:#1e57aa;font-size:1.125rem}
+				h1{margin:.75rem 0;font-size:clamp(1.75rem,5vw,2.25rem);line-height:1.2}
+				p{margin:.75rem 0;max-width:28rem}
+			</style>
+		</head>
+		<body><main>
+			<strong>РАУИ</strong>
+			<h1>Сайт временно недоступен</h1>
+			<p>Идут технические работы. Если у вас открыта форма, оставьте вкладку открытой и повторите сохранение через несколько минут.</p>
+		</main></body>
+		</html>
+		HTML 503
+}
