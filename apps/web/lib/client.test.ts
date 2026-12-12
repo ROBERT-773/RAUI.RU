@@ -11,7 +11,39 @@ type TestFetch = (
 const reply = (value: unknown = {}, status = 200) => ({
   ok: status >= 200 && status < 300,
   status,
+  headers: new Headers(),
   json: async () => value,
+});
+
+test('public search sends its read-only POST without a CSRF probe', async () => {
+  const fetcher = vi.fn(async () => Response.json({ items: [] }));
+  vi.stubGlobal('fetch', fetcher);
+  const { api } = await import('./client');
+  await expect(api('v1/search', 'POST', { limit: 1 })).resolves.toEqual({
+    items: [],
+  });
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(fetcher).toHaveBeenCalledWith(
+    '/api/v1/search',
+    expect.objectContaining({ method: 'POST' }),
+  );
+});
+
+test('a credentials mutation with 429 exposes Retry-After without retrying', async () => {
+  const fetcher = vi.fn(
+    async () =>
+      new Response(null, {
+        status: 429,
+        headers: { 'Retry-After': '20' },
+      }),
+  );
+  vi.stubGlobal('fetch', fetcher);
+  const { api } = await import('./client');
+  await expect(api('v1/auth/login', 'POST', {})).rejects.toMatchObject({
+    status: 429,
+    retryAfterSeconds: 20,
+  });
+  expect(fetcher).toHaveBeenCalledTimes(1);
 });
 
 test('checks the session before transmitting a private inquiry body', async () => {

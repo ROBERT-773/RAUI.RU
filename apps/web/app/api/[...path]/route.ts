@@ -469,6 +469,8 @@ async function proxy(
       redirect: 'error',
       signal: AbortSignal.timeout(15000),
     });
+    const retryAfter =
+      response.status === 429 ? response.headers.get('Retry-After') : null;
     if (adminAuditRoute) {
       return NextResponse.json(
         response.ok
@@ -479,6 +481,7 @@ async function proxy(
           headers: {
             'Cache-Control': 'private, no-store',
             'X-Content-Type-Options': 'nosniff',
+            ...(retryAfter && { 'Retry-After': retryAfter }),
           },
         },
       );
@@ -515,6 +518,7 @@ async function proxy(
             ? 'private, no-store'
             : 'no-store',
         'X-Content-Type-Options': 'nosniff',
+        ...(retryAfter && { 'Retry-After': retryAfter }),
         ...(certificateType === 'application/pdf' && {
           'Content-Disposition': 'attachment; filename="certificate.pdf"',
           'Content-Security-Policy': 'sandbox',

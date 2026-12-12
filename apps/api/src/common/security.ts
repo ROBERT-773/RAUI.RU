@@ -13,7 +13,7 @@ import {
   createParamDecorator,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import {
   createHash,
   createHmac,
@@ -438,12 +438,19 @@ export class RateGuard implements CanActivate {
     }
     const limit = launchInterest ? LAUNCH_INTEREST_LIMIT : sensitive ? 30 : 300;
     const consume = async (key: string, maximum: number) => {
-      const [row] = await this.db.rows<{ count: number }>(
-        `INSERT INTO rate_limits(key,count,reset_at) VALUES($1,1,now()+interval '1 minute') ON CONFLICT(key) DO UPDATE SET count=CASE WHEN rate_limits.reset_at<now() THEN 1 ELSE rate_limits.count+1 END,reset_at=CASE WHEN rate_limits.reset_at<now() THEN now()+interval '1 minute' ELSE rate_limits.reset_at END RETURNING count`,
+      const [row] = await this.db.rows<{
+        count: number;
+        retry_after_seconds: number;
+      }>(
+        `INSERT INTO rate_limits(key,count,reset_at) VALUES($1,1,now()+interval '1 minute') ON CONFLICT(key) DO UPDATE SET count=CASE WHEN rate_limits.reset_at<now() THEN 1 ELSE rate_limits.count+1 END,reset_at=CASE WHEN rate_limits.reset_at<now() THEN now()+interval '1 minute' ELSE rate_limits.reset_at END
+         RETURNING count, greatest(1, ceil(extract(epoch from reset_at - clock_timestamp())))::int AS retry_after_seconds`,
         [key],
       );
       if (row!.count > maximum) {
-        const { HttpException } = await import('@nestjs/common');
+        context
+          .switchToHttp()
+          .getResponse<Response>()
+          .setHeader('Retry-After', String(row!.retry_after_seconds));
         throw new HttpException('Rate limit exceeded', 429);
       }
     };

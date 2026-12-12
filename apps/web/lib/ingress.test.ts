@@ -16,6 +16,26 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
+test('the browser proxy forwards Retry-After from the API on a 429', async () => {
+  vi.stubEnv('API_INTERNAL_URL', 'http://127.0.0.1:3001');
+  vi.stubEnv('DEPLOYMENT_ENV', 'local');
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      Response.json(
+        { message: 'Rate limit exceeded' },
+        { status: 429, headers: { 'Retry-After': '37' } },
+      ),
+    ),
+  );
+  const response = await GET(
+    new NextRequest('https://raui.ru/api/v1/regions'),
+    { params: Promise.resolve({ path: ['v1', 'regions'] }) },
+  );
+  expect(response.status).toBe(429);
+  expect(response.headers.get('Retry-After')).toBe('37');
+  expect(response.headers.get('Cache-Control')).toBe('no-store');
+});
 test('only explicit browser probes without a session cookie get a private empty response', async () => {
   vi.stubEnv('API_INTERNAL_URL', 'http://127.0.0.1:3001');
   vi.stubEnv('DEPLOYMENT_ENV', 'local');

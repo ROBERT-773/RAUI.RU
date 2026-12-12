@@ -21,6 +21,8 @@ import { notFound } from 'next/navigation';
 import Image from 'next/image';
 import Link from 'next/link';
 import { publicListingManagement, detail, site } from '../../../lib/server';
+import { BackendRateLimitError } from '../../../lib/backend';
+import PublicRateLimit from '../../../components/public-rate-limit';
 import styles from './listing-summary.module.css';
 import {
   attributeLabels,
@@ -56,13 +58,24 @@ import {
   commercialLand,
   publicListingAttributeEntries,
 } from '../../../lib/listing-attribute-fields';
+function readListing(id: string) {
+  return detail(id).catch((error: unknown) => {
+    if (error instanceof BackendRateLimitError) return error;
+    throw error;
+  });
+}
 export async function generateMetadata({
   params,
 }: {
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
   const { id } = await params;
-  const data = await detail(id);
+  const data = await readListing(id);
+  if (data instanceof BackendRateLimitError)
+    return {
+      title: 'Объявление — RAUI.RU',
+      robots: { index: false, follow: true },
+    };
   if (!data) notFound();
   return data
     ? {
@@ -96,7 +109,14 @@ export default async function Page({
   }>;
 }) {
   const { id } = await params,
-    data = await detail(id);
+    data = await readListing(id);
+  if (data instanceof BackendRateLimitError)
+    return (
+      <PublicRateLimit
+        title="Объявление"
+        retryAfterSeconds={data.retryAfterSeconds}
+      />
+    );
   if (!data) notFound();
   const { definition, mode, photo, filters, showMap, video, professionalFrom } =
     await searchParams;

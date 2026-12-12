@@ -21,7 +21,7 @@ import type {
 import { publicOrigin } from './security';
 import { cache } from 'react';
 import { headers } from 'next/headers';
-import { backendFetch } from './backend';
+import { BackendRateLimitError, backendFetch } from './backend';
 export const site = publicOrigin(
   process.env.SITE_URL,
   process.env.DEPLOYMENT_ENV === 'production',
@@ -267,6 +267,7 @@ export async function publicPromotionTariffs() {
 }
 export async function searchCatalog(
   definition: SearchDefinition,
+  reportRateLimit = false,
 ): Promise<SearchPage | null> {
   try {
     const response = await backendFetch('/v1/search', await headers(), {
@@ -274,8 +275,11 @@ export async function searchCatalog(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(definition),
     });
+    if (reportRateLimit && response.status === 429)
+      throw new BackendRateLimitError(response);
     return response.ok ? ((await response.json()) as SearchPage) : null;
-  } catch {
+  } catch (error) {
+    if (error instanceof BackendRateLimitError) throw error;
     return null;
   }
 }
@@ -326,6 +330,7 @@ export const detail = cache(async (id: string): Promise<Detail | null> => {
     },
   );
   if (response.status === 404) return null;
+  if (response.status === 429) throw new BackendRateLimitError(response);
   if (!response.ok) throw new Error('Listing unavailable');
   return (await response.json()) as Detail;
 });

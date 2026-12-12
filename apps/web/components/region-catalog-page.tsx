@@ -18,6 +18,8 @@ import {
   type RegionIntent,
 } from '../lib/region-catalog';
 import { searchCatalog, site } from '../lib/server';
+import { BackendRateLimitError } from '../lib/backend';
+import PublicRateLimit from './public-rate-limit';
 
 export type RegionParams = { params: Promise<{ region: string }> };
 const readCatalog = cache(async (slug: string | null, intent: RegionIntent) => {
@@ -35,7 +37,12 @@ const readCatalog = cache(async (slug: string | null, intent: RegionIntent) => {
   const definition = locality
     ? dolgoprudnyCatalogDefinition()
     : catalogDefinition(region, intent);
-  const result = await searchCatalog(definition);
+  const result = await searchCatalog(definition, true).catch(
+    (error: unknown) => {
+      if (error instanceof BackendRateLimitError) return error;
+      throw error;
+    },
+  );
   if (!result) throw new Error('Public catalog search unavailable');
   const title = catalogTitle(locality ?? region, intent);
   const path =
@@ -67,7 +74,11 @@ export async function catalogMetadata(
     title,
     description,
     alternates: { canonical: site + path },
-    robots: { index: result.items.length > 0, follow: true },
+    robots: {
+      index:
+        !(result instanceof BackendRateLimitError) && result.items.length > 0,
+      follow: true,
+    },
     openGraph: { title, description, url: site + path },
   };
 }
@@ -80,6 +91,13 @@ export default async function RegionalCatalogPage({
 }) {
   const { region, locality, definition, result, title, path } =
     await readCatalog(slug, intent);
+  if (result instanceof BackendRateLimitError)
+    return (
+      <PublicRateLimit
+        title={title}
+        retryAfterSeconds={result.retryAfterSeconds}
+      />
+    );
   const crumbs = [{ label: 'Главная', href: '/' }];
   if (region && intent !== 'all')
     crumbs.push({ label: region.name, href: regionalCatalogPath(region) });

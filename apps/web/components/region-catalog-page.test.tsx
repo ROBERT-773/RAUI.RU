@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import RegionalCatalogPage, { catalogMetadata } from './region-catalog-page';
+import { BackendRateLimitError } from '../lib/backend';
 
 const { searchCatalog } = vi.hoisted(() => ({ searchCatalog: vi.fn() }));
 vi.mock('../lib/server', () => ({ site: 'https://raui.ru', searchCatalog }));
@@ -23,6 +24,22 @@ vi.mock('./search', () => ({
   },
 }));
 
+test('shows a temporary retry state when the regional catalog is rate limited', async () => {
+  searchCatalog.mockRejectedValue(
+    new BackendRateLimitError(
+      new Response(null, { status: 429, headers: { 'Retry-After': '37' } }),
+    ),
+  );
+  const props = { slug: 'moskovskaya-oblast', intent: 'long_rent' } as const;
+  const markup = renderToStaticMarkup(await RegionalCatalogPage(props));
+  expect(markup).toContain('Сервис временно занят. Повторите через 37 сек.');
+  expect(markup).toContain('Повторить загрузку');
+  expect((await catalogMetadata(props.slug, props.intent)).robots).toEqual({
+    index: false,
+    follow: true,
+  });
+});
+
 describe('Dolgoprudny apartments for sale', () => {
   beforeEach(() => {
     searchCatalog.mockReset();
@@ -31,13 +48,16 @@ describe('Dolgoprudny apartments for sale', () => {
   test('uses the apartment sale group within the city and conditionally allows indexing', async () => {
     searchCatalog.mockResolvedValueOnce({ items: [{}] });
     const meta = await catalogMetadata('dolgoprudny', 'sale');
-    expect(searchCatalog).toHaveBeenLastCalledWith({
-      regionCode: 'moscow_oblast',
-      locality: 'Долгопрудный',
-      dealType: 'sale',
-      categoryGroup: 'apartments_for_sale',
-      limit: 20,
-    });
+    expect(searchCatalog).toHaveBeenLastCalledWith(
+      {
+        regionCode: 'moscow_oblast',
+        locality: 'Долгопрудный',
+        dealType: 'sale',
+        categoryGroup: 'apartments_for_sale',
+        limit: 20,
+      },
+      true,
+    );
     expect(meta).toMatchObject({
       title: 'Купить квартиру в Долгопрудном',
       alternates: { canonical: 'https://raui.ru/kupit-kvartiru/dolgoprudny' },
@@ -73,11 +93,14 @@ test.each([
   async (slug, intent, regionCode, category) => {
     searchCatalog.mockResolvedValue({ items: [] });
     await RegionalCatalogPage({ slug, intent });
-    expect(searchCatalog).toHaveBeenLastCalledWith({
-      regionCode,
-      dealType: intent,
-      ...category,
-      limit: 20,
-    });
+    expect(searchCatalog).toHaveBeenLastCalledWith(
+      {
+        regionCode,
+        dealType: intent,
+        ...category,
+        limit: 20,
+      },
+      true,
+    );
   },
 );

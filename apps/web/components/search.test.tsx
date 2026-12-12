@@ -2387,7 +2387,9 @@ test('a list opened from a previous polygon link requests and saves the entire r
       polygon,
     });
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Сохранить поиск' }));
+  const save = screen.getByRole('button', { name: 'Сохранить поиск' });
+  await vi.waitFor(() => expect(save).toHaveProperty('disabled', false));
+  fireEvent.click(save);
   await vi.waitFor(() => {
     const saved = fetch.mock.calls.find(
       ([url]) => url === '/api/v1/account/saved-searches',

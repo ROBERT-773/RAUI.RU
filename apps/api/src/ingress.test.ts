@@ -35,6 +35,7 @@ function context(
   peer = '127.0.0.1',
   method = 'POST',
   target = '/v1/search',
+  responseHeaders = new Headers(),
 ) {
   return {
     switchToHttp: () => ({
@@ -45,6 +46,10 @@ function context(
         headers,
         ip: peer,
         socket: { remoteAddress: peer },
+      }),
+      getResponse: () => ({
+        setHeader: (name: string, value: string) =>
+          responseHeaders.set(name, value),
       }),
     }),
   } as ExecutionContext;
@@ -65,7 +70,7 @@ function guard(t: TestContext) {
       const key = values[0]!;
       const count = (counts.get(key) ?? 0) + 1;
       counts.set(key, count);
-      return [{ count }];
+      return [{ count, retry_after_seconds: 24 }];
     },
   } as never);
 }
@@ -77,10 +82,14 @@ test('Trusted proxy clients retain independent rate quotas and aggregate abuse b
   }
   for (let n = 160; n < 300; n++)
     await rate.canActivate(context(signed('8.8.8.8')));
+  const headers = new Headers();
   await assert.rejects(
-    rate.canActivate(context(signed('8.8.8.8'))),
+    rate.canActivate(
+      context(signed('8.8.8.8'), '127.0.0.1', 'POST', '/v1/search', headers),
+    ),
     /Rate limit exceeded/,
   );
+  assert.equal(headers.get('Retry-After'), '24');
   assert.equal(await rate.canActivate(context(signed('8.8.4.4'))), true);
   const aggregate = guard(t);
   for (let n = 0; n < 3000; n++)

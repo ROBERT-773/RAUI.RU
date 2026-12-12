@@ -1,5 +1,7 @@
 'use client';
 import type { AnalyticsAdapter, AnalyticsEvent } from '@raui/types/product';
+import { fetchApiRead, isReadOnlyPost } from './api-read-scheduler';
+import { retryAfterMs } from './retry-after';
 import {
   guestSessionProbeHeader,
   isBrowserSessionProbe,
@@ -17,6 +19,17 @@ export class ApiError extends Error {
     super(message);
     this.name = 'ApiError';
   }
+}
+function rateLimitError(response: Response) {
+  const delay = retryAfterMs(response.headers.get('Retry-After'));
+  const seconds = delay === undefined ? undefined : Math.ceil(delay / 1000);
+  return new ApiError(
+    seconds && seconds <= 3600
+      ? `Слишком много запросов. Повторите через ${seconds} сек.`
+      : 'Слишком много запросов. Попробуйте позже.',
+    429,
+    seconds,
+  );
 }
 export class ListingDraftLimitError extends ApiError {
   constructor(readonly limit?: number) {
@@ -80,11 +93,12 @@ let recovery: Promise<string | undefined> | undefined;
 function recoverCsrf(): Promise<string | undefined> {
   if (!recovery) {
     recovery = (async () => {
-      const response = await fetch('/api/v1/auth/csrf', {
+      const response = await fetchApiRead('/api/v1/auth/csrf', {
         cache: 'no-store',
         headers: { [guestSessionProbeHeader]: '1' },
       });
       if (response.status === 204 || response.status === 401) return undefined;
+      if (response.status === 429) throw rateLimitError(response);
       if (!response.ok)
         throw new ApiError(
           'Не удалось выполнить запрос. Попробуйте ещё раз.',
@@ -113,8 +127,11 @@ export async function api<T>(
   options?: { idempotencyKey?: string; requireSession?: boolean },
 ): Promise<T> {
   let token: string | undefined;
+  const normalizedMethod = method.toUpperCase();
+  const readOnlyPost = isReadOnlyPost(path, normalizedMethod);
   if (
-    !['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase()) &&
+    !['GET', 'HEAD', 'OPTIONS'].includes(normalizedMethod) &&
+    !readOnlyPost &&
     !publicMutations.has(path)
   ) {
     try {
@@ -132,7 +149,12 @@ export async function api<T>(
   if (options?.requireSession && !token)
     throw new ApiError('Войдите в аккаунт, чтобы продолжить.', 401);
   const sessionProbe = isBrowserSessionProbe(path, method);
-  const response = await fetch('/api/' + path, {
+  const scheduleRead =
+    readOnlyPost ||
+    (['GET', 'HEAD'].includes(normalizedMethod) &&
+      !path.startsWith('v1/auth/verification/phone/otp'));
+  const request = scheduleRead ? fetchApiRead : fetch;
+  const response = await request('/api/' + path, {
     method,
     headers: {
       'Content-Type': 'application/json',
@@ -364,6 +386,7 @@ export async function api<T>(
           response.status,
         );
     }
+    if (response.status === 429) throw rateLimitError(response);
     throw new ApiError(
       response.status === 401
         ? 'Войдите в аккаунт, чтобы продолжить.'

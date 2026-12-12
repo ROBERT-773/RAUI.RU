@@ -13,6 +13,7 @@ import RegistrationDocuments, {
 
 type Profile = { id: string; display_name: string; documentsAccepted: boolean };
 type GateState = 'checking' | 'open' | 'error' | Profile;
+const documentCheckFailure = 'Не удалось проверить документы аккаунта.';
 const publicAccountPages = new Set([
   '/account/forgot-password',
   '/account/reset-password',
@@ -53,12 +54,15 @@ function Gate({
     privatePage ? 'checking' : 'open',
   );
   const [retry, setRetry] = useState(0);
+  const [problem, setProblem] = useState(documentCheckFailure);
   const generation = useRef(0);
   const needsCheck = useRef(privatePage);
   useEffect(() => {
     const currentGeneration = generation;
+    let refreshing = false;
     async function refresh() {
       const current = ++currentGeneration.current;
+      refreshing = true;
       try {
         const profile = await api<Profile>('v1/auth/me');
         if (current !== currentGeneration.current) return;
@@ -68,13 +72,25 @@ function Gate({
         } else if (profile.documentsAccepted === false && profile.id) {
           needsCheck.current = true;
           setState(profile);
-        } else setState('error');
+        } else {
+          setProblem(documentCheckFailure);
+          setState('error');
+        }
       } catch (error) {
         if (current !== currentGeneration.current) return;
         if (error instanceof ApiError && error.status === 401) {
           needsCheck.current = privatePage;
           setState('open');
-        } else setState('error');
+        } else {
+          setProblem(
+            error instanceof ApiError && error.status === 429
+              ? error.message
+              : documentCheckFailure,
+          );
+          setState('error');
+        }
+      } finally {
+        if (current === currentGeneration.current) refreshing = false;
       }
     }
     const gate = () => {
@@ -83,7 +99,11 @@ function Gate({
       void refresh();
     };
     const verify = () => {
-      if (needsCheck.current && document.visibilityState !== 'hidden')
+      if (
+        needsCheck.current &&
+        !refreshing &&
+        document.visibilityState !== 'hidden'
+      )
         void refresh();
     };
     const sessionChange = (event: Event) => {
@@ -120,7 +140,7 @@ function Gate({
   if (state === 'error')
     return (
       <main id="content">
-        <p role="alert">Не удалось проверить документы аккаунта.</p>
+        <p role="alert">{problem}</p>
         <button
           onClick={() => {
             setState('checking');
