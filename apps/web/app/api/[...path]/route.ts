@@ -1,14 +1,62 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { backendFetch } from '../../../lib/backend';
+import { browserAuditEvents, validAuditQuery } from '../../../lib/admin-audit';
+import {
+  guestSessionProbeHeader,
+  isBrowserSessionProbe,
+} from '../../../lib/session-probe';
 async function proxy(
   request: NextRequest,
   context: { params: Promise<{ path: string[] }> },
 ) {
   const { path } = await context.params;
+  const endpoint = path.join('/');
   const isUuid = (value: string | undefined) =>
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
       value ?? '',
     );
+  const publicListingEvent =
+    request.method === 'POST' && endpoint === 'v1/analytics/public-events';
+  const authenticatedListingEvent =
+    request.method === 'POST' &&
+    endpoint === 'v1/analytics/events' &&
+    !request.nextUrl.search;
+  const listingAnalyticsRoute =
+    path.length === 4 &&
+    path[1] === 'analytics' &&
+    path[2] === 'listings' &&
+    isUuid(path[3]) &&
+    request.method === 'GET' &&
+    !request.nextUrl.search;
+  const publicApartmentPrices =
+    request.method === 'POST' &&
+    path.join('/') === 'v1/analytics/apartment-prices';
+  const firstVisit =
+    path.join('/') === 'v1/analytics/first-visit' &&
+    request.method === 'POST' &&
+    !request.nextUrl.search;
+  const reviewQueue =
+    path[1] === 'admin' &&
+    path[2] === 'professional-reviews' &&
+    ((path.length === 3 && request.method === 'GET') ||
+      (path.length === 5 &&
+        isUuid(path[3]) &&
+        path[4] === 'decision' &&
+        request.method === 'POST'));
+  const reviewAppeals =
+    path[1] === 'admin' && path[2] === 'professional-review-appeals';
+  const validAppealPage =
+    !request.nextUrl.search ||
+    (request.nextUrl.searchParams.size === 1 &&
+      /^[1-9][0-9]{0,8}$/.test(request.nextUrl.searchParams.get('page') ?? ''));
+  const reviewAppealRoute =
+    reviewAppeals &&
+    ((path.length === 3 && request.method === 'GET' && validAppealPage) ||
+      (path.length === 5 &&
+        isUuid(path[3]) &&
+        path[4] === 'decision' &&
+        request.method === 'POST' &&
+        !request.nextUrl.search));
   const phoneOtpPrefix =
     path.slice(0, 4).join('/') === 'v1/auth/verification/phone';
   const phoneOtpOperation =
@@ -37,13 +85,94 @@ async function proxy(
     )
   )
     return NextResponse.json({ message: 'Not found' }, { status: 404 });
+  const organizationInvitations =
+    path[1] === 'organizations' && isUuid(path[2]) && path[3] === 'invitations';
+  const myInvitations =
+    path[1] === 'me' && path[2] === 'organization-invitations';
+  const validInvitationCursor =
+    !request.nextUrl.search ||
+    (Array.from(request.nextUrl.searchParams.keys()).length === 1 &&
+      isUuid(request.nextUrl.searchParams.get('before') ?? undefined));
+  const invitationRoute =
+    (organizationInvitations || myInvitations) &&
+    ((request.method === 'GET' &&
+      path.length === (myInvitations ? 3 : 4) &&
+      validInvitationCursor) ||
+      (request.method === 'POST' &&
+        !request.nextUrl.search &&
+        ((organizationInvitations &&
+          (path.length === 4 ||
+            (path.length === 6 && isUuid(path[4]) && path[5] === 'revoke'))) ||
+          (myInvitations &&
+            path.length === 5 &&
+            isUuid(path[3]) &&
+            ['accept', 'decline'].includes(path[4] ?? '')))));
   const ownOrganizationsRoute =
     path[1] === 'organizations' &&
     ((path.length === 2 && ['GET', 'POST'].includes(request.method)) ||
       (path.length === 4 &&
         isUuid(path[2]) &&
-        path[3] === 'members' &&
-        ['GET', 'PATCH'].includes(request.method)));
+        ((path[3] === 'members' && ['GET', 'PATCH'].includes(request.method)) ||
+          (path[3] === 'workspace' &&
+            request.method === 'GET' &&
+            !request.nextUrl.search) ||
+          (path[3] === 'activity' && request.method === 'GET'))));
+  const personalFeeds = path[1] === 'account' && path[2] === 'feeds';
+  const formDrafts = path[1] === 'account' && path[2] === 'listing-drafts';
+  const formDraftItem = formDrafts && path.length === 4 && isUuid(path[3]);
+  const listingContacts =
+    path[1] === 'listings' && path[3] === 'contact-settings';
+  const listingContactsRoute =
+    listingContacts &&
+    path.length === 4 &&
+    isUuid(path[2]) &&
+    ['GET', 'PUT'].includes(request.method);
+  const accountContacts =
+    path[1] === 'account' &&
+    ['contact-settings', 'contact-phones'].includes(path[2] ?? '');
+  const accountContactsRoute =
+    path[2] === 'contact-settings'
+      ? path.length === 3 && ['GET', 'PATCH'].includes(request.method)
+      : (path.length === 3 && request.method === 'POST') ||
+        (path.length === 4 &&
+          ((request.method === 'POST' &&
+            ['request', 'verify'].includes(path[3] ?? '')) ||
+            (request.method === 'DELETE' && isUuid(path[3]))));
+  const organizationFeeds =
+    path[1] === 'organizations' && isUuid(path[2]) && path[3] === 'feeds';
+  const tail = path.slice(personalFeeds ? 3 : 4);
+  const feedRun = isUuid(tail[0]) && tail[1] === 'runs' && isUuid(tail[2]);
+  const personalDraftRoute =
+    personalFeeds &&
+    !request.nextUrl.search &&
+    tail[0] === 'drafts' &&
+    ((tail.length === 1 && ['GET', 'PUT'].includes(request.method)) ||
+      (tail.length === 3 &&
+        request.method === 'DELETE' &&
+        ['cian', 'avito', 'yandex', 'domclick'].includes(tail[1] ?? '') &&
+        isUuid(tail[2])));
+  const ownFeedsRoute =
+    (personalFeeds || organizationFeeds) &&
+    ((tail.length === 1 && tail[0] === 'link' && request.method === 'POST') ||
+      (request.method === 'GET' &&
+        ((tail.length === 1 && tail[0] === 'links') ||
+          (feedRun &&
+            (tail.length === 3 ||
+              (tail.length === 4 &&
+                ['items', 'comparison'].includes(tail[3] ?? '')))))));
+  const developerProjectsRoute =
+    path[1] === 'structures' &&
+    !request.nextUrl.search &&
+    ((path.length === 3 &&
+      ((request.method === 'GET' && isUuid(path[2])) ||
+        (request.method === 'POST' &&
+          ['complexes', 'buildings', 'sections', 'floors'].includes(
+            path[2] ?? '',
+          )))) ||
+      (request.method === 'PATCH' &&
+        path.length === 4 &&
+        path[2] === 'buildings' &&
+        isUuid(path[3])));
   const propertyRoute =
     path[1] === 'properties' &&
     ((path.length === 2 && request.method === 'POST') ||
@@ -74,6 +203,12 @@ async function proxy(
           path[3] ?? '',
         ) &&
         ['GET', 'PATCH'].includes(request.method)));
+  const staffSnapshot =
+    path[1] === 'admin' &&
+    ['operations', 'overview'].includes(path[2] ?? '') &&
+    path.length === 3 &&
+    request.method === 'GET' &&
+    !request.nextUrl.search;
   const registrationRoute =
     path[1] === 'admin' &&
     path[2] === 'registration-approvals' &&
@@ -83,12 +218,167 @@ async function proxy(
         isUuid(path[3]) &&
         path[4] === 'decision' &&
         request.method === 'POST'));
+  const feedTrustRoute =
+    path[1] === 'admin' &&
+    path[2] === 'integrations' &&
+    path[3] === 'feeds' &&
+    ((path.length === 4 && request.method === 'GET') ||
+      (path.length === 6 &&
+        isUuid(path[4]) &&
+        path[5] === 'trust' &&
+        request.method === 'PATCH'));
+  const launchInterest =
+    path[1] === 'launch-interest' &&
+    path.length === 2 &&
+    request.method === 'POST' &&
+    !request.nextUrl.search;
+  const publicSupport =
+    path[1] === 'support' &&
+    path[2] === 'tickets' &&
+    (path.length === 3 || (path.length === 4 && path[3] === 'status')) &&
+    request.method === 'POST' &&
+    !request.nextUrl.search;
+  const supportQueue =
+    path[1] === 'admin' &&
+    path[2] === 'support' &&
+    ((path.length === 3 && request.method === 'GET') ||
+      (path.length === 4 &&
+        isUuid(path[3]) &&
+        request.method === 'GET' &&
+        !request.nextUrl.search) ||
+      (path.length === 5 &&
+        isUuid(path[3]) &&
+        path[4] === 'reply' &&
+        request.method === 'POST' &&
+        !request.nextUrl.search));
+  const messageReportsRoute =
+    path[1] === 'admin' &&
+    path[2] === 'message-reports' &&
+    ((path.length === 3 && request.method === 'GET') ||
+      (path.length === 5 &&
+        isUuid(path[3]) &&
+        path[4] === 'decision' &&
+        request.method === 'POST' &&
+        !request.nextUrl.search));
+  const feedback =
+    ['account', 'admin'].includes(path[1] ?? '') && path[2] === 'feedback';
+  const feedbackRoute =
+    feedback &&
+    path.length === 3 &&
+    request.method === (path[1] === 'admin' ? 'GET' : 'POST');
+  const adminDirectoryRoute =
+    path[1] === 'admin' &&
+    path[2] === 'search' &&
+    path.length === 4 &&
+    ['users', 'listings'].includes(path[3] ?? '') &&
+    request.method === 'POST' &&
+    !request.nextUrl.search;
+  const adminAuditRoute =
+    path.length === 3 &&
+    path[1] === 'admin' &&
+    path[2] === 'audit' &&
+    request.method === 'GET' &&
+    validAuditQuery(request.nextUrl.searchParams);
+  const profilePictures =
+    path[1] === 'search' &&
+    ['professional-profile', 'professionals'].includes(path[2] ?? '') &&
+    path.includes('image', 3);
+  const photoOrder =
+    path[1] === 'media' && path[2] === 'listing' && path[4] === 'photo-order';
+  const photoOrderRoute =
+    photoOrder &&
+    isUuid(path[3]) &&
+    path.length === 5 &&
+    request.method === 'PUT' &&
+    !request.nextUrl.search;
+  const myProfile = path[2] === 'professional-profile';
+  const assetIndex = myProfile && path[3] === 'agency' ? 5 : myProfile ? 3 : 4;
+  const validProfile = myProfile
+    ? assetIndex === 3 || isUuid(path[4])
+    : isUuid(path[3]);
+  const uploadPicture =
+    profilePictures &&
+    validProfile &&
+    myProfile &&
+    path[assetIndex] === 'image' &&
+    path.length === assetIndex + 1 &&
+    request.method === 'PUT';
+  const versionedPicture =
+    validProfile &&
+    path[assetIndex] === 'image' &&
+    path.length === assetIndex + 2 &&
+    isUuid(path[assetIndex + 1]) &&
+    (request.method === 'GET' || (myProfile && request.method === 'DELETE'));
+  const profileCertificates =
+    path[1] === 'search' &&
+    (myProfile || path[2] === 'professionals') &&
+    path.includes('certificates', 3);
+  const certificatePath =
+    profileCertificates &&
+    validProfile &&
+    path[assetIndex] === 'certificates' &&
+    !request.nextUrl.search;
+  const uploadCertificate =
+    certificatePath &&
+    myProfile &&
+    path.length === assetIndex + 1 &&
+    request.method === 'POST';
+  const certificateFile =
+    certificatePath &&
+    path.length === assetIndex + 2 &&
+    isUuid(path[assetIndex + 1]);
+  const readCertificate = certificateFile && request.method === 'GET';
+  const editCertificate =
+    certificateFile &&
+    myProfile &&
+    ['PATCH', 'DELETE'].includes(request.method);
   if (
     path[0] !== 'v1' ||
-    (!staffPermissionsRoute &&
+    (request.method === 'PUT' &&
+      !formDraftItem &&
+      !personalDraftRoute &&
+      !listingContactsRoute &&
+      !photoOrderRoute &&
+      !uploadPicture) ||
+    (photoOrder && !photoOrderRoute) ||
+    (profilePictures && !uploadPicture && !versionedPicture) ||
+    (profileCertificates &&
+      !uploadCertificate &&
+      !readCertificate &&
+      !editCertificate) ||
+    (listingContacts && !listingContactsRoute) ||
+    (accountContacts && !accountContactsRoute) ||
+    (formDrafts &&
+      !(
+        (request.method === 'GET' &&
+          (path.length === 3 || (path.length === 4 && path[3] === 'page'))) ||
+        (formDraftItem && ['GET', 'PUT', 'DELETE'].includes(request.method))
+      )) ||
+    (personalFeeds && !ownFeedsRoute && !personalDraftRoute) ||
+    (feedback && !feedbackRoute) ||
+    (!publicListingEvent &&
+      !authenticatedListingEvent &&
+      !firstVisit &&
+      !publicApartmentPrices &&
+      !listingAnalyticsRoute &&
+      !reviewQueue &&
+      !reviewAppealRoute &&
+      !adminDirectoryRoute &&
+      !adminAuditRoute &&
+      !launchInterest &&
+      !publicSupport &&
+      !supportQueue &&
+      !messageReportsRoute &&
+      !feedbackRoute &&
+      !feedTrustRoute &&
+      !staffPermissionsRoute &&
+      !staffSnapshot &&
       !registrationRoute &&
+      !developerProjectsRoute &&
       !propertyRoute &&
+      !invitationRoute &&
       !ownOrganizationsRoute &&
+      !ownFeedsRoute &&
       !moderationRoute &&
       ![
         'auth',
@@ -105,7 +395,7 @@ async function proxy(
   )
     return NextResponse.json({ message: 'Not found' }, { status: 404 });
   const mutation = !['GET', 'HEAD'].includes(request.method);
-  const csrfRecovery = path.join('/') === 'v1/auth/csrf';
+  const csrfRecovery = endpoint === 'v1/auth/csrf';
   if (
     csrfRecovery &&
     ((request.headers.get('origin') !== null &&
@@ -121,13 +411,30 @@ async function proxy(
       (process.env.WEB_ORIGIN ?? new URL(request.url).origin)
   )
     return NextResponse.json({ message: 'Invalid origin' }, { status: 403 });
+  if (
+    isBrowserSessionProbe(endpoint, request.method) &&
+    request.headers.get(guestSessionProbeHeader) === '1' &&
+    !request.cookies.has('raui_session')
+  )
+    return new NextResponse(null, {
+      status: 204,
+      headers: {
+        'Cache-Control': 'private, no-store',
+        Vary: 'Cookie, ' + guestSessionProbeHeader,
+      },
+    });
   const headers = new Headers();
-  for (const key of [
-    'cookie',
-    'content-type',
-    'x-csrf-token',
-    'idempotency-key',
-  ]) {
+  const signedSupportSubmission =
+    publicSupport && path.length === 3 && request.headers.has('x-csrf-token');
+  const forwardedHeaders =
+    launchInterest ||
+    (publicSupport && !signedSupportSubmission) ||
+    publicListingEvent ||
+    firstVisit ||
+    publicApartmentPrices
+      ? ['content-type']
+      : ['cookie', 'content-type', 'x-csrf-token', 'idempotency-key'];
+  for (const key of forwardedHeaders) {
     const value = request.headers.get(key);
     if (value) headers.set(key, value);
   }
@@ -138,21 +445,84 @@ async function proxy(
     );
   try {
     const target = '/' + path.join('/') + request.nextUrl.search;
+    // The API bounds streamed bodies before decoding them.
+    const body =
+      (uploadPicture ||
+        uploadCertificate ||
+        launchInterest ||
+        publicSupport ||
+        reviewAppealRoute ||
+        publicListingEvent ||
+        authenticatedListingEvent ||
+        firstVisit ||
+        publicApartmentPrices) &&
+      request.body
+        ? { body: request.body, duplex: 'half' as const }
+        : mutation
+          ? { body: await request.arrayBuffer() }
+          : {};
     const response = await backendFetch(target, request.headers, {
       method: request.method,
       headers,
-      ...(mutation ? { body: await request.arrayBuffer() } : {}),
+      ...body,
       cache: 'no-store',
       redirect: 'error',
       signal: AbortSignal.timeout(15000),
     });
+    const retryAfter =
+      response.status === 429 ? response.headers.get('Retry-After') : null;
+    if (adminAuditRoute) {
+      return NextResponse.json(
+        response.ok
+          ? browserAuditEvents(await response.json())
+          : { message: 'Журнал действий недоступен.' },
+        {
+          status: response.status,
+          headers: {
+            'Cache-Control': 'private, no-store',
+            'X-Content-Type-Options': 'nosniff',
+            ...(retryAfter && { 'Retry-After': retryAfter }),
+          },
+        },
+      );
+    }
+    const responseType = response.headers.get('Content-Type');
+    const certificateType =
+      readCertificate && response.ok
+        ? responseType?.split(';', 1)[0]?.toLowerCase().trim()
+        : undefined;
+    if (
+      readCertificate &&
+      response.ok &&
+      certificateType !== 'image/webp' &&
+      certificateType !== 'application/pdf'
+    ) {
+      await response.body?.cancel();
+      return NextResponse.json(
+        { message: 'Не удалось прочитать сертификат.' },
+        {
+          status: 502,
+          headers: {
+            'Cache-Control': 'private, no-store',
+            'X-Content-Type-Options': 'nosniff',
+          },
+        },
+      );
+    }
     const output = new NextResponse(response.body, {
       status: response.status,
       headers: {
-        'Content-Type':
-          response.headers.get('Content-Type') ?? 'application/json',
-        'Cache-Control': 'no-store',
+        'Content-Type': certificateType ?? responseType ?? 'application/json',
+        'Cache-Control':
+          listingAnalyticsRoute || reviewAppealRoute || profileCertificates
+            ? 'private, no-store'
+            : 'no-store',
         'X-Content-Type-Options': 'nosniff',
+        ...(retryAfter && { 'Retry-After': retryAfter }),
+        ...(certificateType === 'application/pdf' && {
+          'Content-Disposition': 'attachment; filename="certificate.pdf"',
+          'Content-Security-Policy': 'sandbox',
+        }),
       },
     });
     for (const cookie of response.headers.getSetCookie())
@@ -167,5 +537,6 @@ async function proxy(
 }
 export const GET = proxy,
   POST = proxy,
+  PUT = proxy,
   PATCH = proxy,
   DELETE = proxy;

@@ -1,19 +1,43 @@
 import { test } from 'node:test';
 import { Geo, addressSchema } from './modules/geo/geo';
 import assert from 'node:assert/strict';
+import { RequestMethod } from '@nestjs/common';
+import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
+import { acceptance } from './test-helpers/registration-acceptance';
 import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
 } from '@nestjs/common';
-import { passwordHash, passwordMatches, type Actor } from './common/security';
+import {
+  hash,
+  passwordHash,
+  passwordMatches,
+  type Actor,
+} from './common/security';
 import { Properties } from './modules/properties/properties';
 import {
   assertTransition,
+  createListingSchema,
+  fields,
   Listings,
   publicRentalTerms,
+  publicSaleTerms,
 } from './modules/listings/listings';
 import { validateAttributes } from './modules/catalog/catalog';
+import { validNewBuildSaleContract } from './common/new-build-facts';
+import {
+  publicRoomAttributes,
+  validateManualRoomArea,
+  validateOfferedRoomCount,
+  validateRoomAttributes,
+} from './common/room-attributes';
+import {
+  listingExternalMediaChanges,
+  listingTermsForWrite,
+  listingWithExternalMedia,
+  readListingExternalMedia,
+} from './modules/listings/external-media';
 import { Media, validateImage } from './modules/media/media';
 import { envSchema } from './config';
 import sharp from 'sharp';
@@ -23,7 +47,267 @@ import { migrate } from './modules/database/migrate';
 import type { Pool } from 'pg';
 import { Database } from './modules/database/database';
 import { RegionCatalogue, loadRegionDocuments } from './modules/geo/regions';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  ListingFormDrafts,
+  saveListingForm,
+} from './modules/listings/form-drafts';
+
+test('a stale wizard account cannot save or create under a different signed-in actor', async () => {
+  const actor: Actor = {
+    id: '167407a7-acc3-49ad-9a7b-8b78efdc3927',
+    role: 'owner',
+    session_id: 'session',
+    email_verified_at: '2026-01-01',
+    phone_verified_at: '2026-01-01',
+    registration_approval_state: 'approved',
+  };
+  const accountUserId = 'c0c6190a-4b79-47ec-a927-ed30c019aed8';
+  const id = '18af2e6a-46a9-4c5c-b425-52091fbc0414';
+  const form = {
+    step: 1,
+    category: 'secondary',
+    deal: 'sale',
+    region: 'moskva',
+    organizationId: '',
+    locality: 'Москва',
+    address: 'Москва, Лесная улица, 9',
+    longitude: '',
+    latitude: '',
+    attributes: {},
+    title: '',
+    price: '',
+    terms: {},
+  };
+  const drafts = new ListingFormDrafts({} as never);
+  assert.throws(
+    () => drafts.save(actor, id, { version: 0, form, accountUserId }),
+    ForbiddenException,
+  );
+  const listings = new Listings(
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+  );
+  await assert.rejects(
+    listings.create(
+      actor,
+      { propertyId: id, dealType: 'sale', accountUserId },
+      undefined,
+    ),
+    ForbiddenException,
+  );
+});
+
+test('new manual listings accept descriptions up to 3000 characters', () => {
+  const listing = {
+    propertyId: '4c4a0f53-bdf2-4551-9ea1-4522c6129713',
+    dealType: 'sale',
+  };
+  const description = 'а'.repeat(3000);
+  assert.equal(
+    createListingSchema.safeParse({ ...listing, description }).success,
+    true,
+  );
+  assert.equal(
+    createListingSchema.safeParse({
+      ...listing,
+      description: description + ' ',
+    }).success,
+    false,
+  );
+});
+
+test('explicit listing removal clears the offer text and terms without copying them into removal history', async () => {
+  const actor: Actor = {
+    id: 'owner',
+    role: 'owner',
+    session_id: 'session',
+    email_verified_at: '2026-01-01',
+    phone_verified_at: '2026-01-01',
+    registration_approval_state: 'approved',
+  };
+  const id = '4c4a0f53-bdf2-4551-9ea1-4522c6129713';
+  const writes: [string, unknown[]][] = [];
+  const history: unknown[][] = [];
+  const sql = {
+    async query(statement: string, values: unknown[]) {
+      writes.push([statement, values]);
+    },
+  };
+  const listings = new Listings(
+    {} as never,
+    {
+      get: async () => ({
+        status: 'draft',
+        version: 3,
+        title: 'Private title',
+        description: 'Private description',
+        terms: { contactName: 'Private contact' },
+      }),
+    } as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {
+      history: async (...args: unknown[]) => {
+        history.push(args);
+      },
+    } as never,
+    {
+      run: async (
+        _actor: unknown,
+        _scope: unknown,
+        _key: unknown,
+        _body: unknown,
+        work: (transaction: typeof sql) => unknown,
+      ) => work(sql),
+    } as never,
+  );
+  await assert.rejects(
+    listings.remove(actor, id, { version: 2 }, 'remove-1'),
+    ConflictException,
+  );
+  assert.equal(writes.length, 0);
+
+  assert.deepEqual(
+    await listings.remove(actor, id, { version: 3 }, 'remove-1'),
+    { id, deleted: true },
+  );
+  const [update, parameters] = writes[0]!;
+  assert.match(update, /UPDATE listings SET deleted_at=/);
+  assert.match(
+    update,
+    /title='Удалённое объявление',description='',terms='\{\}'::jsonb/,
+  );
+  assert.deepEqual(parameters, [id]);
+  assert.deepEqual(history[0]?.slice(1), [
+    actor.id,
+    id,
+    'listing.removed',
+    { status: 'draft', version: 3 },
+    { status: 'archived', deleted: true, version: 4 },
+  ]);
+});
+
+test('editing a manual listing enforces the description limit without discarding legacy text', async () => {
+  const actor: Actor = {
+    id: 'seller',
+    role: 'owner',
+    session_id: 'session',
+    email_verified_at: '2026-01-01',
+    phone_verified_at: '2026-01-01',
+    registration_approval_state: 'approved',
+  };
+  const legacyDescription = 'а'.repeat(3050);
+  const listing = {
+    version: 1,
+    description: legacyDescription,
+    status: 'draft',
+  };
+  const writes: unknown[][] = [];
+  const database = {
+    transaction: (run: (client: unknown) => unknown) => run({}),
+    rows: (_statement: string, values: unknown[]) => {
+      writes.push(values);
+      return [{ ...listing, description: values[3] ?? legacyDescription }];
+    },
+  };
+  const listings = new Listings(
+    database as never,
+    { get: async () => listing } as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    { history: async () => {} } as never,
+    {} as never,
+  );
+
+  await assert.rejects(
+    listings.patch(actor, 'listing', {
+      version: 1,
+      description: legacyDescription + 'б',
+    }),
+    BadRequestException,
+  );
+  assert.equal(writes.length, 0);
+  const unchanged = await listings.patch(actor, 'listing', {
+    version: 1,
+    description: legacyDescription,
+  });
+  assert.equal(unchanged.description, legacyDescription);
+  const shortened = 'б'.repeat(3000);
+  const updated = await listings.patch(actor, 'listing', {
+    version: 1,
+    description: shortened,
+  });
+  assert.equal(updated.description, shortened);
+});
+
+test('listing links accept public HTTPS destinations and independent updates', () => {
+  const videoUrl = 'https://video.example.com/watch?v=43#t=10';
+  const virtualTourUrl = 'https://3d.example.com/tour/01';
+  const value = listingExternalMediaChanges.parse({
+    videoUrl: ' ' + videoUrl + ' ',
+    virtualTourUrl,
+  });
+  assert.equal(value.videoUrl, videoUrl);
+  for (const unsafe of [
+    'javascript:alert(1)',
+    '//video.example.com/v',
+    'http://video.example.com/v',
+    'https://person:secret@video.example.com/v',
+    'https://localhost/v',
+    'https://127.0.0.1/v',
+    'https://169.254.1.1/',
+    'https://[::1]/v',
+    'https://router.local/v',
+    'https://host.internal/v',
+    'https://user.home.arpa/v',
+    'https://video.example.com/with space',
+    'https://video.example.com/line\nfeed',
+    'https://video.example.com/\\path',
+    'https://video.example.com/' + 'x'.repeat(2000),
+  ])
+    assert.equal(
+      listingExternalMediaChanges.safeParse({ videoUrl: unsafe }).success,
+      false,
+      unsafe,
+    );
+  const saved = listingTermsForWrite(undefined, { deposit: 500 }, value);
+  assert.deepEqual(saved, {
+    deposit: 500,
+    externalMedia: { videoUrl, virtualTourUrl },
+  });
+  assert.deepEqual(listingWithExternalMedia({ id: 'one', terms: saved }), {
+    id: 'one',
+    terms: { deposit: 500 },
+    externalMedia: { videoUrl, virtualTourUrl },
+  });
+  assert.deepEqual(listingTermsForWrite(saved, { deposit: 200 }, undefined), {
+    deposit: 200,
+    externalMedia: { videoUrl, virtualTourUrl },
+  });
+  const one = listingTermsForWrite(saved, undefined, { videoUrl: null });
+  assert.deepEqual(one, { deposit: 500, externalMedia: { virtualTourUrl } });
+  assert.deepEqual(
+    listingTermsForWrite(one, undefined, { virtualTourUrl: null }),
+    { deposit: 500 },
+  );
+  assert.deepEqual(
+    readListingExternalMedia({
+      videoUrl: true,
+      virtualTourUrl,
+      privateNote: 'private',
+    }),
+    { virtualTourUrl },
+  );
+  assert.deepEqual(readListingExternalMedia('legacy scalar'), {});
+});
 
 test('public rental terms preserve explicit zero and false without exposing other keys', () => {
   const terms = {
@@ -55,6 +339,150 @@ test('public rental terms preserve explicit zero and false without exposing othe
   assert.deepEqual(publicRentalTerms('sale', terms), {});
   assert.deepEqual(publicRentalTerms('short_rent', { guestCapacity: '4' }), {});
 });
+
+test('a residential long rental stores and exposes its explicit duration separately from prepayment', () => {
+  const longRentDuration = 'several_months';
+  const terms = fields.terms.parse({ longRentDuration, prepayment: '1 месяц' });
+  assert.equal(
+    fields.terms.safeParse({ longRentDuration: '1 месяц' }).success,
+    false,
+  );
+  assert.deepEqual(publicRentalTerms('long_rent', terms, 'room'), terms);
+  assert.deepEqual(publicRentalTerms('long_rent', terms, 'commercial'), {
+    prepayment: '1 месяц',
+  });
+  assert.deepEqual(publicRentalTerms('short_rent', terms, 'room'), {});
+  assert.deepEqual(
+    publicRentalTerms('long_rent', { longRentDuration: 'unknown' }, 'room'),
+    {},
+  );
+
+  const form = {
+    step: 3,
+    category: 'room',
+    deal: 'long_rent',
+    region: 'moskva',
+    organizationId: '',
+    locality: 'Москва',
+    address: 'Москва, Лесная улица, 9',
+    longitude: '',
+    latitude: '',
+    attributes: {},
+    title: '',
+    price: '',
+    terms,
+  };
+  assert.deepEqual(
+    saveListingForm.parse({ version: 1, form }).form.terms,
+    terms,
+  );
+  assert.equal(
+    saveListingForm.safeParse({
+      version: 1,
+      form: { ...form, deal: 'short_rent' },
+    }).success,
+    false,
+  );
+  assert.equal(
+    saveListingForm.safeParse({
+      version: 1,
+      form: { ...form, category: 'land' },
+    }).success,
+    false,
+  );
+  assert.deepEqual(
+    publicRentalTerms(
+      'long_rent',
+      listingTermsForWrite(terms, {}, undefined),
+      'room',
+    ),
+    {},
+  );
+});
+
+test('explicit room facts have independent numbers and leave ambiguous legacy fields intact', () => {
+  const room = {
+    rooms_in_apartment: 3,
+    rooms_for_rent: 2,
+    room_area: 16.25,
+    area: 55,
+  };
+  assert.doesNotThrow(() => validateRoomAttributes('room', room));
+  assert.throws(
+    () => validateRoomAttributes('apartment', room),
+    /Invalid attribute/,
+  );
+  assert.throws(
+    () => validateRoomAttributes('room', { ...room, rooms_in_apartment: 1.5 }),
+    /Invalid attribute/,
+  );
+  assert.throws(
+    () => validateRoomAttributes('room', { ...room, rooms_for_rent: 4 }),
+    /exceed rooms in apartment/,
+  );
+  assert.throws(
+    () => validateManualRoomArea('room', { ...room, area: 12 }),
+    /exceeds total area/,
+  );
+  assert.doesNotThrow(() =>
+    validateManualRoomArea('room', { ...room, area: 12 }, { area: 12 }),
+  );
+  assert.throws(
+    () => validateOfferedRoomCount(room.rooms_for_rent, 'sale'),
+    /apply to long-term/,
+  );
+  assert.doesNotThrow(() =>
+    validateOfferedRoomCount(room.rooms_for_rent, 'sale', room.rooms_for_rent),
+  );
+  assert.deepEqual(publicRoomAttributes(room, 'room', 'long_rent'), room);
+  assert.deepEqual(publicRoomAttributes(room, 'room', 'sale'), {
+    rooms_in_apartment: 3,
+    room_area: 16.25,
+    area: 55,
+  });
+  const legacy = { rooms: 2, area: 18, room_details: '[{"area":12}]' };
+  assert.deepEqual(publicRoomAttributes(legacy, 'room', 'long_rent'), legacy);
+});
+
+test('public sale terms expose only a recognized sale type and preserve older terms', () => {
+  const ownershipPeriod = 'Более 5 лет';
+  for (const saleType of ['direct', 'alternative']) {
+    const terms = fields.terms.parse({ saleType, ownershipPeriod });
+    const saved = listingTermsForWrite(undefined, terms, undefined);
+    assert.deepEqual(publicSaleTerms(saved), { saleType, ownershipPeriod });
+  }
+
+  const previous = fields.terms.parse({
+    saleType: 'legacy',
+    ownershipPeriod,
+  });
+  const saved = listingTermsForWrite(previous, previous, undefined);
+  assert.equal(saved.saleType, 'legacy');
+  assert.deepEqual(publicSaleTerms(saved), { ownershipPeriod });
+  assert.deepEqual(publicSaleTerms({ ownershipPeriod }), { ownershipPeriod });
+  assert.deepEqual(publicSaleTerms({ saleType: true }), {});
+});
+
+test('public listing OpenAPI documents an optional sale type without a default', () => {
+  const path = '/v1/listings/{id}/public';
+  const document: OpenAPIObject = {
+    openapi: '3.0.0',
+    info: { title: 'fixture', version: '1' },
+    paths: { [path]: { get: { responses: {} } } },
+  };
+  enrichOpenApi(document);
+  const response = document.paths[path]!.get!.responses!['200'];
+  assert.ok(response && 'content' in response);
+  const schema = response.content!['application/json']!.schema;
+  assert.ok(schema && 'properties' in schema);
+  const saleTerms = schema.properties?.saleTerms;
+  assert.ok(saleTerms && 'properties' in saleTerms);
+  assert.deepEqual(saleTerms.properties?.saleType, {
+    type: 'string',
+    enum: ['direct', 'alternative'],
+  });
+  assert.ok(!saleTerms.required?.includes('saleType'));
+});
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -64,6 +492,9 @@ import {
 } from './modules/auth/auth';
 import { VerificationDelivery } from './modules/auth/delivery';
 import { PhoneOtpService } from './modules/auth/phone-otp';
+import { PhoneSignInService } from './modules/auth/phone-sign-in';
+import { EmailSignInService } from './modules/auth/email-sign-in';
+import { sessionAcceptanceSchema } from './modules/auth/registration-acceptance';
 import { Audit } from './modules/audit/audit';
 import { Organizations } from './modules/organizations/organizations';
 import { ProfessionalPlatform } from './modules/professional/platform';
@@ -173,6 +604,16 @@ test('organization offboarding does not depend on current user eligibility', asy
     writes.some(({ text }) => text.startsWith('INSERT INTO memberships')),
     false,
   );
+  const cancelledDrafts = writes.find(({ text }) =>
+    text.startsWith('UPDATE listing_active_edits e'),
+  );
+  assert.ok(cancelledDrafts);
+  assert.match(
+    cancelledDrafts.text,
+    /l.id=e.listing_id AND l.organization_id=\$1/,
+  );
+  assert.match(cancelledDrafts.text, /e.actor_id=\$2 AND e.state='draft'/);
+  assert.deepEqual(cancelledDrafts.values, [organizationId, memberId]);
   assert.ok(
     writes.some(
       ({ text, values }) =>
@@ -571,6 +1012,8 @@ test('password reset HTTP acceptance is identical for known and unknown accounts
     providers: [
       AuthService,
       { provide: PhoneOtpService, useValue: {} },
+      { provide: PhoneSignInService, useValue: {} },
+      { provide: EmailSignInService, useValue: {} },
       { provide: Database, useValue: db },
       { provide: Audit, useValue: { record: async () => {} } },
       {
@@ -709,6 +1152,77 @@ test('Migration cleanup preserves primary failures and discards unsafe pooled co
     await rm(directory, { recursive: true, force: true });
   }
 });
+test('Migration 059 accepts only the known historic CRLF checksum without rewriting the ledger', async (t) => {
+  const name = '059_registration_document_acceptances.sql';
+  const historical =
+    '05859766b63fbf5ac33d9cf6441b37900b3e4db15b4d6a76b259622aa7e02680';
+  const body = await readFile(join('migrations', name), 'utf8');
+  assert.equal(hash(body.replace(/\n/g, '\r\n')), historical);
+
+  const fixtures = [
+    {
+      title: 'known historic ledger and canonical file',
+      name,
+      body,
+      valid: true,
+    },
+    { title: 'modified file', name, body: body + '-- changed\n', valid: false },
+    {
+      title: 'another migration name',
+      name: '060_other.sql',
+      body,
+      valid: false,
+    },
+    {
+      title: 'unknown stored checksum',
+      name,
+      body,
+      checksum: hash('other'),
+      valid: false,
+    },
+  ];
+  for (const fixture of fixtures) {
+    await t.test(fixture.title, async () => {
+      const directory = await mkdtemp(join(tmpdir(), 'raui-migration-059-'));
+      try {
+        await writeFile(join(directory, fixture.name), fixture.body);
+        const statements: string[] = [];
+        const pool = {
+          connect: async () => ({
+            query: async (statement: string, values?: string[]) => {
+              statements.push(statement);
+              if (statement.startsWith('SELECT checksum')) {
+                assert.deepEqual(values, [fixture.name]);
+                return { rows: [{ checksum: fixture.checksum ?? historical }] };
+              }
+              return { rows: [] };
+            },
+            release: () => {},
+          }),
+        } as unknown as Pool;
+        if (fixture.valid) await migrate(pool, directory);
+        else
+          await assert.rejects(migrate(pool, directory), {
+            message: `Migration checksum changed: ${fixture.name}`,
+          });
+        assert.equal(
+          statements.filter((statement) => statement === 'BEGIN').length,
+          1,
+        );
+        assert.equal(
+          statements.some((statement) =>
+            /^(INSERT INTO|UPDATE|DELETE FROM) schema_migrations\b/.test(
+              statement,
+            ),
+          ),
+          false,
+        );
+      } finally {
+        await rm(directory, { recursive: true, force: true });
+      }
+    });
+  }
+});
 test('owner quota OpenAPI distinguishes owner capacity from nonowner null fields', () => {
   const document: OpenAPIObject = {
     openapi: '3.0.0',
@@ -733,6 +1247,7 @@ test('owner quota OpenAPI distinguishes owner capacity from nonowner null fields
       'limit',
       'publishedObjects',
       'remaining',
+      'monthly',
     ]);
   }
   assert.deepEqual(read.security, [{ bearer: [] }, { cookie: [] }]);
@@ -771,6 +1286,38 @@ test('OpenAPI documents the listing history window and order', () => {
     document.paths[path]!.get!.description ?? '',
     /200 most recent.*ascending event ID order/,
   );
+});
+test('personal stats OpenAPI documents a complete UTC series with new inquiries', () => {
+  const path = '/v1/listings/personal-stats';
+  const document: OpenAPIObject = {
+    openapi: '3.0.0',
+    info: { title: 'fixture', version: '1' },
+    paths: { [path]: { get: { responses: {} } } },
+  };
+  enrichOpenApi(document);
+  const response = document.paths[path]!.get!.responses!['200'];
+  assert.ok(response && 'content' in response);
+  const schema = response.content!['application/json']!.schema;
+  assert.ok(schema && 'properties' in schema);
+  assert.ok(schema.required?.includes('leads'));
+  assert.ok(schema.required?.includes('daily'));
+  const daily = schema.properties?.daily;
+  assert.ok(daily && 'items' in daily);
+  assert.equal(daily.minItems, 14);
+  assert.equal(daily.maxItems, 14);
+  assert.ok(daily.items && 'properties' in daily.items);
+  assert.deepEqual(daily.items.required, [
+    'date',
+    'views',
+    'reveals',
+    'leads',
+    'publishedListings',
+  ]);
+  assert.ok(
+    daily.items.properties?.date && 'format' in daily.items.properties.date,
+  );
+  assert.equal(daily.items.properties.date.format, 'date');
+  assert.match(response.description, /UTC.*oldest to newest/);
 });
 test('OpenAPI enrichment preserves path metadata and query parameters on repeated calls', () => {
   const query = {
@@ -820,9 +1367,13 @@ test('OpenAPI enrichment preserves path metadata and query parameters on repeate
     assert.equal(parameters.length, 2);
     assert.deepEqual(parameters[0], query);
   }
-  assert.equal(
-    document.paths['/v1/search/sitemap']!.get!.parameters!.length,
-    2,
+  const sitemapParameters =
+    document.paths['/v1/search/sitemap']!.get!.parameters!;
+  assert.equal(sitemapParameters.length, 3);
+  assert.ok(
+    sitemapParameters.some(
+      (parameter) => 'name' in parameter && parameter.name === 'scope',
+    ),
   );
 });
 
@@ -914,6 +1465,94 @@ test('configurable attributes reject unknown fields, enforce types, enums and pu
       BadRequestException,
     );
 });
+test('optional third and fourth metro stations accept only positive integer route times', () => {
+  const definitions = [
+    { code: 'metro', kind: 'string', required: false, options: [] },
+    { code: 'additional_metro', kind: 'string', required: false, options: [] },
+    ...['metro_3', 'metro_4'].flatMap(
+      (code): Parameters<typeof validateAttributes>[0] => [
+        { code, kind: 'string', required: false, options: [] },
+        {
+          code: `${code}_walk_minutes`,
+          kind: 'number',
+          required: false,
+          options: [],
+        },
+        {
+          code: `${code}_transit_minutes`,
+          kind: 'number',
+          required: false,
+          options: [],
+        },
+      ],
+    ),
+  ] satisfies Parameters<typeof validateAttributes>[0];
+  const legacy = { metro: 'Тверская', additional_metro: 'Пушкинская' };
+  validateAttributes(definitions, legacy, true, 'apartment');
+  validateAttributes(
+    definitions,
+    {
+      ...legacy,
+      metro_3: 'Чеховская',
+      metro_3_walk_minutes: 7,
+      metro_4: 'Маяковская',
+      metro_4_transit_minutes: 13,
+    },
+    true,
+    'apartment',
+  );
+  for (const { code, kind } of definitions) {
+    if (kind !== 'number') continue;
+    for (const value of [0, -1, 0.5, '7', Number.MAX_SAFE_INTEGER + 1])
+      assert.throws(
+        () => validateAttributes(definitions, { [code]: value }),
+        new RegExp(`Invalid attribute: ${code}`),
+      );
+  }
+});
+
+test('individual room details validate area and layout without requiring them in legacy offers', () => {
+  const definitions = [
+    { code: 'area', kind: 'number' as const, required: true, options: [] },
+    { code: 'rooms', kind: 'number' as const, required: false, options: [] },
+    {
+      code: 'room_details',
+      kind: 'string' as const,
+      required: false,
+      options: [],
+    },
+  ];
+  const flat = { area: 48, rooms: 2 };
+  validateAttributes(definitions, flat, true, 'apartment');
+  validateAttributes(
+    definitions,
+    {
+      ...flat,
+      room_details:
+        '[{"area":18,"layout":"isolated"},{"area":12.5,"layout":"passage"}]',
+    },
+    true,
+    'apartment',
+  );
+  for (const room_details of [
+    'not JSON',
+    '[{"area":-3}]',
+    '[{"layout":"unknown"}]',
+    '[{"area":45},{"area":15}]',
+    '[{"area":12},{"area":9},{"area":8}]',
+  ])
+    assert.throws(
+      () =>
+        validateAttributes(
+          definitions,
+          { ...flat, room_details },
+          true,
+          'apartment',
+        ),
+      /Invalid attribute: room_details/,
+    );
+});
+
 test('required text must contain content when publishing, while zero and false count as values', () => {
   const definitions = [
     { code: 'details', kind: 'string' as const, required: true, options: [] },
@@ -990,6 +1629,370 @@ test('a seller can change characteristics but cannot move an announced property'
   assert.deepEqual(updated.attributes, { area: 55 });
 });
 
+const apartmentBalconyDefinitions = [
+  { code: 'area', kind: 'number', required: true, options: [] },
+  { code: 'balcony', kind: 'boolean', required: false, options: [] },
+  { code: 'loggia', kind: 'boolean', required: false, options: [] },
+  { code: 'balcony_count', kind: 'number', required: false, options: [] },
+  { code: 'loggia_count', kind: 'number', required: false, options: [] },
+] satisfies Parameters<typeof validateAttributes>[0];
+
+test('balcony and loggia counts accept zero and reject inexact numbers', () => {
+  validateAttributes(apartmentBalconyDefinitions, { area: 48, balcony: true });
+  validateAttributes(apartmentBalconyDefinitions, {
+    area: 48,
+    balcony_count: 0,
+    loggia_count: 2,
+  });
+  for (const code of ['balcony_count', 'loggia_count']) {
+    for (const value of [-1, 0.5, '2', Number.MAX_SAFE_INTEGER + 1]) {
+      assert.throws(
+        () =>
+          validateAttributes(apartmentBalconyDefinitions, { [code]: value }),
+        new RegExp(`Invalid attribute: ${code}`),
+      );
+    }
+  }
+});
+
+test('creating and editing a draft keeps legacy balcony presence and clears derived flags with their counts', async () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  const actor: Actor = {
+    id,
+    role: 'owner',
+    session_id: id,
+    email_verified_at: 'now',
+    phone_verified_at: 'now',
+  };
+  const property = {
+    id,
+    version: 1,
+    category_code: 'apartment',
+    address_id: 'existing-address',
+    attributes: { area: 48, loggia: true } as Record<string, unknown>,
+  };
+  const service = Object.assign(Object.create(Properties.prototype) as object, {
+    access: async () => property,
+    catalog: { definitions: async () => apartmentBalconyDefinitions },
+    geo: { create: async () => property.address_id },
+    audit: { history: async () => {}, record: async () => {} },
+    db: {
+      transaction: async (operation: (sql: object) => unknown) =>
+        operation({ query: async () => {} }),
+      rows: async (statement: string, params: unknown[]) => {
+        if (statement.startsWith('SELECT')) return [{ id, status: 'draft' }];
+        const creating = statement.startsWith('INSERT');
+        property.attributes = JSON.parse(String(params[creating ? 7 : 1]));
+        if (!creating) property.version++;
+        return [property];
+      },
+    },
+  }) as unknown as Properties;
+
+  await service.createWithSql(
+    actor,
+    {
+      category: property.category_code,
+      attributes: { area: 48, balcony_count: 0, loggia: true },
+      address: {
+        formatted: 'Москва, Тестовая улица, 9',
+        locality: 'Москва',
+        longitude: 37.6,
+        latitude: 55.7,
+      },
+    },
+    {} as Parameters<Properties['createWithSql']>[2],
+  );
+  assert.deepEqual(property.attributes, {
+    area: 48,
+    balcony_count: 0,
+    balcony: false,
+    loggia: true,
+  });
+  await service.patch(actor, id, {
+    version: property.version,
+    attributes: { area: 48, balcony_count: 2, loggia: true },
+  });
+  assert.deepEqual(property.attributes, {
+    area: 48,
+    balcony_count: 2,
+    balcony: true,
+    loggia: true,
+  });
+  await service.patch(actor, id, {
+    version: property.version,
+    attributes: { area: 48, balcony: true, loggia_count: 0, loggia: true },
+  });
+  assert.deepEqual(property.attributes, {
+    area: 48,
+    loggia_count: 0,
+    loggia: false,
+  });
+  await service.patch(actor, id, {
+    version: property.version,
+    attributes: { area: 48, loggia: false },
+  });
+  assert.deepEqual(property.attributes, { area: 48 });
+});
+
+test('published balcony changes normalize the staged draft before moderation', async () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  const actor: Actor = {
+    id,
+    role: 'owner',
+    session_id: id,
+    email_verified_at: 'now',
+    phone_verified_at: 'now',
+  };
+  const listing = {
+    id,
+    version: 3,
+    deal_type: 'sale',
+    seller_id: id,
+    status: 'published',
+    terms: {},
+  };
+  const property = {
+    version: 1,
+    category_code: 'new_build',
+    attributes: { area: 48 },
+  };
+  const initialRevision = {
+    id: '22222222-2222-4222-8222-222222222222',
+    actor_id: id,
+    state: 'draft',
+    listing_version: 3,
+    property_version: 1,
+  };
+  let revision:
+    (typeof initialRevision & { fields: unknown; version: number }) | undefined;
+  const service = Object.assign(Object.create(Listings.prototype) as object, {
+    activeEditListing: async () => ({ listing, property }),
+    openActiveEdit: async () => revision,
+    idem: {
+      run: async (
+        _actor: Actor,
+        _scope: string,
+        _key: string,
+        _input: unknown,
+        operation: (sql: object) => unknown,
+      ) => operation({}),
+    },
+    db: {
+      rows: async (statement: string, params: unknown[]) => {
+        const fieldsIndex = statement.startsWith('INSERT') ? 4 : 1;
+        revision = {
+          ...initialRevision,
+          version: (revision?.version ?? 0) + 1,
+          fields: JSON.parse(String(params[fieldsIndex])),
+        };
+        return [revision];
+      },
+    },
+  }) as unknown as Listings;
+  const input = {
+    version: listing.version,
+    propertyVersion: property.version,
+    mode: 'draft',
+  };
+
+  await assert.rejects(
+    service.saveActiveEdit(
+      actor,
+      id,
+      { ...input, attributes: { loggia_count: -1 } },
+      'invalid-count',
+    ),
+    /Invalid attribute: loggia_count/,
+  );
+  assert.equal(revision, undefined);
+
+  const first = await service.saveActiveEdit(
+    actor,
+    id,
+    {
+      ...input,
+      attributes: { area: 48, balcony_count: 0, loggia_count: 2 },
+    },
+    'set-counts',
+  );
+  assert.deepEqual(first.revision?.fields.attributes, {
+    area: 48,
+    balcony_count: 0,
+    balcony: false,
+    loggia_count: 2,
+    loggia: true,
+  });
+  const cleared = await service.saveActiveEdit(
+    actor,
+    id,
+    {
+      ...input,
+      revision: { id: first.revision?.id, version: first.revision?.version },
+      attributes: { area: 48, balcony: false, loggia: true, loggia_count: 2 },
+    },
+    'clear-count',
+  );
+  assert.deepEqual(cleared.revision?.fields.attributes, {
+    area: 48,
+    loggia_count: 2,
+    loggia: true,
+  });
+  assert.deepEqual(property.attributes, { area: 48 });
+});
+
+test('a published rental can stage a duration change without changing its current terms', async () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  const actor: Actor = {
+    id,
+    role: 'owner',
+    session_id: id,
+    email_verified_at: 'now',
+    phone_verified_at: 'now',
+  };
+  const listing = {
+    id,
+    version: 3,
+    deal_type: 'long_rent',
+    seller_id: id,
+    status: 'published',
+    terms: { longRentDuration: 'year_or_longer', prepayment: '1 месяц' },
+  };
+  const property = { version: 1, category_code: 'apartment', attributes: {} };
+  const service = Object.assign(Object.create(Listings.prototype) as object, {
+    activeEditListing: async () => ({ listing, property }),
+    openActiveEdit: async () => undefined,
+    idem: {
+      run: async (
+        _actor: Actor,
+        _scope: string,
+        _key: string,
+        _input: unknown,
+        operation: (sql: object) => unknown,
+      ) => operation({}),
+    },
+    db: {
+      rows: async (_statement: string, params: unknown[]) => [
+        {
+          id: '22222222-2222-4222-8222-222222222222',
+          state: 'draft',
+          version: 1,
+          fields: JSON.parse(String(params[4])),
+        },
+      ],
+    },
+  }) as unknown as Listings;
+  const draft = { version: 3, propertyVersion: 1, mode: 'draft' };
+  const terms = { longRentDuration: 'several_months', prepayment: '1 месяц' };
+  const saved = await service.saveActiveEdit(
+    actor,
+    id,
+    { ...draft, terms },
+    'valid',
+  );
+  assert.deepEqual(saved.revision?.fields.terms, terms);
+  assert.equal(listing.terms.longRentDuration, 'year_or_longer');
+  await assert.rejects(
+    service.saveActiveEdit(
+      actor,
+      id,
+      { ...draft, terms, dealType: 'short_rent' },
+      'invalid',
+    ),
+    /Rental duration applies to residential long-term rentals/,
+  );
+});
+
+test('a new-build sale can stage a contract without changing public fields, while a rental cannot', async () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  const actor: Actor = {
+    id,
+    role: 'owner',
+    session_id: id,
+    email_verified_at: 'now',
+    phone_verified_at: 'now',
+  };
+  const listing = {
+    id,
+    version: 3,
+    deal_type: 'sale',
+    seller_id: id,
+    status: 'published',
+    terms: { saleType: 'direct' },
+  };
+  const property = {
+    version: 1,
+    category_code: 'new_build',
+    attributes: { area: 48, new_build_sale_contract: 'participation' },
+  };
+  const service = Object.assign(Object.create(Listings.prototype) as object, {
+    activeEditListing: async () => ({ listing, property }),
+    openActiveEdit: async () => undefined,
+    idem: {
+      run: async (
+        _actor: Actor,
+        _scope: string,
+        _key: string,
+        _input: unknown,
+        operation: (sql: object) => unknown,
+      ) => operation({}),
+    },
+    db: {
+      rows: async (_statement: string, params: unknown[]) => [
+        {
+          id: '22222222-2222-4222-8222-222222222222',
+          state: 'draft',
+          version: 1,
+          fields: JSON.parse(String(params[4])),
+        },
+      ],
+    },
+  }) as unknown as Listings;
+  const draft = { version: 3, propertyVersion: 1, mode: 'draft' };
+  const attributes = { area: 48, new_build_sale_contract: 'assignment' };
+  const saved = await service.saveActiveEdit(
+    actor,
+    id,
+    { ...draft, attributes },
+    'valid',
+  );
+  assert.deepEqual(saved.revision?.fields.attributes, attributes);
+  assert.equal(property.attributes.new_build_sale_contract, 'participation');
+  assert.equal(listing.terms.saleType, 'direct');
+  await assert.rejects(
+    service.saveActiveEdit(
+      actor,
+      id,
+      { ...draft, attributes, dealType: 'long_rent' },
+      'invalid',
+    ),
+    /Вид договора можно указать только при продаже новостройки/,
+  );
+  await assert.rejects(
+    service.saveActiveEdit(
+      actor,
+      id,
+      { ...draft, dealType: 'long_rent' },
+      'inherited',
+    ),
+    /Вид договора можно указать только при продаже новостройки/,
+  );
+  const rental = await service.saveActiveEdit(
+    actor,
+    id,
+    { ...draft, attributes: { area: 48 }, dealType: 'long_rent' },
+    'cleared',
+  );
+  assert.deepEqual(rental.revision?.fields.attributes, { area: 48 });
+  assert.ok(validNewBuildSaleContract('sale', 'new_build', 'investment'));
+  assert.ok(validNewBuildSaleContract('long_rent', 'new_build', undefined));
+  assert.equal(
+    validNewBuildSaleContract('sale', 'secondary', 'assignment'),
+    false,
+  );
+  assert.equal(validNewBuildSaleContract('sale', 'new_build', 'direct'), false);
+});
+
 test('required kitchen area may be zero but cannot exceed the total area', () => {
   const definitions = ['area', 'kitchen_area'].map((code) => ({
     code,
@@ -1063,8 +2066,9 @@ test('commercial land retains optional legacy building attributes without applyi
 });
 test('publication validates stored title, description and price before checking media', async () => {
   let photoChecks = 0;
+  let property = { category_code: 'apartment', attributes: {} };
   const service: Listings = Object.assign(Object.create(Listings.prototype), {
-    properties: { access: async () => ({}), complete: async () => {} },
+    properties: { access: async () => property, complete: async () => {} },
     media: {
       ready: async () => {
         photoChecks++;
@@ -1077,8 +2081,11 @@ test('publication validates stored title, description and price before checking 
     title: 'Fixture listing',
     description: 'A valid test description',
     price: '5000000',
+    deal_type: 'sale',
   } as Parameters<Listings['validate']>[1];
-  const sql = {} as Parameters<Listings['validate']>[0];
+  const sql = {
+    query: async () => ({ rows: [{ missing: false }] }),
+  } as unknown as Parameters<Listings['validate']>[0];
   const actor = {} as Actor;
   await assert.rejects(
     () => service.validate(sql, { ...listing, description: '   ' }, actor),
@@ -1095,6 +2102,16 @@ test('publication validates stored title, description and price before checking 
   assert.equal(photoChecks, 0);
   await service.validate(sql, listing, actor);
   assert.equal(photoChecks, 1);
+  property = {
+    category_code: 'new_build',
+    attributes: { new_build_sale_contract: 'assignment' },
+  };
+  await assert.rejects(
+    () => service.validate(sql, { ...listing, deal_type: 'long_rent' }, actor),
+    /Вид договора можно указать только при продаже новостройки/,
+  );
+  await service.validate(sql, listing, actor);
+  assert.equal(photoChecks, 2);
 });
 test('removing a photo requires an editable listing and completed processing', async () => {
   const id = '11111111-1111-4111-8111-111111111111';
@@ -1165,6 +2182,88 @@ test('images require genuine content, matching extensions and bounded input', as
     BadRequestException,
   );
 });
+test('listing uploads store a smaller oriented source and reuse the exact same file', async () => {
+  const listingId = '11111111-1111-4111-8111-111111111111';
+  const actor: Actor = {
+    id: listingId,
+    role: 'owner',
+    session_id: listingId,
+    email_verified_at: 'now',
+    phone_verified_at: 'now',
+  };
+  const source = await sharp({
+    create: { width: 3000, height: 1800, channels: 3, background: '#336699' },
+  })
+    .jpeg({ quality: 100 })
+    .withMetadata({ orientation: 6 })
+    .toBuffer();
+  const stored: { key: string; bytes: Buffer; mime: string }[] = [];
+  let photo: { id: string; state: string; fingerprint: unknown } | undefined;
+  const service = new Media(
+    {
+      rows: async (query: string, values: unknown[]) => {
+        if (query.startsWith('SELECT count(*)'))
+          return [{ count: photo ? '21' : '0' }];
+        if (query.startsWith('INSERT INTO media(')) {
+          photo = {
+            id: String(values[0]),
+            state: 'queued',
+            fingerprint: values[6],
+          };
+          return [photo];
+        }
+        assert.equal(values[0], listingId);
+        assert.equal(values[1], 'photo');
+        return photo?.fingerprint === values[2] ? [photo] : [];
+      },
+    } as never,
+    {
+      get: async () => ({ id: listingId, status: 'draft', version: 1 }),
+    } as never,
+    {
+      put: async (key: string, bytes: Buffer, mime: string) => {
+        stored.push({ key, bytes, mime });
+      },
+    } as never,
+    {} as never,
+    { history: async () => {} } as never,
+    {
+      run: async (
+        _actor: unknown,
+        _scope: unknown,
+        _key: unknown,
+        _body: unknown,
+        work: (sql: object) => unknown,
+      ) => work({ query: async () => {} }),
+    } as never,
+  );
+  const input = {
+    listingId,
+    filename: 'photo.jpg',
+    mime: 'image/jpeg',
+    base64: source.toString('base64'),
+  };
+  const first = await service.upload(actor, input, 'first-upload');
+  assert.equal(stored.length, 1);
+  const [optimized] = stored;
+  assert.match(optimized!.key, /\.webp$/);
+  assert.equal(optimized!.mime, 'image/webp');
+  assert.ok(optimized!.bytes.length < source.length);
+  const metadata = await sharp(optimized!.bytes).metadata();
+  assert.equal(metadata.format, 'webp');
+  assert.equal(metadata.height, 2560);
+  assert.equal(metadata.width, 1536);
+  assert.equal(metadata.orientation, undefined);
+  assert.equal(photo?.fingerprint, hash(source));
+  const second = await service.upload(
+    actor,
+    { ...input, filename: 'renamed.jpg' },
+    'second-upload',
+  );
+  assert.equal(second.id, first.id);
+  assert.equal(second.state, first.state);
+  assert.equal(stored.length, 1);
+});
 test('production refuses local verification/storage fallback', () => {
   assert.equal(
     envSchema.safeParse({
@@ -1180,6 +2279,7 @@ test('module boundaries prevent controllers from executing SQL and media from de
   const { readFile } = await import('node:fs/promises');
   const { glob } = await import('node:fs/promises');
   for await (const filename of glob('src/modules/**/*.ts')) {
+    const modulePath = filename.replaceAll('\\', '/');
     const source = await readFile(filename, 'utf8');
     const controller = source.indexOf('@Controller(');
     if (controller >= 0) {
@@ -1190,13 +2290,13 @@ test('module boundaries prevent controllers from executing SQL and media from de
       );
       assert.doesNotMatch(section, /\.query\(|\.rows\(/, filename);
     }
-    if (filename.includes('/media/'))
+    if (modulePath.includes('/media/'))
       assert.doesNotMatch(
         source,
         /from ['"]\.\.\/listings\/listings['"]/,
         filename,
       );
-    if (filename.includes('/database/'))
+    if (modulePath.includes('/database/'))
       assert.doesNotMatch(
         source,
         /from ['"]\.\.\/(auth|listings|properties|media)\//,
@@ -1234,7 +2334,7 @@ test('Geo validates catalogue membership before writing an address', async () =>
       return [{ id: 'fixture' }];
     },
   } as unknown as Database;
-  const geo = new Geo(db, catalogue);
+  const geo = new Geo(db, catalogue, { lookup: async () => [] });
   const address = {
     formatted: 'Fixture address',
     locality: 'Fixture',
@@ -1365,14 +2465,158 @@ test('phone OTP OpenAPI is authenticated, strict and keeps legacy confirmation s
 test('public registration requires an explicit supported role', () => {
   const input = {
     email: 'role@example.test',
-    password: 'long-enough-password',
+    password: 'x'.repeat(8),
     displayName: 'Role fixture',
+    acceptance,
   };
   assert.equal(registerSchema.safeParse(input).success, false);
+  for (const invalid of [
+    undefined,
+    { ...acceptance, termsAccepted: false },
+    { ...acceptance, privacyAcknowledged: false },
+    { ...acceptance, termsVersion: 'old' },
+    { ...acceptance, privacyVersion: 'old' },
+  ]) {
+    assert.equal(
+      registerSchema.safeParse({ ...input, role: 'buyer', acceptance: invalid })
+        .success,
+      false,
+    );
+  }
+  assert.equal(
+    registerSchema.safeParse({
+      ...input,
+      role: 'agency',
+      password: 'x'.repeat(7),
+    }).success,
+    false,
+  );
   for (const role of ['buyer', 'owner', 'agent', 'agency', 'developer']) {
     assert.equal(registerSchema.safeParse({ ...input, role }).success, true);
   }
   for (const role of ['admin', 'moderator', 'advertiser', '', 'unknown']) {
     assert.equal(registerSchema.safeParse({ ...input, role }).success, false);
   }
+});
+
+test('signup accepts only the current version of a voluntary newsletter consent', () => {
+  const input = {
+    email: 'newsletter@example.test',
+    password: 'valid-password',
+    displayName: 'Newsletter fixture',
+    role: 'buyer',
+  };
+  assert.equal(
+    registerSchema.safeParse({ ...input, acceptance }).success,
+    true,
+  );
+  for (const [newsletterConsentVersion, expected] of [
+    ['2026-12-08', true],
+    ['2026-11-29', false],
+    [true, false],
+  ] as const) {
+    assert.equal(
+      registerSchema.safeParse({
+        ...input,
+        acceptance: { ...acceptance, newsletterConsentVersion },
+      }).success,
+      expected,
+    );
+  }
+});
+
+test('signup accepts separate voluntary processing consent only at the current version', () => {
+  const choice = '2026-12-08';
+  const input = {
+    email: 'processing-consent@example.test',
+    password: 'valid-password',
+    displayName: 'Processing consent fixture',
+    role: 'buyer',
+  };
+  assert.equal(
+    registerSchema.safeParse({ ...input, acceptance }).success,
+    true,
+  );
+  for (const [processingConsentVersion, expected] of [
+    [choice, true],
+    ['2026-11-29', false],
+    [true, false],
+  ] as const) {
+    assert.equal(
+      registerSchema.safeParse({
+        ...input,
+        acceptance: { ...acceptance, processingConsentVersion },
+      }).success,
+      expected,
+    );
+  }
+  const currentUser = {
+    ...acceptance,
+    expectedUserId: '4c621c66-1f93-4eff-afeb-f454e492014f',
+  };
+  assert.equal(sessionAcceptanceSchema.safeParse(currentUser).success, true);
+  assert.equal(
+    sessionAcceptanceSchema.safeParse({
+      ...currentUser,
+      processingConsentVersion: choice,
+    }).success,
+    false,
+  );
+});
+
+test('processing consent has account status and withdrawal routes without a grant route', () => {
+  const methods = Object.values(
+    Object.getOwnPropertyDescriptors(AuthController.prototype),
+  )
+    .map(({ value }) => value)
+    .filter(
+      (handler) =>
+        typeof handler === 'function' &&
+        Reflect.getMetadata(PATH_METADATA, handler) ===
+          'profile/registration-processing-consent',
+    )
+    .map((handler) => Number(Reflect.getMetadata(METHOD_METADATA, handler)));
+  assert.deepEqual(methods.sort(), [RequestMethod.GET, RequestMethod.DELETE]);
+});
+
+test('password recovery applies the account minimum before consuming the link', async () => {
+  let staff = false;
+  const updates: string[] = [];
+  const auth = new AuthService(
+    {
+      rows: async () => [
+        { id: 'link', user_id: 'account', staff_account: staff },
+      ],
+      transaction: async (work: (sql: unknown) => Promise<void>) =>
+        work({
+          query: async (query: string) => {
+            updates.push(query);
+          },
+        }),
+    } as unknown as Database,
+    { record: async () => {} } as unknown as Audit,
+    {} as VerificationDelivery,
+  );
+  const confirm = (length: number) =>
+    auth.confirm(
+      { token: 't'.repeat(43), password: 'x'.repeat(length) },
+      'reset',
+    );
+  await assert.rejects(confirm(7));
+  assert.equal(updates.length, 0);
+  assert.deepEqual(await confirm(8), { ok: true });
+  assert.ok(
+    updates.some(
+      (query) =>
+        /^UPDATE users(?: u)? SET password_hash=\$2\b/.test(query) &&
+        /WHERE (?:u\.)?id=\$1\b/.test(query),
+    ),
+  );
+  updates.length = 0;
+  staff = true;
+  await assert.rejects(confirm(11), {
+    message: 'Staff passwords require at least 12 characters',
+  });
+  assert.equal(updates.length, 0);
+  assert.deepEqual(await confirm(12), { ok: true });
 });

@@ -1,0 +1,867 @@
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, expect, test, vi } from 'vitest';
+import { api } from '../lib/client';
+import type { ListingFile } from '../lib/listing-photo-order';
+import type { PropertyField } from './listing-property-fields';
+import type { ListingTerms } from './listing-terms';
+import PublishedListingEditor, {
+  type PublishedListingField,
+  type PublishedListingSection,
+} from './published-listing-editor';
+
+vi.mock('../lib/client', async (original) => ({
+  ...(await original<typeof import('../lib/client')>()),
+  api: vi.fn(),
+}));
+
+afterEach(() => {
+  cleanup();
+  vi.resetAllMocks();
+});
+
+const listing = {
+  id: 'listing-1',
+  version: 3,
+  title: 'Квартира рядом с парком',
+  description: 'Квартира с отдельной кухней.',
+  price: '55000',
+  deal_type: 'long_rent',
+};
+const property = {
+  version: 4,
+  category_code: 'apartment',
+  attributes: { area: 50, metro: 'Павелецкая' },
+  address: { formatted: 'Москва, Тестовая улица, 4' },
+};
+const path = `v1/listings/${listing.id}/active-edit`;
+
+function renderEditor(
+  deal = listing.deal_type,
+  category = property.category_code,
+  media: ListingFile[] = [
+    { id: 'existing-plan', state: 'ready', kind: 'floor_plan' },
+  ],
+  options: {
+    initialSection?: PublishedListingSection;
+    initialField?: PublishedListingField;
+    fields?: PropertyField[];
+    terms?: ListingTerms;
+    attributes?: Record<string, unknown>;
+  } = {},
+) {
+  const onSaved = vi.fn();
+  const { container } = render(
+    <PublishedListingEditor
+      listing={{
+        ...listing,
+        deal_type: deal,
+        ...(deal === 'sale' && { terms: { saleType: 'alternative' } }),
+        ...(options.terms && { terms: options.terms }),
+      }}
+      property={{
+        ...property,
+        category_code: category,
+        attributes: options.attributes ?? property.attributes,
+      }}
+      fields={
+        options.fields ?? [
+          {
+            code: 'area',
+            name: 'Площадь',
+            kind: 'number',
+            required: true,
+            options: [],
+          },
+          {
+            code: 'metro',
+            name: 'Метро',
+            kind: 'string',
+            required: false,
+            options: [],
+          },
+        ]
+      }
+      media={media}
+      initialSection={options.initialSection}
+      initialField={options.initialField}
+      onCancel={vi.fn()}
+      onDirtyChange={vi.fn()}
+      onSaved={onSaved}
+      onBusyChange={vi.fn()}
+      onSignInRequired={vi.fn()}
+    />,
+  );
+  return { container, onSaved };
+}
+
+test('focuses the missing property field from the saved-listing recommendation', async () => {
+  vi.mocked(api).mockResolvedValueOnce({ revision: null });
+  await act(async () => {
+    renderEditor(undefined, undefined, undefined, {
+      initialSection: 'property',
+      initialField: 'living_area',
+      fields: [
+        {
+          code: 'living_area',
+          name: 'Жилая площадь',
+          kind: 'number',
+          required: false,
+          options: [],
+        },
+      ],
+    });
+  });
+  expect(document.activeElement).toBe(screen.getByLabelText(/Жилая площадь/));
+});
+
+test.each([
+  ['photos', 'Фото и видео'],
+  ['description', 'Название и описание'],
+  ['property', 'Параметры квартиры'],
+] as const)(
+  'starts in the %s section after the edit session loads',
+  async (initialSection, label) => {
+    const savedScroll = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      'scrollIntoView',
+    );
+    const scroll = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scroll,
+    });
+    try {
+      let openSession!: (result: { revision: null }) => void;
+      vi.mocked(api).mockReturnValueOnce(
+        new Promise((resolve) => {
+          openSession = resolve;
+        }),
+      );
+      renderEditor(undefined, undefined, undefined, { initialSection });
+      const heading = screen.getByRole('heading', {
+        name: 'Редактирование объявления',
+      });
+      expect(document.activeElement).toBe(heading);
+      expect(scroll).not.toHaveBeenCalled();
+
+      await act(async () => {
+        openSession({ revision: null });
+      });
+      const section = screen.getByRole('region', { name: label });
+      const navigation = within(
+        screen.getByRole('navigation', { name: 'Разделы объявления' }),
+      );
+      expect(document.activeElement).toBe(section);
+      expect(section.getAttribute('tabindex')).toBe('-1');
+      expect(
+        navigation
+          .getByText(label)
+          .closest('button')
+          ?.getAttribute('aria-current'),
+      ).toBe('step');
+      expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: 'start' });
+
+      const deal = navigation.getByText('Сделка и адрес').closest('button')!;
+      deal.focus();
+      await userEvent.setup().keyboard('{Enter}');
+      expect(document.activeElement).toBe(
+        screen.getByLabelText('Вид сделки').closest('section'),
+      );
+      expect(deal.getAttribute('aria-current')).toBe('step');
+      expect(scroll).toHaveBeenLastCalledWith({ block: 'center' });
+    } finally {
+      if (savedScroll)
+        Object.defineProperty(
+          HTMLElement.prototype,
+          'scrollIntoView',
+          savedScroll,
+        );
+      else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+    }
+  },
+);
+
+test.each([undefined, 'property'] as const)(
+  'leaves the default focus when the opening section is %s and no property fields are available',
+  async (initialSection) => {
+    vi.mocked(api).mockResolvedValue({ revision: null });
+    renderEditor(undefined, undefined, undefined, {
+      ...(initialSection && { initialSection }),
+      fields: [],
+    });
+    const navigation = within(
+      await screen.findByRole('navigation', { name: 'Разделы объявления' }),
+    );
+    expect(
+      navigation
+        .getByText('Сделка и адрес')
+        .closest('button')
+        ?.getAttribute('aria-current'),
+    ).toBe('step');
+    expect(navigation.queryByText('Параметры квартиры')).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole('heading', { name: 'Редактирование объявления' }),
+    );
+  },
+);
+
+test('keeps a pending revision read-only when opening from advice', async () => {
+  vi.mocked(api).mockResolvedValue({
+    revision: {
+      id: 'revision-1',
+      version: 1,
+      status: 'pending',
+      listingVersion: listing.version,
+      propertyVersion: property.version,
+      fields: {},
+    },
+  });
+  renderEditor(undefined, undefined, undefined, {
+    initialSection: 'description',
+  });
+  await screen.findByText('Правки уже на проверке.');
+  expect(
+    screen.queryByRole('navigation', { name: 'Разделы объявления' }),
+  ).toBeNull();
+  expect(screen.getByRole('button', { name: 'К объявлению' })).toBeTruthy();
+  expect(document.activeElement).toBe(
+    screen.getByRole('heading', { name: 'Редактирование объявления' }),
+  );
+});
+
+test('saves accessibility as a versioned revision and clears unknown answers', async () => {
+  const pending = { state: 'pending', listing, revision: null };
+  vi.mocked(api)
+    .mockResolvedValueOnce({ revision: null })
+    .mockResolvedValueOnce(pending);
+  const { onSaved } = renderEditor('sale', undefined, undefined, {
+    attributes: {
+      ...property.attributes,
+      concierge: true,
+      elevator: true,
+      accessible_elevator_90cm: true,
+    },
+    fields: [
+      {
+        code: 'entrance_door_width',
+        name: 'Входная дверь',
+        kind: 'enum',
+        required: false,
+        options: ['cm_65_69', 'cm_70_79', 'cm_80_plus'],
+      },
+      {
+        code: 'accessible_elevator_90cm',
+        name: 'Лифт с проёмом от 90 см',
+        kind: 'boolean',
+        required: false,
+        options: [],
+      },
+      {
+        code: 'accessible_unit_entrance',
+        name: 'Безбарьерный вход в квартиру',
+        kind: 'boolean',
+        required: false,
+        options: [],
+      },
+    ],
+  });
+  const navigation = within(
+    await screen.findByRole('navigation', { name: 'Разделы объявления' }),
+  );
+  const user = userEvent.setup();
+  await user.click(
+    navigation.getByRole('button', { name: /^Доступная среда/ }),
+  );
+  const group = within(screen.getByRole('group', { name: 'Доступная среда' }));
+  const entrance = group.getByRole<HTMLSelectElement>('combobox', {
+    name: 'Безбарьерный вход в квартиру',
+  });
+  expect(entrance.value).toBe('');
+  await user.selectOptions(entrance, 'false');
+  await user.selectOptions(
+    group.getByRole('combobox', { name: 'Лифт с проёмом от 90 см' }),
+    '',
+  );
+  await user.selectOptions(
+    group.getByRole('combobox', { name: 'Входная дверь' }),
+    'cm_70_79',
+  );
+  await user.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
+  expect(api).toHaveBeenLastCalledWith(
+    path,
+    'PATCH',
+    {
+      version: listing.version,
+      propertyVersion: property.version,
+      mode: 'submit',
+      attributes: {
+        ...property.attributes,
+        concierge: true,
+        elevator: true,
+        accessible_unit_entrance: false,
+        entrance_door_width: 'cm_70_79',
+      },
+    },
+    { idempotencyKey: expect.any(String) },
+  );
+  expect(onSaved).toHaveBeenCalledWith(pending);
+});
+
+const correctedAddress = {
+  formatted: 'Ярославль, Республиканская улица, 4',
+  locality: 'Ярославль',
+  regionCode: 'yaroslavl_oblast',
+  latitude: 57.6269,
+  longitude: 39.8938,
+};
+
+test('requires a located suggestion for an address change and sends it for moderation', async () => {
+  const pending = { state: 'pending', listing, revision: null };
+  vi.mocked(api)
+    .mockResolvedValueOnce({ revision: null, addressChangeAllowed: true })
+    .mockResolvedValueOnce([
+      { ...correctedAddress, regionCode: undefined, formatted: 'Без региона' },
+      { ...correctedAddress, source: 'catalogue', houseHints: { floors: 12 } },
+    ])
+    .mockResolvedValueOnce(pending);
+  const { onSaved } = renderEditor('sale');
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole('button', { name: 'Исправить адрес' }),
+  );
+  const input = screen.getByRole('textbox', { name: 'Новый адрес' });
+  const submit = screen.getByRole<HTMLButtonElement>('button', {
+    name: 'Сохранить изменения',
+  });
+  await user.type(input, 'Ярославль, Республиканская 4');
+  expect(submit.disabled).toBe(true);
+  await user.keyboard('{Enter}');
+  const candidate = await screen.findByRole('button', {
+    name: correctedAddress.formatted,
+  });
+  expect(screen.queryByRole('button', { name: 'Без региона' })).toBeNull();
+  expect(api).toHaveBeenCalledTimes(2);
+  await user.click(candidate);
+  expect(
+    screen.getByText('Адрес объекта: ' + property.address.formatted),
+  ).toBeTruthy();
+  expect(
+    screen.getByText('Адрес для проверки: ' + correctedAddress.formatted),
+  ).toBeTruthy();
+  expect(
+    screen.getByRole('button', { name: 'Показать на карте' }),
+  ).toBeTruthy();
+  expect(screen.getByText(/адрес изменится после одобрения/)).toBeTruthy();
+  await user.click(submit);
+  expect(api).toHaveBeenLastCalledWith(
+    path,
+    'PATCH',
+    {
+      version: listing.version,
+      propertyVersion: property.version,
+      mode: 'submit',
+      address: correctedAddress,
+    },
+    { idempotencyKey: expect.any(String) },
+  );
+  expect(onSaved).toHaveBeenCalledWith(pending);
+});
+
+test('reopens the selected address from a draft and can keep the published address', async () => {
+  const revision = {
+    id: 'address-revision',
+    version: 3,
+    status: 'draft',
+    listingVersion: listing.version,
+    propertyVersion: property.version,
+    fields: { address: correctedAddress },
+  };
+  const applied = { state: 'applied', listing, revision: null };
+  vi.mocked(api)
+    .mockResolvedValueOnce({ revision, addressChangeAllowed: true })
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce(applied);
+  const { onSaved } = renderEditor('sale');
+  await screen.findByText('Адрес для проверки: ' + correctedAddress.formatted);
+  const user = userEvent.setup();
+  await user.click(
+    screen.getByRole('button', { name: 'Оставить текущий адрес' }),
+  );
+  expect(screen.queryByText(/Адрес для проверки/)).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
+  expect(api).toHaveBeenLastCalledWith(
+    path,
+    'PATCH',
+    {
+      version: listing.version,
+      propertyVersion: property.version,
+      mode: 'submit',
+      revision: { id: revision.id, version: revision.version },
+    },
+    { idempotencyKey: expect.any(String) },
+  );
+  expect(onSaved).toHaveBeenCalledWith(applied);
+});
+
+test('changing a new build deal drops its sale contract without touching other property attributes', async () => {
+  const result = { state: 'pending', listing, revision: null };
+  vi.mocked(api).mockImplementation(async (route, method) => {
+    if (route !== path) throw new Error('Unexpected request: ' + route);
+    return method === 'PATCH' ? result : { revision: null };
+  });
+  const { onSaved } = renderEditor('sale', 'new_build', undefined, {
+    attributes: {
+      area: 55,
+      building_year: 2020,
+      new_build_sale_contract: 'housing_cooperative',
+    },
+    fields: [
+      {
+        code: 'area',
+        name: 'Площадь',
+        kind: 'number',
+        required: true,
+        options: [],
+      },
+      {
+        code: 'new_build_sale_contract',
+        name: 'Вид договора',
+        kind: 'enum',
+        required: false,
+        options: ['housing_cooperative', 'assignment'],
+      },
+    ],
+  });
+  expect(
+    await screen.findByRole('radio', { name: 'Договор ЖСК' }),
+  ).toHaveProperty('checked', true);
+  fireEvent.change(screen.getByLabelText('Вид сделки'), {
+    target: { value: 'long_rent' },
+  });
+  expect(screen.queryByRole('group', { name: 'Вид договора' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
+  await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(result));
+  expect(vi.mocked(api)).toHaveBeenCalledWith(
+    path,
+    'PATCH',
+    expect.objectContaining({
+      dealType: 'long_rent',
+      attributes: { area: 55, building_year: 2020 },
+    }),
+    { idempotencyKey: expect.any(String) },
+  );
+});
+
+test('switching a published house from sale to long rental keeps its explicit offer', async () => {
+  const result = { state: 'pending', listing, revision: null };
+  vi.mocked(api).mockImplementation(async (route, method) => {
+    if (route !== path) throw new Error('Unexpected request: ' + route);
+    return method === 'PATCH' ? result : { revision: null };
+  });
+  const { onSaved } = renderEditor('sale', 'house', undefined, {
+    terms: { houseOffer: 'part' },
+  });
+  expect(await screen.findByLabelText('Что продаётся')).toHaveProperty(
+    'value',
+    'part',
+  );
+  fireEvent.change(screen.getByLabelText('Вид сделки'), {
+    target: { value: 'long_rent' },
+  });
+  expect(screen.getByLabelText('Что сдаётся')).toHaveProperty('value', 'part');
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
+  await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(result));
+  expect(vi.mocked(api)).toHaveBeenCalledWith(
+    path,
+    'PATCH',
+    expect.objectContaining({
+      dealType: 'long_rent',
+      terms: expect.objectContaining({ houseOffer: 'part' }),
+    }),
+    { idempotencyKey: expect.any(String) },
+  );
+});
+
+test('active room edits preserve the two room counts and the total area independently', async () => {
+  const attributes = {
+    area: 48,
+    room_area: 14.5,
+    rooms_in_apartment: 3,
+    rooms_for_rent: 2,
+    rooms: 7,
+  };
+  const fields: PropertyField[] = [
+    {
+      code: 'area',
+      name: 'Площадь',
+      kind: 'number',
+      required: true,
+      options: [],
+    },
+    {
+      code: 'rooms',
+      name: 'Комнаты',
+      kind: 'number',
+      required: false,
+      options: [],
+    },
+    {
+      code: 'room_area',
+      name: 'Площадь комнаты, м²',
+      kind: 'number',
+      required: false,
+      options: [],
+    },
+    {
+      code: 'rooms_in_apartment',
+      name: 'Комнат в квартире',
+      kind: 'number',
+      required: false,
+      options: [],
+    },
+    {
+      code: 'rooms_for_rent',
+      name: 'Комнат в аренду',
+      kind: 'number',
+      required: false,
+      options: [],
+    },
+  ];
+  const result = { state: 'pending', listing, revision: null };
+  vi.mocked(api).mockImplementation(async (route, method) => {
+    if (route !== path) throw new Error('Unexpected request: ' + route);
+    return method === 'PATCH' ? result : { revision: null };
+  });
+  const { onSaved } = renderEditor('long_rent', 'room', undefined, {
+    fields,
+    attributes,
+  });
+  const rented = await screen.findByLabelText('Комнат в аренду');
+  expect(rented).toHaveProperty('value', '2');
+  expect(screen.getByLabelText('Комнат в квартире')).toHaveProperty(
+    'value',
+    '3',
+  );
+  expect(screen.getByLabelText(/Общая площадь/)).toHaveProperty('value', '48');
+  expect(screen.queryByLabelText('Комнаты')).toBeNull();
+  fireEvent.change(rented, { target: { value: '4' } });
+  fireEvent.blur(rented);
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
+  expect(screen.getByRole('alert').textContent).toBe(
+    'Сдаваемых комнат не может быть больше, чем комнат в квартире.',
+  );
+  expect(
+    vi.mocked(api).mock.calls.filter(([, method]) => method === 'PATCH'),
+  ).toEqual([]);
+  fireEvent.change(rented, { target: { value: '2' } });
+  fireEvent.change(screen.getByLabelText('Площадь комнаты, м²'), {
+    target: { value: '15.5' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
+  await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(result));
+  expect(vi.mocked(api)).toHaveBeenCalledWith(
+    path,
+    'PATCH',
+    expect.objectContaining({ attributes: { ...attributes, room_area: 15.5 } }),
+    { idempotencyKey: expect.any(String) },
+  );
+});
+
+test('clears only the saved long rental duration in an active edit', async () => {
+  const terms = { prepayment: '1 месяц', longRentDuration: 'year_or_longer' };
+  const result = { state: 'pending', listing, revision: null };
+  vi.mocked(api).mockImplementation(async (route, method) => {
+    if (route !== path) throw new Error('Unexpected request: ' + route);
+    return method === 'PATCH' ? result : { revision: null };
+  });
+  const { onSaved } = renderEditor(undefined, undefined, undefined, { terms });
+  const duration = await screen.findByLabelText('Срок аренды');
+  expect(duration).toHaveProperty('value', 'year_or_longer');
+  fireEvent.change(duration, { target: { value: '' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
+  await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(result));
+  expect(vi.mocked(api)).toHaveBeenCalledWith(
+    path,
+    'PATCH',
+    {
+      version: 3,
+      propertyVersion: 4,
+      mode: 'submit',
+      terms: { prepayment: '1 месяц' },
+    },
+    { idempotencyKey: expect.any(String) },
+  );
+});
+
+test('moves existing files between photos and plans and retries the same save', async () => {
+  const media = Array.from({ length: 6 }, (_, index) => ({
+    id: 'photo-' + index,
+    state: 'ready',
+    kind: 'photo',
+  }));
+  const result = { state: 'pending', listing, revision: null };
+  let submissions = 0;
+  vi.mocked(api).mockImplementation(async (route, method) => {
+    if (route === path && method === 'PATCH') {
+      if (++submissions === 1) throw new TypeError('Failed to fetch');
+      return result;
+    }
+    if (route === path) return { revision: null };
+    throw new Error('Unexpected request: ' + route);
+  });
+  const { onSaved } = renderEditor(listing.deal_type, property.category_code, [
+    ...media,
+    { id: 'existing-plan', state: 'ready', kind: 'floor_plan' },
+  ]);
+  const gallery = within(
+    await screen.findByRole('region', { name: 'Файлы объявления' }),
+  );
+  fireEvent.click(
+    gallery.getAllByRole('button', { name: 'Повернуть вправо' })[0]!,
+  );
+  fireEvent.click(
+    gallery.getAllByRole('button', { name: 'Отметить как планировку' })[0]!,
+  );
+  expect(
+    gallery
+      .getAllByRole('img', { name: 'Фотография объекта' })[0]
+      ?.getAttribute('src'),
+  ).toContain('/photo-1/');
+  expect(gallery.getByText('Планировок: 2.')).toBeTruthy();
+  fireEvent.click(
+    gallery.getAllByRole('button', { name: 'Вернуть в фотографии' })[0]!,
+  );
+  expect(gallery.getByText('Планировок: 1.')).toBeTruthy();
+  expect(
+    gallery
+      .getByRole('img', { name: 'Планировка объекта' })
+      .getAttribute('src'),
+  ).toContain('/photo-0/');
+  expect(vi.mocked(api).mock.calls.filter(([, method]) => method)).toEqual([]);
+
+  const save = screen.getByRole('button', { name: 'Сохранить изменения' });
+  fireEvent.click(save);
+  await screen.findByRole('alert');
+  fireEvent.click(save);
+  await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(result));
+  const writes = vi
+    .mocked(api)
+    .mock.calls.filter(([, method]) => method === 'PATCH');
+  expect(writes[0]).toEqual([
+    path,
+    'PATCH',
+    {
+      version: 3,
+      propertyVersion: 4,
+      mode: 'submit',
+      media: {
+        photoIds: [...media.slice(1).map(({ id }) => id), 'existing-plan'],
+        floorPlanIds: ['photo-0'],
+        rotations: { 'photo-0': 90 },
+      },
+    },
+    { idempotencyKey: expect.any(String) },
+  ]);
+  expect(writes).toEqual([writes[0], writes[0]]);
+});
+
+test.each(['ready', 'queued'] as const)(
+  'uses the server plan type when the upload response is %s',
+  async (state) => {
+    const photos = Array.from({ length: 5 }, (_, index) => ({
+      id: 'photo-' + index,
+      state: 'ready',
+      kind: 'photo',
+    }));
+    const revision = {
+      id: 'revision-1',
+      version: 1,
+      status: 'draft',
+      listingVersion: 3,
+      propertyVersion: 4,
+      fields: {},
+    };
+    const privateMedia = 'v1/media/active-edit/' + revision.id;
+    const plan = { id: 'classified-plan', kind: 'floor_plan', state: 'ready' };
+    const result = { state: 'applied', listing, revision: null };
+    vi.mocked(api).mockImplementation(async (route, method, body) => {
+      if (route === path && method === 'PATCH')
+        return (body as { mode: string }).mode === 'draft'
+          ? { ...result, state: 'draft', revision }
+          : result;
+      if (route === path) return { revision: null };
+      if (route === privateMedia && method === 'POST')
+        return state === 'ready'
+          ? plan
+          : { id: plan.id, kind: 'photo', state: 'queued' };
+      if (route === privateMedia) return [plan];
+      throw new Error('Unexpected request: ' + route);
+    });
+    const { onSaved } = renderEditor(
+      listing.deal_type,
+      property.category_code,
+      photos,
+    );
+    const gallery = within(
+      await screen.findByRole('region', { name: 'Файлы объявления' }),
+    );
+    fireEvent.change(gallery.getAllByLabelText('Добавить фотографию')[0]!, {
+      target: {
+        files: [new File(['test-image'], 'plan.png', { type: 'image/png' })],
+      },
+    });
+    await gallery.findByRole(
+      'img',
+      { name: 'Планировка объекта' },
+      { timeout: 3500 },
+    );
+    expect(
+      gallery.getAllByRole('img', { name: 'Фотография объекта' }),
+    ).toHaveLength(5);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Сохранить изменения' }),
+    );
+    await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(result));
+    expect(api).toHaveBeenCalledWith(
+      path,
+      'PATCH',
+      expect.objectContaining({
+        mode: 'submit',
+        media: {
+          photoIds: photos.map(({ id }) => id),
+          floorPlanIds: [plan.id],
+          rotations: {},
+        },
+      }),
+      { idempotencyKey: expect.any(String) },
+    );
+  },
+);
+
+test.each([
+  ['long_rent', 'apartment'],
+  ['sale', 'apartment'],
+  ['sale', 'secondary'],
+  ['sale', 'new_build'],
+])(
+  'keeps apartment media before the offer when editing %s / %s',
+  async (deal, category) => {
+    const revised = {
+      ...listing,
+      deal_type: deal,
+      description: 'Квартира у парка с отдельной кухней.',
+    };
+    const result = { state: 'pending', listing: revised, revision: null };
+    vi.mocked(api).mockImplementation(async (route, method) => {
+      if (route === path && method === 'PATCH') return result;
+      if (route === path) return { revision: null };
+      throw new Error('Unexpected request: ' + route);
+    });
+    const { container, onSaved } = renderEditor(deal, category);
+    const navigation = await screen.findByRole('navigation', {
+      name: 'Разделы объявления',
+    });
+    expect(
+      Array.from(
+        navigation.querySelectorAll('ol strong'),
+        (item) => item.textContent,
+      ),
+    ).toEqual([
+      'Сделка и адрес',
+      'Параметры квартиры',
+      'Фото и видео',
+      'Название и описание',
+      'Цена и условия',
+    ]);
+    expect(
+      Array.from(
+        container.querySelectorAll('form [data-listing-section]'),
+        (item) => item.getAttribute('data-listing-section'),
+      ),
+    ).toEqual(['deal', 'property', 'photos', 'description', 'price']);
+    expect(
+      screen.getByText('Адрес объекта: ' + property.address.formatted),
+    ).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'Адрес' })).toBeNull();
+    expect(
+      within(
+        container.querySelector('[data-listing-section="deal"]') as HTMLElement,
+      ).getByLabelText('Метро', { exact: true }),
+    ).toHaveProperty('value', 'Павелецкая');
+    expect(screen.getByText('Планировок: 1.', { exact: false })).toBeTruthy();
+    if (deal === 'sale')
+      expect(screen.getByLabelText('Тип продажи')).toHaveProperty(
+        'value',
+        'alternative',
+      );
+    fireEvent.click(
+      within(navigation).getByRole('button', { name: /Фото и видео/ }),
+    );
+    expect(document.activeElement).toBe(
+      container.querySelector('[data-listing-section="photos"]'),
+    );
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Описание' }), {
+      target: { value: revised.description },
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Сохранить изменения' }),
+    );
+    await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(result));
+    expect(
+      vi.mocked(api).mock.calls.filter(([, method]) => method === 'PATCH'),
+    ).toEqual([
+      [
+        path,
+        'PATCH',
+        {
+          version: 3,
+          propertyVersion: 4,
+          mode: 'submit',
+          description: revised.description,
+        },
+        { idempotencyKey: expect.any(String) },
+      ],
+    ]);
+  },
+);
+
+test.each([
+  ['sale', 'house'],
+  ['long_rent', 'house'],
+])(
+  'keeps the existing active-editor order for %s / %s',
+  async (deal, category) => {
+    vi.mocked(api).mockResolvedValue({ revision: null });
+    const { container } = renderEditor(deal, category);
+    const navigation = await screen.findByRole('navigation', {
+      name: 'Разделы объявления',
+    });
+    expect(
+      Array.from(
+        navigation.querySelectorAll('ol strong'),
+        (item) => item.textContent,
+      ),
+    ).toEqual([
+      'Сделка и адрес',
+      'Характеристики',
+      'Название и описание',
+      'Цена и условия',
+      'Фотографии и планировка',
+    ]);
+    expect(
+      Array.from(
+        container.querySelectorAll('form [data-listing-section]'),
+        (item) => item.getAttribute('data-listing-section'),
+      ),
+    ).toEqual(['deal', 'property', 'description', 'price', 'photos']);
+  },
+);

@@ -1,0 +1,100 @@
+import { expect, test } from 'vitest';
+import { rentalFacts, rentalMoveInAmount } from './rental-facts';
+
+test('public commercial rental facts label only an explicit lease type', () => {
+  expect(
+    rentalFacts({ commercialLeaseType: 'sublease' }, 'long_rent', 'commercial'),
+  ).toEqual([{ label: 'Вид аренды', value: 'Субаренда' }]);
+  expect(rentalFacts({}, 'long_rent', 'commercial')).toEqual([]);
+  expect(
+    rentalFacts(
+      { commercialLeaseType: 'sublease' },
+      'short_rent',
+      'commercial',
+    ),
+  ).toEqual([]);
+});
+
+test('only an explicitly specified house part is shown in long rent terms', () => {
+  expect(rentalFacts({ houseOffer: 'part' }, 'long_rent', 'house')).toEqual([
+    { label: 'Что сдаётся', value: 'Часть дома' },
+  ]);
+  expect(rentalFacts({}, 'long_rent', 'house')).toEqual([]);
+  expect(rentalFacts({ houseOffer: 'part' }, 'short_rent', 'house')).toEqual(
+    [],
+  );
+});
+
+test('displays a stated long rental duration separately from prepayment', () => {
+  const terms = {
+    prepayment: '1 месяц',
+    longRentDuration: 'several_months',
+  };
+  expect(rentalFacts(terms, 'long_rent', 'room')).toEqual([
+    { label: 'Срок аренды', value: 'На несколько месяцев' },
+    { label: 'Предоплата', value: '1 месяц' },
+  ]);
+  expect(rentalFacts(terms, 'long_rent', 'parking')).toEqual([
+    { label: 'Предоплата', value: '1 месяц' },
+  ]);
+  expect(rentalFacts(terms, 'short_rent', 'room')).toEqual([]);
+  expect(rentalFacts({}, 'long_rent', 'room')).toEqual([]);
+});
+
+test('calculates the move-in amount from explicit rent, deposit and commission', () => {
+  expect(
+    rentalMoveInAmount('50000.00', {
+      prepayment: '1 месяц',
+      deposit: 30_000,
+      commission: 50,
+    }),
+  ).toBe(105_000);
+  expect(
+    rentalMoveInAmount('50000', {
+      prepayment: '2 месяца',
+      deposit: 0,
+      commissionFixed: 5_000,
+      utilitiesByMeter: true,
+    }),
+  ).toBe(105_000);
+});
+
+test('omits a move-in amount if one of its components is unknown', () => {
+  expect(
+    rentalMoveInAmount('50000', { prepayment: '1 месяц', deposit: 10_000 }),
+  ).toBeNull();
+  expect(
+    rentalMoveInAmount('50000', {
+      prepayment: '3 месяца и более',
+      deposit: 0,
+      commission: 0,
+    }),
+  ).toBeNull();
+});
+
+test.each([{ commission: 0 }, { commissionFixed: 0 }])(
+  'labels a confirmed zero rental commission as no commission ($#)',
+  (terms) => {
+    expect(rentalFacts(terms, 'long_rent')).toContainEqual({
+      label: 'Комиссия',
+      value: 'Без комиссии',
+    });
+  },
+);
+
+test('omits commission if unknown or not part of the deal', () => {
+  expect(rentalFacts({}, 'long_rent')).toEqual([]);
+  expect(rentalFacts({ commission: 0 }, 'short_rent')).toEqual([]);
+  expect(rentalFacts({ commission: 0 }, 'sale')).toEqual([]);
+});
+
+test('retains the amount and unit of a positive commission', () => {
+  expect(rentalFacts({ commission: 50 }, 'long_rent')).toContainEqual({
+    label: 'Комиссия',
+    value: '50 %',
+  });
+  expect(rentalFacts({ commissionFixed: 750 }, 'long_rent')).toContainEqual({
+    label: 'Комиссия',
+    value: '750 ₽',
+  });
+});

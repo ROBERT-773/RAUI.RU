@@ -1,0 +1,44 @@
+.entry {
+  max-width: 28rem;
+  margin: 2rem auto;
+  padding: clamp(1rem, 4vw, 2rem);
+  background: var(--raui-surface);
+  border: 1px solid var(--raui-line);
+  border-radius: 1rem;
+}
+.entry h1 {
+  margin: 0;
+  font-size: clamp(1.55rem, 4vw, 2rem);
+}
+.entry form {
+  display: grid;
+  gap: 0.85rem;
+}
+.entry button {
+  min-height: 2.75rem;
+  border-radius: 0.75rem;
+}
+.entry button[type='submit'] {
+  background: var(--raui-action);
+  border-color: var(--raui-action);
+  color: var(--raui-surface);
+}
+.entry button[type='submit']:hover:enabled {
+  background: var(--raui-action-hover);
+}
+.setup {
+  margin-top: 1.25rem;
+}
+.setup summary {
+  min-height: 44px;
+  padding-block: 0.55rem;
+  color: var(--raui-focus);
+  cursor: pointer;
+  font-weight: 600;
+}
+.setup ol {
+  padding-inline-start: 1.25rem;
+}
+.setup li + li {
+  margin-top: 0.5rem;
+}

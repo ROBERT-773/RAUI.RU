@@ -1,4 +1,16 @@
 import { headerNames, normalizeIp, signIdentity } from '@raui/config/ingress';
+import { retryAfterMs } from './retry-after';
+
+export class BackendRateLimitError extends Error {
+  readonly retryAfterSeconds: number | undefined;
+
+  constructor(response: Response) {
+    super('Backend rate limit exceeded');
+    const delay = retryAfterMs(response.headers.get('Retry-After'));
+    this.retryAfterSeconds =
+      delay === undefined ? undefined : Math.ceil(delay / 1000);
+  }
+}
 
 // Server transport only: node:crypto prevents accidental use in client bundles.
 export async function backendFetch(

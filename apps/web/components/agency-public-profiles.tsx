@@ -1,10 +1,18 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { api } from '../lib/client';
 import AgentPublicProfile from './agent-public-profile';
 import AgencyMembers from './agency-members';
+import OrganizationWorkspace from './organization-workspace';
+import ProfileProgress from './profile-progress';
+import s from './partner-desk.module.css';
+import DeveloperProjects from './developer-projects';
+import OrganizationInvitations, {
+  InvitationCode,
+} from './organization-invitations';
+import ProfessionalFeedLinks from './professional-feed-links';
 
 type Organization = {
   id: string;
@@ -13,22 +21,68 @@ type Organization = {
   active: boolean;
   membership_role: string;
   membership_active: boolean;
+  office_count?: number;
+  employee_count?: number;
+  public_inn?: string | null;
 };
+
+function subscribeToHash(callback: () => void) {
+  window.addEventListener('hashchange', callback);
+  return () => window.removeEventListener('hashchange', callback);
+}
+
+function isProfileEditorLink() {
+  return window.location.hash === '#agency-profile-editor';
+}
+
+const noProfileEditorLink = () => false;
 
 export default function AgencyPublicProfiles({
   userId,
   canCreate,
+  progressContacts,
+  kind = 'agency',
+  view = 'all',
+  onVerifyContacts,
+  canList = true,
+  canCreateDeveloperProject = false,
+  showCompanyProfile = true,
 }: {
   userId: string;
   canCreate: boolean;
+  progressContacts?: {
+    email_verified_at?: string | null;
+    phone_verified_at?: string | null;
+  };
+  kind?: 'developer' | 'agency';
+  view?: 'all' | 'home' | 'company' | 'team' | 'analytics' | 'projects';
+  canList?: boolean;
+  canCreateDeveloperProject?: boolean;
+  showCompanyProfile?: boolean;
+  onVerifyContacts?: (() => void) | undefined;
 }) {
   const [agencies, setAgencies] = useState<Organization[]>([]);
+  const [accepted, setAccepted] = useState('');
   const [selectedId, setSelectedId] = useState('');
+  const [renaming, setRenaming] = useState(false);
+  const [createOverride, setShowCreate] = useState<boolean | null>(null);
   const [name, setName] = useState('');
   const [creating, setCreating] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const creation = useRef<{ name: string; key: string } | null>(null);
+  const developer = kind === 'developer';
+  const developerWorkspace = developer && view !== 'all';
+  const selectionKey = `raui-org-${userId}${developerWorkspace ? '-developer' : ''}`;
+  const sectionName = agencies.some((item) => item.kind !== kind)
+    ? 'Мои организации'
+    : developer
+      ? 'Организации застройщика'
+      : 'Агентства';
+  const sectionHeading =
+    developer && sectionName === 'Мои организации'
+      ? 'Членство в организациях'
+      : sectionName;
   useEffect(() => {
     let active = true;
     api<Organization[]>('v1/organizations')
@@ -36,13 +90,33 @@ export default function AgencyPublicProfiles({
         if (!active) return;
         const manageable = organizations.filter(
           (item) =>
-            item.active && item.kind === 'agency' && item.membership_active,
+            item.active &&
+            item.membership_active &&
+            (!(developerWorkspace || view === 'projects') ||
+              item.kind === 'developer'),
         );
         setAgencies(manageable);
-        setSelectedId(manageable[0]?.id ?? '');
+        let remembered = '';
+        try {
+          if (view !== 'all') {
+            remembered = sessionStorage.getItem(selectionKey) ?? '';
+            if (!remembered && developerWorkspace)
+              remembered = sessionStorage.getItem('raui-org-' + userId) ?? '';
+          }
+        } catch {
+          /* The first current membership remains available. */
+        }
+        setSelectedId(
+          (previous) =>
+            manageable.find((item) => item.id === accepted)?.id ??
+            manageable.find((item) => item.id === previous)?.id ??
+            manageable.find((item) => item.id === remembered)?.id ??
+            manageable[0]?.id ??
+            '',
+        );
       })
       .catch(() => {
-        if (active) setError('Не удалось загрузить агентства.');
+        if (active) setError('Не удалось загрузить организации.');
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -50,13 +124,35 @@ export default function AgencyPublicProfiles({
     return () => {
       active = false;
     };
-  }, []);
-  const selected = agencies.find(({ id }) => id === selectedId);
+  }, [accepted, developerWorkspace, selectionKey, userId, view]);
+  useEffect(() => {
+    if (selectedId && !loading && !error && view !== 'all') {
+      try {
+        sessionStorage.setItem(selectionKey, selectedId);
+      } catch {
+        /* Selection still works within this section. */
+      }
+    }
+  }, [error, loading, selectedId, selectionKey, view]);
+  const selected = loading
+    ? undefined
+    : agencies.find(({ id }) => id === selectedId);
+  const editorRequested = useSyncExternalStore(
+    subscribeToHash,
+    isProfileEditorLink,
+    noProfileEditorLink,
+  );
+  const editorReady =
+    editorRequested && !loading && !error && view === 'company';
+  const showCreate =
+    createOverride ??
+    (editorReady && !selected && canCreate && !onVerifyContacts);
+  const [createdAgencyId, setCreatedAgencyId] = useState('');
   async function createAgency() {
-    if (creating || loading) return;
+    if (creating || loading || (view !== 'all' && onVerifyContacts)) return;
     const trimmed = name.trim();
     if (trimmed.length < 2) {
-      setError('Введите название агентства от двух символов.');
+      setError('Введите название организации от двух символов.');
       return;
     }
     setCreating(true);
@@ -67,7 +163,7 @@ export default function AgencyPublicProfiles({
       const organization = await api<Organization>(
         'v1/organizations',
         'POST',
-        { name: trimmed, kind: 'agency' },
+        { name: trimmed, kind },
         { idempotencyKey: creation.current.key },
       );
       setAgencies((previous) => [
@@ -75,33 +171,149 @@ export default function AgencyPublicProfiles({
         ...previous.filter(({ id }) => id !== organization.id),
       ]);
       setSelectedId(organization.id);
+      setCreatedAgencyId(organization.id);
       setName('');
+      setShowCreate(false);
       creation.current = null;
     } catch (failure) {
       setError(
         failure instanceof Error
           ? failure.message
-          : 'Не удалось создать агентство.',
+          : 'Не удалось создать организацию.',
       );
     } finally {
       setCreating(false);
     }
   }
+  useEffect(() => {
+    if (editorReady && selected)
+      document.getElementById('agency-profile-editor')?.focus();
+  }, [editorReady, selected]);
   return (
-    <section id="agencies" aria-label="Агентства">
-      <h2>Агентства</h2>
-      {loading && <p role="status">Загружаем агентства…</p>}
+    <section
+      id="agencies"
+      aria-label={view === 'projects' ? 'Проекты застройщика' : sectionName}
+    >
+      <div className={s.sectionHead}>
+        <h2>
+          {view === 'projects'
+            ? 'Жилые комплексы и помещения'
+            : view === 'all'
+              ? sectionHeading
+              : view === 'home'
+                ? 'Моя компания'
+                : view === 'team'
+                  ? developer
+                    ? 'Команда компании'
+                    : 'Команда'
+                  : view === 'analytics'
+                    ? developer
+                      ? 'Отчёт по компании'
+                      : 'Аналитика компании'
+                    : developer
+                      ? 'Организации застройщика'
+                      : 'Компании'}
+        </h2>
+        {canCreate && (view === 'home' || view === 'company') && (
+          <button
+            id="company-create"
+            type="button"
+            onClick={() => setShowCreate(!showCreate)}
+            aria-expanded={showCreate}
+          >
+            {showCreate
+              ? 'Отмена'
+              : view === 'company'
+                ? 'Добавить компанию'
+                : 'Создать агентство'}
+          </button>
+        )}
+      </div>
+      {(view === 'all' || (view === 'team' && !developerWorkspace)) && (
+        <>
+          {userId && <InvitationCode userId={userId} />}
+          <OrganizationInvitations
+            onAccepted={(id) => {
+              setLoading(true);
+              setError('');
+              setAccepted(id);
+            }}
+          />
+        </>
+      )}
+      {selected &&
+        selected.id === createdAgencyId &&
+        selected.kind === 'agency' &&
+        (view === 'company' || view === 'all') && (
+          <p role="status">
+            Агентство «{selected.name}» создано.{' '}
+            <a href="#agency-profile-editor">
+              Перейти к заполнению карточки агентства
+            </a>
+          </p>
+        )}
+      {!loading &&
+        !error &&
+        !developer &&
+        progressContacts &&
+        (view === 'home' || view === 'company') && (
+          <ProfileProgress
+            contacts={progressContacts}
+            company={selected ?? null}
+          />
+        )}
+      {loading && <p role="status">Загружаем организации…</p>}
       {error && <p role="alert">{error}</p>}
-      {canCreate && (
+      {!loading && !error && !selected && view !== 'all' && (
+        <p>
+          {view === 'projects'
+            ? 'Для проектов нужна организация застройщика.'
+            : view === 'team'
+              ? 'Сотрудники появятся здесь, когда к компании присоединится команда.'
+              : view === 'analytics'
+                ? 'Показатели появятся после добавления компании.'
+                : 'У вас пока нет компании.'}{' '}
+          {view === 'projects' ? (
+            <Link
+              href={
+                developerWorkspace
+                  ? '/account?section=company'
+                  : '/account?section=organizations'
+              }
+            >
+              {developerWorkspace ? 'Компания' : 'Мои организации'}
+            </Link>
+          ) : view === 'team' || view === 'analytics' ? (
+            <Link href="/account?section=company">
+              {developerWorkspace ? 'Компания' : 'Моя компания'}
+            </Link>
+          ) : null}
+        </p>
+      )}
+      {showCreate && onVerifyContacts && (
+        <p>
+          Для создания компании подтвердите рабочие контакты.{' '}
+          <Link href="/account?section=contacts">Открыть профиль</Link>
+        </p>
+      )}
+      {canCreate && (view === 'all' || (showCreate && !onVerifyContacts)) && (
         <form
+          className={s.companyCreateForm}
           onSubmit={(event) => {
             event.preventDefault();
             void createAgency();
           }}
         >
-          <label>
-            Название агентства
+          {!developer && (
+            <p>
+              Введите название и нажмите «Создать агентство». Затем вы сможете
+              заполнить карточку и добавить логотип.
+            </p>
+          )}
+          <label className={s.nameLabel}>
+            {developer ? 'Название застройщика' : 'Название агентства'}
             <input
+              className={s.companyNameField}
               value={name}
               onChange={(event) => setName(event.target.value)}
               required
@@ -110,25 +322,63 @@ export default function AgencyPublicProfiles({
             />
           </label>
           <button disabled={creating || loading}>
-            {creating ? 'Создаём…' : 'Создать агентство'}
+            {creating
+              ? 'Создаём…'
+              : developer
+                ? 'Создать организацию'
+                : 'Создать агентство'}
           </button>
         </form>
       )}
-      {userId && (
-        <details>
-          <summary>Мой код для добавления в агентство</summary>
-          <p>
-            <code>{userId}</code>
-          </p>
-        </details>
+      {view === 'company' && !developerWorkspace && agencies.length > 0 && (
+        <div className={s.scroll}>
+          <table className={s.rows}>
+            <thead>
+              <tr>
+                <th>Компания</th>
+                <th>Офисы</th>
+                <th>Сотрудники</th>
+              </tr>
+            </thead>
+            <tbody>
+              {agencies.map((a) => (
+                <tr key={a.id}>
+                  <td>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedId(a.id)}
+                      aria-pressed={selectedId === a.id}
+                    >
+                      {a.name}
+                    </button>
+                    {a.public_inn && <small>ИНН {a.public_inn}</small>}
+                  </td>
+                  <td>{a.office_count ?? '—'}</td>
+                  <td>{a.employee_count ?? '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       {selected && (
         <>
-          <label>
-            Агентство
+          <label
+            className={developerWorkspace ? s.companySelection : undefined}
+          >
+            {developerWorkspace
+              ? 'Организация застройщика'
+              : selected.kind === 'developer' ||
+                  sectionName === 'Мои организации'
+                ? 'Организация'
+                : 'Агентство'}
             <select
               value={selectedId}
-              onChange={(event) => setSelectedId(event.target.value)}
+              disabled={developerWorkspace && creating}
+              onChange={(event) => {
+                setSelectedId(event.target.value);
+                setRenaming(false);
+              }}
             >
               {agencies.map(({ id, name }) => (
                 <option key={id} value={id}>
@@ -137,23 +387,141 @@ export default function AgencyPublicProfiles({
               ))}
             </select>
           </label>
-          <Link
-            href={`/account/listings?agency=${encodeURIComponent(selected.id)}#new-listing`}
-          >
-            Перейти к подаче объявления
-          </Link>
-          <AgencyMembers
-            key={selectedId}
-            agencyId={selectedId}
-            userId={userId}
-            role={selected.membership_role}
-          />
-          {['owner', 'admin'].includes(selected.membership_role) && (
-            <AgentPublicProfile
-              key={`profile-${selectedId}`}
-              agencyId={selectedId}
+          {(view === 'all' || view === 'home') &&
+            selected.kind === 'agency' &&
+            canList && (
+              <Link
+                href={`/account/listings/new?agency=${encodeURIComponent(selected.id)}`}
+              >
+                Перейти к подаче объявления
+              </Link>
+            )}
+          {selected.kind === 'developer' &&
+            (!developerWorkspace || view === 'projects') && (
+              <DeveloperProjects
+                key={developerWorkspace ? 'projects-' + selected.id : undefined}
+                organizationId={selected.id}
+                canCreate={canCreateDeveloperProject}
+                expanded={view === 'projects'}
+              />
+            )}
+          {view === 'company' &&
+            ['owner', 'admin'].includes(selected.membership_role) && (
+              <div>
+                <h3>Настройки компании</h3>
+                {selected.kind === 'agency' && (
+                  <p>
+                    <a href="#agency-profile-editor">
+                      Заполнить карточку и добавить логотип
+                    </a>
+                  </p>
+                )}
+                <p>
+                  <a href="#company-offices">Настроить офисы</a>
+                </p>
+                <button
+                  type="button"
+                  aria-expanded={renaming}
+                  onClick={() => setRenaming((v) => !v)}
+                >
+                  Изменить название
+                </button>
+                {renaming && (
+                  <form
+                    key={selectedId}
+                    className={s.inlineForm}
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (creating) return;
+                      const next = String(
+                        new FormData(e.currentTarget).get('name'),
+                      ).trim();
+                      setCreating(true);
+                      setError('');
+                      try {
+                        const updated = await api<{ id: string; name: string }>(
+                          'v1/organizations/' + selected.id + '/name',
+                          'PATCH',
+                          { name: next },
+                        );
+                        setAgencies((old) =>
+                          old.map((a) =>
+                            a.id === updated.id
+                              ? { ...a, name: updated.name }
+                              : a,
+                          ),
+                        );
+                        setRenaming(false);
+                      } catch {
+                        setError('Не удалось сохранить название компании.');
+                      } finally {
+                        setCreating(false);
+                      }
+                    }}
+                  >
+                    <label className={s.nameLabel}>
+                      Название компании
+                      <input
+                        className={s.companyNameField}
+                        required
+                        name="name"
+                        minLength={2}
+                        maxLength={200}
+                        defaultValue={selected.name}
+                      />
+                    </label>
+                    <button disabled={creating}>Сохранить название</button>
+                  </form>
+                )}
+              </div>
+            )}
+          {view !== 'all' && view !== 'projects' && (
+            <OrganizationWorkspace
+              key={selectedId}
+              id={selectedId}
+              role={selected.membership_role}
+              kind={selected.kind === 'developer' ? 'developer' : 'agency'}
+              userId={userId}
+              view={view}
+              onOfficeCount={(count) =>
+                setAgencies((old) =>
+                  old.map((a) =>
+                    a.id === selectedId ? { ...a, office_count: count } : a,
+                  ),
+                )
+              }
             />
           )}
+          {view === 'all' && (
+            <AgencyMembers
+              key={selectedId}
+              agencyId={selectedId}
+              userId={userId}
+              role={selected.membership_role}
+              kind={selected.kind === 'developer' ? 'developer' : 'agency'}
+            />
+          )}
+          {(view === 'all' || view === 'company') &&
+            ['owner', 'admin'].includes(selected.membership_role) && (
+              <>
+                {!developerWorkspace && (
+                  <ProfessionalFeedLinks
+                    key={'feeds-' + selected.id}
+                    organizationId={selected.id}
+                    onVerifyContacts={onVerifyContacts}
+                  />
+                )}
+                {selected.kind === 'agency' && showCompanyProfile && (
+                  <div id="agency-profile-editor" tabIndex={-1}>
+                    <AgentPublicProfile
+                      key={`profile-${selectedId}`}
+                      expanded={view === 'company'}
+                      agencyId={selectedId}
+                    />
+                  </div>
+                )}
+              </>
+            )}
         </>
       )}
     </section>

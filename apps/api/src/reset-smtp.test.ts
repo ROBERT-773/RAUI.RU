@@ -1,6 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sendResetSmtp } from './modules/auth/reset-smtp';
+import {
+  sendResetSmtp,
+  sendEmailSignInSmtp,
+  SmtpServiceUnavailable,
+} from './modules/auth/reset-smtp';
 
 test('Reset SMTP rejects header injection and malformed tokens before connecting', async () => {
   for (const message of [
@@ -176,6 +180,38 @@ const config = {
   RESET_SMTP_PASSWORD: 'synthetic-password',
 };
 const message = { destination: 'recipient@example.org', token: 'a'.repeat(43) };
+
+function messagePart(data: string, type: 'plain' | 'html') {
+  const part = data
+    .split(/\r\n--[^\r\n]+\r\n/)
+    .find((section) => section.startsWith(`Content-Type: text/${type}`));
+  assert.ok(part, `Missing ${type} part`);
+  const body = part.split('\r\n\r\n')[1]!;
+  return Buffer.from(body, 'base64').toString('utf8');
+}
+
+test('email sign-in delivers a six-digit code and separate instructions over local authenticated TLS', async () => {
+  const server = await smtpServer();
+  try {
+    await sendEmailSignInSmtp(
+      message.destination,
+      '012345',
+      config.RESET_SMTP_PASSWORD,
+      server.connector,
+    );
+    assert.ok(server.encrypted && server.commands.includes('AUTH LOGIN'));
+    const text = messagePart(server.data, 'plain');
+    const html = messagePart(server.data, 'html');
+    assert.ok(text.includes('012345') && text.includes('один час'));
+    assert.ok(html.includes('012345') && html.includes('Код входа в РАУИ'));
+    assert.ok(
+      !text.includes('reset-password') &&
+        !text.includes(config.RESET_SMTP_PASSWORD),
+    );
+  } finally {
+    await server.close();
+  }
+});
 test('Verified implicit TLS authenticates with LOGIN and delivers an exact fragment reset link', async () => {
   const server = await smtpServer();
   try {
@@ -189,15 +225,11 @@ test('Verified implicit TLS authenticates with LOGIN and delivers an exact fragm
     );
     assert.ok(server.commands.includes('MAIL FROM:<noreply@raui.ru>'));
     assert.ok(server.commands.includes('RCPT TO:<recipient@example.org>'));
-    const body = Buffer.from(
-      server.data.split('\r\n\r\n')[1]!.replace(/\r\n/g, ''),
-      'base64',
-    ).toString();
-    assert.ok(
-      body.includes(
-        `https://staging.raui.ru/account/reset-password#token=${message.token}`,
-      ),
-    );
+    const body = messagePart(server.data, 'plain');
+    const html = messagePart(server.data, 'html');
+    const link = `https://staging.raui.ru/account/reset-password#token=${message.token}`;
+    assert.ok(body.includes(link));
+    assert.ok(html.includes(link) && html.includes('Задать новый пароль'));
     assert.ok(body.includes('15 минут'));
   } finally {
     await server.close();
@@ -210,6 +242,29 @@ test('Authentication and recipient rejections expose only a sanitized delivery e
       await assert.rejects(
         sendResetSmtp(message, config, server.connector),
         (error: Error) => error.message === 'Verification delivery unavailable',
+      );
+    } finally {
+      await server.close();
+    }
+  }
+});
+test('email OTP distinguishes a global SMTP AUTH rejection from recipient and lost DATA replies', async () => {
+  for (const stage of ['auth', 'recipient', 'data']) {
+    const server = await smtpServer(
+      stage === 'data' ? 'data' : undefined,
+      stage,
+    );
+    try {
+      await assert.rejects(
+        sendEmailSignInSmtp(
+          message.destination,
+          '123456',
+          config.RESET_SMTP_PASSWORD,
+          server.connector,
+        ),
+        (err: Error) =>
+          err instanceof SmtpServiceUnavailable === (stage === 'auth') &&
+          err.message === 'Verification delivery unavailable',
       );
     } finally {
       await server.close();
@@ -408,7 +463,7 @@ test('Unsafe origins fail before opening any connection', async () => {
   let connections = 0;
   for (const origin of [
     'http://staging.raui.ru',
-    'https://user:secret@staging.raui.ru',
+    'https://fixture:example-only@staging.raui.ru',
     'https://staging.raui.ru/path',
     'https://staging.raui.ru?private=secret',
     'https://staging.raui.ru#secret',

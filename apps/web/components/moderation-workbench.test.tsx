@@ -16,6 +16,7 @@ vi.mock('../lib/client', async (original) => ({
 const material = {
   caseId: 'case-1',
   listingVersion: 2,
+  canDecide: true,
   listing: {
     id: 'listing-1',
     title: 'Квартира',
@@ -35,6 +36,7 @@ function setup(
   fail = false,
   description = material.listing.description,
   media: { id: string; kind: string; state: string }[] = [],
+  activeEdit = false,
 ) {
   vi.mocked(api).mockImplementation(async (path, method) => {
     if (method === 'POST') {
@@ -45,6 +47,7 @@ function setup(
       return {
         ...material,
         media,
+        activeEdit,
         listing: { ...material.listing, description },
       };
     return [
@@ -64,6 +67,72 @@ async function select() {
   );
   await screen.findByText('Квартира');
 }
+test('rejects proposed changes while the published version stays available', async () => {
+  setup(false, material.listing.description, [], true);
+  await select();
+  expect(screen.getByText('Проверка правок активного объявления')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Причина решения'), {
+    target: { value: 'Уточните описание' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Отклонить правки' }));
+  expect(screen.getByText(/Отклонить правки объявления/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Подтвердить решение' }));
+  await screen.findByText(
+    'Правки отклонены. Опубликованная версия доступна в каталоге.',
+  );
+});
+
+test('opens the exact revision in the queue and displays proposed rental terms and photos', async () => {
+  vi.mocked(api).mockImplementation(async (path) => {
+    if (path === 'v1/admin/moderation/case-edit/materials')
+      return {
+        ...material,
+        caseId: 'case-edit',
+        listingVersion: 7,
+        activeEdit: true,
+        listing: {
+          ...material.listing,
+          title: 'Офис',
+          deal_type: 'long_rent',
+          version: 7,
+          terms: { deposit: 0, commission: 0, utilitiesIncluded: false },
+        },
+        media: Array.from({ length: 5 }, (_, index) => ({
+          id: `photo-${index}`,
+          kind: 'photo',
+          state: 'ready',
+          rotation: index === 0 ? 90 : 0,
+        })),
+      };
+    return [
+      {
+        id: 'case-edit',
+        listing_id: 'listing-1',
+        listing_version: 7,
+        state: 'pending_edit',
+      },
+    ];
+  });
+
+  render(<ModerationWorkbench />);
+  expect(
+    await screen.findByText('Правки активного объявления', { exact: true }),
+  ).toBeTruthy();
+  fireEvent.click(
+    await screen.findByRole('button', {
+      name: 'Открыть проверку listing-1, версия 7',
+    }),
+  );
+
+  expect(await screen.findByRole('heading', { name: 'Офис' })).toBeTruthy();
+  expect(screen.getByText('Тип сделки и условия')).toBeTruthy();
+  expect(screen.getByText('Коммунальные платежи включены')).toBeTruthy();
+  expect(
+    screen.getAllByRole('img', { name: 'Фотография объекта для проверки' }),
+  ).toHaveLength(5);
+  expect(screen.getByRole('button', { name: 'Одобрить правки' })).toBeTruthy();
+});
+
 test('moderation counts only ready photos toward the approval requirement', async () => {
   setup(false, material.listing.description, [
     ...Array.from({ length: 4 }, (_, index) => ({
@@ -118,6 +187,90 @@ test('manual decision requires reason and separate confirmation', async () => {
   );
   await screen.findByText('Решение сохранено.');
 });
+test('read-only moderation includes the materials and excludes the decision form', async () => {
+  setup();
+  const respond = vi.mocked(api).getMockImplementation()!;
+  vi.mocked(api).mockImplementation(async (path, method, ...args) => {
+    if (path.endsWith('/materials'))
+      return { ...material, canDecide: false, activeEdit: true };
+    return respond(path, method, ...args);
+  });
+  await select();
+  expect(screen.getByText('Проверка правок активного объявления')).toBeTruthy();
+  expect(screen.getByText('Реальный объект')).toBeTruthy();
+  expect(screen.queryByLabelText('Причина решения')).toBeNull();
+  expect(
+    screen.queryByRole('button', { name: /Одобрить|Отклонить/ }),
+  ).toBeNull();
+});
+test.each([false, true])(
+  'rechecks decision permission after a forbidden POST (permission retained: %s)',
+  async (canDecide) => {
+    setup();
+    const respond = vi.mocked(api).getMockImplementation()!;
+    let responseForbidden = false;
+    vi.mocked(api).mockImplementation(async (path, method, ...args) => {
+      if (method === 'POST') {
+        responseForbidden = true;
+        throw new ApiError('Forbidden', 403);
+      }
+      if (responseForbidden && path.endsWith('/materials'))
+        return { ...material, canDecide };
+      return respond(path, method, ...args);
+    });
+    await select();
+    fireEvent.change(screen.getByLabelText('Причина решения'), {
+      target: { value: 'Сверены материалы' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Отклонить' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Подтвердить решение' }),
+    );
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(
+      canDecide
+        ? 'Решение не подтверждено сервером.'
+        : 'Право принимать решение по этому объявлению недоступно.',
+    );
+    expect(screen.getByText('Реальный объект')).toBeTruthy();
+    expect(
+      Boolean(screen.queryByRole('button', { name: 'Подтвердить решение' })),
+    ).toBe(canDecide);
+    expect(Boolean(screen.queryByLabelText('Причина решения'))).toBe(canDecide);
+  },
+);
+test.each([
+  [401, 'Сессия завершилась.'],
+  [403, 'Доступ к материалам завершился.'],
+  [404, 'Материалы недоступны или изменились.'],
+])(
+  'hides the materials when the permission recheck returns %s',
+  async (status, message) => {
+    setup();
+    const respond = vi.mocked(api).getMockImplementation()!;
+    let responseForbidden = false;
+    vi.mocked(api).mockImplementation(async (path, method, ...args) => {
+      if (method === 'POST') {
+        responseForbidden = true;
+        throw new ApiError('Forbidden', 403);
+      }
+      if (responseForbidden && path.endsWith('/materials'))
+        throw new ApiError('Unavailable', status);
+      return respond(path, method, ...args);
+    });
+    await select();
+    fireEvent.change(screen.getByLabelText('Причина решения'), {
+      target: { value: 'Сверены материалы' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Отклонить' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Подтвердить решение' }),
+    );
+    expect((await screen.findByRole('alert')).textContent).toContain(message);
+    expect(screen.queryByText('Реальный объект')).toBeNull();
+    expect(screen.queryByLabelText('Причина решения')).toBeNull();
+  },
+);
 test('a saved decision leaves other cases visible if queue refresh fails', async () => {
   const first = {
     id: 'case-1',
@@ -475,4 +628,61 @@ test('stale material failure can recover through explicit queue refresh', async 
   fireEvent.click(screen.getByRole('button', { name: 'Обновить очередь' }));
   await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
   await select();
+});
+
+test('paginates in queue order and starts address searches from page one', async () => {
+  const rows = Array.from({ length: 26 }, (_, index) => ({
+    id: 'case-' + (index + 1),
+    listing_id: 'listing-' + (index + 1),
+    listing_version: 1,
+    title: 'Квартира ' + (index + 1),
+    address: 'Тестовый переулок, ' + (index + 1),
+    created_at: '2026-11-26T10:00:00Z',
+  }));
+  vi.mocked(api).mockImplementation(async (path) => {
+    const params = new URL(path, 'https://example.test').searchParams;
+    if (params.has('q')) return [rows[25]];
+    return params.has('after') ? [rows[25]] : rows;
+  });
+  render(<ModerationWorkbench />);
+  await screen.findByText('Квартира 25');
+  expect(screen.queryByText('Квартира 26')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Далее' }));
+  await screen.findByText('Квартира 26');
+  expect(screen.getByText('Страница 2')).toBeTruthy();
+  expect(api).toHaveBeenCalledWith(
+    'v1/admin/moderation?limit=26&after=case-25',
+  );
+  fireEvent.change(screen.getByRole('searchbox'), {
+    target: { value: 'переулок' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Найти' }));
+  await screen.findByRole('button', { name: 'Сбросить поиск' });
+  const request = String(vi.mocked(api).mock.calls.at(-1)?.[0]);
+  const params = new URL(request, 'https://example.test').searchParams;
+  expect(params.get('q')).toBe('переулок');
+  expect(params.has('after')).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Сбросить поиск' }));
+  await screen.findByText('Квартира 25');
+});
+
+test('external media in moderation belongs to the selected listing version', async () => {
+  setup();
+  const fallback = vi.mocked(api).getMockImplementation()!;
+  vi.mocked(api).mockImplementation(async (path, ...args) => {
+    if (path.endsWith('/materials'))
+      return {
+        ...material,
+        listing: {
+          ...material.listing,
+          externalMedia: { videoUrl: 'https://video.example/flat' },
+        },
+      };
+    return fallback(path, ...args);
+  });
+  await select();
+  expect(
+    screen.getByRole('link', { name: /Смотреть видео/ }).getAttribute('href'),
+  ).toBe('https://video.example/flat');
+  expect(screen.queryByRole('link', { name: /3D-тур/ })).toBeNull();
 });

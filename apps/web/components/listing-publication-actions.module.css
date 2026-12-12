@@ -1,0 +1,68 @@
+.editPanel {
+  margin-block: 0.75rem;
+  padding: 0.875rem;
+  border: 1px solid var(--raui-line);
+  border-radius: 0.75rem;
+  background: var(--raui-canvas);
+}
+
+.editPanel h3 {
+  margin: 0;
+}
+
+.editPanel p {
+  margin-block: 0.4rem 0.8rem;
+}
+
+.priceAction {
+  margin-block: 0.75rem;
+}
+
+.editActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.stateActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.625rem 0.875rem;
+  margin-block: 0.75rem;
+}
+
+.stateActions > button {
+  min-block-size: 44px;
+  min-inline-size: 44px;
+  max-inline-size: 100%;
+  padding: 0.625rem 0.875rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.stateActions > button:focus-visible {
+  outline: 3px solid var(--raui-focus);
+  outline-offset: 3px;
+}
+
+.pauseAction {
+  color: var(--raui-action);
+  background: var(--raui-surface);
+  border-color: var(--raui-action);
+}
+
+.pauseAction:hover:not(:disabled) {
+  background: var(--raui-action-tint);
+  border-color: var(--raui-action-hover);
+}
+
+.archiveAction {
+  color: #76412d;
+  background: #fff6ed;
+  border-color: #b17c59;
+}
+
+.archiveAction:hover:not(:disabled) {
+  background: #f9ecdc;
+  border-color: #8c5135;
+}

@@ -1,19 +1,150 @@
 'use client';
 import { Button } from '@raui/ui';
-import { useEffect, useState, useTransition } from 'react';
+import { supportsAccessibilitySearch } from '@raui/types/product';
+import { useAnimate } from 'motion/react-mini';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+  type ReactNode,
+} from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
+import { AccountEntryLink } from './account-entry-link';
+import { useAccountAction } from './use-account-action';
 import { useRouter } from 'next/navigation';
-import type { SearchDefinition, SearchPage } from '@raui/types/product';
-import { api, track } from '../lib/client';
-import { searchMapBounds } from '../lib/map-bounds';
-import AdvancedFilters, { advancedDefinition } from './advanced-filters';
+import type {
+  ListingCard,
+  SearchDefinition,
+  SearchPage,
+  RuralCatalogPage,
+} from '@raui/types/product';
+import { searchCategories } from '../lib/labels';
+import {
+  apartmentSaleGroup,
+  apartmentSaleGroupLabel,
+} from '../lib/search-category';
+import {
+  encodeSearchDefinition,
+  normalizeSearchDefinition,
+} from '../lib/search-url-definition';
+import { searchHeading } from '../lib/search-heading';
+import { catalogHref } from '../lib/catalog-links';
+import { type ResultMapView, searchAreaDefinition } from '../lib/map-bounds';
+import { ApiError, api, track } from '../lib/client';
+import { createRegionDirectory } from '../lib/search-region-directory';
+import { describeSearchFilters } from '../lib/saved-search-summary';
+import AdvancedFilters, {
+  advancedDefinition,
+  guestPolicyFilters,
+} from './advanced-filters';
+import { supportsGuestTerms } from '../lib/rental-facts';
+import { supportsProjectFilters } from './project-search-filters';
+import DistrictSearch from './district-search';
+import { ListingRowNote } from './listing-note';
 import { Card } from './card';
 import LocationInput from './location-input';
+import AppliedSearchFilters from './applied-search-filters';
+import SearchGeoAreas from './search-geo-areas';
+import { readSearchGeoAreas } from '../lib/search-geo-definition';
+import {
+  annualCommercialRentLabel,
+  isCountryHouse,
+  isSaleOnlySearchAttribute,
+  searchAreaInputs,
+  searchAreaLabels,
+  rangeInputs,
+  sotkasToSquareMeters,
+  supportsAnnualCommercialRent,
+  supportsRoomFilter,
+  type RangeInputs,
+} from '../lib/search-filter-capabilities';
+import HomeMetroSearch from './home-metro-search';
+import MapIcon from './map-icon';
+import iconStyles from './listing-icon-actions.module.css';
+import resultStyles from './search-map-results.module.css';
 const MapPanel = dynamic(() => import('./map'), {
   loading: () => <p role="status">Загрузка карты…</p>,
   ssr: false,
 });
+
+function searchError(cause: unknown) {
+  if (cause instanceof TypeError)
+    return 'Не удалось загрузить объявления. Проверьте подключение к интернету.';
+  return cause instanceof ApiError
+    ? cause.message
+    : 'Не удалось загрузить объявления. Попробуйте ещё раз.';
+}
+
+function isSearchPage(page: unknown): page is SearchPage {
+  return (
+    typeof page === 'object' &&
+    page !== null &&
+    'items' in page &&
+    Array.isArray(page.items) &&
+    'total' in page &&
+    typeof page.total === 'number' &&
+    Number.isFinite(page.total)
+  );
+}
+
+async function fetchSearchPage(
+  path: 'v1/search' | 'v1/search/selection',
+  body: SearchDefinition | { ids: string[]; definition: SearchDefinition },
+) {
+  const page = await api<unknown>(path, 'POST', body);
+  if (!isSearchPage(page)) throw new Error('Invalid search page');
+  return page;
+}
+
+const listingNumber = new Intl.NumberFormat('ru-RU');
+const listingPlural = new Intl.PluralRules('ru-RU');
+const mobileFilterViewport = '(max-width: 719px)';
+const mobileFilterMotion = `${mobileFilterViewport} and (prefers-reduced-motion: no-preference)`;
+const sortOptions = {
+  relevance: 'По умолчанию',
+  price_asc: 'По цене (сначала дешевле)',
+  price_desc: 'По цене (сначала дороже)',
+  price_m2_asc: 'По цене за м² (сначала дешевле)',
+  price_m2_desc: 'По цене за м² (сначала дороже)',
+  area_desc: 'По общей площади',
+  metro_walk_asc: 'По времени пешком до метро',
+  street_asc: 'По улице',
+  newest: 'По дате добавления (сначала новые)',
+  oldest: 'По дате добавления (сначала старые)',
+} satisfies Record<NonNullable<SearchDefinition['sort']>, string>;
+
+function resultCount(page: SearchPage) {
+  const form = listingPlural.select(page.total);
+  const noun =
+    form === 'one'
+      ? 'объявление'
+      : form === 'few'
+        ? 'объявления'
+        : 'объявлений';
+  return (
+    (page.totalIsEstimate === false ? '' : 'Примерно ') +
+    listingNumber.format(page.total) +
+    ' ' +
+    noun
+  );
+}
+
+function reversedRange(form: HTMLFormElement) {
+  for (const upper of form.querySelectorAll<HTMLInputElement>(
+    'input[data-range-start]',
+  )) {
+    const lower = form.elements.namedItem(upper.dataset.rangeStart!);
+    if (
+      lower instanceof HTMLInputElement &&
+      lower.valueAsNumber > upper.valueAsNumber
+    )
+      return upper;
+  }
+}
 
 function dateField(value: number | undefined) {
   const date = String(value ?? '');
@@ -21,69 +152,466 @@ function dateField(value: number | undefined) {
     ? `${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6)}`
     : '';
 }
+
+function QuickRangeFilter({
+  name,
+  label,
+  range,
+  onChange,
+}: {
+  name: string;
+  label: ReturnType<typeof searchAreaLabels>;
+  range: RangeInputs;
+  onChange: (end: keyof RangeInputs, value: string) => void;
+}) {
+  return (
+    <details className={resultStyles.quickOption} name="quick-search-filter">
+      <summary>
+        {label.name}, {label.unit}
+      </summary>
+      <div
+        className={resultStyles.quickPanel}
+        role="group"
+        aria-label={`${label.name}, быстрый фильтр`}
+      >
+        <label>
+          От, {label.unit}
+          <input
+            name={name + 'Min'}
+            type="number"
+            min={0}
+            step="any"
+            value={range.min}
+            onChange={(event) => onChange('min', event.currentTarget.value)}
+          />
+        </label>
+        <label>
+          До, {label.unit}
+          <input
+            name={name + 'Max'}
+            data-range-start={name + 'Min'}
+            type="number"
+            min={0}
+            step="any"
+            value={range.max}
+            onChange={(event) => onChange('max', event.currentTarget.value)}
+          />
+        </label>
+        <Button type="submit" className="primary">
+          Применить
+        </Button>
+      </div>
+    </details>
+  );
+}
+
+function readFilterDraft(
+  data: FormData,
+  definition: SearchDefinition,
+  defaultCategory: string,
+): SearchDefinition | undefined {
+  const choice = String(data.get('category') || '');
+  const categoryGroup =
+    choice === apartmentSaleGroup ? apartmentSaleGroup : undefined;
+  const category = categoryGroup ? undefined : choice || undefined;
+  const filterCategory = categoryGroup
+    ? 'apartment'
+    : (category ?? defaultCategory);
+  const dealType = (String(data.get('dealType') || '') ||
+    undefined) as SearchDefinition['dealType'];
+  const advanced = advancedDefinition(
+    data,
+    filterCategory === (definition.category ?? defaultCategory)
+      ? definition.attributes
+      : undefined,
+  );
+  const attributes = advanced.attributes ?? {};
+  const rental = dealType === 'long_rent' || dealType === 'short_rent';
+
+  if (dealType !== 'long_rent') {
+    delete attributes.rent_commission;
+    delete attributes.utilities_included;
+  }
+  if (!rental) delete attributes.rent_deposit;
+  if (rental) {
+    for (const code of Object.keys(attributes)) {
+      if (isSaleOnlySearchAttribute(code)) delete attributes[code];
+    }
+  }
+  if (!rental || !supportsGuestTerms(filterCategory)) {
+    for (const code of Object.keys(guestPolicyFilters)) delete attributes[code];
+  }
+  if (dealType !== 'short_rent' || !supportsGuestTerms(filterCategory))
+    delete attributes.guest_capacity;
+  delete attributes.rental_available_from;
+  delete attributes.rental_available_until;
+  delete attributes.rental_minimum_nights;
+  const arrival = String(data.get('arrival') ?? '');
+  const departure = String(data.get('departure') ?? '');
+  if (dealType === 'short_rent' && (arrival || departure)) {
+    const nights = (Date.parse(departure) - Date.parse(arrival)) / 86400000;
+    if (!arrival || !departure || !Number.isInteger(nights) || nights < 1)
+      return;
+    attributes.rental_available_from = {
+      max: Number(arrival.replaceAll('-', '')),
+    };
+    attributes.rental_available_until = {
+      min: Number(departure.replaceAll('-', '')),
+    };
+    attributes.rental_minimum_nights = { max: nights };
+  }
+
+  const groupedAreas = readSearchGeoAreas(definition.geoAreas);
+  const locality = groupedAreas
+    ? undefined
+    : String(data.get('locality') ?? '').trim() || undefined;
+  const next = { ...definition };
+  if (supportsProjectFilters(dealType, filterCategory)) {
+    const developerId = data.get('developerId');
+    const complexId = data.get('complexId');
+    if (typeof developerId === 'string')
+      next.developerId = developerId || undefined;
+    if (typeof complexId === 'string') next.complexId = complexId || undefined;
+  } else {
+    delete next.developerId;
+    delete next.complexId;
+  }
+  if (advanced.district && advanced.district !== definition.district)
+    delete next.districts;
+  if (locality !== definition.locality) {
+    delete next.districts;
+    if (!definition.polygon) delete next.bounds;
+    delete next.metroStations;
+    delete attributes.metro;
+    delete attributes.metro_walk_minutes;
+    delete attributes.metro_transit_minutes;
+  }
+
+  for (const code of ['rooms', 'area']) {
+    const min = data.get(code + 'Min');
+    const max = data.get(code + 'Max');
+    const convert = (value: FormDataEntryValue) =>
+      code === 'area' && filterCategory === 'land'
+        ? sotkasToSquareMeters(Number(value))
+        : Number(value);
+    if (min || max) {
+      attributes[code] = {
+        ...(min ? { min: convert(min) } : {}),
+        ...(max ? { max: convert(max) } : {}),
+      };
+    }
+  }
+  return normalizeSearchDefinition({
+    ...next,
+    ...advanced,
+    q: String(data.get('q') ?? ''),
+    category,
+    categoryGroup,
+    dealType,
+    hasPhotos: data.get('hasPhotos') === 'true' ? true : undefined,
+    price: {
+      ...(data.get('min') ? { min: Number(data.get('min')) } : {}),
+      ...(data.get('max') ? { max: Number(data.get('max')) } : {}),
+    },
+    locality,
+    attributes,
+    sort: definition.sort ?? 'relevance',
+  });
+}
+
 export default function SearchProduct({
   initialDefinition = { limit: 20 },
   initialMode = 'list',
+  initialFiltersOpen = false,
   initialPage = null,
-  title = 'Найдите своё место',
+  title,
+  children,
+  rural,
 }: {
   initialDefinition?: SearchDefinition;
   initialMode?: 'list' | 'map';
+  initialFiltersOpen?: boolean;
   initialPage?: SearchPage | null;
   title?: string;
+  children?: ReactNode;
+  rural?:
+    Pick<RuralCatalogPage, 'category' | 'areaName' | 'cityName'> | undefined;
 }) {
-  // Next preserves client components during same-route navigation. Reset drafts
-  // and result state when the URL-provided definition or mode changes.
+  const scrollToMapRequested = useRef(false);
+  const filterFocus = useRef<number | null>(null);
+  const [regionDirectory] = useState(createRegionDirectory);
+  const definition = normalizeSearchDefinition(initialDefinition);
+  // A camera or polygon update changes the results while the same Leaflet map stays mounted.
+  const viewKey =
+    initialMode === 'map'
+      ? { ...definition, bounds: undefined, polygon: undefined }
+      : definition;
   return (
     <SearchView
-      key={JSON.stringify([initialDefinition, initialMode])}
-      definition={initialDefinition}
+      key={JSON.stringify([
+        viewKey,
+        initialMode,
+        initialMode === 'list' && initialFiltersOpen,
+      ])}
+      initialFiltersOpen={initialFiltersOpen}
+      regionDirectory={regionDirectory}
+      scrollToMapRequested={scrollToMapRequested}
+      filterFocus={filterFocus}
+      definition={definition}
       mode={initialMode}
-      initialPage={initialPage}
-      title={title}
-    />
+      initialPage={isSearchPage(initialPage) ? initialPage : null}
+      title={title ?? searchHeading(definition)}
+      rural={rural}
+    >
+      {children}
+    </SearchView>
   );
 }
+type MapSelection = { ids: string[]; page?: SearchPage; error?: string };
+
+// Only navigation hints are kept. Result rows and media are revalidated by the public API.
+let lastResult: {
+  key: string;
+  listingId: string;
+  photoId: string | undefined;
+  visibleCount: number;
+  top: number;
+  selectionIds: string[];
+  camera?: ResultMapView | undefined;
+  filtersOpen: boolean;
+} | null = null;
+
 function SearchView({
-  definition,
+  initialFiltersOpen,
+  filterFocus,
+  scrollToMapRequested,
+  regionDirectory,
+  definition: routeDefinition,
   mode,
   initialPage,
   title,
+  children,
+  rural,
 }: {
+  initialFiltersOpen: boolean;
+  scrollToMapRequested: { current: boolean };
+  filterFocus: React.RefObject<number | null>;
+  regionDirectory: ReturnType<typeof createRegionDirectory>;
   definition: SearchDefinition;
   mode: 'list' | 'map';
   initialPage: SearchPage | null;
   title: string;
+  children?: ReactNode;
+  rural?:
+    Pick<RuralCatalogPage, 'category' | 'areaName' | 'cityName'> | undefined;
 }) {
   const router = useRouter();
+  const definition = useMemo(
+    () => searchAreaDefinition(routeDefinition),
+    [routeDefinition],
+  );
+  const searchKey = JSON.stringify([definition, mode]);
+  const camera = useRef<ResultMapView | undefined>(undefined);
+  const [returnView] = useState(() => {
+    if (mode !== 'map' || typeof window === 'undefined') return undefined;
+    const target =
+      window.location.hash.slice(1) || window.history.state?.rauiResult;
+    if (
+      lastResult?.key !== searchKey ||
+      (target !== lastResult.listingId &&
+        target !== 'result-' + lastResult.listingId)
+    )
+      return undefined;
+    return lastResult.camera;
+  });
+  const restoreMapPosition = useRef(Boolean(returnView));
+  const defaultCategory = rural ? 'house' : 'apartment';
+  const hasSavedAttributes =
+    Object.keys(definition.attributes ?? {}).length > 0;
+  const queryInput = useRef<HTMLInputElement>(null);
+  const revealMap = useCallback(
+    (canvas: HTMLElement) => {
+      if (!scrollToMapRequested.current && !restoreMapPosition.current) return;
+      restoreMapPosition.current = false;
+      scrollToMapRequested.current = false;
+      canvas.scrollIntoView({ block: 'center', behavior: 'instant' });
+    },
+    [scrollToMapRequested],
+  );
+  const filterPanel = useRef<HTMLDetailsElement>(null);
+  const filterTrigger = useRef<HTMLElement>(null);
+  const filterForm = useRef<HTMLFormElement>(null);
+  const [filtersOpen, setFiltersOpen] = useState(initialFiltersOpen);
+  const [filterContent, animateFilterContent] = useAnimate<HTMLDivElement>();
+  const [showBackToTop, setShowBackToTop] = useState(false);
+  useEffect(() => {
+    if (mode !== 'list') return;
+    const updateVisibility = () =>
+      setShowBackToTop(window.scrollY > window.innerHeight);
+    updateVisibility();
+    window.addEventListener('scroll', updateVisibility, { passive: true });
+    window.addEventListener('resize', updateVisibility);
+    return () => {
+      window.removeEventListener('scroll', updateVisibility);
+      window.removeEventListener('resize', updateVisibility);
+    };
+  }, [mode]);
   const [navigationPending, startNavigation] = useTransition();
+  const [rangeError, setRangeError] = useState<{
+    field: HTMLInputElement;
+    message: string;
+  } | null>(null);
   const [requestRevision, setRequestRevision] = useState(0);
   const [advancedCategory, setAdvancedCategory] = useState<string | null>(null);
-  const [page, setPage] = useState<SearchPage | null>(initialPage),
+  const [pagination, setPagination] = useState<{
+    page: SearchPage;
+    error: string;
+  } | null>(null);
+  const [page, setPage] = useState<(SearchPage & { starts?: number[] }) | null>(
+      initialPage,
+    ),
     [error, setError] = useState(''),
     [loading, setLoading] = useState(!initialPage),
-    [selected, setSelected] = useState<string[] | null>(null),
+    [selection, setSelection] = useState<MapSelection | null>(null),
     [notice, setNotice] = useState(''),
-    [filterCategory, setFilterCategory] = useState(
-      definition.category ?? 'apartment',
+    [categoryDraft, setCategoryDraft] = useState(
+      definition.categoryGroup ?? definition.category ?? '',
     );
+  const filterCategory =
+    categoryDraft === apartmentSaleGroup
+      ? 'apartment'
+      : categoryDraft || defaultCategory;
+  const [areaDraft, setAreaDraft] = useState(() => ({
+    land: searchAreaInputs(definition, 'land'),
+    building: searchAreaInputs(definition, 'house'),
+    plot: searchAreaInputs(definition, 'land', 'land_area'),
+  }));
+  const areaScope = filterCategory === 'land' ? 'land' : 'building';
+  const area = areaDraft[areaScope];
+  const areaLabel = searchAreaLabels(filterCategory);
+  const countryHouseScope = isCountryHouse(categoryDraft);
+  const acceptsGuests = supportsGuestTerms(filterCategory);
+  function changeArea(
+    scope: keyof typeof areaDraft,
+    end: keyof RangeInputs,
+    value: string,
+  ) {
+    setAreaDraft((current) => ({
+      ...current,
+      [scope]: { ...current[scope], [end]: value },
+    }));
+  }
+  const [sidebarHidden, setSidebarHidden] = useState(false);
+  const [filterRevision, setFilterRevision] = useState(0);
+  const [filterPreview, setFilterPreview] = useState<{
+    revision: number;
+    searchKey: string;
+    page: SearchPage;
+  }>();
+  const filterDraftChanged = filterRevision > 0;
+  useEffect(() => {
+    if (
+      !filterPanel.current?.open ||
+      !filterRevision ||
+      advancedCategory !== filterCategory
+    )
+      return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      const form = filterForm.current;
+      if (!form?.checkValidity() || reversedRange(form)) return;
+      const draft = readFilterDraft(
+        new FormData(form),
+        definition,
+        defaultCategory,
+      );
+      if (!draft) return;
+      void fetchSearchPage('v1/search', {
+        ...draft,
+        cursor: undefined,
+        limit: 1,
+      })
+        .then((result) => {
+          if (active)
+            setFilterPreview({
+              revision: filterRevision,
+              searchKey,
+              page: result,
+            });
+        })
+        .catch(() => {
+          // Applying filters still reports search errors through the regular results.
+        });
+    }, 350);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [
+    advancedCategory,
+    defaultCategory,
+    definition,
+    filterCategory,
+    filterRevision,
+    filtersOpen,
+    searchKey,
+  ]);
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [focusedListing, setFocusedListing] =
+    useState<Pick<ListingCard, 'id' | 'title' | 'latitude' | 'longitude'>>();
+  const areaKey = JSON.stringify([definition.bounds, definition.polygon]);
+  const [previousArea, setPreviousArea] = useState(areaKey);
+  if (areaKey !== previousArea) {
+    setPreviousArea(areaKey);
+    setFocusedListing(undefined);
+    setPage(initialPage);
+    setLoading(!initialPage);
+    setError('');
+    setSelection(null);
+    setPagination(null);
+  }
+  const { run, dialog } = useAccountAction(setNotice);
   const [regions, setRegions] = useState<{ code: string; name: string }[]>([]);
   const [regionalCounts, setRegionalCounts] = useState<Record<string, number>>(
     {},
   );
-  const [regionError, setRegionError] = useState(false);
+  const [regionStatus, setRegionStatus] = useState<
+    'loading' | 'ready' | 'error'
+  >('loading');
+  const [regionAttempt, setRegionAttempt] = useState(0);
   const [localityDraft, setLocalityDraft] = useState(definition.locality ?? '');
   const [dealDraft, setDealDraft] = useState(definition.dealType ?? '');
+  const [annualRent, setAnnualRent] = useState(() =>
+    rangeInputs(definition.commercialRentPricePerM2Year),
+  );
+  const annualRentScope = supportsAnnualCommercialRent(
+    dealDraft,
+    categoryDraft,
+  );
+  function changeAnnualRent(end: keyof RangeInputs, value: string) {
+    setAnnualRent((current) => ({ ...current, [end]: value }));
+  }
   useEffect(() => {
     let active = true;
-    api<{ items: { code: string; name: string }[] }>('v1/regions')
+    regionDirectory
+      .regions()
       .then((result) => {
-        if (active) setRegions(result.items);
+        if (active) {
+          setRegions(result.items);
+          setRegionStatus('ready');
+        }
       })
       .catch(() => {
-        if (active) setRegionError(true);
+        if (active) setRegionStatus('error');
       });
-    api<{ items: { code: string; count: number }[] }>('v1/search/region-counts')
+    return () => {
+      active = false;
+    };
+  }, [regionDirectory, regionAttempt]);
+  useEffect(() => {
+    let active = true;
+    regionDirectory
+      .counts()
       .then(({ items }) => {
         if (active)
           setRegionalCounts(
@@ -96,14 +624,14 @@ function SearchView({
     return () => {
       active = false;
     };
-  }, []);
+  }, [regionDirectory]);
   useEffect(() => {
     if (initialPage && requestRevision === 0) {
       track({ type: 'search_performed', resultCount: initialPage.total });
       return;
     }
     let active = true;
-    api<SearchPage>('v1/search', 'POST', definition)
+    fetchSearchPage('v1/search', definition)
       .then((r) => {
         if (active) {
           setPage(r);
@@ -112,7 +640,7 @@ function SearchView({
         }
       })
       .catch((e) => {
-        if (active) setError((e as Error).message);
+        if (active) setError(searchError(e));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -122,11 +650,12 @@ function SearchView({
     };
   }, [definition, initialPage, requestRevision]);
   function update(d: SearchDefinition, nextMode = mode) {
-    const next = { ...d, cursor: undefined };
+    const next = normalizeSearchDefinition({ ...d, cursor: undefined });
     const query = new URLSearchParams({
-      definition: JSON.stringify(next),
+      definition: encodeSearchDefinition(next),
       mode: nextMode,
     });
+    if (filterPanel.current?.open) query.set('filters', '1');
     const target = '/search?' + query.toString();
     if (window.location.pathname + window.location.search !== target)
       startNavigation(() => router.replace(target, { scroll: false }));
@@ -137,504 +666,1325 @@ function SearchView({
     )
       setRequestRevision((revision) => revision + 1);
     setLoading(true);
-    setSelected(null);
+    setSelection(null);
     track({ type: 'filter_changed', fields: Object.keys(d) });
   }
-  async function save() {
-    try {
-      await api('v1/account/saved-searches', 'POST', {
-        name: definition.q || 'Мой поиск',
-        definition,
-      });
-      setNotice('Поиск сохранён в аккаунте.');
-    } catch (e) {
-      setNotice((e as Error).message);
+  const selectMarkers = useCallback(
+    async (ids: string[]) => {
+      const pending = { ids };
+      setSelection(pending);
+      try {
+        const result = await fetchSearchPage('v1/search/selection', {
+          ids,
+          definition,
+        });
+        setSelection((current) =>
+          current === pending ? { ids, page: result } : current,
+        );
+      } catch (cause) {
+        setSelection((current) =>
+          current === pending ? { ids, error: searchError(cause) } : current,
+        );
+      }
+    },
+    [definition],
+  );
+  const [chosenPage, setChosenPage] = useState<number | null>(null);
+  const starts = page?.starts ?? [0];
+  const currentPage = Math.min(
+    chosenPage ?? starts.length - 1,
+    starts.length - 1,
+  );
+  const visiblePage = selection ? selection.page : page;
+  const displayedItems =
+    mode === 'list' && page
+      ? page.items.slice(starts[currentPage], starts[currentPage + 1])
+      : (visiblePage?.items ?? []);
+  const pageHeading = useRef<HTMLParagraphElement>(null);
+  const revealPage = useRef(false);
+  useEffect(() => {
+    if (revealPage.current) {
+      revealPage.current = false;
+      pageHeading.current?.focus({ preventScroll: true });
+      pageHeading.current?.scrollIntoView?.({ block: 'start' });
     }
+  }, [currentPage]);
+  const visibleError = selection ? selection.error : error;
+  const isLoading = selection ? !selection.page && !selection.error : loading;
+  const loadingMore =
+    pagination !== null && pagination.page === page && !pagination.error;
+  const loadMore = useCallback(
+    async (current: SearchPage) => {
+      if (!current.cursor) return;
+      const request = { page: current, error: '' };
+      setPagination(request);
+      try {
+        const next = await fetchSearchPage('v1/search', {
+          ...definition,
+          cursor: current.cursor,
+        });
+        setPage((latest) =>
+          latest === current
+            ? {
+                ...next,
+                items: [...current.items, ...next.items],
+                starts: next.items.length
+                  ? [...(latest.starts ?? [0]), current.items.length]
+                  : (latest.starts ?? [0]),
+              }
+            : latest,
+        );
+        setPagination((latest) => (latest === request ? null : latest));
+      } catch (cause) {
+        const error = searchError(cause);
+        setPagination((latest) =>
+          latest === request ? { page: current, error } : latest,
+        );
+      }
+    },
+    [definition],
+  );
+
+  const resumedSelection = useRef(false);
+  const resumedCursor = useRef<string | null>(null);
+  const [restoredPhoto, setRestoredPhoto] = useState<{
+    listingId: string;
+    photoId: string | undefined;
+  } | null>(null);
+  function rememberResult(listingId: string, photoId: string | undefined) {
+    const element = document.getElementById('result-' + listingId);
+    if (!element || !visiblePage) return;
+    lastResult = {
+      key: searchKey,
+      listingId,
+      photoId,
+      top: element.getBoundingClientRect().top,
+      visibleCount:
+        mode === 'list'
+          ? starts[currentPage]! + displayedItems.length
+          : visiblePage.items.length,
+      selectionIds: selection?.ids ?? [],
+      camera: mode === 'map' ? camera.current : undefined,
+      filtersOpen: filterPanel.current?.open ?? false,
+    };
+    // Next keeps its own routing state here; preserve it for browser Back/Forward.
+    window.history.replaceState(
+      { ...window.history.state, rauiResult: listingId },
+      '',
+    );
+  }
+  useEffect(() => {
+    const target = window.location.hash.startsWith('#result-')
+      ? window.location.hash.slice(8)
+      : window.history.state?.rauiResult;
+    if (typeof target !== 'string' || !target || !visiblePage || isLoading)
+      return;
+    const snapshot =
+      lastResult?.key === searchKey && lastResult.listingId === target
+        ? lastResult
+        : null;
+    if (
+      snapshot?.selectionIds.length &&
+      !selection &&
+      !resumedSelection.current
+    ) {
+      resumedSelection.current = true;
+      void selectMarkers(snapshot.selectionIds);
+      return;
+    }
+    if (snapshot && filterPanel.current)
+      filterPanel.current.open = snapshot.filtersOpen;
+    const element = document.getElementById('result-' + target);
+    if (
+      !element &&
+      snapshot &&
+      !selection &&
+      page?.cursor &&
+      page.items.length < snapshot.visibleCount &&
+      !pagination &&
+      resumedCursor.current !== page.cursor
+    ) {
+      resumedCursor.current = page.cursor;
+      void loadMore(page);
+      return;
+    }
+    if (!element) return;
+    if (snapshot)
+      setRestoredPhoto({ listingId: target, photoId: snapshot.photoId });
+    const y =
+      window.scrollY +
+      element.getBoundingClientRect().top -
+      (snapshot?.top ?? 0);
+    if (!snapshot?.camera)
+      window.scrollTo({ top: Math.max(0, y), behavior: 'instant' });
+    const state = { ...window.history.state };
+    delete state.rauiResult;
+    const url = new URL(window.location.href);
+    if (url.hash === '#result-' + target) url.hash = '';
+    window.history.replaceState(state, '', url);
+    lastResult = null;
+    resumedCursor.current = null;
+    resumedSelection.current = false;
+  }, [
+    visiblePage,
+    isLoading,
+    searchKey,
+    selection,
+    page,
+    pagination,
+    selectMarkers,
+    loadMore,
+  ]);
+  const [savedSearch, setSavedSearch] = useState<{
+    id: string;
+    key: string;
+  } | null>(null);
+  async function save() {
+    if (savedSearch?.id && savedSearch.key === urlDefinition) {
+      await api('v1/account/saved-searches/' + savedSearch.id, 'DELETE');
+      setSavedSearch(null);
+      setNotice('Поиск удалён из сохранённых.');
+      return;
+    }
+    const saved = await api<{ id: string }>(
+      'v1/account/saved-searches',
+      'POST',
+      {
+        name: (definition.q || (rural ? title : 'Мой поиск')).slice(0, 100),
+        definition,
+      },
+    );
+    if (saved?.id) setSavedSearch({ id: saved.id, key: urlDefinition });
+    setNotice('Поиск сохранён в аккаунте.');
+  }
+  const urlDefinition = encodeSearchDefinition(definition);
+  const filterCount = filterDraftChanged
+    ? filterPreview?.revision === filterRevision &&
+      filterPreview.searchKey === searchKey
+      ? filterPreview.page
+      : undefined
+    : !loading && !navigationPending && !error
+      ? page
+      : undefined;
+  const approximateFilterCount =
+    filterCount && filterCount.totalIsEstimate !== false;
+  const broaderSearch: SearchDefinition = {
+    regionCode: definition.regionCode,
+    geoAreas: definition.geoAreas,
+    locality: definition.locality,
+    category: definition.category,
+    categoryGroup: definition.categoryGroup,
+    dealType: definition.dealType,
+    ruralPath: definition.ruralPath,
+    polygon: definition.polygon,
+    ...(definition.sort !== undefined && { sort: definition.sort }),
+    ...(definition.limit !== undefined && { limit: definition.limit }),
+    ...(definition.bounds !== undefined && { bounds: definition.bounds }),
+    ...(rural?.areaName && { district: definition.district }),
+  };
+  const canBroadenSearch =
+    !selection &&
+    visiblePage?.items.length === 0 &&
+    describeSearchFilters(definition).some(
+      ({ field }) => !Object.hasOwn(broaderSearch, field),
+    );
+  function resetFilters(next: SearchDefinition) {
+    filterForm.current?.reset();
+    setCategoryDraft(next.categoryGroup ?? next.category ?? '');
+    setDealDraft(next.dealType ?? '');
+    setAnnualRent(rangeInputs(next.commercialRentPricePerM2Year));
+    setAreaDraft({
+      land: searchAreaInputs(next, 'land'),
+      building: searchAreaInputs(next, 'house'),
+      plot: searchAreaInputs(next, 'land', 'land_area'),
+    });
+    setLocalityDraft(rural?.cityName ?? next.locality ?? '');
+    setFilterPreview(undefined);
+    setFilterRevision(0);
+    if (rangeError) rangeError.field.setCustomValidity('');
+    setRangeError(null);
+    setNotice('');
+    update(next);
+  }
+
+  function changeFilterDraft() {
+    setFilterRevision((revision) => revision + 1);
+    if (rangeError) {
+      rangeError.field.setCustomValidity('');
+      setRangeError(null);
+    }
+  }
+  const appliedFilters = (
+    <AppliedSearchFilters
+      definition={definition}
+      catalogue={rural}
+      regionName={
+        regions.find((region) => region.code === definition.regionCode)?.name
+      }
+      regions={regions}
+      onChange={update}
+      focusIndexRef={filterFocus}
+      queryInput={queryInput}
+    />
+  );
+  const geoAreas = readSearchGeoAreas(definition.geoAreas);
+  function applyGeoAreas(areas: SearchDefinition['geoAreas']) {
+    if (!areas?.length && definition.geoAreas === undefined) return;
+    const next = { ...definition };
+    delete next.regionCode;
+    delete next.locality;
+    delete next.district;
+    delete next.districts;
+    if (areas?.length) next.geoAreas = areas;
+    else delete next.geoAreas;
+    update(next);
   }
   return (
     <>
+      {dialog}
       <h1>{title}</h1>
+      {children}
       <form
-        className="filters"
+        className={`filters search-filters ${resultStyles.searchFilters}`}
+        ref={filterForm}
         key={definition.regionCode ?? 'all'}
+        onChange={changeFilterDraft}
         onSubmit={(e) => {
           e.preventDefault();
           const data = new FormData(e.currentTarget);
-          // Guard Enter/programmatic submits as well as the disabled button.
+          const submittedChoice = data.get('category');
+          const submittedCategory =
+            submittedChoice === apartmentSaleGroup
+              ? 'apartment'
+              : submittedChoice || defaultCategory;
           if (
-            data.get('advancedCategory') !==
-            (data.get('category') || 'apartment')
+            data.get('advancedCategory') !== submittedCategory &&
+            hasSavedAttributes
           ) {
             setNotice('Дождитесь загрузки фильтров или повторите загрузку.');
             return;
           }
-          const advanced = advancedDefinition(
-            data,
-            filterCategory === (definition.category ?? 'apartment')
-              ? definition.attributes
-              : undefined,
-          );
-          if (dealDraft !== 'long_rent') {
-            delete advanced.attributes?.rent_commission;
-            delete advanced.attributes?.utilities_included;
-          }
-          if (dealDraft !== 'long_rent' && dealDraft !== 'short_rent')
-            delete advanced.attributes?.rent_deposit;
-          if (dealDraft !== 'short_rent')
-            delete advanced.attributes?.guest_capacity;
-          const arrival = String(data.get('arrival') ?? '');
-          const departure = String(data.get('departure') ?? '');
-          if (advanced.attributes) {
-            delete advanced.attributes.rental_available_from;
-            delete advanced.attributes.rental_available_until;
-            delete advanced.attributes.rental_minimum_nights;
-            if (dealDraft === 'short_rent' && (arrival || departure)) {
-              const nights =
-                (Date.parse(departure) - Date.parse(arrival)) / 86400000;
-              if (
-                !arrival ||
-                !departure ||
-                !Number.isInteger(nights) ||
-                nights < 1
-              ) {
-                setNotice(
-                  'Укажите даты заезда и выезда. Выезд должен быть позже заезда.',
-                );
-                return;
-              }
-              advanced.attributes.rental_available_from = {
-                max: Number(arrival.replaceAll('-', '')),
-              };
-              advanced.attributes.rental_available_until = {
-                min: Number(departure.replaceAll('-', '')),
-              };
-              advanced.attributes.rental_minimum_nights = { max: nights };
+          const upper = reversedRange(e.currentTarget);
+          if (upper) {
+            const panel = upper.closest('details');
+            if (panel) panel.open = true;
+            const group = upper
+              .closest('fieldset')
+              ?.querySelector('legend')?.textContent;
+            const label = [group, upper.labels?.[0]?.textContent?.trim()]
+              .filter(Boolean)
+              .join(', ');
+            const message =
+              'Проверьте поле «' +
+              label +
+              '». Верхняя граница должна быть равна нижней или больше неё.';
+            upper.setCustomValidity(message);
+            setRangeError({ field: upper, message });
+            for (
+              let parent = upper.parentElement;
+              parent;
+              parent = parent.parentElement
+            ) {
+              if (parent instanceof HTMLDetailsElement) parent.open = true;
             }
+            upper.focus();
+            upper.reportValidity();
+            return;
+          }
+          const draft = readFilterDraft(data, definition, defaultCategory);
+          if (!draft) {
+            setNotice(
+              acceptsGuests
+                ? 'Укажите даты заезда и выезда. Выезд должен быть позже заезда.'
+                : 'Укажите даты доступности. Конец периода должен быть позже начала.',
+            );
+            return;
           }
           setNotice('');
-          update({
-            ...definition,
-            ...advanced,
-            q: String(data.get('q') ?? ''),
-            category: String(data.get('category') || '') || undefined,
-            dealType: (String(data.get('dealType') || '') ||
-              undefined) as SearchDefinition['dealType'],
-            price: {
-              ...(data.get('min') ? { min: Number(data.get('min')) } : {}),
-              ...(data.get('max') ? { max: Number(data.get('max')) } : {}),
-            },
-            locality: String(data.get('locality') || '') || undefined,
-            attributes: {
-              ...advanced.attributes,
-              ...Object.fromEntries(
-                ['rooms', 'area'].flatMap((attribute) => {
-                  const min = data.get(attribute + 'Min');
-                  const max = data.get(attribute + 'Max');
-                  return min || max
-                    ? [
-                        [
-                          attribute,
-                          {
-                            ...(min ? { min: Number(min) } : {}),
-                            ...(max ? { max: Number(max) } : {}),
-                          },
-                        ],
-                      ]
-                    : [];
-                }),
-              ),
-            },
-            sort: String(data.get('sort')) as NonNullable<
-              SearchDefinition['sort']
-            >,
-          });
+          setFilterPreview(undefined);
+          setFilterRevision(0);
+          update(draft);
         }}
       >
-        <label>
-          Регион
-          <select
-            name="regionCode"
-            value={definition.regionCode ?? ''}
-            disabled={regionError || regions.length === 0}
-            onChange={(event) => {
-              const attributes = { ...definition.attributes };
-              for (const code of [
-                'metro',
-                'metro_walk_minutes',
-                'okrug',
-                'highway',
-                'highway_distance',
-              ])
-                delete attributes[code];
-              const next = { ...definition };
-              delete next.bounds;
-              delete next.polygon;
-              update({
-                ...next,
-                regionCode: event.target.value || undefined,
-                locality: undefined,
-                district: undefined,
-                attributes,
-              });
-            }}
-          >
-            <option value="">Все регионы</option>
-            {regions.map((region) => (
-              <option key={region.code} value={region.code}>
-                {region.name}
-                {regionalCounts[region.code] !== undefined &&
-                  ` (${regionalCounts[region.code]!.toLocaleString('ru-RU')})`}
-              </option>
-            ))}
-          </select>
-        </label>
-        {regionError && <p role="alert">Не удалось загрузить регионы.</p>}
-        <label>
-          Поиск
+        <label className="search-query">
+          <span className={resultStyles.visuallyHidden}>Поиск</span>
           <input
+            ref={queryInput}
             name="q"
             defaultValue={definition.q}
             placeholder="Квартира, район, адрес"
             maxLength={200}
           />
         </label>
-        <label>
-          Объект
-          <select
-            name="category"
-            defaultValue={definition.category ?? ''}
-            onChange={(e) => setFilterCategory(e.target.value || 'apartment')}
-          >
-            <option value="">Все объекты</option>
-            <option value="apartment">Квартиры</option>
-            <option value="room">Комнаты</option>
-            <option value="aparthotel">Апартаменты</option>
-            <option value="new_build">Новостройки</option>
-            <option value="secondary">Вторичное жильё</option>
-            <option value="house">Дома</option>
-            <option value="townhouse">Таунхаусы</option>
-            <option value="land">Участки</option>
-            <option value="commercial">Коммерческие</option>
-            <option value="parking">Паркинг</option>
-          </select>
-        </label>
-        <label>
-          Сделка
-          <select
-            name="dealType"
-            value={dealDraft}
-            onChange={(event) => setDealDraft(event.target.value)}
-          >
-            <option value="">Все сделки</option>
-            <option value="sale">Купить</option>
-            <option value="long_rent">Снять надолго</option>
-            <option value="short_rent">Посуточно</option>
-          </select>
-        </label>
-        <label>
-          {dealDraft === 'short_rent' ? 'Цена за сутки от' : 'Цена от'}
-          <input
-            name="min"
-            defaultValue={definition.price?.min}
-            type="number"
-            min="0"
-          />
-        </label>
-        <label>
-          {dealDraft === 'short_rent' ? 'Цена за сутки до' : 'Цена до'}
-          <input
-            name="max"
-            defaultValue={definition.price?.max}
-            type="number"
-            min="0"
-          />
-        </label>
-        {dealDraft === 'short_rent' && (
-          <>
-            <label>
-              Заезд
-              <input
-                name="arrival"
-                type="date"
-                defaultValue={dateField(
-                  typeof definition.attributes?.rental_available_from ===
-                    'object'
-                    ? definition.attributes.rental_available_from.max
-                    : undefined,
-                )}
-              />
-            </label>
-            <label>
-              Выезд
-              <input
-                name="departure"
-                type="date"
-                defaultValue={dateField(
-                  typeof definition.attributes?.rental_available_until ===
-                    'object'
-                    ? definition.attributes.rental_available_until.min
-                    : undefined,
-                )}
-              />
-            </label>
-            <label>
-              Число гостей
-              <input
-                name="attribute:guest_capacity:min"
-                type="number"
-                min={1}
-                max={9999}
-                step={1}
-                defaultValue={
-                  typeof definition.attributes?.guest_capacity === 'object'
-                    ? definition.attributes.guest_capacity.min
-                    : undefined
-                }
-              />
-            </label>
-          </>
-        )}
-        <label>
-          Город
-          <LocationInput
-            kind="city"
-            name="locality"
-            initial={definition.locality}
-            region={definition.regionCode}
-            onValueChange={setLocalityDraft}
-          />
-        </label>
-        <label>
-          Комнат от
-          <input
-            name="roomsMin"
-            defaultValue={
-              typeof definition.attributes?.rooms === 'object'
-                ? definition.attributes.rooms.min
-                : undefined
-            }
-            type="number"
-            min="0"
-            max="50"
-          />
-        </label>
-        <label>
-          Комнат до
-          <input
-            name="roomsMax"
-            defaultValue={
-              typeof definition.attributes?.rooms === 'object'
-                ? definition.attributes.rooms.max
-                : undefined
-            }
-            type="number"
-            min="0"
-            max="50"
-          />
-        </label>
-        <label>
-          Площадь от, м²
-          <input
-            name="areaMin"
-            defaultValue={
-              typeof definition.attributes?.area === 'object'
-                ? definition.attributes.area.min
-                : undefined
-            }
-            type="number"
-            step="any"
-            min="0"
-          />
-        </label>
-        <label>
-          Площадь до, м²
-          <input
-            name="areaMax"
-            defaultValue={
-              typeof definition.attributes?.area === 'object'
-                ? definition.attributes.area.max
-                : undefined
-            }
-            type="number"
-            step="any"
-            min="0"
-          />
-        </label>
-        <label>
-          Сортировка
-          <select name="sort" defaultValue={definition.sort ?? 'newest'}>
-            <option value="newest">Сначала новые</option>
-            <option value="price_asc">Дешевле</option>
-            <option value="price_desc">Дороже</option>
-            <option value="area_desc">Площадь</option>
-          </select>
-        </label>
-        <AdvancedFilters
-          category={filterCategory}
-          definition={definition}
-          dealDraft={dealDraft}
-          localityDraft={localityDraft}
-          onReadyCategory={setAdvancedCategory}
-        />
         <Button
           className="primary"
           type="submit"
-          disabled={advancedCategory !== filterCategory}
+          disabled={advancedCategory !== filterCategory && hasSavedAttributes}
         >
           Найти
         </Button>
-      </form>
-      <div className="toolbar">
-        <Button
-          aria-pressed={mode === 'list'}
-          onClick={() => {
-            update({ ...definition }, 'list');
-            track({ type: 'mode_changed', mode: 'list' });
-          }}
-        >
-          Список
-        </Button>
-        <Button
-          aria-pressed={mode === 'map'}
-          onClick={() => {
-            update(
-              {
-                ...definition,
-                bounds: searchMapBounds(
-                  definition.regionCode,
-                  definition.bounds,
-                ),
-              },
-              'map',
-            );
-            track({ type: 'mode_changed', mode: 'map' });
-          }}
-        >
-          Карта
-        </Button>
-        <Button onClick={save} disabled={loading || navigationPending}>
-          Сохранить поиск
-        </Button>
-        <Link href="/account">Избранное и аккаунт</Link>
-      </div>
-      {notice && <p role="status">{notice}</p>}
-      {error && (
-        <div role="alert">
-          <p>{error}</p>
-          <Button onClick={() => update({ ...definition })}>Повторить</Button>
-        </div>
-      )}
-      {loading && (
-        <div className="skeleton" role="status">
-          Загрузка объявлений…
-        </div>
-      )}
-      {mode === 'map' && (
-        <MapPanel
-          definition={definition}
-          onBounds={(bounds, polygon) =>
-            update({ ...definition, bounds, polygon })
+        <button
+          type="button"
+          className={resultStyles.saveSearch}
+          aria-pressed={Boolean(
+            savedSearch?.id && savedSearch.key === urlDefinition,
+          )}
+          disabled={isLoading || navigationPending}
+          onClick={(event) =>
+            run(event, 'Войдите, чтобы сохранить поиск', save)
           }
-          onSelect={async (ids) => {
-            setSelected(ids);
-            try {
-              const result = await api<SearchPage>(
-                'v1/search/selection',
-                'POST',
-                { ids, definition },
-              );
-              setPage(result);
-            } catch (error) {
-              setError((error as Error).message);
-            }
-          }}
-        />
-      )}
-      {!loading && !error && page && (
-        <>
-          <p role="status">Найдено около {page.total} объявлений</p>
-          {page.items.length === 0 ? (
-            definition.dealType === 'short_rent' &&
-            definition.attributes?.rental_available_from &&
-            definition.attributes?.rental_available_until ? (
-              <div>
-                <p>На выбранные даты объявления не найдены.</p>
-                <Button
-                  onClick={() => {
+        >
+          <MapIcon name="heart" />
+          {savedSearch?.id && savedSearch.key === urlDefinition
+            ? 'Поиск сохранён'
+            : 'Сохранить поиск'}
+        </button>
+        <div
+          className={resultStyles.quickFilters}
+          role="group"
+          aria-label="Быстрые фильтры"
+        >
+          <details
+            className={resultStyles.quickOption}
+            name="quick-search-filter"
+          >
+            <summary>Сделка</summary>
+            <div className={resultStyles.quickPanel}>
+              <fieldset className="search-deal-choices">
+                <legend>Сделка</legend>
+                {(rural
+                  ? [['sale', 'Купить']]
+                  : [
+                      ['', 'Все сделки'],
+                      ['sale', 'Купить'],
+                      ['long_rent', 'Снять надолго'],
+                      ['short_rent', 'Посуточно'],
+                    ]
+                ).map(([value, label]) => (
+                  <label key={value}>
+                    <input
+                      type="radio"
+                      name="dealType"
+                      value={value}
+                      checked={dealDraft === value}
+                      onChange={(event) => {
+                        const nextDeal = event.currentTarget.value;
+                        setDealDraft(nextDeal);
+                        if (
+                          categoryDraft === apartmentSaleGroup &&
+                          nextDeal !== 'sale'
+                        )
+                          setCategoryDraft(nextDeal ? 'apartment' : '');
+                      }}
+                    />
+                    <span>{label}</span>
+                  </label>
+                ))}
+              </fieldset>
+              <Button type="submit" className="primary">
+                Применить
+              </Button>
+            </div>
+          </details>
+          <label className={resultStyles.quickSelect}>
+            <span className={resultStyles.visuallyHidden}>Объект</span>
+            <select
+              name="category"
+              value={categoryDraft}
+              onChange={(event) => setCategoryDraft(event.currentTarget.value)}
+            >
+              {rural ? (
+                <>
+                  {!rural.category && (
+                    <option value="">Все загородные объекты</option>
+                  )}
+                  {Object.entries({
+                    house: 'Дома',
+                    townhouse: 'Таунхаусы',
+                    land: 'Участки',
+                  })
+                    .filter(
+                      ([code]) => !rural.category || code === rural.category,
+                    )
+                    .map(([code, label]) => (
+                      <option value={code} key={code}>
+                        {label}
+                      </option>
+                    ))}
+                </>
+              ) : (
+                <>
+                  <option value="">Все объекты</option>
+                  {dealDraft === 'sale' && (
+                    <option value={apartmentSaleGroup}>
+                      {apartmentSaleGroupLabel}
+                    </option>
+                  )}
+                  {searchCategories.map(({ code, label }) => (
+                    <option value={code} key={code}>
+                      {label}
+                    </option>
+                  ))}
+                </>
+              )}
+            </select>
+          </label>
+          {supportsRoomFilter(filterCategory) &&
+            (filterCategory !== 'room' ||
+              definition.attributes?.rooms !== undefined) && (
+              <details
+                className={resultStyles.quickOption}
+                name="quick-search-filter"
+              >
+                <summary>
+                  {filterCategory === 'room'
+                    ? 'Комнаты (старый фильтр)'
+                    : 'Комнаты'}
+                </summary>
+                <div className={resultStyles.quickPanel}>
+                  <label>
+                    Комнат от
+                    <input
+                      name="roomsMin"
+                      defaultValue={
+                        typeof definition.attributes?.rooms === 'object'
+                          ? definition.attributes.rooms.min
+                          : undefined
+                      }
+                      type="number"
+                      min="0"
+                      max="50"
+                    />
+                  </label>
+                  <label>
+                    Комнат до
+                    <input
+                      name="roomsMax"
+                      data-range-start="roomsMin"
+                      defaultValue={
+                        typeof definition.attributes?.rooms === 'object'
+                          ? definition.attributes.rooms.max
+                          : undefined
+                      }
+                      type="number"
+                      min="0"
+                      max="50"
+                    />
+                  </label>
+                  <Button type="submit" className="primary">
+                    Применить
+                  </Button>
+                </div>
+              </details>
+            )}
+          {(countryHouseScope || categoryDraft === 'land') && (
+            <QuickRangeFilter
+              name="quickArea"
+              label={areaLabel}
+              range={area}
+              onChange={(end, value) => changeArea(areaScope, end, value)}
+            />
+          )}
+          {countryHouseScope && (
+            <QuickRangeFilter
+              name="quickPlotArea"
+              label={searchAreaLabels('land')}
+              range={areaDraft.plot}
+              onChange={(end, value) => changeArea('plot', end, value)}
+            />
+          )}
+          <details
+            className={resultStyles.quickOption}
+            name="quick-search-filter"
+          >
+            <summary>
+              {annualRentScope ? 'Цена помещения, ₽/мес.' : 'Цена'}
+            </summary>
+            <div className={resultStyles.quickPanel}>
+              <label>
+                {annualRentScope
+                  ? 'Цена помещения от, ₽/мес.'
+                  : dealDraft === 'short_rent'
+                    ? 'Цена за сутки от'
+                    : 'Цена от'}
+                <input
+                  name="min"
+                  defaultValue={definition.price?.min}
+                  type="number"
+                  min="0"
+                />
+              </label>
+              <label>
+                {annualRentScope
+                  ? 'Цена помещения до, ₽/мес.'
+                  : dealDraft === 'short_rent'
+                    ? 'Цена за сутки до'
+                    : 'Цена до'}
+                <input
+                  name="max"
+                  data-range-start="min"
+                  defaultValue={definition.price?.max}
+                  type="number"
+                  min="0"
+                />
+              </label>
+              <Button type="submit" className="primary">
+                Применить
+              </Button>
+            </div>
+          </details>
+          {annualRentScope && (
+            <QuickRangeFilter
+              name="quickAnnualRent"
+              label={annualCommercialRentLabel}
+              range={annualRent}
+              onChange={changeAnnualRent}
+            />
+          )}
+          <div className={resultStyles.geography}>
+            {!geoAreas && (
+              <label className={resultStyles.quickSelect}>
+                <span className={resultStyles.visuallyHidden}>Регион</span>
+                <select
+                  name="regionCode"
+                  value={definition.regionCode ?? ''}
+                  disabled={regionStatus !== 'ready' || regions.length === 0}
+                  onChange={(event) => {
                     const attributes = { ...definition.attributes };
-                    delete attributes.rental_available_from;
-                    delete attributes.rental_available_until;
-                    delete attributes.rental_minimum_nights;
-                    update({ ...definition, attributes });
+                    for (const code of [
+                      'metro',
+                      'metro_walk_minutes',
+                      'metro_transit_minutes',
+                      'okrug',
+                      'highway',
+                      'highway_distance',
+                    ])
+                      delete attributes[code];
+                    const next = { ...definition };
+                    delete next.bounds;
+                    delete next.polygon;
+                    delete next.metroStations;
+                    delete next.developerId;
+                    delete next.complexId;
+                    update({
+                      ...next,
+                      ruralPath: undefined,
+                      regionCode: event.target.value || undefined,
+                      locality: undefined,
+                      district: undefined,
+                      districts: undefined,
+                      attributes,
+                    });
                   }}
                 >
-                  Искать без дат
-                </Button>
-              </div>
-            ) : (
-              <p>Объявления не найдены. Измените фильтры или область поиска.</p>
+                  <option value="">Все регионы</option>
+                  {definition.regionCode &&
+                    !regions.some(
+                      (region) => region.code === definition.regionCode,
+                    ) && (
+                      <option value={definition.regionCode}>
+                        Выбранный регион ({definition.regionCode})
+                      </option>
+                    )}
+                  {regions.map((region) => (
+                    <option key={region.code} value={region.code}>
+                      {region.name}
+                      {regionalCounts[region.code] !== undefined &&
+                        ` (${regionalCounts[region.code]!.toLocaleString('ru-RU')})`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {!rural && !geoAreas && (
+              <DistrictSearch
+                definition={definition}
+                onApply={update}
+                fallback={
+                  <details
+                    className={resultStyles.quickOption}
+                    name="quick-search-filter"
+                  >
+                    <summary>Район</summary>
+                    <div className={resultStyles.quickPanel}>
+                      <label>
+                        Название района
+                        <input
+                          name="district"
+                          defaultValue={definition.district}
+                        />
+                      </label>
+                      <Button type="submit" className="primary">
+                        Применить
+                      </Button>
+                    </div>
+                  </details>
+                }
+              />
+            )}
+            {!rural && regions.length > 0 && (
+              <SearchGeoAreas
+                regions={regions}
+                geoAreas={geoAreas}
+                onApply={applyGeoAreas}
+              />
+            )}
+            <HomeMetroSearch
+              regionCode={definition.regionCode}
+              definition={definition}
+              onApply={update}
+            />
+          </div>
+        </div>
+        <details
+          className="advanced-filters"
+          ref={filterPanel}
+          open={initialFiltersOpen}
+          suppressHydrationWarning
+          onToggle={(event) => {
+            if (event.target === event.currentTarget)
+              setFiltersOpen(event.currentTarget.open);
+          }}
+          onKeyDown={(event) => {
+            if (
+              event.key !== 'Escape' ||
+              event.defaultPrevented ||
+              !event.currentTarget.open ||
+              !event.currentTarget.contains(event.target as Node) ||
+              !window.matchMedia?.(mobileFilterViewport).matches
             )
-          ) : (
-            <div className="cards">
-              {page.items
-                .filter((item) => !selected || selected.includes(item.id))
-                .map((item) => (
-                  <Card
-                    key={item.id}
-                    listing={item}
-                    searchContext={{
-                      definition: JSON.stringify(definition),
-                      mode,
-                    }}
-                    actions={
+              return;
+            event.preventDefault();
+            event.currentTarget.open = false;
+            filterTrigger.current?.focus();
+          }}
+        >
+          <summary
+            ref={filterTrigger}
+            onClick={(event) => {
+              if (
+                event.defaultPrevented ||
+                filterPanel.current?.open ||
+                !filterContent.current ||
+                !window.matchMedia?.(mobileFilterMotion).matches
+              )
+                return;
+              animateFilterContent(
+                filterContent.current,
+                { opacity: [0.8, 1] },
+                { duration: 0.18, ease: 'easeOut' },
+              );
+            }}
+          >
+            Ещё фильтры
+          </summary>
+          <div className="filters" ref={filterContent}>
+            <label className="check-row">
+              <input
+                type="checkbox"
+                name="hasPhotos"
+                value="true"
+                defaultChecked={definition.hasPhotos === true}
+              />
+              Только с фото
+            </label>
+            {dealDraft === 'short_rent' && (
+              <fieldset className="search-filter-section">
+                <legend>
+                  {acceptsGuests ? 'Даты аренды' : 'Период доступности'}
+                </legend>
+                <div className="section-fields">
+                  <label>
+                    {acceptsGuests ? 'Заезд' : 'Доступно с'}
+                    <input
+                      name="arrival"
+                      type="date"
+                      defaultValue={dateField(
+                        typeof definition.attributes?.rental_available_from ===
+                          'object'
+                          ? definition.attributes.rental_available_from.max
+                          : undefined,
+                      )}
+                    />
+                  </label>
+                  <label>
+                    {acceptsGuests ? 'Выезд' : 'Доступно до'}
+                    <input
+                      name="departure"
+                      type="date"
+                      defaultValue={dateField(
+                        typeof definition.attributes?.rental_available_until ===
+                          'object'
+                          ? definition.attributes.rental_available_until.min
+                          : undefined,
+                      )}
+                    />
+                  </label>
+                  {acceptsGuests && (
+                    <label>
+                      Число гостей
+                      <input
+                        name="attribute:guest_capacity:min"
+                        type="number"
+                        min={1}
+                        max={9999}
+                        step={1}
+                        defaultValue={
+                          typeof definition.attributes?.guest_capacity ===
+                          'object'
+                            ? definition.attributes.guest_capacity.min
+                            : undefined
+                        }
+                      />
+                    </label>
+                  )}
+                </div>
+              </fieldset>
+            )}
+            {!geoAreas && (
+              <details className="search-filter-section">
+                <summary>Расположение</summary>
+                <div className="section-fields">
+                  <label>
+                    {rural ? 'Населённый пункт' : 'Город'}
+                    {rural?.cityName ? (
+                      <input readOnly value={rural.cityName} />
+                    ) : (
+                      <LocationInput
+                        kind="city"
+                        name="locality"
+                        initial={definition.locality}
+                        region={definition.regionCode}
+                        onValueChange={setLocalityDraft}
+                      />
+                    )}
+                  </label>
+                  {regionStatus === 'error' && (
+                    <div role="alert">
+                      <p>Не удалось загрузить регионы.</p>
                       <Button
-                        onClick={async () => {
-                          try {
-                            await api(
-                              'v1/account/collections/favorite',
-                              'POST',
-                              { listingId: item.id },
-                            );
-                            track({
-                              type: 'favorite_added',
-                              listingId: item.id,
-                            });
-                            setNotice('Добавлено в избранное.');
-                          } catch (e) {
-                            setNotice((e as Error).message);
-                          }
+                        type="button"
+                        onClick={() => {
+                          setRegionStatus('loading');
+                          setRegionAttempt((attempt) => attempt + 1);
                         }}
                       >
-                        В избранное
+                        Повторить загрузку регионов
                       </Button>
+                    </div>
+                  )}
+                  {regionAttempt > 0 && regionStatus === 'loading' && (
+                    <p role="status">Загрузка регионов…</p>
+                  )}
+                  {regionStatus === 'ready' && regions.length === 0 && (
+                    <p role="status">В справочнике пока нет регионов.</p>
+                  )}
+                </div>
+              </details>
+            )}
+            <AdvancedFilters
+              category={filterCategory}
+              definition={definition}
+              dealDraft={dealDraft}
+              areaInputs={area}
+              onAreaChange={(end, value) => changeArea(areaScope, end, value)}
+              plotInputs={areaDraft.plot}
+              onPlotChange={(end, value) => changeArea('plot', end, value)}
+              countryHouseScope={countryHouseScope}
+              annualRentScope={annualRentScope}
+              annualRentInputs={annualRent}
+              onAnnualRentChange={changeAnnualRent}
+              newBuildScope={
+                dealDraft === 'sale' &&
+                (categoryDraft === 'new_build' ||
+                  categoryDraft === apartmentSaleGroup)
+              }
+              accessibilityScope={
+                categoryDraft === apartmentSaleGroup ||
+                supportsAccessibilitySearch(categoryDraft)
+              }
+              fixedDistrict={rural?.areaName ?? undefined}
+              localityDraft={rural?.cityName ?? localityDraft}
+              onReadyCategory={setAdvancedCategory}
+              onMetroSelect={changeFilterDraft}
+              onProjectSelect={changeFilterDraft}
+            />
+            <div className={resultStyles.filterActions}>
+              <Button
+                type="button"
+                onClick={() =>
+                  resetFilters({
+                    ...(definition.regionCode && {
+                      regionCode: definition.regionCode,
+                    }),
+                    ...(geoAreas && { geoAreas }),
+                    ...(rural && {
+                      ruralPath: definition.ruralPath,
+                      category: rural.category ?? undefined,
+                      dealType: 'sale',
+                    }),
+                  })
+                }
+              >
+                Сбросить фильтры
+              </Button>
+              <Button
+                type="button"
+                disabled={filterDraftChanged || isLoading || navigationPending}
+                title={
+                  filterDraftChanged ? 'Сначала примените фильтры' : undefined
+                }
+                onClick={(event) =>
+                  run(event, 'Войдите, чтобы сохранить поиск', save)
+                }
+              >
+                Сохранить текущий поиск
+              </Button>
+              <Button
+                type="submit"
+                className="primary"
+                aria-label={
+                  approximateFilterCount
+                    ? 'Смотреть объявления. ' + resultCount(filterCount)
+                    : undefined
+                }
+                disabled={
+                  advancedCategory !== filterCategory && hasSavedAttributes
+                }
+              >
+                {filterCount
+                  ? approximateFilterCount
+                    ? `Смотреть объявления (≈${listingNumber.format(filterCount.total)})`
+                    : 'Смотреть ' + resultCount(filterCount)
+                  : 'Показать результаты'}
+              </Button>
+            </div>
+          </div>
+        </details>
+        {rangeError && <p role="alert">{rangeError.message}</p>}
+      </form>
+      {mode === 'map' ? (
+        <div className={resultStyles.mapFilterStrip}>{appliedFilters}</div>
+      ) : (
+        appliedFilters
+      )}
+      {mode === 'list' && (
+        <div className={`toolbar ${resultStyles.listToolbar}`}>
+          <Button
+            aria-pressed={mode === 'list'}
+            onClick={() => {
+              update({ ...definition }, 'list');
+              track({ type: 'mode_changed', mode: 'list' });
+            }}
+          >
+            Список
+          </Button>
+          <Button
+            aria-pressed={false}
+            onClick={() => {
+              scrollToMapRequested.current = true;
+              update(definition, 'map');
+              track({ type: 'mode_changed', mode: 'map' });
+            }}
+          >
+            Карта
+          </Button>
+          <div
+            className={resultStyles.accountActions}
+            role="group"
+            aria-label="Личные разделы"
+          >
+            <AccountEntryLink href="/account?tab=favorite">
+              Избранное
+            </AccountEntryLink>
+            <AccountEntryLink href="/account">Аккаунт</AccountEntryLink>
+          </div>
+        </div>
+      )}
+      {notice && <p role="status">{notice}</p>}
+      <div
+        className={
+          mode === 'map'
+            ? [resultStyles.layout, sidebarHidden && resultStyles.expanded]
+                .filter(Boolean)
+                .join(' ')
+            : undefined
+        }
+      >
+        {mode === 'map' && (
+          <div className={resultStyles.mapColumn}>
+            <MapPanel
+              navigation={
+                <div className={resultStyles.toolbar}>
+                  <button
+                    type="button"
+                    className={resultStyles.sidebarToggle}
+                    title={sidebarHidden ? 'Показать панель' : 'Скрыть панель'}
+                    aria-label={
+                      sidebarHidden ? 'Показать панель' : 'Скрыть панель'
                     }
-                  />
-                ))}
+                    aria-controls="map-listings"
+                    aria-expanded={!sidebarHidden}
+                    onClick={() => {
+                      setHoveredId(null);
+                      setSidebarHidden(!sidebarHidden);
+                    }}
+                  >
+                    <MapIcon name={sidebarHidden ? 'expand' : 'collapse'} />
+                    <span>
+                      {sidebarHidden ? 'Показать панель' : 'Скрыть панель'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => update(definition, 'list')}
+                  >
+                    <MapIcon name="list" />
+                    <span>Список</span>
+                  </button>
+                </div>
+              }
+              highlighted={
+                sidebarHidden || hoveredId === focusedListing?.id
+                  ? undefined
+                  : visiblePage?.items.find((item) => item.id === hoveredId)
+              }
+              focusedListing={focusedListing}
+              initialView={returnView}
+              onViewChange={(view) => {
+                camera.current = view;
+              }}
+              onCanvasReady={revealMap}
+              definition={routeDefinition}
+              onTravelTime={(travelTime) => {
+                const next = { ...definition, travelTime };
+                delete next.bounds;
+                delete next.polygon;
+                update(next);
+              }}
+              onBounds={(bounds, polygon) =>
+                update(searchAreaDefinition({ ...definition, bounds, polygon }))
+              }
+              onSelect={(ids) => {
+                setFocusedListing(undefined);
+                setSidebarHidden(false);
+                void selectMarkers(ids);
+              }}
+              onShowList={() => update(definition, 'list')}
+            />
+          </div>
+        )}
+        <div
+          id="map-listings"
+          hidden={mode === 'map' && sidebarHidden}
+          className={mode === 'map' ? resultStyles.results : undefined}
+        >
+          {visibleError && (
+            <div role="alert">
+              <p>{visibleError}</p>
+              <Button
+                onClick={() =>
+                  selection
+                    ? selectMarkers(selection.ids)
+                    : update({ ...definition })
+                }
+              >
+                Повторить
+              </Button>
             </div>
           )}
-          {selected && (
-            <Button onClick={() => update({ ...definition })}>
+          {isLoading && (
+            <div className="skeleton" role="status">
+              Загрузка объявлений…
+            </div>
+          )}
+          {selection && (
+            <Button onClick={() => setSelection(null)}>
               Показать все в области
             </Button>
           )}
-          {page.cursor && (
-            <Button
-              onClick={async () => {
-                try {
-                  const next = await api<SearchPage>('v1/search', 'POST', {
+          <div className={resultStyles.resultOrder}>
+            {!isLoading && !visibleError && visiblePage && (
+              <p
+                ref={pageHeading}
+                tabIndex={-1}
+                role="status"
+                aria-label="Количество объявлений"
+              >
+                {resultCount(visiblePage)}
+              </p>
+            )}
+            <label className={resultStyles.sortControl}>
+              <span aria-hidden="true">⇅</span>
+              <select
+                aria-label="Сортировка"
+                value={definition.sort ?? 'relevance'}
+                onChange={(event) =>
+                  update({
                     ...definition,
-                    cursor: page.cursor,
-                  });
-                  setPage({ ...next, items: [...page.items, ...next.items] });
-                } catch (e) {
-                  setError((e as Error).message);
+                    sort: event.target.value as NonNullable<
+                      SearchDefinition['sort']
+                    >,
+                  })
                 }
-              }}
-            >
-              Показать ещё
-            </Button>
+              >
+                {Object.entries(sortOptions).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {!isLoading && !visibleError && visiblePage && (
+            <>
+              {mode === 'list' &&
+                visiblePage.total > 0 &&
+                definition.dealType === 'sale' &&
+                (!definition.category ||
+                  definition.category === 'apartment') && (
+                  <nav
+                    className={resultStyles.relatedSearches}
+                    aria-label="Другие варианты поиска"
+                  >
+                    <Link
+                      href={catalogHref({
+                        ...definition,
+                        category: 'new_build',
+                        cursor: undefined,
+                      })}
+                    >
+                      Квартиры в новостройках
+                    </Link>
+                    <Link
+                      href={catalogHref({
+                        ...definition,
+                        category: 'secondary',
+                        cursor: undefined,
+                      })}
+                    >
+                      Квартиры во вторичке
+                    </Link>
+                  </nav>
+                )}
+              {visiblePage.items.length === 0 ? (
+                definition.dealType === 'short_rent' &&
+                definition.attributes?.rental_available_from &&
+                definition.attributes?.rental_available_until ? (
+                  <div>
+                    <p>На выбранные даты объявления не найдены.</p>
+                    <Button
+                      onClick={() => {
+                        const attributes = { ...definition.attributes };
+                        delete attributes.rental_available_from;
+                        delete attributes.rental_available_until;
+                        delete attributes.rental_minimum_nights;
+                        update({ ...definition, attributes });
+                      }}
+                    >
+                      Искать без дат
+                    </Button>
+                  </div>
+                ) : canBroadenSearch ? (
+                  <div>
+                    <p>Объявления не найдены.</p>
+                    <Button
+                      type="button"
+                      onClick={() => resetFilters(broaderSearch)}
+                    >
+                      Убрать уточняющие фильтры
+                    </Button>
+                  </div>
+                ) : (
+                  <p>
+                    Объявления не найдены. Измените фильтры или область поиска.
+                  </p>
+                )
+              ) : (
+                <div
+                  className={
+                    mode === 'list'
+                      ? 'cards ' + resultStyles.listCards
+                      : 'cards'
+                  }
+                >
+                  {displayedItems.map((item) => (
+                    <Card
+                      key={item.id}
+                      listing={item}
+                      onHighlight={mode === 'map' ? setHoveredId : undefined}
+                      searchContext={{
+                        definition: urlDefinition,
+                        mode,
+                        ...(filterPanel.current?.open && { filters: '1' }),
+                      }}
+                      onOpenResult={(photoId) =>
+                        rememberResult(item.id, photoId)
+                      }
+                      initialPhotoId={
+                        restoredPhoto?.listingId === item.id
+                          ? restoredPhoto.photoId
+                          : undefined
+                      }
+                      actions={
+                        <div className={resultStyles.objectActions}>
+                          {Number.isFinite(item.latitude) &&
+                            Number.isFinite(item.longitude) &&
+                            (mode === 'map' ? (
+                              <button
+                                type="button"
+                                className={iconStyles.mapAction}
+                                onClick={() =>
+                                  setFocusedListing({
+                                    id: item.id,
+                                    title: item.title,
+                                    latitude: item.latitude,
+                                    longitude: item.longitude,
+                                  })
+                                }
+                              >
+                                <MapIcon name="pin" />
+                                На карте
+                              </button>
+                            ) : (
+                              <Link
+                                className={iconStyles.mapAction}
+                                prefetch={false}
+                                href={{
+                                  pathname: '/listings/' + item.id,
+                                  query: {
+                                    showMap: '1',
+                                    definition: urlDefinition,
+                                    mode,
+                                    ...(filterPanel.current?.open && {
+                                      filters: '1',
+                                    }),
+                                  },
+                                  hash: 'object-map',
+                                }}
+                                onNavigate={() =>
+                                  rememberResult(item.id, undefined)
+                                }
+                              >
+                                <MapIcon name="pin" />
+                                На карте
+                              </Link>
+                            ))}
+                          {mode === 'list' && (
+                            <div className={resultStyles.rowActions}>
+                              <button
+                                type="button"
+                                className={iconStyles.action}
+                                aria-label="Сравнить"
+                                data-tip="Сравнить"
+                                onClick={(event) =>
+                                  run(
+                                    event,
+                                    'Войдите, чтобы сравнить объявления',
+                                    async () => {
+                                      await api(
+                                        'v1/account/collections/compare',
+                                        'POST',
+                                        { listingId: item.id },
+                                      );
+                                      setNotice('Добавлено в сравнение.');
+                                    },
+                                  )
+                                }
+                              >
+                                <MapIcon name="compare" />
+                              </button>
+                              <ListingRowNote listingId={item.id} />
+                            </div>
+                          )}
+                        </div>
+                      }
+                    />
+                  ))}
+                </div>
+              )}
+              {!selection &&
+                page &&
+                (page.cursor || (mode === 'list' && starts.length > 1)) && (
+                  <>
+                    {pagination?.page === page && pagination.error && (
+                      <p role="alert">{pagination.error}</p>
+                    )}
+                    {mode === 'map' ? (
+                      <Button
+                        disabled={loadingMore}
+                        onClick={() => void loadMore(page)}
+                      >
+                        {loadingMore ? 'Загружаем…' : 'Показать ещё'}
+                      </Button>
+                    ) : (
+                      <nav
+                        className={resultStyles.pages}
+                        aria-label="Страницы объявлений"
+                      >
+                        <Button
+                          disabled={loadingMore || currentPage === 0}
+                          onClick={() => {
+                            revealPage.current = true;
+                            setChosenPage(currentPage - 1);
+                          }}
+                        >
+                          Назад
+                        </Button>
+                        {starts.map(
+                          (_, index) =>
+                            (index === 0 ||
+                              Math.abs(index - currentPage) <= 2 ||
+                              index === starts.length - 1) && (
+                              <Button
+                                key={index}
+                                aria-label={'Страница ' + (index + 1)}
+                                aria-current={
+                                  index === currentPage ? 'page' : undefined
+                                }
+                                disabled={loadingMore}
+                                onClick={() => {
+                                  revealPage.current = index !== currentPage;
+                                  setChosenPage(index);
+                                }}
+                              >
+                                {index + 1}
+                              </Button>
+                            ),
+                        )}
+                        <Button
+                          disabled={
+                            loadingMore ||
+                            (currentPage === starts.length - 1 && !page.cursor)
+                          }
+                          onClick={() => {
+                            revealPage.current = true;
+                            if (currentPage < starts.length - 1)
+                              setChosenPage(currentPage + 1);
+                            else {
+                              setChosenPage(null);
+                              void loadMore(page);
+                            }
+                          }}
+                        >
+                          {loadingMore ? 'Загружаем…' : 'Далее'}
+                        </Button>
+                      </nav>
+                    )}
+                  </>
+                )}
+            </>
           )}
-        </>
+        </div>
+      </div>
+      {mode === 'list' && showBackToTop && (
+        <a
+          className={resultStyles.backToTop}
+          href="#page-top"
+          aria-label="Наверх, к поиску"
+        >
+          <span aria-hidden="true">↑</span> Наверх
+        </a>
       )}
     </>
   );

@@ -1,0 +1,17 @@
+:global(form.account-form) label.choice {
+  font-size: 0.875rem;
+  font-weight: 400;
+  line-height: 1.45;
+}
+.choice > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.choice a {
+  display: inline-block;
+  align-content: start;
+  vertical-align: top;
+  max-width: 100%;
+  min-height: 44px;
+}

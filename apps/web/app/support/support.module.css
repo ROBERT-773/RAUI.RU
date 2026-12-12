@@ -1,0 +1,150 @@
+.page {
+  max-width: 46rem;
+  padding: clamp(1.25rem, 4vw, 3.5rem) 1.25rem;
+  color: var(--raui-ink);
+}
+
+.page h1 {
+  margin: 0 0 1.5rem;
+}
+
+.contacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.25rem;
+  margin: 0 0 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.contacts a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--raui-focus);
+  text-underline-offset: 0.17em;
+}
+
+.company {
+  margin-top: 2rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--raui-line);
+  scroll-margin-top: 6rem;
+}
+
+.company h2 {
+  margin: 0 0 0.9rem;
+}
+
+.company dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.4rem 1.25rem;
+  margin: 0;
+}
+
+.company dt {
+  font-weight: 600;
+}
+
+.company dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 26rem) {
+  .company dl {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.2rem;
+  }
+
+  .company dd:not(:last-child) {
+    margin-bottom: 0.5rem;
+  }
+}
+
+.search {
+  margin-bottom: 2rem;
+}
+
+.search label {
+  margin-bottom: 0.45rem;
+}
+
+.search > div {
+  display: flex;
+  align-items: stretch;
+  gap: 0.5rem;
+}
+
+.search input {
+  min-width: 0;
+}
+
+.search button {
+  background: var(--raui-action);
+  color: var(--raui-surface);
+}
+
+.search button:hover {
+  background: var(--raui-action-hover);
+}
+
+.questions {
+  padding: clamp(1rem, 4vw, 1.75rem);
+  border: 1px solid var(--raui-line);
+  border-radius: 1rem;
+  background: var(--raui-surface);
+}
+
+.questions h2 {
+  margin: 0 0 0.65rem;
+}
+
+.questions details {
+  border-bottom: 1px solid var(--raui-line);
+}
+
+.questions summary {
+  min-height: 44px;
+  padding-block: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.questions summary:hover,
+.questions details[open] > summary {
+  color: var(--raui-action);
+}
+
+.questions p {
+  margin: 0;
+  color: var(--raui-muted);
+  overflow-wrap: anywhere;
+}
+
+.questions a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--raui-focus);
+  text-underline-offset: 0.17em;
+}
+
+.questions > a {
+  margin-top: 0.5rem;
+}
+
+.tariffs {
+  display: grid;
+  gap: 1rem;
+}
+
+.tariffs dd {
+  margin: 0.3rem 0 0;
+  color: var(--raui-muted);
+}
+
+.page :focus-visible {
+  outline-offset: 2px;
+}

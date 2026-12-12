@@ -1,4 +1,10 @@
-import { ConflictException, ForbiddenException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  HttpException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { loadConfig } from '../../config';
 import { randomBytes } from 'node:crypto';
 import type { Actor } from '../../common/security';
 import { passwordMatches, verified } from '../../common/security';
@@ -8,6 +14,56 @@ import {
   openStaffTotpSecret,
   sealStaffTotpSecret,
 } from './staff-totp';
+
+export async function staffTotpAttempt(db: Database, userId: string) {
+  const key = loadConfig().STAFF_TOTP_ENCRYPTION_KEY;
+  if (!key)
+    throw new ServiceUnavailableException('Staff verification unavailable');
+  const [limit] = await db.rows<{ count: number }>(
+    `INSERT INTO rate_limits(key,count,reset_at)
+     VALUES($1,1,now()+interval '1 minute')
+     ON CONFLICT(key) DO UPDATE SET
+       count=CASE WHEN rate_limits.reset_at<=now() THEN 1 ELSE least(rate_limits.count,6)+1 END,
+       reset_at=CASE WHEN rate_limits.reset_at<=now() THEN now()+interval '1 minute' ELSE rate_limits.reset_at END
+     RETURNING count`,
+    ['staff-totp:' + userId],
+  );
+  if (!limit || limit.count > 5)
+    throw new HttpException('Rate limit exceeded', 429);
+  return Buffer.from(key, 'hex');
+}
+
+export interface StaffFactor {
+  id: string;
+  encrypted_secret: string;
+  last_verified_step: string | null;
+  unix_seconds: string;
+}
+
+export function verifyStaffCode(
+  userId: string,
+  factor: StaffFactor,
+  code: string,
+  encryptionKey: Buffer,
+) {
+  const secret = openStaffTotpSecret(
+    factor.encrypted_secret,
+    encryptionKey,
+    userId,
+  );
+  try {
+    const step = matchingTotpStep(secret, code, Number(factor.unix_seconds));
+    if (
+      step === null ||
+      (factor.last_verified_step !== null &&
+        step <= Number(factor.last_verified_step))
+    )
+      throw new ForbiddenException('Invalid staff verification code');
+    return step;
+  } finally {
+    secret.fill(0);
+  }
+}
 
 function base32(secret: Buffer): string {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -83,12 +139,7 @@ export async function confirmStaffTotp(
   enrollment = false,
 ): Promise<void> {
   await db.transaction(async (sql) => {
-    const [factor] = await db.rows<{
-      id: string;
-      encrypted_secret: string;
-      last_verified_step: string | null;
-      unix_seconds: string;
-    }>(
+    const [factor] = await db.rows<StaffFactor>(
       `SELECT f.id, f.encrypted_secret, f.last_verified_step,
               floor(extract(epoch from clock_timestamp()))::bigint AS unix_seconds
          FROM staff_totp_factors f JOIN users u ON u.id=f.user_id
@@ -106,23 +157,7 @@ export async function confirmStaffTotp(
     );
     if (!factor) throw new ForbiddenException('Staff factor unavailable');
 
-    const secret = openStaffTotpSecret(
-      factor.encrypted_secret,
-      encryptionKey,
-      actor.id,
-    );
-    let step: number | null;
-    try {
-      step = matchingTotpStep(secret, code, Number(factor.unix_seconds));
-    } finally {
-      secret.fill(0);
-    }
-    if (
-      step === null ||
-      (factor.last_verified_step !== null &&
-        step <= Number(factor.last_verified_step))
-    )
-      throw new ForbiddenException('Invalid staff verification code');
+    const step = verifyStaffCode(actor.id, factor, code, encryptionKey);
 
     const session = await sql.query(
       `UPDATE sessions

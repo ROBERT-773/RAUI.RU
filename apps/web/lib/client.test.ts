@@ -11,7 +11,98 @@ type TestFetch = (
 const reply = (value: unknown = {}, status = 200) => ({
   ok: status >= 200 && status < 300,
   status,
+  headers: new Headers(),
   json: async () => value,
+});
+
+test.each(['v1/search', 'v1/search/map', 'v1/search/selection'])(
+  'sends the public read-only POST for %s without cookies or a CSRF probe',
+  async (path) => {
+    const fetcher = vi.fn(async () => Response.json({ items: [] }));
+    vi.stubGlobal('fetch', fetcher);
+    const { api } = await import('./client');
+    await expect(api(path, 'POST', { limit: 1 })).resolves.toEqual({
+      items: [],
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher).toHaveBeenCalledWith(
+      '/api/' + path,
+      expect.objectContaining({ method: 'POST', credentials: 'omit' }),
+    );
+  },
+);
+
+test('a credentials mutation with 429 exposes Retry-After without retrying', async () => {
+  const fetcher = vi.fn(
+    async () =>
+      new Response(null, {
+        status: 429,
+        headers: { 'Retry-After': '20' },
+      }),
+  );
+  vi.stubGlobal('fetch', fetcher);
+  const { api } = await import('./client');
+  await expect(api('v1/auth/login', 'POST', {})).rejects.toMatchObject({
+    status: 429,
+    retryAfterSeconds: 20,
+  });
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
+test('checks the session before transmitting a private inquiry body', async () => {
+  const fetcher = vi
+    .fn<TestFetch>()
+    .mockResolvedValueOnce(reply({}, 401))
+    .mockResolvedValueOnce(reply({ csrfToken: 'test-session' }))
+    .mockResolvedValueOnce(reply({ threadId: 'thread' }, 201));
+  vi.stubGlobal('fetch', fetcher);
+  const { api } = await import('./client');
+  const send = () =>
+    api(
+      'v1/account/inquiries/listing',
+      'POST',
+      { body: 'Черновик' },
+      { requireSession: true },
+    );
+  await expect(send()).rejects.toMatchObject({ status: 401 });
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(fetcher.mock.calls[0]![0]).toBe('/api/v1/auth/csrf');
+  await expect(send()).resolves.toEqual({ threadId: 'thread' });
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  expect(fetcher.mock.calls[2]![1]).toMatchObject({
+    method: 'POST',
+    body: JSON.stringify({ body: 'Черновик' }),
+    headers: { 'X-CSRF-Token': 'test-session' },
+  });
+});
+
+test('only the protection for an existing account requests the document screen', async () => {
+  const notified = vi.fn();
+  window.addEventListener('raui-documents-required', notified);
+  try {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          reply({ code: 'registration_acceptance_required' }, 428),
+        )
+        .mockResolvedValueOnce(
+          reply({ code: 'account_documents_required' }, 428),
+        ),
+    );
+    const { api } = await import('./client');
+    await expect(
+      api('v1/auth/email-sign-in/confirm', 'POST', {}),
+    ).rejects.toMatchObject({ status: 428 });
+    expect(notified).not.toHaveBeenCalled();
+    await expect(api('v1/listings/mine')).rejects.toMatchObject({
+      status: 428,
+    });
+    expect(notified).toHaveBeenCalledTimes(1);
+  } finally {
+    window.removeEventListener('raui-documents-required', notified);
+  }
 });
 
 test('HTTP failures expose status without exposing backend error details', async () => {
@@ -24,6 +115,120 @@ test('HTTP failures expose status without exposing backend error details', async
     status: 401,
     message: 'Войдите в аккаунт, чтобы продолжить.',
   });
+});
+
+test('a guest session probe produces the local sign-in state without parsing an empty body', async () => {
+  const json = vi.fn();
+  const fetcher = vi.fn(async () => ({ status: 204, ok: true, json }));
+  vi.stubGlobal('fetch', fetcher);
+  const { api } = await import('./client');
+  await expect(api('v1/auth/me')).rejects.toMatchObject({ status: 401 });
+  await expect(
+    api('v1/account/listing-marks?ids=example'),
+  ).rejects.toMatchObject({ status: 401 });
+  await expect(
+    api('v1/account/collections/recent', 'POST', {}, { requireSession: true }),
+  ).rejects.toMatchObject({ status: 401 });
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  expect(json).not.toHaveBeenCalled();
+});
+
+test.each([
+  {
+    limit: 10,
+    message:
+      'Достигнут лимит черновиков. Можно сохранить до 10 объектов. Продолжите или удалите один из черновиков.',
+  },
+  {
+    limit: undefined,
+    message:
+      'Достигнут лимит черновиков. Продолжите или удалите один из черновиков.',
+  },
+])(
+  'uses the server draft limit $limit in a recoverable conflict',
+  async ({ limit, message }) => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn<TestFetch>()
+        .mockResolvedValueOnce(reply({ csrfToken: 'test-session' }))
+        .mockResolvedValueOnce(
+          reply({ code: 'LISTING_DRAFT_LIMIT_EXCEEDED', limit }, 409),
+        ),
+    );
+    const { api } = await import('./client');
+    await expect(
+      api('v1/account/listing-drafts/local', 'PUT', {}),
+    ).rejects.toMatchObject({
+      status: 409,
+      limit,
+      message,
+    });
+  },
+);
+
+test('seller contact errors distinguish disabled messages, stale selection, and listings which need a phone', async () => {
+  const listing = {
+    id: '5ae72277-e111-4272-8bdb-4ebfacb79afa',
+    title: 'Квартира с террасой',
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(reply({ code: 'LISTING_MESSAGES_DISABLED' }, 403))
+      .mockResolvedValueOnce(
+        reply({ code: 'LISTING_CONTACT_SELECTION_CHANGED' }, 409),
+      )
+      .mockResolvedValueOnce(
+        reply(
+          {
+            code: 'contact_phone_required',
+            total: 2,
+            listings: [listing, { id: 'invalid', title: 'Ignore' }],
+          },
+          409,
+        ),
+      ),
+  );
+  const { api, ListingContactSelectionChangedError } = await import('./client');
+  await expect(api('v1/account/inquiries/' + listing.id)).rejects.toMatchObject(
+    { status: 403, message: 'Автор принимает только звонки.' },
+  );
+  await expect(
+    api('v1/listings/' + listing.id + '/contact-settings'),
+  ).rejects.toBeInstanceOf(ListingContactSelectionChangedError);
+  await expect(api('v1/account/contact-settings')).rejects.toMatchObject({
+    status: 409,
+    total: 2,
+    listings: [listing],
+  });
+});
+
+test('a URL on an unapproved feed host gives safe administrator guidance', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      reply(
+        {
+          code: 'feed_host_not_approved',
+          message: 'https://private.example?token=secret',
+        },
+        400,
+      ),
+    ),
+  );
+  const { api } = await import('./client');
+  for (const path of [
+    'v1/account/feeds/link',
+    'v1/organizations/org-1/feeds/link',
+  ]) {
+    await expect(api(path)).rejects.toMatchObject({
+      status: 400,
+      message:
+        'Домен выгрузки ещё не разрешён. Попросите администратора RAUI разрешить загрузку с этого домена.',
+    });
+  }
 });
 
 test('known publication quota conflict uses safe guidance instead of backend details', async () => {
@@ -64,6 +269,20 @@ for (const [status, code] of [
       message: 'Не удалось выполнить запрос. Попробуйте ещё раз.',
     });
   });
+
+test.each([
+  ['v1/auth/phone-sign-in', 'phone_otp_rate_limited'],
+  ['v1/auth/email-sign-in', 'email_sign_in_rate_limited'],
+])('uses the retry time from %s without a session', async (path, code) => {
+  const fetch = vi.fn(async () => reply({ code, retryAfterSeconds: 60 }, 429));
+  vi.stubGlobal('fetch', fetch);
+  const { api } = await import('./client');
+  await expect(api(path, 'POST', {})).rejects.toMatchObject({
+    status: 429,
+    retryAfterSeconds: 60,
+  });
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
 
 test('restored session without storage bootstraps before mutation', async () => {
   const fetch = vi.fn<TestFetch>(async (url) =>

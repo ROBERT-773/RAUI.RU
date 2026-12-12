@@ -1,0 +1,88 @@
+.activity {
+  --activity-views: var(--brand, #09695b);
+  --activity-reveals: #2a6390;
+  --activity-leads: #865117;
+
+  min-width: 0;
+  margin: 1.35rem 0;
+  padding: 1rem 0 0;
+  border-top: 1px solid var(--line, #dce4e8);
+}
+
+.activity h3 {
+  margin: 0 0 0.7rem;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.85rem;
+  margin: 0 0 0.5rem;
+  padding: 0;
+  list-style: none;
+  color: var(--muted, #526878);
+  font-size: 0.82rem;
+}
+
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.plot,
+.inventoryPlot {
+  width: 100%;
+  min-width: 0;
+}
+
+.plot {
+  height: clamp(12rem, 27vw, 15rem);
+}
+
+.inventoryPlot {
+  height: 9.5rem;
+}
+
+.inventory {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line, #dce4e8);
+}
+
+.inventory p {
+  margin: 0 0 0.4rem;
+  color: var(--muted, #526878);
+  font-size: 0.82rem;
+}
+
+.values {
+  margin-top: 0.5rem;
+}
+
+.values summary {
+  width: fit-content;
+  padding: 0.55rem 0;
+  color: var(--brand, #09695b);
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.values table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  table-layout: fixed;
+}
+
+.values :is(th, td) {
+  padding: 0.45rem 0.25rem;
+  border-bottom: 1px solid var(--line, #dce4e8);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.values th:first-child {
+  text-align: left;
+}

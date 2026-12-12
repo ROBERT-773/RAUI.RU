@@ -1,6 +1,10 @@
 import 'reflect-metadata';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import {
+  acceptance,
+  acceptFixtureDocuments,
+} from './test-helpers/registration-acceptance';
 import { randomUUID } from 'node:crypto';
 import { setImmediate } from 'node:timers/promises';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
@@ -48,6 +52,12 @@ test('registration approval preserves existing users and enforces onboarding and
   await pool.query(
     "INSERT INTO users(id,email,password_hash,display_name,role,email_verified_at,phone_verified_at) VALUES($1,$2,'fixture','Existing owner','owner',now(),now())",
     [legacy, `${legacy}@example.test`],
+  );
+  const legacySecret = token();
+  const legacyCsrf = token();
+  await pool.query(
+    "INSERT INTO sessions(user_id,token_hash,csrf_hash,expires_at) VALUES($1,$2,$3,now()+interval '1 day')",
+    [legacy, hash(legacySecret), hash(legacyCsrf)],
   );
   const before = (
     await pool.query('SELECT to_jsonb(u) AS data FROM users u WHERE id=$1', [
@@ -114,6 +124,7 @@ test('registration approval preserves existing users and enforces onboarding and
         "INSERT INTO users(id,email,password_hash,display_name,role,email_verified_at,phone_verified_at) VALUES($1,$2,'fixture','Staff fixture',$3,now(),now())",
         [id, `${id}@example.test`, role],
       );
+    if (id !== legacy) await acceptFixtureDocuments(pool, id);
     const secret = token();
     await pool.query(
       "INSERT INTO sessions(user_id,token_hash,csrf_hash,expires_at) VALUES($1,$2,$3,now()+interval '1 day')",
@@ -150,6 +161,7 @@ test('registration approval preserves existing users and enforces onboarding and
       email,
       password,
       displayName: 'Pending owner',
+      acceptance,
       role: 'owner',
     });
     assert.equal(response.status, 201);
@@ -158,6 +170,17 @@ test('registration approval preserves existing users and enforces onboarding and
       registration_approval_state: string;
     };
     assert.equal(user.registration_approval_state, 'pending');
+    const saved = await pool.query(
+      'SELECT terms_accepted_version,privacy_acknowledged_version, recorded_at <= clock_timestamp() AS recorded FROM registration_document_acceptances WHERE user_id=$1',
+      [user.id],
+    );
+    assert.deepEqual(saved.rows, [
+      {
+        terms_accepted_version: acceptance.termsVersion,
+        privacy_acknowledged_version: acceptance.privacyVersion,
+        recorded: true,
+      },
+    ]);
     const actor = await login(email);
     const queue = await call('/admin/registration-approvals', admin);
     assert.equal(queue.status, 200);
@@ -231,15 +254,80 @@ test('registration approval preserves existing users and enforces onboarding and
     );
   try {
     await t.test(
-      'populated approved legacy owner retains private access',
+      'an established session accepts current documents on its own behalf before resuming private access',
       async () => {
-        assert.equal(
+        const actor = {
+          id: legacy,
+          secret: legacySecret,
+          cookie: 'raui_session=' + legacySecret,
+          csrf: legacyCsrf,
+        };
+        const records = async () =>
           (
-            await call(
-              '/account/collections/favorite',
-              await fixture('owner', legacy),
+            await pool.query(
+              'SELECT terms_accepted_version,privacy_acknowledged_version,recorded_at::text AS stamp FROM registration_document_acceptances WHERE user_id=$1 ORDER BY recorded_at',
+              [legacy],
             )
-          ).status,
+          ).rows;
+        assert.deepEqual(await records(), []);
+        const me = async () =>
+          (await (await call('/auth/me', actor)).json()) as {
+            id: string;
+            documentsAccepted: boolean;
+          };
+        assert.equal((await me()).documentsAccepted, false);
+        const payload = { ...acceptance, expectedUserId: legacy };
+        const endpoint = '/auth/document-acceptance';
+        const accept = (body: unknown = payload) =>
+          call(endpoint, actor, 'POST', body);
+        assert.equal((await call('/listings', actor)).status, 428);
+        assert.equal(
+          (await call('/account/collections/favorite', actor)).status,
+          428,
+        );
+        assert.equal(
+          (await call(endpoint, undefined, 'POST', payload)).status,
+          401,
+        );
+        assert.equal(
+          (await call(endpoint, { ...actor, csrf: token() }, 'POST', payload))
+            .status,
+          403,
+        );
+        assert.equal(
+          (await accept({ ...payload, expectedUserId: randomUUID() })).status,
+          409,
+        );
+        assert.equal(
+          (await accept({ ...payload, termsVersion: 'outdated' })).status,
+          400,
+        );
+        assert.equal(
+          (await accept({ ...payload, privacyAcknowledged: false })).status,
+          400,
+        );
+        assert.deepEqual(await records(), []);
+        await pool.query(
+          "INSERT INTO registration_document_acceptances(user_id,terms_accepted_version,privacy_acknowledged_version) VALUES($1,'earlier','earlier')",
+          [legacy],
+        );
+        assert.equal((await me()).documentsAccepted, false);
+        const [accepted, replay] = await Promise.all([accept(), accept()]);
+        assert.ok(accepted.ok && replay.ok);
+        const after = await records();
+        assert.equal(after.length, 2);
+        assert.equal(after[1].terms_accepted_version, acceptance.termsVersion);
+        assert.equal(
+          after[1].privacy_acknowledged_version,
+          acceptance.privacyVersion,
+        );
+        assert.equal((await accept()).status, 201);
+        assert.deepEqual(await records(), after);
+        const profile = await me();
+        assert.equal(profile.id, legacy);
+        assert.equal(profile.documentsAccepted, true);
+        assert.equal(
+          (await call('/account/collections/favorite', actor)).status,
           200,
         );
       },
@@ -462,6 +550,134 @@ test('registration approval preserves existing users and enforces onboarding and
             .status,
           403,
         );
+      },
+    );
+    await t.test(
+      'email-only registration can be approved without verifying a phone',
+      async () => {
+        const previous = process.env.REGISTRATION_PHONE_REQUIRED;
+        process.env.REGISTRATION_PHONE_REQUIRED = 'false';
+        try {
+          const person = await applicant();
+          assert.equal((await decision(person, admin)).status, 403);
+          await pool.query(
+            'UPDATE users SET email_verified_at=now() WHERE id=$1',
+            [person.id],
+          );
+          assert.equal((await decision(person, admin)).status, 201);
+          const me = (await (await call('/auth/me', person.actor)).json()) as {
+            phone_verified_at: string | null;
+            registrationPhoneRequired: boolean;
+          };
+          assert.equal(me.registrationPhoneRequired, false);
+          assert.equal(me.phone_verified_at, null);
+        } finally {
+          if (previous === undefined)
+            delete process.env.REGISTRATION_PHONE_REQUIRED;
+          else process.env.REGISTRATION_PHONE_REQUIRED = previous;
+        }
+      },
+    );
+    await t.test(
+      'email confirmation opens the public cabinet without a staff decision',
+      async () => {
+        const oldMode = process.env.REGISTRATION_AUTO_APPROVE_EMAIL;
+        process.env.REGISTRATION_AUTO_APPROVE_EMAIL = 'true';
+        try {
+          const person = await applicant();
+          const email = messages.find(
+            (m) => m.purpose === 'email' && m.destination === person.email,
+          )!;
+          assert.equal(
+            (await call('/account/collections/favorite', person.actor)).status,
+            403,
+          );
+          assert.equal(
+            (
+              await call(
+                '/auth/verification/email/confirm',
+                undefined,
+                'POST',
+                { token: email.token },
+              )
+            ).status,
+            201,
+          );
+          const me = (await (await call('/auth/me', person.actor)).json()) as {
+            registration_approval_state: string;
+            phone_verified_at: string | null;
+          };
+          assert.equal(me.registration_approval_state, 'approved');
+          assert.equal(me.phone_verified_at, null);
+          assert.equal(
+            (await call('/account/collections/favorite', person.actor)).status,
+            200,
+          );
+          const result = await pool.query(
+            'SELECT state,reviewer_id,resolved_at FROM registration_approval_requests WHERE user_id=$1',
+            [person.id],
+          );
+          assert.equal(result.rows[0].state, 'approved');
+          assert.equal(result.rows[0].reviewer_id, null);
+          assert.ok(result.rows[0].resolved_at);
+          assert.equal(
+            (await call('/admin/registration-approvals', person.actor)).status,
+            403,
+          );
+          assert.equal(
+            (
+              await call(
+                '/auth/verification/email/confirm',
+                undefined,
+                'POST',
+                { token: email.token },
+              )
+            ).status,
+            400,
+          );
+        } finally {
+          if (oldMode === undefined)
+            delete process.env.REGISTRATION_AUTO_APPROVE_EMAIL;
+          else process.env.REGISTRATION_AUTO_APPROVE_EMAIL = oldMode;
+        }
+      },
+    );
+    await t.test(
+      'automatic backfill preserves rejected, staff and unverified accounts and only records one decision',
+      async () => {
+        const previous = await applicant();
+        const held = await applicant();
+        const rejected = await applicant();
+        const staff = await applicant();
+        const reject = await decision(rejected, admin, 'reject');
+        assert.equal(reject.status, 201);
+        await pool.query(
+          'UPDATE users SET email_verified_at=now() WHERE id=ANY($1::uuid[])',
+          [[previous.id, rejected.id, staff.id]],
+        );
+        await pool.query("UPDATE users SET role='admin' WHERE id=$1", [
+          staff.id,
+        ]);
+        const reconcile = async (id: string) =>
+          (
+            await pool.query(
+              'SELECT approve_registration_by_email($1) AS changed',
+              [id],
+            )
+          ).rows[0].changed;
+        assert.equal(await reconcile(held.id), false);
+        assert.equal(await reconcile(rejected.id), false);
+        assert.equal(await reconcile(staff.id), false);
+        const changes = await Promise.all([
+          reconcile(previous.id),
+          reconcile(previous.id),
+        ]);
+        assert.deepEqual(changes.sort(), [false, true]);
+        const evidence = await pool.query(
+          "SELECT actor_id FROM audit_events WHERE entity_id=$1 AND action='auth.registration.approved_by_email'",
+          [previous.id],
+        );
+        assert.deepEqual(evidence.rows, [{ actor_id: null }]);
       },
     );
     await t.test(

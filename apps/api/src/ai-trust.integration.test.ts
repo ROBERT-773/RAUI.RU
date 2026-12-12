@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { acceptFixtureDocuments } from './test-helpers/registration-acceptance';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -10,6 +11,7 @@ import { Test } from '@nestjs/testing';
 import { AppModule } from './app.module';
 import { configure } from './bootstrap';
 import { migrate } from './modules/database/migrate';
+import { assertAppliedMigrations } from './test-helpers/migration-ledger';
 import { Database } from './modules/database/database';
 import { hash, token, Actor } from './common/security';
 import { AiService } from './modules/ai/ai';
@@ -96,9 +98,10 @@ test('Phase 4C real PostgreSQL/PostGIS HTTP acceptance', async (t) => {
         secret = token(),
         session = randomUUID();
       await pool.query(
-        "INSERT INTO users(id,email,password_hash,display_name,role,email_verified_at,phone_verified_at) VALUES($1,$2,'test','Test',$3,now(),now())",
+        "INSERT INTO users(id,email,password_hash,display_name,role,email_verified_at,phone_verified_at,contact_mode) VALUES($1,$2,'test','Test',$3,now(),now(),'messages')",
         [id, id + '@example.test', role],
       );
+      await acceptFixtureDocuments(pool, id);
       await pool.query(
         "INSERT INTO sessions(id,user_id,token_hash,csrf_hash,expires_at) VALUES($1,$2,$3,$4,now()+interval '1 day')",
         [session, id, hash(secret), hash(token())],
@@ -167,11 +170,7 @@ test('Phase 4C real PostgreSQL/PostGIS HTTP acceptance', async (t) => {
         const flags = (await pool.query('SELECT * FROM ai_feature_flags')).rows;
         assert.equal(flags.length, 10);
         assert.ok(flags.every((x) => !x.enabled));
-        assert.equal(
-          (await pool.query('SELECT count(*) FROM schema_migrations')).rows[0]
-            .count,
-          '34',
-        );
+        await assertAppliedMigrations(pool);
       },
     );
     await t.test(
@@ -706,7 +705,8 @@ test('Phase 4C real PostgreSQL/PostGIS HTTP acceptance', async (t) => {
             token(),
           );
         assert.equal(process.env.AI_ENABLED, 'false');
-        assert.equal((await approve()).status, 409);
+        const blocked = await approve();
+        assert.equal(blocked.status, 409, await blocked.text());
         assert.equal(
           (
             await pool.query('SELECT state FROM moderation_cases WHERE id=$1', [
@@ -732,7 +732,7 @@ test('Phase 4C real PostgreSQL/PostGIS HTTP acceptance', async (t) => {
           201,
         );
         const published = await approve();
-        assert.equal(published.status, 201);
+        assert.equal(published.status, 201, await published.clone().text());
         assert.equal(
           ((await published.json()) as { status: string }).status,
           'published',
@@ -805,6 +805,261 @@ test('Phase 4C real PostgreSQL/PostGIS HTTP acceptance', async (t) => {
           ).status,
           404,
         );
+      },
+    );
+    await t.test(
+      'Listing analytics exposes the inclusive UTC window and private aggregates even without events',
+      async () => {
+        const path = '/v1/analytics/listings/' + second;
+        assert.equal((await fetch(base + path)).status, 401);
+        assert.equal((await call(path, 'GET', undefined, 0)).status, 403);
+        assert.equal((await call(path, 'GET', undefined, 2)).status, 403);
+        async function readReport() {
+          const response = await call(path, 'GET', undefined, 1);
+          assert.equal(response.status, 200);
+          assert.equal(
+            response.headers.get('Cache-Control'),
+            'private, no-store',
+          );
+          return (await response.json()) as {
+            period: { startDate: string; endDate: string };
+            windowDays: number;
+            daily: unknown[];
+            totals: {
+              views: number;
+              contactReveals: number;
+              favorites: number;
+              leads: number;
+              messages: number;
+            };
+            contactConversion: number | null;
+          };
+        }
+        const empty = await readReport();
+        const { startDate, endDate } = empty.period;
+        const [utc] = (
+          await pool.query(
+            `SELECT to_char((statement_timestamp() AT TIME ZONE 'UTC')::date, 'YYYY-MM-DD') AS today`,
+          )
+        ).rows;
+        assert.equal(empty.windowDays, 14);
+        assert.equal(endDate, utc.today);
+        assert.match(startDate, /^\d{4}-\d{2}-\d{2}$/);
+        assert.equal(
+          Date.parse(endDate) - Date.parse(startDate),
+          13 * 86_400_000,
+        );
+        assert.deepEqual(empty.daily, []);
+        assert.equal(empty.totals.views, 0);
+        assert.equal(empty.totals.contactReveals, 0);
+        assert.equal(empty.contactConversion, null);
+
+        const keys = Array.from({ length: 7 }, () => randomUUID());
+        const masked = 'a'.repeat(64);
+        const previousContact = 'b'.repeat(64);
+        const organization = randomUUID();
+        async function readCabinet(index: number) {
+          const response = await call(
+            '/v1/listings?q=' + second,
+            'GET',
+            undefined,
+            index,
+          );
+          assert.equal(response.status, 200);
+          const [row] = (await response.json()) as {
+            id: string;
+            views: number;
+            contact_reveals: number | null;
+            unique_contacts_today: number | null;
+          }[];
+          assert.ok(row);
+          assert.equal(row.id, second);
+          return {
+            views: row.views,
+            contact_reveals: row.contact_reveals,
+            unique_contacts_today: row.unique_contacts_today,
+          };
+        }
+        try {
+          await pool.query(
+            `INSERT INTO analytics_events(schema_version,event_key,listing_id,day,actor_hash,kind,promoted)
+             SELECT 1,event_key,$1,$2::date + days_delta,actor_hash,kind,promoted
+             FROM (VALUES ($3::uuid,-14,NULL::text,'view',false),
+               ($4::uuid,-13,$10::text,'view',false),
+               ($5::uuid,0,$10::text,'contact_reveal',false),
+               ($6::uuid,0,NULL::text,'view',true),
+               ($7::uuid,1,NULL::text,'view',false),
+               ($8::uuid,1,$11::text,'contact_reveal',false),
+               ($9::uuid,-13,$11::text,'contact_reveal',false)
+             ) AS e(event_key,days_delta,actor_hash,kind,promoted)`,
+            [second, endDate, ...keys, masked, previousContact],
+          );
+          const report = await readReport();
+          assert.deepEqual(report.period, empty.period);
+          assert.deepEqual(report.daily, [
+            {
+              day: startDate + 'T00:00:00.000Z',
+              views: 1,
+              unique_views: 1,
+              contact_reveals: 1,
+              promoted_views: 0,
+            },
+            {
+              day: endDate + 'T00:00:00.000Z',
+              views: 1,
+              unique_views: 0,
+              contact_reveals: 1,
+              promoted_views: 1,
+            },
+          ]);
+          assert.deepEqual(report.totals, {
+            ...empty.totals,
+            views: 2,
+            contactReveals: 2,
+          });
+          assert.equal(report.contactConversion, 1);
+          assert.ok(!JSON.stringify(report).includes(masked));
+          assert.ok(!JSON.stringify(report).includes(previousContact));
+          for (const id of keys)
+            assert.ok(!JSON.stringify(report).includes(id));
+          assert.deepEqual(await readCabinet(1), {
+            views: 2,
+            contact_reveals: 2,
+            unique_contacts_today: 1,
+          });
+          await pool.query(
+            "INSERT INTO organizations(id,name,kind,created_by) VALUES($1,'Analytics fixture','agency',$2)",
+            [organization, actors[1]!.id],
+          );
+          await pool.query(
+            "INSERT INTO memberships(organization_id,user_id,role) VALUES($1,$2,'owner'),($1,$3,'member')",
+            [organization, actors[1]!.id, actors[0]!.id],
+          );
+          await pool.query(
+            'UPDATE listings SET organization_id=$1 WHERE id=$2',
+            [organization, second],
+          );
+          assert.deepEqual(await readCabinet(0), {
+            views: 2,
+            contact_reveals: null,
+            unique_contacts_today: null,
+          });
+          assert.equal((await call(path, 'GET', undefined, 0)).status, 403);
+        } finally {
+          await pool.query(
+            'UPDATE listings SET organization_id=NULL WHERE id=$1 AND organization_id=$2',
+            [second, organization],
+          );
+          await pool.query('DELETE FROM memberships WHERE organization_id=$1', [
+            organization,
+          ]);
+          await pool.query('DELETE FROM organizations WHERE id=$1', [
+            organization,
+          ]);
+          await pool.query(
+            'DELETE FROM analytics_events WHERE event_key=ANY($1::uuid[])',
+            [keys],
+          );
+        }
+      },
+    );
+    await t.test(
+      'Listing analytics writes the UTC bucket even when the database session uses a different date',
+      async () => {
+        const [clock] = (
+          await pool.query(
+            "SELECT extract(hour FROM now() AT TIME ZONE 'UTC')::int AS hour",
+          )
+        ).rows;
+        const timeZone =
+          clock.hour < 10 ? 'Pacific/Pago_Pago' : 'Pacific/Kiritimati';
+        const writerDb = (() => {
+          const previousUrl = process.env.DATABASE_URL!;
+          const writerUrl = new URL(previousUrl);
+          const options = writerUrl.searchParams.get('options');
+          writerUrl.searchParams.set(
+            'options',
+            [options, `-c TimeZone=${timeZone}`].filter(Boolean).join(' '),
+          );
+          process.env.DATABASE_URL = writerUrl.toString();
+          try {
+            return new Database();
+          } finally {
+            process.env.DATABASE_URL = previousUrl;
+          }
+        })();
+        const keys = [randomUUID(), randomUUID()];
+        const [previous] = (
+          await pool.query(
+            'SELECT status,published_at FROM listings WHERE id=$1',
+            [second],
+          )
+        ).rows;
+        try {
+          const [calendar] = (
+            await writerDb.pool.query(
+              `SELECT to_char(CURRENT_DATE,'YYYY-MM-DD') AS local_day,
+              to_char((now() AT TIME ZONE 'UTC')::date,'YYYY-MM-DD') AS utc_day`,
+            )
+          ).rows;
+          assert.notEqual(calendar.local_day, calendar.utc_day);
+          await pool.query(
+            "UPDATE listings SET status='published',published_at=now() WHERE id=$1",
+            [second],
+          );
+          const analytics = new Analytics(writerDb, app.get(Analytics).access);
+          const firstEvent = {
+            schemaVersion: 1,
+            eventId: keys[0],
+            listingId: second,
+            kind: 'view',
+          };
+          const actor = actors[3]!;
+          assert.deepEqual(await analytics.record(actor, firstEvent), {
+            accepted: true,
+            schemaVersion: 1,
+          });
+          await analytics.record(actor, firstEvent);
+          await analytics.storeEvent(null, { ...firstEvent, eventId: keys[1] });
+          const { rows } = await pool.query(
+            `SELECT to_char(e.day,'YYYY-MM-DD') AS day,
+               CASE WHEN e.actor_hash IS NULL THEN false
+                 ELSE e.actor_hash=encode(hmac($2,k.secret,'sha256'),'hex') END AS uses_daily_key
+             FROM analytics_events e JOIN analytics_daily_keys k ON k.day=e.day
+             WHERE e.event_key=ANY($1::uuid[]) ORDER BY e.actor_hash NULLS LAST`,
+            [keys, actor.id],
+          );
+          assert.deepEqual(rows, [
+            { day: calendar.utc_day, uses_daily_key: true },
+            { day: calendar.utc_day, uses_daily_key: false },
+          ]);
+          const report = await analytics.listing(actors[1]!, second);
+          assert.equal(report.period.endDate, calendar.utc_day);
+          assert.deepEqual(
+            report.daily.map(({ day, views, unique_views }) => ({
+              day: day.toISOString(),
+              views,
+              unique_views,
+            })),
+            [
+              {
+                day: calendar.utc_day + 'T00:00:00.000Z',
+                views: 2,
+                unique_views: 1,
+              },
+            ],
+          );
+        } finally {
+          await writerDb.onModuleDestroy();
+          await pool.query(
+            'DELETE FROM analytics_events WHERE event_key=ANY($1::uuid[])',
+            [keys],
+          );
+          await pool.query(
+            'UPDATE listings SET status=$2,published_at=$3 WHERE id=$1',
+            [second, previous.status, previous.published_at],
+          );
+        }
       },
     );
     await t.test(

@@ -1,14 +1,68 @@
 import Image from 'next/image';
-import { dealLabel, formatListingPrice } from '../lib/labels';
-import { listingAttributeFields } from '../lib/listing-attribute-fields';
+import { useId } from 'react';
+import ListingExternalMediaLinks from './listing-external-media-links';
+import type { ListingExternalMedia } from '../lib/listing-external-media';
+import {
+  attributeValue,
+  dealLabel,
+  formatListingPrice,
+  houseOfferFieldLabel,
+  houseOfferLabels,
+  listingAttributeValue,
+  saleTypeOption,
+  readHouseOffer,
+  searchCategories,
+} from '../lib/labels';
+import {
+  commercialLand,
+  dealAttributeFields,
+  listingAttributeFields,
+  listingAttributeName,
+} from '../lib/listing-attribute-fields';
+import {
+  listingMetroSlots,
+  metroAttributeCodes,
+} from '../lib/listing-metro-fields';
+import { listingStationLabel, stationLines } from '../lib/nearby-metro';
 import { rentalFacts } from '../lib/rental-facts';
+import {
+  displayNewBuildFacts,
+  newBuildAttributeCodes,
+  newBuildFactsFromAttributes,
+} from '../lib/new-build-facts';
+import { displayPartnerCommission } from '../lib/partner-commission';
 import type { ListingTerms } from './listing-terms';
+import styles from './saved-listing-preview.module.css';
+import { PreviewContacts } from './listing-contacts';
+import type { ListingContactSettings } from '../lib/contact-settings';
+import { hasReadyPreview, type ListingFile } from '../lib/listing-photo-order';
+import { usesApartmentSteps } from '../lib/listing-form-validation';
+import type {
+  PublishedListingField,
+  PublishedListingSection,
+} from './published-listing-editor';
+
+const saleTermFields = [
+  ['ownershipPeriod', 'Срок владения'],
+  ['ownerCount', 'Собственников'],
+  ['minorOwners', 'Есть несовершеннолетние собственники'],
+  ['registeredResidents', 'Зарегистрировано жильцов'],
+  ['negotiable', 'Возможен торг'],
+] as const;
+
+const completionFields = [
+  ['living_area', 'Указать жилую площадь'],
+  ['window_view', 'Указать вид из окон'],
+  ['renovation', 'Указать тип ремонта'],
+] as const;
 
 export default function SavedListingPreview({
   listing,
   property,
   propertyFields,
   media,
+  contacts,
+  onComplete,
 }: {
   listing: {
     title: string;
@@ -16,90 +70,367 @@ export default function SavedListingPreview({
     price: string | null;
     description: string;
     terms?: ListingTerms;
+    externalMedia?: ListingExternalMedia;
   };
   property: {
     category_code: string;
     attributes: Record<string, unknown>;
-    address?: { formatted: string };
+    address?: {
+      formatted: string;
+      locality?: string | null;
+      latitude?: number;
+      longitude?: number;
+    };
   } | null;
   propertyFields: { code: string; name: string; required: boolean }[];
-  media: { id: string; kind: string; state: string }[];
+  media: ListingFile[];
+  contacts?: ListingContactSettings | null;
+  onComplete?: (
+    section: PublishedListingSection,
+    field: PublishedListingField,
+  ) => void;
 }) {
-  const savedRentalFacts =
-    listing && ['long_rent', 'short_rent'].includes(listing.deal_type)
-      ? rentalFacts(listing.terms ?? {})
-      : [];
+  const attributes = property?.attributes ?? {};
+  const completionId = useId();
+  const address = property?.address;
+  const category = searchCategories.find(
+    ({ code }) => code === property?.category_code,
+  );
+  const savedMetro = listingMetroSlots.flatMap((slot) => {
+    const name = attributes[slot];
+    if (typeof name !== 'string' || !name.trim()) return [];
+    const lines = stationLines(
+      name,
+      address?.locality ?? undefined,
+      address?.latitude,
+      address?.longitude,
+    );
+    const times = ['walk', 'transit'].flatMap((mode) => {
+      const value = attributes[`${slot}_${mode}_minutes`];
+      if (typeof value !== 'number' && typeof value !== 'string') return [];
+      const minutes = Number(value);
+      if (!Number.isSafeInteger(minutes) || minutes <= 0) return [];
+      return [
+        minutes + (mode === 'walk' ? ' мин пешком' : ' мин на транспорте'),
+      ];
+    });
+    return [
+      { slot, name: listingStationLabel(name.trim(), lines), lines, times },
+    ];
+  });
+  const isCommercialLand =
+    attributes.commercial_property_type === commercialLand;
+  const applicableFields = property
+    ? listingAttributeFields(
+        property.category_code,
+        dealAttributeFields(propertyFields, listing.deal_type),
+        attributes.commercial_property_type,
+      )
+    : [];
+  const savedFields = applicableFields.filter(
+    ({ code }) =>
+      !metroAttributeCodes.includes(code) &&
+      !newBuildAttributeCodes.some((newBuildCode) => code === newBuildCode) &&
+      attributes[code] != null &&
+      attributes[code] !== '',
+  );
+  const newBuild = displayNewBuildFacts(
+    property?.category_code === 'new_build'
+      ? newBuildFactsFromAttributes(attributes)
+      : undefined,
+  );
+  const terms = listing.terms ?? {};
+  const houseOffer =
+    property?.category_code === 'house'
+      ? readHouseOffer(terms.houseOffer)
+      : undefined;
+  const clientCommission =
+    typeof terms.commissionFixed === 'number'
+      ? terms.commissionFixed
+      : terms.commission;
+  const partnerCommission = displayPartnerCommission(
+    terms.partnerCommissionType,
+    terms.partnerCommissionAmount,
+    Number(listing.price),
+  );
+  const savedRentalFacts = ['long_rent', 'short_rent'].includes(
+    listing.deal_type,
+  )
+    ? rentalFacts(
+        listing.terms ?? {},
+        listing.deal_type,
+        property?.category_code,
+      )
+    : [];
+  const readyMedia = media
+    .filter(hasReadyPreview)
+    .sort(
+      (left, right) =>
+        Number(right.kind === 'photo') - Number(left.kind === 'photo'),
+    );
+  const suggestions: {
+    section: PublishedListingSection;
+    field: PublishedListingField;
+    label: string;
+  }[] = [];
+  let needsBasics = false;
+  if (onComplete) {
+    const alreadyAdded = (kind: string) =>
+      media.some(
+        (file) =>
+          file.kind === kind &&
+          ['queued', 'processing', 'ready'].includes(file.state),
+      );
+    const hasPhotos = alreadyAdded('photo');
+    const hasDescription = Boolean(listing.description.trim());
+    needsBasics = !hasPhotos || !hasDescription;
+    if (!hasPhotos) {
+      suggestions.push({
+        section: 'photos',
+        field: 'photo',
+        label: 'Добавить фотографии',
+      });
+    }
+    if (!hasDescription) {
+      suggestions.push({
+        section: 'description',
+        field: 'description',
+        label: 'Добавить описание',
+      });
+    }
+    if (
+      hasPhotos &&
+      usesApartmentSteps(listing.deal_type, property?.category_code) &&
+      !alreadyAdded('floor_plan')
+    ) {
+      suggestions.push({
+        section: 'photos',
+        field: 'floor_plan',
+        label: 'Добавить планировку',
+      });
+    }
+    for (const [field, label] of completionFields) {
+      const value = attributes[field];
+      if (
+        applicableFields.some(({ code }) => code === field) &&
+        (value == null || (typeof value === 'string' && !value.trim()))
+      ) {
+        suggestions.push({ section: 'property', field, label });
+      }
+    }
+  }
+  const firstSuggestion = suggestions[0];
+  const completionLabel = needsBasics
+    ? 'Нужны основные сведения'
+    : firstSuggestion
+      ? 'Можно дополнить'
+      : 'Рекомендации выполнены';
   return (
-    <details>
-      <summary>Предпросмотр объявления</summary>
-      <section aria-label="Сохранённые данные объявления">
-        <h3>{listing.title || 'Черновик объявления'}</h3>
-        <p>{dealLabel(listing.deal_type)}</p>
-        {property?.address?.formatted && <p>{property.address.formatted}</p>}
-        {listing.price && (
-          <p>{formatListingPrice(listing.price, listing.deal_type)}</p>
-        )}
-        {savedRentalFacts.length > 0 && (
-          <dl aria-label="Условия аренды">
-            {savedRentalFacts.map(({ label, value }) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>{value}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
-        {listing.deal_type === 'sale' && listing.terms?.negotiable === true && (
-          <p>Возможен торг</p>
-        )}
-        <p style={{ whiteSpace: 'pre-wrap' }}>
-          {listing.description.trim() || 'Описание ещё не сохранено.'}
-        </p>
-        {property && (
-          <dl>
-            {listingAttributeFields(
-              property.category_code,
-              propertyFields,
-              property.attributes.commercial_property_type,
-            ).map(({ code, name }) => {
-              const value = property.attributes[code];
-              if (value == null || value === '') return null;
-              return (
-                <div key={code}>
-                  <dt>{name}</dt>
-                  <dd>
-                    {typeof value === 'boolean'
-                      ? value
-                        ? 'Да'
-                        : 'Нет'
-                      : String(value)}
-                  </dd>
-                </div>
-              );
-            })}
-          </dl>
-        )}
-        {media
-          .filter(({ state }) => state === 'ready')
-          .sort(
-            (left, right) =>
-              Number(right.kind === 'photo') - Number(left.kind === 'photo'),
-          )
-          .map((item) => (
-            <Image
-              key={item.id}
-              unoptimized
-              src={`/api/v1/media/${item.id}/small`}
-              width={160}
-              height={120}
-              alt={
-                item.kind === 'floor_plan'
-                  ? 'Планировка в предпросмотре'
-                  : 'Фото в предпросмотре'
-              }
-            />
+    <section
+      className={styles.preview}
+      aria-label="Сохранённые данные объявления"
+    >
+      {readyMedia.length > 0 && (
+        <div
+          className={styles.gallery}
+          role="region"
+          aria-label="Фотографии и планировка"
+          tabIndex={0}
+        >
+          {readyMedia.map((item, index) => (
+            <figure key={item.id}>
+              <Image
+                unoptimized
+                src={`/api/v1/media/${item.id}/small`}
+                width={800}
+                height={600}
+                alt={
+                  item.kind === 'floor_plan'
+                    ? 'Планировка в предпросмотре'
+                    : 'Фото в предпросмотре'
+                }
+              />
+              {index === 0 && item.kind === 'photo' && (
+                <figcaption>Обложка</figcaption>
+              )}
+            </figure>
           ))}
-      </section>
-    </details>
+        </div>
+      )}
+      <ListingExternalMediaLinks media={listing.externalMedia} />
+      <h3 className={styles.title}>{listing.title || 'Черновик объявления'}</h3>
+      <p>{dealLabel(listing.deal_type)}</p>
+      {listing.price && (
+        <p className={styles.price}>
+          {formatListingPrice(listing.price, listing.deal_type)}
+        </p>
+      )}
+      {address?.formatted && <p>{address.formatted}</p>}
+      {onComplete && (
+        <section className={styles.completion} aria-labelledby={completionId}>
+          <div className={styles.completionHeader}>
+            <div>
+              <h4 id={completionId}>Информативность</h4>
+              <p>{completionLabel}</p>
+            </div>
+            {firstSuggestion && (
+              <button
+                type="button"
+                className={`primary ${styles.improve}`}
+                aria-describedby={completionId + '-' + firstSuggestion.field}
+                onClick={() =>
+                  onComplete(firstSuggestion.section, firstSuggestion.field)
+                }
+              >
+                Улучшить
+              </button>
+            )}
+          </div>
+          {firstSuggestion && (
+            <section aria-labelledby={completionId + '-suggestions'}>
+              <h5 id={completionId + '-suggestions'}>Что можно дополнить</h5>
+              <ul role="list">
+                {suggestions.map(({ section, field, label }) => (
+                  <li key={field}>
+                    <button
+                      type="button"
+                      id={completionId + '-' + field}
+                      onClick={() => onComplete(section, field)}
+                    >
+                      {label}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </section>
+      )}
+      {savedMetro.length > 0 && (
+        <section aria-label="Метро и МЦД" className={styles.metro}>
+          <h4>Метро и МЦД</h4>
+          <ul role="list">
+            {savedMetro.map(({ slot, name, lines, times }) => (
+              <li key={slot}>
+                <strong>
+                  {lines.map(({ color, line }) => (
+                    <span
+                      key={line}
+                      className="metro-line-mark"
+                      style={{ color }}
+                      aria-hidden="true"
+                    >
+                      М
+                    </span>
+                  ))}
+                  {name}
+                </strong>
+                {lines.length > 0 && (
+                  <span>{lines.map(({ line }) => line).join(', ')}</span>
+                )}
+                {times.length > 0 && <span>{times.join(' · ')}</span>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {listing.deal_type === 'sale' && (
+        <dl aria-label="Условия продажи">
+          <div>
+            <dt>Тип продажи</dt>
+            <dd>{saleTypeOption(terms.saleType)?.label ?? 'Не указан'}</dd>
+          </div>
+          {saleTermFields.map(([code, label]) => {
+            const value = terms[code];
+            if (value == null || value === '') return null;
+            return (
+              <div key={code}>
+                <dt>{label}</dt>
+                <dd>{attributeValue(value)}</dd>
+              </div>
+            );
+          })}
+          {houseOffer && (
+            <div>
+              <dt>{houseOfferFieldLabel(listing.deal_type)}</dt>
+              <dd>{houseOfferLabels[houseOffer]}</dd>
+            </div>
+          )}
+          {typeof clientCommission === 'number' && (
+            <div>
+              <dt>Комиссия агента для клиента</dt>
+              <dd>
+                {clientCommission === 0
+                  ? 'Без комиссии'
+                  : clientCommission.toLocaleString('ru-RU') +
+                    (typeof terms.commissionFixed === 'number' ? ' ₽' : ' %')}
+              </dd>
+            </div>
+          )}
+          {partnerCommission && (
+            <div>
+              <dt>Вознаграждение риелтору-партнёру</dt>
+              <dd>{partnerCommission}</dd>
+            </div>
+          )}
+        </dl>
+      )}
+      {savedRentalFacts.length > 0 && (
+        <dl aria-label="Условия аренды">
+          {savedRentalFacts.map(({ label, value }) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {(category || savedFields.length > 0) && (
+        <dl aria-label="Характеристики объекта">
+          {category && (
+            <div>
+              <dt>Категория</dt>
+              <dd>{category.label}</dd>
+            </div>
+          )}
+          {newBuild.completion && (
+            <div>
+              <dt>Срок сдачи ЖК</dt>
+              <dd>{newBuild.completion}</dd>
+            </div>
+          )}
+          {newBuild.finish && (
+            <div>
+              <dt>Отделка новостройки</dt>
+              <dd>{newBuild.finish}</dd>
+            </div>
+          )}
+          {listing.deal_type === 'sale' && newBuild.saleContract && (
+            <div>
+              <dt>Вид договора</dt>
+              <dd>{newBuild.saleContract}</dd>
+            </div>
+          )}
+          {savedFields.map((field) => (
+            <div key={field.code}>
+              <dt>
+                {listingAttributeName(
+                  field,
+                  isCommercialLand,
+                  property?.category_code,
+                )}
+              </dt>
+              <dd>
+                {listingAttributeValue(field.code, attributes[field.code])}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <p className={styles.description}>
+        {listing.description.trim() || 'Описание ещё не сохранено.'}
+      </p>
+      {contacts && <PreviewContacts settings={contacts} />}
+    </section>
   );
 }

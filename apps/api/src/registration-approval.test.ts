@@ -1,5 +1,6 @@
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { acceptance } from './test-helpers/registration-acceptance';
 import {
   ForbiddenException,
   ServiceUnavailableException,
@@ -9,12 +10,35 @@ import { AuthService } from './modules/auth/auth';
 import type { Database } from './modules/database/database';
 import type { Audit } from './modules/audit/audit';
 import type { Reflector } from '@nestjs/core';
+import type { Response } from 'express';
+
+const response = { cookie() {}, setHeader() {} } as unknown as Response;
+
+function configureRegistrationTest(t: TestContext) {
+  for (const [name, value] of Object.entries({
+    WEB_ORIGIN: 'http://localhost:3000',
+    DATABASE_URL: 'postgresql://localhost/test',
+    REDIS_URL: 'redis://localhost',
+  })) {
+    const previous = process.env[name];
+    process.env[name] = value;
+    t.after(() => {
+      if (previous === undefined) delete process.env[name];
+      else process.env[name] = previous;
+    });
+  }
+}
 
 for (const state of ['pending', 'rejected']) {
-  test(`${state} bearer session cannot read private collections`, async () => {
+  test(`${state} bearer session enforces private collection access`, async () => {
     const db = {
       rows: async () => [
-        { id: 'u', role: 'buyer', registration_approval_state: state },
+        {
+          id: 'u',
+          role: 'buyer',
+          registration_approval_state: state,
+          documentsAccepted: true,
+        },
       ],
     };
     const guard = new SessionGuard(
@@ -31,6 +55,10 @@ for (const state of ['pending', 'rejected']) {
       getHandler: () => ({}),
       getClass: () => ({}),
     };
+    if (state === 'pending') {
+      assert.equal(await guard.canActivate(context as never), true);
+      req.method = 'POST';
+    }
     await assert.rejects(
       guard.canActivate(context as never),
       ForbiddenException,
@@ -58,7 +86,8 @@ test('pending bearer session can read onboarding profile', async () => {
     true,
   );
 });
-test('registration reports created account when provider is unavailable', async () => {
+test('registration reports created account when provider is unavailable', async (t) => {
+  configureRegistrationTest(t);
   const user = {
     id: 'u',
     email: 'new@example.test',
@@ -78,12 +107,16 @@ test('registration reports created account when provider is unavailable', async 
       },
     },
   );
-  const result = await auth.register({
-    email: user.email,
-    role: 'buyer',
-    password: 'password-long-enough',
-    displayName: 'New user',
-  });
+  const result = await auth.register(
+    {
+      email: user.email,
+      role: 'buyer',
+      password: 'password-long-enough',
+      displayName: 'New user',
+      acceptance,
+    },
+    response,
+  );
   assert.equal(result.verificationDelivery, 'unavailable');
   assert.equal(result.registration_approval_state, 'pending');
   assert.equal(JSON.stringify(result).includes('private provider'), false);
@@ -104,7 +137,8 @@ test('registration queue rejects malformed cursors before querying contacts', as
   await assert.rejects(service.queue('invalid'), { status: 400 });
 });
 
-test('registration does not hide programming errors as delivery outages', async () => {
+test('registration does not hide programming errors as delivery outages', async (t) => {
+  configureRegistrationTest(t);
   const db = {
     rows: async () => [{ id: 'u', email: 'new@example.test' }],
     transaction: async (work: (sql: unknown) => unknown) =>
@@ -120,12 +154,16 @@ test('registration does not hide programming errors as delivery outages', async 
     },
   );
   await assert.rejects(
-    auth.register({
-      email: 'new@example.test',
-      role: 'buyer',
-      password: 'password-long-enough',
-      displayName: 'New user',
-    }),
+    auth.register(
+      {
+        email: 'new@example.test',
+        role: 'buyer',
+        password: 'password-long-enough',
+        displayName: 'New user',
+        acceptance,
+      },
+      response,
+    ),
     TypeError,
   );
 });
@@ -183,7 +221,9 @@ for (const [method, url, allowed] of [
   test(`pending OTP onboarding method boundary: ${method} ${url}`, async () => {
     const guard = new SessionGuard(
       {
-        rows: async () => [{ registration_approval_state: 'pending' }],
+        rows: async () => [
+          { registration_approval_state: 'pending', documentsAccepted: true },
+        ],
       } as unknown as Database,
       { getAllAndOverride: () => undefined } as unknown as Reflector,
     );

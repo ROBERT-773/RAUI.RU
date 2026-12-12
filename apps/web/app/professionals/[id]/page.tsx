@@ -1,70 +1,547 @@
+import type { Metadata } from 'next';
+import { headers } from 'next/headers';
 import Link from 'next/link';
+import { cache } from 'react';
+import { jsonLd } from '../../../lib/security';
+import { ProfessionalFacts } from '../../../components/professional-facts';
+import AgencyPublicTeam from '../../../components/agency-public-team';
+import ProfessionalProfileFocus from '../../../components/professional-profile-focus';
+import {
+  directoryFilters,
+  directoryEntry,
+  directoryLayout,
+  directoryResultAnchors,
+  directorySource,
+  directoryParams,
+  pageNumber,
+  professionalDeal,
+  professionalCertificates,
+  type PageQuery,
+  type ProfessionalDeal,
+} from '../../../lib/professional-directory';
+import { agencyReturn, teamSearch } from '../../../lib/professional-team';
+import { publicWrittenReviewCount } from '../../../lib/professional-reviews';
+import { profileListingAnchorPrefix } from '../../../lib/professional-listing-return';
+import styles from '../directory.module.css';
 import { notFound, redirect } from 'next/navigation';
+import { ProfessionalReviewForm } from '../../../components/professional-review-form';
 import { Card } from '../../../components/card';
-import { publicProfessional, publicRegions } from '../../../lib/server';
+import {
+  publicProfessional,
+  publicProfessionalReviews,
+  publicProfessionalTeam,
+  publicRegions,
+  site,
+  type ProfessionalReviews,
+  type ProfessionalSummary,
+} from '../../../lib/server';
+import { ProfessionalIdentity } from '../../../components/professional-identity';
 
-export default async function Page({
+type Props = {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<PageQuery>;
+};
+
+const loadProfile = cache(
+  async (
+    id: string,
+    region: string | undefined,
+    page: number,
+    deal: ProfessionalDeal | '' = '',
+  ) => {
+    const regions = await publicRegions();
+    const selected = regions.find(({ code }) => code === region);
+    const profile = await publicProfessional(id, selected?.code, page, deal);
+    if (!profile) notFound();
+    const workRegions = regions.filter(({ code }) =>
+      profile.regionCodes.includes(code),
+    );
+    return { profile, regions, selected, workRegions };
+  },
+);
+
+function profileUrl(profile: ProfessionalSummary) {
+  return site + '/professionals/' + encodeURIComponent(profile.id);
+}
+
+export async function generateMetadata({
   params,
   searchParams,
-}: {
-  params: Promise<{ id: string }>;
-  searchParams: Promise<{ region?: string; page?: string }>;
-}) {
-  const [{ id }, { region, page }, regions] = await Promise.all([
+}: Props): Promise<Metadata> {
+  const [{ id }, { region, page, deal }] = await Promise.all([
     params,
     searchParams,
-    publicRegions(),
   ]);
-  const selected = regions.find(({ code }) => code === region);
-  const pageNumber =
-    typeof page === 'string' && /^[1-9][0-9]{0,8}$/.test(page)
-      ? Number(page)
-      : 1;
-  const profile = await publicProfessional(id, selected?.code, pageNumber);
-  if (!profile) notFound();
-  function pageHref(number: number) {
+  const { profile, workRegions } = await loadProfile(
+    id,
+    typeof region === 'string' ? region : undefined,
+    pageNumber(page),
+    professionalDeal(deal),
+  );
+  const role =
+    profile.kind === 'agency'
+      ? 'агентство недвижимости'
+      : 'агент по недвижимости';
+  const title = profile.name + ' — ' + role + ' | RAUI.RU';
+  const writtenReviewCount = publicWrittenReviewCount(
+    profile,
+    profile.showRating,
+  );
+  const description = [
+    profile.name + ' — ' + role + '.',
+    ...(workRegions.length
+      ? [
+          'Регионы работы — ' +
+            workRegions
+              .slice(0, 3)
+              .map((item) => item.name)
+              .join(', ') +
+            (workRegions.length > 3 ? ' и другие регионы.' : '.'),
+        ]
+      : []),
+    'Активных объявлений — ' +
+      (profile.listingPortfolioCount ?? profile.listingCount) +
+      '.',
+    ...(profile.showRating !== false &&
+    profile.writtenReviewCount !== undefined &&
+    profile.reviewCount
+      ? ['Оценок — ' + profile.reviewCount + '.']
+      : []),
+    ...(writtenReviewCount
+      ? ['Отзывов клиентов — ' + writtenReviewCount + '.']
+      : []),
+  ].join(' ');
+  const canonical = profileUrl(profile);
+  return {
+    title,
+    description,
+    alternates: { canonical },
+    openGraph: { title, description, url: canonical },
+  };
+}
+
+function profileSchema(
+  profile: ProfessionalSummary & { showRating?: boolean },
+  reviews: ProfessionalReviews | null,
+) {
+  const url = profileUrl(profile);
+  const itemReviewed = { '@id': url + '#professional' };
+  const publicReviews =
+    profile.showRating !== false &&
+    reviews &&
+    reviews.reviewCount > 0 &&
+    reviews.rating != null;
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      { '@type': 'ProfilePage', '@id': url, url, mainEntity: itemReviewed },
+      {
+        ...itemReviewed,
+        '@type': profile.kind === 'agency' ? 'RealEstateAgent' : 'Person',
+        name: profile.name,
+        url,
+      },
+      ...(publicReviews
+        ? [
+            {
+              '@type': 'AggregateRating',
+              itemReviewed,
+              ratingValue: reviews.rating,
+              ratingCount: reviews.reviewCount,
+              reviewCount: reviews.writtenReviewCount ?? reviews.reviewCount,
+              worstRating: 1,
+              bestRating: 5,
+            },
+            ...reviews.items.map((review) => ({
+              '@type': 'Review',
+              itemReviewed,
+              author: { '@type': 'Person', name: review.authorName },
+              dateCreated: review.createdAt,
+              reviewBody: review.text,
+              reviewRating: {
+                '@type': 'Rating',
+                ratingValue: review.rating,
+                worstRating: 1,
+                bestRating: 5,
+              },
+            })),
+          ]
+        : []),
+    ],
+  };
+}
+
+export default async function Page({ params, searchParams }: Props) {
+  const [
+    { id },
+    {
+      region,
+      page,
+      deal,
+      from,
+      review,
+      reviewsPage,
+      teamQ,
+      teamPage,
+      teamFrom,
+    },
+  ] = await Promise.all([params, searchParams]);
+  const currentPage = pageNumber(page);
+  const selectedDeal = professionalDeal(deal);
+  const reviewPage = pageNumber(reviewsPage);
+  const [{ profile, regions, selected, workRegions }, reviews, incoming] =
+    await Promise.all([
+      loadProfile(
+        id,
+        typeof region === 'string' ? region : undefined,
+        currentPage,
+        selectedDeal,
+      ),
+      publicProfessionalReviews(id, reviewPage),
+      headers(),
+    ]);
+  const teamPageNumber = pageNumber(teamPage);
+  const openReview = review === '1' && profile.kind === 'agent';
+  const nameSearch = teamSearch(teamQ);
+  const team =
+    profile.kind === 'agency'
+      ? await publicProfessionalTeam(id, nameSearch, teamPageNumber)
+      : null;
+  const agencyOrigin =
+    profile.kind === 'agent'
+      ? agencyReturn(
+          teamFrom,
+          profile.id,
+          profile.agencies ?? [],
+          regions.map(({ code }) => code),
+        )
+      : null;
+  const rating =
+    profile.showRating === false
+      ? null
+      : reviews
+        ? reviews.rating
+        : profile.rating;
+  const ratingCount = reviews?.reviewCount ?? profile.reviewCount;
+  const writtenReviewCount = publicWrittenReviewCount(
+    reviews ?? profile,
+    profile.showRating,
+  );
+  const previous =
+    typeof from === 'string'
+      ? Object.fromEntries(new URLSearchParams(from))
+      : {};
+  const previousRegion = regions.find(
+    (item) => item.code === previous.region,
+  )?.code;
+  const directoryQuery = directoryParams(
+    previous.region === 'all' ? undefined : (previousRegion ?? selected?.code),
+    profile.kind,
+    directoryFilters(previous),
+    pageNumber(previous.page),
+    directoryLayout(previous.layout),
+  );
+  const entry = directoryEntry(previous.entry);
+  const directoryHref =
+    '/professionals?' +
+    directoryQuery +
+    (typeof from === 'string'
+      ? '#' + directoryResultAnchors[entry] + encodeURIComponent(id)
+      : '');
+  function pageParams(
+    number: number,
+    regionCode = selected?.code,
+    review = reviewPage,
+    listingDeal = selectedDeal,
+  ) {
     const query = new URLSearchParams();
-    if (selected) query.set('region', selected.code);
+    if (regionCode) query.set('region', regionCode);
+    if (listingDeal) query.set('deal', listingDeal);
+    if (typeof from === 'string')
+      query.set('from', directorySource(directoryQuery, entry));
     if (number > 1) query.set('page', String(number));
+    if (review > 1) query.set('reviewsPage', String(review));
+    if (profile.kind === 'agency') {
+      if (nameSearch) query.set('teamQ', nameSearch);
+      if (teamPageNumber > 1) query.set('teamPage', String(teamPageNumber));
+    }
+    if (agencyOrigin) query.set('teamFrom', agencyOrigin.source);
+    return query;
+  }
+  function pageHref(
+    number: number,
+    regionCode = selected?.code,
+    review = reviewPage,
+    listingDeal = selectedDeal,
+  ) {
+    const query = pageParams(number, regionCode, review, listingDeal);
     return '/professionals/' + id + (query.size ? '?' + query : '');
   }
-  if (pageNumber > Math.max(1, profile.listingPageCount))
+  if (currentPage > Math.max(1, profile.listingPageCount))
     redirect(pageHref(Math.max(1, profile.listingPageCount)));
-  const workRegions = regions.filter(({ code }) =>
-    profile.regionCodes.includes(code),
+
+  const dealFilters = { '': 'Все', sale: 'Продажа', rent: 'Аренда' } as const;
+  const certificates = professionalCertificates(profile).filter(
+    ({ published }) => published,
   );
+  const showDealFilters =
+    Boolean(selectedDeal) || (profile.listingDeals?.length ?? 0) > 1;
+  const listingSource = pageParams(currentPage);
+  listingSource.set('profile', profile.id);
+  const professionalFrom = listingSource.toString();
 
   return (
-    <main id="content">
-      <Link
-        href={{
-          pathname: '/professionals',
-          query: {
-            kind: profile.kind,
-            ...(selected ? { region: selected.code } : {}),
-          },
+    <main id="content" className={styles.profile}>
+      <script
+        type="application/ld+json"
+        nonce={incoming.get('x-nonce') ?? undefined}
+        dangerouslySetInnerHTML={{
+          __html: jsonLd(profileSchema(profile, reviews)),
         }}
+      />
+      <Link
+        className={styles.profileBack}
+        href={agencyOrigin?.href ?? directoryHref}
       >
-        Агенты и агентства
+        {agencyOrigin ? 'К команде агентства' : 'Агенты и агентства'}
       </Link>
-      <h1>{profile.name}</h1>
-      <p>
-        {profile.kind === 'agent'
-          ? 'Агент по недвижимости'
-          : 'Агентство недвижимости'}
-      </p>
-      <h2>Регионы работы</h2>
-      <ul>
-        {workRegions.map(({ code, name }) => (
-          <li key={code}>{name}</li>
-        ))}
-      </ul>
-      <section aria-labelledby="professional-listings">
-        <h2 id="professional-listings">Опубликованные объявления</h2>
+      <header className={styles.profileHero}>
+        <div className={styles.profileOverview}>
+          <ProfessionalIdentity profile={profile} heading />
+          {rating != null && (
+            <p className={styles.profileRating}>
+              <span aria-hidden="true">★</span> Рейтинг{' '}
+              {rating.toLocaleString('ru-RU', { maximumFractionDigits: 1 })} из
+              5
+            </p>
+          )}
+        </div>
+        <nav className={styles.profileLinks} aria-label="Разделы профиля">
+          {profile.kind === 'agency' && (
+            <a href="#agency-team">
+              Команда
+              {team ? ' (' + team.total.toLocaleString('ru-RU') + ')' : ''}
+            </a>
+          )}
+          <Link
+            href={pageHref(1, '', reviewPage, '') + '#professional-listings'}
+          >
+            Активные объявления (
+            {(
+              profile.listingPortfolioCount ?? profile.listingCount
+            ).toLocaleString('ru-RU')}
+            )
+          </Link>
+          <a href="#professional-reviews">
+            Отзывы
+            {typeof writtenReviewCount === 'number'
+              ? ' (' + writtenReviewCount.toLocaleString('ru-RU') + ')'
+              : ''}
+          </a>
+        </nav>
+      </header>
+      <div className={styles.profileDetails}>
+        <ProfessionalFacts profile={profile} regions={regions} />
+        {Boolean(profile.agencies?.length) && (
+          <section aria-labelledby="professional-agencies">
+            <h2 id="professional-agencies">
+              {profile.agencies?.length === 1 ? 'Агентство' : 'Агентства'}
+            </h2>
+            <ul className={styles.professionalAgencies}>
+              {profile.agencies?.map((agency) => (
+                <li key={agency.id}>
+                  <Link
+                    href={
+                      '/professionals/' +
+                      encodeURIComponent(agency.id) +
+                      '#agency-team'
+                    }
+                  >
+                    {agency.name}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {certificates.length > 0 && (
+          <section aria-labelledby="professional-certificates">
+            <h2 id="professional-certificates">Дипломы и сертификаты</h2>
+            <ul className={styles.certificates}>
+              {certificates.map(({ id, title, mediaType }, index) => (
+                <li key={id}>
+                  <a
+                    href={
+                      '/api/v1/search/professionals/' +
+                      encodeURIComponent(profile.id) +
+                      '/certificates/' +
+                      encodeURIComponent(id)
+                    }
+                    {...(mediaType === 'application/pdf' && {
+                      download: 'certificate.pdf',
+                    })}
+                  >
+                    <span className={styles.certificateTitle}>
+                      {title || 'Сертификат ' + (index + 1)}
+                    </span>
+                    {mediaType === 'application/pdf' && (
+                      <span
+                        className={styles.certificateType}
+                        aria-hidden="true"
+                      >
+                        PDF
+                      </span>
+                    )}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         {workRegions.length > 0 && (
-          <nav className="toolbar" aria-label="Фильтр объявлений по региону">
+          <section aria-labelledby="professional-work-regions">
+            <h2 id="professional-work-regions">Регионы работы</h2>
+            <ul className={styles.workRegions}>
+              {workRegions.map(({ code, name }) => (
+                <li key={code}>{name}</li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </div>
+      {profile.kind === 'agency' && (
+        <AgencyPublicTeam
+          id={profile.id}
+          team={team}
+          query={nameSearch}
+          page={teamPageNumber}
+          profileQuery={pageParams(currentPage)}
+        />
+      )}
+      <section
+        aria-labelledby="professional-reviews"
+        className={styles.reviews}
+      >
+        <h2 id="professional-reviews">Рейтинг и отзывы клиентов</h2>
+        {typeof rating === 'number' && (
+          <p>
+            Средняя оценка{' '}
+            {rating.toLocaleString('ru-RU', { maximumFractionDigits: 1 })} из 5.
+          </p>
+        )}
+        {ratingCount !== undefined && writtenReviewCount !== undefined && (
+          <p>
+            {profile.showRating !== false && (
+              <>Оценки: {ratingCount.toLocaleString('ru-RU')} · </>
+            )}
+            Отзывы: {writtenReviewCount.toLocaleString('ru-RU')}
+          </p>
+        )}
+        {reviews ? (
+          <>
+            {reviews.items.length ? (
+              <ul className={styles.reviewList}>
+                {reviews.items.map((review) => (
+                  <li key={review.id}>
+                    <strong>{review.authorName}</strong>
+                    <span>{review.rating} из 5</span>
+                    <time dateTime={review.createdAt}>
+                      {new Date(review.createdAt).toLocaleDateString('ru-RU', {
+                        timeZone: 'Europe/Moscow',
+                      })}
+                    </time>
+                    <p>{review.text}</p>
+                    {review.ownerReply && (
+                      <div className={styles.reviewReply}>
+                        <h3>
+                          {profile.kind === 'agency'
+                            ? 'Ответ агентства'
+                            : 'Ответ риелтора'}
+                        </h3>
+                        <p>{review.ownerReply.text}</p>
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p>
+                {reviewPage === 1
+                  ? 'Опубликованных отзывов пока нет.'
+                  : 'На этой странице отзывов нет.'}
+              </p>
+            )}
+            {(reviewPage > 1 || reviews.hasMore) && (
+              <nav className={styles.pagination} aria-label="Страницы отзывов">
+                {reviewPage > 1 && (
+                  <Link
+                    href={
+                      pageHref(currentPage, selected?.code, reviewPage - 1) +
+                      '#professional-reviews'
+                    }
+                  >
+                    Предыдущие отзывы
+                  </Link>
+                )}
+                {reviews.hasMore && (
+                  <Link
+                    href={
+                      pageHref(currentPage, selected?.code, reviewPage + 1) +
+                      '#professional-reviews'
+                    }
+                  >
+                    Следующие отзывы
+                  </Link>
+                )}
+              </nav>
+            )}
+          </>
+        ) : (
+          <p>Не удалось загрузить отзывы.</p>
+        )}
+        <ProfessionalReviewForm
+          key={id + ':' + openReview}
+          profileId={id}
+          initiallyOpen={openReview}
+        />
+      </section>
+      <section aria-labelledby="professional-listings">
+        <h2 id="professional-listings" tabIndex={-1}>
+          Активные объявления
+        </h2>
+        <ProfessionalProfileFocus
+          anchorPrefix={profileListingAnchorPrefix}
+          sectionId="professional-listings"
+          scope={professionalFrom}
+        />
+        {showDealFilters && (
+          <nav
+            className={`toolbar ${styles.profileRegions} ${styles.profileDeals}`}
+            aria-label="Тип объявления"
+          >
+            {(Object.keys(dealFilters) as (keyof typeof dealFilters)[]).map(
+              (option) => (
+                <Link
+                  key={option}
+                  href={
+                    pageHref(1, selected?.code, reviewPage, option) +
+                    '#professional-listings'
+                  }
+                  aria-current={selectedDeal === option ? 'page' : undefined}
+                >
+                  {dealFilters[option]}
+                </Link>
+              ),
+            )}
+          </nav>
+        )}
+        {workRegions.length > 0 && (
+          <nav
+            className={`toolbar ${styles.profileRegions}`}
+            aria-label="Фильтр объявлений по региону"
+          >
             <Link
-              href={'/professionals/' + id}
+              href={pageHref(1, '')}
               aria-current={!selected ? 'page' : undefined}
             >
               Все регионы ({profile.listingCount.toLocaleString('ru-RU')})
@@ -72,10 +549,7 @@ export default async function Page({
             {workRegions.map(({ code, name }) => (
               <Link
                 key={code}
-                href={{
-                  pathname: '/professionals/' + id,
-                  query: { region: code },
-                }}
+                href={pageHref(1, code)}
                 aria-current={selected?.code === code ? 'page' : undefined}
               >
                 {name} (
@@ -90,26 +564,32 @@ export default async function Page({
         {profile.listings.length > 0 ? (
           <div className="cards">
             {profile.listings.map((listing) => (
-              <Card key={listing.id} listing={listing} />
+              <Card
+                key={listing.id}
+                listing={listing}
+                professionalFrom={professionalFrom}
+              />
             ))}
           </div>
         ) : (
           <p>
-            {selected
-              ? 'В этом регионе пока нет опубликованных объявлений.'
-              : 'У этого профиля пока нет опубликованных объявлений.'}
+            {selectedDeal
+              ? 'По выбранным условиям пока нет объявлений.'
+              : selected
+                ? 'В этом регионе пока нет опубликованных объявлений.'
+                : 'У этого профиля пока нет опубликованных объявлений.'}
           </p>
         )}
         {profile.listingPageCount > 1 && (
           <nav className="toolbar" aria-label="Страницы объявлений">
-            {pageNumber > 1 && (
-              <Link href={pageHref(pageNumber - 1)}>Предыдущая</Link>
+            {currentPage > 1 && (
+              <Link href={pageHref(currentPage - 1)}>Предыдущая</Link>
             )}
             <span>
-              Страница {pageNumber} из {profile.listingPageCount}
+              Страница {currentPage} из {profile.listingPageCount}
             </span>
-            {pageNumber < profile.listingPageCount && (
-              <Link href={pageHref(pageNumber + 1)}>Следующая</Link>
+            {currentPage < profile.listingPageCount && (
+              <Link href={pageHref(currentPage + 1)}>Следующая</Link>
             )}
           </nav>
         )}

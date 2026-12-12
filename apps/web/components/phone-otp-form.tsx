@@ -1,30 +1,41 @@
 'use client';
 import { Button } from '@raui/ui';
 import { useEffect, useRef, useState } from 'react';
+import { phoneCodeHint } from '../lib/phone-code-hint';
 import { api } from '../lib/client';
+import {
+  editPhoneInput,
+  invalidPhoneInput,
+  normalizePhoneInput,
+} from '../lib/phone-input';
 interface Challenge {
   challengeId: string;
   expiresAt: string;
   resendAfter: string;
   delivery: 'accepted' | 'unavailable' | 'unknown';
 }
-const deliveryCopy: Record<Challenge['delivery'], string> = {
-  accepted: 'Запрос на отправку SMS принят. Доставка не подтверждена.',
-  unknown: 'Не удалось подтвердить отправку. Если SMS придёт, используйте код.',
+function clock(seconds: number) {
+  return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+}
+const deliveryCopy = {
+  unknown: phoneCodeHint,
   unavailable: 'SMS сейчас недоступно. Повторите запрос позже.',
 };
 export default function PhoneOtpForm({
   onConfirmed,
   onSessionExpired,
   onBusy,
+  initialPhone = '+7',
   disabled = false,
 }: {
   onConfirmed: () => void | Promise<void>;
   onSessionExpired?: () => void;
   onBusy?: (busy: boolean) => void;
+  initialPhone?: string;
   disabled?: boolean;
 }) {
-  const [phone, setPhone] = useState('');
+  const [phone, setPhone] = useState(initialPhone);
+  const [reviewPhone, setReviewPhone] = useState('');
   const [code, setCode] = useState('');
   const [challenge, setChallenge] = useState<Challenge | null>(null);
   const [busy, setBusy] = useState(false);
@@ -35,6 +46,8 @@ export default function PhoneOtpForm({
   const [now, setNow] = useState(() => Date.now());
   const epoch = useRef(0);
   const lock = useRef(false);
+  const phoneField = useRef<HTMLInputElement>(null);
+  const codeField = useRef<HTMLInputElement>(null);
   const pending = useRef<{ phone: string; key: string } | null>(null);
   const callbacks = useRef({ onConfirmed, onSessionExpired, onBusy });
   useEffect(() => {
@@ -43,10 +56,13 @@ export default function PhoneOtpForm({
   useEffect(() => {
     const generation = epoch;
     const request = pending;
+    const activeLock = lock;
+    const listeners = callbacks;
     ++generation.current;
     return () => {
       ++generation.current;
       request.current = null;
+      if (activeLock.current) listeners.current.onBusy?.(false);
     };
   }, []);
   useEffect(() => {
@@ -60,6 +76,15 @@ export default function PhoneOtpForm({
     const timer = setInterval(tick, 1000);
     return () => clearInterval(timer);
   }, [challenge, resendAt]);
+  useEffect(() => {
+    if (
+      challenge &&
+      challenge.delivery !== 'unavailable' &&
+      !busy &&
+      document.visibilityState !== 'hidden'
+    )
+      codeField.current?.focus();
+  }, [challenge, busy]);
   const remaining = Math.max(0, Math.ceil((resendAt - now) / 1000));
   const expired = Boolean(challenge && now >= Date.parse(challenge.expiresAt));
   function failure(value: unknown) {
@@ -73,7 +98,21 @@ export default function PhoneOtpForm({
   }
   async function request() {
     if (lock.current || disabled || Date.now() < resendAt) return;
-    if (!pending.current && !/^\+[1-9][0-9]{7,14}$/.test(phone)) return;
+    const normalized = pending.current?.phone ?? normalizePhoneInput(phone);
+    if (!normalized) {
+      setError(invalidPhoneInput);
+      return;
+    }
+    if (
+      !pending.current &&
+      !normalized.startsWith('+7') &&
+      reviewPhone !== normalized
+    ) {
+      setReviewPhone(normalized);
+      setError('');
+      return;
+    }
+    setReviewPhone('');
     lock.current = true;
     setBusy(true);
     callbacks.current.onBusy?.(true);
@@ -82,7 +121,11 @@ export default function PhoneOtpForm({
     setCode('');
     setChallenge(null);
     const current = epoch.current;
-    const allocation = pending.current ?? { phone, key: crypto.randomUUID() };
+    const allocation = pending.current ?? {
+      phone: normalized,
+      key: crypto.randomUUID(),
+    };
+    setPhone(allocation.phone);
     pending.current = allocation;
     try {
       const result = await api<Challenge>(
@@ -109,7 +152,11 @@ export default function PhoneOtpForm({
       setChallenge(result);
       setNow(Date.now());
       setResendAt(Date.parse(result.resendAfter));
-      setNotice(deliveryCopy[result.delivery]);
+      setNotice(
+        result.delivery === 'accepted'
+          ? 'Код отправлен на ' + allocation.phone + '.'
+          : deliveryCopy[result.delivery],
+      );
       setUncertain(false);
       pending.current = null;
     } catch (value) {
@@ -128,7 +175,7 @@ export default function PhoneOtpForm({
           setNow(Date.now());
           setResendAt(
             Date.now() +
-              (typeof seconds === 'number' && seconds > 0 ? seconds : 60) *
+              (typeof seconds === 'number' && seconds > 0 ? seconds : 300) *
                 1000,
           );
         }
@@ -160,11 +207,19 @@ export default function PhoneOtpForm({
     setCode('');
     const current = epoch.current;
     try {
-      await api('v1/auth/verification/phone/otp/confirm', 'POST', {
-        challengeId: challenge.challengeId,
-        code: submitted,
-      });
+      const result = await api<{ verified?: boolean }>(
+        'v1/auth/verification/phone/otp/confirm',
+        'POST',
+        {
+          challengeId: challenge.challengeId,
+          code: submitted,
+        },
+      );
       if (current !== epoch.current) return;
+      if (result?.verified !== true)
+        throw new Error(
+          'Не удалось проверить результат подтверждения. Обновите профиль.',
+        );
       setChallenge(null);
       await callbacks.current.onConfirmed();
     } catch (value) {
@@ -179,8 +234,8 @@ export default function PhoneOtpForm({
   }
   return (
     <section aria-label="Подтверждение телефона SMS-кодом">
-      <h4>Подтверждение SMS-кодом</h4>
       <form
+        className="contact-action-row"
         onSubmit={(event) => {
           event.preventDefault();
           void request();
@@ -189,34 +244,84 @@ export default function PhoneOtpForm({
         <label>
           Номер телефона для SMS
           <input
+            ref={phoneField}
             type="tel"
             autoComplete="tel"
             value={phone}
-            pattern="\+[1-9][0-9]{7,14}"
             required
+            readOnly={Boolean(challenge)}
             disabled={busy || disabled || uncertain}
+            onPaste={(event) => {
+              if (challenge) return;
+              const pasted = normalizePhoneInput(
+                event.clipboardData.getData('text'),
+              );
+              if (!pasted) return;
+              event.preventDefault();
+              setPhone(pasted);
+              setReviewPhone('');
+              setCode('');
+              setChallenge(null);
+              setNotice('');
+            }}
             onChange={(event) => {
-              setPhone(event.target.value);
+              setPhone(
+                editPhoneInput(event.target.value, phone === '+7') || '+7',
+              );
+              setReviewPhone('');
               setCode('');
               setChallenge(null);
               setNotice('');
             }}
           />
         </label>
-        <p>Международный формат: + и от 8 до 15 цифр.</p>
+        {challenge && (
+          <Button
+            type="button"
+            disabled={busy || disabled}
+            onClick={() => {
+              setChallenge(null);
+              setCode('');
+              setError('');
+              setNotice('');
+              phoneField.current?.focus();
+              phoneField.current?.select();
+            }}
+          >
+            Исправить номер
+          </Button>
+        )}
         <Button type="submit" disabled={busy || disabled || remaining > 0}>
           {uncertain
             ? 'Проверить результат запроса'
-            : challenge
-              ? 'Повторить запрос SMS-кода'
-              : 'Запросить SMS-код'}
+            : reviewPhone
+              ? 'Отправить на ' + reviewPhone
+              : challenge
+                ? 'Отправить код повторно'
+                : 'Отправить код'}
         </Button>
-        {remaining > 0 && (
-          <p role="status">Повторный запрос через {remaining} сек.</p>
-        )}
       </form>
-      {challenge && (
+      {reviewPhone && (
+        <p role="status">
+          Проверьте код страны перед отправкой на {reviewPhone}. Для российского
+          номера введите +7 и десять цифр.
+        </p>
+      )}
+      {notice && <p role="status">{notice}</p>}
+      {remaining > 0 && (
+        <p role="timer">
+          {challenge &&
+          challenge.delivery !== 'unavailable' &&
+          Date.parse(challenge.expiresAt) === resendAt
+            ? 'Код действует ещё ' +
+              clock(remaining) +
+              '. Затем можно запросить новый.'
+            : 'Повторная отправка через ' + clock(remaining) + '.'}
+        </p>
+      )}
+      {challenge && challenge.delivery !== 'unavailable' && (
         <form
+          className="contact-action-row"
           onSubmit={(event) => {
             event.preventDefault();
             void confirm();
@@ -225,6 +330,7 @@ export default function PhoneOtpForm({
           <label>
             SMS-код из 6 цифр
             <input
+              ref={codeField}
               type="text"
               inputMode="numeric"
               autoComplete="one-time-code"
@@ -233,22 +339,54 @@ export default function PhoneOtpForm({
               required
               value={code}
               disabled={busy || disabled || expired}
-              onChange={(event) => setCode(event.target.value)}
+              onChange={(event) =>
+                setCode(event.target.value.replace(/\D/g, '').slice(0, 6))
+              }
+              onPaste={(event) => {
+                const text = event.clipboardData.getData('text');
+                const candidates = text
+                  .match(/[0-9]+/g)
+                  ?.filter((part) => part.length === 6);
+                const grouped = text
+                  .trim()
+                  .match(/^([0-9]{3})[\s-]+([0-9]{3})$/);
+                event.preventDefault();
+                if (grouped || candidates?.length === 1) {
+                  setCode(
+                    grouped ? grouped[1]! + grouped[2]! : candidates![0]!,
+                  );
+                  setError('');
+                } else {
+                  setError('Вставьте один шестизначный код из СМС.');
+                }
+              }}
             />
           </label>
           <Button
             type="submit"
             disabled={busy || disabled || expired || !/^[0-9]{6}$/.test(code)}
           >
-            Подтвердить SMS-код
+            Подтвердить телефон
           </Button>
+          {!expired && Date.parse(challenge.expiresAt) !== resendAt && (
+            <p role="timer">
+              Код действует ещё{' '}
+              {clock(Math.ceil((Date.parse(challenge.expiresAt) - now) / 1000))}
+              .
+            </p>
+          )}
           {expired && (
             <p role="status">Срок действия кода истёк. Запросите новый код.</p>
           )}
         </form>
       )}
+      {!challenge && remaining > 0 && (
+        <p>
+          После окончания паузы нажмите «Отправить код». Поле для ввода появится
+          здесь.
+        </p>
+      )}
       {error && <p role="alert">{error}</p>}
-      {notice && <p role="status">{notice}</p>}
     </section>
   );
 }

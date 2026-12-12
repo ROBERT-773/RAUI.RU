@@ -1,16 +1,19 @@
 import { Injectable, Module, BadRequestException } from '@nestjs/common';
-import { mkdir, writeFile, readFile, unlink } from 'node:fs/promises';
+import { mkdir, writeFile, readFile, stat, unlink } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import {
   S3Client,
   PutObjectCommand,
   GetObjectCommand,
+  HeadObjectCommand,
+  S3ServiceException,
   DeleteObjectCommand,
 } from '@aws-sdk/client-s3';
 import { loadConfig } from '../../config';
 export abstract class ObjectStorage {
   abstract put(key: string, bytes: Buffer, mime: string): Promise<void>;
   abstract get(key: string): Promise<Buffer>;
+  abstract exists(key: string): Promise<boolean>;
   abstract delete(key: string): Promise<void>;
 }
 function validKey(key: string) {
@@ -63,6 +66,32 @@ export class ConfiguredStorage extends ObjectStorage {
     const path = this.path(key);
     await mkdir(dirname(path), { recursive: true, mode: 0o700 });
     await writeFile(path, bytes, { mode: 0o600 });
+  }
+  async exists(key: string): Promise<boolean> {
+    validKey(key);
+    if (!this.s3) {
+      try {
+        const object = await stat(this.path(key));
+        return object.isFile() && object.size > 0;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+        throw error;
+      }
+    }
+    try {
+      const object = await this.s3.send(
+        new HeadObjectCommand({ Bucket: this.config.S3_BUCKET, Key: key }),
+        { abortSignal: AbortSignal.timeout(5000) },
+      );
+      return (object.ContentLength ?? 0) > 0;
+    } catch (error) {
+      if (
+        error instanceof S3ServiceException &&
+        error.$metadata.httpStatusCode === 404
+      )
+        return false;
+      throw error;
+    }
   }
   async get(key: string) {
     validKey(key);

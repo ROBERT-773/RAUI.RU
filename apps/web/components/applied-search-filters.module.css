@@ -1,0 +1,44 @@
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block: 0.75rem;
+}
+
+.filters button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0.45rem 0.8rem;
+  border: 1px solid var(--raui-line, #d7e1e7);
+  border-radius: 0.55rem;
+  background: var(--raui-canvas, #f5f7f9);
+  color: var(--raui-ink, #152b3a);
+  text-align: start;
+}
+
+.filters button[aria-label] {
+  background: var(--raui-surface, #fff);
+  color: var(--raui-action, #155642);
+}
+
+.filters button:hover {
+  border-color: var(--raui-action, #155642);
+}
+
+.filters button:focus-visible {
+  outline: 3px solid var(--raui-focus, #07537b);
+  outline-offset: 2px;
+}
+
+.filters button span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.filters button span[aria-hidden] {
+  flex: none;
+  font-size: 1.1rem;
+}

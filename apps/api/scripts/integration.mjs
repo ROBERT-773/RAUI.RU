@@ -12,9 +12,14 @@ if (
   throw new Error(
     'Integration requires an explicit local development DATABASE_URL',
   );
+const failedSuites = [];
 for (const testFile of [
   'migration.integration.test.js',
   'core.integration.test.js',
+  'listing-form-drafts.integration.test.js',
+  'listing-active-edits.integration.test.js',
+  'listing-active-address.integration.test.js',
+  'listing-lifetime.integration.test.js',
   'staff-permissions.integration.test.js',
   'staff-assurance.integration.test.js',
   'public-id.integration.test.js',
@@ -22,8 +27,11 @@ for (const testFile of [
   'publication-quota.integration.test.js',
   'phone-otp.integration.test.js',
   'search.integration.test.js',
+  'listing-project-search.integration.test.js',
   'commerce.integration.test.js',
   'professional.integration.test.js',
+  'professional-directory.integration.test.js',
+  'professional-profile-image.integration.test.js',
   'subscription-daily.integration.test.js',
   'subscription-visibility.integration.test.js',
   'ai-trust.integration.test.js',
@@ -55,12 +63,14 @@ for (const testFile of [
       child.once('error', reject);
       child.once('exit', (code) => resolveCode(code ?? 1));
     });
-    process.exitCode = code;
+    if (code !== 0) failedSuites.push(testFile);
   } finally {
     await admin.query(`DROP DATABASE "${name}" WITH (FORCE)`);
     await admin.end();
     await rm(directory, { recursive: true, force: true });
   }
-
-  if (process.exitCode) break;
+}
+if (failedSuites.length) {
+  console.error('Failed integration suites:', failedSuites.join(', '));
+  process.exitCode = 1;
 }

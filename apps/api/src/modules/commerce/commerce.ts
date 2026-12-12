@@ -12,6 +12,12 @@ import { isDeepStrictEqual } from 'node:util';
 import { CommerceFeatures, CommerceFeaturesModule } from './features';
 import { Audit, AuditModule } from '../audit/audit';
 import { ListingAccess, ListingAccessModule } from '../listings/access';
+import { GeoModule } from '../geo/geo';
+import {
+  BonusPromotionController,
+  BonusPromotionCredits,
+  bonusTariffs,
+} from './bonus-promotion';
 import { normalizeIdempotencyKey } from './keys';
 export { normalizeIdempotencyKey } from './keys';
 import { Public, seller, verified, uuid, hash } from '../../common/security';
@@ -1253,6 +1259,12 @@ export class CommerceController {
     return this.commerce.promotions();
   }
 
+  @Public()
+  @Get('bonus-tariffs')
+  bonusTariffs() {
+    return bonusTariffs;
+  }
+
   @Post('promotions/activate')
   activatePromotion(
     @CurrentActor() actor: Actor,
@@ -1325,11 +1337,13 @@ export class CommerceController {
     ListingAccessModule,
     AuditModule,
     PaidPlacementModule,
+    GeoModule,
   ],
-  controllers: [CommerceController],
+  controllers: [CommerceController, BonusPromotionController],
   providers: [
     CommercePolicy,
     CommerceService,
+    BonusPromotionCredits,
     PaymentReconciliation,
     { provide: 'COMMERCE_SERVICE', useExisting: CommerceService },
     {

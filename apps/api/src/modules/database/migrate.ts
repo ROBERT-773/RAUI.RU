@@ -2,6 +2,12 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { Pool } from 'pg';
+
+const migration059CrlfChecksum =
+  '05859766b63fbf5ac33d9cf6441b37900b3e4db15b4d6a76b259622aa7e02680';
+const migration059LfChecksum =
+  '24346f10c855fd2ac31268b2e06216bbe9fd5a4b6301b98e219a8b8ee6b65a05';
+
 export async function migrate(
   pool: Pool,
   directory = resolve(process.cwd(), 'migrations'),
@@ -50,7 +56,12 @@ export async function migrate(
         )
       ).rows[0];
       if (existing) {
-        if (existing.checksum !== checksum)
+        // Production applied 059 with CRLF endings before the repository pinned LF.
+        const knownLineEndings =
+          name === '059_registration_document_acceptances.sql' &&
+          existing.checksum === migration059CrlfChecksum &&
+          checksum === migration059LfChecksum;
+        if (existing.checksum !== checksum && !knownLineEndings)
           throw new Error(`Migration checksum changed: ${name}`);
         continue;
       }

@@ -27,17 +27,31 @@ export const listingMapping = {
       title: { type: 'text', analyzer: 'raui_text' },
       description: { type: 'text', analyzer: 'raui_text' },
       address: { type: 'text', analyzer: 'raui_text' },
+      street_sort: { type: 'keyword' },
       category: { type: 'keyword' },
       deal_type: { type: 'keyword' },
+      sale_type: { type: 'keyword' },
+      house_offer: { type: 'keyword' },
+      commercial_lease_type: { type: 'keyword' },
+      prepayment: { type: 'keyword' },
+      long_rent_duration: { type: 'keyword' },
+      new_build_completion_status: { type: 'keyword' },
+      new_build_completion_year: { type: 'integer' },
+      new_build_finish: { type: 'keyword' },
+      new_build_sale_contract: { type: 'keyword' },
+      has_photos: { type: 'boolean' },
       region_code: { type: 'keyword' },
       locality: { type: 'keyword' },
       district: { type: 'keyword' },
       seller_type: { type: 'keyword' },
+      developer_id: { type: 'keyword' },
+      complex_id: { type: 'keyword' },
       source_type: { type: 'keyword' },
       price: { type: 'double' },
       price_per_m2: { type: 'double' },
       area: { type: 'double' },
       published_at: { type: 'date' },
+      bonus_bumped_at: { type: 'date' },
       location: { type: 'geo_point' },
       attributes: {
         type: 'nested',
@@ -91,7 +105,28 @@ export class SearchIndex {
     if (await this.exists()) {
       // Expand existing strict mappings before workers emit the new field.
       await this.request('/' + this.alias + '/_mapping', 'PUT', {
-        properties: { region_code: { type: 'keyword' } },
+        properties: {
+          sale_type: listingMapping.mappings.properties.sale_type,
+          house_offer: listingMapping.mappings.properties.house_offer,
+          commercial_lease_type:
+            listingMapping.mappings.properties.commercial_lease_type,
+          prepayment: listingMapping.mappings.properties.prepayment,
+          long_rent_duration:
+            listingMapping.mappings.properties.long_rent_duration,
+          new_build_completion_status:
+            listingMapping.mappings.properties.new_build_completion_status,
+          new_build_completion_year:
+            listingMapping.mappings.properties.new_build_completion_year,
+          new_build_finish: listingMapping.mappings.properties.new_build_finish,
+          new_build_sale_contract:
+            listingMapping.mappings.properties.new_build_sale_contract,
+          has_photos: listingMapping.mappings.properties.has_photos,
+          region_code: listingMapping.mappings.properties.region_code,
+          street_sort: listingMapping.mappings.properties.street_sort,
+          developer_id: listingMapping.mappings.properties.developer_id,
+          complex_id: listingMapping.mappings.properties.complex_id,
+          bonus_bumped_at: listingMapping.mappings.properties.bonus_bumped_at,
+        },
       });
       return;
     }

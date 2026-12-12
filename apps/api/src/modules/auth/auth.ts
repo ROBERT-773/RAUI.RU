@@ -1,9 +1,11 @@
 import {
   Body,
   Headers,
+  Header,
   HttpException,
   Controller,
   Get,
+  Patch,
   Post,
   Param,
   Res,
@@ -11,7 +13,9 @@ import {
   Module,
   Injectable,
   BadRequestException,
+  ConflictException,
   UnauthorizedException,
+  UnprocessableEntityException,
   NotFoundException,
   Delete,
   ForbiddenException,
@@ -20,11 +24,28 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { z } from 'zod';
-import { Database } from '../database/database';
+import { Database, type Sql } from '../database/database';
 import { Audit } from '../audit/audit';
+import {
+  recordRegistrationAcceptance,
+  recordSignupAcceptance,
+  readRegistrationProcessingConsent,
+  withdrawRegistrationProcessingConsent,
+  signupAcceptanceSchema,
+  documentsAcceptedSql,
+  registrationDocumentVersions,
+  sessionAcceptanceSchema,
+} from './registration-acceptance';
+import {
+  newsletterConsentInput,
+  readNewsletterConsent,
+  writeNewsletterConsent,
+} from './newsletter-consent';
 import {
   Actor,
   AuthRequest,
+  listingContactReadySql,
+  registrationPhoneRequired,
   CurrentActor,
   Public,
   hash,
@@ -35,7 +56,33 @@ import {
   uuid,
 } from '../../common/security';
 import { isProduction, loadConfig } from '../../config';
+import {
+  checkEmailActor,
+  emailChangeSchema,
+  hasStaffAccess,
+  pendingEmailChangeSql,
+  RegistrationEmailChanges,
+  registrationEmailSchema,
+} from './email-change';
+import { EmailSignInService } from './email-sign-in';
+import {
+  ConfiguredEmailSignInDelivery,
+  EmailSignInDelivery,
+  emailSignInAvailable,
+} from './email-sign-in-delivery';
 import { StaffTotpController } from './staff-totp-controller';
+import { beginStaffSignIn, finishStaffSignIn } from './staff-sign-in';
+import { guardLoginPhoneChange } from './contact-guards';
+import {
+  ContactSettingsController,
+  ContactSettingsService,
+} from './contact-settings';
+import {
+  PhoneSignInService,
+  phoneSignInAvailable,
+  phoneSignInConfirmSchema,
+  phoneSignInSignupProofSchema,
+} from './phone-sign-in';
 import {
   ConfiguredDelivery,
   VerificationDelivery,
@@ -43,6 +90,7 @@ import {
 } from './delivery';
 import {
   PhoneOtpService,
+  phoneOtpRequestSchema,
   lockPhoneOtpActor,
   invalidatePhoneChallenges,
   reservePhoneOtpSend,
@@ -51,26 +99,79 @@ import {
   PhoneOtpDelivery,
   ConfiguredPhoneOtpDelivery,
 } from './phone-otp-delivery';
-export const passwordSchema = z.string().min(12).max(128);
-const emailSchema = z
-  .email()
-  .max(254)
-  .transform((v) => v.toLowerCase());
+export const passwordSchema = z.string().min(8).max(128);
+export const changePasswordSchema = z.strictObject({
+  password: passwordSchema,
+  currentPassword: z.string().min(1).max(128).optional(),
+});
+const passwordChangeMode = `CASE
+  WHEN ${hasStaffAccess} THEN 'recovery-link'
+  WHEN s.password_change_until>clock_timestamp() THEN 'recent-code'
+  ELSE 'current-password' END`;
+const staffReadPermissions = `ARRAY(
+  SELECT g.permission FROM staff_permission_grants g WHERE g.user_id=u.id
+    AND u.active AND u.registration_approval_state='approved'
+    AND u.email_verified_at IS NOT NULL AND u.phone_verified_at IS NOT NULL
+    AND g.permission IN ('moderation.read','registration.read')
+  ORDER BY g.permission
+) AS staff_read_permissions`;
+const emailSchema = registrationEmailSchema;
 export const registerSchema = z
   .object({
     email: emailSchema,
     password: passwordSchema,
     displayName: z.string().trim().min(1).max(100),
+    acceptance: signupAcceptanceSchema,
     role: z.enum(['buyer', 'owner', 'agent', 'agency', 'developer']),
   })
   .strict();
-export const loginSchema = z
-  .object({
-    email: emailSchema,
-    password: z.string().max(128),
-    transport: z.enum(['cookie', 'bearer']).default('cookie'),
-  })
-  .strict();
+export const changeAccountRoleSchema = z.strictObject({
+  expectedUserId: z.uuid(),
+  previousRole: registerSchema.shape.role,
+  role: registerSchema.shape.role,
+});
+export const registerWithPhoneSchema = registerSchema.extend(
+  phoneSignInSignupProofSchema.shape,
+);
+export const phoneSignInEnrollmentSchema = phoneSignInConfirmSchema.extend({
+  password: z.string().max(128),
+});
+const passwordLoginFields = {
+  password: z.string().max(128),
+  transport: z.enum(['cookie', 'bearer']).default('cookie'),
+};
+export const loginSchema = z.union([
+  z.strictObject({ email: emailSchema, ...passwordLoginFields }),
+  phoneOtpRequestSchema.extend(passwordLoginFields),
+  z.strictObject({
+    publicId: z
+      .string()
+      .regex(/^[1-9][0-9]{0,18}$/)
+      .refine((value) => value.length < 19 || value <= '9223372036854775807'),
+    ...passwordLoginFields,
+  }),
+]);
+
+function passwordLoginIdentity(input: z.infer<typeof loginSchema>) {
+  if ('phone' in input)
+    return {
+      condition: 'phone=$1 AND phone_verified_at IS NOT NULL',
+      value: input.phone,
+      fallbackRateKey: 'phone:' + input.phone,
+    };
+  if ('publicId' in input)
+    return {
+      condition: 'public_id=$1',
+      value: input.publicId,
+      fallbackRateKey: 'id:' + input.publicId,
+    };
+  return {
+    condition: 'email=$1',
+    value: input.email,
+    fallbackRateKey: input.email,
+  };
+}
+
 interface User {
   id: string;
   public_id: string;
@@ -82,10 +183,13 @@ interface User {
   active: boolean;
   email_verified_at: string | null;
   phone_verified_at: string | null;
+  phone_sign_in_enrolled_at: string | null;
   phone: string | null;
   password_hash: string;
+  documentsAccepted?: boolean;
   registration_approval_state: 'pending' | 'approved' | 'rejected';
   registration_approval_reason?: string | null;
+  staff_read_permissions?: ('moderation.read' | 'registration.read')[];
 }
 function publicUser(user: User) {
   return {
@@ -93,12 +197,17 @@ function publicUser(user: User) {
     public_id: user.public_id,
     email: user.email,
     display_name: user.display_name,
+    documentsAccepted: user.documentsAccepted === true,
     role: user.role,
+    ...(user.staff_read_permissions && {
+      staffReadPermissions: user.staff_read_permissions,
+    }),
     active: user.active,
     registration_approval_state: user.registration_approval_state,
     registration_approval_reason: user.registration_approval_reason ?? null,
     email_verified_at: user.email_verified_at,
     phone_verified_at: user.phone_verified_at,
+    phone_sign_in_enrolled_at: user.phone_sign_in_enrolled_at ?? null,
     phone: user.phone,
     created_at: user.created_at,
     updated_at: user.updated_at,
@@ -107,14 +216,17 @@ function publicUser(user: User) {
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
+  readonly emailChanges: RegistrationEmailChanges;
   constructor(
     private readonly db: Database,
     private readonly audit: Audit,
     private readonly delivery: VerificationDelivery,
-  ) {}
+  ) {
+    this.emailChanges = new RegistrationEmailChanges(db, audit, delivery);
+  }
   async challenge(
     user: User,
-    purpose: VerificationMessage['purpose'],
+    purpose: Exclude<VerificationMessage['purpose'], 'email_change'>,
     destination: string,
     actor?: Actor,
   ) {
@@ -126,6 +238,7 @@ export class AuthService {
           user.id,
         ]);
       if (purpose === 'phone') {
+        await guardLoginPhoneChange(sql, user.id, destination);
         await reservePhoneOtpSend(sql, user.id, destination);
         await invalidatePhoneChallenges(sql, user.id);
       }
@@ -134,8 +247,14 @@ export class AuthService {
         [user.id, purpose],
       );
       await sql.query(
-        "INSERT INTO auth_challenges(user_id,purpose,token_hash,destination,expires_at) VALUES($1,$2,$3,$4,now()+interval '15 minutes')",
-        [user.id, purpose, hash(secret), destination],
+        'INSERT INTO auth_challenges(user_id,purpose,token_hash,destination,expires_at) VALUES($1,$2,$3,$4,now()+$5::interval)',
+        [
+          user.id,
+          purpose,
+          hash(secret),
+          destination,
+          purpose === 'email' ? '24 hours' : '15 minutes',
+        ],
       );
       await this.audit.record(
         sql,
@@ -153,28 +272,67 @@ export class AuthService {
       this.logger.warn('auth.password_reset.delivery_failed');
     }
   }
-  async register(body: unknown) {
+  async register(body: unknown, res: Response) {
     const input = parse(registerSchema, body);
     const encoded = await passwordHash(input.password);
-    const user = await this.db.transaction(async (sql) => {
-      const [created] = await this.db.rows<User>(
-        "INSERT INTO users(email,password_hash,display_name,role,registration_approval_state) VALUES($1,$2,$3,$4,'pending') RETURNING *",
-        [input.email, encoded, input.displayName, input.role],
-        sql,
-      );
-      await sql.query(
-        'INSERT INTO registration_approval_requests(user_id) VALUES($1)',
-        [created!.id],
-      );
-      await this.audit.record(
-        sql,
-        created!.id,
-        'auth.registered',
-        'user',
-        created!.id,
-      );
-      return created!;
+    const session = await this.db.transaction(async (sql) => {
+      const user = await this.createPendingUser(sql, input, encoded);
+      return this.issueSession(sql, user.id);
     });
+    const verificationDelivery = await this.sendRegistrationEmail(session.user);
+    const signedIn = this.respondSession(res, session);
+    return { ...signedIn.user, ...signedIn, verificationDelivery };
+  }
+  async registerWithPhone(
+    body: unknown,
+    signIn: PhoneSignInService,
+    res: Response,
+  ) {
+    const input = parse(registerWithPhoneSchema, body);
+    await signIn.checkSignup(input);
+    const encoded = await passwordHash(input.password);
+    const session = await this.db.transaction(async (sql) => {
+      await signIn.consumeSignup(sql, input);
+      const user = await this.createPendingUser(
+        sql,
+        input,
+        encoded,
+        input.phone,
+      );
+      return this.issueSession(sql, user.id);
+    });
+    const verificationDelivery = await this.sendRegistrationEmail(session.user);
+    return { ...this.respondSession(res, session), verificationDelivery };
+  }
+  private async createPendingUser(
+    sql: Sql,
+    input: z.infer<typeof registerSchema>,
+    encoded: string,
+    phone: string | null = null,
+  ) {
+    const [created] = await this.db.rows<User>(
+      `INSERT INTO users(
+         email,password_hash,display_name,role,registration_approval_state,phone,phone_verified_at,phone_sign_in_enrolled_at
+       ) VALUES($1,$2,$3,$4,'pending',$5,CASE WHEN $5::text IS NOT NULL THEN now() END,
+         CASE WHEN $5::text IS NOT NULL THEN now() END) RETURNING *`,
+      [input.email, encoded, input.displayName, input.role, phone],
+      sql,
+    );
+    await recordSignupAcceptance(sql, created!.id, input.acceptance);
+    await sql.query(
+      'INSERT INTO registration_approval_requests(user_id) VALUES($1)',
+      [created!.id],
+    );
+    await this.audit.record(
+      sql,
+      created!.id,
+      'auth.registered',
+      'user',
+      created!.id,
+    );
+    return created!;
+  }
+  private async sendRegistrationEmail(user: User) {
     let verificationDelivery: 'accepted' | 'unavailable' = 'accepted';
     try {
       await this.challenge(user, 'email', user.email);
@@ -182,20 +340,36 @@ export class AuthService {
       if (!(error instanceof ServiceUnavailableException)) throw error;
       verificationDelivery = 'unavailable';
     }
-    return { ...publicUser(user), verificationDelivery };
+    return verificationDelivery;
   }
   async login(body: unknown, res: Response) {
     const input = parse(loginSchema, body);
-    const [counter] = await this.db.rows<{ count: number }>(
-      `INSERT INTO rate_limits(key,count,reset_at) VALUES($1,1,now()+interval '15 minutes') ON CONFLICT(key) DO UPDATE SET count=CASE WHEN rate_limits.reset_at<now() THEN 1 ELSE rate_limits.count+1 END, reset_at=CASE WHEN rate_limits.reset_at<now() THEN now()+interval '15 minutes' ELSE rate_limits.reset_at END RETURNING count`,
-      [`login:${hash(input.email)}`],
+    const session = await this.withPassword(input, (sql, id) =>
+      this.issueSession(sql, id),
     );
-    if (counter!.count > 15)
-      throw new UnauthorizedException('Login temporarily unavailable');
+    return this.respondSession(res, session, input.transport);
+  }
+  staffPassword(body: unknown) {
+    return this.withPassword(parse(loginSchema, body), beginStaffSignIn);
+  }
+  async staffConfirm(body: unknown, res: Response) {
+    const session = await finishStaffSignIn(
+      this.db,
+      body,
+      (sql, id, factorId) => this.issueSession(sql, id, false, factorId),
+    );
+    return this.respondSession(res, session);
+  }
+  private async withPassword<T>(
+    input: z.infer<typeof loginSchema>,
+    onVerified: (sql: Sql, id: string) => Promise<T>,
+  ) {
+    const identity = passwordLoginIdentity(input);
     const [user] = await this.db.rows<User>(
-      'SELECT * FROM users WHERE email=$1',
-      [input.email],
+      `SELECT * FROM users WHERE ${identity.condition}`,
+      [identity.value],
     );
+    await this.checkPasswordRate(user?.email ?? identity.fallbackRateKey);
     const valid = await passwordMatches(
       input.password,
       user?.password_hash ?? `scrypt$32768$invalid$${'0'.repeat(128)}`,
@@ -207,18 +381,11 @@ export class AuthService {
       user.registration_approval_state === 'rejected'
     )
       throw new UnauthorizedException('Invalid credentials');
-    const secret = token(),
-      csrf = token();
-    const days = loadConfig().SESSION_DAYS;
-    await this.db.transaction(async (sql) => {
-      await sql.query(
-        'SELECT id FROM users WHERE id=$1 AND active FOR UPDATE',
-        [user.id],
-      );
-      // Recheck password/activation under lock to prevent reset/login races.
+    return this.db.transaction(async (sql) => {
+      // A reassigned identifier must never switch the account whose password was checked.
       const [current] = await this.db.rows<User>(
-        'SELECT * FROM users WHERE id=$1',
-        [user.id],
+        `SELECT * FROM users WHERE id=$2 AND ${identity.condition} FOR UPDATE`,
+        [identity.value, user.id],
         sql,
       );
       if (
@@ -226,14 +393,49 @@ export class AuthService {
         current.registration_approval_state === 'rejected' ||
         current.password_hash !== user.password_hash
       )
-        throw new UnauthorizedException();
-      await sql.query(
-        "INSERT INTO sessions(user_id,token_hash,csrf_hash,expires_at) VALUES($1,$2,$3,now()+$4*interval '1 day')",
-        [user.id, hash(secret), hash(csrf), days],
-      );
-      await this.audit.record(sql, user.id, 'auth.login', 'user', user.id);
+        throw new UnauthorizedException('Invalid credentials');
+      return onVerified(sql, current.id);
     });
-    if (input.transport === 'cookie')
+  }
+  async issueSession(
+    sql: Sql,
+    userId: string,
+    verifiedByCode = false,
+    staffFactorId: string | null = null,
+  ) {
+    const [user] = await this.db.rows<User>(
+      `SELECT u.*, ${staffReadPermissions}, ${documentsAcceptedSql} AS "documentsAccepted" FROM users u WHERE u.id=$1`,
+      [
+        userId,
+        registrationDocumentVersions.termsVersion,
+        registrationDocumentVersions.privacyVersion,
+      ],
+      sql,
+    );
+    if (!user) throw new UnauthorizedException();
+    const secret = token();
+    const csrf = token();
+    const days = loadConfig().SESSION_DAYS;
+    await sql.query(
+      `INSERT INTO sessions(user_id,token_hash,csrf_hash,expires_at,password_change_until,staff_totp_factor_id,staff_assured_until)
+       VALUES($1,$2,$3,now()+$4*interval '1 day',CASE WHEN $5::boolean THEN clock_timestamp()+interval '15 minutes' END,
+         $6::uuid,CASE WHEN $6::uuid IS NOT NULL THEN clock_timestamp()+interval '15 minutes' END)`,
+      [userId, hash(secret), hash(csrf), days, verifiedByCode, staffFactorId],
+    );
+    await this.audit.record(sql, userId, 'auth.login', 'user', userId);
+    return { user, secret, csrf, days };
+  }
+  respondSession(
+    res: Response,
+    {
+      user,
+      secret,
+      csrf,
+      days,
+    }: Awaited<ReturnType<AuthService['issueSession']>>,
+    transport: 'cookie' | 'bearer' = 'cookie',
+  ) {
+    if (transport === 'cookie')
       res.cookie('raui_session', secret, {
         httpOnly: true,
         secure: isProduction(loadConfig()),
@@ -245,16 +447,253 @@ export class AuthService {
     return {
       user: publicUser(user),
       csrfToken: csrf,
-      ...(input.transport === 'bearer' ? { sessionToken: secret } : {}),
+      ...(transport === 'bearer' ? { sessionToken: secret } : {}),
     };
   }
-  async me(actor: Actor) {
-    const [user] = await this.db.rows<User>(
-      `SELECT u.*,r.reason AS registration_approval_reason FROM users u
-       LEFT JOIN registration_approval_requests r ON r.user_id=u.id WHERE u.id=$1`,
-      [actor.id],
+  private async checkPasswordRate(identifier: string) {
+    const [counter] = await this.db.rows<{ count: number }>(
+      `INSERT INTO rate_limits(key,count,reset_at) VALUES($1,1,now()+interval '15 minutes') ON CONFLICT(key) DO UPDATE SET count=CASE WHEN rate_limits.reset_at<now() THEN 1 ELSE rate_limits.count+1 END, reset_at=CASE WHEN rate_limits.reset_at<now() THEN now()+interval '15 minutes' ELSE rate_limits.reset_at END RETURNING count`,
+      [`login:${hash(identifier)}`],
     );
-    return { ...publicUser(user!), twoFactorEnabled: false };
+    if (counter!.count > 15)
+      throw new UnauthorizedException('Login temporarily unavailable');
+  }
+  async enrollPhoneSignIn(
+    actor: Actor,
+    body: unknown,
+    signIn: PhoneSignInService,
+  ) {
+    const { password, ...proof } = parse(phoneSignInEnrollmentSchema, body);
+    if (!phoneSignInAvailable())
+      throw new ServiceUnavailableException('SMS sign-in unavailable');
+    const [user] = await this.db.rows<User>('SELECT * FROM users WHERE id=$1', [
+      actor.id,
+    ]);
+    if (!user) throw new UnauthorizedException('Invalid credentials');
+    await this.checkPasswordRate(user.email);
+    if (!(await passwordMatches(password, user.password_hash)))
+      throw new UnauthorizedException('Invalid credentials');
+    const result = await signIn.confirm(
+      proof,
+      async (sql) => {
+        await lockPhoneOtpActor(sql, actor);
+        const updated = await sql.query(
+          'UPDATE users SET phone_sign_in_enrolled_at=clock_timestamp() WHERE id=$1 AND password_hash=$2 AND phone=$3 AND phone_verified_at IS NOT NULL',
+          [actor.id, user.password_hash, proof.phone],
+        );
+        if (!updated.rowCount)
+          throw new UnauthorizedException('Invalid credentials');
+        await this.audit.record(
+          sql,
+          actor.id,
+          'auth.phone_sign_in.enrolled',
+          'user',
+          actor.id,
+        );
+        return { enabled: true as const };
+      },
+      actor.id,
+    );
+    if (result.kind !== 'session') throw new UnauthorizedException();
+    return result.session;
+  }
+  async communityCount() {
+    const [result] = await this.db.rows<{ count: string }>(
+      'SELECT public.community_registration_count() AS count',
+    );
+    if (!result)
+      throw new ServiceUnavailableException('Счётчик временно недоступен.');
+    return { count: Number(result.count) };
+  }
+  async changeRole(actor: Actor, body: unknown) {
+    const input = parse(changeAccountRoleSchema, body);
+    if (input.expectedUserId !== actor.id)
+      throw new ConflictException('Аккаунт изменился.');
+    return this.db.transaction(async (sql) => {
+      const [user] = await this.db.rows<{ role: string; allowed: boolean }>(
+        `SELECT u.role, (u.active AND u.registration_approval_state='approved'
+            AND NOT (${hasStaffAccess})) AS allowed
+         FROM users u WHERE u.id=$1 FOR UPDATE OF u`,
+        [actor.id],
+        sql,
+      );
+      if (!user?.allowed)
+        throw new ForbiddenException('Смена типа кабинета недоступна.');
+      if (user.role === input.role) return { role: user.role };
+      if (user.role !== input.previousRole)
+        throw new ConflictException(
+          'Тип кабинета уже изменён. Обновите профиль.',
+        );
+      await sql.query(
+        'UPDATE users SET role=$2, updated_at=clock_timestamp() WHERE id=$1',
+        [actor.id, input.role],
+      );
+      await this.audit.record(
+        sql,
+        actor.id,
+        'auth.role.changed',
+        'user',
+        actor.id,
+        {
+          previousRole: user.role,
+          role: input.role,
+        },
+      );
+      return { role: input.role };
+    });
+  }
+  async acceptDocuments(actor: Actor, body: unknown) {
+    const acceptance = parse(sessionAcceptanceSchema, body);
+    if (acceptance.expectedUserId !== actor.id)
+      throw new ConflictException('Account changed');
+    await recordRegistrationAcceptance(this.db.pool, actor.id, acceptance);
+    return { documentsAccepted: true };
+  }
+  registrationProcessingConsent(actor: Actor) {
+    return readRegistrationProcessingConsent(this.db.pool, actor.id);
+  }
+  withdrawRegistrationProcessingConsent(actor: Actor) {
+    return withdrawRegistrationProcessingConsent(this.db.pool, actor.id);
+  }
+  newsletterConsent(actor: Actor) {
+    return readNewsletterConsent(this.db.pool, actor.id);
+  }
+  updateNewsletterConsent(actor: Actor, body: unknown) {
+    const { subscribed } = parse(newsletterConsentInput, body);
+    return this.db.transaction(async (sql) => {
+      await sql.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [
+        actor.id,
+      ]);
+      await writeNewsletterConsent(sql, actor.id, subscribed);
+      return readNewsletterConsent(sql, actor.id);
+    });
+  }
+  async me(actor: Actor) {
+    const [user] = await this.db.rows<
+      User & {
+        listing_contact_ready: boolean;
+        password_change_mode: string;
+        pending_email_change: {
+          id: string;
+          email: string;
+          expiresAt: string;
+          resendAt: string;
+        } | null;
+      }
+    >(
+      `SELECT u.*,${listingContactReadySql} AS listing_contact_ready,r.reason AS registration_approval_reason,${staffReadPermissions},${passwordChangeMode} AS password_change_mode, ${pendingEmailChangeSql} AS pending_email_change
+       FROM users u JOIN sessions s ON s.user_id=u.id
+       LEFT JOIN registration_approval_requests r ON r.user_id=u.id WHERE u.id=$1 AND s.id=$2`,
+      [actor.id, actor.session_id],
+    );
+    if (!user) throw new UnauthorizedException();
+    return {
+      ...publicUser(user),
+      documentsAccepted: actor.documentsAccepted === true,
+      registrationAutoApproveEmail:
+        loadConfig().REGISTRATION_AUTO_APPROVE_EMAIL === 'true' &&
+        user.role !== 'admin' &&
+        user.password_change_mode !== 'recovery-link',
+      listing_contact_ready: user.listing_contact_ready,
+      registrationPhoneRequired: registrationPhoneRequired(
+        user.role,
+        user.password_change_mode === 'recovery-link',
+      ),
+      twoFactorEnabled: false,
+      canChangeRole:
+        user.active &&
+        user.registration_approval_state === 'approved' &&
+        user.password_change_mode !== 'recovery-link',
+      passwordChangeMode: user.password_change_mode,
+      pendingEmailChange:
+        user.password_change_mode === 'recovery-link'
+          ? null
+          : user.pending_email_change,
+    };
+  }
+  private async authorizeCredentialChange(
+    actor: Actor,
+    currentPassword?: string,
+  ) {
+    const state = (sql?: Sql) =>
+      this.db.rows<{ email: string; password_hash: string; mode: string }>(
+        `SELECT u.email,u.password_hash,${passwordChangeMode} AS mode FROM users u JOIN sessions s ON s.user_id=u.id
+       WHERE u.id=$1 AND s.id=$2 AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp() AND u.active`,
+        [actor.id, actor.session_id],
+        sql,
+      );
+    const [before] = await state();
+    if (!before) throw new UnauthorizedException();
+    if (before.mode === 'recovery-link') throw new ForbiddenException();
+    let passwordVerified = false;
+    if (currentPassword !== undefined) {
+      try {
+        await this.checkPasswordRate(before.email);
+      } catch (e) {
+        if (e instanceof UnauthorizedException)
+          throw new HttpException('Too many password attempts', 429);
+        throw e;
+      }
+      passwordVerified = await passwordMatches(
+        currentPassword,
+        before.password_hash,
+      );
+      if (!passwordVerified) throw new ForbiddenException();
+    }
+    if (!passwordVerified && before.mode !== 'recent-code')
+      throw new ForbiddenException();
+    return async (sql: Sql) => {
+      await lockPhoneOtpActor(sql, actor);
+      const [current] = await state(sql);
+      if (
+        !current ||
+        current.mode === 'recovery-link' ||
+        current.email !== before.email ||
+        current.password_hash !== before.password_hash ||
+        (!passwordVerified && current.mode !== 'recent-code')
+      )
+        throw new ForbiddenException();
+    };
+  }
+  async requestEmailChange(actor: Actor, body: unknown) {
+    const input = parse(emailChangeSchema, body);
+    checkEmailActor(actor, input.expectedUserId);
+    const authorize = await this.authorizeCredentialChange(
+      actor,
+      input.currentPassword,
+    );
+    return this.emailChanges.send(actor, { email: input.email, authorize });
+  }
+  async changePassword(actor: Actor, body: unknown) {
+    const { password, currentPassword } = parse(changePasswordSchema, body);
+    const authorize = await this.authorizeCredentialChange(
+      actor,
+      currentPassword,
+    );
+    const newHash = await passwordHash(password);
+    return this.db.transaction(async (sql) => {
+      await authorize(sql);
+      await sql.query(
+        'UPDATE users SET password_hash=$2,updated_at=clock_timestamp() WHERE id=$1',
+        [actor.id, newHash],
+      );
+      await sql.query(
+        "UPDATE auth_challenges SET used_at=clock_timestamp() WHERE user_id=$1 AND purpose='reset' AND used_at IS NULL",
+        [actor.id],
+      );
+      await sql.query(
+        'UPDATE sessions SET revoked_at=clock_timestamp() WHERE user_id=$1 AND revoked_at IS NULL',
+        [actor.id],
+      );
+      await this.audit.record(
+        sql,
+        actor.id,
+        'auth.password.changed',
+        'user',
+        actor.id,
+      );
+      return this.issueSession(sql, actor.id);
+    });
   }
   async request(body: unknown, purpose: 'email' | 'reset', actor?: Actor) {
     if (actor) {
@@ -285,6 +724,8 @@ export class AuthService {
     return { accepted: true };
   }
   async requestPhone(actor: Actor, body: unknown) {
+    if (loadConfig().PHONE_LEGACY_TOKEN_ENABLED === 'false')
+      throw new ServiceUnavailableException('Phone verification unavailable');
     const input = parse(
       z.object({ phone: z.string().regex(/^\+[1-9][0-9]{7,14}$/) }).strict(),
       body,
@@ -310,20 +751,27 @@ export class AuthService {
         .strict(),
       body,
     );
-    const newHash =
+    if (
+      purpose === 'email' &&
+      (await this.emailChanges.needsOwner(input.token))
+    )
+      return { requiresEmailChangeConfirmation: true };
+    const resetPassword =
       purpose === 'reset'
-        ? await passwordHash((input as { password: string }).password)
-        : null;
+        ? (input as { password: string }).password
+        : undefined;
+    const newHash = resetPassword ? await passwordHash(resetPassword) : null;
     await this.db.transaction(async (sql) => {
       if (purpose === 'phone' && actor) await lockPhoneOtpActor(sql, actor);
       const [challenge] = await this.db.rows<{
         id: string;
         user_id: string;
         destination: string;
+        staff_account?: boolean;
       }>(
         purpose === 'phone'
           ? `SELECT c.* FROM auth_challenges c WHERE c.token_hash=$1 AND c.purpose=$2 AND c.user_id=$3 AND c.used_at IS NULL AND c.expires_at>clock_timestamp() FOR UPDATE OF c`
-          : `SELECT c.* FROM auth_challenges c JOIN users u ON u.id=c.user_id WHERE c.token_hash=$1 AND c.purpose=$2 AND c.used_at IS NULL AND c.expires_at>clock_timestamp() AND u.active FOR UPDATE OF c,u`,
+          : `SELECT c.*, (${hasStaffAccess}) AS staff_account FROM auth_challenges c JOIN users u ON u.id=c.user_id WHERE c.token_hash=$1 AND c.purpose=$2 AND c.used_at IS NULL AND c.expires_at>clock_timestamp() AND u.active AND (c.purpose NOT IN ('email','reset') OR lower(c.destination)=lower(u.email)) FOR UPDATE OF c,u`,
         purpose === 'phone'
           ? [hash(input.token), purpose, actor!.id]
           : [hash(input.token), purpose],
@@ -331,14 +779,23 @@ export class AuthService {
       );
       if (!challenge || (actor && challenge.user_id !== actor.id))
         throw new BadRequestException('Invalid or expired verification');
+      if (resetPassword && challenge.staff_account && resetPassword.length < 12)
+        throw new UnprocessableEntityException(
+          'Staff passwords require at least 12 characters',
+        );
       await sql.query('UPDATE auth_challenges SET used_at=now() WHERE id=$1', [
         challenge.id,
       ]);
-      if (purpose === 'email')
+      if (purpose === 'email') {
         await sql.query(
           'UPDATE users SET email_verified_at=now(),updated_at=now() WHERE id=$1',
           [challenge.user_id],
         );
+        if (loadConfig().REGISTRATION_AUTO_APPROVE_EMAIL === 'true')
+          await sql.query('SELECT approve_registration_by_email($1)', [
+            challenge.user_id,
+          ]);
+      }
       if (purpose === 'phone') {
         const current = await sql.query(
           'SELECT id FROM auth_challenges WHERE id=$1 AND expires_at>clock_timestamp()',
@@ -346,6 +803,11 @@ export class AuthService {
         );
         if (!current.rowCount)
           throw new BadRequestException('Invalid or expired verification');
+        await guardLoginPhoneChange(
+          sql,
+          challenge.user_id,
+          challenge.destination,
+        );
         await invalidatePhoneChallenges(sql, challenge.user_id);
         await sql.query(
           'UPDATE users SET phone=$2,phone_verified_at=now(),updated_at=now() WHERE id=$1',
@@ -354,7 +816,12 @@ export class AuthService {
       }
       if (purpose === 'reset') {
         await sql.query(
-          'UPDATE users SET password_hash=$2,updated_at=now() WHERE id=$1',
+          `UPDATE users u SET password_hash=$2,updated_at=now(),
+             email_verified_at=CASE WHEN u.email_verified_at IS NULL AND EXISTS (
+               SELECT 1 FROM legacy_registration_accounts l
+               WHERE l.account_id=u.id AND NOT l.linked_existing AND l.email=u.email
+             ) THEN now() ELSE u.email_verified_at END
+           WHERE u.id=$1`,
           [challenge.user_id, newHash],
         );
         await sql.query(
@@ -421,9 +888,74 @@ export class AuthController {
   constructor(
     private readonly auth: AuthService,
     private readonly otp: PhoneOtpService,
+    private readonly phoneSignIn: PhoneSignInService,
+    private readonly emailSignIn: EmailSignInService,
   ) {}
-  @Public() @Post('register') register(@Body() body: unknown) {
-    return this.auth.register(body);
+  @Get('profile/registration-processing-consent')
+  @Header('Cache-Control', 'no-store')
+  registrationProcessingConsent(@CurrentActor() actor: Actor) {
+    return this.auth.registrationProcessingConsent(actor);
+  }
+  @Delete('profile/registration-processing-consent')
+  @Header('Cache-Control', 'no-store')
+  withdrawRegistrationProcessingConsent(@CurrentActor() actor: Actor) {
+    return this.auth.withdrawRegistrationProcessingConsent(actor);
+  }
+  @Get('newsletter-consent')
+  @Header('Cache-Control', 'no-store')
+  newsletterConsent(@CurrentActor() actor: Actor) {
+    return this.auth.newsletterConsent(actor);
+  }
+  @Patch('newsletter-consent')
+  @Header('Cache-Control', 'no-store')
+  updateNewsletterConsent(@CurrentActor() actor: Actor, @Body() body: unknown) {
+    return this.auth.updateNewsletterConsent(actor, body);
+  }
+  @Public() @Get('community-count') communityCount(
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    res.setHeader('Cache-Control', 'public, max-age=30');
+    return this.auth.communityCount();
+  }
+  @Post('role') changeRole(
+    @CurrentActor() actor: Actor,
+    @Body() body: unknown,
+  ) {
+    return this.auth.changeRole(actor, body);
+  }
+  @Public() @Get('email-sign-in/capabilities') emailSignInCapabilities() {
+    return { available: emailSignInAvailable() };
+  }
+  @Public() @Post('email-sign-in') async requestEmailSignIn(
+    @Body() body: unknown,
+    @Headers('idempotency-key') key: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    try {
+      return await this.emailSignIn.request(body, key);
+    } catch (error) {
+      if (error instanceof HttpException && error.getStatus() === 429) {
+        const result = error.getResponse() as { retryAfterSeconds?: number };
+        if (result.retryAfterSeconds)
+          res.setHeader('Retry-After', result.retryAfterSeconds);
+      }
+      throw error;
+    }
+  }
+  @Public() @Post('email-sign-in/confirm') async confirmEmailSignIn(
+    @Body() body: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const session = await this.emailSignIn.confirm(body, (sql, id) =>
+      this.auth.issueSession(sql, id, true),
+    );
+    return this.auth.respondSession(res, session);
+  }
+  @Public() @Post('register') register(
+    @Body() body: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return this.auth.register(body, res);
   }
   @Public() @Post('login') login(
     @Body() body: unknown,
@@ -431,8 +963,104 @@ export class AuthController {
   ) {
     return this.auth.login(body, res);
   }
+  @Public() @Get('phone-sign-in/capabilities') phoneSignInCapabilities(
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    res.setHeader('Cache-Control', 'no-store');
+    return { available: phoneSignInAvailable() };
+  }
+  @Public()
+  @Post('staff-sign-in/password')
+  @Header('Cache-Control', 'no-store')
+  staffPassword(@Body() body: unknown) {
+    return this.auth.staffPassword(body);
+  }
+  @Public()
+  @Post('staff-sign-in/sms')
+  @Header('Cache-Control', 'no-store')
+  staffSms(@Body() body: unknown, @Headers('idempotency-key') key: unknown) {
+    return this.phoneSignIn.request(body, key, true);
+  }
+  @Public()
+  @Post('staff-sign-in/sms/confirm')
+  @Header('Cache-Control', 'no-store')
+  staffSmsConfirm(@Body() body: unknown) {
+    return this.phoneSignIn.confirmStaff(body);
+  }
+  @Public()
+  @Post('staff-sign-in/confirm')
+  @Header('Cache-Control', 'no-store')
+  staffConfirm(
+    @Body() body: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return this.auth.staffConfirm(body, res);
+  }
+  @Public() @Post('phone-sign-in') async requestPhoneSignIn(
+    @Body() body: unknown,
+    @Headers('idempotency-key') key: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      return await this.phoneSignIn.request(body, key);
+    } catch (error) {
+      if (error instanceof HttpException && error.getStatus() === 429) {
+        const data = error.getResponse() as { retryAfterSeconds?: number };
+        if (data.retryAfterSeconds)
+          res.setHeader('Retry-After', data.retryAfterSeconds);
+      }
+      throw error;
+    }
+  }
+  @Public() @Post('phone-sign-in/confirm') async confirmPhoneSignIn(
+    @Body() body: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    res.setHeader('Cache-Control', 'no-store');
+    const result = await this.phoneSignIn.confirm(body, (sql, userId) =>
+      this.auth.issueSession(sql, userId, true),
+    );
+    return result.kind === 'signup'
+      ? result
+      : {
+          kind: 'session' as const,
+          ...this.auth.respondSession(res, result.session),
+        };
+  }
+  @Public() @Post('phone-sign-in/register') registerPhoneSignIn(
+    @Body() body: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    res.setHeader('Cache-Control', 'no-store');
+    return this.auth.registerWithPhone(body, this.phoneSignIn, res);
+  }
+  @Post('phone-sign-in/enroll') enrollPhoneSignIn(
+    @CurrentActor() actor: Actor,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    res.setHeader('Cache-Control', 'no-store');
+    return this.auth.enrollPhoneSignIn(actor, body, this.phoneSignIn);
+  }
+  @Post('document-acceptance') acceptDocuments(
+    @CurrentActor() actor: Actor,
+    @Body() body: unknown,
+  ) {
+    return this.auth.acceptDocuments(actor, body);
+  }
   @Get('me') me(@CurrentActor() actor: Actor) {
     return this.auth.me(actor);
+  }
+  @Post('password') async password(
+    @CurrentActor() actor: Actor,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return this.auth.respondSession(
+      res,
+      await this.auth.changePassword(actor, body),
+    );
   }
   @Get('csrf') csrf(
     @Req() req: AuthRequest,
@@ -464,6 +1092,30 @@ export class AuthController {
     @Param('id') id: string,
   ) {
     return this.auth.revoke(actor, id);
+  }
+  @Post('email-change') changeEmail(
+    @CurrentActor() actor: Actor,
+    @Body() body: unknown,
+  ) {
+    return this.auth.requestEmailChange(actor, body);
+  }
+  @Post('email-change/resend') resendEmailChange(
+    @CurrentActor() actor: Actor,
+    @Body() body: unknown,
+  ) {
+    return this.auth.emailChanges.resend(actor, body);
+  }
+  @Delete('email-change') cancelEmailChange(
+    @CurrentActor() actor: Actor,
+    @Body() body: unknown,
+  ) {
+    return this.auth.emailChanges.cancel(actor, body);
+  }
+  @Post('email-change/confirm') confirmEmailChange(
+    @CurrentActor() actor: Actor,
+    @Body() body: unknown,
+  ) {
+    return this.auth.emailChanges.confirm(actor, body);
   }
   @Post('verification/email') email(@CurrentActor() actor: Actor) {
     return this.auth.request({}, 'email', actor);
@@ -526,6 +1178,19 @@ export class AuthController {
   @Public() @Post('password-reset') reset(@Body() body: unknown) {
     return this.auth.request(body, 'reset');
   }
+  @Public() @Get('password-reset/capabilities') recoveryCapabilities(
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const config = loadConfig();
+    res.setHeader('Cache-Control', 'no-store');
+    return {
+      smsAvailable: phoneSignInAvailable(config),
+      emailAvailable: emailSignInAvailable(config),
+      resetLinkAvailable: Boolean(
+        config.VERIFICATION_GATEWAY_URL || config.RESET_SMTP_ENABLED === 'true',
+      ),
+    };
+  }
   @Public() @Post('password-reset/confirm') confirmReset(
     @Body() body: unknown,
   ) {
@@ -533,10 +1198,14 @@ export class AuthController {
   }
 }
 @Module({
-  controllers: [AuthController, StaffTotpController],
+  controllers: [AuthController, StaffTotpController, ContactSettingsController],
   providers: [
     AuthService,
+    ContactSettingsService,
     PhoneOtpService,
+    PhoneSignInService,
+    EmailSignInService,
+    { provide: EmailSignInDelivery, useClass: ConfiguredEmailSignInDelivery },
     { provide: PhoneOtpDelivery, useClass: ConfiguredPhoneOtpDelivery },
     { provide: VerificationDelivery, useClass: ConfiguredDelivery },
   ],

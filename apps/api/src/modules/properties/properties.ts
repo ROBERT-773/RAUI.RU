@@ -19,7 +19,7 @@ import {
   CurrentActor,
   Idempotency,
   parse,
-  seller,
+  listingSeller,
   uuid,
 } from '../../common/security';
 import { Database, Sql } from '../database/database';
@@ -33,12 +33,51 @@ import {
   CatalogModule,
   codeSchema,
   validateAttributes,
+  withBalconyPresence,
 } from '../catalog/catalog';
-import { Geo, GeoModule, addressSchema } from '../geo/geo';
-const values = z.record(
-  z.string().max(50),
-  z.union([z.string().max(2000), z.number(), z.boolean()]),
-);
+import {
+  Geo,
+  GeoModule,
+  addressSchema,
+  sameHouseAddress,
+  type PublishedEditAddress,
+} from '../geo/geo';
+import { isDeepStrictEqual } from 'node:util';
+import { accessibilityAttributeSchemas } from '../../common/accessibility-attributes';
+import { countryAttributeSchemas } from '../../common/country-property-attributes';
+import { commercialOfficeAttributeSchemas } from '../../common/commercial-office-attributes';
+import {
+  roomAttributesOpenApi,
+  validateManualRoomArea,
+  validateOfferedRoomCount,
+} from '../../common/room-attributes';
+import {
+  newBuildSaleContractSchema,
+  validateNewBuildSaleContract,
+} from '../../common/new-build-facts';
+export const propertyAttributesSchema = z
+  .record(
+    z.string().max(50),
+    z.union([z.string().max(2000), z.number(), z.boolean()]),
+  )
+  .meta({
+    properties: {
+      ...roomAttributesOpenApi.properties,
+      ...Object.fromEntries(
+        Object.entries({
+          ...countryAttributeSchemas,
+          ...commercialOfficeAttributeSchemas,
+          ...accessibilityAttributeSchemas,
+        }).map(([code, schema]) => [
+          code,
+          z.toJSONSchema(schema, { io: 'input' }),
+        ]),
+      ),
+      new_build_sale_contract: z.toJSONSchema(newBuildSaleContractSchema, {
+        io: 'input',
+      }),
+    },
+  });
 export const createSchema = z
   .object({
     organizationId: uuid.optional(),
@@ -47,7 +86,7 @@ export const createSchema = z
     buildingId: uuid.optional(),
     floorId: uuid.optional(),
     unitNumber: z.string().max(50).optional(),
-    attributes: values.default({}),
+    attributes: propertyAttributesSchema.default({}),
   })
   .strict();
 export interface Property {
@@ -61,6 +100,18 @@ export interface Property {
   attributes: Record<string, unknown>;
   version: number;
 }
+
+export function canRelocatePublishedProperty(property: Property) {
+  return property.building_id === null && property.floor_id === null;
+}
+
+function requireRelocatablePublishedProperty(property: Property) {
+  if (!canRelocatePublishedProperty(property))
+    throw new ConflictException(
+      'Объект привязан к корпусу или этажу. Адрес меняется в карточке корпуса.',
+    );
+}
+
 @Injectable()
 export class Properties {
   constructor(
@@ -99,8 +150,40 @@ export class Properties {
     const address = await this.geo.read(property.address_id, sql);
     if (!address) throw new BadRequestException('Address required');
   }
+  async resolveActiveEditAddress(
+    sql: Sql,
+    property: Property,
+    address: PublishedEditAddress,
+    alreadyConfirmed?: PublishedEditAddress,
+  ) {
+    const stored = await this.geo.read(property.address_id, sql);
+    const matchesStored = (candidate: PublishedEditAddress) =>
+      stored &&
+      sameHouseAddress(stored, candidate) &&
+      stored.latitude === candidate.latitude &&
+      stored.longitude === candidate.longitude &&
+      (candidate.district === undefined ||
+        candidate.district === stored.district);
+
+    if (matchesStored(address)) return undefined;
+    requireRelocatablePublishedProperty(property);
+
+    const confirmed =
+      alreadyConfirmed && isDeepStrictEqual(address, alreadyConfirmed)
+        ? alreadyConfirmed
+        : await this.geo.confirmPublishedEditAddress(address);
+    return matchesStored(confirmed) ? undefined : confirmed;
+  }
+  createActiveEditAddress(
+    sql: Sql,
+    property: Property,
+    address: PublishedEditAddress,
+  ) {
+    requireRelocatablePublishedProperty(property);
+    return this.geo.create(sql, address, 'geocoder');
+  }
   async create(actor: Actor, body: unknown, key: unknown) {
-    seller(actor);
+    listingSeller(actor);
     const input = parse(createSchema, body);
     return this.idem.run(
       actor,
@@ -119,7 +202,7 @@ export class Properties {
     input: z.infer<typeof createSchema>,
     sql: Sql,
   ) {
-    seller(actor);
+    listingSeller(actor);
     if (input.organizationId)
       await this.orgs.permission(actor, input.organizationId, false, sql);
     validateAttributes(
@@ -128,6 +211,8 @@ export class Properties {
       false,
       input.category,
     );
+    validateManualRoomArea(input.category, input.attributes);
+    const attributes = withBalconyPresence(input.category, input.attributes);
     if (input.buildingId) {
       const [building] = await this.db.rows<{ organization_id: string }>(
         'SELECT organization_id FROM buildings WHERE id=$1',
@@ -157,7 +242,7 @@ export class Properties {
         input.buildingId ?? null,
         input.floorId ?? null,
         input.unitNumber ?? null,
-        JSON.stringify(input.attributes),
+        JSON.stringify(attributes),
       ],
       sql,
     );
@@ -176,12 +261,12 @@ export class Properties {
     return { ...property, address: await this.geo.read(property.address_id) };
   }
   async patch(actor: Actor, id: string, body: unknown) {
-    seller(actor);
+    listingSeller(actor);
     const input = parse(
       z
         .object({
           version: z.number().int().positive(),
-          attributes: values.optional(),
+          attributes: propertyAttributesSchema.optional(),
           address: addressSchema.optional(),
         })
         .strict(),
@@ -191,8 +276,13 @@ export class Properties {
       const property = await this.access(actor, id, sql, true);
       if (property.version !== input.version)
         throw new ConflictException('Stale property version');
-      const listings = await this.db.rows<{ id: string; status: string }>(
-        'SELECT id,status FROM listings WHERE property_id=$1 ORDER BY id FOR UPDATE',
+      const listings = await this.db.rows<{
+        id: string;
+        status: string;
+        deal_type: string;
+        deleted_at: Date | null;
+      }>(
+        'SELECT id,status,deal_type,deleted_at FROM listings WHERE property_id=$1 ORDER BY id FOR UPDATE',
         [id],
         sql,
       );
@@ -206,13 +296,47 @@ export class Properties {
         throw new ConflictException(
           'Pause active listings before changing property',
         );
-      const attributes = input.attributes ?? property.attributes;
       validateAttributes(
         await this.catalog.definitions(property.category_code, sql),
-        attributes,
+        input.attributes ?? property.attributes,
         false,
         property.category_code,
       );
+      if (input.attributes) {
+        validateManualRoomArea(
+          property.category_code,
+          input.attributes,
+          property.attributes,
+        );
+        if (
+          listings.length &&
+          !listings.some(({ deal_type }) => deal_type === 'long_rent')
+        )
+          validateOfferedRoomCount(
+            input.attributes.rooms_for_rent,
+            '',
+            property.attributes.rooms_for_rent,
+          );
+        const saleContract = input.attributes.new_build_sale_contract;
+        if (
+          saleContract !== property.attributes.new_build_sale_contract &&
+          listings.some(
+            ({ deal_type, deleted_at }) => !deleted_at && deal_type !== 'sale',
+          )
+        )
+          validateNewBuildSaleContract(
+            '',
+            property.category_code,
+            saleContract,
+          );
+      }
+      const attributes = input.attributes
+        ? withBalconyPresence(
+            property.category_code,
+            input.attributes,
+            property.attributes,
+          )
+        : property.attributes;
       const addressId = input.address
         ? await this.geo.create(sql, input.address)
         : property.address_id;

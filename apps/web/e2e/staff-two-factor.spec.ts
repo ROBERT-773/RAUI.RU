@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
+import { continueWithIdentifier, readFixturePassword } from './sign-in';
 
 test.skip(
   process.env.E2E_STAFF_TOTP !== 'true',
@@ -39,8 +40,9 @@ function authenticatorCode(encoded: string): string {
 test('staff enrolls in the browser and a separate session remains locked', async ({
   page,
   browser,
+  baseURL,
 }, info) => {
-  const password = 'E2E-only-password-42!';
+  const password = readFixturePassword();
   async function submit(
     target: Page,
     name: string,
@@ -59,9 +61,7 @@ test('staff enrolls in the browser and a separate session remains locked', async
   }
   async function login(target: Page) {
     await target.goto('/account');
-    await target
-      .getByLabel('Email', { exact: true })
-      .fill(`staff-${info.project.name}@e2e.test`);
+    await continueWithIdentifier(target, `staff-${info.project.name}@e2e.test`);
     await target.getByLabel('Пароль', { exact: true }).fill(password);
     await submit(target, 'Войти', 'auth/login', 201);
     await expect(
@@ -86,7 +86,10 @@ test('staff enrolls in the browser and a separate session remains locked', async
   expect((await page.request.get('/api/v1/admin/moderation')).status()).toBe(
     200,
   );
-  const second = await browser.newContext();
+  const second = await browser.newContext({
+    baseURL: baseURL ?? new URL(page.url()).origin,
+    storageState: { cookies: [], origins: [] },
+  });
   try {
     const other = await second.newPage();
     await login(other);

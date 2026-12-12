@@ -1,13 +1,21 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import ListingUploadControls from './listing-upload-controls';
+import ListingUploadControl from './listing-upload-controls';
 
 afterEach(cleanup);
 
-test('photo limit blocks photo drops but still accepts a floor plan', () => {
-  const onFiles = vi.fn();
+test('a disabled photo control ignores drops while an enabled floor plan accepts a file', () => {
+  const onPhotos = vi.fn();
+  const onPlan = vi.fn();
   render(
-    <ListingUploadControls blocked={false} photoCount={21} onFiles={onFiles} />,
+    <>
+      <ListingUploadControl kind="photo" disabled onFiles={onPhotos} />
+      <ListingUploadControl
+        kind="floor_plan"
+        disabled={false}
+        onFiles={onPlan}
+      />
+    </>,
   );
   const photo = screen.getByLabelText<HTMLInputElement>('Добавить фотографию');
   const plan = screen.getByLabelText<HTMLInputElement>('Добавить планировку');
@@ -18,7 +26,7 @@ test('photo limit blocks photo drops but still accepts a floor plan', () => {
   fireEvent.drop(screen.getByRole('group', { name: 'Загрузка фотографий' }), {
     dataTransfer: { files: [file] },
   });
-  expect(onFiles).not.toHaveBeenCalled();
+  expect(onPhotos).not.toHaveBeenCalled();
   fireEvent.change(plan, { target: { files: [file] } });
-  expect(onFiles).toHaveBeenCalledWith('floor_plan', [file]);
+  expect(onPlan).toHaveBeenCalledExactlyOnceWith([file]);
 });

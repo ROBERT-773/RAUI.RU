@@ -1,0 +1,54 @@
+.root {
+  display: grid;
+  min-inline-size: 0;
+  gap: 0.6rem;
+  margin: 0;
+}
+
+.root > p {
+  margin: 0;
+}
+
+.slots,
+.choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+  gap: 0.4rem;
+}
+
+.choices {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.slots button,
+.choices button {
+  display: grid;
+  align-content: start;
+  min-block-size: 2.75rem;
+  padding: 0.4rem 0.55rem;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.choices button {
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.slots button[aria-pressed='true'],
+.choices button[aria-pressed='true'] {
+  border-color: currentColor;
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+
+.slots button span,
+.choices button span {
+  font-size: 0.85em;
+}
+
+.remove {
+  justify-self: start;
+  min-block-size: 2.75rem;
+}

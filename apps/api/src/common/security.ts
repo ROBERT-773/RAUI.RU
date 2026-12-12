@@ -1,6 +1,7 @@
 import type { UserRole } from '@raui/types/core';
 import {
   BadRequestException,
+  HttpException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -12,7 +13,7 @@ import {
   createParamDecorator,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import {
   createHash,
   createHmac,
@@ -25,14 +26,23 @@ import { Database, Sql } from '../modules/database/database';
 import { loadConfig } from '../config';
 import { headerNames, normalizeIp, verifyIdentity } from '@raui/config/ingress';
 import { isProduction } from '../config';
+import { LAUNCH_INTEREST_LIMIT } from '../modules/product/launch-interest-contract';
 import { ServiceUnavailableException } from '@nestjs/common';
+import {
+  documentsAcceptedSql,
+  registrationDocumentVersions,
+} from '../modules/auth/registration-acceptance';
 export type Role = UserRole;
 export interface Actor {
   id: string;
   role: Role;
   email_verified_at: string | null;
   phone_verified_at: string | null;
+  listing_contact_ready?: boolean;
   session_id: string;
+  documentsAccepted?: boolean;
+  /** Matching grants for the current staff-only request. */
+  grantedStaffPermissions?: StaffPermission[];
   registration_approval_state?: 'pending' | 'approved' | 'rejected';
 }
 export type AuthRequest = Request & {
@@ -48,10 +58,13 @@ export const staffPermissions = [
   'registration.decide',
 ] as const;
 export type StaffPermission = (typeof staffPermissions)[number];
-export const StaffPermissionOnly = (permission: StaffPermission) =>
+export const StaffPermissionOnly = (
+  permission: StaffPermission,
+  ...alternatives: StaffPermission[]
+) =>
   applyDecorators(
     SetMetadata('admin', false),
-    SetMetadata('staffPermission', permission),
+    SetMetadata('staffPermissions', [permission, ...alternatives]),
   );
 export const CurrentActor = createParamDecorator(
   (_data: unknown, context: ExecutionContext): Actor =>
@@ -85,6 +98,62 @@ export function seller(actor: Actor) {
   verified(actor);
   if (!['owner', 'agent', 'agency', 'developer', 'admin'].includes(actor.role))
     throw new ForbiddenException('Seller role required');
+}
+
+export const listingContactReadySql = `(u.phone_verified_at IS NOT NULL OR (u.role IN ('agent','agency')
+  AND EXISTS(SELECT 1 FROM seller_contact_phones p WHERE p.user_id=u.id AND p.slot IN (1,2))))`;
+
+export function isApprovedAgent(actor: Actor) {
+  return (
+    actor.role === 'agent' && actor.registration_approval_state === 'approved'
+  );
+}
+
+export function pendingSellerInventory(actor: Actor) {
+  return (
+    actor.registration_approval_state === 'pending' &&
+    ['owner', 'agent', 'agency', 'developer'].includes(actor.role)
+  );
+}
+
+const pendingSellerReads = new Set([
+  '/v1/listings',
+  '/v1/listings/summary',
+  '/v1/account/listing-drafts/page',
+  '/v1/account/listing-quality',
+]);
+const pendingBuyerReads = new Set([
+  '/v1/account/collections/favorite',
+  '/v1/account/collections/compare',
+  '/v1/account/collections/recent',
+  '/v1/account/saved-searches',
+]);
+
+export function emailListingRole(role: string) {
+  return role === 'agent' || role === 'agency';
+}
+
+export function registrationPhoneRequired(role: string, staff: boolean) {
+  return (
+    loadConfig().REGISTRATION_PHONE_REQUIRED === 'true' &&
+    (staff || !emailListingRole(role))
+  );
+}
+
+function emailListingActor(actor: Actor) {
+  return (
+    emailListingRole(actor.role) &&
+    !!actor.email_verified_at &&
+    actor.registration_approval_state === 'approved'
+  );
+}
+
+export function listingContactManager(actor: Actor) {
+  if (!emailListingActor(actor)) seller(actor);
+}
+
+export function listingSeller(actor: Actor) {
+  if (!emailListingActor(actor) || !actor.listing_contact_ready) seller(actor);
 }
 function derive(password: string, salt: string): Promise<Buffer> {
   return new Promise((resolve, reject) =>
@@ -121,11 +190,17 @@ export class SessionGuard implements CanActivate {
       context.getHandler(),
       context.getClass(),
     ]);
+    const submitSupport =
+      isPublic &&
+      req.method === 'POST' &&
+      req.route?.path === '/v1/support/tickets';
 
     if (
       isPublic &&
       (req.url.startsWith('/v1/auth/') ||
-        req.url.split('?')[0] === '/v1/commerce/webhook')
+        req.url.split('?')[0] === '/v1/commerce/webhook' ||
+        req.route?.path === '/v1/launch-interest' ||
+        (publicSupportRequest(req) && !submitSupport))
     )
       return true;
 
@@ -140,29 +215,65 @@ export class SessionGuard implements CanActivate {
       if (isPublic) return true;
       throw new UnauthorizedException();
     }
-    const [actor] = await this.db.rows<Actor & { csrf_hash: string }>(
-      `SELECT u.id,u.role,u.email_verified_at,u.phone_verified_at,u.registration_approval_state,s.id AS session_id,s.csrf_hash FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now() AND u.active`,
-      [hash(secret)],
+    const [actor] = await this.db.rows<
+      Actor & { csrf_hash: string; documentsAccepted: boolean }
+    >(
+      `SELECT u.id,u.role,u.email_verified_at,u.phone_verified_at,${listingContactReadySql} AS listing_contact_ready,u.registration_approval_state,s.id AS session_id,s.csrf_hash,${documentsAcceptedSql} AS "documentsAccepted" FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now() AND u.active`,
+      [
+        hash(secret),
+        registrationDocumentVersions.termsVersion,
+        registrationDocumentVersions.privacyVersion,
+      ],
     );
     if (!actor) throw new UnauthorizedException();
     if (actor.registration_approval_state === 'rejected')
       throw new ForbiddenException('Registration rejected');
-    if (actor.registration_approval_state === 'pending') {
+    if (actor.registration_approval_state === 'pending' && !submitSupport) {
       const path = req.url.split('?')[0];
       const onboarding = new Set([
         'GET /v1/auth/me',
+        'GET /v1/auth/profile/registration-processing-consent',
+        'DELETE /v1/auth/profile/registration-processing-consent',
+        'GET /v1/auth/newsletter-consent',
+        'PATCH /v1/auth/newsletter-consent',
+        'POST /v1/auth/document-acceptance',
         'GET /v1/auth/csrf',
         'GET /v1/auth/sessions',
         'POST /v1/auth/logout',
         'POST /v1/auth/logout-all',
+        'POST /v1/auth/password',
+        'POST /v1/auth/email-change',
+        'POST /v1/auth/email-change/resend',
+        'POST /v1/auth/email-change/confirm',
+        'DELETE /v1/auth/email-change',
         'POST /v1/auth/verification/email',
         'POST /v1/auth/verification/phone',
         'POST /v1/auth/verification/phone/confirm',
         'GET /v1/auth/verification/phone/capabilities',
         'POST /v1/auth/verification/phone/otp',
         'POST /v1/auth/verification/phone/otp/confirm',
+        'POST /v1/auth/phone-sign-in/enroll',
       ]);
+      const ownAgentDraft =
+        actor.role === 'agent' &&
+        ((path === '/v1/search/professional-profile' &&
+          ['GET', 'PATCH'].includes(req.method)) ||
+          (path === '/v1/search/professional-profile/image' &&
+            req.method === 'PUT') ||
+          (/^\/v1\/search\/professional-profile\/image\/[0-9a-f-]{36}$/i.test(
+            path ?? '',
+          ) &&
+            ['GET', 'DELETE'].includes(req.method)) ||
+          (path === '/v1/regions' && req.method === 'GET'));
+      const ownWorkspaceRead =
+        req.method === 'GET' &&
+        ((pendingSellerInventory(actor) &&
+          pendingSellerReads.has(path ?? '')) ||
+          (actor.role === 'agent' && path === '/v1/listings/personal-stats') ||
+          (actor.role === 'buyer' && pendingBuyerReads.has(path ?? '')));
       if (
+        !ownWorkspaceRead &&
+        !ownAgentDraft &&
         !onboarding.has(`${req.method} ${path}`) &&
         !(
           req.method === 'DELETE' &&
@@ -188,6 +299,18 @@ export class SessionGuard implements CanActivate {
       if (req.headers.origin !== loadConfig().WEB_ORIGIN || !validToken)
         throw new ForbiddenException('CSRF validation failed');
     }
+    if (
+      !actor.documentsAccepted &&
+      !isPublic &&
+      !documentGateRoutes.has(req.method + ' ' + req.url.split('?')[0])
+    )
+      throw new HttpException(
+        {
+          code: 'account_documents_required',
+          message: 'Current account documents must be accepted',
+        },
+        428,
+      );
     const adminOnly = this.reflector.getAllAndOverride<boolean>('admin', [
       context.getHandler(),
       context.getClass(),
@@ -196,22 +319,24 @@ export class SessionGuard implements CanActivate {
       if (actor.role !== 'admin') throw new ForbiddenException();
       verified(actor);
     }
-    const permission = this.reflector.getAllAndOverride<StaffPermission>(
-      'staffPermission',
+    const permissions = this.reflector.getAllAndOverride<StaffPermission[]>(
+      'staffPermissions',
       [context.getHandler(), context.getClass()],
     );
-    if (permission) {
+    if (permissions) {
       verified(actor);
       if (actor.role !== 'admin') {
-        const [grant] = await this.db.rows<{ user_id: string }>(
-          'SELECT user_id FROM staff_permission_grants WHERE user_id=$1 AND permission=$2',
-          [actor.id, permission],
+        const grants = await this.db.rows<{ permission: StaffPermission }>(
+          'SELECT permission FROM staff_permission_grants WHERE user_id=$1 AND permission=ANY($2::text[])',
+          [actor.id, permissions],
         );
-        if (!grant) throw new ForbiddenException('Staff permission required');
+        if (!grants.length)
+          throw new ForbiddenException('Staff permission required');
+        actor.grantedStaffPermissions = grants.map((grant) => grant.permission);
       }
     }
     if (
-      (adminOnly || permission) &&
+      (adminOnly || permissions) &&
       loadConfig().STAFF_TOTP_REQUIRED === 'true'
     ) {
       const [assurance] = await this.db.rows<{ assured: boolean }>(
@@ -228,19 +353,61 @@ export class SessionGuard implements CanActivate {
       if (!assurance)
         throw new ForbiddenException('Staff second factor required');
     }
-    req.actor = actor;
+    // An optional session on a public route cannot disclose private data before acceptance.
+    if (actor.documentsAccepted || !isPublic || submitSupport)
+      req.actor = actor;
     return true;
   }
 }
+const documentGateRoutes = new Set([
+  'GET /v1/auth/me',
+  'GET /v1/auth/profile/registration-processing-consent',
+  'DELETE /v1/auth/profile/registration-processing-consent',
+  'GET /v1/auth/newsletter-consent',
+  'PATCH /v1/auth/newsletter-consent',
+  'GET /v1/auth/csrf',
+  'POST /v1/auth/document-acceptance',
+  'POST /v1/auth/logout',
+  'POST /v1/auth/logout-all',
+]);
+function publicSupportRequest(req: Request) {
+  return (
+    req.method === 'POST' &&
+    ['/v1/support/tickets', '/v1/support/tickets/status'].includes(
+      req.route?.path,
+    )
+  );
+}
+const authReadPaths = new Set([
+  '/v1/auth/me',
+  '/v1/auth/csrf',
+  '/v1/auth/email-sign-in/capabilities',
+  '/v1/auth/phone-sign-in/capabilities',
+  '/v1/auth/password-reset/capabilities',
+]);
+
 @Injectable()
 export class RateGuard implements CanActivate {
   constructor(private readonly db: Database) {}
   async canActivate(context: ExecutionContext) {
     const req = context.switchToHttp().getRequest<Request>();
-    if (!req.url.startsWith('/v1/')) return true;
-    const recoveryRead =
-      req.method === 'GET' && req.url.split('?')[0] === '/v1/auth/csrf';
-    const sensitive = req.url.startsWith('/v1/auth/') && !recoveryRead;
+    const launchInterest =
+      req.method === 'POST' && req.route?.path === '/v1/launch-interest';
+    if (!req.url.startsWith('/v1/') && !launchInterest) return true;
+    const support = publicSupportRequest(req);
+    const authRead =
+      req.method === 'GET' && authReadPaths.has(req.url.split('?')[0]!);
+    const sensitive =
+      launchInterest ||
+      support ||
+      (req.url.startsWith('/v1/auth/') && !authRead);
+    const scope = launchInterest
+      ? 'launch-interest'
+      : support
+        ? 'support'
+        : sensitive
+          ? 'auth'
+          : 'api';
     const cfg = loadConfig();
     const peer = normalizeIp(req.socket?.remoteAddress ?? req.ip);
     const trusted = cfg.TRUSTED_PROXY_PEERS.split(',')
@@ -269,23 +436,27 @@ export class RateGuard implements CanActivate {
         'Trusted ingress identity required',
       );
     }
-    const limit = sensitive ? 30 : 300;
+    const limit = launchInterest ? LAUNCH_INTEREST_LIMIT : sensitive ? 30 : 300;
     const consume = async (key: string, maximum: number) => {
-      const [row] = await this.db.rows<{ count: number }>(
-        `INSERT INTO rate_limits(key,count,reset_at) VALUES($1,1,now()+interval '1 minute') ON CONFLICT(key) DO UPDATE SET count=CASE WHEN rate_limits.reset_at<now() THEN 1 ELSE rate_limits.count+1 END,reset_at=CASE WHEN rate_limits.reset_at<now() THEN now()+interval '1 minute' ELSE rate_limits.reset_at END RETURNING count`,
+      const [row] = await this.db.rows<{
+        count: number;
+        retry_after_seconds: number;
+      }>(
+        `INSERT INTO rate_limits(key,count,reset_at) VALUES($1,1,now()+interval '1 minute') ON CONFLICT(key) DO UPDATE SET count=CASE WHEN rate_limits.reset_at<now() THEN 1 ELSE rate_limits.count+1 END,reset_at=CASE WHEN rate_limits.reset_at<now() THEN now()+interval '1 minute' ELSE rate_limits.reset_at END
+         RETURNING count, greatest(1, ceil(extract(epoch from reset_at - clock_timestamp())))::int AS retry_after_seconds`,
         [key],
       );
       if (row!.count > maximum) {
-        const { HttpException } = await import('@nestjs/common');
+        context
+          .switchToHttp()
+          .getResponse<Response>()
+          .setHeader('Retry-After', String(row!.retry_after_seconds));
         throw new HttpException('Rate limit exceeded', 429);
       }
     };
     if (forwarded)
-      await consume(
-        `proxy:${sensitive ? 'auth' : 'api'}:${peer}`,
-        sensitive ? 300 : 3000,
-      );
-    await consume(`${sensitive ? 'auth' : 'api'}:${client}`, limit);
+      await consume(`proxy:${scope}:${peer}`, sensitive ? 300 : 3000);
+    await consume(`${scope}:${client}`, limit);
     // Public credential endpoints reject cross-origin browser submissions too.
     if (
       sensitive &&
