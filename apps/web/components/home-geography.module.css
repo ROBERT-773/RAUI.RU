@@ -1,9 +1,9 @@
 .geography {
-  margin: clamp(1.25rem, 3vw, 2rem) auto;
-  max-width: 75rem;
-  padding: clamp(1rem, 2.5vw, 1.5rem);
+  inline-size: min(100% - 2rem, var(--home-content-width, 75rem));
+  margin: 0 auto;
+  padding: clamp(1rem, 2.8vw, 2rem);
   border: 1px solid var(--raui-line);
-  border-radius: 0.875rem;
+  border-radius: 1.125rem;
   background: var(--raui-surface);
 }
 
@@ -18,7 +18,11 @@
 
 .heading h2 {
   margin: 0;
-  color: #093d54;
+  color: var(--raui-ink);
+  font-size: var(--home-heading-size, 1.5rem);
+  font-weight: 730;
+  line-height: 1.14;
+  letter-spacing: -0.035em;
 }
 
 .heading a {
@@ -147,6 +151,10 @@
 }
 
 @media (max-width: 37.5rem) {
+  .collections {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .regionLinks {
     columns: 2;
   }

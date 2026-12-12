@@ -73,7 +73,7 @@ export default function HomePropertySearch({
             name="q"
             type="search"
             aria-label="Город, ЖК, район, метро или адрес"
-            placeholder="Город, ЖК, район, метро или адрес"
+            placeholder="Город, адрес, метро"
             maxLength={200}
           />
           <button type="submit" className={styles.submit} aria-label="Найти">

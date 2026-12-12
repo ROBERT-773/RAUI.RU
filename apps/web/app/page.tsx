@@ -54,6 +54,33 @@ const homeMarkup = jsonLd({
   ],
 });
 
+const quickCategories = [
+  {
+    label: 'Квартиры',
+    category: 'apartment',
+    tone: 'city',
+    icon: 'M3 21h18M5 21V8l7-4v17m0-12h6.5v12M8 9v1m0 3v1m0 3v1m7.5-5v1m0 3v1',
+  },
+  {
+    label: 'Дома',
+    category: 'house',
+    tone: 'home',
+    icon: 'm3 11 9-7 9 7M5.5 9.5V20h13V9.5M10 20v-6h4v6',
+  },
+  {
+    label: 'Участки',
+    category: 'land',
+    tone: 'land',
+    icon: 'm3 9 8.5-4 9.5 4-8.5 4L3 9Zm0 4 9.5 4 8.5-4M3 17l9.5 4 8.5-4',
+  },
+  {
+    label: 'Коммерческая',
+    category: 'commercial',
+    tone: 'work',
+    icon: 'M3 9 5 4h14l2 5v2a2.25 2.25 0 0 1-4.5 0 2.25 2.25 0 0 1-4.5 0 2.25 2.25 0 0 1-4.5 0A2.25 2.25 0 0 1 3 11V9Zm0 0h18M5 13.25V20h14v-6.75M10 20v-5h4v5',
+  },
+] as const;
+
 const quickSearchGroups: {
   id: string;
   title: string;
@@ -247,7 +274,7 @@ export default async function Home({
     };
   }
   return (
-    <main id="content" className="home-page">
+    <main id="content" className={`home-page ${styles.page}`}>
       <script
         type="application/ld+json"
         nonce={incoming.get('x-nonce') ?? undefined}
@@ -257,18 +284,47 @@ export default async function Home({
         <div className={styles.heroContent}>
           <h1 id="home-title">Недвижимость по всей России</h1>
           <HomePropertySearch formId={searchFormId} regionCode={regionCode} />
+          <nav aria-label="Популярные категории недвижимости">
+            <ul className={styles.categoryGrid}>
+              {quickCategories.map(({ label, category, tone, icon }) => (
+                <li key={category}>
+                  <Link
+                    className={styles.categoryTile}
+                    data-tone={tone}
+                    href={regionalSearch({ category })}
+                    prefetch={false}
+                  >
+                    <span className={styles.categoryIcon} aria-hidden="true">
+                      <svg viewBox="0 0 24 24" fill="none">
+                        <path d={icon} />
+                      </svg>
+                    </span>
+                    <span>{label}</span>
+                    <svg
+                      className={styles.categoryArrow}
+                      viewBox="0 0 20 20"
+                      fill="none"
+                      aria-hidden="true"
+                    >
+                      <path d="M4 10h11m-4-4 4 4-4 4" />
+                    </svg>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </nav>
           <a className={styles.geographyJump} href="#home-geography-title">
             Города и регионы <span aria-hidden="true">↓</span>
           </a>
         </div>
       </section>
-      <Suspense fallback={null}>
-        <SeasonalHomepage />
-      </Suspense>
       <HomeRecentListings
         initialRegion={regionCode ?? ''}
         initialListings={listings}
       />
+      <Suspense fallback={null}>
+        <SeasonalHomepage />
+      </Suspense>
       {registrations !== null && registrations > 0 && (
         <p className={styles.community}>
           <strong>

@@ -60,7 +60,8 @@ function floorLabel(floorValue: unknown, floorsValue: unknown) {
 export function Card({
   listing,
   actions,
-  compactHome = false,
+  homeFeed = false,
+  compactHome = homeFeed,
   summary,
   metrics = listing.overview?.metrics,
   searchContext,
@@ -97,6 +98,7 @@ export function Card({
       >
     > & { bonusHighlightUntil?: string | null };
   actions?: React.ReactNode;
+  homeFeed?: boolean;
   compactHome?: boolean;
   onFavoriteChange?: ((saved: boolean) => void) | undefined;
   summary?: string;
@@ -123,6 +125,13 @@ export function Card({
     : null;
   const [now] = useState(Date.now);
   const deal = dealLabel(listing.deal_type);
+  const homeBadge =
+    homeFeed &&
+    (listing.category === 'new_build'
+      ? 'Новостройка'
+      : listing.seller_type === 'owner'
+        ? 'Собственник'
+        : null);
   const price = numericValue(listing.price);
   const formattedPrice =
     price !== null && price > 0
@@ -275,7 +284,12 @@ export function Card({
           ? ['card', styles.resultCard, listResult && styles.listCard]
               .filter(Boolean)
               .join(' ')
-          : ['card', styles.standalone, compactHome && styles.homeCompact]
+          : [
+              'card',
+              styles.standalone,
+              compactHome && styles.homeCompact,
+              homeFeed && styles.homeFeed,
+            ]
               .filter(Boolean)
               .join(' ')
       }
@@ -368,6 +382,7 @@ export function Card({
             </span>
           </Link>
         </Heading>
+        {homeBadge && <span className={styles.homeBadge}>{homeBadge}</span>}
         {listing.bonusHighlightUntil && (
           <BonusHighlightBadge
             until={listing.bonusHighlightUntil}

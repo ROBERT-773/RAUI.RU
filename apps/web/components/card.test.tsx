@@ -157,6 +157,21 @@ test('a home preview shows walking time and complex name with compact facts', ()
   expect(screen.queryByText('Полное описание квартиры')).toBeNull();
 });
 
+test('homepage feed shows badges only from a category or a declared seller role', () => {
+  const { rerender } = render(<Card homeFeed listing={listing} />);
+  expect(screen.queryByText('Новостройка')).toBeNull();
+  expect(screen.queryByText('Собственник')).toBeNull();
+
+  rerender(<Card homeFeed listing={{ ...listing, category: 'new_build' }} />);
+  expect(screen.getByText('Новостройка')).toBeTruthy();
+
+  rerender(<Card homeFeed listing={{ ...listing, seller_type: 'owner' }} />);
+  expect(screen.getByText('Собственник')).toBeTruthy();
+
+  rerender(<Card compactHome listing={{ ...listing, seller_type: 'owner' }} />);
+  expect(screen.queryByText('Собственник')).toBeNull();
+});
+
 test('a home preview prefers nearby metro and falls back to MCD without adding route minutes', () => {
   const { rerender } = render(
     <Card

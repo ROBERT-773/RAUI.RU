@@ -1,19 +1,101 @@
-.grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: start;
-  gap: 1rem;
+.section {
+  --feed-blue: #006a91;
+  color: #152b3a;
 }
 
-.grid > :only-child {
-  grid-column: 1 / -1;
-  max-inline-size: 47rem;
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  margin-block-end: 1rem;
+}
+
+.heading h2 {
+  margin: 0;
+  font-size: var(--home-heading-size, clamp(1.5rem, 2.7vw, 2.125rem));
+  font-weight: 730;
+  line-height: 1.14;
+  letter-spacing: -0.035em;
+}
+
+.catalogLink {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+  color: var(--feed-blue);
+  font-size: 0.875rem;
+  font-weight: 650;
+  text-underline-offset: 0.24em;
+}
+
+.catalogLink:hover {
+  color: #005472;
+}
+
+.catalogLink:focus-visible,
+.empty a:focus-visible {
+  outline: 2px solid var(--feed-blue);
+  outline-offset: 3px;
+  border-radius: 0.25rem;
+}
+
+.group,
+.deal {
+  display: grid;
+  gap: 0.65rem;
+  min-inline-size: 0;
+}
+
+.group + .group {
+  margin-block-start: 1.35rem;
+  padding-block-start: 1.2rem;
+  border-block-start: 1px solid #dfe8ef;
+}
+
+.group h3,
+.deal h4 {
+  margin: 0;
+}
+
+.group h3 {
+  font-size: clamp(1.1rem, 2vw, 1.35rem);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.deal h4 {
+  color: #536978;
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.deal + .deal {
+  margin-block-start: 0.65rem;
+}
+
+.grid,
+.showcaseGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(0.65rem, 1.8vw, 1.05rem);
 }
 
 .label {
-  align-self: center;
-  color: #53675c;
-  font-size: 0.875rem;
+  color: #536978;
+  font-size: 0.82rem;
+}
+
+.state,
+.empty {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid #dfe8ef;
+  border-radius: 0.75rem;
+  background: #f5f9fb;
+  color: #536978;
 }
 
 .empty {
@@ -26,20 +108,32 @@
 
 .empty p {
   margin: 0;
-  color: var(--raui-muted);
 }
 
 .empty a {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  color: var(--raui-action);
+  color: var(--feed-blue);
   font-weight: 650;
   text-underline-offset: 0.2em;
 }
 
-@media (max-width: 46rem) {
+@media (min-width: 36rem) {
+  .grid,
+  .showcaseGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 46rem) {
   .grid {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 70rem) {
+  .grid:has(> :nth-child(4)) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }

@@ -1,7 +1,9 @@
 .campaign {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 0.875rem;
+  gap: clamp(0.875rem, 2.3vw, 1.5rem);
+  inline-size: min(100% - 2rem, var(--home-content-width, 75rem));
+  margin: 0 auto var(--home-section-gap, 2.5rem);
 }
 
 .offer {
@@ -14,8 +16,7 @@
   grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
   align-items: center;
   gap: clamp(1.75rem, 4.8vw, 4.75rem);
-  inline-size: min(100% - 2rem, 75rem);
-  margin-inline: auto;
+  inline-size: 100%;
   overflow: hidden;
   padding: clamp(1.25rem, 4.4vw, 3.75rem);
   border: 1px solid #21445d;

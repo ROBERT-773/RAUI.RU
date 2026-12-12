@@ -78,24 +78,28 @@ export default function HomeRecentListings({
     <>
       {!!feed?.showcase?.length && (
         <section
-          className="home-preview"
+          className={'home-preview ' + styles.section}
           aria-labelledby="home-showcase-heading"
         >
-          <div className="home-preview-heading">
+          <div className={styles.heading}>
             <h2 id="home-showcase-heading">Витрина объявлений</h2>
             <span className={styles.label}>Продвижение</span>
           </div>
-          <div className={styles.grid}>
+          <div className={styles.showcaseGrid}>
             {feed.showcase.map((listing) => (
-              <Card compactHome key={listing.id} listing={listing} />
+              <Card homeFeed key={listing.id} listing={listing} />
             ))}
           </div>
         </section>
       )}
-      <section className="home-preview" aria-labelledby="home-preview-heading">
-        <div className="home-preview-heading">
+      <section
+        className={'home-preview ' + styles.section}
+        aria-labelledby="home-preview-heading"
+      >
+        <div className={styles.heading}>
           <h2 id="home-preview-heading">Свежие объявления</h2>
           <Link
+            className={styles.catalogLink}
             href={{
               pathname: '/search',
               query: {
@@ -109,9 +113,13 @@ export default function HomeRecentListings({
           </Link>
         </div>
         {feed === undefined ? (
-          <p role="status">Загружаем объявления…</p>
+          <p className={styles.state} role="status">
+            Загружаем объявления…
+          </p>
         ) : feed === null ? (
-          <p role="status">Не удалось загрузить свежие объявления.</p>
+          <p className={styles.state} role="status">
+            Не удалось загрузить свежие объявления.
+          </p>
         ) : (
           groups.size === 0 && (
             <div className={styles.empty}>
@@ -123,7 +131,7 @@ export default function HomeRecentListings({
           )
         )}
         {Array.from(groups, ([label, items]) => (
-          <section key={label} aria-label={label}>
+          <section className={styles.group} key={label} aria-label={label}>
             <h3>{label}</h3>
             {[
               { title: 'Продажа', deal: 'sale' },
@@ -133,11 +141,11 @@ export default function HomeRecentListings({
               const offers = items.filter((item) => item.deal_type === deal);
               if (!offers.length) return null;
               return (
-                <section key={deal} aria-label={title}>
+                <section className={styles.deal} key={deal} aria-label={title}>
                   <h4>{title}</h4>
-                  <div className="cards">
+                  <div className={styles.grid}>
                     {offers.map((item) => (
-                      <Card compactHome key={item.id} listing={item} />
+                      <Card homeFeed key={item.id} listing={item} />
                     ))}
                   </div>
                 </section>
