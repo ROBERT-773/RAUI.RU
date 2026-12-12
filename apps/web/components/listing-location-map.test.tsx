@@ -15,6 +15,7 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
 const point = { latitude: 55.76123456, longitude: 37.62123456 };
@@ -52,6 +53,51 @@ test('opens the address map before a point is set and applies clicks and marker 
     latitude: 55.761235,
     longitude: 37.621235,
   });
+});
+
+test('keeps the selected address in view when the address map narrows', async () => {
+  const { default: L } = await import('leaflet');
+  const positioned = vi.spyOn(L.Map.prototype, 'setView');
+  const invalidateSize = vi.spyOn(L.Map.prototype, 'invalidateSize');
+  let resize: () => void = () => {};
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: () => void) {
+        resize = callback;
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+
+  const onConfirm = vi.fn();
+  render(
+    <ListingPointPicker
+      region="moscow"
+      point={point}
+      onConfirm={onConfirm}
+      addressWizard
+    />,
+  );
+  const canvas = screen.getByRole('group', { name: 'Выберите дом на карте' });
+  let width = 704;
+  Object.defineProperties(canvas, {
+    clientWidth: { get: () => width },
+    clientHeight: { value: 352 },
+  });
+  await waitFor(() => expect(positioned).toHaveBeenCalled());
+  const map = positioned.mock.instances[0];
+  if (!(map instanceof L.Map)) throw new Error('Missing address map');
+  const address = L.latLng(point.latitude, point.longitude);
+
+  act(resize);
+  expect(invalidateSize).not.toHaveBeenCalled();
+  width = 288;
+  act(resize);
+  expect(map.latLngToContainerPoint(address).x).toBe(144);
+  expect(map.latLngToContainerPoint(address).y).toBe(176);
+  expect(onConfirm).not.toHaveBeenCalled();
 });
 
 test('opens the exact listing position on demand without a tile provider', async () => {

@@ -137,9 +137,10 @@ export function ListingPointPicker({
             return;
           width = clientWidth;
           height = clientHeight;
+          // Keep the selected area in view when the layout changes without animating the map.
           instance.invalidateSize({
             animate: false,
-            pan: false,
+            pan: true,
             debounceMoveend: true,
           });
         });
