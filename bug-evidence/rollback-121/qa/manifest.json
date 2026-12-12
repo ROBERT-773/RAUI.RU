@@ -1,0 +1,1902 @@
+[
+  {
+    "role": "public",
+    "id": "PUB-HOME",
+    "title": "Главная",
+    "route": "/",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-SEARCH",
+    "title": "Поиск без заданных фильтров",
+    "route": "/search",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-MAP",
+    "title": "Поиск на карте",
+    "route": "/search?mode=map",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-CATALOG-SALE",
+    "title": "Каталог продажи",
+    "route": "/kupit",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-CATALOG-RENT",
+    "title": "Каталог аренды",
+    "route": "/snyat",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-REGION-MOSCOW",
+    "title": "Регион · Москва",
+    "route": "/region/moskva",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-REGION-MO",
+    "title": "Регион · Московская область",
+    "route": "/region/moskovskaya-oblast",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-REGION-PETERSBURG",
+    "title": "Регион · Санкт-Петербург",
+    "route": "/region/sankt-peterburg",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-MOSCOW-SALE",
+    "title": "Посадочная Москвы · квартиры",
+    "route": "/moskva/kupit-kvartiru",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-MOSCOW-RENT",
+    "title": "Посадочная Москвы · аренда",
+    "route": "/moskva/snyat-kvartiru",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-REGION-SALE",
+    "title": "Квартиры на продажу в Московской области",
+    "route": "/kupit-kvartiru/moskovskaya-oblast",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-REGION-RENT",
+    "title": "Квартиры в аренду в Московской области",
+    "route": "/snyat-kvartiru/moskovskaya-oblast",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-PROFESSIONALS",
+    "title": "Каталог специалистов",
+    "route": "/professionals",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-PROFESSIONAL-AGENTS",
+    "title": "Каталог агентов Москвы",
+    "route": "/professionals?kind=agent&region=moscow",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-PROFESSIONAL-AGENCIES",
+    "title": "Каталог агентств Москвы",
+    "route": "/professionals?kind=agency&region=moscow",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-SERVICES",
+    "title": "Сервисы",
+    "route": "/services",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-CALCULATOR",
+    "title": "Оценка квартиры",
+    "route": "/services/apartment-prices",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-HOTELS",
+    "title": "Отели",
+    "route": "/hotels",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-ARTICLES",
+    "title": "Статьи",
+    "route": "/articles",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-ARTICLE-DEALS",
+    "title": "Статьи о сделках",
+    "route": "/articles/sdelka",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-ARTICLE-DEAL",
+    "title": "Инструкция по найму",
+    "route": "/articles/sdelka/naem-i-opis",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-ARTICLE-REGIONS",
+    "title": "Статьи по регионам",
+    "route": "/articles/regions",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-ARTICLE-REGION",
+    "title": "Статья о транспорте Москвы",
+    "route": "/articles/regions/moscow",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-NEWS",
+    "title": "Новости",
+    "route": "/news",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-SITEMAP",
+    "title": "HTML-карта сайта",
+    "route": "/sitemap",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-SALE-ALL",
+    "title": "Продажа · Вся недвижимость",
+    "route": "/search?definition=%7B%22dealType%22%3A%22sale%22%7D",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-SALE-APARTMENT",
+    "title": "Продажа · Квартиры",
+    "route": "/search?definition=%7B%22dealType%22%3A%22sale%22%2C%22categoryGroup%22%3A%22apartments_for_sale%22%7D",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-SALE-ROOM",
+    "title": "Продажа · Комнаты",
+    "route": "/search?definition=%7B%22dealType%22%3A%22sale%22%2C%22category%22%3A%22room%22%7D",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-SALE-APARTMENTS",
+    "title": "Продажа · Апартаменты",
+    "route": "/search?definition=%7B%22dealType%22%3A%22sale%22%2C%22category%22%3A%22aparthotel%22%7D",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-SALE-NEW_BUILD",
+    "title": "Продажа · Новостройки",
+    "route": "/search?definition=%7B%22dealType%22%3A%22sale%22%2C%22category%22%3A%22new_build%22%7D",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-SALE-SECONDARY",
+    "title": "Продажа · Вторичное жильё",
+    "route": "/search?definition=%7B%22dealType%22%3A%22sale%22%2C%22category%22%3A%22secondary%22%7D",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-SALE-HOUSE",
+    "title": "Продажа · Дома",
+    "route": "/search?definition=%7B%22dealType%22%3A%22sale%22%2C%22category%22%3A%22house%22%7D",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-SALE-TOWNHOUSE",
+    "title": "Продажа · Таунхаусы",
+    "route": "/search?definition=%7B%22dealType%22%3A%22sale%22%2C%22category%22%3A%22townhouse%22%7D",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-SALE-LAND",
+    "title": "Продажа · Участки",
+    "route": "/search?definition=%7B%22dealType%22%3A%22sale%22%2C%22category%22%3A%22land%22%7D",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-SALE-COMMERCIAL",
+    "title": "Продажа · Коммерческая недвижимость",
+    "route": "/search?definition=%7B%22dealType%22%3A%22sale%22%2C%22category%22%3A%22commercial%22%7D",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-SALE-PARKING",
+    "title": "Продажа · Паркинг",
+    "route": "/search?definition=%7B%22dealType%22%3A%22sale%22%2C%22category%22%3A%22parking%22%7D",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-RENT-APARTMENT",
+    "title": "Долгосрочно · квартиры",
+    "route": "/search?definition=%7B%22dealType%22%3A%22long_rent%22%2C%22category%22%3A%22apartment%22%7D",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-RENT-ROOM",
+    "title": "Долгосрочно · комнаты",
+    "route": "/search?definition=%7B%22dealType%22%3A%22long_rent%22%2C%22category%22%3A%22room%22%7D",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-RENT-HOUSE",
+    "title": "Долгосрочно · дома",
+    "route": "/search?definition=%7B%22dealType%22%3A%22long_rent%22%2C%22category%22%3A%22house%22%7D",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-RENT-COMMERCIAL",
+    "title": "Долгосрочно · коммерция",
+    "route": "/search?definition=%7B%22dealType%22%3A%22long_rent%22%2C%22category%22%3A%22commercial%22%7D",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-DAILY-APARTMENT",
+    "title": "Посуточно · квартиры",
+    "route": "/search?definition=%7B%22dealType%22%3A%22short_rent%22%2C%22category%22%3A%22apartment%22%7D",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-DAILY-ROOM",
+    "title": "Посуточно · комнаты",
+    "route": "/search?definition=%7B%22dealType%22%3A%22short_rent%22%2C%22category%22%3A%22room%22%7D",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-DAILY-HOUSE",
+    "title": "Посуточно · дома",
+    "route": "/search?definition=%7B%22dealType%22%3A%22short_rent%22%2C%22category%22%3A%22house%22%7D",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-PROFILE-AGENT",
+    "title": "Публичный профиль агента",
+    "route": "/professionals/0e2e4a5a-d529-4c28-ab0c-9c8c74a1d8b2?region=moscow",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-PROFILE-AGENCY",
+    "title": "Публичный профиль агентства",
+    "route": "/professionals/1bcceb1a-0182-4e9e-9694-286a2976ca07?region=moscow",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-HOTEL-ITEM",
+    "title": "Карточка отеля",
+    "route": "/hotels/amaks-perm",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-LISTING-SALE",
+    "title": "Карточка продажи",
+    "route": "/listings/740dcf48-8deb-4f3c-ac73-4667aa802e8d",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-NEWS-CBR",
+    "title": "Новости · Банк России",
+    "route": "/news?source=cbr",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-NEWS-MOSCOW",
+    "title": "Новости · Агентство Москва",
+    "route": "/news?source=moscow",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-LISTING-RENT",
+    "title": "Карточка долгосрочной аренды",
+    "route": "/listings/86d03b83-c339-43e2-a2e9-69566c31f59f",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-ARTICLE-ITEM",
+    "title": "Отдельная публикация",
+    "route": "/articles/item/22",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-REGION-COUNTRY",
+    "title": "Список домов и участков региона",
+    "route": "/kupit-dom-dacha-zemelnye_uchastki/moskva",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-HOTEL-CITY",
+    "title": "Отели города",
+    "route": "/hotels/cities/perm",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-LISTING-ROOM",
+    "title": "Карточка комнаты",
+    "route": "/listings/bfbffb3f-c34d-48e6-a18d-a05b291e8478",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-LISTING-COUNTRY",
+    "title": "Карточка загородного дома",
+    "route": "/listings/4e44fb23-31f6-4c6f-ae93-72a65c451571",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-LISTING-LAND",
+    "title": "Карточка участка",
+    "route": "/listings/7c8e9984-964d-4a75-9a8a-3e1f615f0386",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-LISTING-NEW_BUILD",
+    "title": "Карточка новостройки",
+    "route": "/listings/38337053-247f-4690-b5c7-09a60a96e30d",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-LISTING-OFFICE",
+    "title": "Карточка коммерческой недвижимости",
+    "route": "/listings/e732cd0f-7335-4450-bcfc-410232793c6b",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "public",
+    "id": "PUB-LISTING-PARKING",
+    "title": "Карточка паркинга",
+    "route": "/listings/2fcb8ea8-33d4-4377-af07-4a9d4e737d8d",
+    "source": "bug-evidence/full-acceptance-20261212/public/SUMMARY.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "guest",
+    "id": "guest-login",
+    "title": "Вход",
+    "route": "/account",
+    "source": "bug-evidence/full-acceptance-20261212/guest/summary.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "guest",
+    "id": "guest-registration",
+    "title": "Регистрация",
+    "route": "/account?action=register",
+    "source": "bug-evidence/full-acceptance-20261212/guest/summary.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "guest",
+    "id": "guest-recovery",
+    "title": "Восстановление доступа",
+    "route": "/account/forgot-password",
+    "source": "bug-evidence/full-acceptance-20261212/guest/summary.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "guest",
+    "id": "guest-reset",
+    "title": "Новый пароль",
+    "route": "/account/reset-password",
+    "source": "bug-evidence/full-acceptance-20261212/guest/summary.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "guest",
+    "id": "guest-verify-email",
+    "title": "Подтверждение почты",
+    "route": "/account/verify-email",
+    "source": "bug-evidence/full-acceptance-20261212/guest/summary.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "guest",
+    "id": "support-start",
+    "title": "Справка и поиск",
+    "route": "/support",
+    "source": "bug-evidence/full-acceptance-20261212/service/summary.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "guest",
+    "id": "support-write",
+    "title": "Напишите нам",
+    "route": "/support?write=1",
+    "source": "bug-evidence/full-acceptance-20261212/service/summary.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "guest",
+    "id": "support-status",
+    "title": "Статус обращения",
+    "route": "/support/status",
+    "source": "bug-evidence/full-acceptance-20261212/service/summary.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "guest",
+    "id": "support-status-no-link",
+    "title": "Статус без личной ссылки",
+    "route": "/support/status",
+    "source": "bug-evidence/full-acceptance-20261212/service/summary.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "guest",
+    "id": "support-rules",
+    "title": "Правила размещения",
+    "route": "/support/placement-rules",
+    "source": "bug-evidence/full-acceptance-20261212/service/summary.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "guest",
+    "id": "support-xml",
+    "title": "Справка по XML",
+    "route": "/support/xml",
+    "source": "bug-evidence/full-acceptance-20261212/service/summary.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "guest",
+    "id": "support-promotion",
+    "title": "Справка о тарифах",
+    "route": "/support/promotion",
+    "source": "bug-evidence/full-acceptance-20261212/service/summary.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "guest",
+    "id": "legal-privacy",
+    "title": "Политика конфиденциальности",
+    "route": "/privacy",
+    "source": "bug-evidence/full-acceptance-20261212/service/summary.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "guest",
+    "id": "legal-terms",
+    "title": "Пользовательское соглашение",
+    "route": "/terms",
+    "source": "bug-evidence/full-acceptance-20261212/service/summary.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "guest",
+    "id": "legal-registration",
+    "title": "Согласие при регистрации",
+    "route": "/consent/registration",
+    "source": "bug-evidence/full-acceptance-20261212/service/summary.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "guest",
+    "id": "legal-newsletter",
+    "title": "Согласие на рассылку",
+    "route": "/consent/newsletter",
+    "source": "bug-evidence/full-acceptance-20261212/service/summary.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "guest",
+    "id": "guest-login-form",
+    "title": "Форма входа",
+    "route": "/account",
+    "source": "bug-evidence/full-acceptance-20261212/guest/summary.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "staff",
+    "id": "staff-overview",
+    "title": "Служебный вход и обзор",
+    "route": "/admin",
+    "source": "bug-evidence/full-acceptance-20261212/staff/summary.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "staff",
+    "id": "staff-operations",
+    "title": "Состояние сайта",
+    "route": "/admin/operations",
+    "source": "bug-evidence/full-acceptance-20261212/staff/summary.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "staff",
+    "id": "staff-search",
+    "title": "Служебный поиск",
+    "route": "/admin/search",
+    "source": "bug-evidence/full-acceptance-20261212/staff/summary.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "staff",
+    "id": "staff-support",
+    "title": "Очередь поддержки",
+    "route": "/admin/support",
+    "source": "bug-evidence/full-acceptance-20261212/staff-recheck/summary.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "staff",
+    "id": "staff-moderation",
+    "title": "Очередь объявлений",
+    "route": "/admin/moderation",
+    "source": "bug-evidence/full-acceptance-20261212/staff/summary.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "staff",
+    "id": "staff-reviews",
+    "title": "Отзывы о специалистах",
+    "route": "/admin/moderation",
+    "source": "bug-evidence/full-acceptance-20261212/staff/summary.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "staff",
+    "id": "staff-review-appeals",
+    "title": "Жалобы на отзывы",
+    "route": "/admin/moderation",
+    "source": "bug-evidence/full-acceptance-20261212/staff/summary.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "staff",
+    "id": "staff-message-reports",
+    "title": "Жалобы на сообщения",
+    "route": "/admin/message-reports",
+    "source": "bug-evidence/full-acceptance-20261212/staff/summary.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "staff",
+    "id": "staff-registration",
+    "title": "Заявки на регистрацию",
+    "route": "/admin/registration-approvals",
+    "source": "bug-evidence/full-acceptance-20261212/staff/summary.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "staff",
+    "id": "staff-feedback",
+    "title": "Предложения о портале",
+    "route": "/admin/feedback",
+    "source": "bug-evidence/full-acceptance-20261212/staff/summary.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "staff",
+    "id": "staff-feed-trust",
+    "title": "Автопубликация XML",
+    "route": "/admin/feeds",
+    "source": "bug-evidence/full-acceptance-20261212/staff/summary.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "staff",
+    "id": "staff-permissions",
+    "title": "Права сотрудников",
+    "route": "/admin/staff",
+    "source": "bug-evidence/full-acceptance-20261212/staff/summary.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "staff",
+    "id": "staff-audit",
+    "title": "Журнал действий",
+    "route": "/admin/audit",
+    "source": "bug-evidence/full-acceptance-20261212/staff/summary.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "buyer",
+    "id": "buyer-save-search",
+    "title": "Сохранение поиска покупателем",
+    "route": "/search?deal=sale&q=%D0%9F%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%BA%D0%B0%20%D1%81%D0%BE%D1%85%D1%80%D0%B0%D0%BD%D1%91%D0%BD%D0%BD%D0%BE%D0%B3%D0%BE%20%D0%BF%D0%BE%D0%B8%D1%81%D0%BA%D0%B0%20%D0%A0%D0%90%D0%A3%D0%98%2012%20%D0%B4%D0%B5%D0%BA%D0%B0%D0%B1%D1%80%D1%8F",
+    "source": "bug-evidence/full-acceptance-20261212/buyer-recheck/summary.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "buyer",
+    "id": "buyer-favorite",
+    "title": "Избранное",
+    "route": "/account?tab=favorite",
+    "source": "bug-evidence/full-acceptance-20261212/buyer/summary.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "buyer",
+    "id": "buyer-compare",
+    "title": "Сравнение",
+    "route": "/account?tab=compare",
+    "source": "bug-evidence/full-acceptance-20261212/buyer/summary.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "buyer",
+    "id": "buyer-recent",
+    "title": "История просмотров",
+    "route": "/account?tab=recent",
+    "source": "bug-evidence/full-acceptance-20261212/buyer/summary.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "buyer",
+    "id": "buyer-saved",
+    "title": "Сохранённые поиски",
+    "route": "/account?tab=saved",
+    "source": "bug-evidence/full-acceptance-20261212/buyer-recheck/summary.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "buyer",
+    "id": "buyer-messages",
+    "title": "Сообщения",
+    "route": "/account?tab=messages",
+    "source": "bug-evidence/full-acceptance-20261212/buyer/summary.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "buyer",
+    "id": "buyer-notifications",
+    "title": "Уведомления",
+    "route": "/account?tab=notifications",
+    "source": "bug-evidence/full-acceptance-20261212/buyer/summary.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "buyer",
+    "id": "buyer-subscriptions",
+    "title": "Подписки",
+    "route": "/account?tab=subscriptions",
+    "source": "bug-evidence/full-acceptance-20261212/buyer/summary.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "buyer",
+    "id": "buyer-contacts",
+    "title": "Контакты покупателя",
+    "route": "/account?section=contacts",
+    "source": "bug-evidence/full-acceptance-20261212/buyer/summary.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "agency",
+    "id": "agency-home",
+    "title": "Кабинет агентства",
+    "route": "/account",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agency",
+    "id": "agency-clients",
+    "title": "Мои клиенты",
+    "route": "/account?section=clients",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agency",
+    "id": "agency-wallet",
+    "title": "Кошелёк",
+    "route": "/account?section=wallet",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "agency",
+    "id": "agency-company",
+    "title": "Моя компания",
+    "route": "/account?section=company",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "agency",
+    "id": "agency-team",
+    "title": "Сотрудники",
+    "route": "/account?section=team",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "agency",
+    "id": "agency-analytics",
+    "title": "Аналитика",
+    "route": "/account?section=analytics",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agency",
+    "id": "agency-listings",
+    "title": "Мои объявления",
+    "route": "/account/listings",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agency",
+    "id": "agency-contacts",
+    "title": "Профиль и контакты",
+    "route": "/account?section=contacts",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "agency",
+    "id": "agency-feed",
+    "title": "Мои объявления, вкладка «Фид»",
+    "route": "/account/listings?tab=feed",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "agency",
+    "id": "agency-quality",
+    "title": "Мои объявления",
+    "route": "/account/listings?tab=quality",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agency",
+    "id": "agency-favorite",
+    "title": "Избранное",
+    "route": "/account?tab=favorite",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "agency",
+    "id": "agency-compare",
+    "title": "Сравнение",
+    "route": "/account?tab=compare",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "agency",
+    "id": "agency-recent",
+    "title": "История",
+    "route": "/account?tab=recent",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "agency",
+    "id": "agency-saved",
+    "title": "Сохранённые поиски",
+    "route": "/account?tab=saved",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "agency",
+    "id": "agency-messages",
+    "title": "Сообщения",
+    "route": "/account?tab=messages",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agency",
+    "id": "agency-notifications",
+    "title": "Уведомления",
+    "route": "/account?tab=notifications",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "agency",
+    "id": "agency-subscriptions",
+    "title": "Подписки",
+    "route": "/account?tab=subscriptions",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "agency",
+    "id": "agency-newListing",
+    "title": "Что хотите сделать?",
+    "route": "/account/listings/new",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "agency",
+    "id": "agency-drawer-search",
+    "title": "Поиск недвижимости",
+    "route": "/account",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agency",
+    "id": "agency-drawer-chat",
+    "title": "Чат",
+    "route": "/account",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agency",
+    "id": "agency-drawer-support",
+    "title": "Служба поддержки",
+    "route": "/account",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agency",
+    "id": "agency-cancelDelete",
+    "title": "Мои объявления, отмена массового удаления",
+    "route": "/account/listings",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agency",
+    "id": "agency-cancel-delete-selection",
+    "title": "Мои объявления, выбор перед массовым действием",
+    "route": "/account/listings",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "developer",
+    "id": "developer-home",
+    "title": "Кабинет застройщика",
+    "route": "/account",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "developer",
+    "id": "developer-projects",
+    "title": "Проекты застройщика",
+    "route": "/account?section=projects",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "developer",
+    "id": "developer-organizations",
+    "title": "Мои организации",
+    "route": "/account?section=organizations",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "developer",
+    "id": "developer-company",
+    "title": "Компания",
+    "route": "/account?section=company",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "developer",
+    "id": "developer-team",
+    "title": "Сотрудники",
+    "route": "/account?section=team",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "developer",
+    "id": "developer-analytics",
+    "title": "Аналитика компании",
+    "route": "/account?section=analytics",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "developer",
+    "id": "developer-listings",
+    "title": "Мои объявления",
+    "route": "/account/listings",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "developer",
+    "id": "developer-contacts",
+    "title": "Профиль и контакты",
+    "route": "/account?section=contacts",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "developer",
+    "id": "developer-feed",
+    "title": "Мои объявления, вкладка «Фид»",
+    "route": "/account/listings?tab=feed",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "developer",
+    "id": "developer-quality",
+    "title": "Мои объявления",
+    "route": "/account/listings?tab=quality",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "developer",
+    "id": "developer-favorite",
+    "title": "Избранное",
+    "route": "/account?tab=favorite",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "developer",
+    "id": "developer-compare",
+    "title": "Сравнение",
+    "route": "/account?tab=compare",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "developer",
+    "id": "developer-recent",
+    "title": "История",
+    "route": "/account?tab=recent",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "developer",
+    "id": "developer-saved",
+    "title": "Сохранённые поиски",
+    "route": "/account?tab=saved",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "developer",
+    "id": "developer-messages",
+    "title": "Сообщения",
+    "route": "/account?tab=messages",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "developer",
+    "id": "developer-notifications",
+    "title": "Уведомления",
+    "route": "/account?tab=notifications",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "developer",
+    "id": "developer-subscriptions",
+    "title": "Подписки",
+    "route": "/account?tab=subscriptions",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "developer",
+    "id": "developer-newListing",
+    "title": "Новое объявление",
+    "route": "/account/listings/new",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "developer",
+    "id": "developer-drawer-search",
+    "title": "Поиск недвижимости",
+    "route": "/account",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "developer",
+    "id": "developer-drawer-chat",
+    "title": "Чат",
+    "route": "/account",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "developer",
+    "id": "developer-drawer-support",
+    "title": "Служба поддержки",
+    "route": "/account",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/matrix.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agency",
+    "id": "agency-profile-about",
+    "title": "Публичная карточка компании · форма «О компании»",
+    "route": "/account?section=company",
+    "source": "bug-evidence/full-acceptance-20261212/organizations/profile-save.json",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "owner",
+    "id": "owner-submission-photos",
+    "title": "Подача — фото и видео",
+    "route": "/account/listings/new?listing=c23dc06d-deba-455e-97e1-5443c3aaa565",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть ранее созданный черновик той же роли",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "owner",
+    "id": "owner-submission-description",
+    "title": "Подача — описание",
+    "route": "/account/listings/new?listing=c23dc06d-deba-455e-97e1-5443c3aaa565",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Нажать «К описанию»",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "owner",
+    "id": "owner-submission-price",
+    "title": "Подача — цена и условия",
+    "route": "/account/listings/new?listing=c23dc06d-deba-455e-97e1-5443c3aaa565",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Нажать «К цене и условиям»",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "owner",
+    "id": "owner-submission-preview",
+    "title": "Подача — предпросмотр готового черновика",
+    "route": "/account/listings/new?listing=c23dc06d-deba-455e-97e1-5443c3aaa565",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть ранее сохранённый черновик",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "owner",
+    "id": "owner-submission-resume",
+    "title": "Подача — продолжение черновика",
+    "route": "/account/listings",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Вернуться в «Мои объявления»",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "owner",
+    "id": "owner-home",
+    "title": "Главная кабинета",
+    "route": "/account",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть /account",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "owner",
+    "id": "owner-personal-tools",
+    "title": "Личное и настройки",
+    "route": "/account",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть главную кабинета",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "owner",
+    "id": "owner-quick-search",
+    "title": "Поиск недвижимости",
+    "route": "/account",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Нажать «Поиск недвижимости»",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "owner",
+    "id": "owner-quick-chat",
+    "title": "Чат",
+    "route": "/account",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Нажать «Открыть чат»",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "owner",
+    "id": "owner-support",
+    "title": "Служба поддержки",
+    "route": "/account",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Нажать «Служба поддержки»",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "owner",
+    "id": "owner-inventory",
+    "title": "Мои объявления",
+    "route": "/account/listings",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть /account/listings",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "owner",
+    "id": "owner-inventory-active",
+    "title": "Мои объявления — Активные",
+    "route": "/account/listings",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть «Мои объявления»",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "owner",
+    "id": "owner-inventory-attention",
+    "title": "Мои объявления — Ждут действий",
+    "route": "/account/listings",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть «Мои объявления»",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "owner",
+    "id": "owner-inventory-drafts",
+    "title": "Мои объявления — Черновики",
+    "route": "/account/listings",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть «Мои объявления»",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "owner",
+    "id": "owner-inventory-paused",
+    "title": "Мои объявления — Снятые",
+    "route": "/account/listings",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть «Мои объявления»",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "owner",
+    "id": "owner-inventory-archive",
+    "title": "Мои объявления — Архив",
+    "route": "/account/listings",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть «Мои объявления»",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "owner",
+    "id": "owner-inventory-quality",
+    "title": "Качество объявлений",
+    "route": "/account/listings?tab=quality",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть «Мои объявления»",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "owner",
+    "id": "owner-inventory-actions",
+    "title": "Мои объявления — действия строки",
+    "route": "/account/listings?status=published",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "В активных объявлениях открыть меню «Действия»",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "owner",
+    "id": "owner-inventory-selection",
+    "title": "Мои объявления — выбор строк",
+    "route": "/account/listings?status=published",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "В активных объявлениях отметить строку галочкой",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "owner",
+    "id": "owner-analytics",
+    "title": "Статистика объявлений",
+    "route": "/account?section=analytics",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть /account?section=analytics",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "owner",
+    "id": "owner-organizations",
+    "title": "Мои организации",
+    "route": "/account?section=organizations",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть /account?section=organizations",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "owner",
+    "id": "owner-contacts",
+    "title": "Профиль и контакты",
+    "route": "/account?section=contacts",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть /account?section=contacts",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "owner",
+    "id": "owner-personal-favorite",
+    "title": "Избранное",
+    "route": "/account?tab=favorite",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть /account?tab=favorite",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "owner",
+    "id": "owner-personal-compare",
+    "title": "Сравнение",
+    "route": "/account?tab=compare",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть /account?tab=compare",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "owner",
+    "id": "owner-personal-recent",
+    "title": "История",
+    "route": "/account?tab=recent",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть /account?tab=recent",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "owner",
+    "id": "owner-personal-saved",
+    "title": "Сохранённые поиски",
+    "route": "/account?tab=saved",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть /account?tab=saved",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "owner",
+    "id": "owner-personal-messages",
+    "title": "Сообщения",
+    "route": "/account?tab=messages",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть /account?tab=messages",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "owner",
+    "id": "owner-personal-notifications",
+    "title": "Уведомления",
+    "route": "/account?tab=notifications",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть /account?tab=notifications",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "owner",
+    "id": "owner-personal-subscriptions",
+    "title": "Подписки",
+    "route": "/account?tab=subscriptions",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть /account?tab=subscriptions",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "owner",
+    "id": "owner-published-object",
+    "title": "Опубликованное объявление",
+    "route": "/listings/740dcf48-8deb-4f3c-ac73-4667aa802e8d",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть «Мои объявления»",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "owner",
+    "id": "owner-published-editor",
+    "title": "Редактор опубликованного объявления",
+    "route": "/account/listings?listing=740dcf48-8deb-4f3c-ac73-4667aa802e8d&edit=1#listing-editor",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "В своей карточке нажать «Редактировать объявление»",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "owner",
+    "id": "owner-published-editor-deal",
+    "title": "Редактор — Сделка и адрес",
+    "route": "/account/listings?listing=740dcf48-8deb-4f3c-ac73-4667aa802e8d&edit=1#listing-editor",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть личное опубликованное объявление",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "owner",
+    "id": "owner-published-editor-property",
+    "title": "Редактор — Параметры квартиры",
+    "route": "/account/listings?listing=740dcf48-8deb-4f3c-ac73-4667aa802e8d&edit=1#listing-editor",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть личное опубликованное объявление",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "owner",
+    "id": "owner-published-editor-accessibility",
+    "title": "Редактор — Доступная среда",
+    "route": "/account/listings?listing=740dcf48-8deb-4f3c-ac73-4667aa802e8d&edit=1#listing-editor",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть личное опубликованное объявление",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "owner",
+    "id": "owner-published-editor-photos",
+    "title": "Редактор — Фото и видео",
+    "route": "/account/listings?listing=740dcf48-8deb-4f3c-ac73-4667aa802e8d&edit=1#listing-editor",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть личное опубликованное объявление",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "owner",
+    "id": "owner-published-editor-description",
+    "title": "Редактор — Название и описание",
+    "route": "/account/listings?listing=740dcf48-8deb-4f3c-ac73-4667aa802e8d&edit=1#listing-editor",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть личное опубликованное объявление",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "owner",
+    "id": "owner-published-editor-price",
+    "title": "Редактор — Цена и условия",
+    "route": "/account/listings?listing=740dcf48-8deb-4f3c-ac73-4667aa802e8d&edit=1#listing-editor",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть личное опубликованное объявление",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "owner",
+    "id": "owner-submission-kind",
+    "title": "Подача — сделка и тип",
+    "route": "/account/listings/new",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "В кабинете открыть размещение объявления",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "owner",
+    "id": "owner-submission-address",
+    "title": "Подача — расположение",
+    "route": "/account/listings/new",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "В шаге сделки нажать «Указать адрес»",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "owner",
+    "id": "owner-submission-property",
+    "title": "Подача — параметры квартиры",
+    "route": "/account/listings/new",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Нажать «К характеристикам»",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agent",
+    "id": "agent-submission-photos",
+    "title": "Подача — фото и видео",
+    "route": "/account/listings/new?listing=260ff2e0-ec66-4265-8821-33011dd8bca1",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть ранее созданный черновик той же роли",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agent",
+    "id": "agent-submission-description",
+    "title": "Подача — описание",
+    "route": "/account/listings/new?listing=260ff2e0-ec66-4265-8821-33011dd8bca1",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Нажать «К описанию»",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agent",
+    "id": "agent-submission-price",
+    "title": "Подача — цена и условия",
+    "route": "/account/listings/new?listing=260ff2e0-ec66-4265-8821-33011dd8bca1",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Нажать «К цене и условиям»",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agent",
+    "id": "agent-submission-preview",
+    "title": "Подача — предпросмотр готового черновика",
+    "route": "/account/listings/new?listing=260ff2e0-ec66-4265-8821-33011dd8bca1",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть ранее сохранённый черновик",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agent",
+    "id": "agent-submission-resume",
+    "title": "Подача — продолжение черновика",
+    "route": "/account/listings",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Вернуться в «Мои объявления»",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agent",
+    "id": "agent-home",
+    "title": "Главная кабинета",
+    "route": "/account",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть /account",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agent",
+    "id": "agent-personal-tools",
+    "title": "Личное и настройки",
+    "route": "/account",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть главную кабинета",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agent",
+    "id": "agent-quick-search",
+    "title": "Поиск недвижимости",
+    "route": "/account",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Нажать «Поиск недвижимости»",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agent",
+    "id": "agent-quick-chat",
+    "title": "Чат",
+    "route": "/account",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Нажать «Открыть чат»",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agent",
+    "id": "agent-support",
+    "title": "Служба поддержки",
+    "route": "/account",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Нажать «Служба поддержки»",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "agent",
+    "id": "agent-inventory",
+    "title": "Мои объявления",
+    "route": "/account/listings",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть /account/listings",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agent",
+    "id": "agent-inventory-active",
+    "title": "Мои объявления — Активные",
+    "route": "/account/listings",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть «Мои объявления»",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agent",
+    "id": "agent-inventory-attention",
+    "title": "Мои объявления — Ждут действий",
+    "route": "/account/listings",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть «Мои объявления»",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agent",
+    "id": "agent-inventory-drafts",
+    "title": "Мои объявления — Черновики",
+    "route": "/account/listings",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть «Мои объявления»",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agent",
+    "id": "agent-inventory-paused",
+    "title": "Мои объявления — Снятые",
+    "route": "/account/listings",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть «Мои объявления»",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agent",
+    "id": "agent-inventory-archive",
+    "title": "Мои объявления — Архив",
+    "route": "/account/listings",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть «Мои объявления»",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agent",
+    "id": "agent-inventory-quality",
+    "title": "Качество объявлений",
+    "route": "/account/listings?tab=quality",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть «Мои объявления»",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agent",
+    "id": "agent-inventory-actions",
+    "title": "Мои объявления — действия строки",
+    "route": "/account/listings?status=published",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "В активных объявлениях открыть меню «Действия»",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agent",
+    "id": "agent-inventory-selection",
+    "title": "Мои объявления — выбор строк",
+    "route": "/account/listings?status=published",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "В активных объявлениях отметить строку галочкой",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agent",
+    "id": "agent-analytics",
+    "title": "Аналитика",
+    "route": "/account?section=analytics",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть /account?section=analytics",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agent",
+    "id": "agent-organizations",
+    "title": "Мои организации",
+    "route": "/account?section=organizations",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть /account?section=organizations",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "agent",
+    "id": "agent-contacts",
+    "title": "Профиль и контакты",
+    "route": "/account?section=contacts",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть /account?section=contacts",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "agent",
+    "id": "agent-clients",
+    "title": "Мои клиенты",
+    "route": "/account?section=clients",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть /account?section=clients",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "agent",
+    "id": "agent-card",
+    "title": "Моя карточка",
+    "route": "/account?section=card",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть /account?section=card",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "agent",
+    "id": "agent-wallet",
+    "title": "Кошелёк",
+    "route": "/account?section=wallet",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть /account?section=wallet",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "agent",
+    "id": "agent-feeds",
+    "title": "XML-выгрузки",
+    "route": "/account?section=feeds",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть /account?section=feeds",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "agent",
+    "id": "agent-personal-favorite",
+    "title": "Избранное",
+    "route": "/account?tab=favorite",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть /account?tab=favorite",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agent",
+    "id": "agent-personal-compare",
+    "title": "Сравнение",
+    "route": "/account?tab=compare",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть /account?tab=compare",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agent",
+    "id": "agent-personal-recent",
+    "title": "История",
+    "route": "/account?tab=recent",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть /account?tab=recent",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agent",
+    "id": "agent-personal-saved",
+    "title": "Сохранённые поиски",
+    "route": "/account?tab=saved",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть /account?tab=saved",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agent",
+    "id": "agent-personal-messages",
+    "title": "Сообщения",
+    "route": "/account?tab=messages",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть /account?tab=messages",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "agent",
+    "id": "agent-personal-notifications",
+    "title": "Уведомления",
+    "route": "/account?tab=notifications",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть /account?tab=notifications",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "agent",
+    "id": "agent-personal-subscriptions",
+    "title": "Подписки",
+    "route": "/account?tab=subscriptions",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть /account?tab=subscriptions",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "agent",
+    "id": "agent-published-object",
+    "title": "Опубликованное объявление",
+    "route": "/listings/59e5a486-19b6-44b5-8f3a-c24c26b64aec",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть «Мои объявления»",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agent",
+    "id": "agent-published-editor",
+    "title": "Редактор опубликованного объявления",
+    "route": "/account/listings?listing=59e5a486-19b6-44b5-8f3a-c24c26b64aec&edit=1#listing-editor",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "В своей карточке нажать «Редактировать объявление»",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "agent",
+    "id": "agent-published-editor-deal",
+    "title": "Редактор — Сделка и адрес",
+    "route": "/account/listings?listing=59e5a486-19b6-44b5-8f3a-c24c26b64aec&edit=1#listing-editor",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть личное опубликованное объявление",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agent",
+    "id": "agent-published-editor-property",
+    "title": "Редактор — Параметры квартиры",
+    "route": "/account/listings?listing=59e5a486-19b6-44b5-8f3a-c24c26b64aec&edit=1#listing-editor",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть личное опубликованное объявление",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "agent",
+    "id": "agent-published-editor-accessibility",
+    "title": "Редактор — Доступная среда",
+    "route": "/account/listings?listing=59e5a486-19b6-44b5-8f3a-c24c26b64aec&edit=1#listing-editor",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть личное опубликованное объявление",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "agent",
+    "id": "agent-published-editor-photos",
+    "title": "Редактор — Фото и видео",
+    "route": "/account/listings?listing=59e5a486-19b6-44b5-8f3a-c24c26b64aec&edit=1#listing-editor",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть личное опубликованное объявление",
+    "candidateStatus": "Не проверено"
+  },
+  {
+    "role": "agent",
+    "id": "agent-published-editor-description",
+    "title": "Редактор — Название и описание",
+    "route": "/account/listings?listing=59e5a486-19b6-44b5-8f3a-c24c26b64aec&edit=1#listing-editor",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть личное опубликованное объявление",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agent",
+    "id": "agent-published-editor-price",
+    "title": "Редактор — Цена и условия",
+    "route": "/account/listings?listing=59e5a486-19b6-44b5-8f3a-c24c26b64aec&edit=1#listing-editor",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Открыть личное опубликованное объявление",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agent",
+    "id": "agent-submission-kind",
+    "title": "Подача — сделка и тип",
+    "route": "/account/listings/new",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "В кабинете открыть размещение объявления",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agent",
+    "id": "agent-submission-address",
+    "title": "Подача — расположение",
+    "route": "/account/listings/new",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "В шаге сделки нажать «Указать адрес»",
+    "candidateStatus": "Работает"
+  },
+  {
+    "role": "agent",
+    "id": "agent-submission-property",
+    "title": "Подача — параметры квартиры",
+    "route": "/account/listings/new",
+    "source": "bug-evidence/full-acceptance-20261212/owner-agent/summary.json",
+    "state": "Нажать «К характеристикам»",
+    "candidateStatus": "Работает"
+  }
+]
