@@ -153,13 +153,17 @@ async function proxy(
                 ['items', 'comparison'].includes(tail[3] ?? '')))))));
   const developerProjectsRoute =
     path[1] === 'structures' &&
-    path.length === 3 &&
     !request.nextUrl.search &&
-    ((request.method === 'GET' && isUuid(path[2])) ||
-      (request.method === 'POST' &&
-        ['complexes', 'buildings', 'sections', 'floors'].includes(
-          path[2] ?? '',
-        )));
+    ((path.length === 3 &&
+      ((request.method === 'GET' && isUuid(path[2])) ||
+        (request.method === 'POST' &&
+          ['complexes', 'buildings', 'sections', 'floors'].includes(
+            path[2] ?? '',
+          )))) ||
+      (request.method === 'PATCH' &&
+        path.length === 4 &&
+        path[2] === 'buildings' &&
+        isUuid(path[3])));
   const propertyRoute =
     path[1] === 'properties' &&
     ((path.length === 2 && request.method === 'POST') ||

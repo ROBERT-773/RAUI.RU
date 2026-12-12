@@ -9,6 +9,8 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { api, ApiError } from '../../../lib/client';
 import ListingSecondaryActions from './listing-secondary-actions';
 
+const canonical = 'https://raui.ru/listings/listing';
+
 vi.mock('../../../lib/client', async (original) => ({
   ...(await original<object>()),
   api: vi.fn(),
@@ -47,6 +49,7 @@ test('the mobile disclosure returns keyboard focus and the map opens at the cata
   render(
     <ListingSecondaryActions
       listingId="listing"
+      shareUrl={canonical}
       point={{ latitude: 55.75, longitude: 37.61 }}
       canComplain
     />,
@@ -85,7 +88,13 @@ test('compact compare keeps the account prompt and note editing returns focus to
       return { note: 'Сохранённая заметка' };
     return {};
   });
-  render(<ListingSecondaryActions listingId="listing" canComplain={false} />);
+  render(
+    <ListingSecondaryActions
+      listingId="listing"
+      shareUrl={canonical}
+      canComplain={false}
+    />,
+  );
   const disclosure = screen.getByRole('button', { name: 'Действия' });
   fireEvent.click(disclosure);
   const compare = screen.getByRole('button', { name: 'Сравнить' });
@@ -113,4 +122,86 @@ test('compact compare keeps the account prompt and note editing returns focus to
       screen.getByRole('button', { name: 'Личная заметка' }),
     ),
   );
+});
+
+test('shares the canonical listing link and restores focus on Escape', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  render(
+    <ListingSecondaryActions
+      listingId="listing"
+      shareUrl={canonical}
+      canComplain={false}
+    />,
+  );
+  const share = screen.getByRole('button', { name: 'Поделиться объявлением' });
+  fireEvent.click(share);
+  const options = screen.getByRole('group', {
+    name: 'Способы поделиться объявлением',
+  });
+  expect(
+    new URL(
+      within(options)
+        .getByRole('link', { name: 'ВКонтакте' })
+        .getAttribute('href')!,
+    ).searchParams.get('url'),
+  ).toBe(canonical);
+  expect(
+    new URL(
+      within(options)
+        .getByRole('link', { name: 'Одноклассники' })
+        .getAttribute('href')!,
+    ).searchParams.get('url'),
+  ).toBe(canonical);
+  expect(
+    new URL(
+      within(options)
+        .getByRole('link', { name: 'Telegram' })
+        .getAttribute('href')!,
+    ).searchParams.get('url'),
+  ).toBe(canonical);
+  expect(
+    new URL(
+      within(options).getByRole('link', { name: 'MAX' }).getAttribute('href')!,
+    ).searchParams.get('text'),
+  ).toBe(canonical);
+  const copy = within(options).getByRole('button', {
+    name: 'Скопировать ссылку',
+  });
+  fireEvent.click(copy);
+  expect(await within(options).findByRole('status')).toHaveProperty(
+    'textContent',
+    'Ссылка скопирована.',
+  );
+  expect(writeText).toHaveBeenCalledWith(canonical);
+  copy.focus();
+  fireEvent.keyDown(copy, { key: 'Escape' });
+  expect(document.activeElement).toBe(share);
+  expect(
+    screen.queryByRole('group', { name: 'Способы поделиться объявлением' }),
+  ).toBeNull();
+});
+
+test('keeps a readable link when clipboard access fails', async () => {
+  vi.stubGlobal('navigator', {
+    clipboard: {
+      writeText: vi.fn().mockRejectedValue(new Error('Unavailable')),
+    },
+  });
+  render(
+    <ListingSecondaryActions
+      listingId="listing"
+      shareUrl={canonical}
+      canComplain={false}
+    />,
+  );
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Поделиться объявлением' }),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Скопировать ссылку' }));
+  const input = await screen.findByRole('textbox', {
+    name: 'Ссылка на объявление',
+  });
+  expect(input).toHaveProperty('value', canonical);
+  expect(document.activeElement).toBe(input);
 });

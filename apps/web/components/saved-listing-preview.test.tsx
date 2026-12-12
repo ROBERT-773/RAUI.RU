@@ -10,7 +10,7 @@ import SavedListingPreview from './saved-listing-preview';
 
 afterEach(cleanup);
 
-test('offers specific additions to the published card and targets their existing editor sections', () => {
+test('prioritises missing basics and offers specific improvements for the published card', () => {
   const onComplete = vi.fn();
   const listing = {
     title: 'Квартира',
@@ -44,8 +44,14 @@ test('offers specific additions to the published card and targets their existing
   const suggestions = within(
     screen.getByRole('region', { name: 'Что можно дополнить' }),
   );
-  expect(suggestions.getByText('Вид из окон')).toBeTruthy();
-  expect(suggestions.queryByText('Жилая площадь')).toBeNull();
+  const completion = within(
+    screen.getByRole('region', { name: 'Информативность' }),
+  );
+  expect(completion.getByText('Нужны основные сведения')).toBeTruthy();
+  expect(
+    suggestions.queryByRole('button', { name: 'Указать жилую площадь' }),
+  ).toBeNull();
+  fireEvent.click(completion.getByRole('button', { name: 'Улучшить' }));
   fireEvent.click(
     suggestions.getByRole('button', { name: 'Добавить планировку' }),
   );
@@ -53,12 +59,13 @@ test('offers specific additions to the published card and targets their existing
     suggestions.getByRole('button', { name: 'Добавить описание' }),
   );
   fireEvent.click(
-    suggestions.getByRole('button', { name: 'Заполнить характеристики' }),
+    suggestions.getByRole('button', { name: 'Указать вид из окон' }),
   );
   expect(onComplete.mock.calls).toEqual([
-    ['photos'],
-    ['description'],
-    ['property'],
+    ['description', 'description'],
+    ['photos', 'floor_plan'],
+    ['description', 'description'],
+    ['property', 'window_view'],
   ]);
   view.rerender(
     <SavedListingPreview
@@ -75,6 +82,20 @@ test('offers specific additions to the published card and targets their existing
   expect(
     screen.queryByRole('region', { name: 'Что можно дополнить' }),
   ).toBeNull();
+  expect(completion.getByText('Рекомендации выполнены')).toBeTruthy();
+  expect(completion.queryByRole('button', { name: 'Улучшить' })).toBeNull();
+  view.rerender(
+    <SavedListingPreview
+      listing={{ ...listing, description: 'Светлая квартира' }}
+      property={property}
+      propertyFields={propertyFields}
+      media={[photo, { id: 'plan', kind: 'floor_plan', state: 'processing' }]}
+      onComplete={onComplete}
+    />,
+  );
+  expect(completion.getByText('Можно дополнить')).toBeTruthy();
+  fireEvent.click(completion.getByRole('button', { name: 'Улучшить' }));
+  expect(onComplete).toHaveBeenLastCalledWith('property', 'window_view');
 });
 
 test('previews saved fields and excludes photos that are still processing', () => {

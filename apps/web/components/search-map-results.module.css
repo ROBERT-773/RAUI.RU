@@ -145,6 +145,7 @@
     appearance: none;
     max-width: 100%;
     margin-block-start: 0;
+    overflow: hidden;
     padding-inline-end: 1.15rem;
   }
   .quickSelect::after {

@@ -1,4 +1,11 @@
+'use client';
+
+import { useState } from 'react';
 import { searchCategories } from '../lib/labels';
+import {
+  apartmentSaleGroup,
+  apartmentSaleGroupLabel,
+} from '../lib/search-category';
 import styles from './home-property-search.module.css';
 
 const dealOptions = [
@@ -14,6 +21,8 @@ export default function HomePropertySearch({
   regionCode?: string | undefined;
   formId: string;
 }) {
+  const [deal, setDeal] = useState<(typeof dealOptions)[number][0]>('sale');
+  const [category, setCategory] = useState<string>(apartmentSaleGroup);
   return (
     <form
       id={formId}
@@ -33,7 +42,12 @@ export default function HomePropertySearch({
               type="radio"
               name="deal"
               value={value}
-              defaultChecked={value === 'sale'}
+              checked={value === deal}
+              onChange={() => {
+                setDeal(value);
+                if (value !== 'sale' && category === apartmentSaleGroup)
+                  setCategory('apartment');
+              }}
             />
             <span>{label}</span>
           </label>
@@ -41,12 +55,18 @@ export default function HomePropertySearch({
       </fieldset>
       <div className={styles.controls}>
         <select
-          name="category"
-          defaultValue="apartment"
+          name={category === apartmentSaleGroup ? 'categoryGroup' : 'category'}
+          value={category}
+          onChange={(event) => setCategory(event.currentTarget.value)}
           aria-label="Тип недвижимости"
           className={styles.category}
         >
           <option value="">Вся недвижимость</option>
+          {deal === 'sale' && (
+            <option value={apartmentSaleGroup}>
+              {apartmentSaleGroupLabel}
+            </option>
+          )}
           {searchCategories.map(({ code, label }) => (
             <option value={code} key={code}>
               {label}

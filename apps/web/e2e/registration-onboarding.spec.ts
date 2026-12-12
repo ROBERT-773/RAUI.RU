@@ -1,4 +1,8 @@
-import { continueWithIdentifier } from './sign-in';
+import {
+  continueWithIdentifier,
+  createScenarioPassword,
+  readFixturePassword,
+} from './sign-in';
 import { test, expect, type Page, type Response } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -11,7 +15,6 @@ import type {
   SearchPage,
 } from '@raui/types/product';
 
-const password = 'E2E-only-password-42!';
 function endpoint(response: Response, method: string, path: string) {
   return (
     response.request().method() === method &&
@@ -32,6 +35,7 @@ async function login(
   page: Page,
   email: string,
   heading = 'Кабинет собственника',
+  password = readFixturePassword(),
 ) {
   await page.goto('/account');
   await continueWithIdentifier(page, email);
@@ -53,6 +57,7 @@ test('pending owner verifies onboarding boundaries and staff rejection revokes e
   const namespace = randomUUID();
   const email = `onboarding-${namespace}@e2e.test`;
   const name = `Новый собственник ${info.project.name} ${namespace}`;
+  const password = createScenarioPassword();
   const staffContext = await browser.newContext();
   const secondOwnerContext = await browser.newContext();
   const staff = await staffContext.newPage();
@@ -130,7 +135,7 @@ test('pending owner verifies onboarding boundaries and staff rejection revokes e
     expect((await phoneRequest).status()).toBe(201);
     await expect(profile.getByRole('status')).toContainText('Запрос принят');
     // No token or local delivery spool is read: neither contact is verified by this test.
-    await login(secondOwner, email);
+    await login(secondOwner, email, 'Кабинет собственника', password);
     await expect(
       secondOwner.getByText(/^Регистрация на проверке\. Свои объявления/),
     ).toBeVisible();
@@ -238,7 +243,9 @@ test('new owner registers, saves a draft and publishes after moderation', async 
     await role.selectOption('owner');
     await page.getByLabel('Имя', { exact: true }).fill(name);
     await page.getByLabel('Email', { exact: true }).fill(email);
-    await page.getByLabel('Пароль', { exact: true }).fill(password);
+    await page
+      .getByLabel('Пароль', { exact: true })
+      .fill(createScenarioPassword());
     await page
       .getByRole('checkbox', { name: /Принимаю Пользовательское соглашение/ })
       .check();

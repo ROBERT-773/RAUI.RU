@@ -1,8 +1,8 @@
 import ListingMetrics from '../../../components/listing-metrics';
 import ListingFavorite from '../../../components/listing-favorite';
+import ListingStation from '../../../components/listing-station';
 import BonusHighlightBadge from '../../../components/bonus-highlight-badge';
 import {
-  listingStationLabel,
   nearbyListingStations,
   stationLines,
   stationNameKey,
@@ -24,9 +24,11 @@ import { publicListingManagement, detail, site } from '../../../lib/server';
 import styles from './listing-summary.module.css';
 import {
   attributeLabels,
-  attributeValue,
+  listingAttributeValue,
   dealLabel,
   formatListingPrice,
+  houseOfferFieldLabel,
+  houseOfferLabels,
   saleTypeOption,
 } from '../../../lib/labels';
 import { rentalFacts, rentalMoveInAmount } from '../../../lib/rental-facts';
@@ -41,6 +43,7 @@ import DetailActions from '../../../components/detail-actions';
 import ListingExternalMediaLinks from '../../../components/listing-external-media-links';
 import PublicPhotoGallery from '../../../components/public-photo-gallery';
 import ListingSecondaryActions from './listing-secondary-actions';
+import ListingPrintButton from './listing-print-button';
 import { ListingAuthors } from '../../../components/professional-identity';
 import RecentlyViewedListings from '../../../components/recently-viewed-listings';
 import { catalogHref } from '../../../lib/catalog-links';
@@ -48,6 +51,10 @@ import Breadcrumbs from '../../../components/breadcrumbs';
 import { nearbyHotels } from '../../../lib/hotels';
 import { dealGuidePath, guideForListing } from '../../../lib/deal-guides';
 import { professionalListingReturn } from '../../../lib/professional-listing-return';
+import {
+  commercialLand,
+  publicListingAttributeEntries,
+} from '../../../lib/listing-attribute-fields';
 export async function generateMetadata({
   params,
 }: {
@@ -99,6 +106,7 @@ export default async function Page({
   );
   const requestHeaders = await headers();
   const management = await publicListingManagement(id, requestHeaders);
+  const editorQuery = new URLSearchParams({ listing: id, edit: '1' });
   const callsAllowed =
     management !== 'owner' && Boolean(data.contact?.phones.length);
   const messagesAllowed =
@@ -107,7 +115,7 @@ export default async function Page({
     typeof definition === 'string' && definition.length <= 16000;
   const deal = dealLabel(data.dealType);
   const facts = rentalFacts(
-    data.rentalTerms ?? {},
+    { ...data.rentalTerms, commercialLeaseType: data.commercialLeaseType },
     data.dealType,
     data.property.category_code,
   );
@@ -150,6 +158,7 @@ export default async function Page({
       : [];
   });
   const photos = images.filter((image) => image.kind === 'photo');
+  const coverPhoto = photos[0];
   const plans = images.filter((image) => image.kind === 'floor_plan');
   const { latitude, longitude, district, locality, region_code } =
     data.property;
@@ -162,12 +171,20 @@ export default async function Page({
     category: data.property.category_code,
     dealType: data.dealType,
   };
-  const attributeEntries = Object.entries(data.property.attributes).filter(
-    ([, value]) => value != null && value !== '',
+  const category = data.property.category_code;
+  const land =
+    category === 'land' ||
+    (category === 'commercial' &&
+      data.property.attributes.commercial_property_type === commercialLand);
+  const attributeEntries = publicListingAttributeEntries(
+    data.property.attributes,
+    category,
+    data.dealType,
   );
   const buildingKeys = new Set([
     'building_year',
     'building_type',
+    'country_house_material',
     'floors',
     'elevator',
     'passenger_elevators',
@@ -177,6 +194,7 @@ export default async function Page({
     'intercom',
     'concierge',
     'heating',
+    'country_heating_type',
     'automatic_gates',
   ]);
   const building = attributeEntries.filter(([key]) => buildingKeys.has(key));
@@ -216,20 +234,12 @@ export default async function Page({
   const [first, second, third, fourth] = displayStations.map(
     ({ key, name, lines, times }) => (
       <p key={key} className={styles.transit}>
-        {lines.map((line) => (
-          <span
-            key={line.line}
-            className="metro-line-dot"
-            title={line.line}
-            style={{ backgroundColor: line.color }}
-          />
-        ))}
-        {[listingStationLabel(name, lines), ...times].join(' · ')}
+        <ListingStation name={name} lines={lines} times={times} />
       </p>
     ),
   );
-  const transitDetails = (
-    <>
+  const transitDetails = displayStations.length > 0 && (
+    <div role="group" aria-label="Метро и МЦД">
       {first}
       {second}
       {third}
@@ -242,7 +252,7 @@ export default async function Page({
           {fourth}
         </details>
       )}
-    </>
+    </div>
   );
   const property = attributeEntries.filter(
     ([key]) =>
@@ -252,8 +262,8 @@ export default async function Page({
   );
   if (data.houseOffer)
     property.unshift([
-      'Что продаётся',
-      data.houseOffer === 'part' ? 'Часть дома' : 'Дом целиком',
+      houseOfferFieldLabel(data.dealType),
+      houseOfferLabels[data.houseOffer],
     ]);
   const lodging = nearbyHotels(longitude, latitude);
   const locationUrl =
@@ -295,7 +305,7 @@ export default async function Page({
     },
   };
   return (
-    <main id="content">
+    <main id="content" className={management ? styles.printPage : undefined}>
       <Breadcrumbs
         items={[
           { label: 'Главная', href: '/' },
@@ -356,6 +366,7 @@ export default async function Page({
             <ListingSecondaryActions
               key={id}
               listingId={id}
+              shareUrl={site + '/listings/' + encodeURIComponent(id)}
               point={locationUrl ? { latitude, longitude } : undefined}
               initiallyOpen={showMap === '1'}
               canComplain={management !== 'owner'}
@@ -375,12 +386,18 @@ export default async function Page({
                 <Link
                   className={styles.action}
                   prefetch={false}
-                  href={
-                    '/account/listings?listing=' + id + '&edit=1#listing-editor'
-                  }
+                  href={`/account/listings?${editorQuery}#listing-editor`}
                 >
                   Редактировать объявление
                 </Link>
+                <Link
+                  className={`${styles.action} ${styles.photoEdit}`}
+                  prefetch={false}
+                  href={`/account/listings?${editorQuery}&section=photos#listing-editor`}
+                >
+                  Редактировать фото
+                </Link>
+                <ListingPrintButton />
               </div>
               {transitDetails}
             </>
@@ -427,7 +444,9 @@ export default async function Page({
           <PropertyDescription text={data.description} />
           <PropertyFacts
             items={property}
-            land={data.property.category_code === 'land'}
+            land={land}
+            room={category === 'room'}
+            newBuild={data.newBuild}
           />
           {building.length > 0 && (
             <details
@@ -438,7 +457,7 @@ export default async function Page({
                 {building.map(([key, value]) => (
                   <div key={key}>
                     <dt>{attributeLabels[key] ?? key}</dt>
-                    <dd>{attributeValue(value)}</dd>
+                    <dd>{listingAttributeValue(key, value)}</dd>
                   </div>
                 ))}
               </dl>
@@ -592,6 +611,47 @@ export default async function Page({
         <nav className="catalog-navigation" aria-label="Документы для сделки">
           <Link href={dealGuidePath(documentGuide)}>{documentGuide.title}</Link>
         </nav>
+      )}
+      {management && (
+        <article
+          className={styles.printSheet}
+          aria-label="Объявление для печати"
+          hidden
+        >
+          <div className={styles.printHeading}>
+            {deal && <p>{deal}</p>}
+            <h1>{data.title}</h1>
+            <p>{data.property.formatted}</p>
+            <p className={styles.printPrice}>
+              {formatListingPrice(data.price, data.dealType)}
+            </p>
+            <p className={styles.printReference}>Номер объявления {id}</p>
+          </div>
+          {coverPhoto && (
+            <Image
+              className={styles.printCover}
+              src={coverPhoto.src}
+              alt="Основное фото объекта"
+              width={coverPhoto.width}
+              height={coverPhoto.height}
+              unoptimized
+              loading="eager"
+            />
+          )}
+          {data.description.trim() && (
+            <section className={styles.section}>
+              <h2>Описание</h2>
+              <p className={styles.description}>{data.description.trim()}</p>
+            </section>
+          )}
+          <PropertyFacts
+            items={[...property, ...building]}
+            land={land}
+            room={category === 'room'}
+            newBuild={data.newBuild}
+            expanded
+          />
+        </article>
       )}
       <script
         type="application/ld+json"

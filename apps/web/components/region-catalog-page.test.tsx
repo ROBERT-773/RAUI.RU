@@ -3,7 +3,6 @@ import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import RegionalCatalogPage, { catalogMetadata } from './region-catalog-page';
-import { dolgoprudnyCatalogDefinition } from '../lib/region-catalog';
 
 const { searchCatalog } = vi.hoisted(() => ({ searchCatalog: vi.fn() }));
 vi.mock('../lib/server', () => ({ site: 'https://raui.ru', searchCatalog }));
@@ -29,12 +28,16 @@ describe('Dolgoprudny apartments for sale', () => {
     searchCatalog.mockReset();
   });
 
-  test('uses the exact city search and conditionally allows indexing', async () => {
+  test('uses the apartment sale group within the city and conditionally allows indexing', async () => {
     searchCatalog.mockResolvedValueOnce({ items: [{}] });
     const meta = await catalogMetadata('dolgoprudny', 'sale');
-    expect(searchCatalog).toHaveBeenLastCalledWith(
-      dolgoprudnyCatalogDefinition(),
-    );
+    expect(searchCatalog).toHaveBeenLastCalledWith({
+      regionCode: 'moscow_oblast',
+      locality: 'Долгопрудный',
+      dealType: 'sale',
+      categoryGroup: 'apartments_for_sale',
+      limit: 20,
+    });
     expect(meta).toMatchObject({
       title: 'Купить квартиру в Долгопрудном',
       alternates: { canonical: 'https://raui.ru/kupit-kvartiru/dolgoprudny' },
@@ -59,3 +62,22 @@ describe('Dolgoprudny apartments for sale', () => {
     expect(cityMarkup).toContain('href="/kupit-kvartiru/moskovskaya-oblast"');
   });
 });
+
+test.each([
+  ['moskva', 'sale', 'moscow', { categoryGroup: 'apartments_for_sale' }],
+  ['tatarstan', 'sale', 'tatarstan', { categoryGroup: 'apartments_for_sale' }],
+  ['moskva', 'long_rent', 'moscow', { category: 'apartment' }],
+  ['tatarstan', 'long_rent', 'tatarstan', { category: 'apartment' }],
+] as const)(
+  'uses the matching apartment criteria in %s for %s',
+  async (slug, intent, regionCode, category) => {
+    searchCatalog.mockResolvedValue({ items: [] });
+    await RegionalCatalogPage({ slug, intent });
+    expect(searchCatalog).toHaveBeenLastCalledWith({
+      regionCode,
+      dealType: intent,
+      ...category,
+      limit: 20,
+    });
+  },
+);

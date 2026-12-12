@@ -58,6 +58,9 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
     };
   }
   try {
+    t.beforeEach(async () => {
+      await pool.query("DELETE FROM rate_limits WHERE key='api:127.0.0.1'");
+    });
     for (const [id, role] of [
       [seller, 'owner'],
       [buyer, 'buyer'],
@@ -98,6 +101,15 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
             metro:
               id === first ? 'Тверская' : id === second ? 'Сокол' : 'Перово',
             metro_walk_minutes: rooms * 3,
+            accessible_building_entrance: id === third ? 'true' : true,
+            accessible_elevator_90cm: id !== first,
+            ...(id === first && {
+              additional_metro: 'Водники',
+              additional_metro_walk_minutes: 14,
+              additional_metro_transit_minutes: 7,
+              metro_4: 'Долгопрудная',
+              metro_4_walk_minutes: 18,
+            }),
           },
         ],
       );
@@ -136,6 +148,11 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
       'sale_type',
       'prepayment',
       'has_photos',
+      'house_offer',
+      'new_build_completion_status',
+      'new_build_completion_year',
+      'new_build_finish',
+      'new_build_sale_contract',
     ])
       delete (legacyMapping.mappings.properties as Record<string, unknown>)[
         field
@@ -628,6 +645,1455 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
         }
       },
     );
+    const listingIdsOf = (result: { data: Record<string, unknown> }) =>
+      (result.data.items as { id: string }[]).map(({ id }) => id).sort();
+    const syncSearchIndex = async () => {
+      while (await search.sync()) {
+        // Replay every pending search projection before checking the index.
+      }
+      await index.request('/' + index.alias + '/_refresh', 'POST');
+    };
+    const expectSearchSurfaces = async (
+      definition: Record<string, unknown>,
+      candidateIds: string[],
+      expectedIds: string[],
+    ) => {
+      const expected = [...expectedIds].sort();
+      const list = await call('search', 'POST', definition);
+      assert.equal(list.status, 201);
+      assert.deepEqual(listingIdsOf(list), expected);
+
+      const map = await call('search/map', 'POST', {
+        ...definition,
+        bounds: [36, 54, 39, 57],
+      });
+      assert.equal(map.status, 201);
+      assert.deepEqual(
+        (map.data.markers as { listingIds: string[] }[])
+          .flatMap((marker) => marker.listingIds)
+          .sort(),
+        expected,
+      );
+
+      const selection = await call('search/selection', 'POST', {
+        ids: candidateIds,
+        definition,
+      });
+      assert.equal(selection.status, 201);
+      assert.deepEqual(listingIdsOf(selection), expected);
+    };
+
+    await t.test(
+      'accessibility requires declared true features on the same supported apartment',
+      async () => {
+        const definition = {
+          categoryGroup: 'apartments_for_sale',
+          dealType: 'sale',
+          attributes: {
+            accessible_building_entrance: true,
+            accessible_elevator_90cm: true,
+          },
+        };
+        await expectSearchSurfaces(
+          definition,
+          [first, second, third],
+          [second],
+        );
+        const saved = await search.savedSearchMatches(
+          searchSchema.parse(definition),
+          [first, second, third],
+        );
+        assert.deepEqual([...saved.matched], [second]);
+      },
+    );
+    await t.test(
+      'apartment sale group agrees across list, map, selection and saved searches',
+      async () => {
+        const definition = {
+          dealType: 'sale',
+          categoryGroup: 'apartments_for_sale',
+          regionCode: 'moscow',
+        };
+        const listingIds: string[] = [];
+        let savedId: string | undefined;
+        const regionalSaleCount = async () => {
+          const result = await call('search/region-counts', 'GET');
+          assert.equal(result.status, 200);
+          const regions = result.data.items as {
+            code: string;
+            apartmentsForSale: number;
+          }[];
+          return regions.find((region) => region.code === 'moscow')
+            ?.apartmentsForSale;
+        };
+        const collect = (expectedIds: string[]) =>
+          expectSearchSurfaces(
+            definition,
+            [first, second, ...listingIds],
+            expectedIds,
+          );
+        try {
+          for (const [category, dealType] of [
+            ['new_build', 'sale'],
+            ['secondary', 'sale'],
+            ['room', 'sale'],
+            ['aparthotel', 'sale'],
+            ['apartment', 'long_rent'],
+          ] as const) {
+            const propertyId = randomUUID();
+            const listingId = randomUUID();
+            await pool.query(
+              `INSERT INTO properties(id,created_by,category_code,address_id,attributes)
+               SELECT $1,p.created_by,$2,p.address_id,p.attributes
+               FROM properties p JOIN listings l ON l.property_id=p.id WHERE l.id=$3`,
+              [propertyId, category, first],
+            );
+            await pool.query(
+              `INSERT INTO listings(id,property_id,source_id,seller_id,deal_type,price,title,status,published_at)
+               SELECT $1,$2,source_id,seller_id,$3,price,title,'published',now()
+               FROM listings WHERE id=$4`,
+              [listingId, propertyId, dealType, first],
+            );
+            listingIds.push(listingId);
+          }
+          await syncSearchIndex();
+
+          const [newBuild, secondary] = listingIds as [
+            string,
+            string,
+            ...string[],
+          ];
+          await collect([first, newBuild, secondary]);
+          assert.equal(await regionalSaleCount(), 3);
+
+          for (const [category, listingId] of [
+            ['apartment', first],
+            ['new_build', newBuild],
+            ['secondary', secondary],
+          ] as const) {
+            const result = await call('search', 'POST', {
+              dealType: 'sale',
+              regionCode: 'moscow',
+              category,
+            });
+            assert.equal(result.status, 201);
+            assert.deepEqual(listingIdsOf(result), [listingId]);
+          }
+
+          const saved = await call(
+            'account/saved-searches',
+            'POST',
+            { name: 'Квартиры на продажу', definition },
+            buyer,
+          );
+          assert.equal(saved.status, 201);
+          savedId = saved.data.id as string;
+          assert.deepEqual(
+            saved.data.definition,
+            searchSchema.parse(definition),
+          );
+          const matching = await search.savedSearchMatches(
+            searchSchema.parse(saved.data.definition),
+            [first, second, ...listingIds],
+          );
+          assert.deepEqual(
+            matching.matched.sort(),
+            [first, newBuild, secondary].sort(),
+          );
+
+          // Leave the indexed listing intact to verify the live eligibility pass.
+          await pool.query("UPDATE listings SET status='paused' WHERE id=$1", [
+            newBuild,
+          ]);
+          await collect([first, secondary]);
+          assert.equal(await regionalSaleCount(), 2);
+        } finally {
+          if (savedId)
+            await call(
+              'account/saved-searches/' + savedId,
+              'DELETE',
+              undefined,
+              buyer,
+            );
+          if (listingIds.length) {
+            await pool.query(
+              "UPDATE listings SET status='archived' WHERE id=ANY($1::uuid[])",
+              [listingIds],
+            );
+            await syncSearchIndex();
+          }
+        }
+      },
+    );
+    await t.test(
+      'long-rent duration uses the advertised term across search surfaces',
+      async () => {
+        const options = ['year_or_longer', 'several_months', null] as const;
+        const listingIds: string[] = [];
+        let savedId: string | undefined;
+        const scope = {
+          dealType: 'long_rent',
+          category: 'apartment',
+          regionCode: 'moscow',
+        };
+        const expectResults = (
+          definition: Record<string, unknown>,
+          expectedIds: string[],
+        ) =>
+          expectSearchSurfaces(definition, [first, ...listingIds], expectedIds);
+        try {
+          for (const duration of options) {
+            const propertyId = randomUUID();
+            const listingId = randomUUID();
+            await pool.query(
+              `INSERT INTO properties(id,created_by,category_code,address_id,attributes)
+               SELECT $1,p.created_by,p.category_code,p.address_id,p.attributes
+               FROM properties p JOIN listings l ON l.property_id=p.id WHERE l.id=$2`,
+              [propertyId, first],
+            );
+            await pool.query(
+              `INSERT INTO listings(id,property_id,source_id,seller_id,deal_type,price,title,status,published_at,terms)
+               SELECT $1,$2,source_id,seller_id,'long_rent',45000,'Проверка срока аренды','published',now(),$3
+               FROM listings WHERE id=$4`,
+              [
+                listingId,
+                propertyId,
+                {
+                  prepayment: '1 месяц',
+                  ...(duration ? { longRentDuration: duration } : {}),
+                },
+                first,
+              ],
+            );
+            listingIds.push(listingId);
+          }
+          await syncSearchIndex();
+          await expectResults(scope, listingIds);
+          const [year, months] = listingIds as [string, string, string];
+          const preferYear = { ...scope, longRentDuration: 'year_or_longer' };
+          const preferMonths = { ...scope, longRentDuration: 'several_months' };
+          await expectResults(preferYear, [year]);
+          await expectResults(preferMonths, [months]);
+          const detail = await call('listings/' + year + '/public', 'GET');
+          assert.equal(detail.status, 200);
+          assert.equal(
+            (detail.data.rentalTerms as { longRentDuration: string })
+              .longRentDuration,
+            'year_or_longer',
+          );
+
+          const saved = await call(
+            'account/saved-searches',
+            'POST',
+            { name: 'Аренда от года', definition: preferYear },
+            buyer,
+          );
+          assert.equal(saved.status, 201);
+          savedId = saved.data.id as string;
+          assert.equal(
+            searchSchema.parse(saved.data.definition).longRentDuration,
+            'year_or_longer',
+          );
+          assert.deepEqual(
+            await search.savedSearchMatches(
+              searchSchema.parse(preferYear),
+              listingIds,
+            ),
+            { matched: [year], waiting: [] },
+          );
+          assert.equal(
+            (await call('search', 'POST', { ...preferYear, dealType: 'sale' }))
+              .status,
+            400,
+          );
+
+          // Verify that an outdated search index cannot retain the previous term.
+          await pool.query(
+            'UPDATE listings SET terms=terms || \'{"longRentDuration":"several_months"}\'::jsonb WHERE id=$1',
+            [year],
+          );
+          await expectResults(preferYear, []);
+          await syncSearchIndex();
+          await expectResults(preferMonths, [year, months]);
+        } finally {
+          if (savedId)
+            await call(
+              'account/saved-searches/' + savedId,
+              'DELETE',
+              undefined,
+              buyer,
+            );
+          if (listingIds.length) {
+            await pool.query(
+              "UPDATE listings SET status='archived' WHERE id=ANY($1::uuid[])",
+              [listingIds],
+            );
+            await syncSearchIndex();
+          }
+        }
+      },
+    );
+    await t.test(
+      'room attributes remain distinct across publication, public detail and search',
+      async () => {
+        const rooms: {
+          deal: 'long_rent' | 'sale';
+          attributes: Record<string, number>;
+        }[] = [
+          {
+            deal: 'long_rent',
+            attributes: {
+              area: 54,
+              rooms: 5,
+              rooms_in_apartment: 2,
+              rooms_for_rent: 1,
+              room_area: 12,
+            },
+          },
+          {
+            deal: 'long_rent',
+            attributes: {
+              area: 54,
+              rooms_in_apartment: 3,
+              rooms_for_rent: 2,
+              room_area: 12,
+            },
+          },
+          {
+            deal: 'long_rent',
+            attributes: {
+              area: 70,
+              rooms_in_apartment: 4,
+              rooms_for_rent: 1,
+              room_area: 18,
+            },
+          },
+          { deal: 'long_rent', attributes: { area: 12, rooms: 2 } },
+          {
+            deal: 'sale',
+            attributes: { area: 52, rooms_in_apartment: 2, room_area: 12 },
+          },
+        ];
+        const scope = {
+          dealType: 'long_rent',
+          category: 'room',
+          regionCode: 'moscow',
+        };
+        const ids: string[] = [];
+        const properties: string[] = [];
+        let savedId: string | undefined;
+        const collect = (
+          definition: Record<string, unknown>,
+          expectedIds: string[],
+        ) => expectSearchSurfaces(definition, [first, ...ids], expectedIds);
+        try {
+          for (const { deal, attributes } of rooms) {
+            const propertyId = randomUUID();
+            const listingId = randomUUID();
+            await pool.query(
+              `INSERT INTO properties(id,created_by,category_code,address_id,attributes)
+               SELECT $1,p.created_by,'room',p.address_id,$2
+               FROM properties p JOIN listings l ON l.property_id=p.id WHERE l.id=$3`,
+              [propertyId, attributes, first],
+            );
+            await pool.query(
+              `INSERT INTO listings(id,property_id,source_id,seller_id,deal_type,price,title,status,published_at)
+               SELECT $1,$2,source_id,seller_id,$3,45000,'Проверка параметров комнаты','published',now()
+               FROM listings WHERE id=$4`,
+              [listingId, propertyId, deal, first],
+            );
+            properties.push(propertyId);
+            ids.push(listingId);
+          }
+          const [two, three, four, legacy, forSale] = ids as [
+            string,
+            string,
+            string,
+            string,
+            string,
+          ];
+          await syncSearchIndex();
+          await collect(scope, [two, three, four, legacy]);
+          const nonAdjacent = {
+            ...scope,
+            attributes: { rooms_in_apartment: { in: [2, 4] } },
+          };
+          await collect(nonAdjacent, [two, four]);
+          await collect(
+            {
+              ...scope,
+              attributes: {
+                rooms_in_apartment: { min: 2, max: 3 },
+                rooms_for_rent: { min: 2, max: 2 },
+                room_area: { min: 11, max: 13 },
+                area: { min: 50, max: 60 },
+              },
+            },
+            [three],
+          );
+          await collect(
+            { ...scope, attributes: { rooms: { min: 2, max: 2 } } },
+            [legacy],
+          );
+          await collect(
+            {
+              ...scope,
+              dealType: 'sale',
+              attributes: {
+                rooms_in_apartment: { in: [2] },
+                room_area: { min: 10 },
+              },
+            },
+            [forSale],
+          );
+          for (const incompatible of [
+            {
+              ...scope,
+              category: 'apartment',
+              attributes: { room_area: { min: 10 } },
+            },
+            {
+              ...scope,
+              dealType: 'sale',
+              attributes: { rooms_for_rent: { min: 1 } },
+            },
+          ]) {
+            assert.equal(
+              (await call('search', 'POST', incompatible)).status,
+              400,
+            );
+          }
+
+          const attributesOf = async (id: string) => {
+            const response = await call('listings/' + id + '/public', 'GET');
+            assert.equal(response.status, 200);
+            return (
+              response.data.property as { attributes: Record<string, unknown> }
+            ).attributes;
+          };
+          const detail = await attributesOf(two);
+          assert.equal(detail.area, 54);
+          assert.equal(detail.room_area, 12);
+          assert.equal(detail.rooms_in_apartment, 2);
+          assert.equal(detail.rooms_for_rent, 1);
+          const legacyAttributes = await attributesOf(legacy);
+          assert.equal(legacyAttributes.rooms, 2);
+          assert.equal(legacyAttributes.rooms_in_apartment, undefined);
+          assert.equal(legacyAttributes.room_area, undefined);
+
+          const saved = await call(
+            'account/saved-searches',
+            'POST',
+            {
+              name: 'Комнаты в двух- и четырёхкомнатных квартирах',
+              definition: nonAdjacent,
+            },
+            buyer,
+          );
+          assert.equal(saved.status, 201);
+          savedId = saved.data.id as string;
+          const savedDefinition = searchSchema.parse(saved.data.definition);
+          assert.deepEqual(savedDefinition.attributes.rooms_in_apartment, {
+            in: [2, 4],
+          });
+          const matches = await search.savedSearchMatches(savedDefinition, ids);
+          assert.deepEqual([...matches.matched].sort(), [two, four].sort());
+          assert.deepEqual(matches.waiting, []);
+
+          await pool.query(
+            'UPDATE properties SET attributes=attributes || \'{"rooms_in_apartment":3}\'::jsonb WHERE id=$1',
+            [properties[0]],
+          );
+          await collect(nonAdjacent, [four]);
+          await syncSearchIndex();
+          await collect(
+            { ...scope, attributes: { rooms_in_apartment: { in: [3] } } },
+            [two, three],
+          );
+        } finally {
+          if (savedId)
+            await call(
+              'account/saved-searches/' + savedId,
+              'DELETE',
+              undefined,
+              buyer,
+            );
+          if (ids.length) {
+            await pool.query(
+              "UPDATE listings SET status='archived' WHERE id=ANY($1::uuid[])",
+              [ids],
+            );
+            await syncSearchIndex();
+          }
+        }
+      },
+    );
+    await t.test(
+      'new-build completion and finish agree across indexed and live search surfaces',
+      async () => {
+        const scope = {
+          dealType: 'sale',
+          categoryGroup: 'apartments_for_sale',
+          regionCode: 'moscow',
+        };
+        const {
+          rows: [origin],
+        } = await pool.query<{ address_id: string }>(
+          'SELECT p.address_id FROM properties p JOIN listings l ON l.property_id=p.id WHERE l.id=$1',
+          [first],
+        );
+        assert.ok(origin);
+        const developer = randomUUID();
+        const building = randomUUID();
+        const olderBuilding = randomUUID();
+        const ids: string[] = [];
+        let savedId: string | undefined;
+        const collect = (
+          definition: Record<string, unknown>,
+          expected: string[],
+        ) =>
+          expectSearchSurfaces(
+            { ...scope, ...definition },
+            [first, ...ids],
+            expected,
+          );
+        async function addListing(
+          facts: Record<string, unknown>,
+          buildingId?: string,
+        ) {
+          const property = randomUUID();
+          const listing = randomUUID();
+          await pool.query(
+            `INSERT INTO properties(id,created_by,category_code,address_id,building_id,attributes)
+             VALUES($1,$2,'new_build',$3,$4,$5::jsonb)`,
+            [
+              property,
+              seller,
+              origin!.address_id,
+              buildingId ?? null,
+              JSON.stringify({ area: 48, ...facts }),
+            ],
+          );
+          await pool.query(
+            `INSERT INTO listings(id,property_id,source_id,seller_id,deal_type,price,title,status,published_at)
+             SELECT $1,$2,source_id,seller_id,'sale',5100000,'Проверка сдачи корпуса','published',now()
+             FROM listings WHERE id=$3`,
+            [listing, property, first],
+          );
+          ids.push(listing);
+          return listing;
+        }
+        async function publicDetail(id: string) {
+          const response = await call('listings/' + id + '/public', 'GET');
+          assert.equal(response.status, 200);
+          return response.data;
+        }
+        try {
+          await pool.query(
+            "INSERT INTO organizations(id,name,kind,created_by) VALUES($1,'Тестовый застройщик','developer',$2)",
+            [developer, seller],
+          );
+          await pool.query(
+            `INSERT INTO buildings(id,organization_id,address_id,name,completion_date,completion_status)
+             VALUES($1,$3,$4,'А','2027-04-15','under_construction'),($2,$3,$4,'Б','2020-07-01',NULL)`,
+            [building, olderBuilding, developer, origin.address_id],
+          );
+          const linked = await addListing(
+            {
+              new_build_completion_year: 2029,
+              new_build_completion_quarter: 3,
+              new_build_finish: 'fine',
+              new_build_sale_contract: 'housing_cooperative',
+            },
+            building,
+          );
+          const completed = await addListing({
+            new_build_completion_status: 'completed',
+            new_build_completion_year: 2027,
+            new_build_finish: 'pre_fine',
+            new_build_sale_contract: 'participation',
+          });
+          const furnished = await addListing({
+            new_build_completion_year: 2027,
+            new_build_finish: 'fine_with_furniture',
+            new_build_sale_contract: 'assignment',
+          });
+          const legacy = await addListing({
+            building_year: 2027,
+            renovation: 'cosmetic',
+          });
+          const earlierPlan = await addListing(
+            { new_build_finish: 'fine' },
+            olderBuilding,
+          );
+          const laterPlan = await addListing({
+            new_build_completion_year: 2031,
+            new_build_finish: 'fine',
+          });
+          await syncSearchIndex();
+
+          const combined = {
+            newBuildCompletion: { completed: true, years: [2027] },
+            newBuildFinishes: ['fine_with_furniture', 'pre_fine'],
+            newBuildSaleContracts: ['participation', 'assignment'],
+          };
+          await collect(combined, [completed, furnished]);
+          await collect(
+            { newBuildSaleContracts: ['assignment', 'housing_cooperative'] },
+            [furnished, linked],
+          );
+          await collect({ newBuildCompletion: { completed: true } }, [
+            completed,
+          ]);
+          await collect({ newBuildCompletion: { years: [2027] } }, [
+            linked,
+            furnished,
+          ]);
+          await collect({ newBuildCompletion: { years: [2020] } }, [
+            earlierPlan,
+          ]);
+          await collect({ newBuildCompletion: { fromYear: 2030 } }, [
+            laterPlan,
+          ]);
+          await collect(
+            {
+              category: 'new_build',
+              categoryGroup: undefined,
+              newBuildFinishes: ['fine'],
+            },
+            [linked, earlierPlan, laterPlan],
+          );
+
+          for (const invalid of [
+            {
+              ...scope,
+              dealType: 'long_rent',
+              newBuildCompletion: { completed: true },
+            },
+            { ...scope, category: 'room', newBuildFinishes: ['fine'] },
+            { ...scope, newBuildCompletion: {} },
+            { ...scope, newBuildSaleContracts: ['direct'] },
+            {
+              ...scope,
+              categoryGroup: undefined,
+              category: 'secondary',
+              newBuildSaleContracts: ['assignment'],
+            },
+          ]) {
+            assert.equal((await call('search', 'POST', invalid)).status, 400);
+          }
+          const detail = await publicDetail(linked);
+          assert.deepEqual(detail.newBuild, {
+            completionStatus: 'under_construction',
+            completionYear: 2027,
+            completionQuarter: 2,
+            finish: 'fine',
+            saleContract: 'housing_cooperative',
+          });
+          const attributes = (
+            detail.property as { attributes: Record<string, unknown> }
+          ).attributes;
+          assert.equal(attributes.new_build_completion_year, undefined);
+          assert.equal(attributes.new_build_sale_contract, undefined);
+          assert.equal((await publicDetail(legacy)).newBuild, undefined);
+          assert.deepEqual((await publicDetail(earlierPlan)).newBuild, {
+            completionYear: 2020,
+            completionQuarter: 3,
+            finish: 'fine',
+          });
+
+          const saved = await call(
+            'account/saved-searches',
+            'POST',
+            {
+              name: 'Сданные и строящиеся новостройки с отделкой',
+              definition: { ...scope, ...combined },
+            },
+            buyer,
+          );
+          assert.equal(saved.status, 201);
+          savedId = saved.data.id as string;
+          const definition = searchSchema.parse(saved.data.definition);
+          assert.deepEqual(
+            definition.newBuildCompletion,
+            combined.newBuildCompletion,
+          );
+          assert.deepEqual(
+            [...(definition.newBuildFinishes ?? [])].sort(),
+            [...combined.newBuildFinishes].sort(),
+          );
+          assert.deepEqual(
+            [...(definition.newBuildSaleContracts ?? [])].sort(),
+            [...combined.newBuildSaleContracts].sort(),
+          );
+          const matches = await search.savedSearchMatches(definition, ids);
+          assert.deepEqual(
+            [...matches.matched].sort(),
+            [completed, furnished].sort(),
+          );
+          assert.deepEqual(matches.waiting, []);
+          await pool.query(
+            `UPDATE properties SET attributes=attributes || '{"new_build_sale_contract":"preliminary"}'::jsonb
+            WHERE id=(SELECT property_id FROM listings WHERE id=$1)`,
+            [furnished],
+          );
+          await collect(combined, [completed]);
+          await syncSearchIndex();
+          await collect({ newBuildSaleContracts: ['preliminary'] }, [
+            furnished,
+          ]);
+
+          await pool.query(
+            "UPDATE buildings SET completion_status='completed' WHERE id=$1",
+            [building],
+          );
+          await collect({ newBuildCompletion: { years: [2027] } }, [furnished]);
+          await syncSearchIndex();
+          await collect({ newBuildCompletion: { completed: true } }, [
+            linked,
+            completed,
+          ]);
+
+          await pool.query(
+            "UPDATE buildings SET completion_date='2300-01-01' WHERE id=$1",
+            [olderBuilding],
+          );
+          await syncSearchIndex();
+          await collect({ newBuildCompletion: { fromYear: 2020 } }, [
+            furnished,
+            laterPlan,
+          ]);
+          assert.deepEqual((await publicDetail(earlierPlan)).newBuild, {
+            finish: 'fine',
+          });
+        } finally {
+          if (savedId)
+            await call(
+              'account/saved-searches/' + savedId,
+              'DELETE',
+              undefined,
+              buyer,
+            );
+          if (ids.length) {
+            await pool.query(
+              "UPDATE listings SET status='archived' WHERE id=ANY($1::uuid[])",
+              [ids],
+            );
+            await syncSearchIndex();
+          }
+        }
+      },
+    );
+    await t.test(
+      'countryside areas and declared amenities match across list, map and selection',
+      async () => {
+        const scope = { dealType: 'sale', regionCode: 'moscow' };
+        const ids: string[] = [];
+        const address = randomUUID();
+        await pool.query(
+          `INSERT INTO addresses(id,region_code,district,locality,formatted,point)
+           VALUES($1,'moscow','Внуково','Москва','Москва, Внуково, Заводское шоссе, 23',
+                  ST_SetSRID(ST_MakePoint(37.32,55.62),4326))`,
+          [address],
+        );
+        async function addListing(
+          category: string,
+          attributes: Record<string, unknown>,
+          deal = 'sale',
+          terms: Record<string, string> = {},
+        ) {
+          const property = randomUUID();
+          const listing = randomUUID();
+          await pool.query(
+            `INSERT INTO properties(id,created_by,category_code,address_id,attributes)
+             VALUES($1,$2,$3,$4,$5::jsonb)`,
+            [property, seller, category, address, JSON.stringify(attributes)],
+          );
+          await pool.query(
+            `INSERT INTO listings(id,property_id,source_id,seller_id,deal_type,price,title,status,published_at,terms)
+             SELECT $1,$2,source_id,seller_id,$4,$5,'Условия загородного объекта','published',now(),$6::jsonb
+             FROM listings WHERE id=$3`,
+            [
+              listing,
+              property,
+              first,
+              deal,
+              deal === 'sale' ? 5100000 : 51000,
+              JSON.stringify(terms),
+            ],
+          );
+          ids.push(listing);
+          return { property, listing };
+        }
+        const collect = (
+          category: string,
+          attributes: Record<string, unknown>,
+          expected: string[],
+        ) =>
+          expectSearchSurfaces(
+            { ...scope, category, attributes },
+            [first, ...ids],
+            expected,
+          );
+        try {
+          await addListing('land', { area: 628 });
+          const atBoundary = await addListing('land', {
+            area: 629,
+            land_status: 'ДНП',
+            country_gas_source: 'connection_possible',
+          });
+          const aboveBoundary = await addListing('land', {
+            area: 630,
+            land_status: 'Земля промназначения',
+            country_gas_source: 'gasholder',
+          });
+          const permanent = await addListing('house', {
+            area: 114,
+            land_area: 800,
+            country_house_use: 'permanent',
+            bathhouse: true,
+            swimming_pool: false,
+            terrace: true,
+            country_house_material: 'brick',
+            country_heating_type: 'central_gas',
+            country_bedroom_count: 3,
+            country_indoor_bathroom: false,
+            garage_on_site: false,
+            country_gas_source: 'connected',
+            gas_supply: false,
+          });
+          const seasonal = await addListing('house', {
+            area: 114,
+            land_area: 620,
+            country_house_use: 'seasonal',
+            bathhouse: false,
+            swimming_pool: true,
+            country_house_material: 'wood',
+            country_heating_type: 'none',
+            country_bedroom_count: 5,
+            country_indoor_bathroom: true,
+            garage_on_site: true,
+            country_gas_source: 'none',
+            gas_supply: true,
+          });
+          const legacyGas = await addListing('house', {
+            area: 114,
+            land_area: 950,
+            gas_supply: true,
+          });
+          await addListing('house', { area: 97, gas_supply: 'true' });
+          const town = await addListing('townhouse', {
+            area: 115,
+            land_area: 810,
+            country_house_use: 'permanent',
+            bathhouse: true,
+            swimming_pool: false,
+            terrace: true,
+          });
+          const part = await addListing('house', { area: 60 }, 'long_rent', {
+            houseOffer: 'part',
+          });
+          const whole = await addListing('house', { area: 90 }, 'long_rent', {
+            houseOffer: 'whole',
+          });
+          await addListing('house', { area: 85 }, 'long_rent');
+          await syncSearchIndex();
+          await collect('land', { area: { min: 629 } }, [
+            atBoundary.listing,
+            aboveBoundary.listing,
+          ]);
+          await collect(
+            'house',
+            { area: { max: 115 }, land_area: { min: 790 }, terrace: true },
+            [permanent.listing],
+          );
+          await collect('house', { bathhouse: false }, [seasonal.listing]);
+          await collect('house', { swimming_pool: false }, [permanent.listing]);
+          await collect(
+            'house',
+            {
+              country_house_material: 'brick',
+              country_heating_type: 'central_gas',
+              country_bedroom_count: { min: 3, max: 3 },
+              country_indoor_bathroom: false,
+              garage_on_site: false,
+            },
+            [permanent.listing],
+          );
+          await collect('house', { country_bedroom_count: { min: 4 } }, [
+            seasonal.listing,
+          ]);
+          await collect('house', { garage_on_site: false }, [
+            permanent.listing,
+          ]);
+          await collect('house', { country_indoor_bathroom: false }, [
+            permanent.listing,
+          ]);
+          await collect(
+            'land',
+            { land_status: 'ДНП', country_gas_source: 'connection_possible' },
+            [atBoundary.listing],
+          );
+          await collect(
+            'land',
+            {
+              land_status: 'Земля промназначения',
+              country_gas_source: 'gasholder',
+            },
+            [aboveBoundary.listing],
+          );
+          const availableGas = {
+            ...scope,
+            category: 'house',
+            countryGasAvailable: true,
+          };
+          await expectSearchSurfaces(availableGas, ids, [
+            legacyGas.listing,
+            permanent.listing,
+          ]);
+          await expectSearchSurfaces(
+            { ...availableGas, category: 'land' },
+            ids,
+            [atBoundary.listing, aboveBoundary.listing],
+          );
+          assert.equal(
+            (
+              await call('search', 'POST', {
+                ...availableGas,
+                category: 'room',
+              })
+            ).status,
+            400,
+          );
+          await pool.query(
+            `UPDATE properties SET attributes=attributes || '{"country_gas_source":"none"}'::jsonb WHERE id=$1`,
+            [legacyGas.property],
+          );
+          await expectSearchSurfaces(availableGas, ids, [permanent.listing]);
+          const definitions = await call('categories/land/attributes', 'GET');
+          assert.equal(definitions.status, 200);
+          const definitionsByCode = new Map(
+            (
+              definitions.data as unknown as {
+                code: string;
+                options: string[];
+              }[]
+            ).map(({ code, options }) => [code, options]),
+          );
+          assert.ok(!definitionsByCode.has('country_bedroom_count'));
+          assert.deepEqual(definitionsByCode.get('country_gas_source'), [
+            'connected',
+            'connection_possible',
+            'gasholder',
+            'none',
+          ]);
+          assert.deepEqual(definitionsByCode.get('land_status'), [
+            'ИЖС',
+            'ЛПХ',
+            'Садоводство',
+            'Другое',
+            'Фермерское хозяйство',
+            'ДНП',
+            'Земля промназначения',
+          ]);
+          await pool.query(
+            'UPDATE properties SET attributes=attributes || \'{"country_bedroom_count":"3"}\'::jsonb WHERE id=$1',
+            [permanent.property],
+          );
+          await collect(
+            'house',
+            { country_bedroom_count: { min: 3, max: 3 } },
+            [],
+          );
+          await collect(
+            'townhouse',
+            { country_house_use: 'permanent', terrace: true },
+            [town.listing],
+          );
+          assert.equal(
+            (
+              await call('search', 'POST', {
+                ...scope,
+                category: 'land',
+                attributes: { terrace: true },
+              })
+            ).status,
+            400,
+          );
+          const partialRental = {
+            ...scope,
+            dealType: 'long_rent',
+            category: 'house',
+            houseOffer: 'part',
+          };
+          await expectSearchSurfaces(partialRental, ids, [part.listing]);
+          const wholeRental = { ...partialRental, houseOffer: 'whole' };
+          await expectSearchSurfaces(wholeRental, ids, [whole.listing]);
+          assert.equal(
+            (
+              await call('search', 'POST', {
+                ...partialRental,
+                dealType: 'short_rent',
+              })
+            ).status,
+            400,
+          );
+          const detail = await call(
+            'listings/' + part.listing + '/public',
+            'GET',
+          );
+          assert.equal(detail.status, 200);
+          assert.equal(detail.data.houseOffer, 'part');
+          const list = await call('search', 'POST', partialRental);
+          assert.equal(
+            (list.data.items as { houseOffer: string }[])[0]?.houseOffer,
+            'part',
+          );
+          await pool.query(
+            'UPDATE listings SET terms=terms || \'{"houseOffer":"whole"}\'::jsonb WHERE id=$1',
+            [part.listing],
+          );
+          await expectSearchSurfaces(partialRental, ids, []);
+          await syncSearchIndex();
+          await expectSearchSurfaces(wholeRental, ids, [
+            part.listing,
+            whole.listing,
+          ]);
+
+          const savedDefinition = searchSchema.parse({
+            ...scope,
+            category: 'house',
+            attributes: { country_house_use: 'permanent', bathhouse: true },
+          });
+          const matches = await search.savedSearchMatches(savedDefinition, ids);
+          assert.deepEqual([...matches.matched], [permanent.listing]);
+          assert.deepEqual(matches.waiting, []);
+          await pool.query(
+            "UPDATE properties SET attributes=attributes-'bathhouse' WHERE id=$1",
+            [permanent.property],
+          );
+          await collect('house', { bathhouse: true }, []);
+          await syncSearchIndex();
+          await collect('house', { bathhouse: false }, [seasonal.listing]);
+        } finally {
+          if (ids.length) {
+            await pool.query(
+              "UPDATE listings SET status='archived' WHERE id=ANY($1::uuid[])",
+              [ids],
+            );
+            await syncSearchIndex();
+          }
+        }
+      },
+    );
+    await t.test(
+      'parking facets keep selected types independent and commercial rent uses an annual rate',
+      async () => {
+        const ids: string[] = [];
+        const address = randomUUID();
+        await pool.query(
+          `INSERT INTO addresses(id,region_code,district,locality,formatted,point)
+           VALUES($1,'moscow','Люблино','Москва','Москва, Люблино, Совхозная улица, 4',
+                  ST_SetSRID(ST_MakePoint(37.76,55.67),4326))`,
+          [address],
+        );
+        async function addListing(
+          category: string,
+          deal: string,
+          price: number,
+          attributes: Record<string, unknown>,
+        ) {
+          const property = randomUUID();
+          const listing = randomUUID();
+          await pool.query(
+            'INSERT INTO properties(id,created_by,category_code,address_id,attributes) VALUES($1,$2,$3,$4,$5::jsonb)',
+            [property, seller, category, address, JSON.stringify(attributes)],
+          );
+          await pool.query(
+            `INSERT INTO listings(id,property_id,source_id,seller_id,deal_type,price,title,status,published_at)
+             SELECT $1,$2,source_id,seller_id,$4,$5,'Коммерческий объект','published',now()
+             FROM listings WHERE id=$3`,
+            [listing, property, first, deal, price],
+          );
+          ids.push(listing);
+          return { listing, property };
+        }
+        try {
+          const garage = await addListing('parking', 'sale', 1200000, {
+            area: 19,
+            parking_unit_type: 'garage',
+            parking_facility_type: 'ground',
+            parking_status: 'owned',
+            fire_suppression: false,
+          });
+          const space = await addListing('parking', 'sale', 1300000, {
+            area: 13,
+            parking_unit_type: 'parking_space',
+            parking_facility_type: 'underground',
+            parking_status: 'owned',
+            fire_suppression: false,
+          });
+          const multilevel = await addListing('parking', 'sale', 1350000, {
+            area: 13,
+            parking_unit_type: 'parking_space',
+            parking_facility_type: 'multilevel',
+            parking_status: 'owned',
+          });
+          const box = await addListing('parking', 'sale', 900000, {
+            area: 22,
+            parking_unit_type: 'box',
+            parking_facility_type: 'ground',
+            parking_status: 'cooperative',
+          });
+          const legacy = await addListing('parking', 'sale', 810000, {
+            area: 18,
+            parking: 'Подземная',
+          });
+          const monthlyGarage = await addListing(
+            'parking',
+            'long_rent',
+            17000,
+            {
+              area: 23,
+              parking_unit_type: 'garage',
+              parking_facility_type: 'ground',
+              electricity: true,
+            },
+          );
+          const office = await addListing('commercial', 'long_rent', 150000, {
+            area: 100,
+            commercial_property_type: 'Офис',
+            commercial_building_class: 'A',
+            commercial_has_cafe: true,
+            commercial_has_park: false,
+          });
+          const below = await addListing('commercial', 'long_rent', 149900, {
+            area: 100,
+            commercial_property_type: 'Офис',
+            commercial_building_class: 'A',
+            commercial_has_cafe: false,
+            commercial_has_park: true,
+          });
+          const desk = await addListing('commercial', 'long_rent', 150000, {
+            area: 100,
+            commercial_property_type: 'Коворкинг',
+            commercial_has_cafe: 'true',
+          });
+          await syncSearchIndex();
+
+          const parking = {
+            category: 'parking',
+            dealType: 'sale',
+            regionCode: 'moscow',
+          };
+          const combined = {
+            ...parking,
+            attributes: {
+              parking_unit_type: { in: ['garage', 'parking_space'] },
+              parking_facility_type: { in: ['ground', 'underground'] },
+              parking_status: { in: ['owned'] },
+              fire_suppression: false,
+            },
+          };
+          await expectSearchSurfaces(parking, ids, [
+            garage.listing,
+            space.listing,
+            multilevel.listing,
+            box.listing,
+            legacy.listing,
+          ]);
+          await expectSearchSurfaces(combined, ids, [
+            garage.listing,
+            space.listing,
+          ]);
+          await expectSearchSurfaces(
+            {
+              ...parking,
+              dealType: 'long_rent',
+              attributes: { parking_unit_type: 'garage', electricity: true },
+            },
+            ids,
+            [monthlyGarage.listing],
+          );
+          const saved = await search.savedSearchMatches(
+            searchSchema.parse(combined),
+            ids,
+          );
+          assert.deepEqual(
+            [...saved.matched].sort(),
+            [garage.listing, space.listing].sort(),
+          );
+          assert.deepEqual(saved.waiting, []);
+          const detail = await call(
+            'listings/' + legacy.listing + '/public',
+            'GET',
+          );
+          assert.equal(detail.status, 200);
+          const attrs = (
+            detail.data.property as { attributes: Record<string, unknown> }
+          ).attributes;
+          assert.equal(attrs.parking, 'Подземная');
+          assert.equal(attrs.parking_facility_type, undefined);
+          await pool.query(
+            `UPDATE properties SET attributes=attributes || '{"parking_facility_type":"multilevel"}'::jsonb WHERE id=$1`,
+            [space.property],
+          );
+          await expectSearchSurfaces(combined, ids, [garage.listing]);
+
+          const commercial = {
+            category: 'commercial',
+            dealType: 'long_rent',
+            regionCode: 'moscow',
+          };
+          const annual = {
+            ...commercial,
+            commercialRentPricePerM2Year: { min: 18000 },
+          };
+          const infrastructure = {
+            ...commercial,
+            commercialInfrastructure: [
+              'commercial_has_park',
+              'commercial_has_cafe',
+            ],
+          };
+          await expectSearchSurfaces(infrastructure, ids, [
+            office.listing,
+            below.listing,
+          ]);
+          await expectSearchSurfaces(
+            {
+              ...annual,
+              commercialInfrastructure: infrastructure.commercialInfrastructure,
+            },
+            ids,
+            [office.listing],
+          );
+          const savedInfrastructure = await search.savedSearchMatches(
+            searchSchema.parse(infrastructure),
+            ids,
+          );
+          assert.deepEqual(
+            [...savedInfrastructure.matched].sort(),
+            [office.listing, below.listing].sort(),
+          );
+          assert.equal(
+            (
+              await call('search', 'POST', {
+                ...infrastructure,
+                category: 'parking',
+              })
+            ).status,
+            400,
+          );
+          await expectSearchSurfaces(annual, ids, [office.listing]);
+          await expectSearchSurfaces(
+            { ...commercial, price: { min: 149900, max: 150000 } },
+            ids,
+            [below.listing, office.listing, desk.listing],
+          );
+          await expectSearchSurfaces(
+            { ...commercial, pricePerM2: { min: 1500 } },
+            ids,
+            [office.listing, desk.listing],
+          );
+          assert.equal(
+            (await call('search', 'POST', { ...annual, dealType: 'sale' }))
+              .status,
+            400,
+          );
+          assert.equal(
+            (
+              await call('search', 'POST', {
+                ...annual,
+                commercialRentPricePerM2Year: {},
+              })
+            ).status,
+            400,
+          );
+          const annualMatches = await search.savedSearchMatches(
+            searchSchema.parse(annual),
+            ids,
+          );
+          assert.deepEqual([...annualMatches.matched], [office.listing]);
+          assert.deepEqual(annualMatches.waiting, []);
+        } finally {
+          if (ids.length) {
+            await pool.query(
+              "UPDATE listings SET status='archived' WHERE id=ANY($1::uuid[])",
+              [ids],
+            );
+            await syncSearchIndex();
+          }
+        }
+      },
+    );
+    await t.test(
+      'grouped geography keeps districts paired to their locality and region',
+      async () => {
+        const ids: string[] = [];
+        let savedId: string | undefined;
+        async function addListing(
+          region: string,
+          locality: string,
+          district: string,
+          longitude: number,
+        ) {
+          const address = randomUUID();
+          const property = randomUUID();
+          const listing = randomUUID();
+          await pool.query(
+            `INSERT INTO addresses(id,region_code,district,locality,formatted,point)
+             VALUES($1,$2,$3,$4,$4 || ', ' || $3 || ', Садовая улица, 4',ST_SetSRID(ST_MakePoint($5,55.55),4326))`,
+            [address, region, district, locality, longitude],
+          );
+          await pool.query(
+            `INSERT INTO properties(id,created_by,category_code,address_id,attributes)
+             VALUES($1,$2,'secondary',$3,'{"area":50}')`,
+            [property, seller, address],
+          );
+          await pool.query(
+            `INSERT INTO listings(id,property_id,source_id,seller_id,deal_type,price,title,status,published_at)
+             SELECT $1,$2,source_id,seller_id,'sale',5100000,'Проверка района','published',now() FROM listings WHERE id=$3`,
+            [listing, property, first],
+          );
+          ids.push(listing);
+          return { listing, address };
+        }
+        try {
+          const moscow = await addListing(
+            'moscow',
+            'Москва',
+            'Центральный',
+            37.63,
+          );
+          const troitsk = await addListing(
+            'moscow',
+            'Троицк',
+            'Центральный',
+            37.29,
+          );
+          const khimki = await addListing(
+            'moscow_oblast',
+            'Химки',
+            'Левобережный',
+            37.46,
+          );
+          await addListing('moscow_oblast', 'Химки', 'Центральный', 37.45);
+          await addListing('kaluga_oblast', 'Калуга', 'Левобережный', 36.26);
+          await syncSearchIndex();
+          const scope = { dealType: 'sale', category: 'secondary' };
+          const geoAreas = [
+            {
+              regionCode: 'moscow',
+              districts: [{ locality: 'Москва', district: 'Центральный' }],
+            },
+            {
+              regionCode: 'moscow_oblast',
+              districts: [{ locality: 'Химки', district: 'Левобережный' }],
+            },
+          ];
+          const definition = { ...scope, geoAreas };
+          await expectSearchSurfaces(definition, ids, [
+            moscow.listing,
+            khimki.listing,
+          ]);
+          const withWholeRegion = {
+            ...scope,
+            geoAreas: [{ regionCode: 'moscow' }, geoAreas[1]],
+          };
+          await expectSearchSurfaces(withWholeRegion, ids, [
+            moscow.listing,
+            troitsk.listing,
+            khimki.listing,
+          ]);
+          await expectSearchSurfaces(
+            { ...scope, regionCode: 'moscow', districts: ['Центральный'] },
+            ids,
+            [moscow.listing, troitsk.listing],
+          );
+          const narrowed = await call('search', 'POST', {
+            ...definition,
+            bounds: [37.57, 55.5, 37.7, 55.62],
+          });
+          assert.equal(narrowed.status, 201);
+          assert.deepEqual(listingIdsOf(narrowed), [moscow.listing]);
+          for (const legacy of [
+            { regionCode: 'moscow' },
+            { locality: 'Москва' },
+            { district: 'Центральный' },
+            { districts: ['Центральный'] },
+          ]) {
+            assert.equal(
+              (await call('search', 'POST', { ...definition, ...legacy }))
+                .status,
+              400,
+            );
+          }
+
+          const suggestions = await call(
+            'search/locations?' +
+              new URLSearchParams({
+                kind: 'district',
+                regionCode: 'moscow',
+                q: 'Центральн',
+              }),
+            'GET',
+          );
+          assert.equal(suggestions.status, 200);
+          assert.deepEqual(suggestions.data.items, [
+            {
+              regionCode: 'moscow',
+              locality: 'Москва',
+              district: 'Центральный',
+            },
+            {
+              regionCode: 'moscow',
+              locality: 'Троицк',
+              district: 'Центральный',
+            },
+          ]);
+          const saved = await call(
+            'account/saved-searches',
+            'POST',
+            { name: 'Разные районы в двух регионах', definition },
+            buyer,
+          );
+          assert.equal(saved.status, 201);
+          savedId = saved.data.id as string;
+          const matches = await search.savedSearchMatches(
+            searchSchema.parse(saved.data.definition),
+            ids,
+          );
+          assert.deepEqual(
+            [...matches.matched].sort(),
+            [moscow.listing, khimki.listing].sort(),
+          );
+          assert.deepEqual(matches.waiting, []);
+          await pool.query(
+            "UPDATE addresses SET locality='Троицк' WHERE id=$1",
+            [moscow.address],
+          );
+          await expectSearchSurfaces(definition, ids, [khimki.listing]);
+          await syncSearchIndex();
+          await expectSearchSurfaces(definition, ids, [khimki.listing]);
+        } finally {
+          if (savedId)
+            await call(
+              'account/saved-searches/' + savedId,
+              'DELETE',
+              undefined,
+              buyer,
+            );
+          if (ids.length) {
+            await pool.query(
+              "UPDATE listings SET status='archived' WHERE id=ANY($1::uuid[])",
+              [ids],
+            );
+            await syncSearchIndex();
+          }
+        }
+      },
+    );
     await t.test(
       'Restored cookie session recovers CSRF for authenticated public search',
       async () => {
@@ -823,6 +2289,54 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
           definition,
         });
         assert.deepEqual(ids(selection).sort(), [first, second].sort());
+
+        assert.deepEqual(
+          ids(
+            await call('search', 'POST', {
+              metroStations: ['Водники', 'Долгопрудная'],
+            }),
+          ),
+          [first],
+        );
+        const water = { metroStations: ['Водники'] };
+        assert.deepEqual(
+          ids(
+            await call('search', 'POST', {
+              ...water,
+              attributes: { metro_walk_minutes: { max: 7 } },
+            }),
+          ),
+          [],
+        );
+        const byTransit = {
+          ...water,
+          attributes: { metro_transit_minutes: { max: 7 } },
+        };
+        assert.deepEqual(ids(await call('search', 'POST', byTransit)), [first]);
+        assert.deepEqual(
+          ids(
+            await call('search/selection', 'POST', {
+              ids: [first, second, third],
+              definition: byTransit,
+            }),
+          ),
+          [first],
+        );
+        const transitMap = await call('search/map', 'POST', {
+          ...byTransit,
+          bounds: [37, 55, 39, 57],
+        });
+        assert.equal(transitMap.status, 201);
+        assert.equal(transitMap.data.matched, 1);
+        assert.deepEqual(
+          ids(
+            await call('search', 'POST', {
+              metroStations: ['Долгопрудная'],
+              attributes: { metro_walk_minutes: { max: 18 } },
+            }),
+          ),
+          [first],
+        );
       },
     );
     await t.test(

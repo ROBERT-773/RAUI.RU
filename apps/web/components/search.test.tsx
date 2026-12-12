@@ -9,6 +9,7 @@ import {
 } from '@testing-library/react';
 import SearchProduct from './search';
 import { AccountEntryLink } from './account-entry-link';
+import HomePropertySearch from './home-property-search';
 import type { SearchDefinition } from '@raui/types/product';
 const navigation = vi.hoisted(() => ({ replace: vi.fn() }));
 const { replace } = navigation;
@@ -62,7 +63,7 @@ afterEach(() => {
   vi.clearAllMocks();
   window.history.replaceState({}, '', '/search');
 });
-function captureSearch() {
+function captureSearch(fields: unknown[] = []) {
   const fetch = vi.fn<
     (
       url: string,
@@ -72,7 +73,7 @@ function captureSearch() {
     ok: true,
     json: async () =>
       url.includes('/categories/')
-        ? []
+        ? fields
         : { items: [], total: 0, cursor: null, facets: {} },
   }));
   stubFetch('fetch', fetch);
@@ -93,6 +94,103 @@ async function submitReadySearch() {
   await vi.waitFor(() => expect(submit).toHaveProperty('disabled', false));
   fireEvent.click(submit);
 }
+
+test('apartment type on the home page sends a group for sale and an exact category for rent', () => {
+  render(<HomePropertySearch formId="home-search-test" />);
+  const form = screen.getByRole<HTMLFormElement>('search', {
+    name: 'Поиск недвижимости',
+  });
+  const selection = within(form).getByLabelText('Тип недвижимости');
+  expect(selection).toHaveProperty('value', 'apartments_for_sale');
+  expect(new FormData(form).get('categoryGroup')).toBe('apartments_for_sale');
+  expect(new FormData(form).has('category')).toBe(false);
+  fireEvent.click(within(form).getByLabelText('Снять надолго'));
+  expect(selection).toHaveProperty('value', 'apartment');
+  expect(new FormData(form).get('category')).toBe('apartment');
+  expect(new FormData(form).has('categoryGroup')).toBe(false);
+});
+
+test('a selected group keeps the apartment filters and becomes an exact category when switching to rent', async () => {
+  const fetch = captureSearch();
+  render(
+    <SearchProduct
+      initialDefinition={{
+        dealType: 'sale',
+        category: 'apartment',
+        attributes: { rooms: { min: 2 } },
+      }}
+    />,
+  );
+  const category = screen.getByLabelText('Объект');
+  expect(category).toHaveProperty('value', 'apartment');
+  fireEvent.change(category, { target: { value: 'apartments_for_sale' } });
+  await submitReadySearch();
+  expect(routedDefinition().definition).toMatchObject({
+    categoryGroup: 'apartments_for_sale',
+    dealType: 'sale',
+    attributes: { rooms: { min: 2 } },
+  });
+  expect(routedDefinition().definition).not.toHaveProperty('category');
+  expect(
+    fetch.mock.calls.some(([url]) => url.endsWith('/apartment/attributes')),
+  ).toBe(true);
+  expect(
+    fetch.mock.calls.some(([url]) =>
+      url.includes('/apartments_for_sale/attributes'),
+    ),
+  ).toBe(false);
+
+  fireEvent.click(screen.getByLabelText('Снять надолго'));
+  expect(category).toHaveProperty('value', 'apartment');
+  await submitReadySearch();
+  expect(routedDefinition().definition).toMatchObject({
+    category: 'apartment',
+    dealType: 'long_rent',
+    attributes: { rooms: { min: 2 } },
+  });
+  expect(routedDefinition().definition).not.toHaveProperty('categoryGroup');
+});
+
+test('the restored group appears in filters and survives saving and entering the map', async () => {
+  const fetch = captureSearch();
+  const definition = {
+    categoryGroup: 'apartments_for_sale',
+    dealType: 'sale',
+    price: { max: 8_000_000 },
+  } as const;
+  render(<SearchProduct initialDefinition={definition} />);
+  expect(
+    screen.getByRole('heading', {
+      name: 'Продажа квартир в новостройках и на вторичном рынке',
+    }),
+  ).toBeTruthy();
+  expect(screen.getByLabelText('Объект')).toHaveProperty(
+    'value',
+    'apartments_for_sale',
+  );
+  expect(
+    screen.getByRole('button', {
+      name: 'Снять фильтр «Объект: Квартиры: новостройки и вторичка»',
+    }),
+  ).toBeTruthy();
+  const save = screen.getByRole('button', { name: 'Сохранить поиск' });
+  await vi.waitFor(() => expect(save).toHaveProperty('disabled', false));
+  fireEvent.click(save);
+  await vi.waitFor(() => {
+    const saved = fetch.mock.calls.find(
+      ([url]) => url === '/api/v1/account/saved-searches',
+    );
+    expect(JSON.parse(String(saved?.[1]?.body)).definition).toEqual(definition);
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Карта' }));
+  expect(routedDefinition().url.searchParams.get('mode')).toBe('map');
+  expect(routedDefinition().definition).toEqual(definition);
+
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Снять фильтр «Сделка: Купить»' }),
+  );
+  expect(routedDefinition().definition).toEqual({ price: definition.price });
+});
 test('favorites and account are separate actions in search', () => {
   captureSearch();
   render(<SearchProduct />);
@@ -219,6 +317,775 @@ test('shares the selected developer and complex across search, map and sorting a
   expect(routedDefinition().definition).not.toHaveProperty('developerId');
   expect(routedDefinition().definition).not.toHaveProperty('complexId');
 });
+
+test('parking filters combine types, facility and status, preserving each selected value independently', async () => {
+  const fetch = captureSearch([
+    {
+      code: 'parking_unit_type',
+      name: 'Тип объекта',
+      kind: 'enum',
+      options: ['garage', 'parking_space', 'box'],
+    },
+    {
+      code: 'parking_facility_type',
+      name: 'Вид паркинга',
+      kind: 'enum',
+      options: ['ground', 'multilevel', 'underground'],
+    },
+    {
+      code: 'parking_status',
+      name: 'Статус',
+      kind: 'enum',
+      options: ['owned', 'cooperative', 'negotiable'],
+    },
+    {
+      code: 'electricity',
+      name: 'Электричество',
+      kind: 'boolean',
+      options: [],
+    },
+    {
+      code: 'fire_suppression',
+      name: 'Пожаротушение',
+      kind: 'boolean',
+      options: [],
+    },
+  ]);
+  const definition: SearchDefinition = {
+    category: 'parking',
+    dealType: 'sale',
+    attributes: {
+      parking_unit_type: 'garage',
+      electricity: false,
+      parking: 'Сохраняемый старый выбор',
+    },
+  };
+  const view = render(<SearchProduct initialDefinition={definition} />);
+  const types = within(
+    await screen.findByRole('group', { name: 'Тип объекта' }),
+  );
+  const facilities = within(
+    screen.getByRole('group', { name: 'Вид паркинга' }),
+  );
+  const statuses = within(screen.getByRole('group', { name: 'Статус' }));
+  const communications = within(
+    screen.getByRole('group', { name: 'Коммуникации' }),
+  );
+  expect(types.getByRole('checkbox', { name: 'Гараж' })).toHaveProperty(
+    'checked',
+    true,
+  );
+  expect(communications.getByLabelText('Электричество')).toHaveProperty(
+    'value',
+    'false',
+  );
+  fireEvent.click(types.getByRole('checkbox', { name: 'Машино-место' }));
+  fireEvent.click(facilities.getByRole('checkbox', { name: 'Наземный' }));
+  fireEvent.click(facilities.getByRole('checkbox', { name: 'Подземный' }));
+  fireEvent.click(statuses.getByRole('checkbox', { name: 'Кооператив' }));
+  fireEvent.change(communications.getByLabelText('Пожаротушение'), {
+    target: { value: 'true' },
+  });
+  await submitReadySearch();
+  const applied = routedDefinition().definition;
+  expect(applied.attributes).toEqual({
+    parking_unit_type: { in: ['garage', 'parking_space'] },
+    parking_facility_type: { in: ['ground', 'underground'] },
+    parking_status: 'cooperative',
+    electricity: false,
+    fire_suppression: true,
+    parking: 'Сохраняемый старый выбор',
+  });
+  view.rerender(<SearchProduct initialDefinition={applied} />);
+  const save = screen.getByRole('button', { name: 'Сохранить поиск' });
+  await vi.waitFor(() => expect(save).toHaveProperty('disabled', false));
+  fireEvent.click(save);
+  await vi.waitFor(() => {
+    const saved = fetch.mock.calls.find(
+      ([url]) => url === '/api/v1/account/saved-searches',
+    );
+    expect(JSON.parse(String(saved?.[1]?.body)).definition).toEqual(applied);
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Карта' }));
+  expect(routedDefinition().url.searchParams.get('mode')).toBe('map');
+  expect(routedDefinition().definition).toEqual(applied);
+  expect(
+    screen.getByRole('button', {
+      name: 'Снять фильтр «Тип объекта: Машино-место»',
+    }),
+  ).toBeTruthy();
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Снять фильтр «Тип объекта: Гараж»' }),
+  );
+  expect(routedDefinition().definition.attributes).toEqual({
+    ...applied.attributes,
+    parking_unit_type: 'parking_space',
+  });
+});
+
+test('office filters preserve two lease types, enum choices, false amenities and legacy finishes', async () => {
+  const fetch = captureSearch([
+    {
+      code: 'commercial_building_use',
+      name: 'Назначение здания',
+      kind: 'enum',
+      options: ['business_center', 'office_building'],
+    },
+    {
+      code: 'commercial_access',
+      name: 'Доступ',
+      kind: 'enum',
+      options: ['open', 'passes'],
+    },
+    {
+      code: 'commercial_has_parking',
+      name: 'Парковка на объекте',
+      kind: 'boolean',
+      options: [],
+    },
+    { code: 'furniture', name: 'Мебель', kind: 'boolean', options: [] },
+    {
+      code: 'commercial_finish',
+      name: 'Отделка помещения',
+      kind: 'enum',
+      options: ['Без отделки', 'Офисная отделка'],
+    },
+  ]);
+  const definition: SearchDefinition = {
+    category: 'commercial',
+    dealType: 'long_rent',
+    commercialLeaseTypes: ['direct'],
+    commercialRentPricePerM2Year: { min: 18000 },
+    attributes: {
+      commercial_building_use: 'office_building',
+      commercial_access: 'passes',
+      commercial_has_parking: false,
+      furniture: false,
+      commercial_finish: 'С отделкой',
+    },
+  };
+  const view = render(<SearchProduct initialDefinition={definition} />);
+  const uses = within(
+    await screen.findByRole('group', { name: 'Назначение здания' }),
+  );
+  const access = within(screen.getByRole('group', { name: 'Доступ' }));
+  const lease = within(screen.getByRole('group', { name: 'Вид аренды' }));
+  expect(uses.getByRole('checkbox', { name: 'Офисное здание' })).toHaveProperty(
+    'checked',
+    true,
+  );
+  expect(access.getByRole('checkbox', { name: 'По пропускам' })).toHaveProperty(
+    'checked',
+    true,
+  );
+  expect(lease.getByRole('checkbox', { name: 'Прямая аренда' })).toHaveProperty(
+    'checked',
+    true,
+  );
+  expect(screen.getByLabelText('Парковка на объекте')).toHaveProperty(
+    'value',
+    'false',
+  );
+  expect(screen.getByLabelText('Мебель')).toHaveProperty('value', 'false');
+  expect(screen.getByLabelText('Отделка помещения')).toHaveProperty(
+    'value',
+    'С отделкой',
+  );
+
+  fireEvent.click(uses.getByRole('checkbox', { name: 'Бизнес-центр' }));
+  fireEvent.click(access.getByRole('checkbox', { name: 'Открытый' }));
+  fireEvent.click(lease.getByRole('checkbox', { name: 'Субаренда' }));
+  await submitReadySearch();
+  const applied = routedDefinition().definition;
+  expect(applied).toMatchObject({
+    commercialLeaseTypes: ['direct', 'sublease'],
+    commercialRentPricePerM2Year: { min: 18000 },
+    attributes: {
+      ...definition.attributes,
+      commercial_building_use: { in: ['business_center', 'office_building'] },
+      commercial_access: { in: ['open', 'passes'] },
+    },
+  });
+  view.rerender(<SearchProduct initialDefinition={applied} />);
+  expect(
+    screen.getByRole('button', {
+      name: 'Снять фильтр «Парковка на объекте: Нет»',
+    }),
+  ).toBeTruthy();
+  const save = screen.getByRole('button', { name: 'Сохранить поиск' });
+  await vi.waitFor(() => expect(save).toHaveProperty('disabled', false));
+  fireEvent.click(save);
+  await vi.waitFor(() => {
+    const saved = fetch.mock.calls.find(
+      ([url]) => url === '/api/v1/account/saved-searches',
+    );
+    expect(JSON.parse(String(saved?.[1]?.body)).definition).toEqual(applied);
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Карта' }));
+  expect(routedDefinition().url.searchParams.get('mode')).toBe('map');
+  expect(routedDefinition().definition).toEqual(applied);
+  fireEvent.click(
+    screen.getByRole('button', {
+      name: 'Снять фильтр «Вид аренды: Прямая аренда»',
+    }),
+  );
+  expect(routedDefinition().definition.commercialLeaseTypes).toEqual([
+    'sublease',
+  ]);
+  expect(routedDefinition().definition.attributes).toEqual(applied.attributes);
+
+  fireEvent.click(screen.getByLabelText('Купить'));
+  expect(screen.queryByRole('group', { name: 'Вид аренды' })).toBeNull();
+  await submitReadySearch();
+  expect(routedDefinition().definition.attributes).toEqual(applied.attributes);
+  expect(routedDefinition().definition).not.toHaveProperty(
+    'commercialLeaseTypes',
+  );
+  expect(routedDefinition().definition).not.toHaveProperty(
+    'commercialRentPricePerM2Year',
+  );
+});
+
+test('commercial infrastructure supports alternatives, map URLs, saved searches and independent clearing', async () => {
+  const fetch = captureSearch([
+    { code: 'commercial_has_cafe', name: 'Кафе', kind: 'boolean', options: [] },
+  ]);
+  const definition: SearchDefinition = {
+    category: 'commercial',
+    dealType: 'sale',
+    commercialInfrastructure: ['commercial_has_cafe'],
+  };
+  const view = render(<SearchProduct initialDefinition={definition} />);
+  const summary = await screen.findByText('Инфраструктура', {
+    selector: 'summary',
+  });
+  fireEvent.click(summary);
+  const facilities = within(
+    screen.getByRole('group', {
+      name: 'Достаточно одного из выбранных вариантов',
+    }),
+  );
+  expect(facilities.getByRole('checkbox', { name: 'Кафе' })).toHaveProperty(
+    'checked',
+    true,
+  );
+  expect(screen.queryByRole('combobox', { name: 'Кафе' })).toBeNull();
+  fireEvent.click(facilities.getByRole('checkbox', { name: 'Парк' }));
+  await submitReadySearch();
+  const applied = routedDefinition().definition;
+  expect(applied.commercialInfrastructure).toEqual([
+    'commercial_has_cafe',
+    'commercial_has_park',
+  ]);
+
+  view.rerender(<SearchProduct initialDefinition={applied} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Карта' }));
+  expect(routedDefinition().url.searchParams.get('mode')).toBe('map');
+  expect(routedDefinition().definition.commercialInfrastructure).toEqual(
+    applied.commercialInfrastructure,
+  );
+  const save = screen.getByRole('button', { name: 'Сохранить поиск' });
+  await vi.waitFor(() => expect(save).toHaveProperty('disabled', false));
+  fireEvent.click(save);
+  await vi.waitFor(() => {
+    const saved = fetch.mock.calls.find(
+      ([url]) => url === '/api/v1/account/saved-searches',
+    );
+    expect(JSON.parse(String(saved?.[1]?.body)).definition).toEqual(applied);
+  });
+  fireEvent.click(
+    screen.getByRole('button', {
+      name: 'Снять фильтр «Инфраструктура: Кафе»',
+    }),
+  );
+  expect(routedDefinition().definition.commercialInfrastructure).toEqual([
+    'commercial_has_park',
+  ]);
+  fireEvent.change(screen.getByLabelText('Объект'), {
+    target: { value: 'parking' },
+  });
+  await submitReadySearch();
+  expect(routedDefinition().definition).not.toHaveProperty(
+    'commercialInfrastructure',
+  );
+});
+
+test('commercial annual rent is shared between quick and expanded filters without replacing price or legacy monthly rates', async () => {
+  const fetch = captureSearch();
+  const definition: SearchDefinition = {
+    category: 'commercial',
+    dealType: 'long_rent',
+    price: { min: 100000 },
+    pricePerM2: { min: 1500, max: 2500 },
+    attributes: { commercial_property_type: 'Офис', area: { min: 30 } },
+  };
+  const view = render(<SearchProduct initialDefinition={definition} />);
+  expect(screen.getByLabelText('Цена помещения от, ₽/мес.')).toHaveProperty(
+    'value',
+    '100000',
+  );
+  expect(screen.getByLabelText('Ставка от, ₽/м²/мес.')).toHaveProperty(
+    'value',
+    '1500',
+  );
+  fireEvent.click(
+    screen.getByText('Ставка аренды, ₽/м²/год', { selector: 'summary' }),
+  );
+  const quick = within(
+    screen.getByRole('group', { name: 'Ставка аренды, быстрый фильтр' }),
+  );
+  const extended = within(
+    screen.getByRole('group', { name: 'Ставка аренды, ₽/м²/год' }),
+  );
+  fireEvent.change(quick.getByLabelText('От, ₽/м²/год'), {
+    target: { value: '18000' },
+  });
+  expect(extended.getByLabelText('От')).toHaveProperty('value', '18000');
+  fireEvent.change(extended.getByLabelText('До'), {
+    target: { value: '24000' },
+  });
+  expect(quick.getByLabelText('До, ₽/м²/год')).toHaveProperty('value', '24000');
+  await submitReadySearch();
+  const applied = routedDefinition().definition;
+  expect(applied).toMatchObject({
+    price: definition.price,
+    pricePerM2: definition.pricePerM2,
+    attributes: definition.attributes,
+    commercialRentPricePerM2Year: { min: 18000, max: 24000 },
+  });
+  view.rerender(<SearchProduct initialDefinition={applied} />);
+  expect(
+    screen.getByRole('button', {
+      name: /Снять фильтр «Годовая ставка: от 18\s000 до 24\s000 ₽\/м²\/год»/,
+    }),
+  ).toBeTruthy();
+  const save = screen.getByRole('button', { name: 'Сохранить поиск' });
+  await vi.waitFor(() => expect(save).toHaveProperty('disabled', false));
+  fireEvent.click(save);
+  await vi.waitFor(() => {
+    const saved = fetch.mock.calls.find(
+      ([url]) => url === '/api/v1/account/saved-searches',
+    );
+    expect(JSON.parse(String(saved?.[1]?.body)).definition).toEqual(applied);
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Карта' }));
+  expect(routedDefinition().url.searchParams.get('mode')).toBe('map');
+  expect(routedDefinition().definition).toEqual(applied);
+  fireEvent.click(screen.getByLabelText('Купить'));
+  expect(
+    screen.queryByRole('group', { name: 'Ставка аренды, ₽/м²/год' }),
+  ).toBeNull();
+  expect(screen.getByLabelText('Цена за м² от')).toHaveProperty(
+    'value',
+    '1500',
+  );
+  await submitReadySearch();
+  expect(routedDefinition().definition).toMatchObject({
+    category: 'commercial',
+    dealType: 'sale',
+    price: definition.price,
+    pricePerM2: definition.pricePerM2,
+  });
+  expect(routedDefinition().definition).not.toHaveProperty(
+    'commercialRentPricePerM2Year',
+  );
+});
+
+test('whole or part house filters survive saved searches and maps in supported deals only', async () => {
+  const fetch = captureSearch();
+  const definition: SearchDefinition = {
+    category: 'house',
+    dealType: 'long_rent',
+    houseOffer: 'part',
+  };
+  render(<SearchProduct initialDefinition={definition} />);
+  expect(screen.getByLabelText('Что сдаётся')).toHaveProperty('value', 'part');
+  expect(
+    screen.getByRole('button', {
+      name: 'Снять фильтр «Что сдаётся: Часть дома»',
+    }),
+  ).toBeTruthy();
+  const save = screen.getByRole('button', { name: 'Сохранить поиск' });
+  await vi.waitFor(() => expect(save).toHaveProperty('disabled', false));
+  fireEvent.click(save);
+  await vi.waitFor(() => {
+    const saved = fetch.mock.calls.find(
+      ([url]) => url === '/api/v1/account/saved-searches',
+    );
+    expect(JSON.parse(String(saved?.[1]?.body)).definition).toEqual(definition);
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Карта' }));
+  expect(routedDefinition().url.searchParams.get('mode')).toBe('map');
+  expect(routedDefinition().definition).toEqual(definition);
+  fireEvent.click(screen.getByLabelText('Купить'));
+  const sold = screen.getByLabelText('Что продаётся');
+  expect(sold).toHaveProperty('value', 'part');
+  fireEvent.change(sold, { target: { value: 'whole' } });
+  await submitReadySearch();
+  expect(routedDefinition().definition).toMatchObject({
+    category: 'house',
+    dealType: 'sale',
+    houseOffer: 'whole',
+  });
+  fireEvent.click(screen.getByLabelText('Посуточно'));
+  expect(screen.queryByLabelText('Что сдаётся')).toBeNull();
+  await submitReadySearch();
+  expect(routedDefinition().definition).not.toHaveProperty('houseOffer');
+  fireEvent.click(screen.getByLabelText('Купить'));
+  fireEvent.change(screen.getByLabelText('Объект'), {
+    target: { value: 'townhouse' },
+  });
+  expect(screen.queryByLabelText('Что продаётся')).toBeNull();
+  await submitReadySearch();
+  expect(routedDefinition().definition).not.toHaveProperty('houseOffer');
+});
+
+test('accessibility search restores and clears individual confirmed apartment features', async () => {
+  captureSearch([
+    {
+      code: 'accessible_elevator_90cm',
+      name: 'Лифт с проёмом от 90 см',
+      kind: 'boolean',
+      options: [],
+    },
+  ]);
+  render(
+    <SearchProduct
+      initialFiltersOpen
+      initialDefinition={{
+        dealType: 'sale',
+        categoryGroup: 'apartments_for_sale',
+        attributes: { accessible_elevator_90cm: true },
+      }}
+    />,
+  );
+  expect(screen.getByText('Доступная среда')).toBeTruthy();
+  const lift = screen.getByRole('checkbox', {
+    name: 'Лифт с проёмом от 90 см',
+  });
+  expect(lift).toHaveProperty('checked', true);
+  fireEvent.click(lift);
+  fireEvent.click(
+    screen.getByRole('checkbox', { name: 'Безбарьерный вход в подъезд' }),
+  );
+  await submitReadySearch();
+  expect(routedDefinition().definition.attributes).toEqual({
+    accessible_building_entrance: true,
+  });
+  fireEvent.change(screen.getByLabelText('Объект'), {
+    target: { value: 'room' },
+  });
+  expect(screen.queryByText('Доступная среда')).toBeNull();
+  await submitReadySearch();
+  expect(routedDefinition().definition.attributes).toEqual({});
+});
+
+test('new build contracts restore, save and clear independently from the sale type', async () => {
+  const fetch = captureSearch();
+  const definition: SearchDefinition = {
+    dealType: 'sale',
+    categoryGroup: 'apartments_for_sale',
+    saleType: 'alternative',
+    newBuildSaleContracts: ['housing_cooperative', 'assignment'],
+  };
+  render(<SearchProduct initialDefinition={definition} />);
+  const contracts = within(
+    screen.getByRole('group', { name: 'Условия продажи' }),
+  );
+  expect(
+    contracts.getByRole('checkbox', { name: 'Долевое участие (214-ФЗ)' }),
+  ).toHaveProperty('checked', false);
+  expect(
+    contracts.getByRole('checkbox', { name: 'Договор ЖСК' }),
+  ).toHaveProperty('checked', true);
+  expect(
+    contracts.getByRole('checkbox', { name: 'Переуступка' }),
+  ).toHaveProperty('checked', true);
+  expect(screen.getByLabelText('Вид продажи')).toHaveProperty(
+    'value',
+    'alternative',
+  );
+  const cooperative = screen.getByRole('button', {
+    name: 'Снять фильтр «Условия продажи: Договор ЖСК»',
+  });
+  expect(
+    screen.getByRole('button', {
+      name: 'Снять фильтр «Условия продажи: Переуступка»',
+    }),
+  ).toBeTruthy();
+
+  const save = screen.getByRole('button', { name: 'Сохранить поиск' });
+  await vi.waitFor(() => expect(save).toHaveProperty('disabled', false));
+  fireEvent.click(save);
+  await vi.waitFor(() => {
+    const saved = fetch.mock.calls.find(
+      ([url]) => url === '/api/v1/account/saved-searches',
+    );
+    expect(JSON.parse(String(saved?.[1]?.body)).definition).toEqual(definition);
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Карта' }));
+  expect(routedDefinition().url.searchParams.get('mode')).toBe('map');
+  expect(routedDefinition().definition).toEqual(definition);
+  fireEvent.click(cooperative);
+  expect(routedDefinition().definition).toMatchObject({
+    saleType: 'alternative',
+    newBuildSaleContracts: ['assignment'],
+  });
+
+  await submitReadySearch();
+  expect(routedDefinition().definition).toMatchObject({
+    saleType: 'alternative',
+    newBuildSaleContracts: ['housing_cooperative', 'assignment'],
+  });
+  fireEvent.change(screen.getByLabelText('Объект'), {
+    target: { value: 'secondary' },
+  });
+  expect(screen.queryByRole('group', { name: 'Условия продажи' })).toBeNull();
+  await submitReadySearch();
+  expect(routedDefinition().definition).toMatchObject({
+    category: 'secondary',
+    saleType: 'alternative',
+  });
+  expect(routedDefinition().definition).not.toHaveProperty(
+    'newBuildSaleContracts',
+  );
+});
+
+test('new build search combines completed or planned handovers and multiple finishes in the shared apartment scope', async () => {
+  const fetch = captureSearch();
+  const year = new Date().getFullYear() + 1;
+  const definition: SearchDefinition = {
+    dealType: 'sale',
+    categoryGroup: 'apartments_for_sale',
+    newBuildCompletion: { completed: true, years: [year] },
+    newBuildFinishes: ['pre_fine', 'fine_with_furniture'],
+  };
+  render(<SearchProduct initialDefinition={definition} />);
+  const completion = within(
+    screen.getByRole('group', { name: 'Срок сдачи ЖК' }),
+  );
+  const finishes = within(
+    screen.getByRole('group', { name: 'Отделка новостройки' }),
+  );
+  expect(completion.getByRole('checkbox', { name: 'Сдан' })).toHaveProperty(
+    'checked',
+    true,
+  );
+  expect(
+    completion.getByRole('checkbox', { name: String(year) }),
+  ).toHaveProperty('checked', true);
+  expect(
+    finishes.getByRole('checkbox', { name: 'Предчистовая' }),
+  ).toHaveProperty('checked', true);
+  expect(
+    finishes.getByRole('checkbox', { name: 'Чистовая с мебелью' }),
+  ).toHaveProperty('checked', true);
+
+  const chip = screen.getByRole('button', {
+    name: `Снять фильтр «Срок сдачи ЖК: Сдан, ${year}»`,
+  });
+  const save = screen.getByRole('button', { name: 'Сохранить поиск' });
+  await vi.waitFor(() => expect(save).toHaveProperty('disabled', false));
+  fireEvent.click(save);
+  await vi.waitFor(() => {
+    const saved = fetch.mock.calls.find(
+      ([url]) => url === '/api/v1/account/saved-searches',
+    );
+    expect(JSON.parse(String(saved?.[1]?.body)).definition).toEqual(definition);
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Карта' }));
+  expect(routedDefinition().url.searchParams.get('mode')).toBe('map');
+  expect(routedDefinition().definition).toEqual(definition);
+  fireEvent.click(chip);
+  expect(routedDefinition().definition.newBuildCompletion).toBeUndefined();
+  expect(routedDefinition().definition.newBuildFinishes).toEqual(
+    definition.newBuildFinishes,
+  );
+
+  fireEvent.change(completion.getByLabelText('С года'), {
+    target: { value: String(year + 2) },
+  });
+  fireEvent.change(screen.getByLabelText('Объект'), {
+    target: { value: 'new_build' },
+  });
+  await submitReadySearch();
+  expect(routedDefinition().definition).toMatchObject({
+    category: 'new_build',
+    newBuildCompletion: { completed: true, years: [year], fromYear: year + 2 },
+    newBuildFinishes: definition.newBuildFinishes,
+  });
+  fireEvent.change(screen.getByLabelText('Объект'), {
+    target: { value: 'secondary' },
+  });
+  expect(screen.queryByRole('group', { name: 'Срок сдачи ЖК' })).toBeNull();
+  await submitReadySearch();
+  expect(routedDefinition().definition).not.toHaveProperty(
+    'newBuildCompletion',
+  );
+  expect(routedDefinition().definition).not.toHaveProperty('newBuildFinishes');
+});
+
+test('room filters preserve exact counts, separate ranges and the explicit legacy filter', async () => {
+  const fetch = captureSearch();
+  const definition: SearchDefinition = {
+    category: 'room',
+    dealType: 'long_rent',
+    attributes: {
+      rooms_in_apartment: { in: [1, 3] },
+      rooms_for_rent: { min: 1, max: 2 },
+      room_area: { min: 14.5 },
+      area: { max: 60 },
+      rooms: { min: 2 },
+    },
+  };
+  render(<SearchProduct initialDefinition={definition} />);
+  const apartment = within(
+    screen.getByRole('group', { name: 'Комнат в квартире' }),
+  );
+  expect(apartment.getByRole('checkbox', { name: '1' })).toHaveProperty(
+    'checked',
+    true,
+  );
+  expect(apartment.getByRole('checkbox', { name: '2' })).toHaveProperty(
+    'checked',
+    false,
+  );
+  expect(apartment.getByRole('checkbox', { name: '3' })).toHaveProperty(
+    'checked',
+    true,
+  );
+  expect(screen.getByLabelText('Общая площадь до, м²')).toHaveProperty(
+    'value',
+    '60',
+  );
+  const roomArea = within(
+    screen.getByRole('group', { name: 'Площадь комнаты, м²' }),
+  );
+  expect(roomArea.getByLabelText('От')).toHaveProperty('value', '14.5');
+  const rented = within(screen.getByRole('group', { name: 'Комнат в аренду' }));
+  expect(rented.getByLabelText('До')).toHaveProperty('value', '2');
+  expect(
+    screen.getByRole('button', {
+      name: 'Снять фильтр «Комнат в квартире: 1, 3»',
+    }),
+  ).toBeTruthy();
+
+  const save = screen.getByRole('button', { name: 'Сохранить поиск' });
+  await vi.waitFor(() => expect(save).toHaveProperty('disabled', false));
+  fireEvent.click(save);
+  await vi.waitFor(() => {
+    const saved = fetch.mock.calls.find(
+      ([url]) => url === '/api/v1/account/saved-searches',
+    );
+    expect(JSON.parse(String(saved?.[1]?.body)).definition).toEqual(definition);
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Карта' }));
+  expect(routedDefinition().url.searchParams.get('mode')).toBe('map');
+  expect(routedDefinition().definition).toEqual(definition);
+
+  fireEvent.click(apartment.getByRole('checkbox', { name: '1' }));
+  fireEvent.click(apartment.getByRole('checkbox', { name: '2' }));
+  fireEvent.click(screen.getByLabelText('Купить'));
+  expect(screen.queryByRole('group', { name: 'Комнат в аренду' })).toBeNull();
+  await submitReadySearch();
+  expect(routedDefinition().definition.attributes).toEqual({
+    area: { max: 60 },
+    room_area: { min: 14.5 },
+    rooms: { min: 2 },
+    rooms_in_apartment: { in: [2, 3] },
+  });
+  fireEvent.change(screen.getByLabelText('Объект'), {
+    target: { value: 'apartment' },
+  });
+  expect(screen.queryByRole('group', { name: 'Комнат в квартире' })).toBeNull();
+  await submitReadySearch();
+  expect(routedDefinition().definition.attributes).toEqual({
+    area: { max: 60 },
+    rooms: { min: 2 },
+  });
+});
+
+test('restores, saves and removes rental duration separately from prepayment', async () => {
+  const fetch = captureSearch();
+  const definition: SearchDefinition = {
+    dealType: 'long_rent',
+    category: 'room',
+    prepayment: '1 месяц',
+    longRentDuration: 'several_months',
+  };
+  render(<SearchProduct initialDefinition={definition} />);
+  const duration = screen.getByLabelText('Срок аренды');
+  expect(duration).toHaveProperty('value', 'several_months');
+  expect(screen.getByLabelText('Предоплата')).toHaveProperty(
+    'value',
+    '1 месяц',
+  );
+  const chip = screen.getByRole('button', {
+    name: 'Снять фильтр «Срок аренды: На несколько месяцев»',
+  });
+  const save = screen.getByRole('button', { name: 'Сохранить поиск' });
+  await vi.waitFor(() => expect(save).toHaveProperty('disabled', false));
+  fireEvent.click(save);
+  await vi.waitFor(() => {
+    const saved = fetch.mock.calls.find(
+      ([url]) => url === '/api/v1/account/saved-searches',
+    );
+    expect(JSON.parse(String(saved?.[1]?.body)).definition).toEqual(definition);
+  });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Карта' }));
+  expect(routedDefinition().url.searchParams.get('mode')).toBe('map');
+  expect(routedDefinition().definition).toEqual(definition);
+  fireEvent.click(chip);
+  expect(routedDefinition().definition).toMatchObject({
+    category: 'room',
+    dealType: 'long_rent',
+    prepayment: '1 месяц',
+  });
+  expect(routedDefinition().definition).not.toHaveProperty('longRentDuration');
+
+  fireEvent.change(duration, { target: { value: 'year_or_longer' } });
+  await submitReadySearch();
+  expect(routedDefinition().definition).toMatchObject({
+    longRentDuration: 'year_or_longer',
+    prepayment: '1 месяц',
+  });
+});
+
+test.each([
+  ['sale', 'Купить'],
+  ['short_rent', 'Посуточно'],
+  ['commercial', undefined],
+] as const)(
+  'clears rental duration when changing to %s',
+  async (value, label) => {
+    captureSearch();
+    render(
+      <SearchProduct
+        initialDefinition={{
+          dealType: 'long_rent',
+          category: 'room',
+          longRentDuration: 'year_or_longer',
+        }}
+      />,
+    );
+    expect(screen.getByLabelText('Срок аренды')).toHaveProperty(
+      'value',
+      'year_or_longer',
+    );
+    if (label) fireEvent.click(screen.getByLabelText(label));
+    else
+      fireEvent.change(screen.getByLabelText('Объект'), { target: { value } });
+    expect(screen.queryByLabelText('Срок аренды')).toBeNull();
+    await submitReadySearch();
+    expect(routedDefinition().definition).toMatchObject(
+      label ? { dealType: value } : { category: value },
+    );
+    expect(routedDefinition().definition).not.toHaveProperty(
+      'longRentDuration',
+    );
+  },
+);
 
 test.each(['list', 'map'] as const)(
   'shows the same quick filters in %s mode',
@@ -839,9 +1706,20 @@ test('reads plot area in sotkas without changing the square-meter search contrac
     'value',
     '12',
   );
-  fireEvent.change(screen.getByLabelText('Площадь участка до, сот.'), {
+  fireEvent.click(
+    screen.getByText('Площадь участка, сот.', { selector: 'summary' }),
+  );
+  const quick = within(
+    screen.getByRole('group', { name: 'Площадь участка, быстрый фильтр' }),
+  );
+  expect(quick.getByLabelText('От, сот.')).toHaveProperty('value', '12');
+  fireEvent.change(quick.getByLabelText('До, сот.'), {
     target: { value: '18.29' },
   });
+  expect(screen.getByLabelText('Площадь участка до, сот.')).toHaveProperty(
+    'value',
+    '18.29',
+  );
   await submitReadySearch();
   expect(routedDefinition().definition.attributes?.area).toEqual({
     min: 1200,
@@ -885,13 +1763,31 @@ test.each(['house', 'townhouse'])(
       '110',
     );
     expect(land.getByLabelText('От')).toHaveProperty('value', '');
+    fireEvent.click(
+      screen.getByText('Площадь дома, м²', { selector: 'summary' }),
+    );
+    const quickHouse = within(
+      screen.getByRole('group', { name: 'Площадь дома, быстрый фильтр' }),
+    );
+    expect(quickHouse.getByLabelText('От, м²')).toHaveProperty('value', '110');
+    expect(quickHouse.getByLabelText('До, м²')).toHaveProperty('value', '180');
     await submitReadySearch();
     expect(routedDefinition().definition.attributes).toEqual(
       oldDefinition.attributes,
     );
 
-    fireEvent.change(land.getByLabelText('От'), { target: { value: '6.29' } });
+    fireEvent.click(
+      screen.getByText('Площадь участка, сот.', { selector: 'summary' }),
+    );
+    const quickLand = within(
+      screen.getByRole('group', { name: 'Площадь участка, быстрый фильтр' }),
+    );
+    fireEvent.change(quickLand.getByLabelText('От, сот.'), {
+      target: { value: '6.29' },
+    });
+    expect(land.getByLabelText('От')).toHaveProperty('value', '6.29');
     fireEvent.change(land.getByLabelText('До'), { target: { value: '12' } });
+    expect(quickLand.getByLabelText('До, сот.')).toHaveProperty('value', '12');
     await submitReadySearch();
     const appliedDefinition = routedDefinition().definition;
     expect(appliedDefinition.attributes).toEqual({
@@ -923,8 +1819,284 @@ test.each(['house', 'townhouse'])(
     expect(routedDefinition().definition.attributes).toEqual(
       oldDefinition.attributes,
     );
+    fireEvent.click(screen.getByRole('button', { name: 'Карта' }));
+    expect(routedDefinition().url.searchParams.get('mode')).toBe('map');
+    expect(routedDefinition().definition.attributes).toEqual(
+      appliedDefinition.attributes,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Сбросить фильтры' }));
+    expect(routedDefinition().definition.attributes).toBeUndefined();
+    expect(screen.getByLabelText('Площадь до, м²')).toHaveProperty('value', '');
   },
 );
+
+test.each(['land', 'commercial', 'parking'])(
+  'keeps the short rental availability period without guest filters for %s',
+  async (category) => {
+    const fetch = captureSearch();
+    const dates = {
+      rental_available_from: { max: 20270102 },
+      rental_available_until: { min: 20270105 },
+      rental_minimum_nights: { max: 3 },
+    };
+    render(
+      <SearchProduct
+        initialFiltersOpen
+        initialDefinition={{
+          dealType: 'short_rent',
+          category,
+          attributes: {
+            ...dates,
+            guest_capacity: { min: 2 },
+            allows_children: true,
+          },
+        }}
+      />,
+    );
+    const period = within(
+      screen.getByRole('group', { name: 'Период доступности' }),
+    );
+    expect(period.getByLabelText('Доступно с')).toHaveProperty(
+      'value',
+      '2027-01-02',
+    );
+    expect(period.getByLabelText('Доступно до')).toHaveProperty(
+      'value',
+      '2027-01-05',
+    );
+    expect(screen.queryByLabelText('Число гостей')).toBeNull();
+    expect(screen.queryByLabelText('Можно с детьми')).toBeNull();
+    expect(
+      screen.getByRole('button', {
+        name: /Снять фильтр.*Период доступности.*02.01.2027.*05.01.2027/,
+      }),
+    ).toBeTruthy();
+    const save = screen.getByRole('button', { name: 'Сохранить поиск' });
+    await vi.waitFor(() => expect(save).toHaveProperty('disabled', false));
+    fireEvent.click(save);
+    await vi.waitFor(() => {
+      const request = fetch.mock.calls.find(
+        ([url]) => url === '/api/v1/account/saved-searches',
+      );
+      expect(
+        JSON.parse(String(request?.[1]?.body)).definition.attributes,
+      ).toEqual(dates);
+    });
+    await submitReadySearch();
+    expect(routedDefinition().definition.attributes).toEqual(dates);
+  },
+);
+
+test('country materials, bedrooms, gas availability and an exact old gas filter respect object scope', async () => {
+  stubFetch(
+    'fetch',
+    vi.fn(async (url: string) => ({
+      ok: true,
+      json: async () =>
+        url.includes('/categories/')
+          ? [
+              {
+                code: 'country_house_material',
+                name: 'Материал дома',
+                kind: 'enum',
+                options: ['brick', 'frame'],
+              },
+              {
+                code: 'country_heating_type',
+                name: 'Тип отопления',
+                kind: 'enum',
+                options: ['stove', 'electric'],
+              },
+              {
+                code: 'country_bedroom_count',
+                name: 'Количество спален',
+                kind: 'number',
+                options: [],
+              },
+              {
+                code: 'country_gas_source',
+                name: 'Газоснабжение',
+                kind: 'enum',
+                options: [
+                  'connected',
+                  'connection_possible',
+                  'gasholder',
+                  'none',
+                ],
+              },
+              { code: 'gas_supply', name: 'Газ', kind: 'boolean', options: [] },
+            ]
+          : { items: [], total: 0, cursor: null, facets: {} },
+    })),
+  );
+  const definition: SearchDefinition = {
+    category: 'house',
+    dealType: 'sale',
+    attributes: {
+      country_house_material: 'frame',
+      country_heating_type: 'electric',
+      country_bedroom_count: { min: 2, max: 4 },
+      gas_supply: false,
+    },
+  };
+  const view = render(<SearchProduct initialDefinition={definition} />);
+  const materials = within(
+    await screen.findByRole('group', { name: 'Материал дома' }),
+  );
+  const heating = within(screen.getByRole('group', { name: 'Тип отопления' }));
+  expect(materials.getByRole('checkbox', { name: 'Каркасный' })).toHaveProperty(
+    'checked',
+    true,
+  );
+  expect(
+    heating.getByRole('checkbox', { name: 'Электрическое' }),
+  ).toHaveProperty('checked', true);
+  const bedrooms = within(
+    screen.getByRole('group', { name: 'Количество спален' }),
+  );
+  expect(bedrooms.getByLabelText('От')).toHaveProperty('value', '2');
+  expect(bedrooms.getByLabelText('От')).toHaveProperty('step', '1');
+  expect(screen.queryByLabelText('Газ', { exact: true })).toBeNull();
+  expect(
+    screen.getByRole('button', { name: 'Снять фильтр «Газ: Нет»' }),
+  ).toBeTruthy();
+  fireEvent.click(materials.getByRole('checkbox', { name: 'Кирпичный' }));
+  fireEvent.click(heating.getByRole('checkbox', { name: 'Печное' }));
+  fireEvent.change(bedrooms.getByLabelText('От'), { target: { value: '3' } });
+  fireEvent.change(screen.getByLabelText('Газоснабжение'), {
+    target: { value: 'gasholder' },
+  });
+  fireEvent.click(screen.getByLabelText('Газ или подключение'));
+  await submitReadySearch();
+  const applied = routedDefinition().definition;
+  expect(applied).toMatchObject({
+    countryGasAvailable: true,
+    attributes: {
+      country_house_material: { in: ['brick', 'frame'] },
+      country_heating_type: { in: ['stove', 'electric'] },
+      country_bedroom_count: { min: 3, max: 4 },
+      country_gas_source: 'gasholder',
+      gas_supply: false,
+    },
+  });
+  view.rerender(<SearchProduct initialDefinition={applied} />);
+  expect(
+    screen.getByRole('button', {
+      name: 'Снять фильтр «Газоснабжение: Газгольдер»',
+    }),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Карта' }));
+  expect(routedDefinition().url.searchParams.get('mode')).toBe('map');
+  expect(routedDefinition().definition).toEqual(applied);
+  fireEvent.click(
+    screen.getByRole('button', {
+      name: 'Снять фильтр «Материал дома: Каркасный»',
+    }),
+  );
+  expect(routedDefinition().definition.attributes).toMatchObject({
+    country_house_material: 'brick',
+    country_heating_type: { in: ['stove', 'electric'] },
+  });
+
+  fireEvent.change(screen.getByLabelText('Объект'), {
+    target: { value: 'land' },
+  });
+  expect(screen.queryByRole('group', { name: 'Материал дома' })).toBeNull();
+  expect(screen.queryByRole('group', { name: 'Тип отопления' })).toBeNull();
+  expect(screen.queryByRole('group', { name: 'Количество спален' })).toBeNull();
+  const gas = await screen.findByLabelText('Газоснабжение');
+  fireEvent.change(gas, { target: { value: 'connection_possible' } });
+  await submitReadySearch();
+  expect(routedDefinition().definition).toMatchObject({
+    category: 'land',
+    countryGasAvailable: true,
+    attributes: { country_gas_source: 'connection_possible' },
+  });
+  expect(routedDefinition().definition.attributes).not.toHaveProperty(
+    'country_house_material',
+  );
+  expect(routedDefinition().definition.attributes).not.toHaveProperty(
+    'country_bedroom_count',
+  );
+
+  fireEvent.change(screen.getByLabelText('Объект'), {
+    target: { value: 'apartment' },
+  });
+  expect(screen.queryByLabelText('Газ или подключение')).toBeNull();
+  expect(screen.queryByLabelText('Газоснабжение')).toBeNull();
+  await submitReadySearch();
+  expect(routedDefinition().definition).not.toHaveProperty(
+    'countryGasAvailable',
+  );
+  expect(routedDefinition().definition.attributes).not.toHaveProperty(
+    'country_gas_source',
+  );
+});
+
+test('country house search restores and submits boolean amenities and the distinct house use', async () => {
+  stubFetch(
+    'fetch',
+    vi.fn(async (url: string) => ({
+      ok: true,
+      json: async () =>
+        url.includes('/categories/')
+          ? [
+              { code: 'bathhouse', name: 'Баня', kind: 'boolean', options: [] },
+              {
+                code: 'swimming_pool',
+                name: 'Бассейн',
+                kind: 'boolean',
+                options: [],
+              },
+              {
+                code: 'terrace',
+                name: 'Терраса',
+                kind: 'boolean',
+                options: [],
+              },
+              {
+                code: 'country_house_use',
+                name: 'Назначение дома',
+                kind: 'enum',
+                options: ['seasonal', 'permanent'],
+              },
+            ]
+          : { items: [], total: 0, cursor: null, facets: {} },
+    })),
+  );
+  render(
+    <SearchProduct
+      initialDefinition={{
+        category: 'townhouse',
+        dealType: 'sale',
+        attributes: {
+          bathhouse: true,
+          swimming_pool: false,
+          terrace: true,
+          country_house_use: 'permanent',
+        },
+      }}
+    />,
+  );
+  const use = await screen.findByLabelText('Назначение дома');
+  expect(use).toHaveProperty('value', 'permanent');
+  expect(
+    screen.getByRole('option', { name: 'Сезонное проживание' }),
+  ).toBeTruthy();
+  fireEvent.change(use, { target: { value: 'seasonal' } });
+  await submitReadySearch();
+  expect(routedDefinition().definition.attributes).toEqual({
+    bathhouse: true,
+    swimming_pool: false,
+    terrace: true,
+    country_house_use: 'seasonal',
+  });
+  fireEvent.change(screen.getByLabelText('Объект'), {
+    target: { value: 'land' },
+  });
+  await submitReadySearch();
+  expect(routedDefinition().definition.attributes).toEqual({});
+});
 test('a saved enum value omitted by the lookup remains visible and survives until deliberately cleared', async () => {
   stubFetch(
     'fetch',
@@ -1560,6 +2732,8 @@ test('catalogue region change clears geographic criteria and survives submit and
         ],
         attributes: {
           metro: 'Арбатская',
+          metro_walk_minutes: { max: 10 },
+          metro_transit_minutes: { max: 15 },
           okrug: 'ЦАО',
           highway: 'М4',
           highway_distance: { max: 10 },
@@ -1615,7 +2789,14 @@ test('catalogue region change clears geographic criteria and survives submit and
   expect(restored).toEqual(saved);
   for (const key of ['locality', 'district', 'cursor', 'bounds', 'polygon'])
     expect(saved[key]).toBeUndefined();
-  for (const key of ['metro', 'okrug', 'highway', 'highway_distance'])
+  for (const key of [
+    'metro',
+    'metro_walk_minutes',
+    'metro_transit_minutes',
+    'okrug',
+    'highway',
+    'highway_distance',
+  ])
     expect(saved.attributes[key]).toBeUndefined();
   expect(saved.q).toBe('дом');
   expect(saved.price.max).toBe(5000000);

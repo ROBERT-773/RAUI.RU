@@ -5,6 +5,7 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api } from '../lib/client';
 import AdvancedFilters from './advanced-filters';
@@ -63,11 +64,13 @@ function mockLookups() {
   });
 }
 
-test('chooses a developer and a complex by ID and clears the complex with its developer', async () => {
+test('chooses a developer by keyboard and a complex by touch and clears both by developer', async () => {
   mockLookups();
   renderFilters();
   const form = screen.getByRole<HTMLFormElement>('form', { name: 'Поиск' });
-  fireEvent.change(screen.getByLabelText('Застройщик'), {
+  const developerInput = screen.getByLabelText('Застройщик');
+  developerInput.focus();
+  fireEvent.change(developerInput, {
     target: { value: 'П' },
   });
   expect(
@@ -75,19 +78,49 @@ test('chooses a developer and a complex by ID and clears the complex with its de
       .mocked(api)
       .mock.calls.some(([path]) => path.startsWith('v1/search/projects?')),
   ).toBe(false);
-  fireEvent.change(screen.getByLabelText('Застройщик'), {
+  fireEvent.change(developerInput, {
     target: { value: 'Па' },
   });
   expect(
     await screen.findByRole('button', { name: 'Парк · Троицк' }),
   ).toBeTruthy();
-  fireEvent.click(await screen.findByRole('button', { name: 'Парк · Москва' }));
+  const developerOption = screen.getByRole('button', { name: 'Парк · Москва' });
+  const keyboard = userEvent.setup();
+  await keyboard.keyboard('{ArrowDown}');
+  expect(document.activeElement).toBe(developerOption);
+  await keyboard.keyboard('{Enter}');
   expect(new FormData(form).get('developerId')).toBe(developer.id);
 
-  fireEvent.change(screen.getByLabelText('ЖК'), { target: { value: 'Па' } });
-  fireEvent.click(
-    await screen.findByRole('button', { name: 'Панорама · Москва · Парк' }),
-  );
+  const complexInput = screen.getByLabelText('ЖК');
+  complexInput.focus();
+  fireEvent.change(complexInput, { target: { value: 'Па' } });
+  const complexOption = await screen.findByRole('button', {
+    name: 'Панорама · Москва · Парк',
+  });
+  const down = new MouseEvent('pointerdown', {
+    bubbles: true,
+    cancelable: true,
+    button: 0,
+  });
+  Object.defineProperties(down, {
+    isPrimary: { value: true },
+    pointerType: { value: 'touch' },
+  });
+  fireEvent(complexOption, down);
+  expect(down.defaultPrevented).toBe(false);
+  fireEvent.pointerCancel(complexOption, { pointerType: 'touch' });
+  expect(new FormData(form).get('complexId')).toBe('');
+  fireEvent.pointerDown(complexOption, { pointerType: 'touch' });
+  fireEvent.pointerUp(complexOption, { pointerType: 'touch' });
+  const activation = new MouseEvent('mousedown', {
+    bubbles: true,
+    cancelable: true,
+    button: 0,
+  });
+  fireEvent(complexOption, activation);
+  expect(activation.defaultPrevented).toBe(true);
+  expect(document.activeElement).toBe(complexInput);
+  fireEvent.click(complexOption);
   expect(new FormData(form).get('complexId')).toBe(complex.id);
   expect(
     vi

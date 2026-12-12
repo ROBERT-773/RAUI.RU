@@ -19,6 +19,9 @@ type Offer = {
   status: string;
   version: number;
   published_at: string;
+  can_restore_archive?: boolean;
+  cover_photo_id?: string | null;
+  recorded_views?: number | null;
 };
 
 test('publication lifetime, renewal and seller cabinet counts', async (t) => {
@@ -138,6 +141,7 @@ test('publication lifetime, renewal and seller cabinet counts', async (t) => {
           drafts: 0,
           removed: 1,
           archived: 0,
+          needsAction: 1,
         });
         const publicRows = await pool.query(
           'SELECT id FROM public_search_listings WHERE id=ANY($1::uuid[])',
@@ -184,7 +188,73 @@ test('publication lifetime, renewal and seller cabinet counts', async (t) => {
           drafts: 0,
           removed: 0,
           archived: 1,
+          needsAction: 0,
         });
+      },
+    );
+
+    await t.test(
+      'restoring an archived manual offer preserves the record and keeps it out of the catalogue',
+      async () => {
+        const owner = await account();
+        const stranger = await account();
+        const id = await offer(owner, 'archived', '2 days');
+        const {
+          rows: [photo],
+        } = await pool.query<{ id: string }>(
+          `INSERT INTO media(listing_id,uploaded_by,kind,original_key,mime,state,variants)
+           VALUES ($1,$2,'photo','fixtures/archive','image/png','ready','{"small":{"key":"fixture","mime":"image/png","width":800,"height":600}}')
+           RETURNING id`,
+          [id, owner.id],
+        );
+        await pool.query(
+          'INSERT INTO listing_activity_totals(listing_id,recorded_views) VALUES ($1,27)',
+          [id],
+        );
+        const archived = (await list(owner, 'archived'))[0]!;
+        assert.equal(archived.can_restore_archive, true);
+        assert.equal(archived.cover_photo_id, photo!.id);
+        const path = '/listings/' + id + '/transitions';
+        const update = { status: 'paused', version: archived.version };
+        assert.equal(
+          (await request(path, stranger, update, randomUUID())).status,
+          403,
+        );
+        assert.equal(
+          (
+            await request(
+              path,
+              owner,
+              { ...update, status: 'processing' },
+              randomUUID(),
+            )
+          ).status,
+          409,
+        );
+        const key = randomUUID();
+        const restored = await ok<Offer>(request(path, owner, update, key));
+        assert.equal(restored.id, id);
+        assert.equal(restored.status, 'paused');
+        assert.equal(restored.published_at, archived.published_at);
+        assert.equal(restored.version, archived.version + 1);
+        assert.deepEqual(
+          await ok<Offer>(request(path, owner, update, key)),
+          restored,
+        );
+        assert.equal(
+          (await request(path, owner, update, randomUUID())).status,
+          409,
+        );
+        const [paused] = await list(owner, 'paused');
+        assert.equal(paused?.id, id);
+        assert.equal(paused?.can_restore_archive, false);
+        assert.equal(paused?.cover_photo_id, photo!.id);
+        assert.equal(paused?.recorded_views, 27);
+        assert.equal((await list(owner, 'archived')).length, 0);
+        assert.equal(
+          (await request('/listings/' + id + '/public')).status,
+          404,
+        );
       },
     );
 
@@ -319,6 +389,7 @@ test('publication lifetime, renewal and seller cabinet counts', async (t) => {
         await ok(event('view', viewKey));
         await ok(event('view', viewKey));
         assert.equal((await event('contact_reveal')).status, 404);
+        assert.equal((await event('call_click')).status, 404);
         await pool.query("UPDATE users SET contact_mode='both' WHERE id=$1", [
           owner.id,
         ]);
@@ -327,16 +398,98 @@ test('publication lifetime, renewal and seller cabinet counts', async (t) => {
           [owner.id, listingId],
         );
         await ok(event('contact_reveal'));
-        const [row] = await ok<
-          (Offer & { views: number; contact_reveals: number })[]
-        >(request('/listings?status=published', owner));
+        const callKey = randomUUID();
+        await ok(event('call_click', callKey));
+        await ok(event('call_click', callKey));
+        const favoritePath = '/account/collections/favorite';
+        await ok(request(favoritePath, stranger, { listingId }));
+        await ok(request(favoritePath, stranger, { listingId }));
+        await ok(
+          request(
+            favoritePath + '/' + listingId,
+            stranger,
+            undefined,
+            undefined,
+            'DELETE',
+          ),
+        );
+        await ok(request(favoritePath, stranger, { listingId }));
+        await ok(
+          request('/account/inquiries/' + listingId, stranger, {
+            body: 'Первый вопрос',
+          }),
+        );
+        await ok(
+          request('/account/inquiries/' + listingId, stranger, {
+            body: 'Уточнение',
+          }),
+        );
+        type CabinetActivity = Offer & {
+          views: number;
+          contact_reveals: number;
+          recorded_views: number;
+          lifetime_inquiries: number;
+          favorites: number;
+          recorded_favorite_additions: number;
+          recorded_call_clicks: number;
+        };
+        const readActivity = () =>
+          ok<CabinetActivity[]>(request('/listings?status=published', owner));
+        const [row] = await readActivity();
         assert.equal(row!.views, 1);
         assert.equal(row!.contact_reveals, 1);
+        assert.equal(row!.recorded_views, 1);
+        assert.equal(row!.lifetime_inquiries, 1);
+        assert.equal(row!.favorites, 1);
+        assert.equal(row!.recorded_favorite_additions, 2);
+        assert.equal(row!.recorded_call_clicks, 1);
         const stats = await ok<{
           totals: { views: number; contactReveals: number };
         }>(request('/analytics/listings/' + listingId, owner));
         assert.equal(stats.totals.views, 1);
         assert.equal(stats.totals.contactReveals, 1);
+        await pool.query(
+          'DELETE FROM analytics_events WHERE event_key=ANY($1::uuid[])',
+          [[viewKey, callKey]],
+        );
+        const [retained] = await readActivity();
+        assert.equal(retained!.views, 0);
+        assert.equal(retained!.recorded_views, 1);
+        assert.equal(retained!.recorded_call_clicks, 1);
+        const organization = randomUUID();
+        await pool.query(
+          "INSERT INTO organizations(id,name,kind,created_by) VALUES($1,'Listing activity fixture','agency',$2)",
+          [organization, owner.id],
+        );
+        await pool.query(
+          "INSERT INTO memberships(organization_id,user_id,role) VALUES($1,$2,'owner'),($1,$3,'member')",
+          [organization, owner.id, stranger.id],
+        );
+        await pool.query('UPDATE listings SET organization_id=$1 WHERE id=$2', [
+          organization,
+          listingId,
+        ]);
+        try {
+          const [coworker] = await ok<CabinetActivity[]>(
+            request('/listings?q=' + listingId, stranger),
+          );
+          assert.equal(coworker!.id, listingId);
+          assert.equal(coworker!.recorded_views, null);
+          assert.equal(coworker!.lifetime_inquiries, null);
+          assert.equal(coworker!.recorded_favorite_additions, null);
+          assert.equal(coworker!.recorded_call_clicks, null);
+        } finally {
+          await pool.query(
+            'UPDATE listings SET organization_id=NULL WHERE id=$1',
+            [listingId],
+          );
+          await pool.query('DELETE FROM memberships WHERE organization_id=$1', [
+            organization,
+          ]);
+          await pool.query('DELETE FROM organizations WHERE id=$1', [
+            organization,
+          ]);
+        }
         const body = { version: row!.version, price: 1200000 },
           key = randomUUID();
         assert.ok(
@@ -419,6 +572,7 @@ test('publication lifetime, renewal and seller cabinet counts', async (t) => {
           drafts: 2,
           removed: 0,
           archived: 0,
+          needsAction: 0,
         });
         const page = await ok<{ items: { id: string }[] }>(
           request('/account/listing-drafts/page', agency),
@@ -504,6 +658,7 @@ test('publication lifetime, renewal and seller cabinet counts', async (t) => {
           drafts: 22,
           removed: 1,
           archived: 1,
+          needsAction: 1,
         });
         assert.deepEqual(await summary(stranger), {
           total: 2,
@@ -513,6 +668,7 @@ test('publication lifetime, renewal and seller cabinet counts', async (t) => {
           drafts: 1,
           removed: 0,
           archived: 0,
+          needsAction: 0,
         });
       },
     );

@@ -29,6 +29,7 @@ async function run() {
     process.env.NODE_ENV === 'production'
   )
     throw new Error('E2E requires local DB');
+  const fixturePassword = randomBytes(24).toString('base64url');
   const [
     { migrate },
     { passwordHash },
@@ -173,10 +174,22 @@ async function run() {
             'retry-after',
             'new_build-sale',
             'land-sale',
+            'land-long_rent',
             'house-sale',
+            'house-long_rent',
             'commercial-sale',
+            'commercial-long_rent',
             'apartment-long_rent',
             'apartment-short_rent',
+            'room-long_rent',
+            'room-sale',
+            'parking-sale',
+            'parking-long_rent',
+            'house-short_rent',
+            'townhouse-sale',
+            'townhouse-long_rent',
+            'aparthotel-long_rent',
+            'commercial-land-long_rent',
           ]
         : [];
     if (publicationScenarios.length) env.RAUI_E2E_SCENARIO_AGENTS = 'true';
@@ -220,7 +233,7 @@ async function run() {
           [
             id,
             email,
-            await passwordHash('E2E-only-password-42!'),
+            await passwordHash(fixturePassword),
             'Тестовый пользователь',
             role,
             verified,
@@ -339,7 +352,7 @@ async function run() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             email: 'buyer@e2e.test',
-            password: 'E2E-only-password-42!',
+            password: fixturePassword,
             transport: 'bearer',
           }),
           signal: AbortSignal.timeout(5000),
@@ -430,7 +443,7 @@ async function run() {
     }
     const child = spawn(process.execPath, browserArguments, {
       cwd: resolve('../web'),
-      env,
+      env: { ...env, RAUI_E2E_FIXTURE_PASSWORD: fixturePassword },
       stdio: 'inherit',
     });
     const browser = trackProcess(child, 'browser');

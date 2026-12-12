@@ -5,6 +5,12 @@ import {
   type SearchFilterPart,
 } from '../lib/saved-search-summary';
 import styles from './applied-search-filters.module.css';
+import { normalizeSearchDefinition } from '../lib/search-url-definition';
+import { supportsGuestTerms } from '../lib/rental-facts';
+import {
+  searchEnumSelection,
+  searchEnumValue,
+} from '../lib/search-filter-capabilities';
 
 type FilterButton = { key: string; label: string; part: SearchFilterPart };
 type Catalogue = Pick<RuralCatalogPage, 'category' | 'areaName' | 'cityName'>;
@@ -13,6 +19,7 @@ function buttonsFor(
   definition: SearchDefinition,
   regionName?: string,
   catalogue?: Catalogue,
+  regions: ReadonlyArray<{ code: string; name: string }> = [],
 ) {
   const buttons = new Map<string, FilterButton>();
   for (const part of describeSearchFilters(definition)) {
@@ -42,9 +49,29 @@ function buttonsFor(
       else
         buttons.set('stay', {
           key: 'stay',
-          label: 'Даты поездки: ' + part.value,
+          label:
+            (supportsGuestTerms(definition.category)
+              ? 'Даты поездки'
+              : part.label) +
+            ': ' +
+            part.value,
           part,
         });
+      continue;
+    }
+    if (part.geo) {
+      const { regionCode, district } = part.geo;
+      const key = JSON.stringify([
+        'geo',
+        regionCode,
+        district?.locality,
+        district?.district,
+      ]);
+      const name =
+        regions.find((region) => region.code === regionCode)?.name ??
+        regionCode;
+      const value = district ? `${part.value} (${name})` : name;
+      buttons.set(key, { key, label: `${part.label}: ${value}`, part });
       continue;
     }
     const key =
@@ -52,9 +79,17 @@ function buttonsFor(
         ? 'metro:' + part.value
         : field === 'districts'
           ? 'district:' + part.value
-          : attributes
-            ? 'attribute:' + attributes[0]
-            : field;
+          : part.contract
+            ? 'newBuildSaleContract:' + part.contract
+            : part.commercialLeaseType
+              ? 'commercialLeaseType:' + part.commercialLeaseType
+              : attributes
+                ? ['attribute', ...attributes, part.enumValue]
+                    .filter(Boolean)
+                    .join(':')
+                : part.commercialInfrastructure
+                  ? `commercialInfrastructure:${part.commercialInfrastructure}`
+                  : field;
     const value =
       field === 'regionCode' ? regionName || part.value : part.value;
     buttons.set(key, { key, label: part.label + ': ' + value, part });
@@ -71,6 +106,20 @@ function removeFilter(definition: SearchDefinition, part: SearchFilterPart) {
     const rest = next.districts?.filter((name) => name !== part.value);
     if (rest?.length) next.districts = rest;
     else delete next.districts;
+  } else if (part.geo) {
+    const { regionCode, district } = part.geo;
+    const remaining = next.geoAreas?.flatMap((area) => {
+      if (area.regionCode !== regionCode) return [area];
+      if (!district) return [];
+      const districts = area.districts?.filter(
+        (item) =>
+          item.locality !== district.locality ||
+          item.district !== district.district,
+      );
+      return districts?.length ? [{ regionCode, districts }] : [];
+    });
+    if (remaining?.length) next.geoAreas = remaining;
+    else delete next.geoAreas;
   } else if (part.field === 'metroStations') {
     const remaining = next.metroStations?.filter((name) => name !== part.value);
     if (remaining?.length) next.metroStations = remaining;
@@ -81,18 +130,51 @@ function removeFilter(definition: SearchDefinition, part: SearchFilterPart) {
     }
   } else if (part.field === 'attributes') {
     const attributes = { ...next.attributes };
-    for (const key of part.attributes ?? []) delete attributes[key];
+    for (const key of part.attributes ?? []) {
+      const selected =
+        part.enumValue &&
+        searchEnumValue(
+          key,
+          searchEnumSelection(key, attributes[key]).filter(
+            (value) => value !== part.enumValue,
+          ),
+        );
+      if (selected) attributes[key] = selected;
+      else delete attributes[key];
+    }
     if (Object.keys(attributes).length) next.attributes = attributes;
     else delete next.attributes;
+  } else if (part.field === 'newBuildSaleContracts' && part.contract) {
+    const remaining = next.newBuildSaleContracts?.filter(
+      (contract) => contract !== part.contract,
+    );
+    if (remaining?.length) next.newBuildSaleContracts = remaining;
+    else delete next.newBuildSaleContracts;
+  } else if (
+    part.field === 'commercialLeaseTypes' &&
+    part.commercialLeaseType
+  ) {
+    const remaining = next.commercialLeaseTypes?.filter(
+      (type) => type !== part.commercialLeaseType,
+    );
+    if (remaining?.length) next.commercialLeaseTypes = remaining;
+    else delete next.commercialLeaseTypes;
+  } else if (part.commercialInfrastructure) {
+    const remaining = next.commercialInfrastructure?.filter(
+      (code) => code !== part.commercialInfrastructure,
+    );
+    if (remaining?.length) next.commercialInfrastructure = remaining;
+    else delete next.commercialInfrastructure;
   } else {
     delete next[part.field];
   }
-  return next;
+  return normalizeSearchDefinition(next);
 }
 
 export default function AppliedSearchFilters({
   definition,
   regionName,
+  regions,
   catalogue,
   onChange,
   focusIndexRef,
@@ -100,13 +182,14 @@ export default function AppliedSearchFilters({
 }: {
   definition: SearchDefinition;
   regionName: string | undefined;
+  regions?: ReadonlyArray<{ code: string; name: string }>;
   catalogue: Catalogue | undefined;
   onChange: (definition: SearchDefinition) => void;
   focusIndexRef: RefObject<number | null>;
   queryInput: RefObject<HTMLInputElement | null>;
 }) {
   const group = useRef<HTMLDivElement>(null);
-  const buttons = buttonsFor(definition, regionName, catalogue);
+  const buttons = buttonsFor(definition, regionName, catalogue, regions);
   useEffect(() => {
     const index = focusIndexRef.current;
     if (index === null) return;
@@ -136,7 +219,11 @@ export default function AppliedSearchFilters({
             onChange(removeFilter(definition, part));
           }}
         >
-          <span>{part.field === 'category' ? part.value : label}</span>
+          <span>
+            {part.field === 'category' || part.field === 'categoryGroup'
+              ? part.value
+              : label}
+          </span>
           <span aria-hidden="true">×</span>
         </button>
       ))}

@@ -2,7 +2,8 @@ import 'server-only';
 import type { SearchDefinition } from '@raui/types/product';
 import names from '../content/region-catalog-names.json';
 import { regionGuides } from './editorial';
-import { moscowPath } from './moscow-search';
+import { moscowDefinition, moscowPath } from './moscow-search';
+import { apartmentSaleGroup } from './search-category';
 
 export type RegionIntent = 'all' | 'sale' | 'long_rent';
 export const dolgoprudnyCatalog = {
@@ -72,10 +73,14 @@ export function catalogDefinition(
   region: CatalogRegion | null,
   intent: RegionIntent,
 ): SearchDefinition {
+  if (region?.code === 'moscow' && intent !== 'all')
+    return moscowDefinition(intent);
+
   return {
     ...(region && { regionCode: region.code }),
     ...(intent !== 'all' && { dealType: intent }),
-    ...(region && intent !== 'all' && { category: 'apartment' }),
+    ...(region && intent === 'sale' && { categoryGroup: apartmentSaleGroup }),
+    ...(region && intent === 'long_rent' && { category: 'apartment' }),
     limit: 20,
   };
 }
@@ -85,7 +90,7 @@ export function dolgoprudnyCatalogDefinition(limit = 20): SearchDefinition {
     regionCode,
     locality,
     dealType: 'sale',
-    category: 'apartment',
+    categoryGroup: apartmentSaleGroup,
     limit,
   };
 }

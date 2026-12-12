@@ -33,7 +33,7 @@ export const analyticsEvent = z
     schemaVersion: z.literal(1),
     eventId: uuid,
     listingId: uuid,
-    kind: z.enum(['view', 'contact_reveal']),
+    kind: z.enum(['view', 'contact_reveal', 'call_click']),
   })
   .strict();
 export const firstVisitInput = z.strictObject({ receipt: z.uuidv4() });
@@ -76,8 +76,8 @@ export class Analytics {
       const listing = await this.access.visible(input.listingId, sql);
       if (!listing) throw new NotFoundException();
       if (
-        !actor &&
-        input.kind === 'contact_reveal' &&
+        (input.kind === 'call_click' ||
+          (!actor && input.kind === 'contact_reveal')) &&
         !(await publicListingContact(sql, input.listingId)).phones.length
       )
         throw new NotFoundException();
@@ -145,7 +145,8 @@ export class Analytics {
            (count(*) FILTER(WHERE e.kind='contact_reveal'))::int AS contact_reveals,
            (count(*) FILTER(WHERE e.promoted AND e.kind='view'))::int AS promoted_views
          FROM analytics_events e CROSS JOIN report_window w
-         WHERE e.listing_id=$1 AND e.day BETWEEN w.start_date AND w.end_date
+          WHERE e.listing_id=$1 AND e.kind IN ('view', 'contact_reveal')
+            AND e.day BETWEEN w.start_date AND w.end_date
          GROUP BY e.day
        ), totals AS (
          SELECT

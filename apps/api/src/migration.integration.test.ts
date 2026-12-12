@@ -10,6 +10,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { commercialInfrastructureLabels } from '@raui/types/product';
 import { Pool } from 'pg';
 import { migrate } from './modules/database/migrate';
 const baseline = 'ff0094589a2835304ff994053e69daca276bb3ed';
@@ -186,6 +187,7 @@ test('Populated upgrade from the pinned historical commit through current migrat
               ...emptyAdditiveTables,
               'attribute_definitions',
               'bonus_promotion_balances',
+              'listing_activity_totals',
               'professional_reviews',
               'public_professional_profiles',
               'public_professional_regions',
@@ -555,6 +557,18 @@ test('Populated upgrade from the pinned historical commit through current migrat
       upgradedLedger,
     );
     assert.deepEqual(await snapshot(), before);
+    assert.deepEqual(
+      (
+        await pool.query(
+          'SELECT listing_id, recorded_views FROM listing_activity_totals ORDER BY listing_id',
+        )
+      ).rows,
+      (
+        await pool.query(
+          "SELECT listing_id, count(*) AS recorded_views FROM analytics_events WHERE kind='view' GROUP BY listing_id ORDER BY listing_id",
+        )
+      ).rows,
+    );
     for (const table of emptyAdditiveTables) {
       assert.equal(
         (await pool.query(`SELECT count(*)::int AS count FROM ${quote(table)}`))
@@ -654,23 +668,50 @@ test('Populated upgrade from the pinned historical commit through current migrat
     const land = [...houses, 'land'];
     const residential = [...apartments, ...houses];
     const expectedAttributes = attributesAt053.map((row) => {
-      if (row.code !== 'land_status' || !land.includes(row.category_code))
-        return row;
-      return { ...row, options: [...row.options, 'Фермерское хозяйство'] };
+      if (row.code === 'land_status' && land.includes(row.category_code)) {
+        return {
+          ...row,
+          options: [
+            ...new Set([
+              ...row.options,
+              'Фермерское хозяйство',
+              'ДНП',
+              'Земля промназначения',
+            ]),
+          ],
+        };
+      }
+      if (
+        row.category_code === 'commercial' &&
+        row.code === 'commercial_finish'
+      ) {
+        return {
+          ...row,
+          options: [
+            ...new Set([
+              ...row.options,
+              'Офисная отделка',
+              'Требуется капитальный ремонт',
+              'Требуется косметический ремонт',
+            ]),
+          ],
+        };
+      }
+      return row;
     });
     const addAttributes = (
       categories: string[],
-      fields: [code: string, name: string, kind: string][],
+      fields: [code: string, name: string, kind: string, options?: string[]][],
     ) => {
       for (const category_code of categories) {
-        for (const [code, name, kind] of fields) {
+        for (const [code, name, kind, options = []] of fields) {
           expectedAttributes.push({
             category_code,
             code,
             name,
             kind,
             required: false,
-            options: [],
+            options,
           });
         }
       }
@@ -758,6 +799,179 @@ test('Populated upgrade from the pinned historical commit through current migrat
           'metro_4_transit_minutes',
           'До четвёртой станции на транспорте, мин',
           'number',
+        ],
+      ],
+    );
+    addAttributes(
+      ['room'],
+      [
+        ['rooms_in_apartment', 'Комнат в квартире', 'number'],
+        ['rooms_for_rent', 'Комнат в аренду', 'number'],
+        ['room_area', 'Площадь комнаты, м²', 'number'],
+      ],
+    );
+    addAttributes(
+      ['new_build'],
+      [
+        [
+          'new_build_completion_status',
+          'Статус сдачи',
+          'enum',
+          ['under_construction', 'completed'],
+        ],
+        ['new_build_completion_year', 'Плановый год сдачи', 'number'],
+        ['new_build_completion_quarter', 'Плановый квартал сдачи', 'number'],
+        [
+          'new_build_finish',
+          'Отделка новостройки',
+          'enum',
+          ['none', 'pre_fine', 'fine', 'fine_with_furniture'],
+        ],
+        [
+          'new_build_sale_contract',
+          'Вид договора',
+          'enum',
+          [
+            'participation',
+            'housing_cooperative',
+            'assignment',
+            'preliminary',
+            'investment',
+          ],
+        ],
+      ],
+    );
+    addAttributes(houses, [
+      ['terrace', 'Терраса', 'boolean'],
+      [
+        'country_house_use',
+        'Назначение дома',
+        'enum',
+        ['seasonal', 'permanent'],
+      ],
+      [
+        'country_house_material',
+        'Материал дома',
+        'enum',
+        [
+          'brick',
+          'wood',
+          'monolithic',
+          'panel',
+          'frame',
+          'aerated_concrete',
+          'gas_silicate',
+          'foam_concrete',
+        ],
+      ],
+      [
+        'country_heating_type',
+        'Тип отопления',
+        'enum',
+        [
+          'central_gas',
+          'coal',
+          'stove',
+          'fireplace',
+          'electric',
+          'autonomous_gas',
+          'diesel',
+          'solid_fuel_boiler',
+          'none',
+        ],
+      ],
+      ['country_bedroom_count', 'Количество спален', 'number'],
+      ['country_indoor_bathroom', 'Санузел в доме', 'boolean'],
+    ]);
+    addAttributes(land, [
+      [
+        'country_gas_source',
+        'Газоснабжение',
+        'enum',
+        ['connected', 'connection_possible', 'gasholder', 'none'],
+      ],
+    ]);
+    addAttributes(
+      ['parking'],
+      [
+        [
+          'parking_unit_type',
+          'Тип объекта',
+          'enum',
+          ['garage', 'parking_space', 'box'],
+        ],
+        [
+          'parking_facility_type',
+          'Вид паркинга',
+          'enum',
+          ['ground', 'multilevel', 'underground'],
+        ],
+        [
+          'parking_status',
+          'Статус',
+          'enum',
+          ['owned', 'cooperative', 'negotiable'],
+        ],
+        ['electricity', 'Электричество', 'boolean'],
+        ['water_supply', 'Водоснабжение', 'boolean'],
+        ['heating', 'Отопление', 'boolean'],
+        ['fire_suppression', 'Пожаротушение', 'boolean'],
+      ],
+    );
+    addAttributes(
+      ['commercial'],
+      [
+        [
+          'commercial_building_use',
+          'Назначение здания',
+          'enum',
+          [
+            'business_center',
+            'office_building',
+            'administrative_building',
+            'mixed_use',
+            'flexible_use',
+            'residential_building',
+            'mansion',
+          ],
+        ],
+        ['commercial_access', 'Доступ', 'enum', ['open', 'passes']],
+        ['commercial_has_parking', 'Парковка на объекте', 'boolean'],
+        ['furniture', 'Мебель', 'boolean'],
+      ],
+    );
+    addAttributes(
+      ['commercial'],
+      Object.entries(commercialInfrastructureLabels).map(([code, name]) => [
+        code,
+        name,
+        'boolean',
+      ]),
+    );
+    const doorWidths = ['cm_65_69', 'cm_70_79', 'cm_80_plus'];
+    addAttributes(
+      ['apartment', 'secondary', 'new_build'],
+      [
+        [
+          'accessible_building_entrance',
+          'Безбарьерный вход в подъезд',
+          'boolean',
+        ],
+        ['accessible_unit_entrance', 'Безбарьерный вход в квартиру', 'boolean'],
+        ['accessible_elevator_90cm', 'Лифт с проёмом от 90 см', 'boolean'],
+        ['accessibility_lift_platform', 'Подъёмная платформа', 'boolean'],
+        ['entrance_door_width', 'Ширина входной двери', 'enum', doorWidths],
+        [
+          'bathroom_door_width',
+          'Ширина двери в санузел',
+          'enum',
+          ['cm_62_64', ...doorWidths],
+        ],
+        [
+          'interior_door_width',
+          'Ширина межкомнатных дверей',
+          'enum',
+          ['cm_62_64', ...doorWidths],
         ],
       ],
     );

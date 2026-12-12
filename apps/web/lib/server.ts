@@ -10,8 +10,10 @@ import type {
 } from './professional-reviews';
 import type { PublicAgency, PublicTeam } from './professional-team';
 import type {
+  CommercialLeaseType,
   ListingCard,
   ListingExternalMedia,
+  PublicNewBuildFacts,
   PublicRentalTerms,
   SearchDefinition,
   SearchPage,
@@ -292,6 +294,8 @@ export interface Detail {
   dealType: NonNullable<SearchDefinition['dealType']>;
   contact?: { messagesAllowed: boolean; phones: string[] };
   houseOffer?: 'whole' | 'part';
+  commercialLeaseType?: CommercialLeaseType;
+  newBuild?: PublicNewBuildFacts;
   rentalTerms?: PublicRentalTerms;
   professionals?: ProfessionalSummary[];
   sellerType?: SellerType;

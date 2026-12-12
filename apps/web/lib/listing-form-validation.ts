@@ -1,4 +1,5 @@
 import {
+  isPositiveCountField,
   listingAreaError,
   listingAttributeName,
 } from './listing-attribute-fields';
@@ -9,6 +10,7 @@ import {
 } from './listing-external-media';
 import { commissionIssue } from './partner-commission';
 import { readRoomDetails } from './listing-room-details';
+import { newBuildYear } from './new-build-facts';
 
 export type FieldIssues = Record<string, string>;
 
@@ -50,6 +52,18 @@ export function attributeIssues(
     else if (field.kind === 'number' && !Number.isFinite(Number(value)))
       issues[field.code] = 'Введите число в поле «' + name + '».';
     else if (
+      isPositiveCountField(field.code) &&
+      (!Number.isSafeInteger(Number(value)) || Number(value) < 1)
+    )
+      issues[field.code] = 'Укажите целое число от 1 в поле «' + name + '».';
+    else if (field.code === 'new_build_completion_year' && !newBuildYear(value))
+      issues[field.code] = 'Укажите год сдачи от 1900 до 2200.';
+    else if (
+      field.code === 'new_build_completion_quarter' &&
+      ![1, 2, 3, 4].includes(Number(value))
+    )
+      issues[field.code] = 'Укажите квартал с 1 по 4.';
+    else if (
       (field.kind === 'enum' && !field.options.includes(value)) ||
       (field.kind === 'boolean' && !['false', 'true'].includes(value))
     )
@@ -61,6 +75,22 @@ export function attributeIssues(
   const has = (code: string) =>
     fields.some((field) => field.code === code) &&
     String(values[code] ?? '').trim() !== '';
+  if (
+    has('rooms_for_rent') &&
+    has('rooms_in_apartment') &&
+    !issues.rooms_for_rent &&
+    !issues.rooms_in_apartment &&
+    Number(values.rooms_for_rent) > Number(values.rooms_in_apartment)
+  )
+    issues.rooms_for_rent =
+      'Сдаваемых комнат не может быть больше, чем комнат в квартире.';
+  if (
+    has('new_build_completion_quarter') &&
+    !issues.new_build_completion_quarter &&
+    !has('new_build_completion_year')
+  )
+    issues.new_build_completion_year =
+      'Укажите год сдачи для выбранного квартала.';
   if (has('room_details')) {
     const rooms = readRoomDetails(values.room_details);
     if (has('rooms') && rooms.length > Number(values.rooms))

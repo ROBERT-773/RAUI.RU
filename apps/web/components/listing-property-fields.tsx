@@ -1,5 +1,9 @@
 import { stationNames } from '../lib/nearby-metro';
 import { useEffect, useId, useRef, useState } from 'react';
+import {
+  commercialInfrastructureLabels,
+  isCommercialInfrastructureCode,
+} from '@raui/types/product';
 import type { FieldIssues } from '../lib/listing-form-validation';
 import {
   listingMetroSlots,
@@ -8,6 +12,18 @@ import {
 import bathroomStyles from './listing-bathroom-counts.module.css';
 import styles from './listing-checklist.module.css';
 import ListingRoomDetails from './listing-room-details';
+import { listingAttributeValue } from '../lib/labels';
+import {
+  accessibilityFields,
+  isAccessibilityField,
+} from '../lib/listing-accessibility';
+import ListingAccessibilityFields from './listing-accessibility-fields';
+import {
+  newBuildAttributeCodes,
+  newBuildFinishLabels,
+  newBuildSaleContractLabels,
+  newBuildStatusLabels,
+} from '../lib/new-build-facts';
 
 export interface PropertyField {
   code: string;
@@ -18,6 +34,7 @@ export interface PropertyField {
 }
 import {
   commercialLand,
+  isPositiveCountField,
   listingAttributeFields,
   listingAttributeName,
 } from '../lib/listing-attribute-fields';
@@ -32,6 +49,29 @@ const outdoorPresenceByCount: Readonly<Record<string, string>> = {
   balcony_count: 'balcony',
   loggia_count: 'loggia',
 };
+const apartmentMetrics = [
+  'rooms',
+  'area',
+  'living_area',
+  'kitchen_area',
+  'room_details',
+  'floor',
+  'floors',
+];
+const roomMetrics = [
+  'rooms_in_apartment',
+  'rooms_for_rent',
+  'area',
+  'room_area',
+  'kitchen_area',
+  'room_details',
+];
+const optionalLegacyApartmentSaleFields = new Set([
+  'market',
+  'okrug',
+  'highway',
+  'highway_distance',
+]);
 export { metroAttributeCodes } from '../lib/listing-metro-fields';
 const stationFields: readonly string[] = listingMetroSlots;
 const extraStationFields = listingMetroSlots.slice(2);
@@ -87,7 +127,7 @@ function PropertyCount({
     <div className={bathroomStyles.row}>
       <label htmlFor={id}>
         {field.name}
-        {field.required && ' *'}
+        {field.required && <span className={styles.requiredMark}> *</span>}
       </label>
       <div className={bathroomStyles.controls}>
         <button
@@ -183,6 +223,7 @@ function suggestedValues(category: string, code: string): string[] {
 
 export default function ListingPropertyFields({
   category,
+  deal,
   attributes,
   propertyFields,
   commercialType,
@@ -199,6 +240,7 @@ export default function ListingPropertyFields({
   legend = 'Характеристики объекта',
 }: {
   category: string;
+  deal?: string;
   attributes: Record<string, unknown>;
   propertyFields: PropertyField[];
   commercialType: unknown;
@@ -228,13 +270,44 @@ export default function ListingPropertyFields({
     ({ code }) =>
       code === 'passenger_elevators' || code === 'freight_elevators',
   );
-  const orderedFields = propertyFields.some(({ code }) => code === 'elevator')
-    ? propertyFields
+  const metrics =
+    category === 'room'
+      ? roomMetrics
+      : category === 'new_build'
+        ? [...apartmentMetrics, ...newBuildAttributeCodes]
+        : apartmentSteps
+          ? apartmentMetrics
+          : [];
+  const hasRoomArea =
+    category === 'room' &&
+    propertyFields.some(({ code }) => code === 'room_area');
+  const arrangedFields = metrics.length
+    ? [
+        ...metrics.flatMap((code) =>
+          propertyFields.filter((field) => field.code === code),
+        ),
+        ...propertyFields.filter(
+          ({ code }) =>
+            !metrics.includes(code) && !(hasRoomArea && code === 'rooms'),
+        ),
+      ]
+    : propertyFields;
+  const orderedFields = arrangedFields.some(({ code }) => code === 'elevator')
+    ? arrangedFields
         .filter((field) => !elevatorCounts.includes(field))
         .flatMap((field) =>
           field.code === 'elevator' ? [field, ...elevatorCounts] : [field],
         )
-    : propertyFields;
+    : arrangedFields;
+  const accessible = accessibilityFields(propertyFields);
+  const infrastructureFields =
+    category === 'commercial'
+      ? propertyFields.flatMap(({ code, kind }) =>
+          kind === 'boolean' && isCommercialInfrastructureCode(code)
+            ? [code]
+            : [],
+        )
+      : [];
   const bathroomCounts = apartmentSteps
     ? propertyFields.filter(
         ({ code, kind }) =>
@@ -268,12 +341,37 @@ export default function ListingPropertyFields({
           ))}
         </datalist>
       )}
-      <p>Поля со звёздочкой обязательны.</p>
-      <div className={styles.propertyGrid}>
+      {propertyFields.some((field) => field.required) && (
+        <p>Поля со звёздочкой обязательны.</p>
+      )}
+      <div
+        className={`${styles.propertyGrid}${apartmentSteps ? ' ' + styles.apartmentGrid : ''}`}
+      >
         {orderedFields
-          .filter((field) => !metroAttributeCodes.includes(field.code))
+          .filter(
+            ({ code }) =>
+              !metroAttributeCodes.includes(code) &&
+              !isAccessibilityField(code) &&
+              !isCommercialInfrastructureCode(code),
+          )
           .concat(metroFields)
           .map((field) => {
+            if (
+              apartmentSteps &&
+              deal === 'sale' &&
+              !field.required &&
+              optionalLegacyApartmentSaleFields.has(field.code)
+            ) {
+              const storedValue = attributes[field.code];
+              return !onFieldChange && storedValue != null ? (
+                <input
+                  key={field.code}
+                  type="hidden"
+                  name={field.code}
+                  value={String(storedValue)}
+                />
+              ) : null;
+            }
             if (outdoorAnchor && isOutdoorField(field)) {
               if (field !== outdoorAnchor) return null;
               return (
@@ -353,6 +451,7 @@ export default function ListingPropertyFields({
                 <ListingRoomDetails
                   key={field.code}
                   value={value}
+                  hideArea={hasRoomArea}
                   count={
                     category === 'room' ? 1 : (roomCount ?? attributes.rooms)
                   }
@@ -374,18 +473,42 @@ export default function ListingPropertyFields({
             const options = suggestions.length
               ? [...new Set([...suggestions, ...(value ? [value] : [])])]
               : field.options;
+            const optionLabels: Record<string, string> | undefined =
+              field.code === 'new_build_completion_status'
+                ? newBuildStatusLabels
+                : field.code === 'new_build_finish'
+                  ? newBuildFinishLabels
+                  : field.code === 'new_build_sale_contract'
+                    ? newBuildSaleContractLabels
+                    : undefined;
+            const completionYear = field.code === 'new_build_completion_year';
+            const completionQuarter =
+              field.code === 'new_build_completion_quarter';
+            const wholeNumber =
+              isPositiveCountField(field.code) ||
+              completionYear ||
+              completionQuarter ||
+              metroAttributeCodes.includes(field.code);
             const show =
               listingAttributeFields(category, [field], commercialType).length >
               0;
             const help = issues[field.code];
+            const kitchenHintId =
+              field.code === 'kitchen_area' ? hintId + '-kitchen' : undefined;
+            const describedBy = [help && hintId + field.code, kitchenHintId]
+              .filter(Boolean)
+              .join(' ');
             const valid = {
               'aria-invalid': help ? (true as const) : undefined,
-              'aria-describedby': help ? hintId + field.code : undefined,
+              'aria-describedby': describedBy || undefined,
             };
             return (
               <div
                 key={field.code}
                 data-compact={field.kind === 'number' || undefined}
+                data-metric={
+                  apartmentMetrics.includes(field.code) ? field.code : undefined
+                }
                 hidden={!show}
                 style={show ? undefined : { display: 'none' }}
               >
@@ -429,8 +552,10 @@ export default function ListingPropertyFields({
                     {...valid}
                   >
                     <legend>
-                      {listingAttributeName(field, isCommercialLand)}
-                      {field.required ? ' *' : ''}
+                      {listingAttributeName(field, isCommercialLand, category)}
+                      {field.required && (
+                        <span className={styles.requiredMark}> *</span>
+                      )}
                     </legend>
                     <div>
                       {[
@@ -444,7 +569,9 @@ export default function ListingPropertyFields({
                             ]
                           : options.map((option) => ({
                               value: option,
-                              label: option,
+                              label:
+                                optionLabels?.[option] ??
+                                listingAttributeValue(field.code, option),
                             }))),
                       ].map((option) => (
                         <label key={option.value} className={styles.choice}>
@@ -480,8 +607,10 @@ export default function ListingPropertyFields({
                   <label>
                     {inSotkas
                       ? 'Площадь участка, сотки'
-                      : listingAttributeName(field, isCommercialLand)}
-                    {field.required ? ' *' : ''}{' '}
+                      : listingAttributeName(field, isCommercialLand, category)}
+                    {field.required && (
+                      <span className={styles.requiredMark}> *</span>
+                    )}{' '}
                     <input
                       {...valid}
                       list={
@@ -494,24 +623,32 @@ export default function ListingPropertyFields({
                       required={field.required}
                       type={field.kind === 'number' ? 'number' : 'text'}
                       step={
-                        metroAttributeCodes.includes(field.code) &&
                         field.kind === 'number'
-                          ? 1
-                          : field.kind === 'number'
-                            ? 'any'
-                            : undefined
+                          ? wholeNumber
+                            ? 1
+                            : 'any'
+                          : undefined
                       }
                       min={
-                        metroAttributeCodes.includes(field.code) &&
-                        field.kind === 'number'
-                          ? 1
-                          : ['area', 'land_area'].includes(field.code)
-                            ? inSotkas
-                              ? 0.0001
-                              : 0.01
-                            : field.code === 'kitchen_area'
-                              ? 0
-                              : undefined
+                        completionYear
+                          ? 1900
+                          : wholeNumber && field.kind === 'number'
+                            ? 1
+                            : ['area', 'land_area'].includes(field.code)
+                              ? inSotkas
+                                ? 0.0001
+                                : 0.01
+                              : field.code === 'kitchen_area' ||
+                                  field.code === 'room_area'
+                                ? 0
+                                : undefined
+                      }
+                      max={
+                        completionYear
+                          ? 2200
+                          : completionQuarter
+                            ? 4
+                            : undefined
                       }
                       maxLength={field.kind === 'string' ? 2000 : undefined}
                       {...(landArea && changeArea
@@ -544,10 +681,12 @@ export default function ListingPropertyFields({
                             }
                           : { defaultValue: value })}
                     />
-                    {field.code === 'kitchen_area' && (
-                      <small>Укажите 0, если отдельной кухни нет.</small>
-                    )}
                   </label>
+                )}
+                {kitchenHintId && (
+                  <small id={kitchenHintId}>
+                    Укажите 0, если отдельной кухни нет.
+                  </small>
                 )}
                 {landArea && changeArea && (
                   <>
@@ -576,6 +715,52 @@ export default function ListingPropertyFields({
             );
           })}
       </div>
+      <ListingAccessibilityFields
+        fields={accessible}
+        attributes={attributes}
+        issues={issues}
+        onFieldChange={onFieldChange}
+      />
+      {infrastructureFields.length > 0 && (
+        <details className={styles.infrastructureFields}>
+          <summary>Инфраструктура</summary>
+          <div className={styles.infrastructureGrid}>
+            {infrastructureFields.map((code) => {
+              const value = String(attributes[code] ?? '');
+              const help = issues[code];
+              const helpId = hintId + code;
+              return (
+                <div key={code}>
+                  <label>
+                    {commercialInfrastructureLabels[code]}
+                    <select
+                      name={code}
+                      aria-invalid={Boolean(help) || undefined}
+                      aria-describedby={help ? helpId : undefined}
+                      {...(onFieldChange
+                        ? {
+                            value,
+                            onChange: (event) =>
+                              onFieldChange(code, event.currentTarget.value),
+                          }
+                        : { defaultValue: value })}
+                    >
+                      <option value="">Не указано</option>
+                      <option value="true">Да</option>
+                      <option value="false">Нет</option>
+                    </select>
+                  </label>
+                  {help && (
+                    <small className={styles.help} id={helpId}>
+                      {help}
+                    </small>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </details>
+      )}
       {!onFieldChange && <button>Сохранить характеристики</button>}
       {dirty && <button type="reset">Отменить правки характеристик</button>}
       {!showExtraStation &&

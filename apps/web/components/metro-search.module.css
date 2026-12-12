@@ -223,6 +223,20 @@
   background: #fff;
 }
 
+.travelFilter {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.travelFilter select {
+  min-width: 0;
+  min-height: 44px;
+  width: auto;
+  font: inherit;
+}
+
 .footer label {
   display: flex;
   align-items: center;

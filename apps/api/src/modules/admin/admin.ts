@@ -1,5 +1,7 @@
 import { RegistrationApprovals } from './registration-approval';
 import { AdminDirectorySearch } from './directory-search';
+import { hasLongRentDurationScope } from '../../common/long-rent-duration';
+import { publicRoomAttributes } from '../../common/room-attributes';
 import { StaffOverviewController, StaffOverviewMetrics } from './overview';
 import {
   listingExternalMediaChanges,
@@ -268,7 +270,8 @@ export class Administration {
       query,
     );
     return this.db.rows(
-      `SELECT c.*, coalesce(e.fields->>'title',l.title) AS title, a.formatted AS address
+      `SELECT c.*, coalesce(e.fields->>'title',l.title) AS title,
+              coalesce(e.fields#>>'{address,formatted}',a.formatted) AS address
        FROM moderation_cases c
        JOIN listings l ON l.id=c.listing_id
        JOIN properties p ON p.id=l.property_id
@@ -277,6 +280,7 @@ export class Administration {
        WHERE c.state IN ('pending','pending_edit')
          AND ($1='' OR c.listing_id::text=lower($1) OR c.id::text=lower($1)
               OR strpos(lower(coalesce(e.fields->>'title',l.title)),lower($1))>0
+              OR strpos(lower(e.fields#>>'{address,formatted}'),lower($1))>0
               OR strpos(lower(a.formatted),lower($1))>0)
          AND ($2::uuid IS NULL OR (c.created_at,c.id) >
               (SELECT prev.created_at,prev.id FROM moderation_cases prev WHERE prev.id=$2))
@@ -301,7 +305,11 @@ export class Administration {
         e.fields->'externalMedia' AS "proposedExternalMedia",
         (SELECT jsonb_agg(t.message ORDER BY t.created_at) FROM support_tickets t WHERE t.moderation_case_id=c.id) AS complaints,
         jsonb_build_object('id',p.id,'category_code',p.category_code,
-          'attributes',coalesce(e.fields->'attributes',p.attributes),'address',a.formatted) AS property,
+          'attributes',coalesce(e.fields->'attributes',p.attributes),
+          'address',coalesce(e.fields#>>'{address,formatted}',a.formatted))
+          || CASE WHEN e.fields ? 'address'
+             THEN jsonb_build_object('originalAddress',a.formatted,'proposedAddress',e.fields->'address')
+             ELSE '{}'::jsonb END AS property,
         coalesce((SELECT jsonb_agg(jsonb_build_object('id',m.id,'kind',${reviewMediaKind},'state',m.state,
           'rotation',coalesce((e.fields #>> ARRAY['media','rotations',m.id::text])::integer,m.rotation))
           ORDER BY (${reviewMediaKind})='photo' DESC,coalesce((
@@ -332,9 +340,25 @@ export class Administration {
         )
       : (currentTerms ?? {});
     const { externalMedia, ...dealTerms } = terms;
+    if (
+      dealTerms.longRentDuration !== undefined &&
+      !hasLongRentDurationScope(
+        row.listing.deal_type,
+        row.property.category_code,
+      )
+    )
+      delete dealTerms.longRentDuration;
     return {
       ...materials,
       ...(activeEdit && { activeEdit: true }),
+      property: {
+        ...row.property,
+        attributes: publicRoomAttributes(
+          row.property.attributes,
+          row.property.category_code,
+          row.listing.deal_type,
+        ),
+      },
       listing: {
         ...row.listing,
         ...(activeEdit && { terms: dealTerms }),

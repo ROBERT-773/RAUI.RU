@@ -24,7 +24,7 @@ import {
 import promotionStyles from './listing-promotion.module.css';
 import { promotionTariffsPath } from '../lib/promotion-tariffs';
 import { formatListingPrice } from '../lib/labels';
-import { listingStationLabel, stationLines } from '../lib/nearby-metro';
+import { stationLines } from '../lib/nearby-metro';
 import { displayPartnerCommission } from '../lib/partner-commission';
 
 type Props = {
@@ -38,6 +38,7 @@ type Props = {
     title: string;
     status: string;
     publication_expired?: boolean;
+    can_restore_archive?: boolean;
     address?: string | undefined;
     price?: string | null | undefined;
     area?: string | null | undefined;
@@ -50,6 +51,10 @@ type Props = {
     contact_reveals?: number | null;
     favorites?: number;
     unique_contacts_today?: number;
+    recorded_views?: number | null;
+    lifetime_inquiries?: number | null;
+    recorded_favorite_additions?: number | null;
+    recorded_call_clicks?: number | null;
     version?: number;
     cover_photo_id?: string | null;
     cabinet_metro?: {
@@ -201,15 +206,21 @@ function rowMetro(item: Props['items'][number]) {
             {lines.map(({ line, color }) => (
               <span
                 key={line}
-                className="metro-line-mark"
+                className={styles.stationMark}
                 style={{ color }}
                 title={line}
-                aria-hidden="true"
+                role="img"
+                aria-label={line}
               >
-                М
+                {line.startsWith('МЦД-') ? 'Д' + line.slice(4) : 'М'}
               </span>
             ))}
-            <span>{listingStationLabel(name.trim(), lines)}</span>
+            {!lines.length && (
+              <span className={styles.stationMark} aria-hidden="true">
+                М
+              </span>
+            )}
+            <span>{name.trim()}</span>
             {times.map(
               ([minutes, unit]) =>
                 Number.isSafeInteger(minutes) &&
@@ -223,6 +234,48 @@ function rowMetro(item: Props['items'][number]) {
         );
       })}
     </ul>
+  );
+}
+
+function recordedListingStats(item: Props['items'][number]) {
+  const metrics = [
+    {
+      label: 'Просмотры',
+      value: item.recorded_views,
+      period: 'Доступный период',
+    },
+    {
+      label: 'Отклики',
+      value: item.lifetime_inquiries,
+      period: 'За всё время',
+    },
+    {
+      label: 'Добавления в избранное',
+      value: item.recorded_favorite_additions,
+      period: 'С начала учёта',
+    },
+    {
+      label: 'Нажатия «Позвонить»',
+      value: item.recorded_call_clicks,
+      period: 'С начала учёта',
+    },
+  ].filter(
+    (metric): metric is { label: string; value: number; period: string } =>
+      metric.value != null,
+  );
+  if (!metrics.length) return undefined;
+  return (
+    <dl className={styles.recordedStats} aria-label="Статистика объявления">
+      {metrics.map(({ label, value, period }) => (
+        <div key={label}>
+          <dt>
+            {label}
+            <small>{period}</small>
+          </dt>
+          <dd>{value.toLocaleString('ru-RU')}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -560,6 +613,7 @@ export default function SavedListingsList({
                   coverLabel: 'Открыть карточку: ' + name,
                   openCover: openCard,
                 }),
+              recordedStats: inventory ? recordedListingStats(item) : undefined,
               statsSummary: (item.views != null ||
                 item.contact_reveals != null) && (
                 <>
@@ -704,6 +758,7 @@ export default function SavedListingsList({
                   {hasMenu && (
                     <ListingRowMenu
                       name={name}
+                      emphasizeTrigger
                       onOpenChange={(open) => {
                         if (open) setMenuListingId(item.id);
                         else
@@ -790,6 +845,19 @@ export default function SavedListingsList({
                           onClick={() => onOpen(item.id, true)}
                         />
                       )}
+                      {!readOnly &&
+                        onChangeStatus &&
+                        item.status === 'archived' &&
+                        item.can_restore_archive && (
+                          <RowAction
+                            menu
+                            icon="publish"
+                            title="Восстановить из архива"
+                            name={name}
+                            disabled={openDisabled}
+                            onClick={() => onChangeStatus(item.id, 'paused')}
+                          />
+                        )}
                       {!readOnly && onChangeStatus && published && (
                         <RowAction
                           menu

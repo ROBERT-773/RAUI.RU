@@ -28,7 +28,11 @@ test('photos follow the feed order, with keyboard and button navigation', async 
   render(<PublicPhotoGallery photos={photos} />);
   const image = () => screen.getByRole('img', { name: 'Фото недвижимости' });
   expect(photoPath(image())).toBe(photos[0]!.src);
-  await user.click(screen.getByRole('button', { name: 'Следующее фото' }));
+  const next = screen.getByRole('button', { name: 'Следующее фото' });
+  const stage = image().closest('button')!.parentElement!;
+  expect(stage.contains(next)).toBe(true);
+  expect(stage.contains(screen.getByText('1 из 3'))).toBe(false);
+  await user.click(next);
   expect(photoPath(image())).toBe(photos[1]!.src);
   expect(screen.getByText('2 из 3')).toBeTruthy();
   await user.keyboard('{ArrowLeft}');
@@ -72,6 +76,11 @@ test('thumbnails open the selected photograph, zoom toggles, navigation resets z
     screen.getByRole('dialog', { name: 'Просмотр фотографий' }),
   );
   expect(photoPath(viewer.getByRole('img'))).toBe(photos[1]!.src);
+  const fullStage = viewer.getByRole('img').parentElement!.parentElement!;
+  expect(
+    fullStage.contains(viewer.getByRole('button', { name: 'Предыдущее фото' })),
+  ).toBe(true);
+  expect(fullStage.contains(viewer.getByText('2 из 3'))).toBe(false);
   await user.click(viewer.getByRole('button', { name: 'Увеличить' }));
   expect(
     viewer

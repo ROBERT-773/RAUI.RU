@@ -29,6 +29,19 @@ function normalize(value: string) {
     .trim()
     .replace(/\s+/gu, ' ');
 }
+export { normalize as normalizeAddressText };
+
+type Coordinates = { latitude: number; longitude: number };
+
+export function addressDistanceMeters(a: Coordinates, b: Coordinates) {
+  const radians = Math.PI / 180;
+  const haversine =
+    Math.sin(((b.latitude - a.latitude) * radians) / 2) ** 2 +
+    Math.cos(a.latitude * radians) *
+      Math.cos(b.latitude * radians) *
+      Math.sin(((b.longitude - a.longitude) * radians) / 2) ** 2;
+  return 12742017.6 * Math.asin(Math.min(1, Math.sqrt(haversine)));
+}
 
 function streetTerms(value: string) {
   const expanded = normalize(value).replace(
@@ -196,14 +209,8 @@ export function reverseOfflineAddresses(
         WHERE r.min_lon <= ? AND r.max_lon >= ?
           AND r.min_lat <= ? AND r.max_lat >= ?`,
     );
-    const distance = (row: AddressRow) => {
-      const haversine =
-        Math.sin(((row.latitude - latitude) * radians) / 2) ** 2 +
-        Math.cos(latitude * radians) *
-          Math.cos(row.latitude * radians) *
-          Math.sin(((row.longitude - longitude) * radians) / 2) ** 2;
-      return 12742017.6 * Math.asin(Math.min(1, Math.sqrt(haversine)));
-    };
+    const distance = (row: AddressRow) =>
+      addressDistanceMeters({ latitude, longitude }, row);
     const candidates = bounds
       .flatMap(([min, max]) =>
         query.all(

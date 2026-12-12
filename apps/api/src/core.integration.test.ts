@@ -2773,6 +2773,7 @@ post /v1/media
 post /v1/media/active-edit/{id}
 post /v1/structures/complexes
 post /v1/structures/buildings
+patch /v1/structures/buildings/{id}
 post /v1/structures/sections
 post /v1/structures/floors
 post /v1/admin/media-jobs/{id}/retry

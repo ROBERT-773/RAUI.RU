@@ -9,11 +9,13 @@ import styles from './listing-checklist.module.css';
 export default function ListingRoomDetails({
   value,
   count,
+  hideArea,
   onChange,
   help,
 }: {
   value: string;
   count: unknown;
+  hideArea?: boolean;
   onChange?: (value: string) => void;
   help?: string;
 }) {
@@ -52,7 +54,9 @@ export default function ListingRoomDetails({
 
   return (
     <details>
-      <summary>Площади и планировка комнат</summary>
+      <summary>
+        {hideArea ? 'Планировка комнаты' : 'Площади и планировка комнат'}
+      </summary>
       <input ref={hidden} type="hidden" name="room_details" value={current} />
       {visible === 0 && <p>Укажите количество комнат в характеристиках.</p>}
       {Array.from({ length: visible }, (_, index) => {
@@ -61,27 +65,35 @@ export default function ListingRoomDetails({
           <fieldset key={index}>
             <legend>Комната {index + 1}</legend>
             <div className={styles.propertyGrid}>
+              {hideArea ? (
+                detail.area !== undefined && (
+                  <p>Ранее указано: {detail.area} м²</p>
+                )
+              ) : (
+                <label>
+                  Площадь, м²
+                  <input
+                    aria-label={`Площадь комнаты ${index + 1}, м²`}
+                    type="number"
+                    min="0.01"
+                    max="1000"
+                    step="any"
+                    value={detail.area ?? ''}
+                    onChange={(event) => {
+                      const { layout } = detail;
+                      const area = event.currentTarget.valueAsNumber;
+                      update(index, {
+                        ...(Number.isFinite(area) && { area }),
+                        ...(layout && { layout }),
+                      });
+                    }}
+                  />
+                </label>
+              )}
               <label>
-                Площадь комнаты {index + 1}, м²
-                <input
-                  type="number"
-                  min="0.01"
-                  max="1000"
-                  step="any"
-                  value={detail.area ?? ''}
-                  onChange={(event) => {
-                    const { layout } = detail;
-                    const area = event.currentTarget.valueAsNumber;
-                    update(index, {
-                      ...(Number.isFinite(area) && { area }),
-                      ...(layout && { layout }),
-                    });
-                  }}
-                />
-              </label>
-              <label>
-                Планировка комнаты {index + 1}
+                Планировка
                 <select
+                  aria-label={`Планировка комнаты ${index + 1}`}
                   value={detail.layout ?? ''}
                   onChange={(event) => {
                     const { area } = detail;

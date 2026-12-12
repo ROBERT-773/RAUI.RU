@@ -8,8 +8,14 @@ import {
   type FormEvent,
 } from 'react';
 import type { DealType } from '@raui/types/core';
+import { supportsHouseOffer } from '@raui/types/product';
 import { api, ApiError } from '../lib/client';
-import { dealLabel } from '../lib/labels';
+import { dealLabel, readHouseOffer } from '../lib/labels';
+import {
+  accessibilityFields,
+  accessibilityLegend,
+  isAccessibilityField,
+} from '../lib/listing-accessibility';
 import {
   commercialLand,
   dealAttributeFields,
@@ -28,6 +34,11 @@ import {
 import { hasReadyPreview, type ListingFile } from '../lib/listing-photo-order';
 import { listingUploadAttempt } from '../lib/listing-upload-attempt';
 import ListingChecklist from './listing-checklist';
+import ListingAccessibilityFields from './listing-accessibility-fields';
+import PublishedListingAddress, {
+  type PublishedAddress,
+  type PublishedAddressEdit,
+} from './published-listing-address';
 import { listingStatusLabel } from './listing-editor-status';
 import ListingExternalMediaFields from './listing-external-media-fields';
 import ListingMediaGallery from './listing-media-gallery';
@@ -55,6 +66,7 @@ type ActiveFields = {
   externalMedia?: Partial<Record<keyof ListingExternalMedia, string | null>>;
   attributes?: Record<string, unknown>;
   media?: ActiveMedia;
+  address?: PublishedAddress;
 };
 
 type Revision = {
@@ -70,6 +82,11 @@ type SaveResult<T> = {
   state: 'draft' | 'applied' | 'pending';
   listing: T;
   revision: Revision | null;
+};
+type EditorSession = {
+  revision: Revision | null;
+  staged: ListingFile[];
+  addressChangeAllowed: boolean;
 };
 
 type Listing = {
@@ -96,7 +113,15 @@ type Property = {
   };
 };
 
-export type PublishedListingSection = 'photos' | 'description' | 'property';
+export type PublishedListingSection =
+  'photos' | 'description' | 'property' | 'accessibility';
+export type PublishedListingField =
+  | 'photo'
+  | 'floor_plan'
+  | 'description'
+  | 'living_area'
+  | 'window_view'
+  | 'renovation';
 
 type Props<T extends Listing> = {
   listing: T;
@@ -105,6 +130,7 @@ type Props<T extends Listing> = {
   media: ListingFile[];
   sellerRole?: string | undefined;
   initialSection?: PublishedListingSection | undefined;
+  initialField?: PublishedListingField | undefined;
   onCancel: () => void;
   onSaved: (result: SaveResult<T>) => void;
   onDirtyChange: (dirty: boolean) => void;
@@ -154,10 +180,7 @@ export default function PublishedListingEditor<T extends Listing>(
   const path = 'v1/listings/' + listing.id + '/active-edit';
   const heading = useRef<HTMLHeadingElement>(null);
   const [attempt, setAttempt] = useState(0);
-  const [session, setSession] = useState<{
-    revision: Revision | null;
-    staged: ListingFile[];
-  }>();
+  const [session, setSession] = useState<EditorSession>();
   const [loadError, setLoadError] = useState('');
   useEffect(() => {
     heading.current?.focus();
@@ -166,12 +189,20 @@ export default function PublishedListingEditor<T extends Listing>(
     let active = true;
     void (async () => {
       try {
-        const { revision } = await api<{ revision: Revision | null }>(path);
+        const { revision, addressChangeAllowed } = await api<{
+          revision: Revision | null;
+          addressChangeAllowed?: boolean;
+        }>(path);
         const staged =
           revision?.status === 'draft'
             ? await api<ListingFile[]>(mediaPath(revision.id))
             : [];
-        if (active) setSession({ revision, staged });
+        if (active)
+          setSession({
+            revision,
+            staged,
+            addressChangeAllowed: addressChangeAllowed === true,
+          });
       } catch (error) {
         if (!active) return;
         if (error instanceof ApiError && error.status === 401)
@@ -236,6 +267,7 @@ function PublishedListingForm<T extends Listing>({
   media,
   sellerRole,
   initialSection,
+  initialField,
   onCancel,
   onSaved,
   onDirtyChange,
@@ -245,7 +277,7 @@ function PublishedListingForm<T extends Listing>({
   session,
 }: Props<T> & {
   path: string;
-  session: { revision: Revision | null; staged: ListingFile[] };
+  session: EditorSession;
 }) {
   const originalDeal =
     dealTypes.find((deal) => deal === listing.deal_type) ?? 'sale';
@@ -268,6 +300,21 @@ function PublishedListingForm<T extends Listing>({
   const [terms, setTerms] = useState(initial?.terms ?? listing.terms ?? {});
   const [attributeEdits, setAttributeEdits] = useState<Record<string, string>>(
     {},
+  );
+  const [addressEdit, setAddressEdit] = useState<PublishedAddressEdit>(() =>
+    session.addressChangeAllowed && initial?.address
+      ? { address: initial.address }
+      : {},
+  );
+  const currentAddress = property.address;
+  const selectedAddress = addressEdit.address;
+  const addressChanged = Boolean(
+    selectedAddress &&
+    (selectedAddress.formatted !==
+      (currentAddress?.formatted ?? listing.address) ||
+      selectedAddress.regionCode !== currentAddress?.regionCode ||
+      selectedAddress.latitude !== currentAddress?.latitude ||
+      selectedAddress.longitude !== currentAddress?.longitude),
   );
   const [externalMedia, setExternalMedia] = useState<ListingExternalMedia>(
     () => {
@@ -356,6 +403,12 @@ function PublishedListingForm<T extends Listing>({
     commercialType,
   );
   const attributes = { ...savedAttributes };
+  if (
+    property.category_code === 'new_build' &&
+    deal !== 'sale' &&
+    deal !== originalDeal
+  )
+    delete attributes.new_build_sale_contract;
   for (const field of visibleAttributes) {
     const raw = attributeEdits[field.code];
     if (raw === undefined) continue;
@@ -370,6 +423,12 @@ function PublishedListingForm<T extends Listing>({
             : value;
   }
   const changedAttributes = recordChanged(attributes, property.attributes);
+  if (
+    changedAttributes &&
+    property.category_code === 'room' &&
+    deal !== 'long_rent'
+  )
+    delete attributes.rooms_for_rent;
   const fieldIssues = attributeIssues(
     visibleAttributes,
     attributeInputs,
@@ -395,11 +454,18 @@ function PublishedListingForm<T extends Listing>({
     ...(termsChanged && { terms }),
     ...(Object.keys(links).length > 0 && { externalMedia: links }),
     ...(changedAttributes && { attributes }),
+    ...(addressChanged && selectedAddress && { address: selectedAddress }),
     ...(mediaChanged && {
       media: { photoIds: photos, floorPlanIds: plans, rotations },
     }),
   };
-  const dirty = Object.keys(updates).length > 0;
+  const resetDraftAddress = Boolean(
+    session.addressChangeAllowed &&
+    initial?.address &&
+    !addressChanged &&
+    !addressEdit.needsSelection,
+  );
+  const dirty = Object.keys(updates).length > 0 || resetDraftAddress;
   function syncStaged(files: ListingFile[]) {
     const detectedPlans = files
       .filter(
@@ -422,9 +488,11 @@ function PublishedListingForm<T extends Listing>({
   const syncStagedAfterPoll = useEffectEvent(syncStaged);
 
   useEffect(() => {
-    onDirtyChange(dirty || Boolean(editId));
+    onDirtyChange(
+      dirty || Boolean(editId) || Boolean(addressEdit.needsSelection),
+    );
     return () => onDirtyChange(false);
-  }, [dirty, editId, onDirtyChange]);
+  }, [dirty, editId, addressEdit.needsSelection, onDirtyChange]);
 
   useEffect(() => {
     if (!editId || !mediaProcessing || mediaError || busy) return;
@@ -514,7 +582,16 @@ function PublishedListingForm<T extends Listing>({
             'Выберите JPEG, PNG или WebP до 10 МБ с подходящим расширением.',
           );
       }
-      const current = revision ?? (await write('draft')).revision;
+      const current =
+        revision ??
+        (
+          await write(
+            'draft',
+            addressChanged && selectedAddress
+              ? { address: selectedAddress }
+              : {},
+          )
+        ).revision;
       if (!current)
         throw new Error('Не удалось создать черновик для загрузки файлов.');
       setRevision(current);
@@ -555,20 +632,44 @@ function PublishedListingForm<T extends Listing>({
     });
   }
 
-  function selectSection(key: string, block: ScrollLogicalPosition = 'center') {
+  function selectSection(
+    key: string,
+    field?: PublishedListingField,
+    block: ScrollLogicalPosition = 'center',
+  ) {
     const target = form.current?.querySelector<HTMLElement>(
       '[data-listing-section="' + key + '"]',
     );
     if (!target) return;
     setSection(key);
-    target.focus({ preventScroll: true });
-    target.scrollIntoView?.({ block });
+    const control = field
+      ? Array.from(
+          target.querySelectorAll<
+            HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
+          >(
+            'input:not([type="hidden"]):not(:disabled), select:not(:disabled), textarea:not(:disabled)',
+          ),
+        ).find((candidate) => {
+          if (candidate.closest('[hidden]')) return false;
+          if (candidate instanceof HTMLInputElement) {
+            if (candidate.type === 'radio' && !candidate.value) return false;
+            if (candidate.type === 'file') {
+              return field === (candidate.multiple ? 'photo' : 'floor_plan');
+            }
+          }
+          return candidate.name === field;
+        })
+      : undefined;
+    const focusTarget = control ?? target;
+    focusTarget.focus({ preventScroll: true });
+    focusTarget.scrollIntoView?.({ block });
   }
 
   const selectOpeningSection = useEffectEvent(() => {
     const key = openingSection.current;
     openingSection.current = undefined;
-    if (key && !locked) selectSection(key, 'start');
+    if (key && !locked)
+      selectSection(key, initialField, initialField ? 'center' : 'start');
   });
   useLayoutEffect(() => {
     selectOpeningSection();
@@ -628,7 +729,7 @@ function PublishedListingForm<T extends Listing>({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (locked || !dirty) return;
+    if (locked || !dirty || addressEdit.needsSelection) return;
     const problem =
       (updates.title !== undefined && offer.title) ||
       (updates.price !== undefined && offer.price) ||
@@ -669,14 +770,17 @@ function PublishedListingForm<T extends Listing>({
   const transportFields = apartmentSteps
     ? visibleFields.filter(({ code }) => metroAttributeCodes.includes(code))
     : [];
+  const editorAddress = selectedAddress ?? currentAddress;
   const stationPoint =
-    typeof property.address?.latitude === 'number' &&
-    typeof property.address.longitude === 'number'
-      ? { lat: property.address.latitude, lon: property.address.longitude }
+    typeof editorAddress?.latitude === 'number' &&
+    typeof editorAddress.longitude === 'number'
+      ? { lat: editorAddress.latitude, lon: editorAddress.longitude }
       : undefined;
-  const detailsFields = visibleFields.filter(
-    (field) => !transportFields.includes(field),
+  const detailsFields = visibleAttributes.filter(
+    (field) =>
+      !transportFields.includes(field) && !isAccessibilityField(field.code),
   );
+  const accessible = accessibilityFields(visibleAttributes);
   const photoSection = {
     key: 'photos',
     label: apartmentSteps ? 'Фото и видео' : 'Фотографии и планировка',
@@ -751,8 +855,11 @@ function PublishedListingForm<T extends Listing>({
       <ListingChecklist
         sections={[
           { key: 'deal', label: 'Сделка и адрес' },
-          ...(visibleAttributes.length
+          ...(detailsFields.length
             ? [{ key: 'property', label: propertyLabel }]
+            : []),
+          ...(accessible.length
+            ? [{ key: 'accessibility', label: accessibilityLegend }]
             : []),
           ...(apartmentSteps
             ? [photoSection, ...offerSections]
@@ -789,6 +896,12 @@ function PublishedListingForm<T extends Listing>({
                 value={deal}
                 onChange={(event) => {
                   const next = event.target.value as DealType;
+                  const houseOffer = supportsHouseOffer(
+                    next,
+                    property.category_code,
+                  )
+                    ? readHouseOffer(terms.houseOffer)
+                    : undefined;
                   setDeal(next);
                   setTerms(
                     next === originalDeal
@@ -798,6 +911,7 @@ function PublishedListingForm<T extends Listing>({
                             next,
                             property.category_code,
                           ),
+                          ...(houseOffer && { houseOffer }),
                           ...(terms.contactMode !== undefined && {
                             contactMode: terms.contactMode,
                           }),
@@ -815,20 +929,38 @@ function PublishedListingForm<T extends Listing>({
                 ))}
               </select>
             </label>
-            <p>
-              Адрес объекта: {property.address?.formatted ?? listing.address}
-            </p>
-            <p>Адрес сохранённого объявления изменить нельзя.</p>
-            {transportFields.length > 0 && stationPoint && (
-              <ListingStationChoices
-                point={stationPoint}
-                regionCode={property.address?.regionCode}
-                attributes={attributeInputs}
-                disabled={busy}
-                onChange={(patch) =>
-                  setAttributeEdits((previous) => ({ ...previous, ...patch }))
-                }
+            {session.addressChangeAllowed ? (
+              <PublishedListingAddress
+                currentAddress={currentAddress?.formatted ?? listing.address}
+                value={addressEdit}
+                onChange={setAddressEdit}
+                onSignInRequired={onSignInRequired}
               />
+            ) : (
+              <>
+                <p>
+                  Адрес объекта: {currentAddress?.formatted ?? listing.address}
+                </p>
+                <p>Адрес сохранённого объявления изменить нельзя.</p>
+              </>
+            )}
+            {transportFields.length > 0 && stationPoint && (
+              <>
+                {addressChanged && (
+                  <p>
+                    Проверьте выбранные станции и время в пути от нового адреса.
+                  </p>
+                )}
+                <ListingStationChoices
+                  point={stationPoint}
+                  regionCode={editorAddress?.regionCode}
+                  attributes={attributeInputs}
+                  disabled={busy}
+                  onChange={(patch) =>
+                    setAttributeEdits((previous) => ({ ...previous, ...patch }))
+                  }
+                />
+              </>
             )}
             {transportFields.length > 0 && !stationPoint && (
               <ListingPropertyFields
@@ -844,7 +976,7 @@ function PublishedListingForm<T extends Listing>({
               />
             )}
           </section>
-          {visibleAttributes.length > 0 && (
+          {detailsFields.length > 0 && (
             <section
               aria-label={propertyLabel}
               data-listing-section="property"
@@ -854,12 +986,28 @@ function PublishedListingForm<T extends Listing>({
               <ListingPropertyFields
                 apartmentSteps={apartmentSteps}
                 category={property.category_code}
+                deal={deal}
+                legend={propertyLabel}
                 attributes={attributeInputs}
                 propertyFields={detailsFields}
                 commercialType={commercialType}
                 issues={fieldIssues}
                 disabled={busy}
                 dirty={false}
+                onFieldChange={changeAttribute}
+              />
+            </section>
+          )}
+          {accessible.length > 0 && (
+            <section
+              data-listing-section="accessibility"
+              tabIndex={-1}
+              className={styles.target}
+            >
+              <ListingAccessibilityFields
+                fields={accessible}
+                attributes={attributeInputs}
+                issues={fieldIssues}
                 onFieldChange={changeAttribute}
               />
             </section>
@@ -893,7 +1041,12 @@ function PublishedListingForm<T extends Listing>({
         <button
           type="submit"
           className="primary"
-          disabled={locked || !dirty || Boolean(mediaProblem)}
+          disabled={
+            locked ||
+            !dirty ||
+            Boolean(mediaProblem) ||
+            addressEdit.needsSelection
+          }
         >
           Сохранить изменения
         </button>

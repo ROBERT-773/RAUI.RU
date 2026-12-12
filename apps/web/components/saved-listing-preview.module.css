@@ -107,9 +107,35 @@
   background: var(--raui-action-tint, #e8f2ed);
 }
 
+.completionHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.completion h4,
+.completionHeader p {
+  margin: 0;
+}
+
 .completion h4 {
-  margin: 0 0 0.35rem;
   font-size: 1rem;
+}
+
+.completionHeader p {
+  color: var(--raui-muted, #5a6d79);
+  font-size: 0.875rem;
+}
+
+.improve {
+  min-block-size: 2.75rem;
+}
+
+.completion h5 {
+  margin: 0.625rem 0 0.35rem;
+  font-size: 0.875rem;
 }
 
 .completion ul {
@@ -125,11 +151,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0.2rem 0.625rem;
-}
-
-.completion li span {
-  color: var(--raui-muted, #5a6d79);
-  font-size: 0.875rem;
 }
 
 .completion li button {

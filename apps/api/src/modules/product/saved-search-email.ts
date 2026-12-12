@@ -13,13 +13,12 @@ import {
 import { CurrentActor, parse, uuid, type Actor } from '../../common/security';
 import { Database } from '../database/database';
 import { Search, SearchModule } from '../search/search';
-import { searchSchema } from '../search/contracts';
+import { searchWithoutCursorSchema } from '../search/contracts';
 import {
   savedSearchEmailKind,
   savedSearchSubscriptionInput,
 } from './saved-search-delivery';
 
-const searchable = searchSchema.omit({ cursor: true });
 const batchSize = 50;
 const listingsPerEmail = 5;
 const fields = `s.subscription_enabled AS enabled, s.version,
@@ -97,7 +96,7 @@ export class SavedSearchEmail {
           throw new BadRequestException(
             'Подтвердите email и включите уведомления по почте в настройках аккаунта.',
           );
-        const definition = parse(searchable, row.definition);
+        const definition = parse(searchWithoutCursorSchema, row.definition);
         if (definition.travelTime)
           throw new BadRequestException(
             'Рассылка для поиска по времени в пути пока недоступна.',
@@ -165,7 +164,7 @@ export class SavedSearchEmail {
   }
 
   private async scan(work: Work) {
-    const definition = parse(searchable, work.definition);
+    const definition = parse(searchWithoutCursorSchema, work.definition);
     const candidates = await this.db.rows<Publication>(
       `SELECT p.listing_id,l.version AS listing_version,p.dispatch_order::text AS position,
               (p.published_at<statement_timestamp()-interval '2 days') AS expired_wait

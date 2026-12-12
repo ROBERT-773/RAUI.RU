@@ -21,6 +21,30 @@ button.trigger[aria-haspopup]:is(:hover, [aria-expanded='true']) {
   color: var(--raui-action, #155642);
 }
 
+button.trigger[aria-haspopup][data-emphasized] {
+  border-color: transparent;
+  background: transparent;
+  color: var(--raui-action, #155642);
+}
+
+button.trigger[aria-haspopup][data-emphasized] > span {
+  font-size: 1.75rem;
+  font-weight: 750;
+  line-height: 1;
+}
+
+button.trigger[aria-haspopup][data-emphasized]:is(
+    :hover,
+    [aria-expanded='true']
+  ) {
+  background: var(--raui-action-tint, #e8f2ed);
+}
+
+button.trigger[aria-haspopup][data-emphasized]:focus-visible {
+  outline: 2px solid var(--raui-focus, #07537b);
+  outline-offset: 2px;
+}
+
 .trigger svg,
 .close svg,
 .items .action svg {

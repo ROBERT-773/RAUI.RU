@@ -167,6 +167,10 @@ function ProjectInput({
                 <li key={item.id}>
                   <button
                     type="button"
+                    onMouseDown={(event) => {
+                      // Keep the input focused without suppressing WebKit's click after a tap.
+                      if (event.button === 0) event.preventDefault();
+                    }}
                     onClick={() => {
                       moveFocus.current = true;
                       setPicked(item);

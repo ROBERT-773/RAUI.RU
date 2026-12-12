@@ -1,4 +1,5 @@
 'use client';
+import { supportsLongRentDuration } from '@raui/types/product';
 import { nearestMetro } from '../lib/nearby-metro';
 import { recordStatisticsGoal } from '../lib/metrika';
 import { ListingPointPicker } from './listing-location-map';
@@ -457,16 +458,16 @@ export default function NewListing({
     if (standalone && !draftOpening) focusField();
   }, [standalone, draftOpening]);
   const mounted = useRef(false);
-  const allowed = useRef(!disabled);
+  const allowed = useRef(!disabled && !readOnly);
   useEffect(() => {
-    allowed.current = !disabled;
-  }, [disabled]);
+    allowed.current = !disabled && !readOnly;
+  }, [disabled, readOnly]);
   const [error, setError] = useState('');
   const attempt = useRef<Attempt | undefined>(undefined);
   const saving = useRef(false);
   const backgroundDraftSave =
     useRef<Promise<AccountListingDraft | null> | null>(null);
-  const addressAdvancePending = useRef(false);
+  const stepAdvancePending = useRef(false);
   const definitionRequest = useRef(0);
   const addressRequest = useRef(0);
   const [coordinateSource, setCoordinateSource] = useState<
@@ -825,12 +826,11 @@ export default function NewListing({
     }
   }
   async function saveIncomplete(asCopy = false, nextStep = step) {
+    const advancing = nextStep > step;
     const background =
-      !asCopy && step === 0 && nextStep === 1
-        ? backgroundDraftSave.current
-        : null;
+      !asCopy && advancing ? backgroundDraftSave.current : null;
     if (
-      addressAdvancePending.current ||
+      stepAdvancePending.current ||
       (saving.current && !background) ||
       disabled ||
       readOnly ||
@@ -861,12 +861,9 @@ export default function NewListing({
       setStep(nextStep);
       return;
     }
-    if (background) {
-      addressAdvancePending.current = true;
-      rememberForm(formData);
-    } else {
-      saving.current = true;
-    }
+    if (advancing) stepAdvancePending.current = true;
+    if (background) rememberForm(formData);
+    else saving.current = true;
     setBusy(true);
     onBusyChange?.(true);
     setError('');
@@ -913,7 +910,7 @@ export default function NewListing({
           setStep(nextStep);
       }
     } finally {
-      addressAdvancePending.current = false;
+      stepAdvancePending.current = false;
       saving.current = false;
       if (mounted.current) {
         setBusy(false);
@@ -958,6 +955,36 @@ export default function NewListing({
     setCoordinateSource(
       hasOsmAddressCredit(match) ? 'openstreetmap' : 'suggestion',
     );
+  }
+  function applyLocatedAddress(match: AddressSuggestion) {
+    const changed =
+      address !== match.formatted ||
+      longitude !== String(match.longitude) ||
+      latitude !== String(match.latitude);
+    if (changed) clearAddressAutofill();
+    const hints: Record<string, string> = {};
+    for (const field of definitions ?? []) {
+      if (!['building_year', 'building_type', 'floors'].includes(field.code))
+        continue;
+      const current = attributes[field.code]?.trim();
+      if (current && !(changed && houseAutofill[field.code] === current))
+        continue;
+      const text = String(match.houseHints?.[field.code] ?? '').trim();
+      if (
+        !text ||
+        text.length > 150 ||
+        (field.kind === 'number' && !Number.isFinite(Number(text))) ||
+        (field.kind === 'enum' && !field.options.includes(text))
+      )
+        continue;
+      hints[field.code] = text;
+    }
+    if (Object.keys(hints).length) {
+      setAttributes((current) => ({ ...current, ...hints }));
+      setHouseAutofill((current) => ({ ...current, ...hints }));
+    }
+    setSelectedAddress(match);
+    markFormChanged();
   }
   async function setMapAddress(
     point: Pick<AddressSuggestion, 'latitude' | 'longitude'>,
@@ -1124,13 +1151,17 @@ export default function NewListing({
   ) {
     const request = ++definitionRequest.current;
     setCategory(value);
-    if (value !== 'house')
-      setTerms((current) => {
-        if (current.houseOffer === undefined) return current;
-        const next = { ...current };
-        delete next.houseOffer;
-        return next;
-      });
+    setTerms((current) => {
+      const clearHouseOffer =
+        value !== 'house' && current.houseOffer !== undefined;
+      const clearLeaseType =
+        value !== 'commercial' && current.commercialLeaseType !== undefined;
+      if (!clearHouseOffer && !clearLeaseType) return current;
+      const next = { ...current };
+      if (clearHouseOffer) delete next.houseOffer;
+      if (clearLeaseType) delete next.commercialLeaseType;
+      return next;
+    });
     setAttributes(initialAttributes);
     setDefinitions(null);
     setDefinitionsFailed(false);
@@ -1159,6 +1190,7 @@ export default function NewListing({
     const defaults = defaultRentalGuestPolicies(deal, value);
     setTerms(({ childrenPolicy, petsPolicy, smokingPolicy, ...previous }) => {
       const next = { ...previous, ...defaults };
+      if (!supportsLongRentDuration(value)) delete next.longRentDuration;
       if (defaults.childrenPolicy && childrenPolicy)
         next.childrenPolicy = childrenPolicy;
       if (defaults.petsPolicy && petsPolicy) next.petsPolicy = petsPolicy;
@@ -1258,9 +1290,10 @@ export default function NewListing({
     step === 0 && !locked && !sessionExpired
       ? Object.values(choiceIssues)[0]
       : undefined;
+  const canAdvanceWhileSaving = !locked && step < finalFormStep;
   const advanceDisabled =
     busy ||
-    (autoSaving && step !== 0) ||
+    (autoSaving && !canAdvanceWhileSaving) ||
     (step === 1 && pointLookup === 'pending') ||
     (Boolean(category) && !definitions) ||
     disabled ||
@@ -1284,8 +1317,15 @@ export default function NewListing({
   }
   function changePropertyField(code: string, value: string) {
     setAttributes((current) => ({ ...current, [code]: value }));
+    setHouseAutofill((current) => {
+      if (!Object.hasOwn(current, code)) return current;
+      const remaining = { ...current };
+      delete remaining[code];
+      return remaining;
+    });
   }
   function visitStep(next: number) {
+    if (stepAdvancePending.current) return;
     const field = Object.keys(stepIssues[next]!)[0];
     if (field) setAttemptedStep(next);
     setError('');
@@ -1306,8 +1346,9 @@ export default function NewListing({
   async function save(event: FormEvent) {
     event.preventDefault();
     if (
-      addressAdvancePending.current ||
-      (saving.current && !(step === 0 && backgroundDraftSave.current)) ||
+      stepAdvancePending.current ||
+      (saving.current &&
+        !(canAdvanceWhileSaving && backgroundDraftSave.current)) ||
       disabled ||
       completed ||
       sessionExpired
@@ -1476,7 +1517,7 @@ export default function NewListing({
     }
   }
   function reset() {
-    if (saving.current || disabled) return;
+    if (stepAdvancePending.current || saving.current || disabled) return;
     resetFields();
   }
   function resetFields() {
@@ -1565,6 +1606,7 @@ export default function NewListing({
     setMediaNeedsInput(false);
   }
   function chooseOrganization(next: string) {
+    if (stepAdvancePending.current || saving.current) return;
     if (
       localCheckpoint.current &&
       localCheckpoint.current.form.organizationId !== next
@@ -1635,7 +1677,13 @@ export default function NewListing({
     setDraftConflict(Boolean(saved.conflict));
   }
   function resumeDraft(summary: ListingDraftSummary) {
-    if (saving.current || disabled || (locked && !completed)) return;
+    if (
+      stepAdvancePending.current ||
+      saving.current ||
+      disabled ||
+      (locked && !completed)
+    )
+      return;
     const browser = browserDraftFor(summary);
     if (browser) {
       if (browser.id !== localCheckpoint.current?.id) {
@@ -1651,7 +1699,13 @@ export default function NewListing({
     summary: Pick<ListingDraftSummary, 'id' | 'updated_at'>,
     localDrafts = recoverableDrafts,
   ) {
-    if (saving.current || disabled || (locked && !completed) || !mayLeaveForm())
+    if (
+      stepAdvancePending.current ||
+      saving.current ||
+      disabled ||
+      (locked && !completed) ||
+      !mayLeaveForm()
+    )
       return;
     return runDraftAction(async () => {
       const record = await api<AccountListingDraft>(
@@ -1681,7 +1735,13 @@ export default function NewListing({
     }, 'Не удалось открыть черновик. Повторите попытку.');
   }
   function removeDraft(summary: ListingDraftSummary, name: string) {
-    if (saving.current || disabled || (locked && !completed)) return;
+    if (
+      stepAdvancePending.current ||
+      saving.current ||
+      disabled ||
+      (locked && !completed)
+    )
+      return;
     const warns =
       activeDraft?.id === summary.id &&
       !sameListingForm(formData, activeDraft.form)
@@ -1859,7 +1919,7 @@ export default function NewListing({
       draftConflict ||
       (autoSavePaused && !reconnected) ||
       !navigator.onLine ||
-      addressAdvancePending.current ||
+      stepAdvancePending.current ||
       saving.current ||
       !category ||
       needsAgencyChoice ||
@@ -1895,7 +1955,7 @@ export default function NewListing({
   });
   const writeLocalDraft = useEffectEvent(() => {
     // The pending transition owns the checkpoint until its target step is saved.
-    if (addressAdvancePending.current) return false;
+    if (stepAdvancePending.current) return false;
     if (hasUnsavedChanges && !completed) return rememberForm(formData);
     if (
       !pendingWrite.current &&
@@ -2441,16 +2501,7 @@ export default function NewListing({
                   address.trim() || locality.trim() || longitude || latitude,
                 )}
                 regionOptions={regionOptions}
-                onSelect={(match) => {
-                  if (
-                    address !== match.formatted ||
-                    longitude !== String(match.longitude) ||
-                    latitude !== String(match.latitude)
-                  )
-                    clearAddressAutofill();
-                  setSelectedAddress(match);
-                  markFormChanged();
-                }}
+                onSelect={applyLocatedAddress}
                 onSelectPoint={({ latitude, longitude }) => {
                   setLatitude(String(Number(latitude.toFixed(6))));
                   setLongitude(String(Number(longitude.toFixed(6))));
@@ -2701,6 +2752,7 @@ export default function NewListing({
           </fieldset>
           <ListingPropertyFields
             category={category}
+            deal={deal}
             apartmentSteps={apartmentFlow}
             commercialType={attributes.commercial_property_type}
             attributes={attributes}
@@ -2820,6 +2872,7 @@ export default function NewListing({
                     type="button"
                     disabled={busy || disabled}
                     onClick={() => {
+                      if (stepAdvancePending.current) return;
                       setError('');
                       setStep(step - 1);
                     }}

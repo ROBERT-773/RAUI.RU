@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { api } from '../lib/client';
+import { api, ApiError } from '../lib/client';
 import AgencyMembers from './agency-members';
 import s from './partner-desk.module.css';
 export type Office = { id: string; name: string; address: string };
@@ -17,12 +17,14 @@ export default function OrganizationWorkspace({
   userId,
   view,
   onOfficeCount,
+  kind = 'agency',
 }: {
   id: string;
   role: string;
   userId: string;
   onOfficeCount: (count: number) => void;
   view: 'home' | 'company' | 'team' | 'analytics';
+  kind?: 'agency' | 'developer';
 }) {
   const [data, setData] = useState<{ offices: Office[]; stats: Stats } | null>(
       null,
@@ -44,14 +46,21 @@ export default function OrganizationWorkspace({
           setError('');
         }
       })
-      .catch(() => {
-        if (live) setError('Не удалось загрузить данные компании.');
+      .catch((failure) => {
+        if (!live) return;
+        setData(null);
+        setError(
+          failure instanceof ApiError && failure.status === 403
+            ? 'Нет доступа к этой компании.'
+            : 'Не удалось загрузить данные компании.',
+        );
       });
     return () => {
       live = false;
     };
   }, [id, refresh]);
   const manage = role === 'admin' || role === 'owner';
+  const developer = kind === 'developer';
   return (
     <section
       aria-label={view === 'team' ? 'Команда компании' : 'Данные компании'}
@@ -66,13 +75,15 @@ export default function OrganizationWorkspace({
       {data && (view === 'analytics' || view === 'home') && (
         <>
           <h3>
-            {view === 'analytics'
-              ? 'Показатели агентства'
-              : 'Сводка по агентству'}
+            {developer
+              ? 'Показатели объявлений'
+              : view === 'analytics'
+                ? 'Показатели агентства'
+                : 'Сводка по агентству'}
           </h3>
           <div className={s.stats}>
             {[
-              [data.stats.agents, 'Риелторы'],
+              ...(!developer ? [[data.stats.agents, 'Риелторы']] : []),
               [data.stats.employees, 'Все сотрудники'],
               [data.stats.listings, 'Объявления'],
             ].map(([n, label]) => (
@@ -215,6 +226,7 @@ export default function OrganizationWorkspace({
           userId={userId}
           role={role}
           offices={data.offices}
+          kind={kind}
         />
       )}
     </section>

@@ -1,5 +1,19 @@
-import type { PublicRentalTerms } from '@raui/types/product';
-import { attributeValue } from './labels';
+import {
+  longRentDurations,
+  supportsCommercialLeaseType,
+  supportsHouseOffer,
+  supportsLongRentDuration,
+  type LongRentDuration,
+  type PublicRentalTerms,
+} from '@raui/types/product';
+import {
+  attributeValue,
+  commercialLeaseTypeLabels,
+  houseOfferFieldLabel,
+  houseOfferLabels,
+  readCommercialLeaseType,
+  readHouseOffer,
+} from './labels';
 
 export const prepaymentOptions = [
   'Без предоплаты',
@@ -7,6 +21,27 @@ export const prepaymentOptions = [
   '2 месяца',
   '3 месяца и более',
 ] as const satisfies readonly NonNullable<PublicRentalTerms['prepayment']>[];
+
+export const longRentDurationLabels = {
+  year_or_longer: 'От года',
+  several_months: 'На несколько месяцев',
+} satisfies Record<LongRentDuration, string>;
+
+export function readLongRentDuration(
+  value: unknown,
+): LongRentDuration | undefined {
+  return longRentDurations.find((duration) => duration === value);
+}
+
+export function supportsLongRentDurationFilter(
+  deal?: string,
+  category?: string,
+) {
+  return (
+    deal === 'long_rent' &&
+    (category === undefined || supportsLongRentDuration(category))
+  );
+}
 
 export function supportsGuestTerms(category?: string) {
   return !category || !['parking', 'land', 'commercial'].includes(category);
@@ -59,7 +94,27 @@ export function rentalFacts(
   const commissionAmount =
     typeof commissionFixed === 'number' ? commissionFixed : commission;
   const commissionUnit = typeof commissionFixed === 'number' ? '₽' : '%';
+  const duration = readLongRentDuration(terms.longRentDuration);
+  const houseOffer =
+    supportsHouseOffer(deal, category) && 'houseOffer' in terms
+      ? readHouseOffer(terms.houseOffer)
+      : undefined;
+  const commercialLeaseType =
+    supportsCommercialLeaseType(deal, category) &&
+    'commercialLeaseType' in terms
+      ? readCommercialLeaseType(terms.commercialLeaseType)
+      : undefined;
   return [
+    [
+      houseOfferFieldLabel(deal),
+      houseOffer ? houseOfferLabels[houseOffer] : undefined,
+    ],
+    [
+      'Вид аренды',
+      commercialLeaseType
+        ? commercialLeaseTypeLabels[commercialLeaseType]
+        : undefined,
+    ],
     [
       'Можно с детьми',
       supportsGuestTerms(category) &&
@@ -79,6 +134,12 @@ export function rentalFacts(
       supportsGuestTerms(category) &&
       (terms.smokingPolicy === 'Да' || terms.smokingPolicy === 'Нет')
         ? terms.smokingPolicy
+        : undefined,
+    ],
+    [
+      'Срок аренды',
+      deal === 'long_rent' && supportsLongRentDuration(category) && duration
+        ? longRentDurationLabels[duration]
         : undefined,
     ],
     [

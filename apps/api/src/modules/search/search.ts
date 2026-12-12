@@ -5,9 +5,36 @@ import {
   bonusShowcaseSlots,
 } from '../commerce/bonus-signals';
 import { readRoomDetails } from '../catalog/catalog';
-import { districtSelection } from './contracts';
 import { nearbyPredicate, publicOfferSource } from './nearby';
-import type { SearchMapResult, TravelArea } from '@raui/types/product';
+import {
+  isCommercialInfrastructureCode,
+  longRentDurationCategories,
+  supportsHouseOffer,
+  type SearchMapResult,
+  type TravelArea,
+} from '@raui/types/product';
+import {
+  hasLongRentDurationScope,
+  longRentDurationSchema,
+} from '../../common/long-rent-duration';
+import {
+  newBuildFactsOf,
+  newBuildFactsSelect,
+  publicNewBuildAttributes,
+  type NewBuildFactsRow,
+} from '../../common/new-build-facts';
+import {
+  isRoomAttribute,
+  publicRoomAttributes,
+} from '../../common/room-attributes';
+import {
+  availableCountryGasSources,
+  countryGasSource,
+  validCountryPropertyAttribute,
+} from '../../common/country-property-attributes';
+import { validCommercialOfficeAttribute } from '../../common/commercial-office-attributes';
+import { validAccessibilityAttribute } from '../../common/accessibility-attributes';
+import { readCommercialLeaseType } from '../../common/commercial-lease-type';
 import { TravelAreas } from '../geo/travel-time';
 import {
   EmptyGeoLayers,
@@ -35,6 +62,12 @@ import {
 import { z } from 'zod';
 import { GeoModule } from '../geo/geo';
 import { RegionCatalogue, regionCodeSchema } from '../geo/regions';
+import {
+  assertSearchRegions,
+  districtLookupItem,
+  geoAreaSql,
+  locationLookupQuery,
+} from './geography';
 import {
   CurrentActor,
   type Actor,
@@ -93,6 +126,9 @@ import {
 } from './rural-catalog';
 import { SearchIndex, listingMapping } from './index';
 import {
+  apartmentsForSaleCategories,
+  commercialCoworkingType,
+  districtSelection,
   searchSchema,
   effectiveSort,
   indexQuery,
@@ -100,8 +136,13 @@ import {
   SearchInput,
   attributeFilters,
   isConfirmedAttributeFilter,
+  isEnumSearchAttribute,
+  indexedMetroCodes,
+  metroSlotFilters,
+  primaryMetroCodes,
   projectLookupQuery,
   selectedDealTerms,
+  searchPriceRanges,
 } from './contracts';
 export interface PublicRow {
   id: string;
@@ -137,9 +178,12 @@ const professionalNameSearch = z
   .max(120)
   .refine((value) => !value.includes('\0'))
   .default('');
-interface IndexedRow extends PublicRow {
+interface IndexedRow extends PublicRow, NewBuildFactsRow {
   sale_type?: string | null;
+  house_offer?: string | null;
+  commercial_lease_type?: string | null;
   prepayment?: string | null;
+  long_rent_duration?: string | null;
   has_photos?: boolean;
 }
 const sitemapScope = z.enum(['listings', 'professionals']).default('listings');
@@ -164,13 +208,23 @@ const indexedListings = (
       includeFilters
         ? `,
       CASE WHEN visible.deal_type='sale' THEN terms.terms->>'saleType' END AS sale_type,
+      CASE WHEN visible.category='house' AND visible.deal_type IN ('sale', 'long_rent')
+        AND terms.terms->>'houseOffer' IN ('whole', 'part') THEN terms.terms->>'houseOffer' END AS house_offer,
+      terms.terms->>'commercialLeaseType' AS commercial_lease_type,
       CASE WHEN visible.deal_type='long_rent' THEN terms.terms->>'prepayment' END AS prepayment,
+      CASE WHEN visible.deal_type='long_rent' THEN terms.terms->>'longRentDuration' END AS long_rent_duration,
+      ${newBuildFactsSelect},
       ${hasPublicSearchPhoto('visible.id')} AS has_photos`
         : ''
     }
   FROM public_search_listings visible
   LEFT JOIN listing_project_search_links project ON project.listing_id=visible.id
-  ${includeFilters ? 'JOIN listings terms ON terms.id=visible.id' : ''}`;
+  ${
+    includeFilters
+      ? `JOIN listings terms ON terms.id=visible.id
+    LEFT JOIN listing_new_build_facts new_build ON new_build.listing_id=visible.id`
+      : ''
+  }`;
 
 const contactActionFields = `'callsAllowed',(${effectiveMode}<>'messages' AND EXISTS(SELECT 1 ${selectedPhones})),
   'messagesAllowed',(${effectiveMode}<>'calls' AND NOT EXISTS(SELECT 1 FROM public_professional_profiles pref
@@ -212,6 +266,15 @@ function roomLayoutOf(row: Pick<PublicRow, 'attributes' | 'category'>) {
 }
 
 export function documentOf(row: IndexedRow) {
+  const newBuild = newBuildFactsOf(row);
+  const commercialLeaseType = readCommercialLeaseType(
+    row.commercial_lease_type,
+    row.deal_type,
+    row.category,
+  );
+  const duration = hasLongRentDurationScope(row.deal_type, row.category)
+    ? longRentDurationSchema.safeParse(row.long_rent_duration).data
+    : undefined;
   return {
     id: row.id,
     title: row.title,
@@ -221,7 +284,20 @@ export function documentOf(row: IndexedRow) {
     category: row.category,
     deal_type: row.deal_type,
     ...(row.sale_type && { sale_type: row.sale_type }),
+    ...(row.house_offer && { house_offer: row.house_offer }),
+    ...(commercialLeaseType && { commercial_lease_type: commercialLeaseType }),
     ...(row.prepayment && { prepayment: row.prepayment }),
+    ...(duration && { long_rent_duration: duration }),
+    ...(newBuild?.completionStatus && {
+      new_build_completion_status: newBuild.completionStatus,
+    }),
+    ...(newBuild?.completionYear !== undefined && {
+      new_build_completion_year: newBuild.completionYear,
+    }),
+    ...(newBuild?.finish && { new_build_finish: newBuild.finish }),
+    ...(newBuild?.saleContract && {
+      new_build_sale_contract: newBuild.saleContract,
+    }),
     ...(row.has_photos && { has_photos: true }),
     price: row.price,
     price_per_m2: row.price_per_m2,
@@ -237,12 +313,17 @@ export function documentOf(row: IndexedRow) {
     source_type: row.source_type,
     location: { lon: row.longitude, lat: row.latitude },
     attributes: Object.entries<unknown>({
-      ...row.attributes,
+      ...publicRoomAttributes(row.attributes, row.category, row.deal_type),
       room_layout: roomLayoutOf(row),
     })
       .filter(
         ([k, v]) =>
-          (attributeFilters as readonly string[]).includes(k) &&
+          ((attributeFilters as readonly string[]).includes(k) ||
+            indexedMetroCodes.has(k) ||
+            isCommercialInfrastructureCode(k)) &&
+          validCountryPropertyAttribute(k, v, row.category) &&
+          validCommercialOfficeAttribute(k, v, row.category) &&
+          validAccessibilityAttribute(k, v, row.category) &&
           ['number', 'boolean', 'string'].includes(typeof v),
       )
       .map(([code, v]) => ({
@@ -786,10 +867,11 @@ export class Search {
       `SELECT region_code, GROUPING(region_code) AS overall, count(*) AS total,
           count(*) FILTER (WHERE deal_type='sale') AS sale,
           count(*) FILTER (WHERE deal_type='long_rent') AS rent,
-          count(*) FILTER (WHERE category='apartment' AND deal_type='sale') AS flat_sale,
+          count(*) FILTER (WHERE category=ANY($1::text[]) AND deal_type='sale') AS flat_sale,
           count(*) FILTER (WHERE category='apartment' AND deal_type='long_rent') AS flat_rent
        FROM public_search_listings
        GROUP BY GROUPING SETS ((region_code), ())`,
+      [apartmentsForSaleCategories],
     );
     const national = rows.find((row) => row.overall === 1);
     if (!national) throw new Error('Public inventory totals unavailable');
@@ -992,17 +1074,32 @@ export class Search {
     return { items, ...(showcase.length && { showcase }) };
   }
   async locations(query: unknown) {
-    const input = parse(
-      z
-        .object({
-          kind: z.enum(['city', 'metro']),
-          q: z.string().trim().max(100).default(''),
-          regionCode: regionCodeSchema.optional(),
-          locality: z.string().trim().max(150).optional(),
-        })
-        .strict(),
-      query,
-    );
+    const input = parse(locationLookupQuery, query);
+    if (input.kind === 'district') {
+      this.regions.assertConfigured(input.regionCode);
+      const rows = await this.db.rows<z.infer<typeof districtLookupItem>>(
+        `SELECT DISTINCT region_code AS "regionCode", locality, district
+         FROM public_search_listings
+         WHERE region_code=$1 AND char_length(locality) BETWEEN 1 AND 150
+           AND char_length(district) BETWEEN 1 AND 150
+           AND locality=btrim(locality) AND district=btrim(district)
+           AND ($2::text IS NULL OR professional_directory_text(locality)=professional_directory_text($2))
+           AND strpos(professional_directory_text(district),professional_directory_text($3))=1
+         ORDER BY district,locality LIMIT 12`,
+        [input.regionCode, input.locality || null, input.q],
+      );
+      // Only offer exact pairs that round-trip through the shared request schema.
+      return {
+        items: rows.filter((row) => {
+          const parsed = districtLookupItem.safeParse(row);
+          return (
+            parsed.success &&
+            parsed.data.locality === row.locality &&
+            parsed.data.district === row.district
+          );
+        }),
+      };
+    }
     const column = input.kind === 'city' ? 'locality' : "attributes->>'metro'";
     const rows = await this.db.rows<{ name: string }>(
       `SELECT DISTINCT ${column} AS name FROM public_search_listings
@@ -1082,15 +1179,77 @@ export class Search {
       source_type: input.sourceType,
     }))
       if (value !== undefined) clauses.push(key + '=' + param(value));
-    const { saleType, prepayment } = selectedDealTerms(input);
+    if (input.categoryGroup === 'apartments_for_sale')
+      clauses.push(
+        'category=ANY(' + param(apartmentsForSaleCategories) + '::text[])',
+      );
+    const { saleType, prepayment, longRentDuration } = selectedDealTerms(input);
     if (saleType !== undefined)
       clauses.push(
         `EXISTS(SELECT 1 FROM listings l WHERE l.id=v.id AND l.terms->>'saleType'=${param(saleType)})`,
       );
+    if (input.houseOffer !== undefined)
+      clauses.push(
+        `EXISTS(SELECT 1 FROM listings l WHERE l.id=v.id AND l.terms->>'houseOffer'=${param(input.houseOffer)})`,
+      );
+    if (input.commercialLeaseTypes)
+      clauses.push(
+        `EXISTS(SELECT 1 FROM listings l WHERE l.id=v.id AND l.terms->>'commercialLeaseType'=ANY(${param(input.commercialLeaseTypes)}::text[]))`,
+      );
+    if (input.commercialInfrastructure)
+      clauses.push(
+        `EXISTS(SELECT 1 FROM unnest(${param(input.commercialInfrastructure)}::text[]) AS infrastructure(code)
+          WHERE attributes->infrastructure.code='true'::jsonb)`,
+      );
+    if (input.countryGasAvailable) {
+      const source = "attributes->>'country_gas_source'";
+      const known = param(countryGasSource.options);
+      const available = param(availableCountryGasSources);
+      clauses.push(`CASE WHEN ${source}=ANY(${known}::text[]) THEN ${source}=ANY(${available}::text[])
+        ELSE attributes->'gas_supply'='true'::jsonb END`);
+    }
     if (prepayment !== undefined)
       clauses.push(
         `EXISTS(SELECT 1 FROM listings l WHERE l.id=v.id AND l.terms->>'prepayment'=${param(prepayment)})`,
       );
+    if (longRentDuration !== undefined)
+      clauses.push(
+        `v.category=ANY(${param(longRentDurationCategories)}::text[])`,
+        `EXISTS(SELECT 1 FROM listings l WHERE l.id=v.id AND l.terms->>'longRentDuration'=${param(longRentDuration)})`,
+      );
+    if (
+      input.newBuildCompletion ||
+      input.newBuildFinishes ||
+      input.newBuildSaleContracts
+    ) {
+      const filters = ['facts.listing_id=v.id'];
+      if (input.newBuildFinishes)
+        filters.push(
+          `facts.finish=ANY(${param(input.newBuildFinishes)}::text[])`,
+        );
+      if (input.newBuildSaleContracts)
+        filters.push(
+          `facts.sale_contract=ANY(${param(input.newBuildSaleContracts)}::text[])`,
+        );
+      if (input.newBuildCompletion) {
+        const { completed, years, fromYear } = input.newBuildCompletion;
+        const planned: string[] = [];
+        if (years)
+          planned.push(`facts.completion_year=ANY(${param(years)}::int[])`);
+        if (fromYear !== undefined)
+          planned.push(`facts.completion_year>=${param(fromYear)}`);
+        const alternatives: string[] = [];
+        if (completed) alternatives.push("facts.completion_status='completed'");
+        if (planned.length)
+          alternatives.push(
+            `(facts.completion_status IS DISTINCT FROM 'completed' AND (${planned.join(' OR ')}))`,
+          );
+        filters.push(`(${alternatives.join(' OR ')})`);
+      }
+      clauses.push(
+        `EXISTS(SELECT 1 FROM listing_new_build_facts facts WHERE ${filters.join(' AND ')})`,
+      );
+    }
     if (input.hasPhotos === true) clauses.push(hasPublicSearchPhoto('v.id'));
     if (input.developerId || input.complexId) {
       const project = ['p.listing_id=v.id', 'p.developer_active'];
@@ -1105,44 +1264,81 @@ export class Search {
     const selectedDistricts = districtSelection(input);
     if (selectedDistricts)
       clauses.push('district=ANY(' + param(selectedDistricts) + '::text[])');
-    for (const [key, r] of Object.entries({
-      price: input.price,
-      price_per_m2: input.pricePerM2,
-    }))
+    if (input.geoAreas) clauses.push(geoAreaSql(input.geoAreas, param));
+    for (const [key, r] of searchPriceRanges(input))
       if (r) {
         if (r.min !== undefined) clauses.push(key + '>=' + param(r.min));
         if (r.max !== undefined) clauses.push(key + '<=' + param(r.max));
       }
+    if (input.commercialRentPricePerM2Year)
+      clauses.push(
+        `(attributes->>'commercial_property_type') IS DISTINCT FROM ${param(commercialCoworkingType)}`,
+      );
     if (input.publishedAfter)
       clauses.push('published_at>=' + param(input.publishedAfter));
-    if (input.metroStations)
-      clauses.push(
-        "(attributes->>'metro')=ANY(" +
-          param(input.metroStations) +
-          '::text[])',
-      );
-    for (const [key, value] of Object.entries(input.attributes)) {
-      if (key === 'room_layout' || (key === 'metro' && input.metroStations))
-        continue;
-      if (isConfirmedAttributeFilter(key)) {
-        clauses.push(
+    const attributePredicates = (
+      key: string,
+      value: NonNullable<
+        SearchInput['attributes'][keyof SearchInput['attributes']]
+      >,
+    ) => {
+      if (
+        (isConfirmedAttributeFilter(key) ||
+          (input.category === 'commercial' && key === 'furniture')) &&
+        typeof value !== 'object'
+      )
+        return [
           `(attributes->${param(key)}::text)=${param(JSON.stringify(value))}::jsonb`,
-        );
-        continue;
-      }
-      const field = 'attributes->>' + param(key);
+        ];
+      const property = param(key);
+      const field = 'attributes->>' + property;
+      const predicates: string[] = [];
       if (typeof value === 'object') {
-        const numeric =
-          'CASE WHEN (' +
-          field +
-          ") ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN (" +
-          field +
-          ')::float8 END';
-        if (value.min !== undefined)
-          clauses.push(numeric + '>=' + param(value.min));
-        if (value.max !== undefined)
-          clauses.push(numeric + '<=' + param(value.max));
-      } else clauses.push('(' + field + ')=' + param(String(value)));
+        if (isEnumSearchAttribute(key) && 'in' in value)
+          return [
+            `jsonb_typeof(attributes->${property}::text)='string' AND (${field})=ANY(${param(value.in)}::text[])`,
+          ];
+        const strictNumeric =
+          isRoomAttribute(key) || key === 'country_bedroom_count';
+        const numeric = strictNumeric
+          ? `CASE WHEN jsonb_typeof(attributes->${property}::text)='number' THEN (${field})::numeric END`
+          : `CASE WHEN (${field}) ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN (${field})::float8 END`;
+        if (strictNumeric) {
+          predicates.push(`${numeric}>0`);
+          if (key !== 'room_area')
+            predicates.push(`${numeric}=trunc(${numeric})`);
+        }
+        if ('in' in value) {
+          predicates.push(`${numeric}=ANY(${param(value.in)}::numeric[])`);
+        } else {
+          if (value.min !== undefined)
+            predicates.push(numeric + '>=' + param(value.min));
+          if (value.max !== undefined)
+            predicates.push(numeric + '<=' + param(value.max));
+        }
+      } else predicates.push('(' + field + ')=' + param(String(value)));
+      return predicates;
+    };
+    if (input.metroStations) {
+      const stations = param(input.metroStations);
+      const matches = metroSlotFilters(input).map(
+        ({ station, times }) =>
+          '(' +
+          [
+            `(attributes->>${param(station)}::text)=ANY(${stations}::text[])`,
+            ...times.flatMap(([key, value]) => attributePredicates(key, value)),
+          ].join(' AND ') +
+          ')',
+      );
+      clauses.push('(' + matches.join(' OR ') + ')');
+    }
+    for (const [key, value] of Object.entries(input.attributes)) {
+      if (
+        key === 'room_layout' ||
+        (input.metroStations && primaryMetroCodes.has(key))
+      )
+        continue;
+      clauses.push(...attributePredicates(key, value));
     }
     if (input.nearby) {
       clauses.push(
@@ -1259,14 +1455,19 @@ export class Search {
   async cards(rows: PublicRow[]) {
     // Organic ordering is resolved before paid placement metadata is attached.
     const assets = rows.length
-      ? await this.db.rows<{
-          listing_id: string;
-          photo_ids: string[];
-          overview: Record<string, unknown>;
-          paidPlacement: PaidPlacementSignal | null;
-          bonusHighlightUntil: Date | null;
-        }>(
-          `SELECT candidate.listing_id,
+      ? await this.db.rows<
+          NewBuildFactsRow & {
+            listing_id: string;
+            photo_ids: string[];
+            house_offer: string | null;
+            commercial_lease_type: string | null;
+            overview: Record<string, unknown>;
+            paidPlacement: PaidPlacementSignal | null;
+            bonusHighlightUntil: Date | null;
+          }
+        >(
+          `SELECT candidate.listing_id, ${newBuildFactsSelect}, l.terms->>'houseOffer' AS house_offer,
+                  l.terms->>'commercialLeaseType' AS commercial_lease_type,
                   jsonb_strip_nulls(jsonb_build_object(
                     'metrics',${listingMetrics('l.id')},'excerpt',left(visible.description,300),'complexName',complex.name,
                     'organizationName',org.name,'contactName',l.terms->>'contactName',
@@ -1300,6 +1501,7 @@ export class Search {
            JOIN public_search_listings visible ON visible.id = candidate.listing_id
            JOIN listings l ON l.id=visible.id JOIN users u ON u.id=l.seller_id
            JOIN properties prop ON prop.id=l.property_id
+           LEFT JOIN listing_new_build_facts new_build ON new_build.listing_id=l.id
            LEFT JOIN buildings building ON building.id=prop.building_id
            LEFT JOIN residential_complexes complex ON complex.id=building.complex_id
            LEFT JOIN organizations org ON org.id=l.organization_id AND org.active`,
@@ -1310,7 +1512,23 @@ export class Search {
     const organic = rows.flatMap((source) => {
       const asset = byListing.get(source.id);
       if (!asset) return [];
-      const row = { ...source };
+      const newBuild = newBuildFactsOf(asset);
+      const houseOffer = asset.house_offer;
+      const commercialLeaseType = readCommercialLeaseType(
+        asset.commercial_lease_type,
+        source.deal_type,
+        source.category,
+      );
+      const row: PublicRow = {
+        ...source,
+        attributes: publicNewBuildAttributes(
+          publicRoomAttributes(
+            source.attributes,
+            source.category,
+            source.deal_type,
+          ),
+        ),
+      };
       delete row.point;
       delete row.bonus_bumped_at;
       const media = asset.photo_ids.map((id) => ({
@@ -1320,6 +1538,12 @@ export class Search {
       return [
         {
           ...row,
+          ...(newBuild && { newBuild }),
+          ...(supportsHouseOffer(row.deal_type, row.category) &&
+            (houseOffer === 'whole' || houseOffer === 'part') && {
+              houseOffer,
+            }),
+          ...(commercialLeaseType && { commercialLeaseType }),
           overview: asset.overview,
           media,
           photoCount: media.length,
@@ -1337,7 +1561,7 @@ export class Search {
     );
   }
   async validatePolygon(input: SearchInput) {
-    if (input.regionCode) this.regions.assertConfigured(input.regionCode);
+    assertSearchRegions(this.regions, input);
     if (input.polygon) {
       const [row] = await this.db.rows<{ valid: boolean }>(
         'SELECT ST_IsValid(ST_SetSRID(ST_GeomFromGeoJSON($1),4326)) AS valid',
