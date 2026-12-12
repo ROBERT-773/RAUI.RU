@@ -1,7 +1,9 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const { createRequire } = require('node:module');
+const { setTimeout: delay } = require('node:timers/promises');
 const screens = require('./manifest.json');
 
 const origin = 'http://127.0.0.1:44170';
@@ -24,6 +26,11 @@ const defaults = { 1440: 950, 768: 900, 375: 825 };
 const uuid = /[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/i;
 const authRoles = { staff: 'admin' };
 const syntheticEmail = /@(?:e2e|example|fixture|rollback)\.test$/i;
+const QA_WRITE_LOGIN = '/api/v1/auth/login';
+const QA_READ_IDENTITY = '/api/v1/auth/me';
+const publicSessionProbes = new Set([QA_READ_IDENTITY, '/api/v1/auth/csrf', '/api/v1/account/listing-marks']);
+const knownRoles = new Set(['admin', 'buyer', 'agency', 'developer', 'owner', 'agent']);
+const roleByUser = (body) => (body?.user ?? body)?.role;
 const pathsForReadOnlyPost = new Set([
   '/api/v1/search', '/api/v1/search/map', '/api/v1/search/map-area', '/api/v1/auth/csrf',
   '/api/v1/admin/search', '/api/v1/admin/directory',
@@ -101,21 +108,75 @@ function plannedCheck({ id, role, route }) {
   return 'route-only';
 }
 
-async function login(page, account, role) {
-  assert.ok(syntheticEmail.test(account.email) && typeof account.password === 'string' && account.password.length);
-  await page.goto(origin + '/account', { waitUntil: 'domcontentloaded' });
-  await page.getByRole('textbox', { name: /^(Email|Email или ID|Email, ID или телефон)$/ }).first().fill(account.email);
-  const next = page.getByRole('button', { name: 'Продолжить', exact: true }).first();
-  if (await next.isVisible()) await next.click();
-  await page.getByLabel('Пароль', { exact: true }).fill(account.password);
-  const response = page.waitForResponse((response) =>
-    new URL(response.url()).pathname === '/api/v1/auth/login' && response.request().method() === 'POST');
-  await page.getByRole('button', { name: 'Войти', exact: true }).first().click();
-  assert.ok((await response).ok(), 'Synthetic sign-in rejected');
-  const identity = await page.request.get(origin + '/api/v1/auth/me', { maxRedirects: 0 });
-  assert.ok(identity.ok(), 'Synthetic account identity unavailable');
-  const accountState = await identity.json();
-  assert.equal((accountState.user ?? accountState).role, authRoles[role] ?? role);
+function retryAfterMs(value, now = Date.now()) {
+  if (!value) return null;
+  const ms = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - now;
+  return Number.isFinite(ms) ? Math.min(60_000, Math.max(1000, ms)) : null;
+}
+
+function createPacer(interval) {
+  let nextStart = 0;
+  return {
+    async waitForSlot() {
+      await delay(Math.max(0, nextStart - Date.now()));
+      nextStart = Date.now() + interval;
+    },
+    afterThrottle(entries) {
+      const retries = entries.filter(({ status }) => status === 429);
+      if (!retries.length) return null;
+      const waitMs = Math.max(...retries.map(({ retryAfter }) => retryAfter ?? 60_000));
+      nextStart = Math.max(nextStart, Date.now() + waitMs);
+      return waitMs;
+    },
+  };
+}
+
+async function login(context, account, role, pacer) {
+  const result = { method: 'browser-context-bff', expectedRole: authRoles[role] ?? role, requests: [] };
+  if (typeof account.email !== 'string' || !syntheticEmail.test(account.email) ||
+      typeof account.password !== 'string' || !account.password.length) {
+    return { ...result, failure: 'non-synthetic-or-missing-credentials' };
+  }
+  async function send(method, endpoint, data) {
+    await pacer.waitForSlot();
+    const entry = { method, path: endpoint, status: null, at: new Date().toISOString() };
+    result.requests.push(entry);
+    const response = await context.request.fetch(origin + endpoint, {
+      method, data, headers: { origin, referer: origin + '/account' }, maxRedirects: 0, timeout: 12_000,
+    }).catch(() => null);
+    if (!response) return null;
+    entry.status = response.status();
+    if (entry.status === 429) entry.retryAfter = retryAfterMs(response.headers()['retry-after']);
+    const body = await response.json().catch(() => null);
+    if (knownRoles.has(roleByUser(body))) entry.role = roleByUser(body);
+    else if (response.ok()) entry.unsupportedRole = roleByUser(body) != null;
+    if (!response.ok()) {
+      entry.errorCode = (typeof body?.code === 'string' && /^[A-Z][A-Z_]{1,39}$/.test(body.code))
+        ? body.code : `HTTP_${entry.status}`;
+    }
+    return entry;
+  }
+  const signedIn = await send('POST', QA_WRITE_LOGIN, { email: account.email, password: account.password, transport: 'cookie' });
+  const waitOnLogin = pacer.afterThrottle(result.requests);
+  if (waitOnLogin) result.backoffMs = waitOnLogin;
+  if (!signedIn) return { ...result, failure: 'login-transport' };
+  if (signedIn.status !== 201) return { ...result, failure: 'login-rejected' };
+  const cookies = await context.cookies(origin);
+  result.sessionCookie = cookies.some(({ name }) => name === 'raui_session');
+  if (!result.sessionCookie) return { ...result, failure: 'session-cookie-missing' };
+  let identity = await send('GET', QA_READ_IDENTITY);
+  if (identity?.status === 429) {
+    result.backoffMs = pacer.afterThrottle([identity]);
+    identity = await send('GET', QA_READ_IDENTITY);
+    if (identity?.status === 429) {
+      pacer.afterThrottle([identity]);
+      return { ...result, failure: 'identity-rate-limited' };
+    }
+  }
+  if (!identity) return { ...result, failure: 'identity-transport' };
+  if (identity.status !== 200) return { ...result, failure: 'identity-rejected' };
+  if (identity.role !== result.expectedRole) return { ...result, failure: 'identity-role-mismatch' };
+  return result;
 }
 
 async function clickVisible(locator) {
@@ -395,7 +456,15 @@ async function observeState(page, { id, role, title }, targetRoute, fixture) {
   return null;
 }
 
-async function runRole(browser, role, items, fixture, report) {
+async function openDocument(page, target) {
+  let response = await page.goto(target.href, { waitUntil: 'domcontentloaded' });
+  // Fragment navigation may reuse the document and give no HTTP response.
+  if (!response && new URL(page.url()).href === target.href)
+    response = await page.reload({ waitUntil: 'domcontentloaded' });
+  return response;
+}
+
+async function runRole(browser, role, items, fixture, report, pacer) {
   const account = fixture.accounts?.[role];
   const authenticated = !['public', 'guest'].includes(role);
   if (authenticated && !account) {
@@ -404,7 +473,6 @@ async function runRole(browser, role, items, fixture, report) {
   }
   const context = await browser.newContext({ locale: 'ru-RU', timezoneId: 'Europe/Moscow', serviceWorkers: 'block' });
   let diagnostics = null;
-  let signingIn = false;
   let supportReceipt = null;
   const sandboxAborted = new Set();
   await context.route(/^https?:\/\//, (route) => {
@@ -428,8 +496,7 @@ async function runRole(browser, role, items, fixture, report) {
       } catch {}
     }
     if (['GET', 'HEAD', 'OPTIONS'].includes(method) ||
-        method === 'POST' && (pathsForReadOnlyPost.has(target.pathname) ||
-        signingIn && target.pathname === '/api/v1/auth/login')) return route.continue();
+        method === 'POST' && pathsForReadOnlyPost.has(target.pathname)) return route.continue();
     diagnostics?.blockedWrites.push({ method, path: target.pathname });
     sandboxAborted.add(request.url());
     return route.abort('aborted');
@@ -447,18 +514,24 @@ async function runRole(browser, role, items, fixture, report) {
   page.on('response', (response) => {
     const target = new URL(response.url());
     if (target.origin === origin && response.status() >= 400) {
-      const expected = !authenticated && response.status() === 401 && target.pathname === '/api/v1/auth/me';
-      diagnostics?.httpErrors.push({ path: target.pathname, status: response.status(), expected });
+      const method = response.request().method();
+      const status = response.status();
+      const expected = !authenticated && status === 401 && publicSessionProbes.has(target.pathname) &&
+        (method === 'GET' || method === 'POST' && target.pathname === '/api/v1/auth/csrf');
+      let retryAfter;
+      if (status === 429) retryAfter = retryAfterMs(response.headers()['retry-after']);
+      diagnostics?.httpErrors.push({ path: target.pathname, method, status, expected, retryAfter, at: new Date().toISOString() });
     }
   });
   try {
     if (authenticated) {
-      signingIn = true;
-      try { await login(page, account, role); }
-      catch {
-        report.rows.push(...items.map((item) => ({ ...item, plan: plannedCheck(item), status: 'login-failed', reason: 'синтетический вход или роль не подтверждены' })));
+      const auth = await login(context, account, role, pacer);
+      report.auth[role] = auth;
+      if (auth.failure) {
+        report.rows.push(...items.map((item) => ({ ...item, plan: plannedCheck(item), status: 'login-failed', reason: auth.failure })));
+        await store(report);
         return;
-      } finally { signingIn = false; }
+      }
     }
     for (const screen of items) {
       const route = routeFor(screen, fixture);
@@ -478,54 +551,75 @@ async function runRole(browser, role, items, fixture, report) {
         }
       }
       const record = { ...screen, plan, route: clean(route).split('?')[0], widths: [] };
+      const target = new URL(route, origin);
       for (const width of widths) {
-        sandboxAborted.clear();
-        diagnostics = { width, console: [], qaConsole: [], httpErrors: [], blockedExternal: [], blockedWrites: [] };
-        const screenshot = [screen.id, width].join('-') + '.png';
-        try {
-          await page.setViewportSize({ width, height: defaults[width] });
-          const response = await page.goto(new URL(route, origin).href, { waitUntil: 'domcontentloaded' });
-          diagnostics.httpStatus = response?.status() ?? null;
-          await page.locator('main, [role="main"]').first().waitFor({ state: 'visible', timeout: 3500 }).catch(() => undefined);
-          await page.getByText('Проверяем доступ к аккаунту…', { exact: true }).waitFor({ state: 'hidden', timeout: 4000 }).catch(() => undefined);
-          const actual = new URL(page.url());
-          diagnostics.finalPath = actual.pathname;
-          const wantedPath = new URL(route, origin).pathname;
-          const failedRoute = actual.origin !== origin || actual.pathname !== wantedPath ||
-            !diagnostics.httpStatus || diagnostics.httpStatus >= 400;
-          diagnostics.state = !failedRoute && !missingInBaseline.has(screen.id) && await observeState(page, screen, route, fixture);
-          diagnostics.status = failedRoute ? 'failed' : missingInBaseline.has(screen.id) ? 'baseline-unavailable' :
-            diagnostics.state ? 'observed' : 'route-only';
-          if (missingInBaseline.has(screen.id)) diagnostics.state = missingInBaseline.get(screen.id);
-          const pageShape = await page.evaluate(() => ({
-            headings: Array.from(document.querySelectorAll('h1, h2')).filter((el) => el.getClientRects().length > 0).slice(0, 5).map((el) => el.innerText),
-            documentWidth: document.documentElement.scrollWidth,
-          }));
-          diagnostics.headings = pageShape.headings.map(clean);
-          diagnostics.documentWidth = pageShape.documentWidth;
-          if (screen.id === 'agency-cancelDelete' && diagnostics.blockedWrites.length)
+        async function takeAttempt(attempt) {
+          await pacer.waitForSlot();
+          sandboxAborted.clear();
+          diagnostics = {
+            width, attempt, startedAt: new Date().toISOString(), console: [], qaConsole: [], httpErrors: [],
+            blockedExternal: [], blockedWrites: [],
+          };
+          const screenshot = `${screen.id}-${width}${attempt > 1 ? '-retry' : ''}.png`;
+          try {
+            await page.setViewportSize({ width, height: defaults[width] });
+            const response = await openDocument(page, target);
+            diagnostics.httpStatus = response?.status() ?? null;
+            await page.locator('main, [role="main"]').first().waitFor({ state: 'visible', timeout: 3500 }).catch(() => undefined);
+            await page.getByText('Проверяем доступ к аккаунту…', { exact: true }).waitFor({ state: 'hidden', timeout: 4000 }).catch(() => undefined);
+            const actual = new URL(page.url());
+            diagnostics.finalPath = actual.pathname;
+            diagnostics.fragmentMatches = !target.hash || actual.hash === target.hash;
+            const failedRoute = actual.origin !== origin || actual.pathname !== target.pathname || !diagnostics.fragmentMatches ||
+              !diagnostics.httpStatus || diagnostics.httpStatus >= 400;
+            diagnostics.state = !failedRoute && !missingInBaseline.has(screen.id) && await observeState(page, screen, route, fixture);
+            diagnostics.status = failedRoute ? 'failed' : missingInBaseline.has(screen.id) ? 'baseline-unavailable' :
+              diagnostics.state ? 'observed' : 'route-only';
+            if (missingInBaseline.has(screen.id)) diagnostics.state = missingInBaseline.get(screen.id);
+            const pageShape = await page.evaluate(() => ({
+              headings: Array.from(document.querySelectorAll('h1, h2')).filter((el) => el.getClientRects().length > 0).slice(0, 5).map((el) => el.innerText),
+              documentWidth: document.documentElement.scrollWidth,
+            }));
+            diagnostics.headings = pageShape.headings.map(clean);
+            diagnostics.documentWidth = pageShape.documentWidth;
+            if (screen.id === 'agency-cancelDelete' && diagnostics.blockedWrites.length)
+              diagnostics.status = 'failed';
+          } catch (error) {
             diagnostics.status = 'failed';
-          if (diagnostics.httpErrors.some(({ status, expected }) => status >= 500 && !expected))
-            diagnostics.status = 'failed';
-        } catch (error) {
-          diagnostics.status = 'failed';
-          diagnostics.error = clean(error.message);
-        }
-        try {
-          if (new URL(page.url()).origin === origin && diagnostics.finalPath) {
-            await page.screenshot({ path: path.join(output, 'screenshots', screenshot), animations: 'disabled', timeout: 6000 });
-            diagnostics.screenshot = 'screenshots/' + screenshot;
+            diagnostics.error = clean(error.message);
           }
-        } catch { diagnostics.screenshot = null; }
-        record.widths.push(diagnostics);
-        diagnostics = null;
+          try {
+            const actual = new URL(page.url());
+            if (actual.origin === origin) {
+              diagnostics.finalPath ??= actual.pathname;
+              await page.screenshot({
+                path: path.join(output, 'screenshots', screenshot), animations: 'disabled', timeout: 6000,
+                mask: [page.locator('input[type="password"], input[autocomplete="one-time-code"]')],
+              });
+              diagnostics.screenshot = 'screenshots/' + screenshot;
+            }
+          } catch (error) {
+            diagnostics.screenshot = null;
+            diagnostics.screenshotError = clean(error.message);
+          }
+          if (diagnostics.httpErrors.some(({ status, expected }) => !expected && (status >= 500 || status === 429)) ||
+              diagnostics.console.some(({ level, message }) => level === 'pageerror' || /Minified React error #/.test(message)))
+            diagnostics.status = 'failed';
+          diagnostics.backoffMs = pacer.afterThrottle(diagnostics.httpErrors);
+          diagnostics.finishedAt = new Date().toISOString();
+          const evidence = diagnostics;
+          diagnostics = null;
+          return evidence;
+        }
+        const first = await takeAttempt(1);
+        if (first.backoffMs) first.retry = await takeAttempt(2);
+        record.widths.push(first);
       }
       record.status = record.widths.some(({ status }) => status === 'failed') ? 'failed' :
         missingInBaseline.has(screen.id) ? 'baseline-unavailable' :
         record.widths.every(({ status }) => status === 'observed') ? 'observed' : 'route-only';
       report.rows.push(record);
       await store(report);
-      await new Promise((resolve) => setTimeout(resolve, Number(process.env.RAUI_QA_PAUSE_MS ?? 1000)));
     }
   } finally { await context.close(); }
 }
@@ -534,6 +628,20 @@ async function store(report) {
   report.counts = Object.fromEntries([...new Set(report.rows.map(({ status }) => status))].map((status) =>
     [status, report.rows.filter((row) => row.status === status).length]));
   await fs.writeFile(path.join(output, 'report.json'), JSON.stringify(report, null, 2) + '\n');
+}
+
+async function collectRuntimeDiagnostics(report) {
+  const directory = process.env.ROLLBACK_OUTPUT_DIR;
+  if (!directory) return;
+  const capture = spawnSync('bash', [path.resolve(__dirname, '../engine/capture-diagnostics.sh')], {
+    stdio: 'ignore', timeout: 30_000,
+  });
+  const status = await fs.readFile(path.join(directory, 'browser-diagnostics-status.txt'), 'utf8').catch(() => '');
+  const sources = status.trim().split('\n').filter(Boolean).map((line) => line.trim());
+  const complete = capture.status === 0 && sources.includes('api captured') &&
+    sources.includes('web captured') && sources.includes('rate windows captured');
+  report.runtimeDiagnostics = { complete, exitCode: capture.status, sources };
+  if (!complete) console.warn('Rollback runtime diagnostic capture was incomplete');
 }
 
 async function main() {
@@ -564,25 +672,41 @@ async function main() {
   }
   assert.ok(output && path.isAbsolute(output), 'Set an absolute RAUI_QA_OUTPUT directory');
   assert.ok(selected.length && widths.length && widths.every((width) => Object.hasOwn(defaults, width)));
+  const statePause = Number(process.env.RAUI_QA_PAUSE_MS ?? 3000);
+  assert.ok(Number.isInteger(statePause) && statePause >= 0, 'RAUI_QA_PAUSE_MS must be a nonnegative integer');
+  const attemptInterval = Math.max(1200, Math.ceil(statePause / widths.length));
+  const pacer = createPacer(attemptInterval);
   const fixture = fixturePath ? JSON.parse(await fs.readFile(fixturePath, 'utf8')) : {};
   const resolveModule = createRequire(path.join(process.cwd(), 'package.json'));
   const { chromium } = resolveModule(process.env.RAUI_QA_PLAYWRIGHT ?? 'playwright');
   await fs.mkdir(path.join(output, 'screenshots'), { recursive: true });
-  const browser = await chromium.launch({
-    headless: true,
-    ...(process.env.RAUI_QA_CHROME_CHANNEL ? { channel: process.env.RAUI_QA_CHROME_CHANNEL } : {}),
-  });
-  const report = { origin, widths, selected: selected.length, totalManifest: screens.length, rows: [] };
+  const diagnosticDirectory = process.env.ROLLBACK_OUTPUT_DIR;
+  if (diagnosticDirectory) {
+    assert.ok(path.isAbsolute(diagnosticDirectory), 'ROLLBACK_OUTPUT_DIR must be absolute');
+    const utcSecond = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
+    await fs.writeFile(path.join(diagnosticDirectory, 'browser-start.txt'), utcSecond + '\n');
+  }
+  const report = { origin, widths, attemptInterval, selected: selected.length, totalManifest: screens.length, auth: {}, rows: [] };
+  let browser;
   try {
+    browser = await chromium.launch({
+      headless: true,
+      ...(process.env.RAUI_QA_CHROME_CHANNEL ? { channel: process.env.RAUI_QA_CHROME_CHANNEL } : {}),
+    });
     for (const role of new Set(selected.map((row) => row.role))) {
-      await runRole(browser, role, selected.filter((item) => item.role === role), fixture, report);
+      await runRole(browser, role, selected.filter((item) => item.role === role), fixture, report, pacer);
     }
   } finally {
-    await browser.close();
-    await store(report);
+    try { await browser?.close(); }
+    finally {
+      await collectRuntimeDiagnostics(report);
+      await store(report);
+    }
   }
   assert.equal(report.rows.length, selected.length);
-  console.log(JSON.stringify({ totalManifest: report.totalManifest, selected: report.selected, counts: report.counts }));
+  const authThrottles = Object.values(report.auth).filter(({ backoffMs }) => backoffMs).length;
+  console.log(JSON.stringify({ totalManifest: report.totalManifest, selected: report.selected, counts: report.counts, authThrottles }));
+  if (authThrottles) process.exitCode = 1;
 }
 
 main().catch((error) => {

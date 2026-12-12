@@ -33,6 +33,7 @@ search=$tag-search
 web=$tag-web
 api=$tag-api
 relay=$tag-relay
+printf 'api %s\nweb %s\npostgres %s\n' "$api" "$web" "$db" > "$output/engine-container-map.txt"
 dependencies=$(docker compose --env-file "$source_dir/.env.example" -f "$source_dir/infra/compose.yaml" config --images)
 postgres_image=$(grep -Ex 'postgis/postgis:[^[:space:]]+@sha256:[0-9a-f]{64}' <<< "$dependencies")
 redis_image=$(grep -Ex 'redis:[^[:space:]]+@sha256:[0-9a-f]{64}' <<< "$dependencies")
