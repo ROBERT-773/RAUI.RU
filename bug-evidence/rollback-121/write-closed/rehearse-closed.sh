@@ -18,7 +18,7 @@ test "$(docker image inspect --format '{{ index .Config.Labels "org.opencontaine
 source "$rehearsal/../engine/rehearse.sh"
 
 stage=write-closed-setup
-caddy_image=caddy:2.10.2-alpine
+caddy_image=caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
 docker pull "$caddy_image" >/dev/null
 docker image inspect --format '{{index .RepoDigests 0}}' "$caddy_image" > "$output/caddy-image.txt"
 caddy_image=$(cat "$output/caddy-image.txt")
@@ -45,6 +45,8 @@ wait_until 60 curl --noproxy '*' -fsS http://127.0.0.1:44170/health
 test "$(docker inspect --format '{{.Image}}' "$api")" = "$selected_image"
 docker run -d --name "$writer" "${runtime[@]}" "$selected_image" search >/dev/null
 wait_until 30 curl --noproxy '*' -fsS --header 'Host: raui.ru' http://127.0.0.1:44172/
+test "$(curl --noproxy '*' -sS -o /dev/null -w '%{http_code}' --header 'Host: www.raui.ru' http://127.0.0.1:44172/)" = 308
+test "$(curl --noproxy '*' -sS -o /dev/null -w '%{http_code}' --header 'Host: raui.ru' http://127.0.0.1:44173/)" = 308
 
 stage=write-closed-switch
 now_ms() { date +%s%3N; }
@@ -82,6 +84,9 @@ export ROLLBACK_OUTPUT_DIR="$output"
 node "$rehearsal/browser.cjs"
 verified=$(now_ms)
 docker logs "$edge" > "$output/caddy.log" 2>&1
+docker restart "$edge" >/dev/null
+wait_until 15 curl --noproxy '*' -sS -o /dev/null --header 'Host: raui.ru' http://127.0.0.1:44172/
+node "$rehearsal/probe-gate.cjs" gate "$output" > "$output/gate-after-restart.json"
 
 # Verify reversible gate operation only on this private rehearsal endpoint.
 mv "$gate/write-closed" "$gate/write-open"

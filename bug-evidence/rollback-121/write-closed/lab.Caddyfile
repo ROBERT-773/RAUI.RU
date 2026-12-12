@@ -4,11 +4,27 @@
 
 import /etc/caddy/raui-write-closed.caddy
 
-http://raui.ru:44172, http://www.raui.ru:44172 {
+http://raui.ru:44172 {
 	bind 127.0.0.1
 	route {
 		import raui_write_closed
 		reverse_proxy /v1/* 127.0.0.1:44171
 		reverse_proxy 127.0.0.1:44170
+	}
+}
+
+http://www.raui.ru:44172 {
+	bind 127.0.0.1
+	route {
+		import raui_write_closed
+		redir http://raui.ru:44172{uri} 308
+	}
+}
+
+http://raui.ru:44173, http://www.raui.ru:44173 {
+	bind 127.0.0.1
+	route {
+		import raui_write_closed
+		redir http://raui.ru:44172{uri} 308
 	}
 }
