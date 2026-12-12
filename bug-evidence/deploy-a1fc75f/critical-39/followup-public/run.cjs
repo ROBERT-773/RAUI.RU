@@ -63,8 +63,9 @@ async function saveScreenshot(page, directory, result, phase) {
 async function listing(page, entry, context) {
   const { expect, result, directory } = context;
   const main = page.getByRole('main');
-  const details = main.locator('section').filter({ has: main.getByRole('heading', { name: 'Характеристики', exact: true }) });
-  await expect(details.getByRole('heading', { name: 'Характеристики', exact: true })).toBeVisible();
+  const detailsHeading = main.getByRole('heading', { name: 'Характеристики', level: 2, exact: true });
+  await expect(detailsHeading).toBeVisible();
+  const details = detailsHeading.locator('xpath=..');
   await expect(main.getByText('Синтетическое объявление для проверки чтения после обновления схемы.', { exact: true })).toBeVisible();
   await expect(main.locator('.price').first()).toHaveText(/^6\s500\s000\s*₽$/);
   for (const [label, value] of entry.facts) {
