@@ -26,12 +26,14 @@ export const metadata: Metadata = {
   description: 'Портал недвижимости',
 };
 
-function SectionLinks() {
-  return catalogNavigation.map(({ href, label }) => (
-    <Link key={href} href={href}>
-      {label}
-    </Link>
-  ));
+function SectionLinks({ compact = false }: { compact?: boolean }) {
+  return catalogNavigation
+    .filter(({ compactOnly }) => compact || !compactOnly)
+    .map(({ href, label }) => (
+      <Link key={href} href={href}>
+        {label}
+      </Link>
+    ));
 }
 
 export default async function Layout({ children }: { children: ReactNode }) {
@@ -80,7 +82,7 @@ export default async function Layout({ children }: { children: ReactNode }) {
                         <HeaderAccountLinks signedIn={signedIn} />
                       </div>
                       <div className="compact-section-links">
-                        <SectionLinks />
+                        <SectionLinks compact />
                       </div>
                     </nav>
                   </CompactNavigation>

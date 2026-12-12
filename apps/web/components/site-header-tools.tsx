@@ -29,10 +29,6 @@ import {
 
 const shapes = {
   pin: 'M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0ZM14 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
-  search: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0zm-2 5 6 6',
-  chat: 'M3 4h18v13H9l-5 4v-4H3z',
-  heart: 'M12 20 3.8 12a5.3 5.3 0 0 1 8.2-6.7 5.3 5.3 0 0 1 8.2 6.7z',
-  bell: 'M4 17h16l-2-3v-4a6 6 0 0 0-12 0v4zm6 3a2 2 0 0 0 4 0',
   plus: 'M12 4v16M4 12h16',
   user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-8 8a8 8 0 0 1 16 0',
   down: 'm7 10 5 5 5-5',
@@ -54,6 +50,48 @@ function Icon({ name }: { name: keyof typeof shapes }) {
     </svg>
   );
 }
+
+const toolbarGlyphs = {
+  search: (
+    <g
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.35"
+      strokeLinecap="round"
+    >
+      <circle cx="10.75" cy="10.75" r="6.25" />
+      <path d="m15.4 15.4 4.1 4.1" />
+    </g>
+  ),
+  chat: (
+    <path
+      fillRule="evenodd"
+      d="M6.1 3.8h11.8A3.35 3.35 0 0 1 21.25 7.15v7.4a3.35 3.35 0 0 1-3.35 3.35h-6.8L6.72 21a.84.84 0 0 1-1.32-.68v-2.51a3.36 3.36 0 0 1-2.65-3.26v-7.4A3.35 3.35 0 0 1 6.1 3.8Zm1.54 4.9a.8.8 0 1 0 0 1.6h8.72a.8.8 0 1 0 0-1.6H7.64Zm0 3.47a.8.8 0 1 0 0 1.6h5.72a.8.8 0 1 0 0-1.6H7.64Z"
+    />
+  ),
+  heart: (
+    <path d="M12 20.25c-.32 0-.63-.12-.87-.34l-6.5-6.04C.86 10.37 3.3 4.3 8.34 4.3c1.58 0 2.8.7 3.66 1.67.87-.98 2.08-1.67 3.66-1.67 5.05 0 7.48 6.07 3.7 9.57l-6.49 6.04c-.24.22-.55.34-.87.34Z" />
+  ),
+  bell: (
+    <path d="M12 3.05a1.61 1.61 0 0 0-1.58 1.28 6.08 6.08 0 0 0-4.5 5.87v3.18c0 .55-.23 1.08-.63 1.46l-.7.66a1.15 1.15 0 0 0 .79 1.99h13.24a1.15 1.15 0 0 0 .79-1.99l-.7-.66c-.4-.38-.63-.91-.63-1.46V10.2a6.08 6.08 0 0 0-4.5-5.87A1.61 1.61 0 0 0 12 3.05Zm-2.68 16c.23 1.21 1.34 2.11 2.68 2.11s2.45-.9 2.68-2.11H9.32Z" />
+  ),
+};
+
+function ToolbarIcon({ name }: { name: keyof typeof toolbarGlyphs }) {
+  return (
+    <svg
+      aria-hidden="true"
+      focusable="false"
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      width="21"
+      height="21"
+    >
+      {toolbarGlyphs[name]}
+    </svg>
+  );
+}
+
 export const accountTools = [
   { href: '/account?tab=messages', label: 'Сообщения', icon: 'chat' },
   { href: '/account?tab=favorite', label: 'Избранное', icon: 'heart' },
@@ -212,16 +250,17 @@ export function SiteHeaderTools({
       <div className="site-tool-links">
         <button
           type="button"
+          className="site-search-trigger"
           aria-label="Поиск недвижимости"
           title="Поиск недвижимости"
           onClick={() => openSearch(false)}
         >
-          <Icon name="search" />
+          <ToolbarIcon name="search" />
         </button>
         <div className="site-personal-tools">
           {accountTools.map(({ href, label, icon }) => (
             <Entry key={href} href={href} signedIn={signedIn} title={label}>
-              <Icon name={icon} />
+              <ToolbarIcon name={icon} />
             </Entry>
           ))}
         </div>
@@ -311,7 +350,6 @@ export function SiteHeaderTools({
             title="Вход и регистрация"
             className="site-login-action"
           >
-            <Icon name="user" />
             <span className="site-login-label">Вход и регистрация</span>
             <span className="site-login-compact-label" aria-hidden="true">
               Войти

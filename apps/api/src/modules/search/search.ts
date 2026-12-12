@@ -1017,9 +1017,7 @@ export class Search {
               CASE WHEN char_length(btrim(published.description)) > 160
                 THEN left(btrim(published.description),157) || '…'
                 ELSE btrim(published.description) END AS summary,
-              jsonb_build_array(jsonb_build_object(
-                'id',photo.id,'url','/v1/media/' || photo.id || '/small'
-              )) AS media
+              to_jsonb(photos.items) AS media
        FROM public_search_listings published
        JOIN LATERAL (
          SELECT jsonb_build_object(${contactActionFields}) AS contact,
@@ -1031,11 +1029,14 @@ export class Search {
          WHERE l.id=published.id
        ) flags ON true
        JOIN LATERAL (
-         SELECT m.id FROM media m
-         WHERE m.listing_id=published.id AND m.state='ready' AND m.kind='photo'
-           AND m.variants ? 'small'
-         ORDER BY ${listingPhotoOrder} LIMIT 1
-       ) photo ON true
+         SELECT ARRAY(
+           SELECT jsonb_build_object('id', m.id, 'url', '/v1/media/' || m.id || '/small')
+           FROM media m
+           WHERE m.listing_id=published.id AND m.state='ready' AND m.kind='photo'
+             AND m.variants ? 'small'
+           ORDER BY ${listingPhotoOrder} LIMIT 8
+         ) AS items
+       ) photos ON cardinality(photos.items) > 0
        WHERE published.published_at >= now() - interval '14 days'
          AND published.published_at <= now()
          AND btrim(published.description) <> ''

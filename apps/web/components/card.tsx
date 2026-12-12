@@ -1,7 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { useRef, useState, type TouchEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent,
+  type TouchEvent,
+} from 'react';
 import Image from 'next/image';
 import type { ListingCard } from '@raui/types/product';
 import { money, track } from '../lib/client';
@@ -60,7 +66,9 @@ function floorLabel(floorValue: unknown, floorsValue: unknown) {
 export function Card({
   listing,
   actions,
-  compactHome = false,
+  homeFeed = false,
+  compactHome = homeFeed,
+  eagerCover = false,
   summary,
   metrics = listing.overview?.metrics,
   searchContext,
@@ -97,7 +105,9 @@ export function Card({
       >
     > & { bonusHighlightUntil?: string | null };
   actions?: React.ReactNode;
+  homeFeed?: boolean;
   compactHome?: boolean;
+  eagerCover?: boolean;
   onFavoriteChange?: ((saved: boolean) => void) | undefined;
   summary?: string;
   metrics?: NonNullable<ListingCard['overview']>['metrics'];
@@ -123,6 +133,13 @@ export function Card({
     : null;
   const [now] = useState(Date.now);
   const deal = dealLabel(listing.deal_type);
+  const homeBadge =
+    homeFeed &&
+    (listing.category === 'new_build'
+      ? 'Новостройка'
+      : listing.seller_type === 'owner'
+        ? 'Собственник'
+        : null);
   const price = numericValue(listing.price);
   const formattedPrice =
     price !== null && price > 0
@@ -230,18 +247,29 @@ export function Card({
   const [failed, setFailed] = useState<string | null>(null);
   const gesture = useRef<{ x: number; y: number } | null>(null);
   const suppressClick = useRef(false);
-  const currentId =
-    selection?.listingId === listing.id ? selection.photoId : initialPhotoId;
-  const index = searchContext
+  const tiltFrame = useRef<number | null>(null);
+  const tiltPointer = useRef({ x: 0, y: 0 });
+  useEffect(
+    () => () => {
+      if (tiltFrame.current !== null) cancelAnimationFrame(tiltFrame.current);
+    },
+    [],
+  );
+  const hasSelection = selection?.listingId === listing.id;
+  const currentId = hasSelection ? selection.photoId : initialPhotoId;
+  const photoNavigation = Boolean(searchContext || homeFeed);
+  const index = photoNavigation
     ? Math.max(
         0,
         listing.media.findIndex((item) => item.id === currentId),
       )
     : 0;
   const current = listing.media[index];
-  const multiple = Boolean(searchContext && listing.media.length > 1);
+  const multiple = photoNavigation && listing.media.length > 1;
   const photoQuery =
-    searchContext && current && (multiple || listing.photoCount !== undefined)
+    current &&
+    ((searchContext && (multiple || listing.photoCount !== undefined)) ||
+      (homeFeed && hasSelection))
       ? { photo: current.id }
       : {};
   const quickActions = actions && (
@@ -268,6 +296,39 @@ export function Card({
     if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy) * 1.25)
       move(dx < 0 ? 1 : -1);
   }
+  function updateTilt(event: PointerEvent<HTMLElement>) {
+    if (
+      event.pointerType !== 'mouse' ||
+      !window.matchMedia?.(
+        '(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)',
+      ).matches
+    )
+      return;
+    tiltPointer.current = { x: event.clientX, y: event.clientY };
+    if (tiltFrame.current !== null) return;
+    const card = event.currentTarget;
+    tiltFrame.current = requestAnimationFrame(() => {
+      tiltFrame.current = null;
+      const bounds = card.getBoundingClientRect();
+      if (!bounds.width || !bounds.height) return;
+      const x = Math.max(
+        -1,
+        Math.min(
+          1,
+          ((tiltPointer.current.x - bounds.left) / bounds.width) * 2 - 1,
+        ),
+      );
+      const y = Math.max(
+        -1,
+        Math.min(
+          1,
+          ((tiltPointer.current.y - bounds.top) / bounds.height) * 2 - 1,
+        ),
+      );
+      card.style.setProperty('--home-tilt-x', `${(-y * 2.4).toFixed(2)}deg`);
+      card.style.setProperty('--home-tilt-y', `${(x * 2.4).toFixed(2)}deg`);
+    });
+  }
   return (
     <article
       className={
@@ -275,12 +336,27 @@ export function Card({
           ? ['card', styles.resultCard, listResult && styles.listCard]
               .filter(Boolean)
               .join(' ')
-          : ['card', styles.standalone, compactHome && styles.homeCompact]
+          : [
+              'card',
+              styles.standalone,
+              compactHome && styles.homeCompact,
+              homeFeed && styles.homeFeed,
+            ]
               .filter(Boolean)
               .join(' ')
       }
       onPointerEnter={() => onHighlight?.(listing.id)}
-      onPointerLeave={() => onHighlight?.(null)}
+      onPointerMove={homeFeed ? updateTilt : undefined}
+      onPointerLeave={(event) => {
+        if (homeFeed) {
+          if (tiltFrame.current !== null)
+            cancelAnimationFrame(tiltFrame.current);
+          tiltFrame.current = null;
+          event.currentTarget.style.removeProperty('--home-tilt-x');
+          event.currentTarget.style.removeProperty('--home-tilt-y');
+        }
+        onHighlight?.(null);
+      }}
       onFocus={() => onHighlight?.(listing.id)}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget)) onHighlight?.(null);
@@ -348,13 +424,18 @@ export function Card({
                   width={640}
                   height={480}
                   sizes="(max-width: 700px) 100vw, 33vw"
-                  loading="lazy"
+                  loading={eagerCover && !hasSelection ? 'eager' : 'lazy'}
                   unoptimized
                   onError={() => setFailed(current.id)}
                 />
               ) : (
                 <span className="photo-placeholder" aria-hidden="true">
                   {current ? 'Не удалось загрузить фото' : 'Фото пока нет'}
+                </span>
+              )}
+              {homeFeed && current && failed !== current.id && (
+                <span className={styles.homePhotoAction} aria-hidden="true">
+                  Смотреть
                 </span>
               )}
             </span>
@@ -368,6 +449,7 @@ export function Card({
             </span>
           </Link>
         </Heading>
+        {homeBadge && <span className={styles.homeBadge}>{homeBadge}</span>}
         {listing.bonusHighlightUntil && (
           <BonusHighlightBadge
             until={listing.bonusHighlightUntil}
@@ -384,10 +466,17 @@ export function Card({
           </a>
         )}
         {(multiple || (current && failed === current.id)) && (
-          <div className={styles.previewControls}>
+          <div
+            className={
+              homeFeed
+                ? styles.previewControls + ' ' + styles.homePhotoControls
+                : styles.previewControls
+            }
+          >
             {multiple && (
               <button
                 type="button"
+                className={homeFeed ? styles.photoPrevious : undefined}
                 aria-label="Предыдущее фото"
                 onClick={() => move(-1)}
               >
@@ -400,13 +489,18 @@ export function Card({
               </span>
             )}
             {current && failed === current.id && (
-              <button type="button" onClick={() => setFailed(null)}>
+              <button
+                type="button"
+                className={homeFeed ? styles.photoRetry : undefined}
+                onClick={() => setFailed(null)}
+              >
                 Повторить
               </button>
             )}
             {multiple && (
               <button
                 type="button"
+                className={homeFeed ? styles.photoNext : undefined}
                 aria-label="Следующее фото"
                 onClick={() => move(1)}
               >

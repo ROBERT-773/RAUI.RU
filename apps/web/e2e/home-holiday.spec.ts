@@ -9,7 +9,9 @@ test('shows the festive offer and usable registration across desktop and mobile 
   const now = new Date();
   await page.clock.install({ time: now });
   await page.goto('/');
-  const offer = page.getByRole('region', { name: 'Присоединяйтесь к РАУИ' });
+  const offer = page.getByRole('region', {
+    name: 'РАУИ для агентов и агентств',
+  });
   const timer = page.getByRole('timer', { name: 'До Нового года осталось' });
   const artworks = page.locator(
     'img[src="/raui-ded-moroz-hug.webp"], img[src="/raui-snegurochka-sitting.webp"]',
@@ -46,11 +48,18 @@ test('shows the festive offer and usable registration across desktop and mobile 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(animation).toHaveCount(0);
 
-  const registration = offer.getByRole('link', { name: 'Зарегистрироваться' });
+  await expect(
+    offer.getByRole('link', { name: 'Разместить объект' }),
+  ).toHaveAttribute('href', '/account/listings/new');
+  const registration = offer.getByRole('link', {
+    name: 'Подключить агентство',
+  });
   if (isMobile) await registration.tap();
   else await registration.click();
-  await expect(page).toHaveURL(/\/account\?action=register$/);
-  await expect(
-    page.getByRole('dialog', { name: 'Регистрация на РАУИ' }),
-  ).toBeVisible();
+  await expect(page).toHaveURL(/\/account\?action=register&role=agency$/);
+  const dialog = page.getByRole('dialog', { name: 'Регистрация на РАУИ' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('combobox', { name: 'Кто вы?' })).toHaveValue(
+    'agency',
+  );
 });

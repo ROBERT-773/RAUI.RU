@@ -1,16 +1,20 @@
 'use client';
 
 import { useState } from 'react';
+import { homeSearchDefinition } from '../lib/home-search-definition';
 import { searchCategories } from '../lib/labels';
-import {
-  apartmentSaleGroup,
-  apartmentSaleGroupLabel,
-} from '../lib/search-category';
+import { apartmentSaleGroup } from '../lib/search-category';
+import { encodeSearchDefinition } from '../lib/search-url-definition';
+import HomeSearchAutocomplete, {
+  type HomeSearchChoice,
+} from './home-search-autocomplete';
+import HomeStickySearch from './home-sticky-search';
+import { supportsProjectFilters } from './project-search-filters';
 import styles from './home-property-search.module.css';
 
 const dealOptions = [
   ['sale', 'Купить'],
-  ['long_rent', 'Снять надолго'],
+  ['long_rent', 'Снять'],
   ['short_rent', 'Посуточно'],
 ] as const;
 
@@ -23,6 +27,25 @@ export default function HomePropertySearch({
 }) {
   const [deal, setDeal] = useState<(typeof dealOptions)[number][0]>('sale');
   const [category, setCategory] = useState<string>(apartmentSaleGroup);
+  const [query, setQuery] = useState<{
+    value: string;
+    choice?: HomeSearchChoice | undefined;
+  }>({ value: '' });
+  const allowComplex = supportsProjectFilters(
+    deal,
+    category === apartmentSaleGroup ? undefined : category,
+  );
+  const definition = homeSearchDefinition({
+    choice: query.choice,
+    deal,
+    category,
+    regionCode,
+    allowComplex,
+  });
+
+  function changeQuery(value: string, choice?: HomeSearchChoice) {
+    setQuery({ value, choice });
+  }
   return (
     <form
       id={formId}
@@ -33,6 +56,13 @@ export default function HomePropertySearch({
       aria-label="Поиск недвижимости"
     >
       {regionCode && <input name="region" type="hidden" value={regionCode} />}
+      {definition && (
+        <input
+          name="definition"
+          type="hidden"
+          value={encodeSearchDefinition(definition)}
+        />
+      )}
       <fieldset className={styles.deals}>
         <legend className={styles.hidden}>Тип сделки</legend>
         {dealOptions.map(([value, label]) => (
@@ -54,35 +84,48 @@ export default function HomePropertySearch({
         ))}
       </fieldset>
       <div className={styles.controls}>
-        <select
-          name={category === apartmentSaleGroup ? 'categoryGroup' : 'category'}
-          value={category}
-          onChange={(event) => setCategory(event.currentTarget.value)}
-          aria-label="Тип недвижимости"
-          className={styles.category}
-        >
-          <option value="">Вся недвижимость</option>
-          {deal === 'sale' && (
-            <option value={apartmentSaleGroup}>
-              {apartmentSaleGroupLabel}
-            </option>
-          )}
-          {searchCategories.map(({ code, label }) => (
-            <option value={code} key={code}>
-              {label}
-            </option>
-          ))}
-        </select>
+        <div className={styles.categoryField}>
+          <select
+            name={
+              category === apartmentSaleGroup ? 'categoryGroup' : 'category'
+            }
+            value={category}
+            onChange={(event) => setCategory(event.currentTarget.value)}
+            aria-label="Тип недвижимости"
+            className={styles.category}
+          >
+            <option value="">Вся недвижимость</option>
+            {deal === 'sale' && (
+              <option value={apartmentSaleGroup}>Квартиры и новостройки</option>
+            )}
+            {searchCategories.map(({ code, label }) => (
+              <option value={code} key={code}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <svg
+            viewBox="0 0 16 16"
+            fill="none"
+            aria-hidden="true"
+            className={styles.chevron}
+          >
+            <path d="m4 6 4 4 4-4" />
+          </svg>
+        </div>
         <div className={styles.query}>
-          <input
+          <HomeSearchAutocomplete
             name="q"
-            type="search"
-            aria-label="Город, ЖК, район, метро или адрес"
-            placeholder="Город, ЖК, район, метро или адрес"
-            maxLength={200}
+            value={query.value}
+            onChange={changeQuery}
+            regionCode={regionCode}
+            allowComplex={allowComplex}
           />
-          <button type="submit" className={styles.submit} aria-label="Найти">
-            <span aria-hidden="true" />
+          <button type="submit" className={styles.submit}>
+            <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <path d="M13.5 13.5 17 17m-1.6-7.9a6.3 6.3 0 1 1-12.6 0 6.3 6.3 0 0 1 12.6 0Z" />
+            </svg>
+            Найти
           </button>
         </div>
         <button
@@ -97,6 +140,13 @@ export default function HomePropertySearch({
           На карте
         </button>
       </div>
+      <HomeStickySearch
+        formId={formId}
+        query={query.value}
+        onQueryChange={changeQuery}
+        regionCode={regionCode}
+        allowComplex={allowComplex}
+      />
     </form>
   );
 }

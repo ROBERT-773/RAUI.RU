@@ -43,14 +43,16 @@ test('shows the confirmed bonus and registration, then closes the offer at midni
   ).toBeTruthy();
   expect(
     screen
-      .getByRole('link', { name: 'Зарегистрироваться' })
+      .getByRole('link', { name: 'Подключить агентство' })
       .getAttribute('href'),
-  ).toBe('/account?action=register');
+  ).toBe('/account?action=register&role=agency');
   act(() => vi.advanceTimersByTime(1000));
   expect(timer.textContent).toContain('01секунды');
   act(() => vi.advanceTimersByTime(1000));
   expect(screen.queryByRole('timer')).toBeNull();
-  expect(screen.queryByRole('link', { name: 'Зарегистрироваться' })).toBeNull();
+  expect(
+    screen.queryByRole('link', { name: 'Подключить агентство' }),
+  ).toBeNull();
   expect(
     screen.getByRole('region', { name: 'Новогоднее оформление' }),
   ).toBeTruthy();
@@ -73,9 +75,7 @@ test('ends the decoration on January 11 and respects reduced motion and unavaila
 
 test('can pause decorative animation and leaves the bonus text hidden if tariffs are unavailable', () => {
   openAt(new Date(2026, 11, 15, 12), { bonus: null });
-  expect(
-    screen.queryByRole('link', { name: 'Как использовать бонусы' }),
-  ).toBeNull();
+  expect(screen.queryByText('бонусов на баланс')).toBeNull();
   const toggle = screen.getByRole('button', { name: 'Анимация' });
   expect(toggle.getAttribute('aria-pressed')).toBe('true');
   fireEvent.click(toggle);

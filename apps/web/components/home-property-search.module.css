@@ -1,15 +1,18 @@
 .form {
-  --home-accent: #006a91;
-  --home-accent-light: #dbeef5;
-  --home-rule: #a7c3d1;
+  --search-accent: var(--raui-brand-focus);
+  --search-line: #e4ecf1;
   display: grid;
-  gap: 0.7rem;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 0.65rem;
   width: 100%;
-  margin-block-start: clamp(0.85rem, 2.4vw, 1.4rem);
-  padding: clamp(0.65rem, 1.8vw, 1rem);
-  border: 1px solid var(--home-rule);
-  border-radius: 0.95rem;
-  background: #fff;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid #d5e4ec;
+  border-radius: 1rem;
+  background: var(--raui-surface);
+  box-shadow:
+    0 1.125rem 2.75rem -1.375rem rgb(11 61 91 / 36%),
+    0 0.25rem 0.875rem rgb(19 72 102 / 6%);
 }
 
 .hidden {
@@ -23,29 +26,36 @@
 }
 
 .deals {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(3, max-content);
   justify-self: start;
-  gap: 0.18rem;
+  gap: 0.125rem;
   min-width: 0;
   margin: 0;
-  padding: 0.18rem;
+  padding: 0.1875rem;
   border: 0;
-  border-radius: 0.67rem;
-  background: #edf4f7;
+  border-radius: 0.75rem;
+  background: #edf2f5;
+}
+
+.deal {
+  display: grid;
+  min-inline-size: 0;
 }
 
 .deal span,
+.submit,
 .filters,
 .map {
   display: inline-flex;
-  min-height: 44px;
+  min-block-size: var(--raui-control-target);
   align-items: center;
   justify-content: center;
-  padding: 0.35rem clamp(0.5rem, 1.1vw, 0.8rem);
-  border-radius: 0.55rem;
-  background: #fff;
-  color: #152b3a;
+  padding: 0.4rem 0.75rem;
+  border: 0;
+  border-radius: 0.5625rem;
+  background: transparent;
+  color: var(--raui-ink);
   font: inherit;
   font-size: 0.875rem;
   font-weight: 650;
@@ -54,109 +64,270 @@
   cursor: pointer;
 }
 
+.deal span {
+  color: #43596a;
+  transition:
+    background-color 150ms ease,
+    box-shadow 150ms ease,
+    color 150ms ease;
+}
+
+.deal:hover input:not(:checked) + span {
+  background: #e1eaf0;
+  color: var(--raui-ink);
+}
+
 .deal input:checked + span {
-  background: var(--home-accent);
-  color: #fff;
+  background: var(--raui-surface);
+  color: var(--search-accent);
+  box-shadow: 0 0.125rem 0.375rem rgb(31 64 84 / 16%);
 }
 
 .deal input:focus-visible + span,
-.form :is(button, select):focus-visible,
-.query:focus-within {
-  outline: 2px solid var(--home-accent);
+.form :is(button, select, input[type='search']):focus-visible {
+  outline: 2px solid var(--search-accent);
   outline-offset: 2px;
 }
 
 .controls {
   display: grid;
-  grid-template-columns: minmax(8.5rem, 12rem) minmax(0, 1fr) auto auto;
-  gap: 0.45rem;
-  min-width: 0;
+  grid-template-columns:
+    minmax(17rem, 27%) minmax(0, 1fr)
+    max-content max-content;
+  align-items: center;
+  gap: 0.25rem;
+  min-inline-size: 0;
 }
 
-.category,
-.query,
-.filters,
-.map {
-  min-width: 0;
-  min-height: 44px;
-  margin: 0;
-  border: 1px solid var(--home-rule);
-  border-radius: 0.6rem;
+.categoryField,
+.query {
+  position: relative;
+  min-inline-size: 0;
+}
+
+.categoryField::before,
+.query::before {
+  position: absolute;
+  inset: 0.5625rem auto 0.5625rem 0;
+  border-inline-start: 1px solid var(--search-line);
+  pointer-events: none;
+  content: '';
 }
 
 .category {
-  width: 100%;
-  padding: 0 0.5rem;
-  background-color: #fff;
-  color: #152b3a;
+  appearance: none;
+  display: block;
+  inline-size: 100%;
+  min-block-size: 3rem;
+  margin: 0;
+  padding: 0.4rem 2rem 0.4rem 0.75rem;
+  border: 0;
+  border-radius: 0.55rem;
+  background: transparent;
+  color: var(--raui-ink);
   font: inherit;
+  cursor: pointer;
+}
+
+.chevron {
+  position: absolute;
+  inset: 50% 0.75rem auto auto;
+  inline-size: 1rem;
+  block-size: 1rem;
+  color: var(--search-accent);
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transform: translateY(-50%);
+  pointer-events: none;
 }
 
 .query {
   display: flex;
-  background: #fff;
+  align-items: center;
+  gap: 0.375rem;
 }
 
 .query input {
   flex: 1;
-  min-width: 0;
-  width: 100%;
+  min-inline-size: 0;
+  min-block-size: 3rem;
   margin: 0;
-  padding: 0 0.62rem;
+  padding: 0.4rem 0 0.4rem 0.75rem;
   border: 0;
-  border-radius: inherit;
+  border-radius: 0.55rem;
   background: transparent;
-  color: #152b3a;
+  color: var(--raui-ink);
   font: inherit;
 }
 
-.query input:focus {
-  outline: none;
+.query input::placeholder {
+  color: #233b50;
+  opacity: 1;
 }
 
 .submit {
-  display: grid;
-  flex: 0 0 2.75rem;
-  place-items: center;
-  min-height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: 0.5rem;
-  background: var(--home-accent-light);
-  color: #234b60;
-  cursor: pointer;
+  flex: none;
+  min-block-size: 3rem;
+  gap: 0.45rem;
+  padding-inline: 0.875rem;
+  border-radius: 0.6875rem;
+  background: var(--search-accent);
+  color: #fff;
+  box-shadow: 0 0.25rem 0.65rem rgb(0 106 145 / 22%);
+  transition:
+    background-color 150ms ease,
+    box-shadow 150ms ease;
 }
 
-.submit span {
-  position: relative;
-  width: 0.875rem;
-  height: 0.875rem;
-  margin: -0.15rem 0.15rem 0 0;
-  border: 2px solid currentColor;
-  border-radius: 50%;
+.submit svg {
+  flex: none;
+  inline-size: 1.1rem;
+  block-size: 1.1rem;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
 }
 
-.submit span::after {
-  position: absolute;
-  inset: auto -0.35rem -0.17rem auto;
-  width: 0.5rem;
-  height: 2px;
-  background: currentColor;
-  transform: rotate(45deg);
-  content: '';
+.submit:hover {
+  background: var(--raui-focus);
+  box-shadow: 0 0.32rem 0.9rem rgb(0 106 145 / 30%);
+}
+
+.submit:active {
+  box-shadow: none;
+}
+
+.filters,
+.map {
+  color: var(--raui-focus);
+  white-space: nowrap;
 }
 
 .controls :is(.map, .filters):hover {
-  background: var(--home-accent-light);
+  background: #eaf3f8;
 }
 
-@media (max-width: 42rem) {
-  .controls {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+@media (max-width: 67rem) {
+  .form {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .query,
-  .category {
+  .categoryField::before {
+    content: none;
+  }
+}
+
+@media (max-width: 50rem) {
+  .form {
+    gap: 0.45rem;
+  }
+
+  .controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.375rem;
+  }
+
+  .categoryField,
+  .query {
     grid-column: 1 / -1;
+  }
+
+  .categoryField::before {
+    inset: auto 0.75rem 0;
+    border: 0;
+    border-block-end: 1px solid var(--search-line);
+    content: '';
+  }
+
+  .query::before {
+    content: none;
+  }
+}
+
+@media (max-width: 43rem) {
+  .deals {
+    inline-size: 100%;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 90rem) {
+  .form {
+    padding: 0.75rem 0.9rem;
+    box-shadow:
+      0 1.65rem 4rem -1.45rem rgb(10 68 108 / 39%),
+      0 0.4rem 1rem rgb(19 72 102 / 9%);
+  }
+
+  .form:is(:hover, :focus-within) {
+    border-color: #9eccdf;
+    box-shadow:
+      0 1.85rem 4.3rem -1.3rem rgb(10 68 108 / 43%),
+      0 0 1.125rem rgb(43 156 206 / 16%);
+  }
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  @media (prefers-reduced-transparency: no-preference) {
+    .form {
+      --search-line: rgb(39 86 113 / 15%);
+      border-color: rgb(240 249 255 / 62%);
+      background: linear-gradient(
+        112deg,
+        rgb(242 249 255 / 79%),
+        rgb(240 245 255 / 75%) 54%,
+        rgb(232 237 255 / 71%)
+      );
+      -webkit-backdrop-filter: blur(5px);
+      backdrop-filter: blur(5px);
+      box-shadow:
+        0 1.65rem 4rem -1.4rem rgb(3 9 23 / 62%),
+        0 0.4rem 1rem rgb(3 9 23 / 19%),
+        inset 0 1px 0 rgb(255 255 255 / 82%);
+    }
+
+    .form:is(:hover, :focus-within) {
+      border-color: rgb(255 255 255 / 90%);
+      box-shadow:
+        0 1.85rem 4.3rem -1.3rem rgb(3 9 23 / 65%),
+        0 0 1.25rem rgb(150 184 234 / 22%),
+        inset 0 1px 0 #fff;
+    }
+
+    .deals {
+      background: rgb(29 76 103 / 8%);
+    }
+
+    .deal span {
+      color: #23384a;
+    }
+
+    .deal input:checked + span {
+      background: rgb(255 255 255 / 92%);
+    }
+  }
+}
+
+@media (min-width: 90rem) and (prefers-reduced-motion: no-preference) {
+  .form {
+    transition:
+      border-color 200ms ease,
+      box-shadow 230ms ease;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .deal span,
+  .submit {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .deal input:checked + span,
+  .submit {
+    outline: 1px solid ButtonText;
   }
 }
