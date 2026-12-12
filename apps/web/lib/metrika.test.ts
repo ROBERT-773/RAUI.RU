@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import {
   entrySource,
+  metrikaOrigin,
   safeCampaign,
   statisticsDeployment,
   statisticsPage,
@@ -68,21 +69,30 @@ describe('visitor statistics data boundary', () => {
       expect(entrySource(url).referer).toBe('');
     expect(entrySource('')).toEqual({ referer: '', source: 'direct' });
   });
-  it('restricts external analytics to the isolated document', () => {
+  it('restricts external analytics to the isolated document', async () => {
     const request = new Request('https://raui.ru/visitor-statistics/frame');
     vi.stubEnv('DEPLOYMENT_ENV', 'preview');
     vi.stubEnv('SITE_URL', 'https://raui.ru');
     expect(GET(request).status).toBe(404);
     vi.stubEnv('DEPLOYMENT_ENV', 'production');
     expect(GET(new Request(request.url + '?token=private')).status).toBe(404);
-    const headers = GET(request).headers;
+    const response = GET(request);
+    const { headers } = response;
+    const policy = headers.get('Content-Security-Policy')!;
+    const directives = policy.split('; ');
+    const nonce = (await response.text()).match(/<script nonce="([^"]+)"/)?.[1];
+    expect(nonce).toBeTruthy();
+    expect(
+      directives.find((directive) => directive.startsWith('script-src ')),
+    ).toBe(
+      `script-src 'nonce-${nonce}' ${metrikaOrigin}/metrika/tag.js ${metrikaOrigin}/metrika/tag_phono.js`,
+    );
+    expect(
+      directives.filter((directive) => directive.startsWith('frame-src ')),
+    ).toEqual([`frame-src ${metrikaOrigin}/metrika/match.html`]);
     expect(headers.get('Referrer-Policy')).toBe('no-referrer');
-    expect(headers.get('Content-Security-Policy')).toContain(
-      'sandbox allow-scripts;',
-    );
-    expect(headers.get('Content-Security-Policy')).not.toContain(
-      'allow-same-origin',
-    );
+    expect(directives).toContain('sandbox allow-scripts');
+    expect(policy).not.toContain('allow-same-origin');
     expect(contentSecurityPolicy('YWJjZGVmZ2hpamtsbW5vcA==')).not.toContain(
       'mc.yandex.ru',
     );
