@@ -4,6 +4,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const [fixture, output] = process.argv.slice(2);
+const secondary = process.argv.includes('--secondary');
 assert.ok(path.isAbsolute(fixture) && path.isAbsolute(output));
 const source = path.resolve(__dirname, '../../rollback-121/qa/run.cjs');
 assert.equal(process.env.RAUI_LAB_REVISION, 'a1fc75f8f22d05e542c5181f35f13d9547b20ebd');
@@ -16,8 +17,11 @@ for (const role of ['owner', 'agent']) {
 for (const state of ['active', 'attention', 'drafts', 'paused', 'archive', 'actions', 'selection']) {
   ids.push(`owner-inventory-${state}`);
 }
-assert.equal(ids.length, 22);
-assert.equal(ids.filter((id) => require(path.join(path.dirname(source), 'manifest.json')).some((row) => row.id === id)).length, 22);
+if (secondary) {
+  ids.splice(0, ids.length, 'agent-published-editor', 'agent-inventory-actions', 'agent-inventory-selection');
+}
+assert.equal(ids.length, secondary ? 3 : 22);
+assert.equal(ids.filter((id) => require(path.join(path.dirname(source), 'manifest.json')).some((row) => row.id === id)).length, ids.length);
 
 let runner = fs.readFileSync(source, 'utf8').replace(/\r\n/g, '\n');
 const replace = (before, after) => {
@@ -31,6 +35,8 @@ replace("  'owner-inventory-active': '/account/listings?status=published',", `  
   'owner-inventory-attention': '/account/listings?status=needs_action',
   'owner-inventory-actions': '/account/listings?status=published',
   'owner-inventory-selection': '/account/listings?status=published',
+  'agent-inventory-actions': '/account/listings?status=published',
+  'agent-inventory-selection': '/account/listings?status=published',
   'agency-cancelDelete': '/account/listings?status=published',
   'agency-cancel-delete-selection': '/account/listings?status=published',`);
 replace('published-editor-(deal|property|photos|description|price)$', 'published-editor-(deal|property|accessibility|photos|description|price)$');
@@ -79,4 +85,3 @@ try {
 } finally {
   if (fs.existsSync(adapted)) fs.unlinkSync(adapted);
 }
-

@@ -1,0 +1,69 @@
+name: RAUI public cards and support receipt acceptance
+
+on:
+  push:
+    branches: [review/critical-39-public-followup]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  public-followup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ROLLBACK_ARTIFACT_DIR: ${{ github.workspace }}/.qa/previous-image
+      ROLLBACK_CANDIDATE_ARTIFACT_DIR: ${{ github.workspace }}/.qa/production-image
+      ROLLBACK_SOURCE_DIR: ${{ github.workspace }}/candidate
+      ROLLBACK_OUTPUT_DIR: ${{ github.workspace }}/.qa/public-followup
+      ROLLBACK_KEEP_RUNNING: '0'
+      RAUI_QA_SECONDARY: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 88e4f5c5733ada398068603c91e28ad6731afff4
+          path: candidate
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: candidate/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: candidate/.nvmrc
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48867402603
+          name: raui-production-runtime-715fbfece82916db02dcfaaed10a4b8e2f1a1c74
+          path: ${{ env.ROLLBACK_ARTIFACT_DIR }}
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48976367830
+          name: raui-production-runtime-a1fc75f8f22d05e542c5181f35f13d9547b20ebd
+          path: ${{ env.ROLLBACK_CANDIDATE_ARTIFACT_DIR }}
+      - name: Install Chromium and the browser runner
+        working-directory: candidate
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @raui/web exec playwright install --with-deps chromium
+      - name: Check nine public states on synthetic data
+        run: |
+          export RAUI_QA_PLAYWRIGHT="$ROLLBACK_SOURCE_DIR/apps/web/node_modules/@playwright/test"
+          bash bug-evidence/deploy-a1fc75f/critical-39/followup-public/run-isolated.sh
+      - name: Preserve screenshots and browser report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: raui-critical-39-public-followup
+          path: |
+            ${{ env.ROLLBACK_OUTPUT_DIR }}/followup-public/*.png
+            ${{ env.ROLLBACK_OUTPUT_DIR }}/followup-public/report.json
+            ${{ env.ROLLBACK_OUTPUT_DIR }}/secondary-agent/screenshots/
+            ${{ env.ROLLBACK_OUTPUT_DIR }}/secondary-agent/report.json
+          if-no-files-found: warn
+          retention-days: 14
