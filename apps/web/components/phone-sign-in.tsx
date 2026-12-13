@@ -1,4 +1,6 @@
 'use client';
+import { trackInteraction } from '../lib/analytics';
+import { useAnalyticsConsent } from './visitor-statistics';
 import { recordStatisticsGoal } from '../lib/metrika';
 import { Button } from '@raui/ui';
 import { LoaderCircle } from 'lucide-react';
@@ -155,6 +157,18 @@ export function SignInByCode<T>(
   } | null>(null);
   const [signupToken, setSignupToken] = useState('');
   const [emailSignupCode, setEmailSignupCode] = useState('');
+  const registrationOpen = Boolean(signupToken || emailSignupCode);
+  const canTrackRegistration = useAnalyticsConsent();
+  const previousRegistrationOpen = useRef(false);
+  useEffect(() => {
+    if (
+      registrationOpen &&
+      canTrackRegistration &&
+      !previousRegistrationOpen.current
+    )
+      trackInteraction('account', 'registration_start');
+    previousRegistrationOpen.current = registrationOpen && canTrackRegistration;
+  }, [registrationOpen, canTrackRegistration]);
   const [signupDocumentsReady, setSignupDocumentsReady] = useState(false);
   const [operation, setOperation] = useState<Operation | null>(null);
   const [notice, setNotice] = useState('');
@@ -709,6 +723,7 @@ export function SignInByCode<T>(
           (signupToken ? ' account-compact-settings' : '')
         }
         onSubmit={submit}
+        data-webvisor-registration={registrationOpen || undefined}
       >
         <label>
           {identifier
@@ -720,6 +735,7 @@ export function SignInByCode<T>(
                 : 'Мобильный телефон'}
           <input
             ref={destinationField}
+            className="ym-hide-content ym-disable-keys"
             type={identifier ? 'text' : email ? 'email' : 'tel'}
             autoComplete={identifier ? 'username' : email ? 'email' : 'tel'}
             aria-describedby={
@@ -867,6 +883,7 @@ export function SignInByCode<T>(
             Текущий пароль
             <input
               name="password"
+              className="ym-hide-content ym-disable-keys"
               type="password"
               autoComplete="current-password"
               maxLength={128}

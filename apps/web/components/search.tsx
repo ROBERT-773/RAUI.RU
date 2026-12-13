@@ -1,4 +1,5 @@
 'use client';
+import { trackInteraction } from '../lib/analytics';
 import { Button } from '@raui/ui';
 import { supportsAccessibilitySearch } from '@raui/types/product';
 import { useAnimate } from 'motion/react-mini';
@@ -197,7 +198,7 @@ function QuickRangeFilter({
             onChange={(event) => onChange('max', event.currentTarget.value)}
           />
         </label>
-        <Button type="submit" className="primary">
+        <Button type="submit" className="primary" data-filter-submit>
           Применить
         </Button>
       </div>
@@ -888,6 +889,10 @@ function SearchView({
     describeSearchFilters(definition).some(
       ({ field }) => !Object.hasOwn(broaderSearch, field),
     );
+  function applyFilters(next: SearchDefinition) {
+    trackInteraction('search', 'filter_apply');
+    update(next);
+  }
   function resetFilters(next: SearchDefinition) {
     filterForm.current?.reset();
     setCategoryDraft(next.categoryGroup ?? next.category ?? '');
@@ -904,7 +909,7 @@ function SearchView({
     if (rangeError) rangeError.field.setCustomValidity('');
     setRangeError(null);
     setNotice('');
-    update(next);
+    applyFilters(next);
   }
 
   function changeFilterDraft() {
@@ -922,7 +927,7 @@ function SearchView({
         regions.find((region) => region.code === definition.regionCode)?.name
       }
       regions={regions}
-      onChange={update}
+      onChange={applyFilters}
       focusIndexRef={filterFocus}
       queryInput={queryInput}
     />
@@ -937,7 +942,7 @@ function SearchView({
     delete next.districts;
     if (areas?.length) next.geoAreas = areas;
     else delete next.geoAreas;
-    update(next);
+    applyFilters(next);
   }
   return (
     <>
@@ -1002,8 +1007,24 @@ function SearchView({
           }
           setNotice('');
           setFilterPreview(undefined);
-          setFilterRevision(0);
-          update(draft);
+          const submitter = (e.nativeEvent as SubmitEvent).submitter;
+          if (!submitter?.hasAttribute('data-filter-submit'))
+            trackInteraction('search', 'search_submit');
+          if (
+            submitter?.hasAttribute('data-filter-submit') ||
+            encodeSearchDefinition({
+              ...draft,
+              q: undefined,
+              cursor: undefined,
+            }) !==
+              encodeSearchDefinition({
+                ...definition,
+                q: undefined,
+                cursor: undefined,
+              })
+          )
+            applyFilters(draft);
+          else update(draft);
         }}
       >
         <label className="search-query">
@@ -1081,7 +1102,7 @@ function SearchView({
                   </label>
                 ))}
               </fieldset>
-              <Button type="submit" className="primary">
+              <Button type="submit" className="primary" data-filter-submit>
                 Применить
               </Button>
             </div>
@@ -1171,7 +1192,7 @@ function SearchView({
                       max="50"
                     />
                   </label>
-                  <Button type="submit" className="primary">
+                  <Button type="submit" className="primary" data-filter-submit>
                     Применить
                   </Button>
                 </div>
@@ -1228,7 +1249,7 @@ function SearchView({
                   min="0"
                 />
               </label>
-              <Button type="submit" className="primary">
+              <Button type="submit" className="primary" data-filter-submit>
                 Применить
               </Button>
             </div>
@@ -1266,7 +1287,7 @@ function SearchView({
                     delete next.metroStations;
                     delete next.developerId;
                     delete next.complexId;
-                    update({
+                    applyFilters({
                       ...next,
                       ruralPath: undefined,
                       regionCode: event.target.value || undefined,
@@ -1299,7 +1320,7 @@ function SearchView({
             {!rural && !geoAreas && (
               <DistrictSearch
                 definition={definition}
-                onApply={update}
+                onApply={applyFilters}
                 fallback={
                   <details
                     className={resultStyles.quickOption}
@@ -1314,7 +1335,11 @@ function SearchView({
                           defaultValue={definition.district}
                         />
                       </label>
-                      <Button type="submit" className="primary">
+                      <Button
+                        type="submit"
+                        className="primary"
+                        data-filter-submit
+                      >
                         Применить
                       </Button>
                     </div>
@@ -1332,7 +1357,7 @@ function SearchView({
             <HomeMetroSearch
               regionCode={definition.regionCode}
               definition={definition}
-              onApply={update}
+              onApply={applyFilters}
             />
           </div>
         </div>
@@ -1543,6 +1568,7 @@ function SearchView({
               <Button
                 type="submit"
                 className="primary"
+                data-filter-submit
                 aria-label={
                   approximateFilterCount
                     ? 'Смотреть объявления. ' + resultCount(filterCount)
@@ -1660,7 +1686,7 @@ function SearchView({
                 const next = { ...definition, travelTime };
                 delete next.bounds;
                 delete next.polygon;
-                update(next);
+                applyFilters(next);
               }}
               onBounds={(bounds, polygon) =>
                 update(searchAreaDefinition({ ...definition, bounds, polygon }))
@@ -1779,7 +1805,7 @@ function SearchView({
                         delete attributes.rental_available_from;
                         delete attributes.rental_available_until;
                         delete attributes.rental_minimum_nights;
-                        update({ ...definition, attributes });
+                        applyFilters({ ...definition, attributes });
                       }}
                     >
                       Искать без дат
@@ -1862,6 +1888,13 @@ function SearchView({
                                   },
                                   hash: 'object-map',
                                 }}
+                                onClick={() =>
+                                  trackInteraction(
+                                    'listing',
+                                    'card_click',
+                                    item.id,
+                                  )
+                                }
                                 onNavigate={() =>
                                   rememberResult(item.id, undefined)
                                 }

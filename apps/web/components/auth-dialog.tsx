@@ -145,6 +145,7 @@ export default function AuthDialog({
             ×
           </button>
           {children}
+          <div className="visitor-statistics-dialog-slot" />
           {wide && <SocialSignInOptions />}
           <SignInHelp />
         </div>

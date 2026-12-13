@@ -95,6 +95,7 @@ export default function RegistrationFields({
     }
     return {
       name: field,
+      className: 'ym-hide-content ym-disable-keys',
       'aria-invalid': invalid[field] || undefined,
       'aria-describedby':
         [hint, invalid[field] && errorId].filter(Boolean).join(' ') ||
@@ -137,6 +138,7 @@ export default function RegistrationFields({
           Фамилия
           <input
             name="familyName"
+            className="ym-hide-content ym-disable-keys"
             autoComplete="family-name"
             maxLength={60}
             defaultValue={initialFamilyName}
@@ -147,6 +149,7 @@ export default function RegistrationFields({
           Отчество
           <input
             name="patronymic"
+            className="ym-hide-content ym-disable-keys"
             autoComplete="additional-name"
             maxLength={60}
             readOnly={busy}

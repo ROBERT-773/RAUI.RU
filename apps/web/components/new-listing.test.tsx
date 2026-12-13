@@ -54,28 +54,34 @@ async function advanceStep(
   });
 }
 
+async function pickAddress(query: string, formatted = query) {
+  fireEvent.change(screen.getByLabelText('Адрес'), {
+    target: { value: query },
+  });
+  fireEvent.click(await screen.findByRole('option', { name: formatted }));
+}
+
 function setupListingEndpoints(fail: boolean | ApiError) {
   let failed = false;
-  vi.mocked(api).mockImplementation(async (path, method) => {
+  vi.mocked(api).mockImplementation(async (path, method, body) => {
     if (path.startsWith('v1/account/listing-drafts/page?'))
       return { items: [], next: null };
-    if (path.startsWith('v1/geo/geocode?'))
+    if (path === 'v1/geo/house-addresses' && method === 'POST') {
+      const { mode, query } = body as { mode: string; query?: string };
+      if (mode !== 'suggest') return [];
+      const novosibirsk = query?.startsWith('Новосибирск');
       return [
         {
-          formatted: 'Москва, улица 1',
-          locality: 'Москва',
-          regionCode: 'moscow',
-          longitude: 37.6,
-          latitude: 55.7,
-        },
-        {
-          formatted: 'Тула, улица 1',
-          locality: 'Тула',
-          regionCode: 'tula',
-          longitude: 37.6,
-          latitude: 54.2,
+          formatted: query === 'улица 1' ? 'Москва, улица 1' : query,
+          locality: novosibirsk ? 'Новосибирск' : 'Москва',
+          regionCode: novosibirsk ? 'novosibirsk' : 'moscow',
+          latitude: novosibirsk ? 0 : 55.7,
+          longitude: novosibirsk ? 0 : 37.6,
+          street: 'улица',
+          house: '1',
         },
       ];
+    }
     if (path === 'v1/organizations')
       return [
         {
@@ -285,14 +291,14 @@ test('requires a deal and the apartment market type before showing the address a
     name: 'Указать адрес',
   });
   await waitFor(() => expect(next.disabled).toBe(false));
-  expect(screen.queryByRole('textbox', { name: 'Адрес' })).toBeNull();
+  expect(screen.queryByRole('combobox', { name: 'Адрес' })).toBeNull();
   const draft = screen.getByRole('button', { name: 'Сохранить в черновики' });
   expect(
     next.compareDocumentPosition(draft) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
   await advanceStep(next);
   expect(screen.getByText('Шаг 3 из 5')).toBeTruthy();
-  const address = screen.getByRole<HTMLInputElement>('textbox', {
+  const address = screen.getByRole<HTMLInputElement>('combobox', {
     name: 'Адрес',
   });
   expect(address.value).toBe('');
@@ -390,18 +396,18 @@ test.each(['saved', 'changed choice', 'conflict', 'lost response'] as const)(
     await advanceStep(next);
     if (changedChoice) fireEvent.submit(next.closest('form')!);
     expect(writes).toHaveLength(1);
-    expect(screen.queryByRole('textbox', { name: 'Адрес' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Адрес' })).toBeNull();
     await act(async () => finishBackground());
 
     if (backgroundOutcome === 'conflict') {
       await screen.findByText(/Черновик изменился или уже завершён/);
-      expect(screen.queryByRole('textbox', { name: 'Адрес' })).toBeNull();
+      expect(screen.queryByRole('combobox', { name: 'Адрес' })).toBeNull();
       expect(writes).toHaveLength(1);
       return;
     }
     if (backgroundOutcome === 'lost response') {
       await screen.findByText(/Не удалось сохранить форму в кабинете/);
-      expect(screen.queryByRole('textbox', { name: 'Адрес' })).toBeNull();
+      expect(screen.queryByRole('combobox', { name: 'Адрес' })).toBeNull();
       expect(writes).toHaveLength(1);
       expect(readLocalListingDrafts('owner-address-autosave')).toMatchObject([
         { inFlight: { version: 0, form: { step: 0, category: 'secondary' } } },
@@ -409,7 +415,7 @@ test.each(['saved', 'changed choice', 'conflict', 'lost response'] as const)(
       return;
     }
 
-    await screen.findByRole('textbox', { name: 'Адрес' });
+    await screen.findByRole('combobox', { name: 'Адрес' });
     const nextVersion = changedChoice ? 2 : 1;
     expect(writes).toEqual([
       writes[0],
@@ -463,13 +469,7 @@ test.each(['saved', 'conflict', 'closed'] as const)(
     await chooseApartment();
     await screen.findByLabelText('Площадь *');
     await advanceStep();
-    for (const [label, value] of [
-      ['Адрес', address],
-      ['Населённый пункт', 'Москва'],
-      ['Долгота', '37.62'],
-      ['Широта', '55.76'],
-    ] as const)
-      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    await pickAddress(address);
     await waitFor(() => expect(awaitingAutosave).toBe(true), { timeout: 3000 });
     const pending = writes.at(-1)!;
     const advance = screen.getByRole<HTMLButtonElement>('button', {
@@ -533,7 +533,7 @@ test('restores a locally saved address for the same account and saves it when th
   );
   await chooseApartment();
   fireEvent.click(screen.getByRole('button', { name: /Расположение/ }));
-  fireEvent.change(screen.getByRole('textbox', { name: 'Адрес' }), {
+  fireEvent.change(screen.getByRole('combobox', { name: 'Адрес' }), {
     target: { value: 'Москва, Тверская, 12' },
   });
   await screen.findByText(/Сохранено в этом браузере/);
@@ -543,12 +543,12 @@ test('restores a locally saved address for the same account and saves it when th
   const other = render(
     <NewListing accountUserId="owner-b" onCreated={created} />,
   );
-  expect(screen.queryByRole('textbox', { name: 'Адрес' })).toBeNull();
+  expect(screen.queryByRole('combobox', { name: 'Адрес' })).toBeNull();
   other.unmount();
 
   render(<NewListing accountUserId="owner-a" onCreated={created} />);
   expect(
-    (await screen.findByRole<HTMLInputElement>('textbox', { name: 'Адрес' }))
+    (await screen.findByRole<HTMLInputElement>('combobox', { name: 'Адрес' }))
       .value,
   ).toBe('Москва, Тверская, 12');
   online.mockReturnValue(true);
@@ -592,7 +592,7 @@ test('replays the exact draft payload after a lost response before sending newer
   );
   await chooseApartment();
   fireEvent.click(screen.getByRole('button', { name: /Расположение/ }));
-  const address = screen.getByRole('textbox', { name: 'Адрес' });
+  const address = screen.getByRole('combobox', { name: 'Адрес' });
   fireEvent.change(address, { target: { value: 'Тверская, 12' } });
   fireEvent.click(
     screen.getByRole('button', { name: 'Сохранить в черновики' }),
@@ -603,13 +603,13 @@ test('replays the exact draft payload after a lost response before sending newer
 
   render(<NewListing accountUserId="owner-a" onCreated={vi.fn()} />);
   expect(
-    (await screen.findByRole<HTMLInputElement>('textbox', { name: 'Адрес' }))
+    (await screen.findByRole<HTMLInputElement>('combobox', { name: 'Адрес' }))
       .value,
   ).toBe('Тверская, 14');
   online.mockReturnValue(true);
   fireEvent(window, new Event('online'));
   await waitFor(() => expect(releaseReplay).toBeDefined());
-  fireEvent.change(screen.getByRole('textbox', { name: 'Адрес' }), {
+  fireEvent.change(screen.getByRole('combobox', { name: 'Адрес' }), {
     target: { value: 'Тверская, 16' },
   });
   await act(async () => {
@@ -651,7 +651,7 @@ test('a browser draft for an agency stays hidden after the account loses members
     },
   );
   await advanceStep();
-  fireEvent.change(screen.getByRole('textbox', { name: 'Адрес' }), {
+  fireEvent.change(screen.getByRole('combobox', { name: 'Адрес' }), {
     target: { value: 'Москва, Тестовая улица, 9' },
   });
   await screen.findByText(/Сохранено в этом браузере/);
@@ -675,7 +675,7 @@ test('a browser draft for an agency stays hidden after the account loses members
   await act(async () => {
     fireEvent(window, new Event('online'));
   });
-  expect(screen.queryByRole('textbox', { name: 'Адрес' })).toBeNull();
+  expect(screen.queryByRole('combobox', { name: 'Адрес' })).toBeNull();
   expect(
     screen.queryByRole('button', { name: /Продолжить.*Тестовая/ }),
   ).toBeNull();
@@ -685,7 +685,7 @@ test('a browser draft for an agency stays hidden after the account loses members
   online.mockReturnValue(false);
   await chooseApartment();
   await advanceStep();
-  fireEvent.change(screen.getByRole('textbox', { name: 'Адрес' }), {
+  fireEvent.change(screen.getByRole('combobox', { name: 'Адрес' }), {
     target: { value: 'Москва, Моя улица, 4' },
   });
   expect(
@@ -714,7 +714,7 @@ test('discarding an unconfirmed draft leaves a different server revision intact'
   render(<NewListing accountUserId="owner-a" onCreated={vi.fn()} />);
   await chooseApartment();
   fireEvent.click(screen.getByRole('button', { name: /Расположение/ }));
-  fireEvent.change(screen.getByRole('textbox', { name: 'Адрес' }), {
+  fireEvent.change(screen.getByRole('combobox', { name: 'Адрес' }), {
     target: { value: 'Тверская, 12' },
   });
   fireEvent.click(
@@ -749,7 +749,7 @@ test('opening a conflicting server version preserves a separate local copy witho
     ).toBe(false),
   );
   await advanceStep();
-  const address = screen.getByRole<HTMLInputElement>('textbox', {
+  const address = screen.getByRole<HTMLInputElement>('combobox', {
     name: 'Адрес',
   });
   const saved = [...drafts.values()][0]!;
@@ -799,7 +799,7 @@ test('switching from personal to agency placement keeps both browser drafts', as
     ).toBe(false),
   );
   await advanceStep();
-  fireEvent.change(screen.getByRole('textbox', { name: 'Адрес' }), {
+  fireEvent.change(screen.getByRole('combobox', { name: 'Адрес' }), {
     target: { value: 'Москва, Тверская, 12' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Назад' }));
@@ -807,7 +807,7 @@ test('switching from personal to agency placement keeps both browser drafts', as
     target: { value: 'agency-1' },
   });
   await advanceStep();
-  fireEvent.change(screen.getByRole('textbox', { name: 'Адрес' }), {
+  fireEvent.change(screen.getByRole('combobox', { name: 'Адрес' }), {
     target: { value: 'Москва, Садовая, 7' },
   });
   expect(readLocalListingDrafts('agent-a')).toEqual(
@@ -835,7 +835,7 @@ test('switching from personal to agency placement keeps both browser drafts', as
   );
   await advanceStep();
   expect(
-    screen.getByRole<HTMLInputElement>('textbox', { name: 'Адрес' }).value,
+    screen.getByRole<HTMLInputElement>('combobox', { name: 'Адрес' }).value,
   ).toBe('Москва, Тверская, 12');
 });
 
@@ -1102,7 +1102,7 @@ test('the existing account draft limit shows its own error and preserves the loc
   render(<NewListing accountUserId="owner-a" onCreated={vi.fn()} />);
   await chooseApartment();
   fireEvent.click(screen.getByRole('button', { name: /Расположение/ }));
-  fireEvent.change(screen.getByRole('textbox', { name: 'Адрес' }), {
+  fireEvent.change(screen.getByRole('combobox', { name: 'Адрес' }), {
     target: { value: 'Москва, Тверская, 12' },
   });
   fireEvent.click(
@@ -1110,7 +1110,7 @@ test('the existing account draft limit shows its own error and preserves the loc
   );
   expect((await screen.findByRole('alert')).textContent).toBe(capMessage);
   expect(
-    screen.getByRole<HTMLInputElement>('textbox', { name: 'Адрес' }).value,
+    screen.getByRole<HTMLInputElement>('combobox', { name: 'Адрес' }).value,
   ).toBe('Москва, Тверская, 12');
   expect(
     screen.getByText(
@@ -1310,18 +1310,9 @@ async function fill(
   }
   await screen.findByLabelText('Площадь *');
   await advanceStep();
-  if (region) {
-    fireEvent.change(screen.getByLabelText('Регион'), {
-      target: { value: region },
-    });
-  }
-  for (const [label, value] of [
-    ['Адрес', 'Москва, улица 1'],
-    ['Населённый пункт', 'Москва'],
-    ['Долгота', '0'],
-    ['Широта', '0'],
-  ] as const)
-    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  await pickAddress(
+    region === 'novosibirsk' ? 'Новосибирск, улица 1' : 'Москва, улица 1',
+  );
   await advanceStep();
   if (checkFloors) {
     const form = screen.getByLabelText('Площадь *').closest('form');
@@ -1409,6 +1400,7 @@ test('agent can retry their agency lookup from a restored price step', async () 
       region: 'moscow',
       organizationId: 'agency-1',
       locality: 'Москва',
+      coordinatesFromSuggestion: true,
       address: 'Москва, улица 1',
       longitude: '37.6',
       latitude: '55.7',
@@ -1578,17 +1570,9 @@ test.each([false, true])(
       target: { value: 'улица 1' },
     });
     if (suggested) {
-      fireEvent.click(screen.getByRole('button', { name: 'Найти адрес' }));
       fireEvent.click(
-        await screen.findByRole('button', { name: 'Москва, улица 1' }),
+        await screen.findByRole('option', { name: 'Москва, улица 1' }),
       );
-    } else {
-      fireEvent.change(screen.getByLabelText('Долгота'), {
-        target: { value: '37.6' },
-      });
-      fireEvent.change(screen.getByLabelText('Широта'), {
-        target: { value: '55.7' },
-      });
     }
     fireEvent.click(
       screen.getByRole('button', { name: 'Сохранить в черновики' }),
@@ -1603,12 +1587,11 @@ test.each([false, true])(
     fireEvent.change(screen.getByLabelText('Адрес'), {
       target: { value: 'Москва, улица 2' },
     });
-    expect(screen.getByLabelText<HTMLInputElement>('Долгота').value).toBe(
-      suggested ? '' : '37.6',
-    );
-    expect(screen.getByLabelText<HTMLInputElement>('Широта').value).toBe(
-      suggested ? '' : '55.7',
-    );
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Далее' }).disabled,
+    ).toBe(true);
+    expect(screen.queryByLabelText('Долгота')).toBeNull();
+    expect(screen.queryByLabelText('Широта')).toBeNull();
   },
 );
 
@@ -1905,6 +1888,7 @@ test.each([
         region: 'moscow',
         organizationId,
         locality: 'Москва',
+        coordinatesFromSuggestion: true,
         address: 'Москва, улица 1',
         longitude: '37.6',
         latitude: '55.7',
@@ -1973,13 +1957,7 @@ test('commercial offers select their subtype before moving to the address', asyn
   expect(
     await screen.findByRole('group', { name: 'Расположение' }),
   ).toBeTruthy();
-  for (const [label, value] of [
-    ['Адрес', 'Москва, улица 1'],
-    ['Населённый пункт', 'Москва'],
-    ['Долгота', '37.6'],
-    ['Широта', '55.7'],
-  ])
-    fireEvent.change(screen.getByLabelText(label!), { target: { value } });
+  await pickAddress('Москва, улица 1');
   const back = () =>
     fireEvent.click(screen.getByRole('button', { name: 'Назад' }));
   await advanceStep();
@@ -2097,11 +2075,8 @@ test('locating the device fills an empty address with the nearest known house', 
     'Москва, Тверская улица, 9',
   );
   expect(
-    screen.getByLabelText<HTMLInputElement>('Населённый пункт').value,
-  ).toBe('Москва');
-  expect(screen.getByLabelText<HTMLInputElement>('Широта').value).toBe(
-    '55.7608',
-  );
+    screen.getByRole<HTMLButtonElement>('button', { name: 'Далее' }).disabled,
+  ).toBe(false);
 });
 
 test('a standalone address suggestion fills only empty house fields and keeps manual changes when replaced', async () => {
@@ -2252,10 +2227,10 @@ test('with no address in range, the user can place the device point and enter th
   const usePoint = await screen.findByRole('button', {
     name: 'Поставить точку на карте',
   });
-  const latitude = screen.getByLabelText<HTMLInputElement>('Широта');
-  expect(latitude.value).toBe('');
   fireEvent.click(usePoint);
-  expect(latitude.value).toBe('55.7606');
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', { name: 'Далее' }).disabled,
+  ).toBe(true);
   expect(screen.getByLabelText<HTMLInputElement>('Адрес').value).toBe('');
 });
 
@@ -2275,7 +2250,7 @@ test('declining device location keeps the entered address and manual controls', 
   );
   await screen.findByText(/Разрешите доступ к местоположению/);
   expect(address.value).toBe('Садовая улица, 11');
-  expect(screen.getByRole('button', { name: 'Найти адрес' })).toBeTruthy();
+  expect(screen.getByRole('combobox', { name: 'Адрес' })).toBeTruthy();
   expect(
     vi
       .mocked(api)
@@ -2283,63 +2258,51 @@ test('declining device location keeps the entered address and manual controls', 
   ).toBe(false);
 });
 
-test('selecting a geocoded address fills its locality and coordinates', async () => {
+test('a confirmed suggestion enables the next step until the address is edited', async () => {
   setup();
   render(<NewListing onCreated={vi.fn()} />);
   await chooseApartment();
   await screen.findByLabelText('Площадь *');
   await advanceStep();
-  fireEvent.change(screen.getByLabelText('Адрес'), {
-    target: { value: 'улица 1' },
-  });
-  fireEvent.click(screen.getByRole('button', { name: 'Найти адрес' }));
-  const suggestion = await screen.findByRole('button', {
-    name: 'Москва, улица 1',
-  });
-  expect(screen.queryByRole('button', { name: 'Тула, улица 1' })).toBeNull();
-  fireEvent.click(suggestion);
-  expect(
-    (screen.getByLabelText('Населённый пункт') as HTMLInputElement).value,
-  ).toBe('Москва');
-  expect((screen.getByLabelText('Долгота') as HTMLInputElement).value).toBe(
-    '37.6',
-  );
-  expect((screen.getByLabelText('Широта') as HTMLInputElement).value).toBe(
-    '55.7',
-  );
+  const next = screen.getByRole<HTMLButtonElement>('button', { name: 'Далее' });
+  expect(next.disabled).toBe(true);
+  for (const name of ['Регион', 'Населённый пункт', 'Долгота', 'Широта']) {
+    expect(screen.queryByLabelText(name, { exact: true })).toBeNull();
+  }
+  await pickAddress('улица 1', 'Москва, улица 1');
+  expect(next.disabled).toBe(false);
   fireEvent.change(screen.getByLabelText('Адрес'), {
     target: { value: 'Москва, улица 2' },
   });
-  expect((screen.getByLabelText('Долгота') as HTMLInputElement).value).toBe('');
-  expect((screen.getByLabelText('Широта') as HTMLInputElement).value).toBe('');
+  expect(next.disabled).toBe(true);
 });
-test('the location step rejects a blank locality before continuing', async () => {
+
+test('an unavailable address provider leaves the form open without allowing an unconfirmed address', async () => {
   setup();
+  const respond = vi.mocked(api).getMockImplementation()!;
+  vi.mocked(api).mockImplementation(async (path, ...args) => {
+    if (path === 'v1/geo/house-addresses')
+      throw new ApiError('Unavailable', 503);
+    return respond(path, ...args);
+  });
   render(<NewListing onCreated={vi.fn()} />);
   await chooseApartment();
   await screen.findByLabelText('Площадь *');
   await advanceStep();
-  for (const [label, value] of [
-    ['Адрес', 'Москва, улица 1'],
-    ['Населённый пункт', '   '],
-    ['Долгота', '0'],
-    ['Широта', '0'],
-  ] as const)
-    fireEvent.change(screen.getByLabelText(label), { target: { value } });
-  await advanceStep();
-  expect((await screen.findByRole('alert')).textContent).toContain(
-    'Укажите населённый пункт',
-  );
-  fireEvent.change(screen.getByLabelText('Населённый пункт'), {
-    target: { value: 'Москва' },
+  const address = screen.getByRole<HTMLInputElement>('combobox', {
+    name: 'Адрес',
   });
-  await advanceStep();
-  expect(screen.queryByRole('alert')).toBeNull();
+  fireEvent.change(address, { target: { value: 'Москва, Лесная улица, 9' } });
+  await screen.findByText(
+    'Поиск адресов временно недоступен. Попробуйте ещё раз.',
+  );
+  expect(address.value).toBe('Москва, Лесная улица, 9');
   expect(
-    screen.getByRole('group', { name: 'Характеристики объекта' }),
-  ).toBeTruthy();
+    screen.getByRole<HTMLButtonElement>('button', { name: 'Далее' }).disabled,
+  ).toBe(true);
 });
-test('a pending address lookup is ignored after the region changes', async () => {
+
+test('a pending lookup cannot overwrite a newer query', async () => {
   setup();
   const respond = vi.mocked(api).getMockImplementation()!;
   let finish!: (value: unknown) => void;
@@ -2347,7 +2310,7 @@ test('a pending address lookup is ignored after the region changes', async () =>
     finish = resolve;
   });
   vi.mocked(api).mockImplementation(async (path, ...args) =>
-    path.startsWith('v1/geo/geocode?') ? pending : respond(path, ...args),
+    path === 'v1/geo/house-addresses' ? pending : respond(path, ...args),
   );
   render(<NewListing onCreated={vi.fn()} />);
   await chooseApartment();
@@ -2356,27 +2319,13 @@ test('a pending address lookup is ignored after the region changes', async () =>
   fireEvent.change(screen.getByLabelText('Адрес'), {
     target: { value: 'улица 1' },
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Найти адрес' }));
-  await screen.findByRole('button', { name: 'Ищем адрес…' });
-  fireEvent.change(screen.getByLabelText('Регион'), {
-    target: { value: 'moscow_oblast' },
-  });
-  await act(async () => {
-    finish([
-      {
-        formatted: 'Москва, улица 1',
-        locality: 'Москва',
-        longitude: 37.6,
-        latitude: 55.7,
-      },
-    ]);
-  });
-  expect(screen.queryByRole('list', { name: 'Найденные адреса' })).toBeNull();
-  expect((screen.getByLabelText('Адрес') as HTMLInputElement).value).toBe(
-    'улица 1',
-  );
-  expect((screen.getByLabelText('Долгота') as HTMLInputElement).value).toBe('');
-  expect(screen.getByRole('button', { name: 'Найти адрес' })).toBeTruthy();
+  await screen.findByText('Ищем адрес…');
+  fireEvent.change(screen.getByLabelText('Адрес'), { target: { value: 'ул' } });
+  await act(async () => finish([nearbyAddress]));
+  expect(
+    screen.queryByRole('option', { name: nearbyAddress.formatted }),
+  ).toBeNull();
+  expect(screen.getByLabelText<HTMLInputElement>('Адрес').value).toBe('ул');
 });
 test('a standalone address fills the region and city and keeps the selected map point', async () => {
   map.simulateSelection = true;
@@ -2390,39 +2339,25 @@ test('a standalone address fills the region and city and keeps the selected map 
   };
   const respond = vi.mocked(api).getMockImplementation()!;
   vi.mocked(api).mockImplementation(async (path, ...args) => {
-    if (path === 'v1/geo/nominatim')
-      return { candidates: [address], status: 'ok' };
-    if (path.startsWith('v1/geo/geocode?')) return [address];
-    if (path === 'v1/geo/reverse-geocode')
-      return [{ ...address, formatted: 'Долгопрудный, Новый бульвар, 24' }];
+    if (path === 'v1/geo/house-addresses')
+      return [
+        (args[1] as { mode: string }).mode === 'reverse'
+          ? { ...address, formatted: 'Долгопрудный, Новый бульвар, 24' }
+          : address,
+      ];
     return respond(path, ...args);
   });
   render(<NewListing standalone accountUserId="owner-a" onCreated={vi.fn()} />);
   await chooseApartment();
   await screen.findByLabelText('Площадь *');
   await advanceStep();
-  const manual = screen.getByText('Уточнить адрес вручную').closest('details');
-  expect(manual?.open).toBe(false);
-  fireEvent.change(screen.getByLabelText('Адрес'), {
-    target: { value: address.formatted },
-  });
-  fireEvent.click(screen.getByRole('button', { name: 'Найти адрес' }));
-  fireEvent.click(
-    await screen.findByRole('button', { name: address.formatted }),
-  );
+  await pickAddress(address.formatted);
   expect(api).toHaveBeenCalledWith(
-    'v1/geo/nominatim',
+    'v1/geo/house-addresses',
     'POST',
-    { q: address.formatted },
+    { mode: 'suggest', query: address.formatted },
     { requireSession: true },
   );
-  expect(screen.getByLabelText<HTMLSelectElement>('Регион').value).toBe(
-    'moscow_oblast',
-  );
-  expect(
-    screen.getByLabelText<HTMLInputElement>('Населённый пункт').value,
-  ).toBe('Долгопрудный');
-  expect(manual?.open).toBe(false);
   await act(async () =>
     fireEvent.click(
       screen.getByRole('button', { name: 'Подтвердить точку на карте' }),
@@ -2476,19 +2411,16 @@ test.each([
           })),
         ];
       }
-      if (path === 'v1/geo/nominatim')
-        return {
-          status: 'ok',
-          candidates: [
-            {
-              formatted: 'Москва, улица 1',
-              locality: 'Москва',
-              regionCode: 'moscow',
-              longitude,
-              latitude,
-            },
-          ],
-        };
+      if (path === 'v1/geo/house-addresses')
+        return [
+          {
+            formatted: 'Москва, улица 1',
+            locality: 'Москва',
+            regionCode: 'moscow',
+            longitude,
+            latitude,
+          },
+        ];
       if (path === 'v1/geo/travel-time/stations')
         return {
           routes: stations.map(({ name }) =>
@@ -2520,9 +2452,8 @@ test.each([
     fireEvent.change(address.getByLabelText('Адрес'), {
       target: { value: 'улица 1' },
     });
-    fireEvent.click(address.getByRole('button', { name: 'Найти адрес' }));
     fireEvent.click(
-      await address.findByRole('button', { name: 'Москва, улица 1' }),
+      await address.findByRole('option', { name: 'Москва, улица 1' }),
     );
     const transport = within(
       await address.findByRole('group', { name: 'Ближайшие станции' }),
@@ -2632,13 +2563,7 @@ test.each([
     if (market) fireEvent.click(screen.getByRole('button', { name: market }));
     await screen.findByLabelText('Площадь *');
     await advanceStep();
-    for (const [label, value] of [
-      ['Адрес', 'Москва, улица 1'],
-      ['Населённый пункт', 'Москва'],
-      ['Долгота', '37.6'],
-      ['Широта', '55.7'],
-    ] as const)
-      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    await pickAddress('Москва, улица 1');
     await advanceStep(
       screen.getByRole('button', { name: 'К характеристикам' }),
     );
@@ -2787,6 +2712,7 @@ test('a resumed new build draft can keep incomplete handover and finish details'
       region: 'moscow',
       organizationId: '',
       locality: 'Москва',
+      coordinatesFromSuggestion: true,
       address: 'Москва, улица 1',
       longitude: '37.6',
       latitude: '55.7',
@@ -2891,6 +2817,7 @@ test('resuming a room offer restores apartment count, rented count and both area
       region: 'moscow',
       organizationId: '',
       locality: 'Москва',
+      coordinatesFromSuggestion: true,
       address: 'Москва, улица 1',
       longitude: '37.6',
       latitude: '55.7',
@@ -2974,6 +2901,7 @@ test('resuming a long rental draft restores its duration and prepayment independ
       region: 'moscow',
       organizationId: '',
       locality: 'Москва',
+      coordinatesFromSuggestion: true,
       address: 'Москва, улица 1',
       longitude: '37.6',
       latitude: '55.7',

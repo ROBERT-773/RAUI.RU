@@ -1,4 +1,5 @@
 'use client';
+import { trackInteraction } from '../lib/analytics';
 import SellerContact, { type ContactListing } from './seller-contact';
 import { reportListingEvent } from '../lib/listing-event';
 import { Button } from '@raui/ui';
@@ -69,6 +70,26 @@ export function ListingCollectionActions({
       )}
       {notice && <p role="status">{notice}</p>}
     </>
+  );
+}
+
+export function ListingContactShortcut({
+  id,
+  className,
+  children,
+}: {
+  id: string;
+  className: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <a
+      className={className}
+      href="#seller-contact"
+      onClick={() => trackInteraction('listing', 'contact_click', id)}
+    >
+      {children}
+    </a>
   );
 }
 

@@ -1,4 +1,6 @@
 'use client';
+import { trackInteraction } from '../lib/analytics';
+import { useAnalyticsConsent } from './visitor-statistics';
 import { recordStatisticsGoal } from '../lib/metrika';
 import { Button } from '@raui/ui';
 import {
@@ -296,6 +298,18 @@ export default function Account({
     setMessageCursor(null);
     return navigation;
   }
+  const registrationOpen = register && !user && !socialProfileLoading;
+  const canTrackRegistration = useAnalyticsConsent();
+  const previousRegistrationOpen = useRef(false);
+  useEffect(() => {
+    if (
+      registrationOpen &&
+      canTrackRegistration &&
+      !previousRegistrationOpen.current
+    )
+      trackInteraction('account', 'registration_start');
+    previousRegistrationOpen.current = registrationOpen && canTrackRegistration;
+  }, [registrationOpen, canTrackRegistration]);
   const feedbackUser = continueFeedback ? user?.id : undefined;
   useEffect(() => {
     if (externalAccount && user) notifyAuthenticated(user);
@@ -860,6 +874,7 @@ export default function Account({
         )}
         <form
           key={register ? 'register' : 'password'}
+          data-webvisor-registration={register || undefined}
           className={compactEntry ? 'account-form' : 'account-form panel'}
           aria-busy={passwordSubmitting}
           onChange={() => setNotice('')}
@@ -1044,6 +1059,7 @@ export default function Account({
                 <input
                   id={passwordInputId}
                   name="password"
+                  className="ym-hide-content ym-disable-keys"
                   type={passwordVisible ? 'text' : 'password'}
                   autoComplete="current-password"
                   autoCapitalize="none"

@@ -1,10 +1,10 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import {
   entrySource,
-  metrikaOrigin,
   safeCampaign,
   statisticsDeployment,
   statisticsPage,
+  webvisorPage,
 } from './metrika';
 import { GET } from '../app/visitor-statistics/frame/route';
 import { contentSecurityPolicy } from './security';
@@ -69,7 +69,7 @@ describe('visitor statistics data boundary', () => {
       expect(entrySource(url).referer).toBe('');
     expect(entrySource('')).toEqual({ referer: '', source: 'direct' });
   });
-  it('restricts external analytics to the isolated document', async () => {
+  it('allows the replay tag in the portal document, while keeping the other tags isolated', async () => {
     const request = new Request('https://raui.ru/visitor-statistics/frame');
     vi.stubEnv('DEPLOYMENT_ENV', 'preview');
     vi.stubEnv('SITE_URL', 'https://raui.ru');
@@ -77,24 +77,67 @@ describe('visitor statistics data boundary', () => {
     vi.stubEnv('DEPLOYMENT_ENV', 'production');
     expect(GET(new Request(request.url + '?token=private')).status).toBe(404);
     const response = GET(request);
-    const { headers } = response;
-    const policy = headers.get('Content-Security-Policy')!;
-    const directives = policy.split('; ');
-    const nonce = (await response.text()).match(/<script nonce="([^"]+)"/)?.[1];
-    expect(nonce).toBeTruthy();
-    expect(
-      directives.find((directive) => directive.startsWith('script-src ')),
-    ).toBe(
-      `script-src 'nonce-${nonce}' ${metrikaOrigin}/metrika/tag.js ${metrikaOrigin}/metrika/tag_phono.js`,
-    );
-    expect(
-      directives.filter((directive) => directive.startsWith('frame-src ')),
-    ).toEqual([`frame-src ${metrikaOrigin}/metrika/match.html`]);
-    expect(headers.get('Referrer-Policy')).toBe('no-referrer');
-    expect(directives).toContain('sandbox allow-scripts');
+    const policy = response.headers.get('Content-Security-Policy')!;
+    expect(policy).toContain('sandbox allow-scripts');
     expect(policy).not.toContain('allow-same-origin');
+    expect(policy).not.toContain('mc.yandex.ru');
+    expect(response.headers.get('Referrer-Policy')).toBe('no-referrer');
+    const nonce = 'YWJjZGVmZ2hpamtsbW5vcA==';
+    expect(contentSecurityPolicy(nonce)).not.toContain('mc.yandex.ru');
+    const mainPolicy = contentSecurityPolicy(nonce, { metrika: true });
+    expect(mainPolicy).toContain('https://mc.yandex.ru');
+    expect(mainPolicy).toContain('https://*.webvisor.org');
+    expect(mainPolicy).not.toContain('googletagmanager.com');
+    expect(mainPolicy).not.toContain('top-fwz1.mail.ru');
+  });
+  it.each([
+    ['/account', 'action=register', true],
+    ['/account', 'tab=messages', false],
+    ['/account', 'section=wallet', false],
+    ['/account', 'action=register&token=private', false],
+    ['/account/listings/new', '', true],
+    [
+      '/account/listings/new',
+      'draft=11111111-2222-4333-8444-555555555555',
+      true,
+    ],
+    [
+      '/account/listings/new',
+      'listing=11111111-2222-4333-8444-555555555555',
+      false,
+    ],
+    ['/account/reset-password', '', false],
+    ['/search', 'q=private+address', false],
+    ['/services', 'utm_source=yandex', true],
+  ])(
+    'uses Webvisor on eligible pages only (%s, %s)',
+    (path, query, expected) => {
+      expect(webvisorPage(path, new URLSearchParams(query))).toBe(expected);
+    },
+  );
+  it('only enables configured providers inside the consented statistics frame', async () => {
+    vi.stubEnv('DEPLOYMENT_ENV', 'production');
+    vi.stubEnv('SITE_URL', 'https://raui.ru');
+    vi.stubEnv('ANALYTICS_METRIKA_ID', '12345678');
+    vi.stubEnv('ANALYTICS_VK_PIXEL_ID', '9988766');
+    vi.stubEnv('ANALYTICS_GA4_ID', 'G-EXAMPLE123');
+    const request = new Request('https://raui.ru/visitor-statistics/frame');
+    const response = GET(request);
+    const policy = response.headers.get('Content-Security-Policy');
+    const html = await response.text();
+    expect(html).not.toContain('12345678');
+    expect(html).toContain('gaId = "G-EXAMPLE123", vkId = "9988766"');
+    expect(policy).toContain('https://www.googletagmanager.com');
+    expect(policy).toContain('https://top-fwz1.mail.ru/js/code.js');
     expect(contentSecurityPolicy('YWJjZGVmZ2hpamtsbW5vcA==')).not.toContain(
-      'mc.yandex.ru',
+      'googletagmanager.com',
     );
+    vi.stubEnv('ANALYTICS_GA4_ID', '<script>');
+    vi.stubEnv('ANALYTICS_VK_PIXEL_ID', '');
+    const disabled = GET(request);
+    expect(disabled.headers.get('Content-Security-Policy')).not.toContain(
+      'googletagmanager.com',
+    );
+    expect(await disabled.text()).toContain('gaId = "", vkId = ""');
   });
 });

@@ -11,6 +11,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { z } from 'zod';
+import { DadataAddresses, dadataRequest } from './dadata';
 import { Public, parse } from '../../common/security';
 import { TravelAreas, TravelTimeController } from './travel-time';
 import {
@@ -381,11 +382,27 @@ export class GeoController {
     return this.suggestions.reverse(params);
   }
 }
+@Controller('v1/geo')
+class HouseAddressController {
+  constructor(private readonly dadata: DadataAddresses) {}
+
+  @Post('house-addresses')
+  @HttpCode(200)
+  houseAddresses(@Body() params: unknown) {
+    return this.dadata.lookup(parse(dadataRequest, params));
+  }
+}
 @Module({
-  controllers: [GeoController, RegionsController, TravelTimeController],
+  controllers: [
+    GeoController,
+    HouseAddressController,
+    RegionsController,
+    TravelTimeController,
+  ],
   providers: [
     Geo,
     AddressSuggestions,
+    DadataAddresses,
     TravelAreas,
     { provide: Geocoder, useClass: HttpGeocoder },
     {

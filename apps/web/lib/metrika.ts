@@ -37,6 +37,7 @@ export function statisticsPage(
 ): string | null {
   if (path === '/') return '/';
   if (path === '/account/listings') return '/account/listings';
+  if (path === '/account/listings/new') return '/account/listings/new';
   if (path === '/account') {
     const section = deskSections.find((name) => name === query.get('section'));
     const tab = accountTabs.find(([name]) => name === query.get('tab'));
@@ -82,6 +83,25 @@ export function safeCampaign(query: URLSearchParams) {
     if (value && allowed.includes(value)) result.set(key, value);
   }
   return result.toString();
+}
+
+export function webvisorPage(path: string, query: URLSearchParams) {
+  if (path.startsWith('/account/') && path !== '/account/listings/new')
+    return false;
+  if (!statisticsPage(path, query)) return false;
+
+  const campaign = new URLSearchParams(safeCampaign(query));
+  return [...query].every(
+    ([key, value]) =>
+      campaign.get(key) === value ||
+      (path === '/account' && key === 'action' && value === 'register') ||
+      (path === '/account' && key === 'social' && value === 'profile-ready') ||
+      (path === '/account/listings/new' &&
+        key === 'draft' &&
+        /^(?:browser-)?[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(
+          value,
+        )),
+  );
 }
 
 export function entrySource(referrer: string) {

@@ -9,6 +9,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { Card } from './card';
 import { track } from '../lib/client';
+import { analyticsEvent } from '../lib/analytics';
+vi.mock('./visitor-statistics', () => ({ useAnalyticsConsent: () => true }));
 
 vi.mock('../lib/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/client')>()),
@@ -18,6 +20,7 @@ vi.mock('../lib/client', async (importOriginal) => ({
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const listing = {
@@ -29,6 +32,64 @@ const listing = {
   attributes: { area: '50.5', rooms: 2, floor: '4', floors: 12 },
   media: [{ id: 'photo', url: '/v1/media/photo/small' }],
 };
+
+test('reports one visible impression and distinguishes opening the card from contacting the seller', () => {
+  const id = '1c377954-b149-45e8-90cd-1115c976028e';
+  const disconnect = vi.fn();
+  const observe = vi.fn();
+  let notify!: IntersectionObserverCallback;
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(callback: IntersectionObserverCallback) {
+        notify = callback;
+      }
+      disconnect = disconnect;
+      observe = observe;
+    },
+  );
+  const delivered = vi.fn();
+  window.addEventListener(analyticsEvent, delivered);
+  try {
+    render(
+      <Card listing={{ ...listing, id, overview: { callsAllowed: true } }} />,
+    );
+    expect(observe).toHaveBeenCalledWith(screen.getByRole('article'));
+    const show = (intersectionRatio: number) =>
+      notify(
+        [
+          {
+            isIntersecting: intersectionRatio > 0,
+            intersectionRatio,
+          } as IntersectionObserverEntry,
+        ],
+        {} as IntersectionObserver,
+      );
+    show(0.1);
+    expect(delivered).not.toHaveBeenCalled();
+    show(0.5);
+    show(0.5);
+    expect(disconnect).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('link', { name: /Квартира у парка/ }));
+    fireEvent.click(screen.getByRole('link', { name: /связаться/i }));
+    expect(
+      delivered.mock.calls.map(([event]) => [
+        event.detail.action,
+        event.detail.ga,
+        event.detail.listingId,
+      ]),
+    ).toEqual([
+      ['card_view', true, id],
+      ['card_view', false, id],
+      ['card_click', true, id],
+      ['card_click', false, id],
+      ['contact_click', true, id],
+      ['contact_click', false, id],
+    ]);
+  } finally {
+    window.removeEventListener(analyticsEvent, delivered);
+  }
+});
 
 test('commercial rent cards show monthly and annual rates only for a known non-coworking subtype', () => {
   const rent = {

@@ -1,5 +1,6 @@
 'use client';
 
+import { trackInteraction } from '../lib/analytics';
 import { useRouter } from 'next/navigation';
 import { useEffect, useId, useMemo, useState, type KeyboardEvent } from 'react';
 import styles from '../app/hotels/hotels.module.css';
@@ -56,6 +57,7 @@ export default function HotelSearch({
     close();
     if (suggestion.kind === 'city') setQuery('');
     if (suggestion.kind === 'address') setQuery(suggestion.query);
+    trackInteraction('search', 'search_submit');
     router.push(suggestion.href);
   }
 
@@ -87,6 +89,12 @@ export default function HotelSearch({
     <form
       action={action}
       method="get"
+      onSubmit={(event) => {
+        event.preventDefault();
+        close();
+        trackInteraction('search', 'search_submit');
+        router.push(action + '?' + new URLSearchParams({ q: query }));
+      }}
       role="search"
       aria-label="Поиск отелей"
       className={styles.search}

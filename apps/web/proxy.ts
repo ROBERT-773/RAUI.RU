@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import { statisticsFramePath } from './lib/metrika';
+import { statisticsDeployment, statisticsFramePath } from './lib/metrika';
 import { contentSecurityPolicy } from './lib/security';
 export function proxy(request: NextRequest) {
   // The isolated statistics document supplies its own, narrower CSP.
@@ -13,6 +13,10 @@ export function proxy(request: NextRequest) {
       : {}),
     development: process.env.NODE_ENV === 'development',
     https: process.env.DEPLOYMENT_ENV === 'production',
+    metrika: statisticsDeployment(
+      process.env.DEPLOYMENT_ENV,
+      process.env.SITE_URL,
+    ),
   });
   const headers = new Headers(request.headers);
   headers.set('x-nonce', nonce);

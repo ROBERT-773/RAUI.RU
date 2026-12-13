@@ -1,14 +1,17 @@
 'use client';
 
 import Link from 'next/link';
-import { useRef, useState, type TouchEvent } from 'react';
+import { useEffect, useRef, useState, type TouchEvent } from 'react';
 import Image from 'next/image';
 import type { ListingCard } from '@raui/types/product';
+import { trackInteraction } from '../lib/analytics';
+import { useAnalyticsConsent } from './visitor-statistics';
 import { money, track } from '../lib/client';
 import {
   commercialLeaseTypeLabels,
   dealLabel,
   houseOfferLabels,
+  listingContactCopy,
   pricePeriod,
 } from '../lib/labels';
 import { displayNewBuildFacts } from '../lib/new-build-facts';
@@ -111,6 +114,38 @@ export function Card({
   initialPhotoId?: string | undefined;
   onHighlight?: ((id: string | null) => void) | undefined;
 }) {
+  const card = useRef<HTMLElement>(null);
+  const seen = useRef<string | null>(null);
+  const canTrack = useAnalyticsConsent();
+  const id = listing.id;
+  useEffect(() => {
+    const element = card.current;
+    if (
+      !element ||
+      !canTrack ||
+      seen.current === id ||
+      typeof IntersectionObserver === 'undefined'
+    )
+      return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (
+          !entry?.isIntersecting ||
+          entry.intersectionRatio < 0.25 ||
+          seen.current === id
+        )
+          return;
+        seen.current = id;
+        observer.disconnect();
+        trackInteraction('listing', 'card_view', id);
+      },
+      { threshold: 0.25 },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [canTrack, id]);
+  const canContact =
+    listing.overview?.callsAllowed || listing.overview?.messagesAllowed;
   const listResult = searchContext?.mode === 'list';
   const overview = listResult ? listing.overview : undefined;
   const complexName =
@@ -270,6 +305,7 @@ export function Card({
   }
   return (
     <article
+      ref={card}
       className={
         searchContext
           ? ['card', styles.resultCard, listResult && styles.listCard]
@@ -322,6 +358,7 @@ export function Card({
                 !event.altKey
               )
                 onOpenResult?.(current?.id);
+              trackInteraction('listing', 'card_click', listing.id);
               track({ type: 'result_viewed', listingId: listing.id });
             }}
           >
@@ -378,6 +415,9 @@ export function Card({
           <a
             className={styles.videoLink}
             href={'/listings/' + listing.id + '?video=1#listing-video'}
+            onClick={() =>
+              trackInteraction('listing', 'card_click', listing.id)
+            }
             aria-label="Смотреть видео об объекте"
           >
             ▶ Видео
@@ -568,6 +608,22 @@ export function Card({
             </div>
           )}
         </div>
+        {canContact && (
+          <Link
+            href={{
+              pathname: '/listings/' + listing.id,
+              query: searchContext,
+              hash: 'seller-contact',
+            }}
+            prefetch={false}
+            onClick={() => {
+              onOpenResult?.(current?.id);
+              trackInteraction('listing', 'contact_click', listing.id);
+            }}
+          >
+            {listingContactCopy(listing.deal_type).action}
+          </Link>
+        )}
         {compactHome || searchContext?.mode === 'map'
           ? quickActions
           : !searchContext && actions}

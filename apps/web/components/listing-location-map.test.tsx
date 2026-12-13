@@ -55,6 +55,37 @@ test('opens the address map before a point is set and applies clicks and marker 
   });
 });
 
+test('a selected house moves the wizard marker and flies to its coordinates', async () => {
+  const { default: L } = await import('leaflet');
+  const fly = vi.spyOn(L.Map.prototype, 'flyTo');
+  const added = vi.spyOn(L.Marker.prototype, 'onAdd');
+  const onConfirm = vi.fn();
+  const view = render(
+    <ListingPointPicker region="moscow" onConfirm={onConfirm} addressWizard />,
+  );
+  await waitFor(() => expect(added).toHaveBeenCalled());
+  view.rerender(
+    <ListingPointPicker
+      region="moscow"
+      point={point}
+      onConfirm={onConfirm}
+      addressWizard
+    />,
+  );
+  await waitFor(() =>
+    expect(fly).toHaveBeenCalledWith([point.latitude, point.longitude], 17, {
+      duration: 0.8,
+    }),
+  );
+  const marker = added.mock.instances[0];
+  if (!(marker instanceof L.Marker)) throw new Error('Missing address pin');
+  expect(marker.getLatLng()).toMatchObject({
+    lat: point.latitude,
+    lng: point.longitude,
+  });
+  expect(onConfirm).not.toHaveBeenCalled();
+});
+
 test('keeps the selected address in view when the address map narrows', async () => {
   const { default: L } = await import('leaflet');
   const positioned = vi.spyOn(L.Map.prototype, 'setView');
