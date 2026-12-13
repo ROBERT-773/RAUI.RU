@@ -28,6 +28,56 @@ function writeReview() {
     target: { value: ' Хорошо прошёл показ. ' },
   });
 }
+function reopenReview() {
+  fireEvent.click(screen.getByRole('button', { name: 'Свернуть форму' }));
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.queryByRole('combobox')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Оставить отзыв' }));
+}
+
+test('collapsing a review keeps its fields until a successful submission', async () => {
+  writeReview();
+  const author = ' Анна ';
+  fireEvent.change(screen.getByLabelText('Подпись (необязательно)'), {
+    target: { value: author },
+  });
+  const values = () => [
+    screen.getByLabelText<HTMLSelectElement>('Оценка').value,
+    screen.getByLabelText<HTMLTextAreaElement>('Отзыв (необязательно)').value,
+    screen.getByLabelText<HTMLInputElement>('Подпись (необязательно)').value,
+  ];
+  const draft = ['4', ' Хорошо прошёл показ. ', author];
+  for (let i = 0; i < 3; i++) {
+    reopenReview();
+    expect(values()).toEqual(draft);
+  }
+  expect(send).not.toHaveBeenCalled();
+  send.mockRejectedValueOnce(new ApiError('unavailable', 503));
+  fireEvent.click(screen.getByRole('button', { name: 'Отправить оценку' }));
+  await screen.findByText('unavailable');
+  reopenReview();
+  expect(values()).toEqual(draft);
+  send.mockResolvedValueOnce({ state: 'pending' });
+  fireEvent.click(screen.getByRole('button', { name: 'Отправить оценку' }));
+  await screen.findByText('Отзыв отправлен на модерацию.');
+  reopenReview();
+  expect(values()).toEqual(['', '', '']);
+});
+
+test('a different professional starts with a blank review', () => {
+  const { rerender } = render(<ProfessionalReviewForm profileId="first" />);
+  fireEvent.click(screen.getByText('Оставить отзыв'));
+  fireEvent.change(screen.getByLabelText('Отзыв (необязательно)'), {
+    target: { value: 'Первый показ' },
+  });
+  fireEvent.click(screen.getByText('Свернуть форму'));
+  rerender(<ProfessionalReviewForm profileId="second" />);
+  fireEvent.click(screen.getByText('Оставить отзыв'));
+  expect(
+    screen.getByLabelText<HTMLTextAreaElement>('Отзыв (необязательно)').value,
+  ).toBe('');
+});
+
 test('submits a signed-in customer review for moderation and confirms a pending response', async () => {
   send.mockResolvedValue({ state: 'pending' });
   writeReview();

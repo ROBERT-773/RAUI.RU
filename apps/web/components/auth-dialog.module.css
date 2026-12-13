@@ -6,6 +6,8 @@
   --raui-action-tint: var(--cabinet-tint, #eaf1f7);
   --raui-focus: var(--cabinet-focus, #245982);
   --auth-accent-ink: var(--cabinet-link, #245982);
+  --auth-blue: var(--auth-accent-ink);
+  --auth-tint: var(--cabinet-tint, #edf4f7);
   --auth-on-action: #fff;
 }
 
@@ -492,7 +494,7 @@
   border: 1px solid var(--raui-line);
   border-radius: 0.6rem;
   background: var(--raui-surface);
-  color: var(--raui-action);
+  color: var(--auth-accent-ink);
   font-size: 1rem;
   font-weight: 650;
   line-height: 1.3;

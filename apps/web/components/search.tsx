@@ -339,6 +339,7 @@ export default function SearchProduct({
 }) {
   const scrollToMapRequested = useRef(false);
   const filterFocus = useRef<number | null>(null);
+  const geographyFocus = useRef(false);
   const [regionDirectory] = useState(createRegionDirectory);
   const definition = normalizeSearchDefinition(initialDefinition);
   // A camera or polygon update changes the results while the same Leaflet map stays mounted.
@@ -357,6 +358,7 @@ export default function SearchProduct({
       regionDirectory={regionDirectory}
       scrollToMapRequested={scrollToMapRequested}
       filterFocus={filterFocus}
+      geographyFocus={geographyFocus}
       definition={definition}
       mode={initialMode}
       initialPage={isSearchPage(initialPage) ? initialPage : null}
@@ -384,6 +386,7 @@ let lastResult: {
 function SearchView({
   initialFiltersOpen,
   filterFocus,
+  geographyFocus,
   scrollToMapRequested,
   regionDirectory,
   definition: routeDefinition,
@@ -396,6 +399,7 @@ function SearchView({
   initialFiltersOpen: boolean;
   scrollToMapRequested: { current: boolean };
   filterFocus: React.RefObject<number | null>;
+  geographyFocus: React.RefObject<boolean>;
   regionDirectory: ReturnType<typeof createRegionDirectory>;
   definition: SearchDefinition;
   mode: 'list' | 'map';
@@ -1327,6 +1331,7 @@ function SearchView({
                 regions={regions}
                 geoAreas={geoAreas}
                 onApply={applyGeoAreas}
+                restoreFocusRef={geographyFocus}
               />
             )}
             <HomeMetroSearch

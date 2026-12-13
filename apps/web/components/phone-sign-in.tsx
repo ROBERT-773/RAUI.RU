@@ -164,6 +164,7 @@ export function SignInByCode<T>(
   const lock = useRef<Operation | null>(null);
   const epoch = useRef(0);
   const destinationField = useRef<HTMLInputElement>(null);
+  const requestFailure = useRef<HTMLParagraphElement>(null);
   const defaultPhonePrefix = useRef(true);
   const phoneHintId = useId();
   const showPhoneHint =
@@ -176,6 +177,16 @@ export function SignInByCode<T>(
     !('fixedDestination' in props && props.fixedDestination);
   const focusPhone = useRef(false);
   const busy = operation !== null;
+  useEffect(() => {
+    if (
+      failedAction === 'request' &&
+      !busy &&
+      (error || retryUntil) &&
+      document.activeElement === document.body
+    ) {
+      requestFailure.current?.focus();
+    }
+  }, [busy, failedAction, error, retryUntil]);
   const committed =
     operation === 'confirm' ||
     operation === 'enroll' ||
@@ -839,7 +850,12 @@ export function SignInByCode<T>(
           <small id={phoneHintId}>Введите 10 цифр после +7.</small>
         )}
         {identifierError && (
-          <p id={phoneHintId + '-error'} role="alert">
+          <p
+            ref={requestFailure}
+            tabIndex={-1}
+            id={phoneHintId + '-error'}
+            role="alert"
+          >
             {error}
           </p>
         )}
@@ -893,7 +909,7 @@ export function SignInByCode<T>(
           />
         )}
         {retryUntil && !challenge && !signupToken && (
-          <p role="status">
+          <p ref={requestFailure} tabIndex={-1} role="status">
             {email ? 'Новое письмо не отправлено.' : 'Новое СМС не отправлено.'}{' '}
             {smsLimitText(retryWindow?.limitReason)} Следующий запрос доступен:{' '}
             <time dateTime={new Date(retryUntil).toISOString()}>
@@ -1022,7 +1038,9 @@ export function SignInByCode<T>(
         )}
         {notice && <p role="status">{notice}</p>}
         {!codeDialog && !identifierError && error && (
-          <p role="alert">{error}</p>
+          <p ref={requestFailure} tabIndex={-1} role="alert">
+            {error}
+          </p>
         )}
       </form>
       {codeDialog && challenge && (

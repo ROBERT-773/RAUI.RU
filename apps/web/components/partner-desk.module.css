@@ -336,6 +336,30 @@
   color: inherit;
   text-decoration: none;
 }
+.crumb:has(.mobileProfile) {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+.crumb .mobileProfile {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 44px;
+  gap: 0.35rem;
+  padding-inline: 0.6rem;
+  border: 1px solid var(--cabinet-line);
+  border-radius: var(--cabinet-radius-control);
+  color: var(--cabinet-link);
+  background: var(--cabinet-surface);
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+.crumb .mobileProfile:is(:hover, :focus-visible) {
+  background: var(--cabinet-tint);
+}
 .main h1 {
   margin: 0 0 16px;
   font-size: var(--raui-cabinet-heading-size);

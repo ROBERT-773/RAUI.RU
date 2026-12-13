@@ -8,7 +8,6 @@ import { HomeGeography } from '../components/home-geography';
 import HomePropertySearch from '../components/home-property-search';
 import { apartmentSaleGroup } from '../lib/search-category';
 import HomeHoliday from '../components/home-holiday';
-import { Suspense } from 'react';
 import BetaInvitation from '../components/beta-invitation';
 import styles from './home-design.module.css';
 import { jsonLd } from '../lib/security';
@@ -17,7 +16,6 @@ import { specializationLabels } from '../lib/professional-directory';
 import { preferredCatalogRegion } from '../lib/region-catalog';
 import {
   publicProfessionals,
-  publicPromotionTariffs,
   publicRegistrationCount,
   publicRegions,
   recentListings,
@@ -212,18 +210,6 @@ function seasonalHomepageState() {
   };
 }
 
-async function SeasonalHomepage() {
-  const initial = seasonalHomepageState();
-  if (!initial.inSeason) return null;
-  const tariffs = initial.seconds > 0 ? await publicPromotionTariffs() : null;
-  return (
-    <HomeHoliday
-      initial={initial}
-      starterBalance={tariffs?.starterBalance ?? null}
-    />
-  );
-}
-
 export default async function Home({
   searchParams,
 }: {
@@ -262,9 +248,7 @@ export default async function Home({
           </a>
         </div>
       </section>
-      <Suspense fallback={null}>
-        <SeasonalHomepage />
-      </Suspense>
+      <HomeHoliday initial={seasonalHomepageState()} />
       <HomeRecentListings
         initialRegion={regionCode ?? ''}
         initialListings={listings}

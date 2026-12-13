@@ -21,13 +21,17 @@ const messages: Record<Field, string> = {
 const registrationEmail =
   /^(?:[A-Za-z0-9_'+-]+\.)*[A-Za-z0-9_'+-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,}$/;
 
+export function validRegistrationName(value: string) {
+  return (
+    value.trim().length <= 100 && (value.match(/\p{L}/gu)?.length ?? 0) >= 2
+  );
+}
+
 function isValid(field: Field, value: FormDataEntryValue | null) {
   if (typeof value !== 'string') return false;
   switch (field) {
     case 'name':
-      return (
-        value.trim().length <= 100 && (value.match(/\p{L}/gu)?.length ?? 0) >= 2
-      );
+      return validRegistrationName(value);
     case 'password':
       return value.length >= 8 && value.length <= 128;
     case 'email':

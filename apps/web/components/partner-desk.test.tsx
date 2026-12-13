@@ -50,6 +50,18 @@ function mobileMenu() {
   return screen.getByRole('dialog', { name: 'Разделы кабинета' });
 }
 
+test('mobile home has a direct profile link without opening the drawer', () => {
+  render(
+    <PartnerDesk name="РАУИ" page="home" heading="Кабинет" role="agency">
+      <p>Главная</p>
+    </PartnerDesk>,
+  );
+  expect(
+    screen.getByRole('link', { name: 'Профиль' }).getAttribute('href'),
+  ).toBe('/account?section=contacts');
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
 test('mobile menu exposes analytics and closes on ordinary and keyboard link activation', async () => {
   const { rerender } = render(
     <PartnerDesk

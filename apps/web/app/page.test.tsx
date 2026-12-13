@@ -5,7 +5,7 @@ import {
   screen,
   within,
 } from '@testing-library/react';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import Home from './page';
 
 vi.mock('next/headers', () => ({
@@ -24,7 +24,14 @@ vi.mock('../lib/server', () => ({
   publicRegistrationCount: async () => null,
 }));
 
-afterEach(cleanup);
+// The holiday banner has its own date-dependent coverage.
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-02-01T12:00:00Z'));
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 test('homepage exposes the public sections and live service destinations', async () => {
   render(await Home({ searchParams: Promise.resolve({}) }));

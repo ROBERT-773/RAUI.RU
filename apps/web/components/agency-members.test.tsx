@@ -47,6 +47,43 @@ function serve() {
   );
 }
 
+test('a manager can open invitations above a long list and return without losing the address or current page', async () => {
+  const rows = Array.from({ length: 11 }, (_, i) => ({
+    user_id: 'member-' + i,
+    display_name: 'Сотрудник ' + i,
+    role: 'member',
+    active: true,
+  }));
+  vi.mocked(api).mockImplementation(async (url) =>
+    url === path ? rows : { items: [], nextCursor: null },
+  );
+  render(<AgencyMembers agencyId="agency" userId="lead" role="owner" />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Дальше' }));
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole('tabpanel')),
+  );
+  const toggle = screen.getByRole('button', { name: 'Пригласить сотрудника' });
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(toggle);
+  const field = screen.getByLabelText('Email сотрудника');
+  await waitFor(() => expect(document.activeElement).toBe(field));
+  fireEvent.change(field, { target: { value: 'test@example.org' } });
+  fireEvent.keyDown(field, { key: 'Escape' });
+  expect(document.activeElement).toBe(toggle);
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(toggle);
+  expect(screen.getByLabelText('Email сотрудника')).toHaveProperty(
+    'value',
+    'test@example.org',
+  );
+  expect(screen.getByText('11–11 из 11')).toBeTruthy();
+  expect(api).not.toHaveBeenCalledWith(
+    expect.anything(),
+    'POST',
+    expect.anything(),
+  );
+});
+
 test('employee search matches name parts in either order, with total counts for active and former colleagues', async () => {
   serve();
   render(
@@ -100,6 +137,10 @@ test('role and status search filter the real directory and pagination resets wit
   const pager = screen.getByRole('navigation', {
     name: 'Страницы сотрудников',
   });
+  expect(
+    screen.queryByRole('button', { name: 'Пригласить сотрудника' }),
+  ).toBeNull();
+  expect(screen.queryByLabelText('Email сотрудника')).toBeNull();
   expect(within(pager).getByText('1–10 из 12')).toBeTruthy();
   fireEvent.click(within(pager).getByRole('button', { name: 'Дальше' }));
   expect(within(pager).getByText('11–12 из 12')).toBeTruthy();

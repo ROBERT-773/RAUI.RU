@@ -26,7 +26,10 @@ export function ProfessionalReviewForm({
   initiallyOpen?: boolean;
 }) {
   const interactive = useSyncExternalStore(subscribe, onClient, onServer);
-  const [open, setOpen] = useState(initiallyOpen);
+  const [visibility, setVisibility] = useState<'new' | 'open' | 'collapsed'>(
+    initiallyOpen ? 'open' : 'new',
+  );
+  const open = visibility === 'open';
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const submit = useRef<HTMLButtonElement>(null);
@@ -47,13 +50,15 @@ export function ProfessionalReviewForm({
         type="button"
         disabled={!interactive || busy}
         aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        onClick={() => setVisibility(open ? 'collapsed' : 'open')}
       >
         {open ? 'Свернуть форму' : 'Оставить отзыв'}
       </button>
       {dialog}
-      {open && (
+      {visibility !== 'new' && (
         <form
+          key={profileId}
+          hidden={!open}
           method="post"
           onSubmit={(event) => {
             event.preventDefault();

@@ -27,6 +27,25 @@ afterEach(() => {
   vi.useRealTimers();
 });
 const path = 'v1/auth/phone-sign-in';
+test.each([90, undefined])(
+  'restores lost focus after an SMS rate limit with retry %s',
+  async (delay) => {
+    vi.mocked(api).mockRejectedValueOnce(
+      new ApiError('Ограничение', 429, delay),
+    );
+    render(<PhoneSignIn compactEntry onSession={vi.fn()} onOther={vi.fn()} />);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Телефон' }), {
+      target: { value: '89991234567' },
+    });
+    const request = screen.getByRole('button', { name: 'Получить код' });
+    // Simulate Chrome clearing focus when the submit button is disabled.
+    screen.getByRole('textbox', { name: 'Телефон' }).blur();
+    fireEvent.click(request);
+    const feedback = await screen.findByRole(delay ? 'status' : 'alert');
+    expect(document.activeElement).toBe(feedback);
+    expect(api).toHaveBeenCalledOnce();
+  },
+);
 const challenge = { challengeId: 'test-challenge', delivery: 'accepted' };
 const session = {
   kind: 'session',

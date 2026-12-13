@@ -119,7 +119,11 @@ test('rehydrates previously filled controls, blocks submission until a guest ver
   expect(routes).not.toContain('v1/auth/register');
   await act(async () => fail());
   expect(submit.disabled).toBe(true);
-  fireEvent.click(screen.getByRole('button', { name: 'Повторить проверку' }));
+  const retry = screen.getByRole('button', { name: 'Повторить проверку' });
+  expect(
+    retry.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  fireEvent.click(retry);
   await waitFor(() => expect(submit.disabled).toBe(false));
   expect(screen.getByLabelText('Имя')).toBe(name);
   expect(name.value).toBe('Анна');

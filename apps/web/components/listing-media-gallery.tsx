@@ -1,5 +1,5 @@
 import Image from 'next/image';
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import LocalThumbnail from './listing-upload-thumbnail';
 import ListingUploadControl from './listing-upload-controls';
 import styles from './listing-author-media.module.css';
@@ -203,6 +203,7 @@ export default function ListingMediaGallery({
   privatePreviews,
   previewRotations,
   photoLayout = 'tiles',
+  navigation,
 }: {
   media: Media[];
   category?: string | undefined;
@@ -219,7 +220,8 @@ export default function ListingMediaGallery({
   onChangeKind?: (item: Media, kind: 'photo' | 'floor_plan') => void;
   privatePreviews?: Record<string, string> | undefined;
   previewRotations?: Record<string, number> | undefined;
-  photoLayout?: 'tiles' | 'dropzone';
+  photoLayout?: 'tiles' | 'dropzone' | 'creation';
+  navigation?: ReactNode;
 }) {
   const start = useRef<{
     id: string;
@@ -297,6 +299,7 @@ export default function ListingMediaGallery({
       aria-label="Файлы объявления"
       className={styles.photoGallery}
       data-editor-gallery={cleanGallery || undefined}
+      data-creation-gallery={photoLayout === 'creation' || undefined}
     >
       <div className={styles.galleryHeader}>
         {!cleanGallery && <h3>Фотографии</h3>}
@@ -316,8 +319,8 @@ export default function ListingMediaGallery({
           {!cleanGallery && <>Готовые фото: {readyCount}.</>}
           {readyCount < 5 && (
             <>
-              {cleanGallery
-                ? `Не хватает фото для модерации: ${5 - readyCount}.`
+              {cleanGallery || photoLayout === 'creation'
+                ? ` Не хватает фото для модерации: ${5 - readyCount}.`
                 : ` До пяти готовых фото для модерации осталось: ${5 - readyCount}.`}
             </>
           )}
@@ -332,6 +335,7 @@ export default function ListingMediaGallery({
       {refreshNeeded && (
         <p role="status">Список файлов не обновился. Проверяем его повторно.</p>
       )}
+      {navigation}
       {cleanGallery && uploadPhotos && (
         <ListingUploadControl
           kind="photo"

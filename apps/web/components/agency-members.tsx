@@ -13,6 +13,7 @@ import OrganizationInvitations, {
   type InvitationTarget,
 } from './organization-invitations';
 import OrganizationEmailOutbox from './organization-email-outbox';
+import { ChevronUp, Mail, Phone, UserPlus } from 'lucide-react';
 import { Button } from './ui/button';
 import styles from './agency-members.module.css';
 
@@ -227,6 +228,22 @@ function Directory({
   >(null);
   const canManage = role === 'owner' || role === 'admin';
   const invitationInput = id + '-invitation';
+  const inviteTrigger = useRef<HTMLButtonElement>(null);
+  const [invitationOpen, setInvitationOpen] = useState<boolean>();
+  const expanded = invitationOpen ?? (members?.length ?? 0) <= employeesPerPage;
+
+  function showInvitations(open: boolean) {
+    setInvitationOpen(open);
+    if (!open) {
+      inviteTrigger.current?.focus();
+      return;
+    }
+    requestAnimationFrame(() => {
+      const field = document.getElementById(invitationInput);
+      field?.focus({ preventScroll: true });
+      field?.scrollIntoView?.({ block: 'center' });
+    });
+  }
 
   useEffect(() => {
     let current = true;
@@ -308,6 +325,11 @@ function Directory({
   function changePage(next: number) {
     setPage(next);
     setEditing('');
+    requestAnimationFrame(() => {
+      const panel = document.getElementById(id + '-panel');
+      panel?.focus({ preventScroll: true });
+      panel?.scrollIntoView?.({ block: 'start' });
+    });
   }
 
   return (
@@ -320,21 +342,21 @@ function Directory({
       <div className={styles.heading}>
         <h3>{kind === 'developer' ? 'Список сотрудников' : 'Сотрудники'}</h3>
         {canManage && members && (
-          <a className={styles.invite} href={'#' + invitationInput}>
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.7"
-              strokeLinecap="round"
-              aria-hidden="true"
-            >
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-            Пригласить сотрудника
-          </a>
+          <button
+            ref={inviteTrigger}
+            className={styles.invite}
+            type="button"
+            aria-expanded={expanded}
+            aria-controls={id + '-outbox'}
+            onClick={() => showInvitations(!expanded)}
+          >
+            {expanded ? (
+              <ChevronUp size={18} aria-hidden="true" />
+            ) : (
+              <UserPlus size={18} aria-hidden="true" />
+            )}
+            {expanded ? 'Свернуть приглашения' : 'Пригласить сотрудника'}
+          </button>
         )}
       </div>
       {error && (
@@ -367,6 +389,40 @@ function Directory({
       )}
       {members && (
         <>
+          {canManage && (
+            <div
+              id={id + '-outbox'}
+              hidden={!expanded}
+              className={styles.outbox}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape' && !event.defaultPrevented) {
+                  event.preventDefault();
+                  showInvitations(false);
+                }
+              }}
+            >
+              {kind === 'agency' ? (
+                <OrganizationEmailOutbox
+                  key={target?.revision ?? 0}
+                  organizationId={agencyId}
+                  owner={role === 'owner'}
+                  target={target}
+                  inputId={invitationInput}
+                />
+              ) : (
+                <OrganizationInvitations
+                  key={target?.revision ?? 0}
+                  organizationId={agencyId}
+                  owner={role === 'owner'}
+                  activeIds={members
+                    .filter((member) => member.active)
+                    .map((member) => member.user_id)}
+                  target={target}
+                  inputId={invitationInput}
+                />
+              )}
+            </div>
+          )}
           <div className={styles.controls}>
             <div
               role="tablist"
@@ -452,6 +508,7 @@ function Directory({
           </div>
           <div
             role="tabpanel"
+            tabIndex={-1}
             id={id + '-panel'}
             aria-labelledby={id + '-tab-' + active}
             className={styles.scroll}
@@ -512,11 +569,13 @@ function Directory({
                                 member.work_phone.replace(/[^\d+]/g, '')
                               }
                             >
+                              <Phone size={15} aria-hidden="true" />
                               {member.work_phone}
                             </a>
                           )}
                           {member.work_email && (
                             <a href={'mailto:' + member.work_email}>
+                              <Mail size={15} aria-hidden="true" />
                               {member.work_email}
                             </a>
                           )}
@@ -603,7 +662,8 @@ function Directory({
                                     size="sm"
                                     className={styles.rowAction}
                                     disabled={busy}
-                                    onClick={() =>
+                                    onClick={() => {
+                                      setInvitationOpen(true);
                                       setTarget((previous) => ({
                                         userId: member.user_id,
                                         email: member.work_email ?? '',
@@ -612,8 +672,8 @@ function Directory({
                                             ? 'admin'
                                             : 'member',
                                         revision: (previous?.revision ?? 0) + 1,
-                                      }))
-                                    }
+                                      }));
+                                    }}
                                   >
                                     Пригласить снова
                                   </Button>
@@ -688,39 +748,18 @@ function Directory({
               </nav>
             )}
           </div>
-          {canManage &&
-            (kind === 'agency' ? (
-              <>
-                <OrganizationEmailOutbox
-                  key={target?.revision ?? 0}
-                  organizationId={agencyId}
-                  owner={role === 'owner'}
-                  target={target}
-                  inputId={invitationInput}
-                />
-                <details>
-                  <summary>Ранее отправленные приглашения по коду</summary>
-                  <OrganizationInvitations
-                    organizationId={agencyId}
-                    owner={role === 'owner'}
-                    activeIds={[]}
-                    target={null}
-                    legacy
-                  />
-                </details>
-              </>
-            ) : (
+          {canManage && kind === 'agency' && (
+            <details>
+              <summary>Ранее отправленные приглашения по коду</summary>
               <OrganizationInvitations
-                key={target?.revision ?? 0}
                 organizationId={agencyId}
                 owner={role === 'owner'}
-                activeIds={members
-                  .filter((member) => member.active)
-                  .map((member) => member.user_id)}
-                target={target}
-                inputId={invitationInput}
+                activeIds={[]}
+                target={null}
+                legacy
               />
-            ))}
+            </details>
+          )}
         </>
       )}
     </section>

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { LoaderCircle } from 'lucide-react';
 import {
   useEffect,
+  useId,
   useRef,
   useState,
   useSyncExternalStore,
@@ -11,6 +12,7 @@ import {
 } from 'react';
 import Account, { type AccountUser } from './account';
 import NewPasswordFields from './new-password-fields';
+import { validRegistrationName } from './registration-fields';
 import PhoneOtpForm from './phone-otp-form';
 import RegistrationDocuments, {
   signupDocumentsAccepted,
@@ -271,6 +273,10 @@ function InviteRegistration({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [signupDocumentsReady, setSignupDocumentsReady] = useState(false);
+  const [nameReady, setNameReady] = useState(false);
+  const [nameTouched, setNameTouched] = useState(false);
+  const nameErrorId = useId();
+  const nameInvalid = nameTouched && !nameReady;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -279,8 +285,9 @@ function InviteRegistration({
     if (!signupDocumentsAccepted(form)) return;
     const displayName = String(form.get('displayName') ?? '').trim();
     const password = String(form.get('password') ?? '');
-    if ((displayName.match(/\p{L}/gu)?.length ?? 0) < 2) {
-      setError('Введите имя, в котором есть хотя бы две буквы.');
+    if (!validRegistrationName(displayName)) {
+      setNameReady(false);
+      setNameTouched(true);
       return;
     }
     if (password !== form.get('confirmation')) return;
@@ -334,16 +341,27 @@ function InviteRegistration({
           <input
             name="displayName"
             autoComplete="given-name"
+            aria-invalid={nameInvalid || undefined}
+            aria-describedby={nameInvalid ? nameErrorId : undefined}
+            onBlur={() => setNameTouched(true)}
+            onChange={(event) =>
+              setNameReady(validRegistrationName(event.currentTarget.value))
+            }
             minLength={2}
             maxLength={100}
             disabled={busy}
             required
           />
         </label>
+        {nameInvalid && (
+          <p className="registration-field-error" role="alert" id={nameErrorId}>
+            Введите имя, в котором есть хотя бы две буквы.
+          </p>
+        )}
         {error && <p role="alert">{error}</p>}
         <NewPasswordFields
           busy={busy}
-          allowSave={signupDocumentsReady}
+          allowSave={signupDocumentsReady && nameReady}
           secondaryAction={
             <button
               type="button"

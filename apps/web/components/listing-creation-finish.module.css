@@ -23,6 +23,61 @@
   min-block-size: 44px;
 }
 
+.stepActions.photoNavigation {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 0.5rem;
+  max-inline-size: 27rem;
+}
+
+.photoNavigation button {
+  padding-inline: 0.5rem;
+  font-size: 0.875rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.stagePanel > small:has(time) {
+  display: block;
+  margin-block: 0.625rem 0.875rem;
+  color: #48635a;
+  text-wrap: balance;
+}
+
+.photoHelp {
+  margin-block-end: 0.875rem;
+  color: #405a67;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.photoHelp p {
+  margin: 0 0 0.375rem;
+}
+
+.touchHelp {
+  display: none;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .touchHelp {
+    display: inline;
+  }
+
+  .mouseHelp {
+    display: none;
+  }
+}
+
+.submittedListing {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+  text-underline-offset: 0.2em;
+}
+
 .listingTitle {
   margin: 0 0 0.75rem;
   color: #53665e;

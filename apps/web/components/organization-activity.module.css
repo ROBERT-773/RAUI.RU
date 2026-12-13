@@ -20,7 +20,6 @@
   outline-offset: 2px;
 }
 .title,
-.periods,
 .range,
 .date {
   display: flex;
@@ -38,6 +37,8 @@
   letter-spacing: -0.02em;
 }
 .periods {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 0.25rem;
   padding: 0.25rem;
   border: 1px solid var(--cabinet-line);
@@ -45,10 +46,11 @@
   background: var(--cabinet-canvas);
 }
 .activity .periods button {
-  flex: 1 0 auto;
   min-width: 44px;
   padding-inline: 5px;
-  white-space: nowrap;
+  font-size: 0.875rem;
+  line-height: 1.15;
+  white-space: normal;
   overflow-wrap: normal;
   background: transparent;
 }
@@ -111,6 +113,22 @@
 .note {
   color: var(--cabinet-muted);
 }
+.sample {
+  display: inline-block;
+  margin-inline-end: 0.35rem;
+  vertical-align: middle;
+}
+.help {
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+.help summary {
+  color: var(--cabinet-link);
+  font-weight: 600;
+}
+.help p + p {
+  margin-top: 0.5rem;
+}
 .dayValues {
   display: flex;
   flex-wrap: wrap;
@@ -152,8 +170,17 @@
   background: var(--cabinet-canvas);
   color: var(--cabinet-muted);
 }
+.tableWrap th:first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  background: var(--cabinet-canvas);
+  white-space: nowrap;
+}
 
 @media (max-width: 860px) {
+  .periods {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
   .metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

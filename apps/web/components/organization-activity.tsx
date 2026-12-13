@@ -21,12 +21,12 @@ type Day = {
 };
 type Activity = { daily: Day[]; retentionDays: number };
 const periods = [
-  { value: '1', label: 'Д', name: 'День' },
-  { value: '7', label: 'Н', name: 'Неделя' },
-  { value: '30', label: 'М', name: 'Месяц' },
-  { value: '180', label: '6 мес.', name: 'Полгода' },
-  { value: '365', label: 'Г', name: 'Год' },
-  { value: 'all', label: 'Всё', name: 'Вся история' },
+  { value: '1', name: 'День' },
+  { value: '7', name: 'Неделя' },
+  { value: '30', name: 'Месяц' },
+  { value: '180', name: 'Полгода' },
+  { value: '365', name: 'Год' },
+  { value: 'all', name: 'Вся история' },
 ] as const;
 type Period = (typeof periods)[number]['value'];
 const metrics = [
@@ -39,7 +39,7 @@ const metrics = [
   {
     key: 'reveals',
     label: 'Открытия телефона',
-    color: 'var(--cabinet-graph-secondary)',
+    color: 'var(--cabinet-tone-clients)',
     dash: '6 4',
   },
   {
@@ -77,6 +77,24 @@ const fullDate = new Intl.DateTimeFormat('ru-RU', {
 function metricValue(day: Day, metric: Metric) {
   if (metric.key === 'expenses' || metric.key === 'profileViews') return null;
   return day[metric.key];
+}
+
+function MetricLabel({ metric }: { metric: Metric }) {
+  return (
+    <>
+      {metric.key !== 'expenses' && metric.key !== 'profileViews' && (
+        <svg className={s.sample} aria-hidden="true" width="18" height="10">
+          <path
+            d="M0 5H18"
+            stroke={metric.color}
+            strokeWidth="3"
+            strokeDasharray={metric.dash}
+          />
+        </svg>
+      )}
+      {metric.label}
+    </>
+  );
 }
 
 function Chart({
@@ -140,8 +158,11 @@ function Chart({
             tick={{ fontSize: 12, fill: 'var(--cabinet-muted)' }}
           />
           <YAxis
-            width={normalize ? 0 : 38}
-            hide={normalize}
+            width={42}
+            domain={normalize ? [0, 100] : [0, 'auto']}
+            tickFormatter={(value: number) =>
+              normalize ? value + '%' : value.toLocaleString('ru-RU')
+            }
             allowDecimals={false}
             tick={{ fontSize: 12, fill: 'var(--cabinet-muted)' }}
           />
@@ -278,7 +299,7 @@ export default function OrganizationActivity({
               setSelectedDate('');
             }}
           >
-            {option.label}
+            {option.name}
           </button>
         ))}
       </nav>
@@ -352,11 +373,29 @@ export default function OrganizationActivity({
                   )
                 }
               >
-                <span>{metric.label}</span>
+                <span>
+                  <MetricLabel metric={metric} />
+                </span>{' '}
                 <strong>{totals(metric)}</strong>
               </button>
             ))}
           </div>
+          <details className={s.help}>
+            <summary>Как читать показатели</summary>
+            <p>
+              Просмотры учитывают открытия объявлений, в том числе повторные.
+              Открытия телефона показывают, сколько раз люди раскрывали номер.
+              Звонки здесь не учитываются.
+            </p>
+            <p>
+              Размещения учитывают публикации объявлений, включая повторные. Дни
+              отсчитываются по UTC.
+            </p>
+            <p>
+              Ноль означает, что за день событий не было. «Нет данных» означает,
+              что сведений за этот период нет.
+            </p>
+          </details>
           {historyGap && (
             <p className={s.note}>
               Просмотры и открытия телефона доступны за сегодня и предыдущие{' '}
@@ -411,7 +450,8 @@ export default function OrganizationActivity({
               </div>
               {!selectedMetric && hasActivity && (
                 <p className={s.note}>
-                  Высота каждой линии — доля от её максимума за период.
+                  Для каждой линии 100% — её максимум за период. Выберите
+                  показатель, чтобы увидеть его в числах.
                 </p>
               )}
               {hasActivity ? (
@@ -432,7 +472,9 @@ export default function OrganizationActivity({
                 <dl className={s.dayValues}>
                   {displayed.map((metric) => (
                     <div key={metric.key}>
-                      <dt>{metric.label}</dt>
+                      <dt>
+                        <MetricLabel metric={metric} />
+                      </dt>
                       <dd>
                         {metricValue(day, metric)?.toLocaleString('ru-RU') ??
                           'Нет данных'}

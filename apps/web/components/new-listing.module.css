@@ -92,9 +92,6 @@ div.creationFields > fieldset:not([hidden]) {
 }
 
 .addressSuggestions {
-  position: absolute;
-  z-index: 4;
-  inset-inline: 0;
   max-block-size: 16rem;
   margin: 0.25rem 0 0;
   overflow: auto;
@@ -104,6 +101,16 @@ div.creationFields > fieldset:not([hidden]) {
   background: var(--raui-surface, white);
   box-shadow: 0 0.375rem 1rem #19334d26;
   list-style: none;
+}
+
+@media (max-width: 32rem) {
+  .addressField .addressSearch {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .addressField .addressSearchButton {
+    inline-size: 100%;
+  }
 }
 
 .addressSuggestions button {

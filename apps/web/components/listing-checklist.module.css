@@ -280,6 +280,23 @@
 .editorSection h3 {
   margin-block: 0 0.75rem;
 }
+.stageFields {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.stageFields > legend,
+.stageFields [data-listing-section='price'] > h3 {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .description {
   box-sizing: border-box;
   width: 100%;

@@ -33,6 +33,56 @@ function open() {
   };
 }
 
+test('the geographic filter has a visible label before selection and after clearing it', () => {
+  const onApply = vi.fn();
+  const props = { regions, onApply };
+  const { rerender } = render(<SearchGeoAreas {...props} />);
+  const trigger = screen.getByRole('button', { name: 'Регионы и районы' });
+  expect(trigger.textContent).toBe('Регионы и районы');
+  expect(trigger.hasAttribute('aria-describedby')).toBe(false);
+  rerender(<SearchGeoAreas {...props} geoAreas={[{ regionCode: 'moscow' }]} />);
+  expect(trigger.textContent).toBe('Москва');
+  rerender(
+    <SearchGeoAreas
+      {...props}
+      geoAreas={[{ regionCode: 'moscow' }, { regionCode: 'moscow_oblast' }]}
+    />,
+  );
+  expect(trigger.textContent).toBe('2 региона');
+  const { dialog } = open();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Сбросить' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Применить' }));
+  expect(onApply).toHaveBeenCalledWith(undefined);
+  rerender(<SearchGeoAreas {...props} geoAreas={[]} />);
+  expect(trigger.textContent).toBe('Регионы и районы');
+  expect(document.activeElement).toBe(trigger);
+});
+
+test('a replaced results view restores geographic focus unless another control has focus', () => {
+  const restoreFocusRef = { current: false };
+  const props = { regions, onApply: vi.fn(), restoreFocusRef };
+  const view = (key: number, loaded: boolean) => (
+    <>
+      <button>Другой фильтр</button>
+      {loaded && <SearchGeoAreas key={key} {...props} />}
+    </>
+  );
+  const { rerender } = render(view(1, true));
+  const { dialog } = open();
+  fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Москва' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Применить' }));
+  rerender(view(2, false));
+  rerender(view(2, true));
+  expect(document.activeElement).toBe(
+    screen.getByRole('button', { name: 'Регионы и районы' }),
+  );
+  rerender(view(3, false));
+  const other = screen.getByRole('button', { name: 'Другой фильтр' });
+  other.focus();
+  rerender(view(3, true));
+  expect(document.activeElement).toBe(other);
+});
+
 test('applies whole regions and precise district pairs with the same district name', async () => {
   const onApply = vi.fn();
   const outerSubmit = vi.fn((event) => event.preventDefault());

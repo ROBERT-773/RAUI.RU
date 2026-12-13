@@ -47,14 +47,14 @@
   letter-spacing: -0.035em;
 }
 
-.invite,
+.directory .invite,
 .directory .primaryAction {
   border-color: var(--team-accent);
   background: var(--team-accent);
   color: #fff;
 }
 
-.invite {
+.directory .invite {
   display: inline-flex;
   min-block-size: 44px;
   align-items: center;
@@ -68,7 +68,12 @@
   text-decoration: none;
 }
 
-.invite:hover,
+.directory .invite[aria-expanded='true'] {
+  color: var(--team-link);
+  background: var(--team-tint);
+  border-color: var(--team-line);
+}
+.directory .invite:hover,
 .directory .primaryAction:hover:not(:disabled) {
   border-color: var(--team-action-hover);
   background: var(--team-action-hover);
@@ -186,8 +191,9 @@
   transform: translateY(-50%);
 }
 
-.directory .filters :is(input, select),
-.directory .profile :is(input, select) {
+.directory
+  :is(.filters, .profile)
+  :is(input:not([type='checkbox']):not([type='radio']), select) {
   min-inline-size: 0;
   min-block-size: 44px;
   margin: 0;
@@ -196,7 +202,7 @@
   background: var(--team-paper);
   color: var(--team-ink);
   color-scheme: light dark;
-  font-size: 0.875rem;
+  font-size: 1rem;
 }
 
 .directory :is(a, button, input, select):focus-visible,
@@ -223,6 +229,7 @@
 }
 
 .scroll {
+  scroll-margin-block-start: 5rem;
   min-width: 0;
   border: 1px solid var(--team-line);
   border-radius: var(--team-surface);
@@ -324,8 +331,23 @@
 }
 
 .table td a {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-block-size: 44px;
+  max-inline-size: 100%;
+  inline-size: fit-content;
   color: var(--team-link);
   text-underline-offset: 0.15em;
+}
+.table td a svg {
+  flex: none;
+}
+.table td a:focus-visible,
+.directory .invite:focus-visible {
+  outline: 2px solid var(--team-link);
+  outline-offset: 2px;
+  border-radius: 0.5rem;
 }
 
 .badge {
@@ -465,6 +487,46 @@
   min-inline-size: 0;
   gap: 0.3rem;
 }
+.outbox[hidden] {
+  display: none;
+}
+.outbox .invitation {
+  margin-block: 0 1rem;
+  background: var(--team-soft);
+  overflow-wrap: anywhere;
+}
+.outbox .invitation h3 {
+  margin-block-start: 0;
+  font-size: 1rem;
+}
+.outbox .invitation p {
+  font-size: 0.875rem;
+}
+.outbox .invitation form label:first-child {
+  flex: 1 1 13rem;
+}
+.directory .outbox .invitation form :is(input[type], select) {
+  min-block-size: 44px;
+  inline-size: 100%;
+  background: var(--team-paper);
+  font-size: 1rem;
+  scroll-margin-block: 6rem;
+}
+.outbox .invitation form button {
+  min-block-size: 44px;
+  background: var(--team-accent);
+  color: white;
+  font-weight: 650;
+  white-space: normal;
+}
+.outbox .invitation form button:hover:not(:disabled) {
+  background: var(--team-action-hover);
+}
+.directory summary {
+  min-block-size: 44px;
+  padding-block: 0.65rem;
+  cursor: pointer;
+}
 
 .invitation input {
   inline-size: min(18rem, 100%);
@@ -493,6 +555,13 @@
 }
 
 @container agency-directory (width < 44rem) {
+  .heading {
+    gap: 0.5rem;
+    margin-block-end: 0.75rem;
+  }
+  .outbox .invitation form > * {
+    inline-size: 100%;
+  }
   .filters {
     justify-content: flex-start;
   }
@@ -543,13 +612,24 @@
     border: 0;
   }
 
-  .table td[data-label]::before {
+  .table td[data-label='Офис']::before {
     display: block;
     margin-block-end: 0.12rem;
     color: var(--team-muted);
     font-size: 0.72rem;
     font-weight: 650;
     content: attr(data-label);
+  }
+  .memberRow td:last-child {
+    padding-block-start: 0.45rem;
+    border-block-start: 1px solid var(--team-line);
+  }
+  .actions .rowAction {
+    flex: 1 1 auto;
+  }
+  .directory .actions .rowAction {
+    justify-content: center;
+    text-align: center;
   }
 
   .profile {

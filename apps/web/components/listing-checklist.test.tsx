@@ -7,6 +7,27 @@ afterEach(cleanup);
 const address = { key: 'address', label: 'Расположение' };
 const details = { key: 'details', label: 'Параметры квартиры' };
 
+test('compact submission summary explicitly counts sections, separate from steps', () => {
+  render(
+    <ListingChecklist
+      compact
+      sections={Array.from({ length: 7 }, (_, index) => ({
+        key: String(index),
+        label: 'Раздел ' + index,
+        hint: index === 6 ? 'Укажите цену' : undefined,
+      }))}
+      current="6"
+      disabled={false}
+      onSelect={vi.fn()}
+    />,
+  );
+  const summary = screen.getByRole('button', {
+    name: 'Заполнено 6 из 7 разделов',
+  });
+  fireEvent.click(summary);
+  expect(summary.getAttribute('aria-expanded')).toBe('true');
+});
+
 test('describes the state as complete only after every required section is filled', () => {
   const onSelect = vi.fn();
   const { rerender } = render(

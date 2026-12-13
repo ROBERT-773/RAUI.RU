@@ -586,15 +586,23 @@ export default function PartnerDesk({
       </aside>
       <div className={s.main}>
         <div className={s.crumb}>
-          <Link href="/account">
-            {role === 'agency' ? 'Кабинет партнёра' : workspaceTitles[role]}
-          </Link>{' '}
-          /{' '}
-          {page === 'activity' || page === 'analytics'
-            ? heading
-            : page === 'company' && role === 'developer'
-              ? 'Компания'
-              : deskPages[page]}
+          <span>
+            <Link href="/account">
+              {role === 'agency' ? 'Кабинет партнёра' : workspaceTitles[role]}
+            </Link>{' '}
+            /{' '}
+            {page === 'activity' || page === 'analytics'
+              ? heading
+              : page === 'company' && role === 'developer'
+                ? 'Компания'
+                : deskPages[page]}
+          </span>
+          {mobileViewport && page === 'home' && (
+            <Link href={deskHref('contact')} className={s.mobileProfile}>
+              <CircleUserRound size={18} aria-hidden="true" />
+              Профиль
+            </Link>
+          )}
         </div>
         <h1 tabIndex={-1} ref={headingRef}>
           {heading}

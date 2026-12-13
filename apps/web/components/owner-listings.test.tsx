@@ -222,12 +222,19 @@ test('status counters query all matching pages and refresh on return to the cabi
   ).toBe('true');
   for (const name of ['Черновики 4', 'Снятые 3', 'Архив 2'])
     expect(group.getByRole('button', { name })).toBeTruthy();
+  // Limit accessible-name computation to the matching item on a full page.
+  async function expectListingButton(name: string) {
+    const title = await screen.findByText(name, { selector: 'button > span' });
+    const container = title.closest('button')?.parentElement;
+    if (!container) throw new Error('Missing button for ' + name);
+    expect(within(container).getByRole('button', { name })).toBeTruthy();
+  }
   fireEvent.click(
-    await screen.findByRole('button', { name: 'Показать ещё объявления' }),
+    await screen.findByText('Показать ещё объявления', { selector: 'button' }),
   );
-  await screen.findByRole('button', { name: 'Последний объект' });
+  await expectListingButton('Последний объект');
   fireEvent.click(group.getByRole('button', { name: 'Снятые 3' }));
-  await screen.findByRole('button', { name: 'Снятый объект' });
+  await expectListingButton('Снятый объект');
   expect(screen.queryByRole('button', { name: 'Последний объект' })).toBeNull();
   expect(
     screen.getByLabelText<HTMLSelectElement>('Фильтр по статусу').value,
@@ -2538,6 +2545,117 @@ test('save and exit writes unfinished edits even when there are no photos', asyn
   ).toBe(false);
 });
 
+test('a full apartment photo gallery puts the next action before images and closing tools keeps them intact', async () => {
+  setup('draft', false, 21);
+  const fallback = vi.mocked(api).getMockImplementation()!;
+  vi.mocked(api).mockImplementation(async (path, ...args) => {
+    if (path === `v1/listings/${listing.id}`)
+      return { ...listing, property_id: 'property-1', price: null };
+    if (path === 'v1/properties/property-1')
+      return {
+        id: 'property-1',
+        version: 1,
+        category_code: 'apartment',
+        attributes: { area: 40 },
+      };
+    if (path === 'v1/categories/apartment/attributes') return [];
+    if (path.startsWith('v1/media/listing/'))
+      return Array.from({ length: 21 }, (_, index) => ({
+        id: 'photo-' + index,
+        kind: 'photo',
+        state: 'ready',
+        variants: { thumb: true, small: true, large: true },
+      }));
+    return fallback(path, ...args);
+  });
+  const stageKey = 'raui:listing-stage:' + listing.id;
+  sessionStorage.removeItem(stageKey);
+  try {
+    render(<OwnerListings creationOnly initialListingId={listing.id} />);
+    await screen.findByRole('heading', { name: 'Фото и видео' });
+    const next = screen.getByRole('button', { name: 'К описанию' });
+    const tools = screen.getByRole('button', {
+      name: 'Редактировать — Фотография 21',
+    });
+    expect(
+      next.compareDocumentPosition(tools) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.getByText(/карандаш, затем корзину/)).toBeTruthy();
+    expect(screen.getByText(/Достигнут лимит.*сначала удалите/)).toBeTruthy();
+    fireEvent.click(tools);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Скрыть действия — Фотография 21' }),
+    );
+    expect(
+      vi.mocked(api).mock.calls.some(([, method]) => method === 'DELETE'),
+    ).toBe(false);
+    fireEvent.click(next);
+    await screen.findByRole('textbox', { name: 'Описание' });
+  } finally {
+    sessionStorage.removeItem(stageKey);
+  }
+});
+
+test('apartment preview hints reflect the typed price but preview still waits for the save', async () => {
+  setup();
+  const fallback = vi.mocked(api).getMockImplementation()!;
+  const pathToDraft = `v1/listings/${listing.id}`;
+  let savedPrice: string | null = null;
+  vi.mocked(api).mockImplementation(async (path, method, body, options) => {
+    if (path === pathToDraft) {
+      if (method === 'PATCH')
+        savedPrice = String((body as { price: number }).price);
+      return {
+        ...listing,
+        property_id: 'property-1',
+        price: savedPrice,
+        terms: {},
+      };
+    }
+    if (path === 'v1/properties/property-1')
+      return {
+        id: 'property-1',
+        version: 1,
+        category_code: 'apartment',
+        attributes: { area: 40 },
+      };
+    if (path === 'v1/categories/apartment/attributes') return [];
+    return fallback(path, method, body, options);
+  });
+  const stageKey = 'raui:listing-stage:' + listing.id;
+  sessionStorage.setItem(stageKey, 'price');
+  try {
+    render(<OwnerListings creationOnly initialListingId={listing.id} />);
+    const price = await screen.findByRole('spinbutton', { name: 'Цена, ₽' });
+    const preview = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Перейти к предпросмотру',
+    });
+    const hint = () =>
+      screen.queryByText('Укажите цену больше нуля.', { selector: 'p' });
+    expect(hint()).toBeNull();
+    expect(preview.disabled).toBe(true);
+    fireEvent.change(price, { target: { value: '0' } });
+    expect(hint()).toBeTruthy();
+    expect(price.getAttribute('aria-invalid')).toBe('true');
+    expect(preview.disabled).toBe(true);
+    fireEvent.change(price, { target: { value: '12800000' } });
+    expect(hint()).toBeNull();
+    expect(
+      screen.getByText('Сохраните изменения перед отправкой.'),
+    ).toBeTruthy();
+    expect(preview.disabled).toBe(true);
+    expect(savedPrice).toBeNull();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Сохранить изменения' }),
+    );
+    await waitFor(() => expect(preview.disabled).toBe(false));
+    expect(savedPrice).toBe('12800000');
+    expect(hint()).toBeNull();
+  } finally {
+    sessionStorage.removeItem(stageKey);
+  }
+});
+
 test('an apartment rental draft opens photos and preserves partial rental terms on the same listing', async () => {
   setup('draft', false, 0);
   const fallback = vi.mocked(api).getMockImplementation()!;
@@ -2596,6 +2714,9 @@ test('an apartment rental draft opens photos and preserves partial rental terms 
   const price = screen.getByRole<HTMLInputElement>('spinbutton', {
     name: 'Цена, ₽ в месяц',
   });
+  expect(price.getAttribute('aria-invalid')).toBeNull();
+  fireEvent.blur(price);
+  expect(price.getAttribute('aria-invalid')).toBe('true');
   const depositField = () =>
     screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Залог, ₽' });
   function submitWithoutFullValidation(name: string) {
@@ -2771,6 +2892,9 @@ test('opening the same submitted listing in the creation route restores the conf
     name: 'На модерации',
   });
   expect(document.activeElement).toBe(confirmation);
+  expect(
+    screen.getByRole('link', { name: listing.title }).getAttribute('href'),
+  ).toBe('/account/listings?listing=' + listing.id);
   expect(
     screen.getByRole('link', { name: 'Мои объявления' }).getAttribute('href'),
   ).toBe('/account/listings');

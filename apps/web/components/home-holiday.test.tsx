@@ -14,10 +14,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function openAt(
-  date: Date,
-  options?: { reducedMotion?: boolean; bonus?: number | null },
-) {
+function openAt(date: Date, options?: { reducedMotion?: boolean }) {
   vi.useFakeTimers();
   vi.setSystemTime(date);
   vi.stubGlobal('matchMedia', () => ({
@@ -25,22 +22,22 @@ function openAt(
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
   }));
-  render(
-    <HomeHoliday
-      initial={{ inSeason: true, seconds: 1 }}
-      starterBalance={options?.bonus === undefined ? 10000 : options.bonus}
-    />,
-  );
+  render(<HomeHoliday initial={{ inSeason: true, seconds: 1 }} />);
   act(() => vi.advanceTimersByTime(0));
 }
 
-test('shows the confirmed bonus and registration, then closes the offer at midnight', () => {
+test('offers free placement and registration, then closes the offer at midnight', () => {
   openAt(new Date(2026, 11, 31, 23, 59, 58));
   const timer = screen.getByRole('timer');
   expect(timer.textContent).toContain('02секунды');
   expect(
-    screen.getByText('10 000', { normalizer: (text) => text }),
+    screen.getByRole('heading', { name: 'Разместите объявление бесплатно' }),
   ).toBeTruthy();
+  expect(
+    screen
+      .getByRole('link', { name: 'Разместить объявление' })
+      .getAttribute('href'),
+  ).toBe('/account?action=publish');
   expect(
     screen
       .getByRole('link', { name: 'Зарегистрироваться' })
@@ -56,10 +53,9 @@ test('shows the confirmed bonus and registration, then closes the offer at midni
   ).toBeTruthy();
 });
 
-test('ends the decoration on January 11 and respects reduced motion and unavailable tariffs', () => {
+test('ends the decoration on January 11 and respects reduced motion', () => {
   openAt(new Date(2027, 0, 10, 23, 59, 59), {
     reducedMotion: true,
-    bonus: null,
   });
   expect(
     screen.getByRole('region', { name: 'Новогоднее оформление' }),
@@ -71,8 +67,8 @@ test('ends the decoration on January 11 and respects reduced motion and unavaila
   ).toBeNull();
 });
 
-test('can pause decorative animation and leaves the bonus text hidden if tariffs are unavailable', () => {
-  openAt(new Date(2026, 11, 15, 12), { bonus: null });
+test('can pause decorative animation without advertising bonuses', () => {
+  openAt(new Date(2026, 11, 15, 12));
   expect(
     screen.queryByRole('link', { name: 'Как использовать бонусы' }),
   ).toBeNull();

@@ -3,7 +3,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { promotionTariffsPath } from '../lib/promotion-tariffs';
+import { AccountEntryLink } from './account-entry-link';
 import styles from './home-holiday.module.css';
 
 export type HomeHolidayState = {
@@ -15,16 +15,15 @@ const timeLabels = ['дни', 'часы', 'минуты', 'секунды'];
 
 export default function HomeHoliday({
   initial,
-  starterBalance,
 }: {
   initial: HomeHolidayState;
-  starterBalance: number | null;
 }) {
   const [holiday, setHoliday] = useState(initial);
   const [motionEnabled, setMotionEnabled] = useState(true);
   const [reducedMotion, setReducedMotion] = useState(false);
 
   useEffect(() => {
+    if (!initial.inSeason) return;
     const newYear = new Date(2027, 0, 1).getTime();
     const seasonEnd = new Date(2027, 0, 11).getTime();
     let timer: ReturnType<typeof setTimeout>;
@@ -61,7 +60,7 @@ export default function HomeHoliday({
       preference.removeEventListener('change', updatePreference);
       document.removeEventListener('visibilitychange', resume);
     };
-  }, []);
+  }, [initial.inSeason]);
 
   if (!holiday.inSeason) return null;
 
@@ -84,36 +83,28 @@ export default function HomeHoliday({
       {showCountdown && (
         <section className={styles.offer} aria-labelledby="home-holiday-offer">
           <div className={styles.offerCopy}>
-            <h2 id="home-holiday-offer">Присоединяйтесь к РАУИ</h2>
-            <p>Подавайте объявления о продаже и аренде бесплатно.</p>
-            <div className={styles.actions}>
-              <Link
-                className={styles.join}
-                href="/account?action=register"
-                prefetch={false}
-              >
-                Зарегистрироваться
-              </Link>
-              <Link
-                className={styles.publish}
-                href="/account/listings/new"
-                prefetch={false}
-              >
-                Разместить объявление
-              </Link>
-            </div>
+            <h2 id="home-holiday-offer">Разместите объявление бесплатно</h2>
+            <p>
+              Подтвердите почту и телефон. После одобрения аккаунта можно
+              отправить объявление на модерацию.
+            </p>
           </div>
-          {starterBalance !== null && starterBalance > 0 && (
-            <div className={styles.bonus}>
-              <strong>
-                {new Intl.NumberFormat('ru-RU').format(starterBalance)}
-              </strong>
-              <p>бонусов на баланс после подтверждения кабинета размещения</p>
-              <Link href={promotionTariffsPath} prefetch={false}>
-                Как использовать бонусы
-              </Link>
-            </div>
-          )}
+          <div className={styles.actions}>
+            <AccountEntryLink
+              className={styles.publish}
+              href="/account?action=publish"
+              intent="publish"
+            >
+              Разместить объявление
+            </AccountEntryLink>
+            <Link
+              className={styles.join}
+              href="/account?action=register"
+              prefetch={false}
+            >
+              Зарегистрироваться
+            </Link>
+          </div>
         </section>
       )}
       <section

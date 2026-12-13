@@ -49,6 +49,11 @@ export default function ListingOfferFields({
   const [generating, setGenerating] = useState(false);
   const [suggestion, setSuggestion] = useState('');
   const [generationError, setGenerationError] = useState('');
+  const [priceVisited, setPriceVisited] = useState(false);
+  const priceIssue =
+    section === 'price' && !priceVisited && !price.trim()
+      ? undefined
+      : issues.price;
   async function generateDescription() {
     if (!listingId || generating) return;
     setGenerating(true);
@@ -70,7 +75,10 @@ export default function ListingOfferFields({
     }
   }
   return (
-    <fieldset disabled={disabled}>
+    <fieldset
+      disabled={disabled}
+      className={section === 'both' ? undefined : styles.stageFields}
+    >
       <legend>
         {section === 'both'
           ? 'Данные объявления'
@@ -172,8 +180,10 @@ export default function ListingOfferFields({
                 : 'Цена, ₽'}
             <input
               name="price"
-              aria-invalid={issues.price ? true : undefined}
-              aria-describedby={issues.price ? hintId + '-price' : undefined}
+              aria-invalid={priceIssue ? true : undefined}
+              aria-describedby={priceIssue ? hintId + '-price' : undefined}
+              onBlur={() => setPriceVisited(true)}
+              onInvalid={() => setPriceVisited(true)}
               required
               type="number"
               min="0.01"
@@ -183,9 +193,9 @@ export default function ListingOfferFields({
               onChange={(e) => onPriceChange(e.target.value)}
             />
           </label>
-          {issues.price && (
+          {priceIssue && (
             <small id={hintId + '-price'} className={styles.help}>
-              {issues.price}
+              {priceIssue}
             </small>
           )}
           <ListingTermsFields

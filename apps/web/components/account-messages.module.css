@@ -199,7 +199,14 @@
   background: var(--cabinet-raised);
   color: var(--cabinet-ink);
   font: inherit;
+  font-size: 1rem;
   font-weight: 400;
+}
+
+@media (max-width: 760px) {
+  .composer {
+    scroll-margin-block-end: calc(5rem + env(safe-area-inset-bottom));
+  }
 }
 
 .inbox .composer .send {

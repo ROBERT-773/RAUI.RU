@@ -447,6 +447,7 @@ export default function Account({
               ? 'Введите пароль'
               : 'Войти в аккаунт'}
         </h1>
+        {preview && probeNotice}
         {identifierEntry && (
           <AuthEntryModes
             register={register}
@@ -466,9 +467,8 @@ export default function Account({
         )}
         {register && (
           <p className="registration-expectations">
-            После регистрации откроется личный кабинет. Перейдите по ссылке из
-            письма, чтобы подтвердить почту. Для размещения объявления
-            понадобится контактный номер.
+            Кабинет откроется сразу. Для подачи объявления подтвердите почту и
+            телефон.
           </p>
         )}
         {socialRegistration && (
@@ -722,7 +722,6 @@ export default function Account({
               </div>
             </div>
           )}
-          {preview && probeNotice}
           <Button
             className={
               register

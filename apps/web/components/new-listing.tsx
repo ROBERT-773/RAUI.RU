@@ -2207,6 +2207,7 @@ export default function NewListing({
           <ListingCreationMeter
             step={creationStep}
             apartmentSteps={apartmentSteps}
+            choosingType={step === 0 && !choiceMade}
           />
           <h1
             ref={creationHeading}
@@ -3047,6 +3048,7 @@ export default function NewListing({
           <ListingCreationProgress
             step={creationStep}
             apartmentSteps={apartmentSteps}
+            choosingType={step === 0 && !choiceMade}
             {...(!busy &&
               !disabled &&
               !locked &&

@@ -38,6 +38,13 @@ button.trigger {
   white-space: nowrap;
 }
 
+@media (max-width: 719px) {
+  .trigger > span:first-child {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
 .caret {
   flex: none;
   inline-size: 0.4rem;

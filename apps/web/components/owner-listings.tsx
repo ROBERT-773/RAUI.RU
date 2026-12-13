@@ -2738,6 +2738,12 @@ function OwnerListingsWorkspace({
         >
           На модерации
         </h1>
+        <Link
+          className={finishStyles.submittedListing}
+          href={'/account/listings?listing=' + encodeURIComponent(listing.id)}
+        >
+          {listing.title || listing.address || 'Открыть объявление'}
+        </Link>
         <p>{moderationConfirmation}</p>
         <Link className={finishStyles.inventoryLink} href="/account/listings">
           Мои объявления
@@ -2861,6 +2867,55 @@ function OwnerListingsWorkspace({
       )}
     </form>
   );
+  const photoNavigation = listing && apartmentCreation && (
+    <form
+      id={formId + '-apartment-media'}
+      className={finishStyles.stepActions + ' ' + finishStyles.photoNavigation}
+      onSubmit={(event) => {
+        event.preventDefault();
+        const action = (
+          event.nativeEvent as SubmitEvent
+        ).submitter?.getAttribute('value');
+        const issue = externalMediaError(externalMedia);
+        if (issue) {
+          setError(issue);
+          return;
+        }
+        void run(async () => {
+          let current = listing;
+          if (linksChanged) {
+            current = await api<Listing>(`v1/listings/${listing.id}`, 'PATCH', {
+              version: listing.version,
+              externalMedia: changedLinks,
+            });
+            assign(current);
+          }
+          if (!mounted.current) return;
+          if (action === 'save-draft') await closeSavedDraft(current);
+          else
+            showApartmentStage(
+              action === 'property' ? 'property' : 'description',
+            );
+        }, true);
+      }}
+    >
+      <button
+        type="submit"
+        value="property"
+        disabled={busy || uploadPending || mediaRefreshNeeded}
+      >
+        Назад к параметрам
+      </button>
+      <button
+        type="submit"
+        value="description"
+        className="primary"
+        disabled={busy || uploadPending || mediaRefreshNeeded}
+      >
+        К описанию
+      </button>
+    </form>
+  );
   const listingPhotos = listing && (
     <div
       data-listing-section="photos"
@@ -2868,17 +2923,27 @@ function OwnerListingsWorkspace({
       className={editorStyles.target}
     >
       {editable && (
-        <p>
-          Чтобы заменить снимок, нажмите крестик на старом фото и выберите новое
-          через «Добавить фото». Для публикации нужны 5–21 фотография. JPEG, PNG
-          или WebP, до 10 МБ и 40 мегапикселей на файл.
-        </p>
-      )}
-      {apartmentCreation && (
-        <p>
-          Покажите комнаты, кухню, санузел и вид из окна. План квартиры можно
-          добавить отдельно, если он есть.
-        </p>
+        <div className={finishStyles.photoHelp}>
+          <p>
+            Для публикации нужно от 5 до 21 фото. JPEG, PNG или WebP, до 10 МБ и
+            40 мегапикселей на файл.
+          </p>
+          {photoCount > 0 && (
+            <p>
+              <span className={finishStyles.touchHelp}>
+                Чтобы удалить фото, нажмите карандаш, затем корзину. Крестик
+                закрывает инструменты.
+              </span>
+              <span className={finishStyles.mouseHelp}>
+                Чтобы удалить фото, наведите на него указатель и нажмите
+                корзину.
+              </span>{' '}
+              {photoCount >= 21
+                ? 'Достигнут лимит. Чтобы добавить новый снимок, сначала удалите один из загруженных.'
+                : 'Для замены добавьте новый снимок и удалите прежний.'}
+            </p>
+          )}
+        </div>
       )}
       {editable && hasUnsavedChanges && (
         <p>
@@ -2908,6 +2973,8 @@ function OwnerListingsWorkspace({
       )}
       {listing.status !== 'published' && (
         <ListingMediaGallery
+          photoLayout={creationOnly ? 'creation' : 'tiles'}
+          navigation={photoCount >= 5 ? photoNavigation : null}
           category={property?.category_code}
           onAddPhotos={(files) => queueImages(listing.id, 'photo', files)}
           onAddFloorPlan={(files) =>
@@ -2991,59 +3058,7 @@ function OwnerListingsWorkspace({
           onChange={setExternalMedia}
         />
       )}
-      {apartmentCreation && (
-        <form
-          id={formId + '-apartment-media'}
-          className={finishStyles.stepActions}
-          onSubmit={(event) => {
-            event.preventDefault();
-            const action = (
-              event.nativeEvent as SubmitEvent
-            ).submitter?.getAttribute('value');
-            const issue = externalMediaError(externalMedia);
-            if (issue) {
-              setError(issue);
-              return;
-            }
-            void run(async () => {
-              let current = listing;
-              if (linksChanged) {
-                current = await api<Listing>(
-                  `v1/listings/${listing.id}`,
-                  'PATCH',
-                  {
-                    version: listing.version,
-                    externalMedia: changedLinks,
-                  },
-                );
-                assign(current);
-              }
-              if (!mounted.current) return;
-              if (action === 'save-draft') await closeSavedDraft(current);
-              else
-                showApartmentStage(
-                  action === 'property' ? 'property' : 'description',
-                );
-            }, true);
-          }}
-        >
-          <button
-            type="submit"
-            value="property"
-            disabled={busy || uploadPending || mediaRefreshNeeded}
-          >
-            Назад к параметрам
-          </button>
-          <button
-            type="submit"
-            value="description"
-            className="primary"
-            disabled={busy || uploadPending || mediaRefreshNeeded}
-          >
-            К описанию
-          </button>
-        </form>
-      )}
+      {photoCount < 5 && photoNavigation}
       <button
         disabled={busy || creating || hasUnsavedChanges}
         onClick={() =>
@@ -4295,7 +4310,14 @@ function OwnerListingsWorkspace({
                             photosReady={ready}
                             readyPhotos={readyPhotos}
                             hasUnsavedChanges={hasUnsavedChanges}
-                            offerError={savedOfferError}
+                            offerError={
+                              apartmentPrice
+                                ? currentOfferIssues.title ||
+                                  (price.trim()
+                                    ? currentOfferIssues.price
+                                    : undefined)
+                                : savedOfferError
+                            }
                             descriptionTooShort={
                               listing.description.trim().length < 15
                             }

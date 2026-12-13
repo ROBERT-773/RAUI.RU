@@ -87,7 +87,7 @@ test('invite registration uses the emailed token and displays restricted onboard
   );
   expect(screen.queryByLabelText('Email')).toBeNull();
   expect(screen.queryByLabelText('Роль')).toBeNull();
-  fireEvent.change(screen.getByLabelText('Имя'), { target: { value: 'Анна' } });
+  const name = screen.getByLabelText('Имя');
   fireEvent.change(screen.getByLabelText('Новый пароль'), {
     target: { value: 'long-fixture-password' },
   });
@@ -99,7 +99,24 @@ test('invite registration uses the emailed token and displays restricted onboard
       .disabled,
   ).toBe(true);
   checkRequiredSignupDocuments();
-  fireEvent.click(screen.getByRole('button', { name: 'Сохранить пароль' }));
+  const save = screen.getByRole<HTMLButtonElement>('button', {
+    name: 'Сохранить пароль',
+  });
+  for (const value of ['', 'А', '123', '  ']) {
+    fireEvent.change(name, { target: { value } });
+    fireEvent.blur(name);
+    expect(save.disabled).toBe(true);
+    expect(name.getAttribute('aria-describedby')).toBe(
+      screen.getByText(/хотя бы две буквы/).id,
+    );
+  }
+  fireEvent.change(name, { target: { value: 'Анна' } });
+  expect(save.disabled).toBe(false);
+  expect(name.hasAttribute('aria-invalid')).toBe(false);
+  fireEvent.change(name, { target: { value: '' } });
+  expect(save.disabled).toBe(true);
+  fireEvent.change(name, { target: { value: 'Анна' } });
+  fireEvent.click(save);
   expect(
     await screen.findByText(/Ожидает подтверждения телефона/),
   ).toBeTruthy();

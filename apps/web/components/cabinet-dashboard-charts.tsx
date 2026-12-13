@@ -25,8 +25,11 @@ type ChartDay = { date: string } & Record<Metric, number | null>;
 
 const metrics = {
   views: { label: 'Просмотры', color: 'var(--cabinet-graph)' },
-  contactOpens: { label: 'Открытия телефона', color: 'var(--cabinet-graph)' },
-  leads: { label: 'Заявки', color: 'var(--cabinet-graph-secondary)' },
+  contactOpens: {
+    label: 'Открытия телефона',
+    color: 'var(--cabinet-tone-clients)',
+  },
+  leads: { label: 'Заявки', color: 'var(--cabinet-tone-wallet)' },
 } as const;
 const compactNumber = new Intl.NumberFormat('ru-RU', { notation: 'compact' });
 const totalNumber = new Intl.NumberFormat('ru-RU');

@@ -513,6 +513,37 @@
   }
 }
 
+/* Preserve vertical scrolling through a long gallery. The pencil opens
+   the full-size tile where touch dragging and all tools remain available. */
+@media (hover: none), (pointer: coarse) {
+  .photoGallery[data-creation-gallery]
+    .imageBox[data-movable]:not([data-editing]) {
+    touch-action: pan-y pinch-zoom;
+  }
+
+  @container (min-width: 12rem) and (max-width: 24rem) {
+    .photoGallery[data-creation-gallery] .gallery {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .photoGallery[data-creation-gallery] .tile:has([data-editing]) {
+      grid-column: 1 / -1;
+    }
+
+    .photoGallery[data-creation-gallery] .imageBox {
+      aspect-ratio: 4 / 3;
+    }
+
+    .photoGallery[data-creation-gallery] .imageBox[data-editing] {
+      min-block-size: 9.5rem;
+    }
+
+    .photoGallery[data-creation-gallery] .addTile {
+      aspect-ratio: 4 / 3;
+    }
+  }
+}
+
 .quietStatus {
   position: absolute;
   inline-size: 1px;

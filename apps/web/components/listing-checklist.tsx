@@ -48,10 +48,18 @@ export default function ListingChecklist({
         aria-controls={listId}
         onClick={() => setExpanded(!expanded)}
       >
-        {checklistHeading}{' '}
-        <span>
-          {complete}/{sections.length}
-        </span>
+        {compact && !heading ? (
+          <>
+            Заполнено {complete} из {sections.length} разделов
+          </>
+        ) : (
+          <>
+            {checklistHeading}{' '}
+            <span>
+              {complete}/{sections.length}
+            </span>
+          </>
+        )}
         <span aria-hidden="true">{expanded ? '▴' : '▾'}</span>
       </button>
       <ol id={listId} data-expanded={expanded}>

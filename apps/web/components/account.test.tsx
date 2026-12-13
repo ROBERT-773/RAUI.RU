@@ -3,6 +3,7 @@ import {
   requiredSignupCheckboxes,
 } from './registration-documents.test-helpers';
 import { afterEach, expect, test, vi } from 'vitest';
+import { useLayoutEffect } from 'react';
 import {
   act,
   cleanup,
@@ -796,6 +797,8 @@ for (const delayed of [false, true]) {
 }
 
 test('favorites distinguish loading and failure from a confirmed empty list and can retry', async () => {
+  // Compile the lazy cabinet before timing collection loading in isolation.
+  await import('./account-cabinet');
   let rejectFirst!: (error: Error) => void;
   let attempts = 0;
   stubFetch('fetch', async (url) => {
@@ -816,6 +819,7 @@ test('favorites distinguish loading and failure from a confirmed empty list and 
   render(<Account />);
   await screen.findByRole('heading', { name: 'Кабинет покупателя' });
   const empty = 'Сохраняйте объявления, чтобы вернуться к ним позже.';
+  await waitFor(() => expect(rejectFirst).toBeTypeOf('function'));
   expect(screen.queryByText(empty)).toBeNull();
   expect(screen.getByText('Загружаем раздел…')).toBeTruthy();
   await act(async () => rejectFirst(new TypeError('Failed to fetch')));
@@ -902,7 +906,9 @@ test('a delayed error in favorites never appears in subscriptions', async () => 
     return { ok: true, json: async () => body };
   });
   render(<Account />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Подписки' }));
+  const subscriptions = await screen.findByRole('button', { name: 'Подписки' });
+  await waitFor(() => expect(rejectFavorites).toBeTypeOf('function'));
+  fireEvent.click(subscriptions);
   await screen.findByText(/Подписок пока нет/);
   await act(async () => rejectFavorites(new TypeError('Failed to fetch')));
   expect(
@@ -1040,6 +1046,68 @@ for (const mutation of ['favorite-delete', 'saved-rename', 'saved-delete']) {
     expect(screen.queryByRole('link', { name: 'Favorite listing' })).toBeNull();
   });
 }
+
+test('opening messages before the initial effect keeps the selected tab and its data', async () => {
+  const { default: Cabinet } = await import('./account-cabinet');
+  const reads: string[] = [];
+  stubFetch('fetch', async (url) => {
+    reads.push(url);
+    const items = url.endsWith('/account/threads')
+      ? [{ id: 'early-thread', listing_id: 'a' }]
+      : [];
+    return {
+      ok: true,
+      json: async () =>
+        url.endsWith('/organizations') ? [] : { items, cursor: null },
+    };
+  });
+  function FastNavigation() {
+    useLayoutEffect(() => {
+      screen.getByRole('button', { name: 'Сообщения' }).click();
+    }, []);
+    return (
+      <Cabinet
+        user={{
+          id: 'buyer',
+          role: 'buyer',
+          display_name: 'Покупатель',
+          public_id: '10',
+        }}
+        onProfileChange={vi.fn()}
+        onSessionEnd={vi.fn()}
+        newWorkspace={false}
+        initialNotice=""
+        emailDelivery={undefined}
+        focusOnOpen={false}
+        socialProfile={null}
+        initialTab="favorite"
+        initialIncoming={false}
+        initialThread=""
+        initialContacts={false}
+        continueListing={false}
+        recoverAccess={false}
+        messagesOnly={false}
+        deskPage="activity"
+        agentSection={undefined}
+        smsAvailable={false}
+        emailAvailable={false}
+        resetLinkAvailable={false}
+      />
+    );
+  }
+  render(<FastNavigation />);
+  expect(reads.some((url) => url.endsWith('/collections/favorite'))).toBe(
+    false,
+  );
+  expect(
+    await screen.findByRole('button', { name: 'Открыть переписку' }),
+  ).toBeTruthy();
+  expect(
+    screen
+      .getByRole('button', { name: 'Сообщения' })
+      .getAttribute('aria-pressed'),
+  ).toBe('true');
+});
 
 for (const delayed of ['open', 'page', 'send']) {
   test(`Late thread A ${delayed} preserves thread B messages, cursor and draft`, async () => {
@@ -2777,6 +2845,7 @@ test('withdraws registration data consent from the account without changing the 
       return response({ active });
     }
     if (url.endsWith('/auth/newsletter-consent')) requests.push('newsletter');
+    if (url.endsWith('/account/preferences')) return response({ in_app: true });
     return response({ items: [], cursor: null });
   });
   render(<Account />);

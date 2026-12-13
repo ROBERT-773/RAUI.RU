@@ -7,7 +7,7 @@ import {
   type SearchDistrict,
   type SearchGeoArea,
 } from '@raui/types/product';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../lib/client';
 import styles from './search-geo-areas.module.css';
@@ -17,6 +17,7 @@ type Props = {
   regions: readonly Region[];
   geoAreas?: readonly SearchGeoArea[] | undefined;
   onApply: (geoAreas: SearchGeoArea[] | undefined) => void;
+  restoreFocusRef?: React.RefObject<boolean>;
 };
 type DistrictSuggestion = SearchDistrict & { regionCode: string };
 
@@ -422,6 +423,18 @@ export default function SearchGeoAreas(props: Props) {
   const dialogId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  const { restoreFocusRef } = props;
+  // Applying a filter remounts SearchView, then the region list loads again.
+  useLayoutEffect(() => {
+    const button = trigger.current;
+    if (!button || !restoreFocusRef) return;
+    if (restoreFocusRef.current && document.activeElement === document.body)
+      button.focus({ preventScroll: true });
+    restoreFocusRef.current = false;
+    return () => {
+      restoreFocusRef.current = document.activeElement === button;
+    };
+  }, [restoreFocusRef]);
   const selected = normalizeGeoAreas(
     props.geoAreas?.filter(
       ({ districts }) => !districts || districts.length > 0,
@@ -448,7 +461,7 @@ export default function SearchGeoAreas(props: Props) {
         ref={trigger}
         type="button"
         className={styles.trigger}
-        title={summary}
+        title={summary || undefined}
         aria-label="Регионы и районы"
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -457,7 +470,7 @@ export default function SearchGeoAreas(props: Props) {
         onClick={() => setOpen(true)}
       >
         <span id={`${dialogId}-selection`}>
-          {summary ?? 'Регионы и районы'}
+          {summary || 'Регионы и районы'}
         </span>
         <span className={styles.caret} aria-hidden="true" />
       </button>

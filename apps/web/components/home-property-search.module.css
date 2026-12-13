@@ -154,6 +154,10 @@
 }
 
 @media (max-width: 42rem) {
+  .form :is(input, select, button) {
+    scroll-margin-block-end: calc(4.5rem + env(safe-area-inset-bottom));
+  }
+
   .controls {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

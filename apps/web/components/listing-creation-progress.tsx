@@ -24,14 +24,20 @@ export function ListingCreationProgress({
   deal,
   property,
   apartmentSteps = false,
+  choosingType = false,
 }: {
   step: number;
   onStepSelect?: (step: number) => void;
   deal?: string | undefined;
   property?: string | undefined;
   apartmentSteps?: boolean;
+  choosingType?: boolean;
 }) {
-  const labels = apartmentSteps ? splitApartmentSteps : steps;
+  const labels = choosingType
+    ? steps.slice(0, 2)
+    : apartmentSteps
+      ? splitApartmentSteps
+      : steps;
   return (
     <aside className={styles.sidebar}>
       <p className={styles.asideHeading}>Новое объявление</p>
@@ -87,21 +93,26 @@ export function ListingCreationProgress({
 export function ListingCreationMeter({
   step,
   apartmentSteps = false,
+  choosingType = false,
 }: {
   step: number;
   apartmentSteps?: boolean;
+  choosingType?: boolean;
 }) {
   const labels = apartmentSteps ? splitApartmentSteps : steps;
   return (
     <div className={styles.meter}>
       <p className={styles.counter}>
-        Шаг {step} из {labels.length}
+        Шаг {step}
+        {!choosingType && ` из ${labels.length}`}
       </p>
-      <div className={styles.track} aria-hidden="true">
-        {labels.map((label, index) => (
-          <span key={label} data-on={index < step || undefined} />
-        ))}
-      </div>
+      {!choosingType && (
+        <div className={styles.track} aria-hidden="true">
+          {labels.map((label, index) => (
+            <span key={label} data-on={index < step || undefined} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

@@ -59,6 +59,7 @@ import AccountWallet from './account-wallet';
 import AccountProfile from './account-profile';
 import AccountSubscriptions from './account-subscriptions';
 import { MessageReport } from './message-report';
+import { useMobileCabinetViewport } from './ui/drawer';
 import messageStyles from './account-messages.module.css';
 import ListingSummary from './listing-summary';
 import StaffNavigation from './staff-navigation';
@@ -183,6 +184,26 @@ export default function AccountCabinet({
     [notificationError, setNotificationError] = useState('');
   const notificationSaveLock = useRef(false);
   const notificationRevision = useRef(0);
+  const composer = useRef<HTMLFormElement>(null);
+  const mobileViewport = useMobileCabinetViewport();
+  const latestMessage = messages[0]?.id;
+  useEffect(() => {
+    if (!mobileViewport || tab !== 'messages' || !activeThread) return;
+    const form = composer.current;
+    if (!form) return;
+    const reveal = () =>
+      form.scrollIntoView?.({ block: 'end', behavior: 'instant' });
+    const frame = requestAnimationFrame(reveal);
+    const onResize = () => {
+      if (form.contains(document.activeElement)) reveal();
+    };
+    const viewport = window.visualViewport;
+    viewport?.addEventListener('resize', onResize);
+    return () => {
+      cancelAnimationFrame(frame);
+      viewport?.removeEventListener('resize', onResize);
+    };
+  }, [activeThread, latestMessage, mobileViewport, tab, threads.length]);
 
   const focusAfterCode = useRef(focusOnOpen);
   const identityEpoch = useRef(0);
@@ -486,7 +507,8 @@ export default function AccountCabinet({
   });
   useEffect(() => {
     const epoch = identityEpoch;
-    openWorkspace();
+    // A tab selected before the mount effect already started its own read.
+    if (navigationEpoch.current === 0) openWorkspace();
     return () => {
       // Discard pending reads and writes when a different session replaces this one.
       epoch.current++;
@@ -957,6 +979,7 @@ export default function AccountCabinet({
                   </Button>
                 )}
                 <form
+                  ref={composer}
                   className={messageStyles.composer}
                   onSubmit={async (e) => {
                     e.preventDefault();
@@ -1357,12 +1380,21 @@ export default function AccountCabinet({
             }
           />
         )}
-        {page === 'contact' && starter}
         {page === 'clients' && <PartnerClients key={user.id} />}
         {page === 'wallet' && <AccountWallet key={user.id} />}
         {page === 'activity' && <section>{collection}</section>}
         {page === 'contact' && (
           <section>
+            <AccountProfile
+              key={'account-profile-' + profileEpoch}
+              focusContacts={initialContacts}
+              smsAvailable={smsAvailable}
+              emailAvailable={emailAvailable}
+              resetLinkAvailable={resetLinkAvailable}
+              onRefresh={refreshProfile}
+              onSessionExpired={() => expireIdentity(profileEpoch)}
+            />
+            {starter}
             <AgencyPublicProfiles
               key={'profile-company-' + user.id}
               view="company"
@@ -1374,15 +1406,6 @@ export default function AccountCabinet({
               onVerifyContacts={
                 verifiedContacts ? undefined : () => setProfileOpen(true)
               }
-            />
-            <AccountProfile
-              key={'account-profile-' + profileEpoch}
-              focusContacts={initialContacts}
-              smsAvailable={smsAvailable}
-              emailAvailable={emailAvailable}
-              resetLinkAvailable={resetLinkAvailable}
-              onRefresh={refreshProfile}
-              onSessionExpired={() => expireIdentity(profileEpoch)}
             />
           </section>
         )}
