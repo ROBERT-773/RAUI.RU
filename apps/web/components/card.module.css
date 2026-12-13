@@ -73,7 +73,7 @@
   padding: 0.5rem;
 }
 .previewControls > * {
-  background: var(--raui-ink, #152b3a);
+  background: var(--public-image-control, var(--raui-ink, #152b3a));
   color: #fff;
   border: 0;
   border-radius: 0.45rem;

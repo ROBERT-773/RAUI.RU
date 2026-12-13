@@ -2,10 +2,20 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import {
+  Building2,
+  ChevronRight,
+  CircleUserRound,
+  Grid2X2,
+  House,
+  List,
+  Search,
+  UsersRound,
+  Wallet,
+} from 'lucide-react';
+import {
   useState,
   useRef,
   useEffect,
-  useId,
   type MouseEvent,
   type ReactNode,
   type RefCallback,
@@ -30,6 +40,7 @@ import {
 import Account from './account';
 import { NewSupportTicket } from './support-ticket';
 import DeskHelp from './desk-help';
+import { Drawer, useMobileCabinetViewport } from './ui/drawer';
 import s from './partner-desk.module.css';
 
 export const deskPages = {
@@ -93,10 +104,23 @@ const paths = {
   favorite: 'M12 20 3.8 12a5.3 5.3 0 0 1 8.2-6.7 5.3 5.3 0 0 1 8.2 6.7z',
   projects: 'M3 21h18M5 21V7h6v14m0-17h8v17M7 11h2m-2 4h2m4-7h4m-4 4h4m-4 4h4',
 } as const;
+const sectionTones: Partial<Record<keyof typeof paths, string>> = {
+  listings: 'listings',
+  clients: 'clients',
+  analytics: 'analytics',
+  company: 'company',
+  organizations: 'company',
+  team: 'team',
+  wallet: 'wallet',
+  chat: 'messages',
+};
 function Icon({ name }: { name: keyof typeof paths }) {
+  const tone = sectionTones[name];
   return (
     <svg
       aria-hidden="true"
+      className={tone ? s.sectionGlyph : undefined}
+      data-cabinet-tone={tone}
       width="19"
       height="19"
       viewBox="0 0 24 24"
@@ -146,6 +170,25 @@ const roleLinks = {
     'contact',
   ],
 } as const;
+const mobilePages = {
+  agency: ['home', 'listings', 'clients', 'wallet'],
+  agent: ['home', 'listings', 'clients', 'wallet'],
+  buyer: ['home', 'search', 'favorite'],
+  owner: ['home', 'listings', 'analytics'],
+  developer: ['home', 'projects', 'listings', 'company'],
+} as const;
+const mobilePageInfo = {
+  home: ['Главная', House],
+  listings: ['Объекты', List],
+  clients: ['Клиенты', UsersRound],
+  wallet: ['Кошелёк', Wallet],
+  search: ['Поиск', Search],
+  favorite: ['Избранное', null],
+  analytics: ['Аналитика', null],
+  projects: ['Проекты', Building2],
+  company: ['Компания', Building2],
+} as const;
+type DeskPane = 'chat' | 'support' | 'search' | 'menu';
 const agentHints: Record<(typeof agentLinks)[number], string> = {
   home: 'Ваши объекты, статистика и заполнение личной карточки.',
   listings:
@@ -190,35 +233,44 @@ export default function PartnerDesk({
   userId?: string;
   onTab?: (tab: AccountTab) => void;
 }) {
-  const [pane, setPane] = useState<'chat' | 'support' | 'search' | null>(null),
+  const [pane, setPane] = useState<DeskPane>('menu'),
+    [launcher, setLauncher] = useState<DeskPane>('menu'),
+    [drawerOpen, setDrawerOpen] = useState(false),
     [region, setRegion] = useState(''),
     [regions, setRegions] = useState<{ code: string; name: string }[]>([]),
     [unread, setUnread] = useState(false);
   const [logoutError, setLogoutError] = useState('');
-  const [expandedPage, setExpandedPage] = useState<DeskPage | null>(
-    access === 'approved' ? null : page,
-  );
-  const sectionsOpen = expandedPage === page;
-  const menuToggle = useRef<HTMLButtonElement>(null);
-  const sectionsId = useId();
-  function closeMobileSections(event: MouseEvent<HTMLAnchorElement>) {
-    const toggle = menuToggle.current;
+  const searchTrigger = useRef<HTMLButtonElement>(null);
+  const chatTrigger = useRef<HTMLButtonElement>(null);
+  const supportTrigger = useRef<HTMLButtonElement>(null);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
+  const returnFocus =
+    launcher === 'search'
+      ? searchTrigger
+      : launcher === 'chat'
+        ? chatTrigger
+        : launcher === 'support'
+          ? supportTrigger
+          : menuTrigger;
+  function openPane(next: DeskPane) {
+    setPane(next);
+    setLauncher(next);
+    setDrawerOpen(true);
+  }
+  function closeMenuOnLink(event: MouseEvent<HTMLAnchorElement>) {
     if (
-      !sectionsOpen ||
-      !toggle ||
       event.defaultPrevented ||
       event.button !== 0 ||
-      event.metaKey ||
       event.ctrlKey ||
+      event.metaKey ||
       event.shiftKey ||
-      event.altKey ||
-      window.getComputedStyle(toggle).display === 'none'
+      event.altKey
     )
       return;
-    setExpandedPage(null);
-    toggle.focus({ preventScroll: true });
+    setDrawerOpen(false);
   }
   const fullAccess = access === 'approved';
+  const mobileViewport = useMobileCabinetViewport();
   const [photo, setPhoto] = useState<{
     userId: string;
     imageId: string;
@@ -255,9 +307,19 @@ export default function PartnerDesk({
   const personalPages = accountTabs.filter(([key]) =>
     canReadAccountTab(role, access, key),
   );
-  const dialog = useRef<HTMLDialogElement>(null);
+  const lockedPage = (key: DeskPage) =>
+    access === 'pending' &&
+    (['clients', 'wallet', 'feeds', 'organizations'].includes(key) ||
+      (role === 'agency' && key === 'analytics') ||
+      (role === 'developer' && ['company', 'team', 'analytics'].includes(key)));
+  const currentPage = (key: DeskPage) =>
+    page === key ||
+    (key === 'favorite' && page === 'activity' && activeTab === 'favorite');
+  const primaryPages = mobilePages[role].filter(
+    (key) => links.some((item) => item === key) && !lockedPage(key),
+  );
   useEffect(() => {
-    if (pane !== 'search') return;
+    if (!drawerOpen || pane !== 'search') return;
     let live = true;
     api<{ items: { code: string; name: string }[] }>('v1/regions')
       .then((r) => {
@@ -275,7 +337,7 @@ export default function PartnerDesk({
     return () => {
       live = false;
     };
-  }, [pane]);
+  }, [drawerOpen, pane]);
   useEffect(() => {
     if (!fullAccess) return;
     let live = true;
@@ -295,10 +357,6 @@ export default function PartnerDesk({
       window.removeEventListener('raui-inbox-read', check);
     };
   }, [fullAccess]);
-  useEffect(() => {
-    if (pane && !dialog.current?.open) dialog.current?.showModal();
-    else if (!pane && dialog.current?.open) dialog.current.close();
-  }, [pane]);
   const initials = name
     .trim()
     .split(/\s+/)
@@ -306,14 +364,37 @@ export default function PartnerDesk({
     .map((v) => v[0])
     .join('')
     .toUpperCase();
+  const sessionExit = logout ?? (
+    <button
+      type="button"
+      onClick={async () => {
+        if (
+          dirty &&
+          !window.confirm(
+            'В объявлении есть несохранённые правки. Выйти без сохранения?',
+          )
+        )
+          return;
+        try {
+          await api('v1/auth/logout', 'POST');
+          if (userId) clearPublishIntent(userId);
+          clearFeedbackDraft();
+          announceFeedbackIdentityChange();
+          setCsrf('');
+          window.dispatchEvent(new Event('raui-session-changed'));
+          window.location.assign('/account');
+        } catch {
+          setLogoutError('Не удалось выйти из аккаунта. Попробуйте ещё раз.');
+        }
+      }}
+    >
+      Выйти
+    </button>
+  );
   return (
-    <div className={s.desk}>
+    <div className={`${s.desk} ${s.dashboardDesk}`}>
       <aside className={s.side}>
-        <Link
-          className={s.person}
-          href={deskHref('contact')}
-          onClick={closeMobileSections}
-        >
+        <Link className={s.person} href={deskHref('contact')}>
           <span className={s.avatar} aria-hidden="true">
             {role === 'agent' && photo && photo.userId === userId ? (
               <Image
@@ -343,26 +424,10 @@ export default function PartnerDesk({
               : 'Разделы аккаунта'
           }
         >
-          <button
-            ref={menuToggle}
-            type="button"
-            className={s.menuToggle}
-            aria-expanded={sectionsOpen}
-            aria-controls={sectionsId}
-            onClick={() => setExpandedPage(sectionsOpen ? null : page)}
-          >
-            Разделы кабинета{' '}
-            <span aria-hidden="true">{sectionsOpen ? '▴' : '▾'}</span>
-          </button>
-          <div id={sectionsId} className={s.sections} data-open={sectionsOpen}>
+          <div className={s.sections}>
             {links.map((k) => {
               const label = deskPageLabel(k, role);
-              const locked =
-                access === 'pending' &&
-                (['clients', 'wallet', 'feeds', 'organizations'].includes(k) ||
-                  (role === 'agency' && k === 'analytics') ||
-                  (role === 'developer' &&
-                    ['company', 'team', 'analytics'].includes(k)));
+              const locked = lockedPage(k);
               return (
                 <div className={s.menuRow} key={k}>
                   {locked ? (
@@ -377,15 +442,7 @@ export default function PartnerDesk({
                   ) : (
                     <Link
                       href={deskHref(k)}
-                      onClick={closeMobileSections}
-                      aria-current={
-                        page === k ||
-                        (k === 'favorite' &&
-                          page === 'activity' &&
-                          activeTab === 'favorite')
-                          ? 'page'
-                          : undefined
-                      }
+                      aria-current={currentPage(k) ? 'page' : undefined}
                     >
                       <Icon name={k} />
                       {label}
@@ -414,10 +471,7 @@ export default function PartnerDesk({
               );
             })}
             {role === 'agency' && (
-              <Link
-                href={deskHref('contact') + '#verify-primary-phone'}
-                onClick={closeMobileSections}
-              >
+              <Link href={deskHref('contact') + '#verify-primary-phone'}>
                 Подтверждение телефона
               </Link>
             )}
@@ -443,13 +497,14 @@ export default function PartnerDesk({
             {fullAccess && (
               <div className={s.shortcuts}>
                 <button
+                  ref={searchTrigger}
                   type="button"
                   aria-label="Поиск недвижимости"
                   title={
                     regions.find((r) => r.code === region)?.name ??
                     'Поиск по всем регионам'
                   }
-                  onClick={() => setPane('search')}
+                  onClick={() => openPane('search')}
                 >
                   <Icon name="search" />
                 </button>
@@ -463,10 +518,11 @@ export default function PartnerDesk({
                   </Link>
                 )}
                 <button
+                  ref={chatTrigger}
                   type="button"
                   aria-label="Открыть чат"
                   title="Чат"
-                  onClick={() => setPane('chat')}
+                  onClick={() => openPane('chat')}
                 >
                   <Icon name="chat" />
                 </button>
@@ -516,42 +572,15 @@ export default function PartnerDesk({
             ),
           )}
           <button
+            ref={supportTrigger}
             type="button"
             className={s.help}
             aria-haspopup="dialog"
-            onClick={() => setPane('support')}
+            onClick={() => openPane('support')}
           >
             <Icon name="support" /> Служба поддержки
           </button>
-          {logout ?? (
-            <button
-              type="button"
-              onClick={async () => {
-                if (
-                  dirty &&
-                  !window.confirm(
-                    'В объявлении есть несохранённые правки. Выйти без сохранения?',
-                  )
-                )
-                  return;
-                try {
-                  await api('v1/auth/logout', 'POST');
-                  if (userId) clearPublishIntent(userId);
-                  clearFeedbackDraft();
-                  announceFeedbackIdentityChange();
-                  setCsrf('');
-                  window.dispatchEvent(new Event('raui-session-changed'));
-                  window.location.assign('/account');
-                } catch {
-                  setLogoutError(
-                    'Не удалось выйти из аккаунта. Попробуйте ещё раз.',
-                  );
-                }
-              }}
-            >
-              Выйти
-            </button>
-          )}
+          {sessionExit}
           {logoutError && <p role="alert">{logoutError}</p>}
         </details>
       </aside>
@@ -586,72 +615,172 @@ export default function PartnerDesk({
           </details>
         )}
       </div>
-      <dialog
-        className={s.drawer}
-        ref={dialog}
-        aria-labelledby="partner-drawer-heading"
-        onClose={() => setPane(null)}
-      >
-        <div className={s.drawerHead}>
-          <h2 id="partner-drawer-heading">
-            {pane === 'search'
-              ? 'Поиск недвижимости'
-              : pane === 'support'
-                ? 'Служба поддержки'
-                : 'Чат'}
-          </h2>
-          <button
-            type="button"
-            onClick={() => setPane(null)}
-            aria-label="Закрыть панель"
-          >
-            ×
-          </button>
-        </div>
-        {pane === 'search' && (
-          <form action="/search">
-            <label>
-              Регион
-              <select
-                value={region}
-                name="region"
-                onChange={(e) => {
-                  setRegion(e.target.value);
-                  saveRegionPreference(e.target.value);
-                }}
+      {mobileViewport && (
+        <nav className={s.mobileTabs} aria-label="Быстрая навигация кабинета">
+          {primaryPages.map((key) => {
+            const [label, Glyph] = mobilePageInfo[key];
+            return (
+              <Link
+                key={key}
+                href={deskHref(key)}
+                aria-current={currentPage(key) ? 'page' : undefined}
               >
-                <option value="">Все регионы</option>
-                {regions.map((r) => (
-                  <option key={r.code} value={r.code}>
-                    {r.name}
-                  </option>
+                {Glyph ? (
+                  <Glyph
+                    size={22}
+                    aria-hidden="true"
+                    className={sectionTones[key] ? s.sectionGlyph : undefined}
+                    data-cabinet-tone={sectionTones[key]}
+                  />
+                ) : (
+                  <Icon name={key} />
+                )}
+                <span>{label}</span>
+              </Link>
+            );
+          })}
+          <button
+            ref={menuTrigger}
+            type="button"
+            aria-haspopup="dialog"
+            aria-expanded={drawerOpen && launcher === 'menu'}
+            onClick={() => openPane('menu')}
+          >
+            <Grid2X2 size={22} aria-hidden="true" />
+            <span>Ещё</span>
+          </button>
+        </nav>
+      )}
+      <Drawer
+        open={drawerOpen}
+        onOpenChange={setDrawerOpen}
+        returnFocus={returnFocus}
+        appearance="navy"
+        title={
+          {
+            menu: 'Разделы кабинета',
+            search: 'Поиск недвижимости',
+            chat: 'Чат',
+            support: 'Служба поддержки',
+          }[pane]
+        }
+      >
+        <div className={s.drawerContent}>
+          {pane === 'menu' && (
+            <div className={s.deskMenuSheet}>
+              {access !== 'rejected' && role !== 'buyer' && (
+                <Link
+                  className={s.post}
+                  href={
+                    fullAccess && canPost
+                      ? '/account/listings/new'
+                      : '/account?action=publish'
+                  }
+                  onClick={closeMenuOnLink}
+                >
+                  <Icon name="plus" />
+                  {fullAccess && canPost
+                    ? 'Разместить объявление'
+                    : 'Подготовиться к размещению'}
+                </Link>
+              )}
+              {links
+                .filter((key) => !lockedPage(key))
+                .map((key) => (
+                  <Link
+                    key={key}
+                    href={deskHref(key)}
+                    aria-current={currentPage(key) ? 'page' : undefined}
+                    onClick={closeMenuOnLink}
+                  >
+                    <Icon name={key} />
+                    {deskPageLabel(key, role)}
+                    <ChevronRight
+                      className={s.sheetArrow}
+                      size={17}
+                      aria-hidden="true"
+                    />
+                  </Link>
                 ))}
-              </select>
-            </label>
-            <label>
-              Что ищете?
-              <input
-                name="q"
-                type="search"
-                placeholder="Например, квартира у метро"
-                maxLength={200}
-              />
-            </label>
-            <button className={s.primary}>Найти недвижимость</button>
-          </form>
-        )}
-        {pane === 'chat' && (
-          <>
-            <button onClick={() => setPane('support')}>
-              Написать в поддержку
-            </button>
-            <Account initialTab="messages" messagesOnly />
-          </>
-        )}
-        {pane === 'support' && (
-          <NewSupportTicket signedIn initialTopic="other" articles={[]} />
-        )}
-      </dialog>
+              {!links.some((item) => item === 'contact') && (
+                <Link href={deskHref('contact')} onClick={closeMenuOnLink}>
+                  <CircleUserRound size={20} aria-hidden="true" /> Профиль и
+                  контакты
+                </Link>
+              )}
+              {fullAccess && (
+                <>
+                  <button type="button" onClick={() => setPane('search')}>
+                    <Icon name="search" /> Поиск недвижимости
+                  </button>
+                  <button type="button" onClick={() => setPane('chat')}>
+                    <Icon name="chat" /> Чат
+                  </button>
+                </>
+              )}
+              {personalPages
+                .filter(([key]) => key !== 'messages')
+                .map(([key, label]) => (
+                  <Link
+                    key={key}
+                    href={'/account?tab=' + key}
+                    onClick={closeMenuOnLink}
+                  >
+                    {label}
+                  </Link>
+                ))}
+              <button type="button" onClick={() => setPane('support')}>
+                <Icon name="support" /> Служба поддержки
+              </button>
+              {sessionExit}
+              {logoutError && <p role="alert">{logoutError}</p>}
+            </div>
+          )}
+          {pane === 'search' && (
+            <form action="/search">
+              <label>
+                Регион
+                <select
+                  value={region}
+                  name="region"
+                  onChange={(e) => {
+                    setRegion(e.target.value);
+                    saveRegionPreference(e.target.value);
+                  }}
+                >
+                  <option value="">Все регионы</option>
+                  {regions.map((r) => (
+                    <option key={r.code} value={r.code}>
+                      {r.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Что ищете?
+                <input
+                  name="q"
+                  type="search"
+                  placeholder="Например, квартира у метро"
+                  maxLength={200}
+                />
+              </label>
+              <button className={s.primary}>Найти недвижимость</button>
+            </form>
+          )}
+          {pane === 'chat' && (
+            <>
+              <button onClick={() => setPane('support')}>
+                Написать в поддержку
+              </button>
+              <Account initialTab="messages" messagesOnly />
+            </>
+          )}
+          {pane === 'support' && (
+            <NewSupportTicket signedIn initialTopic="other" articles={[]} />
+          )}
+        </div>
+      </Drawer>
     </div>
   );
 }

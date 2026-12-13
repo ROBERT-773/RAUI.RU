@@ -152,16 +152,15 @@ async function openListingCreation(page: Page) {
 }
 
 async function openAgentInventory(page: Page) {
-  const navigation = page.getByRole('navigation', {
-    name: 'Разделы кабинета партнёра',
+  const tabs = page.getByRole('navigation', {
+    name: 'Быстрая навигация кабинета',
   });
-  const toggle = navigation.getByRole('button', { name: 'Разделы кабинета' });
-  if (
-    (await toggle.isVisible()) &&
-    (await toggle.getAttribute('aria-expanded')) === 'false'
-  )
-    await toggle.click();
-  await navigation
+  if (await tabs.isVisible()) {
+    await tabs.getByRole('link', { name: 'Объекты', exact: true }).click();
+    return;
+  }
+  await page
+    .getByRole('navigation', { name: 'Разделы кабинета партнёра' })
     .getByRole('link', { name: 'Мои объявления', exact: true })
     .click();
 }

@@ -3,10 +3,11 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import PartnerDesk from './partner-desk';
 
 vi.mock('../lib/client', async (importOriginal) => ({
@@ -14,10 +15,43 @@ vi.mock('../lib/client', async (importOriginal) => ({
   api: vi.fn().mockResolvedValue({ items: [] }),
 }));
 
-afterEach(cleanup);
+function preventLinkNavigation(event: Event) {
+  if (event.target instanceof Element && event.target.closest('a')) {
+    event.preventDefault();
+  }
+}
 
-test('mobile navigation closes after choosing a section and moves focus to the toggle', async () => {
-  const contact = (
+beforeEach(() => {
+  vi.stubGlobal('matchMedia', (media: string) => ({
+    media,
+    matches: media === '(max-width: 760px)',
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+  }));
+  // Cancel the browser navigation after the React click handlers run.
+  document.addEventListener('click', preventLinkNavigation);
+});
+
+afterEach(() => {
+  cleanup();
+  document.removeEventListener('click', preventLinkNavigation);
+  vi.unstubAllGlobals();
+});
+
+function mobileMenuButton() {
+  return within(
+    screen.getByRole('navigation', { name: 'Быстрая навигация кабинета' }),
+  ).getByRole('button', { name: 'Ещё' });
+}
+
+function mobileMenu() {
+  return screen.getByRole('dialog', { name: 'Разделы кабинета' });
+}
+
+test('mobile menu exposes analytics and closes on ordinary and keyboard link activation', async () => {
+  const { rerender } = render(
     <PartnerDesk
       name="РАУИ"
       page="contact"
@@ -25,42 +59,31 @@ test('mobile navigation closes after choosing a section and moves focus to the t
       role="developer"
     >
       <p>Профиль застройщика</p>
-    </PartnerDesk>
+    </PartnerDesk>,
   );
-  const { rerender } = render(contact);
+  const user = userEvent.setup();
+  const more = mobileMenuButton();
 
-  const navigation = screen.getByRole('navigation', {
-    name: 'Разделы аккаунта',
-  });
-  const toggle = within(navigation).getByRole('button', {
-    name: 'Разделы кабинета',
-  });
-  const sections = document.getElementById(
-    toggle.getAttribute('aria-controls') ?? '',
-  );
+  expect(more.getAttribute('aria-expanded')).toBe('false');
+  await user.click(more);
 
-  expect(toggle.getAttribute('aria-expanded')).toBe('false');
-  expect(sections?.getAttribute('data-open')).toBe('false');
-  fireEvent.click(toggle);
-  expect(toggle.getAttribute('aria-expanded')).toBe('true');
-  expect(sections?.getAttribute('data-open')).toBe('true');
-  const analytics = within(navigation).getByRole('link', {
+  const menu = mobileMenu();
+  expect(menu.getAttribute('data-position')).toBe('bottom');
+  expect(more.getAttribute('aria-expanded')).toBe('true');
+  const analytics = within(menu).getByRole('link', {
     name: 'Аналитика компании',
   });
   expect(analytics.getAttribute('href')).toBe('/account?section=analytics');
-  // Cancel the test environment's default navigation after React's click handler.
-  document.addEventListener('click', (event) => event.preventDefault(), {
-    once: true,
-  });
+
   fireEvent.click(analytics, { ctrlKey: true });
-  expect(toggle.getAttribute('aria-expanded')).toBe('true');
-  analytics.focus();
-  document.addEventListener('click', (event) => event.preventDefault(), {
-    once: true,
+  expect(more.getAttribute('aria-expanded')).toBe('true');
+  await user.click(analytics);
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(more);
   });
-  fireEvent.click(analytics);
-  expect(toggle.getAttribute('aria-expanded')).toBe('false');
-  expect(document.activeElement).toBe(toggle);
+  expect(more.getAttribute('aria-expanded')).toBe('false');
+
   rerender(
     <PartnerDesk
       name="РАУИ"
@@ -71,25 +94,50 @@ test('mobile navigation closes after choosing a section and moves focus to the t
       <p>Отчёт</p>
     </PartnerDesk>,
   );
-  expect(toggle.getAttribute('aria-expanded')).toBe('false');
-  expect(
-    screen.getByRole('heading', { name: 'Аналитика компании', level: 1 }),
-  ).toBeTruthy();
-  fireEvent.click(toggle);
-  const current = within(navigation).getByRole('link', {
+  await user.click(more);
+  const current = within(mobileMenu()).getByRole('link', {
     name: 'Аналитика компании',
   });
   expect(current.getAttribute('aria-current')).toBe('page');
   current.focus();
-  document.addEventListener('click', (event) => event.preventDefault(), {
-    once: true,
+  await user.keyboard('{Enter}');
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(more);
   });
-  await userEvent.setup().keyboard('{Enter}');
-  expect(toggle.getAttribute('aria-expanded')).toBe('false');
-  expect(document.activeElement).toBe(toggle);
+  expect(more.getAttribute('aria-expanded')).toBe('false');
 });
 
-test('pending links stay locked and desktop activation does not move focus into the hidden toggle', () => {
+test('Escape closes the mobile menu and restores focus to its button', async () => {
+  render(
+    <PartnerDesk
+      name="РАУИ"
+      page="home"
+      heading="Кабинет застройщика"
+      role="developer"
+    >
+      <p>Проекты</p>
+    </PartnerDesk>,
+  );
+  const user = userEvent.setup();
+  const more = mobileMenuButton();
+
+  more.focus();
+  await user.keyboard('{Enter}');
+  expect(mobileMenu()).toBeTruthy();
+  expect(document.activeElement).toBe(
+    within(mobileMenu()).getByRole('button', { name: 'Закрыть панель' }),
+  );
+  await user.keyboard('{Escape}');
+
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(more);
+  });
+  expect(more.getAttribute('aria-expanded')).toBe('false');
+});
+
+test('desktop pending links remain disabled and the mobile menu omits them', async () => {
   render(
     <PartnerDesk
       name="РАУИ"
@@ -104,27 +152,24 @@ test('pending links stay locked and desktop activation does not move focus into 
   const navigation = screen.getByRole('navigation', {
     name: 'Разделы аккаунта',
   });
-  const toggle = within(navigation).getByRole('button', {
-    name: 'Разделы кабинета',
-  });
   const blocked = within(navigation).getByRole('link', {
     name: 'Аналитика компании',
   });
   expect(blocked.getAttribute('aria-disabled')).toBe('true');
   expect(blocked.getAttribute('href')).toBeNull();
-  fireEvent.click(blocked);
-  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  const user = userEvent.setup();
+  const more = mobileMenuButton();
 
-  // The desktop stylesheet hides only the toggle and keeps the navigation visible.
-  toggle.style.display = 'none';
   const projects = within(navigation).getByRole('link', {
     name: 'Проекты застройщика',
   });
   projects.focus();
-  document.addEventListener('click', (event) => event.preventDefault(), {
-    once: true,
-  });
-  fireEvent.click(projects);
+  await user.keyboard('{Enter}');
   expect(document.activeElement).toBe(projects);
-  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  expect(more.getAttribute('aria-expanded')).toBe('false');
+
+  await user.click(more);
+  const menu = within(mobileMenu());
+  expect(menu.queryByRole('link', { name: 'Аналитика компании' })).toBeNull();
+  expect(menu.getByRole('link', { name: 'Проекты застройщика' })).toBeTruthy();
 });

@@ -1,7 +1,7 @@
 .hero {
   margin-bottom: clamp(1.25rem, 3vw, 2.5rem);
-  border-bottom: 1px solid #d3e6ee;
-  background: #eaf5f9;
+  border-bottom: 1px solid var(--public-raised, #d3e6ee);
+  background: var(--public-hero, #eaf5f9);
   color: var(--raui-ink, #152b3a);
 }
 
@@ -25,7 +25,7 @@
   min-height: 44px;
   gap: 0.4rem;
   margin-block-start: 0.25rem;
-  color: #134a64;
+  color: var(--public-accent, #134a64);
   font-weight: 650;
   text-underline-offset: 0.2em;
 }
@@ -37,9 +37,9 @@
   width: min(100% - 2.5rem, 72.5rem);
   margin: 0 auto 1.25rem;
   overflow: hidden;
-  border: 1px solid #d4e5eb;
+  border: 1px solid var(--public-raised, #d4e5eb);
   border-radius: 0.9rem;
-  background: #edf6f8;
+  background: var(--public-raised, #edf6f8);
 }
 
 .developments img,
@@ -284,7 +284,7 @@
 }
 
 .profileCopy > span {
-  color: #12607d;
+  color: var(--public-accent, #12607d);
   font-size: 0.8rem;
 }
 
@@ -301,7 +301,7 @@
 
 .quickGroups > section {
   padding-top: 0.55rem;
-  border-top: 2px solid #bdd5df;
+  border-top: 2px solid var(--public-raised, #bdd5df);
 }
 
 .quickGroups ul,

@@ -2450,27 +2450,18 @@ test('the partner menu opens the support form, including when header and footer 
         ? { id: 'agency-support', role: 'agency', display_name: 'Агентство' }
         : { items: [], cursor: null },
   }));
-  const { container } = render(
-    <Account deskPage="activity" initialTab="messages" />,
-  );
+  render(<Account deskPage="activity" initialTab="messages" />);
   const menu = within(
     await screen.findByRole('navigation', {
       name: 'Разделы кабинета партнёра',
     }),
   );
-  const dialog = container.querySelector('dialog')!;
-  Object.assign(dialog, {
-    showModal: () => {
-      dialog.open = true;
-    },
-    close: () => {
-      dialog.open = false;
-    },
-  });
   expect(menu.queryByRole('button', { name: 'Служба поддержки' })).toBeNull();
   fireEvent.click(screen.getByText('Личное и настройки'));
   fireEvent.click(screen.getByRole('button', { name: 'Служба поддержки' }));
-  const form = within(screen.getByRole('dialog', { name: 'Служба поддержки' }));
+  const form = within(
+    await screen.findByRole('dialog', { name: 'Служба поддержки' }),
+  );
   expect(form.getByLabelText('Тема обращения')).toBeTruthy();
   expect(form.getByLabelText('Сообщение')).toBeTruthy();
   expect(

@@ -102,6 +102,112 @@ function renderEditor(
   return { container, onSaved };
 }
 
+test('edits the live preview through the versioned form without losing ordered media and other fields', async () => {
+  const media: ListingFile[] = [
+    { id: 'public-cover', state: 'ready', kind: 'photo', rotation: 90 },
+    { id: 'second-photo', state: 'ready', kind: 'photo' },
+    { id: 'existing-plan', state: 'ready', kind: 'floor_plan' },
+  ];
+  const revision = {
+    id: 'revision-preview',
+    status: 'draft',
+    version: 7,
+    listingVersion: listing.version,
+    propertyVersion: property.version,
+    fields: {
+      title: 'Несохранённое название',
+      media: {
+        photoIds: ['staged-cover', 'second-photo', 'public-cover'],
+        floorPlanIds: ['existing-plan'],
+      },
+    },
+  };
+  const result = { state: 'pending', listing, revision: null };
+  vi.mocked(api).mockImplementation(async (route, method) => {
+    if (method === 'PATCH') return result;
+    if (route === path) return { revision };
+    if (route === 'v1/media/active-edit/revision-preview')
+      return [{ id: 'staged-cover', state: 'ready', kind: 'photo' }];
+    throw new Error('Unexpected request: ' + route);
+  });
+  const { onSaved } = renderEditor(undefined, undefined, media);
+  const preview = within(
+    await screen.findByRole('complementary', { name: 'Живой предпросмотр' }),
+  );
+  expect(
+    preview
+      .getByRole('img', { name: 'Обложка объявления' })
+      .getAttribute('src'),
+  ).toBe('/api/v1/media/active-edit/revision-preview/staged-cover/small');
+  expect(preview.getByText('Несохранённое название')).toBeTruthy();
+
+  const revisedTitle = 'Квартира с видом на парк';
+  const revisedDescription = 'Две комнаты с окнами во двор.';
+  fireEvent.click(
+    preview.getByRole('button', { name: 'Редактировать название' }),
+  );
+  const title = preview.getByRole('textbox', {
+    name: 'Название в предпросмотре',
+  });
+  fireEvent.change(title, { target: { value: revisedTitle } });
+  fireEvent.keyDown(title, { key: 'Enter' });
+  fireEvent.click(preview.getByRole('button', { name: 'Редактировать цену' }));
+  const price = preview.getByRole('textbox', { name: 'Цена в предпросмотре' });
+  fireEvent.change(price, { target: { value: '59 902,50' } });
+  fireEvent.keyDown(price, { key: 'Enter' });
+  fireEvent.click(preview.getByRole('button', { name: 'Редактировать цену' }));
+  const secondPrice = preview.getByRole('textbox', {
+    name: 'Цена в предпросмотре',
+  });
+  fireEvent.change(secondPrice, { target: { value: '60 003,90' } });
+  fireEvent.keyDown(secondPrice, { key: 'Escape' });
+  fireEvent.click(
+    preview.getByRole('button', { name: 'Редактировать описание' }),
+  );
+  const description = preview.getByRole('textbox', {
+    name: 'Описание в предпросмотре',
+  });
+  fireEvent.change(description, { target: { value: revisedDescription } });
+  fireEvent.blur(description);
+  expect(
+    (screen.getByRole('textbox', { name: 'Название' }) as HTMLInputElement)
+      .value,
+  ).toBe(revisedTitle);
+  expect(
+    (
+      screen.getByRole('spinbutton', {
+        name: 'Цена, ₽ в месяц',
+      }) as HTMLInputElement
+    ).value,
+  ).toBe('59902.50');
+  expect(
+    (screen.getByRole('textbox', { name: 'Описание' }) as HTMLTextAreaElement)
+      .value,
+  ).toBe(revisedDescription);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
+  await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(result));
+  expect(
+    vi.mocked(api).mock.calls.filter(([, method]) => method === 'PATCH'),
+  ).toEqual([
+    [
+      path,
+      'PATCH',
+      {
+        version: listing.version,
+        propertyVersion: property.version,
+        mode: 'submit',
+        revision: { id: revision.id, version: revision.version },
+        title: revisedTitle,
+        description: revisedDescription,
+        price: 59902.5,
+        media: { ...revision.fields.media, rotations: {} },
+      },
+      { idempotencyKey: expect.any(String) },
+    ],
+  ]);
+});
+
 test('focuses the missing property field from the saved-listing recommendation', async () => {
   vi.mocked(api).mockResolvedValueOnce({ revision: null });
   await act(async () => {
@@ -123,9 +229,9 @@ test('focuses the missing property field from the saved-listing recommendation',
 });
 
 test.each([
-  ['photos', 'Фото и видео'],
-  ['description', 'Название и описание'],
-  ['property', 'Параметры квартиры'],
+  ['photos', 'Фото'],
+  ['description', 'Описание'],
+  ['property', 'Параметры'],
 ] as const)(
   'starts in the %s section after the edit session loads',
   async (initialSection, label) => {
@@ -155,28 +261,13 @@ test.each([
       await act(async () => {
         openSession({ revision: null });
       });
-      const section = screen.getByRole('region', { name: label });
-      const navigation = within(
-        screen.getByRole('navigation', { name: 'Разделы объявления' }),
-      );
+      const section = screen.getByRole('heading', { name: label, level: 3 });
       expect(document.activeElement).toBe(section);
       expect(section.getAttribute('tabindex')).toBe('-1');
       expect(
-        navigation
-          .getByText(label)
-          .closest('button')
-          ?.getAttribute('aria-current'),
-      ).toBe('step');
+        screen.queryByRole('navigation', { name: 'Разделы объявления' }),
+      ).toBeNull();
       expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: 'start' });
-
-      const deal = navigation.getByText('Сделка и адрес').closest('button')!;
-      deal.focus();
-      await userEvent.setup().keyboard('{Enter}');
-      expect(document.activeElement).toBe(
-        screen.getByLabelText('Вид сделки').closest('section'),
-      );
-      expect(deal.getAttribute('aria-current')).toBe('step');
-      expect(scroll).toHaveBeenLastCalledWith({ block: 'center' });
     } finally {
       if (savedScroll)
         Object.defineProperty(
@@ -190,25 +281,20 @@ test.each([
 );
 
 test.each([undefined, 'property'] as const)(
-  'leaves the default focus when the opening section is %s and no property fields are available',
+  'keeps deal parameters available when the opening section is %s without category fields',
   async (initialSection) => {
     vi.mocked(api).mockResolvedValue({ revision: null });
     renderEditor(undefined, undefined, undefined, {
       ...(initialSection && { initialSection }),
       fields: [],
     });
-    const navigation = within(
-      await screen.findByRole('navigation', { name: 'Разделы объявления' }),
-    );
-    expect(
-      navigation
-        .getByText('Сделка и адрес')
-        .closest('button')
-        ?.getAttribute('aria-current'),
-    ).toBe('step');
-    expect(navigation.queryByText('Параметры квартиры')).toBeNull();
+    const parameters = await screen.findByRole('region', { name: 'Параметры' });
+    expect(within(parameters).getByLabelText('Вид сделки')).toBeTruthy();
+    expect(screen.queryByText('Параметры квартиры')).toBeNull();
     expect(document.activeElement).toBe(
-      screen.getByRole('heading', { name: 'Редактирование объявления' }),
+      screen.getByRole('heading', {
+        name: initialSection ? 'Параметры' : 'Редактирование объявления',
+      }),
     );
   },
 );
@@ -228,9 +314,7 @@ test('keeps a pending revision read-only when opening from advice', async () => 
     initialSection: 'description',
   });
   await screen.findByText('Правки уже на проверке.');
-  expect(
-    screen.queryByRole('navigation', { name: 'Разделы объявления' }),
-  ).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Описание' })).toBeNull();
   expect(screen.getByRole('button', { name: 'К объявлению' })).toBeTruthy();
   expect(document.activeElement).toBe(
     screen.getByRole('heading', { name: 'Редактирование объявления' }),
@@ -273,14 +357,10 @@ test('saves accessibility as a versioned revision and clears unknown answers', a
       },
     ],
   });
-  const navigation = within(
-    await screen.findByRole('navigation', { name: 'Разделы объявления' }),
-  );
   const user = userEvent.setup();
-  await user.click(
-    navigation.getByRole('button', { name: /^Доступная среда/ }),
+  const group = within(
+    await screen.findByRole('group', { name: 'Доступная среда' }),
   );
-  const group = within(screen.getByRole('group', { name: 'Доступная среда' }));
   const entrance = group.getByRole<HTMLSelectElement>('combobox', {
     name: 'Безбарьерный вход в квартиру',
   });
@@ -752,7 +832,7 @@ test.each([
   ['sale', 'secondary'],
   ['sale', 'new_build'],
 ])(
-  'keeps apartment media before the offer when editing %s / %s',
+  'keeps the continuous editor and versions when editing %s / %s',
   async (deal, category) => {
     const revised = {
       ...listing,
@@ -766,27 +846,13 @@ test.each([
       throw new Error('Unexpected request: ' + route);
     });
     const { container, onSaved } = renderEditor(deal, category);
-    const navigation = await screen.findByRole('navigation', {
-      name: 'Разделы объявления',
-    });
+    await screen.findByRole('heading', { name: 'Фото', level: 3 });
     expect(
       Array.from(
-        navigation.querySelectorAll('ol strong'),
+        container.querySelectorAll('form > fieldset > section > h3'),
         (item) => item.textContent,
       ),
-    ).toEqual([
-      'Сделка и адрес',
-      'Параметры квартиры',
-      'Фото и видео',
-      'Название и описание',
-      'Цена и условия',
-    ]);
-    expect(
-      Array.from(
-        container.querySelectorAll('form [data-listing-section]'),
-        (item) => item.getAttribute('data-listing-section'),
-      ),
-    ).toEqual(['deal', 'property', 'photos', 'description', 'price']);
+    ).toEqual(['Заголовок', 'Фото', 'Параметры', 'Цена', 'Описание']);
     expect(
       screen.getByText('Адрес объекта: ' + property.address.formatted),
     ).toBeTruthy();
@@ -802,13 +868,6 @@ test.each([
         'value',
         'alternative',
       );
-    fireEvent.click(
-      within(navigation).getByRole('button', { name: /Фото и видео/ }),
-    );
-    expect(document.activeElement).toBe(
-      container.querySelector('[data-listing-section="photos"]'),
-    );
-
     fireEvent.change(screen.getByRole('textbox', { name: 'Описание' }), {
       target: { value: revised.description },
     });
@@ -838,30 +897,16 @@ test.each([
   ['sale', 'house'],
   ['long_rent', 'house'],
 ])(
-  'keeps the existing active-editor order for %s / %s',
+  'uses the same continuous sections for %s / %s house listings',
   async (deal, category) => {
     vi.mocked(api).mockResolvedValue({ revision: null });
     const { container } = renderEditor(deal, category);
-    const navigation = await screen.findByRole('navigation', {
-      name: 'Разделы объявления',
-    });
+    await screen.findByRole('heading', { name: 'Фото', level: 3 });
     expect(
       Array.from(
-        navigation.querySelectorAll('ol strong'),
+        container.querySelectorAll('form > fieldset > section > h3'),
         (item) => item.textContent,
       ),
-    ).toEqual([
-      'Сделка и адрес',
-      'Характеристики',
-      'Название и описание',
-      'Цена и условия',
-      'Фотографии и планировка',
-    ]);
-    expect(
-      Array.from(
-        container.querySelectorAll('form [data-listing-section]'),
-        (item) => item.getAttribute('data-listing-section'),
-      ),
-    ).toEqual(['deal', 'property', 'description', 'price', 'photos']);
+    ).toEqual(['Заголовок', 'Фото', 'Параметры', 'Цена', 'Описание']);
   },
 );

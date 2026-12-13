@@ -70,7 +70,7 @@ test('employee search matches name parts in either order, with total counts for 
       .getAttribute('href'),
   ).toBe('mailto:anna@agency.ru');
   const search = screen.getByRole('searchbox', {
-    name: 'Поиск по имени и фамилии',
+    name: 'Поиск по имени, роли или статусу',
   });
   fireEvent.change(search, { target: { value: ' орЛ  АНН ' } });
   expect(within(table).getByText('Анна Орлова')).toBeTruthy();
@@ -81,6 +81,51 @@ test('employee search matches name parts in either order, with total counts for 
   fireEvent.change(search, { target: { value: '' } });
   expect(within(table).getByText('Николай')).toBeTruthy();
   expect(within(table).queryByText('Анна Орлова')).toBeNull();
+});
+
+test('role and status search filter the real directory and pagination resets with the filter', async () => {
+  const rows = [
+    ...employees,
+    ...Array.from({ length: 10 }, (_, index) => ({
+      user_id: 'extra-' + index,
+      display_name: `Риелтор ${index + 1}`,
+      role: 'member',
+      active: true,
+    })),
+  ];
+  vi.mocked(api).mockImplementation(async (url) => (url === path ? rows : []));
+  render(<AgencyMembers agencyId="agency" userId="member" role="member" />);
+
+  const table = await screen.findByRole('table');
+  const pager = screen.getByRole('navigation', {
+    name: 'Страницы сотрудников',
+  });
+  expect(within(pager).getByText('1–10 из 12')).toBeTruthy();
+  fireEvent.click(within(pager).getByRole('button', { name: 'Дальше' }));
+  expect(within(pager).getByText('11–12 из 12')).toBeTruthy();
+  expect(within(table).getByText('Риелтор 10')).toBeTruthy();
+  expect(within(table).queryByText('Руководитель')).toBeNull();
+
+  const filter = screen.getByRole('combobox', { name: 'Роль сотрудника' });
+  fireEvent.change(filter, { target: { value: 'owner' } });
+  expect(within(table).getByText('Руководитель')).toBeTruthy();
+  expect(within(table).queryByText('Риелтор 10')).toBeNull();
+  expect(
+    screen.queryByRole('navigation', { name: 'Страницы сотрудников' }),
+  ).toBeNull();
+
+  fireEvent.change(filter, { target: { value: '' } });
+  fireEvent.click(screen.getByRole('tab', { name: 'Бывшие 1' }));
+  fireEvent.change(screen.getByRole('searchbox'), {
+    target: { value: 'бывший сотрудник' },
+  });
+  expect(within(table).getByText('Николай')).toBeTruthy();
+  expect(within(table).getByText('Бывший')).toBeTruthy();
+  fireEvent.change(screen.getByRole('searchbox'), {
+    target: { value: 'активен' },
+  });
+  expect(within(table).getByText('Сотрудники не найдены.')).toBeTruthy();
+  expect(api).toHaveBeenCalledExactlyOnceWith(path);
 });
 
 test('a member fills their own required corporate fields without reusing private login contacts', async () => {

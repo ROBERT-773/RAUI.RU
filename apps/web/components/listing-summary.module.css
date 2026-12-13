@@ -72,17 +72,17 @@
   justify-content: center;
   min-height: 3.5rem;
   padding: 0.55rem 0.75rem;
-  border: 1px solid #c3d2df;
-  border-radius: 0.5rem;
-  background: white;
-  color: var(--raui-ink, #152b3a);
+  border: 1px solid var(--cabinet-line, #c3d2df);
+  border-radius: var(--cabinet-radius-control, 0.75rem);
+  background: var(--cabinet-surface, #fff);
+  color: var(--cabinet-ink, #18213d);
   text-decoration: none;
   font: inherit;
 }
-.groups [aria-pressed='true'] {
-  background: var(--raui-selection-tint, #e8f1eb);
-  border-color: var(--raui-selection-line, #a4c4b1);
-  color: var(--raui-action, #155642);
+.groups :is([aria-pressed='true'], a:hover) {
+  background: var(--cabinet-tint-listings, #eaf1f7);
+  border-color: var(--cabinet-focus, #245982);
+  color: var(--cabinet-tone-listings, #245982);
 }
 .groups strong {
   font-size: 1.25rem;

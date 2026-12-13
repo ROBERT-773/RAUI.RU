@@ -2,8 +2,9 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
-  gap: 12px;
+  gap: 0.875rem;
   margin-top: 20px;
+  color: var(--cabinet-ink);
 }
 .activity :is(h3, h4, p, dl) {
   margin: 0;
@@ -12,10 +13,10 @@
   min-height: 44px;
 }
 .activity :is(button, select) {
-  border-radius: 8px;
+  border-radius: var(--cabinet-radius-control);
 }
 .activity :is(button, select, summary, .tableWrap):focus-visible {
-  outline: 3px solid #086786;
+  outline: 2px solid var(--cabinet-accent);
   outline-offset: 2px;
 }
 .title,
@@ -32,24 +33,29 @@
   justify-content: space-between;
 }
 .title :is(h3, h4) {
-  font-size: 1rem;
+  font-size: 1.1rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }
 .periods {
-  gap: 4px;
-  padding: 4px;
-  border-radius: 10px;
-  background: #e7f2f6;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border: 1px solid var(--cabinet-line);
+  border-radius: var(--cabinet-radius-control);
+  background: var(--cabinet-canvas);
 }
-.periods button {
+.activity .periods button {
   flex: 1 0 auto;
   min-width: 44px;
   padding-inline: 5px;
   white-space: nowrap;
   overflow-wrap: normal;
+  background: transparent;
 }
-.activity button[aria-pressed='true'] {
-  border-color: var(--series, #397b91);
-  box-shadow: inset 0 0 0 1px var(--series, #397b91);
+.activity .periods button[aria-pressed='true'] {
+  background: var(--cabinet-accent);
+  color: white;
+  font-weight: 650;
 }
 .range {
   flex-wrap: nowrap;
@@ -60,24 +66,31 @@
 .metrics {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 4px;
+  gap: 0.625rem;
 }
-.metrics button {
+.activity .metrics button {
   display: grid;
   align-content: start;
-  gap: 2px;
-  padding: 8px;
+  gap: 0.4rem;
+  min-width: 0;
+  padding: 0.75rem;
   text-align: left;
-  color: var(--series);
-  background: color-mix(in srgb, var(--series) 9%, white);
-  border: 1px solid color-mix(in srgb, var(--series) 27%, white);
+  color: var(--cabinet-navy);
+  background: var(--cabinet-canvas);
+  border: 1px solid var(--cabinet-line);
+}
+.activity .metrics button[aria-pressed='true'] {
+  border-color: var(--series);
+  background: var(--cabinet-tint);
 }
 .metrics button span,
 .note {
   font-size: 0.875rem;
 }
 .metrics button strong {
-  font-size: 1rem;
+  font-size: clamp(0.9rem, 1.55vw, 1.3rem);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
 }
 .metrics button:disabled {
   opacity: 1;
@@ -86,16 +99,17 @@
   min-width: 0;
   display: grid;
   gap: 8px;
-  padding: 12px;
-  border: 1px solid var(--line, #dce4e8);
-  border-radius: 12px;
+  padding: clamp(0.875rem, 1.8vw, 1.375rem);
+  border: 1px solid var(--cabinet-line);
+  border-radius: var(--cabinet-radius-card);
+  background: var(--cabinet-surface);
 }
 .chart {
   min-width: 0;
-  height: 190px;
+  height: clamp(12rem, 24vw, 16rem);
 }
 .note {
-  color: var(--muted, #526878);
+  color: var(--cabinet-muted);
 }
 .dayValues {
   display: flex;
@@ -121,6 +135,8 @@
   min-width: 0;
   max-width: 100%;
   overflow: auto;
+  border: 1px solid var(--cabinet-line);
+  border-radius: var(--cabinet-radius-control);
 }
 .tableWrap table {
   min-width: 540px;
@@ -129,8 +145,12 @@
 }
 .tableWrap :is(th, td) {
   text-align: left;
-  padding: 6px;
-  border-bottom: 1px solid var(--line, #dce4e8);
+  padding: 0.625rem;
+  border-bottom: 1px solid var(--cabinet-line);
+}
+.tableWrap thead {
+  background: var(--cabinet-canvas);
+  color: var(--cabinet-muted);
 }
 
 @media (max-width: 860px) {

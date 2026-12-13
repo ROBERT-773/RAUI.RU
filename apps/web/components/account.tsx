@@ -44,7 +44,7 @@ import type { DeskPage } from './partner-desk';
 import { canReadAccountTab, isWorkspaceRole } from '../lib/account-workspace';
 import RoleWorkspace from './role-workspace';
 import PartnerClients from './partner-clients';
-import partnerStyles from './partner-desk.module.css';
+import { AccountDashboard } from './cabinet-dashboard';
 import { InvitationCode } from './organization-invitations';
 import AgentDesk, { type AgentSection } from './agent-desk';
 import AccountWallet from './account-wallet';
@@ -65,6 +65,7 @@ import AuthEntryModes from './auth-entry-modes';
 import RegistrationFields from './registration-fields';
 import EmailCodeSignIn from './email-code-sign-in';
 import { MessageReport } from './message-report';
+import messageStyles from './account-messages.module.css';
 import ListingSummary from './listing-summary';
 import StaffNavigation from './staff-navigation';
 import AdminSupportIndicator from './admin-support-indicator';
@@ -1369,9 +1370,13 @@ export default function Account({
         </>
       )}
       {tab === 'messages' && (
-        <>
+        <div className={messageStyles.inbox}>
           {canList && (
-            <div className="actions" role="group" aria-label="Фильтр переписок">
+            <div
+              className={messageStyles.filters}
+              role="group"
+              aria-label="Фильтр переписок"
+            >
               {(
                 [
                   [false, 'Все переписки'],
@@ -1395,180 +1400,209 @@ export default function Account({
             </div>
           )}
           {collectionLoad === 'ready' && threads.length === 0 && (
-            <p>
+            <p className={messageStyles.empty}>
               {incomingOnly
                 ? 'По вашим объявлениям пока никто не написал.'
                 : 'Напишите продавцу на странице объявления.'}
             </p>
           )}
-          {threads.map((thread) => (
-            <article className="panel" key={thread.id}>
-              <div id={'thread-context-' + thread.id}>
-                {thread.listing_title === null ? (
-                  <span>Объявление недоступно</span>
-                ) : (
-                  <Link href={'/listings/' + thread.listing_id}>
-                    {thread.listing_title || 'Объявление'}
-                  </Link>
-                )}
-                {thread.counterpart_role && (
-                  <p>
-                    {thread.counterpart_name ||
-                      (thread.counterpart_role === 'buyer'
-                        ? 'Покупатель'
-                        : 'Продавец')}
-                    {thread.last_message_at && (
-                      <>
-                        {' · '}
-                        <time dateTime={thread.last_message_at}>
-                          {new Date(thread.last_message_at).toLocaleString(
-                            'ru-RU',
+          <div
+            className={messageStyles.workspace}
+            data-split={Boolean(activeThread && threads.length)}
+          >
+            {threads.length > 0 && (
+              <div className={messageStyles.threadList}>
+                {threads.map((thread) => (
+                  <article
+                    className={messageStyles.thread}
+                    key={thread.id}
+                    data-current={activeThread === thread.id}
+                  >
+                    <div
+                      className={messageStyles.threadIdentity}
+                      id={'thread-context-' + thread.id}
+                    >
+                      {thread.listing_title === null ? (
+                        <span>Объявление недоступно</span>
+                      ) : (
+                        <Link href={'/listings/' + thread.listing_id}>
+                          {thread.listing_title || 'Объявление'}
+                        </Link>
+                      )}
+                      {thread.counterpart_role && (
+                        <p>
+                          {thread.counterpart_name ||
+                            (thread.counterpart_role === 'buyer'
+                              ? 'Покупатель'
+                              : 'Продавец')}
+                          {thread.last_message_at && (
+                            <>
+                              {' · '}
+                              <time dateTime={thread.last_message_at}>
+                                {new Date(
+                                  thread.last_message_at,
+                                ).toLocaleString('ru-RU')}
+                              </time>
+                            </>
                           )}
-                        </time>
-                      </>
+                        </p>
+                      )}
+                    </div>
+                    {thread.last_message_preview && (
+                      <p className={messageStyles.threadPreview}>
+                        {thread.last_message_preview}
+                      </p>
                     )}
-                  </p>
-                )}
+                    <Button
+                      className={messageStyles.threadOpen}
+                      aria-describedby={'thread-context-' + thread.id}
+                      onClick={() => openThread(thread.id)}
+                    >
+                      Открыть переписку
+                    </Button>
+                  </article>
+                ))}
               </div>
-              {thread.last_message_preview && (
-                <p className="thread-message-preview">
-                  {thread.last_message_preview}
-                </p>
-              )}
-              <Button
-                aria-describedby={'thread-context-' + thread.id}
-                onClick={() => openThread(thread.id)}
+            )}
+            {activeThread && (
+              <section
+                key={activeThread}
+                className={messageStyles.conversation}
+                aria-label="Переписка"
               >
-                Открыть переписку
-              </Button>
-            </article>
-          ))}
-          {activeThread && (
-            <section
-              key={activeThread}
-              className="panel"
-              aria-label="Переписка"
-            >
-              {[...messages].reverse().map((m) => (
-                <article key={m.id}>
-                  <p>
-                    {m.hidden ? 'Сообщение скрыто после проверки.' : m.body}{' '}
-                    <time dateTime={m.created_at}>
-                      {new Date(m.created_at).toLocaleString('ru-RU')}
-                    </time>
-                  </p>
-                  {m.reported && !m.hidden && <p>Жалоба отправлена.</p>}
-                  {!m.hidden &&
-                    !m.reported &&
-                    m.sender_id &&
-                    m.sender_id !== user.id && (
-                      <MessageReport thread={activeThread} message={m.id} />
-                    )}
-                </article>
-              ))}
-              {messageCursor && (
-                <Button
-                  disabled={sendingReplies.includes(activeThread)}
-                  onClick={() => openThread(activeThread, messageCursor)}
-                >
-                  Предыдущие сообщения
-                </Button>
-              )}
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  const epoch = identityEpoch.current;
-                  const form = e.currentTarget;
-                  const navigation = navigationEpoch.current;
-                  const request = threadRequest.current;
-                  const submittedThread = activeThread;
-                  const body = String(
-                    new FormData(form).get('body') ?? '',
-                  ).trim();
-                  const previous = replyAttempts.current.get(submittedThread);
-                  if (previous?.pending || !body) return;
-                  const attempt = {
-                    body,
-                    key:
-                      previous?.body === body
-                        ? previous.key
-                        : crypto.randomUUID(),
-                    pending: true,
-                  };
-                  replyAttempts.current.set(submittedThread, attempt);
-                  setSendingReplies((threads) => [...threads, submittedThread]);
-                  setNotice('');
-                  let accepted = false;
-                  try {
-                    const sent = await api<Message & { thread_id: string }>(
-                      'v1/account/threads/' + submittedThread + '/messages',
-                      'POST',
-                      { body },
-                      { idempotencyKey: attempt.key },
-                    );
-                    if (epoch !== identityEpoch.current) return;
-                    accepted = true;
-                    recordStatisticsGoal('message_sent');
-                    if (
-                      navigation !== navigationEpoch.current ||
-                      request !== threadRequest.current
-                    )
-                      return;
-                    form.reset();
-                    if (
-                      sent?.thread_id === submittedThread &&
-                      sent.sender_id === user.id
-                    )
-                      setMessages((items) => [
-                        sent,
-                        ...items.filter((item) => item.id !== sent.id),
-                      ]);
-                    await openThread(submittedThread, undefined, true);
-                  } catch (error) {
-                    if (
-                      epoch !== identityEpoch.current ||
-                      navigation !== navigationEpoch.current ||
-                      request !== threadRequest.current
-                    )
-                      return;
-                    setNotice(
-                      error instanceof TypeError
-                        ? 'Не удалось подтвердить отправку. Проверьте подключение и повторите попытку.'
-                        : (error as Error).message,
-                    );
-                  } finally {
-                    if (epoch === identityEpoch.current) {
-                      if (accepted)
-                        replyAttempts.current.delete(submittedThread);
-                      attempt.pending = false;
-                      setSendingReplies((threads) =>
-                        threads.filter((id) => id !== submittedThread),
+                <div className={messageStyles.history}>
+                  {[...messages].reverse().map((m) => (
+                    <article
+                      className={messageStyles.message}
+                      key={m.id}
+                      data-own={m.sender_id === user.id}
+                    >
+                      <p className={messageStyles.bubble}>
+                        {m.hidden ? 'Сообщение скрыто после проверки.' : m.body}{' '}
+                        <time dateTime={m.created_at}>
+                          {new Date(m.created_at).toLocaleString('ru-RU')}
+                        </time>
+                      </p>
+                      {m.reported && !m.hidden && <p>Жалоба отправлена.</p>}
+                      {!m.hidden &&
+                        !m.reported &&
+                        m.sender_id &&
+                        m.sender_id !== user.id && (
+                          <MessageReport thread={activeThread} message={m.id} />
+                        )}
+                    </article>
+                  ))}
+                </div>
+                {messageCursor && (
+                  <Button
+                    className={messageStyles.historyButton}
+                    disabled={sendingReplies.includes(activeThread)}
+                    onClick={() => openThread(activeThread, messageCursor)}
+                  >
+                    Предыдущие сообщения
+                  </Button>
+                )}
+                <form
+                  className={messageStyles.composer}
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const epoch = identityEpoch.current;
+                    const form = e.currentTarget;
+                    const navigation = navigationEpoch.current;
+                    const request = threadRequest.current;
+                    const submittedThread = activeThread;
+                    const body = String(
+                      new FormData(form).get('body') ?? '',
+                    ).trim();
+                    const previous = replyAttempts.current.get(submittedThread);
+                    if (previous?.pending || !body) return;
+                    const attempt = {
+                      body,
+                      key:
+                        previous?.body === body
+                          ? previous.key
+                          : crypto.randomUUID(),
+                      pending: true,
+                    };
+                    replyAttempts.current.set(submittedThread, attempt);
+                    setSendingReplies((threads) => [
+                      ...threads,
+                      submittedThread,
+                    ]);
+                    setNotice('');
+                    let accepted = false;
+                    try {
+                      const sent = await api<Message & { thread_id: string }>(
+                        'v1/account/threads/' + submittedThread + '/messages',
+                        'POST',
+                        { body },
+                        { idempotencyKey: attempt.key },
                       );
+                      if (epoch !== identityEpoch.current) return;
+                      accepted = true;
+                      recordStatisticsGoal('message_sent');
+                      if (
+                        navigation !== navigationEpoch.current ||
+                        request !== threadRequest.current
+                      )
+                        return;
+                      form.reset();
+                      if (
+                        sent?.thread_id === submittedThread &&
+                        sent.sender_id === user.id
+                      )
+                        setMessages((items) => [
+                          sent,
+                          ...items.filter((item) => item.id !== sent.id),
+                        ]);
+                      await openThread(submittedThread, undefined, true);
+                    } catch (error) {
+                      if (
+                        epoch !== identityEpoch.current ||
+                        navigation !== navigationEpoch.current ||
+                        request !== threadRequest.current
+                      )
+                        return;
+                      setNotice(
+                        error instanceof TypeError
+                          ? 'Не удалось подтвердить отправку. Проверьте подключение и повторите попытку.'
+                          : (error as Error).message,
+                      );
+                    } finally {
+                      if (epoch === identityEpoch.current) {
+                        if (accepted)
+                          replyAttempts.current.delete(submittedThread);
+                        attempt.pending = false;
+                        setSendingReplies((threads) =>
+                          threads.filter((id) => id !== submittedThread),
+                        );
+                      }
                     }
-                  }
-                }}
-              >
-                <label>
-                  Ответ
-                  <textarea
-                    name="body"
-                    required
-                    maxLength={4000}
-                    readOnly={sendingReplies.includes(activeThread)}
-                  />
-                </label>
-                <Button
-                  type="submit"
-                  disabled={sendingReplies.includes(activeThread)}
+                  }}
                 >
-                  {sendingReplies.includes(activeThread)
-                    ? 'Отправляем…'
-                    : 'Отправить'}
-                </Button>
-              </form>
-            </section>
-          )}
-        </>
+                  <label>
+                    Ответ
+                    <textarea
+                      name="body"
+                      required
+                      maxLength={4000}
+                      readOnly={sendingReplies.includes(activeThread)}
+                    />
+                  </label>
+                  <Button
+                    className={messageStyles.send}
+                    type="submit"
+                    disabled={sendingReplies.includes(activeThread)}
+                  >
+                    {sendingReplies.includes(activeThread)
+                      ? 'Отправляем…'
+                      : 'Отправить'}
+                  </Button>
+                </form>
+              </section>
+            )}
+          </div>
+        </div>
       )}
       {tab === 'subscriptions' && (
         <AccountSubscriptions key={'subscriptions-' + user.id} />
@@ -1854,30 +1888,22 @@ export default function Account({
             userId={user.id}
             canCreate
             kind="agency"
+            {...(page === 'home' && {
+              renderOverview: (organization) => (
+                <AccountDashboard
+                  role="agency"
+                  userId={user.id}
+                  canPost={canContinueListing}
+                  organization={organization}
+                />
+              ),
+            })}
             onVerifyContacts={
               verifiedContacts ? undefined : () => setProfileOpen(true)
             }
           />
         )}
         {page === 'contact' && starter}
-        {page === 'home' && (
-          <section aria-label="Быстрые действия">
-            <div className={partnerStyles.tiles}>
-              <Link href="/account/listings">
-                <strong>Объявления</strong>
-                <small>Объекты, цены и публикации →</small>
-              </Link>
-              <Link href="/account?section=clients">
-                <strong>Обращения</strong>
-                <small>Клиенты и переписка →</small>
-              </Link>
-              <Link href="/account?section=team">
-                <strong>Команда</strong>
-                <small>Сотрудники и приглашения →</small>
-              </Link>
-            </div>
-          </section>
-        )}
         {page === 'clients' && <PartnerClients key={user.id} />}
         {page === 'wallet' && <AccountWallet key={user.id} />}
         {page === 'activity' && <section>{collection}</section>}

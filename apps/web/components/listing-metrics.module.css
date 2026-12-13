@@ -3,7 +3,7 @@
   flex-wrap: wrap;
   gap: 0.3rem;
   align-items: center;
-  color: #526259;
+  color: var(--public-muted, #526259);
   font-size: 0.84rem;
   font-variant-numeric: tabular-nums;
 }

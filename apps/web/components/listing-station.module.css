@@ -10,8 +10,12 @@
 .mark {
   flex: none;
   border-block-end: 2px solid var(--metro-line-color, #73838e);
-  color: #435663;
-  color: color-mix(in srgb, var(--metro-line-color, #73838e) 52%, #000);
+  color: var(--public-muted, #435663);
+  color: color-mix(
+    in srgb,
+    var(--metro-line-color, #73838e) 52%,
+    var(--public-metro-mix, #000)
+  );
   font-weight: 800;
   line-height: 1;
 }
@@ -33,14 +37,14 @@
 .diameters > span {
   padding-inline: 0.18rem;
   border-radius: 0.2rem;
-  background: #e8eef2;
-  color: #374e5d;
+  background: var(--public-raised, #e8eef2);
+  color: var(--public-muted, #374e5d);
   white-space: nowrap;
 }
 
 .time {
   min-inline-size: 0;
-  color: #4b606d;
+  color: var(--public-muted, #4b606d);
   overflow-wrap: anywhere;
 }
 

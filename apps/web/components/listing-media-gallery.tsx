@@ -202,6 +202,7 @@ export default function ListingMediaGallery({
   localFiles = {},
   privatePreviews,
   previewRotations,
+  photoLayout = 'tiles',
 }: {
   media: Media[];
   category?: string | undefined;
@@ -218,6 +219,7 @@ export default function ListingMediaGallery({
   onChangeKind?: (item: Media, kind: 'photo' | 'floor_plan') => void;
   privatePreviews?: Record<string, string> | undefined;
   previewRotations?: Record<string, number> | undefined;
+  photoLayout?: 'tiles' | 'dropzone';
 }) {
   const start = useRef<{
     id: string;
@@ -244,7 +246,8 @@ export default function ListingMediaGallery({
   );
   const analysisUsed =
     hasRecognition || photographs.some((photo) => photo.sceneStatus === 'done');
-  const showScenes = hasScenes && !sortByOrder;
+  const cleanGallery = photoLayout === 'dropzone';
+  const showScenes = !cleanGallery && hasScenes && !sortByOrder;
   const residential = !category || residentialCategories.has(category);
   const privateHouse = category === 'house' || category === 'townhouse';
   const suggested = analysisUsed
@@ -290,13 +293,17 @@ export default function ListingMediaGallery({
     ['queued', 'pending', 'processing'].includes(item.state),
   ).length;
   return (
-    <section aria-label="Файлы объявления" className={styles.photoGallery}>
+    <section
+      aria-label="Файлы объявления"
+      className={styles.photoGallery}
+      data-editor-gallery={cleanGallery || undefined}
+    >
       <div className={styles.galleryHeader}>
-        <h3>Фотографии</h3>
+        {!cleanGallery && <h3>Фотографии</h3>}
         <p className={styles.photoCount}>
           Загружено фотографий: {photoCount} из 21.
         </p>
-        {photoCount === 0 && (
+        {!cleanGallery && photoCount === 0 && (
           <p className={styles.photoTip}>
             {residential
               ? 'Покажите комнаты, кухню, санузел и вид из окна.'
@@ -306,9 +313,13 @@ export default function ListingMediaGallery({
       </div>
       <div className={styles.gallerySummary}>
         <p aria-live="polite">
-          Готовые фото: {readyCount}.
+          {!cleanGallery && <>Готовые фото: {readyCount}.</>}
           {readyCount < 5 && (
-            <> До пяти готовых фото для модерации осталось: {5 - readyCount}.</>
+            <>
+              {cleanGallery
+                ? `Не хватает фото для модерации: ${5 - readyCount}.`
+                : ` До пяти готовых фото для модерации осталось: ${5 - readyCount}.`}
+            </>
           )}
           {processingCount > 0 && (
             <> В очереди или обработке: {processingCount}.</>
@@ -321,7 +332,15 @@ export default function ListingMediaGallery({
       {refreshNeeded && (
         <p role="status">Список файлов не обновился. Проверяем его повторно.</p>
       )}
-      {hasScenes && (
+      {cleanGallery && uploadPhotos && (
+        <ListingUploadControl
+          kind="photo"
+          disabled={removalDisabled || photoCount >= 21}
+          onFiles={uploadPhotos}
+          dropzone
+        />
+      )}
+      {!cleanGallery && hasScenes && (
         <div
           className={styles.galleryModes}
           role="group"
@@ -343,7 +362,7 @@ export default function ListingMediaGallery({
           </button>
         </div>
       )}
-      {(media.length > 0 || uploadPhotos) && (
+      {(media.length > 0 || (!cleanGallery && uploadPhotos)) && (
         <ul className={styles.gallery}>
           {visiblePhotos.map(({ item, title }) => {
             const plan = item.kind === 'floor_plan';
@@ -643,7 +662,7 @@ export default function ListingMediaGallery({
               </li>
             );
           })}
-          {uploadPhotos && (
+          {!cleanGallery && uploadPhotos && (
             <li className={styles.uploadSlot}>
               <ListingUploadControl
                 kind="photo"
@@ -654,12 +673,14 @@ export default function ListingMediaGallery({
           )}
         </ul>
       )}
-      {uploadFloorPlan && !needsFloorPlan && (
+      {uploadFloorPlan && (cleanGallery || !needsFloorPlan) && (
         <div className={styles.extraPlan}>
           <ListingUploadControl
             kind="floor_plan"
             suggestion={{
-              title: 'Добавить ещё планировку',
+              title: needsFloorPlan
+                ? 'Добавить планировку'
+                : 'Добавить ещё планировку',
               inputLabel: 'Добавить планировку',
             }}
             disabled={removalDisabled || planCount >= 100}
@@ -667,38 +688,39 @@ export default function ListingMediaGallery({
           />
         </div>
       )}
-      {((uploadFloorPlan && needsFloorPlan) ||
-        (uploadPhotos && suggested.length > 0)) && (
-        <section
-          className={styles.photoSuggestions}
-          aria-label="Что ещё показать"
-        >
-          <h4>Что ещё показать</h4>
-          <div className={styles.suggestionGrid}>
-            {uploadFloorPlan && needsFloorPlan && (
-              <ListingUploadControl
-                kind="floor_plan"
-                suggestion={{
-                  title: 'Планировка',
-                  inputLabel: 'Добавить планировку',
-                }}
-                disabled={removalDisabled || planCount >= 100}
-                onFiles={uploadFloorPlan}
-              />
-            )}
-            {uploadPhotos &&
-              suggested.map(([scene, title, inputLabel]) => (
+      {!cleanGallery &&
+        ((uploadFloorPlan && needsFloorPlan) ||
+          (uploadPhotos && suggested.length > 0)) && (
+          <section
+            className={styles.photoSuggestions}
+            aria-label="Что ещё показать"
+          >
+            <h4>Что ещё показать</h4>
+            <div className={styles.suggestionGrid}>
+              {uploadFloorPlan && needsFloorPlan && (
                 <ListingUploadControl
-                  key={scene}
-                  kind="photo"
-                  suggestion={{ title, inputLabel }}
-                  disabled={removalDisabled || photoCount >= 21}
-                  onFiles={uploadPhotos}
+                  kind="floor_plan"
+                  suggestion={{
+                    title: 'Планировка',
+                    inputLabel: 'Добавить планировку',
+                  }}
+                  disabled={removalDisabled || planCount >= 100}
+                  onFiles={uploadFloorPlan}
                 />
-              ))}
-          </div>
-        </section>
-      )}
+              )}
+              {uploadPhotos &&
+                suggested.map(([scene, title, inputLabel]) => (
+                  <ListingUploadControl
+                    key={scene}
+                    kind="photo"
+                    suggestion={{ title, inputLabel }}
+                    disabled={removalDisabled || photoCount >= 21}
+                    onFiles={uploadPhotos}
+                  />
+                ))}
+            </div>
+          </section>
+        )}
     </section>
   );
 }

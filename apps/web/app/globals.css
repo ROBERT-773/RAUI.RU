@@ -1,3 +1,10 @@
+@layer theme;
+@import 'tailwindcss/theme.css' layer(theme) prefix(tw);
+@import 'tailwindcss/utilities.css' prefix(tw) source('../');
+@import '../styles/design-system.css';
+
+@config '../tailwind.config.ts';
+
 :root {
   --raui-brand: #0086b7;
   --raui-brand-tint: #dbeef5;

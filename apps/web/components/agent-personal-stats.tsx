@@ -177,7 +177,7 @@ export default function AgentPersonalStats({
     leads !== undefined && Number.isSafeInteger(leads) && leads >= 0;
 
   return (
-    <section aria-label="Личная статистика">
+    <section className={chartStyles.report} aria-label="Личная статистика">
       <h2>Личная статистика</h2>
       {data ? (
         <>

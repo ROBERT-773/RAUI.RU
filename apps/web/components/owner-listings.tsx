@@ -7,6 +7,7 @@ import {
   listingCreationPath,
 } from '../lib/publish-intent';
 import { hasListingContacts } from '../lib/listing-permissions';
+import { duplicateListingDraft } from '../lib/listing-inventory-actions';
 import { feedbackIdentityEvent } from '../lib/feedback-draft';
 import {
   useCallback,
@@ -27,6 +28,8 @@ import PublishedListingEditor, {
   type PublishedListingField,
   type PublishedListingSection,
 } from './published-listing-editor';
+import PublicationLivePreview from './publication-live-preview';
+import livePreviewStyles from './publication-live-preview.module.css';
 import ListingRowPrice from './listing-row-price';
 import ListingMediaGallery from './listing-media-gallery';
 import ListingModerationActions from './listing-moderation-actions';
@@ -51,6 +54,7 @@ import {
 } from '../lib/contact-settings';
 import ListingEditorStatus from './listing-editor-status';
 import SavedListingsList from './saved-listings-list';
+import type { CabinetInventoryView } from './cabinet-listing-filters';
 import type {
   ListingSelectionAction,
   ListingSelectionResult,
@@ -148,6 +152,7 @@ interface Listing {
 }
 
 type InventoryOrigin = { listingId: string; top: number };
+const inventoryEntrySelector = '[data-listing-row], tr';
 
 function inventoryTitle(listingId: string) {
   return document.getElementById('saved-title-' + listingId)?.closest('button');
@@ -546,7 +551,7 @@ function OwnerListingsWorkspace({
     if (document.activeElement !== document.body) return;
     if (destination !== 'heading') {
       const title = inventoryTitle(destination.listingId);
-      const row = title?.closest('tr');
+      const row = title?.closest(inventoryEntrySelector);
       if (title && row && !title.disabled) {
         title.focus({ preventScroll: true });
         if (document.activeElement === title) {
@@ -617,6 +622,10 @@ function OwnerListingsWorkspace({
     access: WorkspaceAccess;
   } | null>(null);
   const [wizardDirty, setWizardDirty] = useState(false);
+  const [inventoryView, setInventoryView] =
+    useState<CabinetInventoryView>('grid');
+  const [duplicate, setDuplicate] = useState<{ id: string; userId: string }>();
+  const duplicateAttempts = useRef(new Map<string, string>());
   const inPartnerDesk = deskUser !== null;
   const inventoryLayout =
     deskUser?.role === 'agent' || deskUser?.role === 'agency';
@@ -1039,7 +1048,9 @@ function OwnerListingsWorkspace({
       if (readOnly || !item || !ownsListingActivity(item, accountUserId, item))
         return;
     }
-    const row = inventoryLayout ? inventoryTitle(id)?.closest('tr') : null;
+    const row = inventoryLayout
+      ? inventoryTitle(id)?.closest(inventoryEntrySelector)
+      : null;
     inventoryOrigin.current = row
       ? { listingId: id, top: row.getBoundingClientRect().top }
       : null;
@@ -1259,6 +1270,24 @@ function OwnerListingsWorkspace({
               ? 'Объявление снято с публикации.'
               : 'Объявление перенесено в архив.',
         );
+    });
+  }
+  function duplicateRow(id: string) {
+    const row = items.find((item) => item.id === id);
+    if (readOnly || !accountUserId || row?.seller_id !== accountUserId) return;
+    const key = accountUserId + ':' + id;
+    void run(async () => {
+      const draftId = duplicateAttempts.current.get(key) ?? crypto.randomUUID();
+      duplicateAttempts.current.set(key, draftId);
+      const result = await duplicateListingDraft({
+        listingId: id,
+        accountUserId,
+        draftId,
+      });
+      duplicateAttempts.current.delete(key);
+      if (!mounted.current) return;
+      setDuplicate({ id: result.id, userId: accountUserId });
+      setDraftRevision((current) => current + 1);
     });
   }
   function deleteRow(id: string) {
@@ -2961,6 +2990,13 @@ function OwnerListingsWorkspace({
     </div>
   );
   const showingPreview = allowed && previewOpen && listing !== null;
+  const inventoryEditPreview = Boolean(
+    listing && editable && !readOnly && !creationStep && !publishedEditing,
+  );
+  const inventoryPreviewId = formId + '-inventory-preview';
+  const inventoryCover = inventoryEditPreview
+    ? readyListingPhotos(media)[0]
+    : undefined;
   const content = (
     <section className={listingStepStyles.publication}>
       {(!inPartnerDesk || creationOnly) &&
@@ -2982,63 +3018,66 @@ function OwnerListingsWorkspace({
           </Link>
         )
       )}
-      {!creationOnly && (allowed || feedIdentity) && (
-        <nav className={feedStyles.nav} aria-label="Разделы моих объявлений">
-          <Link
-            href={{ pathname: '/account/listings', query: inventoryQuery }}
-            aria-current={feedTab || qualityTab ? undefined : 'page'}
-          >
-            Объявления
-          </Link>
-          {feedIdentity && (
+      {!creationOnly &&
+        !publishedEditing &&
+        !inventoryEditPreview &&
+        (allowed || feedIdentity) && (
+          <nav className={feedStyles.nav} aria-label="Разделы моих объявлений">
+            <Link
+              href={{ pathname: '/account/listings', query: inventoryQuery }}
+              aria-current={feedTab || qualityTab ? undefined : 'page'}
+            >
+              Объявления
+            </Link>
+            {feedIdentity && (
+              <Link
+                href={{
+                  pathname: '/account/listings',
+                  query: { ...inventoryQuery, tab: 'feed' },
+                }}
+                aria-current={feedTab ? 'page' : undefined}
+                onClick={(event) => {
+                  if (
+                    !feedTab &&
+                    (hasUnsavedChanges || wizardDirty) &&
+                    !event.ctrlKey &&
+                    !event.metaKey &&
+                    !event.shiftKey &&
+                    !event.altKey &&
+                    !window.confirm(
+                      'В объявлении есть несохранённые правки. Перейти к фиду?',
+                    )
+                  )
+                    event.preventDefault();
+                }}
+              >
+                Фид
+              </Link>
+            )}
             <Link
               href={{
                 pathname: '/account/listings',
-                query: { ...inventoryQuery, tab: 'feed' },
+                query: { ...inventoryQuery, tab: 'quality' },
               }}
-              aria-current={feedTab ? 'page' : undefined}
+              aria-current={qualityTab ? 'page' : undefined}
               onClick={(event) => {
                 if (
-                  !feedTab &&
                   (hasUnsavedChanges || wizardDirty) &&
-                  !event.ctrlKey &&
                   !event.metaKey &&
-                  !event.shiftKey &&
+                  !event.ctrlKey &&
                   !event.altKey &&
+                  !event.shiftKey &&
                   !window.confirm(
-                    'В объявлении есть несохранённые правки. Перейти к фиду?',
+                    'В объявлении есть несохранённые правки. Перейти к качеству объявлений?',
                   )
                 )
                   event.preventDefault();
               }}
             >
-              Фид
+              Качество объявлений
             </Link>
-          )}
-          <Link
-            href={{
-              pathname: '/account/listings',
-              query: { ...inventoryQuery, tab: 'quality' },
-            }}
-            aria-current={qualityTab ? 'page' : undefined}
-            onClick={(event) => {
-              if (
-                (hasUnsavedChanges || wizardDirty) &&
-                !event.metaKey &&
-                !event.ctrlKey &&
-                !event.altKey &&
-                !event.shiftKey &&
-                !window.confirm(
-                  'В объявлении есть несохранённые правки. Перейти к качеству объявлений?',
-                )
-              )
-                event.preventDefault();
-            }}
-          >
-            Качество объявлений
-          </Link>
-        </nav>
-      )}
+          </nav>
+        )}
       {qualityTab && allowed ? (
         <ListingQuality
           quota={quota}
@@ -3110,6 +3149,16 @@ function OwnerListingsWorkspace({
             </button>
           )}
           {notice && !showingPreview && <p role="status">{notice}</p>}
+          {duplicate &&
+            duplicate.userId === accountUserId &&
+            !showingPreview && (
+              <p role="status">
+                Копия сохранена в черновиках.{' '}
+                <Link href={listingCreationHref({ draft: duplicate.id })}>
+                  Открыть копию
+                </Link>
+              </p>
+            )}
           {allowed && listing && submissionStatusPending && !previewOpen && (
             <button
               type="button"
@@ -3257,6 +3306,10 @@ function OwnerListingsWorkspace({
                       <SavedListingsList
                         key={listFilters}
                         inventory={inventoryLayout}
+                        view={inventoryLayout ? inventoryView : 'table'}
+                        {...(inventoryLayout && {
+                          onViewChange: setInventoryView,
+                        })}
                         activeListingId={listing?.id}
                         readOnly={readOnly}
                         promotion={promotions.controls}
@@ -3283,6 +3336,9 @@ function OwnerListingsWorkspace({
                           )
                           .map((item) => ({
                             ...item,
+                            canDuplicate: Boolean(
+                              accountUserId && item.seller_id === accountUserId,
+                            ),
                             canViewActivity: ownsListingActivity(
                               item,
                               accountUserId,
@@ -3316,6 +3372,7 @@ function OwnerListingsWorkspace({
                             void run(() => renewListing(row));
                         }}
                         onChangeStatus={changeRowStatus}
+                        onDuplicate={duplicateRow}
                         onDelete={deleteRow}
                         onBulkAction={bulkListingAction}
                         onPriceChange={changeRowPrice}
@@ -3484,14 +3541,20 @@ function OwnerListingsWorkspace({
                     className={
                       creationStep
                         ? finishStyles.stepDetails
-                        : editable
-                          ? editorStyles.layout
+                        : inventoryEditPreview
+                          ? livePreviewStyles.split
                           : undefined
                     }
                   >
-                    {checklist}
+                    {!inventoryEditPreview && checklist}
                     <div
-                      className={editorStyles.fields}
+                      className={
+                        inventoryEditPreview
+                          ? editorStyles.fields +
+                            ' ' +
+                            livePreviewStyles.formColumn
+                          : editorStyles.fields
+                      }
                       onFocus={(event) => {
                         const key = (
                           event.target as Element
@@ -3500,6 +3563,14 @@ function OwnerListingsWorkspace({
                         if (key) setEditorSection(key);
                       }}
                     >
+                      {inventoryEditPreview && (
+                        <a
+                          className={livePreviewStyles.previewLink}
+                          href={'#' + inventoryPreviewId}
+                        >
+                          К предпросмотру
+                        </a>
+                      )}
                       {creationStep &&
                         (!apartmentCreation || apartmentStage === 'photos') &&
                         listingPhotos}
@@ -4133,6 +4204,57 @@ function OwnerListingsWorkspace({
                         </ListingModerationActions>
                       </div>
                     </div>
+                    {inventoryEditPreview && (
+                      <PublicationLivePreview
+                        id={inventoryPreviewId}
+                        title={title}
+                        description={description}
+                        price={price}
+                        deal={listing.deal_type}
+                        address={
+                          property?.address?.formatted ?? listing.address
+                        }
+                        attributes={{
+                          ...property?.attributes,
+                          ...propertyEdits,
+                        }}
+                        cover={
+                          inventoryCover
+                            ? {
+                                id: inventoryCover.id,
+                                url:
+                                  '/api/v1/media/' +
+                                  inventoryCover.id +
+                                  '/small' +
+                                  (inventoryCover.rotation
+                                    ? '?rotation=' + inventoryCover.rotation
+                                    : ''),
+                              }
+                            : undefined
+                        }
+                        edit={{
+                          title(value) {
+                            setTitle(value);
+                            clearFieldError();
+                          },
+                          description(value) {
+                            setDescription(value);
+                            clearFieldError();
+                          },
+                          price(value) {
+                            setPrice(value);
+                            clearFieldError();
+                          },
+                          disabled:
+                            busy ||
+                            creating ||
+                            propertyDirty ||
+                            mediaRefreshNeeded,
+                          titleLimit: 200,
+                          descriptionLimit: 3000,
+                        }}
+                      />
+                    )}
                   </div>
                 </article>
               )}
