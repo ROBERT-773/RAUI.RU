@@ -139,6 +139,7 @@ test('Populated upgrade from the pinned historical commit through current migrat
       'account_notebook_notes',
       'account_wallet_entries',
       'admin_visitor_first_seen',
+      'bonus_game_profiles',
       'bonus_promotion_activations',
       'early_participant_keys',
       'early_participants',
