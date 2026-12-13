@@ -35,7 +35,7 @@ async function uploadSample(page: Page, input: Locator, kind: Sample) {
   });
 }
 
-async function checkPixels(image: Locator, kind: Sample) {
+async function checkPixels(image: Locator, kind: Sample, cropped: boolean) {
   await expect(image).toBeVisible();
   await image.scrollIntoViewIfNeeded();
   // Firefox can scroll a lazy image into view before its request has started.
@@ -68,7 +68,9 @@ async function checkPixels(image: Locator, kind: Sample) {
       last: pixel(0.75),
     };
   });
-  expect(pixels.size).toEqual(kind === 'portrait' ? [40, 80] : [80, 40]);
+  expect(pixels.size).toEqual(
+    cropped ? [512, 512] : kind === 'portrait' ? [40, 80] : [80, 40],
+  );
   if (kind === 'portrait') expect(pixels.first[0]).toBeGreaterThan(220);
   else expect(pixels.first[3]).toBe(0);
   expect(pixels.last[2]).toBeGreaterThan(220);
@@ -92,7 +94,8 @@ export async function checkProfessionalImage(
   const ownerPath =
     '/api/v1/search/professional-profile' +
     (agencyId ? '/agency/' + agencyId : '');
-  const name = (agencyId ? 'Агентство' : 'Агент') + ' ' + listingId;
+  const firstName = 'Агент ' + listingId;
+  const name = agencyId ? 'Агентство ' + listingId : firstName + ' С.';
   const listing = '/listings/' + listingId;
   const role = agencyId ? 'Агентство недвижимости' : 'Агент по недвижимости';
   await editor.goto(
@@ -119,12 +122,15 @@ export async function checkProfessionalImage(
   if (agencyId) await nameField.fill(name);
   else {
     await editor
-      .getByRole('textbox', { name: 'Фамилия', exact: true })
-      .fill('Агент');
-    await nameField.fill(listingId);
+      .getByRole('textbox', { name: 'Фамилия (необязательно)', exact: true })
+      .fill('Синицын', mutationTimeout);
+    await nameField.fill(firstName, mutationTimeout);
     await editor
       .getByRole('textbox', { name: 'Отчество (при наличии)', exact: true })
-      .fill('');
+      .fill('Тестович', mutationTimeout);
+    await editor
+      .locator('select[name="publicNameStyle"]')
+      .selectOption({ label: 'Имя и первая буква фамилии' }, mutationTimeout);
   }
   const moscow = editor
     .getByRole('group', { name: 'Регионы работы', exact: true })
@@ -151,7 +157,15 @@ export async function checkProfessionalImage(
       .click(mutationTimeout),
   ]);
   expect(savedProfile.status(), 'Save profile metadata').toBe(200);
-  expect(savedProfile.request().postDataJSON()).not.toHaveProperty('published');
+  const metadata = savedProfile.request().postDataJSON();
+  expect(metadata).not.toHaveProperty('published');
+  if (!agencyId)
+    expect(metadata.nameParts).toEqual({
+      lastName: 'Синицын',
+      firstName,
+      middleName: 'Тестович',
+      publicStyle: 'initial',
+    });
   expect(await savedProfile.json()).toMatchObject({ name, published: false });
   await expect(
     editor.getByText('Профиль скрыт в каталоге', { exact: true }),
@@ -204,6 +218,13 @@ export async function checkProfessionalImage(
       controls.getByLabel('Файл изображения', { exact: true }),
       kind,
     );
+    if (!agencyId)
+      await expect(
+        controls.getByRole('img', {
+          name: 'Предпросмотр круглого аватара',
+          exact: true,
+        }),
+      ).toBeVisible();
     const [saved] = await Promise.all([
       editor.waitForResponse(
         (r) =>
@@ -229,14 +250,18 @@ export async function checkProfessionalImage(
     await expect(card.getByRole('heading')).toHaveText(
       'Кто разместил объявление',
     );
-    await checkPixels(card.getByRole('img', { name: alt, exact: true }), kind);
+    await checkPixels(
+      card.getByRole('img', { name: alt, exact: true }),
+      kind,
+      !agencyId,
+    );
     const src = await visitorImage.getAttribute('src');
     expect(src).toMatch(
       /^\/api\/v1\/search\/professionals\/[\da-f-]+\/image\/[\da-f-]+$/,
     );
     await followProfile();
     await expect(visitorImage).toHaveAttribute('src', src!);
-    await checkPixels(visitorImage, kind);
+    await checkPixels(visitorImage, kind, !agencyId);
     const media = await visitor.request.get(src!);
     expect(media.status()).toBe(200);
     expect(media.headers()['content-type']).toMatch(/^image\/webp/);
@@ -272,7 +297,10 @@ export async function checkProfessionalImage(
       mutationTimeout,
     ),
     controls
-      .getByRole('button', { name: 'Удалить ' + noun, exact: true })
+      .getByRole('button', {
+        name: agencyId ? 'Удалить логотип' : 'Использовать инициалы',
+        exact: true,
+      })
       .click(mutationTimeout),
   ]);
   expect(deleted.status(), 'Delete profile image').toBe(200);
