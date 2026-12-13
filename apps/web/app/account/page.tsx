@@ -79,6 +79,7 @@ export default async function Page({
         recoverAccess={action === 'recover'}
         continueListing={action === 'publish'}
         continueFeedback={action === 'feedback'}
+        continueBonusGame={action === 'bonus-game'}
       />
     </main>
   );

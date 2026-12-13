@@ -350,6 +350,111 @@
   margin: 0 0 12px;
   font-size: 1.22rem;
 }
+.main .gameBanner {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  align-items: center;
+  min-block-size: 13.75rem;
+  overflow: hidden;
+  border: 1px solid #335374;
+  border-radius: var(--cabinet-radius-card, 18px);
+  background:
+    radial-gradient(ellipse at 82% 95%, #284d72 0, transparent 62%),
+    linear-gradient(110deg, #0b1b32 0, #122b49 100%);
+  box-shadow: 0 10px 24px rgb(3 18 42 / 14%);
+  color: #f7f8ff;
+}
+.gameBannerCopy {
+  z-index: 1;
+  max-inline-size: 63%;
+}
+.gameBannerCopy h2 {
+  max-inline-size: 30rem;
+  margin: 0 0 0.6rem;
+  color: #fff6df;
+  font-size: clamp(1.45rem, 3.2vw, 2.45rem);
+  font-weight: 720;
+  line-height: 1.09;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+.gameBannerCopy p {
+  margin: 0 0 0.9rem;
+  color: #d7e5f4;
+  line-height: 1.45;
+}
+.gameBannerAction {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-block-size: 44px;
+  padding: 0.55rem 0.85rem;
+  border: 1px solid #f6db95;
+  border-radius: 0.65rem;
+  background: #f4d28a;
+  color: #132846;
+  font-size: 0.875rem;
+  font-weight: 720;
+  text-decoration: none;
+  transition: background-color 160ms ease;
+}
+.gameBannerAction:hover {
+  background: #ffe6aa;
+  color: #132846;
+}
+.main .gameBannerAction:focus-visible {
+  outline: 2px solid #fff3cc;
+  outline-offset: 3px;
+}
+.gameBannerArt {
+  position: absolute;
+  inset: auto clamp(1rem, 8vw, 7rem) 0 auto;
+  inline-size: min(33%, 14.5rem);
+  aspect-ratio: 1;
+  pointer-events: none;
+}
+.gameBannerArt::before {
+  position: absolute;
+  z-index: -1;
+  inset: 5% -14% -24%;
+  border: 1px solid rgb(245 209 130 / 40%);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(252 206 115 / 26%), transparent 68%);
+  box-shadow:
+    0 0 0 0.8rem rgb(236 197 119 / 10%),
+    0 0 0 1.6rem rgb(236 197 119 / 5%);
+  content: '';
+}
+.gameBannerArt img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: contain;
+  object-position: bottom;
+}
+@media (max-width: 760px) {
+  .main .gameBanner {
+    min-block-size: 11.5rem;
+  }
+  .gameBannerCopy {
+    max-inline-size: 71%;
+  }
+  .gameBannerCopy h2 {
+    font-size: clamp(1.15rem, 4.7vw, 1.7rem);
+  }
+  .gameBannerCopy p {
+    font-size: 0.8125rem;
+  }
+  .gameBannerArt {
+    inset-inline-end: -0.8rem;
+    inline-size: min(38%, 9rem);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gameBannerAction {
+    transition: none;
+  }
+}
 .main h3 {
   font-size: 1.04rem;
 }

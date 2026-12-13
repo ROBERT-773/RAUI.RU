@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import {
+  ArrowUpRight,
   Building2,
   ChevronRight,
   CircleUserRound,
@@ -41,6 +42,7 @@ import Account from './account';
 import { NewSupportTicket } from './support-ticket';
 import DeskHelp from './desk-help';
 import { Drawer, useMobileCabinetViewport } from './ui/drawer';
+import bonusMascot from './bonus-game/mascot.webp';
 import s from './partner-desk.module.css';
 
 export const deskPages = {
@@ -599,6 +601,33 @@ export default function PartnerDesk({
         <h1 tabIndex={-1} ref={headingRef}>
           {heading}
         </h1>
+        {page === 'home' && userId && (
+          <section
+            aria-labelledby="cabinet-bonus-game"
+            className={s.gameBanner}
+          >
+            <div className={s.gameBannerCopy}>
+              <h2 id="cabinet-bonus-game">
+                Сыграй в Колесо удачи и получи бонусы на продвижение!
+              </h2>
+              <p>Игровые бонусы можно использовать в симуляторе продвижения.</p>
+              <Link
+                href="/account/bonus-game"
+                className={s.gameBannerAction}
+                prefetch={false}
+              >
+                Крутить колесо <ArrowUpRight size={17} aria-hidden="true" />
+              </Link>
+            </div>
+            <div className={s.gameBannerArt} aria-hidden="true">
+              <Image
+                src={bonusMascot}
+                alt=""
+                sizes="(max-width: 760px) 140px, 230px"
+              />
+            </div>
+          </section>
+        )}
         {children}
         {role === 'agency' && page === 'home' && (
           <details>

@@ -29,6 +29,7 @@ for (const testFile of [
   'search.integration.test.js',
   'listing-project-search.integration.test.js',
   'commerce.integration.test.js',
+  'account-bonus-game.integration.test.js',
   'professional.integration.test.js',
   'professional-directory.integration.test.js',
   'professional-profile-image.integration.test.js',

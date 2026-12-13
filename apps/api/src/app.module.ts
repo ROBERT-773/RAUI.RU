@@ -8,6 +8,7 @@ import { GeoLayersModule } from './modules/geo/layers';
 import { ProductModule } from './modules/product/product';
 import { SavedSearchEmailModule } from './modules/product/saved-search-email';
 import { CommerceModule } from './modules/commerce/commerce';
+import { AccountBonusGameModule } from './modules/commerce/account-bonus-game';
 import { ProfessionalFeedsModule } from './modules/professional/feeds';
 import { ProfessionalPlatformModule } from './modules/professional/platform';
 import { ProfessionalImportsModule } from './modules/professional/imports';
@@ -46,6 +47,7 @@ import { RateGuard, SessionGuard } from './common/security';
     SavedSearchEmailModule,
     GeoLayersModule,
     CommerceModule,
+    AccountBonusGameModule,
     ProfessionalFeedsModule,
     ProfessionalPlatformModule,
     ProfessionalImportsModule,

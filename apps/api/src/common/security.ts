@@ -232,6 +232,8 @@ export class SessionGuard implements CanActivate {
       const path = req.url.split('?')[0];
       const onboarding = new Set([
         'GET /v1/auth/me',
+        'GET /v1/account/bonus-game',
+        'POST /v1/account/bonus-game',
         'GET /v1/auth/profile/registration-processing-consent',
         'DELETE /v1/auth/profile/registration-processing-consent',
         'GET /v1/auth/newsletter-consent',
