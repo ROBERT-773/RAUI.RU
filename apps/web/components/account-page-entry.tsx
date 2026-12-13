@@ -18,9 +18,12 @@ function closeDirectEntry() {
   }
 }
 
-export default function AccountPageEntry(
-  props: NonNullable<ComponentProps<typeof Account>>,
-) {
+export default function AccountPageEntry({
+  continueBonusGame = false,
+  ...props
+}: NonNullable<ComponentProps<typeof Account>> & {
+  continueBonusGame?: boolean;
+}) {
   const title = props.initialRegister
     ? 'Регистрация на РАУИ'
     : props.continueListing
@@ -31,6 +34,9 @@ export default function AccountPageEntry(
       {...props}
       compactEntry
       entryTitle={title}
+      {...(continueBonusGame && {
+        onAuthenticated: () => window.location.replace('/account/bonus-game'),
+      })}
       renderEntry={(content) => (
         <AuthDialog
           title={props.recoverAccess ? 'Восстановить доступ' : title}

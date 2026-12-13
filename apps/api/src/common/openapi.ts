@@ -34,6 +34,10 @@ import { launchInterestInput } from '../modules/product/launch-interest-contract
 import { inquiryPreferenceChanges } from '../modules/product/inquiry-preferences';
 import { walletResponse } from '../modules/commerce/account-wallet';
 import {
+  bonusGameActionInput,
+  bonusGameResponse,
+} from '../modules/commerce/account-bonus-game-rules';
+import {
   bonusActivationResponse,
   bonusConflictResponse,
   bonusCreditsResponse,
@@ -621,6 +625,7 @@ const bodyContracts: Record<string, z.ZodType> = {
     transactional: z.boolean(),
   }),
   'post /v1/commerce/orders': orderInput,
+  'post /v1/account/bonus-game': bonusGameActionInput,
   'post /v1/account/promotion-credits/activate': bonusPromotionInput,
   'post /v1/commerce/ads/placements': placementInput,
   'post /v1/commerce/ads/campaigns': campaignInput,
@@ -2266,6 +2271,26 @@ export function enrichOpenApi(document: OpenAPIObject) {
           content: {
             'application/json': {
               schema: z.toJSONSchema(walletResponse) as SchemaObject,
+            },
+          },
+        };
+      }
+      if (
+        operationId === 'get /v1/account/bonus-game' ||
+        operationId === 'post /v1/account/bonus-game'
+      ) {
+        delete operation.responses['201'];
+        operation.responses['200'] = {
+          description:
+            'Own game profile and server-calculated playable balance. Retries of completed actions return the current state without crediting again.',
+          headers: {
+            'Cache-Control': {
+              schema: { type: 'string', example: 'private, no-store' },
+            },
+          },
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(bonusGameResponse) as SchemaObject,
             },
           },
         };
