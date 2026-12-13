@@ -43,7 +43,6 @@ test.each([503, 429])(
     render(entry(true));
     const login = screen.getByRole<HTMLButtonElement>('button', {
       name: 'Вход',
-      exact: true,
     });
     await waitFor(() => expect(login.disabled).toBe(false));
     fireEvent.click(login);
