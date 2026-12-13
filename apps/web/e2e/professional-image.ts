@@ -79,12 +79,13 @@ export async function checkProfessionalImage(
   editor: Page,
   visitor: Page,
   listingId: string,
-  agencyId?: string,
+  agency?: { id: string; name: string },
 ) {
   // The publication journey and both browser contexts share the loopback API budget.
   const resetFixtureRateLimits = () =>
     execFileSync(process.execPath, ['../api/scripts/e2e-reset-limits.mjs']);
   resetFixtureRateLimits();
+  const agencyId = agency?.id;
   const mutationTimeout = { timeout: 10000 };
   const alt = agencyId ? 'Логотип агентства' : 'Фото агента';
   const noun = agencyId ? 'логотип' : 'фото';
@@ -97,11 +98,13 @@ export async function checkProfessionalImage(
   await editor.goto(
     agencyId ? '/account?section=company' : '/account?section=card',
   );
-  if (agencyId)
-    await editor
-      .locator('#agencies')
-      .getByRole('combobox', { name: /^(Агентство|Организация)/ })
-      .selectOption(agencyId);
+  if (agency) {
+    const company = editor
+      .getByRole('list', { name: 'Компании', exact: true })
+      .getByRole('button', { name: agency.name, exact: true });
+    await company.click();
+    await expect(company).toHaveAttribute('aria-pressed', 'true');
+  }
   const profileToggle = editor.getByText(
     agencyId ? 'Публичный профиль агентства' : 'Публичный профиль агента',
     { exact: true },

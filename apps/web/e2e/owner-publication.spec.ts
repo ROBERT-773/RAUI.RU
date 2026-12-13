@@ -1737,7 +1737,10 @@ test('agency creates its first organization and publishes a listing after modera
     await expect(
       visitor.getByRole('heading', { name: title, exact: true }),
     ).toBeVisible();
-    await checkProfessionalImage(page, visitor, draft.id, agencyId);
+    await checkProfessionalImage(page, visitor, draft.id, {
+      id: agencyId,
+      name: agencyName,
+    });
     const searchPath =
       '/search?' +
       new URLSearchParams({
