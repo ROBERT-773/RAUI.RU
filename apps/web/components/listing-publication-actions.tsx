@@ -1,5 +1,14 @@
+import {
+  Archive,
+  CalendarPlus,
+  ExternalLink,
+  Pause,
+  PencilLine,
+  RussianRuble,
+} from 'lucide-react';
 import Link from 'next/link';
-import { useId, type ReactNode } from 'react';
+import { type ReactNode, useId, useState } from 'react';
+import { ListingRowMenu } from './listing-row-actions';
 import styles from './listing-publication-actions.module.css';
 
 type Props = {
@@ -7,7 +16,8 @@ type Props = {
   status: string;
   disabled: boolean;
   hasUnsavedChanges: boolean;
-  priceAction?: ReactNode;
+  refreshAction?: ReactNode;
+  priceAction?: (onClose: () => void) => ReactNode;
   onRenew: () => void;
   onPause: () => void;
   onStartEdit: () => void;
@@ -20,67 +30,92 @@ export default function ListingPublicationActions({
   disabled,
   hasUnsavedChanges,
   priceAction,
+  refreshAction,
   onRenew,
   onPause,
   onStartEdit,
   onArchive,
 }: Props) {
-  const headingId = useId();
+  const [editingPrice, setEditingPrice] = useState(false);
+  const id = useId();
   if (status !== 'published' && status !== 'paused') return null;
-
+  const published = status === 'published';
   return (
-    <>
-      {status === 'published' && (
-        <>
-          <section className={styles.editPanel} aria-labelledby={headingId}>
-            <h3 id={headingId}>Редактирование объявления</h3>
-            {priceAction && (
-              <div className={styles.priceAction}>{priceAction}</div>
-            )}
-            <div className={styles.editActions}>
-              <button
-                type="button"
-                className="primary"
-                disabled={disabled}
-                onClick={onStartEdit}
-              >
-                Редактировать
-              </button>
-            </div>
-          </section>
-          <Link href={`/listings/${listingId}`}>
-            Открыть опубликованное объявление
-          </Link>
-          <button type="button" disabled={disabled} onClick={onRenew}>
-            Обновить дату публикации
-          </button>
-          <p>После обновления объявление останется в каталоге ещё 30 дней.</p>
-        </>
-      )}
+    <section
+      className={styles.editPanel}
+      aria-label={
+        published
+          ? 'Редактирование объявления'
+          : 'Действия с приостановленным объявлением'
+      }
+    >
       <div
         className={styles.stateActions}
         role="group"
         aria-label="Управление публикацией"
       >
-        {status === 'published' && (
+        {published && (
           <button
             type="button"
-            className={styles.pauseAction}
+            className={styles.edit}
             disabled={disabled}
-            onClick={onPause}
+            onClick={onStartEdit}
           >
-            Приостановить
+            <PencilLine size={17} aria-hidden="true" /> Редактировать
           </button>
         )}
-        <button
-          type="button"
-          className={styles.archiveAction}
-          disabled={disabled || hasUnsavedChanges}
-          onClick={onArchive}
-        >
-          Перенести в архив
-        </button>
+        <ListingRowMenu name="Управление публикацией" triggerId={id}>
+          <div className={styles.options}>
+            {published && (
+              <>
+                <Link
+                  href={`/listings/${listingId}`}
+                  aria-label="Открыть опубликованное объявление"
+                >
+                  <ExternalLink size={18} aria-hidden="true" />
+                  Открыть в каталоге
+                </Link>
+                {priceAction && (
+                  <button
+                    type="button"
+                    disabled={disabled || editingPrice}
+                    onClick={() => setEditingPrice(true)}
+                  >
+                    <RussianRuble size={18} aria-hidden="true" /> Изменить цену
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={onRenew}
+                  title="После обновления объявление останется в каталоге ещё 30 дней."
+                >
+                  <CalendarPlus size={18} aria-hidden="true" />
+                  Обновить дату публикации
+                </button>
+                <button type="button" disabled={disabled} onClick={onPause}>
+                  <Pause size={18} aria-hidden="true" /> Приостановить
+                </button>
+              </>
+            )}
+            {refreshAction}
+            <button
+              type="button"
+              aria-label="Перенести в архив"
+              disabled={disabled || hasUnsavedChanges}
+              onClick={onArchive}
+            >
+              <Archive size={18} aria-hidden="true" /> В архив
+            </button>
+          </div>
+        </ListingRowMenu>
       </div>
-    </>
+      {published &&
+        editingPrice &&
+        priceAction?.(() => {
+          setEditingPrice(false);
+          document.getElementById(id)?.focus();
+        })}
+    </section>
   );
 }

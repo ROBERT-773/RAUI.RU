@@ -108,10 +108,26 @@ function setup(
   });
 }
 
+function showActions(trigger: HTMLElement, name: string) {
+  fireEvent.click(trigger);
+  return within(screen.getByRole('dialog', { name }));
+}
+
 async function openRowActions(title = listing.title) {
   const name = 'Действия: ' + title;
-  fireEvent.click(await screen.findByRole('button', { name }));
-  return within(screen.getByRole('dialog', { name }));
+  return showActions(await screen.findByRole('button', { name }), name);
+}
+
+function openPublicationActions() {
+  return openRowActions('Управление публикацией');
+}
+
+async function clickPublicationAction(name: string) {
+  const menu = await openPublicationActions();
+  fireEvent.click(menu.getByRole('button', { name }));
+  expect(
+    screen.queryByRole('dialog', { name: 'Действия: Управление публикацией' }),
+  ).toBeNull();
 }
 
 test('rechecks the signed-in account after connectivity returns', async () => {
@@ -280,15 +296,24 @@ test('an active filter and opened detail refresh when the listing reaches its de
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: listing.title }));
     });
+    const name = 'Действия: Управление публикацией';
+    const publishedMenu = showActions(
+      screen.getByRole('button', { name }),
+      name,
+    );
     expect(
-      screen.getByRole('button', { name: 'Обновить дату публикации' }),
+      publishedMenu.getByRole('button', { name: 'Обновить дату публикации' }),
     ).toBeTruthy();
+    fireEvent.click(
+      publishedMenu.getByRole('button', { name: 'Закрыть меню' }),
+    );
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1000);
     });
     expect(screen.getByRole('button', { name: 'Снятые 1' })).toBeTruthy();
+    const pausedMenu = showActions(screen.getByRole('button', { name }), name);
     expect(
-      screen.queryByRole('button', { name: 'Обновить дату публикации' }),
+      pausedMenu.queryByRole('button', { name: 'Обновить дату публикации' }),
     ).toBeNull();
     expect(screen.queryByRole('button', { name: listing.title })).toBeNull();
     expect(screen.getByText('Статус: Приостановлено')).toBeTruthy();
@@ -311,7 +336,7 @@ test('a published listing can change only its price from the open editor', async
   const editor = within(
     await screen.findByRole('region', { name: 'Редактирование объявления' }),
   );
-  fireEvent.click(editor.getByRole('button', { name: /^Изменить цену:/ }));
+  await clickPublicationAction('Изменить цену');
   fireEvent.change(editor.getByRole('spinbutton'), {
     target: { value: '8800000' },
   });
@@ -374,9 +399,19 @@ test('quick price edit and renewal use the current version and the correct listi
     .getByRole('button', { name: listing.title })
     .closest('tr')!.textContent;
   expect(rowText).toContain('29 дней до снятия');
-  expect(rowText).toContain('За 14 дней');
-  expect(rowText).toContain('Просмотры: 0');
-  expect(rowText).toContain('Открытия телефона: 4');
+  const rowCounts = () => {
+    const stats = row.getByLabelText('Статистика объявления', {
+      selector: 'dl',
+    });
+    expect(within(stats).getByTitle('Просмотры · За 14 дней')).toBeTruthy();
+    expect(
+      within(stats).getByTitle('Открытия телефона · За 14 дней'),
+    ).toBeTruthy();
+    return within(stats)
+      .getAllByRole('definition')
+      .map((item) => item.textContent);
+  };
+  expect(rowCounts()).toEqual(['0', '4', '—']);
   const initialMenu = await openRowActions();
   expect(
     initialMenu
@@ -398,6 +433,7 @@ test('quick price edit and renewal use the current version and the correct listi
     { version: 3, price: 8800000 },
     { idempotencyKey: expect.any(String) },
   );
+  expect(rowCounts()).toEqual(['0', '4', '—']);
   const currentMenu = await openRowActions();
   expect(
     currentMenu.getByRole('button', { name: /Снять с публикации/ }),
@@ -407,12 +443,21 @@ test('quick price edit and renewal use the current version and the correct listi
   expect(
     vi.mocked(api).mock.calls.some(([path]) => path.endsWith('/transitions')),
   ).toBe(false);
-  const renew = await screen.findByRole('button', {
-    name: 'Обновить дату публикации',
+  const activity = within(
+    await screen.findByRole('region', { name: 'Статистика объявления' }),
+  );
+  const counters = activity.getByLabelText('Статистика объявления', {
+    selector: 'dl',
   });
-  fireEvent.click(renew);
+  expect(within(counters).getAllByRole('term')).toHaveLength(4);
+  expect(
+    within(counters)
+      .getAllByRole('definition')
+      .map((item) => item.textContent),
+  ).toEqual(['0', '4', '—', '—']);
+  await clickPublicationAction('Обновить дату публикации');
   await screen.findByText('Временный сбой');
-  fireEvent.click(renew);
+  await clickPublicationAction('Обновить дату публикации');
   await screen.findByText('Дата публикации обновлена.');
   const requests = vi
     .mocked(api)
@@ -773,7 +818,9 @@ test('published listing opens with a warning when history is unavailable', async
   setup('published', true);
   render(<OwnerListings />);
   fireEvent.click(await screen.findByRole('button', { name: listing.title }));
-  await screen.findByRole('button', { name: 'Приостановить' });
+  const menu = await openPublicationActions();
+  expect(menu.getByRole('button', { name: 'Приостановить' })).toBeTruthy();
+  fireEvent.click(menu.getByRole('button', { name: 'Закрыть меню' }));
   expect((await screen.findByRole('alert')).textContent).toContain(
     'История объявления недоступна',
   );
@@ -1164,11 +1211,11 @@ test('published offer must be paused before editing and then uses authoritative 
   setup('published');
   render(<OwnerListings />);
   fireEvent.click(await screen.findByRole('button', { name: listing.title }));
-  await screen.findByRole('button', { name: 'Приостановить' });
+  await screen.findByRole('button', { name: 'Редактировать' });
   expect(
     screen.queryByRole('button', { name: 'Сохранить изменения' }),
   ).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Приостановить' }));
+  await clickPublicationAction('Приостановить');
   await waitFor(() =>
     expect(api).toHaveBeenCalledWith(
       `v1/listings/${listing.id}/transitions`,
@@ -1421,8 +1468,8 @@ test('one save sends the edited published offer for review and keeps the origina
   });
   render(<OwnerListings />);
   fireEvent.click(
-    (await openRowActions()).getByRole('button', {
-      name: 'Редактировать: ' + listing.title,
+    await screen.findByRole('button', {
+      name: 'Редактировать объявление: ' + listing.title,
     }),
   );
   const description = await screen.findByRole('textbox', { name: 'Описание' });
@@ -1589,8 +1636,8 @@ test.each(['save', 'cancel'] as const)(
       ).toBe(true);
     } else {
       fireEvent.click(
-        (await openRowActions()).getByRole('button', {
-          name: 'Редактировать: ' + listing.title,
+        await screen.findByRole('button', {
+          name: 'Редактировать объявление: ' + listing.title,
         }),
       );
     }
@@ -1911,8 +1958,8 @@ test('editing a paused listing preserves its address and saves existing content 
   });
   render(<OwnerListings />);
   fireEvent.click(
-    (await openRowActions()).getByRole('button', {
-      name: 'Редактировать: ' + listing.title,
+    await screen.findByRole('button', {
+      name: 'Редактировать объявление: ' + listing.title,
     }),
   );
   const description = await screen.findByRole('textbox', {
@@ -1987,20 +2034,18 @@ test('archive changes the saved listing only after confirmation', async () => {
     render(<OwnerListings />);
     const saved = await screen.findByRole('button', { name: listing.title });
     fireEvent.click(saved);
-    const archive = await screen.findByRole('button', {
-      name: 'Перенести в архив',
-    });
     const transitionPath = `v1/listings/${listing.id}/transitions`;
 
-    fireEvent.click(archive);
+    await clickPublicationAction('Перенести в архив');
     expect(
       vi.mocked(api).mock.calls.some(([path]) => path === transitionPath),
     ).toBe(false);
+    const menu = await openPublicationActions();
     expect(
-      screen.getByRole('link', { name: 'Открыть опубликованное объявление' }),
+      menu.getByRole('link', { name: 'Открыть опубликованное объявление' }),
     ).toBeTruthy();
 
-    fireEvent.click(archive);
+    fireEvent.click(menu.getByRole('button', { name: 'Перенести в архив' }));
     await screen.findByText('Объявление перенесено в архив.');
     expect(api).toHaveBeenCalledWith(
       transitionPath,
@@ -2009,10 +2054,17 @@ test('archive changes the saved listing only after confirmation', async () => {
       expect.objectContaining({ idempotencyKey: expect.any(String) }),
     );
     expect(
-      within(saved.closest('tr')!).getByRole('cell', { name: 'В архиве' }),
+      within(saved.closest('tr')!).getByText('В архиве', {
+        selector: '[data-status="archived"]',
+      }),
     ).toBeTruthy();
     expect(
       screen.queryByRole('button', { name: 'Перенести в архив' }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole('button', {
+        name: 'Действия: Управление публикацией',
+      }),
     ).toBeNull();
   } finally {
     confirm.mockRestore();
@@ -2322,13 +2374,14 @@ test('published offer links to the actual public route', async () => {
   setup('published');
   render(<OwnerListings />);
   fireEvent.click(await screen.findByRole('button', { name: listing.title }));
+  const menu = await openPublicationActions();
   expect(
-    (
-      await screen.findByRole('link', {
-        name: 'Открыть опубликованное объявление',
-      })
-    ).getAttribute('href'),
+    menu
+      .getByRole('link', { name: 'Открыть опубликованное объявление' })
+      .getAttribute('href'),
   ).toBe(`/listings/${listing.id}`);
+  fireEvent.click(menu.getByRole('button', { name: 'Обновить состояние' }));
+  await screen.findByText('Состояние обновлено.');
 });
 test('unsaved offer changes cannot be overwritten by media refresh or navigation', async () => {
   setup();
@@ -4123,12 +4176,10 @@ test.each([false, true])(
     render(<OwnerListings />);
     await screen.findByText('Активных объявлений: 1 из 1. Свободных мест: 0.');
     fireEvent.click(screen.getByRole('button', { name: listing.title }));
-    fireEvent.click(
-      await screen.findByRole('button', { name: 'Приостановить' }),
-    );
+    await clickPublicationAction('Приостановить');
     if (lostResponse) {
       await screen.findByText('Connection lost');
-      fireEvent.click(screen.getByRole('button', { name: 'Приостановить' }));
+      await clickPublicationAction('Приостановить');
     }
     await screen.findByText('Размещение приостановлено.');
     const requests = vi

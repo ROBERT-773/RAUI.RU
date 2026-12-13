@@ -5,6 +5,22 @@
   --raui-focus: var(--raui-brand-focus);
 }
 
+@media (prefers-color-scheme: dark) {
+  :global(body):has(.publication[data-owner-listings])
+    :global(.account-home-return)
+    a {
+    color: var(--cabinet-link);
+    background: var(--cabinet-surface);
+  }
+  .publication[data-owner-listings] {
+    --raui-selection-surface: var(--cabinet-tint);
+    --raui-selection-line: var(--cabinet-focus);
+  }
+  .publication[data-owner-listings] :global(.panel) {
+    background: var(--cabinet-surface);
+    color: var(--cabinet-ink);
+  }
+}
 .progress {
   margin: 0 0 0.75rem;
   color: var(--raui-muted, #52626b);

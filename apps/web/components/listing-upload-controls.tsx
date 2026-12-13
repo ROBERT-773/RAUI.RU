@@ -1,4 +1,4 @@
-import { CloudUpload } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { useState } from 'react';
 import styles from './listing-author-media.module.css';
 
@@ -16,6 +16,8 @@ export default function ListingUploadControl({
   dropzone?: boolean;
 }) {
   const photos = kind === 'photo';
+  const title =
+    suggestion?.title ?? (photos ? 'Добавить фото' : 'Добавить планировку');
   const [dragging, setDragging] = useState(false);
   return (
     <div
@@ -53,50 +55,17 @@ export default function ListingUploadControl({
         if (!disabled) onFiles(Array.from(event.dataTransfer.files));
       }}
     >
-      <label
-        className={
-          dropzone
-            ? styles.dropzoneLabel
-            : suggestion
-              ? styles.addSuggestion
-              : photos
-                ? styles.addTile
-                : undefined
-        }
-      >
-        {dropzone ? (
+      <label className={dropzone ? styles.dropzoneLabel : styles.uploadLabel}>
+        <span className={styles.uploadPill}>
+          <Plus size={18} aria-hidden="true" />
+          <span>{title}</span>
+        </span>
+        {dropzone && (
           <>
-            <CloudUpload size={23} strokeWidth={1.6} aria-hidden="true" />
             <strong>Перетащите фото сюда</strong>
-            <span>Или выберите файлы · JPEG, PNG, WebP</span>
+            <small>JPEG, PNG, WebP</small>
           </>
-        ) : suggestion ? (
-          <>
-            <span>{suggestion.title}</span>
-            <span aria-hidden="true">+</span>
-          </>
-        ) : (
-          photos && (
-            <svg
-              width="22"
-              height="22"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.7"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-              focusable="false"
-            >
-              <path d="M3 8h4l2-3h6l2 3h4v11H3z" />
-              <circle cx="12" cy="13" r="3" />
-            </svg>
-          )
         )}
-        {!dropzone &&
-          !suggestion &&
-          (photos ? 'Добавить фото' : 'Добавить планировку')}
         <input
           aria-label={
             suggestion?.inputLabel ??

@@ -1,17 +1,23 @@
 import type { ReactNode } from 'react';
-import Image from 'next/image';
+import { ImageIcon } from 'lucide-react';
+import { motion, useReducedMotion } from 'motion/react';
+import ListingCardPhotos, { PhotoSelection } from './listing-card-photos';
 import { dealLabel, formatListingPrice } from '../lib/labels';
 import { listingStatusLabel } from './listing-editor-status';
 import CabinetInventoryGrid, {
-  ActivityButton,
-  CardActivity,
+  CardSummary,
+  ListingBadge,
 } from './cabinet-inventory-grid';
 import styles from './cabinet-listings-table.module.css';
+import list from './listing-list-view.module.css';
+import { listingFacts } from './listing-card-facts';
 
 export type CabinetListingRow = {
   id: string;
   object: ReactNode;
   cover?: string | null | undefined;
+  photoIds?: string[] | undefined;
+  daily_views?: number[] | null;
   coverLabel?: string;
   openCover?: () => void;
   openActivity?: () => void;
@@ -21,14 +27,21 @@ export type CabinetListingRow = {
   selectionLabel?: string;
   selectionDisabled?: boolean;
   metro?: ReactNode;
-  stats?: ReactNode;
-  statsSummary?: ReactNode;
-  recordedStats?: ReactNode;
+  dates?: ReactNode;
+  promotions?: ReactNode;
+  commission?: ReactNode;
+  representation?: string | undefined;
+  rooms?: string | null | undefined;
+  floors?: string | null | undefined;
+  living_area?: string | null | undefined;
   cardActivity?: {
     views: number | null;
     callClicks: number | null;
+    recentViews?: boolean;
+    phoneReveals?: number | null;
     inquiries: number | null;
     favoriteAdditions: number | null;
+    favorites?: number | null;
   };
   suggestRefreshing?: boolean;
   promotionBadges?: ReactNode;
@@ -45,25 +58,7 @@ export type CabinetListingRow = {
 type Row = CabinetListingRow;
 
 function RowControls({ row }: { row: Row }) {
-  const {
-    cover,
-    coverLabel,
-    openCover,
-    onSelect,
-    selected,
-    selectionDisabled,
-    selectionLabel,
-  } = row;
-  const thumbnail = cover && (
-    <Image
-      unoptimized
-      className={styles.cover}
-      src={'/api/v1/media/' + encodeURIComponent(cover) + '/small'}
-      alt=""
-      width={80}
-      height={64}
-    />
-  );
+  const { cover, onSelect, selected, selectionDisabled, selectionLabel } = row;
   return (
     <>
       {onSelect && (
@@ -77,19 +72,139 @@ function RowControls({ row }: { row: Row }) {
           />
         </label>
       )}
-      {thumbnail && openCover ? (
-        <button
-          className={styles.coverButton}
-          type="button"
-          aria-label={coverLabel ?? 'Открыть карточку объявления'}
-          onClick={openCover}
-        >
-          {thumbnail}
-        </button>
-      ) : (
-        thumbnail
+      {cover && (
+        <div className={styles.cover}>
+          <ListingCardPhotos row={row} />
+        </div>
       )}
     </>
+  );
+}
+
+function ListingListView({ label, rows }: { label: string; rows: Row[] }) {
+  const reduceMotion = useReducedMotion();
+  const hasFees = rows.some((row) => row.commission);
+  return (
+    <div className={list.viewport}>
+      <table
+        className={list.list}
+        aria-label={label}
+        data-fees={hasFees || undefined}
+      >
+        <thead>
+          <tr>
+            <th scope="col" className={list.object}>
+              Объект
+            </th>
+            <th scope="col" className={list.deal}>
+              Тип
+            </th>
+            <th scope="col" className={list.area}>
+              Площадь (м²)
+            </th>
+            <th scope="col" className={list.rooms}>
+              Комнаты
+            </th>
+            <th scope="col" className={list.floor}>
+              Этаж
+            </th>
+            <th scope="col" className={list.price}>
+              Цена
+            </th>
+            {hasFees && (
+              <th scope="col" className={list.fee}>
+                Комиссия
+              </th>
+            )}
+            <th scope="col" className={list.actions}>
+              Действия
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => {
+            const facts = listingFacts(row);
+            return (
+              <motion.tr
+                whileHover={reduceMotion ? {} : { y: -3 }}
+                transition={{ type: 'spring', stiffness: 350, damping: 29 }}
+                key={row.id}
+                data-selected={(row.onSelect && row.selected) || undefined}
+                data-highlighted={row.highlighted || undefined}
+              >
+                <td className={list.object}>
+                  <div className={list.lead}>
+                    <div className={list.preview}>
+                      <div className={list.photo}>
+                        <PhotoSelection row={row} />
+                        {row.cover ? (
+                          <ListingCardPhotos row={row} />
+                        ) : (
+                          <ImageIcon aria-label="Без фотографии" size={24} />
+                        )}
+                      </div>
+                      <ListingBadge status={row.status} />
+                    </div>
+                    <div className={list.identity}>
+                      {row.object}
+                      {row.metro}
+                      <div className={list.dates}>
+                        {row.dates}
+                        {row.promotions}
+                      </div>
+                      <div className={list.counters}>
+                        <CardSummary row={row} compact />
+                      </div>
+                    </div>
+                  </div>
+                </td>
+                <td className={list.deal}>
+                  {facts.deal || '—'}
+                  {row.representation &&
+                    (row.status === 'draft' ||
+                      row.representation !== 'От своего имени') && (
+                      <small>{row.representation}</small>
+                    )}
+                </td>
+                <td className={list.area}>
+                  {facts.total || '—'}
+                  {facts.living && <small>Жилая {facts.living}</small>}
+                </td>
+                <td
+                  className={list.rooms}
+                  data-count={
+                    (facts.rooms && facts.rooms !== 'Студия') || undefined
+                  }
+                >
+                  {facts.rooms || '—'}
+                </td>
+                <td className={list.floor}>{facts.floor || '—'}</td>
+                <td className={list.price}>
+                  <strong>
+                    {row.price == null
+                      ? '—'
+                      : formatListingPrice(row.price, row.dealType ?? '')}
+                  </strong>
+                  {row.priceDetails}
+                  {row.priceEditor}
+                </td>
+                {hasFees && (
+                  <td
+                    className={list.fee}
+                    data-empty={!row.commission || undefined}
+                  >
+                    {row.commission || '—'}
+                  </td>
+                )}
+                <td className={list.actions}>
+                  <div className={list.toolbar}>{row.actions}</div>
+                </td>
+              </motion.tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -107,149 +222,7 @@ export default function CabinetListingsTable({
   if (!rows.length) return null;
   if (layout === 'grid')
     return <CabinetInventoryGrid label={label} rows={rows} />;
-  if (inventory)
-    return (
-      <table
-        className={`${styles.inventory}${rows.some((row) => row.onSelect || row.status === 'draft') ? ' ' + styles.inventoryCards : ''}`}
-        aria-label={label}
-      >
-        {rows.some((row) => row.status !== 'draft') && (
-          <thead>
-            <tr>
-              <th scope="col">Объект</th>
-              <th scope="col">Цена и статус</th>
-              <th scope="col">
-                {rows.some((row) => row.recordedStats)
-                  ? 'Статистика'
-                  : 'За 14 дней'}
-              </th>
-              <th scope="col">Действия</th>
-            </tr>
-          </thead>
-        )}
-        <tbody>
-          {rows.map((row) => {
-            const details = [
-              dealLabel(row.dealType ?? ''),
-              row.area && row.area + ' м²',
-              row.floor && 'Этаж ' + row.floor,
-            ].filter(Boolean);
-            if (row.status === 'draft') {
-              return (
-                <tr
-                  key={row.id}
-                  className={styles.draftRow}
-                  data-highlighted={row.highlighted || undefined}
-                  data-selected={(row.onSelect && row.selected) || undefined}
-                >
-                  <td colSpan={4}>
-                    <div className={styles.draftCard}>
-                      <div className={styles.object}>
-                        <RowControls row={row} />
-                        <div className={styles.identity}>
-                          <small className={styles.draftStatus}>
-                            {listingStatusLabel(row.status)}
-                          </small>
-                          {row.object}
-                          {row.metro && (
-                            <div className={styles.metro}>{row.metro}</div>
-                          )}
-                          {details.length > 0 && (
-                            <span>{details.join(' · ')}</span>
-                          )}
-                          {row.price != null && (
-                            <strong>
-                              {formatListingPrice(
-                                row.price,
-                                row.dealType ?? '',
-                              )}
-                            </strong>
-                          )}
-                          {row.priceDetails}
-                          {row.priceEditor}
-                        </div>
-                      </div>
-                      <div
-                        className={`${styles.rowActions} ${styles.draftCardActions}`}
-                      >
-                        {row.actions}
-                      </div>
-                    </div>
-                  </td>
-                </tr>
-              );
-            }
-            return (
-              <tr
-                key={row.id}
-                className={row.onSelect ? styles.selectable : undefined}
-                data-highlighted={row.highlighted || undefined}
-                data-selected={(row.onSelect && row.selected) || undefined}
-              >
-                <td>
-                  <div className={styles.object}>
-                    <RowControls row={row} />
-                    <div className={styles.identity}>
-                      {row.object}
-                      {row.metro && (
-                        <div className={styles.metro}>{row.metro}</div>
-                      )}
-                      {details.length > 0 && <span>{details.join(' · ')}</span>}
-                    </div>
-                  </div>
-                </td>
-                <td
-                  className={row.onSelect ? styles.inventoryPrice : undefined}
-                >
-                  <strong>
-                    {row.price == null
-                      ? '—'
-                      : formatListingPrice(row.price, row.dealType ?? '')}
-                  </strong>
-                  <span className={styles.badge} data-status={row.status}>
-                    {listingStatusLabel(row.status)}
-                  </span>
-                  {row.onSelect && row.priceDetails && (
-                    <div className={styles.priceDetails}>
-                      {row.priceDetails}
-                    </div>
-                  )}
-                  {row.priceEditor}
-                </td>
-                <td
-                  className={styles.figures}
-                  data-recorded={row.recordedStats ? true : undefined}
-                >
-                  {row.recordedStats ?? (
-                    <>
-                      <span className={styles.period}>За 14 дней</span>
-                      <div className={styles.fullFigures}>
-                        {row.stats ?? '—'}
-                      </div>
-                      {row.onSelect && row.statsSummary && (
-                        <div className={styles.statsSummary}>
-                          {row.statsSummary}
-                        </div>
-                      )}
-                      {row.stats && (
-                        <details className={styles.mobileFigures}>
-                          <summary>Статистика</summary>
-                          {row.stats}
-                        </details>
-                      )}
-                    </>
-                  )}
-                  <ActivityButton row={row} />
-                </td>
-                <td>
-                  <div className={styles.rowActions}>{row.actions}</div>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    );
+  if (inventory) return <ListingListView rows={rows} label={label} />;
   const hasActions = rows.some((row) => row.actions != null);
   const cardLayout =
     hasActions || rows.some((row) => row.cover || row.onSelect);
@@ -271,7 +244,7 @@ export default function CabinetListingsTable({
             <th scope="col" className={styles.detail}>
               Этаж
             </th>
-            <th scope="col">
+            <th scope="col" className={styles.priceColumn}>
               Цена<span className={styles.compactStatus}> и статус</span>
             </th>
             <th scope="col" className={styles.statusColumn}>
@@ -305,10 +278,7 @@ export default function CabinetListingsTable({
                   )}
                   {row.cardActivity && row.status !== 'draft' && (
                     <div className={styles.activityLine}>
-                      {Object.values(row.cardActivity).some(
-                        (value) => value != null,
-                      ) && <CardActivity row={row} />}
-                      <ActivityButton row={row} />
+                      <CardSummary row={row} />
                     </div>
                   )}
                   <details className={styles.mobile}>
@@ -321,7 +291,7 @@ export default function CabinetListingsTable({
                 <td className={styles.detail}>{deal}</td>
                 <td className={styles.detail}>{row.area ?? '—'}</td>
                 <td className={styles.detail}>{row.floor ?? '—'}</td>
-                <td>
+                <td className={styles.priceColumn}>
                   {row.price == null
                     ? '—'
                     : formatListingPrice(row.price, row.dealType ?? '')}

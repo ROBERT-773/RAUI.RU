@@ -1,5 +1,6 @@
 import CabinetListingsTable from './cabinet-listings-table';
-import { Eye, Heart, MessageCircle, Phone } from 'lucide-react';
+import { PencilLine } from 'lucide-react';
+import { listingCounters } from './cabinet-inventory-grid';
 import Link from 'next/link';
 import styles from './cabinet-listings-table.module.css';
 import { useContext, useId, useRef, useState, type Ref } from 'react';
@@ -49,6 +50,10 @@ type Props = {
     price?: string | null | undefined;
     area?: string | null | undefined;
     floor?: string | null | undefined;
+    floors?: string | null | undefined;
+    rooms?: string | null | undefined;
+    living_area?: string | null | undefined;
+    unpublished_at?: string | null;
     deal_type?: string | undefined;
     representation?: string | undefined;
     published_at?: string | null | undefined;
@@ -63,6 +68,8 @@ type Props = {
     recorded_call_clicks?: number | null;
     version?: number;
     cover_photo_id?: string | null;
+    photo_ids?: string[];
+    daily_views?: number[] | null;
     cabinet_metro?: {
       name: string;
       walk_minutes?: string | number | null;
@@ -155,8 +162,7 @@ function listingFees(item: Props['items'][number]) {
     commissionMode === 'none' || amount === 0
       ? 'Без комиссии'
       : typeof amount === 'number' && Number.isFinite(amount) && amount > 0
-        ? 'Комиссия: ' +
-          amount.toLocaleString('ru-RU') +
+        ? amount.toLocaleString('ru-RU') +
           (typeof commissionFixed === 'number' ? ' ₽' : '%')
         : '';
   const partnerFee = displayPartnerCommission(
@@ -164,15 +170,16 @@ function listingFees(item: Props['items'][number]) {
     partnerCommissionAmount,
     Number(item.price),
   );
-  return [
+  return {
     fee,
-    partnerFee && 'Партнёру: ' + partnerFee,
-    typeof deposit === 'number' && Number.isFinite(deposit) && deposit >= 0
-      ? deposit === 0
-        ? 'Без залога'
-        : 'Залог: ' + deposit.toLocaleString('ru-RU') + ' ₽'
-      : '',
-  ].filter(Boolean);
+    partnerFee,
+    deposit:
+      typeof deposit === 'number' && Number.isFinite(deposit) && deposit >= 0
+        ? deposit === 0
+          ? 'Без залога'
+          : 'Залог: ' + deposit.toLocaleString('ru-RU') + ' ₽'
+        : '',
+  };
 }
 
 function pricePerSquareMetre(item: Props['items'][number]) {
@@ -247,89 +254,6 @@ function rowMetro(item: Props['items'][number]) {
   );
 }
 
-function recordedListingStats(item: Props['items'][number]) {
-  const metrics = [
-    {
-      Icon: Eye,
-      label: 'Просмотры',
-      value: item.recorded_views,
-      period: 'Доступный период',
-    },
-    {
-      Icon: MessageCircle,
-      label: 'Отклики',
-      value: item.lifetime_inquiries,
-      period: 'За всё время',
-    },
-    {
-      Icon: Heart,
-      label: 'Добавления в избранное',
-      value: item.recorded_favorite_additions,
-      period: 'С начала учёта',
-    },
-    {
-      Icon: Phone,
-      label: 'Нажатия «Позвонить»',
-      value: item.recorded_call_clicks,
-      period: 'С начала учёта',
-    },
-  ].filter(
-    (metric): metric is typeof metric & { value: number } =>
-      metric.value != null,
-  );
-  if (!metrics.length) return undefined;
-  return (
-    <dl className={styles.recordedStats} aria-label="Статистика объявления">
-      {metrics.map(({ Icon, label, value, period }) => (
-        <div key={label}>
-          <dt>
-            <Icon size={16} aria-hidden="true" />
-            {label}
-            <small>{period}</small>
-          </dt>
-          <dd>{value.toLocaleString('ru-RU')}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-function recentListingStats(item: Props['items'][number], collapsed: boolean) {
-  if (item.views == null || item.contact_reveals == null) return null;
-  const counts = (
-    <>
-      Просмотры: {item.views}
-      <br />
-      Открытия телефона: {item.contact_reveals}
-      {item.favorites != null && (
-        <>
-          <br />
-          Сейчас в избранном: {item.favorites}
-        </>
-      )}
-      {item.unique_contacts_today != null && (
-        <>
-          <br />
-          Открыли номер сегодня (вошедшие пользователи):{' '}
-          {item.unique_contacts_today}
-        </>
-      )}
-    </>
-  );
-  return collapsed ? (
-    <details>
-      <summary>За 14 дней</summary>
-      {counts}
-    </details>
-  ) : (
-    <p>
-      За 14 дней
-      <br />
-      {counts}
-    </p>
-  );
-}
-
 export default function SavedListingsList({
   headingRef,
   inventory = false,
@@ -396,6 +320,9 @@ export default function SavedListingsList({
             : null,
         area: form.attributes.area || null,
         floor: form.attributes.floor || null,
+        floors: form.attributes.floors || null,
+        rooms: form.attributes.rooms || null,
+        living_area: form.attributes.living_area || null,
         status: 'draft',
         object: (
           <>
@@ -629,7 +556,7 @@ export default function SavedListingsList({
         />
       )}
       <CabinetListingsTable
-        inventory={inventory}
+        inventory
         layout={view}
         label={listTitle}
         rows={[
@@ -643,8 +570,8 @@ export default function SavedListingsList({
               item.address && addressKey(item.address) !== addressKey(title)
                 ? item.address
                 : null;
-            const fees = inventory ? listingFees(item) : [];
-            const pricePerArea = inventory ? pricePerSquareMetre(item) : null;
+            const { fee, partnerFee, deposit } = listingFees(item);
+            const pricePerArea = pricePerSquareMetre(item);
             const editable = [
               'draft',
               'published',
@@ -666,8 +593,6 @@ export default function SavedListingsList({
               item.status !== 'draft' &&
               item.canViewActivity &&
               onActivity;
-            const recordedStats =
-              item.status !== 'draft' ? recordedListingStats(item) : undefined;
             const hasMenu =
               changePrice ||
               showActivity ||
@@ -682,18 +607,14 @@ export default function SavedListingsList({
               name,
               status: item.publication_expired ? 'expired' : item.status,
               dealType: item.deal_type,
-              cover: item.cover_photo_id,
+              cover: item.photo_ids?.[0] ?? item.cover_photo_id,
+              photoIds: item.photo_ids,
               ...(showActivity &&
                 !openDisabled && {
                   openActivity: () => showActivity(item.id),
                 }),
               ...(item.status !== 'draft' && {
-                cardActivity: {
-                  views: item.recorded_views ?? null,
-                  callClicks: item.recorded_call_clicks ?? null,
-                  inquiries: item.lifetime_inquiries ?? null,
-                  favoriteAdditions: item.recorded_favorite_additions ?? null,
-                },
+                cardActivity: listingCounters(item),
                 suggestRefreshing:
                   published &&
                   !item.publication_expired &&
@@ -714,18 +635,39 @@ export default function SavedListingsList({
                   ))}
                 </>
               ),
-              ...(inventory && { metro: rowMetro(item) }),
-              priceDetails: (fees.length > 0 || pricePerArea) && (
+              metro: rowMetro(item),
+              commission: (fee || partnerFee) && (
+                <>
+                  {fee && (
+                    <span data-commission={fee !== 'Без комиссии' || undefined}>
+                      {fee}
+                    </span>
+                  )}
+                  {partnerFee && <span>Партнёру: {partnerFee}</span>}
+                </>
+              ),
+              priceDetails: (pricePerArea || deposit) && (
                 <ul
                   className={styles.feeList}
                   aria-label="Цена за площадь и условия"
                 >
                   {pricePerArea && <li>{pricePerArea}</li>}
-                  {fees.map((fee) => (
-                    <li key={fee}>{fee}</li>
-                  ))}
+                  {deposit && <li>{deposit}</li>}
                 </ul>
               ),
+              dates: item.published_at && item.status !== 'draft' && (
+                <PublicationDeadline
+                  publishedAt={item.published_at}
+                  status={item.publication_expired ? 'expired' : item.status}
+                  unpublishedAt={item.unpublished_at}
+                />
+              ),
+              promotions: placements.map(({ kind, until }) => (
+                <small className={styles.address} key={kind}>
+                  {kind === 'highlight' ? 'Выделено до' : 'На витрине до'}{' '}
+                  <time dateTime={until}>{formatPromotionDate(until)}</time>
+                </small>
+              )),
               highlighted: item.id === (menuListingId ?? activeListingId),
               ...(onBulkAction &&
                 !readOnly &&
@@ -741,37 +683,6 @@ export default function SavedListingsList({
                   coverLabel: 'Открыть карточку: ' + name,
                   openCover: openCard,
                 }),
-              recordedStats: inventory ? recordedStats : undefined,
-              statsSummary: (item.views != null ||
-                item.contact_reveals != null) && (
-                <>
-                  {item.views != null && <span>Просмотры: {item.views}</span>}
-                  {item.contact_reveals != null && (
-                    <span>Открытия телефона: {item.contact_reveals}</span>
-                  )}
-                </>
-              ),
-              stats:
-                item.views != null ||
-                item.contact_reveals != null ||
-                item.favorites != null ||
-                item.unique_contacts_today != null ? (
-                  <span className={styles.stats}>
-                    {item.views != null && <span>Просмотры: {item.views}</span>}
-                    {item.contact_reveals != null && (
-                      <span>Открытия телефона: {item.contact_reveals}</span>
-                    )}
-                    {item.favorites != null && (
-                      <span>Сейчас в избранном: {item.favorites}</span>
-                    )}
-                    {item.unique_contacts_today != null && (
-                      <span>
-                        Открыли номер сегодня (вошедшие пользователи):{' '}
-                        {item.unique_contacts_today}
-                      </span>
-                    )}
-                  </span>
-                ) : null,
               object: (
                 <>
                   {readOnly ? (
@@ -791,49 +702,19 @@ export default function SavedListingsList({
                       <span id={'saved-title-' + item.id}>{title}</span>
                       {item.status === 'draft' && (
                         <span
-                          className={
-                            view === 'grid' ? styles.draftHint : undefined
-                          }
+                          className={styles.draftHint}
                           id={'resume-' + item.id}
                         >
                           {' '}
                           · Продолжить с шага «Фотографии и описание»
                         </span>
                       )}
-                      {!inventory && address && (
-                        <span style={{ display: 'block' }}>{address}</span>
-                      )}
                     </button>
                   )}
                   {item.status === 'draft' && (
                     <DraftSavedAt value={item.updated_at} />
                   )}
-                  {inventory && address && (
-                    <span className={styles.address}>{address}</span>
-                  )}
-                  {item.representation !== undefined && (
-                    <span>{item.representation}</span>
-                  )}
-                  {item.status === 'published' && (
-                    <>
-                      {view !== 'grid' && (
-                        <PublicationDeadline publishedAt={item.published_at} />
-                      )}
-                      {view === 'table' &&
-                        placements.map(({ kind, until }) => (
-                          <small className={styles.address} key={kind}>
-                            {kind === 'highlight'
-                              ? 'Выделено до'
-                              : 'На витрине до'}{' '}
-                            <time dateTime={until}>
-                              {formatPromotionDate(until)}
-                            </time>
-                          </small>
-                        ))}
-                    </>
-                  )}
-                  {!inventory &&
-                    recentListingStats(item, Boolean(recordedStats))}
+                  {address && <span className={styles.address}>{address}</span>}
                 </>
               ),
               priceEditor:
@@ -859,6 +740,20 @@ export default function SavedListingsList({
                 ) : null,
               actions: (
                 <>
+                  {canEdit && (
+                    <button
+                      type="button"
+                      className={styles.quickEdit}
+                      data-quick-edit
+                      disabled={openDisabled}
+                      title="Редактировать"
+                      aria-label={'Редактировать объявление: ' + name}
+                      onClick={() => onOpen(item.id, true)}
+                    >
+                      <PencilLine size={17} aria-hidden="true" />
+                      <span>Редактировать</span>
+                    </button>
+                  )}
                   {!readOnly && item.status === 'draft' && (
                     <button
                       type="button"
@@ -902,16 +797,6 @@ export default function SavedListingsList({
                           name={name}
                           disabled={openDisabled}
                           onClick={() => showActivity(item.id)}
-                        />
-                      )}
-                      {canEdit && (
-                        <RowAction
-                          menu
-                          icon="edit"
-                          title="Редактировать"
-                          name={name}
-                          disabled={openDisabled}
-                          onClick={() => onOpen(item.id, true)}
                         />
                       )}
                       {changePrice && (

@@ -113,7 +113,7 @@ test('does not save a stale price or offer actions on a read-only row', () => {
   expect(screen.queryByRole('button', { name: /Изменить цену/ })).toBeNull();
 });
 
-test('keeps the previous counts visible until recorded activity becomes available, including zero', () => {
+test('keeps recent counts until recorded activity arrives, including zero, and handles a refresh', () => {
   const item = {
     id: 'one',
     title: 'Квартира',
@@ -124,18 +124,88 @@ test('keeps the previous counts visible until recorded activity becomes availabl
   const { rerender } = render(
     <SavedListingsList {...listDefaults} items={[item]} />,
   );
-  expect(screen.getByText(/За 14 дней/).closest('details')).toBeNull();
+  const counts = () => {
+    const stats = screen.getByLabelText('Статистика объявления', {
+      selector: 'dl',
+    });
+    expect(stats.closest('details')).toBeNull();
+    return within(stats)
+      .getAllByRole('definition')
+      .map((item) => item.textContent);
+  };
+  expect(counts()).toEqual(['12', '1', '—']);
+  expect(screen.getByTitle('Просмотры · За 14 дней')).toBeTruthy();
+  expect(screen.getByTitle('Открытия телефона · За 14 дней')).toBeTruthy();
   rerender(
     <SavedListingsList
       {...listDefaults}
       items={[{ ...item, lifetime_inquiries: 0 }]}
     />,
   );
-  const recent = screen.getByText('За 14 дней').closest('details');
-  expect(recent?.open).toBe(false);
-  expect(recent?.textContent).toContain('Просмотры: 12');
-  expect(screen.getAllByText(/Открытия телефона: 1/)).toHaveLength(1);
+  expect(counts()).toEqual(['12', '1', '—']);
+  rerender(
+    <SavedListingsList
+      {...listDefaults}
+      items={[
+        {
+          ...item,
+          recorded_views: 0,
+          recorded_call_clicks: 0,
+          recorded_favorite_additions: 6,
+          favorites: 0,
+        },
+      ]}
+    />,
+  );
+  expect(counts()).toEqual(['0', '0', '0']);
+  expect(screen.getByTitle('Сейчас в избранном · Сейчас')).toBeTruthy();
+  expect(screen.queryByTitle('Открытия телефона · За 14 дней')).toBeNull();
+  rerender(<SavedListingsList {...listDefaults} items={[item]} />);
+  expect(counts()).toEqual(['12', '1', '—']);
+  expect(screen.getByTitle('Открытия телефона · За 14 дней')).toBeTruthy();
 });
+
+test.each(['grid', 'table'] as const)(
+  'shows zero views and phone reveals alongside partial recorded counts in %s',
+  (view) => {
+    const onOpen = vi.fn();
+    render(
+      <SavedListingsList
+        {...listDefaults}
+        onOpen={onOpen}
+        inventory
+        view={view}
+        items={[
+          {
+            id: 'one',
+            title: 'Квартира',
+            status: 'published',
+            views: 0,
+            contact_reveals: 4,
+            lifetime_inquiries: 1,
+          },
+        ]}
+      />,
+    );
+    const stats = screen.getByLabelText('Статистика объявления', {
+      selector: 'dl',
+    });
+    expect(
+      within(stats)
+        .getAllByRole('definition')
+        .map((item) => item.textContent),
+    ).toEqual(['0', '4', '—']);
+    expect(
+      within(stats).getByTitle('Открытия телефона · За 14 дней'),
+    ).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Редактировать объявление: Квартира',
+      }),
+    );
+    expect(onOpen).toHaveBeenCalledWith('one', true);
+  },
+);
 
 test('offers promotion only on current published rows and labels the credit balance', () => {
   const open = vi.fn();
@@ -251,14 +321,28 @@ test('shows attributed metrics and a metro line mark in the inventory row', () =
       onLoadMore={vi.fn()}
     />,
   );
-  const statistics = screen.getByLabelText('Статистика объявления');
+  const statistics = screen.getByLabelText('Статистика объявления', {
+    selector: 'dl',
+  });
   expect(
     statistics.querySelectorAll('dt svg[aria-hidden="true"]'),
-  ).toHaveLength(4);
-  expect(within(statistics).getByText('Доступный период')).toBeTruthy();
-  expect(within(statistics).getByText('За всё время')).toBeTruthy();
-  expect(within(statistics).getByText('0')).toBeTruthy();
-  expect(within(statistics).getByText('Нажатия «Позвонить»')).toBeTruthy();
+  ).toHaveLength(3);
+  expect(
+    within(statistics)
+      .getAllByRole('definition')
+      .map((item) => item.textContent),
+  ).toEqual(['26', '5', '0']);
+  expect(
+    within(statistics).getByTitle('Просмотры · Доступный период'),
+  ).toBeTruthy();
+  expect(
+    within(statistics).getByTitle(
+      'Нажатия кнопки «Позвонить» · С начала учёта',
+    ),
+  ).toBeTruthy();
+  expect(
+    within(statistics).getByTitle('Добавления в избранное · С начала учёта'),
+  ).toBeTruthy();
   const metro = screen.getByRole('list', { name: 'Метро и МЦД' });
   expect(within(metro).getByText('М')).toBeTruthy();
   expect(within(metro).getByText('Физтех')).toBeTruthy();
@@ -356,7 +440,33 @@ test.each([false, true])(
   },
 );
 
-test('shows the full address once and the stored station and commission in an inventory row', () => {
+test('omits the commission column when no listing has a commission', () => {
+  render(
+    <SavedListingsList
+      {...listDefaults}
+      inventory
+      items={[
+        {
+          id: 'one',
+          title: 'Квартира',
+          status: 'published',
+          price: '55000',
+          deal_type: 'long_rent',
+          terms: { deposit: 55000 },
+        },
+      ]}
+    />,
+  );
+  const table = within(
+    screen.getByRole('table', { name: 'Список объявлений' }),
+  );
+  expect(table.queryByRole('columnheader', { name: 'Комиссия' })).toBeNull();
+  expect(table.getAllByRole('columnheader')).toHaveLength(7);
+  expect(table.getAllByRole('cell')).toHaveLength(7);
+  expect(table.getByText(/Залог: 55\s000 ₽/)).toBeTruthy();
+});
+
+test('keeps object, price, commission and status aligned with their headers in a mixed inventory', () => {
   const address = 'Долгопрудный, Примерная улица, 73';
   render(
     <SavedListingsList
@@ -371,6 +481,10 @@ test('shows the full address once and the stored station and commission in an in
           deal_type: 'sale',
           price: '14194000',
           area: '60.4',
+          living_area: '34.5',
+          rooms: '2',
+          floor: '5',
+          floors: '12',
           terms: { commission: 25, deposit: 55000 },
           cabinet_locality: 'Долгопрудный',
           cabinet_latitude: 55.934,
@@ -409,12 +523,35 @@ test('shows the full address once and the stored station and commission in an in
   expect(within(stations).getByText('9 мин пешком')).toBeTruthy();
   expect(within(stations).getByText('14 мин на транспорте')).toBeTruthy();
   expect(within(stations).queryByText(/Физтех/)).toBeNull();
-  expect(screen.getByText('Комиссия: 25%')).toBeTruthy();
-  expect(screen.getByText(/Залог: 55\s000 ₽/)).toBeTruthy();
+  const headings = screen
+    .getAllByRole('columnheader')
+    .map((th) => th.textContent?.trim());
+  expect(headings).toEqual([
+    'Объект',
+    'Тип',
+    'Площадь (м²)',
+    'Комнаты',
+    'Этаж',
+    'Цена',
+    'Комиссия',
+    'Действия',
+  ]);
+  const cells = within(identity!.closest('tr')!).getAllByRole('cell');
+  expect(cells).toHaveLength(headings.length);
+  const cell = (heading: string) => cells[headings.indexOf(heading)]!;
+  expect(cell('Объект')).toBe(identity);
+  expect(cell('Площадь (м²)').textContent).toMatch(/60[,.]4/);
+  expect(cell('Площадь (м²)').textContent).toMatch(/34[,.]5/);
+  expect(cell('Комнаты').textContent?.trim()).toBe('2');
+  expect(cell('Этаж').textContent).toMatch(/Этаж:\s*5\/12/);
+  expect(cell('Цена').textContent).toMatch(/14\s194\s000\s₽/);
+  expect(cell('Комиссия').textContent?.trim()).toBe('25%');
+  expect(within(cell('Объект')).getByText('Опубликовано')).toBeTruthy();
+  expect(within(cell('Цена')).getByText(/Залог: 55\s000 ₽/)).toBeTruthy();
   expect(
     screen.getAllByRole('list', { name: 'Цена за площадь и условия' }),
   ).toHaveLength(1);
-  expect(screen.getByText(/235\s000\s₽\/м²/)).toBeTruthy();
+  expect(within(cell('Цена')).getByText(/235\s000\s₽\/м²/)).toBeTruthy();
 });
 
 test('uses a single grouped command and reports only the confirmed date updates', async () => {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useState } from 'react';
+import { type ReactNode, useEffect, useId, useState } from 'react';
 import { api, ApiError } from '../lib/client';
 import ListingActivityChart, {
   type ListingActivityMetric,
@@ -264,9 +264,11 @@ export function ListingActivityContent({ listingId }: { listingId: string }) {
 export default function ListingActivity({
   listingId,
   initiallyOpen = false,
+  summary,
 }: {
   listingId: string;
   initiallyOpen?: boolean;
+  summary?: ReactNode;
 }) {
   const [visibility, setVisibility] = useState<{
     listingId: string;
@@ -280,19 +282,22 @@ export default function ListingActivity({
       className={styles.activity + ' ' + chartStyles.palette}
       aria-labelledby={id + '-toggle'}
     >
-      <h3>
-        <button
-          type="button"
-          id={id + '-toggle'}
-          className={styles.toggle}
-          data-listing-activity-toggle
-          aria-expanded={open}
-          aria-controls={id + '-panel'}
-          onClick={() => setVisibility({ listingId, open: !open })}
-        >
-          Статистика объявления
-        </button>
-      </h3>
+      <div className={styles.summary}>
+        {summary}
+        <h3>
+          <button
+            type="button"
+            id={id + '-toggle'}
+            className={styles.toggle}
+            data-listing-activity-toggle
+            aria-expanded={open}
+            aria-controls={id + '-panel'}
+            onClick={() => setVisibility({ listingId, open: !open })}
+          >
+            Статистика объявления
+          </button>
+        </h3>
+      </div>
       <div id={id + '-panel'} className={styles.panel} hidden={!open}>
         {open && (
           <ListingActivityContent key={listingId} listingId={listingId} />

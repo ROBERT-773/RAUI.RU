@@ -1,68 +1,100 @@
 .editPanel {
-  margin-block: 0.75rem;
-  padding: 0.875rem;
-  border: 1px solid var(--raui-line);
-  border-radius: 0.75rem;
-  background: var(--raui-canvas);
+  min-inline-size: 0;
+  margin-block: 0.875rem 1.25rem;
+  container-type: inline-size;
 }
-
-.editPanel h3 {
-  margin: 0;
-}
-
-.editPanel p {
-  margin-block: 0.4rem 0.8rem;
-}
-
-.priceAction {
-  margin-block: 0.75rem;
-}
-
-.editActions {
+.stateActions,
+.editPanel form {
   display: flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+.editPanel form {
   flex-wrap: wrap;
+  align-items: end;
+  margin-top: 1rem;
+}
+.editPanel form label,
+.editPanel form input {
+  max-width: 100%;
+  min-width: 0;
+}
+.stateActions > button.edit,
+.editPanel form button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   gap: 0.5rem;
+  min-height: 44px;
+  padding: 0.6rem 1.25rem;
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 650;
+  border-radius: 0.7rem;
+  border: 1px solid var(--cabinet-line);
+  background: var(--cabinet-surface);
+  color: var(--cabinet-ink);
+  cursor: pointer;
 }
-
-.stateActions {
+.stateActions > button.edit,
+.editPanel form button[type='submit'] {
+  background: #135fae;
+  color: #fff;
+  border-color: #135fae;
+}
+.stateActions > button.edit:enabled:hover,
+.editPanel form button[type='submit']:enabled:hover {
+  background: #0f4e8d;
+}
+.stateActions > button[aria-haspopup] {
+  border-radius: 0.7rem;
+  background: var(--cabinet-tint);
+  color: var(--cabinet-ink);
+  border: 1px solid var(--cabinet-line);
+}
+.stateActions > button[aria-expanded='true'] {
+  border-color: var(--cabinet-link);
+}
+.options {
+  display: grid;
+  gap: 0.125rem;
+}
+.options > :is(button[type], a[href]) {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.625rem 0.875rem;
-  margin-block: 0.75rem;
+  gap: 0.75rem;
+  align-items: center;
+  text-align: left;
+  min-height: 44px;
+  padding: 0.55rem 0.65rem;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 550;
+  background: transparent;
+  border: 0;
+  border-radius: 0.6rem;
+  color: var(--cabinet-ink);
+  text-decoration: none;
+  cursor: pointer;
 }
-
-.stateActions > button {
-  min-block-size: 44px;
-  min-inline-size: 44px;
-  max-inline-size: 100%;
-  padding: 0.625rem 0.875rem;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
+.options > :is(button[type], a[href]):is(:enabled:hover, :focus-visible),
+.options a[href]:hover {
+  background: var(--cabinet-tint);
 }
-
-.stateActions > button:focus-visible {
-  outline: 3px solid var(--raui-focus);
-  outline-offset: 3px;
+.options svg {
+  flex: none;
+  color: var(--cabinet-link);
 }
-
-.pauseAction {
-  color: var(--raui-action);
-  background: var(--raui-surface);
-  border-color: var(--raui-action);
+.editPanel button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
-
-.pauseAction:hover:not(:disabled) {
-  background: var(--raui-action-tint);
-  border-color: var(--raui-action-hover);
+.editPanel :is(button, a):focus-visible {
+  outline: 2px solid var(--cabinet-focus);
+  outline-offset: 2px;
 }
-
-.archiveAction {
-  color: #76412d;
-  background: #fff6ed;
-  border-color: #b17c59;
-}
-
-.archiveAction:hover:not(:disabled) {
-  background: #f9ecdc;
-  border-color: #8c5135;
+@container (max-width:32rem) {
+  .stateActions > button.edit {
+    flex: 1;
+    padding-inline: 0.5rem;
+  }
 }

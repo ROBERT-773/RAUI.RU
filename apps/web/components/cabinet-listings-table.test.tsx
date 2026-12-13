@@ -5,6 +5,42 @@ import CabinetListingsTable from './cabinet-listings-table';
 
 afterEach(cleanup);
 
+test('only loads the cover until interaction, keeps the listing closed and handles a single remaining photo', async () => {
+  const user = userEvent.setup();
+  const openCover = vi.fn();
+  const row = {
+    id: 'one',
+    name: 'Парк',
+    status: 'published',
+    object: 'Парк',
+    cover: 'a',
+    openCover,
+  };
+  function grid(photoIds: string[]) {
+    return (
+      <CabinetListingsTable
+        label="Список"
+        layout="grid"
+        rows={[{ ...row, photoIds }]}
+      />
+    );
+  }
+  const { rerender } = render(grid(['a', 'b', 'c', 'd']));
+  const gallery = screen.getByRole('group', { name: 'Фотографии: Парк' });
+  expect(gallery.querySelectorAll('img')).toHaveLength(1);
+  expect(within(gallery).getByText('1/4')).toBeTruthy();
+  await user.hover(gallery);
+  expect(gallery.querySelectorAll('img')).toHaveLength(3);
+  expect(openCover).not.toHaveBeenCalled();
+  rerender(grid(['a']));
+  expect(screen.queryByRole('button', { name: 'Следующее фото' })).toBeNull();
+  expect(screen.getByText('1/1')).toBeTruthy();
+  await user.click(
+    screen.getByRole('button', { name: 'Открыть карточку объявления' }),
+  );
+  expect(openCover).toHaveBeenCalledOnce();
+});
+
 test.each([
   { layout: 'grid', inventory: true },
   { layout: 'table', inventory: true },
@@ -38,16 +74,13 @@ test.each([
         rows={[row]}
       />,
     );
-    if (layout === 'grid' || !inventory) {
-      const metrics = screen.getByLabelText('Статистика объявления');
-      expect(
-        Array.from(
-          metrics.querySelectorAll('dd'),
-          (element) => element.textContent,
-        ),
-      ).toEqual(['116', '0', '—', '5']);
-      expect(within(metrics).getByTitle('Нет данных')).toBeTruthy();
-    }
+    const metrics = screen.getByLabelText('Статистика объявления');
+    expect(
+      Array.from(
+        metrics.querySelectorAll('dd'),
+        (element) => element.textContent,
+      ),
+    ).toEqual(['116', '0', '5']);
     const action = screen.getByRole('button', {
       name: 'Открыть статистику: У парка',
     });
@@ -158,8 +191,8 @@ test('preserves a passive cover, and omits controls for rows without the relevan
   );
   const passive = screen.getByRole('row', { name: /Обложка/ });
   const missing = screen.getByRole('row', { name: /Без фото/ });
-  expect(passive.querySelector('img')?.getAttribute('src')).toBe(
-    '/api/v1/media/photo-1/small',
+  expect(passive.querySelector('img')?.src).toBe(
+    new URL('/api/v1/media/photo-1/small', document.baseURI).href,
   );
   expect(within(passive).queryByRole('button')).toBeNull();
   expect(within(missing).queryByRole('button')).toBeNull();

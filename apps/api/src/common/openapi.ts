@@ -1813,16 +1813,32 @@ export function enrichOpenApi(document: OpenAPIObject) {
                     'address',
                     'area',
                     'floor',
+                    'rooms',
+                    'floors',
+                    'living_area',
+                    'unpublished_at',
                     'cabinet_locality',
                     'cabinet_latitude',
                     'cabinet_longitude',
                     'cabinet_metro',
+                    'photo_ids',
+                    'daily_views',
                   ],
                   properties: {
                     id: { type: 'string', format: 'uuid' },
                     address: { type: 'string' },
                     area: { type: 'string', nullable: true },
                     floor: { type: 'string', nullable: true },
+                    rooms: { type: 'string', nullable: true },
+                    floors: { type: 'string', nullable: true },
+                    living_area: { type: 'string', nullable: true },
+                    unpublished_at: {
+                      type: 'string',
+                      format: 'date-time',
+                      nullable: true,
+                      description:
+                        'End of the latest publication, capped at its expiry even if the worker runs late. Null for active listings or when no end can be established.',
+                    },
                     cabinet_locality: { type: 'string', nullable: true },
                     cabinet_latitude: { type: 'number', nullable: true },
                     cabinet_longitude: { type: 'number', nullable: true },
@@ -1847,10 +1863,25 @@ export function enrichOpenApi(document: OpenAPIObject) {
                       nullable: true,
                       description: 'First ready photo with a small variant.',
                     },
+                    photo_ids: {
+                      type: 'array',
+                      items: { type: 'string', format: 'uuid' },
+                      description:
+                        'Ready photos with a small variant in display order, cover first. Empty when none are available.',
+                    },
                     views: {
                       type: 'integer',
                       minimum: 0,
                       description: 'Recorded views over the last 14 days',
+                    },
+                    daily_views: {
+                      type: 'array',
+                      nullable: true,
+                      minItems: 14,
+                      maxItems: 14,
+                      items: { type: 'integer', minimum: 0 },
+                      description:
+                        'Daily view counts in UTC, oldest first through today. Days without views are zero. Null without access to the listing report.',
                     },
                     contact_reveals: {
                       type: 'integer',

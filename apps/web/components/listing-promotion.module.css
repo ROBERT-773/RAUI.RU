@@ -7,8 +7,8 @@
   max-width: 100%;
   margin: 0 0 0.75rem;
   padding: 0.55rem 0.75rem;
-  background: #eaf3ed;
-  color: #155642;
+  background: var(--cabinet-success-bg, #eaf3ed);
+  color: var(--cabinet-success-ink, #155642);
   border-radius: 0.5rem;
 }
 

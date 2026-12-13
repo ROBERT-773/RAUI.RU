@@ -3,10 +3,12 @@ import {
   visiblePhones,
   type ListingContactSettings,
 } from '../lib/contact-settings';
+import styles from './listing-contacts.module.css';
 
 function ProfileLink() {
   return (
     <a
+      className={styles.profileLink}
       href="/account?section=contacts#contact-settings"
       target="_blank"
       rel="noopener noreferrer"
@@ -121,6 +123,7 @@ export default function ListingContacts({
       )}
       <p>
         <a
+          className={styles.profileLink}
           href="/account?section=contacts#additional-contact-phone"
           target="_blank"
           rel="noopener noreferrer"

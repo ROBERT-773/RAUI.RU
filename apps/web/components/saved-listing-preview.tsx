@@ -1,5 +1,6 @@
 import Image from 'next/image';
-import { useId } from 'react';
+import { Plus } from 'lucide-react';
+import { type ReactNode, useId } from 'react';
 import ListingExternalMediaLinks from './listing-external-media-links';
 import type { ListingExternalMedia } from '../lib/listing-external-media';
 import {
@@ -62,6 +63,7 @@ export default function SavedListingPreview({
   propertyFields,
   media,
   contacts,
+  management,
   onComplete,
 }: {
   listing: {
@@ -85,6 +87,7 @@ export default function SavedListingPreview({
   propertyFields: { code: string; name: string; required: boolean }[];
   media: ListingFile[];
   contacts?: ListingContactSettings | null;
+  management?: ReactNode;
   onComplete?: (
     section: PublishedListingSection,
     field: PublishedListingField,
@@ -238,7 +241,7 @@ export default function SavedListingPreview({
           tabIndex={0}
         >
           {readyMedia.map((item, index) => (
-            <figure key={item.id}>
+            <figure key={item.id} data-kind={item.kind}>
               <Image
                 unoptimized
                 src={`/api/v1/media/${item.id}/small`}
@@ -258,14 +261,19 @@ export default function SavedListingPreview({
         </div>
       )}
       <ListingExternalMediaLinks media={listing.externalMedia} />
-      <h3 className={styles.title}>{listing.title || 'Черновик объявления'}</h3>
-      <p>{dealLabel(listing.deal_type)}</p>
-      {listing.price && (
-        <p className={styles.price}>
-          {formatListingPrice(listing.price, listing.deal_type)}
-        </p>
-      )}
-      {address?.formatted && <p>{address.formatted}</p>}
+      <div className={styles.summary}>
+        <h3 className={styles.title}>
+          {listing.title || 'Черновик объявления'}
+        </h3>
+        <p>{dealLabel(listing.deal_type)}</p>
+        {listing.price && (
+          <p className={styles.price}>
+            {formatListingPrice(listing.price, listing.deal_type)}
+          </p>
+        )}
+        {address?.formatted && <p>{address.formatted}</p>}
+      </div>
+      {management}
       {onComplete && (
         <section className={styles.completion} aria-labelledby={completionId}>
           <div className={styles.completionHeader}>
@@ -297,6 +305,7 @@ export default function SavedListingPreview({
                       id={completionId + '-' + field}
                       onClick={() => onComplete(section, field)}
                     >
+                      <Plus size={16} aria-hidden="true" />
                       {label}
                     </button>
                   </li>

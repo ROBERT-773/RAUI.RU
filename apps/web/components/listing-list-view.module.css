@@ -1,0 +1,471 @@
+.viewport {
+  container-type: inline-size;
+  min-width: 0;
+  color: var(--cabinet-ink);
+  --line: color-mix(in srgb, var(--cabinet-line) 70%, transparent);
+}
+.viewport .list {
+  table-layout: fixed;
+  width: 100%;
+  border-spacing: 0 0.875rem;
+  border-collapse: separate;
+  border: 0;
+  background: transparent;
+  font: 500 0.83rem/1.45 var(--cabinet-font);
+  font-variant-numeric: tabular-nums;
+}
+.viewport .list :is(th, td) {
+  box-sizing: border-box;
+  padding: 1.15rem 0.3rem;
+  background: transparent;
+  border: none;
+  text-align: left;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.viewport .list th {
+  color: var(--cabinet-muted);
+  font-size: 0.745rem;
+  font-weight: 650;
+  padding-block: 0.25rem 0;
+}
+.viewport .list .object {
+  padding-left: 1rem;
+}
+.viewport .list .price {
+  text-align: right;
+}
+.viewport .list .fee {
+  padding-left: 0.65rem;
+}
+.list th.deal {
+  width: 4.5rem;
+}
+.list th.area {
+  width: 5.6rem;
+}
+.list th.rooms {
+  width: 4.5rem;
+}
+.list th.floor {
+  width: 5.05rem;
+}
+.list th.price {
+  width: 9rem;
+}
+.list th.fee {
+  width: 5.6rem;
+}
+.list th.actions {
+  width: 6.8rem;
+}
+.viewport .list tbody tr {
+  position: relative;
+  border-radius: 1.2rem;
+  background: linear-gradient(
+    115deg,
+    var(--cabinet-surface),
+    color-mix(in srgb, var(--cabinet-raised) 55%, var(--cabinet-surface))
+  );
+  box-shadow:
+    inset 0 0 0 1px var(--line),
+    0 6px 20px -8px rgb(15 49 85 / 12%);
+}
+.viewport .list tbody tr:is([data-highlighted], [data-selected]) {
+  background: color-mix(
+    in srgb,
+    var(--cabinet-tint-listings) 60%,
+    var(--cabinet-surface)
+  );
+  box-shadow:
+    inset 0 0 0 1.5px var(--cabinet-link),
+    0 12px 30px -14px rgb(16 67 114 / 22%);
+}
+@media (hover: hover) {
+  .viewport .list tbody tr:hover:not([data-selected]) {
+    background: color-mix(
+      in srgb,
+      var(--cabinet-tint-listings) 48%,
+      var(--cabinet-surface)
+    );
+    box-shadow:
+      inset 0 0 0 1px var(--cabinet-line),
+      0 15px 34px -9px rgb(17 57 99 / 18%);
+  }
+}
+.lead {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+.preview {
+  position: relative;
+  display: grid;
+  flex: none;
+  width: clamp(100px, 11.4cqw, 120px);
+  gap: 0.55rem;
+  justify-items: center;
+}
+.photo {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4/3;
+  overflow: hidden;
+  border-radius: 0.9rem;
+  isolation: isolate;
+  background: var(--cabinet-tint);
+}
+.photo > svg {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  color: var(--cabinet-muted);
+}
+.identity {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 0.3rem;
+  color: var(--cabinet-muted);
+  font-size: 0.8rem;
+}
+.list .identity > :is(button, strong) {
+  margin: 0;
+  padding: 0;
+  min-height: 0;
+  width: fit-content;
+  max-width: 100%;
+  border: 0;
+  background: transparent;
+  font: 700 0.96rem/1.3 var(--cabinet-font);
+  letter-spacing: -0.018em;
+  color: var(--cabinet-ink);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.list .identity > button:hover {
+  color: var(--cabinet-link);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+.list .identity > span {
+  color: inherit;
+  font-size: inherit;
+}
+.list .identity ul {
+  font-size: 0.745rem;
+  line-height: 1.35;
+}
+.list .identity ul li {
+  gap: 0.19rem;
+}
+.list .identity ul li > span:last-child {
+  font-size: 0.72rem;
+}
+.list .identity ul li span[title] {
+  min-height: 1rem;
+  min-width: 1rem;
+  padding-inline: 0.12rem;
+}
+.counters {
+  min-width: 0;
+}
+.counters:has(> div:empty),
+.dates:empty {
+  display: none;
+}
+.list .dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.06rem 0.38rem;
+  color: var(--cabinet-muted);
+  font-size: 0.715rem;
+  line-height: 1.45;
+}
+.dates small,
+.list .dates > small {
+  font-size: inherit;
+}
+.dates small::before {
+  content: ' · ';
+}
+.list .dates > small::before {
+  content: none;
+}
+.list .dates > small {
+  color: var(--cabinet-tone-wallet);
+}
+.list .price > strong {
+  display: block;
+  color: var(--cabinet-navy);
+  font-size: 1.125rem;
+  font-weight: 760;
+  letter-spacing: -0.04em;
+  line-height: 1.25;
+}
+.list .price ul {
+  display: grid;
+  justify-items: end;
+  gap: 0.15rem;
+}
+.list .price ul,
+.list .area small,
+.list .deal small {
+  color: var(--cabinet-muted);
+  font-size: 0.73rem;
+  margin-top: 0.375rem;
+  line-height: 1.4;
+}
+.list .area small,
+.list .fee span,
+.list .deal small {
+  display: block;
+}
+.list .fee span + span {
+  margin-top: 0.2rem;
+}
+.list .fee {
+  font-size: 0.81rem;
+}
+.list .fee[data-empty] {
+  color: var(--cabinet-muted);
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.44rem;
+}
+.list .toolbar > :is(button, a) {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.5rem;
+  min-height: 2.5rem;
+  padding: 0.32rem;
+  border-radius: 0.8rem;
+}
+.list .toolbar > button[aria-haspopup='dialog']:not([aria-expanded='true']) {
+  color: var(--cabinet-link);
+  background: var(--cabinet-tint);
+  border: 0;
+}
+.list .toolbar > button[data-quick-edit] span {
+  display: none;
+}
+.list .toolbar > :is(a, button)[aria-label^='Продолжить'] {
+  font-size: 0.765rem;
+  color: var(--cabinet-link);
+  background: transparent;
+  border: none;
+  padding-inline: 0;
+  max-width: 100%;
+}
+.toolbar:has([aria-label^='Продолжить']) {
+  flex-wrap: wrap;
+  gap: 0.1rem;
+}
+.list .price form {
+  position: relative;
+  display: grid;
+  gap: 0.375rem;
+  text-align: left;
+}
+.list .price form :is(input, button, label) {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .viewport .list tbody tr {
+    transition:
+      box-shadow 210ms ease,
+      background-color 200ms ease;
+  }
+  .toolbar > :is(a, button) {
+    transition:
+      transform 130ms ease,
+      box-shadow 150ms ease;
+  }
+  .toolbar > :is(a, button):active {
+    transform: scale(0.94);
+  }
+}
+@container (min-width:54rem) and (max-width:61rem) {
+  .viewport .list :is(th, td) {
+    padding-inline: 0.225rem;
+  }
+  .viewport .list .object {
+    padding-left: 0.75rem;
+  }
+  .list th.deal {
+    width: 4.1rem;
+  }
+  .list th.area {
+    width: 5.1rem;
+  }
+  .list th.rooms {
+    width: 4.1rem;
+  }
+  .list th.floor {
+    width: 4.7rem;
+  }
+  .list th.price {
+    width: 7.95rem;
+  }
+  .list th.fee {
+    width: 5.3rem;
+  }
+  .list th.actions {
+    width: 6.2rem;
+  }
+  .list .price > strong {
+    font-size: 1.025rem;
+  }
+  .lead {
+    gap: 0.7rem;
+  }
+  .list .identity > :is(button, strong) {
+    font-size: 0.9rem;
+  }
+  .list .identity {
+    font-size: 0.765rem;
+  }
+  .viewport .list th {
+    font-size: 0.72rem;
+  }
+}
+@container (width < 54rem) {
+  .viewport .list {
+    display: block;
+  }
+  .list thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .list tbody {
+    display: grid;
+    gap: 1.125rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  }
+  .viewport .list tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    align-items: center;
+    position: relative;
+    gap: 0.6rem 0.7rem;
+    padding: 1rem;
+    min-width: 0;
+    background: var(--cabinet-nav-glass);
+    backdrop-filter: blur(14px);
+  }
+  .viewport .list tbody tr td {
+    display: block;
+    padding: 0;
+  }
+  .viewport .list .object,
+  .list .actions,
+  .list .area,
+  .list .fee {
+    width: 100%;
+  }
+  .lead {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.05rem;
+  }
+  .preview {
+    width: 100%;
+  }
+  .preview > [data-status] {
+    position: absolute;
+    top: 0.7rem;
+    right: 0.7rem;
+    max-width: calc(100% - 4.25rem);
+    pointer-events: none;
+  }
+  .list .identity {
+    gap: 0.36rem;
+    font-size: 0.86rem;
+  }
+  .list .identity > :is(button, strong) {
+    font-size: 1.06rem;
+  }
+  .list .deal {
+    order: 1;
+  }
+  .list .rooms {
+    order: 2;
+  }
+  .rooms[data-count]::after {
+    content: ' комн.';
+  }
+  .list .floor {
+    order: 3;
+  }
+  .list .area {
+    order: 4;
+  }
+  .list .area::before {
+    content: 'Общая ';
+  }
+  .list .area small {
+    display: inline;
+    margin-inline-start: 0.85rem;
+    font-size: inherit;
+  }
+  .viewport .list tbody .price {
+    order: 5;
+    text-align: left;
+    width: 100%;
+    padding-block-start: 0.3rem;
+  }
+  .list .price strong {
+    font-size: 1.5rem;
+  }
+  .list .price ul {
+    justify-items: start;
+  }
+  .list .fee {
+    order: 6;
+    font-size: inherit;
+  }
+  .viewport .list .fee[data-empty] {
+    display: none;
+  }
+  .list .fee > span {
+    display: inline;
+  }
+  .list .fee > [data-commission]::before {
+    content: 'Комиссия ';
+  }
+  .list .fee > span + span {
+    margin-left: 0.5rem;
+  }
+  .list .actions {
+    order: 8;
+    margin-top: auto;
+  }
+  .list .toolbar {
+    gap: 0.6rem;
+    padding-top: 0.5rem;
+  }
+  .list .toolbar > button[data-quick-edit] {
+    flex: 1;
+    min-height: 2.875rem;
+  }
+  .list .toolbar > button[aria-haspopup='dialog'] {
+    min-height: 2.875rem;
+    min-width: 2.875rem;
+  }
+  .list .toolbar > button[data-quick-edit] span {
+    display: inline;
+  }
+}

@@ -645,6 +645,18 @@ export class Listings {
       `SELECT l.*, resolved.status AS status, ${cabinetExpired} AS publication_expired,
               l.status='archived' AND s.kind=ANY($8::text[]) AS can_restore_archive,
               l.version + (resolved.status <> l.status)::int AS version, a.formatted AS address, p.attributes->>'area' AS area, p.attributes->>'floor' AS floor,
+              p.attributes->>'rooms' AS rooms, p.attributes->>'floors' AS floors, p.attributes->>'living_area' AS living_area,
+              CASE
+                WHEN l.published_at IS NULL OR resolved.status='published' THEN NULL
+                WHEN l.status='published' THEN listing_publication_expires_at(l.published_at)
+                ELSE (
+                  SELECT least(h.created_at, listing_publication_expires_at(l.published_at))
+                  FROM listing_history h
+                  WHERE h.listing_id=l.id AND h.created_at >= l.published_at
+                    AND h.before_data->>'status'='published' AND h.after_data->>'status'<>'published'
+                  ORDER BY h.id DESC LIMIT 1
+                )
+              END AS unpublished_at,
               a.locality AS cabinet_locality, ST_Y(a.point) AS cabinet_latitude, ST_X(a.point) AS cabinet_longitude,
               (SELECT COALESCE(jsonb_agg(jsonb_build_object(
                  'name', route.name,
@@ -658,10 +670,10 @@ export class Listings {
                  p.attributes->(station.field || '_transit_minutes') AS transit
                ) AS route
                WHERE jsonb_typeof(p.attributes->station.field)='string' AND route.name<>'') AS cabinet_metro,
-         (SELECT m.id FROM media m WHERE m.listing_id=l.id AND m.kind='photo' AND m.state='ready' AND m.variants ? 'small'
-          ORDER BY ${listingPhotoOrder} LIMIT 1) AS cover_photo_id,
-         (SELECT count(*)::int FROM analytics_events e WHERE e.listing_id=l.id AND e.kind='view'
-          AND e.day BETWEEN ${analyticsUtcDay}-13 AND ${analyticsUtcDay}) AS views,
+         photos.ids[1] AS cover_photo_id, photos.ids AS photo_ids,
+         visits.views,
+         CASE WHEN l.seller_id=$1 AND ($9::boolean OR ($10::boolean AND l.organization_id IS NULL))
+              THEN visits.daily_views END AS daily_views,
          CASE WHEN l.seller_id=$1 THEN (SELECT count(*)::int FROM account_listings f WHERE f.listing_id=l.id AND f.kind='favorite') END AS favorites,
          CASE WHEN l.seller_id=$1 THEN (SELECT count(DISTINCT e.actor_hash)::int FROM analytics_events e
           WHERE e.listing_id=l.id AND e.kind='contact_reveal' AND e.day=${analyticsUtcDay}) END AS unique_contacts_today,
@@ -677,6 +689,23 @@ export class Listings {
        JOIN addresses a ON a.id=p.address_id
        JOIN listing_sources s ON s.id=l.source_id
        LEFT JOIN listing_activity_totals activity ON activity.listing_id=l.id AND l.seller_id=$1
+       CROSS JOIN LATERAL (
+         SELECT COALESCE(array_agg(m.id ORDER BY ${listingPhotoOrder}), '{}'::uuid[]) AS ids
+         FROM media m
+         WHERE m.listing_id=l.id AND m.kind='photo' AND m.state='ready' AND m.variants ? 'small'
+       ) AS photos
+       CROSS JOIN LATERAL (
+         SELECT COALESCE(sum(d.views),0)::int AS views,
+                array_agg(COALESCE(d.views,0) ORDER BY calendar.day_offset) AS daily_views
+         FROM generate_series(-13,0) AS calendar(day_offset)
+         LEFT JOIN (
+           SELECT e.day, count(*)::int AS views
+           FROM analytics_events e
+           WHERE e.listing_id=l.id AND e.kind='view'
+             AND e.day BETWEEN ${analyticsUtcDay}-13 AND ${analyticsUtcDay}
+           GROUP BY e.day
+         ) AS d ON d.day=${analyticsUtcDay}+calendar.day_offset
+       ) AS visits
        CROSS JOIN LATERAL (SELECT ${cabinetStatus} AS status) AS resolved
        WHERE ($2::uuid IS NULL OR l.id>$2)
          AND ($4::text IS NULL OR resolved.status::text=$4 OR ($4='needs_action' AND ${cabinetNeedsAction}))
@@ -701,6 +730,10 @@ export class Listings {
         input.q || null,
         input.category || null,
         archiveRestoreSources,
+        // Match Analytics.listing, including the personal-report exception for approved agents.
+        actor.registration_approval_state === 'approved' &&
+          Boolean(actor.email_verified_at && actor.phone_verified_at),
+        isApprovedAgent(actor),
       ],
     );
   }
@@ -2043,7 +2076,9 @@ export class ListingController {
       await this.listings.create(actor, body, key),
     );
   }
-  @Get() mine(@CurrentActor() actor: Actor, @Query() query: unknown) {
+  @Get()
+  @Header('Cache-Control', 'private, no-store')
+  mine(@CurrentActor() actor: Actor, @Query() query: unknown) {
     return this.listings.mine(actor, query);
   }
   @Get('personal-stats')

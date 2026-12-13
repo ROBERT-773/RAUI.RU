@@ -19,9 +19,16 @@ type Offer = {
   status: string;
   version: number;
   published_at: string;
+  unpublished_at?: string | null;
   can_restore_archive?: boolean;
   cover_photo_id?: string | null;
+  photo_ids?: string[];
+  rooms?: string | null;
+  floor?: string | null;
+  floors?: string | null;
+  living_area?: string | null;
   recorded_views?: number | null;
+  daily_views?: number[] | null;
 };
 
 test('publication lifetime, renewal and seller cabinet counts', async (t) => {
@@ -151,6 +158,10 @@ test('publication lifetime, renewal and seller cabinet counts', async (t) => {
         const [removed] = await list(owner, 'paused');
         assert.equal(removed?.id, expired);
         assert.equal(removed.version, 2);
+        const deadline = new Date(
+          Date.parse(removed.published_at) + 720 * 3600_000,
+        ).toISOString();
+        assert.equal(removed.unpublished_at, deadline);
         assert.equal(
           (await renew(expired, owner, 1, randomUUID())).status,
           409,
@@ -172,6 +183,10 @@ test('publication lifetime, renewal and seller cabinet counts', async (t) => {
         );
         assert.equal(archived.status, 'archived');
         await expire();
+        assert.equal(
+          (await list(owner, 'archived'))[0]?.unpublished_at,
+          deadline,
+        );
         assert.deepEqual(
           (await list(owner, 'archived')).map((item) => item.id),
           [expired],
@@ -190,6 +205,88 @@ test('publication lifetime, renewal and seller cabinet counts', async (t) => {
           archived: 1,
           needsAction: 0,
         });
+      },
+    );
+
+    await t.test(
+      'archiving a paused listing keeps the actual removal time',
+      async () => {
+        const owner = await account();
+        const id = await offer(owner, 'published', '2 days');
+        const [active] = await list(owner, 'published');
+        assert.equal(active?.unpublished_at, null);
+        const transition = (status: string, version: number) =>
+          ok<Offer>(
+            request(
+              '/listings/' + id + '/transitions',
+              owner,
+              { status, version },
+              randomUUID(),
+            ),
+          );
+        const paused = await transition('paused', active.version);
+        const { rows } = await pool.query<{ created_at: Date }>(
+          "SELECT created_at FROM listing_history WHERE listing_id=$1 AND event='listing.status.changed'",
+          [id],
+        );
+        const stopped = rows[0]!.created_at.toISOString();
+        assert.equal((await list(owner, 'paused'))[0]?.unpublished_at, stopped);
+        await transition('archived', paused.version);
+        assert.equal(
+          (await list(owner, 'archived'))[0]?.unpublished_at,
+          stopped,
+        );
+      },
+    );
+
+    await t.test(
+      'cabinet galleries contain only visible ready photos in cover order',
+      async () => {
+        const owner = await account();
+        const stranger = await account();
+        const id = await offer(owner, 'draft');
+        const empty = await offer(owner, 'draft');
+        await pool.query(
+          `UPDATE properties SET attributes=attributes || '{"rooms":0,"floor":7,"floors":16,"living_area":27.5}'
+           WHERE id=(SELECT property_id FROM listings WHERE id=$1)`,
+          [id],
+        );
+        const first = randomUUID();
+        const second = randomUUID();
+        const imported = randomUUID();
+        const small = {
+          small: { key: 'fixture', mime: 'image/png', width: 800, height: 600 },
+        };
+        for (const [photoId, kind, state, manual, feed, variants] of [
+          [randomUUID(), 'floor_plan', 'ready', null, null, small],
+          [randomUUID(), 'photo', 'queued', 0, null, small],
+          [randomUUID(), 'photo', 'ready', 1, null, {}],
+          [imported, 'photo', 'ready', null, 0, small],
+          [second, 'photo', 'ready', 3, null, small],
+          [first, 'photo', 'ready', 2, null, small],
+        ] as const) {
+          await pool.query(
+            `INSERT INTO media(id,listing_id,uploaded_by,kind,original_key,mime,state,
+                               manual_photo_position,feed_photo_position,variants)
+             VALUES ($1,$2,$3,$4,'fixtures/gallery','image/png',$5,$6,$7,$8)`,
+            [photoId, id, owner.id, kind, state, manual, feed, variants],
+          );
+        }
+        const rows = await list(owner, 'draft');
+        const gallery = rows.find((row) => row.id === id);
+        const blank = rows.find((row) => row.id === empty);
+        assert.equal(gallery?.cover_photo_id, first);
+        assert.deepEqual(gallery.photo_ids, [first, second, imported]);
+        assert.equal(gallery.rooms, '0');
+        assert.equal(gallery.floor, '7');
+        assert.equal(gallery.floors, '16');
+        assert.equal(gallery.living_area, '27.5');
+        assert.equal(blank?.cover_photo_id, null);
+        assert.deepEqual(blank.photo_ids, []);
+        assert.equal(blank.rooms, null);
+        assert.equal(blank.floors, null);
+        assert.equal(blank.living_area, null);
+        assert.deepEqual(await list(stranger, 'draft'), []);
       },
     );
 
@@ -213,7 +310,9 @@ test('publication lifetime, renewal and seller cabinet counts', async (t) => {
         );
         const archived = (await list(owner, 'archived'))[0]!;
         assert.equal(archived.can_restore_archive, true);
+        assert.equal(archived.unpublished_at, null);
         assert.equal(archived.cover_photo_id, photo!.id);
+        assert.deepEqual(archived.photo_ids, [photo!.id]);
         const path = '/listings/' + id + '/transitions';
         const update = { status: 'paused', version: archived.version };
         assert.equal(
@@ -249,6 +348,7 @@ test('publication lifetime, renewal and seller cabinet counts', async (t) => {
         assert.equal(paused?.id, id);
         assert.equal(paused?.can_restore_archive, false);
         assert.equal(paused?.cover_photo_id, photo!.id);
+        assert.deepEqual(paused?.photo_ids, [photo!.id]);
         assert.equal(paused?.recorded_views, 27);
         assert.equal((await list(owner, 'archived')).length, 0);
         assert.equal(
@@ -372,6 +472,43 @@ test('publication lifetime, renewal and seller cabinet counts', async (t) => {
     );
 
     await t.test(
+      'cabinet view series cover exactly 14 UTC days and follow listing report access',
+      async () => {
+        const owner = await account();
+        const id = await offer(owner, 'published', '20 days');
+        await pool.query(
+          `INSERT INTO analytics_events(schema_version,listing_id,event_key,day,kind)
+           SELECT 1,$1,gen_random_uuid(),(now() AT TIME ZONE 'UTC')::date-days_ago,'view'
+           FROM unnest(ARRAY[14,13,11,11,1,0,0,0,-1]) AS events(days_ago)`,
+          [id],
+        );
+        const read = async () => {
+          const [row] = await ok<(Offer & { views: number })[]>(
+            request('/listings?q=' + id, owner),
+          );
+          assert.equal(row?.id, id);
+          assert.equal(row.views, 7);
+          return row.daily_views;
+        };
+        const daily = [1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 3];
+        assert.deepEqual(await read(), daily);
+        const report = () => request('/analytics/listings/' + id, owner);
+        await pool.query(
+          "UPDATE users SET registration_approval_state='pending' WHERE id=$1",
+          [owner.id],
+        );
+        assert.equal((await report()).status, 403);
+        assert.equal(await read(), null);
+        await pool.query(
+          "UPDATE users SET role='agent',registration_approval_state='approved',phone_verified_at=NULL WHERE id=$1",
+          [owner.id],
+        );
+        assert.equal((await report()).status, 200);
+        assert.deepEqual(await read(), daily);
+      },
+    );
+
+    await t.test(
       'public visits and phone reveals reach the cabinet, price editing preserves the term and deletion is retryable',
       async () => {
         const owner = await account(),
@@ -437,6 +574,7 @@ test('publication lifetime, renewal and seller cabinet counts', async (t) => {
           ok<CabinetActivity[]>(request('/listings?status=published', owner));
         const [row] = await readActivity();
         assert.equal(row!.views, 1);
+        assert.deepEqual(row!.daily_views, [...Array(13).fill(0), 1]);
         assert.equal(row!.contact_reveals, 1);
         assert.equal(row!.recorded_views, 1);
         assert.equal(row!.lifetime_inquiries, 1);
@@ -454,6 +592,7 @@ test('publication lifetime, renewal and seller cabinet counts', async (t) => {
         );
         const [retained] = await readActivity();
         assert.equal(retained!.views, 0);
+        assert.deepEqual(retained!.daily_views, Array(14).fill(0));
         assert.equal(retained!.recorded_views, 1);
         assert.equal(retained!.recorded_call_clicks, 1);
         const organization = randomUUID();
@@ -474,6 +613,7 @@ test('publication lifetime, renewal and seller cabinet counts', async (t) => {
             request('/listings?q=' + listingId, stranger),
           );
           assert.equal(coworker!.id, listingId);
+          assert.equal(coworker!.daily_views, null);
           assert.equal(coworker!.recorded_views, null);
           assert.equal(coworker!.lifetime_inquiries, null);
           assert.equal(coworker!.recorded_favorite_additions, null);
@@ -564,6 +704,7 @@ test('publication lifetime, renewal and seller cabinet counts', async (t) => {
           (await list(agency, 'draft')).map((row) => row.id),
           [id],
         );
+        assert.equal((await list(agency, 'draft'))[0]?.daily_views, null);
         assert.deepEqual(await summary(agency), {
           total: 2,
           sale: 2,

@@ -23,6 +23,8 @@ import Link from 'next/link';
 import { listingUploadAttempt } from '../lib/listing-upload-attempt';
 import { useBeforeUnload } from '../lib/use-before-unload';
 import ListingPublicationActions from './listing-publication-actions';
+import { RefreshCw } from 'lucide-react';
+import { CardActivity, listingCounters } from './cabinet-inventory-grid';
 import ListingActivity from './listing-activity';
 import ListingActivityDrawer from './listing-activity-drawer';
 import PublishedListingEditor, {
@@ -120,7 +122,12 @@ interface Listing {
   address?: string;
   area?: string | null;
   floor?: string | null;
+  floors?: string | null;
+  rooms?: string | null;
+  living_area?: string | null;
   cover_photo_id?: string | null;
+  photo_ids?: string[];
+  daily_views?: number[] | null;
   cabinet_metro?: {
     name: string;
     walk_minutes?: string | number | null;
@@ -139,8 +146,10 @@ interface Listing {
   publication_expired?: boolean;
   can_restore_archive?: boolean;
   published_at?: string | null;
+  unpublished_at?: string | null;
   updated_at?: string;
   views?: number;
+  favorites?: number;
   contact_reveals?: number | null;
   recorded_views?: number | null;
   lifetime_inquiries?: number | null;
@@ -361,11 +370,14 @@ function retainCreatedDraft(items: Listing[], draft?: Listing) {
     : items;
 }
 function tableProperty(property: PropertyDetails) {
-  const { area, floor } = property.attributes;
+  const { area, floor, floors, rooms, living_area } = property.attributes;
   return {
     ...(property.address && { address: property.address.formatted }),
     area: area == null ? null : String(area),
     floor: floor == null ? null : String(floor),
+    rooms: rooms == null ? null : String(rooms),
+    floors: floors == null ? null : String(floors),
+    living_area: living_area == null ? null : String(living_area),
   };
 }
 type OwnerListingsProps = {
@@ -1074,10 +1086,12 @@ function OwnerListingsWorkspace({
       api<Listing>(`v1/listings/${id}`),
       api<Media[]>(`v1/media/listing/${id}`),
     ]);
+    const photoIds = readyListingPhotos(photos).map((photo) => photo.id);
     return {
       value: {
         ...value,
-        cover_photo_id: readyListingPhotos(photos)[0]?.id ?? null,
+        cover_photo_id: photoIds[0] ?? null,
+        photo_ids: photoIds,
       },
       photos,
     };
@@ -2916,6 +2930,44 @@ function OwnerListingsWorkspace({
       </button>
     </form>
   );
+  const refreshAction = listing && (
+    <button
+      type="button"
+      disabled={busy || creating || hasUnsavedChanges}
+      onClick={() =>
+        void run(async () => {
+          const result = await refresh(listing.id);
+          if (owner && mounted.current) await refreshQuota();
+          assign(result.value);
+          if (!mounted.current) return;
+          setMedia(result.photos);
+          setMediaRefreshNeeded(false);
+          if (result.value.status === 'rejected') {
+            setReason('');
+            try {
+              const history = await api<History[]>(
+                `v1/listings/${listing.id}/history`,
+              );
+              if (!mounted.current) return;
+              setReason(lastModerationReason(history));
+            } catch (failure) {
+              if (failure instanceof ApiError && failure.status === 401)
+                throw failure;
+              if (mounted.current)
+                setNotice(
+                  'Статус обновлён. Причину отклонения загрузить не удалось. Нажмите «Обновить состояние» ещё раз.',
+                );
+              return;
+            }
+          }
+          setNotice('Состояние обновлено.');
+        })
+      }
+    >
+      <RefreshCw size={16} aria-hidden="true" />
+      Обновить состояние
+    </button>
+  );
   const listingPhotos = listing && (
     <div
       data-listing-section="photos"
@@ -3059,41 +3111,66 @@ function OwnerListingsWorkspace({
         />
       )}
       {photoCount < 5 && photoNavigation}
-      <button
-        disabled={busy || creating || hasUnsavedChanges}
-        onClick={() =>
-          void run(async () => {
-            const result = await refresh(listing.id);
-            if (owner && mounted.current) await refreshQuota();
-            assign(result.value);
-            if (!mounted.current) return;
-            setMedia(result.photos);
-            setMediaRefreshNeeded(false);
-            if (result.value.status === 'rejected') {
-              setReason('');
-              try {
-                const history = await api<History[]>(
-                  `v1/listings/${listing.id}/history`,
-                );
-                if (!mounted.current) return;
-                setReason(lastModerationReason(history));
-              } catch (failure) {
-                if (failure instanceof ApiError && failure.status === 401)
-                  throw failure;
-                if (mounted.current)
-                  setNotice(
-                    'Статус обновлён. Причину отклонения загрузить не удалось. Нажмите «Обновить состояние» ещё раз.',
-                  );
-                return;
-              }
-            }
-            setNotice('Состояние обновлено.');
-          })
-        }
-      >
-        Обновить состояние
-      </button>
+      {listing.status !== 'published' &&
+        listing.status !== 'paused' &&
+        refreshAction}
     </div>
+  );
+  const management = listing && (
+    <>
+      {showListingActivity && (
+        <ListingActivity
+          key={listing.id}
+          listingId={listing.id}
+          summary={
+            <CardActivity
+              row={{
+                status: listing.status,
+                cardActivity: listingCounters(
+                  items.find((entry) => entry.id === listing.id) ?? listing,
+                ),
+              }}
+            />
+          }
+        />
+      )}
+      <ListingPublicationActions
+        key={listing.id}
+        refreshAction={refreshAction}
+        listingId={listing.id}
+        status={listing.status}
+        disabled={busy || creating}
+        hasUnsavedChanges={hasUnsavedChanges}
+        priceAction={(onClose) => (
+          <ListingRowPrice
+            onClose={onClose}
+            name={listing.title}
+            price={listing.price}
+            deal={listing.deal_type}
+            version={listing.version}
+            disabled={busy || creating || loading}
+            onSave={(version, price) =>
+              changeRowPrice(listing.id, version, price)
+            }
+          />
+        )}
+        onRenew={() => void run(() => renewListing(listing))}
+        onPause={() => void run(() => pauseListing(listing))}
+        onStartEdit={() => startPublishedEdit()}
+        onArchive={() => {
+          if (
+            !window.confirm(
+              'Перенести объявление в архив? Оно исчезнет из каталога.',
+            )
+          )
+            return;
+          void run(async () => {
+            assign(await transition(listing, 'archived'));
+            if (mounted.current) setNotice('Объявление перенесено в архив.');
+          });
+        }}
+      />
+    </>
   );
   const showingPreview = allowed && previewOpen && listing !== null;
   const inventoryEditPreview = Boolean(
@@ -3104,7 +3181,10 @@ function OwnerListingsWorkspace({
     ? readyListingPhotos(media)[0]
     : undefined;
   const content = (
-    <section className={listingStepStyles.publication}>
+    <section
+      className={listingStepStyles.publication}
+      data-owner-listings={!creationOnly || undefined}
+    >
       {(!inPartnerDesk || creationOnly) &&
         (!creationOnly || checking || !allowed || readOnly) && (
           <h1>{creationOnly ? 'Новое объявление' : 'Мои объявления'}</h1>
@@ -3763,52 +3843,14 @@ function OwnerListingsWorkspace({
                           propertyFields={propertyFields}
                           media={media}
                           contacts={contacts}
+                          management={management}
                           {...(property &&
                             !busy &&
                             !creating &&
                             !loading && { onComplete: startPublishedEdit })}
                         />
                       )}
-                      {showListingActivity && (
-                        <ListingActivity
-                          key={listing.id}
-                          listingId={listing.id}
-                        />
-                      )}
-                      <ListingPublicationActions
-                        listingId={listing.id}
-                        status={listing.status}
-                        disabled={busy || creating}
-                        hasUnsavedChanges={hasUnsavedChanges}
-                        priceAction={
-                          <ListingRowPrice
-                            name={listing.title}
-                            price={listing.price}
-                            deal={listing.deal_type}
-                            version={listing.version}
-                            disabled={busy || creating || loading}
-                            onSave={(version, price) =>
-                              changeRowPrice(listing.id, version, price)
-                            }
-                          />
-                        }
-                        onRenew={() => void run(() => renewListing(listing))}
-                        onPause={() => void run(() => pauseListing(listing))}
-                        onStartEdit={() => startPublishedEdit()}
-                        onArchive={() => {
-                          if (
-                            !window.confirm(
-                              'Перенести объявление в архив? Оно исчезнет из каталога.',
-                            )
-                          )
-                            return;
-                          void run(async () => {
-                            assign(await transition(listing, 'archived'));
-                            if (mounted.current)
-                              setNotice('Объявление перенесено в архив.');
-                          });
-                        }}
-                      />
+                      {listing.status !== 'published' && management}
                       {editable &&
                         property &&
                         propertyFields.length > 0 &&

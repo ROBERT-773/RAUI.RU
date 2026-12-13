@@ -1,0 +1,29 @@
+a.profileLink {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 2.75rem;
+  max-inline-size: 100%;
+  color: #374151;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.4;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  overflow-wrap: anywhere;
+}
+
+.profileLink:hover {
+  color: #111827;
+  text-decoration-thickness: 2px;
+}
+
+.profileLink:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+@media (prefers-color-scheme: dark) {
+  a.profileLink,
+  a.profileLink:hover {
+    color: var(--cabinet-link);
+  }
+}
