@@ -856,7 +856,9 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
         exact: true,
       }),
     ).toBeVisible(saveTimeout);
-    await expect(activeEditor.getByText(title, { exact: true })).toBeVisible();
+    await expect(
+      activeEditor.getByRole('textbox', { name: 'Название', exact: true }),
+    ).toHaveValue(title);
     await expect(
       activeEditor.getByText('Статус: Опубликовано', { exact: true }),
     ).toBeVisible();
@@ -909,7 +911,9 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
     await expect(
       files.getByText('Загружено фотографий: 4 из 21.'),
     ).toBeVisible();
-    const photoInput = files.getByLabel('Добавить фотографию', { exact: true });
+    const photoInput = files
+      .getByRole('group', { name: 'Загрузка фотографий', exact: true })
+      .getByLabel('Добавить фотографию', { exact: true });
     await expect(photoInput).toBeEnabled();
     const replacement = page.waitForResponse(
       (response) =>
@@ -932,14 +936,17 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
       ).status(),
     ).toBe(404);
     await expect(
-      files.getByText('Готовые фото: 5.', { exact: false }),
+      files.getByText('Загружено фотографий: 5 из 21.', { exact: true }),
     ).toBeVisible(saveTimeout);
+    const saveActiveEditor = activeEditor.getByRole('button', {
+      name: 'Сохранить изменения',
+      exact: true,
+    });
+    await expect(saveActiveEditor).toBeEnabled(saveTimeout);
     const savedEdit = page.waitForResponse((response) =>
       endpoint(response, 'PATCH', `/api/v1/listings/${listingId}/active-edit`),
     );
-    await activeEditor
-      .getByRole('button', { name: 'Сохранить изменения', exact: true })
-      .click();
+    await saveActiveEditor.click();
     const edited = await savedEdit;
     expect(edited.status()).toBe(200);
     const editedBody = (await edited.json()) as {
@@ -2798,10 +2805,15 @@ test('independent agent reopens an apartment sale draft, revises its preview and
     await photoEdit.click();
     const activeEditor = page.locator('#listing-editor');
     const photoSection = activeEditor.getByRole('region', {
-      name: 'Фото и видео',
+      name: 'Фото',
       exact: true,
     });
-    await expect(photoSection).toBeFocused(saveTimeout);
+    const photoHeading = photoSection.getByRole('heading', {
+      name: 'Фото',
+      exact: true,
+      level: 3,
+    });
+    await expect(photoHeading).toBeFocused(saveTimeout);
     await activeEditor
       .getByRole('button', { name: 'Отмена', exact: true })
       .click();
@@ -2818,22 +2830,11 @@ test('independent agent reopens an apartment sale draft, revises its preview and
     await savedCard
       .getByRole('button', { name: 'Улучшить', exact: true })
       .click();
-    const livingArea = activeEditor.getByLabel(/^Жилая площадь/);
+    const livingArea = activeEditor
+      .getByRole('region', { name: 'Параметры', exact: true })
+      .getByLabel(/^Жилая площадь/);
     await expect(livingArea).toBeFocused(saveTimeout);
     await livingArea.fill('24');
-    const editorNavigation = activeEditor.getByRole('navigation', {
-      name: 'Разделы объявления',
-    });
-    await expect(
-      editorNavigation.getByRole('button', {
-        name: /^Параметры квартиры(?:\s|$)/u,
-      }),
-    ).toHaveAttribute('aria-current', 'step');
-    await editorNavigation
-      .getByRole('button', { name: /^Фото и видео(?:\s|$)/u })
-      .click();
-    await expect(photoSection).toBeFocused();
-
     const editorFiles = photoSection.getByRole('region', {
       name: 'Файлы объявления',
       exact: true,
@@ -2868,6 +2869,7 @@ test('independent agent reopens an apartment sale draft, revises its preview and
         saveTimeout,
       ),
       editorFiles
+        .getByRole('group', { name: 'Загрузка фотографий', exact: true })
         .getByLabel('Добавить фотографию', { exact: true })
         .setInputFiles({
           name: 'replacement-acceptance.png',
@@ -2880,8 +2882,13 @@ test('independent agent reopens an apartment sale draft, revises its preview and
     const replacementPath = `/api/v1/media/${replacementId}/small`;
     const nextPhotoIds = [...photoIds.slice(0, -1), replacementId];
     await expect(
-      editorFiles.getByText('Готовые фото: 5.', { exact: false }),
+      editorFiles.getByText('Загружено фотографий: 5 из 21.', { exact: true }),
     ).toBeVisible(saveTimeout);
+    const saveActiveEditor = activeEditor.getByRole('button', {
+      name: 'Сохранить изменения',
+      exact: true,
+    });
+    await expect(saveActiveEditor).toBeEnabled(saveTimeout);
 
     const [savedEdit] = await Promise.all([
       page.waitForResponse(
@@ -2893,9 +2900,7 @@ test('independent agent reopens an apartment sale draft, revises its preview and
           ),
         saveTimeout,
       ),
-      activeEditor
-        .getByRole('button', { name: 'Сохранить изменения', exact: true })
-        .click(),
+      saveActiveEditor.click(),
     ]);
     expect(savedEdit.request().postDataJSON()).toMatchObject({
       attributes: { living_area: 24 },
