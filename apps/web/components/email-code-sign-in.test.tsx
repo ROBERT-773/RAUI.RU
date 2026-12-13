@@ -111,13 +111,14 @@ test('a proven new email requires an explicit agent role and preserves the same 
     target: { value: 'Анна' },
   });
   checkRequiredSignupDocuments();
-  const submit = screen.getByRole('button', { name: 'Создать аккаунт' });
+  const submit = screen.getByRole<HTMLButtonElement>('button', {
+    name: 'Создать аккаунт',
+  });
+  expect(submit.disabled).toBe(true);
   fireEvent.click(submit);
   expect(api).toHaveBeenCalledTimes(2);
-  expect(screen.getByRole('alert').textContent).toBe(
-    'Выберите роль для кабинета.',
-  );
   fireEvent.change(role, { target: { value: 'agent' } });
+  expect(submit.disabled).toBe(false);
   await act(async () => fireEvent.click(submit));
   expect((await screen.findByRole('alert')).textContent).toMatch(
     /Не удалось связаться/,

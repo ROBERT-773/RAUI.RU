@@ -752,6 +752,22 @@ dd {
 .account-form {
   max-width: 480px;
 }
+.account-form button.registration-submit:disabled {
+  background: var(--raui-canvas);
+  color: var(--raui-muted);
+  border-color: var(--raui-line);
+  opacity: 1;
+  cursor: default;
+}
+.account-form button.registration-submit[aria-busy='true'] {
+  cursor: wait;
+}
+.account-form .registration-field-error {
+  color: #98382f;
+}
+.account-form :is(input, select)[aria-invalid='true'] {
+  border-color: #d40a00;
+}
 .account-form .auth-password-group > label {
   display: block;
   margin: 0 0 0.3rem;

@@ -1,6 +1,7 @@
 'use client';
 import { recordStatisticsGoal } from '../lib/metrika';
 import { Button } from '@raui/ui';
+import { LoaderCircle } from 'lucide-react';
 import {
   useEffect,
   useEffectEvent,
@@ -66,7 +67,8 @@ import {
 } from './registration-documents';
 import AuthEntryModes from './auth-entry-modes';
 import { loginTitle } from './auth-dialog';
-import RegistrationFields from './registration-fields';
+import authStyles from './auth-dialog.module.css';
+import RegistrationFields, { signupFieldsValid } from './registration-fields';
 import {
   SocialProfileLink,
   SocialProfilePreview,
@@ -244,6 +246,7 @@ export default function Account({
     [passwordVisible, setPasswordVisible] = useState(false),
     [passwordSubmitting, setPasswordSubmitting] = useState(false),
     [signupDocumentsReady, setSignupDocumentsReady] = useState(false),
+    [signupFieldsReady, setSignupFieldsReady] = useState(false),
     [items, setItems] = useState<(ListingCard & { privateNote?: string })[]>(
       [],
     ),
@@ -262,6 +265,8 @@ export default function Account({
   const { profile: socialProfile, loading: socialProfileLoading } =
     useSocialProfileState(socialStatus === 'profile-ready', user?.id ?? null);
   const socialRegistration = register && socialProfile && !socialProfile.linked;
+  const signupMode = socialRegistration ? 'social' : 'password';
+  const passwordRequestPending = useRef(false);
   const phoneLogin = identifierEntry && /^\+\d+$/.test(identifier);
   const notificationSaveLock = useRef(false);
   const notificationRevision = useRef(0);
@@ -862,14 +867,28 @@ export default function Account({
           key={register ? 'register' : 'password'}
           className={compactEntry ? 'account-form' : 'account-form panel'}
           aria-busy={passwordSubmitting}
-          onChange={() => setNotice('')}
+          onChange={(event) => {
+            setNotice('');
+            if (register)
+              setSignupFieldsReady(
+                signupFieldsValid(
+                  new FormData(event.currentTarget),
+                  signupMode,
+                ),
+              );
+          }}
           onSubmit={async (e) => {
             e.preventDefault();
-            if (passwordSubmitting) return;
-            setPasswordVisible(false);
-            const epoch = identityEpoch.current;
+            if (passwordRequestPending.current) return;
             const d = new FormData(e.currentTarget);
-            if (register && !signupDocumentsAccepted(d)) return;
+            if (
+              register &&
+              (!signupFieldsValid(d, signupMode) || !signupDocumentsAccepted(d))
+            )
+              return;
+            const epoch = identityEpoch.current;
+            passwordRequestPending.current = true;
+            setPasswordVisible(false);
             setPasswordSubmitting(true);
             setNotice('');
             try {
@@ -959,6 +978,7 @@ export default function Account({
                   : (error as Error).message,
               );
             } finally {
+              passwordRequestPending.current = false;
               setPasswordSubmitting(false);
             }
           }}
@@ -976,7 +996,7 @@ export default function Account({
                 socialProfile?.suggestedEmail ??
                 (identifier.includes('@') ? identifier : '')
               }
-              passwordRequired={!socialRegistration}
+              mode={signupMode}
             />
           ) : identifierEntry ? (
             <>
@@ -1070,14 +1090,31 @@ export default function Account({
             </div>
           )}
           <Button
-            className="primary"
+            className={
+              register
+                ? `primary registration-submit ${authStyles.withProgress}`
+                : 'primary'
+            }
             type="submit"
-            disabled={passwordSubmitting || (register && !signupDocumentsReady)}
+            aria-busy={passwordSubmitting}
+            disabled={
+              passwordSubmitting ||
+              (register && (!signupDocumentsReady || !signupFieldsReady))
+            }
           >
-            {passwordSubmitting
-              ? 'Проверяем данные…'
-              : register
-                ? 'Зарегистрироваться'
+            {register && passwordSubmitting && (
+              <LoaderCircle
+                className={authStyles.progressIcon}
+                size={16}
+                aria-hidden="true"
+              />
+            )}
+            {register
+              ? passwordSubmitting
+                ? 'Регистрируем…'
+                : 'Зарегистрироваться'
+              : passwordSubmitting
+                ? 'Проверяем данные…'
                 : 'Войти'}
           </Button>
         </form>

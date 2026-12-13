@@ -114,7 +114,7 @@ it('social registration keeps consent and contact required while omitting a redu
       email="contact@example.test"
       initialName="Мария"
       initialFamilyName="Тестовая"
-      passwordRequired={false}
+      mode="social"
       onDocumentsReady={vi.fn()}
     />,
   );

@@ -27,10 +27,8 @@ import {
 } from '../lib/pending-sign-in-sms';
 import { CodeDialog } from './sign-in-code-dialog';
 import AuthEntryModes from './auth-entry-modes';
-import RegistrationFields, {
-  RegistrationRoleField,
-} from './registration-fields';
-import RegistrationDocuments, {
+import RegistrationFields, { signupFieldsValid } from './registration-fields';
+import {
   signupDocumentsAccepted,
   signupRegistrationAcceptance,
 } from './registration-documents';
@@ -155,7 +153,9 @@ export function SignInByCode<T>(
   } | null>(null);
   const [signupToken, setSignupToken] = useState('');
   const [emailSignupCode, setEmailSignupCode] = useState('');
+  const signupMode = emailSignupCode ? 'email-code' : 'password';
   const [signupDocumentsReady, setSignupDocumentsReady] = useState(false);
+  const [signupFieldsReady, setSignupFieldsReady] = useState(false);
   const [operation, setOperation] = useState<Operation | null>(null);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
@@ -649,7 +649,10 @@ export function SignInByCode<T>(
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    if ((emailSignupCode || signupToken) && !signupDocumentsAccepted(form))
+    if (
+      (emailSignupCode || signupToken) &&
+      (!signupFieldsValid(form, signupMode) || !signupDocumentsAccepted(form))
+    )
       return;
     if (emailSignupCode) void execute('confirm', form, emailSignupCode);
     else if (signupToken) void execute('register', form);
@@ -708,6 +711,12 @@ export function SignInByCode<T>(
           (props.compactEntry ? 'account-form' : 'account-form panel') +
           (signupToken ? ' account-compact-settings' : '')
         }
+        onChange={(event) => {
+          if (signupToken || emailSignupCode)
+            setSignupFieldsReady(
+              signupFieldsValid(new FormData(event.currentTarget), signupMode),
+            );
+        }}
         onSubmit={submit}
       >
         <label>
@@ -875,33 +884,13 @@ export function SignInByCode<T>(
             />
           </label>
         )}
-        {signupToken && (
+        {(signupToken || emailSignupCode) && (
           <RegistrationFields
+            key={signupMode}
             busy={busy}
+            mode={signupMode}
             onDocumentsReady={setSignupDocumentsReady}
           />
-        )}
-        {emailSignupCode && (
-          <>
-            <RegistrationRoleField busy={busy} />
-            <label>
-              Имя
-              <input
-                name="name"
-                autoComplete="given-name"
-                pattern={String.raw`.*\p{L}.*\p{L}.*`}
-                title="Введите имя, в котором есть хотя бы две буквы."
-                maxLength={100}
-                required
-                disabled={busy}
-              />
-            </label>
-            <RegistrationDocuments
-              signup
-              disabled={busy}
-              onRequiredChange={setSignupDocumentsReady}
-            />
-          </>
         )}
         {retryUntil && !challenge && !signupToken && (
           <p role="status">
@@ -918,13 +907,19 @@ export function SignInByCode<T>(
         )}
         {!codeDialog && (
           <Button
-            className={props.compactEntry ? 'primary' : undefined}
+            className={
+              signupToken || emailSignupCode
+                ? `primary registration-submit ${authStyles.withProgress}`
+                : props.compactEntry
+                  ? 'primary'
+                  : undefined
+            }
             type="submit"
             aria-busy={busy}
             disabled={
               busy ||
               (Boolean(signupToken || emailSignupCode) &&
-                !signupDocumentsReady) ||
+                (!signupDocumentsReady || !signupFieldsReady)) ||
               (!email &&
                 props.compactEntry &&
                 !challenge &&

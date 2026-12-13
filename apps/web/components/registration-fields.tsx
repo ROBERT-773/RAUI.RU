@@ -3,29 +3,49 @@ import { Button } from '@raui/ui';
 import RegistrationDocuments from './registration-documents';
 
 type Field = 'name' | 'email' | 'password';
+type RegistrationMode = 'password' | 'social' | 'email-code';
+const roles = [
+  ['buyer', 'Ищу недвижимость'],
+  ['owner', 'Собственник'],
+  ['agent', 'Агент'],
+  ['agency', 'Агентство'],
+  ['developer', 'Застройщик'],
+] as const;
 const messages: Record<Field, string> = {
   name: 'Введите имя, в котором есть хотя бы две буквы.',
   email: 'Введите адрес почты, например anna@example.ru.',
   password: 'Введите пароль длиной от 8 до 128 символов.',
 };
 
-function isValid(field: Field, input: HTMLInputElement) {
-  const value = input.value;
+// Match the API email format and the domain label rules of input[type=email].
+const registrationEmail =
+  /^(?:[A-Za-z0-9_'+-]+\.)*[A-Za-z0-9_'+-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,}$/;
+
+function isValid(field: Field, value: FormDataEntryValue | null) {
+  if (typeof value !== 'string') return false;
   switch (field) {
     case 'name':
-      return (value.match(/\p{L}/gu)?.length ?? 0) >= 2 && value.length <= 100;
+      return (
+        value.trim().length <= 100 && (value.match(/\p{L}/gu)?.length ?? 0) >= 2
+      );
     case 'password':
       return value.length >= 8 && value.length <= 128;
     case 'email':
-      return (
-        !input.validity.typeMismatch &&
-        /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) &&
-        value.length <= 254
-      );
+      return value.length <= 254 && registrationEmail.test(value);
   }
 }
 
-export function RegistrationRoleField({ busy }: { busy: boolean }) {
+export function signupFieldsValid(form: FormData, mode: RegistrationMode) {
+  const role = form.get('role');
+  return (
+    roles.some(([value]) => role === value) &&
+    isValid('name', form.get('name')) &&
+    (mode === 'email-code' || isValid('email', form.get('email'))) &&
+    (mode !== 'password' || isValid('password', form.get('password')))
+  );
+}
+
+function RegistrationRoleField({ busy }: { busy: boolean }) {
   const id = useId();
   const [invalid, setInvalid] = useState(false);
   return (
@@ -46,15 +66,15 @@ export function RegistrationRoleField({ busy }: { busy: boolean }) {
           <option value="" disabled>
             Выберите роль
           </option>
-          <option value="buyer">Ищу недвижимость</option>
-          <option value="owner">Собственник</option>
-          <option value="agent">Агент</option>
-          <option value="agency">Агентство</option>
-          <option value="developer">Застройщик</option>
+          {roles.map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
         </select>
       </label>
       {invalid && (
-        <p id={id + '-error'} role="alert">
+        <p className="registration-field-error" id={id + '-error'} role="alert">
           Выберите роль для кабинета.
         </p>
       )}
@@ -68,14 +88,14 @@ export default function RegistrationFields({
   email = '',
   initialName,
   initialFamilyName,
-  passwordRequired = true,
+  mode,
   onDocumentsReady,
 }: {
   busy: boolean;
   email?: string;
   initialName?: string | undefined;
   initialFamilyName?: string | undefined;
-  passwordRequired?: boolean;
+  mode: RegistrationMode;
   onDocumentsReady: (ready: boolean) => void;
 }) {
   const id = useId();
@@ -86,7 +106,7 @@ export default function RegistrationFields({
     const errorId = id + '-error-' + field;
     function check(event: FormEvent<HTMLInputElement>, show: boolean) {
       const input = event.currentTarget;
-      const valid = isValid(field, input);
+      const valid = !input.validity.typeMismatch && isValid(field, input.value);
       input.setCustomValidity(valid ? '' : messages[field]);
       setInvalid((previous) => ({
         ...previous,
@@ -108,7 +128,11 @@ export default function RegistrationFields({
   function error(field: Field) {
     return (
       invalid[field] && (
-        <p id={id + '-error-' + field} role="alert">
+        <p
+          className="registration-field-error"
+          id={id + '-error-' + field}
+          role="alert"
+        >
           {messages[field]}
         </p>
       )
@@ -131,45 +155,48 @@ export default function RegistrationFields({
         />
       </label>
       {error('name')}
-      <details open={initialFamilyName ? true : undefined}>
-        <summary>Фамилия и отчество · необязательно</summary>
-        <label>
-          Фамилия
-          <input
-            name="familyName"
-            autoComplete="family-name"
-            maxLength={60}
-            defaultValue={initialFamilyName}
-            readOnly={busy}
-          />
-        </label>
-        <label>
-          Отчество
-          <input
-            name="patronymic"
-            autoComplete="additional-name"
-            maxLength={60}
-            readOnly={busy}
-          />
-        </label>
-      </details>
-      <label>
-        Email
-        <input
-          {...bind('email')}
-          type="email"
-          pattern={String.raw`[^\s@]+@[^\s@]+\.[^\s@]+`}
-          autoComplete="email"
-          autoCapitalize="none"
-          spellCheck={false}
-          required
-          maxLength={254}
-          defaultValue={email}
-          readOnly={busy}
-        />
-      </label>
-      {error('email')}
-      {passwordRequired && (
+      {mode !== 'email-code' && (
+        <>
+          <details open={initialFamilyName ? true : undefined}>
+            <summary>Фамилия и отчество · необязательно</summary>
+            <label>
+              Фамилия
+              <input
+                name="familyName"
+                autoComplete="family-name"
+                maxLength={60}
+                defaultValue={initialFamilyName}
+                readOnly={busy}
+              />
+            </label>
+            <label>
+              Отчество
+              <input
+                name="patronymic"
+                autoComplete="additional-name"
+                maxLength={60}
+                readOnly={busy}
+              />
+            </label>
+          </details>
+          <label>
+            Email
+            <input
+              {...bind('email')}
+              type="email"
+              autoComplete="email"
+              autoCapitalize="none"
+              spellCheck={false}
+              required
+              maxLength={254}
+              defaultValue={email}
+              readOnly={busy}
+            />
+          </label>
+          {error('email')}
+        </>
+      )}
+      {mode === 'password' && (
         <div className="auth-password-group">
           <label htmlFor={id + '-password'}>Пароль</label>
           <div className="auth-password-control">
@@ -196,8 +223,8 @@ export default function RegistrationFields({
               {visible ? 'Скрыть' : 'Показать'}
             </Button>
           </div>
-          <p id={id + '-password-help'}>От 8 до 128 символов.</p>
           {error('password')}
+          <p id={id + '-password-help'}>От 8 до 128 символов.</p>
         </div>
       )}
       <RegistrationDocuments

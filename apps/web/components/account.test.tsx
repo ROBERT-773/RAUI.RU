@@ -1,4 +1,7 @@
-import { checkRequiredSignupDocuments } from './registration-documents.test-helpers';
+import {
+  checkRequiredSignupDocuments,
+  requiredSignupCheckboxes,
+} from './registration-documents.test-helpers';
 import { afterEach, expect, test, vi } from 'vitest';
 import {
   act,
@@ -109,6 +112,231 @@ test('the public join link opens the registration form straight away', async () 
   await screen.findByRole('heading', { name: 'Создать аккаунт' });
   expect(screen.getByLabelText('Имя')).toBeTruthy();
   expect(screen.getByRole('combobox', { name: 'Кто вы?' })).toBeTruthy();
+});
+
+test('requires a valid registration profile and each mandatory agreement', async () => {
+  const fetch = vi.fn<(url: string) => Promise<unknown>>(async () => ({
+    ok: false,
+    status: 401,
+  }));
+  stubFetch('fetch', fetch);
+  render(<Account initialRegister />);
+
+  const submit = await screen.findByRole<HTMLButtonElement>('button', {
+    name: 'Зарегистрироваться',
+  });
+  const role = screen.getByRole<HTMLSelectElement>('combobox', {
+    name: 'Кто вы?',
+  });
+  const fields = [
+    {
+      input: screen.getByLabelText<HTMLInputElement>('Имя'),
+      invalid: 'А',
+      valid: 'Анна',
+    },
+    {
+      input: screen.getByLabelText<HTMLInputElement>('Email'),
+      invalid: 'anna@example',
+      valid: 'anna@example.test',
+    },
+    {
+      input: screen.getByLabelText<HTMLInputElement>('Пароль'),
+      invalid: '1234567',
+      valid: 'fixture-password',
+    },
+  ];
+  const agreements = requiredSignupCheckboxes();
+  expect(role.required).toBe(true);
+  expect(agreements).toHaveLength(3);
+  expect(agreements.every((agreement) => agreement.required)).toBe(true);
+  expect(submit.disabled).toBe(true);
+
+  checkRequiredSignupDocuments();
+  for (const { input, valid } of fields) {
+    expect(input.required).toBe(true);
+    fireEvent.change(input, { target: { value: valid } });
+  }
+  expect(submit.disabled).toBe(true);
+  fireEvent.change(role, { target: { value: 'buyer' } });
+  expect(submit.disabled).toBe(false);
+
+  for (const { input, invalid, valid } of fields) {
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: invalid } });
+    expect(submit.disabled).toBe(true);
+    expect(input.hasAttribute('aria-invalid')).toBe(false);
+
+    fireEvent.blur(input);
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    const error = screen.getByRole('alert');
+    expect(input.getAttribute('aria-describedby')?.split(' ')).toContain(
+      error.id,
+    );
+
+    fireEvent.change(input, { target: { value: valid } });
+    expect(input.hasAttribute('aria-invalid')).toBe(false);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(submit.disabled).toBe(false);
+  }
+
+  for (const agreement of agreements) {
+    fireEvent.click(agreement);
+    expect(submit.disabled).toBe(true);
+    fireEvent.click(submit);
+    fireEvent.click(agreement);
+    expect(submit.disabled).toBe(false);
+  }
+  expect(fetch.mock.calls.some(([url]) => url.endsWith('/auth/register'))).toBe(
+    false,
+  );
+});
+
+test('submits registration once and uses the returned account session', async () => {
+  const authenticated = vi.fn();
+  const user = {
+    id: 'new-buyer',
+    public_id: '91',
+    display_name: 'Анна',
+    role: 'buyer',
+  };
+  let finish!: () => void;
+  const pendingSignup = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<unknown>>(
+    async (url) => {
+      if (url.endsWith('/auth/me')) return { ok: false, status: 401 };
+      if (url.endsWith('/auth/register')) {
+        await pendingSignup;
+        return {
+          ok: true,
+          status: 201,
+          json: async () => ({ csrfToken: 'new-account-csrf', user }),
+        };
+      }
+      return { ok: true, json: async () => ({ items: [], cursor: null }) };
+    },
+  );
+  stubFetch('fetch', fetch);
+  render(
+    <Account compactEntry initialRegister onAuthenticated={authenticated} />,
+  );
+  fireEvent.change(await screen.findByLabelText('Кто вы?'), {
+    target: { value: 'buyer' },
+  });
+  fireEvent.change(screen.getByLabelText('Имя'), {
+    target: { value: user.display_name },
+  });
+  fireEvent.change(screen.getByLabelText('Email'), {
+    target: { value: 'anna@example.test' },
+  });
+  fireEvent.change(screen.getByLabelText('Пароль'), {
+    target: { value: 'fixture-password' },
+  });
+  checkRequiredSignupDocuments();
+
+  const submit = screen.getByRole<HTMLButtonElement>('button', {
+    name: 'Зарегистрироваться',
+  });
+  const form = submit.form!;
+  fireEvent.click(submit);
+  const busy = screen.getByRole<HTMLButtonElement>('button', {
+    name: 'Регистрируем…',
+  });
+  expect(busy.disabled).toBe(true);
+  expect(busy.querySelector('svg')).toBeTruthy();
+  expect(form.getAttribute('aria-busy')).toBe('true');
+  expect(authenticated).not.toHaveBeenCalled();
+  fireEvent.click(busy);
+  fireEvent.submit(form);
+
+  const registerRequests = () =>
+    fetch.mock.calls.filter(([url]) => url === '/api/v1/auth/register');
+  await waitFor(() => expect(registerRequests()).toHaveLength(1));
+  const request = registerRequests()[0]?.[1];
+  expect(request?.method).toBe('POST');
+  expect(JSON.parse(String(request?.body))).toMatchObject({
+    email: 'anna@example.test',
+    displayName: 'Анна',
+    password: 'fixture-password',
+    role: 'buyer',
+    acceptance: {
+      termsAccepted: true,
+      privacyAcknowledged: true,
+      listingRulesAccepted: true,
+    },
+  });
+
+  await act(async () => finish());
+  expect(authenticated).toHaveBeenCalledExactlyOnceWith(user, true);
+  expect(sessionStorage.getItem('raui_csrf')).toBe('new-account-csrf');
+  expect(registerRequests()).toHaveLength(1);
+  expect(fetch.mock.calls.some(([url]) => url.endsWith('/auth/login'))).toBe(
+    false,
+  );
+});
+
+test('registers a confirmed social profile without asking for a password', async () => {
+  const authenticated = vi.fn();
+  const user = { id: 'social-buyer', display_name: 'Анна', role: 'buyer' };
+  const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<unknown>>(
+    async (url) => {
+      if (url.endsWith('/auth/me')) return { ok: false, status: 401 };
+      if (url.endsWith('/auth/social/profile')) {
+        return {
+          ok: true,
+          json: async () => ({
+            profile: {
+              provider: 'vk',
+              givenName: 'Анна',
+              familyName: 'Иванова',
+              displayName: 'Анна Иванова',
+              avatarPath: null,
+              linked: false,
+              suggestedEmail: 'anna@example.test',
+            },
+          }),
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({ csrfToken: 'social-account-csrf', user }),
+      };
+    },
+  );
+  stubFetch('fetch', fetch);
+  render(
+    <Account
+      initialRegister
+      socialStatus="profile-ready"
+      onAuthenticated={authenticated}
+    />,
+  );
+  await screen.findByText('Профиль ВКонтакте подтверждён');
+  expect(screen.queryByLabelText('Пароль')).toBeNull();
+  fireEvent.change(screen.getByLabelText('Кто вы?'), {
+    target: { value: 'buyer' },
+  });
+  checkRequiredSignupDocuments();
+  fireEvent.click(screen.getByRole('button', { name: 'Зарегистрироваться' }));
+
+  await waitFor(() =>
+    expect(authenticated).toHaveBeenCalledExactlyOnceWith(user, true),
+  );
+  const request = fetch.mock.calls.find(
+    ([url]) => url === '/api/v1/auth/social/register',
+  )?.[1];
+  const body = JSON.parse(String(request?.body));
+  expect(body).toMatchObject({
+    email: 'anna@example.test',
+    displayName: 'Анна',
+    familyName: 'Иванова',
+    role: 'buyer',
+  });
+  expect(body).not.toHaveProperty('password');
+  expect(fetch.mock.calls.some(([url]) => url.endsWith('/auth/login'))).toBe(
+    false,
+  );
 });
 
 function stubFetch(
