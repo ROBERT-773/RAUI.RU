@@ -1,7 +1,9 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
-import ListingActivityChart from './listing-activity-chart';
+import ListingActivityChart, {
+  InteractiveListingActivity,
+} from './listing-activity-chart';
 
 afterEach(cleanup);
 
@@ -10,6 +12,45 @@ const points = [
   { day: '2027-01-02', views: 0, contactReveals: 12 },
   { day: '2027-01-03', views: 12, contactReveals: 6 },
 ] as const;
+
+test('only requests the interactive chart in a supported drawer and keeps the CSS plot after a failed chunk', async () => {
+  const load = vi.fn(() => {
+    throw new Error('Chart chunk unavailable');
+  });
+  vi.doMock('./listing-activity-plot', load);
+  const chart = (interactive: boolean, metric: 'both' | 'views') => (
+    <InteractiveListingActivity value={interactive}>
+      <ListingActivityChart
+        points={points}
+        metric={metric}
+        onMetricChange={vi.fn()}
+      />
+    </InteractiveListingActivity>
+  );
+  try {
+    vi.stubGlobal('ResizeObserver', undefined);
+    const { container, rerender } = render(chart(true, 'both'));
+    const bars = () =>
+      container.querySelectorAll('[data-activity-plot="css"] [data-day] > div');
+    expect(bars()).toHaveLength(6);
+    expect(load).not.toHaveBeenCalled();
+    vi.stubGlobal('ResizeObserver', class {});
+    rerender(chart(false, 'both'));
+    expect(load).not.toHaveBeenCalled();
+    rerender(chart(true, 'both'));
+    expect(bars()).toHaveLength(6);
+    await act(() => vi.dynamicImportSettled());
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(bars()).toHaveLength(6);
+    rerender(chart(true, 'views'));
+    expect(bars()).toHaveLength(3);
+    expect(container.querySelectorAll('[data-activity-plot]')).toHaveLength(1);
+    expect(container.querySelectorAll('tbody tr')).toHaveLength(points.length);
+  } finally {
+    vi.doUnmock('./listing-activity-plot');
+    vi.unstubAllGlobals();
+  }
+});
 
 test('switches the displayed metric with the keyboard and scales its actual daily values', async () => {
   const user = userEvent.setup();

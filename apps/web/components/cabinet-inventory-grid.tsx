@@ -1,4 +1,6 @@
 import {
+  ChartNoAxesColumnIncreasing,
+  ChevronRight,
   Eye,
   Heart,
   ImageIcon,
@@ -14,24 +16,53 @@ import styles from './cabinet-inventory-grid.module.css';
 
 const metricFormatter = new Intl.NumberFormat('ru-RU');
 
-function CardActivity({
-  views,
-  callClicks,
-  inquiries,
-  favoriteAdditions,
-}: NonNullable<CabinetListingRow['cardActivity']>) {
+export function ActivityButton({ row }: { row: CabinetListingRow }) {
+  if (!row.openActivity || row.status === 'draft') return null;
+  return (
+    <button
+      type="button"
+      className={styles.activityButton}
+      aria-label={'Открыть статистику: ' + (row.name || 'Объявление')}
+      aria-haspopup="dialog"
+      onClick={row.openActivity}
+    >
+      <ChartNoAxesColumnIncreasing size={18} aria-hidden="true" />
+      Статистика
+      <ChevronRight size={16} aria-hidden="true" />
+    </button>
+  );
+}
+
+export function CardActivity({ row }: { row: CabinetListingRow }) {
+  if (!row.cardActivity || row.status === 'draft') return null;
+  const { views, callClicks, inquiries, favoriteAdditions } = row.cardActivity;
   const metrics = [
-    { name: 'Просмотры', value: views, Icon: Eye },
-    { name: 'Нажатия кнопки «Позвонить»', value: callClicks, Icon: Phone },
-    { name: 'Отклики', value: inquiries, Icon: MessageCircle },
-    { name: 'Добавления в избранное', value: favoriteAdditions, Icon: Heart },
+    { name: 'Просмотры', period: 'Доступный период', value: views, Icon: Eye },
+    {
+      name: 'Нажатия кнопки «Позвонить»',
+      period: 'С начала учёта',
+      value: callClicks,
+      Icon: Phone,
+    },
+    {
+      name: 'Отклики',
+      period: 'За всё время',
+      value: inquiries,
+      Icon: MessageCircle,
+    },
+    {
+      name: 'Добавления в избранное',
+      period: 'С начала учёта',
+      value: favoriteAdditions,
+      Icon: Heart,
+    },
   ];
   return (
     <dl className={styles.activity} aria-label="Статистика объявления">
-      {metrics.map(({ name, value, Icon }) => (
-        <div key={name} title={name}>
+      {metrics.map(({ name, period, value, Icon }) => (
+        <div key={name} title={name + ' · ' + period}>
           <dt>
-            <Icon size={16} aria-hidden="true" />
+            <Icon size={18} aria-hidden="true" />
             <span className={styles.metricName}>{name}</span>
           </dt>
           <dd>
@@ -130,14 +161,12 @@ export default function CabinetInventoryGrid({
               <Cover row={row} />
               <div className={styles.body}>
                 <div className={styles.cardDetails}>
-                  <div className={styles.priceLine}>
-                    <strong className={styles.price}>
-                      {row.price != null
-                        ? formatListingPrice(row.price, row.dealType ?? '')
-                        : 'Цена не указана'}
-                    </strong>
-                    {row.priceEditor}
-                  </div>
+                  <strong className={styles.price}>
+                    {row.price != null
+                      ? formatListingPrice(row.price, row.dealType ?? '')
+                      : 'Цена не указана'}
+                  </strong>
+                  {row.priceEditor}
                   <div className={styles.identity}>{row.object}</div>
                   {details.length > 0 && (
                     <p className={styles.details}>{details.join(' · ')}</p>
@@ -150,12 +179,15 @@ export default function CabinetInventoryGrid({
                     </p>
                   )}
                 </div>
-                {(row.cardActivity || row.actions) && (
+                {(row.cardActivity || row.openActivity || row.actions) && (
                   <div className={styles.controls}>
-                    {row.cardActivity && <CardActivity {...row.cardActivity} />}
-                    {row.actions && (
-                      <div className={styles.actions}>{row.actions}</div>
-                    )}
+                    <CardActivity row={row} />
+                    <div className={styles.actionLine}>
+                      <ActivityButton row={row} />
+                      {row.actions && (
+                        <div className={styles.actions}>{row.actions}</div>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>

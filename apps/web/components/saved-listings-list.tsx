@@ -1,7 +1,8 @@
 import CabinetListingsTable from './cabinet-listings-table';
+import { Eye, Heart, MessageCircle, Phone } from 'lucide-react';
 import Link from 'next/link';
 import styles from './cabinet-listings-table.module.css';
-import { useContext, useRef, useState, type Ref } from 'react';
+import { useContext, useId, useRef, useState, type Ref } from 'react';
 import CabinetListingFilters, {
   InventoryListingFilters,
   type CabinetInventoryView,
@@ -216,7 +217,7 @@ function rowMetro(item: Props['items'][number]) {
               <span
                 key={line}
                 className={styles.stationMark}
-                style={{ color }}
+                style={{ borderInlineStartColor: color }}
                 title={line}
                 role="img"
                 aria-label={line}
@@ -249,35 +250,40 @@ function rowMetro(item: Props['items'][number]) {
 function recordedListingStats(item: Props['items'][number]) {
   const metrics = [
     {
+      Icon: Eye,
       label: 'Просмотры',
       value: item.recorded_views,
       period: 'Доступный период',
     },
     {
+      Icon: MessageCircle,
       label: 'Отклики',
       value: item.lifetime_inquiries,
       period: 'За всё время',
     },
     {
+      Icon: Heart,
       label: 'Добавления в избранное',
       value: item.recorded_favorite_additions,
       period: 'С начала учёта',
     },
     {
+      Icon: Phone,
       label: 'Нажатия «Позвонить»',
       value: item.recorded_call_clicks,
       period: 'С начала учёта',
     },
   ].filter(
-    (metric): metric is { label: string; value: number; period: string } =>
+    (metric): metric is typeof metric & { value: number } =>
       metric.value != null,
   );
   if (!metrics.length) return undefined;
   return (
     <dl className={styles.recordedStats} aria-label="Статистика объявления">
-      {metrics.map(({ label, value, period }) => (
+      {metrics.map(({ Icon, label, value, period }) => (
         <div key={label}>
           <dt>
+            <Icon size={16} aria-hidden="true" />
             {label}
             <small>{period}</small>
           </dt>
@@ -285,6 +291,42 @@ function recordedListingStats(item: Props['items'][number]) {
         </div>
       ))}
     </dl>
+  );
+}
+
+function recentListingStats(item: Props['items'][number], collapsed: boolean) {
+  if (item.views == null || item.contact_reveals == null) return null;
+  const counts = (
+    <>
+      Просмотры: {item.views}
+      <br />
+      Открытия телефона: {item.contact_reveals}
+      {item.favorites != null && (
+        <>
+          <br />
+          Сейчас в избранном: {item.favorites}
+        </>
+      )}
+      {item.unique_contacts_today != null && (
+        <>
+          <br />
+          Открыли номер сегодня (вошедшие пользователи):{' '}
+          {item.unique_contacts_today}
+        </>
+      )}
+    </>
+  );
+  return collapsed ? (
+    <details>
+      <summary>За 14 дней</summary>
+      {counts}
+    </details>
+  ) : (
+    <p>
+      За 14 дней
+      <br />
+      {counts}
+    </p>
   );
 }
 
@@ -325,6 +367,10 @@ export default function SavedListingsList({
   const [inventoryOpenedAt] = useState(() => Date.now());
   const [visibleCount, setVisibleCount] = useState(20);
   const [menuListingId, setMenuListingId] = useState<string | null>(null);
+  const menuPrefix = useId();
+  const [priceEditors, setPriceEditors] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [selectionResult, setSelectionResult] =
     useState<ListingSelectionResult | null>(null);
@@ -392,13 +438,16 @@ export default function SavedListingsList({
                 Продолжить
               </button>
             )}
-            <RowAction
-              icon="remove"
-              title="Удалить черновик"
-              name={name}
-              disabled={openDisabled || drafts.disabled}
-              onClick={() => drafts.onRemove(record, name)}
-            />
+            <ListingRowMenu name={name} emphasizeTrigger>
+              <RowAction
+                menu
+                icon="remove"
+                title="Удалить черновик"
+                name={name}
+                disabled={continueDisabled}
+                onClick={() => drafts.onRemove(record, name)}
+              />
+            </ListingRowMenu>
           </>
         ),
       };
@@ -608,12 +657,25 @@ export default function SavedListingsList({
                 ? (promotion?.activePlacements(item.id) ?? [])
                 : [];
             const canEdit = !readOnly && editable && item.status !== 'draft';
+            const changePrice =
+              !readOnly && editable && item.version != null && onPriceChange;
+            const editingPrice = priceEditors.has(item.id);
+            const menuId = menuPrefix + '-' + item.id;
             const showActivity =
-              !readOnly && item.canViewActivity && onActivity;
+              !readOnly &&
+              item.status !== 'draft' &&
+              item.canViewActivity &&
+              onActivity;
+            const recordedStats =
+              item.status !== 'draft' ? recordedListingStats(item) : undefined;
             const hasMenu =
+              changePrice ||
               showActivity ||
               published ||
-              (!readOnly && (item.status !== 'draft' || !!onDelete));
+              (!readOnly &&
+                (item.status !== 'draft' ||
+                  !!onDelete ||
+                  (item.canDuplicate && onDuplicate)));
             const openCard = () => onOpen(item.id, item.status === 'draft');
             return {
               ...item,
@@ -621,6 +683,10 @@ export default function SavedListingsList({
               status: item.publication_expired ? 'expired' : item.status,
               dealType: item.deal_type,
               cover: item.cover_photo_id,
+              ...(showActivity &&
+                !openDisabled && {
+                  openActivity: () => showActivity(item.id),
+                }),
               ...(item.status !== 'draft' && {
                 cardActivity: {
                   views: item.recorded_views ?? null,
@@ -675,7 +741,7 @@ export default function SavedListingsList({
                   coverLabel: 'Открыть карточку: ' + name,
                   openCover: openCard,
                 }),
-              recordedStats: inventory ? recordedListingStats(item) : undefined,
+              recordedStats: inventory ? recordedStats : undefined,
               statsSummary: (item.views != null ||
                 item.contact_reveals != null) && (
                 <>
@@ -767,45 +833,27 @@ export default function SavedListingsList({
                     </>
                   )}
                   {!inventory &&
-                    item.views != null &&
-                    item.contact_reveals != null && (
-                      <p>
-                        За 14 дней
-                        <br />
-                        Просмотры: {item.views}
-                        <br />
-                        Открытия телефона: {item.contact_reveals}
-                        {item.favorites != null && (
-                          <>
-                            <br />
-                            Сейчас в избранном: {item.favorites}
-                          </>
-                        )}
-                        {item.unique_contacts_today != null && (
-                          <>
-                            <br />
-                            Открыли номер сегодня (вошедшие пользователи):{' '}
-                            {item.unique_contacts_today}
-                          </>
-                        )}
-                      </p>
-                    )}
+                    recentListingStats(item, Boolean(recordedStats))}
                 </>
               ),
               priceEditor:
-                !readOnly &&
-                editable &&
-                onPriceChange &&
-                item.version != null ? (
+                editingPrice && changePrice && item.version != null ? (
                   <ListingRowPrice
                     name={name}
                     price={item.price}
                     version={item.version}
                     deal={item.deal_type}
-                    compact={view === 'grid'}
                     disabled={openDisabled}
+                    onClose={() => {
+                      setPriceEditors((previous) => {
+                        const next = new Set(previous);
+                        next.delete(item.id);
+                        return next;
+                      });
+                      document.getElementById(menuId)?.focus();
+                    }}
                     onSave={(version, price) =>
-                      onPriceChange(item.id, version, price)
+                      changePrice(item.id, version, price)
                     }
                   />
                 ) : null,
@@ -826,6 +874,7 @@ export default function SavedListingsList({
                   {hasMenu && (
                     <ListingRowMenu
                       name={name}
+                      triggerId={menuId}
                       emphasizeTrigger
                       onOpenChange={(open) => {
                         if (open) setMenuListingId(item.id);
@@ -848,7 +897,7 @@ export default function SavedListingsList({
                       {showActivity && (
                         <RowAction
                           menu
-                          icon="open"
+                          icon="activity"
                           title="Статистика объявления"
                           name={name}
                           disabled={openDisabled}
@@ -863,6 +912,20 @@ export default function SavedListingsList({
                           name={name}
                           disabled={openDisabled}
                           onClick={() => onOpen(item.id, true)}
+                        />
+                      )}
+                      {changePrice && (
+                        <RowAction
+                          menu
+                          icon="price"
+                          title="Изменить цену"
+                          name={name}
+                          disabled={openDisabled || editingPrice}
+                          onClick={() =>
+                            setPriceEditors((previous) =>
+                              new Set(previous).add(item.id),
+                            )
+                          }
                         />
                       )}
                       {!readOnly && item.canDuplicate && onDuplicate && (

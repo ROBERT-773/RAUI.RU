@@ -179,6 +179,7 @@ button.trigger[aria-haspopup][data-emphasized]:focus-visible {
   cursor: pointer;
 }
 
+.items .action[data-action='price'],
 .items .action[data-action='edit'] {
   --row-action-ink: var(--cabinet-tone-listings);
   --row-action-tint: var(--cabinet-tint-listings);
@@ -189,6 +190,7 @@ button.trigger[aria-haspopup][data-emphasized]:focus-visible {
   --row-action-tint: var(--cabinet-tint-wallet);
 }
 
+.items .action[data-action='activity'],
 .items .action[data-action='open'] {
   --row-action-ink: var(--cabinet-tone-clients);
   --row-action-tint: var(--cabinet-tint-clients);

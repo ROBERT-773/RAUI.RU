@@ -24,6 +24,7 @@ import { listingUploadAttempt } from '../lib/listing-upload-attempt';
 import { useBeforeUnload } from '../lib/use-before-unload';
 import ListingPublicationActions from './listing-publication-actions';
 import ListingActivity from './listing-activity';
+import ListingActivityDrawer from './listing-activity-drawer';
 import PublishedListingEditor, {
   type PublishedListingField,
   type PublishedListingSection,
@@ -482,7 +483,11 @@ function OwnerListingsWorkspace({
   const [submissionStatusPending, setSubmissionStatusPending] = useState(false);
   const [contacts, setContacts] = useState<ListingContactSettings | null>(null);
   const [publishedEditRejection, setPublishedEditRejection] = useState('');
-  const [activityTarget, setActivityTarget] = useState<string | null>(null);
+  const [activityTarget, setActivityTarget] = useState<{
+    id: string;
+    userId: string;
+    verifiedTitle?: string;
+  } | null>(null);
   const inventoryOrigin = useRef<InventoryOrigin | null>(null);
   const openFromProfile = useEffectEvent((id: string, edit: boolean) => {
     inventoryOrigin.current = null;
@@ -888,13 +893,13 @@ function OwnerListingsWorkspace({
       ),
     );
   }, []);
-  async function open(id: string, edit = false, activity = false) {
+  async function open(id: string, edit = false) {
     listGeneration.current++;
     if (inventoryOrigin.current?.listingId !== id)
       inventoryOrigin.current = null;
     focusBeforeOpen.current = document.activeElement;
     const request = ++epoch.current;
-    setActivityTarget(activity ? id : null);
+    setActivityTarget(null);
     setPublishedEditTarget(null);
     setEditorSection('description');
     setApartmentStage('photos');
@@ -1042,12 +1047,7 @@ function OwnerListingsWorkspace({
       if (request === epoch.current) setLoading(false);
     }
   }
-  function openFromInventory(id: string, edit = false, activity = false) {
-    if (activity) {
-      const item = items.find((entry) => entry.id === id);
-      if (readOnly || !item || !ownsListingActivity(item, accountUserId, item))
-        return;
-    }
+  function openFromInventory(id: string, edit = false) {
     const row = inventoryLayout
       ? inventoryTitle(id)?.closest(inventoryEntrySelector)
       : null;
@@ -1055,7 +1055,19 @@ function OwnerListingsWorkspace({
       ? { listingId: id, top: row.getBoundingClientRect().top }
       : null;
     explicitOpen.current = id;
-    void open(id, edit, activity);
+    void open(id, edit);
+  }
+  function openActivity(id: string) {
+    const item = items.find((entry) => entry.id === id);
+    if (
+      !accountUserId ||
+      readOnly ||
+      !item ||
+      !ownsListingActivity(item, accountUserId, item)
+    )
+      return;
+    setError('');
+    setActivityTarget({ id, userId: accountUserId });
   }
   const refresh = useCallback(async (id: string) => {
     const [value, photos] = await Promise.all([
@@ -2214,6 +2226,93 @@ function OwnerListingsWorkspace({
   );
   const listingId = listing?.id;
   const listingStatus = listing?.status;
+  const activityRow =
+    activityTarget &&
+    activityTarget.userId === accountUserId &&
+    allowed &&
+    !readOnly &&
+    !checking &&
+    !busy &&
+    !creating &&
+    !loading &&
+    !publishedEditing
+      ? items.find(
+          (row) =>
+            row.id === activityTarget.id &&
+            ownsListingActivity(row, accountUserId, row),
+        )
+      : undefined;
+  // An old selection must not reopen when a withdrawn row later reappears.
+  if (activityTarget && !activityRow) setActivityTarget(null);
+  useEffect(() => {
+    if (
+      !activityTarget ||
+      !activityRow ||
+      activityTarget.verifiedTitle !== undefined
+    )
+      return;
+    const { id, userId } = activityTarget;
+    // The menu restores its own trigger. Fall back to the row on touch
+    // browsers that leave focus on the document after a button press.
+    if (document.activeElement === document.body)
+      inventoryTitle(id)?.focus({ preventScroll: true });
+    const origin = document.activeElement;
+    let active = true;
+    const cancel = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      active = false;
+      setActivityTarget(null);
+    };
+    document.addEventListener('keydown', cancel);
+    // Recheck the seller without opening the editor or fetching its media.
+    void api<Listing>('v1/listings/' + encodeURIComponent(id)).then(
+      (detail) => {
+        if (!active) return;
+        if (document.activeElement !== origin || !origin?.isConnected) {
+          setActivityTarget(null);
+          return;
+        }
+        if (
+          detail?.id !== id ||
+          !ownsListingActivity(detail, userId, activityRow)
+        ) {
+          if (detail?.id === id)
+            setItems((rows) =>
+              rows.map((row) => (row.id === id ? { ...row, ...detail } : row)),
+            );
+          setActivityTarget(null);
+          setError('Статистика этого объявления недоступна.');
+          return;
+        }
+        setActivityTarget({
+          id,
+          userId,
+          verifiedTitle:
+            detail.title ||
+            activityRow.title ||
+            activityRow.address ||
+            'Без названия',
+        });
+      },
+      (failure: unknown) => {
+        if (!active) return;
+        setActivityTarget(null);
+        if (failure instanceof ApiError && failure.status === 401) {
+          requireSignIn();
+          return;
+        }
+        setError(
+          failure instanceof ApiError && [403, 404].includes(failure.status)
+            ? 'Статистика этого объявления недоступна.'
+            : 'Не удалось проверить доступ к статистике. Попробуйте ещё раз.',
+        );
+      },
+    );
+    return () => {
+      active = false;
+      document.removeEventListener('keydown', cancel);
+    };
+  }, [activityTarget, activityRow, requireSignIn]);
   const showListingActivity =
     !creationOnly &&
     !readOnly &&
@@ -2241,19 +2340,11 @@ function OwnerListingsWorkspace({
         document.activeElement === document.body ||
         document.activeElement === focusBeforeOpen.current
       ) {
-        const activityToggle =
-          activityTarget === listingId
-            ? editorHeading.current
-                ?.closest('article')
-                ?.querySelector<HTMLButtonElement>(
-                  '[data-listing-activity-toggle]',
-                )
-            : null;
-        (activityToggle ?? editorHeading.current)?.focus();
+        editorHeading.current?.focus();
       }
       focusBeforeOpen.current = null;
     }
-  }, [activityTarget, listingId, listingStatus, loading, publishedEditing]);
+  }, [listingId, listingStatus, loading, publishedEditing]);
   useEffect(() => {
     if (
       !allowed ||
@@ -3142,6 +3233,18 @@ function OwnerListingsWorkspace({
             )
           )}
           {checking && <p>Проверяем доступ…</p>}
+          {activityRow &&
+            activityTarget &&
+            (activityTarget.verifiedTitle === undefined ? (
+              <p role="status">Проверяем доступ к статистике…</p>
+            ) : (
+              <ListingActivityDrawer
+                key={activityTarget.id}
+                listingId={activityTarget.id}
+                title={activityTarget.verifiedTitle}
+                onClose={() => setActivityTarget(null)}
+              />
+            ))}
           {error && !showingPreview && <p role="alert">{error}</p>}
           {identityUnavailable && (
             <button type="button" onClick={retryIdentity}>
@@ -3365,7 +3468,7 @@ function OwnerListingsWorkspace({
                           void run(() => searchListings(listFilters, reload))
                         }
                         onOpen={openFromInventory}
-                        onActivity={(id) => openFromInventory(id, false, true)}
+                        onActivity={openActivity}
                         onRenew={(id) => {
                           const row = items.find((item) => item.id === id);
                           if (row?.status === 'published')
@@ -3655,7 +3758,6 @@ function OwnerListingsWorkspace({
                         <ListingActivity
                           key={listing.id}
                           listingId={listing.id}
-                          initiallyOpen={activityTarget === listing.id}
                         />
                       )}
                       <ListingPublicationActions

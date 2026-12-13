@@ -31,6 +31,8 @@
 
 .media {
   position: relative;
+  flex: none;
+  width: 100%;
   aspect-ratio: 16 / 10;
   overflow: hidden;
   border-radius: calc(var(--cabinet-radius-card) - 1px)
@@ -39,6 +41,9 @@
 }
 
 .media .coverButton {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
   display: block;
   width: 100%;
   height: 100%;
@@ -56,15 +61,19 @@
   outline-offset: -4px;
 }
 
-.image,
-.coverPlaceholder {
+.media .image,
+.media .coverPlaceholder {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;
+  max-height: none;
   object-fit: cover;
+  object-position: center;
 }
 
-.coverPlaceholder {
+.media .coverPlaceholder {
   display: grid;
   align-content: center;
   justify-items: center;
@@ -158,52 +167,31 @@
   flex-direction: column;
   gap: 0.625rem;
   min-width: 0;
-  padding: 0.625rem 0.875rem 0.5rem;
+  padding: 0.95rem 0.875rem 0.75rem;
 }
 
 .cardDetails {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.375rem;
 }
 
-.priceLine {
+.cardDetails form {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0.25rem 0.5rem;
-}
-.card .priceLine button[data-listing-price-trigger] {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--cabinet-muted);
-}
-.card .priceLine button[data-listing-price-trigger]:hover:enabled {
-  background: var(--cabinet-tint);
-  color: var(--cabinet-navy);
-}
-.priceLine form {
-  display: flex;
-  flex: 1 1 100%;
   align-items: flex-end;
   flex-wrap: wrap;
   gap: 0.4rem;
 }
-.priceLine form label {
+.cardDetails form label {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   flex: 1 1 100%;
   gap: 0.25rem;
 }
 
 .price {
   color: var(--cabinet-ink);
-  font-size: clamp(1.05rem, 1.65vw, 1.36rem);
+  font-size: clamp(1.25rem, 1.65vw, 1.4rem);
   font-weight: 750;
   letter-spacing: -0.035em;
   line-height: 1.12;
@@ -270,14 +258,48 @@
 }
 
 .controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  margin-block-start: auto;
+  padding-block-start: 0.75rem;
+  border-block-start: 1px solid var(--cabinet-line);
+}
+
+.actionLine {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 0.25rem;
-  margin-block-start: auto;
-  padding-block-start: 0.1875rem;
-  border-block-start: 1px solid var(--cabinet-line);
+  gap: 0.5rem;
+}
+
+button.activityButton[aria-haspopup] {
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-block-size: 44px;
+  padding: 0.5rem 0.625rem;
+  border: 0;
+  border-radius: var(--cabinet-radius-control, 0.625rem);
+  background: var(--cabinet-tint-listings, #eaf2f8);
+  color: var(--cabinet-link, #185682);
+  font-size: 0.875rem;
+  font-weight: 650;
+  line-height: 1.25;
+  cursor: pointer;
+}
+
+button.activityButton[aria-haspopup]:is(:hover, :focus-visible) {
+  background: var(--cabinet-link, #185682);
+  color: var(--cabinet-surface, white);
+}
+
+button.activityButton[aria-haspopup]:focus-visible {
+  outline: 2px solid var(--cabinet-focus, #185682);
+  outline-offset: 2px;
 }
 
 .activity,
@@ -288,25 +310,28 @@
 
 .activity {
   flex-wrap: wrap;
-  gap: 0.35rem 1rem;
+  justify-content: space-between;
+  gap: 0.4rem 0.625rem;
   margin: 0;
-  color: var(--cabinet-muted);
-  font-size: 0.8125rem;
+  color: var(--cabinet-muted, #51656f);
+  font-size: 0.875rem;
   font-variant-numeric: tabular-nums;
 }
 
 .activity > div {
   gap: 0.325rem;
+  min-inline-size: 0;
 }
 
 .activity dt {
   display: flex;
-  color: var(--cabinet-link);
+  color: var(--cabinet-link, #185682);
 }
 
 .activity dd {
   margin: 0;
-  color: var(--cabinet-ink);
+  color: var(--cabinet-ink, #152b3a);
+  overflow-wrap: anywhere;
   font-weight: 660;
 }
 
@@ -329,6 +354,11 @@
   align-items: center;
   gap: 0.4rem;
   margin-inline-start: auto;
+}
+
+.actions > button[aria-haspopup='dialog']:not([aria-expanded='true']) {
+  background: var(--cabinet-tint, #f1f5f8);
+  color: var(--cabinet-ink, #152b3a);
 }
 
 @media (prefers-reduced-motion: no-preference) {

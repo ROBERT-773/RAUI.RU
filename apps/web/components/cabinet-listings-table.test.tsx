@@ -5,6 +5,72 @@ import CabinetListingsTable from './cabinet-listings-table';
 
 afterEach(cleanup);
 
+test.each([
+  { layout: 'grid', inventory: true },
+  { layout: 'table', inventory: true },
+  { layout: 'table', inventory: false },
+] as const)(
+  'opens statistics independently of the cover in $layout (inventory: $inventory)',
+  async ({ layout, inventory }) => {
+    const user = userEvent.setup();
+    const openActivity = vi.fn();
+    const openCover = vi.fn();
+    const row = {
+      id: 'one',
+      name: 'У парка',
+      object: 'У парка',
+      status: 'published',
+      cover: 'photo-1',
+      openCover,
+      openActivity,
+      cardActivity: {
+        views: 116,
+        callClicks: 0,
+        inquiries: null,
+        favoriteAdditions: 5,
+      },
+    };
+    const { rerender } = render(
+      <CabinetListingsTable
+        label="Объявления"
+        inventory={inventory}
+        layout={layout}
+        rows={[row]}
+      />,
+    );
+    if (layout === 'grid' || !inventory) {
+      const metrics = screen.getByLabelText('Статистика объявления');
+      expect(
+        Array.from(
+          metrics.querySelectorAll('dd'),
+          (element) => element.textContent,
+        ),
+      ).toEqual(['116', '0', '—', '5']);
+      expect(within(metrics).getByTitle('Нет данных')).toBeTruthy();
+    }
+    const action = screen.getByRole('button', {
+      name: 'Открыть статистику: У парка',
+    });
+    expect(action.getAttribute('aria-haspopup')).toBe('dialog');
+    action.focus();
+    await user.keyboard('{Enter}');
+    expect(openActivity).toHaveBeenCalledOnce();
+    expect(openCover).not.toHaveBeenCalled();
+    rerender(
+      <CabinetListingsTable
+        label="Объявления"
+        inventory={inventory}
+        layout={layout}
+        rows={[{ ...row, status: 'draft' }]}
+      />,
+    );
+    expect(
+      screen.queryByRole('button', { name: /Открыть статистику/ }),
+    ).toBeNull();
+    expect(screen.queryByLabelText('Статистика объявления')).toBeNull();
+  },
+);
+
 test.each([true, false])(
   'opens the cover with the keyboard and keeps selection separate (inventory: %s)',
   async (inventory) => {

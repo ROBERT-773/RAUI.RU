@@ -4,12 +4,138 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from '@testing-library/react';
 import SavedListingsList from './saved-listings-list';
 import { ListingDraftContext } from './listing-form-drafts';
 
 afterEach(cleanup);
+
+const listDefaults = {
+  loadFailed: false,
+  checking: false,
+  more: false,
+  retryDisabled: false,
+  openDisabled: false,
+  loadMoreDisabled: false,
+  onRetry: vi.fn(),
+  onOpen: vi.fn(),
+  onLoadMore: vi.fn(),
+};
+
+test.each(['grid', 'table'] as const)(
+  'edits the correct price from the %s action menu and restores focus on cancel and save',
+  async (view) => {
+    const change = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+    const listing = {
+      id: 'one',
+      title: 'Квартира',
+      status: 'published',
+      price: '6500000',
+      version: 3,
+    };
+    render(
+      <SavedListingsList
+        {...listDefaults}
+        inventory
+        view={view}
+        items={[{ ...listing, id: 'two', title: 'Дом' }, listing]}
+        onPriceChange={change}
+      />,
+    );
+    const trigger = screen.getByRole('button', { name: 'Действия: Квартира' });
+    const price = { name: 'Изменить цену: Квартира' };
+    const edit = () => {
+      expect(screen.queryByRole('button', price)).toBeNull();
+      fireEvent.click(trigger);
+      fireEvent.click(
+        within(screen.getByRole('dialog')).getByRole('button', price),
+      );
+      expect(screen.queryByRole('dialog')).toBeNull();
+      const field = screen.getByRole('spinbutton') as HTMLInputElement;
+      expect(document.activeElement).toBe(field);
+      expect(field.value).toBe('6500000');
+      return field;
+    };
+    fireEvent.keyDown(edit(), { key: 'Escape' });
+    expect(document.activeElement).toBe(trigger);
+    edit();
+    fireEvent.click(screen.getByRole('button', { name: 'Отмена' }));
+    expect(document.activeElement).toBe(trigger);
+    expect(change).not.toHaveBeenCalled();
+    const field = edit();
+    fireEvent.change(field, { target: { value: '6100000' } });
+    const save = screen.getByRole('button', { name: 'Сохранить цену' });
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(change).toHaveBeenCalledExactlyOnceWith('one', 3, 6100000),
+    );
+    expect(field.value).toBe('6100000');
+    fireEvent.click(save);
+    await waitFor(() => expect(screen.queryByRole('spinbutton')).toBeNull());
+    expect(document.activeElement).toBe(trigger);
+  },
+);
+
+test('does not save a stale price or offer actions on a read-only row', () => {
+  const change = vi.fn();
+  const renderList = (version: number, readOnly = false) => (
+    <SavedListingsList
+      {...listDefaults}
+      readOnly={readOnly}
+      items={[
+        {
+          id: 'one',
+          title: 'Квартира',
+          status: 'published',
+          version,
+          price: '100',
+        },
+      ]}
+      onPriceChange={change}
+    />
+  );
+  const { rerender } = render(renderList(2));
+  const actions = { name: 'Действия: Квартира' };
+  fireEvent.click(screen.getByRole('button', actions));
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Изменить цену: Квартира' }),
+  );
+  rerender(renderList(3));
+  fireEvent.submit(
+    screen.getByRole('form', { name: 'Цена объявления: Квартира' }),
+  );
+  expect(change).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Отмена' }));
+  rerender(renderList(3, true));
+  fireEvent.click(screen.getByRole('button', actions));
+  expect(screen.queryByRole('button', { name: /Изменить цену/ })).toBeNull();
+});
+
+test('keeps the previous counts visible until recorded activity becomes available, including zero', () => {
+  const item = {
+    id: 'one',
+    title: 'Квартира',
+    status: 'published',
+    views: 12,
+    contact_reveals: 1,
+  };
+  const { rerender } = render(
+    <SavedListingsList {...listDefaults} items={[item]} />,
+  );
+  expect(screen.getByText(/За 14 дней/).closest('details')).toBeNull();
+  rerender(
+    <SavedListingsList
+      {...listDefaults}
+      items={[{ ...item, lifetime_inquiries: 0 }]}
+    />,
+  );
+  const recent = screen.getByText('За 14 дней').closest('details');
+  expect(recent?.open).toBe(false);
+  expect(recent?.textContent).toContain('Просмотры: 12');
+  expect(screen.getAllByText(/Открытия телефона: 1/)).toHaveLength(1);
+});
 
 test('offers promotion only on current published rows and labels the credit balance', () => {
   const open = vi.fn();
@@ -126,6 +252,9 @@ test('shows attributed metrics and a metro line mark in the inventory row', () =
     />,
   );
   const statistics = screen.getByLabelText('Статистика объявления');
+  expect(
+    statistics.querySelectorAll('dt svg[aria-hidden="true"]'),
+  ).toHaveLength(4);
   expect(within(statistics).getByText('Доступный период')).toBeTruthy();
   expect(within(statistics).getByText('За всё время')).toBeTruthy();
   expect(within(statistics).getByText('0')).toBeTruthy();
@@ -135,6 +264,52 @@ test('shows attributed metrics and a metro line mark in the inventory row', () =
   expect(within(metro).getByText('Физтех')).toBeTruthy();
   expect(within(metro).queryByText('Метро Физтех')).toBeNull();
 });
+
+test.each([
+  { inventory: true, view: 'grid' },
+  { inventory: true, view: 'table' },
+  { inventory: false, view: 'table' },
+] as const)(
+  'opens only authorized reports from $view (inventory $inventory)',
+  (layout) => {
+    const onActivity = vi.fn();
+    const props = {
+      ...listDefaults,
+      ...layout,
+      items: [
+        {
+          id: 'one',
+          title: 'Квартира',
+          status: 'published',
+          canViewActivity: true,
+        },
+        {
+          id: 'two',
+          title: 'Дом',
+          status: 'published',
+          canViewActivity: false,
+        },
+        {
+          id: 'three',
+          title: 'Черновик',
+          status: 'draft',
+          canViewActivity: true,
+        },
+      ],
+      onActivity,
+    };
+    const { rerender } = render(<SavedListingsList {...props} />);
+    const direct = { name: /^Открыть статистику:/ };
+    const button = screen.getByRole('button', direct);
+    expect(button.getAttribute('aria-haspopup')).toBe('dialog');
+    fireEvent.click(button);
+    expect(onActivity).toHaveBeenCalledExactlyOnceWith('one');
+    rerender(<SavedListingsList {...props} openDisabled />);
+    expect(screen.queryByRole('button', direct)).toBeNull();
+    rerender(<SavedListingsList {...props} readOnly />);
+    expect(screen.queryByRole('button', direct)).toBeNull();
+  },
+);
 
 test.each([false, true])(
   'activity respects read-only inventory (%s)',
@@ -163,7 +338,8 @@ test.each([false, true])(
         onLoadMore={vi.fn()}
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Действия: Квартира' }));
+    const trigger = screen.getByRole('button', { name: 'Действия: Квартира' });
+    fireEvent.click(trigger);
     const menu = within(screen.getByRole('dialog'));
     const activity = menu.queryByRole('button', {
       name: 'Статистика объявления: Квартира',
@@ -174,6 +350,7 @@ test.each([false, true])(
     } else {
       expect(activity).toBeTruthy();
       fireEvent.click(activity!);
+      expect(document.activeElement).toBe(trigger);
       expect(onActivity).toHaveBeenCalledExactlyOnceWith('own');
     }
   },
@@ -368,6 +545,7 @@ test('retries a failed load and opens a saved listing only when enabled', () => 
 
 test('shows where a local draft is saved and continues the same draft from the list', () => {
   const onResume = vi.fn();
+  const onRemove = vi.fn();
   const draft = {
     id: 'local-draft',
     version: 0,
@@ -395,7 +573,7 @@ test('shows where a local draft is saved and continues the same draft from the l
         more: false,
         message: '',
         onResume,
-        onRemove: vi.fn(),
+        onRemove,
         onMore: vi.fn(),
         onRetry: vi.fn(),
       }}
@@ -422,4 +600,13 @@ test('shows where a local draft is saved and continues the same draft from the l
   expect(resume.textContent?.trim()).toBe('Продолжить');
   fireEvent.click(resume);
   expect(onResume).toHaveBeenCalledExactlyOnceWith(draft);
+  expect(
+    screen.queryByRole('button', { name: /^Удалить черновик/ }),
+  ).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /^Действия:/ }));
+  fireEvent.click(screen.getByRole('button', { name: /^Удалить черновик/ }));
+  expect(onRemove).toHaveBeenCalledExactlyOnceWith(
+    draft,
+    'Квартира, Москва, Лесная улица, 9',
+  );
 });

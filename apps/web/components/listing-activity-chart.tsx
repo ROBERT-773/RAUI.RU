@@ -1,4 +1,10 @@
-import type { CSSProperties } from 'react';
+import {
+  createContext,
+  lazy,
+  Suspense,
+  useContext,
+  type CSSProperties,
+} from 'react';
 import styles from './listing-activity-chart.module.css';
 
 export type ListingActivityPoint = {
@@ -36,6 +42,51 @@ const fullDate = new Intl.DateTimeFormat('ru-RU', {
   year: 'numeric',
 });
 
+export const InteractiveListingActivity = createContext(false);
+
+export type ActivityPlotProps = {
+  days: (ListingActivityPoint & { date: Date; label: string })[];
+  series: readonly (typeof metrics)[number][];
+  highest: number;
+};
+
+function StaticPlot({ days, series, highest }: ActivityPlotProps) {
+  return (
+    <div className={styles.plot} data-activity-plot="css">
+      {days.map((point) => (
+        <div
+          key={point.day}
+          className={styles.column}
+          data-day={point.day}
+          title={[
+            point.label,
+            ...series.map(
+              ({ key, label }) => `${label}: ${number.format(point[key])}`,
+            ),
+          ].join(' · ')}
+        >
+          {series.map(({ key }) => (
+            <div
+              key={key}
+              className={styles.bar}
+              data-metric={key}
+              style={
+                {
+                  '--bar-height': (100 * point[key]) / highest + '%',
+                } as CSSProperties
+              }
+            />
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const InteractivePlot = lazy(() =>
+  import('./listing-activity-plot').catch(() => ({ default: StaticPlot })),
+);
+
 export default function ListingActivityChart({
   points,
   metric,
@@ -47,15 +98,18 @@ export default function ListingActivityChart({
 }) {
   const selected = metric === 'views' ? metrics[0] : metrics[1];
   const series = metric === 'both' ? metrics : [selected];
-  const days = points.map((point) => ({
-    ...point,
-    date: new Date(point.day + 'T00:00:00Z'),
-  }));
+  const days = points.map((point) => {
+    const date = new Date(point.day + 'T00:00:00Z');
+    return { ...point, date, label: fullDate.format(date) };
+  });
   const highest = days.reduce(
     (max, point) => Math.max(max, ...series.map(({ key }) => point[key])),
     0,
   );
   const last = days.length - 1;
+  const interactive = useContext(InteractiveListingActivity);
+  const plot = { days, series, highest };
+  const fallback = <StaticPlot {...plot} />;
 
   return (
     <div className={styles.activity} data-metric={metric}>
@@ -93,35 +147,13 @@ export default function ListingActivityChart({
               <span>{number.format(highest)}</span>
               <span>0</span>
             </div>
-            <div className={styles.plot}>
-              {days.map((point) => (
-                <div
-                  key={point.day}
-                  className={styles.column}
-                  data-day={point.day}
-                  title={[
-                    fullDate.format(point.date),
-                    ...series.map(
-                      ({ key, label }) =>
-                        `${label}: ${number.format(point[key])}`,
-                    ),
-                  ].join(' · ')}
-                >
-                  {series.map(({ key }) => (
-                    <div
-                      key={key}
-                      className={styles.bar}
-                      data-metric={key}
-                      style={
-                        {
-                          '--bar-height': (100 * point[key]) / highest + '%',
-                        } as CSSProperties
-                      }
-                    />
-                  ))}
-                </div>
-              ))}
-            </div>
+            {interactive && typeof ResizeObserver === 'function' ? (
+              <Suspense fallback={fallback}>
+                <InteractivePlot key={metric + days.length} {...plot} />
+              </Suspense>
+            ) : (
+              fallback
+            )}
             <div className={styles.dates}>
               {days
                 .filter(
@@ -164,9 +196,7 @@ export default function ListingActivityChart({
               {days.map((point) => (
                 <tr key={point.day}>
                   <th scope="row">
-                    <time dateTime={point.day}>
-                      {fullDate.format(point.date)}
-                    </time>
+                    <time dateTime={point.day}>{point.label}</time>
                   </th>
                   {metrics.map(({ key }) => (
                     <td key={key}>{number.format(point[key])}</td>

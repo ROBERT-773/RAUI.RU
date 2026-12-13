@@ -5,6 +5,8 @@ import styles from './cabinet-listings-table.module.css';
 import menuStyles from './listing-row-menu.module.css';
 
 const icons = {
+  activity: <path d="M3 3v18h18M8 16v-5m5 5V5m5 11V8" />,
+  price: <path d="M8 21V4h6a5 5 0 0 1 0 10H5m0 4h10" />,
   copy: <path d="M8 8h12v12H8zM16 8V4H4v12h4" />,
   promote: <path d="M12 3 10 9l-6 2 6 2 2 6 2-6 6-2-6-2-2-6Z" />,
   edit: (
@@ -101,11 +103,13 @@ export function RowAction({
 
 export function ListingRowMenu({
   name,
+  triggerId,
   children,
   onOpenChange,
   emphasizeTrigger = false,
 }: {
   name: string;
+  triggerId?: string;
   children: ReactNode;
   onOpenChange?: (open: boolean) => void;
   emphasizeTrigger?: boolean;
@@ -121,14 +125,14 @@ export function ListingRowMenu({
     onOpenChange?.(value);
   }
 
-  function close(restoreFocus: boolean) {
+  function close() {
     const node = dialog.current;
     if (node?.open) {
       if (typeof node.close === 'function') node.close();
       else node.open = false;
     }
     updateOpen(false);
-    if (restoreFocus) trigger.current?.focus({ preventScroll: true });
+    trigger.current?.focus({ preventScroll: true });
   }
 
   function show() {
@@ -169,6 +173,7 @@ export function ListingRowMenu({
     <>
       <button
         ref={trigger}
+        id={triggerId}
         type="button"
         className={menuStyles.trigger}
         aria-label={'Действия: ' + name}
@@ -187,13 +192,13 @@ export function ListingRowMenu({
         aria-label={'Действия: ' + name}
         onCancel={(event) => {
           event.preventDefault();
-          close(true);
+          close();
         }}
         onClose={() => {
           if (open && !dialog.current?.open) updateOpen(false);
         }}
         onClick={(event) => {
-          if (event.target === event.currentTarget) close(true);
+          if (event.target === event.currentTarget) close();
         }}
       >
         <div className={menuStyles.header}>
@@ -202,7 +207,7 @@ export function ListingRowMenu({
             type="button"
             className={menuStyles.close}
             aria-label="Закрыть меню"
-            onClick={() => close(true)}
+            onClick={close}
           >
             <span aria-hidden="true">×</span>
           </button>
@@ -215,7 +220,7 @@ export function ListingRowMenu({
               event.target instanceof Element &&
               event.target.closest('button:not(:disabled), a[href]')
             ) {
-              close(false);
+              close();
             }
           }}
         >

@@ -2,7 +2,10 @@ import type { ReactNode } from 'react';
 import Image from 'next/image';
 import { dealLabel, formatListingPrice } from '../lib/labels';
 import { listingStatusLabel } from './listing-editor-status';
-import CabinetInventoryGrid from './cabinet-inventory-grid';
+import CabinetInventoryGrid, {
+  ActivityButton,
+  CardActivity,
+} from './cabinet-inventory-grid';
 import styles from './cabinet-listings-table.module.css';
 
 export type CabinetListingRow = {
@@ -11,6 +14,7 @@ export type CabinetListingRow = {
   cover?: string | null | undefined;
   coverLabel?: string;
   openCover?: () => void;
+  openActivity?: () => void;
   highlighted?: boolean;
   selected?: boolean;
   onSelect?: (selected: boolean) => void;
@@ -54,7 +58,7 @@ function RowControls({ row }: { row: Row }) {
     <Image
       unoptimized
       className={styles.cover}
-      src={'/api/v1/media/' + cover + '/small'}
+      src={'/api/v1/media/' + encodeURIComponent(cover) + '/small'}
       alt=""
       width={80}
       height={64}
@@ -235,6 +239,7 @@ export default function CabinetListingsTable({
                       )}
                     </>
                   )}
+                  <ActivityButton row={row} />
                 </td>
                 <td>
                   <div className={styles.rowActions}>{row.actions}</div>
@@ -297,6 +302,14 @@ export default function CabinetListingsTable({
                     </div>
                   ) : (
                     row.object
+                  )}
+                  {row.cardActivity && row.status !== 'draft' && (
+                    <div className={styles.activityLine}>
+                      {Object.values(row.cardActivity).some(
+                        (value) => value != null,
+                      ) && <CardActivity row={row} />}
+                      <ActivityButton row={row} />
+                    </div>
                   )}
                   <details className={styles.mobile}>
                     <summary>Параметры</summary>

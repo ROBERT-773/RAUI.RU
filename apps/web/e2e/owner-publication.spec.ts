@@ -1588,7 +1588,11 @@ test('owner keeps ten saved drafts and can replace one after reaching the cap', 
     const removing = anotherPage.waitForResponse((response) =>
       endpoint(response, 'DELETE', drafts + '/' + firstId),
     );
+    await savedDrafts(anotherPage)
+      .getByRole('button', { name: `Действия: ${firstTitle}`, exact: true })
+      .click();
     await anotherPage
+      .getByRole('dialog', { name: `Действия: ${firstTitle}`, exact: true })
       .getByRole('button', { name: `Удалить черновик: ${firstTitle}` })
       .click();
     expect((await removing).status()).toBe(204);

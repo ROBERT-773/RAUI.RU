@@ -108,7 +108,7 @@ function DisplayActivity({ report }: { report: ActivityResponse }) {
   const contactRatio = views > 0 ? percent.format(contacts / views) : null;
   return (
     <>
-      <div className={styles.period}>
+      <div className={styles.period} data-activity-period>
         {points ? (
           <div
             className={styles.periodOptions}
@@ -142,7 +142,13 @@ function DisplayActivity({ report }: { report: ActivityResponse }) {
           </p>
         )}
       </div>
-      <dl className={styles.totals} aria-label="Итого за выбранный период">
+      <dl
+        className={styles.totals}
+        data-activity-totals
+        aria-label="Итого за выбранный период"
+        aria-live="polite"
+        aria-atomic="true"
+      >
         <div data-stat="views">
           <dt>Просмотры</dt>
           <dd>{number.format(views)}</dd>
@@ -162,7 +168,11 @@ function DisplayActivity({ report }: { report: ActivityResponse }) {
           onMetricChange={setMetric}
         />
       )}
-      <dl className={styles.other} aria-label="Избранное и обращения">
+      <dl
+        className={styles.other}
+        data-activity-other
+        aria-label="Избранное и обращения"
+      >
         <div data-stat="favorites">
           <dt>В избранном сейчас</dt>
           <dd>{number.format(report.totals.favorites)}</dd>
@@ -180,7 +190,7 @@ function DisplayActivity({ report }: { report: ActivityResponse }) {
   );
 }
 
-function ActivityContent({ listingId }: { listingId: string }) {
+export function ListingActivityContent({ listingId }: { listingId: string }) {
   const [report, setReport] = useState<ActivityResponse | null>(null);
   const [state, setState] = useState<'loading' | 'unavailable' | 'error'>(
     'loading',
@@ -284,7 +294,9 @@ export default function ListingActivity({
         </button>
       </h3>
       <div id={id + '-panel'} className={styles.panel} hidden={!open}>
-        {open && <ActivityContent key={listingId} listingId={listingId} />}
+        {open && (
+          <ListingActivityContent key={listingId} listingId={listingId} />
+        )}
       </div>
     </section>
   );

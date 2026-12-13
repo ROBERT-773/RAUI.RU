@@ -145,6 +145,46 @@
   );
 }
 
+.plot.interactive {
+  display: block;
+  min-height: 0;
+}
+
+.tooltip {
+  display: grid;
+  width: max-content;
+  max-width: 100%;
+  gap: 0.25rem;
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--cabinet-line);
+  border-radius: 0.625rem;
+  background: var(--cabinet-surface);
+  box-shadow: var(--cabinet-shadow);
+  color: var(--cabinet-ink);
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  white-space: normal;
+}
+
+.tooltip[data-align-end='true'] {
+  margin-left: auto;
+}
+
+.tooltip time {
+  font-weight: 700;
+}
+
+.tooltip span {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.625rem;
+  color: var(--cabinet-muted);
+}
+
+.tooltip strong {
+  color: var(--cabinet-ink);
+}
+
 .column {
   display: flex;
   align-items: flex-end;

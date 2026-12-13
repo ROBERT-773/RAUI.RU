@@ -1,4 +1,3 @@
-import { PencilLine } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { pricePeriod } from '../lib/labels';
 
@@ -9,7 +8,7 @@ export default function ListingRowPrice({
   deal,
   disabled,
   onSave,
-  compact = false,
+  onClose,
 }: {
   name: string;
   price?: string | null | undefined;
@@ -17,11 +16,14 @@ export default function ListingRowPrice({
   deal?: string | undefined;
   disabled: boolean;
   onSave: (version: number, price: number) => Promise<boolean>;
-  compact?: boolean;
+  onClose?: () => void;
 }) {
-  const [editingVersion, setEditingVersion] = useState<number | null>(null);
+  const [editingVersion, setEditingVersion] = useState<number | null>(
+    onClose ? version : null,
+  );
   const edit = useRef<HTMLButtonElement>(null);
   function close() {
+    if (onClose) return onClose();
     setEditingVersion(null);
     window.requestAnimationFrame(() => edit.current?.focus());
   }
@@ -33,23 +35,26 @@ export default function ListingRowPrice({
         disabled={disabled}
         data-listing-price-trigger=""
         aria-label={'Изменить цену: ' + name}
-        title={compact ? 'Изменить цену' : undefined}
         onClick={() => setEditingVersion(version)}
       >
-        {compact ? (
-          <PencilLine aria-hidden="true" size={17} />
-        ) : (
-          'Изменить цену'
-        )}
+        Изменить цену
       </button>
     );
   return (
     <form
       aria-label={'Цена объявления: ' + name}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && !disabled) {
+          event.preventDefault();
+          event.stopPropagation();
+          close();
+        }
+      }}
       onSubmit={async (event) => {
         event.preventDefault();
         const form = event.currentTarget;
-        if (disabled || !form.reportValidity()) return;
+        if (disabled || version !== editingVersion || !form.reportValidity())
+          return;
         const value = Number(new FormData(form).get('price'));
         if (await onSave(editingVersion, value)) close();
       }}

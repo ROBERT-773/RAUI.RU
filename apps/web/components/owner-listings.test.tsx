@@ -377,7 +377,9 @@ test('quick price edit and renewal use the current version and the correct listi
       .getAttribute('href'),
   ).toBe('/listings/' + listing.id);
   fireEvent.click(initialMenu.getByRole('button', { name: 'Закрыть меню' }));
-  fireEvent.click(row.getByRole('button', { name: /Изменить цену/ }));
+  fireEvent.click(
+    (await openRowActions()).getByRole('button', { name: /Изменить цену/ }),
+  );
   fireEvent.change(row.getByRole('spinbutton'), {
     target: { value: '8800000' },
   });
@@ -4315,7 +4317,7 @@ test('return from a directly opened listing focuses the list heading', async () 
 });
 
 test.each(['seller', 'legacy'] as const)(
-  'activity opened from a %s row targets the same listing and fetches only when expanded',
+  'activity from a %s row rechecks ownership, leaves the list mounted and returns to the menu trigger',
   async (ownership) => {
     setup('published', false, 5, 'agent');
     const respond = vi.mocked(api).getMockImplementation()!;
@@ -4360,13 +4362,11 @@ test.each(['seller', 'legacy'] as const)(
       return respond(path, method, body, options);
     });
     const previousUrl = window.location.href;
-    render(
-      <>
-        <button>Меню кабинета</button>
-        <OwnerListings />
-      </>,
-    );
+    render(<OwnerListings />);
     const title = await screen.findByRole('button', { name: listing.title });
+    const menuTrigger = screen.getByRole('button', {
+      name: 'Действия: ' + listing.title,
+    });
     const menu = await openRowActions();
     const openActivity = menu.getByRole('button', {
       name: 'Статистика объявления: ' + listing.title,
@@ -4374,32 +4374,39 @@ test.each(['seller', 'legacy'] as const)(
     expect(api).not.toHaveBeenCalledWith(activityPath);
     openActivity.focus();
     fireEvent.click(openActivity);
-    const externalFocus = screen.getByRole('button', { name: 'Меню кабинета' });
     if (ownership === 'legacy') {
-      await screen.findByText('Загружаем объявление…');
-      externalFocus.focus();
+      await screen.findByText('Проверяем доступ к статистике…');
+      expect(screen.queryByRole('dialog')).toBeNull();
       expect(api).not.toHaveBeenCalledWith(activityPath);
       await act(async () => {
         releaseDetails();
       });
     }
-    const toggle = await screen.findByRole('button', {
+    const panel = await screen.findByRole('dialog', {
       name: 'Статистика объявления',
-      expanded: true,
+      description: listing.title,
     });
-    expect(document.activeElement).toBe(
-      ownership === 'legacy' ? externalFocus : toggle,
-    );
+    const close = within(panel).getByRole('button', {
+      name: 'Закрыть статистику',
+    });
+    expect(document.activeElement).toBe(close);
     expect(window.location.href).toBe(previousUrl);
-    await screen.findByText('В избранном сейчас');
+    expect(screen.getByRole('button', { name: listing.title })).toBe(title);
+    expect(
+      screen.queryByRole('button', { name: /К списку объявлений/ }),
+    ).toBeNull();
+    expect(api).toHaveBeenCalledWith(detailPath);
+    expect(api).not.toHaveBeenCalledWith('v1/media/listing/' + listing.id);
+    expect(api).not.toHaveBeenCalledWith(detailPath + '/history');
+    expect(getListingContactSettings).not.toHaveBeenCalled();
+    await within(panel).findByText('В избранном сейчас');
     expect(
       vi.mocked(api).mock.calls.filter(([path]) => path === activityPath),
     ).toEqual([[activityPath]]);
 
-    const back = screen.getByRole('button', { name: /К списку объявлений/ });
-    back.focus();
-    fireEvent.click(back);
-    expect(document.activeElement).toBe(title);
+    fireEvent.click(close);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(menuTrigger);
     fireEvent.click(title);
     await screen.findByRole('button', {
       name: 'Статистика объявления',
@@ -4457,6 +4464,9 @@ test('activity stays unavailable for a colleague and stale ownership is checked 
   for (const { title } of [other, ...neverPublished]) {
     const otherMenu = await openRowActions(title);
     expect(
+      screen.queryByRole('button', { name: 'Открыть статистику: ' + title }),
+    ).toBeNull();
+    expect(
       otherMenu.queryByRole('button', { name: /^Статистика объявления/ }),
     ).toBeNull();
     fireEvent.click(otherMenu.getByRole('button', { name: 'Закрыть меню' }));
@@ -4467,9 +4477,12 @@ test('activity stays unavailable for a colleague and stale ownership is checked 
       name: 'Статистика объявления: ' + listing.title,
     }),
   );
-  await screen.findByRole('heading', { name: listing.title, level: 2 });
+  await screen.findByText('Статистика этого объявления недоступна.');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByRole('button', { name: listing.title })).toBeTruthy();
+  const updatedMenu = await openRowActions();
   expect(
-    screen.queryByRole('button', { name: 'Статистика объявления' }),
+    updatedMenu.queryByRole('button', { name: /^Статистика объявления/ }),
   ).toBeNull();
   expect(
     vi
@@ -4477,6 +4490,134 @@ test('activity stays unavailable for a colleague and stale ownership is checked 
       .mock.calls.some(([path]) => path.startsWith('v1/analytics/listings/')),
   ).toBe(false);
 });
+
+test('direct card activity returns focus and closes immediately when another account signs in', async () => {
+  setup('published', false, 5, 'agent');
+  const fallback = vi.mocked(api).getMockImplementation()!;
+  const row = { ...listing, status: 'published', seller_id: 'signed-in-agent' };
+  let switched = false;
+  vi.mocked(api).mockImplementation(async (path, ...args) => {
+    if (path === 'v1/auth/me')
+      return {
+        id: switched ? 'different-agent' : row.seller_id,
+        role: 'agent',
+        email_verified_at: 'now',
+        phone_verified_at: 'now',
+      };
+    if (path === 'v1/listings?limit=20') return switched ? [] : [row];
+    if (path === 'v1/listings/' + row.id)
+      return { ...row, title: 'Актуальное название' };
+    if (path === 'v1/analytics/listings/' + row.id)
+      return {
+        schemaVersion: 1,
+        windowDays: 14,
+        daily: [],
+        totals: {
+          views: 7,
+          contactReveals: 0,
+          favorites: 0,
+          leads: 0,
+          messages: 0,
+        },
+      };
+    return fallback(path, ...args);
+  });
+  render(<OwnerListings />);
+  const direct = await screen.findByRole('button', {
+    name: 'Открыть статистику: ' + row.title,
+  });
+  direct.focus();
+  fireEvent.click(direct);
+  const dialog = await screen.findByRole('dialog', {
+    name: 'Статистика объявления',
+    description: 'Актуальное название',
+  });
+  fireEvent(dialog, new Event('cancel', { cancelable: true }));
+  expect(document.activeElement).toBe(direct);
+  fireEvent.click(direct);
+  await screen.findByText('В избранном сейчас');
+  expect(document.body.style.overflow).toBe('hidden');
+  switched = true;
+  fireEvent(window, new Event('raui-session-changed'));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(document.body.style.overflow).not.toBe('hidden');
+  expect(screen.queryByText('Актуальное название')).toBeNull();
+  await waitFor(() =>
+    expect(
+      vi.mocked(api).mock.calls.filter(([path]) => path === 'v1/auth/me'),
+    ).toHaveLength(2),
+  );
+  expect(screen.queryByText(row.title)).toBeNull();
+});
+
+test.each(['focus', 'escape', 'session', 'mismatched-id'] as const)(
+  'drops a delayed ownership response after %s without requesting activity',
+  async (reason) => {
+    setup('published', false, 5, 'agent');
+    const fallback = vi.mocked(api).getMockImplementation()!;
+    const row = {
+      ...listing,
+      status: 'published',
+      seller_id: 'signed-in-agent',
+    };
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let switched = false;
+    vi.mocked(api).mockImplementation(async (path, ...args) => {
+      if (path === 'v1/auth/me')
+        return {
+          id: switched ? 'different-agent' : row.seller_id,
+          role: 'agent',
+          email_verified_at: 'now',
+          phone_verified_at: 'now',
+        };
+      if (path === 'v1/listings?limit=20') return switched ? [] : [row];
+      if (path === 'v1/listings/' + row.id) {
+        await pending;
+        return reason === 'mismatched-id' ? { ...row, id: 'different' } : row;
+      }
+      return fallback(path, ...args);
+    });
+    render(
+      <>
+        <button>Меню кабинета</button>
+        <OwnerListings />
+      </>,
+    );
+    const menu = await openRowActions();
+    fireEvent.click(
+      menu.getByRole('button', {
+        name: 'Статистика объявления: ' + listing.title,
+      }),
+    );
+    await screen.findByText('Проверяем доступ к статистике…');
+    const external = screen.getByRole('button', { name: 'Меню кабинета' });
+    if (reason === 'focus') external.focus();
+    if (reason === 'escape') fireEvent.keyDown(document, { key: 'Escape' });
+    if (reason === 'session') {
+      switched = true;
+      fireEvent(
+        window,
+        new StorageEvent('storage', { key: feedbackIdentityEvent }),
+      );
+    }
+    await act(async () => {
+      release();
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText('Проверяем доступ к статистике…')).toBeNull();
+    expect(api).not.toHaveBeenCalledWith('v1/analytics/listings/' + row.id);
+    if (reason === 'focus') expect(document.activeElement).toBe(external);
+    if (reason === 'session')
+      expect(screen.queryByText(listing.title)).toBeNull();
+    if (reason === 'mismatched-id')
+      expect(
+        screen.getByText('Статистика этого объявления недоступна.'),
+      ).toBeTruthy();
+  },
+);
 
 test.each(['owned', 'unproved'] as const)(
   'direct %s listing never requests activity before opening it',
