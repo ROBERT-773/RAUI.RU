@@ -1,0 +1,248 @@
+name: RAUI CI exact cabinet release
+on:
+  push:
+    branches: [build/cabinet-release-20261213-v2]
+permissions:
+  contents: read
+concurrency:
+  group: raui-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  checks:
+    name: RAUI CI
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      source_sha: ${{ steps.source.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 68523bda29d41c71b338fed10fba2d381a64692d
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Record source under test
+        id: source
+        run: |
+          test "$(git rev-parse HEAD)" = '68523bda29d41c71b338fed10fba2d381a64692d'
+          printf 'sha=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm observability:check
+      - run: pnpm security:check
+      - run: pnpm build
+      - name: Runtime image build and contract
+        run: |
+          node scripts/runtime-image-build.mjs --site-url http://127.0.0.1:3000 --environment staging
+          RUNTIME_IMAGE_ID=$(docker image inspect --format '{{.Id}}' raui-runtime:local)
+          docker run --rm --network=none --entrypoint node "$RUNTIME_IMAGE_ID" scripts/runtime-image-check.mjs
+          mkdir -p .cache
+          printf '%s\n' "$RUNTIME_IMAGE_ID" > .cache/runtime-image-id
+      - run: cp .env.example .env && pnpm infra:up
+      - run: pnpm test:integration
+      - name: Runtime image service smoke
+        run: |
+          RUNTIME_IMAGE_ID=$(cat .cache/runtime-image-id)
+          node --env-file=.env scripts/runtime-image-smoke.mjs "$RUNTIME_IMAGE_ID"
+      - run: pnpm --filter @raui/web exec playwright install --with-deps chromium firefox webkit
+      - name: Publication editor browser preflight
+        run: pnpm --filter @raui/api test:e2e --publication-preflight
+      - run: pnpm test:e2e
+        env:
+          PGOPTIONS: -c log_min_duration_statement=100
+      - name: Staff two-factor browser acceptance
+        run: pnpm --filter @raui/api test:e2e --staff-totp-only
+      - run: pnpm db:migrate && pnpm db:migrate
+      - run: pnpm recovery:drill
+      - name: Production smoke
+        run: |
+          pnpm --filter @raui/api start > /tmp/api.log 2>&1 &
+          API_PID=$!
+          pnpm --filter @raui/web start > /tmp/web.log 2>&1 &
+          WEB_PID=$!
+          pnpm worker:media > /tmp/media-worker.log 2>&1 &
+          MEDIA_PID=$!
+          trap 'kill "$API_PID" "$WEB_PID" "$MEDIA_PID" || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3001/health >/dev/null && curl -fsS http://127.0.0.1:3000/health >/dev/null; then break; fi
+            sleep 1
+          done
+          pnpm smoke
+          pnpm smoke:core
+          pnpm worker:commerce --once
+          pnpm worker:professional --once
+          pnpm worker:trust --once
+          pnpm search:reconcile
+          pnpm smoke:search
+      - name: Prepare accepted local runtime image
+        run: |
+          set -o pipefail
+          RUNTIME_IMAGE_ID=$(cat .cache/runtime-image-id)
+          docker save "$RUNTIME_IMAGE_ID" | gzip > .cache/runtime-image.tar.gz
+          node --input-type=module <<'JS'
+          import { execFileSync } from 'node:child_process';
+          import { readFileSync, writeFileSync, createReadStream } from 'node:fs';
+          import { createHash } from 'node:crypto';
+          import { migrationNames } from './scripts/runtime-image-verification.mjs';
+          const imageId = readFileSync('.cache/runtime-image-id', 'utf8').trim();
+          const revision = execFileSync('git', ['rev-parse', 'HEAD'], {encoding: 'utf8'}).trim();
+          const metadata = JSON.parse(execFileSync('docker', ['image', 'inspect', imageId], {encoding: 'utf8'}))[0];
+          if (metadata.Id !== imageId || metadata.Config.Labels['org.opencontainers.image.revision'] !== revision || metadata.Config.Labels['raui.source-state'] !== 'committed') throw Error('Runtime source/image identity mismatch');
+          const archiveHash = createHash('sha256');
+          for await (const chunk of createReadStream('.cache/runtime-image.tar.gz')) archiveHash.update(chunk);
+          const archiveSha256 = archiveHash.digest('hex');
+          writeFileSync('.cache/runtime-image-receipt.json', JSON.stringify({version: 1, sourceRevision: revision, imageId, archiveSha256, sourceState: 'committed', siteUrl: metadata.Config.Labels['raui.site-url'], deploymentEnvironment: metadata.Config.Labels['raui.deployment-env'], ciRunId: process.env.GITHUB_RUN_ID, contract: 'passed', serviceSmoke: 'passed', migrationCount: migrationNames.length, network: 'linux-host', adapters: 'local-development', stagingAcceptance: 'not_executed', deployment: 'not_executed'}, null, 2) + '\n');
+          JS
+          cd .cache
+          sha256sum runtime-image.tar.gz runtime-image-receipt.json > runtime-image-sha256.txt
+      - name: Restore saved runtime archive
+        run: |
+          set -o pipefail
+          node scripts/runtime-image-archive.mjs "$(git rev-parse HEAD)" "$GITHUB_RUN_ID"
+          RUNTIME_IMAGE_ID=$(node --input-type=module -e 'import {readFileSync} from "node:fs"; process.stdout.write(JSON.parse(readFileSync(".cache/runtime-image-receipt.json", "utf8")).imageId)')
+          [[ "$RUNTIME_IMAGE_ID" =~ ^sha256:[a-f0-9]{64}$ ]]
+          docker image rm -f "$RUNTIME_IMAGE_ID"
+          if docker image inspect "$RUNTIME_IMAGE_ID" > /dev/null 2>&1; then
+            echo 'Original runtime image still present before archive restore' >&2
+            exit 1
+          fi
+          gzip -dc .cache/runtime-image.tar.gz | docker load
+          test "$(docker image inspect --format '{{.Id}}' "$RUNTIME_IMAGE_ID")" = "$RUNTIME_IMAGE_ID"
+          docker run --rm --network=none --entrypoint node "$RUNTIME_IMAGE_ID" scripts/runtime-image-check.mjs
+      - name: Release and rollback artifact dry-run
+        run: |
+          node scripts/release-contract.mjs create .cache/phase4d-release.json "$(git rev-parse HEAD)"
+          pnpm release:verify .cache/phase4d-release.json "$(git rev-parse HEAD)"
+      - name: Preserve verified readiness artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: raui-readiness-${{ steps.source.outputs.sha }}
+          include-hidden-files: true
+          retention-days: 14
+          path: |
+            .cache/phase4d-release.json
+            .cache/phase4d-load.json
+            .cache/phase4d-recovery.json
+            .cache/runtime-image-receipt.json
+            apps/api/dist
+            apps/api/migrations
+            apps/web/.next
+            !apps/web/.next/cache
+            infra/observability
+            pnpm-lock.yaml
+            package.json
+      - name: Upload accepted local runtime image
+        uses: actions/upload-artifact@v4
+        with:
+          name: raui-runtime-${{ steps.source.outputs.sha }}
+          include-hidden-files: true
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: error
+          path: |
+            .cache/runtime-image.tar.gz
+            .cache/runtime-image-receipt.json
+            .cache/runtime-image-sha256.txt
+      - name: Diagnostics
+        if: failure()
+        run: |
+          cat .cache/phase4d-e2e-summary.json 2>/dev/null || true
+          docker compose --env-file .env.example -f infra/compose.yaml logs --no-color postgres | node scripts/sql-load-diagnostics.mjs
+      - name: Safe E2E failure summary
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: raui-e2e-failure-summary
+          path: .cache/phase4d-e2e-summary.json
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Stop local services
+        if: always()
+        run: docker compose --env-file .env -f infra/compose.yaml down || true
+  production-artifact:
+    name: Prepare RAUI production artifact
+    needs: checks
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      SOURCE_SHA: ${{ needs.checks.outputs.source_sha }}
+      SITE_URL: https://raui.ru
+      DEPLOYMENT_ENV: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.checks.outputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Build, restore and verify the production image
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          tag="raui-runtime:production-${SOURCE_SHA}"
+          node scripts/runtime-image-build.mjs --site-url "$SITE_URL" --environment "$DEPLOYMENT_ENV" --tag "$tag"
+          image_id=$(docker image inspect --format '{{.Id}}' "$tag")
+          [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
+          mkdir -p .cache/production-artifact
+          archive=.cache/production-artifact/runtime-image.tar.gz
+          docker save "$tag" | gzip > "$archive"
+          docker image rm "$tag"
+          if docker image inspect "$image_id" >/dev/null 2>&1; then
+            echo 'Original image still present before archive restore' >&2
+            exit 1
+          fi
+          gzip -dc "$archive" | docker load
+          test "$(docker image inspect --format '{{.Id}}' "$tag")" = "$image_id"
+          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$tag")" = "$SOURCE_SHA"
+          test "$(docker image inspect --format '{{index .Config.Labels "raui.source-state"}}' "$tag")" = committed
+          test "$(docker run --rm --network=none --entrypoint cat "$image_id" /app/site-origin)" = "$SITE_URL"
+          test "$(docker run --rm --network=none --entrypoint cat "$image_id" /app/deployment-env)" = "$DEPLOYMENT_ENV"
+          docker run --rm --network=none --entrypoint node "$image_id" scripts/runtime-image-check.mjs
+          export IMAGE_ID="$image_id"
+          node --input-type=module <<'JS'
+          import { execFileSync } from 'node:child_process';
+          import { createHash } from 'node:crypto';
+          import { createReadStream, writeFileSync } from 'node:fs';
+          import { migrationNames } from './scripts/runtime-image-verification.mjs';
+          const directory = '.cache/production-artifact';
+          const hash = createHash('sha256');
+          for await (const chunk of createReadStream(directory + '/runtime-image.tar.gz')) hash.update(chunk);
+          const receipt = {
+            version: 1,
+            sourceRevision: process.env.SOURCE_SHA,
+            sourceTree: execFileSync('git', ['rev-parse', 'HEAD^{tree}'], {encoding: 'utf8'}).trim(),
+            ciRunId: process.env.GITHUB_RUN_ID,
+            ciRunAttempt: process.env.GITHUB_RUN_ATTEMPT,
+            imageId: process.env.IMAGE_ID,
+            archiveSha256: hash.digest('hex'),
+            siteUrl: process.env.SITE_URL,
+            deploymentEnvironment: process.env.DEPLOYMENT_ENV,
+            migrationCount: migrationNames.length,
+            restoredImageContract: 'passed',
+            deployment: 'not_executed',
+          };
+          writeFileSync(directory + '/runtime-image-receipt.json', JSON.stringify(receipt, null, 2) + '\n');
+          JS
+          cd .cache/production-artifact
+          sha256sum runtime-image.tar.gz runtime-image-receipt.json > sha256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raui-production-runtime-${{ needs.checks.outputs.source_sha }}
+          include-hidden-files: true
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: error
+          path: .cache/production-artifact/
