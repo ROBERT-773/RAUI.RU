@@ -1,4 +1,5 @@
 'use client';
+import { trackInteraction } from '../lib/analytics';
 
 import type { SearchDefinition } from '@raui/types/product';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
@@ -102,11 +103,13 @@ function DistrictDialog({
   function apply() {
     dialog.current?.close();
     if (onApply) onApply(next);
-    else
+    else {
+      trackInteraction('search', 'filter_apply');
       window.location.assign(
         '/search?' +
           new URLSearchParams({ definition: encodeSearchDefinition(next) }),
       );
+    }
   }
   return createPortal(
     <dialog

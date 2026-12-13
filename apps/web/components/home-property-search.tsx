@@ -1,5 +1,7 @@
 'use client';
 
+import Form from 'next/form';
+import { trackInteraction } from '../lib/analytics';
 import { useState } from 'react';
 import { searchCategories } from '../lib/labels';
 import { apartmentSaleGroup } from '../lib/search-category';
@@ -21,10 +23,10 @@ export default function HomePropertySearch({
   const [deal, setDeal] = useState<(typeof dealOptions)[number][0]>('sale');
   const [category, setCategory] = useState<string>(apartmentSaleGroup);
   return (
-    <form
+    <Form
       id={formId}
       action="/search"
-      method="get"
+      onSubmit={() => trackInteraction('search', 'search_submit')}
       className={styles.form}
       role="search"
       aria-label="Поиск недвижимости"
@@ -92,6 +94,6 @@ export default function HomePropertySearch({
           На карте
         </button>
       </div>
-    </form>
+    </Form>
   );
 }

@@ -6,6 +6,7 @@ import './site-header.css';
 import Link from 'next/link';
 import BrandLogo from '../components/brand-logo';
 import CompactNavigation from '../components/compact-navigation';
+import { analyticsConfig } from '../lib/analytics-config';
 import { statisticsDeployment } from '../lib/metrika';
 import SiteFooter from '../components/site-footer';
 import SiteFrame from '../components/site-frame';
@@ -54,11 +55,15 @@ function SectionLinks() {
 
 export default async function Layout({ children }: { children: ReactNode }) {
   // Read the request headers so Next applies the CSP nonce to hydration scripts.
-  const [, preferences] = await Promise.all([headers(), cookies()]);
+  const [requestHeaders, preferences] = await Promise.all([
+    headers(),
+    cookies(),
+  ]);
   const signedIn = preferences.has('raui_session');
+  const analytics = analyticsConfig();
   return (
     <html lang="ru">
-      <body id="page-top">
+      <body id="page-top" className="ym-disable-keys">
         <a className="skip" href="#content">
           К содержимому
         </a>
@@ -118,7 +123,12 @@ export default async function Layout({ children }: { children: ReactNode }) {
           process.env.SITE_URL,
         ) && (
           <Suspense fallback={null}>
-            <VisitorStatistics />
+            <VisitorStatistics
+              providers="Яндекс Метрике, VK и Google Analytics"
+              counterId={analytics.metrika}
+              otherProviders={Boolean(analytics.vk || analytics.ga)}
+              nonce={requestHeaders.get('x-nonce') ?? ''}
+            />
           </Suspense>
         )}
       </body>

@@ -175,11 +175,17 @@ export function ListingPointPicker({
       return;
     }
     const position: [number, number] = [latitude, longitude];
+    const wasProvisional = marker.options.opacity !== 1;
     marker.setOpacity(1);
-    if (marker.getLatLng().equals(position)) return;
+    if (marker.getLatLng().equals(position) && !wasProvisional) return;
     marker.setLatLng(position);
-    map.setView(position, 16, { animate: false });
-  }, [canvas, latitude, longitude, region]);
+    if (
+      addressWizard &&
+      !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    )
+      map.flyTo(position, 17, { duration: 0.8 });
+    else map.setView(position, 16, { animate: false });
+  }, [addressWizard, canvas, latitude, longitude, region]);
 
   useEffect(() => {
     if (!canvas) return;
@@ -198,7 +204,7 @@ export function ListingPointPicker({
       </p>
       <div
         ref={element}
-        className={styles.map}
+        className={addressWizard ? `${styles.map} ym-hide-content` : styles.map}
         role="group"
         aria-label="Выберите дом на карте"
         aria-describedby={instructions}
@@ -215,7 +221,10 @@ export function ListingPointPicker({
       />
       {(!tileUrl || failed) && (
         <p role="status">
-          Подложка карты недоступна. Координаты можно ввести под картой.
+          Подложка карты недоступна.{' '}
+          {addressWizard
+            ? 'Воспользуйтесь поиском адреса.'
+            : 'Координаты можно ввести под картой.'}
         </p>
       )}
     </div>

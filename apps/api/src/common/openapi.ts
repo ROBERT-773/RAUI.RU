@@ -1,3 +1,4 @@
+import { dadataRequest, dadataResponse } from '../modules/geo/dadata';
 import {
   listingSubscriptionSchema,
   listingSubscriptionDisableSchema,
@@ -659,6 +660,7 @@ const bodyContracts: Record<string, z.ZodType> = {
   }),
 
   'post /v1/geo/layers': geoLayersInput,
+  'post /v1/geo/house-addresses': dadataRequest,
   'post /v1/geo/reverse-geocode': reverseAddressInput,
   'post /v1/geo/travel-time': travelTimeSchema,
   'post /v1/geo/travel-time/stations': stationRoutesInput,
@@ -4371,6 +4373,17 @@ export function enrichOpenApi(document: OpenAPIObject) {
           content: {
             'application/json': {
               schema: z.toJSONSchema(geoLayersResponse) as SchemaObject,
+            },
+          },
+        };
+      }
+      if (operationId === 'post /v1/geo/house-addresses') {
+        operation.responses['200'] = {
+          description:
+            'House-level address suggestions or nearby houses for a map point.',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(dadataResponse) as SchemaObject,
             },
           },
         };

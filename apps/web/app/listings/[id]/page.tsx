@@ -42,7 +42,9 @@ import {
   regionalCatalogPath,
   type RegionIntent,
 } from '../../../lib/region-catalog';
-import DetailActions from '../../../components/detail-actions';
+import DetailActions, {
+  ListingContactShortcut,
+} from '../../../components/detail-actions';
 import ListingExternalMediaLinks from '../../../components/listing-external-media-links';
 import PublicPhotoGallery from '../../../components/public-photo-gallery';
 import ListingSecondaryActions from './listing-secondary-actions';
@@ -395,12 +397,12 @@ export default async function Page({
             />
           </div>
           {(callsAllowed || messagesAllowed) && (
-            <a
+            <ListingContactShortcut
+              id={id}
               className={`${styles.action} ${styles.contactShortcut}`}
-              href="#seller-contact"
             >
               {contactCopy.action}
-            </a>
+            </ListingContactShortcut>
           )}
           {management && (
             <>

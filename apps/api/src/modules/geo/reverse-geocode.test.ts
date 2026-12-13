@@ -1,4 +1,7 @@
-import { BadRequestException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -7,7 +10,9 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import type { Database } from '../database/database';
+import { DadataAddresses } from './dadata';
 import { AddressSuggestions, GeoController } from './geo';
+import { loadRegionDocuments, RegionCatalogue } from './regions';
 import { reverseOfflineAddresses } from './offline-addresses';
 
 const origin = { latitude: 55.7558, longitude: 37.6176 };
@@ -38,6 +43,87 @@ function controller(
     ),
   );
 }
+
+test('DaData suggestions require a house and precise coordinates, and reverse results stay near the pin', async (context) => {
+  const previous = process.env.DADATA_API_KEY;
+  process.env.DADATA_API_KEY = 'test-dadata-token';
+  context.after(() => {
+    if (previous === undefined) delete process.env.DADATA_API_KEY;
+    else process.env.DADATA_API_KEY = previous;
+  });
+  const result = {
+    value: house.formatted,
+    data: {
+      region: 'Москва',
+      city: 'Москва',
+      street_with_type: 'Лесная улица',
+      house: '9',
+      geo_lat: String(house.latitude),
+      geo_lon: String(house.longitude),
+      qc_geo: '0',
+    },
+  };
+  const request = context.mock.method(globalThis, 'fetch', async () =>
+    Response.json({
+      suggestions: [
+        { ...result, data: { ...result.data, house: null } },
+        { ...result, data: { ...result.data, qc_geo: '2' } },
+        result,
+      ],
+    }),
+  );
+  const regions = new RegionCatalogue(
+    loadRegionDocuments(join(__dirname, '../../config/regions')),
+  );
+  const provider = new DadataAddresses(regions);
+  const expected = {
+    ...house,
+    street: result.data.street_with_type,
+    house: '9',
+  };
+
+  assert.deepEqual(
+    await provider.lookup({ mode: 'suggest', query: 'Лесная 9' }),
+    [expected],
+  );
+  assert.deepEqual(await provider.lookup({ mode: 'reverse', ...origin }), [
+    expected,
+  ]);
+  assert.deepEqual(
+    await provider.lookup({ mode: 'reverse', ...origin, latitude: 56 }),
+    [],
+  );
+  assert.equal(request.mock.callCount(), 3);
+});
+
+test('DaData unavailability is a controlled 503 for address lookups', async (context) => {
+  const previous = process.env.DADATA_API_KEY;
+  context.after(() => {
+    if (previous === undefined) delete process.env.DADATA_API_KEY;
+    else process.env.DADATA_API_KEY = previous;
+  });
+  const provider = new DadataAddresses(
+    new RegionCatalogue(
+      loadRegionDocuments(join(__dirname, '../../config/regions')),
+    ),
+  );
+  const fetchAddress = context.mock.method(globalThis, 'fetch', async () => {
+    throw new TypeError('Network unavailable');
+  });
+  delete process.env.DADATA_API_KEY;
+  await assert.rejects(
+    provider.lookup({ mode: 'suggest', query: 'Лесная 9' }),
+    ServiceUnavailableException,
+  );
+  assert.equal(fetchAddress.mock.callCount(), 0);
+
+  process.env.DADATA_API_KEY = 'test-dadata-token';
+  await assert.rejects(
+    provider.lookup({ mode: 'reverse', ...origin }),
+    ServiceUnavailableException,
+  );
+  assert.equal(fetchAddress.mock.callCount(), 1);
+});
 
 test('reverse lookup returns distinct numbered houses published within the catalogue radius', async () => {
   const api = controller(

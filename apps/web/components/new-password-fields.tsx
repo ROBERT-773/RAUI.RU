@@ -38,6 +38,7 @@ export default function NewPasswordFields({
         Новый пароль
         <input
           ref={password}
+          className="ym-hide-content ym-disable-keys"
           type="password"
           name="password"
           autoComplete="new-password"
@@ -53,6 +54,7 @@ export default function NewPasswordFields({
         {confirmationLabel}
         <input
           ref={confirmation}
+          className="ym-hide-content ym-disable-keys"
           type="password"
           name="confirmation"
           autoComplete="new-password"

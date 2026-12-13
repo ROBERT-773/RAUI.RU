@@ -1,4 +1,5 @@
 'use client';
+import { trackInteraction } from '../lib/analytics';
 
 import {
   useEffect,
@@ -138,11 +139,13 @@ function MetroDialog({
     }
     dialog.current?.close();
     if (onApply) onApply(next);
-    else
+    else {
+      trackInteraction('search', 'filter_apply');
       window.location.assign(
         '/search?' +
           new URLSearchParams({ definition: encodeSearchDefinition(next) }),
       );
+    }
   };
 
   useEffect(() => {

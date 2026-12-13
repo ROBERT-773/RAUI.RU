@@ -66,9 +66,36 @@ const moreApartmentStationAttributes = {
   metro_4_walk_minutes: moreApartmentStations[2].walkMinutes,
 };
 
-async function openManualAddress(form: Locator) {
-  if (!(await form.getByLabel('Долгота', { exact: true }).isVisible()))
-    await form.getByText('Уточнить адрес вручную', { exact: true }).click();
+async function selectListingAddress(
+  form: Locator,
+  address: string,
+  point = listingPoint,
+) {
+  const pattern = '**/api/v1/geo/house-addresses';
+  const page = form.page();
+  await page.route(pattern, async (route) => {
+    const { query } = route.request().postDataJSON() as { query?: string };
+    await route.fulfill({
+      json:
+        query === address
+          ? [
+              {
+                formatted: address,
+                locality: 'Москва',
+                regionCode: 'moscow',
+                latitude: point.lat,
+                longitude: point.lon,
+                street: 'Тверская улица',
+                house: address.split(',').at(-1)?.trim(),
+              },
+            ]
+          : [],
+    });
+  });
+  await form
+    .getByRole('combobox', { name: 'Адрес', exact: true })
+    .fill(address);
+  await form.getByRole('option', { name: address, exact: true }).click();
 }
 
 async function mockStationRoutes(page: Page, withAdditionalStations = false) {
@@ -651,18 +678,10 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
       name: /^(Указать адрес|К характеристикам|К цене и условиям)$/,
     });
     await next.click();
-    await openManualAddress(creation);
-    await creation
-      .getByRole('combobox', { name: 'Регион', exact: true })
-      .selectOption('moscow');
-    await creation
-      .getByLabel('Адрес', { exact: true })
-      .fill('Москва, Тверская улица, 15');
-    await creation
-      .getByLabel('Населённый пункт', { exact: true })
-      .fill('Москва');
-    await creation.getByLabel('Долгота', { exact: true }).fill('37.61');
-    await creation.getByLabel('Широта', { exact: true }).fill('55.75');
+    await selectListingAddress(creation, 'Москва, Тверская улица, 15', {
+      lat: 55.75,
+      lon: 37.61,
+    });
     await expect(creation.locator('time')).toBeVisible();
     await expect(next).toBeEnabled();
     await next.press('Enter');
@@ -1246,10 +1265,7 @@ async function fillApartmentDetails(
     exact: true,
   });
   await expect(location).toBeVisible(saveTimeout);
-  await openManualAddress(form);
-  await form
-    .getByRole('combobox', { name: 'Регион', exact: true })
-    .selectOption('moscow');
+
   if (savePartialAddress) {
     const partialAddress = `Москва, Тверская улица ${randomUUID()}`;
     await form.getByLabel('Адрес', { exact: true }).fill(partialAddress);
@@ -1258,14 +1274,8 @@ async function fillApartmentDetails(
       partialAddress,
     );
   }
-  await openManualAddress(form);
-  for (const [label, value] of [
-    ['Адрес', address],
-    ['Населённый пункт', 'Москва'],
-    ['Долгота', String(listingPoint.lon)],
-    ['Широта', String(listingPoint.lat)],
-  ] as const)
-    await form.getByLabel(label, { exact: true }).fill(value);
+
+  await selectListingAddress(form, address);
   const transit = await selectTverskaya(form);
   if (withAdditionalStations) await selectAdditionalStations(transit);
   await next.click(saveTimeout);
@@ -1902,7 +1912,7 @@ test('one click continues the same apartment draft during address autosave', asy
   const form = page.locator('form.listing-wizard');
   await selectApartmentSale(form);
   await form.getByRole('button', { name: 'Указать адрес' }).click();
-  await openManualAddress(form);
+
   const address = 'Москва, Тверская улица, 19';
   const draftRoute = /\/api\/v1\/account\/listing-drafts\/[a-f0-9-]+$/;
   const isAddressAutosave = (request: Request) => {
@@ -1933,13 +1943,7 @@ test('one click continues the same apartment draft during address autosave', asy
   let draftPath: string | undefined;
   try {
     const autosave = page.waitForRequest(isAddressAutosave, saveTimeout);
-    for (const [label, value] of [
-      ['Адрес', address],
-      ['Населённый пункт', 'Москва'],
-      ['Долгота', String(listingPoint.lon)],
-      ['Широта', String(listingPoint.lat)],
-    ] as const)
-      await form.getByLabel(label, { exact: true }).fill(value);
+    await selectListingAddress(form, address);
     const saving = await autosave;
     const path = new URL(saving.url()).pathname;
     draftPath = path;
@@ -2269,7 +2273,7 @@ test('recovers the first address through the inventory before any draft request 
   await expect(next).toBeEnabled();
   await context.setOffline(true);
   await next.click();
-  const address = form.getByRole('textbox', { name: 'Адрес', exact: true });
+  const address = form.getByRole('combobox', { name: 'Адрес', exact: true });
   const value = `Москва, Тверская улица ${randomUUID()}`;
   await address.fill(value);
   await expect(form.getByText(/Сохранено в этом браузере/)).toBeVisible();
@@ -3433,18 +3437,8 @@ for (const [
       name: /^(Указать адрес|К характеристикам|К цене и условиям|К фото и видео|Перейти к фотографиям)$/,
     });
     await next.click();
-    await openManualAddress(form);
-    await form
-      .getByRole('combobox', { name: 'Регион', exact: true })
-      .selectOption('moscow');
-    for (const [label, value] of [
-      ['Адрес', 'Москва, Тверская улица, 19'],
-      ['Населённый пункт', 'Москва'],
-      ['Долгота', String(listingPoint.lon)],
-      ['Широта', String(listingPoint.lat)],
-    ] as const) {
-      await form.getByLabel(label, { exact: true }).fill(value);
-    }
+
+    await selectListingAddress(form, 'Москва, Тверская улица, 19');
     if (apartmentLongRental) {
       await selectTverskaya(form);
     } else if (dealType === 'sale') {

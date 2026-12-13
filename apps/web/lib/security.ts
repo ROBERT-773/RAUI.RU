@@ -39,6 +39,7 @@ export function contentSecurityPolicy(
     tileUrl?: string;
     development?: boolean;
     https?: boolean;
+    metrika?: boolean;
   } = {},
 ): string {
   if (!/^[A-Za-z0-9+/]{22,43}={0,2}$/.test(nonce))
@@ -56,15 +57,23 @@ export function contentSecurityPolicy(
       throw new Error('Invalid tile origin');
     tileOrigin = wildcard ? url.origin.replace('://a.', '://*.') : url.origin;
   }
+  const metrika = options.metrika
+    ? ' https://mc.yandex.ru https://mc.yandex.com'
+    : '';
+  const replay = options.metrika
+    ? ' https://*.webvisor.com https://*.webvisor.org'
+    : '';
   return [
     "default-src 'self'",
     "media-src 'self' https:",
-    "frame-src 'self' https://rutube.ru https://www.youtube.com",
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${options.development ? " 'unsafe-eval'" : ''}`,
+    "frame-src 'self' https://rutube.ru https://www.youtube.com" +
+      metrika +
+      replay,
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${metrika}${options.development ? " 'unsafe-eval'" : ''}`,
     "style-src 'self' 'unsafe-inline'",
-    `img-src 'self' data: blob: https://tile.openstreetmap.org${tileOrigin && tileOrigin !== 'https://tile.openstreetmap.org' ? ' ' + tileOrigin : ''}`,
+    `img-src 'self' data: blob: https://tile.openstreetmap.org${tileOrigin && tileOrigin !== 'https://tile.openstreetmap.org' ? ' ' + tileOrigin : ''}${metrika}${replay}`,
     "font-src 'self' data:",
-    `connect-src 'self'${options.development ? ' ws:' : ''}`,
+    `connect-src 'self'${options.development ? ' ws:' : ''}${metrika}${replay}${options.metrika ? ' wss://*.webvisor.com wss://*.webvisor.org' : ''}`,
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",

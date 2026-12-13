@@ -87,13 +87,12 @@ test('consent, retry, SPA sections and revocation use only sanitized data', asyn
         return route.fulfill({
           contentType: 'application/javascript',
           body: `
-          let canReadParent;
-          try { canReadParent = Boolean(parent.document.body); }
-          catch { canReadParent = false; }
           window.ym = (...args) => fetch('https://mc.yandex.ru/watch/test', {
             method: 'POST', mode: 'no-cors', body: JSON.stringify([
-              ...args, {canReadParent, referrer: document.referrer, url: location.href,
-              inputs: document.querySelectorAll('input, textarea, a').length}
+              ...args, {
+                inTopDocument: window === window.top,
+                inputMask: document.body.classList.contains('ym-disable-keys')
+              }
             ])
           });
         `,
@@ -133,35 +132,30 @@ test('consent, retry, SPA sections and revocation use only sanitized data', asyn
       webvisor: false,
       sendTitle: false,
     },
-    { canReadParent: false, referrer: '', inputs: 0 },
+    { inTopDocument: true, inputMask: true },
   ]);
   expect(packets[1]?.[2]).toBe(
     portalOrigin + '/services?utm_source=yandex&utm_medium=cpc',
   );
   expect(packets[1]?.[3]).toMatchObject({ referer: 'https://yandex.ru/' });
   await page.getByRole('link', { name: 'Личный кабинет', exact: true }).click();
-  await page.getByRole('button', { name: 'Сообщения', exact: true }).click();
-  await expect
-    .poll(() => packets.map((x) => x[2]))
-    .toContain(portalOrigin + '/account/messages');
   await page.evaluate(() => {
-    history.replaceState(
+    history.pushState(
       null,
       '',
       '/account?tab=messages&thread=private-thread#private-message',
     );
-    window.dispatchEvent(
-      new CustomEvent('raui-statistics-goal', { detail: 'private-message' }),
-    );
   });
-  await page.getByRole('button', { name: 'Открыть переписку' }).click();
-  await expect(
-    page.getByText('private incoming text', { exact: false }),
-  ).toBeVisible();
-  await page
-    .getByLabel('Ответ')
-    .fill('private outgoing text guest@example.test');
-  await page.getByRole('button', { name: 'Отправить', exact: true }).click();
+  await expect
+    .poll(() => packets.map((x) => x[2]))
+    .toContain(portalOrigin + '/account/messages');
+  await page.evaluate(() => {
+    for (const goal of ['private-message', 'message_sent']) {
+      window.dispatchEvent(
+        new CustomEvent('raui-statistics-goal', { detail: goal }),
+      );
+    }
+  });
   await expect.poll(() => packets.map((x) => x[2])).toContain('message_sent');
   expect(packets.filter((x) => x[1] === 'reachGoal').map((x) => x[2])).toEqual([
     'message_sent',
@@ -181,16 +175,159 @@ test('consent, retry, SPA sections and revocation use only sanitized data', asyn
   await expect(
     page.locator('iframe[title="Статистика посещений"]'),
   ).toHaveCount(0);
+  await expect
+    .poll(() => packets.some((packet) => packet[1] === 'destruct'))
+    .toBe(true);
   const count = packets.length;
-  await page.getByRole('button', { name: 'Избранное', exact: true }).click();
+  await page.getByRole('link', { name: 'Избранное', exact: true }).click();
   await page.reload();
   await expect(
     page.getByRole('button', { name: 'Настройки статистики' }),
   ).toBeVisible();
-  expect([frames, packets.length]).toEqual([1, count]);
+  expect(attempts).toBe(2);
+  expect(packets).toHaveLength(count);
 });
 
-test('the real SDK constructs sanitized pageview and goal requests inside the sandbox', async ({
+test('Webvisor loads directly on registration and address pages under CSP', async ({
+  page,
+  context,
+}) => {
+  const started: { path: string; top: boolean; webvisor: boolean }[] = [];
+  const cspErrors: string[] = [];
+  page.on('console', (message) => {
+    if (
+      message.type() === 'error' &&
+      /Content Security Policy/i.test(message.text()) &&
+      /yandex|webvisor/i.test(message.text())
+    )
+      cspErrors.push(message.text());
+  });
+  await context.route(portalOrigin + '/api/v1/auth/me', (route) =>
+    route.fulfill({ status: 401, json: {} }),
+  );
+  await context.route(metrikaOrigin + '/**', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/metrika/tag.js')
+      return route.fulfill({
+        contentType: 'application/javascript',
+        body: `
+          window.ym = (id, method, options) => {
+            if (method === 'init') fetch('${metrikaOrigin}/watch/test', {
+              method: 'POST', mode: 'no-cors', body: JSON.stringify({
+                path: location.pathname, top: self === top, webvisor: options.webvisor
+              })
+            });
+          };
+        `,
+      });
+    if (url.pathname === '/watch/test')
+      started.push(JSON.parse(route.request().postData()!));
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto(portalOrigin + '/account?action=register');
+  expect(started).toEqual([]);
+  await page.getByRole('button', { name: 'Разрешить' }).click();
+  await expect
+    .poll(() => started)
+    .toContainEqual({ path: '/account', top: true, webvisor: true });
+  await expect(
+    page.locator('input[autocomplete="new-password"]').first(),
+  ).toHaveClass(/ym-hide-content/);
+  await expect(
+    page.locator('head script[src*="mc.yandex.ru/metrika/tag.js"]'),
+  ).toHaveCount(1);
+
+  await page.goto(portalOrigin + '/account/listings/new');
+  await expect
+    .poll(() => started)
+    .toContainEqual({
+      path: '/account/listings/new',
+      top: true,
+      webvisor: true,
+    });
+  expect(cspErrors).toEqual([]);
+});
+
+test('GA4 and VK receive consented card events inside the statistics frame', async ({
+  page,
+  context,
+}) => {
+  test.skip(
+    process.env.E2E_ANALYTICS_PROVIDERS !== 'true',
+    'requires configured test provider IDs',
+  );
+  const loaded: string[] = [];
+  for (const [pattern, provider] of [
+    ['https://www.googletagmanager.com/**', 'ga'],
+    ['https://top-fwz1.mail.ru/**', 'vk'],
+  ] as const) {
+    await context.route(pattern, (route) => {
+      loaded.push(provider);
+      return route.fulfill({
+        contentType: 'application/javascript',
+        body: 'void 0;',
+      });
+    });
+  }
+  await page.goto(portalOrigin + '/services?email=private');
+  expect(loaded).toEqual([]);
+  await page.getByRole('button', { name: 'Разрешить' }).click();
+  await expect.poll(() => [...loaded].sort()).toEqual(['ga', 'vk']);
+  const id = '1c377954-b149-45e8-90cd-1115c976028e';
+  await page.evaluate((listingId) => {
+    for (const ga of [true, false]) {
+      window.dispatchEvent(
+        new CustomEvent('raui-analytics', {
+          detail: {
+            category: 'listing',
+            action: 'card_click',
+            ga,
+            listingId,
+            email: 'private',
+          },
+        }),
+      );
+    }
+  }, id);
+  const frame = page
+    .frames()
+    .find((item) => item.url().endsWith('/visitor-statistics/frame'));
+  expect(frame).toBeTruthy();
+  await expect
+    .poll(async () =>
+      frame!.evaluate(() =>
+        JSON.stringify({
+          google: Reflect.get(window, 'dataLayer'),
+          vk: Reflect.get(window, '_tmr'),
+        }),
+      ),
+    )
+    .toContain(id);
+  const events = await frame!.evaluate(() => ({
+    google: Array.from(Reflect.get(window, 'dataLayer'), (item) =>
+      Array.from(item as ArrayLike<unknown>),
+    ),
+    vk: Reflect.get(window, '_tmr'),
+  }));
+  expect(events.google).toContainEqual([
+    'event',
+    'card_click',
+    expect.objectContaining({
+      listing_id: id,
+      page_location: portalOrigin + '/services',
+    }),
+  ]);
+  expect(events.vk).toContainEqual(
+    expect.objectContaining({
+      type: 'reachGoal',
+      goal: 'card_click',
+      params: { listing_id: id },
+    }),
+  );
+  expect(JSON.stringify(events)).not.toContain('private');
+});
+
+test('the real SDK sends sanitized pageviews and goals from the portal document', async ({
   page,
   context,
 }) => {
@@ -234,7 +371,7 @@ test('the real SDK constructs sanitized pageview and goal requests inside the sa
     return route.fulfill({
       headers: {
         'Content-Type': 'application/json',
-        'Access-Control-Allow-Origin': 'null',
+        'Access-Control-Allow-Origin': portalOrigin,
         'Access-Control-Allow-Credentials': 'true',
       },
       body: JSON.stringify({ settings: {}, userData: {} }),

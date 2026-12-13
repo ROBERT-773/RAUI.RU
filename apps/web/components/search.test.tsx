@@ -8,6 +8,7 @@ import {
   within,
 } from '@testing-library/react';
 import SearchProduct from './search';
+import { analyticsEvent } from '../lib/analytics';
 import { AccountEntryLink } from './account-entry-link';
 import HomePropertySearch from './home-property-search';
 import type { SearchDefinition } from '@raui/types/product';
@@ -112,6 +113,31 @@ test('apartment type on the home page sends a group for sale and an exact catego
   expect(selection).toHaveProperty('value', 'apartment');
   expect(new FormData(form).get('category')).toBe('apartment');
   expect(new FormData(form).has('categoryGroup')).toBe(false);
+});
+
+test('reports submitted searches and applied filters without sending the search text', async () => {
+  captureSearch();
+  render(<SearchProduct initialDefinition={{ category: 'apartment' }} />);
+  const events: unknown[] = [];
+  const receive = (event: Event) => events.push((event as CustomEvent).detail);
+  window.addEventListener(analyticsEvent, receive);
+  try {
+    fireEvent.change(screen.getByRole('textbox', { name: 'Поиск' }), {
+      target: { value: 'private search text' },
+    });
+    fireEvent.change(screen.getByLabelText('Объект'), {
+      target: { value: 'room' },
+    });
+    await submitReadySearch();
+    expect(events).toEqual([
+      { category: 'search', action: 'search_submit', ga: true },
+      { category: 'search', action: 'search_submit', ga: false },
+      { category: 'search', action: 'filter_apply', ga: true },
+      { category: 'search', action: 'filter_apply', ga: false },
+    ]);
+  } finally {
+    window.removeEventListener(analyticsEvent, receive);
+  }
 });
 
 test('a selected group keeps the apartment filters and becomes an exact category when switching to rent', async () => {

@@ -11,6 +11,7 @@ import {
 import { api, ApiError, track } from '../lib/client';
 import { formatListingPrice, listingContactCopy } from '../lib/labels';
 import { reportListingEvent } from '../lib/listing-event';
+import { trackInteraction } from '../lib/analytics';
 import { recordStatisticsGoal } from '../lib/metrika';
 import { useAccountAction } from './use-account-action';
 import styles from './seller-contact.module.css';
@@ -214,6 +215,7 @@ export default function SellerContact({
           type="button"
           disabled={revealing}
           onClick={(event) => {
+            trackInteraction('listing', 'contact_click', id);
             restorePhoneFocus.current = event.detail === 0;
             void reveal();
           }}
@@ -223,7 +225,7 @@ export default function SellerContact({
       )}
       {Boolean(contact?.phones.length) && (
         <div
-          className={styles.numbers}
+          className={`${styles.numbers} ym-hide-content`}
           role="group"
           aria-label="Телефоны для связи"
         >
@@ -234,6 +236,7 @@ export default function SellerContact({
               href={'tel:' + phone}
               aria-label={'Телефон ' + (index + 1) + ' · ' + phone}
               onClick={() => {
+                trackInteraction('listing', 'contact_click', id);
                 track({ type: 'contact_initiated', listingId: id });
                 if (countReveal)
                   void reportListingEvent(
@@ -261,7 +264,10 @@ export default function SellerContact({
           aria-controls={open ? popupId : undefined}
           aria-busy={checking}
           disabled={checking}
-          onClick={() => void openMessage()}
+          onClick={() => {
+            trackInteraction('listing', 'contact_click', id);
+            void openMessage();
+          }}
         >
           {checking ? 'Проверяем вход…' : 'Написать автору'}
         </button>
@@ -326,6 +332,7 @@ export default function SellerContact({
               {contactCopy.message}
               <textarea
                 ref={input}
+                className="ym-hide-content ym-disable-keys"
                 value={draft}
                 required
                 readOnly={sending}

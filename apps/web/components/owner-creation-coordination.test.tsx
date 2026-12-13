@@ -55,6 +55,18 @@ test.each([false, true])(
         return { category_code: 'apartment', attributes: { area: 40 } };
       if (path.startsWith('v1/media/listing/') || path.endsWith('/history'))
         return [];
+      if (path === 'v1/geo/house-addresses')
+        return [
+          {
+            formatted: 'Москва, дом 1',
+            regionCode: 'moscow',
+            locality: 'Москва',
+            latitude: 55.7,
+            longitude: 37.6,
+            street: null,
+            house: '1',
+          },
+        ];
       if (path === 'v1/categories')
         return [{ code: 'apartment', name: 'Квартира' }];
       if (path.endsWith('/attributes'))
@@ -106,19 +118,14 @@ test.each([false, true])(
     fireEvent.change(screen.getByLabelText('Адрес'), {
       target: { value: 'Москва, дом 1' },
     });
-    const manualAddressDetails = screen
-      .getByText('Уточнить адрес вручную')
-      .closest('details');
-    expect(manualAddressDetails?.open).toBe(false);
-    fireEvent.click(screen.getByRole('button', { name: 'К характеристикам' }));
-    expect(manualAddressDetails?.open).toBe(true);
-    for (const [name, value] of [
-      ['Регион', 'moscow'],
-      ['Населённый пункт', 'Москва'],
-      ['Долгота', '37.6'],
-      ['Широта', '55.7'],
-    ] as const)
-      fireEvent.change(screen.getByLabelText(name), { target: { value } });
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', {
+        name: 'К характеристикам',
+      }).disabled,
+    ).toBe(true);
+    fireEvent.click(
+      await screen.findByRole('option', { name: 'Москва, дом 1' }),
+    );
     await next('Характеристики объекта');
     const creation = screen
       .getByRole('heading', { name: 'Параметры квартиры', level: 1 })
