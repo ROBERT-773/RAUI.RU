@@ -1,0 +1,168 @@
+import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, expect, test, vi } from 'vitest';
+import CabinetListingsTable from './cabinet-listings-table';
+
+afterEach(cleanup);
+
+test.each([
+  { layout: 'grid', inventory: true },
+  { layout: 'table', inventory: true },
+  { layout: 'table', inventory: false },
+] as const)(
+  'opens statistics independently of the cover in $layout (inventory: $inventory)',
+  async ({ layout, inventory }) => {
+    const user = userEvent.setup();
+    const openActivity = vi.fn();
+    const openCover = vi.fn();
+    const row = {
+      id: 'one',
+      name: 'У парка',
+      object: 'У парка',
+      status: 'published',
+      cover: 'photo-1',
+      openCover,
+      openActivity,
+      cardActivity: {
+        views: 116,
+        callClicks: 0,
+        inquiries: null,
+        favoriteAdditions: 5,
+      },
+    };
+    const { rerender } = render(
+      <CabinetListingsTable
+        label="Объявления"
+        inventory={inventory}
+        layout={layout}
+        rows={[row]}
+      />,
+    );
+    if (layout === 'grid' || !inventory) {
+      const metrics = screen.getByLabelText('Статистика объявления');
+      expect(
+        Array.from(
+          metrics.querySelectorAll('dd'),
+          (element) => element.textContent,
+        ),
+      ).toEqual(['116', '0', '—', '5']);
+      expect(within(metrics).getByTitle('Нет данных')).toBeTruthy();
+    }
+    const action = screen.getByRole('button', {
+      name: 'Открыть статистику: У парка',
+    });
+    expect(action.getAttribute('aria-haspopup')).toBe('dialog');
+    action.focus();
+    await user.keyboard('{Enter}');
+    expect(openActivity).toHaveBeenCalledOnce();
+    expect(openCover).not.toHaveBeenCalled();
+    rerender(
+      <CabinetListingsTable
+        label="Объявления"
+        inventory={inventory}
+        layout={layout}
+        rows={[{ ...row, status: 'draft' }]}
+      />,
+    );
+    expect(
+      screen.queryByRole('button', { name: /Открыть статистику/ }),
+    ).toBeNull();
+    expect(screen.queryByLabelText('Статистика объявления')).toBeNull();
+  },
+);
+
+test.each([true, false])(
+  'opens the cover with the keyboard and keeps selection separate (inventory: %s)',
+  async (inventory) => {
+    const user = userEvent.setup();
+    const openCover = vi.fn();
+    const onSelect = vi.fn();
+    const row = {
+      id: 'listing-1',
+      object: 'Квартира',
+      cover: 'photo-1',
+      coverLabel: 'Открыть карточку: Квартира',
+      selectionLabel: 'Выбрать объявление: Квартира',
+      highlighted: true,
+      status: 'published',
+      openCover,
+      onSelect,
+    };
+    const { rerender } = render(
+      <CabinetListingsTable
+        label="Объявления"
+        inventory={inventory}
+        rows={[row]}
+      />,
+    );
+    const selection = screen.getByRole<HTMLInputElement>('checkbox', {
+      name: row.selectionLabel,
+    });
+    const photo = screen.getByRole('button', { name: row.coverLabel });
+    const listing = photo.closest('tr');
+    expect(listing?.dataset.highlighted).toBe('true');
+    expect(listing?.dataset.selected).toBeUndefined();
+    expect(selection.checked).toBe(false);
+
+    await user.tab();
+    expect(document.activeElement).toBe(selection);
+    await user.keyboard(' ');
+    expect(onSelect).toHaveBeenCalledWith(true);
+    expect(openCover).not.toHaveBeenCalled();
+
+    rerender(
+      <CabinetListingsTable
+        label="Объявления"
+        inventory={inventory}
+        rows={[{ ...row, selected: true }]}
+      />,
+    );
+    expect(selection.checked).toBe(true);
+    expect(listing?.dataset.selected).toBe('true');
+    await user.tab();
+    expect(document.activeElement).toBe(photo);
+    await user.keyboard('{Enter}');
+    expect(openCover).toHaveBeenCalledOnce();
+    expect(onSelect).toHaveBeenCalledOnce();
+
+    rerender(
+      <CabinetListingsTable
+        label="Объявления"
+        inventory={inventory}
+        rows={[{ ...row, selected: true, selectionDisabled: true }]}
+      />,
+    );
+    expect(selection.disabled).toBe(true);
+    expect(selection.checked).toBe(true);
+    await user.click(selection);
+    expect(onSelect).toHaveBeenCalledOnce();
+  },
+);
+
+test('preserves a passive cover, and omits controls for rows without the relevant input', () => {
+  render(
+    <CabinetListingsTable
+      label="Объявления"
+      inventory
+      rows={[
+        { id: 'one', object: 'Обложка', cover: 'photo-1', status: 'draft' },
+        {
+          id: 'two',
+          object: 'Без фото',
+          openCover: vi.fn(),
+          selected: true,
+          status: 'draft',
+        },
+      ]}
+    />,
+  );
+  const passive = screen.getByRole('row', { name: /Обложка/ });
+  const missing = screen.getByRole('row', { name: /Без фото/ });
+  expect(passive.querySelector('img')?.getAttribute('src')).toBe(
+    '/api/v1/media/photo-1/small',
+  );
+  expect(within(passive).queryByRole('button')).toBeNull();
+  expect(within(missing).queryByRole('button')).toBeNull();
+  expect(within(missing).queryByRole('checkbox')).toBeNull();
+  expect(missing.dataset.selected).toBeUndefined();
+});

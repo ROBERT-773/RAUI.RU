@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { acceptance } from './test-helpers/registration-acceptance';
 import { Pool } from 'pg';
 import { Test } from '@nestjs/testing';
 import { AppModule } from './app.module';
@@ -49,6 +50,7 @@ test('Permanent numeric user IDs survive profile changes, migration reruns and s
       email: 'numeric-id@example.test',
       password: 'Long-test-password-42',
       displayName: 'Numeric user',
+      acceptance,
       role: 'buyer',
     };
     const first = await post('register', input);

@@ -4,34 +4,182 @@ import { Database } from '../database/database';
 import { Dependencies } from '../../dependencies';
 import { loadConfig } from '../../config';
 import { Telemetry } from './telemetry';
-export async function searchHealthy(response: Response): Promise<boolean> {
-  const reader = response.body?.getReader();
-  if (!reader || !response.ok) {
+const record = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+async function healthBody(
+  response: Response,
+): Promise<Record<string, unknown> | null> {
+  if (!response.ok || !response.body) {
     await response.body?.cancel();
-    return false;
+    return null;
   }
-  const chunks: Uint8Array[] = [];
+  const reader = response.body.getReader(),
+    chunks: Uint8Array[] = [];
   let size = 0;
   try {
     while (true) {
-      const next = await reader.read();
-      if (next.done) break;
-      size += next.value.byteLength;
-      if (size > 16384) return false;
-      chunks.push(next.value);
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 16384) return null;
+      chunks.push(value);
     }
     const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-    return (
-      typeof body === 'object' &&
-      body !== null &&
-      ['green', 'yellow'].includes(
-        String((body as { status?: unknown }).status),
-      )
-    );
-  } catch {
-    return false;
+    return record(body) ? body : null;
   } finally {
     await reader.cancel().catch(() => {});
+  }
+}
+
+const writeBlocks = [
+  'index.blocks.read_only',
+  'index.blocks.read_only_allow_delete',
+  'index.blocks.write',
+  'index.blocks.search_only',
+];
+type SearchStatus = 'ok' | 'unavailable' | 'index_blocked';
+
+export async function searchStatus(
+  config: Pick<
+    ReturnType<typeof loadConfig>,
+    'OPENSEARCH_URL' | 'OPENSEARCH_ALIAS' | 'OPENSEARCH_TOKEN'
+  >,
+  request: (url: string, init: RequestInit) => Promise<Response> = fetch,
+): Promise<SearchStatus> {
+  const alias = encodeURIComponent(config.OPENSEARCH_ALIAS);
+  const options: RequestInit = {
+    redirect: 'error',
+    signal: AbortSignal.timeout(2000),
+    headers: config.OPENSEARCH_TOKEN
+      ? { Authorization: 'Bearer ' + config.OPENSEARCH_TOKEN }
+      : {},
+  };
+  const get = async (path: string) =>
+    healthBody(await request(config.OPENSEARCH_URL + path, options));
+  try {
+    const health = await get(
+      '/_cluster/health/' +
+        alias +
+        '?level=indices&filter_path=status,timed_out,indices.*.status',
+    );
+    if (
+      !health ||
+      health.timed_out !== false ||
+      (health.status !== 'green' && health.status !== 'yellow') ||
+      !record(health.indices)
+    )
+      return 'unavailable';
+    const indices = Object.keys(health.indices);
+    if (
+      !Object.values(health.indices).every(
+        (index) =>
+          record(index) &&
+          (index.status === 'green' || index.status === 'yellow'),
+      )
+    )
+      return 'unavailable';
+    let target = indices[0];
+    if (indices.length > 1) {
+      const aliases = await get(
+        '/_alias/' +
+          alias +
+          '?filter_path=*.aliases.' +
+          alias +
+          '.is_write_index',
+      );
+      const writes = indices.filter((index) => {
+        const row = aliases?.[index];
+        if (!record(row) || !record(row.aliases)) return false;
+        const entry = row.aliases[config.OPENSEARCH_ALIAS];
+        return record(entry) && entry.is_write_index === true;
+      });
+      if (writes.length !== 1) return 'unavailable';
+      [target] = writes;
+    }
+    if (!target) return 'unavailable';
+    const settings = await get(
+      '/' +
+        alias +
+        '/_settings/index.blocks.*?flat_settings=true&include_defaults=true',
+    );
+    const row = settings?.[target];
+    if (!record(row) || !record(row.settings) || !record(row.defaults))
+      return 'unavailable';
+    let verified = true;
+    for (const name of writeBlocks) {
+      const value = row.settings[name] ?? row.defaults[name];
+      if (value === true || value === 'true') return 'index_blocked';
+      if (value !== false && value !== 'false') verified = false;
+    }
+    return verified ? 'ok' : 'unavailable';
+  } catch {
+    return 'unavailable';
+  }
+}
+export async function searchDiskSpace(
+  config: Pick<
+    ReturnType<typeof loadConfig>,
+    'OPENSEARCH_URL' | 'OPENSEARCH_TOKEN'
+  >,
+  request: typeof fetch = fetch,
+) {
+  try {
+    const response = await request(
+      config.OPENSEARCH_URL +
+        '/_nodes/data:true/stats/fs?filter_path=_nodes.failed,nodes.*.fs.data.total_in_bytes,nodes.*.fs.data.available_in_bytes',
+      {
+        redirect: 'error',
+        signal: AbortSignal.timeout(2000),
+        headers: config.OPENSEARCH_TOKEN
+          ? { Authorization: 'Bearer ' + config.OPENSEARCH_TOKEN }
+          : {},
+      },
+    );
+    const body = await healthBody(response);
+    if (
+      !body ||
+      !record(body._nodes) ||
+      body._nodes.failed !== 0 ||
+      !record(body.nodes)
+    )
+      return null;
+    let minimumFraction = 1,
+      minimumBytes = Infinity;
+    for (const node of Object.values(body.nodes)) {
+      if (
+        !record(node) ||
+        !record(node.fs) ||
+        !Array.isArray(node.fs.data) ||
+        !node.fs.data.length
+      )
+        return null;
+      for (const path of node.fs.data) {
+        if (!record(path)) return null;
+        const total = path.total_in_bytes,
+          available = path.available_in_bytes;
+        if (
+          typeof total !== 'number' ||
+          !Number.isSafeInteger(total) ||
+          total <= 0 ||
+          typeof available !== 'number' ||
+          !Number.isSafeInteger(available) ||
+          available < 0 ||
+          available > total
+        )
+          return null;
+        minimumFraction = Math.min(minimumFraction, available / total);
+        minimumBytes = Math.min(minimumBytes, available);
+      }
+    }
+    return Number.isFinite(minimumBytes)
+      ? {
+          minimumAvailableBytes: minimumBytes,
+          minimumAvailableFraction: minimumFraction,
+        }
+      : null;
+  } catch {
+    return null;
   }
 }
 @Injectable()
@@ -49,19 +197,10 @@ export class Operations {
       /* sanitized dependency status */
     }
     const config = loadConfig();
-    let search = 'unavailable';
-    try {
-      const response = await fetch(config.OPENSEARCH_URL + '/_cluster/health', {
-        headers: config.OPENSEARCH_TOKEN
-          ? { Authorization: 'Bearer ' + config.OPENSEARCH_TOKEN }
-          : {},
-        signal: AbortSignal.timeout(2000),
-        redirect: 'error',
-      });
-      if (await searchHealthy(response)) search = 'ok';
-    } catch {
-      /* no upstream errors or credentials */
-    }
+    const [search, searchDisk] = await Promise.all([
+      searchStatus(config),
+      searchDiskSpace(config),
+    ]);
     const queues = await this.db.rows(`
       SELECT 'media' AS queue,state,count(*)::integer AS count,COALESCE(max(EXTRACT(EPOCH FROM now()-available_at)) FILTER (WHERE state IN ('pending','running')),0)::float AS oldest_seconds FROM media_jobs GROUP BY state
       UNION ALL SELECT 'professional',state,count(*)::integer,COALESCE(max(EXTRACT(EPOCH FROM now()-available_at)) FILTER (WHERE state IN ('pending','running')),0)::float FROM professional_import_jobs GROUP BY state
@@ -86,6 +225,7 @@ export class Operations {
     return {
       dependencies,
       search,
+      searchDisk,
       queues,
       flags,
       failures: {
@@ -123,6 +263,18 @@ export class OperationsController {
       '# TYPE raui_queue_jobs gauge',
       '# TYPE raui_queue_oldest_seconds gauge',
     ];
+    lines.push(
+      '# TYPE raui_search_disk_probe_up gauge',
+      `raui_search_disk_probe_up ${state.searchDisk ? 1 : 0}`,
+    );
+    if (state.searchDisk) {
+      lines.push(
+        '# TYPE raui_search_disk_available_bytes gauge',
+        `raui_search_disk_available_bytes ${state.searchDisk.minimumAvailableBytes}`,
+        '# TYPE raui_search_disk_available_ratio gauge',
+        `raui_search_disk_available_ratio ${state.searchDisk.minimumAvailableFraction}`,
+      );
+    }
     for (const queue of state.queues) {
       lines.push(
         `raui_queue_jobs{queue="${queue.queue}",state="${queue.state}"} ${queue.count}`,

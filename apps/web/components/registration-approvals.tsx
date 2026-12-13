@@ -13,6 +13,7 @@ type Applicant = {
   requested_at: string;
 };
 type Details = Applicant & {
+  registrationPhoneRequired?: boolean;
   email: string;
   phone: string | null;
   state: string;
@@ -146,7 +147,10 @@ export default function RegistrationApprovals() {
     }
   }
   const validReason = reason.trim().length >= 3 && reason.trim().length <= 2000;
-  const verified = !!details?.email_verified_at && !!details?.phone_verified_at;
+  const verified =
+    !!details?.email_verified_at &&
+    (details.registrationPhoneRequired === false ||
+      !!details.phone_verified_at);
   function prepare(decision: Action['decision']) {
     if (
       !details ||

@@ -1,0 +1,2 @@
+17 1 * * * root /usr/bin/docker builder prune -f --filter until=48h --keep-storage 2GB 2>&1 | /usr/bin/logger -t raui-docker-cache
+27 1 * * * root /usr/bin/docker image prune -f --filter until=168h 2>&1 | /usr/bin/logger -t raui-docker-images

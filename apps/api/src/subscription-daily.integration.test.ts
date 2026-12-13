@@ -7,11 +7,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Database } from './modules/database/database';
 import { migrate } from './modules/database/migrate';
+import { assertAppliedMigrations } from './test-helpers/migration-ledger';
 import { ListingAccess } from './modules/listings/access';
 import { Organizations } from './modules/organizations/organizations';
 import { Product } from './modules/product/product';
 import { Search } from './modules/search/search';
-import { Actor } from './common/security';
+import { Actor, Idempotency } from './common/security';
 import {
   dailyReleaseSlot,
   dailySubscriptionSettings,
@@ -19,12 +20,18 @@ import {
 } from './modules/product/subscription-daily';
 import { listingSubscriptionConsentVersion } from './modules/product/subscription-contract';
 import { enqueueImmediateListingNotifications } from './modules/product/subscription-outbox';
+import { SavedSearchEmail } from './modules/product/saved-search-email';
+import {
+  lockSavedSearchEmail,
+  savedSearchEmailContent,
+  savedSearchEmailKind,
+} from './modules/product/saved-search-delivery';
 
 test('Daily in-app real PostgreSQL acceptance: immutable release, late commits and current consent', async (t) => {
   assert.ok(process.env.TEST_DATABASE_URL?.includes('/raui_test_'));
   const db = new Database();
   const access = new ListingAccess(db, {} as Organizations);
-  const product = new Product(db, access, {} as Search);
+  const product = new Product(db, access, {} as Search, new Idempotency(db));
   const original = {
     zone: process.env.LISTING_DAILY_TIMEZONE,
     hour: process.env.LISTING_DAILY_RELEASE_HOUR,
@@ -101,6 +108,11 @@ test('Daily in-app real PostgreSQL acceptance: immutable release, late commits a
         await copyFile(join('migrations', name), join(prior, name));
       await migrate(db.pool, prior);
       const legacy = await fixture();
+      const legacySearchId = randomUUID();
+      await db.pool.query(
+        "INSERT INTO saved_searches(id,user_id,name,definition,subscription_enabled) VALUES($1,$2,'Старый поиск','{}',true)",
+        [legacySearchId, legacy.user],
+      );
       await db.pool.query(
         "UPDATE listing_subscriptions SET frequency='immediate' WHERE user_id=$1",
         [legacy.user],
@@ -114,9 +126,13 @@ test('Daily in-app real PostgreSQL acceptance: immutable release, late commits a
       );
       await migrate(db.pool);
       await migrate(db.pool);
-      assert.equal(
-        (await db.rows('SELECT * FROM schema_migrations')).length,
-        34,
+      await assertAppliedMigrations(db.pool);
+      assert.deepEqual(
+        await db.rows(
+          'SELECT subscription_enabled,subscription_since FROM saved_searches WHERE id=$1',
+          [legacySearchId],
+        ),
+        [{ subscription_enabled: false, subscription_since: null }],
       );
       assert.deepEqual(
         (await db.rows('SELECT * FROM schema_migrations ORDER BY name')).slice(
@@ -141,6 +157,172 @@ test('Daily in-app real PostgreSQL acceptance: immutable release, late commits a
     } finally {
       await rm(prior, { recursive: true, force: true });
     }
+    await t.test(
+      'saved search email ignores the baseline, processes a late commit and respects opt-out',
+      async () => {
+        const subscriber = await fixture();
+        const old = await fixture();
+        const first = await fixture();
+        const late = await fixture();
+        const searchId = randomUUID();
+        await db.pool.query(
+          'INSERT INTO notification_preferences(user_id,email) VALUES($1,true)',
+          [subscriber.user],
+        );
+        await db.pool.query(
+          "INSERT INTO saved_searches(id,user_id,name,definition) VALUES($1,$2,'Тестовый поиск','{}')",
+          [searchId, subscriber.user],
+        );
+        const search = {
+          validatePolygon: async () => {},
+          savedSearchMatches: async (_input: unknown, ids: string[]) => ({
+            matched: ids,
+            waiting: [],
+          }),
+        } as unknown as Search;
+        const emails = new SavedSearchEmail(db, search);
+        assert.deepEqual(await emails.get(subscriber.actor, searchId), {
+          enabled: false,
+          version: 1,
+          emailAvailable: true,
+        });
+        await assert.rejects(emails.get(old.actor, searchId), /Not Found/);
+        assert.deepEqual(
+          await emails.set(subscriber.actor, searchId, {
+            enabled: true,
+            version: 1,
+          }),
+          { enabled: true, version: 2, emailAvailable: true },
+        );
+        const due = () =>
+          db.pool.query(
+            "UPDATE saved_searches SET subscription_due_at=clock_timestamp()-interval '1 minute' WHERE id=$1",
+            [searchId],
+          );
+        await db.pool.query(
+          "UPDATE saved_searches SET subscription_since=clock_timestamp()-interval '10 minutes' WHERE id=$1",
+          [searchId],
+        );
+        await db.pool.query(
+          "INSERT INTO saved_search_publications(listing_id,published_at) VALUES($1,clock_timestamp()-interval '20 minutes'),($2,clock_timestamp()-interval '5 minutes')",
+          [old.listing, first.listing],
+        );
+        const deliveries = () =>
+          db.rows<{ payload: { listings: { id: string; version: number }[] } }>(
+            'SELECT payload FROM notification_deliveries WHERE user_id=$1 AND kind=$2 ORDER BY created_at,id',
+            [subscriber.user, savedSearchEmailKind],
+          );
+        await due();
+        assert.equal(await emails.once(), true);
+        assert.deepEqual(
+          (await deliveries()).map(({ payload }) => payload.listings),
+          [[{ id: first.listing, version: 1 }]],
+        );
+
+        await db.pool.query(
+          "INSERT INTO saved_search_publications(listing_id,published_at) VALUES($1,clock_timestamp()-interval '7 minutes')",
+          [late.listing],
+        );
+        await due();
+        assert.equal(await emails.once(), true);
+        await due();
+        assert.equal(await emails.once(), true);
+        const queued = await deliveries();
+        assert.deepEqual(
+          queued.map(({ payload }) => payload.listings),
+          [
+            [{ id: first.listing, version: 1 }],
+            [{ id: late.listing, version: 1 }],
+          ],
+        );
+        const render = (payload: unknown) =>
+          db.transaction(async (sql) => {
+            const consent = await lockSavedSearchEmail(
+              db,
+              sql,
+              subscriber.user,
+              payload,
+            );
+            return consent ? savedSearchEmailContent(db, sql, consent) : null;
+          });
+        assert.equal(await render(queued[0]!.payload), null);
+        const coverPhoto = randomUUID();
+        const otherPhoto = randomUUID();
+        const small = {
+          small: {
+            key: 'processed/daily-fixture/small.webp',
+            width: 800,
+            height: 600,
+            mime: 'image/webp',
+          },
+        };
+        for (const [id, kind, state, position, variants] of [
+          [randomUUID(), 'floor_plan', 'ready', null, small],
+          [randomUUID(), 'photo', 'queued', 0, small],
+          [randomUUID(), 'photo', 'ready', 1, { small: {} }],
+          [otherPhoto, 'photo', 'ready', 3, small],
+          [coverPhoto, 'photo', 'ready', 2, small],
+        ] as const) {
+          await db.pool.query(
+            `INSERT INTO media(id,listing_id,uploaded_by,kind,original_key,mime,state,manual_photo_position,variants)
+             VALUES($1,$2,$3,$4,'original/daily-fixture.webp','image/webp',$5,$6,$7)`,
+            [id, late.listing, late.user, kind, state, position, variants],
+          );
+        }
+        const digest = await render({
+          ...queued[1]!.payload,
+          listings: [
+            ...queued[0]!.payload.listings,
+            ...queued[1]!.payload.listings,
+          ],
+        });
+        assert.deepEqual(digest?.items, [
+          {
+            label: 'Daily public',
+            path: `/listings/${late.listing}`,
+            imagePath: `/api/v1/media/${coverPhoto}/small`,
+            actionLabel: 'Посмотреть подробнее',
+          },
+        ]);
+        await db.pool.query('DELETE FROM media WHERE id=$1', [coverPhoto]);
+        assert.equal(
+          (await render(queued[1]!.payload))?.items[0]?.imagePath,
+          `/api/v1/media/${otherPhoto}/small`,
+        );
+        await db.pool.query(
+          'UPDATE listings SET price=100,version=version+1 WHERE id=$1',
+          [late.listing],
+        );
+        assert.equal(await render(queued[1]!.payload), null);
+        await emails.set(subscriber.actor, searchId, {
+          enabled: false,
+          version: 2,
+        });
+        assert.equal(await render(queued[0]!.payload), null);
+
+        await emails.set(subscriber.actor, searchId, {
+          enabled: true,
+          version: 3,
+        });
+        await db.pool.query(
+          "UPDATE saved_searches SET name='Переименованный поиск',version=version+1 WHERE id=$1",
+          [searchId],
+        );
+        assert.equal(
+          (await emails.get(subscriber.actor, searchId)).enabled,
+          true,
+        );
+        await db.pool.query(
+          'UPDATE saved_searches SET definition=\'{"q":"Квартира"}\',version=version+1 WHERE id=$1',
+          [searchId],
+        );
+        assert.equal(
+          (await emails.get(subscriber.actor, searchId)).enabled,
+          false,
+        );
+        assert.equal(await render(queued[0]!.payload), null);
+      },
+    );
     await t.test(
       'partial manifest is hidden, resumes after restart and releases once without a subscription quota',
       async () => {

@@ -1,0 +1,62 @@
+.panel {
+  max-width: 42rem;
+  min-width: 0;
+}
+.form {
+  display: grid;
+  padding: clamp(1rem, 3vw, 1.5rem);
+  border: 1px solid var(--raui-line);
+  border-radius: 0.85rem;
+  background: var(--raui-surface);
+  gap: 0.65rem;
+}
+.form input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 2.75rem;
+}
+.form button,
+.criteria summary {
+  min-height: 2.75rem;
+}
+.form > button {
+  justify-self: start;
+  max-width: 100%;
+}
+.form button[type='submit']:hover:enabled {
+  background: var(--raui-action-hover);
+}
+.row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.65rem;
+}
+.row label {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+.addresses {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.addresses button {
+  max-width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.criteria,
+.result {
+  margin-block: 1.25rem;
+}
+.criteria summary {
+  padding-block: 0.5rem;
+  color: var(--raui-focus);
+  cursor: pointer;
+}
+.amount {
+  font-size: clamp(1.25rem, 4vw, 1.8rem);
+  font-weight: 700;
+}

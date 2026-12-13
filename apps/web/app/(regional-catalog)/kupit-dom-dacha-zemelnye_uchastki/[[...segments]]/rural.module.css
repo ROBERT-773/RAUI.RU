@@ -1,0 +1,17 @@
+.directory {
+  margin-block: 2rem;
+  scroll-margin-top: 1rem;
+}
+.directory ul {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem 1.25rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+}
+.directory a {
+  display: inline-block;
+  padding-block: 0.45rem;
+  text-underline-offset: 0.2em;
+  overflow-wrap: anywhere;
+}

@@ -102,12 +102,47 @@ export class AiService {
       rooms: s.attributes.rooms ?? null,
       floor: s.attributes.floor ?? null,
     };
-    if (input.capability === 'description')
+    if (input.capability === 'description') {
+      const names: Record<string, string> = {
+        apartment: 'Квартира',
+        aparthotel: 'Апартаменты',
+        secondary: 'Вторичное жильё',
+        new_build: 'Квартира в новостройке',
+        room: 'Комната',
+        house: 'Дом',
+        townhouse: 'Таунхаус',
+        land: 'Участок',
+        commercial: 'Коммерческая недвижимость',
+        parking: 'Машино-место',
+      };
+      const pricePeriod =
+        s.deal_type === 'short_rent'
+          ? ' за сутки'
+          : s.deal_type === 'long_rent'
+            ? ' в месяц'
+            : '';
+      const format = new Intl.NumberFormat('ru-RU');
+      const text = [
+        [names[facts.category] ?? 'Объект недвижимости', facts.locality]
+          .filter(Boolean)
+          .join(', ') + '.',
+        typeof facts.area === 'number' &&
+          facts.area > 0 &&
+          `Площадь — ${format.format(facts.area)} м².`,
+        typeof facts.rooms === 'number' &&
+          facts.rooms > 0 &&
+          `Количество комнат — ${facts.rooms}.`,
+        typeof facts.floor === 'number' && `Этаж — ${facts.floor}.`,
+        facts.price && `Цена — ${format.format(facts.price)} ₽${pricePeriod}.`,
+      ]
+        .filter(Boolean)
+        .join(' ');
       return {
         facts,
-        text: `${facts.category}, ${facts.locality}. ${facts.area ? 'Площадь: ' + facts.area + ' м². ' : ''}${facts.rooms ? 'Комнат: ' + facts.rooms + '. ' : ''}${facts.price ? 'Цена предложения: ' + facts.price + ' RUB.' : 'Уточните цену.'}`,
+        text,
         notice: 'Only stored facts; review before manually applying text',
       };
+    }
     if (input.capability === 'photo')
       return {
         facts,

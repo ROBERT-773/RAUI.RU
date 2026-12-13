@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { uuid } from '../../common/security';
-import { searchSchema } from '../search/contracts';
+import { searchWithoutCursorSchema } from '../search/contracts';
 export const capabilities = z.enum([
   'search',
   'realtor',
@@ -56,7 +56,7 @@ export const providerReply = z
     suggestion: z.string().max(4000),
     confidence: z.number().min(0).max(1),
     modelVersion: z.string().regex(/^[A-Za-z0-9_.:-]{1,64}$/),
-    filters: searchSchema.omit({ cursor: true }).optional(),
+    filters: searchWithoutCursorSchema.optional(),
     usage: z
       .object({
         inputTokens: z.number().int().min(0).max(100000),

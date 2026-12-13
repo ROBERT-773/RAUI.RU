@@ -1,0 +1,140 @@
+.card {
+  width: min(100% - 1.5rem, 33rem);
+  gap: 1.15rem;
+  margin: clamp(1.25rem, 5vw, 4rem) auto;
+}
+
+.stepPanel {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  animation: step-in 180ms ease-out both;
+}
+
+.stepPanel > p {
+  margin: 0;
+  color: var(--raui-muted);
+}
+
+@keyframes step-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+
+.steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 0;
+  margin: 0;
+  gap: 0.5rem;
+  list-style: none;
+}
+
+.steps li {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+  line-height: 1.25;
+  color: var(--raui-muted);
+}
+
+.steps li[aria-current] {
+  color: var(--auth-accent-ink);
+  font-weight: 700;
+}
+
+.stepNumber {
+  display: grid;
+  place-items: center;
+  width: 1.65rem;
+  height: 1.65rem;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--raui-action-tint);
+  color: var(--auth-accent-ink);
+  font-weight: 700;
+}
+
+.stepLabel {
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.card .stepPanel .returnLink {
+  color: var(--auth-accent-ink);
+}
+
+.card .stepPanel .recoveryError[data-cooldown] {
+  border-color: var(--raui-line);
+  background: var(--raui-action-tint);
+  color: var(--auth-accent-ink);
+}
+
+.methods {
+  display: flex;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.methods button {
+  flex: 1 1 auto;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 0.55rem 0.8rem;
+  background: var(--raui-surface);
+  color: var(--raui-ink);
+  border: 1px solid var(--raui-line);
+  border-radius: 0.65rem;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 650;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+.methods button:hover,
+.methods button[aria-pressed='true'] {
+  border-color: var(--raui-control-line);
+  background: var(--raui-action-tint);
+  color: var(--auth-accent-ink);
+}
+
+.primaryLink {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0.65rem 0.9rem;
+  border-radius: 0.65rem;
+  background: var(--raui-action);
+  color: var(--auth-on-action);
+  text-decoration: none;
+  font-weight: 650;
+}
+
+@media (max-width: 420px) {
+  .steps {
+    grid-template-columns: minmax(0, 0.8fr) max-content minmax(0, 1fr);
+  }
+
+  .steps li {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .methods button {
+    transition: none;
+  }
+  .stepPanel {
+    animation: none;
+  }
+}

@@ -1,0 +1,99 @@
+.report {
+  min-width: 0;
+  color: var(--cabinet-ink);
+}
+.report > p {
+  color: var(--cabinet-muted);
+}
+.activity {
+  --activity-views: var(--cabinet-graph, #245982);
+  --activity-reveals: var(--cabinet-graph-secondary, #386d94);
+  --activity-leads: var(--cabinet-tone-wallet, #885824);
+
+  min-width: 0;
+  margin: 1.15rem 0;
+  padding: clamp(0.875rem, 1.8vw, 1.375rem);
+  border: 1px solid var(--cabinet-line);
+  border-radius: var(--cabinet-radius-card);
+  background: var(--cabinet-surface);
+}
+
+.activity h3 {
+  margin: 0 0 0.7rem;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.85rem;
+  margin: 0 0 0.5rem;
+  padding: 0;
+  list-style: none;
+  color: var(--muted, #526878);
+  font-size: 0.82rem;
+}
+
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.plot,
+.inventoryPlot {
+  width: 100%;
+  min-width: 0;
+}
+
+.plot {
+  height: clamp(12rem, 27vw, 15rem);
+}
+
+.inventoryPlot {
+  height: 9.5rem;
+}
+
+.inventory {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line, #dce4e8);
+}
+
+.inventory p {
+  margin: 0 0 0.4rem;
+  color: var(--muted, #526878);
+  font-size: 0.82rem;
+}
+
+.values {
+  margin-top: 0.5rem;
+}
+
+.values summary {
+  display: list-item;
+  min-height: 44px;
+  width: fit-content;
+  padding: 0.55rem 0;
+  color: var(--cabinet-accent);
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.values table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  table-layout: fixed;
+}
+
+.values :is(th, td) {
+  padding: 0.45rem 0.25rem;
+  border-bottom: 1px solid var(--line, #dce4e8);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.values th:first-child {
+  text-align: left;
+}

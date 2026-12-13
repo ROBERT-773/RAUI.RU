@@ -1,0 +1,291 @@
+:root {
+  --cabinet-ink: #18213d;
+  --cabinet-muted: #526279;
+  --cabinet-accent: #245982;
+  --cabinet-action-hover: #153a5b;
+  --cabinet-link: #245982;
+  --cabinet-focus: #245982;
+  --cabinet-graph: #245982;
+  --cabinet-graph-secondary: #153a5b;
+  --cabinet-navy: #153a5b;
+  --cabinet-canvas: #f5f7f9;
+  --cabinet-surface: #fff;
+  --cabinet-raised: #f5f8fb;
+  --cabinet-nav-glass: rgb(255 255 255 / 90%);
+  --cabinet-tint: #eaf1f7;
+  --cabinet-line: #dfe8ef;
+  --cabinet-radius-control: 0.75rem;
+  --cabinet-radius-card: 1.25rem;
+  --cabinet-shadow: 0 8px 26px rgb(21 58 91 / 5%);
+  --cabinet-font: Inter, ui-sans-serif, system-ui, sans-serif;
+  --cabinet-success-bg: #e7f2eb;
+  --cabinet-success-ink: #285d46;
+  --cabinet-warning-bg: #f9eedb;
+  --cabinet-warning-ink: #734a19;
+  --cabinet-danger-bg: #fbeef0;
+  --cabinet-danger-ink: #8e3449;
+
+  --cabinet-tone-listings: #245982;
+  --cabinet-tint-listings: #eaf1f7;
+  --cabinet-tone-clients: #267263;
+  --cabinet-tint-clients: #e5f1ee;
+  --cabinet-tone-analytics: #1c6f88;
+  --cabinet-tint-analytics: #e6f4f8;
+  --cabinet-tone-company: #546a83;
+  --cabinet-tint-company: #ecf1f5;
+  --cabinet-tone-team: #995633;
+  --cabinet-tint-team: #f8ece5;
+  --cabinet-tone-wallet: #8a631f;
+  --cabinet-tint-wallet: #f7efdb;
+  --cabinet-tone-messages: #72528c;
+  --cabinet-tint-messages: #f1eaf7;
+
+  --raui-ds-chalk: #f7f8f6;
+  --raui-ds-ink: #132421;
+  --raui-ds-muted: #526661;
+  --raui-ds-teal: #005f64;
+  --raui-ds-teal-hover: #00494e;
+  --raui-ds-lime: #d9e8a9;
+  --raui-ds-paper: #fff;
+  --raui-ds-line: #d4dfd9;
+  --raui-ds-scroll: #778e85;
+  --raui-ds-radius-control: 0.75rem;
+  --raui-ds-radius-surface: 1.5rem;
+  --raui-ds-radius-feature: 2.25rem;
+  --raui-ds-shadow-surface: 0 18px 56px rgb(19 36 33 / 9%);
+  --raui-ds-shadow-dialog: 0 28px 112px rgb(9 26 24 / 34%);
+  --raui-ds-motion-quick: 160ms;
+  --raui-ds-motion-standard: 220ms;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --cabinet-ink: #eef4fa;
+    --cabinet-muted: #aab9c9;
+    --cabinet-accent: #3676a7;
+    --cabinet-action-hover: #2b6491;
+    --cabinet-link: #9bcdf8;
+    --cabinet-focus: #8fc6f4;
+    --cabinet-graph: #82bfed;
+    --cabinet-graph-secondary: #abb9ec;
+    --cabinet-navy: #d2e8fc;
+    --cabinet-canvas: #111923;
+    --cabinet-surface: #192532;
+    --cabinet-raised: #202e40;
+    --cabinet-nav-glass: rgb(25 37 50 / 94%);
+    --cabinet-tint: #26394d;
+    --cabinet-line: #34465b;
+    --cabinet-shadow: 0 8px 26px rgb(3 9 16 / 24%);
+    --cabinet-success-bg: #233d35;
+    --cabinet-success-ink: #a2dac2;
+    --cabinet-warning-bg: #413622;
+    --cabinet-warning-ink: #edd2a1;
+    --cabinet-danger-bg: #462e39;
+    --cabinet-danger-ink: #f5b5c3;
+
+    --cabinet-tone-listings: #80bdf0;
+    --cabinet-tint-listings: #263b51;
+    --cabinet-tone-clients: #78cbb6;
+    --cabinet-tint-clients: #233d3a;
+    --cabinet-tone-analytics: #82c9de;
+    --cabinet-tint-analytics: #243d49;
+    --cabinet-tone-company: #b0c1d9;
+    --cabinet-tint-company: #2c3949;
+    --cabinet-tone-team: #e1a482;
+    --cabinet-tint-team: #442f29;
+    --cabinet-tone-wallet: #dfba76;
+    --cabinet-tint-wallet: #433927;
+    --cabinet-tone-messages: #c7ace5;
+    --cabinet-tint-messages: #3a3047;
+  }
+}
+
+[data-cabinet-tone='listings'] {
+  --section-tone: var(--cabinet-tone-listings);
+  --section-tint: var(--cabinet-tint-listings);
+}
+[data-cabinet-tone='clients'] {
+  --section-tone: var(--cabinet-tone-clients);
+  --section-tint: var(--cabinet-tint-clients);
+}
+[data-cabinet-tone='analytics'] {
+  --section-tone: var(--cabinet-tone-analytics);
+  --section-tint: var(--cabinet-tint-analytics);
+}
+[data-cabinet-tone='company'] {
+  --section-tone: var(--cabinet-tone-company);
+  --section-tint: var(--cabinet-tint-company);
+}
+[data-cabinet-tone='team'] {
+  --section-tone: var(--cabinet-tone-team);
+  --section-tint: var(--cabinet-tint-team);
+}
+[data-cabinet-tone='wallet'] {
+  --section-tone: var(--cabinet-tone-wallet);
+  --section-tint: var(--cabinet-tint-wallet);
+}
+[data-cabinet-tone='messages'] {
+  --section-tone: var(--cabinet-tone-messages);
+  --section-tint: var(--cabinet-tint-messages);
+}
+
+[data-listing-editor] {
+  color-scheme: light dark;
+}
+
+@theme inline {
+  --color-ds-chalk: var(--raui-ds-chalk);
+  --color-ds-ink: var(--raui-ds-ink);
+  --color-ds-muted: var(--raui-ds-muted);
+  --color-ds-teal: var(--raui-ds-teal);
+  --color-ds-teal-hover: var(--raui-ds-teal-hover);
+  --color-ds-lime: var(--raui-ds-lime);
+  --color-ds-paper: var(--raui-ds-paper);
+  --color-ds-line: var(--raui-ds-line);
+  --radius-ds-control: var(--raui-ds-radius-control);
+  --radius-ds-surface: var(--raui-ds-radius-surface);
+  --radius-ds-feature: var(--raui-ds-radius-feature);
+  --shadow-ds-surface: var(--raui-ds-shadow-surface);
+}
+
+@media (forced-colors: none) {
+  html,
+  :where([data-raui-scroll], [data-slot='dialog-content']) {
+    scrollbar-width: thin;
+    scrollbar-color: var(--raui-ds-scroll) var(--raui-ds-chalk);
+    transition: scrollbar-color var(--raui-ds-motion-quick) ease-out;
+  }
+
+  html:hover,
+  :where([data-raui-scroll], [data-slot='dialog-content']):hover {
+    scrollbar-color: var(--raui-ds-teal) var(--raui-ds-chalk);
+  }
+
+  @supports not (scrollbar-color: #000 #fff) {
+    :is(
+      html,
+      [data-raui-scroll],
+      [data-slot='dialog-content']
+    )::-webkit-scrollbar {
+      width: 0.625rem;
+      height: 0.625rem;
+    }
+
+    :is(
+      html,
+      [data-raui-scroll],
+      [data-slot='dialog-content']
+    )::-webkit-scrollbar-track {
+      background: var(--raui-ds-chalk);
+    }
+
+    :is(
+      html,
+      [data-raui-scroll],
+      [data-slot='dialog-content']
+    )::-webkit-scrollbar-thumb {
+      border: 2px solid var(--raui-ds-chalk);
+      border-radius: 999px;
+      background: var(--raui-ds-scroll);
+    }
+
+    :is(
+        html,
+        [data-raui-scroll],
+        [data-slot='dialog-content']
+      )::-webkit-scrollbar-thumb:hover {
+      background: var(--raui-ds-teal);
+    }
+  }
+}
+
+.raui-ds-dialog-overlay {
+  position: fixed;
+  z-index: 1100;
+  inset: 0;
+  background: rgb(13 27 25 / 68%);
+  backdrop-filter: blur(12px);
+}
+
+.raui-ds-dialog-content {
+  position: fixed;
+  z-index: 1101;
+  inset: 50% auto auto 50%;
+  width: min(var(--raui-dialog-width, 34rem), calc(100% - 2rem));
+  max-height: min(var(--raui-dialog-height, 44rem), calc(100dvh - 2rem));
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--raui-dialog-padding, clamp(1.25rem, 3vw, 2rem));
+  border: 1px solid var(--raui-dialog-border, rgb(255 255 255 / 62%));
+  border-radius: var(--raui-dialog-radius, var(--raui-ds-radius-surface));
+  background: var(--raui-dialog-background, var(--raui-ds-paper));
+  color: var(--raui-dialog-color, var(--raui-ds-ink));
+  box-shadow: var(--raui-ds-shadow-dialog);
+  transform: translate(-50%, -50%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .raui-ds-dialog-overlay[data-state='open'] {
+    animation: raui-overlay-in var(--raui-ds-motion-standard) ease-out both;
+  }
+
+  .raui-ds-dialog-overlay[data-state='closed'] {
+    animation: raui-overlay-out var(--raui-ds-motion-quick) ease-in both;
+  }
+
+  .raui-ds-dialog-content[data-state='open'] {
+    animation: raui-dialog-in var(--raui-ds-motion-standard)
+      cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+
+  .raui-ds-dialog-content[data-state='closed'] {
+    animation: raui-dialog-out var(--raui-ds-motion-quick) ease-in both;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html,
+  :where([data-raui-scroll], [data-slot='dialog-content']) {
+    transition: none;
+  }
+}
+
+@keyframes raui-overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes raui-overlay-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes raui-dialog-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% + 0.5rem)) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes raui-dialog-out {
+  from {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% + 0.25rem)) scale(0.99);
+  }
+}

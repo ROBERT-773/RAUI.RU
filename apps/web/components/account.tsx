@@ -1,888 +1,863 @@
 'use client';
+import { recordStatisticsGoal } from '../lib/metrika';
 import { Button } from '@raui/ui';
-import { useEffect, useRef, useState } from 'react';
+import { LoaderCircle } from 'lucide-react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import Link from 'next/link';
-import type {
-  AccountNotification,
-  ListingCard,
-  SearchDefinition,
-} from '@raui/types/product';
-import { api, setCsrf, track } from '../lib/client';
-import { attributeLabels } from '../lib/labels';
-import { savedSearchSummary } from '../lib/saved-search-summary';
-import { Card } from './card';
-import AgencyPublicProfiles from './agency-public-profiles';
-import AgentPublicProfile from './agent-public-profile';
-import AccountProfile from './account-profile';
-import AccountSubscriptions from './account-subscriptions';
-interface AccountUser {
+import dynamic from 'next/dynamic';
+import { GuestRegistrationProbe } from './account-document-gate';
+import { api, ApiError, setCsrf } from '../lib/client';
+import type { AccountTab as Tab } from '../lib/account-tabs';
+import type { DeskPage } from './partner-desk';
+import type { AgentSection } from './agent-desk';
+import { isWorkspaceRole, sessionExpired } from '../lib/account-workspace';
+import { rememberPublishIntent } from '../lib/publish-intent';
+import PhoneSignIn from './phone-sign-in';
+import {
+  readPendingSignInSms,
+  writePendingSignInSms,
+} from '../lib/pending-sign-in-sms';
+import {
+  rememberRegistrationDelivery,
+  takeRegistrationDelivery,
+  type RegistrationDelivery,
+} from '../lib/registration-delivery';
+import {
+  signupDocumentsAccepted,
+  signupRegistrationAcceptance,
+} from './registration-documents';
+import AuthEntryModes from './auth-entry-modes';
+import { loginTitle } from './auth-dialog';
+import authStyles from './auth-dialog.module.css';
+import RegistrationFields, { signupFieldsValid } from './registration-fields';
+import {
+  SocialProfilePreview,
+  useSocialProfileState,
+} from './social-sign-in-options';
+import EmailCodeSignIn from './email-code-sign-in';
+import {
+  announceFeedbackIdentityChange,
+  resumeFeedbackAfterLogin,
+} from '../lib/feedback-draft';
+export interface AccountUser {
   id: string;
+  documentsAccepted?: boolean;
   role: string;
+  staffReadPermissions?: readonly string[];
   display_name: string;
+  family_name?: string | null;
+  patronymic?: string | null;
   public_id: string;
   email_verified_at?: string | null;
   phone_verified_at?: string | null;
+  listing_contact_ready?: boolean;
   registration_approval_state?: 'pending' | 'approved' | 'rejected';
   registration_approval_reason?: string | null;
 }
-const cabinetTitles = new Map([
-  ['buyer', 'Кабинет покупателя'],
-  ['owner', 'Кабинет собственника'],
-  ['agent', 'Кабинет риелтора'],
-  ['agency', 'Кабинет агентства'],
-  ['developer', 'Кабинет застройщика'],
-]);
-const inboxPrice = (minor: number) => {
-  const value = BigInt(minor);
-  return `${(value / 100n).toLocaleString('ru-RU')},${(value % 100n).toString().padStart(2, '0')} ₽`;
-};
-const sessionExpired = (error: unknown) =>
-  error instanceof Error && 'status' in error && error.status === 401;
-const approved = (user: AccountUser) =>
-  !user.registration_approval_state ||
-  user.registration_approval_state === 'approved';
-type Tab =
-  | 'favorite'
-  | 'compare'
-  | 'recent'
-  | 'saved'
-  | 'messages'
-  | 'notifications'
-  | 'subscriptions';
-interface Saved {
-  id: string;
-  name: string;
-  definition: SearchDefinition;
-}
-interface Thread {
-  id: string;
-  listing_id: string;
-}
-interface Message {
-  id: string;
-  body: string;
-  created_at: string;
+
+// Loading this boundary also loads the role workspaces. Never mount it for guests.
+const AccountCabinet = dynamic(() => import('./account-cabinet'), {
+  ssr: false,
+  loading: () => <p role="status">Открываем кабинет…</p>,
+});
+function focusPasswordNotice(element: HTMLParagraphElement | null) {
+  element?.focus();
 }
 export default function Account({
+  initialRegister = false,
   continueListing = false,
+  continueFeedback = false,
+  initialTab = 'favorite',
+  initialIncoming = false,
+  deskPage = initialTab === 'favorite' ? 'home' : 'activity',
+  initialThread = '',
+  messagesOnly = false,
+  initialContacts = false,
+  agentSection,
+  smsAvailable = false,
+  emailAvailable = false,
+  resetLinkAvailable = false,
+  recoverAccess = false,
+  compactEntry = false,
+  entryTitle,
+  socialStatus,
+  onAuthenticated,
+  renderEntry,
 }: {
+  initialRegister?: boolean;
   continueListing?: boolean;
+  continueFeedback?: boolean;
+  initialTab?: Tab;
+  initialIncoming?: boolean;
+  deskPage?: DeskPage;
+  initialThread?: string;
+  messagesOnly?: boolean;
+  initialContacts?: boolean;
+  agentSection?: AgentSection;
+  smsAvailable?: boolean;
+  emailAvailable?: boolean;
+  resetLinkAvailable?: boolean;
+  recoverAccess?: boolean;
+  compactEntry?: boolean;
+  entryTitle?: string;
+  socialStatus?: 'profile-ready' | 'failed';
+  onAuthenticated?: (user: AccountUser, newlyRegistered?: boolean) => void;
+  renderEntry?: (content: ReactNode) => ReactNode;
 } = {}) {
+  const passwordInputId = useId();
+  const probe = useContext(GuestRegistrationProbe);
+  const gateChecksRegistration = Boolean(probe && initialRegister);
+  const identifierEntry = compactEntry && !recoverAccess;
+  const externalAccount = Boolean(onAuthenticated);
+  const [emailDelivery, setEmailDelivery] = useState<RegistrationDelivery>();
+  const [newRegistration, setNewRegistration] = useState(false);
+  const [focusOnOpen, setFocusOnOpen] = useState(compactEntry);
+  const notifyAuthenticated = useEffectEvent((sessionUser: AccountUser) => {
+    if (newRegistration) {
+      if (emailDelivery)
+        rememberRegistrationDelivery(sessionUser.id, emailDelivery);
+      onAuthenticated?.(sessionUser, true);
+    } else onAuthenticated?.(sessionUser);
+  });
   const [user, setUser] = useState<AccountUser | null>(null),
-    [profileOpen, setProfileOpen] = useState(false),
-    [checking, setChecking] = useState(true),
-    [tab, setTab] = useState<Tab>('favorite'),
+    [ownCheck, setSessionCheck] = useState<'checking' | 'ready' | 'failed'>(
+      'checking',
+    ),
+    [sessionAttempt, setSessionAttempt] = useState(0),
     [notice, setNotice] = useState(''),
-    [register, setRegister] = useState(false),
+    [register, setRegister] = useState(initialRegister),
+    [loginById, setLoginById] = useState(false),
+    [identifier, setIdentifier] = useState(''),
+    [signInMethod, setSignInMethod] = useState<
+      'phone' | 'email' | 'password' | 'recovery'
+    >(() =>
+      initialRegister
+        ? 'password'
+        : recoverAccess &&
+            ((smsAvailable && emailAvailable) ||
+              (resetLinkAvailable && (smsAvailable || emailAvailable)))
+          ? 'recovery'
+          : identifierEntry
+            ? smsAvailable && readPendingSignInSms()
+              ? 'phone'
+              : 'email'
+            : smsAvailable
+              ? 'phone'
+              : identifierEntry || emailAvailable
+                ? 'email'
+                : 'password',
+    ),
     [passwordVisible, setPasswordVisible] = useState(false),
-    [items, setItems] = useState<ListingCard[]>([]),
-    [saved, setSaved] = useState<Saved[]>([]),
-    [threads, setThreads] = useState<Thread[]>([]),
-    [notifications, setNotifications] = useState<AccountNotification[]>([]),
-    [activeThread, setActiveThread] = useState(''),
-    [messages, setMessages] = useState<Message[]>([]),
-    [cursor, setCursor] = useState<string | null>(null),
-    [messageCursor, setMessageCursor] = useState<string | null>(null),
-    [notificationEnabled, setNotificationEnabled] = useState(true);
+    [passwordSubmitting, setPasswordSubmitting] = useState(false),
+    [signupDocumentsReady, setSignupDocumentsReady] = useState(false),
+    [signupFieldsReady, setSignupFieldsReady] = useState(false);
+  const { profile: socialProfile, loading: socialProfileLoading } =
+    useSocialProfileState(socialStatus === 'profile-ready', user?.id ?? null);
+  const socialRegistration = register && socialProfile && !socialProfile.linked;
+  const signupMode = socialRegistration ? 'social' : 'password';
+  const sessionCheck =
+    gateChecksRegistration && !user
+      ? probe?.status === 'guest'
+        ? 'ready'
+        : 'checking'
+      : ownCheck;
+  const pendingProbe =
+    gateChecksRegistration && !user && sessionCheck === 'checking';
+  const preview = pendingProbe && register;
+  const pausedLogin = pendingProbe && !register;
+  const probeNotice =
+    probe?.status === 'error' ? (
+      <div role="alert">
+        <p>{probe.message}</p>
+        <Button type="button" onClick={probe.retry}>
+          Повторить проверку
+        </Button>
+      </div>
+    ) : (
+      <p role="status">
+        Проверяем аккаунт…{preview && ' Можно заполнять форму.'}
+      </p>
+    );
+  const restoreRegistration = useCallback(
+    (form: HTMLFormElement | null) => {
+      if (!form || !gateChecksRegistration || !register) return;
+      // Uncontrolled inputs can already contain user or autofill data at hydration.
+      const data = new FormData(form);
+      setSignupFieldsReady(signupFieldsValid(data, signupMode));
+      setSignupDocumentsReady(signupDocumentsAccepted(data));
+    },
+    [gateChecksRegistration, register, signupMode],
+  );
+  const passwordRequestPending = useRef(false);
+  const phoneLogin = identifierEntry && /^\+\d+$/.test(identifier);
   const identityEpoch = useRef(0);
-  const collectionRequest = useRef(0);
-  const navigationEpoch = useRef(0);
-  const threadRequest = useRef(0);
-  const profileRequest = useRef(0);
-  function selectTab(next: Tab) {
-    const navigation = ++navigationEpoch.current;
-    threadRequest.current++;
-    setTab(next);
-    setItems([]);
-    setCursor(null);
-    setActiveThread('');
-    setMessages([]);
-    setMessageCursor(null);
-    return navigation;
-  }
-  function clearPrivateState() {
-    const epoch = ++identityEpoch.current;
-    setTab('favorite');
-    setProfileOpen(false);
+  const feedbackUser = continueFeedback ? user?.id : undefined;
+  useEffect(() => {
+    if (externalAccount && user) notifyAuthenticated(user);
+  }, [externalAccount, user]);
+  useEffect(() => {
+    if (feedbackUser) resumeFeedbackAfterLogin(feedbackUser);
+  }, [feedbackUser]);
+
+  function resetEntry() {
+    identityEpoch.current++;
+    setEmailDelivery(undefined);
+    setNewRegistration(false);
+    setPasswordVisible(false);
+    setSignupDocumentsReady(false);
+    setSignupFieldsReady(false);
     setNotice('');
     setRegister(false);
-    setItems([]);
-    setSaved([]);
-    setThreads([]);
-    setNotifications([]);
-    setActiveThread('');
-    setMessages([]);
-    setCursor(null);
-    setMessageCursor(null);
-    setNotificationEnabled(true);
-    return epoch;
+    setLoginById(false);
+    setIdentifier('');
+    if (identifierEntry) setSignInMethod('email');
+  }
+  function enterSession(
+    session: { user: AccountUser; csrfToken: string },
+    newlyRegistered = false,
+  ) {
+    if (continueListing) rememberPublishIntent(session.user.id);
+    writePendingSignInSms(null);
+    resetEntry();
+    setNewRegistration(newlyRegistered);
+    setCsrf(session.csrfToken);
+    setUser(session.user);
+    setSessionCheck('ready');
+    setFocusOnOpen(true);
+    if (
+      newlyRegistered &&
+      isWorkspaceRole(session.user.role) &&
+      !externalAccount &&
+      !continueFeedback &&
+      !continueListing &&
+      window.location.pathname === '/account' &&
+      (window.location.search || window.location.hash)
+    ) {
+      window.history.replaceState(window.history.state, '', '/account');
+    }
+    announceFeedbackIdentityChange();
+    window.dispatchEvent(
+      new CustomEvent('raui-session-changed', {
+        detail: { documentsAccepted: session.user.documentsAccepted },
+      }),
+    );
   }
   useEffect(() => {
     const epochRef = identityEpoch;
     const epoch = identityEpoch.current;
+    if (gateChecksRegistration)
+      return () => {
+        epochRef.current++;
+      };
     api<AccountUser>('v1/auth/me')
       .then((u) => {
         if (epoch !== identityEpoch.current) return;
+        if (continueListing) rememberPublishIntent(u.id);
+        if (!externalAccount) {
+          const delivery = takeRegistrationDelivery(u.id);
+          if (delivery) setEmailDelivery(delivery);
+        }
         setUser(u);
-        if (approved(u)) void load('favorite');
+        setSessionCheck('ready');
       })
-      .catch(() => {})
-      .finally(() => {
-        if (epoch === identityEpoch.current) setChecking(false);
+      .catch((error: unknown) => {
+        if (epoch === identityEpoch.current)
+          setSessionCheck(sessionExpired(error) ? 'ready' : 'failed');
       });
     return () => {
       epochRef.current++;
     };
-  }, []);
-  async function load(t: Tab, after?: string) {
-    if (t === 'subscriptions') return;
-    const epoch = identityEpoch.current;
-    const request = ++collectionRequest.current;
-    try {
-      if (['favorite', 'compare', 'recent'].includes(t)) {
-        const r = await api<{ items: ListingCard[]; cursor: string | null }>(
-          'v1/account/collections/' + t + (after ? '?after=' + after : ''),
-        );
-        if (
-          epoch !== identityEpoch.current ||
-          request !== collectionRequest.current
+  }, [
+    initialTab,
+    initialIncoming,
+    initialThread,
+    deskPage,
+    messagesOnly,
+    externalAccount,
+    sessionAttempt,
+    continueListing,
+    gateChecksRegistration,
+  ]);
+  function guestEntry(content: ReactNode) {
+    const entry = compactEntry ? (
+      <section className="raui-auth-surface" inert={pausedLogin}>
+        {socialStatus === 'failed' && (
+          <p role="alert">
+            Не удалось войти через соцсеть. Попробуйте ещё раз или выберите
+            другой способ.
+          </p>
+        )}
+        {continueListing && sessionCheck === 'ready' && (
+          <p className="registration-expectations">
+            Вы начали размещение объявления. После входа или регистрации вы
+            сможете продолжить в кабинете.
+          </p>
+        )}
+        {content}
+      </section>
+    ) : (
+      content
+    );
+    return renderEntry
+      ? renderEntry(
+          <>
+            {pausedLogin && probeNotice}
+            {entry}
+          </>,
         )
-          return;
-        setItems((previous) => (after ? [...previous, ...r.items] : r.items));
-        setCursor(r.cursor);
-      } else if (t === 'saved') {
-        const r = await api<{ items: Saved[]; cursor: string | null }>(
-          'v1/account/saved-searches' + (after ? '?after=' + after : ''),
-        );
-        if (
-          epoch !== identityEpoch.current ||
-          request !== collectionRequest.current
-        )
-          return;
-        setSaved((previous) => (after ? [...previous, ...r.items] : r.items));
-        setCursor(r.cursor);
-      } else if (t === 'messages') {
-        const r = await api<{ items: Thread[]; cursor: string | null }>(
-          'v1/account/threads' + (after ? '?after=' + after : ''),
-        );
-        if (
-          epoch !== identityEpoch.current ||
-          request !== collectionRequest.current
-        )
-          return;
-        setThreads((previous) => (after ? [...previous, ...r.items] : r.items));
-        setCursor(r.cursor);
-      } else {
-        const r = await api<{
-          items: AccountNotification[];
-          cursor: string | null;
-        }>('v1/account/notifications' + (after ? '?cursor=' + after : ''));
-        if (
-          epoch !== identityEpoch.current ||
-          request !== collectionRequest.current
-        )
-          return;
-        const prefs = await api<{ in_app: boolean }>('v1/account/preferences');
-        if (
-          epoch !== identityEpoch.current ||
-          request !== collectionRequest.current
-        )
-          return;
-        setNotificationEnabled(prefs.in_app);
-        setNotifications((previous) =>
-          after ? [...previous, ...r.items] : r.items,
-        );
-        setCursor(r.cursor);
-      }
-    } catch (e) {
-      if (
-        epoch !== identityEpoch.current ||
-        request !== collectionRequest.current
-      )
-        return;
-      setNotice((e as Error).message);
-    }
+      : entry;
   }
-  async function openThread(id: string, after?: string) {
-    const epoch = identityEpoch.current;
-    const navigation = navigationEpoch.current;
-    const request = ++threadRequest.current;
-    if (!after) {
-      setActiveThread(id);
-      setMessages([]);
-      setMessageCursor(null);
-    }
-    try {
-      const r = await api<{ items: Message[]; cursor: string | null }>(
-        'v1/account/threads/' +
-          id +
-          '/messages' +
-          (after ? '?cursor=' + after : ''),
-      );
-      if (
-        epoch !== identityEpoch.current ||
-        navigation !== navigationEpoch.current ||
-        request !== threadRequest.current
-      )
-        return false;
-      setActiveThread(id);
-      setMessages((previous) => (after ? [...previous, ...r.items] : r.items));
-      setMessageCursor(r.cursor);
-      return true;
-    } catch (e) {
-      if (
-        epoch !== identityEpoch.current ||
-        navigation !== navigationEpoch.current ||
-        request !== threadRequest.current
-      )
-        return false;
-      setNotice((e as Error).message);
-      return false;
-    }
+  const recoveryHref = '/account/forgot-password';
+  function openPassword(value: string, registering = false) {
+    setIdentifier(value);
+    setRegister(registering);
+    setLoginById(!registering && /^\d+$/.test(value));
+    setPasswordVisible(false);
+    setNotice('');
+    setSignInMethod('password');
   }
-  function expireIdentity(epoch: number) {
-    if (epoch !== identityEpoch.current) return;
-    clearPrivateState();
-    setCsrf('');
-    setUser(null);
-    setNotice('Войдите в аккаунт, чтобы продолжить.');
+  function changeSignInMethod(enteredPhone?: string) {
+    if (identifierEntry && signInMethod === 'phone' && enteredPhone)
+      openPassword(enteredPhone);
+    else if (recoverAccess) setSignInMethod('recovery');
+    else if (identifierEntry)
+      setSignInMethod(signInMethod === 'phone' ? 'email' : 'phone');
+    else setSignInMethod('password');
   }
-  async function refreshProfile() {
-    const epoch = identityEpoch.current;
-    const request = ++profileRequest.current;
-    try {
-      const current = await api<AccountUser>('v1/auth/me');
-      if (epoch !== identityEpoch.current || request !== profileRequest.current)
-        return;
-      collectionRequest.current++;
-      navigationEpoch.current++;
-      threadRequest.current++;
-      setUser(current);
-      setItems([]);
-      setSaved([]);
-      setThreads([]);
-      setNotifications([]);
-      setActiveThread('');
-      setMessages([]);
-      setCursor(null);
-      setMessageCursor(null);
-      if (approved(current)) void load(tab);
-    } catch (error) {
-      if (epoch !== identityEpoch.current || request !== profileRequest.current)
-        return;
-      if (sessionExpired(error)) expireIdentity(epoch);
-      else setNotice((error as Error).message);
-    }
-  }
-  if (checking) return <p role="status">Проверяем аккаунт…</p>;
-  if (!user)
-    return (
+  if (sessionCheck === 'checking' && !pendingProbe)
+    return <p role="status">Проверяем аккаунт…</p>;
+  if (sessionCheck === 'failed')
+    return guestEntry(
       <>
-        <h1>{register ? 'Создать аккаунт' : 'Войти в аккаунт'}</h1>
+        <p role="alert">Не удалось проверить аккаунт. Попробуйте ещё раз.</p>
+        <Button
+          onClick={() => {
+            setSessionCheck('checking');
+            setSessionAttempt((attempt) => attempt + 1);
+          }}
+        >
+          Повторить проверку аккаунта
+        </Button>
+      </>,
+    );
+  if (user && externalAccount) return <p role="status">Открываем кабинет…</p>;
+  if (feedbackUser) return <p role="status">Возвращаемся к предложению…</p>;
+  if (!user && signInMethod === 'recovery')
+    return guestEntry(
+      <section className={compactEntry ? undefined : 'panel'}>
+        <h1>Восстановить доступ</h1>
+        <p>Выберите, как восстановить доступ к кабинету.</p>
+        <div className="actions">
+          {emailAvailable && (
+            <Button
+              className={compactEntry ? 'primary' : undefined}
+              onClick={() => setSignInMethod('email')}
+            >
+              На почту
+            </Button>
+          )}
+          {smsAvailable && (
+            <Button
+              className={
+                compactEntry
+                  ? emailAvailable
+                    ? 'auth-secondary'
+                    : 'primary'
+                  : undefined
+              }
+              onClick={() => setSignInMethod('phone')}
+            >
+              На телефон
+            </Button>
+          )}
+          {resetLinkAvailable && (
+            <Link href="/account/forgot-password?mode=password">
+              Получить ссылку на почту
+            </Link>
+          )}
+          <Link href="/account">Вернуться ко входу</Link>
+        </div>
+      </section>,
+    );
+  if (!user && (signInMethod === 'phone' || signInMethod === 'email')) {
+    const CodeSignIn =
+      signInMethod === 'phone'
+        ? PhoneSignIn<AccountUser>
+        : EmailCodeSignIn<AccountUser>;
+    return guestEntry(
+      <CodeSignIn
+        compactEntry={compactEntry}
+        entryTitle={
+          signInMethod === 'phone' && (!entryTitle || entryTitle === loginTitle)
+            ? 'Вход по SMS'
+            : entryTitle
+        }
+        {...(identifierEntry &&
+          signInMethod === 'email' && {
+            identifierOptions: {
+              initialValue: identifier,
+              emailAvailable,
+              smsAvailable,
+              recoveryHref,
+              onPassword: openPassword,
+              onRegister: (value: string) => openPassword(value, true),
+            },
+          })}
+        recoveryMode={recoverAccess}
+        onOther={changeSignInMethod}
+        onSession={({
+          user: next,
+          csrfToken,
+          verificationDelivery,
+          newlyRegistered,
+        }: {
+          user: AccountUser;
+          csrfToken: string;
+          verificationDelivery?: 'accepted' | 'unavailable';
+          newlyRegistered?: boolean;
+        }) => {
+          enterSession({ user: next, csrfToken }, newlyRegistered);
+          setEmailDelivery(verificationDelivery);
+          if (verificationDelivery === 'unavailable')
+            setNotice(
+              'Аккаунт создан. Запросите подтверждение почты повторно в профиле.',
+            );
+        }}
+      />,
+    );
+  }
+  if (!user && register && socialProfileLoading)
+    return guestEntry(<p role="status">Загружаем подтверждённый профиль…</p>);
+  if (!user)
+    return guestEntry(
+      <>
+        <h1>
+          {register
+            ? 'Создать аккаунт'
+            : identifierEntry
+              ? 'Введите пароль'
+              : 'Войти в аккаунт'}
+        </h1>
+        {preview && probeNotice}
+        {identifierEntry && (
+          <AuthEntryModes
+            register={register}
+            busy={passwordSubmitting || preview}
+            onLogin={() => {
+              if (register) {
+                setRegister(false);
+                setPasswordVisible(false);
+                setNotice('');
+                setSignInMethod('email');
+              }
+            }}
+            onRegister={() => {
+              if (!register) openPassword(identifier, true);
+            }}
+          />
+        )}
+        {register && (
+          <p className="registration-expectations">
+            Кабинет откроется сразу. Для подачи объявления подтвердите почту и
+            телефон.
+          </p>
+        )}
+        {socialRegistration && (
+          <>
+            <SocialProfilePreview profile={socialProfile} />
+            <p className="registration-expectations">
+              Уже есть аккаунт РАУИ? Войдите в него, чтобы привязать профиль.
+            </p>
+            <Button
+              type="button"
+              className="auth-secondary"
+              disabled={passwordSubmitting}
+              onClick={() => {
+                setRegister(false);
+                setPasswordVisible(false);
+                setNotice('');
+                setSignInMethod(identifierEntry ? 'email' : 'password');
+              }}
+            >
+              Войти в существующий аккаунт
+            </Button>
+          </>
+        )}
         <form
-          className="account-form panel"
+          ref={restoreRegistration}
+          method={gateChecksRegistration ? 'dialog' : 'post'}
+          key={register ? 'register' : 'password'}
+          className={compactEntry ? 'account-form' : 'account-form panel'}
+          aria-busy={passwordSubmitting}
+          onChange={(event) => {
+            setNotice('');
+            if (register)
+              setSignupFieldsReady(
+                signupFieldsValid(
+                  new FormData(event.currentTarget),
+                  signupMode,
+                ),
+              );
+          }}
           onSubmit={async (e) => {
             e.preventDefault();
-            setPasswordVisible(false);
-            const epoch = identityEpoch.current;
+            if (sessionCheck !== 'ready' || passwordRequestPending.current)
+              return;
             const d = new FormData(e.currentTarget);
+            if (
+              register &&
+              (!signupFieldsValid(d, signupMode) || !signupDocumentsAccepted(d))
+            )
+              return;
+            const epoch = identityEpoch.current;
+            passwordRequestPending.current = true;
+            setPasswordVisible(false);
+            setPasswordSubmitting(true);
+            setNotice('');
             try {
-              let deliveryUnavailable = false;
+              let delivery: 'accepted' | 'unavailable' | undefined;
+              let registeredSession:
+                { user: AccountUser; csrfToken: string } | undefined;
               if (register) {
+                const familyName = String(d.get('familyName') ?? '').trim();
+                const patronymic = String(d.get('patronymic') ?? '').trim();
                 const created = await api<{
                   verificationDelivery?: 'accepted' | 'unavailable';
-                }>('v1/auth/register', 'POST', {
-                  email: d.get('email'),
-                  password: d.get('password'),
-                  displayName: d.get('name'),
-                  role: d.get('role'),
-                });
-                deliveryUnavailable =
-                  created.verificationDelivery === 'unavailable';
+                  user?: AccountUser;
+                  csrfToken?: string;
+                }>(
+                  socialRegistration
+                    ? 'v1/auth/social/register'
+                    : 'v1/auth/register',
+                  'POST',
+                  {
+                    email: d.get('email'),
+                    ...(!socialRegistration && { password: d.get('password') }),
+                    displayName: d.get('name'),
+                    ...(familyName && { familyName }),
+                    ...(patronymic && { patronymic }),
+                    role: d.get('role'),
+                    acceptance: signupRegistrationAcceptance(d),
+                  },
+                );
+                recordStatisticsGoal('registration_success');
+                delivery = created.verificationDelivery;
+                if (created.user && created.csrfToken)
+                  registeredSession = {
+                    user: created.user,
+                    csrfToken: created.csrfToken,
+                  };
+                if (socialRegistration && !registeredSession)
+                  throw new Error(
+                    'Войдите через ту же соцсеть, чтобы открыть аккаунт.',
+                  );
               }
               if (epoch !== identityEpoch.current) return;
-              const result = await api<{
-                csrfToken: string;
-                user: AccountUser;
-              }>('v1/auth/login', 'POST', {
-                email: d.get('email'),
-                password: d.get('password'),
-                transport: 'cookie',
-              });
+              const result =
+                registeredSession ??
+                (await api<{
+                  csrfToken: string;
+                  user: AccountUser;
+                }>('v1/auth/login', 'POST', {
+                  ...(!register && phoneLogin
+                    ? { phone: identifier }
+                    : loginById && !register
+                      ? { publicId: d.get('publicId') }
+                      : { email: d.get('email') }),
+                  password: d.get('password'),
+                  transport: 'cookie',
+                }));
               if (epoch !== identityEpoch.current) return;
-              clearPrivateState();
-              setCsrf(result.csrfToken);
-              setUser(result.user);
-              if (deliveryUnavailable)
+              if (!register) recordStatisticsGoal('login_success');
+              enterSession(result, register);
+              setEmailDelivery(delivery);
+              if (delivery === 'unavailable')
                 setNotice(
                   'Аккаунт создан. Не удалось подтвердить отправку письма. Запросите письмо повторно в профиле.',
                 );
-              if (approved(result.user)) void load('favorite');
             } catch (error) {
               if (epoch !== identityEpoch.current) return;
-              setNotice((error as Error).message);
+              if (socialRegistration && error instanceof ApiError) {
+                if (error.status === 409) {
+                  setNotice(
+                    'Не удалось создать аккаунт. Если у вас уже есть аккаунт РАУИ, войдите в него и привяжите профиль.',
+                  );
+                  return;
+                }
+                if (error.status === 404) {
+                  setNotice(
+                    'Срок подтверждения профиля истёк. Выберите вход через соцсеть ещё раз.',
+                  );
+                  return;
+                }
+              }
+              setNotice(
+                !register && sessionExpired(error)
+                  ? phoneLogin
+                    ? 'Не удалось войти. Проверьте основной телефон и пароль.'
+                    : loginById
+                      ? 'Не удалось войти. Проверьте ID пользователя и пароль.'
+                      : 'Не удалось войти. Проверьте адрес почты и пароль.'
+                  : (error as Error).message,
+              );
+            } finally {
+              passwordRequestPending.current = false;
+              setPasswordSubmitting(false);
             }
           }}
         >
-          {register && (
-            <>
-              <label>
-                Кто вы?
-                <select
-                  name="role"
-                  defaultValue=""
-                  required
-                  aria-describedby="registration-role-help"
-                >
-                  <option value="" disabled>
-                    Выберите роль
-                  </option>
-                  <option value="buyer">Ищу недвижимость</option>
-                  <option value="owner">Собственник</option>
-                  <option value="agent">Агент</option>
-                  <option value="agency">Агентство</option>
-                  <option value="developer">Застройщик</option>
-                </select>
-              </label>
-              <p id="registration-role-help">
-                Покупаете или арендуете — «Ищу недвижимость». Размещаете свой
-                объект — «Собственник». Работаете риелтором — «Агент».
-                Представляете агентство — «Агентство», строительную компанию —
-                «Застройщик».
-              </p>
-              <label>
-                Имя
-                <input
-                  name="name"
-                  autoComplete="name"
-                  required
-                  maxLength={100}
-                />
-              </label>
-            </>
-          )}
-          <label>
-            Email
-            <input name="email" type="email" autoComplete="email" required />
-          </label>
-          <label>
-            Пароль
-            <input
-              name="password"
-              type={passwordVisible ? 'text' : 'password'}
-              autoComplete={register ? 'new-password' : 'current-password'}
-              minLength={12}
-              required
+          {register ? (
+            <RegistrationFields
+              busy={passwordSubmitting}
+              pendingSession={preview}
+              onDocumentsReady={setSignupDocumentsReady}
+              initialName={
+                socialProfile?.givenName ??
+                socialProfile?.displayName?.split(/\s+/u)[0]
+              }
+              initialFamilyName={socialProfile?.familyName?.slice(0, 60)}
+              email={
+                socialProfile?.suggestedEmail ??
+                (identifier.includes('@') ? identifier : '')
+              }
+              mode={signupMode}
             />
-          </label>
-          <Button onClick={() => setPasswordVisible(!passwordVisible)}>
-            {passwordVisible ? 'Скрыть пароль' : 'Показать пароль'}
-          </Button>
-          <Button className="primary" type="submit">
-            {register ? 'Создать и войти' : 'Войти'}
+          ) : identifierEntry ? (
+            <>
+              <p className="auth-identifier">{identifier}</p>
+              <input
+                type="hidden"
+                name={loginById ? 'publicId' : phoneLogin ? 'phone' : 'email'}
+                autoComplete="username"
+                value={identifier}
+              />
+            </>
+          ) : loginById ? (
+            <label key="publicId">
+              ID пользователя
+              <input
+                name="publicId"
+                inputMode="numeric"
+                autoComplete="username"
+                pattern="[1-9][0-9]{0,18}"
+                maxLength={19}
+                readOnly={passwordSubmitting}
+                required
+              />
+            </label>
+          ) : (
+            <label key="email">
+              Email
+              <input
+                name="email"
+                type="email"
+                autoComplete="email"
+                defaultValue={
+                  identifierEntry && identifier.includes('@')
+                    ? identifier
+                    : undefined
+                }
+                readOnly={passwordSubmitting}
+                required
+              />
+            </label>
+          )}
+          {notice && (
+            <p
+              ref={focusPasswordNotice}
+              tabIndex={-1}
+              className="password-form-notice"
+              id="password-form-notice"
+              role="alert"
+            >
+              {notice}
+              {!register && (
+                <>
+                  {' '}
+                  <Link href="/support?write=1&topic=moderation">
+                    Уточнить решение по регистрации
+                  </Link>
+                </>
+              )}
+            </p>
+          )}
+          {!register && (
+            <div className="auth-password-group">
+              <label htmlFor={passwordInputId}>Пароль</label>
+              <div className="auth-password-control">
+                <input
+                  id={passwordInputId}
+                  name="password"
+                  type={passwordVisible ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  autoFocus={identifierEntry}
+                  maxLength={128}
+                  aria-describedby={notice ? 'password-form-notice' : undefined}
+                  readOnly={passwordSubmitting}
+                  required
+                />
+                <Button
+                  type="button"
+                  aria-controls={passwordInputId}
+                  aria-label={
+                    passwordVisible ? 'Скрыть пароль' : 'Показать пароль'
+                  }
+                  disabled={passwordSubmitting}
+                  onPointerDown={(event) => event.preventDefault()}
+                  onClick={() => setPasswordVisible((visible) => !visible)}
+                >
+                  {passwordVisible ? 'Скрыть' : 'Показать'}
+                </Button>
+              </div>
+            </div>
+          )}
+          <Button
+            className={
+              register
+                ? `primary registration-submit ${authStyles.withProgress}`
+                : 'primary'
+            }
+            type="submit"
+            aria-busy={passwordSubmitting}
+            disabled={
+              preview ||
+              passwordSubmitting ||
+              (register && (!signupDocumentsReady || !signupFieldsReady))
+            }
+          >
+            {register && passwordSubmitting && (
+              <LoaderCircle
+                className={authStyles.progressIcon}
+                size={16}
+                aria-hidden="true"
+              />
+            )}
+            {register
+              ? passwordSubmitting
+                ? 'Регистрируем…'
+                : 'Зарегистрироваться'
+              : passwordSubmitting
+                ? 'Проверяем данные…'
+                : 'Войти'}
           </Button>
         </form>
         {!register && (
           <p>
-            <Link href="/account/forgot-password">Забыли пароль?</Link>
+            <Link
+              className={compactEntry ? 'auth-secondary' : undefined}
+              href={recoveryHref}
+            >
+              Забыли пароль?
+            </Link>
           </p>
         )}
-        <Button
-          onClick={() => {
-            setPasswordVisible(false);
-            setRegister(!register);
-          }}
-        >
-          {register ? 'Уже есть аккаунт' : 'Регистрация'}
-        </Button>
-        {notice && <p role="alert">{notice}</p>}
-      </>
-    );
-  const logoutButton = (
-    <Button
-      onClick={async () => {
-        const epoch = clearPrivateState();
-        try {
-          await api('v1/auth/logout', 'POST');
-          if (epoch !== identityEpoch.current) return;
-          clearPrivateState();
-          setCsrf('');
-          setUser(null);
-        } catch (e) {
-          if (epoch !== identityEpoch.current) return;
-          if (sessionExpired(e)) expireIdentity(epoch);
-          else setNotice((e as Error).message);
-        }
-      }}
-    >
-      Выйти
-    </Button>
-  );
-  const profileEpoch = identityEpoch.current;
-  const heading = cabinetTitles.get(user.role) ?? 'Мой аккаунт';
-  const canList = ['owner', 'agent', 'agency', 'developer', 'admin'].includes(
-    user.role,
-  );
-  const canContinueListing = Boolean(
-    user.email_verified_at && user.phone_verified_at,
-  );
-  if (!approved(user) || profileOpen)
-    return (
-      <>
-        <h1>{heading}</h1>
-        <p>{user.display_name}</p>
-        <p>ID: {user.public_id}</p>
-        {logoutButton}
-        {approved(user) && (
-          <Button onClick={() => setProfileOpen(false)}>
-            Вернуться к разделам аккаунта
-          </Button>
-        )}
-        {notice && <p role="status">{notice}</p>}
-        <AccountProfile
-          key={identityEpoch.current}
-          onRefresh={refreshProfile}
-          onSessionExpired={() => expireIdentity(profileEpoch)}
-        />
-      </>
-    );
-  return (
-    <>
-      <h1>{heading}</h1>
-      <p>{user.display_name}</p>
-      <p>ID: {user.public_id}</p>
-      {continueListing &&
-        canList &&
-        (canContinueListing ? (
-          <Link href="/account/listings#new-listing">
-            Продолжить подачу объявления
-          </Link>
-        ) : (
-          <Button onClick={() => setProfileOpen(true)}>
-            Подтвердить контакты для подачи
-          </Button>
-        ))}
-      {canList && <Link href="/account/listings">Мои объявления</Link>}
-      {user.role === 'agent' && <AgentPublicProfile key={user.public_id} />}
-      {(user.role === 'agent' || user.role === 'agency') && (
-        <AgencyPublicProfiles
-          key={user.public_id}
-          userId={user.id}
-          canCreate={user.role === 'agency'}
-        />
-      )}
-      {logoutButton}
-      {(!continueListing || !canList || canContinueListing) && (
-        <Button onClick={() => setProfileOpen(true)}>
-          Профиль и подтверждение контактов
-        </Button>
-      )}
-      <nav className="toolbar" aria-label="Разделы аккаунта">
-        {(
-          [
-            ['favorite', 'Избранное'],
-            ['compare', 'Сравнение'],
-            ['recent', 'История'],
-            ['saved', 'Сохранённые поиски'],
-            ['messages', 'Сообщения'],
-            ['notifications', 'Уведомления'],
-            ['subscriptions', 'Подписки'],
-          ] as const
-        ).map(([key, label]) => (
-          <Button
-            key={key}
-            aria-pressed={tab === key}
-            onClick={() => {
-              selectTab(key);
-              void load(key);
-            }}
-          >
-            {label}
-          </Button>
-        ))}
-      </nav>
-      {notice && <p role="status">{notice}</p>}
-      {['favorite', 'compare', 'recent'].includes(tab) && (
-        <>
-          {items.length === 0 ? (
-            <p>Здесь пока нет объявлений.</p>
-          ) : (
-            <div className="cards">
-              {items.map((item) => (
-                <Card
-                  key={item.id}
-                  listing={item}
-                  actions={
-                    <Button
-                      onClick={async () => {
-                        const epoch = identityEpoch.current;
-                        const request = collectionRequest.current;
-                        try {
-                          await api(
-                            'v1/account/collections/' + tab + '/' + item.id,
-                            'DELETE',
-                          );
-                          if (
-                            epoch !== identityEpoch.current ||
-                            request !== collectionRequest.current
-                          )
-                            return;
-                          setItems((previous) =>
-                            previous.filter((v) => v.id !== item.id),
-                          );
-                          if (tab === 'favorite')
-                            track({
-                              type: 'favorite_removed',
-                              listingId: item.id,
-                            });
-                        } catch (e) {
-                          if (
-                            epoch !== identityEpoch.current ||
-                            request !== collectionRequest.current
-                          )
-                            return;
-                          setNotice((e as Error).message);
-                        }
-                      }}
-                    >
-                      Удалить
-                    </Button>
-                  }
-                />
-              ))}
-            </div>
-          )}
-          {tab === 'compare' && items.length > 0 && (
-            <div style={{ overflowX: 'auto' }}>
-              <table>
-                <caption>Сравнение объектов</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Параметр</th>
-                    {items.map((i) => (
-                      <th scope="col" key={i.id}>
-                        {i.title}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {['area', 'rooms', 'floor', 'floors'].map((key) => (
-                    <tr key={key}>
-                      <th scope="row">{attributeLabels[key] ?? key}</th>
-                      {items.map((i) => (
-                        <td key={i.id}>{String(i.attributes[key] ?? '—')}</td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </>
-      )}
-      {tab === 'saved' && (
-        <>
-          {saved.length === 0 && (
-            <p>Сохраните поиск на странице недвижимости.</p>
-          )}
-          {saved.map((s) => (
-            <article className="panel" key={s.id}>
-              <h2>{s.name}</h2>
-              <p style={{ overflowWrap: 'anywhere' }}>
-                {savedSearchSummary(s.definition)}
-              </p>
-              <Link
-                href={
-                  '/search?definition=' +
-                  encodeURIComponent(JSON.stringify(s.definition))
-                }
-              >
-                Открыть поиск
-              </Link>
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  const epoch = identityEpoch.current;
-                  const request = collectionRequest.current;
-                  try {
-                    await api('v1/account/saved-searches/' + s.id, 'PATCH', {
-                      name: new FormData(e.currentTarget).get('name'),
-                      definition: s.definition,
-                    });
-                    if (
-                      epoch !== identityEpoch.current ||
-                      request !== collectionRequest.current
-                    )
-                      return;
-                    await load('saved');
-                  } catch (error) {
-                    if (
-                      epoch !== identityEpoch.current ||
-                      request !== collectionRequest.current
-                    )
-                      return;
-                    setNotice((error as Error).message);
-                  }
-                }}
-              >
-                <label>
-                  Название
-                  <input
-                    name="name"
-                    defaultValue={s.name}
-                    maxLength={100}
-                    required
-                  />
-                </label>
-                <Button type="submit">Переименовать</Button>
-              </form>
-              <Button
-                onClick={async () => {
-                  const epoch = identityEpoch.current;
-                  const request = collectionRequest.current;
-                  try {
-                    await api('v1/account/saved-searches/' + s.id, 'DELETE');
-                    if (
-                      epoch !== identityEpoch.current ||
-                      request !== collectionRequest.current
-                    )
-                      return;
-                    await load('saved');
-                  } catch (e) {
-                    if (
-                      epoch !== identityEpoch.current ||
-                      request !== collectionRequest.current
-                    )
-                      return;
-                    setNotice((e as Error).message);
-                  }
-                }}
-              >
-                Удалить поиск
-              </Button>
-            </article>
-          ))}
-        </>
-      )}
-      {tab === 'messages' && (
-        <>
-          {threads.length === 0 && (
-            <p>Напишите продавцу на странице объявления.</p>
-          )}
-          {threads.map((t) => (
-            <div className="panel" key={t.id}>
-              <Link href={'/listings/' + t.listing_id}>Объявление</Link>{' '}
-              <Button onClick={() => openThread(t.id)}>
-                Открыть переписку
-              </Button>
-            </div>
-          ))}
-          {activeThread && (
-            <section
-              key={activeThread}
-              className="panel"
-              aria-label="Переписка"
-            >
-              {[...messages].reverse().map((m) => (
-                <p key={m.id}>
-                  {m.body}{' '}
-                  <time dateTime={m.created_at}>
-                    {new Date(m.created_at).toLocaleString('ru-RU')}
-                  </time>
-                </p>
-              ))}
-              {messageCursor && (
-                <Button onClick={() => openThread(activeThread, messageCursor)}>
-                  Предыдущие сообщения
-                </Button>
-              )}
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  const epoch = identityEpoch.current;
-                  const form = e.currentTarget;
-                  const navigation = navigationEpoch.current;
-                  const request = threadRequest.current;
-                  const submittedThread = activeThread;
-                  try {
-                    await api(
-                      'v1/account/threads/' + submittedThread + '/messages',
-                      'POST',
-                      { body: new FormData(form).get('body') },
-                    );
-                    if (
-                      epoch !== identityEpoch.current ||
-                      navigation !== navigationEpoch.current ||
-                      request !== threadRequest.current
-                    )
-                      return;
-                    if (await openThread(submittedThread)) form.reset();
-                  } catch (error) {
-                    if (
-                      epoch !== identityEpoch.current ||
-                      navigation !== navigationEpoch.current ||
-                      request !== threadRequest.current
-                    )
-                      return;
-                    setNotice((error as Error).message);
-                  }
-                }}
-              >
-                <label>
-                  Ответ
-                  <textarea name="body" required maxLength={4000} />
-                </label>
-                <Button type="submit">Отправить</Button>
-              </form>
-            </section>
-          )}
-        </>
-      )}
-      {tab === 'subscriptions' && <AccountSubscriptions key={user.public_id} />}
-      {tab === 'notifications' && (
-        <>
-          <label>
-            <input
-              type="checkbox"
-              checked={notificationEnabled}
-              onChange={async (e) => {
-                const epoch = identityEpoch.current;
-                const value = e.target.checked;
-                try {
-                  const prefs = await api<{
-                    in_app: boolean;
-                    email: boolean;
-                    sms: boolean;
-                    push: boolean;
-                  }>('v1/account/preferences');
-                  if (epoch !== identityEpoch.current) return;
-                  await api('v1/account/preferences', 'PATCH', {
-                    ...prefs,
-                    in_app: value,
-                  });
-                  if (epoch !== identityEpoch.current) return;
-                  setNotificationEnabled(value);
-                } catch (error) {
-                  if (epoch !== identityEpoch.current) return;
-                  setNotice((error as Error).message);
-                }
+        {identifierEntry ? (
+          !register && (
+            <Button
+              className="auth-secondary"
+              disabled={passwordSubmitting}
+              onClick={() => {
+                setRegister(false);
+                setPasswordVisible(false);
+                setNotice('');
+                setSignInMethod('email');
               }}
-            />{' '}
-            Получать уведомления в аккаунте
-          </label>
-          {notifications.length === 0 && !cursor && (
-            <p>Новых уведомлений нет.</p>
-          )}
-          {notifications.map((n) => (
-            <article className="panel" key={n.id}>
-              {n.kind === 'message' ? (
-                <>
-                  <p>
-                    Новое сообщение · {n.read_at ? 'прочитано' : 'не прочитано'}
-                  </p>
-                  <Button
-                    onClick={async () => {
-                      const epoch = identityEpoch.current;
-                      const navigation = navigationEpoch.current;
-                      let selectedNavigation = navigation;
-                      let selectedThread = threadRequest.current;
-                      try {
-                        await api(
-                          'v1/account/notifications/' + n.id + '/read',
-                          'POST',
-                        );
-                        if (
-                          epoch !== identityEpoch.current ||
-                          selectedNavigation !== navigationEpoch.current ||
-                          selectedThread !== threadRequest.current
-                        )
-                          return;
-                        selectedNavigation = selectTab('messages');
-                        selectedThread = threadRequest.current;
-                        await load('messages');
-                        if (
-                          epoch !== identityEpoch.current ||
-                          selectedNavigation !== navigationEpoch.current ||
-                          selectedThread !== threadRequest.current
-                        )
-                          return;
-                        await openThread(n.thread_id);
-                      } catch (e) {
-                        if (
-                          epoch !== identityEpoch.current ||
-                          selectedNavigation !== navigationEpoch.current ||
-                          selectedThread !== threadRequest.current
-                        )
-                          return;
-                        setNotice((e as Error).message);
-                      }
-                    }}
-                  >
-                    Прочитать
-                  </Button>
-                </>
-              ) : (
-                <>
-                  <p>
-                    {n.event.kind === 'price_drop'
-                      ? `Цена снизилась до ${inboxPrice(n.event.priceMinor)}`
-                      : n.event.available
-                        ? 'Объявление снова доступно'
-                        : 'Объявление больше недоступно'}
-                  </p>
-                  <p>{n.read_at ? 'прочитано' : 'не прочитано'}</p>
-                  {(n.event.kind === 'price_drop' || n.event.available) && (
-                    <Link href={'/listings/' + n.listing_id}>
-                      Открыть объявление
-                    </Link>
-                  )}
-                  <Button
-                    disabled={Boolean(n.read_at)}
-                    onClick={async () => {
-                      const epoch = identityEpoch.current;
-                      const navigation = navigationEpoch.current;
-                      const request = collectionRequest.current;
-                      try {
-                        await api(
-                          'v1/account/notifications/' + n.id + '/read',
-                          'POST',
-                        );
-                        if (
-                          epoch !== identityEpoch.current ||
-                          navigation !== navigationEpoch.current ||
-                          request !== collectionRequest.current
-                        )
-                          return;
-                        setNotifications((previous) =>
-                          previous.map((item) =>
-                            item.id === n.id
-                              ? { ...item, read_at: new Date().toISOString() }
-                              : item,
-                          ),
-                        );
-                      } catch (error) {
-                        if (
-                          epoch !== identityEpoch.current ||
-                          navigation !== navigationEpoch.current ||
-                          request !== collectionRequest.current
-                        )
-                          return;
-                        setNotice((error as Error).message);
-                      }
-                    }}
-                  >
-                    Отметить прочитанным
-                  </Button>
-                </>
-              )}
-            </article>
-          ))}
-        </>
-      )}
-      {cursor && (
-        <Button onClick={() => load(tab, cursor)}>Показать ещё</Button>
-      )}
-    </>
+            >
+              Назад
+            </Button>
+          )
+        ) : (
+          <>
+            {!register && (
+              <Button
+                disabled={passwordSubmitting}
+                onClick={() => {
+                  setPasswordVisible(false);
+                  setNotice('');
+                  setLoginById(!loginById);
+                }}
+              >
+                {loginById ? 'Войти по email' : 'Войти по ID'}
+              </Button>
+            )}
+            <Button
+              disabled={passwordSubmitting}
+              onClick={() => {
+                setPasswordVisible(false);
+                setLoginById(false);
+                setNotice('');
+                setRegister(!register);
+              }}
+            >
+              {register ? 'Уже есть аккаунт' : 'Регистрация'}
+            </Button>
+            {smsAvailable && (
+              <Button
+                disabled={passwordSubmitting}
+                onClick={() => {
+                  setNotice('');
+                  setPasswordVisible(false);
+                  setSignInMethod('phone');
+                }}
+              >
+                Войти по SMS
+              </Button>
+            )}
+            {emailAvailable && (
+              <Button
+                disabled={passwordSubmitting}
+                onClick={() => {
+                  setNotice('');
+                  setPasswordVisible(false);
+                  setSignInMethod('email');
+                }}
+              >
+                Получить код на почту
+              </Button>
+            )}
+          </>
+        )}
+      </>,
+    );
+
+  return (
+    <AccountCabinet
+      key={user.id}
+      user={user}
+      onProfileChange={setUser}
+      onSessionEnd={(message) => {
+        resetEntry();
+        setUser(null);
+        if (message) setNotice(message);
+      }}
+      newWorkspace={newRegistration && isWorkspaceRole(user.role)}
+      initialNotice={notice}
+      emailDelivery={emailDelivery}
+      focusOnOpen={focusOnOpen}
+      socialProfile={socialProfile}
+      initialTab={initialTab}
+      initialIncoming={initialIncoming}
+      initialThread={initialThread}
+      initialContacts={initialContacts}
+      continueListing={continueListing}
+      recoverAccess={recoverAccess}
+      messagesOnly={messagesOnly}
+      deskPage={deskPage}
+      agentSection={agentSection}
+      smsAvailable={smsAvailable}
+      emailAvailable={emailAvailable}
+      resetLinkAvailable={resetLinkAvailable}
+    />
   );
 }

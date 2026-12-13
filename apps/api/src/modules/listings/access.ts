@@ -28,10 +28,12 @@ export interface Listing {
   deal_type: DealType;
   version: number;
   description: string;
+  published_at?: Date | null;
   terms?: Record<string, unknown>;
 }
 // One authoritative predicate for public data and neutral visibility snapshots.
-const publicEligibility = `l.status='published' AND u.active AND u.email_verified_at IS NOT NULL AND u.phone_verified_at IS NOT NULL AND u.role IN ('owner','agent','agency','developer','admin') AND (l.organization_id IS NULL OR EXISTS(SELECT 1 FROM organizations o JOIN memberships m ON m.organization_id=o.id WHERE o.id=l.organization_id AND o.active AND m.user_id=l.seller_id AND m.active))`;
+export const publicSellerEligibility = `u.active AND u.email_verified_at IS NOT NULL AND listing_publication_phone(u,l) AND u.role IN ('owner','agent','agency','developer','admin') AND (l.organization_id IS NULL OR EXISTS(SELECT 1 FROM organizations o JOIN memberships m ON m.organization_id=o.id WHERE o.id=l.organization_id AND o.active AND m.user_id=l.seller_id AND m.active))`;
+export const publicEligibility = `l.status='published' AND listing_publication_expires_at(l.published_at) > statement_timestamp() AND ${publicSellerEligibility}`;
 export async function readListingVisibility(
   sql: Sql,
   listingId: string,
@@ -65,8 +67,16 @@ export class ListingAccess {
     private readonly orgs: Organizations,
   ) {}
   async visible(id: string, sql: Sql = this.db.pool) {
-    const [listing] = await this.db.rows<Listing>(
-      `SELECT l.* FROM listings l JOIN users u ON u.id=l.seller_id WHERE l.id=$1 AND ${publicEligibility}`,
+    const [listing] = await this.db.rows<
+      Listing & {
+        seller_type: 'owner' | 'agent' | 'agency' | 'developer' | 'other';
+      }
+    >(
+      `SELECT l.*, COALESCE(org.kind, CASE WHEN u.role IN ('owner','agent','agency','developer')
+                THEN u.role ELSE 'other' END) AS seller_type
+       FROM listings l JOIN users u ON u.id=l.seller_id
+       LEFT JOIN organizations org ON org.id=l.organization_id
+       WHERE l.id=$1 AND ${publicEligibility}`,
       [parse(uuid, id)],
       sql,
     );
@@ -81,9 +91,10 @@ export class ListingAccess {
     id: string,
     sql: Sql = this.db.pool,
     lock = false,
+    includeDeleted = false,
   ): Promise<Listing> {
     const [row] = await this.db.rows<Listing>(
-      `SELECT * FROM listings WHERE id=$1${lock ? ' FOR UPDATE' : ''}`,
+      `SELECT * FROM listings WHERE id=$1${includeDeleted ? '' : ' AND deleted_at IS NULL'}${lock ? ' FOR UPDATE' : ''}`,
       [parse(uuid, id)],
       sql,
     );

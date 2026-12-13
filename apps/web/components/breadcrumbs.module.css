@@ -1,0 +1,32 @@
+.breadcrumbs {
+  margin-block: 0 1.25rem;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: #455e6d;
+}
+.breadcrumbs ol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.65rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.breadcrumbs li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.breadcrumbs li + li::before {
+  content: '';
+  display: inline-block;
+  width: 0.32rem;
+  height: 0.32rem;
+  margin-inline-end: 0.65rem;
+  border-top: 1px solid currentColor;
+  border-right: 1px solid currentColor;
+  transform: translateY(-0.12rem) rotate(45deg);
+}
+.breadcrumbs a {
+  text-underline-offset: 0.2em;
+}
