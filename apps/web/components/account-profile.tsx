@@ -453,7 +453,7 @@ export default function AccountProfile({
     );
   return (
     <section
-      className={contactsOnly ? 'panel' : 'panel ' + security.profile}
+      className={contactsOnly ? 'panel' : security.profile}
       aria-label="Профиль и подтверждение контактов"
     >
       <h2>{contactsOnly ? 'Подтвердите контакты' : 'Настройки аккаунта'}</h2>
