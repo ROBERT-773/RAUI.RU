@@ -138,6 +138,7 @@ export const migrationNames = [
   '128_email_invitation_onboarding.sql',
   '129_notificore_sms_outbox.sql',
   '130_registration_listing_rules.sql',
+  '131_session_login_details.sql',
 ];
 export async function verifyMigrationPackage(root) {
   const directory = resolve(root, 'apps/api/migrations');
