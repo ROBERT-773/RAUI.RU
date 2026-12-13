@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import sharp from 'sharp';
 import versions from '@raui/config/registration-documents.json' with { type: 'json' };
+import listingRules from '@raui/config/registration-listing-rules.json' with { type: 'json' };
 import { Pool } from 'pg';
 const api = process.env.SMOKE_API_URL ?? 'http://127.0.0.1:3001';
 const database = new URL(process.env.DATABASE_URL ?? '');
@@ -21,10 +22,15 @@ if (
   );
 const suffix = randomBytes(6).toString('hex'),
   password = randomBytes(24).toString('base64url');
-const acceptance = {
+const documentAcceptance = {
   termsAccepted: true,
   privacyAcknowledged: true,
   ...versions,
+};
+const acceptance = {
+  ...documentAcceptance,
+  listingRulesAccepted: true,
+  listingRulesVersion: listingRules.version,
 };
 async function call(path, method = 'GET', body, session, key) {
   const response = await fetch(`${api}/v1${path}`, {
@@ -161,7 +167,7 @@ assert.deepEqual(
   await call(
     '/auth/document-acceptance',
     'POST',
-    { ...acceptance, expectedUserId: operator.user.id },
+    { ...documentAcceptance, expectedUserId: operator.user.id },
     operator,
   ),
   { documentsAccepted: true },

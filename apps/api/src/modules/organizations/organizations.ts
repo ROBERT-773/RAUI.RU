@@ -367,6 +367,63 @@ export class Organizations {
     );
     if (!user) throw new NotFoundException('Verified user required');
   }
+  async requireAgencyInvitationManager(
+    actor: Actor,
+    id: string,
+    role: 'admin' | 'member',
+    sql: Sql,
+  ) {
+    await this.lockOrganization(sql, id);
+    const manager = await this.permission(actor, id, true, sql);
+    if (manager.kind !== 'agency') throw new ForbiddenException();
+    this.checkRole(manager.role, role);
+  }
+  async assignInvitedMembership(
+    actor: Actor,
+    organizationId: string,
+    invitationId: string,
+    inviterId: string,
+    role: 'admin' | 'member',
+    sql: Sql,
+  ) {
+    const [sender] = await this.db.rows(
+      'SELECT id FROM users WHERE id=$1 AND active FOR SHARE',
+      [inviterId],
+      sql,
+    );
+    if (!sender)
+      throw new ForbiddenException('Inviting manager is unavailable');
+    const manager = await this.permission(
+      { id: inviterId },
+      organizationId,
+      true,
+      sql,
+    );
+    const member = await this.targetMembership(sql, organizationId, actor.id);
+    this.checkRole(manager.role, role, member);
+    if (member?.active) throw new ConflictException('Already a member');
+    await this.requireVerifiedUser(sql, actor.id);
+    await sql.query(
+      'INSERT INTO memberships(organization_id,user_id,role,active) VALUES($1,$2,$3,true) ON CONFLICT(organization_id,user_id) DO UPDATE SET role=$3,active=true',
+      [organizationId, actor.id, role],
+    );
+    if (member)
+      await this.revokePartnerClients(
+        sql,
+        actor.id,
+        organizationId,
+        actor.id,
+        'membership_reconfigured',
+      );
+    await this.audit.record(
+      sql,
+      actor.id,
+      'membership.changed',
+      'organization',
+      organizationId,
+      { userId: actor.id, role, active: true, invitationId },
+    );
+  }
   async invite(actor: Actor, id: string, body: unknown) {
     const { userId, role } = parse(invitationInput, body);
     if (userId === actor.id)
@@ -473,47 +530,13 @@ export class Organizations {
       if (invite.status !== 'pending')
         throw new ConflictException('Invitation is closed');
       if (status === 'accepted') {
-        const [sender] = await this.db.rows(
-          'SELECT id FROM users WHERE id=$1 AND active FOR SHARE',
-          [invite.invited_by],
-          sql,
-        );
-        if (!sender)
-          throw new ForbiddenException('Inviting manager is unavailable');
-        const manager = await this.permission(
-          { id: invite.invited_by },
+        await this.assignInvitedMembership(
+          actor,
           org,
-          true,
+          inviteId,
+          invite.invited_by,
+          invite.role,
           sql,
-        );
-        const member = await this.targetMembership(sql, org, actor.id);
-        this.checkRole(manager.role, invite.role, member);
-        if (member?.active) throw new ConflictException('Already a member');
-        await this.requireVerifiedUser(sql, actor.id);
-        await sql.query(
-          'INSERT INTO memberships(organization_id,user_id,role,active) VALUES($1,$2,$3,true) ON CONFLICT(organization_id,user_id) DO UPDATE SET role=$3,active=true',
-          [org, actor.id, invite.role],
-        );
-        if (member)
-          await this.revokePartnerClients(
-            sql,
-            actor.id,
-            org,
-            actor.id,
-            'membership_reconfigured',
-          );
-        await this.audit.record(
-          sql,
-          actor.id,
-          'membership.changed',
-          'organization',
-          org,
-          {
-            userId: actor.id,
-            role: invite.role,
-            active: true,
-            invitationId: inviteId,
-          },
         );
       }
       await sql.query(
@@ -623,6 +646,13 @@ export class Organizations {
             "UPDATE organization_invitations SET status='revoked',decided_at=now() WHERE organization_id=$1 AND status='pending' AND (invited_by=$2 OR (user_id=$2 AND $3::boolean))",
             [id, input.userId, !input.active],
           );
+          if (permission.kind === 'agency')
+            await sql.query(
+              `UPDATE organization_email_invitations SET status='revoked',decided_at=now()
+               WHERE organization_id=$1 AND status='pending' AND
+                 (invited_by=$2 OR ($3::boolean AND email=(SELECT lower(email) FROM users WHERE id=$2)))`,
+              [id, input.userId, !input.active],
+            );
         }
       }
       await this.audit.record(

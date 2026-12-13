@@ -10,7 +10,22 @@ export class ApiErrors implements ExceptionFilter {
   catch(error: unknown, host: ArgumentsHost) {
     const res = host.switchToHttp().getResponse<Response>();
     if (error instanceof HttpException) {
-      res.status(error.getStatus()).json(error.getResponse());
+      const status = error.getStatus();
+      const body = error.getResponse();
+      if (
+        status === 429 &&
+        typeof body === 'object' &&
+        'retryAfterSeconds' in body
+      ) {
+        const seconds = body.retryAfterSeconds;
+        if (
+          typeof seconds === 'number' &&
+          Number.isSafeInteger(seconds) &&
+          seconds > 0
+        )
+          res.setHeader('Retry-After', seconds);
+      }
+      res.status(status).json(body);
       return;
     }
     const fields =

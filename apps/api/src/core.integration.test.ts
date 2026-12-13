@@ -3,7 +3,10 @@ import { randomUUID } from 'node:crypto';
 import 'reflect-metadata';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { acceptance } from './test-helpers/registration-acceptance';
+import {
+  acceptance,
+  documentAcceptance,
+} from './test-helpers/registration-acceptance';
 import { Test } from '@nestjs/testing';
 import { Pool } from 'pg';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
@@ -20,6 +23,7 @@ import {
 } from './modules/auth/delivery';
 import { MediaWorker, WorkerModule } from './modules/media/worker';
 import { ObjectStorage } from './modules/media/storage';
+import { InvitationMailer } from './modules/organizations/email-invitations';
 import { signIdentity } from '@raui/config/ingress';
 
 class CaptureDelivery extends VerificationDelivery {
@@ -68,11 +72,19 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
   await migrate(pool);
   await migrate(pool);
   const delivery = new CaptureDelivery();
+  const invitations: { destination: string; token: string }[] = [];
   const module = await Test.createTestingModule({
     imports: [AppModule, WorkerModule],
   })
     .overrideProvider(VerificationDelivery)
     .useValue(delivery)
+    .overrideProvider(InvitationMailer)
+    .useValue({
+      available: () => true,
+      send: async (message: (typeof invitations)[number]) => {
+        invitations.push(message);
+      },
+    })
     .compile();
   const app = module.createNestApplication({
     bodyParser: false,
@@ -327,10 +339,31 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
         const email = 'newsletter-opt-in@example.test';
         const secondAddress = 'newsletter-changed@example.test';
         const password = 'correct-long-password';
+        assert.equal(
+          (
+            await call('/auth/register', 'POST', {
+              email,
+              password,
+              displayName: 'Rules fixture',
+              role: 'buyer',
+              acceptance: documentAcceptance,
+            })
+          ).status,
+          400,
+        );
         assert.equal((await call(path)).status, 401);
         assert.equal((await call(processingPath)).status, 401);
         assert.equal((await call(processingPath, 'DELETE')).status, 401);
         const plain = await account('newsletter-no-choice', 'buyer');
+        assert.deepEqual(
+          (
+            await pool.query(
+              'SELECT rules_version,accepted_at IS NOT NULL AS collected FROM registration_listing_rule_acceptances WHERE user_id=$1',
+              [plain.user.id],
+            )
+          ).rows,
+          [{ rules_version: acceptance.listingRulesVersion, collected: true }],
+        );
         const processingProof = (userId: string) =>
           pool.query(
             `SELECT consent_version,collected_at IS NOT NULL AS collected
@@ -2213,6 +2246,316 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
       },
     );
     await t.test(
+      'agency email invitations require the matching verified recipient and phone',
+      async () => {
+        const suffix = randomUUID();
+        const name = `email-invite-target-${suffix}`;
+        const email = `${name}@example.test`;
+        const manager = await account(
+          `email-invite-manager-${suffix}`,
+          'agency',
+        );
+        const { id } = await ok<{ id: string }>(
+          '/organizations',
+          'POST',
+          { name: `Agency ${suffix}`, kind: 'agency' },
+          manager,
+          `org-${suffix}`,
+        );
+        const outbox = `/organizations/${id}/email-invitations`;
+        const inbox = '/me/organization-email-invitations';
+        const validationPath = '/auth/organization-email-invitations/validate';
+        async function validate(link: string, valid: boolean) {
+          const response = await call(validationPath, 'POST', { token: link });
+          assert.equal(response.status, 200);
+          assert.equal(
+            response.headers.get('cache-control'),
+            'private, no-store',
+          );
+          assert.deepEqual(response.data, { valid });
+        }
+        const send = async () => {
+          const result = await ok<{ id: string; status: string }>(
+            outbox,
+            'POST',
+            { email: email.toUpperCase(), role: 'member' },
+            manager,
+          );
+          assert.deepEqual(Object.keys(result).sort(), ['id', 'status']);
+          const mail = [...invitations]
+            .reverse()
+            .find((entry) => entry.destination === email);
+          assert.ok(mail);
+          assert.match(mail.token, /^[\w-]{43}$/);
+          const stored = await pool.query(
+            'SELECT token_hash, extract(epoch FROM expires_at-created_at)::int AS lifetime FROM organization_email_invitations WHERE id=$1',
+            [result.id],
+          );
+          assert.equal(stored.rows[0].token_hash, hash(mail.token));
+          assert.equal(stored.rows[0].lifetime, 48 * 60 * 60);
+          return { id: result.id, token: mail.token as string };
+        };
+        const first = await send();
+        await validate(first.token, true);
+        await validate('z'.repeat(43), false);
+        assert.equal(
+          (await call(outbox, 'POST', { email, role: 'member' }, manager))
+            .status,
+          409,
+        );
+        await ok(`${outbox}/${first.id}/revoke`, 'POST', undefined, manager);
+        await validate(first.token, false);
+        const expired = await send();
+        await pool.query(
+          `UPDATE organization_email_invitations
+          SET created_at=now()-interval '48 hours 1 second', expires_at=now()-interval '1 second' WHERE id=$1`,
+          [expired.id],
+        );
+        await validate(expired.token, false);
+        const invitation = await send();
+        const request = { token: invitation.token };
+        assert.equal(
+          (await call(`${inbox}/preview`, 'POST', request)).status,
+          401,
+        );
+        assert.equal(
+          (await call(`${inbox}/preview`, 'POST', request, manager)).status,
+          404,
+        );
+        const invited = await account(name, 'agent');
+        assert.equal(
+          (
+            await call(
+              `${inbox}/preview`,
+              'POST',
+              { token: expired.token },
+              invited,
+            )
+          ).status,
+          404,
+        );
+        await pool.query(
+          'UPDATE users SET phone_verified_at=NULL WHERE id=$1',
+          [invited.user.id],
+        );
+        assert.equal(
+          (
+            await call(
+              `${inbox}/preview`,
+              'POST',
+              { token: first.token },
+              invited,
+            )
+          ).status,
+          404,
+        );
+        assert.match(
+          JSON.stringify(
+            await ok(`${inbox}/preview`, 'POST', request, invited),
+          ),
+          /"needsPhone":true/,
+        );
+        assert.equal(
+          (await call(`${inbox}/accept`, 'POST', request, invited)).status,
+          403,
+        );
+        assert.equal(
+          (
+            await call(
+              `/organizations/${id}/members`,
+              'GET',
+              undefined,
+              invited,
+            )
+          ).status,
+          403,
+        );
+        await pool.query(
+          'UPDATE users SET phone_verified_at=now() WHERE id=$1',
+          [invited.user.id],
+        );
+        const accepted = await Promise.all([
+          ok(`${inbox}/accept`, 'POST', request, invited),
+          ok(`${inbox}/accept`, 'POST', request, invited),
+        ]);
+        assert.deepEqual(accepted, [
+          { id: invitation.id, status: 'accepted' },
+          { id: invitation.id, status: 'accepted' },
+        ]);
+        await validate(invitation.token, false);
+        assert.equal(
+          (
+            await call(
+              `/organizations/${id}/members`,
+              'GET',
+              undefined,
+              invited,
+            )
+          ).status,
+          200,
+        );
+        const { rows } = await pool.query(
+          'SELECT role,active FROM memberships WHERE organization_id=$1 AND user_id=$2',
+          [id, invited.user.id],
+        );
+        assert.deepEqual(rows, [{ role: 'member', active: true }]);
+
+        const freshEmail = `new-employee-${suffix}@example.test`;
+        assert.equal(
+          (
+            await call(
+              outbox,
+              'POST',
+              { email: freshEmail, role: 'admin' },
+              invited,
+            )
+          ).status,
+          403,
+        );
+        const issued = await ok<{ id: string }>(
+          outbox,
+          'POST',
+          { email: freshEmail, role: 'admin' },
+          manager,
+        );
+        const freshToken = invitations.find(
+          (message) => message.destination === freshEmail,
+        )!.token;
+        const registration = '/auth/organization-email-invitations/register';
+        const payload = {
+          token: freshToken,
+          displayName: 'Новый сотрудник',
+          password: 'staff-invite-test-password',
+          acceptance,
+        };
+        assert.equal(
+          (await call(registration, 'POST', { ...payload, role: 'admin' }))
+            .status,
+          400,
+        );
+        assert.equal(
+          (
+            await call(registration, 'POST', {
+              ...payload,
+              token: expired.token,
+            })
+          ).status,
+          404,
+        );
+        const attempts = await Promise.all([
+          call(registration, 'POST', payload),
+          call(registration, 'POST', payload),
+        ]);
+        assert.deepEqual(
+          attempts.map(({ status }) => status).sort(),
+          [201, 409],
+        );
+        const created = attempts.find(({ status }) => status === 201)!;
+        const sessionToken = /raui_session=([A-Za-z0-9_-]{43})/.exec(
+          created.headers.get('set-cookie') ?? '',
+        )?.[1];
+        assert.ok(sessionToken);
+        const onboarding = {
+          ...(created.data as Omit<Session, 'sessionToken'>),
+          sessionToken,
+        };
+        assert.match(
+          JSON.stringify(onboarding.user),
+          /"registration_approval_state":"pending"/,
+        );
+        const pending = await ok<{
+          items: { id: string; awaitingPhone: boolean }[];
+        }>(outbox, 'GET', undefined, manager);
+        assert.equal(
+          pending.items.find(({ id }) => id === issued.id)?.awaitingPhone,
+          true,
+        );
+        assert.equal(
+          (
+            await call(
+              `/organizations/${id}/members`,
+              'GET',
+              undefined,
+              onboarding,
+            )
+          ).status,
+          403,
+        );
+        assert.equal(
+          (
+            await call(
+              `${inbox}/accept`,
+              'POST',
+              { token: freshToken },
+              onboarding,
+            )
+          ).status,
+          403,
+        );
+        const phone = '+79000000828';
+        await pool.query(
+          'UPDATE users SET phone=$2,phone_verified_at=clock_timestamp() WHERE id=$1',
+          [onboarding.user.id, phone],
+        );
+        assert.equal(
+          (
+            await call(
+              `${inbox}/accept`,
+              'POST',
+              { token: freshToken },
+              onboarding,
+            )
+          ).status,
+          403,
+        );
+        // The end-to-end browser check uses a real OTP transaction. Here isolate the membership contract.
+        await pool.query(
+          `INSERT INTO phone_otp_challenges(id,user_id,destination,code_digest,expires_at,used_at,dispatch_state)
+           VALUES($1,$2,$3,$4,clock_timestamp()+interval '15 minutes',clock_timestamp(),'accepted')`,
+          [randomUUID(), onboarding.user.id, phone, hash('local-fixture')],
+        );
+        assert.equal(
+          (
+            await call(
+              `/organizations/${id}/members`,
+              'GET',
+              undefined,
+              onboarding,
+            )
+          ).status,
+          403,
+        );
+        assert.deepEqual(
+          await ok(
+            `${inbox}/accept`,
+            'POST',
+            { token: freshToken },
+            onboarding,
+          ),
+          { id: issued.id, status: 'accepted' },
+        );
+        await validate(freshToken, false);
+        assert.equal(
+          (
+            await call(
+              `/organizations/${id}/members`,
+              'GET',
+              undefined,
+              onboarding,
+            )
+          ).status,
+          200,
+        );
+        const activated = (
+          await pool.query(
+            'SELECT role,active FROM memberships WHERE organization_id=$1 AND user_id=$2',
+            [id, onboarding.user.id],
+          )
+        ).rows;
+        assert.deepEqual(activated, [{ role: 'admin', active: true }]);
+      },
+    );
+    await t.test(
       'media retries, dead-letter recovery and storage path protection',
       async () => {
         const offer = await ok<Entity>(
@@ -2733,6 +3076,12 @@ get /v1/geo/catalogue-addresses
 post /v1/geo/travel-time
 post /v1/commerce/webhook
 post /v1/auth/register
+post /v1/auth/social/register
+get /v1/auth/social/capabilities
+get /v1/auth/social/profile
+get /v1/auth/social/profile-avatar
+post /v1/auth/social/{provider}/start
+get /v1/auth/social/{provider}/callback
 post /v1/auth/login
 post /v1/auth/staff-sign-in/password
 post /v1/auth/staff-sign-in/sms
@@ -2744,11 +3093,17 @@ get /v1/auth/email-sign-in/capabilities
 get /v1/auth/password-reset/capabilities
 post /v1/auth/email-sign-in
 post /v1/auth/email-sign-in/confirm
+post /v1/auth/organization-email-invitations/validate
+post /v1/auth/organization-email-invitations/register
 post /v1/auth/phone-sign-in
 post /v1/auth/phone-sign-in/confirm
+post /v1/auth/phone-sign-in/delivery
 post /v1/auth/phone-sign-in/register
 post /v1/auth/verification/email/confirm
 post /v1/auth/password-reset
+post /v1/auth/password-reset/code
+post /v1/auth/password-reset/code/verify
+post /v1/auth/password-reset/code/confirm
 post /v1/auth/password-reset/confirm`.split('\n'),
       );
       const partner = new Set(
@@ -2761,6 +3116,7 @@ post /v1/partner/listings/bulk-pause`.split('\n'),
 post /v1/auth/staff-sign-in/sms
 post /v1/auth/phone-sign-in
 post /v1/auth/email-sign-in
+post /v1/auth/password-reset/code
 post /v1/organizations
 post /v1/properties
 post /v1/listings

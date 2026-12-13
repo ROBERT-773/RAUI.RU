@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import listingRules from '@raui/config/registration-listing-rules.json';
 import styles from '../support.module.css';
 
 export const metadata: Metadata = {
@@ -13,6 +14,13 @@ export default function PlacementRulesPage() {
     <main id="content" className={styles.page}>
       <Link href="/support">Служба поддержки</Link>
       <h1>Правила размещения объявлений</h1>
+      <p>
+        Редакция от{' '}
+        <time dateTime={listingRules.version}>
+          {listingRules.version.split('-').reverse().join('.')}
+        </time>
+        .
+      </p>
       <h2>Перед отправкой на модерацию</h2>
       <ul>
         <li>

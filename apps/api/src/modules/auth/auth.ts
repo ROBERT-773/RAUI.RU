@@ -2,6 +2,7 @@ import {
   Body,
   Headers,
   Header,
+  HttpCode,
   HttpException,
   Controller,
   Get,
@@ -22,7 +23,7 @@ import {
   Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { Database, type Sql } from '../database/database';
 import { Audit } from '../audit/audit';
@@ -54,6 +55,7 @@ import {
   passwordHash,
   passwordMatches,
   uuid,
+  trustedRequestIp,
 } from '../../common/security';
 import { isProduction, loadConfig } from '../../config';
 import {
@@ -99,10 +101,19 @@ import {
   PhoneOtpDelivery,
   ConfiguredPhoneOtpDelivery,
 } from './phone-otp-delivery';
+import { NotificoreSmsWorker } from './notificore-outbox';
+import {
+  ConfiguredPasswordRecoveryMail,
+  PasswordRecoveryController,
+  PasswordRecoveryMail,
+  PasswordRecoveryService,
+  passwordRecoveryCodeCapabilities,
+} from './password-recovery';
 export const passwordSchema = z.string().min(8).max(128);
 export const changePasswordSchema = z.strictObject({
   password: passwordSchema,
   currentPassword: z.string().min(1).max(128).optional(),
+  expectedUserId: z.uuid().optional(),
 });
 const passwordChangeMode = `CASE
   WHEN ${hasStaffAccess} THEN 'recovery-link'
@@ -120,9 +131,18 @@ export const registerSchema = z
   .object({
     email: emailSchema,
     password: passwordSchema,
-    displayName: z.string().trim().min(1).max(100),
+    displayName: z
+      .string()
+      .trim()
+      .max(100)
+      .refine(
+        (value) => (value.match(/\p{L}/gu)?.length ?? 0) >= 2,
+        'Введите имя, в котором есть хотя бы две буквы.',
+      ),
     acceptance: signupAcceptanceSchema,
     role: z.enum(['buyer', 'owner', 'agent', 'agency', 'developer']),
+    familyName: z.string().trim().min(1).max(60).optional(),
+    patronymic: z.string().trim().min(1).max(60).optional(),
   })
   .strict();
 export const changeAccountRoleSchema = z.strictObject({
@@ -179,6 +199,8 @@ interface User {
   updated_at: string;
   email: string;
   display_name: string;
+  family_name?: string | null;
+  patronymic?: string | null;
   role: string;
   active: boolean;
   email_verified_at: string | null;
@@ -197,6 +219,8 @@ function publicUser(user: User) {
     public_id: user.public_id,
     email: user.email,
     display_name: user.display_name,
+    ...(user.family_name && { family_name: user.family_name }),
+    ...(user.patronymic && { patronymic: user.patronymic }),
     documentsAccepted: user.documentsAccepted === true,
     role: user.role,
     ...(user.staff_read_permissions && {
@@ -229,6 +253,7 @@ export class AuthService {
     purpose: Exclude<VerificationMessage['purpose'], 'email_change'>,
     destination: string,
     actor?: Actor,
+    clientIp?: string,
   ) {
     const secret = token();
     await this.db.transaction(async (sql) => {
@@ -238,8 +263,10 @@ export class AuthService {
           user.id,
         ]);
       if (purpose === 'phone') {
+        if (!clientIp)
+          throw new ServiceUnavailableException('Request identity unavailable');
         await guardLoginPhoneChange(sql, user.id, destination);
-        await reservePhoneOtpSend(sql, user.id, destination);
+        await reservePhoneOtpSend(sql, user.id, destination, clientIp);
         await invalidatePhoneChallenges(sql, user.id);
       }
       await sql.query(
@@ -304,18 +331,26 @@ export class AuthService {
     const verificationDelivery = await this.sendRegistrationEmail(session.user);
     return { ...this.respondSession(res, session), verificationDelivery };
   }
-  private async createPendingUser(
+  async createPendingUser(
     sql: Sql,
-    input: z.infer<typeof registerSchema>,
+    input: Omit<z.infer<typeof registerSchema>, 'password'>,
     encoded: string,
     phone: string | null = null,
   ) {
     const [created] = await this.db.rows<User>(
       `INSERT INTO users(
-         email,password_hash,display_name,role,registration_approval_state,phone,phone_verified_at,phone_sign_in_enrolled_at
+         email,password_hash,display_name,role,registration_approval_state,phone,phone_verified_at,phone_sign_in_enrolled_at,family_name,patronymic
        ) VALUES($1,$2,$3,$4,'pending',$5,CASE WHEN $5::text IS NOT NULL THEN now() END,
-         CASE WHEN $5::text IS NOT NULL THEN now() END) RETURNING *`,
-      [input.email, encoded, input.displayName, input.role, phone],
+         CASE WHEN $5::text IS NOT NULL THEN now() END,$6,$7) RETURNING *`,
+      [
+        input.email,
+        encoded,
+        input.displayName,
+        input.role,
+        phone,
+        input.familyName ?? null,
+        input.patronymic ?? null,
+      ],
       sql,
     );
     await recordSignupAcceptance(sql, created!.id, input.acceptance);
@@ -332,7 +367,7 @@ export class AuthService {
     );
     return created!;
   }
-  private async sendRegistrationEmail(user: User) {
+  async sendRegistrationEmail(user: User) {
     let verificationDelivery: 'accepted' | 'unavailable' = 'accepted';
     try {
       await this.challenge(user, 'email', user.email);
@@ -665,7 +700,12 @@ export class AuthService {
     return this.emailChanges.send(actor, { email: input.email, authorize });
   }
   async changePassword(actor: Actor, body: unknown) {
-    const { password, currentPassword } = parse(changePasswordSchema, body);
+    const { password, currentPassword, expectedUserId } = parse(
+      changePasswordSchema,
+      body,
+    );
+    if (expectedUserId && expectedUserId !== actor.id)
+      throw new ConflictException('Аккаунт изменился.');
     const authorize = await this.authorizeCredentialChange(
       actor,
       currentPassword,
@@ -723,18 +763,15 @@ export class AuthService {
     }
     return { accepted: true };
   }
-  async requestPhone(actor: Actor, body: unknown) {
+  async requestPhone(actor: Actor, body: unknown, clientIp: string) {
     if (loadConfig().PHONE_LEGACY_TOKEN_ENABLED === 'false')
       throw new ServiceUnavailableException('Phone verification unavailable');
-    const input = parse(
-      z.object({ phone: z.string().regex(/^\+[1-9][0-9]{7,14}$/) }).strict(),
-      body,
-    );
+    const input = parse(phoneOtpRequestSchema, body);
     const [user] = await this.db.rows<User>('SELECT * FROM users WHERE id=$1', [
       actor.id,
     ]);
     // Fresh session authorization is repeated inside allocation's user lock.
-    await this.challenge(user!, 'phone', input.phone, actor);
+    await this.challenge(user!, 'phone', input.phone, actor, clientIp);
     return { accepted: true };
   }
   async confirm(
@@ -978,8 +1015,28 @@ export class AuthController {
   @Public()
   @Post('staff-sign-in/sms')
   @Header('Cache-Control', 'no-store')
-  staffSms(@Body() body: unknown, @Headers('idempotency-key') key: unknown) {
-    return this.phoneSignIn.request(body, key, true);
+  async staffSms(
+    @Body() body: unknown,
+    @Headers('idempotency-key') key: unknown,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    try {
+      return await this.phoneSignIn.request(
+        body,
+        key,
+        true,
+        trustedRequestIp(req),
+      );
+    } catch (error) {
+      if (error instanceof HttpException && error.getStatus() === 429) {
+        const { retryAfterSeconds } = error.getResponse() as {
+          retryAfterSeconds?: number;
+        };
+        if (retryAfterSeconds) res.setHeader('Retry-After', retryAfterSeconds);
+      }
+      throw error;
+    }
   }
   @Public()
   @Post('staff-sign-in/sms/confirm')
@@ -999,11 +1056,17 @@ export class AuthController {
   @Public() @Post('phone-sign-in') async requestPhoneSignIn(
     @Body() body: unknown,
     @Headers('idempotency-key') key: unknown,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
     res.setHeader('Cache-Control', 'no-store');
     try {
-      return await this.phoneSignIn.request(body, key);
+      return await this.phoneSignIn.request(
+        body,
+        key,
+        false,
+        trustedRequestIp(req),
+      );
     } catch (error) {
       if (error instanceof HttpException && error.getStatus() === 429) {
         const data = error.getResponse() as { retryAfterSeconds?: number };
@@ -1027,6 +1090,13 @@ export class AuthController {
           kind: 'session' as const,
           ...this.auth.respondSession(res, result.session),
         };
+  }
+  @Public()
+  @Post('phone-sign-in/delivery')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  phoneSignInDelivery(@Body() body: unknown) {
+    return this.phoneSignIn.deliveryStatus(body);
   }
   @Public() @Post('phone-sign-in/register') registerPhoneSignIn(
     @Body() body: unknown,
@@ -1134,10 +1204,11 @@ export class AuthController {
     @CurrentActor() actor: Actor,
     @Body() body: unknown,
     @Headers('idempotency-key') key: unknown,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
     try {
-      return await this.otp.request(actor, body, key);
+      return await this.otp.request(actor, body, key, trustedRequestIp(req));
     } catch (error) {
       if (error instanceof HttpException && error.getStatus() === 429) {
         const data = error.getResponse() as { retryAfterSeconds?: number };
@@ -1153,13 +1224,19 @@ export class AuthController {
   ) {
     return this.otp.confirm(actor, body);
   }
+  @Get('verification/phone/otp/:id/delivery')
+  @Header('Cache-Control', 'private, no-store')
+  phoneOtpDelivery(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    return this.otp.deliveryStatus(actor, id);
+  }
   @Post('verification/phone') async phone(
     @CurrentActor() actor: Actor,
     @Body() body: unknown,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
     try {
-      return await this.auth.requestPhone(actor, body);
+      return await this.auth.requestPhone(actor, body, trustedRequestIp(req));
     } catch (error) {
       if (error instanceof HttpException && error.getStatus() === 429) {
         const data = error.getResponse() as { retryAfterSeconds?: number };
@@ -1182,10 +1259,13 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const config = loadConfig();
+    const recovery = passwordRecoveryCodeCapabilities(config);
     res.setHeader('Cache-Control', 'no-store');
     return {
       smsAvailable: phoneSignInAvailable(config),
       emailAvailable: emailSignInAvailable(config),
+      recoveryEmailAvailable: recovery.emailAvailable,
+      recoverySmsAvailable: recovery.smsAvailable,
       resetLinkAvailable: Boolean(
         config.VERIFICATION_GATEWAY_URL || config.RESET_SMTP_ENABLED === 'true',
       ),
@@ -1198,13 +1278,21 @@ export class AuthController {
   }
 }
 @Module({
-  controllers: [AuthController, StaffTotpController, ContactSettingsController],
+  controllers: [
+    AuthController,
+    StaffTotpController,
+    ContactSettingsController,
+    PasswordRecoveryController,
+  ],
   providers: [
     AuthService,
     ContactSettingsService,
     PhoneOtpService,
     PhoneSignInService,
+    NotificoreSmsWorker,
     EmailSignInService,
+    PasswordRecoveryService,
+    { provide: PasswordRecoveryMail, useClass: ConfiguredPasswordRecoveryMail },
     { provide: EmailSignInDelivery, useClass: ConfiguredEmailSignInDelivery },
     { provide: PhoneOtpDelivery, useClass: ConfiguredPhoneOtpDelivery },
     { provide: VerificationDelivery, useClass: ConfiguredDelivery },

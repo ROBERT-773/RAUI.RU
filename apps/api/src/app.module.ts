@@ -18,7 +18,9 @@ import { Dependencies } from './dependencies';
 import { DatabaseModule } from './modules/database/database';
 import { AuditModule } from './modules/audit/audit';
 import { AuthModule } from './modules/auth/auth';
+import { SocialSignInModule } from './modules/auth/social-sign-in';
 import { OrganizationsModule } from './modules/organizations/organizations';
+import { OrganizationEmailInvitationsModule } from './modules/organizations/email-invitations';
 import { PropertiesModule } from './modules/properties/properties';
 import { StructuresModule } from './modules/properties/structures';
 import { CatalogModule } from './modules/catalog/catalog';
@@ -33,7 +35,9 @@ import { RateGuard, SessionGuard } from './common/security';
     OperationsModule,
     AuditModule,
     AuthModule,
+    SocialSignInModule,
     OrganizationsModule,
+    OrganizationEmailInvitationsModule,
     PropertiesModule,
     StructuresModule,
     CatalogModule,

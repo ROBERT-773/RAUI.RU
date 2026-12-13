@@ -1,4 +1,4 @@
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import {
   act,
   cleanup,
@@ -47,9 +47,29 @@ const choose = (file: File) =>
   fireEvent.change(screen.getByLabelText('Файл изображения'), {
     target: { files: [file] },
   });
+beforeEach(() => {
+  vi.stubGlobal(
+    'createImageBitmap',
+    vi.fn(async () => ({
+      width: 900,
+      height: 600,
+      close: vi.fn(),
+    })),
+  );
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+    drawImage: vi.fn(),
+    clearRect: vi.fn(),
+  } as unknown as CanvasRenderingContext2D);
+  vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(
+    (callback) =>
+      callback(new Blob([new Uint8Array([1, 2, 3])], { type: 'image/webp' })),
+  );
+});
 afterEach(() => {
   cleanup();
   request.mockReset();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 test('a PDF stays in the owner cabinet until its individual visibility setting is saved', async () => {
@@ -243,7 +263,7 @@ test.each([false, true])(
         },
       );
     } else {
-      fireEvent.change(screen.getByRole('textbox', { name: 'Фамилия' }), {
+      fireEvent.change(screen.getByRole('textbox', { name: /^Фамилия/ }), {
         target: { value: nameParts.lastName },
       });
       fireEvent.change(screen.getByRole('textbox', { name: 'Имя' }), {
@@ -264,7 +284,11 @@ test.each([false, true])(
     expect(request).toHaveBeenCalledWith(
       path,
       'PATCH',
-      expect.objectContaining(agency ? { name } : { nameParts }),
+      expect.objectContaining(
+        agency
+          ? { name }
+          : { nameParts: { ...nameParts, publicStyle: 'first' } },
+      ),
     );
     fireEvent.click(publish);
     await screen.findByText('Профиль опубликован.');
@@ -312,7 +336,7 @@ test('a legacy public name is kept when saving other fields of an existing visib
   show();
   await screen.findByText('Сейчас в карточке — ' + legacy.name);
   expect(
-    screen.getByRole<HTMLInputElement>('textbox', { name: 'Фамилия' }).value,
+    screen.getByRole<HTMLInputElement>('textbox', { name: /^Фамилия/ }).value,
   ).toBe('');
   expect(
     screen.getByRole<HTMLInputElement>('textbox', { name: 'Имя' }).value,
@@ -432,7 +456,7 @@ test('saves a new unpublished profile first, then adds, replaces and removes its
   show();
   await screen.findByText('Сохраните профиль, чтобы добавить фото агента.');
   expect(screen.queryByLabelText('Файл изображения')).toBeNull();
-  fireEvent.change(screen.getByRole('textbox', { name: 'Фамилия' }), {
+  fireEvent.change(screen.getByRole('textbox', { name: /^Фамилия/ }), {
     target: { value: 'Соколова' },
   });
   fireEvent.change(screen.getByRole('textbox', { name: 'Имя' }), {
@@ -441,18 +465,24 @@ test('saves a new unpublished profile first, then adds, replaces and removes its
   fireEvent.click(screen.getByRole('button', { name: 'Сохранить профиль' }));
   const editor = await screen.findByRole('region', { name: 'Фото агента' });
   choose(png());
+  await within(editor).findByRole('img', {
+    name: 'Предпросмотр круглого аватара',
+  });
   fireEvent.click(
     within(editor).getByRole('button', { name: 'Загрузить фото' }),
   );
   const first = await within(editor).findByRole('img', { name: 'Фото агента' });
   expect(first.getAttribute('src')).toBe('/api/' + personal + '/image/first');
   expect(request).toHaveBeenCalledWith(personal + '/image', 'PUT', {
-    filename: 'портрет.png',
-    mime: 'image/png',
+    filename: 'avatar.webp',
+    mime: 'image/webp',
     base64: 'AQID',
     expectedImageId: null,
   });
   choose(png());
+  await within(editor).findByRole('img', {
+    name: 'Предпросмотр круглого аватара',
+  });
   fireEvent.click(
     within(editor).getByRole('button', { name: 'Заменить фото' }),
   );
@@ -466,7 +496,9 @@ test('saves a new unpublished profile first, then adds, replaces and removes its
     'PUT',
     expect.objectContaining({ expectedImageId: 'first' }),
   );
-  fireEvent.click(within(editor).getByRole('button', { name: 'Удалить фото' }));
+  fireEvent.click(
+    within(editor).getByRole('button', { name: 'Использовать инициалы' }),
+  );
   await within(editor).findByText('Изображение удалено.');
   expect(within(editor).queryByRole('img')).toBeNull();
   expect(request).toHaveBeenCalledWith(personal + '/image/second', 'DELETE');
@@ -596,13 +628,15 @@ test('a lost upload response and unavailable refresh keep stale replacement disa
   show();
   await screen.findByRole('img', { name: 'Фото агента' });
   choose(png());
+  await screen.findByRole('img', { name: 'Предпросмотр круглого аватара' });
   fireEvent.click(screen.getByRole('button', { name: 'Заменить фото' }));
   const retry = await screen.findByRole('button', {
     name: 'Проверить текущее изображение',
   });
   expect(
-    screen.getByRole<HTMLButtonElement>('button', { name: 'Удалить фото' })
-      .disabled,
+    screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Использовать инициалы',
+    }).disabled,
   ).toBe(true);
   fireEvent.click(retry);
   await waitFor(() =>
@@ -611,8 +645,9 @@ test('a lost upload response and unavailable refresh keep stale replacement disa
     ),
   );
   expect(
-    screen.getByRole<HTMLButtonElement>('button', { name: 'Удалить фото' })
-      .disabled,
+    screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Использовать инициалы',
+    }).disabled,
   ).toBe(false);
   expect(request.mock.calls.filter(([, verb]) => verb === 'PUT')).toHaveLength(
     1,

@@ -21,6 +21,7 @@ type Props =
       inputId?: string;
       activeIds: string[];
       target: InvitationTarget | null;
+      legacy?: boolean;
     }
   | { onAccepted?: (id: string) => void };
 
@@ -194,14 +195,18 @@ export default function OrganizationInvitations(props: Props) {
       setBusy(false);
     }
   }
-  const title = manage ? 'Исходящие приглашения' : 'Приглашения в организации';
+  const title = manage
+    ? manage.legacy
+      ? 'Предыдущие приглашения'
+      : 'Исходящие приглашения'
+    : 'Приглашения в организации';
   return (
     <section
       aria-label={title}
       className={manage ? styles.invitation : undefined}
     >
       <h3>{title}</h3>
-      {manage && (
+      {manage && !manage.legacy && (
         <>
           <p>
             Сотрудник найдёт личный код в своём кабинете RAUI в разделе «Мой код

@@ -36,6 +36,7 @@ interface Props {
   listingReady: boolean;
   contactForm: ReactNode;
   onboarding: ReactNode;
+  suggestedPhoto?: boolean | undefined;
   collection: ReactNode;
   logout: ReactNode;
   staff: ReactNode;
@@ -60,6 +61,7 @@ export default function AgentDesk({
   onVerify,
   headingRef,
   onboarding,
+  suggestedPhoto,
 }: Props) {
   const [legacy, setLegacy] = useState<ReturnType<typeof legacySection>>(null);
   useEffect(() => {
@@ -168,6 +170,9 @@ export default function AgentDesk({
           <AgentPublicProfile
             expanded
             initialName={user.display_name}
+            initialFamilyName={user.family_name}
+            initialPatronymic={user.patronymic}
+            suggestedPhoto={suggestedPhoto}
             privateSetup={!approved}
           />
         </section>

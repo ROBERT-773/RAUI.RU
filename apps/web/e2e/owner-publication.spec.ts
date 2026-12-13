@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { checkProfessionalImage } from './professional-image';
 import { nearbyMetroStations } from '../lib/nearby-metro';
+import { invitationLink } from './invitation-mailbox';
 
 const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWP4//8/AAX+Av5Y8msOAAAAAElFTkSuQmCC',
@@ -1671,11 +1672,6 @@ test('agency creates its first organization and publishes a listing after modera
     );
     const privatePath = `/api/v1/listings/${draft.id}`;
     expect((await agent.request.get(privatePath)).status()).toBe(403);
-    await agent.goto('/account?section=organizations');
-    const agentCode = agent.getByLabel('Ваш код для приглашения');
-    await agent
-      .getByText('Мой код для приглашения в организацию', { exact: true })
-      .click();
     const management = await page.context().newPage();
     try {
       await management.goto('/account?section=team');
@@ -1687,27 +1683,22 @@ test('agency creates its first organization and publishes a listing after modera
         name: 'Сотрудники агентства',
       });
       await members
-        .getByLabel('Код пользователя')
-        .fill(await agentCode.inputValue());
+        .getByLabel('Email сотрудника')
+        .fill(`agent-${info.project.name}@e2e.test`);
       await members
-        .getByRole('button', { name: 'Пригласить сотрудника' })
+        .getByRole('button', { name: 'Отправить приглашение' })
         .click();
       await expect(
-        members.getByRole('button', { name: 'Отозвать' }),
+        members.getByRole('button', { name: /^Отозвать/ }),
       ).toBeVisible();
       expect((await agent.request.get(privatePath)).status()).toBe(403);
-      const inbox = agent.getByRole('region', {
-        name: 'Приглашения в организации',
-      });
-      await inbox.getByRole('button', { name: 'Обновить приглашения' }).click();
-      await inbox
-        .getByRole('listitem')
-        .filter({ hasText: agencyName })
-        .getByRole('button', { name: 'Принять' })
+      await agent.goto(
+        await invitationLink(`agent-${info.project.name}@e2e.test`, agencyName),
+      );
+      await agent
+        .getByRole('button', { name: 'Принять приглашение', exact: true })
         .click();
-      await expect(
-        inbox.getByText('Вы вступили в организацию «' + agencyName + '».'),
-      ).toBeVisible();
+      await expect(agent.getByText('Приглашение принято.')).toBeVisible();
       await management.reload();
       await agency.selectOption(agencyId);
       await expect(

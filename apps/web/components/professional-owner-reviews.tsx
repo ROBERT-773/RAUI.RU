@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import Image from 'next/image';
 import {
   useEffect,
   useId,
@@ -16,6 +17,7 @@ import type {
   ProfessionalReviewPage,
 } from '../lib/professional-reviews';
 import { ListingRowMenu, RowAction } from './listing-row-actions';
+import { InitialAvatar } from './professional-identity';
 import s from './professional-owner-reviews.module.css';
 
 const dates = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium' });
@@ -368,6 +370,7 @@ export default function ProfessionalOwnerReviews({
 }: {
   profile: {
     id: string;
+    imageId?: string | null;
     name: string;
     published: boolean;
     showRating?: boolean;
@@ -430,6 +433,22 @@ export default function ProfessionalOwnerReviews({
     <>
       {profile && (
         <section className={s.profileSummary} aria-label="Публичная карточка">
+          {!agency &&
+            (profile.imageId ? (
+              <Image
+                className={s.profilePhoto}
+                src={
+                  '/api/v1/search/professional-profile/image/' +
+                  encodeURIComponent(profile.imageId)
+                }
+                alt=""
+                width={72}
+                height={72}
+                unoptimized
+              />
+            ) : (
+              <InitialAvatar name={profile.name} />
+            ))}
           <div>
             <h2>{profile.name}</h2>
             <a className={s.ratingSummary} href={'#' + reviewRegion}>

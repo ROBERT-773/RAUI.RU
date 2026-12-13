@@ -284,6 +284,32 @@ test.each([
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
+test.each([
+  'v1/auth/phone-sign-in',
+  'v1/auth/verification/phone/otp',
+  'v1/account/contact-phones/request',
+])('preserves a full-day SMS Retry-After from %s', async (path) => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      reply(
+        {
+          code: 'phone_otp_rate_limited',
+          limitReason: 'daily',
+          retryAfterSeconds: 86400,
+        },
+        429,
+      ),
+    ),
+  );
+  const { api } = await import('./client');
+  await expect(api(path)).rejects.toMatchObject({
+    status: 429,
+    retryAfterSeconds: 86400,
+    limitReason: 'daily',
+  });
+});
+
 test('restored session without storage bootstraps before mutation', async () => {
   const fetch = vi.fn<TestFetch>(async (url) =>
     reply(url.endsWith('/csrf') ? { csrfToken: 'restored' } : { ok: true }),

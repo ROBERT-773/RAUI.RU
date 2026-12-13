@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 80 80" role="img" aria-labelledby="name">
+  <title id="name">РАУИ — знак Сапфир</title>
+  <defs>
+    <linearGradient id="sapphire-0" x1="18" y1="70" x2="38" y2="10" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1D65EE"/>
+      <stop offset=".58" stop-color="#2C9BFF"/>
+      <stop offset="1" stop-color="#8BD3FF"/>
+    </linearGradient>
+    <linearGradient id="sapphire-1" x1="62" y1="70" x2="42" y2="10" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#3E59F1"/>
+      <stop offset=".58" stop-color="#5D8CFF"/>
+      <stop offset="1" stop-color="#B6CBFF"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#sapphire-0)" d="m5 62 32.8-52v23Zm0 0 32.8-25.4v14.8Zm0 0 32.8-7.15V70Z"/>
+  <path fill="url(#sapphire-1)" d="m75 62-32.8-52v23Zm0 0-32.8-25.4v14.8Zm0 0-32.8-7.15V70Z"/>
+</svg>

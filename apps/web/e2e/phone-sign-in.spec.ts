@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { readFile, unlink } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import {
+  checkSignupDocuments,
   continueWithIdentifier,
   createScenarioPassword,
   readFixturePassword,
@@ -154,9 +155,7 @@ test('new phone opens profile setup without granting publication approval', asyn
   await page
     .getByLabel('Пароль', { exact: true })
     .fill(createScenarioPassword());
-  await page
-    .getByRole('checkbox', { name: /Принимаю Пользовательское соглашение/ })
-    .check();
+  await checkSignupDocuments(page);
   await page.getByRole('button', { name: 'Создать аккаунт' }).click();
   const cabinet = page.getByRole('heading', {
     name: 'Кабинет собственника',

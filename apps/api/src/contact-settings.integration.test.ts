@@ -6,6 +6,7 @@ import { copyFile, mkdir, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { Test } from '@nestjs/testing';
+import { signIdentity } from '@raui/config/ingress';
 import { Pool } from 'pg';
 import { AppModule } from './app.module';
 import { configure } from './bootstrap';
@@ -43,13 +44,17 @@ test('seller contact channels preserve login identity, ownership and private/pub
     }
   }
   await migrate(pool, before);
-  async function account(phone: string, verified = true) {
+  async function account(
+    phone: string,
+    verified = true,
+    approval: 'approved' | 'pending' = 'approved',
+  ) {
     const id = randomUUID(),
       secret = token();
     await pool.query(
       `INSERT INTO users(id,email,password_hash,display_name,role,registration_approval_state,email_verified_at,phone,phone_verified_at)
-       VALUES($1,$2,'fixture','Contact fixture','agent','approved',now(),$3,CASE WHEN $4 THEN now() END)`,
-      [id, id + '@example.test', phone, verified],
+       VALUES($1,$2,'fixture','Contact fixture','agent',$5,now(),$3,CASE WHEN $4 THEN now() END)`,
+      [id, id + '@example.test', phone, verified, approval],
     );
     await pool.query(
       "INSERT INTO sessions(user_id,token_hash,csrf_hash,expires_at) VALUES($1,$2,$3,now()+interval '1 day')",
@@ -59,7 +64,7 @@ test('seller contact channels preserve login identity, ownership and private/pub
   }
   const user = await account('+79990000401'),
     other = await account('+79990000402'),
-    pending = await account('+79990000403', false);
+    pending = await account('+79990000403', false, 'pending');
   await migrate(pool);
   await migrate(pool);
   for (const actor of [user, other, pending]) {
@@ -69,6 +74,9 @@ test('seller contact channels preserve login identity, ownership and private/pub
   process.env.PHONE_OTP_PEPPER = randomBytes(32).toString('base64url');
   process.env.PHONE_OTP_GATEWAY_URL = 'https://otp.example.test/dispatch';
   process.env.PHONE_OTP_GATEWAY_TOKEN = randomBytes(32).toString('base64url');
+  const proxySecret = randomBytes(32).toString('base64url');
+  process.env.PROXY_IDENTITY_SECRET = proxySecret;
+  process.env.TRUSTED_PROXY_PEERS = '127.0.0.1';
   const sent: PhoneOtpMessage[] = [];
   let delivery: 'accepted' | 'unavailable' = 'accepted';
   const module = await Test.createTestingModule({ imports: [AppModule] })
@@ -87,6 +95,7 @@ test('seller contact channels preserve login identity, ownership and private/pub
   configure(app);
   await app.listen(0, '127.0.0.1');
   const base = (await app.getUrl()) + '/v1';
+  let sender = 0;
   function call(
     path: string,
     actor?: typeof user,
@@ -96,6 +105,12 @@ test('seller contact channels preserve login identity, ownership and private/pub
     return fetch(base + path, {
       method,
       headers: {
+        ...signIdentity(
+          method,
+          '/v1' + path,
+          `198.18.1.${++sender}`,
+          proxySecret,
+        ),
         'Content-Type': 'application/json',
         'Idempotency-Key': randomUUID(),
         ...(actor ? { Authorization: 'Bearer ' + actor.secret } : {}),
@@ -229,7 +244,7 @@ test('seller contact channels preserve login identity, ownership and private/pub
       )
     ).rows[0].created_at.getTime();
     assert.equal(Date.parse(deadlines.expiresAt) - stamp, 600_000);
-    assert.equal(Date.parse(deadlines.resendAfter) - stamp, 300_000);
+    assert.equal(Date.parse(deadlines.resendAfter) - stamp, 60_000);
     assert.deepEqual(Object.keys(deadlines).sort(), [
       'delivery',
       'expiresAt',

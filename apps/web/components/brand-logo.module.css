@@ -2,16 +2,13 @@
   display: inline-grid;
   width: 7.75rem;
   justify-items: center;
-  row-gap: 0.125rem;
+  row-gap: 0;
   vertical-align: middle;
 }
 
-/* The original artwork contains its historical caption below the wordmark. */
 .wordmark {
   display: block;
   width: 100%;
-  aspect-ratio: 232 / 68;
-  overflow: hidden;
 }
 
 .wordmark img {
@@ -21,7 +18,7 @@
 }
 
 .caption {
-  color: var(--raui-muted, #5a6d79);
+  color: var(--cabinet-muted, #5a6d79);
   font-size: 0.6875rem;
   font-weight: 600;
   line-height: 1.3;

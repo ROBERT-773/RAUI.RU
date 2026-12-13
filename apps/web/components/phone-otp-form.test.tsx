@@ -7,12 +7,15 @@ import {
   screen,
 } from '@testing-library/react';
 import PhoneOtpForm from './phone-otp-form';
-import { api } from '../lib/client';
-vi.mock('../lib/client', () => ({ api: vi.fn() }));
+import { ApiError, api } from '../lib/client';
+vi.mock(import('../lib/client'), async (load) => ({
+  ...(await load()),
+  api: vi.fn(),
+}));
 const allocation = (delivery = 'accepted') => ({
   challengeId: '11111111-1111-4111-8111-111111111111',
-  expiresAt: new Date(Date.now() + 300_000).toISOString(),
-  resendAfter: new Date(Date.now() + 300_000).toISOString(),
+  expiresAt: new Date(Date.now() + 600_000).toISOString(),
+  resendAfter: new Date(Date.now() + 60_000).toISOString(),
   delivery,
 });
 afterEach(() => {
@@ -73,6 +76,30 @@ for (const [delivery, copy] of [
       { idempotencyKey: expect.any(String) },
     );
   });
+test('opens phone verification while delivery is pending and stops polling after a definite failure', async () => {
+  vi.useFakeTimers();
+  vi.mocked(api)
+    .mockResolvedValueOnce({ ...allocation('unknown'), deliveryStatus: true })
+    .mockResolvedValueOnce({
+      delivery: 'unavailable',
+      deliveryError: 'insufficient_balance',
+    });
+  render(<PhoneOtpForm onConfirmed={vi.fn()} />);
+  await act(async () => {
+    await request();
+  });
+  expect(screen.getByLabelText('SMS-код из 6 цифр')).toBeTruthy();
+  await act(async () => vi.advanceTimersByTimeAsync(2000));
+  expect(api).toHaveBeenLastCalledWith(
+    `v1/auth/verification/phone/otp/${allocation().challengeId}/delivery`,
+  );
+  expect(screen.getByRole('status').textContent).toContain(
+    'Отправка СМС временно приостановлена',
+  );
+  expect(screen.queryByLabelText('SMS-код из 6 цифр')).toBeNull();
+  await act(async () => vi.advanceTimersByTimeAsync(8000));
+  expect(api).toHaveBeenCalledTimes(2);
+});
 test('six digit text preserves leading zeroes, clears code and refreshes authoritative profile', async () => {
   const confirmed = vi.fn();
   vi.mocked(api)
@@ -163,29 +190,37 @@ test('expired challenge refuses confirmation and clears code', async () => {
   ).toBe('');
   expect(api).toHaveBeenCalledTimes(1);
 });
-test('429 server cooldown prevents new allocation until retry boundary', async () => {
-  vi.useFakeTimers();
-  vi.mocked(api)
-    .mockRejectedValueOnce(
-      Object.assign(new Error('Повторите позже'), {
-        status: 429,
-        retryAfterSeconds: 7,
-      }),
-    )
-    .mockResolvedValueOnce(allocation());
-  render(<PhoneOtpForm onConfirmed={vi.fn()} />);
-  await request();
-  await act(async () => {});
-  const button = screen.getByRole('button', {
-    name: 'Отправить код',
-  }) as HTMLButtonElement;
-  expect(button.disabled).toBe(true);
-  await act(async () => vi.advanceTimersByTime(7000));
-  expect(button.disabled).toBe(false);
-  fireEvent.click(button);
-  await act(async () => {});
-  expect(api).toHaveBeenCalledTimes(2);
-});
+test.each([
+  { retryAfterSeconds: 7, expected: 7 },
+  { retryAfterSeconds: undefined, expected: 60 },
+])(
+  '429 prevents a new allocation for $expected seconds',
+  async ({ retryAfterSeconds, expected }) => {
+    vi.useFakeTimers();
+    vi.mocked(api)
+      .mockRejectedValueOnce(
+        Object.assign(new Error('Повторите позже'), {
+          status: 429,
+          ...(retryAfterSeconds && { retryAfterSeconds }),
+        }),
+      )
+      .mockResolvedValueOnce(allocation());
+    render(<PhoneOtpForm onConfirmed={vi.fn()} />);
+    await request();
+    await act(async () => {});
+    const button = screen.getByRole('button', {
+      name: 'Отправить код',
+    }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    await act(async () => vi.advanceTimersByTime((expected - 1) * 1000));
+    expect(button.disabled).toBe(true);
+    await act(async () => vi.advanceTimersByTime(1000));
+    expect(button.disabled).toBe(false);
+    fireEvent.click(button);
+    await act(async () => {});
+    expect(api).toHaveBeenCalledTimes(2);
+  },
+);
 test('uncertain network outcome retries same allocation key and body without automatic resend', async () => {
   vi.mocked(api)
     .mockRejectedValueOnce(new Error('Сеть недоступна'))
@@ -250,6 +285,31 @@ test('wrong code clears entered digits, leaves confirmation available and does n
   expect(confirmed).not.toHaveBeenCalled();
 });
 
+test('a verification lock drops the old code form and prevents resending until the server deadline', async () => {
+  const confirmed = vi.fn();
+  vi.mocked(api)
+    .mockResolvedValueOnce(allocation())
+    .mockRejectedValueOnce(
+      new ApiError('Слишком много попыток', 429, 900, 'verification'),
+    );
+  render(<PhoneOtpForm onConfirmed={confirmed} />);
+  await request();
+  fireEvent.change(await screen.findByLabelText('SMS-код из 6 цифр'), {
+    target: { value: '000123' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Подтвердить телефон' }));
+  expect((await screen.findByRole('alert')).textContent).toContain(
+    'Слишком много попыток',
+  );
+  expect(screen.queryByLabelText('SMS-код из 6 цифр')).toBeNull();
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', { name: 'Отправить код' })
+      .disabled,
+  ).toBe(true);
+  expect(screen.getByRole('timer').textContent).toContain('15:00');
+  expect(confirmed).not.toHaveBeenCalled();
+});
+
 test('explicit resend after server cooldown uses a new allocation key and clears old code', async () => {
   vi.useFakeTimers();
   vi.mocked(api).mockImplementation(async () => allocation());
@@ -259,7 +319,7 @@ test('explicit resend after server cooldown uses a new allocation key and clears
   fireEvent.change(screen.getByLabelText('SMS-код из 6 цифр'), {
     target: { value: '000123' },
   });
-  await act(async () => vi.advanceTimersByTime(299_000));
+  await act(async () => vi.advanceTimersByTime(59_000));
   expect(
     (
       screen.getByRole('button', {
@@ -267,7 +327,7 @@ test('explicit resend after server cooldown uses a new allocation key and clears
       }) as HTMLButtonElement
     ).disabled,
   ).toBe(true);
-  expect(screen.getByRole('timer').textContent).toContain('0:01');
+  expect(screen.getByText('Повторная отправка через 0:01.')).toBeTruthy();
   await act(async () => vi.advanceTimersByTime(1000));
   expect(
     (

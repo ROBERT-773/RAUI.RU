@@ -2,21 +2,18 @@ import { useId, useState, type FormEvent } from 'react';
 import { Button } from '@raui/ui';
 import RegistrationDocuments from './registration-documents';
 
-type Field = 'role' | 'name' | 'email' | 'password' | 'registrationDocuments';
-type Control = HTMLInputElement | HTMLSelectElement;
+type Field = 'name' | 'email' | 'password';
 const messages: Record<Field, string> = {
-  role: 'Выберите роль для кабинета.',
-  name: 'Введите имя, от 1 до 100 символов.',
+  name: 'Введите имя, в котором есть хотя бы две буквы.',
   email: 'Введите адрес почты, например anna@example.ru.',
   password: 'Введите пароль длиной от 8 до 128 символов.',
-  registrationDocuments: 'Чтобы создать аккаунт, примите условия регистрации.',
 };
 
-function isValid(field: Field, input: Control) {
+function isValid(field: Field, input: HTMLInputElement) {
   const value = input.value;
   switch (field) {
     case 'name':
-      return Boolean(value.trim()) && value.length <= 100;
+      return (value.match(/\p{L}/gu)?.length ?? 0) >= 2 && value.length <= 100;
     case 'password':
       return value.length >= 8 && value.length <= 128;
     case 'email':
@@ -25,19 +22,61 @@ function isValid(field: Field, input: Control) {
         /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) &&
         value.length <= 254
       );
-    case 'registrationDocuments':
-      return (input as HTMLInputElement).checked;
-    case 'role':
-      return Boolean(value);
   }
+}
+
+export function RegistrationRoleField({ busy }: { busy: boolean }) {
+  const id = useId();
+  const [invalid, setInvalid] = useState(false);
+  return (
+    <>
+      <label>
+        Кто вы?
+        <select
+          name="role"
+          autoFocus
+          required
+          defaultValue=""
+          disabled={busy}
+          aria-invalid={invalid || undefined}
+          aria-describedby={id + '-help' + (invalid ? ` ${id}-error` : '')}
+          onInvalid={() => setInvalid(true)}
+          onChange={() => setInvalid(false)}
+        >
+          <option value="" disabled>
+            Выберите роль
+          </option>
+          <option value="buyer">Ищу недвижимость</option>
+          <option value="owner">Собственник</option>
+          <option value="agent">Агент</option>
+          <option value="agency">Агентство</option>
+          <option value="developer">Застройщик</option>
+        </select>
+      </label>
+      {invalid && (
+        <p id={id + '-error'} role="alert">
+          Выберите роль для кабинета.
+        </p>
+      )}
+      <p id={id + '-help'}>Роль определяет возможности личного кабинета.</p>
+    </>
+  );
 }
 
 export default function RegistrationFields({
   busy,
   email = '',
+  initialName,
+  initialFamilyName,
+  passwordRequired = true,
+  onDocumentsReady,
 }: {
   busy: boolean;
   email?: string;
+  initialName?: string | undefined;
+  initialFamilyName?: string | undefined;
+  passwordRequired?: boolean;
+  onDocumentsReady: (ready: boolean) => void;
 }) {
   const id = useId();
   const [invalid, setInvalid] = useState<Partial<Record<Field, boolean>>>({});
@@ -45,7 +84,7 @@ export default function RegistrationFields({
 
   function bind(field: Field, hint?: string) {
     const errorId = id + '-error-' + field;
-    function check(event: FormEvent<Control>, show: boolean) {
+    function check(event: FormEvent<HTMLInputElement>, show: boolean) {
       const input = event.currentTarget;
       const valid = isValid(field, input);
       input.setCustomValidity(valid ? '' : messages[field]);
@@ -60,9 +99,9 @@ export default function RegistrationFields({
       'aria-describedby':
         [hint, invalid[field] && errorId].filter(Boolean).join(' ') ||
         undefined,
-      onInvalid: (event: FormEvent<Control>) => check(event, true),
-      onChange: (event: FormEvent<Control>) => check(event, false),
-      onBlur: (event: FormEvent<Control>) =>
+      onInvalid: (event: FormEvent<HTMLInputElement>) => check(event, true),
+      onChange: (event: FormEvent<HTMLInputElement>) => check(event, false),
+      onBlur: (event: FormEvent<HTMLInputElement>) =>
         check(event, Boolean(event.currentTarget.value)),
     };
   }
@@ -78,43 +117,42 @@ export default function RegistrationFields({
 
   return (
     <>
-      <label>
-        Кто вы?
-        <select
-          {...bind('role', id + '-role-help')}
-          autoFocus
-          required
-          defaultValue=""
-          disabled={busy}
-        >
-          <option value="" disabled>
-            Выберите роль
-          </option>
-          <option value="buyer">Ищу недвижимость</option>
-          <option value="owner">Собственник</option>
-          <option value="agent">Агент</option>
-          <option value="agency">Агентство</option>
-          <option value="developer">Застройщик</option>
-        </select>
-      </label>
-      {error('role')}
-      <p id={id + '-role-help'}>
-        Покупаете или арендуете — «Ищу недвижимость». Размещаете свой объект —
-        «Собственник». Работаете риелтором — «Агент». Представляете агентство —
-        «Агентство», строительную компанию — «Застройщик».
-      </p>
+      <RegistrationRoleField busy={busy} />
       <label>
         Имя
         <input
           {...bind('name')}
-          autoComplete="name"
-          pattern={String.raw`.*\S.*`}
+          autoComplete="given-name"
+          pattern={String.raw`.*\p{L}.*\p{L}.*`}
           required
           maxLength={100}
+          defaultValue={initialName}
           readOnly={busy}
         />
       </label>
       {error('name')}
+      <details open={initialFamilyName ? true : undefined}>
+        <summary>Фамилия и отчество · необязательно</summary>
+        <label>
+          Фамилия
+          <input
+            name="familyName"
+            autoComplete="family-name"
+            maxLength={60}
+            defaultValue={initialFamilyName}
+            readOnly={busy}
+          />
+        </label>
+        <label>
+          Отчество
+          <input
+            name="patronymic"
+            autoComplete="additional-name"
+            maxLength={60}
+            readOnly={busy}
+          />
+        </label>
+      </details>
       <label>
         Email
         <input
@@ -131,41 +169,42 @@ export default function RegistrationFields({
         />
       </label>
       {error('email')}
-      <div className="auth-password-group">
-        <label htmlFor={id + '-password'}>Пароль</label>
-        <div className="auth-password-control">
-          <input
-            {...bind('password', id + '-password-help')}
-            id={id + '-password'}
-            type={visible ? 'text' : 'password'}
-            autoComplete="new-password"
-            autoCapitalize="none"
-            spellCheck={false}
-            minLength={8}
-            maxLength={128}
-            required
-            readOnly={busy}
-          />
-          <Button
-            type="button"
-            aria-controls={id + '-password'}
-            aria-label={visible ? 'Скрыть пароль' : 'Показать пароль'}
-            disabled={busy}
-            onPointerDown={(event) => event.preventDefault()}
-            onClick={() => setVisible(!visible)}
-          >
-            {visible ? 'Скрыть' : 'Показать'}
-          </Button>
+      {passwordRequired && (
+        <div className="auth-password-group">
+          <label htmlFor={id + '-password'}>Пароль</label>
+          <div className="auth-password-control">
+            <input
+              {...bind('password', id + '-password-help')}
+              id={id + '-password'}
+              type={visible ? 'text' : 'password'}
+              autoComplete="new-password"
+              autoCapitalize="none"
+              spellCheck={false}
+              minLength={8}
+              maxLength={128}
+              required
+              readOnly={busy}
+            />
+            <Button
+              type="button"
+              aria-controls={id + '-password'}
+              aria-label={visible ? 'Скрыть пароль' : 'Показать пароль'}
+              disabled={busy}
+              onPointerDown={(event) => event.preventDefault()}
+              onClick={() => setVisible(!visible)}
+            >
+              {visible ? 'Скрыть' : 'Показать'}
+            </Button>
+          </div>
+          <p id={id + '-password-help'}>От 8 до 128 символов.</p>
+          {error('password')}
         </div>
-        <p id={id + '-password-help'}>От 8 до 128 символов.</p>
-        {error('password')}
-      </div>
+      )}
       <RegistrationDocuments
         signup
         disabled={busy}
-        inputProps={bind('registrationDocuments')}
+        onRequiredChange={onDocumentsReady}
       />
-      {error('registrationDocuments')}
     </>
   );
 }

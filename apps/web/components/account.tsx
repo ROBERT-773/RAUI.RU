@@ -15,7 +15,7 @@ import type {
   ListingCard,
   SearchDefinition,
 } from '@raui/types/product';
-import { api, setCsrf, track } from '../lib/client';
+import { api, ApiError, setCsrf, track } from '../lib/client';
 import { attributeLabels } from '../lib/labels';
 import {
   accountTabs,
@@ -60,9 +60,18 @@ import {
   takeRegistrationDelivery,
   type RegistrationDelivery,
 } from '../lib/registration-delivery';
-import { registrationAcceptance } from './registration-documents';
+import {
+  signupDocumentsAccepted,
+  signupRegistrationAcceptance,
+} from './registration-documents';
 import AuthEntryModes from './auth-entry-modes';
+import { loginTitle } from './auth-dialog';
 import RegistrationFields from './registration-fields';
+import {
+  SocialProfileLink,
+  SocialProfilePreview,
+  useSocialProfileState,
+} from './social-sign-in-options';
 import EmailCodeSignIn from './email-code-sign-in';
 import { MessageReport } from './message-report';
 import messageStyles from './account-messages.module.css';
@@ -83,6 +92,8 @@ export interface AccountUser {
   role: string;
   staffReadPermissions?: readonly string[];
   display_name: string;
+  family_name?: string | null;
+  patronymic?: string | null;
   public_id: string;
   email_verified_at?: string | null;
   phone_verified_at?: string | null;
@@ -161,6 +172,7 @@ export default function Account({
   recoverAccess = false,
   compactEntry = false,
   entryTitle,
+  socialStatus,
   onAuthenticated,
   renderEntry,
 }: {
@@ -180,6 +192,7 @@ export default function Account({
   recoverAccess?: boolean;
   compactEntry?: boolean;
   entryTitle?: string;
+  socialStatus?: 'profile-ready' | 'failed';
   onAuthenticated?: (user: AccountUser, newlyRegistered?: boolean) => void;
   renderEntry?: (content: ReactNode) => ReactNode;
 } = {}) {
@@ -230,6 +243,7 @@ export default function Account({
     ),
     [passwordVisible, setPasswordVisible] = useState(false),
     [passwordSubmitting, setPasswordSubmitting] = useState(false),
+    [signupDocumentsReady, setSignupDocumentsReady] = useState(false),
     [items, setItems] = useState<(ListingCard & { privateNote?: string })[]>(
       [],
     ),
@@ -245,6 +259,9 @@ export default function Account({
     [notificationEnabled, setNotificationEnabled] = useState(true),
     [savingNotification, setSavingNotification] = useState(false),
     [notificationError, setNotificationError] = useState('');
+  const { profile: socialProfile, loading: socialProfileLoading } =
+    useSocialProfileState(socialStatus === 'profile-ready', user?.id ?? null);
+  const socialRegistration = register && socialProfile && !socialProfile.linked;
   const phoneLogin = identifierEntry && /^\+\d+$/.test(identifier);
   const notificationSaveLock = useRef(false);
   const notificationRevision = useRef(0);
@@ -646,6 +663,12 @@ export default function Account({
   function guestEntry(content: ReactNode) {
     const entry = compactEntry ? (
       <section className="raui-auth-surface">
+        {socialStatus === 'failed' && (
+          <p role="alert">
+            Не удалось войти через соцсеть. Попробуйте ещё раз или выберите
+            другой способ.
+          </p>
+        )}
         {continueListing && sessionCheck === 'ready' && (
           <p className="registration-expectations">
             Вы начали размещение объявления. После входа или регистрации вы
@@ -659,10 +682,7 @@ export default function Account({
     );
     return renderEntry ? renderEntry(entry) : entry;
   }
-  const recoveryHref =
-    smsAvailable || emailAvailable
-      ? '/account?action=recover'
-      : '/account/forgot-password';
+  const recoveryHref = '/account/forgot-password';
   function openPassword(value: string, registering = false) {
     setIdentifier(value);
     setRegister(registering);
@@ -742,7 +762,11 @@ export default function Account({
     return guestEntry(
       <CodeSignIn
         compactEntry={compactEntry}
-        entryTitle={entryTitle}
+        entryTitle={
+          signInMethod === 'phone' && (!entryTitle || entryTitle === loginTitle)
+            ? 'Вход по SMS'
+            : entryTitle
+        }
         {...(identifierEntry &&
           signInMethod === 'email' && {
             identifierOptions: {
@@ -777,6 +801,8 @@ export default function Account({
       />,
     );
   }
+  if (!user && register && socialProfileLoading)
+    return guestEntry(<p role="status">Загружаем подтверждённый профиль…</p>);
   if (!user)
     return guestEntry(
       <>
@@ -811,6 +837,27 @@ export default function Account({
             понадобится контактный номер.
           </p>
         )}
+        {socialRegistration && (
+          <>
+            <SocialProfilePreview profile={socialProfile} />
+            <p className="registration-expectations">
+              Уже есть аккаунт РАУИ? Войдите в него, чтобы привязать профиль.
+            </p>
+            <Button
+              type="button"
+              className="auth-secondary"
+              disabled={passwordSubmitting}
+              onClick={() => {
+                setRegister(false);
+                setPasswordVisible(false);
+                setNotice('');
+                setSignInMethod(identifierEntry ? 'email' : 'password');
+              }}
+            >
+              Войти в существующий аккаунт
+            </Button>
+          </>
+        )}
         <form
           key={register ? 'register' : 'password'}
           className={compactEntry ? 'account-form' : 'account-form panel'}
@@ -822,6 +869,7 @@ export default function Account({
             setPasswordVisible(false);
             const epoch = identityEpoch.current;
             const d = new FormData(e.currentTarget);
+            if (register && !signupDocumentsAccepted(d)) return;
             setPasswordSubmitting(true);
             setNotice('');
             try {
@@ -829,17 +877,27 @@ export default function Account({
               let registeredSession:
                 { user: AccountUser; csrfToken: string } | undefined;
               if (register) {
+                const familyName = String(d.get('familyName') ?? '').trim();
+                const patronymic = String(d.get('patronymic') ?? '').trim();
                 const created = await api<{
                   verificationDelivery?: 'accepted' | 'unavailable';
                   user?: AccountUser;
                   csrfToken?: string;
-                }>('v1/auth/register', 'POST', {
-                  email: d.get('email'),
-                  password: d.get('password'),
-                  displayName: d.get('name'),
-                  role: d.get('role'),
-                  acceptance: registrationAcceptance(d),
-                });
+                }>(
+                  socialRegistration
+                    ? 'v1/auth/social/register'
+                    : 'v1/auth/register',
+                  'POST',
+                  {
+                    email: d.get('email'),
+                    ...(!socialRegistration && { password: d.get('password') }),
+                    displayName: d.get('name'),
+                    ...(familyName && { familyName }),
+                    ...(patronymic && { patronymic }),
+                    role: d.get('role'),
+                    acceptance: signupRegistrationAcceptance(d),
+                  },
+                );
                 recordStatisticsGoal('registration_success');
                 delivery = created.verificationDelivery;
                 if (created.user && created.csrfToken)
@@ -847,6 +905,10 @@ export default function Account({
                     user: created.user,
                     csrfToken: created.csrfToken,
                   };
+                if (socialRegistration && !registeredSession)
+                  throw new Error(
+                    'Войдите через ту же соцсеть, чтобы открыть аккаунт.',
+                  );
               }
               if (epoch !== identityEpoch.current) return;
               const result =
@@ -873,6 +935,20 @@ export default function Account({
                 );
             } catch (error) {
               if (epoch !== identityEpoch.current) return;
+              if (socialRegistration && error instanceof ApiError) {
+                if (error.status === 409) {
+                  setNotice(
+                    'Не удалось создать аккаунт. Если у вас уже есть аккаунт РАУИ, войдите в него и привяжите профиль.',
+                  );
+                  return;
+                }
+                if (error.status === 404) {
+                  setNotice(
+                    'Срок подтверждения профиля истёк. Выберите вход через соцсеть ещё раз.',
+                  );
+                  return;
+                }
+              }
               setNotice(
                 !register && sessionExpired(error)
                   ? phoneLogin
@@ -890,7 +966,17 @@ export default function Account({
           {register ? (
             <RegistrationFields
               busy={passwordSubmitting}
-              email={identifier.includes('@') ? identifier : ''}
+              onDocumentsReady={setSignupDocumentsReady}
+              initialName={
+                socialProfile?.givenName ??
+                socialProfile?.displayName?.split(/\s+/u)[0]
+              }
+              initialFamilyName={socialProfile?.familyName?.slice(0, 60)}
+              email={
+                socialProfile?.suggestedEmail ??
+                (identifier.includes('@') ? identifier : '')
+              }
+              passwordRequired={!socialRegistration}
             />
           ) : identifierEntry ? (
             <>
@@ -986,12 +1072,12 @@ export default function Account({
           <Button
             className="primary"
             type="submit"
-            disabled={passwordSubmitting}
+            disabled={passwordSubmitting || (register && !signupDocumentsReady)}
           >
             {passwordSubmitting
               ? 'Проверяем данные…'
               : register
-                ? 'Создать и войти'
+                ? 'Зарегистрироваться'
                 : 'Войти'}
           </Button>
         </form>
@@ -1148,6 +1234,22 @@ export default function Account({
         onSessionExpired={() => expireIdentity(profileEpoch)}
       />
     ) : null;
+  const socialLink = socialProfile && (
+    <SocialProfileLink
+      key={user.id}
+      profile={socialProfile}
+      userId={user.id}
+      agent={user.role === 'agent'}
+    />
+  );
+  const welcome = socialLink ? (
+    <>
+      {socialLink}
+      {onboarding}
+    </>
+  ) : (
+    onboarding
+  );
   const visibleNotifications = notifications.filter(
     (n) => n.kind !== 'support.ticket' || user.role === 'admin',
   );
@@ -1950,7 +2052,10 @@ export default function Account({
         headingRef={focusCabinetHeading}
         notice={notice}
         continueListing={returningToListing}
-        onboarding={onboarding}
+        onboarding={welcome}
+        suggestedPhoto={Boolean(
+          socialProfile?.linked && socialProfile.avatarPath,
+        )}
         logout={logoutButton}
         collection={collection}
         onVerify={() => {
@@ -1992,7 +2097,7 @@ export default function Account({
         notice={notice}
         collection={collection}
         logout={logoutButton}
-        onboarding={onboarding}
+        onboarding={welcome}
         staff={
           <StaffNavigation
             role={user.role}
@@ -2035,6 +2140,7 @@ export default function Account({
       <>
         {heading}
         {starter}
+        {socialLink}
         <p>{user.display_name}</p>
         <p>ID: {user.public_id}</p>
         {user.id && <InvitationCode userId={user.id} />}
@@ -2064,6 +2170,7 @@ export default function Account({
     <>
       {heading}
       {starter}
+      {socialLink}
       <p>{user.display_name}</p>
       <p>ID: {user.public_id}</p>
       {continueListing &&

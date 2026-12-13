@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   acceptance,
   acceptFixtureDocuments,
+  documentAcceptance,
 } from './test-helpers/registration-acceptance';
 import { randomUUID } from 'node:crypto';
 import { setImmediate } from 'node:timers/promises';
@@ -276,7 +277,7 @@ test('registration approval preserves existing users and enforces onboarding and
             documentsAccepted: boolean;
           };
         assert.equal((await me()).documentsAccepted, false);
-        const payload = { ...acceptance, expectedUserId: legacy };
+        const payload = { ...documentAcceptance, expectedUserId: legacy };
         const endpoint = '/auth/document-acceptance';
         const accept = (body: unknown = payload) =>
           call(endpoint, actor, 'POST', body);

@@ -3,7 +3,7 @@ import { isIP } from 'node:net';
 import { normalizeIp } from '@raui/config/ingress';
 export function isProduction(value: {
   NODE_ENV: string;
-  DEPLOYMENT_ENV?: string;
+  DEPLOYMENT_ENV?: string | undefined;
 }): boolean {
   return (
     value.NODE_ENV === 'production' || value.DEPLOYMENT_ENV === 'production'
@@ -38,17 +38,44 @@ export function validPhoneOtpPepper(value: string): boolean {
     Buffer.from(value, 'base64url').toString('base64url') === value
   );
 }
-export function phoneOtpCapability(config: {
-  PHONE_OTP_ENABLED: string;
-  PHONE_OTP_PEPPER?: string | undefined;
-  PHONE_OTP_GATEWAY_URL?: string | undefined;
-  PHONE_OTP_GATEWAY_TOKEN?: string | undefined;
-}): { available: boolean; reason: 'available' | 'disabled' | 'unconfigured' } {
+type NotificoreConfig = {
+  NODE_ENV?: string | undefined;
+  DEPLOYMENT_ENV?: string | undefined;
+  NOTIFICORE_API_KEY?: string | undefined;
+  NOTIFICORE_SENDER?: string | undefined;
+};
+export function notificoreSmsConfig(config: NotificoreConfig) {
+  const apiKey = config.NOTIFICORE_API_KEY?.trim();
+  const sender = config.NOTIFICORE_SENDER?.trim();
+  const production = isProduction({
+    ...config,
+    NODE_ENV: config.NODE_ENV ?? 'development',
+  });
+  if (
+    !sender ||
+    sender.length > 14 ||
+    !apiKey ||
+    !/^(?:test|live)_[A-Za-z0-9_-]+$/.test(apiKey)
+  )
+    return;
+  if (production && !apiKey.startsWith('live_')) return;
+  return { apiKey, sender };
+}
+export function phoneOtpCapability(
+  config: {
+    PHONE_OTP_ENABLED: string;
+    PHONE_OTP_PEPPER?: string | undefined;
+    PHONE_OTP_GATEWAY_URL?: string | undefined;
+    PHONE_OTP_GATEWAY_TOKEN?: string | undefined;
+  } & NotificoreConfig,
+): { available: boolean; reason: 'available' | 'disabled' | 'unconfigured' } {
   if (config.PHONE_OTP_ENABLED !== 'true')
     return { available: false, reason: 'disabled' };
-  return config.PHONE_OTP_PEPPER &&
-    config.PHONE_OTP_GATEWAY_URL &&
-    config.PHONE_OTP_GATEWAY_TOKEN
+  const delivery =
+    config.NOTIFICORE_API_KEY?.trim() || config.NOTIFICORE_SENDER?.trim()
+      ? notificoreSmsConfig(config)
+      : config.PHONE_OTP_GATEWAY_URL && config.PHONE_OTP_GATEWAY_TOKEN;
+  return config.PHONE_OTP_PEPPER && delivery
     ? { available: true, reason: 'available' }
     : { available: false, reason: 'unconfigured' };
 }
@@ -174,6 +201,8 @@ export const envSchema = z
       .max(4096)
       .regex(/^[\x21-\x7e]+$/)
       .optional(),
+    NOTIFICORE_API_KEY: z.string().max(512).optional(),
+    NOTIFICORE_SENDER: z.string().max(14).optional(),
     RESET_SMTP_ENABLED: z.enum(['true', 'false']).default('false'),
     RESET_SMTP_PASSWORD: z.string().min(1).optional(),
     VERIFICATION_GATEWAY_URL: z

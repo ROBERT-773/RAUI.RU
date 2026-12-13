@@ -1,8 +1,33 @@
 .dialog,
+.content,
+.tones {
+  --raui-action: var(--cabinet-action-hover, #153a5b);
+  --raui-action-hover: var(--cabinet-accent, #245982);
+  --raui-action-tint: var(--cabinet-tint, #eaf1f7);
+  --raui-focus: var(--cabinet-focus, #245982);
+  --auth-accent-ink: var(--cabinet-link, #245982);
+  --auth-on-action: #fff;
+}
+
+.dialog,
 .content {
   --auth-radius: 1.25rem;
   color: var(--raui-ink);
   background: var(--raui-surface);
+}
+
+@media (prefers-color-scheme: dark) {
+  .dialog,
+  .content,
+  .tones {
+    color-scheme: dark;
+    --raui-surface: var(--cabinet-surface);
+    --raui-canvas: var(--cabinet-canvas);
+    --raui-ink: var(--cabinet-ink);
+    --raui-muted: var(--cabinet-muted);
+    --raui-line: var(--cabinet-line);
+    --raui-control-line: #607791;
+  }
 }
 
 .dialog {
@@ -21,6 +46,135 @@
 
 .dialog::backdrop {
   background: rgb(21 43 58 / 48%);
+  backdrop-filter: blur(7px);
+}
+
+.layout {
+  position: relative;
+}
+
+.wide {
+  width: min(57rem, calc(100% - 1.5rem));
+}
+
+.wide .layout {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr);
+}
+
+.wide .content {
+  padding: clamp(1.5rem, 3.2vw, 2.75rem);
+}
+
+.intro {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1.1rem;
+  padding: clamp(2rem, 4vw, 3rem);
+  color: #e6f0ff;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      transparent 0 42px,
+      rgb(145 177 240 / 10%) 42px 43px
+    ),
+    repeating-linear-gradient(
+      0deg,
+      transparent 0 42px,
+      rgb(145 177 240 / 10%) 42px 43px
+    ),
+    radial-gradient(ellipse at 86% 76%, #254875, transparent 62%), #101f38;
+}
+
+.intro p {
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 650;
+  letter-spacing: 0.035em;
+}
+
+.intro strong {
+  max-width: 11ch;
+  color: #fff;
+  font-size: clamp(2rem, 3.4vw, 3rem);
+  line-height: 1.04;
+  letter-spacing: -0.055em;
+}
+
+.intro span {
+  max-width: 26ch;
+  color: #d3e2f7;
+  line-height: 1.55;
+}
+
+.embeddedRecovery {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.withProgress {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.progressIcon {
+  flex: none;
+  animation: auth-progress 650ms linear infinite;
+}
+
+.content .primaryAction {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  padding: 0.65rem 0.9rem;
+  border: 1px solid var(--raui-action);
+  border-radius: 0.6rem;
+  background: var(--raui-action);
+  color: var(--auth-on-action);
+  font-weight: 650;
+  text-align: center;
+  text-decoration: none;
+}
+
+.content .primaryAction:hover:not(:disabled) {
+  background: var(--raui-action-hover);
+}
+
+.content .primaryAction:disabled {
+  border-color: var(--raui-line);
+  background: var(--raui-canvas);
+  color: var(--raui-muted);
+}
+
+@keyframes auth-progress {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progressIcon {
+    animation: none;
+  }
+}
+
+@media (max-width: 650px) {
+  .wide {
+    width: min(27rem, calc(100% - 1rem));
+  }
+
+  .wide .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .intro {
+    display: none;
+  }
 }
 
 .modes {
@@ -44,7 +198,7 @@
   overflow-wrap: anywhere;
 }
 .modes button[aria-pressed='true'] {
-  color: var(--raui-surface);
+  color: var(--auth-on-action);
   background: var(--raui-action);
 }
 .modes button:focus-visible {
@@ -229,7 +383,7 @@
   border: 1px solid var(--raui-line);
   border-radius: 0.6rem;
   background: var(--raui-surface);
-  color: var(--raui-action);
+  color: var(--auth-accent-ink);
   font-weight: 650;
   line-height: 1.3;
 }
@@ -242,7 +396,7 @@
   min-height: 48px;
   border-color: var(--raui-action);
   background: var(--raui-action);
-  color: var(--raui-surface);
+  color: var(--auth-on-action);
 }
 
 .content :global(.account-form) button[type='submit']:hover:enabled {

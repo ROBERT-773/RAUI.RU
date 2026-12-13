@@ -10,6 +10,10 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api, ApiError } from '../lib/client';
 import PhoneSignIn from './phone-sign-in';
+import {
+  checkRequiredSignupDocuments,
+  openAdditionalSignupConsents,
+} from './registration-documents.test-helpers';
 import { recordStatisticsGoal } from '../lib/metrika';
 vi.mock('../lib/metrika', () => ({ recordStatisticsGoal: vi.fn() }));
 
@@ -47,7 +51,6 @@ test.each([
   ['8 (999) 123-45-67', '+79991234567'],
   ['905 000-00-08', '+79050000008'],
   ['7 (905) 000-00-08', '+79050000008'],
-  ['+44 20 7946 0958', '+442079460958'],
 ])(
   'pastes a complete phone number %s after the default prefix',
   async (pasted, expected) => {
@@ -68,6 +71,27 @@ test.each([
     });
   },
 );
+
+test('foreign phone input keeps SMS sending disabled', async () => {
+  const user = userEvent.setup();
+  render(<PhoneSignIn compactEntry onSession={vi.fn()} onOther={vi.fn()} />);
+  const phone = screen.getByRole<HTMLInputElement>('textbox', {
+    name: 'Телефон',
+  });
+  await user.click(phone);
+  await user.keyboard('{End}');
+  await user.paste('+44 20 7946 0958');
+  fireEvent.blur(phone);
+  expect(
+    screen.getByText('Введите +7 и 10 цифр, например +7 999 123-45-67.'),
+  ).toBeTruthy();
+  const request = screen.getByRole<HTMLButtonElement>('button', {
+    name: 'Получить код',
+  });
+  expect(request.disabled).toBe(true);
+  await user.click(request);
+  expect(api).not.toHaveBeenCalled();
+});
 
 test('consumes a typed trunk eight immediately and sends the ten following digits', async () => {
   const user = userEvent.setup();
@@ -235,9 +259,7 @@ test('partial codes do not submit; network errors allow manually retrying the sa
   await begin();
   const field = await screen.findByLabelText('Код подтверждения');
   expect(
-    screen.getByText(
-      /Оставьте эту страницу открытой.*СМС может прийти с задержкой/,
-    ),
+    screen.getByText(/СМС может прийти с небольшой задержкой/),
   ).toBeTruthy();
   fireEvent.input(field, { target: { value: '01234' } });
   expect(confirmed()).toHaveLength(0);
@@ -265,9 +287,10 @@ test('partial codes do not submit; network errors allow manually retrying the sa
     target: { value: 'example-password-42' },
   });
   const checkbox = screen.getByRole<HTMLInputElement>('checkbox', {
-    name: /Принимаю Пользовательское соглашение/,
+    name: /Я принимаю Пользовательское соглашение/,
   });
   expect(checkbox.checked).toBe(false);
+  openAdditionalSignupConsents();
   const newsletter = screen.getByRole<HTMLInputElement>('checkbox', {
     name: /Согласен получать от ООО/,
   });
@@ -278,7 +301,7 @@ test('partial codes do not submit; network errors allow manually retrying the sa
   expect(processing.checked).toBe(false);
   fireEvent.click(processing);
   fireEvent.click(newsletter);
-  fireEvent.click(checkbox);
+  checkRequiredSignupDocuments();
   fireEvent.click(screen.getByRole('button', { name: 'Создать аккаунт' }));
   await act(async () => {});
   expect(recordStatisticsGoal).toHaveBeenCalledExactlyOnceWith(
@@ -296,6 +319,8 @@ test('partial codes do not submit; network errors allow manually retrying the sa
         privacyAcknowledged: true,
         termsVersion: '2026-11-29',
         privacyVersion: '2026-11-29',
+        listingRulesAccepted: true,
+        listingRulesVersion: '2026-12-13',
         newsletterConsentVersion: '2026-12-08',
         processingConsentVersion: '2026-12-08',
       },
@@ -447,6 +472,60 @@ test('a known unavailable delivery leaves an alternative sign-in and never opens
   expect(screen.queryByRole('dialog')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Другой способ' }));
   expect(other).toHaveBeenCalledOnce();
+});
+
+test('opens the SMS dialog before dispatch and shows a provider rejection from the same challenge', async () => {
+  vi.useFakeTimers();
+  sessionStorage.clear();
+  vi.mocked(api)
+    .mockResolvedValueOnce({
+      ...challenge,
+      delivery: 'unknown',
+      deliveryStatus: true,
+      resendAfter: new Date(Date.now() + 60_000).toISOString(),
+      expiresAt: new Date(Date.now() + 600_000).toISOString(),
+    })
+    .mockResolvedValueOnce({
+      delivery: 'unavailable',
+      deliveryError: 'invalid_number',
+    });
+  render(<PhoneSignIn onOther={vi.fn()} onSession={vi.fn()} />);
+  await act(async () => {
+    await begin();
+  });
+  expect(screen.getByLabelText('Код подтверждения')).toBeTruthy();
+  expect(api).toHaveBeenCalledTimes(1);
+  await act(async () => vi.advanceTimersByTimeAsync(2000));
+  const first = vi.mocked(api).mock.calls[0]?.[2] as { browserKey: string };
+  expect(api).toHaveBeenLastCalledWith(path + '/delivery', 'POST', {
+    challengeId: challenge.challengeId,
+    browserKey: first.browserKey,
+    phone: '+79001234567',
+  });
+  expect(screen.getByRole('alert').textContent).toContain('Проверьте номер');
+  expect(screen.queryByLabelText('Код подтверждения')).toBeNull();
+  await act(async () => vi.advanceTimersByTimeAsync(8000));
+  expect(api).toHaveBeenCalledTimes(2);
+});
+
+test('stops read-only delivery checks when the dialog is dismissed', async () => {
+  vi.useFakeTimers();
+  sessionStorage.clear();
+  vi.mocked(api).mockResolvedValueOnce({
+    ...challenge,
+    delivery: 'unknown',
+    deliveryStatus: true,
+    resendAfter: new Date(Date.now() + 60_000).toISOString(),
+    expiresAt: new Date(Date.now() + 600_000).toISOString(),
+  });
+  render(<PhoneSignIn onOther={vi.fn()} onSession={vi.fn()} />);
+  await act(async () => {
+    await begin();
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Изменить номер' }));
+  await act(async () => vi.advanceTimersByTimeAsync(30_000));
+  expect(api).toHaveBeenCalledTimes(1);
+  sessionStorage.clear();
 });
 
 test('uses the server deadline and a new key for the next code, reusing that key after a lost response', async () => {

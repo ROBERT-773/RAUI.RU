@@ -1202,6 +1202,35 @@ test('public directory uses the services, specializations, districts and agency 
         (await fetch(base + 'professionals/' + draft.id)).status,
         404,
       );
+      for (const [parts, publicName] of [
+        [
+          {
+            firstName: 'Анна',
+            lastName: 'Соколова',
+            middleName: 'Игоревна',
+            publicStyle: 'initial',
+          },
+          'Анна С.',
+        ],
+        [{ firstName: 'Анна', lastName: null, publicStyle: 'first' }, 'Анна'],
+      ] as const) {
+        const saved = await updated(personal, editor.secret, {
+          nameParts: parts,
+          regionCodes: ['moscow'],
+          published: true,
+        });
+        assert.equal(saved.name, publicName);
+        assert.deepEqual(saved.nameParts, {
+          firstName: parts.firstName,
+          lastName: parts.lastName,
+          middleName: 'middleName' in parts ? parts.middleName : null,
+        });
+        const visible = await fetch(base + 'professionals/' + draft.id);
+        assert.equal(visible.status, 200);
+        const item = (await visible.json()) as Record<string, unknown>;
+        assert.equal(item.name, publicName);
+        assert.equal('nameParts' in item, false);
+      }
     },
   );
 

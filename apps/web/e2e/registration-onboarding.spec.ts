@@ -1,4 +1,5 @@
 import {
+  checkSignupDocuments,
   continueWithIdentifier,
   createScenarioPassword,
   readFixturePassword,
@@ -74,14 +75,12 @@ test('pending owner verifies onboarding boundaries and staff rejection revokes e
     await page.getByLabel('Имя', { exact: true }).fill(name);
     await page.getByLabel('Email', { exact: true }).fill(email);
     await page.getByLabel('Пароль', { exact: true }).fill(password);
-    await page
-      .getByRole('checkbox', { name: /Принимаю Пользовательское соглашение/ })
-      .check();
+    await checkSignupDocuments(page);
     const registration = page.waitForResponse((response) =>
       endpoint(response, 'POST', '/api/v1/auth/register'),
     );
     await page
-      .getByRole('button', { name: 'Создать и войти', exact: true })
+      .getByRole('button', { name: 'Зарегистрироваться', exact: true })
       .click();
     const created = await registration;
     expect(created.status()).toBe(201);
@@ -247,14 +246,12 @@ test('new owner registers, saves a draft and publishes after moderation', async 
     await page
       .getByLabel('Пароль', { exact: true })
       .fill(createScenarioPassword());
-    await page
-      .getByRole('checkbox', { name: /Принимаю Пользовательское соглашение/ })
-      .check();
+    await checkSignupDocuments(page);
     const registration = page.waitForResponse((response) =>
       endpoint(response, 'POST', '/api/v1/auth/register'),
     );
     await page
-      .getByRole('button', { name: 'Создать и войти', exact: true })
+      .getByRole('button', { name: 'Зарегистрироваться', exact: true })
       .click();
     const created = await registration;
     expect(created.status()).toBe(201);

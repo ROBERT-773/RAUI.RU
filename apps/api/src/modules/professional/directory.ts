@@ -25,17 +25,32 @@ const agencyInn = z
 
 const professionalName = z.string().trim().min(1).max(120);
 const nameComponent = z.string().trim().min(1).max(60);
+const firstName = nameComponent.refine(
+  (value) => (value.match(/\p{L}/gu)?.length ?? 0) >= 2,
+  'Введите имя, в котором есть хотя бы две буквы.',
+);
 export const professionalNameParts = z
   .object({
-    lastName: nameComponent,
+    lastName: nameComponent.nullable(),
     firstName: nameComponent,
     middleName: nameComponent.nullable(),
   })
   .strict();
 export type ProfessionalNameParts = z.infer<typeof professionalNameParts>;
-const namePartsInput = professionalNameParts.partial({ middleName: true });
+const namePartsInput = professionalNameParts
+  .extend({
+    firstName,
+    publicStyle: z.enum(['first', 'initial']).optional(),
+  })
+  .partial({ lastName: true, middleName: true });
 
 export function professionalDisplayName(parts: z.infer<typeof namePartsInput>) {
+  const firstSurnameLetter = parts.lastName?.match(/\p{L}/u)?.[0];
+  if (parts.publicStyle === 'initial' && firstSurnameLetter)
+    return (
+      parts.firstName + ' ' + firstSurnameLetter.toLocaleUpperCase('ru') + '.'
+    );
+  if (parts.publicStyle || !parts.lastName) return parts.firstName;
   return [parts.lastName, parts.firstName, parts.middleName]
     .filter(Boolean)
     .join(' ');
@@ -93,7 +108,10 @@ export const professionalProfileInput = z
     if (!value.nameParts) return true;
     const name = professionalDisplayName(value.nameParts);
     return (
-      name.length <= 120 && (value.name === undefined || name === value.name)
+      name.length <= 120 &&
+      (value.nameParts.publicStyle !== 'initial' ||
+        /\p{L}/u.test(value.nameParts.lastName ?? '')) &&
+      (value.name === undefined || name === value.name)
     );
   }, 'Укажите согласованные части имени общей длиной до 120 символов');
 

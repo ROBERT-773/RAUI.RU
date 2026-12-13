@@ -1,18 +1,25 @@
 'use client';
 import { Button } from '@raui/ui';
+import { LoaderCircle } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import authStyles from './auth-dialog.module.css';
 import { phoneCodeHint } from '../lib/phone-code-hint';
-import { api } from '../lib/client';
+import { ApiError, api } from '../lib/client';
+import {
+  pollSmsDelivery,
+  smsDeliveryFailure,
+  type SmsDeliveryReceipt,
+} from '../lib/sms-delivery';
 import {
   editPhoneInput,
-  invalidPhoneInput,
-  normalizePhoneInput,
+  invalidSmsPhoneInput,
+  normalizeSmsPhoneInput,
 } from '../lib/phone-input';
-interface Challenge {
+interface Challenge extends SmsDeliveryReceipt {
   challengeId: string;
   expiresAt: string;
   resendAfter: string;
-  delivery: 'accepted' | 'unavailable' | 'unknown';
+  deliveryStatus?: boolean;
 }
 function clock(seconds: number) {
   return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
@@ -38,7 +45,10 @@ export default function PhoneOtpForm({
   const [reviewPhone, setReviewPhone] = useState('');
   const [code, setCode] = useState('');
   const [challenge, setChallenge] = useState<Challenge | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [operation, setOperation] = useState<'request' | 'confirm' | null>(
+    null,
+  );
+  const busy = operation !== null;
   const [uncertain, setUncertain] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
@@ -85,9 +95,47 @@ export default function PhoneOtpForm({
     )
       codeField.current?.focus();
   }, [challenge, busy]);
+  useEffect(() => {
+    if (challenge?.deliveryStatus !== true || challenge.delivery !== 'unknown')
+      return;
+    const { challengeId } = challenge;
+    return pollSmsDelivery(
+      () =>
+        api<SmsDeliveryReceipt>(
+          `v1/auth/verification/phone/otp/${challengeId}/delivery`,
+        ),
+      (receipt) => {
+        setChallenge((previous) =>
+          previous?.challengeId === challengeId
+            ? { ...previous, ...receipt }
+            : previous,
+        );
+        setNotice(
+          receipt.delivery === 'accepted'
+            ? 'Код отправлен на ' + phone + '.'
+            : smsDeliveryFailure(
+                receipt.deliveryError,
+                deliveryCopy.unavailable,
+              ),
+        );
+        if (receipt.delivery === 'unavailable') setCode('');
+      },
+    );
+  }, [challenge, phone]);
   const remaining = Math.max(0, Math.ceil((resendAt - now) / 1000));
   const expired = Boolean(challenge && now >= Date.parse(challenge.expiresAt));
   function failure(value: unknown) {
+    if (
+      value instanceof ApiError &&
+      value.limitReason === 'verification' &&
+      value.retryAfterSeconds
+    ) {
+      const current = Date.now();
+      setNow(current);
+      setResendAt(current + value.retryAfterSeconds * 1000);
+      setChallenge(null);
+      pending.current = null;
+    }
     setError(
       value instanceof Error
         ? value.message
@@ -98,9 +146,9 @@ export default function PhoneOtpForm({
   }
   async function request() {
     if (lock.current || disabled || Date.now() < resendAt) return;
-    const normalized = pending.current?.phone ?? normalizePhoneInput(phone);
+    const normalized = normalizeSmsPhoneInput(pending.current?.phone ?? phone);
     if (!normalized) {
-      setError(invalidPhoneInput);
+      setError(invalidSmsPhoneInput);
       return;
     }
     if (
@@ -114,7 +162,7 @@ export default function PhoneOtpForm({
     }
     setReviewPhone('');
     lock.current = true;
-    setBusy(true);
+    setOperation('request');
     callbacks.current.onBusy?.(true);
     setError('');
     setNotice('');
@@ -155,7 +203,9 @@ export default function PhoneOtpForm({
       setNotice(
         result.delivery === 'accepted'
           ? 'Код отправлен на ' + allocation.phone + '.'
-          : deliveryCopy[result.delivery],
+          : result.delivery === 'unavailable'
+            ? smsDeliveryFailure(result.deliveryError, deliveryCopy.unavailable)
+            : deliveryCopy.unknown,
       );
       setUncertain(false);
       pending.current = null;
@@ -175,7 +225,7 @@ export default function PhoneOtpForm({
           setNow(Date.now());
           setResendAt(
             Date.now() +
-              (typeof seconds === 'number' && seconds > 0 ? seconds : 300) *
+              (typeof seconds === 'number' && seconds > 0 ? seconds : 60) *
                 1000,
           );
         }
@@ -184,7 +234,7 @@ export default function PhoneOtpForm({
     } finally {
       if (current === epoch.current) {
         lock.current = false;
-        setBusy(false);
+        setOperation(null);
         callbacks.current.onBusy?.(false);
       }
     }
@@ -199,7 +249,7 @@ export default function PhoneOtpForm({
     )
       return;
     lock.current = true;
-    setBusy(true);
+    setOperation('confirm');
     callbacks.current.onBusy?.(true);
     setError('');
     setNotice('');
@@ -227,7 +277,7 @@ export default function PhoneOtpForm({
     } finally {
       if (current === epoch.current) {
         lock.current = false;
-        setBusy(false);
+        setOperation(null);
         callbacks.current.onBusy?.(false);
       }
     }
@@ -253,7 +303,7 @@ export default function PhoneOtpForm({
             disabled={busy || disabled || uncertain}
             onPaste={(event) => {
               if (challenge) return;
-              const pasted = normalizePhoneInput(
+              const pasted = normalizeSmsPhoneInput(
                 event.clipboardData.getData('text'),
               );
               if (!pasted) return;
@@ -291,7 +341,21 @@ export default function PhoneOtpForm({
             Исправить номер
           </Button>
         )}
-        <Button type="submit" disabled={busy || disabled || remaining > 0}>
+        <Button
+          className={
+            operation === 'request' ? authStyles.withProgress : undefined
+          }
+          type="submit"
+          aria-busy={operation === 'request'}
+          disabled={busy || disabled || remaining > 0}
+        >
+          {operation === 'request' && (
+            <LoaderCircle
+              className={authStyles.progressIcon}
+              size={16}
+              aria-hidden="true"
+            />
+          )}
           {uncertain
             ? 'Проверить результат запроса'
             : reviewPhone
@@ -363,9 +427,20 @@ export default function PhoneOtpForm({
             />
           </label>
           <Button
+            className={
+              operation === 'confirm' ? authStyles.withProgress : undefined
+            }
             type="submit"
+            aria-busy={operation === 'confirm'}
             disabled={busy || disabled || expired || !/^[0-9]{6}$/.test(code)}
           >
+            {operation === 'confirm' && (
+              <LoaderCircle
+                className={authStyles.progressIcon}
+                size={16}
+                aria-hidden="true"
+              />
+            )}
             Подтвердить телефон
           </Button>
           {!expired && Date.parse(challenge.expiresAt) !== resendAt && (

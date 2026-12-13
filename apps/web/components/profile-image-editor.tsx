@@ -2,6 +2,8 @@
 import Image from 'next/image';
 import { useEffect, useId, useRef, useState } from 'react';
 import { api, ApiError } from '../lib/client';
+import { centerAvatarCrop } from '../lib/avatar';
+import { InitialAvatar } from './professional-identity';
 import styles from './professional-identity.module.css';
 
 const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
@@ -20,6 +22,8 @@ type Props = {
   path: string;
   agency: boolean;
   imageId: string | null;
+  name?: string;
+  suggestedPhoto?: boolean;
   disabled: boolean;
   onBusy: (value: boolean) => void;
   onImage: (id: string | null) => void;
@@ -30,6 +34,8 @@ export default function ProfileImageEditor({
   path,
   agency,
   imageId,
+  name = '',
+  suggestedPhoto = false,
   disabled,
   onBusy,
   onImage,
@@ -37,9 +43,15 @@ export default function ProfileImageEditor({
   onNoProfile,
 }: Props) {
   const [file, setFile] = useState<File | null>(null);
+  const [bitmap, setBitmap] = useState<ImageBitmap | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const [horizontal, setHorizontal] = useState(0.5);
+  const [vertical, setVertical] = useState(0.5);
+  const cropPreview = useRef<HTMLCanvasElement>(null);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const [needsRefresh, setNeedsRefresh] = useState(false);
+  const [importing, setImporting] = useState(false);
   const titleId = useId(),
     hintId = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -56,6 +68,56 @@ export default function ProfileImageEditor({
     };
   }, []);
   useEffect(() => {
+    if (agency || !file) return;
+    let active = true;
+    let decoded: ImageBitmap | null = null;
+    void (async () => {
+      try {
+        decoded = await createImageBitmap(file);
+        if (!active) {
+          decoded.close();
+          return;
+        }
+        if (decoded.width * decoded.height > 40_000_000) {
+          decoded.close();
+          setError('Выберите фото размером до 40 мегапикселей.');
+          return;
+        }
+        setBitmap(decoded);
+      } catch {
+        if (active) setError('Не удалось открыть фото. Выберите другой файл.');
+      }
+    })();
+    return () => {
+      active = false;
+      decoded?.close();
+    };
+  }, [agency, file]);
+  useEffect(() => {
+    const canvas = cropPreview.current;
+    if (!canvas || !bitmap) return;
+    const { x, y, size } = centerAvatarCrop(
+      bitmap.width,
+      bitmap.height,
+      zoom,
+      horizontal,
+      vertical,
+    );
+    const context = canvas.getContext('2d');
+    context?.clearRect(0, 0, canvas.width, canvas.height);
+    context?.drawImage(
+      bitmap,
+      x,
+      y,
+      size,
+      size,
+      0,
+      0,
+      canvas.width,
+      canvas.height,
+    );
+  }, [bitmap, horizontal, vertical, zoom]);
+  useEffect(() => {
     if (disabled || !restoreFocus.current) return;
     restoreFocus.current = false;
     if (document.activeElement === document.body)
@@ -63,8 +125,50 @@ export default function ProfileImageEditor({
   }, [disabled]);
 
   function clearFile() {
+    setBitmap(null);
     setFile(null);
     if (input.current) input.current.value = '';
+  }
+  function chooseFile(next: File | null) {
+    setStatus('');
+    setError('');
+    setBitmap(null);
+    setZoom(1);
+    setHorizontal(0.5);
+    setVertical(0.5);
+    if (
+      next &&
+      (!allowedTypes.includes(next.type) ||
+        next.size < 1 ||
+        next.size > 10 * 1024 * 1024)
+    ) {
+      clearFile();
+      setError('Выберите непустое изображение. ' + fileHint);
+      return;
+    }
+    setFile(next);
+  }
+  async function importPhoto() {
+    setImporting(true);
+    setError('');
+    try {
+      const response = await fetch('/api/v1/auth/social/profile-avatar', {
+        cache: 'no-store',
+      });
+      if (!response.ok) throw new Error('Photo unavailable');
+      const bytes = await response.blob();
+      if (active.current) {
+        if (input.current) input.current.value = '';
+        chooseFile(new File([bytes], 'avatar.webp', { type: bytes.type }));
+      }
+    } catch {
+      if (active.current)
+        setError(
+          'Фото из соцсети недоступно. Вы можете загрузить фото с устройства.',
+        );
+    } finally {
+      if (active.current) setImporting(false);
+    }
   }
   async function refresh() {
     try {
@@ -104,10 +208,23 @@ export default function ProfileImageEditor({
       }
       let result: { imageId: string | null };
       if (action === 'upload') {
-        if (!file) return;
+        if (!file || (!agency && !cropPreview.current)) return;
         let base64: string;
+        let upload = file;
         try {
-          base64 = await readFileBase64(file);
+          const canvas = cropPreview.current;
+          if (!agency && canvas) {
+            const crop = await new Promise<Blob | null>((resolve) =>
+              canvas.toBlob(resolve, 'image/webp', 0.9),
+            );
+            if (!crop) throw new Error('Empty image');
+            upload = new File(
+              [crop],
+              crop.type === 'image/webp' ? 'avatar.webp' : 'avatar.png',
+              { type: crop.type },
+            );
+          }
+          base64 = await readFileBase64(upload);
         } catch {
           if (active.current) {
             clearFile();
@@ -117,8 +234,8 @@ export default function ProfileImageEditor({
         }
         if (!active.current) return;
         result = await api(imagePath, 'PUT', {
-          filename: file.name,
-          mime: file.type,
+          filename: upload.name,
+          mime: upload.type,
           base64,
           expectedImageId: imageId,
         });
@@ -174,7 +291,16 @@ export default function ProfileImageEditor({
             : 'Добавьте своё фото, чтобы клиенты узнавали вас при встрече.'}
         </p>
       )}
-      {imageId && (
+      {!agency && bitmap ? (
+        <canvas
+          ref={cropPreview}
+          className={styles.cropPreview}
+          width={512}
+          height={512}
+          role="img"
+          aria-label="Предпросмотр круглого аватара"
+        />
+      ) : imageId ? (
         <Image
           className={agency ? styles.logo : styles.portrait}
           width={80}
@@ -183,6 +309,8 @@ export default function ProfileImageEditor({
           alt={label}
           unoptimized
         />
+      ) : agency ? null : (
+        <InitialAvatar name={name} />
       )}
       <form
         onSubmit={(event) => {
@@ -197,28 +325,72 @@ export default function ProfileImageEditor({
             type="file"
             aria-describedby={hintId}
             accept={allowedTypes.join(',')}
-            disabled={disabled || needsRefresh}
-            onChange={(event) => {
-              const next = event.target.files?.[0] ?? null;
-              setStatus('');
-              setError('');
-              if (
-                next &&
-                (!allowedTypes.includes(next.type) ||
-                  next.size < 1 ||
-                  next.size > 10 * 1024 * 1024)
-              ) {
-                clearFile();
-                setError('Выберите непустое изображение. ' + fileHint);
-                return;
-              }
-              setFile(next);
-            }}
+            disabled={disabled || needsRefresh || importing}
+            onChange={(event) => chooseFile(event.target.files?.[0] ?? null)}
           />
         </label>
         <p id={hintId}>{fileHint}</p>
+        {!agency && suggestedPhoto && (
+          <button
+            type="button"
+            disabled={disabled || needsRefresh || importing}
+            onClick={() => void importPhoto()}
+          >
+            {importing ? 'Загружаем фото…' : 'Выбрать фото из соцсети'}
+          </button>
+        )}
+        {!agency && bitmap && (
+          <fieldset className={styles.cropControls}>
+            <legend>Кадрирование</legend>
+            <label>
+              Масштаб
+              <input
+                type="range"
+                min="1"
+                max="3"
+                step="0.05"
+                value={zoom}
+                disabled={disabled}
+                onChange={(event) => setZoom(Number(event.target.value))}
+              />
+            </label>
+            <label>
+              По горизонтали
+              <input
+                type="range"
+                min="0"
+                max="1"
+                step="0.02"
+                value={horizontal}
+                disabled={disabled}
+                onChange={(event) => setHorizontal(Number(event.target.value))}
+              />
+            </label>
+            <label>
+              По вертикали
+              <input
+                type="range"
+                min="0"
+                max="1"
+                step="0.02"
+                value={vertical}
+                disabled={disabled}
+                onChange={(event) => setVertical(Number(event.target.value))}
+              />
+            </label>
+          </fieldset>
+        )}
         <div className={styles.imageActions}>
-          <button type="submit" disabled={disabled || !file || needsRefresh}>
+          <button
+            type="submit"
+            disabled={
+              disabled ||
+              !file ||
+              (!agency && !bitmap) ||
+              needsRefresh ||
+              importing
+            }
+          >
             {imageId ? 'Заменить' : 'Загрузить'} {agency ? 'логотип' : 'фото'}
           </button>
           {imageId && (
@@ -227,7 +399,7 @@ export default function ProfileImageEditor({
               disabled={disabled || needsRefresh}
               onClick={() => void change('remove')}
             >
-              {agency ? 'Удалить логотип' : 'Удалить фото'}
+              {agency ? 'Удалить логотип' : 'Использовать инициалы'}
             </button>
           )}
           {needsRefresh && (

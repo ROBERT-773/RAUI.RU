@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   HttpException,
   Injectable,
@@ -45,6 +46,15 @@ export const emailSignInConfirmSchema = emailSignInRequestSchema.extend({
     .optional(),
   existingOnly: z.literal(true).optional(),
   acceptance: signupAcceptanceSchema.optional(),
+  displayName: z
+    .string()
+    .trim()
+    .max(100)
+    .refine(
+      (value) => (value.match(/\p{L}/gu)?.length ?? 0) >= 2,
+      'Введите имя, в котором есть хотя бы две буквы.',
+    )
+    .optional(),
 });
 export const emailSignInRequestResultSchema = z.strictObject({
   challengeId: uuid,
@@ -230,6 +240,7 @@ export class EmailSignInService {
       registrationRole,
       existingOnly,
       acceptance,
+      displayName,
     } = parse(emailSignInConfirmSchema, body);
     const secret = signingKey(),
       dest = digest(secret, 'address', email),
@@ -300,13 +311,20 @@ export class EmailSignInService {
           },
           428,
         );
+      if (!displayName)
+        throw new BadRequestException('Укажите имя, чтобы создать аккаунт.');
       // The new user signs in by code and can choose a password in their cabinet.
       const {
         rows: [created],
       } = await sql.query<{ id: string }>(
         `INSERT INTO users(email,display_name,password_hash,role,email_verified_at,registration_approval_state)
-        VALUES($1,'Пользователь',$2,$3,clock_timestamp(),'pending') ON CONFLICT(email) DO NOTHING RETURNING id`,
-        [email, await passwordHash(token()), registrationRole ?? 'buyer'],
+        VALUES($1,$4,$2,$3,clock_timestamp(),'pending') ON CONFLICT(email) DO NOTHING RETURNING id`,
+        [
+          email,
+          await passwordHash(token()),
+          registrationRole ?? 'buyer',
+          displayName,
+        ],
       );
       if (!created) return null;
       await recordSignupAcceptance(sql, created.id, acceptance);

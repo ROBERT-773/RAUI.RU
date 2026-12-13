@@ -8,6 +8,7 @@ let resumeAt = 0;
 const queue: (() => void)[] = [];
 
 const readOnlyPosts = new Set([
+  'v1/auth/phone-sign-in/delivery',
   'v1/search',
   'v1/search/map',
   'v1/search/selection',

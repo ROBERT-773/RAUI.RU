@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { expect, test, type Page } from '@playwright/test';
 import { continueWithIdentifier, readFixturePassword } from './sign-in';
+import { invitationLink } from './invitation-mailbox';
 
 test.beforeEach(() => {
   execFileSync(process.execPath, ['../api/scripts/e2e-reset-limits.mjs']);
@@ -58,13 +59,16 @@ for (const agency of [true, false]) {
         agency ? 'developer' : 'buyer',
         heading,
       );
-      await receiver.goto('/account?section=organizations');
-      await receiver
-        .getByText('Мой код для приглашения в организацию', { exact: true })
-        .click();
-      const code = await receiver
-        .getByLabel('Ваш код для приглашения')
-        .inputValue();
+      let code = '';
+      if (!agency) {
+        await receiver.goto('/account?section=organizations');
+        await receiver
+          .getByText('Мой код для приглашения в организацию', { exact: true })
+          .click();
+        code = await receiver
+          .getByLabel('Ваш код для приглашения')
+          .inputValue();
+      }
       const name = `Приглашения ${info.project.name} ${randomUUID()}`;
       if (agency) {
         await page
@@ -103,6 +107,55 @@ for (const agency of [true, false]) {
           .getByRole('combobox', { name: /^(Агентство|Организация)/ });
         await expect(organizations).toBeVisible();
         await organizations.selectOption(id);
+        const outbox = page.getByRole('region', {
+          name: 'Приглашения по электронной почте',
+        });
+        const email = `developer-${info.project.name}@e2e.test`;
+        const send = async () => {
+          await outbox.getByLabel('Email сотрудника').fill(email);
+          await outbox.getByLabel('Роль в организации').selectOption('admin');
+          await outbox
+            .getByRole('button', { name: 'Отправить приглашение' })
+            .click();
+          await expect(
+            outbox.getByRole('button', { name: /^Отозвать/ }),
+          ).toBeVisible();
+          return invitationLink(email, name);
+        };
+        const revoked = await send();
+        expect((await receiver.request.get(orgPath)).status()).toBe(403);
+        await outbox.getByRole('button', { name: /^Отозвать/ }).click();
+        await expect(outbox.getByText('Приглашение отозвано.')).toBeVisible();
+        await receiver.goto(revoked);
+        await expect(receiver.getByText(/^Ссылка недоступна/)).toBeVisible();
+        const valid = await send();
+        await receiver.goto(valid);
+        await expect(receiver.getByText(name, { exact: true })).toBeVisible();
+        await expect(receiver.getByText('Роль: Администратор')).toBeVisible();
+        await receiver
+          .getByRole('button', { name: 'Принять приглашение' })
+          .click();
+        await expect(receiver.getByRole('status')).toContainText(
+          'Приглашение принято.',
+        );
+        expect((await receiver.request.get(orgPath)).status()).toBe(200);
+        const profile = await receiver.request.get('/api/v1/auth/me');
+        expect(await profile.json()).toMatchObject({ role: 'developer' });
+        await receiver.getByRole('link', { name: 'Открыть кабинет' }).click();
+        const delegated = receiver.getByRole('region', {
+          name: 'Приглашения по электронной почте',
+        });
+        await expect(delegated.getByLabel('Email сотрудника')).toBeVisible();
+        await expect(delegated.getByLabel('Роль в организации')).toHaveCount(0);
+        await receiver.goto(valid);
+        await expect(receiver.getByText(/^Ссылка недоступна/)).toBeVisible();
+        await expect(
+          receiver.getByRole('button', {
+            name: 'Принять приглашение',
+            exact: true,
+          }),
+        ).toHaveCount(0);
+        return;
       }
       const outgoing = page.getByRole('region', {
         name: 'Исходящие приглашения',
@@ -159,18 +212,13 @@ for (const agency of [true, false]) {
       const profile = await receiver.request.get('/api/v1/auth/me');
       expect(profile.status()).toBe(200);
       expect(await profile.json()).toMatchObject({
-        role: agency ? 'developer' : 'buyer',
+        role: 'buyer',
       });
       const delegated = receiver.getByRole('region', {
         name: 'Исходящие приглашения',
         exact: true,
       });
-      if (agency) {
-        await expect(delegated.getByLabel('Код пользователя')).toBeVisible();
-        await expect(delegated.getByLabel('Роль в организации')).toHaveCount(0);
-      } else {
-        await expect(delegated).toHaveCount(0);
-      }
+      await expect(delegated).toHaveCount(0);
     } finally {
       await other.close();
     }

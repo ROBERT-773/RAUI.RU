@@ -1,3 +1,5 @@
+import type { SmsDeliveryReceipt } from './sms-delivery';
+
 export function signInBrowserKey() {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   return btoa(String.fromCharCode(...bytes))
@@ -6,11 +8,11 @@ export function signInBrowserKey() {
     .replace(/=+$/, '');
 }
 
-export interface SmsChallenge {
+export interface SmsChallenge extends Partial<SmsDeliveryReceipt> {
   challengeId: string;
   resendAfter: string;
   expiresAt: string;
-  delivery?: 'accepted' | 'unknown' | 'unavailable';
+  deliveryStatus?: boolean;
 }
 
 export interface PendingSignInSms {

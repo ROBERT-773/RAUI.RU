@@ -1,4 +1,5 @@
 import versions from '@raui/config/registration-documents.json';
+import listingRules from '@raui/config/registration-listing-rules.json';
 import processingConsent from '@raui/config/registration-processing-consent.json';
 import { z } from 'zod';
 import type { Sql } from '../database/database';
@@ -15,6 +16,8 @@ export const registrationAcceptanceSchema = z.strictObject({
 });
 
 export const signupAcceptanceSchema = registrationAcceptanceSchema.extend({
+  listingRulesAccepted: z.literal(true),
+  listingRulesVersion: z.literal(listingRules.version),
   newsletterConsentVersion: newsletterConsentVersionSchema.optional(),
   processingConsentVersion: z.literal(processingConsent.version).optional(),
 });
@@ -46,6 +49,10 @@ export async function recordSignupAcceptance(
   acceptance: z.infer<typeof signupAcceptanceSchema>,
 ) {
   await recordRegistrationAcceptance(sql, userId, acceptance);
+  await sql.query(
+    'INSERT INTO registration_listing_rule_acceptances(user_id,rules_version) VALUES($1,$2) ON CONFLICT DO NOTHING',
+    [userId, acceptance.listingRulesVersion],
+  );
   if (acceptance.newsletterConsentVersion)
     await writeNewsletterConsent(sql, userId, true);
   if (acceptance.processingConsentVersion)

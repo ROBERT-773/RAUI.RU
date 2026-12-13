@@ -77,6 +77,14 @@
   align-items: center;
   gap: 0.5rem;
 }
+@media (prefers-color-scheme: dark) {
+  .header {
+    --raui-canvas: var(--cabinet-canvas);
+    --raui-focus: var(--cabinet-focus);
+    border-color: var(--cabinet-line);
+    background: #101e34;
+  }
+}
 .header nav {
   display: flex;
   flex-wrap: wrap;

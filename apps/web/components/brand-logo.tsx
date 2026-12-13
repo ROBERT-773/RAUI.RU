@@ -1,19 +1,29 @@
 import Image from 'next/image';
 import styles from './brand-logo.module.css';
 
-export default function BrandLogo() {
+export default function BrandLogo({
+  showCaption = true,
+}: {
+  showCaption?: boolean;
+}) {
   return (
     <span className={styles.brand}>
-      <span className={styles.wordmark}>
-        <Image
-          src="/raui-logo.png"
-          alt="РАУИ"
-          width={232}
-          height={97}
-          sizes="124px"
+      <picture className={styles.wordmark}>
+        <source
+          media="(prefers-color-scheme: dark)"
+          srcSet="/raui-logo-sapphire-dark.svg"
         />
-      </span>
-      <span className={styles.caption}>Портал недвижимости</span>
+        <Image
+          src="/raui-logo-sapphire-light.svg"
+          alt="РАУИ"
+          width={194}
+          height={80}
+          unoptimized
+        />
+      </picture>
+      {showCaption && (
+        <span className={styles.caption}>Портал недвижимости</span>
+      )}
     </span>
   );
 }

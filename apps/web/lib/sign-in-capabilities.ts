@@ -1,7 +1,7 @@
 import { headers } from 'next/headers';
 import { backendFetch } from './backend';
 
-export async function signInCapabilities() {
+export async function signInCapabilities(mode: 'login' | 'recovery' = 'login') {
   const requestHeaders = await headers();
   const unavailable = {
     smsAvailable: false,
@@ -16,8 +16,14 @@ export async function signInCapabilities() {
     if (!response.ok) return unavailable;
     const options = await response.json();
     return {
-      smsAvailable: options.smsAvailable === true,
-      emailAvailable: options.emailAvailable === true,
+      smsAvailable:
+        (mode === 'recovery'
+          ? options.recoverySmsAvailable
+          : options.smsAvailable) === true,
+      emailAvailable:
+        (mode === 'recovery'
+          ? options.recoveryEmailAvailable
+          : options.emailAvailable) === true,
       resetLinkAvailable: options.resetLinkAvailable === true,
     };
   } catch {

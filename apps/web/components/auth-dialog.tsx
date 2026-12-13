@@ -9,6 +9,7 @@ import {
 import { createPortal } from 'react-dom';
 import BrandLogo from './brand-logo';
 import SignInHelp from './sign-in-help';
+import SocialSignInOptions from './social-sign-in-options';
 import styles from './auth-dialog.module.css';
 
 export const loginTitle = 'Вход или регистрация';
@@ -19,11 +20,13 @@ export default function AuthDialog({
   children,
   onClose,
   onNavigate,
+  wide = false,
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
   onNavigate?: (href: string) => void;
+  wide?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const backdropPressed = useRef(false);
@@ -72,7 +75,7 @@ export default function AuthDialog({
   return createPortal(
     <dialog
       ref={ref}
-      className={styles.dialog}
+      className={wide ? styles.dialog + ' ' + styles.wide : styles.dialog}
       aria-label={title}
       onClickCapture={handleLink}
       onKeyDown={(event) => {
@@ -118,20 +121,33 @@ export default function AuthDialog({
         onClose();
       }}
     >
-      <div className={styles.content}>
-        <div className={styles.brand}>
-          <BrandLogo />
+      <div className={styles.layout}>
+        {wide && (
+          <aside className={styles.intro}>
+            <p>Портал недвижимости</p>
+            <strong>Недвижимость без переплат</strong>
+            <span>
+              Находите объекты, сохраняйте подборки и общайтесь с авторами
+              объявлений.
+            </span>
+          </aside>
+        )}
+        <div className={styles.content}>
+          <div className={styles.brand}>
+            <BrandLogo />
+          </div>
+          <button
+            className={styles.close}
+            type="button"
+            aria-label="Закрыть"
+            onClick={onClose}
+          >
+            ×
+          </button>
+          {children}
+          {wide && <SocialSignInOptions />}
+          <SignInHelp />
         </div>
-        <button
-          className={styles.close}
-          type="button"
-          aria-label="Закрыть"
-          onClick={onClose}
-        >
-          ×
-        </button>
-        {children}
-        <SignInHelp />
       </div>
     </dialog>,
     document.body,

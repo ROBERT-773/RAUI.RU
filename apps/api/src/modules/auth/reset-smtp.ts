@@ -104,6 +104,62 @@ export async function sendEmailSignInSmtp(
   );
 }
 
+export async function sendOrganizationInvitationSmtp(
+  message: { destination: string; organizationName: string; token: string },
+  config: ResetSmtpConfig,
+  connector: TlsConnector = connect,
+) {
+  if (
+    !recipient.safeParse(message.destination).success ||
+    !/^[A-Za-z0-9_-]{43}$/.test(message.token)
+  )
+    throw unavailable();
+  const path = `/account/accept-invitation#token=${message.token}`;
+  const instruction = `Агентство «${message.organizationName}» приглашает вас в команду РАУИ.`;
+  const next =
+    'Войдите с этой почтой и подтвердите телефон по SMS. Ссылка действует 48 часов.';
+  const { html } = renderRauiEmail({
+    siteOrigin: config.WEB_ORIGIN,
+    heading: 'Приглашение в команду',
+    paragraphs: [instruction, next],
+    action: { label: 'Открыть приглашение', path },
+  });
+  await sendSmtpEmail(
+    message.destination,
+    config.RESET_SMTP_PASSWORD,
+    'Приглашение в агентство на РАУИ',
+    `${instruction}\n${next}\n${new URL(path, config.WEB_ORIGIN).href}`,
+    html,
+    connector,
+  );
+}
+
+export async function sendPasswordRecoveryCodeSmtp(
+  destination: string,
+  code: string,
+  password: string,
+  connector: TlsConnector = connect,
+) {
+  if (!recipient.safeParse(destination).success || !/^[0-9]{6}$/.test(code))
+    throw unavailable();
+  const instructions =
+    'Код действует 15 минут. Введите его на странице восстановления пароля в том же браузере. Если вы не запрашивали код, проигнорируйте письмо.';
+  const { html } = renderRauiEmail({
+    siteOrigin: 'https://raui.ru',
+    heading: 'Восстановление пароля',
+    title: code,
+    paragraphs: [instructions],
+  });
+  await sendSmtpEmail(
+    destination,
+    password,
+    'Код восстановления пароля РАУИ',
+    `Ваш код: ${code}. ${instructions}`,
+    html,
+    connector,
+  );
+}
+
 async function sendSmtpEmail(
   destination: string,
   password: string,

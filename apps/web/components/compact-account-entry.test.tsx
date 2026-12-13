@@ -9,6 +9,11 @@ import {
 import { afterEach, expect, test, vi } from 'vitest';
 import { api, ApiError } from '../lib/client';
 import Account from './account';
+import {
+  checkRequiredSignupDocuments,
+  openAdditionalSignupConsents,
+  requiredSignupCheckboxes,
+} from './registration-documents.test-helpers';
 
 vi.mock('../lib/client', async (original) => ({
   ...(await original<object>()),
@@ -124,14 +129,16 @@ test('remembers a switch back to a password before typing an email address', asy
   expect(api).toHaveBeenCalledTimes(1);
 });
 
-test('one Continue sends an email code and preserves the chosen registration role', async () => {
+test('one Continue sends an email code, then a proven new email chooses a registration role', async () => {
+  const owner = { ...me, role: 'owner' };
   guest()
     .mockResolvedValueOnce({
       challengeId: 'challenge',
       resendAfter: new Date(Date.now() + 60000).toISOString(),
       expiresAt: new Date(Date.now() + 300000).toISOString(),
     })
-    .mockResolvedValueOnce(session);
+    .mockRejectedValueOnce(new ApiError('acceptance required', 428))
+    .mockResolvedValueOnce({ ...session, user: owner });
   const authenticated = vi.fn();
   render(
     <Account compactEntry emailAvailable onAuthenticated={authenticated} />,
@@ -140,9 +147,7 @@ test('one Continue sends an email code and preserves the chosen registration rol
   enter(identifier, 'ANNA@example.test');
   alternatives();
   click('Войти по коду');
-  alternatives();
-  fireEvent.click(screen.getByText('Роль при регистрации'));
-  enter('Кто вы?', 'owner');
+  expect(screen.queryByLabelText('Кто вы?')).toBeNull();
   click('Продолжить');
   await screen.findByRole('dialog', { name: 'Подтверждение почты' });
   expect(api).toHaveBeenLastCalledWith(
@@ -152,12 +157,22 @@ test('one Continue sends an email code and preserves the chosen registration rol
     { idempotencyKey: expect.any(String) },
   );
   await act(async () => enter('Код подтверждения', '123456'));
+  const verifiedRequest = vi.mocked(api).mock.calls.at(-1)?.[2];
+  expect(verifiedRequest).not.toHaveProperty('registrationRole');
+  enter('Кто вы?', 'owner');
+  enter('Имя', 'Анна');
+  checkRequiredSignupDocuments();
+  await act(async () => click('Создать аккаунт'));
   expect(api).toHaveBeenLastCalledWith(
     'v1/auth/email-sign-in/confirm',
     'POST',
-    expect.objectContaining({ registrationRole: 'owner' }),
+    expect.objectContaining({
+      challengeId: 'challenge',
+      code: '123456',
+      registrationRole: 'owner',
+    }),
   );
-  expect(authenticated).toHaveBeenCalledExactlyOnceWith(me);
+  expect(authenticated).toHaveBeenCalledExactlyOnceWith(owner, true);
 });
 
 test('keeps password registration and recovery accessible with delivery disabled', async () => {
@@ -186,10 +201,11 @@ test('keeps password registration and recovery accessible with delivery disabled
   enter('Кто вы?', 'buyer');
   enter('Имя', 'Анна');
   enter('Пароль', 'test-password');
-  const checkbox = screen.getByRole<HTMLInputElement>('checkbox', {
-    name: /Принимаю Пользовательское соглашение/,
-  });
-  expect(checkbox.checked).toBe(false);
+  const [terms, privacy, rules] = requiredSignupCheckboxes();
+  expect(
+    [terms, privacy, rules].every((item) => item?.required && !item.checked),
+  ).toBe(true);
+  openAdditionalSignupConsents();
   const processing = screen.getByRole<HTMLInputElement>('checkbox', {
     name: /согласие на обработку персональных данных при регистрации/i,
   });
@@ -212,20 +228,32 @@ test('keeps password registration and recovery accessible with delivery disabled
       .getByRole('link', { name: 'Текст согласия на рассылку' })
       .getAttribute('href'),
   ).toBe('/consent/newsletter');
-  expect(
-    screen
-      .getByRole('link', { name: 'Пользовательское соглашение' })
-      .getAttribute('href'),
-  ).toBe('/terms');
-  expect(
-    screen
-      .getByRole('link', { name: 'Политикой конфиденциальности' })
-      .getAttribute('href'),
-  ).toBe('/privacy');
-  click('Создать и войти');
+  for (const [name, path] of [
+    ['Пользовательское соглашение', '/terms'],
+    ['политикой обработки персональных данных', '/privacy'],
+    ['правилами размещения объявлений', '/support/placement-rules'],
+    ['условиями оказания услуг', '/terms'],
+  ] as const) {
+    const link = screen.getByRole('link', { name });
+    expect(link.getAttribute('href')).toBe(path);
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+  }
+  const submit = screen.getByRole<HTMLButtonElement>('button', {
+    name: 'Зарегистрироваться',
+  });
+  expect(submit.disabled).toBe(true);
+  click('Зарегистрироваться');
   expect(authenticated).not.toHaveBeenCalled();
-  fireEvent.click(checkbox);
-  click('Создать и войти');
+  fireEvent.click(terms!);
+  fireEvent.click(privacy!);
+  expect(submit.disabled).toBe(true);
+  fireEvent.click(rules!);
+  expect(submit.disabled).toBe(false);
+  fireEvent.click(privacy!);
+  expect(submit.disabled).toBe(true);
+  fireEvent.click(privacy!);
+  click('Зарегистрироваться');
   await waitFor(() =>
     expect(authenticated).toHaveBeenCalledExactlyOnceWith(me, true),
   );
@@ -237,6 +265,8 @@ test('keeps password registration and recovery accessible with delivery disabled
       privacyAcknowledged: true,
       termsVersion: '2026-11-29',
       privacyVersion: '2026-11-29',
+      listingRulesAccepted: true,
+      listingRulesVersion: '2026-12-13',
     },
     password: 'test-password',
     role: 'buyer',

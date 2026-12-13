@@ -36,16 +36,19 @@ const member = {
 };
 
 test('the owner issues a pending invitation, sees its role, and revokes it without granting membership', async () => {
-  let pending: (typeof member)[] = [];
+  const mail = 'guest@example.test';
+  const outbox = 'v1/organizations/' + org + '/email-invitations';
+  let pending: { id: string; email: string; role: string }[] = [];
   vi.mocked(api).mockImplementation(async (path, method, body) => {
     if (path.endsWith('/members')) return [];
-    if (path === sent && !method) return { items: pending, nextCursor: null };
-    if (path === sent && method === 'POST') {
-      expect(body).toEqual({ userId: guest, role: 'admin' });
-      pending = [{ ...member, role: 'admin' }];
+    if (path === sent && !method) return { items: [], nextCursor: null };
+    if (path === outbox && !method) return { items: pending };
+    if (path === outbox && method === 'POST') {
+      expect(body).toEqual({ email: mail, role: 'admin' });
+      pending = [{ id: member.id, email: mail, role: 'admin' }];
       return { id: member.id, status: 'pending' };
     }
-    if (path === sent + '/invite-1/revoke' && method === 'POST') {
+    if (path === outbox + '/invite-1/revoke' && method === 'POST') {
       pending = [];
       return { status: 'revoked' };
     }
@@ -53,22 +56,22 @@ test('the owner issues a pending invitation, sees its role, and revokes it witho
   });
   render(<AgencyMembers agencyId={org} userId="owner" role="owner" />);
   const form = await screen.findByRole('region', {
-    name: 'Исходящие приглашения',
+    name: 'Приглашения по электронной почте',
   });
   await within(form).findByText('Ожидающих приглашений нет.');
-  fireEvent.change(within(form).getByLabelText('Код пользователя'), {
-    target: { value: guest },
+  fireEvent.change(within(form).getByLabelText('Email сотрудника'), {
+    target: { value: mail },
   });
   fireEvent.change(within(form).getByLabelText('Роль в организации'), {
     target: { value: 'admin' },
   });
   fireEvent.click(
-    within(form).getByRole('button', { name: 'Пригласить сотрудника' }),
+    within(form).getByRole('button', { name: 'Отправить приглашение' }),
   );
   const row = await within(form).findByRole('listitem');
   expect(row.textContent).toContain('Администратор');
   expect(screen.queryByRole('button', { name: 'Отключить доступ' })).toBeNull();
-  fireEvent.click(within(row).getByRole('button', { name: 'Отозвать' }));
+  fireEvent.click(within(row).getByRole('button', { name: /^Отозвать/ }));
   expect(await within(form).findByText('Приглашение отозвано.')).toBeTruthy();
   expect(within(form).queryByRole('listitem')).toBeNull();
 });
@@ -120,10 +123,11 @@ test('organization admins can invite members; inactive accounts require a new in
             user_id: guest,
             role: 'member',
             display_name: 'Гость',
+            work_email: 'guest@example.test',
             active: false,
           },
         ]
-      : { items: [{ ...member, role: 'admin' }], nextCursor: null },
+      : { items: [], nextCursor: null },
   );
   render(<AgencyMembers agencyId={org} userId="admin" role="admin" />);
   fireEvent.click(await screen.findByRole('tab', { name: 'Бывшие 1' }));
@@ -131,8 +135,9 @@ test('organization admins can invite members; inactive accounts require a new in
     await screen.findByRole('button', { name: 'Пригласить снова' }),
   );
   expect(
-    (screen.getByLabelText('Код пользователя') as HTMLInputElement).value,
-  ).toBe(guest);
+    (screen.getByLabelText('Email сотрудника') as HTMLInputElement).value,
+  ).toBe('guest@example.test');
+  expect(screen.queryByLabelText('Код пользователя')).toBeNull();
   expect(screen.queryByLabelText('Роль в организации')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Отозвать' })).toBeNull();
   expect(vi.mocked(api).mock.calls.every(([, method]) => !method)).toBe(true);

@@ -232,6 +232,9 @@ export class SessionGuard implements CanActivate {
       const path = req.url.split('?')[0];
       const onboarding = new Set([
         'GET /v1/auth/me',
+        'POST /v1/auth/social/profile/link',
+        'POST /v1/me/organization-email-invitations/preview',
+        'POST /v1/me/organization-email-invitations/accept',
         'GET /v1/auth/profile/registration-processing-consent',
         'DELETE /v1/auth/profile/registration-processing-consent',
         'GET /v1/auth/newsletter-consent',
@@ -275,6 +278,12 @@ export class SessionGuard implements CanActivate {
         !ownWorkspaceRead &&
         !ownAgentDraft &&
         !onboarding.has(`${req.method} ${path}`) &&
+        !(
+          req.method === 'GET' &&
+          /^\/v1\/auth\/verification\/phone\/otp\/[0-9a-f-]{36}\/delivery$/i.test(
+            path ?? '',
+          )
+        ) &&
         !(
           req.method === 'DELETE' &&
           /^\/v1\/auth\/sessions\/[0-9a-f-]{36}$/i.test(path!)
@@ -380,11 +389,21 @@ function publicSupportRequest(req: Request) {
 }
 const authReadPaths = new Set([
   '/v1/auth/me',
+  '/v1/auth/social/capabilities',
   '/v1/auth/csrf',
   '/v1/auth/email-sign-in/capabilities',
   '/v1/auth/phone-sign-in/capabilities',
   '/v1/auth/password-reset/capabilities',
 ]);
+
+const requestIps = new WeakMap<Request, string>();
+
+export function trustedRequestIp(req: Request) {
+  const ip = requestIps.get(req);
+  if (!ip)
+    throw new ServiceUnavailableException('Request identity unavailable');
+  return ip;
+}
 
 @Injectable()
 export class RateGuard implements CanActivate {
@@ -395,8 +414,14 @@ export class RateGuard implements CanActivate {
       req.method === 'POST' && req.route?.path === '/v1/launch-interest';
     if (!req.url.startsWith('/v1/') && !launchInterest) return true;
     const support = publicSupportRequest(req);
+    const path = req.url.split('?')[0]!;
     const authRead =
-      req.method === 'GET' && authReadPaths.has(req.url.split('?')[0]!);
+      (req.method === 'GET' &&
+        (authReadPaths.has(path) ||
+          /^\/v1\/auth\/verification\/phone\/otp\/[0-9a-f-]{36}\/delivery$/i.test(
+            path,
+          ))) ||
+      (req.method === 'POST' && path === '/v1/auth/phone-sign-in/delivery');
     const sensitive =
       launchInterest ||
       support ||
@@ -465,6 +490,7 @@ export class RateGuard implements CanActivate {
       req.headers.origin !== cfg.WEB_ORIGIN
     )
       throw new ForbiddenException('Origin rejected');
+    requestIps.set(req, client);
     return true;
   }
 }

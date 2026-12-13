@@ -10,6 +10,7 @@ import { Pool } from 'pg';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { Test } from '@nestjs/testing';
+import { signIdentity } from '@raui/config/ingress';
 import { AppModule } from './app.module';
 import { configure } from './bootstrap';
 import { PhoneOtpService, phoneOtpDigest } from './modules/auth/phone-otp';
@@ -38,6 +39,9 @@ interface Challenge {
   delivery: PhoneOtpDispatch;
 }
 
+const limitReason = async (response: Response) =>
+  ((await response.json()) as { limitReason?: string }).limitReason;
+
 test('numeric phone OTP preserves committed security boundaries over real HTTP and PostgreSQL', async (t) => {
   assert.ok(process.env.TEST_DATABASE_URL?.includes('/raui_test_'));
   process.env.PHONE_OTP_ENABLED = 'true';
@@ -45,6 +49,9 @@ test('numeric phone OTP preserves committed security boundaries over real HTTP a
   process.env.PHONE_OTP_PEPPER = randomBytes(32).toString('base64url');
   process.env.PHONE_OTP_GATEWAY_URL = 'https://otp.example.test/dispatch';
   process.env.PHONE_OTP_GATEWAY_TOKEN = 'integration-test-only-token';
+  const proxySecret = randomBytes(32).toString('base64url');
+  process.env.PROXY_IDENTITY_SECRET = proxySecret;
+  process.env.TRUSTED_PROXY_PEERS = '127.0.0.1';
   const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
   const beforeDirectory = resolve(process.env.LOCAL_PRIVATE_DIR!, 'before-otp');
   await mkdir(beforeDirectory, { recursive: true });
@@ -85,11 +92,19 @@ test('numeric phone OTP preserves committed security boundaries over real HTTP a
   assert.deepEqual(
     (
       await pool.query(
-        "SELECT to_jsonb(u)-'phone_sign_in_enrolled_at'-'contact_mode' data FROM users u WHERE id=$1",
+        "SELECT to_jsonb(u)-'phone_sign_in_enrolled_at'-'contact_mode'-'family_name'-'patronymic' data FROM users u WHERE id=$1",
         [preservedUser],
       )
     ).rows[0].data,
     preservedBefore,
+  );
+  assert.deepEqual(
+    (
+      await pool.query('SELECT family_name,patronymic FROM users WHERE id=$1', [
+        preservedUser,
+      ])
+    ).rows,
+    [{ family_name: null, patronymic: null }],
   );
   assert.deepEqual(
     (
@@ -144,7 +159,12 @@ test('numeric phone OTP preserves committed security boundaries over real HTTP a
   await app.listen(0, '127.0.0.1');
   const base = await app.getUrl();
   let phoneCounter = 1000000;
+  let ipCounter = 0;
   const phone = () => '+7999' + String(phoneCounter++);
+  const separateIp = () => {
+    ipCounter++;
+    return `198.18.${Math.floor(ipCounter / 256)}.${ipCounter % 256}`;
+  };
   async function actor(state = 'pending'): Promise<Actor> {
     const id = randomUUID(),
       secret = token(),
@@ -167,12 +187,17 @@ test('numeric phone OTP preserves committed security boundaries over real HTTP a
     key: string = randomUUID(),
     cookie = false,
     csrf = true,
+    ip = separateIp(),
   ) {
     // Ingress limits have independent coverage; never clear OTP events or counters.
-    await pool.query('DELETE FROM rate_limits');
+    await pool.query(
+      "DELETE FROM rate_limits WHERE key NOT LIKE 'auth:sms-proof:%'",
+    );
+    const method = body === undefined ? 'GET' : 'POST';
     return fetch(base + '/v1' + path, {
-      method: body === undefined ? 'GET' : 'POST',
+      method,
       headers: {
+        ...signIdentity(method, '/v1' + path, ip, proxySecret),
         'Content-Type': 'application/json',
         'Idempotency-Key': key,
         ...(user
@@ -207,7 +232,7 @@ test('numeric phone OTP preserves committed security boundaries over real HTTP a
       challengeId: challenge.challengeId,
       code,
     });
-  async function age(user: Actor, interval = '301 seconds') {
+  async function age(user: Actor, interval = '61 seconds') {
     await pool.query(
       'UPDATE phone_otp_send_events SET created_at=clock_timestamp()-$2::interval WHERE user_id=$1',
       [user.id, interval],
@@ -224,7 +249,7 @@ test('numeric phone OTP preserves committed security boundaries over real HTTP a
     messages.find((m) => m.challengeId === challenge.challengeId)!.code;
   try {
     await t.test(
-      'phone codes live ten minutes and can be replaced after five',
+      'phone codes live ten minutes and can be replaced after sixty seconds',
       async () => {
         const user = await actor();
         const destination = phone();
@@ -236,7 +261,7 @@ test('numeric phone OTP preserves committed security boundaries over real HTTP a
         );
         assert.equal(
           Date.parse(first.resendAfter) - stored.created_at.getTime(),
-          300_000,
+          60_000,
         );
         await age(user);
         const next = await request(user, destination);
@@ -346,7 +371,8 @@ test('numeric phone OTP preserves committed security boundaries over real HTTP a
         const destination = phone();
         const body = { phone: destination, browserKey: token() };
         const key = randomUUID();
-        const first = await signIn.request(body, key);
+        const serviceIp = separateIp();
+        const first = await signIn.request(body, key, false, serviceIp);
         assert.equal(first.delivery, 'accepted');
         const stamp = (
           await pool.query(
@@ -356,7 +382,10 @@ test('numeric phone OTP preserves committed security boundaries over real HTTP a
         ).rows[0].created_at.getTime();
         assert.equal(Date.parse(first.expiresAt) - stamp, 600_000);
         assert.equal(Date.parse(first.resendAfter) - stamp, 60_000);
-        assert.deepEqual(await signIn.request(body, key), first);
+        assert.deepEqual(
+          await signIn.request(body, key, false, separateIp()),
+          first,
+        );
         const delivered = messages.find(
           (m) => m.challengeId === first.challengeId,
         )!;
@@ -462,18 +491,24 @@ test('numeric phone OTP preserves committed security boundaries over real HTTP a
           messages.filter((m) => m.destination === destination).length,
           1,
         );
-        await assert.rejects(signIn.request(body, randomUUID()), {
-          status: 429,
-        });
+        await assert.rejects(
+          signIn.request(body, randomUUID(), false, separateIp()),
+          {
+            status: 429,
+          },
+        );
         const account = await actor();
         await pool.query(
           "UPDATE phone_otp_send_events SET created_at=clock_timestamp()-interval '5 minutes' WHERE user_id IS NULL",
         );
         const verification = await request(account, destination);
         assert.equal(verification.delivery, 'accepted');
-        await assert.rejects(signIn.request(body, randomUUID()), {
-          status: 429,
-        });
+        await assert.rejects(
+          signIn.request(body, randomUUID(), false, separateIp()),
+          {
+            status: 429,
+          },
+        );
       },
     );
     await t.test(
@@ -593,26 +628,65 @@ test('numeric phone OTP preserves committed security boundaries over real HTTP a
       },
     );
     await t.test(
-      'five incorrect attempts commit, fifth invalidates and correct sixth cannot succeed',
+      'third incorrect attempt invalidates the challenge and blocks sends for fifteen minutes',
       async () => {
         const user = await actor(),
           challenge = await request(user);
         const wrong = code(challenge) === '000000' ? '000001' : '000000';
-        for (let attempt = 1; attempt <= 5; attempt++) {
+        for (let attempt = 1; attempt <= 3; attempt++) {
           const response = await confirm(user, challenge, wrong);
-          assert.equal(response.status, 400);
+          assert.equal(response.status, attempt === 3 ? 429 : 400);
+          if (attempt === 3)
+            assert.equal(response.headers.get('retry-after'), '900');
           assert.equal((await row(challenge.challengeId)).attempts, attempt);
           assert.ok(!(await response.text()).includes('remaining'));
         }
         assert.ok((await row(challenge.challengeId)).invalidated_at);
         assert.equal(
           (await confirm(user, challenge, code(challenge))).status,
-          400,
+          429,
         );
         assert.equal(
           (await pool.query('SELECT phone FROM users WHERE id=$1', [user.id]))
             .rows[0].phone,
           null,
+        );
+      },
+    );
+    await t.test(
+      'SMS proof failures are shared between contact verification, sign-in and recovery',
+      async () => {
+        const user = await actor();
+        const destination = phone();
+        const contact = await request(user, destination);
+        const contactCode = code(contact);
+        const wrongContact = contactCode === '000000' ? '000001' : '000000';
+        await age(user);
+        const login = { phone: destination, browserKey: token() };
+        const allocation = await call('/auth/phone-sign-in', undefined, login);
+        assert.equal(allocation.status, 201);
+        const loginChallenge = (await allocation.json()) as Challenge;
+        const loginCode = code(loginChallenge);
+        const wrongLogin = loginCode === '000000' ? '000001' : '000000';
+        assert.equal((await confirm(user, contact, wrongContact)).status, 400);
+        assert.equal((await confirm(user, contact, wrongContact)).status, 400);
+        const blocked = await call('/auth/phone-sign-in/confirm', undefined, {
+          ...login,
+          challengeId: loginChallenge.challengeId,
+          code: wrongLogin,
+        });
+        assert.equal(blocked.status, 429);
+        assert.equal(blocked.headers.get('retry-after'), '900');
+        assert.equal((await confirm(user, contact, contactCode)).status, 429);
+        const recovery = await call('/auth/password-reset/code', undefined, {
+          channel: 'phone',
+          destination,
+          browserKey: token(),
+        });
+        assert.equal(recovery.status, 429);
+        assert.equal(
+          ((await recovery.json()) as { code: string }).code,
+          'phone_otp_locked',
         );
       },
     );
@@ -781,10 +855,56 @@ test('numeric phone OTP preserves committed security boundaries over real HTTP a
       },
     );
     await t.test(
-      'destination quota is shared across accounts including concurrent sixth send',
+      'one destination shares its cooldown across accounts and SMS entry points',
       async () => {
         const destination = phone();
-        for (let i = 0; i < 4; i++) await request(await actor(), destination);
+        const first = await actor();
+        const second = await actor();
+        const before = messages.length;
+        await request(first, destination);
+        const responses = await Promise.all([
+          call('/auth/verification/phone/otp', second, { phone: destination }),
+          call('/auth/phone-sign-in', undefined, {
+            phone: destination,
+            browserKey: token(),
+          }),
+        ]);
+        for (const response of responses) {
+          assert.equal(response.status, 429);
+          const retry = Number(response.headers.get('retry-after'));
+          assert.ok(retry > 0 && retry <= 60);
+          const failure = (await response.json()) as { limitReason?: string };
+          assert.equal(failure.limitReason, 'cooldown');
+        }
+        assert.equal(messages.length - before, 1);
+        await age(first);
+        assert.equal((await request(second, destination)).delivery, 'accepted');
+        assert.equal(messages.length - before, 2);
+
+        const signInDestination = phone();
+        const signIn = await call('/auth/phone-sign-in', undefined, {
+          phone: signInDestination,
+          browserKey: token(),
+        });
+        assert.equal(signIn.status, 201);
+        const afterSignIn = await call('/auth/verification/phone/otp', first, {
+          phone: signInDestination,
+        });
+        assert.equal(afterSignIn.status, 429);
+        const retry = Number(afterSignIn.headers.get('retry-after'));
+        assert.ok(retry > 0 && retry <= 60);
+        assert.equal(messages.length - before, 3);
+      },
+    );
+    await t.test(
+      'destination quota lasts 24 hours across accounts and concurrent sixth send',
+      async () => {
+        const destination = phone();
+        for (let i = 0; i < 4; i++) {
+          const previous = await actor();
+          await request(previous, destination);
+          await age(previous, '2 hours');
+        }
         const a = await actor(),
           b = await actor();
         const results = await Promise.all([
@@ -792,6 +912,140 @@ test('numeric phone OTP preserves committed security boundaries over real HTTP a
           call('/auth/verification/phone/otp', b, { phone: destination }),
         ]);
         assert.deepEqual(results.map((r) => r.status).sort(), [201, 429]);
+        const denied = results.find((response) => response.status === 429)!;
+        assert.equal(await limitReason(denied), 'daily');
+        assert.ok(Number(denied.headers.get('retry-after')) > 21 * 3600);
+        await pool.query(
+          `UPDATE phone_otp_send_events SET created_at=clock_timestamp()-interval '24 hours 1 second'
+           WHERE user_id=$1 OR user_id=$2 OR created_at<clock_timestamp()-interval '1 hour'`,
+          [a.id, b.id],
+        );
+        assert.equal(
+          (await request(await actor(), destination)).delivery,
+          'accepted',
+        );
+      },
+    );
+    await t.test(
+      'auth entry points share a rolling daily budget per signed client and protect parallel sends',
+      async () => {
+        const ip = '192.0.2.41';
+        const sendFrom = (
+          path: string,
+          user: Actor | undefined,
+          input: unknown,
+          client = ip,
+        ) => call(path, user, input, randomUUID(), false, true, client);
+        const codesBefore = messages.length;
+        const legacyBefore = legacy.length;
+        const seller = await actor('approved');
+        await pool.query(
+          'UPDATE users SET email_verified_at=now(),phone_verified_at=now(),phone=$2 WHERE id=$1',
+          [seller.id, phone()],
+        );
+        assert.equal(
+          (
+            await sendFrom('/auth/phone-sign-in', undefined, {
+              phone: phone(),
+              browserKey: token(),
+            })
+          ).status,
+          201,
+        );
+        assert.equal(
+          (
+            await sendFrom('/auth/verification/phone/otp', await actor(), {
+              phone: phone(),
+            })
+          ).status,
+          201,
+        );
+        assert.equal(
+          (
+            await sendFrom('/auth/verification/phone', await actor(), {
+              phone: phone(),
+            })
+          ).status,
+          201,
+        );
+        assert.equal(
+          (
+            await sendFrom('/account/contact-phones/request', seller, {
+              phone: phone(),
+            })
+          ).status,
+          201,
+        );
+
+        const contenders = await Promise.all([actor(), actor()]);
+        const results = await Promise.all(
+          contenders.map((user) =>
+            sendFrom('/auth/verification/phone/otp', user, { phone: phone() }),
+          ),
+        );
+        assert.deepEqual(
+          results.map((response) => response.status).sort(),
+          [201, 429],
+        );
+        const denied = results.find((response) => response.status === 429)!;
+        assert.equal(await limitReason(denied), 'daily');
+        assert.ok(Number(denied.headers.get('retry-after')) > 23 * 3600);
+        assert.equal(messages.length - codesBefore, 4);
+        assert.equal(legacy.length - legacyBefore, 1);
+        const { rows } = await pool.query<{ ip_digest: string; total: number }>(
+          'SELECT ip_digest,count(*)::int AS total FROM phone_otp_send_events GROUP BY ip_digest HAVING count(*)>=5',
+        );
+        assert.equal(rows.length, 1);
+        assert.match(rows[0]!.ip_digest, /^[0-9a-f]{64}$/);
+        assert.equal(rows[0]!.total, 5);
+
+        const contactDenied = await sendFrom(
+          '/account/contact-phones/request',
+          seller,
+          { phone: phone() },
+        );
+        assert.equal(contactDenied.status, 429);
+        assert.ok(Number(contactDenied.headers.get('retry-after')) > 23 * 3600);
+        assert.equal(await limitReason(contactDenied), 'daily');
+        assert.equal(messages.length - codesBefore, 4);
+        assert.equal(
+          (
+            await sendFrom(
+              '/auth/phone-sign-in',
+              undefined,
+              {
+                phone: phone(),
+                browserKey: token(),
+              },
+              '192.0.2.42',
+            )
+          ).status,
+          201,
+        );
+      },
+    );
+    await t.test(
+      'SMS rejects foreign or incomplete phone numbers before delivery',
+      async () => {
+        const before = messages.length;
+        const user = await actor();
+        for (const phone of ['+12025550123', '+7999123456', '+799912345678']) {
+          assert.equal(
+            (
+              await call('/auth/phone-sign-in', undefined, {
+                phone,
+                browserKey: token(),
+              })
+            ).status,
+            400,
+          );
+          assert.equal(
+            (await call('/auth/verification/phone/otp', user, { phone }))
+              .status,
+            400,
+          );
+        }
+        assert.equal(messages.length, before);
       },
     );
     await t.test(
@@ -985,7 +1239,12 @@ test('numeric phone OTP preserves committed security boundaries over real HTTP a
           ).status,
           201,
         );
-        for (let i = 0; i < 4; i++) await request(await actor(), destination);
+        await age(legacyUser);
+        for (let i = 0; i < 4; i++) {
+          const previous = await actor();
+          await request(previous, destination);
+          await age(previous);
+        }
         assert.equal(
           (
             await call('/auth/verification/phone/otp', await actor(), {
@@ -1140,6 +1399,7 @@ test('numeric phone OTP preserves committed security boundaries over real HTTP a
             },
             { phone: destination },
             randomUUID(),
+            separateIp(),
           )
           .then(
             () => ({ status: 201 }),
@@ -1236,6 +1496,7 @@ test('numeric phone OTP preserves committed security boundaries over real HTTP a
             },
             { phone: destination },
             randomUUID(),
+            separateIp(),
           )
           .then(
             () => 201,
@@ -1322,7 +1583,8 @@ test('numeric phone OTP preserves committed security boundaries over real HTTP a
             (await row(message.challengeId)) ??
             (
               await pool.query<{ code_digest: string }>(
-                'SELECT code_digest FROM phone_sign_in_challenges WHERE id=$1',
+                `SELECT code_digest FROM phone_sign_in_challenges WHERE id=$1
+                 UNION ALL SELECT code_digest FROM seller_contact_phone_challenges WHERE id=$1`,
                 [message.challengeId],
               )
             ).rows[0];

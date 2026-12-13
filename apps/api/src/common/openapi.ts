@@ -34,6 +34,15 @@ import { launchInterestInput } from '../modules/product/launch-interest-contract
 import { inquiryPreferenceChanges } from '../modules/product/inquiry-preferences';
 import { walletResponse } from '../modules/commerce/account-wallet';
 import {
+  emailInvitationInput,
+  emailInvitationList,
+  emailInvitationPreview,
+  emailInvitationRegistration,
+  emailInvitationStatus,
+  emailInvitationToken,
+  emailInvitationValidation,
+} from '../modules/organizations/email-invitations';
+import {
   bonusActivationResponse,
   bonusConflictResponse,
   bonusCreditsResponse,
@@ -55,9 +64,20 @@ import {
 } from '../modules/auth/email-sign-in';
 import {
   phoneSignInConfirmSchema,
+  phoneSignInDeliverySchema,
   phoneSignInRequestSchema,
 } from '../modules/auth/phone-sign-in';
 import { staffLoginConfirmSchema } from '../modules/auth/staff-sign-in';
+import {
+  recoveryCodeConfirmation,
+  recoveryCodePassword,
+  recoveryCodeRequest,
+} from '../modules/auth/password-recovery';
+import {
+  socialLinkInput,
+  socialRegistrationInput,
+} from '../modules/auth/social-sign-in';
+import { socialProviderNames } from '../modules/auth/social-sign-in-providers';
 import {
   feedInput,
   feedLinkInput,
@@ -685,6 +705,8 @@ const bodyContracts: Record<string, z.ZodType> = {
     reason: z.string().trim().min(3).max(2000),
   }),
   'post /v1/auth/register': registerSchema,
+  'post /v1/auth/social/register': socialRegistrationInput,
+  'post /v1/auth/social/profile/link': socialLinkInput,
   'patch /v1/auth/newsletter-consent': newsletterConsentInput,
   'post /v1/auth/document-acceptance': sessionAcceptanceSchema,
   'post /v1/auth/login': loginSchema,
@@ -696,13 +718,14 @@ const bodyContracts: Record<string, z.ZodType> = {
   'post /v1/auth/email-sign-in': emailSignInRequestSchema,
   'post /v1/auth/email-sign-in/confirm': emailSignInConfirmSchema,
   'post /v1/auth/phone-sign-in/confirm': phoneSignInConfirmSchema,
+  'post /v1/auth/phone-sign-in/delivery': phoneSignInDeliverySchema,
   'post /v1/auth/phone-sign-in/register': registerWithPhoneSchema,
   'post /v1/auth/phone-sign-in/enroll': phoneSignInEnrollmentSchema,
   'post /v1/auth/verification/phone': object({
-    phone: z.string().regex(/^\+[1-9][0-9]{7,14}$/),
+    phone: z.string().regex(/^\+7[0-9]{10}$/),
   }),
   'post /v1/auth/verification/phone/otp': object({
-    phone: z.string().regex(/^\+[1-9][0-9]{7,14}$/),
+    phone: z.string().regex(/^\+7[0-9]{10}$/),
   }),
   'post /v1/auth/verification/phone/otp/confirm': object({
     challengeId: uuid,
@@ -715,6 +738,9 @@ const bodyContracts: Record<string, z.ZodType> = {
     token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
   }),
   'post /v1/auth/password-reset': object({ email: z.email().max(254) }),
+  'post /v1/auth/password-reset/code': recoveryCodeRequest,
+  'post /v1/auth/password-reset/code/verify': recoveryCodeConfirmation,
+  'post /v1/auth/password-reset/code/confirm': recoveryCodePassword,
   'post /v1/auth/role': changeAccountRoleSchema,
   'post /v1/auth/password': changePasswordSchema,
   'post /v1/auth/email-change': emailChangeSchema,
@@ -748,6 +774,12 @@ const bodyContracts: Record<string, z.ZodType> = {
     userId: uuid,
     role: z.enum(['admin', 'member']),
   }),
+  'post /v1/organizations/{id}/email-invitations': emailInvitationInput,
+  'post /v1/auth/organization-email-invitations/validate': emailInvitationToken,
+  'post /v1/auth/organization-email-invitations/register':
+    emailInvitationRegistration,
+  'post /v1/me/organization-email-invitations/preview': emailInvitationToken,
+  'post /v1/me/organization-email-invitations/accept': emailInvitationToken,
   'patch /v1/organizations/{id}/members': object({
     userId: uuid,
     role: z.enum(['admin', 'member']),
@@ -878,6 +910,12 @@ get /v1/geo/catalogue-addresses
 post /v1/geo/travel-time
 post /v1/commerce/webhook
 post /v1/auth/register
+post /v1/auth/social/register
+get /v1/auth/social/capabilities
+get /v1/auth/social/profile
+get /v1/auth/social/profile-avatar
+post /v1/auth/social/{provider}/start
+get /v1/auth/social/{provider}/callback
 post /v1/auth/login
 post /v1/auth/staff-sign-in/password
 post /v1/auth/staff-sign-in/sms
@@ -889,11 +927,17 @@ get /v1/auth/email-sign-in/capabilities
 get /v1/auth/password-reset/capabilities
 post /v1/auth/email-sign-in
 post /v1/auth/email-sign-in/confirm
+post /v1/auth/organization-email-invitations/validate
+post /v1/auth/organization-email-invitations/register
 post /v1/auth/phone-sign-in
 post /v1/auth/phone-sign-in/confirm
+post /v1/auth/phone-sign-in/delivery
 post /v1/auth/phone-sign-in/register
 post /v1/auth/verification/email/confirm
 post /v1/auth/password-reset
+post /v1/auth/password-reset/code
+post /v1/auth/password-reset/code/verify
+post /v1/auth/password-reset/code/confirm
 post /v1/auth/password-reset/confirm`.split('\n'),
 );
 const pendingRegistrationEmail: SchemaObject = {
@@ -916,6 +960,7 @@ const idempotentOperations = new Set(
 post /v1/auth/staff-sign-in/sms
 post /v1/auth/phone-sign-in
 post /v1/auth/email-sign-in
+post /v1/auth/password-reset/code
 post /v1/organizations
 post /v1/properties
 post /v1/listings
@@ -1243,6 +1288,72 @@ export function enrichOpenApi(document: OpenAPIObject) {
         };
       }
       if (
+        operationId === 'post /v1/auth/phone-sign-in/delivery' ||
+        operationId === 'get /v1/auth/verification/phone/otp/{id}/delivery'
+      ) {
+        operation.responses['200'] = {
+          description:
+            'Queue status for the same browser and number or the signed-in challenge owner. Accepted is a provider acknowledgement, not proof of receipt.',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(
+                z.object({
+                  delivery: z.enum(['unknown', 'accepted', 'unavailable']),
+                  deliveryError: z
+                    .enum([
+                      'invalid_number',
+                      'insufficient_balance',
+                      'temporarily_unavailable',
+                    ])
+                    .optional(),
+                }),
+              ) as SchemaObject,
+            },
+          },
+        };
+        operation.responses['404'] = {
+          description:
+            'Status missing, expired or not tied to this browser or owner.',
+        };
+      }
+      if (operationId === 'post /v1/auth/phone-sign-in') {
+        operation.responses['201'] = {
+          description:
+            'Challenge receipt. deliveryStatus=true enables optional delivery polling without resending.',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(
+                z.object({
+                  challengeId: z.uuid(),
+                  expiresAt: z.iso.datetime(),
+                  resendAfter: z.iso.datetime(),
+                  delivery: z.enum(['unknown', 'accepted', 'unavailable']),
+                  deliveryStatus: z.literal(true).optional(),
+                }),
+              ) as SchemaObject,
+            },
+          },
+        };
+      }
+      if (
+        [
+          'post /v1/auth/phone-sign-in',
+          'post /v1/auth/phone-sign-in/confirm',
+          'post /v1/auth/phone-sign-in/enroll',
+          'post /v1/auth/staff-sign-in/sms',
+          'post /v1/auth/staff-sign-in/sms/confirm',
+          'post /v1/auth/verification/phone/otp/confirm',
+        ].includes(operationId)
+      ) {
+        operation.responses['429'] = {
+          description:
+            'SMS verification locks the destination for fifteen minutes after three failed code checks. Requests can also exceed a send limit.',
+          headers: {
+            'Retry-After': { schema: { type: 'integer', minimum: 1 } },
+          },
+        };
+      }
+      if (
         operationId === 'post /v1/auth/email-sign-in' ||
         operationId === 'get /v1/auth/email-sign-in/capabilities'
       ) {
@@ -1279,6 +1390,90 @@ export function enrichOpenApi(document: OpenAPIObject) {
               'Email sign-in disabled, unconfigured, or unavailable before recipient delivery. A retry with the same key preserves a known delivery failure.',
           };
         }
+      }
+      if (operationId.startsWith('post /v1/auth/password-reset/code')) {
+        const request = path.endsWith('/code');
+        const verify = path.endsWith('/verify');
+        const response = request
+          ? z.strictObject({
+              challengeId: z.uuid(),
+              expiresAt: z.iso.datetime(),
+              resendAfter: z.iso.datetime(),
+            })
+          : verify
+            ? z.strictObject({
+                resetToken: recoveryCodePassword.shape.resetToken,
+              })
+            : z.strictObject({ ok: z.literal(true) });
+        operation.responses['201'] = {
+          description: request
+            ? 'Uniform recovery receipt for a verified destination; does not confirm delivery.'
+            : verify
+              ? 'Short-lived password reset grant bound to the browser key.'
+              : 'Password updated and existing sessions revoked.',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(response) as SchemaObject,
+            },
+          },
+        };
+        operation.responses['429'] = {
+          description:
+            'Recovery cooldown, request limit, or the fifteen-minute verification lock after three incorrect codes.',
+          headers: {
+            'Retry-After': { schema: { type: 'integer', minimum: 1 } },
+          },
+        };
+      }
+      if (operationId === 'get /v1/auth/social/capabilities') {
+        operation.responses['200'] = {
+          description: 'Social providers configured for public sign-in.',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(
+                z.strictObject({
+                  providers: z.array(z.enum(socialProviderNames)),
+                }),
+              ) as SchemaObject,
+            },
+          },
+        };
+      }
+      if (operationId === 'get /v1/auth/social/profile') {
+        operation.responses['200'] = {
+          description:
+            'Short-lived verified profile bound to the browser and, after sign-in, its account.',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(
+                z.strictObject({
+                  profile: z
+                    .strictObject({
+                      provider: z.enum(socialProviderNames),
+                      givenName: z.string().nullable(),
+                      familyName: z.string().nullable(),
+                      displayName: z.string().nullable(),
+                      avatarPath: z
+                        .literal('/api/v1/auth/social/profile-avatar')
+                        .nullable(),
+                      suggestedEmail: z.email().nullable(),
+                      linked: z.boolean(),
+                    })
+                    .nullable(),
+                }),
+              ) as SchemaObject,
+            },
+          },
+        };
+      }
+      if (operationId === 'get /v1/auth/social/profile-avatar') {
+        operation.responses['200'] = {
+          description:
+            'Private WebP image from the currently verified profile.',
+          content: {
+            'image/webp': { schema: { type: 'string', format: 'binary' } },
+          },
+        };
       }
       if (
         operationId === 'post /v1/admin/search/users' ||
@@ -2195,37 +2390,54 @@ export function enrichOpenApi(document: OpenAPIObject) {
           );
           operation.responses['400'] = {
             description:
-              'Invalid, wrong-user, consumed, expired or exhausted challenge: phone_otp_invalid. No attempt count is exposed.',
+              'Invalid, wrong-user, consumed or expired challenge: phone_otp_invalid. No attempt count is exposed.',
           };
           operation.responses['409'] = {
             description:
               'Claimed phone unavailable: phone_otp_contact_unavailable. No account details are exposed.',
           };
         } else {
+          const receipt = strict({
+            challengeId: { type: 'string', format: 'uuid' },
+            expiresAt: { type: 'string', format: 'date-time' },
+            resendAfter: { type: 'string', format: 'date-time' },
+            delivery: {
+              type: 'string',
+              enum: ['accepted', 'unavailable', 'unknown'],
+            },
+          });
+          receipt.properties!.deliveryStatus = {
+            type: 'boolean',
+            enum: [true],
+          };
           operation.responses['201'] = json(
-            strict({
-              challengeId: { type: 'string', format: 'uuid' },
-              expiresAt: { type: 'string', format: 'date-time' },
-              resendAfter: { type: 'string', format: 'date-time' },
-              delivery: {
-                type: 'string',
-                enum: ['accepted', 'unavailable', 'unknown'],
-              },
-            }),
-            'Durable challenge allocation; acceptance does not confirm delivery; replay causes no new dispatch',
+            receipt,
+            'Durable challenge allocation. deliveryStatus=true enables optional status polling. Replay causes no new dispatch.',
           );
           operation.responses['409'] = {
             description: 'Idempotency key reused with a different phone',
           };
           operation.responses['429'] = {
             ...json(
-              strict({
-                code: { type: 'string', enum: ['phone_otp_rate_limited'] },
-                limitReason: { type: 'string', enum: ['cooldown', 'hourly'] },
-                message: { type: 'string' },
-                retryAfterSeconds: { type: 'integer', minimum: 1 },
-              }),
-              'Cooldown or rolling send quota exceeded',
+              {
+                oneOf: [
+                  strict({
+                    code: { type: 'string', enum: ['phone_otp_rate_limited'] },
+                    limitReason: {
+                      type: 'string',
+                      enum: ['cooldown', 'hourly', 'daily'],
+                    },
+                    message: { type: 'string' },
+                    retryAfterSeconds: { type: 'integer', minimum: 1 },
+                  }),
+                  strict({
+                    code: { type: 'string', enum: ['phone_otp_locked'] },
+                    message: { type: 'string' },
+                    retryAfterSeconds: { type: 'integer', minimum: 1 },
+                  }),
+                ],
+              },
+              'Cooldown, rolling send quota or verification lock',
             ),
             headers: {
               'Retry-After': {
@@ -2634,6 +2846,31 @@ export function enrichOpenApi(document: OpenAPIObject) {
       if (operationId === 'patch /v1/organizations/{id}/members')
         operation.description =
           'Organization owner/admin membership management. New and inactive members must accept an invitation before activation. Deactivation preserves the stored role, removes organization access and permanently revokes active partner clients created by that member. Reactivation does not restore prior credentials; reactivation or any role change revokes legacy active clients. Create a new partner client explicitly after the membership change.';
+      if (
+        !path.endsWith('/register') &&
+        (path.includes('/email-invitations') ||
+          path.includes('/organization-email-invitations'))
+      ) {
+        const validation = path.endsWith('/validate');
+        const schema = validation
+          ? emailInvitationValidation
+          : method === 'get'
+            ? emailInvitationList
+            : path.endsWith('/preview')
+              ? emailInvitationPreview
+              : emailInvitationStatus;
+        const status = validation || method === 'get' ? '200' : '201';
+        operation.responses[status] = {
+          description: validation
+            ? 'Whether the emailed token is still eligible for onboarding. No recipient or agency data is returned.'
+            : 'Private agency email invitation status for the manager or verified recipient.',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(schema) as SchemaObject,
+            },
+          },
+        };
+      }
       if (operationId === 'get /v1/account/publication-quota') {
         const required = [
           'applies',
@@ -2734,10 +2971,12 @@ export function enrichOpenApi(document: OpenAPIObject) {
       if (
         [
           'post /v1/auth/register',
+          'post /v1/auth/social/register',
           'post /v1/auth/phone-sign-in/register',
           'post /v1/auth/login',
           'post /v1/auth/staff-sign-in/confirm',
           'post /v1/auth/email-sign-in/confirm',
+          'post /v1/auth/organization-email-invitations/register',
           'post /v1/auth/password',
           'get /v1/auth/me',
         ].includes(operationId)
@@ -2745,7 +2984,7 @@ export function enrichOpenApi(document: OpenAPIObject) {
         if (operationId === 'post /v1/auth/email-sign-in/confirm')
           operation.responses['428'] = {
             description:
-              'A proven code for a new email requires acceptance of the current registration documents. Retry the same code with acceptance.',
+              'A proven code for a new email requires a name and acceptance of the current registration documents. Retry the same code with displayName and acceptance.',
           };
         const userSchema: SchemaObject = {
           type: 'object',
@@ -2773,6 +3012,8 @@ export function enrichOpenApi(document: OpenAPIObject) {
             },
             email: { type: 'string', format: 'email' },
             display_name: { type: 'string' },
+            family_name: { type: 'string', maxLength: 60 },
+            patronymic: { type: 'string', maxLength: 60 },
             documentsAccepted: { type: 'boolean' },
             role: {
               type: 'string',
@@ -2831,17 +3072,24 @@ export function enrichOpenApi(document: OpenAPIObject) {
           },
         };
         const passwordRegistration = operationId === 'post /v1/auth/register';
+        const invitedRegistration =
+          operationId ===
+          'post /v1/auth/organization-email-invitations/register';
         const registration =
           passwordRegistration ||
+          operationId === 'post /v1/auth/social/register' ||
           operationId === 'post /v1/auth/phone-sign-in/register';
         operation.responses[operationId.startsWith('post') ? '201' : '200'] = {
-          description: registration
-            ? 'New account session in an HttpOnly cookie with its CSRF token.'
-            : 'Account identity; public_id is informational only',
+          description: invitedRegistration
+            ? 'Pending account session for the address in a valid agency invitation. Agency access requires SMS verification and acceptance.'
+            : registration
+              ? 'New account session in an HttpOnly cookie with its CSRF token.'
+              : 'Account identity; public_id is informational only',
           content: {
             'application/json': {
               schema:
                 registration ||
+                invitedRegistration ||
                 operationId === 'post /v1/auth/login' ||
                 operationId === 'post /v1/auth/staff-sign-in/confirm' ||
                 operationId === 'post /v1/auth/password' ||

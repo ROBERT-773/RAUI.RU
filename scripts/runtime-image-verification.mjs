@@ -129,6 +129,15 @@ export const migrationNames = [
   '119_apartment_accessibility.sql',
   '120_commercial_infrastructure.sql',
   '121_index_additional_search_attributes.sql',
+  '122_organization_email_invitations.sql',
+  '123_professional_name_privacy.sql',
+  '124_social_sign_in.sql',
+  '125_password_recovery_codes.sql',
+  '126_phone_otp_ip_limit.sql',
+  '127_shared_sms_proof_limits.sql',
+  '128_email_invitation_onboarding.sql',
+  '129_notificore_sms_outbox.sql',
+  '130_registration_listing_rules.sql',
 ];
 export async function verifyMigrationPackage(root) {
   const directory = resolve(root, 'apps/api/migrations');

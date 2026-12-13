@@ -3,6 +3,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import type { ProfessionalSummary, SellerType } from '../lib/server';
 import { professionalExperienceLabel } from '../lib/professional-directory';
+import { avatarAppearance } from '../lib/avatar';
 import styles from './professional-identity.module.css';
 
 const roles: Record<SellerType, string> = {
@@ -12,6 +13,19 @@ const roles: Record<SellerType, string> = {
   developer: 'Застройщик',
   other: 'Автор объявления',
 };
+
+export function InitialAvatar({ name }: { name: string }) {
+  const { initials, background, color } = avatarAppearance(name);
+  return (
+    <span
+      aria-hidden="true"
+      className={styles.initialAvatar}
+      style={{ backgroundColor: background, color }}
+    >
+      {initials}
+    </span>
+  );
+}
 
 export function ProfessionalIdentity({
   profile,
@@ -46,7 +60,7 @@ export function ProfessionalIdentity({
         className ? styles.identity + ' ' + className : styles.identity
       }
     >
-      {profile.imageId && (
+      {profile.imageId ? (
         <Image
           className={profile.kind === 'agency' ? styles.logo : styles.portrait}
           src={
@@ -60,7 +74,9 @@ export function ProfessionalIdentity({
           alt={profile.kind === 'agency' ? 'Логотип агентства' : 'Фото агента'}
           unoptimized
         />
-      )}
+      ) : profile.kind === 'agent' ? (
+        <InitialAvatar name={profile.name} />
+      ) : null}
       <div className={styles.caption}>
         {heading ? (
           <h1>{profile.name}</h1>

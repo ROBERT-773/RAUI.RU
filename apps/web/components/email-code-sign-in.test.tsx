@@ -8,6 +8,10 @@ import {
 import { afterEach, expect, test, vi } from 'vitest';
 import { api, ApiError } from '../lib/client';
 import EmailCodeSignIn from './email-code-sign-in';
+import {
+  checkRequiredSignupDocuments,
+  openAdditionalSignupConsents,
+} from './registration-documents.test-helpers';
 import { recordStatisticsGoal } from '../lib/metrika';
 vi.mock('../lib/metrika', () => ({ recordStatisticsGoal: vi.fn() }));
 
@@ -26,58 +30,51 @@ const challenge = {
   resendAfter: new Date(Date.now() + 60000).toISOString(),
 };
 const session = { user: { role: 'buyer' }, csrfToken: 'test-session' };
-test.each([undefined, 'agency'] as const)(
-  'requests a code explicitly and completes sign-in with registrationRole %s and no password',
-  async (role) => {
-    vi.mocked(api)
-      .mockResolvedValueOnce(challenge)
-      .mockResolvedValueOnce(session);
-    const done = vi.fn();
-    render(<EmailCodeSignIn onSession={done} onOther={vi.fn()} />);
-    fireEvent.change(screen.getByLabelText('Email'), {
-      target: { value: 'guest@example.test' },
-    });
-    if (role) {
-      fireEvent.click(screen.getByText('Роль при регистрации'));
-      fireEvent.change(screen.getByRole('combobox', { name: 'Кто вы?' }), {
-        target: { value: role },
-      });
-    }
-    expect(api).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Получить код' }));
-    await screen.findByRole('dialog', { name: 'Подтверждение почты' });
-    const proof = {
-      email: 'guest@example.test',
-      browserKey: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
-    };
-    expect(api).toHaveBeenCalledWith(path, 'POST', proof, {
-      idempotencyKey: expect.any(String),
-    });
-    expect(screen.queryByLabelText('Пароль')).toBeNull();
-    await act(async () =>
-      fireEvent.change(screen.getByLabelText('Код подтверждения'), {
-        target: { value: '000234' },
-      }),
-    );
-    expect(api).toHaveBeenLastCalledWith(path + '/confirm', 'POST', {
-      ...proof,
-      challengeId: 'email-test',
-      code: '000234',
-      ...(role ? { registrationRole: role } : {}),
-    });
-    expect(recordStatisticsGoal).toHaveBeenCalledExactlyOnceWith(
-      'login_success',
-    );
-    expect(done).toHaveBeenCalledExactlyOnceWith(session);
-    expect(screen.queryByRole('dialog')).toBeNull();
-  },
-);
-test('a proven new email asks for an unchecked acknowledgement, then confirms the same code', async () => {
+test('signs an existing account in by email code without asking for a role or password', async () => {
+  vi.mocked(api)
+    .mockResolvedValueOnce(challenge)
+    .mockResolvedValueOnce(session);
   const done = vi.fn();
+  render(<EmailCodeSignIn onSession={done} onOther={vi.fn()} />);
+  fireEvent.change(screen.getByLabelText('Email'), {
+    target: { value: 'guest@example.test' },
+  });
+  expect(screen.queryByRole('combobox', { name: 'Кто вы?' })).toBeNull();
+  expect(api).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Получить код' }));
+  await screen.findByRole('dialog', { name: 'Подтверждение почты' });
+  const proof = {
+    email: 'guest@example.test',
+    browserKey: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
+  };
+  expect(api).toHaveBeenCalledWith(path, 'POST', proof, {
+    idempotencyKey: expect.any(String),
+  });
+  expect(screen.queryByLabelText('Пароль')).toBeNull();
+  await act(async () =>
+    fireEvent.change(screen.getByLabelText('Код подтверждения'), {
+      target: { value: '000234' },
+    }),
+  );
+  expect(api).toHaveBeenLastCalledWith(path + '/confirm', 'POST', {
+    ...proof,
+    challengeId: 'email-test',
+    code: '000234',
+  });
+  expect(recordStatisticsGoal).toHaveBeenCalledExactlyOnceWith('login_success');
+  expect(done).toHaveBeenCalledExactlyOnceWith(session);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByRole('combobox', { name: 'Кто вы?' })).toBeNull();
+});
+
+test('a proven new email requires an explicit agent role and preserves the same proof across a retry', async () => {
+  const done = vi.fn();
+  const agent = { ...session, user: { role: 'agent' } };
   vi.mocked(api)
     .mockResolvedValueOnce(challenge)
     .mockRejectedValueOnce(new ApiError('acceptance required', 428))
-    .mockResolvedValueOnce(session);
+    .mockRejectedValueOnce(new TypeError('offline'))
+    .mockResolvedValueOnce(agent);
   render(<EmailCodeSignIn onSession={done} onOther={vi.fn()} />);
   fireEvent.change(screen.getByLabelText('Email'), {
     target: { value: 'new@example.test' },
@@ -87,9 +84,16 @@ test('a proven new email asks for an unchecked acknowledgement, then confirms th
     target: { value: '012345' },
   });
   const checkbox = await screen.findByRole<HTMLInputElement>('checkbox', {
-    name: /Принимаю Пользовательское соглашение/,
+    name: /Я принимаю Пользовательское соглашение/,
   });
+  const role = screen.getByRole<HTMLSelectElement>('combobox', {
+    name: 'Кто вы?',
+  });
+  expect(role.required).toBe(true);
+  expect(role.value).toBe('');
+  expect(document.activeElement).toBe(role);
   expect(checkbox.checked).toBe(false);
+  openAdditionalSignupConsents();
   const newsletter = screen.getByRole<HTMLInputElement>('checkbox', {
     name: /Согласен получать от ООО/,
   });
@@ -103,27 +107,46 @@ test('a proven new email asks for an unchecked acknowledgement, then confirms th
   fireEvent.click(screen.getByRole('button', { name: 'Создать аккаунт' }));
   expect(api).toHaveBeenCalledTimes(2);
   expect(done).not.toHaveBeenCalled();
-  fireEvent.click(checkbox);
-  await act(async () =>
-    fireEvent.click(screen.getByRole('button', { name: 'Создать аккаунт' })),
+  fireEvent.change(screen.getByLabelText('Имя'), {
+    target: { value: 'Анна' },
+  });
+  checkRequiredSignupDocuments();
+  const submit = screen.getByRole('button', { name: 'Создать аккаунт' });
+  fireEvent.click(submit);
+  expect(api).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole('alert').textContent).toBe(
+    'Выберите роль для кабинета.',
   );
+  fireEvent.change(role, { target: { value: 'agent' } });
+  await act(async () => fireEvent.click(submit));
+  expect((await screen.findByRole('alert')).textContent).toMatch(
+    /Не удалось связаться/,
+  );
+  expect(role.value).toBe('agent');
+  expect(done).not.toHaveBeenCalled();
+  await act(async () => fireEvent.click(submit));
   expect(api).toHaveBeenLastCalledWith(
     path + '/confirm',
     'POST',
     expect.objectContaining({
       code: '012345',
       challengeId: challenge.challengeId,
+      displayName: 'Анна',
+      registrationRole: 'agent',
       acceptance: {
         termsAccepted: true,
         privacyAcknowledged: true,
         termsVersion: '2026-11-29',
         privacyVersion: '2026-11-29',
+        listingRulesAccepted: true,
+        listingRulesVersion: '2026-12-13',
         processingConsentVersion: '2026-12-08',
       },
     }),
   );
+  expect(vi.mocked(api).mock.calls[3]).toEqual(vi.mocked(api).mock.calls[2]);
   expect(done).toHaveBeenCalledExactlyOnceWith({
-    ...session,
+    ...agent,
     newlyRegistered: true,
   });
   expect(recordStatisticsGoal).toHaveBeenCalledExactlyOnceWith(
@@ -156,7 +179,7 @@ test('recovery requests an existing account and never offers a registration role
   expect(
     screen.getByRole('heading', { name: 'Восстановить доступ' }),
   ).toBeTruthy();
-  expect(screen.queryByText('Роль при регистрации')).toBeNull();
+  expect(screen.queryByRole('combobox', { name: 'Кто вы?' })).toBeNull();
   fireEvent.change(screen.getByLabelText('Email'), {
     target: { value: 'known@example.test' },
   });

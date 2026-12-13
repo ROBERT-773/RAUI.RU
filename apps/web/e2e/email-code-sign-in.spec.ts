@@ -1,9 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
+  checkSignupDocuments,
   createScenarioPassword,
   openSignInOptions,
   readFixturePassword,
@@ -48,9 +49,8 @@ async function enterEmailCode(
   page: Page,
   address: string,
   options: {
-    registerAsOwner?: boolean;
     existingOnly?: boolean;
-    newAccount?: boolean;
+    registerAs?: 'agent' | 'buyer' | 'owner';
   } = {},
 ) {
   const email = page.getByLabel(
@@ -63,11 +63,8 @@ async function enterEmailCode(
   await expect(page.getByLabel('Пароль', { exact: true })).toHaveCount(0);
   if (await email.isEditable()) await email.fill(address);
   else await expect(email).toHaveValue(address);
-  if (options.registerAsOwner) {
-    await openSignInOptions(page);
-    await page.getByText('Роль при регистрации', { exact: true }).click();
-    await page.getByLabel('Кто вы?').selectOption('owner');
-  }
+  const role = page.getByRole('combobox', { name: 'Кто вы?' });
+  await expect(role).toHaveCount(0);
   const path = '/api/v1/auth/email-sign-in';
   const sent = page.waitForResponse(
     (r) =>
@@ -101,13 +98,16 @@ async function enterEmailCode(
   const verification = confirmation();
   await page.keyboard.insertText(code);
   let confirmed = await verification;
-  if (options.newAccount) {
+  if (options.registerAs) {
     expect(confirmed.status()).toBe(428);
     const checkbox = page.getByRole('checkbox', {
-      name: /Принимаю Пользовательское соглашение/,
+      name: /Я принимаю Пользовательское соглашение/,
     });
     await expect(checkbox).not.toBeChecked();
-    await checkbox.check();
+    await checkSignupDocuments(page);
+    await page.getByLabel('Имя', { exact: true }).fill('Анна');
+    await expect(role).toHaveValue('');
+    await role.selectOption(options.registerAs);
     const registered = confirmation();
     await page.getByRole('button', { name: 'Создать аккаунт' }).click();
     confirmed = await registered;
@@ -116,11 +116,15 @@ async function enterEmailCode(
   expect(confirmed.request().postDataJSON().existingOnly === true).toBe(
     options.existingOnly === true,
   );
+  expect(confirmed.request().postDataJSON().registrationRole).toBe(
+    options.registerAs,
+  );
   await expect(dialog).toBeHidden();
 }
 
 for (const [prefix, heading, expectedRole] of [
   ['agent', 'Кабинет риелтора', 'agent'],
+  ['code-agent', 'Кабинет риелтора', 'agent'],
   ['code-buyer', 'Кабинет покупателя', 'buyer'],
   ['code-owner', 'Кабинет собственника', 'owner'],
 ] as const) {
@@ -130,8 +134,7 @@ for (const [prefix, heading, expectedRole] of [
     const address = prefix + '-' + info.project.name + '@e2e.test';
     await openEmailSignIn(page);
     await enterEmailCode(page, address, {
-      registerAsOwner: prefix === 'code-owner',
-      newAccount: prefix !== 'agent',
+      ...(prefix !== 'agent' && { registerAs: expectedRole }),
     });
     const cabinet = page.getByRole('heading', { name: heading, level: 1 });
     await expect(cabinet).toBeFocused();
@@ -215,7 +218,7 @@ test('an existing agent requests a fresh code from their profile and chooses a n
   );
 });
 
-test('forgotten password opens the existing agent cabinet with email code and preserves password login', async ({
+test('forgotten password confirms the email code, saves a password and opens the existing agent cabinet', async ({
   page,
 }, info) => {
   const address = 'code-recovery-' + info.project.name + '@e2e.test';
@@ -247,12 +250,72 @@ test('forgotten password opens the existing agent cabinet with email code and pr
   await openEmailSignIn(page);
   const original = await passwordSignIn();
   await signOut();
+  const reset = '/api/v1/auth/password-reset/code';
+  const challengeId = randomUUID();
+  const proof = randomBytes(32).toString('base64url');
+  let browserKey = '';
+  await page.route('**' + reset, async (route) => {
+    const request = route.request();
+    expect(request.method()).toBe('POST');
+    const submitted = request.postDataJSON();
+    expect(submitted).toMatchObject({ channel: 'email', destination: address });
+    expect(submitted.browserKey).toMatch(/^[\w-]{43}$/);
+    browserKey = submitted.browserKey;
+    await route.fulfill({
+      status: 201,
+      json: {
+        challengeId,
+        expiresAt: new Date(Date.now() + 900_000).toISOString(),
+        resendAfter: new Date(Date.now() + 60_000).toISOString(),
+      },
+    });
+  });
+  await page.route('**' + reset + '/verify', async (route) => {
+    expect(route.request().postDataJSON()).toEqual({
+      challengeId,
+      browserKey,
+      code: '753951',
+    });
+    await route.fulfill({ status: 201, json: { resetToken: proof } });
+  });
+  await page.route('**' + reset + '/confirm', async (route) => {
+    expect(route.request().postDataJSON()).toEqual({
+      resetToken: proof,
+      browserKey,
+      password: readFixturePassword(),
+    });
+    await route.fulfill({ status: 201, json: { ok: true } });
+  });
   await openEmailSignIn(page);
   await openSignInOptions(page);
   await page.getByRole('link', { name: 'Забыли пароль?', exact: true }).click();
-  await expect(page).toHaveURL(/\/account\?action=recover$/);
-  await enterEmailCode(page, address, { existingOnly: true });
-  await expect(cabinet).toBeFocused();
+  await expect(page).toHaveURL(/\/account\/forgot-password$/);
+  const emailMethod = page.getByRole('button', { name: 'Код на почту' });
+  if (await emailMethod.isVisible()) await emailMethod.click();
+  await page.getByLabel('Email', { exact: true }).fill(address);
+  await page.getByRole('button', { name: 'Получить код', exact: true }).click();
+  const code = page.getByRole('dialog', { name: 'Подтверждение почты' });
+  await code.getByLabel('Код подтверждения', { exact: true }).fill('753951');
+  await expect(
+    page.getByRole('heading', { name: 'Задайте новый пароль' }),
+  ).toBeVisible();
+  await page
+    .getByLabel('Новый пароль', { exact: true })
+    .fill(readFixturePassword());
+  await page
+    .getByLabel('Повторите пароль', { exact: true })
+    .fill(readFixturePassword());
+  await page
+    .getByRole('button', { name: 'Сохранить пароль', exact: true })
+    .click();
+  await expect(
+    page.getByRole('heading', { name: 'Пароль обновлён' }),
+  ).toBeVisible();
+  await page.getByRole('link', { name: 'Войти с новым паролем' }).click();
+  await expect(cabinet).toBeHidden();
+  await openEmailSignIn(page);
+  expect(await passwordSignIn()).toEqual(original);
+  await expect(cabinet).toBeVisible();
   await page.reload();
   await expect(cabinet).toBeVisible();
   const recovered = await page.request.get('/api/v1/auth/me');
@@ -265,9 +328,6 @@ test('forgotten password opens the existing agent cabinet with email code and pr
   await expect(
     page.getByText('ID: ' + original.publicId, { exact: true }),
   ).toBeVisible();
-  await signOut();
-  await openEmailSignIn(page);
-  expect(await passwordSignIn()).toEqual(original);
 });
 
 test('an explicitly requested email link reaches the anonymous reset endpoint when mail is configured', async ({

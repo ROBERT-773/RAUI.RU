@@ -16,16 +16,12 @@ export default async function Page({
     tab?: string | string[];
     direction?: string | string[];
     section?: string | string[];
+    social?: string | string[];
   }>;
 }) {
-  const [{ action, tab, section, direction, thread }, channels] =
+  const [{ action, tab, section, direction, thread, social }, channels] =
     await Promise.all([searchParams, signInCapabilities()]);
-  if (
-    action === 'recover' &&
-    !channels.smsAvailable &&
-    !channels.emailAvailable
-  )
-    redirect('/account/forgot-password');
+  if (action === 'recover') redirect('/account/forgot-password');
   const initialTab = parseAccountTab(tab);
   const agentSection =
     section === 'work' ||
@@ -67,6 +63,7 @@ export default async function Page({
           agentSection,
           initialThread,
           action,
+          social,
         ].join('-')}
         initialContacts={section === 'contacts'}
         {...(agentSection && { agentSection })}
@@ -76,7 +73,9 @@ export default async function Page({
         initialIncoming={initialIncoming}
         {...channels}
         initialRegister={action === 'register'}
-        recoverAccess={action === 'recover'}
+        {...((social === 'profile-ready' || social === 'failed') && {
+          socialStatus: social,
+        })}
         continueListing={action === 'publish'}
         continueFeedback={action === 'feedback'}
       />

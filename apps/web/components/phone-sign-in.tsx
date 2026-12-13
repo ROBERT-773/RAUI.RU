@@ -1,6 +1,7 @@
 'use client';
 import { recordStatisticsGoal } from '../lib/metrika';
 import { Button } from '@raui/ui';
+import { LoaderCircle } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ApiError, api } from '../lib/client';
@@ -8,10 +9,16 @@ import {
   displayLoginIdentifier,
   editLoginIdentifier,
   editPhoneInput,
-  invalidPhoneInput,
+  invalidSmsPhoneInput,
   normalizePhoneInput,
+  normalizeSmsPhoneInput,
 } from '../lib/phone-input';
 import { phoneCodeHint } from '../lib/phone-code-hint';
+import {
+  pollSmsDelivery,
+  smsDeliveryFailure,
+  type SmsDeliveryReceipt,
+} from '../lib/sms-delivery';
 import {
   readPendingSignInSms,
   signInBrowserKey,
@@ -20,15 +27,43 @@ import {
 } from '../lib/pending-sign-in-sms';
 import { CodeDialog } from './sign-in-code-dialog';
 import AuthEntryModes from './auth-entry-modes';
-import RegistrationFields from './registration-fields';
+import RegistrationFields, {
+  RegistrationRoleField,
+} from './registration-fields';
 import RegistrationDocuments, {
-  registrationAcceptance,
+  signupDocumentsAccepted,
+  signupRegistrationAcceptance,
 } from './registration-documents';
+import authStyles from './auth-dialog.module.css';
 
 type Challenge = SmsChallenge;
+type LimitReason = ApiError['limitReason'];
+
+function smsLimitText(reason: LimitReason) {
+  if (reason === 'verification') return 'Слишком много попыток ввода кода.';
+  if (reason === 'daily') return 'Достигнут суточный лимит SMS-кодов.';
+  if (reason === 'hourly') return 'Достигнут часовой лимит SMS-кодов.';
+  return 'Код уже запрашивали недавно.';
+}
+
+function formatNextCode(at: number, reason: LimitReason) {
+  const date = new Date(at);
+  return reason === 'daily'
+    ? date.toLocaleString('ru-RU', {
+        day: 'numeric',
+        month: 'long',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : date.toLocaleTimeString('ru-RU');
+}
+
 type Verification<T> =
   | { kind: 'session'; user: T; csrfToken: string }
   | { kind: 'signup'; signupToken: string };
+
+const codeDeliveryUnavailable =
+  'Сейчас не удалось отправить код. Попробуйте позже.';
 interface Session<T> {
   user: T;
   csrfToken: string;
@@ -41,6 +76,8 @@ type PhoneSignInProps<T> = {
   recoveryMode?: boolean;
   compactEntry?: boolean;
   entryTitle?: string | undefined;
+  hideOtherOption?: boolean;
+  onCodeStepChange?: (active: boolean) => void;
 } & (
   | { enrollmentPhone: string; onEnrolled: () => void; onSession?: never }
   | {
@@ -95,13 +132,12 @@ export function SignInByCode<T>(
   );
   const normalized = email
     ? destination.trim().toLowerCase()
-    : normalizePhoneInput(destination);
+    : normalizeSmsPhoneInput(destination);
   const [retryWindows, setRetryWindows] = useState<
-    ReadonlyMap<string, { until: number; hourly: boolean }>
+    ReadonlyMap<string, { until: number; limitReason: LimitReason }>
   >(() => new Map());
   const retryWindow = normalized ? retryWindows.get(normalized) : undefined;
   const retryUntil = retryWindow?.until;
-  const [registrationRole, setRegistrationRole] = useState('buyer');
   const [passwordChosen, setPasswordChosen] = useState(Boolean(identifier));
   const prefixIdentifier = Boolean(identifier && passwordChosen);
   const visibleDestination = prefixIdentifier
@@ -119,6 +155,7 @@ export function SignInByCode<T>(
   } | null>(null);
   const [signupToken, setSignupToken] = useState('');
   const [emailSignupCode, setEmailSignupCode] = useState('');
+  const [signupDocumentsReady, setSignupDocumentsReady] = useState(false);
   const [operation, setOperation] = useState<Operation | null>(null);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
@@ -202,6 +239,46 @@ export function SignInByCode<T>(
       destinationField.current?.focus();
     }
   }, [signupToken, challenge]);
+  const tracksSms = !email && !props.recoveryMode;
+  useEffect(() => {
+    if (
+      !tracksSms ||
+      !normalized ||
+      !browser.current ||
+      challenge?.deliveryStatus !== true ||
+      challenge.delivery !== 'unknown'
+    )
+      return;
+    const { challengeId } = challenge;
+    const proof = {
+      challengeId,
+      browserKey: browser.current,
+      phone: normalized,
+    };
+    return pollSmsDelivery(
+      () =>
+        api<SmsDeliveryReceipt>(
+          'v1/auth/phone-sign-in/delivery',
+          'POST',
+          proof,
+        ),
+      (receipt) => {
+        setChallenge((previous) =>
+          previous?.challengeId === challengeId
+            ? { ...previous, ...receipt }
+            : previous,
+        );
+        if (!resumeSms) return;
+        const saved = readPendingSignInSms();
+        if (saved?.challenge?.challengeId === challengeId)
+          writePendingSignInSms(
+            receipt.delivery === 'unavailable'
+              ? null
+              : { ...saved, challenge: { ...saved.challenge, ...receipt } },
+          );
+      },
+    );
+  }, [challenge, normalized, resumeSms, tracksSms]);
   function resetChallenge(returnFocus = false) {
     if (lock.current && lock.current !== 'request' && lock.current !== 'resend')
       return;
@@ -212,6 +289,7 @@ export function SignInByCode<T>(
     if (
       resumeSms &&
       challenge &&
+      challenge.delivery !== 'unavailable' &&
       normalized &&
       Date.parse(challenge.expiresAt) > Date.now()
     )
@@ -233,7 +311,9 @@ export function SignInByCode<T>(
   async function execute(action: Operation, form?: FormData, code?: string) {
     if (lock.current) return;
     if (!normalized) {
-      setError(email ? 'Введите адрес электронной почты.' : invalidPhoneInput);
+      setError(
+        email ? 'Введите адрес электронной почты.' : invalidSmsPhoneInput,
+      );
       return;
     }
     if (action === 'request' && retryUntil && Date.now() < retryUntil) return;
@@ -274,8 +354,14 @@ export function SignInByCode<T>(
           email: form.get('email'),
           password: form.get('password'),
           displayName: form.get('name'),
+          ...(String(form.get('familyName') ?? '').trim() && {
+            familyName: String(form.get('familyName')).trim(),
+          }),
+          ...(String(form.get('patronymic') ?? '').trim() && {
+            patronymic: String(form.get('patronymic')).trim(),
+          }),
           role: form.get('role'),
-          acceptance: registrationAcceptance(form),
+          acceptance: signupRegistrationAcceptance(form),
         });
         if (request === epoch.current) {
           recordStatisticsGoal('registration_success');
@@ -291,13 +377,13 @@ export function SignInByCode<T>(
           const session = await api<Session<T>>(path + '/confirm', 'POST', {
             ...confirmation,
             ...(emailSignupCode && form
-              ? { acceptance: registrationAcceptance(form) }
+              ? {
+                  acceptance: signupRegistrationAcceptance(form),
+                  displayName: form.get('name'),
+                  registrationRole: form.get('role'),
+                }
               : {}),
-            ...(props.recoveryMode
-              ? { existingOnly: true }
-              : registrationRole === 'buyer'
-                ? {}
-                : { registrationRole }),
+            ...(props.recoveryMode ? { existingOnly: true } : {}),
           });
           if (request !== epoch.current) return;
           setChallenge(null);
@@ -397,7 +483,12 @@ export function SignInByCode<T>(
           lastSend.current = null;
           if (action === 'resend' && challenge)
             setChallenge({ ...challenge, resendAfter: result.resendAfter });
-          setError('Сейчас не удалось отправить код. Попробуйте позже.');
+          setError(
+            smsDeliveryFailure(
+              tracksSms ? result.deliveryError : undefined,
+              codeDeliveryUnavailable,
+            ),
+          );
         } else {
           setChallenge(result);
           if (props.onEnrolled) setNotice(phoneCodeHint);
@@ -444,6 +535,23 @@ export function SignInByCode<T>(
               : 'Код неверный или истёк.',
         );
       else if (failure instanceof ApiError && failure.status === 429) {
+        if (
+          failure.limitReason === 'verification' &&
+          challenge &&
+          failure.retryAfterSeconds
+        ) {
+          const now = Date.now();
+          setChallenge({
+            ...challenge,
+            expiresAt: new Date(now).toISOString(),
+            resendAfter: new Date(
+              now + failure.retryAfterSeconds * 1000,
+            ).toISOString(),
+          });
+          setError(failure.message);
+          if (resumeSms) writePendingSignInSms(null);
+          return;
+        }
         const pending = resumeSms ? readPendingSignInSms() : null;
         if (
           pending &&
@@ -472,20 +580,17 @@ export function SignInByCode<T>(
             );
             next.set(normalized, {
               until,
-              hourly: failure.limitReason === 'hourly',
+              limitReason: failure.limitReason,
             });
             return next;
           });
         } else if (action === 'resend' && !email && failure.retryAfterSeconds) {
-          const nextTime = new Date(
+          const nextTime = formatNextCode(
             Date.now() + failure.retryAfterSeconds * 1000,
-          ).toLocaleTimeString('ru-RU');
-          const reason =
-            failure.limitReason === 'hourly'
-              ? 'За последний час на этот номер уже запрашивали пять кодов.'
-              : 'Код уже запрашивали недавно.';
+            failure.limitReason,
+          );
           setError(
-            `Новое СМС не отправлено. ${reason} Следующий код можно запросить в ${nextTime}.`,
+            `Новое СМС не отправлено. ${smsLimitText(failure.limitReason)} Следующий запрос доступен: ${nextTime}.`,
           );
         } else setError('Слишком много запросов. Попробуйте позже.');
       } else if (
@@ -499,7 +604,7 @@ export function SignInByCode<T>(
         )
           writePendingSignInSms(null);
         lastSend.current = null;
-        setError('Сейчас не удалось отправить код. Попробуйте позже.');
+        setError(codeDeliveryUnavailable);
       } else if (failure instanceof TypeError)
         setError(
           'Не удалось связаться с порталом. Проверьте подключение и попробуйте ещё раз.',
@@ -544,6 +649,8 @@ export function SignInByCode<T>(
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    if ((emailSignupCode || signupToken) && !signupDocumentsAccepted(form))
+      return;
     if (emailSignupCode) void execute('confirm', form, emailSignupCode);
     else if (signupToken) void execute('register', form);
     else if (challenge && props.onEnrolled) void execute('enroll', form);
@@ -551,6 +658,11 @@ export function SignInByCode<T>(
     else if (!challenge) void execute('request');
   }
   const codeDialog = Boolean(challenge && props.onSession && !emailSignupCode);
+  const { onCodeStepChange } = props;
+  useEffect(
+    () => onCodeStepChange?.(codeDialog),
+    [codeDialog, onCodeStepChange],
+  );
   const identifierError = Boolean(
     identifier && !codeDialog && !emailSignupCode && error,
   );
@@ -560,26 +672,6 @@ export function SignInByCode<T>(
       Забыли пароль?
     </Link>
   );
-  const roleChoice = email && !props.recoveryMode && !challenge && (
-    <details>
-      <summary>Роль при регистрации</summary>
-      <label>
-        Кто вы?
-        <select
-          value={registrationRole}
-          onChange={(event) => setRegistrationRole(event.target.value)}
-        >
-          <option value="buyer">Ищу недвижимость</option>
-          <option value="owner">Собственник</option>
-          <option value="agent">Агент</option>
-          <option value="agency">Агентство</option>
-          <option value="developer">Застройщик</option>
-        </select>
-      </label>
-      <p>Выбранная роль используется при создании аккаунта.</p>
-    </details>
-  );
-
   return (
     <>
       {props.enrollmentPhone ? (
@@ -666,8 +758,14 @@ export function SignInByCode<T>(
             }
             required
             onBlur={() => {
-              if (showPhoneHint && destination !== '+7' && !normalized)
-                setError(invalidPhoneInput);
+              if (
+                !email &&
+                !challenge &&
+                destination &&
+                destination !== '+7' &&
+                !normalized
+              )
+                setError(invalidSmsPhoneInput);
             }}
             onPaste={(event) => {
               const field = event.currentTarget;
@@ -697,7 +795,7 @@ export function SignInByCode<T>(
                 !replacingNumber
               )
                 return;
-              const pasted = normalizePhoneInput(
+              const pasted = normalizeSmsPhoneInput(
                 event.clipboardData.getData('text'),
               );
               if (!pasted) return;
@@ -750,7 +848,6 @@ export function SignInByCode<T>(
               Использовать эти цифры как ID
             </Button>
           )}
-        {!identifier && roleChoice}
         {challenge && props.onEnrolled && (
           <label>
             Код из SMS
@@ -778,23 +875,40 @@ export function SignInByCode<T>(
             />
           </label>
         )}
-        {signupToken && <RegistrationFields busy={busy} />}
-        {emailSignupCode && (
-          <RegistrationDocuments
-            signup
-            disabled={busy}
-            autoFocus={Boolean(emailSignupCode)}
+        {signupToken && (
+          <RegistrationFields
+            busy={busy}
+            onDocumentsReady={setSignupDocumentsReady}
           />
+        )}
+        {emailSignupCode && (
+          <>
+            <RegistrationRoleField busy={busy} />
+            <label>
+              Имя
+              <input
+                name="name"
+                autoComplete="given-name"
+                pattern={String.raw`.*\p{L}.*\p{L}.*`}
+                title="Введите имя, в котором есть хотя бы две буквы."
+                maxLength={100}
+                required
+                disabled={busy}
+              />
+            </label>
+            <RegistrationDocuments
+              signup
+              disabled={busy}
+              onRequiredChange={setSignupDocumentsReady}
+            />
+          </>
         )}
         {retryUntil && !challenge && !signupToken && (
           <p role="status">
             {email ? 'Новое письмо не отправлено.' : 'Новое СМС не отправлено.'}{' '}
-            {retryWindow?.hourly
-              ? 'За последний час на этот номер уже запрашивали пять кодов.'
-              : 'Код уже запрашивали недавно.'}{' '}
-            Следующий код можно запросить в{' '}
+            {smsLimitText(retryWindow?.limitReason)} Следующий запрос доступен:{' '}
             <time dateTime={new Date(retryUntil).toISOString()}>
-              {new Date(retryUntil).toLocaleTimeString('ru-RU')}
+              {formatNextCode(retryUntil, retryWindow?.limitReason)}
             </time>
             .
             {resumeSms &&
@@ -806,8 +920,11 @@ export function SignInByCode<T>(
           <Button
             className={props.compactEntry ? 'primary' : undefined}
             type="submit"
+            aria-busy={busy}
             disabled={
               busy ||
+              (Boolean(signupToken || emailSignupCode) &&
+                !signupDocumentsReady) ||
               (!email &&
                 props.compactEntry &&
                 !challenge &&
@@ -819,6 +936,13 @@ export function SignInByCode<T>(
                 Boolean(retryUntil))
             }
           >
+            {busy && (
+              <LoaderCircle
+                className={authStyles.progressIcon}
+                size={16}
+                aria-hidden="true"
+              />
+            )}
             {signupToken || emailSignupCode
               ? 'Создать аккаунт'
               : challenge
@@ -869,10 +993,9 @@ export function SignInByCode<T>(
                 {passwordChosen ? 'Войти по коду' : 'Войти с паролем'}
               </Button>
             )}
-            {identifier.emailAvailable && !passwordChosen && roleChoice}
           </details>
         )}
-        {!identifier && (
+        {!identifier && !props.hideOtherOption && (
           <Button
             className={
               props.compactEntry
@@ -918,7 +1041,15 @@ export function SignInByCode<T>(
           verifying={operation === 'confirm'}
           sending={operation === 'resend'}
           uncertainResend={uncertainResend}
-          error={error}
+          error={
+            error ||
+            (challenge.delivery === 'unavailable'
+              ? smsDeliveryFailure(
+                  tracksSms ? challenge.deliveryError : undefined,
+                  codeDeliveryUnavailable,
+                )
+              : '')
+          }
           verificationFailed={failedAction === 'confirm'}
           onConfirm={(code) => void execute('confirm', undefined, code)}
           onResend={() => void execute('resend')}

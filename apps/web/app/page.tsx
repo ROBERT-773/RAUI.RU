@@ -49,7 +49,7 @@ const homeMarkup = jsonLd({
       name: 'РАУИ',
       legalName: portalOperator.name,
       url: site + '/',
-      logo: site + '/raui-logo.png',
+      logo: site + '/raui-logo-sapphire.png',
     },
   ],
 });

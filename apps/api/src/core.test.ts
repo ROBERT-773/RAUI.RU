@@ -3,7 +3,10 @@ import { Geo, addressSchema } from './modules/geo/geo';
 import assert from 'node:assert/strict';
 import { RequestMethod } from '@nestjs/common';
 import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
-import { acceptance } from './test-helpers/registration-acceptance';
+import {
+  acceptance,
+  documentAcceptance,
+} from './test-helpers/registration-acceptance';
 import {
   BadRequestException,
   ConflictException,
@@ -2472,10 +2475,13 @@ test('public registration requires an explicit supported role', () => {
   assert.equal(registerSchema.safeParse(input).success, false);
   for (const invalid of [
     undefined,
+    documentAcceptance,
     { ...acceptance, termsAccepted: false },
     { ...acceptance, privacyAcknowledged: false },
+    { ...acceptance, listingRulesAccepted: false },
     { ...acceptance, termsVersion: 'old' },
     { ...acceptance, privacyVersion: 'old' },
+    { ...acceptance, listingRulesVersion: 'old' },
   ]) {
     assert.equal(
       registerSchema.safeParse({ ...input, role: 'buyer', acceptance: invalid })
@@ -2551,7 +2557,7 @@ test('signup accepts separate voluntary processing consent only at the current v
     );
   }
   const currentUser = {
-    ...acceptance,
+    ...documentAcceptance,
     expectedUserId: '4c621c66-1f93-4eff-afeb-f454e492014f',
   };
   assert.equal(sessionAcceptanceSchema.safeParse(currentUser).success, true);

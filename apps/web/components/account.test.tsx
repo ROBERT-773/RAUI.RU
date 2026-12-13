@@ -1,3 +1,4 @@
+import { checkRequiredSignupDocuments } from './registration-documents.test-helpers';
 import { afterEach, expect, test, vi } from 'vitest';
 import {
   act,
@@ -439,11 +440,7 @@ test('SMS registration opens the pending cabinet after completing the profile', 
   fireEvent.change(screen.getByLabelText('Пароль'), {
     target: { value: 'synthetic-password' },
   });
-  fireEvent.click(
-    screen.getByRole('checkbox', {
-      name: /Принимаю Пользовательское соглашение/,
-    }),
-  );
+  checkRequiredSignupDocuments();
   fireEvent.click(screen.getByRole('button', { name: 'Создать аккаунт' }));
   const cabinet = await screen.findByRole('heading', {
     name: 'Кабинет собственника',
@@ -1357,7 +1354,7 @@ test('an agent sees organization membership separately and keeps edits in their 
     name: 'Имя',
   });
   const surname = profile.getByRole('textbox', {
-    name: 'Фамилия',
+    name: 'Фамилия (необязательно)',
   });
   fireEvent.change(name, { target: { value: 'Анна' } });
   fireEvent.change(surname, { target: { value: 'Смирнова' } });
@@ -2095,18 +2092,18 @@ test.each([
     const role = screen.getByLabelText('Кто вы?') as HTMLSelectElement;
     expect(role.value).toBe('');
     expect(role.required).toBe(true);
-    const roleHelp = screen.getByText(/Покупаете или арендуете/);
+    const roleHelp = screen.getByText(
+      'Роль определяет возможности личного кабинета.',
+    );
     expect(role.getAttribute('aria-describedby')).toBe(roleHelp.id);
-    expect(roleHelp.textContent).toMatch(
-      /Размещаете свой\s+объект — «Собственник»/,
-    );
-    expect(roleHelp.textContent).toContain('Работаете риелтором — «Агент»');
-    expect(roleHelp.textContent).toContain(
-      'Представляете агентство — «Агентство»',
-    );
-    expect(roleHelp.textContent).toMatch(
-      /строительную компанию —\s+«Застройщик»/,
-    );
+    expect(Array.from(role.options).map((option) => option.label)).toEqual([
+      'Выберите роль',
+      'Ищу недвижимость',
+      'Собственник',
+      'Агент',
+      'Агентство',
+      'Застройщик',
+    ]);
     expect(Array.from(role.options).map((option) => option.value)).toEqual([
       '',
       'buyer',
@@ -2127,12 +2124,8 @@ test.each([
     fireEvent.change(screen.getByLabelText('Пароль'), {
       target: { value: 'fixture-long-password' },
     });
-    fireEvent.click(
-      screen.getByRole('checkbox', {
-        name: /Принимаю Пользовательское соглашение/,
-      }),
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Создать и войти' }));
+    checkRequiredSignupDocuments();
+    fireEvent.click(screen.getByRole('button', { name: 'Зарегистрироваться' }));
     await screen.findByRole('heading', { name: heading });
     expect(submitted?.role).toBe(roleCode);
     expect(recordStatisticsGoal).toHaveBeenCalledExactlyOnceWith(

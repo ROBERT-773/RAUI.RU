@@ -398,7 +398,7 @@ export class Search {
       }
     >(
       `SELECT p.id, p.image_id AS "imageId", p.display_name AS name, p.published_at IS NOT NULL AS published,
-              CASE WHEN p.display_name = p.name_last || ' ' || p.name_first || COALESCE(' ' || p.name_middle, '')
+              CASE WHEN p.name_first IS NOT NULL
                 THEN jsonb_build_object('lastName',p.name_last,'firstName',p.name_first,'middleName',p.name_middle)
               END AS "nameParts",
               ${ownerColumn === 'agent_id' ? 'p.experience_years AS "experienceYears",' : ''}
@@ -461,9 +461,9 @@ export class Search {
            specializations=COALESCE($5,p.specializations),
            show_rating=COALESCE($9,p.show_rating),allow_chat=COALESCE($10,p.allow_chat),about=COALESCE($8,p.about),public_inn=CASE WHEN $7 THEN EXCLUDED.public_inn ELSE p.public_inn END,
            website_url=CASE WHEN $12 THEN EXCLUDED.website_url ELSE p.website_url END,
-           name_last=CASE WHEN EXCLUDED.name_last IS NULL AND p.display_name=EXCLUDED.display_name THEN p.name_last ELSE EXCLUDED.name_last END,
+           name_last=CASE WHEN EXCLUDED.name_first IS NULL AND p.display_name=EXCLUDED.display_name THEN p.name_last ELSE EXCLUDED.name_last END,
            name_first=CASE WHEN EXCLUDED.name_last IS NULL AND p.display_name=EXCLUDED.display_name THEN p.name_first ELSE EXCLUDED.name_first END,
-           name_middle=CASE WHEN EXCLUDED.name_last IS NULL AND p.display_name=EXCLUDED.display_name THEN p.name_middle ELSE EXCLUDED.name_middle END,
+           name_middle=CASE WHEN EXCLUDED.name_first IS NULL AND p.display_name=EXCLUDED.display_name THEN p.name_middle ELSE EXCLUDED.name_middle END,
            experience_years=CASE WHEN $18::boolean THEN EXCLUDED.experience_years ELSE p.experience_years END
          WHERE $3::boolean IS NOT NULL OR p.published_at IS NULL OR $16::boolean
          RETURNING id`,

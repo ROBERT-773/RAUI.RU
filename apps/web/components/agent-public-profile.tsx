@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import Link from 'next/link';
+import { CheckCircle2 } from 'lucide-react';
 import { api, ApiError } from '../lib/client';
 import ProfileImageEditor, { readFileBase64 } from './profile-image-editor';
 import ProfessionalCertificates from './professional-certificates';
@@ -38,7 +39,7 @@ type Profile = ProfessionalFields & {
   imageId?: string | null;
   experienceYears?: number | null;
   nameParts?: {
-    lastName: string;
+    lastName: string | null;
     firstName: string;
     middleName: string | null;
   } | null;
@@ -59,23 +60,37 @@ function profileIdentity(
   const middleName = String(data.get('middleName') ?? '').trim();
   if (existingName && !lastName && !firstName && !middleName)
     return { name: existingName };
-  if (!lastName || !firstName) throw new Error('Укажите фамилию и имя.');
-  if ([lastName, firstName, middleName].filter(Boolean).join(' ').length > 120)
-    throw new Error(
-      'Фамилия, имя и отчество вместе могут занимать до 120 символов.',
-    );
-  return { nameParts: { lastName, firstName, middleName: middleName || null } };
+  if ((firstName.match(/\p{L}/gu)?.length ?? 0) < 2)
+    throw new Error('Введите имя, в котором есть хотя бы две буквы.');
+  const publicStyle =
+    data.get('publicNameStyle') === 'initial' ? 'initial' : 'first';
+  if (publicStyle === 'initial' && !/\p{L}/u.test(lastName))
+    throw new Error('Укажите фамилию или выберите «Только имя».');
+  return {
+    nameParts: {
+      lastName: lastName || null,
+      firstName,
+      middleName: middleName || null,
+      publicStyle,
+    },
+  };
 }
 
 export default function AgentPublicProfile({
   agencyId,
   expanded = false,
   initialName,
+  initialFamilyName,
+  initialPatronymic,
+  suggestedPhoto = false,
   privateSetup = false,
 }: {
   agencyId?: string;
   expanded?: boolean;
   initialName?: string;
+  initialFamilyName?: string | null | undefined;
+  initialPatronymic?: string | null | undefined;
+  suggestedPhoto?: boolean | undefined;
   privateSetup?: boolean;
 }) {
   const path = agencyId
@@ -89,6 +104,9 @@ export default function AgentPublicProfile({
       expanded={expanded}
       privateSetup={privateSetup}
       {...(initialName !== undefined && { initialName })}
+      initialFamilyName={initialFamilyName}
+      initialPatronymic={initialPatronymic}
+      suggestedPhoto={suggestedPhoto}
     />
   );
 }
@@ -106,7 +124,9 @@ function EditorGroup({
 }) {
   if (!compact) return <>{children}</>;
   return (
-    <details className={deskStyles.editorGroup}>
+    <details
+      className={deskStyles.editorGroup + ' ' + profileStyles.profileAccordion}
+    >
       <summary>
         {label} {hint && <DeskHelp label={label} text={hint} />}
       </summary>
@@ -120,12 +140,18 @@ function ProfileEditor({
   agency,
   expanded,
   initialName,
+  initialFamilyName,
+  initialPatronymic,
+  suggestedPhoto,
   privateSetup,
 }: {
   path: string;
   agency: boolean;
   expanded: boolean;
   initialName?: string;
+  initialFamilyName?: string | null | undefined;
+  initialPatronymic?: string | null | undefined;
+  suggestedPhoto: boolean;
   privateSetup: boolean;
 }) {
   const compact = !agency && initialName !== undefined;
@@ -134,6 +160,7 @@ function ProfileEditor({
   const [profile, setProfile] = useState<Profile | null>(null);
   const [regions, setRegions] = useState<{ code: string; name: string }[]>([]);
   const [status, setStatus] = useState('Загружаем профиль…');
+  const [savedAt, setSavedAt] = useState<number | null>(null);
   const [certificateStatus, setCertificateStatus] = useState('');
   const [ready, setReady] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -144,6 +171,11 @@ function ProfileEditor({
   const profileAction = useRef(false);
   const savedForm = useRef('');
   const savedExperience = useRef<FormDataEntryValue | null>(null);
+  useEffect(() => {
+    if (savedAt === null) return;
+    const timer = window.setTimeout(() => setSavedAt(null), 4200);
+    return () => window.clearTimeout(timer);
+  }, [savedAt]);
   const attachForm = useCallback((element: HTMLFormElement | null) => {
     if (element) {
       savedForm.current = formSignature(element);
@@ -372,6 +404,8 @@ function ProfileEditor({
           key={profile.id}
           path={path}
           agency={agency}
+          name={profile.name}
+          suggestedPhoto={!agency && suggestedPhoto}
           imageId={profile.imageId ?? null}
           disabled={saving}
           onBusy={setSaving}
@@ -602,6 +636,7 @@ function ProfileEditor({
               setProfile(saved);
               window.dispatchEvent(new Event('raui-profile-saved'));
               setStatus('Профиль сохранён.');
+              setSavedAt(Date.now());
             } catch (error) {
               if (!mounted.current) return;
               if (
@@ -667,13 +702,16 @@ function ProfileEditor({
               )}
               <div className={profileStyles.names}>
                 <label>
-                  Фамилия
+                  Фамилия <span>(необязательно)</span>
                   <input
                     name="lastName"
                     autoComplete="family-name"
-                    required={!profile || Boolean(profile.nameParts)}
                     maxLength={60}
-                    defaultValue={profile?.nameParts?.lastName}
+                    defaultValue={
+                      profile
+                        ? (profile.nameParts?.lastName ?? '')
+                        : (initialFamilyName ?? '')
+                    }
                   />
                 </label>
                 <label>
@@ -682,13 +720,12 @@ function ProfileEditor({
                     name="firstName"
                     autoComplete="given-name"
                     required={!profile || Boolean(profile.nameParts)}
+                    pattern={String.raw`.*\p{L}.*\p{L}.*`}
                     maxLength={60}
                     defaultValue={
                       profile?.nameParts?.firstName ??
-                      (!profile &&
-                      initialName &&
-                      /^\S{1,60}$/.test(initialName.trim())
-                        ? initialName.trim()
+                      (!profile
+                        ? initialName?.trim().split(/\s+/u)[0]?.slice(0, 60)
                         : undefined)
                     }
                   />
@@ -699,10 +736,35 @@ function ProfileEditor({
                     name="middleName"
                     autoComplete="additional-name"
                     maxLength={60}
-                    defaultValue={profile?.nameParts?.middleName ?? ''}
+                    defaultValue={
+                      profile
+                        ? (profile.nameParts?.middleName ?? '')
+                        : (initialPatronymic ?? '')
+                    }
                   />
                 </label>
               </div>
+              <label>
+                Имя в профиле и объявлениях
+                <select
+                  name="publicNameStyle"
+                  defaultValue={
+                    profile?.nameParts &&
+                    profile.name.startsWith(
+                      profile.nameParts.firstName + ' ',
+                    ) &&
+                    profile.name.endsWith('.')
+                      ? 'initial'
+                      : 'first'
+                  }
+                >
+                  <option value="first">Только имя</option>
+                  <option value="initial">Имя и первая буква фамилии</option>
+                </select>
+                <span className={profileStyles.hint}>
+                  Полная фамилия и отчество остаются в настройках профиля.
+                </span>
+              </label>
               {!privateSetup && (
                 <div className={profileStyles.experience}>
                   <label htmlFor={formId + '-experience'}>
@@ -734,7 +796,7 @@ function ProfileEditor({
             label="О себе"
             hint="Коротко опишите свой опыт и с какими задачами к вам стоит обратиться."
           >
-            <label>
+            <label className={profileStyles.aboutField}>
               {agency ? 'О компании' : 'О себе'}
               <textarea
                 id="profile-about"
@@ -742,6 +804,11 @@ function ProfileEditor({
                 rows={4}
                 maxLength={3000}
                 defaultValue={profile?.about}
+                placeholder={
+                  agency
+                    ? 'Какие задачи решает ваше агентство?'
+                    : 'Например, помогу подобрать квартиру и проверю документы перед сделкой'
+                }
               />
             </label>
           </EditorGroup>
@@ -800,20 +867,23 @@ function ProfileEditor({
           >
             <fieldset tabIndex={-1} id="profile-services">
               <legend>Услуги</legend>
-              {Object.entries(serviceLabels).map(([value, label]) => (
-                <label key={value} className="check-row">
-                  <input
-                    type="checkbox"
-                    name="services"
-                    value={value}
-                    defaultChecked={
-                      profile?.services?.some((service) => service === value) ??
-                      false
-                    }
-                  />
-                  <span>{label}</span>
-                </label>
-              ))}
+              <div className={profileStyles.serviceTags}>
+                {Object.entries(serviceLabels).map(([value, label]) => (
+                  <label key={value} className={profileStyles.serviceTag}>
+                    <input
+                      type="checkbox"
+                      name="services"
+                      value={value}
+                      defaultChecked={
+                        profile?.services?.some(
+                          (service) => service === value,
+                        ) ?? false
+                      }
+                    />
+                    <span>{label}</span>
+                  </label>
+                ))}
+              </div>
             </fieldset>
           </EditorGroup>
           <EditorGroup
@@ -895,7 +965,11 @@ function ProfileEditor({
             </div>
           )}
           <div className={profileStyles.actions}>
-            <button type="submit" disabled={saving}>
+            <button
+              type="submit"
+              className={profileStyles.save}
+              disabled={saving}
+            >
               {privateSetup && !profile
                 ? 'Сохранить карточку'
                 : 'Сохранить профиль'}
@@ -936,7 +1010,19 @@ function ProfileEditor({
         />
       )}
       {!compact && imageEditor}
-      <p role="status">{status}</p>
+      <p
+        role="status"
+        className={
+          status === 'Профиль сохранён.' && savedAt !== null
+            ? profileStyles.saveToast
+            : undefined
+        }
+      >
+        {status === 'Профиль сохранён.' && savedAt !== null && (
+          <CheckCircle2 size={20} aria-hidden="true" />
+        )}
+        {status}
+      </p>
     </details>
   );
   return expanded && !privateSetup ? (

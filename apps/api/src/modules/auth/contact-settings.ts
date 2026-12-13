@@ -7,14 +7,18 @@ import {
   ForbiddenException,
   Get,
   Header,
+  HttpException,
   Injectable,
   NotFoundException,
   Param,
   Patch,
   Post,
+  Req,
+  Res,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
+import type { Request, Response } from 'express';
 import { z } from 'zod';
 import {
   Actor,
@@ -22,6 +26,7 @@ import {
   parse,
   listingContactManager,
   seller,
+  trustedRequestIp,
   uuid,
 } from '../../common/security';
 import { loadConfig, phoneOtpCapability } from '../../config';
@@ -37,6 +42,11 @@ import {
   reservePhoneOtpSend,
 } from './phone-otp';
 import { PhoneOtpDelivery, PhoneOtpDispatch } from './phone-otp-delivery';
+import {
+  enqueueNotificoreSms,
+  readSmsDelivery,
+  smsChallengeCode,
+} from './notificore-outbox';
 
 export const contactModeSchema = z.enum(['messages', 'calls', 'both']);
 export const contactSettingsPatchSchema = z
@@ -211,7 +221,11 @@ export class ContactSettingsService {
       return this.settings(sql, actor.id);
     });
   }
-  async request(actor: Actor, body: unknown): Promise<RequestResult> {
+  async request(
+    actor: Actor,
+    body: unknown,
+    trustedIp: string,
+  ): Promise<RequestResult> {
     seller(actor);
     const phone = normalizePhone(parse(contactPhoneRequestSchema, body).phone);
     const pepper = otpPepper();
@@ -230,10 +244,15 @@ export class ContactSettingsService {
            AND created_at+interval '${phoneOtpResendMinutes} minutes'>clock_timestamp()`,
         [actor.id, phone],
       );
-      if (recent) return { row: recent };
-      await reservePhoneOtpSend(sql, actor.id, phone);
+      if (recent) {
+        const delivery = await readSmsDelivery(sql, recent.id);
+        return {
+          row: { ...recent, delivery: delivery?.delivery ?? recent.delivery },
+        };
+      }
+      await reservePhoneOtpSend(sql, actor.id, phone, trustedIp);
       const id = randomUUID();
-      const code = randomInt(1000000).toString().padStart(6, '0');
+      const code = smsChallengeCode(id);
       const digest = phoneOtpDigest(
         pepper,
         id,
@@ -258,7 +277,13 @@ export class ContactSettingsService {
         'contact_phone_challenge',
         id,
       );
-      return { row: row!, code };
+      const queued = await enqueueNotificoreSms(sql, {
+        version: 1,
+        challengeId: id,
+        destination: phone,
+        expiresAt: row!.expires_at.toISOString(),
+      });
+      return { row: row!, code: queued ? undefined : code };
     });
     if (!allocation.code) return result(allocation.row);
     const { row, code } = allocation;
@@ -388,8 +413,26 @@ export class ContactSettingsController {
   }
   @Post('contact-phones/request')
   @Header('Cache-Control', 'private, no-store')
-  request(@CurrentActor() actor: Actor, @Body() body: unknown) {
-    return this.service.request(actor, body);
+  async request(
+    @CurrentActor() actor: Actor,
+    @Body() body: unknown,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    try {
+      return await this.service.request(actor, body, trustedRequestIp(req));
+    } catch (error) {
+      if (error instanceof HttpException && error.getStatus() === 429) {
+        const details = error.getResponse();
+        if (
+          typeof details === 'object' &&
+          'retryAfterSeconds' in details &&
+          typeof details.retryAfterSeconds === 'number'
+        )
+          res.setHeader('Retry-After', details.retryAfterSeconds);
+      }
+      throw error;
+    }
   }
   @Post('contact-phones/verify')
   @Header('Cache-Control', 'private, no-store')

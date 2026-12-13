@@ -8,8 +8,10 @@ import styles from './auth-dialog.module.css';
 
 export default function PasswordRecovery({
   confirm = false,
+  embedded = false,
 }: {
   confirm?: boolean;
+  embedded?: boolean;
 }) {
   const [linkVersion, setLinkVersion] = useState(0);
   useEffect(() => {
@@ -18,10 +20,18 @@ export default function PasswordRecovery({
     window.addEventListener('hashchange', openLink);
     return () => window.removeEventListener('hashchange', openLink);
   }, [confirm]);
-  return <RecoveryForm key={linkVersion} confirm={confirm} />;
+  return (
+    <RecoveryForm key={linkVersion} confirm={confirm} embedded={embedded} />
+  );
 }
 
-function RecoveryForm({ confirm = false }: { confirm?: boolean }) {
+function RecoveryForm({
+  confirm,
+  embedded,
+}: {
+  confirm: boolean;
+  embedded: boolean;
+}) {
   const [token, setToken] = useState<string | null>(null);
   const capturedToken = useRef<string | null>(null);
   const [ready, setReady] = useState(!confirm);
@@ -50,7 +60,10 @@ function RecoveryForm({ confirm = false }: { confirm?: boolean }) {
   }, [confirm]);
 
   return (
-    <section className={styles.content} aria-label="Восстановление доступа">
+    <section
+      className={embedded ? styles.embeddedRecovery : styles.content}
+      aria-label="Восстановление доступа"
+    >
       <h1>{confirm ? 'Новый пароль' : 'Восстановить пароль'}</h1>
       {!ready ? (
         <p role="status">Проверяем ссылку…</p>

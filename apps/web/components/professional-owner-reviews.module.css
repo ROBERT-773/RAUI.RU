@@ -12,6 +12,18 @@
   margin-block-start: 14px;
 }
 
+.profileSummary {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.profilePhoto {
+  flex: none;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
 .profileSummary h2,
 .heading h2,
 .reviewHead h3,

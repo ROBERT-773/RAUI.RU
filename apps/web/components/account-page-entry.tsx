@@ -33,6 +33,7 @@ export default function AccountPageEntry(
       entryTitle={title}
       renderEntry={(content) => (
         <AuthDialog
+          wide
           title={props.recoverAccess ? 'Восстановить доступ' : title}
           onClose={closeDirectEntry}
         >

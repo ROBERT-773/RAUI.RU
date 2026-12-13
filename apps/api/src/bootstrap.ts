@@ -57,6 +57,10 @@ export function configure(app: INestApplication) {
   );
   app.use('/v1/launch-interest', json({ limit: '4kb' }));
   app.use('/v1/support/tickets', json({ limit: '16kb' }));
+  app.use(
+    '/v1/auth/organization-email-invitations/validate',
+    json({ limit: '1kb' }),
+  );
   app.use(json({ limit: '15mb' }));
   app.useGlobalFilters(new ApiErrors());
   app.enableCors({

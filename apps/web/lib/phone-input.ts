@@ -7,6 +7,11 @@ export function normalizePhoneInput(value: string) {
   return /^\+[1-9]\d{7,14}$/.test(compact) ? compact : null;
 }
 
+export function normalizeSmsPhoneInput(value: string) {
+  const phone = normalizePhoneInput(value);
+  return phone?.startsWith('+7') ? phone : null;
+}
+
 export function editPhoneInput(value: string, afterDefaultPrefix: boolean) {
   if (afterDefaultPrefix && value === '+78') return '+7';
   if (afterDefaultPrefix && value.startsWith('+7+')) return value.slice(2);
@@ -19,6 +24,8 @@ export function editPhoneInput(value: string, afterDefaultPrefix: boolean) {
 
 export const invalidPhoneInput =
   'Введите номер с кодом страны, например +7 999 123-45-67.';
+export const invalidSmsPhoneInput =
+  'Введите +7 и 10 цифр, например +7 999 123-45-67.';
 
 // Keep the literal identifier separately so an ID or email starting with 8 or 9
 // still reaches the password form exactly as entered.

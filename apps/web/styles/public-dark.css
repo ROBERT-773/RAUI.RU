@@ -72,8 +72,8 @@
     opacity: 1;
   }
 
-  body:has(> .site-header) .site-brand-link img {
-    background: #fff;
+  .site-header .site-catalog-row {
+    background: #101e34;
   }
 
   body:has(> .site-header)

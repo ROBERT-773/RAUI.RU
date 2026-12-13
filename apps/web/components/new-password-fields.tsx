@@ -1,4 +1,5 @@
 import { Button } from '@raui/ui';
+import { LoaderCircle } from 'lucide-react';
 import { useId, useRef, useState, type ReactNode } from 'react';
 import styles from './auth-dialog.module.css';
 
@@ -90,9 +91,17 @@ export default function NewPasswordFields({
       <div className="actions">
         <Button
           type="submit"
-          className="primary"
+          className={'primary ' + styles.withProgress}
+          aria-busy={busy}
           disabled={busy || !allowSave || !longEnough || match !== 'same'}
         >
+          {busy && (
+            <LoaderCircle
+              className={styles.progressIcon}
+              size={16}
+              aria-hidden="true"
+            />
+          )}
           {busy ? 'Сохраняем…' : 'Сохранить пароль'}
         </Button>
         {secondaryAction}

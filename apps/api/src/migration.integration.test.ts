@@ -139,6 +139,10 @@ test('Populated upgrade from the pinned historical commit through current migrat
       'account_notebook_notes',
       'account_wallet_entries',
       'admin_visitor_first_seen',
+      'auth_social_flows',
+      'auth_social_identities',
+      'auth_social_profiles',
+      'organization_email_invitations',
       'bonus_promotion_activations',
       'early_participant_keys',
       'early_participants',
@@ -159,6 +163,7 @@ test('Populated upgrade from the pinned historical commit through current migrat
       'newsletter_consent_events',
       'organization_invitations',
       'organization_offices',
+      'password_recovery_codes',
       'phone_otp_challenges',
       'phone_otp_send_events',
       'phone_sign_in_challenges',
@@ -207,7 +212,7 @@ test('Populated upgrade from the pinned historical commit through current migrat
         addresses: "to_jsonb(t)-'region_code'",
         listing_sources: "to_jsonb(t)-'personal_feed_owner_id'",
         users:
-          "to_jsonb(t)-'public_id'-'registration_approval_state'-'phone_sign_in_enrolled_at'-'contact_mode'",
+          "to_jsonb(t)-'public_id'-'registration_approval_state'-'phone_sign_in_enrolled_at'-'contact_mode'-'family_name'-'patronymic'",
         notifications:
           "to_jsonb(t)-'listing_id'-'subscription_version'-'listing_version'-'dedupe_key'-'payload'-'captured_frequency'-'daily_run_id'-'ticket_id'",
         inquiry_messages: "to_jsonb(t)-'recipient_read_at'",

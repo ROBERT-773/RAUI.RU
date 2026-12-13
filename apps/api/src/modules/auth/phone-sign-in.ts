@@ -1,30 +1,36 @@
 import {
   ConflictException,
   Injectable,
+  NotFoundException,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
-import {
-  createHmac,
-  randomInt,
-  randomUUID,
-  timingSafeEqual,
-} from 'node:crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
-import { hash, parse, token } from '../../common/security';
+import { hash, parse, token, uuid } from '../../common/security';
 import { loadConfig, phoneOtpCapability } from '../../config';
 import { Database, type Sql } from '../database/database';
 import {
+  lockPhoneOtpDestination,
   phoneOtpConfirmSchema,
   phoneOtpDestinationDigest,
   phoneOtpKeySchema,
+  phoneOtpLocked,
+  phoneOtpLockRemaining,
+  phoneOtpMaxAttempts,
   phoneOtpRequestSchema,
   phoneSignInResendAfter,
   phoneOtpValidityMinutes,
+  recordPhoneOtpFailure,
   reservePhoneOtpSend,
   type PhoneOtpRequestResult,
 } from './phone-otp';
 import { PhoneOtpDelivery, type PhoneOtpDispatch } from './phone-otp-delivery';
+import {
+  enqueueNotificoreSms,
+  readSmsDelivery,
+  smsChallengeCode,
+} from './notificore-outbox';
 import {
   beginStaffSignIn,
   requireStaffSignInKey,
@@ -42,6 +48,9 @@ export const phoneSignInRequestSchema = phoneOtpRequestSchema.extend({
 export const phoneSignInConfirmSchema = phoneOtpConfirmSchema.extend(
   phoneSignInRequestSchema.shape,
 );
+export const phoneSignInDeliverySchema = phoneSignInRequestSchema.extend({
+  challengeId: uuid,
+});
 export const phoneSignInSignupProofSchema = phoneSignInRequestSchema.extend({
   signupToken: browserKey,
 });
@@ -101,7 +110,8 @@ export class PhoneSignInService {
   async request(
     body: unknown,
     key: unknown,
-    staff = false,
+    staff: boolean,
+    trustedIp: string,
   ): Promise<PhoneOtpRequestResult> {
     const input = parse(phoneSignInRequestSchema, body);
     const requestKey = hash(parse(phoneOtpKeySchema, key));
@@ -127,11 +137,14 @@ export class PhoneSignInService {
           throw new ConflictException(
             'Idempotency key reused with another payload',
           );
-        return { result: await requestResult(sql, prior), code: null };
+        const result = await requestResult(sql, prior);
+        if (!staff && (await readSmsDelivery(sql, prior.id)))
+          result.deliveryStatus = true;
+        return { result, code: null };
       }
 
       // Allocate against the same destination budget as authenticated verification.
-      await reservePhoneOtpSend(sql, null, input.phone);
+      await reservePhoneOtpSend(sql, null, input.phone, trustedIp);
       await sql.query(
         `UPDATE phone_sign_in_challenges SET expires_at=clock_timestamp()
          WHERE browser_digest=$1 AND destination_digest=$2 AND used_at IS NULL
@@ -139,7 +152,7 @@ export class PhoneSignInService {
         [browser, destination],
       );
       const id = randomUUID();
-      const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
+      const code = smsChallengeCode(id);
       const digest = codeDigest(pepper, id, browser, destination, code);
       const row = (
         await sql.query<Challenge & { user_id: string | null }>(
@@ -153,9 +166,18 @@ export class PhoneSignInService {
           [id, input.phone, destination, browser, requestKey, digest],
         )
       ).rows[0]!;
+      const result = await requestResult(sql, row);
+      if (staff && !row.user_id) return { result, code: null };
+      const queued = await enqueueNotificoreSms(sql, {
+        version: 1,
+        challengeId: id,
+        destination: input.phone,
+        expiresAt: result.expiresAt,
+      });
+      if (queued && !staff) result.deliveryStatus = true;
       return {
-        result: await requestResult(sql, row),
-        code: staff && !row.user_id ? null : code,
+        result,
+        code: queued ? null : code,
       };
     });
     const { result } = allocation;
@@ -180,6 +202,28 @@ export class PhoneSignInService {
       [result.challengeId, delivery],
     );
     return { ...result, delivery: staff ? 'unknown' : delivery };
+  }
+
+  async deliveryStatus(body: unknown) {
+    const { challengeId, browserKey, phone } = parse(
+      phoneSignInDeliverySchema,
+      body,
+    );
+    const config = loadConfig();
+    if (!phoneSignInAvailable(config))
+      throw new NotFoundException('SMS delivery status unavailable');
+    const destination = phoneOtpDestinationDigest(
+      Buffer.from(config.PHONE_OTP_PEPPER!, 'base64url'),
+      phone,
+    );
+    const [challenge] = await this.db.rows<{ id: string }>(
+      'SELECT id FROM phone_sign_in_challenges WHERE id=$1 AND browser_digest=$2 AND destination_digest=$3',
+      [challengeId, browserDigest(browserKey, false), destination],
+    );
+    const result =
+      challenge && (await readSmsDelivery(this.db.pool, challengeId));
+    if (!result) throw new NotFoundException('SMS delivery status unavailable');
+    return result;
   }
 
   confirm<T>(
@@ -231,14 +275,21 @@ export class PhoneSignInService {
         await sql.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [
           binding.user_id,
         ]);
+      await lockPhoneOtpDestination(sql, destination);
+      const blocked = await phoneOtpLockRemaining(sql, destination);
+      if (blocked) return blocked;
       const challenge = (
-        await sql.query<{ code_digest: string; user_id: string | null }>(
-          `SELECT code_digest,user_id FROM phone_sign_in_challenges
+        await sql.query<{
+          code_digest: string;
+          user_id: string | null;
+          attempts: number;
+        }>(
+          `SELECT code_digest,user_id,attempts FROM phone_sign_in_challenges
            WHERE id=$1 AND browser_digest=$2 AND destination_digest=$3
-             AND used_at IS NULL AND attempts<5 AND expires_at>clock_timestamp()
+             AND used_at IS NULL AND attempts<$4 AND expires_at>clock_timestamp()
              AND dispatch_state IN ('accepted','unknown')
            FOR UPDATE`,
-          [challengeId, browser, destination],
+          [challengeId, browser, destination, phoneOtpMaxAttempts],
         )
       ).rows[0];
       if (!challenge) return null;
@@ -255,11 +306,18 @@ export class PhoneSignInService {
           Buffer.from(challenge.code_digest, 'hex'),
         )
       ) {
-        await sql.query(
+        const failed = await sql.query(
           'UPDATE phone_sign_in_challenges SET attempts=attempts+1 WHERE id=$1 AND expires_at>clock_timestamp()',
           [challengeId],
         );
-        return null;
+        if (!failed.rowCount) return null;
+        return (
+          (await recordPhoneOtpFailure(
+            sql,
+            destination,
+            challenge.attempts + 1 >= phoneOtpMaxAttempts,
+          )) || null
+        );
       }
       const consumed = await sql.query(
         'UPDATE phone_sign_in_challenges SET used_at=clock_timestamp() WHERE id=$1 AND expires_at>clock_timestamp()',
@@ -304,6 +362,7 @@ export class PhoneSignInService {
       );
       return { kind: 'signup' as const, signupToken };
     });
+    if (typeof result === 'number') throw phoneOtpLocked(result);
     if (!result) throw new UnauthorizedException('Invalid or expired SMS code');
     return result;
   }

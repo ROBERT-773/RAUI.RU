@@ -1,6 +1,9 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
-import { acceptance } from './test-helpers/registration-acceptance';
+import {
+  acceptance,
+  documentAcceptance,
+} from './test-helpers/registration-acceptance';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { Test } from '@nestjs/testing';
@@ -63,7 +66,11 @@ test('email verification creates one ordinary session and guards account and cre
     'recovery options follow configured delivery independently of account identity',
     async () => {
       const previous = process.env;
-      process.env = { ...previous, PHONE_SIGN_IN_ENABLED: 'false' };
+      process.env = {
+        ...previous,
+        PHONE_SIGN_IN_ENABLED: 'false',
+        PHONE_OTP_ENABLED: 'false',
+      };
       const check = async (
         emailAvailable: boolean,
         resetLinkAvailable: boolean,
@@ -77,6 +84,8 @@ test('email verification creates one ordinary session and guards account and cre
           smsAvailable: false,
           emailAvailable,
           resetLinkAvailable,
+          recoverySmsAvailable: false,
+          recoveryEmailAvailable: process.env.RESET_SMTP_ENABLED === 'true',
         });
       };
       try {
@@ -219,10 +228,15 @@ test('email verification creates one ordinary session and guards account and cre
     (await db.query('SELECT id FROM users WHERE email=$1', [email])).rowCount,
     0,
   );
+  assert.equal(
+    (await confirm(email, challenge.challengeId, { acceptance })).status,
+    400,
+  );
   const concurrent = await Promise.all(
     [1, 2].map(() =>
       confirm(email, challenge.challengeId, {
         registrationRole: 'agent',
+        displayName: 'Анна',
         acceptance: {
           ...acceptance,
           newsletterConsentVersion: '2026-12-08',
@@ -275,7 +289,7 @@ test('email verification creates one ordinary session and guards account and cre
   ]);
   assert.equal(session.user.role, 'agent');
   assert.equal(session.user.registration_approval_state, 'pending');
-  assert.notEqual(session.user.display_name, email);
+  assert.equal(session.user.display_name, 'Анна');
   assert.equal(
     (
       await db.query('SELECT count(*)::int n FROM sessions WHERE user_id=$1', [
@@ -347,7 +361,7 @@ test('email verification creates one ordinary session and guards account and cre
   const accepted = await fetch(accountUrl + '/auth/document-acceptance', {
     method: 'POST',
     headers: authenticated,
-    body: JSON.stringify({ ...acceptance, expectedUserId: existingId }),
+    body: JSON.stringify({ ...documentAcceptance, expectedUserId: existingId }),
   });
   assert.equal(accepted.status, 201);
   const nextProfile = await fetch(accountUrl + '/auth/me', {
@@ -572,8 +586,12 @@ test('email verification creates one ordinary session and guards account and cre
   assert.deepEqual(await begin(uncertain, uncertainKey), possiblyDelivered);
   assert.equal(deliveries, countBefore + 2);
   assert.equal(
-    (await confirm(uncertain, possiblyDelivered.challengeId, { acceptance }))
-      .status,
+    (
+      await confirm(uncertain, possiblyDelivered.challengeId, {
+        acceptance,
+        displayName: 'Анна',
+      })
+    ).status,
     201,
   );
 
@@ -583,6 +601,7 @@ test('email verification creates one ordinary session and guards account and cre
   const loginReceipt = await begin(buyer);
   const signedIn = await confirm(buyer, loginReceipt.challengeId, {
     acceptance,
+    displayName: 'Анна',
   });
   assert.equal(signedIn.status, 201);
   const cookie = signedIn.headers.getSetCookie()[0]!.split(';')[0]!;
@@ -659,7 +678,10 @@ test('email verification creates one ordinary session and guards account and cre
     await noFlood();
     const address = reason + '-password@example.test';
     const challenge = await begin(address);
-    const login = await confirm(address, challenge.challengeId, { acceptance });
+    const login = await confirm(address, challenge.challengeId, {
+      acceptance,
+      displayName: 'Анна',
+    });
     const verified = (await login.json()) as CabinetSession;
     const current = login.headers.getSetCookie()[0]!.split(';')[0]!;
     assert.equal(await mode(current), 'recent-code');

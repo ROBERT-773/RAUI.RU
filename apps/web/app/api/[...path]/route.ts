@@ -81,7 +81,13 @@ async function proxy(
       (path.length === 6 &&
         path[4] === 'otp' &&
         path[5] === 'confirm' &&
-        request.method === 'POST')
+        request.method === 'POST') ||
+      (path.length === 7 &&
+        path[4] === 'otp' &&
+        isUuid(path[5]) &&
+        path[6] === 'delivery' &&
+        request.method === 'GET' &&
+        !request.nextUrl.search)
     )
   )
     return NextResponse.json({ message: 'Not found' }, { status: 404 });
@@ -107,6 +113,29 @@ async function proxy(
             path.length === 5 &&
             isUuid(path[3]) &&
             ['accept', 'decline'].includes(path[4] ?? '')))));
+  const emailInvitationRoute =
+    !request.nextUrl.search &&
+    ((path[1] === 'organizations' &&
+      isUuid(path[2]) &&
+      path[3] === 'email-invitations' &&
+      ((path.length === 4 && ['GET', 'POST'].includes(request.method)) ||
+        (path.length === 6 &&
+          isUuid(path[4]) &&
+          path[5] === 'revoke' &&
+          request.method === 'POST'))) ||
+      (path[1] === 'me' &&
+        path[2] === 'organization-email-invitations' &&
+        path.length === 4 &&
+        ['preview', 'accept'].includes(path[3] ?? '') &&
+        request.method === 'POST'));
+  const emailInvitationAuth =
+    path[1] === 'auth' && path[2] === 'organization-email-invitations';
+  const publicEmailInvitationRoute =
+    emailInvitationAuth &&
+    path.length === 4 &&
+    ['validate', 'register'].includes(path[3] ?? '') &&
+    request.method === 'POST' &&
+    !request.nextUrl.search;
   const ownOrganizationsRoute =
     path[1] === 'organizations' &&
     ((path.length === 2 && ['GET', 'POST'].includes(request.method)) ||
@@ -332,8 +361,20 @@ async function proxy(
     certificateFile &&
     myProfile &&
     ['PATCH', 'DELETE'].includes(request.method);
+  const socialAuth = path[1] === 'auth' && path[2] === 'social';
+  const socialRoute =
+    socialAuth &&
+    !request.nextUrl.search &&
+    ((request.method === 'GET' &&
+      path.length === 4 &&
+      ['capabilities', 'profile', 'profile-avatar'].includes(path[3] ?? '')) ||
+      (request.method === 'POST' &&
+        ((path.length === 4 && path[3] === 'register') ||
+          (path.length === 5 && path[3] === 'profile' && path[4] === 'link'))));
   if (
     path[0] !== 'v1' ||
+    (emailInvitationAuth && !publicEmailInvitationRoute) ||
+    (socialAuth && !socialRoute) ||
     (request.method === 'PUT' &&
       !formDraftItem &&
       !personalDraftRoute &&
@@ -377,6 +418,7 @@ async function proxy(
       !developerProjectsRoute &&
       !propertyRoute &&
       !invitationRoute &&
+      !emailInvitationRoute &&
       !ownOrganizationsRoute &&
       !ownFeedsRoute &&
       !moderationRoute &&
@@ -428,6 +470,7 @@ async function proxy(
     publicSupport && path.length === 3 && request.headers.has('x-csrf-token');
   const forwardedHeaders =
     launchInterest ||
+    publicEmailInvitationRoute ||
     (publicSupport && !signedSupportSubmission) ||
     publicListingEvent ||
     firstVisit ||

@@ -14,7 +14,7 @@ export class ApiError extends Error {
     message: string,
     readonly status: number,
     readonly retryAfterSeconds?: number,
-    readonly limitReason?: 'cooldown' | 'hourly',
+    readonly limitReason?: 'cooldown' | 'hourly' | 'daily' | 'verification',
   ) {
     super(message);
     this.name = 'ApiError';
@@ -28,7 +28,28 @@ function rateLimitError(response: Response) {
       ? `Слишком много запросов. Повторите через ${seconds} сек.`
       : 'Слишком много запросов. Попробуйте позже.',
     429,
-    seconds,
+    seconds !== undefined && seconds > 0 && seconds <= 86_400
+      ? seconds
+      : undefined,
+  );
+}
+function smsRateLimitError(failure: Record<string, unknown>) {
+  const reason = failure.limitReason;
+  const limitReason =
+    reason === 'cooldown' || reason === 'hourly' || reason === 'daily'
+      ? reason
+      : undefined;
+  const seconds = failure.retryAfterSeconds;
+  return new ApiError(
+    'Слишком много запросов SMS. Повторите запрос позже.',
+    429,
+    typeof seconds === 'number' &&
+      Number.isInteger(seconds) &&
+      seconds > 0 &&
+      seconds <= (limitReason === 'daily' ? 86_400 : 3600)
+      ? seconds
+      : undefined,
+    limitReason,
   );
 }
 export class ListingDraftLimitError extends ApiError {
@@ -75,6 +96,7 @@ const publicMutations = new Set([
   'v1/analytics/apartment-prices',
   'v1/support/tickets/status',
   'v1/auth/register',
+  'v1/auth/social/register',
   'v1/auth/login',
   'v1/auth/staff-sign-in/password',
   'v1/auth/staff-sign-in/sms',
@@ -85,9 +107,14 @@ const publicMutations = new Set([
   'v1/auth/phone-sign-in/register',
   'v1/auth/email-sign-in',
   'v1/auth/email-sign-in/confirm',
+  'v1/auth/organization-email-invitations/validate',
+  'v1/auth/organization-email-invitations/register',
   'v1/auth/verification/email/confirm',
   'v1/auth/password-reset',
   'v1/auth/password-reset/confirm',
+  'v1/auth/password-reset/code',
+  'v1/auth/password-reset/code/verify',
+  'v1/auth/password-reset/code/confirm',
 ]);
 let recovery: Promise<string | undefined> | undefined;
 function recoverCsrf(): Promise<string | undefined> {
@@ -184,6 +211,48 @@ export async function api<T>(
     if ([400, 403, 409, 429, 503].includes(response.status)) {
       const failure: unknown = await response.json().catch(() => null);
       if (
+        response.status === 429 &&
+        failure &&
+        typeof failure === 'object' &&
+        'code' in failure &&
+        failure.code === 'phone_otp_locked'
+      ) {
+        const delay = retryAfterMs(response.headers.get('Retry-After'));
+        throw new ApiError(
+          'Слишком много попыток. Новый код можно запросить через 15 минут после блокировки.',
+          429,
+          delay === undefined ? undefined : Math.ceil(delay / 1000),
+          'verification',
+        );
+      }
+      if (
+        path === 'v1/auth/password-reset/code' ||
+        path.startsWith('v1/auth/password-reset/code/')
+      ) {
+        const code =
+          failure && typeof failure === 'object' && 'code' in failure
+            ? failure.code
+            : null;
+        const delay = retryAfterMs(response.headers.get('Retry-After'));
+        const seconds =
+          delay === undefined ? undefined : Math.ceil(delay / 1000);
+        const message =
+          code === 'password_recovery_invalid_code'
+            ? 'Неверный код.'
+            : code === 'password_recovery_expired'
+              ? 'Код или подтверждение истекли. Запросите новый код.'
+              : code === 'password_recovery_locked'
+                ? 'Слишком много попыток. Новый код можно запросить через 15 минут после блокировки.'
+                : response.status === 429
+                  ? 'Слишком много запросов. Попробуйте позже.'
+                  : 'Сервис восстановления временно недоступен. Попробуйте позже.';
+        throw new ApiError(
+          message,
+          response.status,
+          seconds && seconds <= 86400 ? seconds : undefined,
+        );
+      }
+      if (
         path === 'v1/support/tickets' &&
         response.status === 403 &&
         failure &&
@@ -192,6 +261,18 @@ export async function api<T>(
         failure.code === 'OWN_LISTING_COMPLAINT'
       )
         throw new OwnListingComplaintError();
+      if (
+        response.status === 429 &&
+        /^v1\/(?:auth\/(?:verification\/phone(?:\/otp)?|phone-sign-in|staff-sign-in\/sms)|account\/contact-phones\/request)$/.test(
+          path,
+        ) &&
+        failure &&
+        typeof failure === 'object' &&
+        'code' in failure &&
+        failure.code === 'phone_otp_rate_limited'
+      ) {
+        throw smsRateLimitError(failure);
+      }
       if (
         failure &&
         typeof failure === 'object' &&
@@ -246,7 +327,6 @@ export async function api<T>(
             'Выберите номер из профиля в контактах объявления.',
           phone_otp_unavailable:
             'Сейчас отправка SMS недоступна. Попробуйте позже.',
-          phone_otp_rate_limited: 'Слишком много запросов. Попробуйте позже.',
         };
         if (Object.hasOwn(messages, failure.code))
           throw new ApiError(messages[failure.code]!, response.status);
@@ -296,10 +376,6 @@ export async function api<T>(
               status: 503,
               message: 'SMS сейчас недоступно. Повторите запрос позже.',
             },
-            phone_otp_rate_limited: {
-              status: 429,
-              message: 'Слишком много запросов SMS. Повторите запрос позже.',
-            },
             email_sign_in_rate_limited: {
               status: 429,
               message: 'Слишком много запросов кода. Попробуйте позже.',
@@ -323,12 +399,6 @@ export async function api<T>(
               seconds > 0 &&
               seconds <= 3600
               ? seconds
-              : undefined,
-            failure.code === 'phone_otp_rate_limited' &&
-              'limitReason' in failure &&
-              (failure.limitReason === 'hourly' ||
-                failure.limitReason === 'cooldown')
-              ? failure.limitReason
               : undefined,
           );
         }

@@ -12,6 +12,7 @@ import { api } from '../lib/client';
 import OrganizationInvitations, {
   type InvitationTarget,
 } from './organization-invitations';
+import OrganizationEmailOutbox from './organization-email-outbox';
 import { Button } from './ui/button';
 import styles from './agency-members.module.css';
 
@@ -222,7 +223,7 @@ function Directory({
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState('');
   const [target, setTarget] = useState<
-    (InvitationTarget & { revision: number }) | null
+    (InvitationTarget & { email: string; revision: number }) | null
   >(null);
   const canManage = role === 'owner' || role === 'admin';
   const invitationInput = id + '-invitation';
@@ -605,6 +606,7 @@ function Directory({
                                     onClick={() =>
                                       setTarget((previous) => ({
                                         userId: member.user_id,
+                                        email: member.work_email ?? '',
                                         role:
                                           member.role === 'admin'
                                             ? 'admin'
@@ -686,18 +688,39 @@ function Directory({
               </nav>
             )}
           </div>
-          {canManage && (
-            <OrganizationInvitations
-              key={target?.revision ?? 0}
-              organizationId={agencyId}
-              owner={role === 'owner'}
-              activeIds={members
-                .filter((member) => member.active)
-                .map((member) => member.user_id)}
-              target={target}
-              inputId={invitationInput}
-            />
-          )}
+          {canManage &&
+            (kind === 'agency' ? (
+              <>
+                <OrganizationEmailOutbox
+                  key={target?.revision ?? 0}
+                  organizationId={agencyId}
+                  owner={role === 'owner'}
+                  target={target}
+                  inputId={invitationInput}
+                />
+                <details>
+                  <summary>Ранее отправленные приглашения по коду</summary>
+                  <OrganizationInvitations
+                    organizationId={agencyId}
+                    owner={role === 'owner'}
+                    activeIds={[]}
+                    target={null}
+                    legacy
+                  />
+                </details>
+              </>
+            ) : (
+              <OrganizationInvitations
+                key={target?.revision ?? 0}
+                organizationId={agencyId}
+                owner={role === 'owner'}
+                activeIds={members
+                  .filter((member) => member.active)
+                  .map((member) => member.user_id)}
+                target={target}
+                inputId={invitationInput}
+              />
+            ))}
         </>
       )}
     </section>
