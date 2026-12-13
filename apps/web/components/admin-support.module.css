@@ -1,0 +1,59 @@
+.ticket {
+  display: grid;
+  gap: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.ticket :is(h2, h3, p) {
+  margin: 0;
+}
+
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+}
+
+.heading h2 {
+  font-size: 1.125rem;
+}
+
+.author,
+.ticket time {
+  font-size: 0.9rem;
+  color: var(--raui-muted);
+}
+
+.message {
+  white-space: pre-wrap;
+}
+
+.reply {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.5rem;
+}
+
+.reply textarea {
+  display: block;
+  box-sizing: border-box;
+  resize: vertical;
+}
+
+.reply [role='alert'] {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 36rem) {
+  .reply {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
+
+  .reply label {
+    width: 100%;
+  }
+}

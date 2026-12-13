@@ -1,0 +1,91 @@
+@media screen and (prefers-color-scheme: dark) {
+  body:has(> .site-header) {
+    color-scheme: dark;
+    --raui-canvas: var(--cabinet-canvas, #111923);
+    --raui-surface: var(--cabinet-surface, #192532);
+    --raui-ink: var(--cabinet-ink, #eef4fa);
+    --raui-muted: var(--cabinet-muted, #aab9c9);
+    --raui-line: var(--cabinet-line, #34465b);
+    --raui-control-line: #607791;
+    --raui-action: var(--cabinet-link, #9bcdf8);
+    --raui-action-hover: #c4e3fc;
+    --raui-action-tint: var(--cabinet-tint, #26394d);
+    --raui-focus: var(--cabinet-focus, #8fc6f4);
+    --raui-brand: #7ab9ef;
+    --raui-brand-focus: var(--raui-focus);
+    --raui-brand-tint: var(--raui-action-tint);
+    --raui-dialog-background: var(--raui-surface);
+    --raui-dialog-color: var(--raui-ink);
+    --raui-ds-chalk: var(--raui-canvas);
+    --raui-ds-scroll: #627b95;
+    --public-raised: var(--cabinet-raised, #202e40);
+    --public-control-line: var(--raui-control-line);
+    --public-accent: var(--raui-focus);
+    --public-button: #245982;
+    --public-button-hover: #286994;
+    --public-search-panel: var(--raui-surface);
+    --public-search-ink: var(--raui-ink);
+    --public-muted: var(--raui-muted);
+    --public-metro-mix: #dcebf6;
+    --public-image-control: #17283b;
+    --public-error: #ff9aab;
+    --public-hero: radial-gradient(
+      ellipse at 68% 0,
+      #233d59,
+      #17273a 56%,
+      #132031
+    );
+    --auth-blue: var(--raui-action);
+    --auth-tint: var(--raui-action-tint);
+  }
+
+  body:has(> .site-header) :is(.card, .filters, .panel, .site-sections) {
+    border-color: var(--raui-line);
+    background: var(--raui-surface);
+  }
+
+  body:has(> .site-header) :is(.photo-placeholder, .skeleton) {
+    background: var(--public-raised);
+    color: var(--raui-muted);
+  }
+
+  body:has(> .site-header)
+    :is(.deal-type, .site-sections a, .home-professional-group p) {
+    color: var(--raui-muted);
+  }
+
+  body:has(> .site-header)
+    :is(.home-professional-group, .home-geography section) {
+    border-color: var(--raui-line);
+  }
+
+  body:has(> .site-header) .home-professional-group {
+    background: var(--raui-surface);
+  }
+
+  body:has(> .site-header) :is(input, select, textarea) {
+    color: var(--raui-ink);
+  }
+
+  body:has(> .site-header) :is(input, textarea)::placeholder {
+    color: var(--raui-muted);
+    opacity: 1;
+  }
+
+  .site-header .site-catalog-row {
+    background: #101e34;
+  }
+
+  body:has(> .site-header)
+    .site-default-tools
+    :is(.site-post-action, .site-search-submit) {
+    background: var(--public-button);
+    color: #fff;
+  }
+
+  body:has(> .site-header)
+    .site-default-tools
+    :is(.site-post-action, .site-search-submit):hover {
+    background: var(--public-button-hover);
+  }
+}

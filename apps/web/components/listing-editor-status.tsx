@@ -1,8 +1,9 @@
-const states: Record<string, string> = {
+export const listingStates: Record<string, string> = {
   draft: 'Черновик',
   processing: 'Подготовка к проверке',
   moderation: 'На модерации',
   published: 'Опубликовано',
+  expired: 'Срок публикации истёк',
   paused: 'Приостановлено',
   rejected: 'Отклонено',
   archived: 'В архиве',
@@ -10,7 +11,8 @@ const states: Record<string, string> = {
   rented: 'Сдано',
 };
 
-export const listingStatusLabel = (status: string) => states[status] ?? status;
+export const listingStatusLabel = (status: string) =>
+  listingStates[status] ?? status;
 
 export default function ListingEditorStatus({
   status,

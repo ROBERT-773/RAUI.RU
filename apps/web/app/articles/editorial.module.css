@@ -1,0 +1,138 @@
+.section {
+  max-width: 68rem;
+  padding-block: 1.5rem 3.5rem;
+}
+.section h1 {
+  max-width: 30ch;
+  margin: 1.2rem 0;
+  text-wrap: balance;
+}
+.section h2 {
+  font-size: clamp(1.25rem, 2.5vw, 1.65rem);
+  line-height: 1.25;
+}
+.section h3 {
+  font-size: 1.1rem;
+  line-height: 1.4;
+}
+.section a {
+  text-underline-offset: 0.2em;
+}
+.sheet {
+  max-width: 48rem;
+}
+.sheet p,
+.sheet li {
+  line-height: 1.7;
+}
+.lead {
+  font-size: clamp(1.07rem, 2vw, 1.23rem);
+}
+.meta {
+  font-size: 0.93rem;
+  color: var(--raui-muted);
+}
+.archiveNote {
+  border-inline-start: 3px solid var(--raui-action);
+  padding-inline-start: 1rem;
+  color: var(--raui-muted);
+}
+.collection {
+  border-block-start: 1px solid var(--raui-line);
+  margin-top: 1.8rem;
+  padding-top: 0.5rem;
+}
+.cards,
+.regions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.8rem 1.15rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+}
+.cards li {
+  background: var(--raui-surface);
+  border: 1px solid var(--raui-line);
+  border-radius: 0.65rem;
+  padding: 1rem 1.1rem;
+}
+.archiveExcerpt {
+  margin-block: 0.5rem;
+  line-height: 1.5;
+}
+.cards a {
+  font-weight: 600;
+}
+.guideLink {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+.regions a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding-block: 0.35rem;
+}
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem 1.3rem;
+  margin-block: 1.25rem;
+}
+.prices {
+  width: 100%;
+  max-width: 35rem;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.prices caption {
+  text-align: left;
+  margin-bottom: 0.65rem;
+  color: var(--raui-muted);
+}
+.prices th,
+.prices td {
+  text-align: start;
+  padding: 0.65rem 0.5rem;
+  border-bottom: 1px solid var(--raui-line);
+}
+.prices td {
+  text-align: end;
+}
+.references {
+  margin-block: 0.8rem 1rem;
+  padding-inline-start: 1.25rem;
+}
+.references li + li {
+  margin-top: 0.35rem;
+}
+.download {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  max-width: 100%;
+  border-radius: 0.55rem;
+  padding: 0.65rem 1rem;
+  background: var(--raui-action);
+  color: var(--raui-surface);
+  font-weight: 600;
+  text-decoration: none;
+}
+.download:visited,
+.download:hover {
+  color: var(--raui-surface);
+}
+.download:hover {
+  background: var(--raui-action-hover);
+}
+@media (max-width: 32rem) {
+  .section {
+    padding-inline: 1rem;
+  }
+  .sheet ul,
+  .sheet ol {
+    padding-inline-start: 1.4rem;
+  }
+}

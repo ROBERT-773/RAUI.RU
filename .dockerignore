@@ -26,6 +26,8 @@
 !apps/web/app/**
 !apps/web/components/
 !apps/web/components/**
+!apps/web/content/
+!apps/web/content/*.json
 !apps/web/lib/
 !apps/web/lib/**
 !apps/web/public/

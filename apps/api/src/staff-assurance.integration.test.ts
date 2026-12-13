@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { acceptFixtureDocuments } from './test-helpers/registration-acceptance';
 import assert from 'node:assert/strict';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -155,6 +156,7 @@ test('protected staff routes require an active factor and current session assura
       'INSERT INTO users(id,email,password_hash,display_name,role,email_verified_at,phone_verified_at) VALUES($1,$2,$3,$4,$5,now(),now())',
       [id, id + '@example.test', encoded, 'Staff fixture', role],
     );
+    await acceptFixtureDocuments(db.pool, id);
     if (role === 'owner') {
       await db.pool.query(
         "INSERT INTO staff_permission_grants(user_id,permission,granted_by) SELECT $1,'moderation.read',id FROM users WHERE role='admin' LIMIT 1",

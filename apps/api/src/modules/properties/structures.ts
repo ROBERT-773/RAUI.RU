@@ -6,9 +6,12 @@ import {
   Injectable,
   Module,
   Param,
+  Patch,
   Post,
   ForbiddenException,
   BadRequestException,
+  ConflictException,
+  NotFoundException,
 } from '@nestjs/common';
 import { z } from 'zod';
 import {
@@ -26,6 +29,39 @@ import {
 } from '../organizations/organizations';
 import { Audit } from '../audit/audit';
 import { Geo, GeoModule, addressSchema } from '../geo/geo';
+
+export const buildingCompletionStatus = z.enum([
+  'under_construction',
+  'completed',
+]);
+export const buildingCompletionFields = {
+  completionDate: z.iso.date().nullable().optional(),
+  completionStatus: buildingCompletionStatus.nullable().optional(),
+};
+export const buildingCompletionUpdate = z
+  .strictObject({
+    version: z.number().int().positive(),
+    ...buildingCompletionFields,
+  })
+  .refine(
+    (input) =>
+      input.completionDate !== undefined ||
+      input.completionStatus !== undefined,
+    'Provide a planned completion date or a completion status',
+  )
+  .meta({
+    anyOf: [
+      { required: ['completionDate'] },
+      { required: ['completionStatus'] },
+    ],
+  });
+export const buildingCompletionResponse = z.strictObject({
+  id: uuid,
+  completion_date: z.iso.date().nullable(),
+  completion_status: buildingCompletionStatus.nullable(),
+  version: z.number().int().positive(),
+});
+
 @Injectable()
 export class Structures {
   constructor(
@@ -64,7 +100,7 @@ export class Structures {
             name: z.string().min(1).max(200),
             address: addressSchema,
             complexId: uuid.optional(),
-            completionDate: z.iso.date().optional(),
+            ...buildingCompletionFields,
           })
           .strict(),
         z
@@ -111,13 +147,15 @@ export class Structures {
                 throw new BadRequestException('Complex organization mismatch');
             }
             [result] = (await this.db.rows<{ id: string }>(
-              'INSERT INTO buildings(organization_id,name,address_id,complex_id,completion_date) VALUES($1,$2,$3,$4,$5) RETURNING *',
+              `INSERT INTO buildings(organization_id,name,address_id,complex_id,completion_date,completion_status)
+                 VALUES($1,$2,$3,$4,$5,$6) RETURNING *`,
               [
                 input.organizationId,
                 input.name,
                 address,
                 input.complexId ?? null,
                 input.completionDate ?? null,
+                input.completionStatus ?? null,
               ],
               sql,
             )) as [{ id: string }];
@@ -172,6 +210,65 @@ export class Structures {
       },
     );
   }
+  async updateBuildingCompletion(
+    actor: Actor,
+    buildingId: string,
+    body: unknown,
+    key: unknown,
+  ) {
+    seller(actor);
+    const id = parse(uuid, buildingId);
+    const input = parse(buildingCompletionUpdate, body);
+    let organizationId: string;
+    return this.idem.run(
+      actor,
+      'building.completion:' + id,
+      key,
+      input,
+      async (sql) => {
+        const [updated] = await this.db.rows<
+          z.infer<typeof buildingCompletionResponse>
+        >(
+          `UPDATE buildings
+              SET completion_date=CASE WHEN $1::boolean THEN $2::date ELSE completion_date END,
+                  completion_status=CASE WHEN $3::boolean THEN $4::text ELSE completion_status END,
+                  version=version+1
+            WHERE id=$5 AND organization_id=$6 AND version=$7
+            RETURNING id,completion_date::text AS completion_date,completion_status,version`,
+          [
+            input.completionDate !== undefined,
+            input.completionDate ?? null,
+            input.completionStatus !== undefined,
+            input.completionStatus ?? null,
+            id,
+            organizationId,
+            input.version,
+          ],
+          sql,
+        );
+        if (!updated) throw new ConflictException('Stale building version');
+        await this.audit.record(
+          sql,
+          actor.id,
+          'building.completion.updated',
+          'building',
+          id,
+          updated,
+        );
+        return updated;
+      },
+      async (sql) => {
+        const [building] = await this.db.rows<{ organization_id: string }>(
+          'SELECT organization_id FROM buildings WHERE id=$1',
+          [id],
+          sql,
+        );
+        if (!building) throw new NotFoundException('Building missing');
+        organizationId = building.organization_id;
+        await this.developer(actor, organizationId, sql);
+      },
+    );
+  }
   async hierarchy(actor: Actor, organizationId: string) {
     await this.developer(actor, organizationId);
     return {
@@ -184,7 +281,9 @@ export class Structures {
         [organizationId],
       ),
       buildings: await this.db.rows(
-        'SELECT * FROM buildings WHERE organization_id=$1 ORDER BY id LIMIT 100',
+        `SELECT id,organization_id,complex_id,address_id,name,completion_date::text AS completion_date,
+                completion_status,version,created_at
+           FROM buildings WHERE organization_id=$1 ORDER BY id LIMIT 100`,
         [organizationId],
       ),
       sections: await this.db.rows(
@@ -214,6 +313,14 @@ export class StructureController {
     @Headers('idempotency-key') key: unknown,
   ) {
     return this.structures.create(actor, 'building', body, key);
+  }
+  @Patch('buildings/:id') updateBuildingCompletion(
+    @CurrentActor() actor: Actor,
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @Headers('idempotency-key') key: unknown,
+  ) {
+    return this.structures.updateBuildingCompletion(actor, id, body, key);
   }
   @Post('sections') section(
     @CurrentActor() actor: Actor,

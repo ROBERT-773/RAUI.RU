@@ -1,6 +1,30 @@
 import type { NextConfig } from 'next';
 const config: NextConfig = {
   poweredByHeader: false,
+  async redirects() {
+    return [
+      {
+        source: '/kupit-kvartiru/moskva',
+        destination: '/moskva/kupit-kvartiru',
+        permanent: true,
+      },
+      {
+        source: '/snyat-kvartiru/moskva',
+        destination: '/moskva/snyat-kvartiru',
+        permanent: true,
+      },
+      {
+        source: '/snyat-kvartiru/moskva/moskva-gorodskoy-okrug/moskva',
+        destination: '/moskva/snyat-kvartiru',
+        permanent: true,
+      },
+      {
+        source: '/region/moskva/moskva-gorodskoy-okrug/moskva',
+        destination: '/region/moskva',
+        permanent: true,
+      },
+    ];
+  },
   async headers() {
     return [
       {

@@ -1,4 +1,5 @@
 import type { SearchDefinition } from '@raui/types/product';
+import { apartmentSaleGroup } from './search-category';
 
 export const moscowSearch = {
   'kupit-kvartiru': {
@@ -23,5 +24,12 @@ export function moscowPath(dealType: string) {
 export function moscowDefinition(
   dealType: 'sale' | 'long_rent',
 ): SearchDefinition {
-  return { category: 'apartment', regionCode: 'moscow', dealType, limit: 20 };
+  return {
+    ...(dealType === 'sale'
+      ? { categoryGroup: apartmentSaleGroup }
+      : { category: 'apartment' }),
+    regionCode: 'moscow',
+    dealType,
+    limit: 20,
+  };
 }

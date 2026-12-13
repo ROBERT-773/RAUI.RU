@@ -18,7 +18,7 @@ export class Audit {
   }
   async history(
     sql: Sql,
-    actor: string,
+    actor: string | null,
     listing: string,
     event: string,
     before: unknown,

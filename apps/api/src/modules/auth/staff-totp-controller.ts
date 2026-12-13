@@ -5,9 +5,7 @@ import {
   Get,
   Header,
   HttpCode,
-  HttpException,
   Post,
-  ServiceUnavailableException,
 } from '@nestjs/common';
 import { z } from 'zod';
 import {
@@ -18,7 +16,11 @@ import {
 } from '../../common/security';
 import { loadConfig } from '../../config';
 import { Database } from '../database/database';
-import { beginStaffTotp, confirmStaffTotp } from './staff-assurance';
+import {
+  beginStaffTotp,
+  confirmStaffTotp,
+  staffTotpAttempt,
+} from './staff-assurance';
 
 export const staffTotpEnrollmentInput = z
   .object({
@@ -71,21 +73,7 @@ export class StaffTotpController {
 
   private async attempt(actor: Actor) {
     verified(actor);
-    const key = loadConfig().STAFF_TOTP_ENCRYPTION_KEY;
-    if (!key)
-      throw new ServiceUnavailableException('Staff verification unavailable');
-    const [limit] = await this.db.rows<{ count: number }>(
-      `INSERT INTO rate_limits(key,count,reset_at)
-       VALUES($1,1,now()+interval '1 minute')
-       ON CONFLICT(key) DO UPDATE SET
-         count=CASE WHEN rate_limits.reset_at<=now() THEN 1 ELSE least(rate_limits.count,6)+1 END,
-         reset_at=CASE WHEN rate_limits.reset_at<=now() THEN now()+interval '1 minute' ELSE rate_limits.reset_at END
-       RETURNING count`,
-      ['staff-totp:' + actor.id],
-    );
-    if (!limit || limit.count > 5)
-      throw new HttpException('Rate limit exceeded', 429);
-    return Buffer.from(key, 'hex');
+    return staffTotpAttempt(this.db, actor.id);
   }
 
   @Post('enroll')

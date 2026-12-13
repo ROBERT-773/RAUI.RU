@@ -1,0 +1,68 @@
+.stepContent {
+  min-inline-size: 0;
+}
+
+.stagePanel:global(.panel) {
+  margin-block: 0;
+}
+
+.stepDetails {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.stepActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-block: 0.75rem;
+}
+
+.stepActions button {
+  min-block-size: 44px;
+}
+
+.listingTitle {
+  margin: 0 0 0.75rem;
+  color: #53665e;
+  font-size: 1.05rem;
+  overflow-wrap: anywhere;
+}
+
+.confirmation {
+  max-inline-size: 40rem;
+  margin-inline: auto;
+  color: #142f29;
+}
+
+.checkmark {
+  display: grid;
+  inline-size: 3rem;
+  block-size: 3rem;
+  margin-block-end: 0.9rem;
+  place-items: center;
+  border: 1px solid #d7e1d9;
+  border-radius: 50%;
+  background: #f2f5f0;
+  color: #155642;
+  font-size: 1.35rem;
+}
+
+.inventoryLink {
+  display: inline-flex;
+  min-block-size: 44px;
+  margin-block-start: 0.45rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0.5rem 1rem;
+  border-radius: 0.65rem;
+  background: var(--raui-action, #006a91);
+  color: #fff;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.inventoryLink:hover {
+  background: var(--raui-action-hover, #07537b);
+}

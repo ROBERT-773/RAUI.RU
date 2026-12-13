@@ -1,0 +1,246 @@
+.palette {
+  --activity-views-ink: var(--raui-brand-focus, #006a91);
+  --activity-views-bar: var(--raui-brand, #0086b7);
+  --activity-views-tint: var(--raui-brand-tint, #dbeef5);
+  --activity-contacts-ink: #83550a;
+  --activity-contacts-tint: #fff3da;
+}
+
+.activity {
+  min-width: 0;
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: max-content max-content minmax(0, max-content);
+  gap: 0.375rem;
+}
+
+.metrics button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-width: 0;
+  min-height: 2.75rem;
+  max-width: 100%;
+  padding: 0.4375rem 0.5rem;
+  border: 1px solid var(--raui-control-line, #718490);
+  border-radius: 0.5rem;
+  background: var(--raui-surface, #fff);
+  color: var(--raui-ink, #152b3a);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 650;
+  line-height: 1.25;
+  text-align: center;
+  cursor: pointer;
+}
+
+.metrics button span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.metrics button[data-metric='both'] {
+  --metric-ink: var(--raui-ink, #152b3a);
+  --metric-tint: #edf2f7;
+  min-width: 2.75rem;
+}
+
+.metrics button[data-metric='views'] {
+  --metric-ink: var(--activity-views-ink, #006a91);
+  --metric-tint: var(--activity-views-tint, #dbeef5);
+}
+
+.metrics button[data-metric='contactReveals'] {
+  --metric-ink: var(--activity-contacts-ink, #83550a);
+  --metric-tint: var(--activity-contacts-tint, #fff3da);
+}
+
+.metrics button::before {
+  flex: 0 0 auto;
+  inline-size: 0.45rem;
+  block-size: 0.45rem;
+  border-radius: 50%;
+  background: var(--metric-ink);
+  content: '';
+}
+
+.metrics button[data-metric='both']::before {
+  content: none;
+}
+
+.metrics button[aria-pressed='true'] {
+  border-color: var(--metric-ink);
+  background: var(--metric-tint);
+  color: var(--metric-ink);
+}
+
+.metrics button:hover {
+  border-color: var(--metric-ink);
+}
+
+.metrics button:focus-visible,
+.values summary:focus-visible {
+  outline: 2px solid var(--raui-brand-focus, #006a91);
+  outline-offset: 2px;
+}
+
+@media (max-width: 375px) {
+  .metrics {
+    gap: 0.25rem;
+  }
+
+  .metrics button {
+    gap: 0.25rem;
+    padding-inline: 0.375rem;
+  }
+}
+
+.figure,
+.empty {
+  box-sizing: border-box;
+  margin: 0.75rem 0 0;
+  padding: clamp(0.625rem, 1.8vw, 1rem);
+  border: 1px solid var(--raui-line, #d7e1e7);
+  border-radius: 0.75rem;
+  background: #f8fafb;
+}
+
+.empty {
+  color: var(--raui-muted, #5a6d79);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.chart {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-rows: clamp(8.25rem, 22vw, 11rem) auto;
+  gap: 0.375rem 0.5rem;
+  color: var(--raui-muted, #5a6d79);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.scale {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  text-align: end;
+}
+
+.plot {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  min-width: 0;
+  border-bottom: 1px solid #9bb0c0;
+  background: repeating-linear-gradient(
+    to top,
+    transparent 0 calc(25% - 1px),
+    #dce5ec calc(25% - 1px) 25%
+  );
+}
+
+.column {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+}
+
+.bar {
+  flex: none;
+  width: min(76%, 1.75rem);
+  height: var(--bar-height);
+  border-radius: 0.2rem 0.2rem 0 0;
+}
+
+.bar[data-metric='views'] {
+  background: var(--activity-views-bar, #0086b7);
+}
+
+.bar[data-metric='contactReveals'] {
+  background: var(--activity-contacts-ink, #83550a);
+}
+
+.activity[data-metric='both'] .column {
+  gap: 8%;
+}
+
+.activity[data-metric='both'] .bar {
+  width: min(38%, 1.125rem);
+  border-radius: 0.15rem 0.15rem 0 0;
+}
+
+.dates {
+  display: flex;
+  justify-content: space-between;
+  grid-column: 2;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.dates time:only-child {
+  margin-inline: auto;
+}
+
+.dates time {
+  white-space: nowrap;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.values {
+  margin-top: 0.375rem;
+}
+
+.values summary {
+  box-sizing: border-box;
+  width: fit-content;
+  min-height: 2.75rem;
+  padding: 0.6875rem 0.25rem;
+  border-radius: 0.375rem;
+  color: var(--raui-ink, #152b3a);
+  font-size: 0.875rem;
+  font-weight: 650;
+  line-height: 1.45;
+  cursor: pointer;
+}
+
+.values table {
+  width: 100%;
+  margin-top: 0.375rem;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.values :is(th, td) {
+  padding: 0.45rem 0.375rem;
+  border: 0;
+  border-bottom: 1px solid var(--raui-line, #d7e1e7);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.values th:first-child {
+  width: 36%;
+  text-align: left;
+}
+
+.values tbody th {
+  font-weight: 500;
+}

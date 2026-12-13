@@ -1,0 +1,102 @@
+:global(form.account-form) label.choice {
+  font-size: 0.875rem;
+  font-weight: 400;
+  line-height: 1.45;
+}
+.choice > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.choice a {
+  display: inline-block;
+  align-content: start;
+  vertical-align: top;
+  max-width: 100%;
+  min-height: 44px;
+}
+
+.mandatory {
+  display: grid;
+  min-inline-size: 0;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.mandatory legend {
+  padding: 0;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+:global(form.account-form) .mandatory label.choice {
+  display: grid;
+  padding: 0.35rem 0.55rem;
+  border-radius: 0.5rem;
+  background: var(--raui-action-tint, #eaf1f7);
+}
+
+:global(form.account-form) .mandatory label.choice > input[type='checkbox'] {
+  appearance: none;
+  display: grid;
+  place-content: center;
+  border: 1px solid var(--raui-control-line, #607a91);
+  border-radius: 0.3rem;
+  background-color: var(--raui-surface, #fff);
+  color: #fff;
+}
+
+:global(form.account-form)
+  .mandatory
+  label.choice
+  > input[type='checkbox']:checked {
+  border-color: var(--cabinet-action-hover, #153a5b);
+  background-color: var(--cabinet-action-hover, #153a5b);
+}
+
+:global(form.account-form)
+  .mandatory
+  label.choice
+  > input[type='checkbox']:checked::after {
+  content: '';
+  inline-size: 0.38rem;
+  block-size: 0.62rem;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+
+:global(form.account-form) .mandatory label.choice > input:focus-visible {
+  outline-color: var(--raui-focus, #245982);
+}
+
+.mandatory .choice a {
+  display: inline;
+  min-height: 0;
+  color: var(--auth-accent-ink, #245982);
+  text-underline-offset: 0.12em;
+}
+
+.optional {
+  min-inline-size: 0;
+}
+
+@media (forced-colors: active) {
+  :global(form.account-form) .mandatory label.choice > input[type='checkbox'] {
+    appearance: auto;
+    display: revert;
+  }
+
+  :global(form.account-form)
+    .mandatory
+    label.choice
+    > input[type='checkbox']:checked::after {
+    content: none;
+  }
+
+  :global(form.account-form) .mandatory label.choice > input:focus-visible {
+    outline-color: Highlight;
+  }
+}

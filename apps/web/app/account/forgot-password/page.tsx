@@ -1,14 +1,23 @@
 import type { Metadata } from 'next';
-import PasswordRecovery from '../../../components/password-recovery';
+import RecoveryWizard from '../../../components/recovery-wizard';
+import { signInCapabilities } from '../../../lib/sign-in-capabilities';
 export const metadata: Metadata = {
   title: 'Восстановить пароль — RAUI.RU',
   robots: { index: false, follow: false },
   referrer: 'no-referrer',
 };
-export default function Page() {
+export default async function Page({
+  searchParams,
+}: {
+  searchParams: Promise<{ mode?: string }>;
+}) {
+  const [params, channels] = await Promise.all([
+    searchParams,
+    signInCapabilities('recovery'),
+  ]);
   return (
     <main id="content">
-      <PasswordRecovery />
+      <RecoveryWizard {...channels} preferLink={params.mode === 'password'} />
     </main>
   );
 }

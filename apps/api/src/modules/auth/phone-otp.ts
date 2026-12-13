@@ -4,30 +4,45 @@ import {
   ForbiddenException,
   HttpException,
   Injectable,
+  NotFoundException,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
-import {
-  createHmac,
-  randomInt,
-  randomUUID,
-  timingSafeEqual,
-} from 'node:crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
-import { Actor, hash, parse } from '../../common/security';
+import { Actor, hash, parse, uuid } from '../../common/security';
 import { loadConfig, phoneOtpCapability } from '../../config';
 import { Audit } from '../audit/audit';
 import { Database, Sql } from '../database/database';
 import { PhoneOtpDelivery, PhoneOtpDispatch } from './phone-otp-delivery';
+import { guardLoginPhoneChange } from './contact-guards';
+import {
+  enqueueNotificoreSms,
+  readSmsDelivery,
+  smsChallengeCode,
+} from './notificore-outbox';
+export const phoneOtpValidityMinutes = 10;
+export const phoneOtpResendMinutes = 1;
+export const phoneOtpMaxAttempts = 3;
+const phoneOtpLockSeconds = 15 * 60;
+
+export function phoneOtpResendAfter(createdAt: Date): string {
+  return new Date(
+    createdAt.getTime() + phoneOtpResendMinutes * 60_000,
+  ).toISOString();
+}
+
 export interface PhoneOtpRequestResult {
   challengeId: string;
   expiresAt: string;
   resendAfter: string;
   delivery: PhoneOtpDispatch;
+  deliveryStatus?: true;
 }
 export const phoneOtpKeySchema = z.string().regex(/^[A-Za-z0-9_-]{8,100}$/);
+export const smsPhoneSchema = z.string().regex(/^\+7[0-9]{10}$/);
 export const phoneOtpRequestSchema = z
-  .object({ phone: z.string().regex(/^\+[1-9][0-9]{7,14}$/) })
+  .object({ phone: smsPhoneSchema })
   .strict();
 export const phoneOtpConfirmSchema = z
   .object({ challengeId: z.uuid(), code: z.string().regex(/^[0-9]{6}$/) })
@@ -48,6 +63,55 @@ export function phoneOtpDestinationDigest(pepper: Buffer, destination: string) {
   return createHmac('sha256', pepper)
     .update(JSON.stringify(['raui.phone-otp.destination.v1', destination]))
     .digest('hex');
+}
+export async function lockPhoneOtpDestination(sql: Sql, digest: string) {
+  await sql.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
+    'phone-otp-destination:' + digest,
+  ]);
+}
+
+export async function phoneOtpLockRemaining(sql: Sql, digest: string) {
+  const { rows } = await sql.query<{ retry: number }>(
+    `SELECT ceil(extract(epoch FROM reset_at-clock_timestamp()))::int AS retry
+     FROM rate_limits WHERE key=$1 AND count>=$2 AND reset_at>clock_timestamp()`,
+    ['auth:sms-proof:' + digest, phoneOtpMaxAttempts],
+  );
+  return Math.max(rows[0]?.retry ?? 0, 0);
+}
+
+export async function recordPhoneOtpFailure(
+  sql: Sql,
+  digest: string,
+  exhausted: boolean,
+) {
+  // Every SMS verification uses the same destination lock, including resends.
+  const { rows } = await sql.query<{ count: number }>(
+    `INSERT INTO rate_limits(key,count,reset_at)
+     VALUES($1,CASE WHEN $2 THEN $3 ELSE 1 END,clock_timestamp()+$4*interval '1 second')
+     ON CONFLICT(key) DO UPDATE SET
+       count=CASE WHEN $2 THEN $3 WHEN rate_limits.reset_at<=clock_timestamp() THEN 1 ELSE least(rate_limits.count+1,$3) END,
+       reset_at=CASE WHEN $2 OR rate_limits.reset_at<=clock_timestamp() OR rate_limits.count+1>=$3
+         THEN EXCLUDED.reset_at ELSE rate_limits.reset_at END
+     RETURNING count`,
+    [
+      'auth:sms-proof:' + digest,
+      exhausted,
+      phoneOtpMaxAttempts,
+      phoneOtpLockSeconds,
+    ],
+  );
+  return rows[0]!.count >= phoneOtpMaxAttempts ? phoneOtpLockSeconds : 0;
+}
+
+export function phoneOtpLocked(seconds: number) {
+  return new HttpException(
+    {
+      code: 'phone_otp_locked',
+      retryAfterSeconds: seconds,
+      message: 'Слишком много попыток. Попробуйте через 15 минут.',
+    },
+    429,
+  );
 }
 export async function lockPhoneOtpActor(sql: Sql, actor: Actor) {
   // Serialize identity changes while permitting audit/session FK KEY SHARE locks.
@@ -87,44 +151,107 @@ export async function invalidatePhoneChallenges(sql: Sql, userId: string) {
     [userId],
   );
 }
+async function phoneOtpSendWindow(
+  sql: Sql,
+  userId: string | null,
+  digest: string,
+  ipDigest: string | null,
+) {
+  const {
+    rows: [window],
+  } = await sql.query<{
+    opens_at: Date | null;
+    retry: number;
+    reason: 'cooldown' | 'hourly' | 'daily';
+  }>(
+    `WITH moment AS (SELECT clock_timestamp() AS t),
+     recent AS (
+       SELECT e.* FROM phone_otp_send_events e CROSS JOIN moment m
+       WHERE e.created_at > m.t - interval '24 hours'
+         AND (e.user_id=$1 OR e.destination_digest=$2 OR e.ip_digest=$3)
+     ), limits AS (
+       SELECT
+         max(created_at + interval '${phoneOtpResendMinutes} minute')
+           FILTER (WHERE user_id=$1 OR destination_digest=$2) AS cooldown,
+         (array_agg(created_at ORDER BY created_at DESC) FILTER (WHERE user_id=$1))[5]
+           + interval '1 hour' AS account_limit,
+         greatest(
+           (array_agg(created_at ORDER BY created_at DESC) FILTER (WHERE destination_digest=$2))[5],
+           (array_agg(created_at ORDER BY created_at DESC) FILTER (WHERE ip_digest=$3))[5]
+         ) + interval '24 hours' AS daily_limit
+       FROM recent
+     ), availability AS (
+       SELECT greatest(cooldown, account_limit, daily_limit) AS opens_at,
+         CASE WHEN daily_limit=greatest(daily_limit,cooldown,account_limit) THEN 'daily'
+              WHEN account_limit=greatest(account_limit,cooldown) THEN 'hourly'
+              ELSE 'cooldown' END AS reason
+       FROM limits
+     )
+     SELECT opens_at, reason, ceil(greatest(0,extract(epoch FROM opens_at-t)))::integer AS retry
+     FROM availability CROSS JOIN moment`,
+    [userId, digest, ipDigest],
+  );
+  return window!;
+}
+
+export async function phoneSignInResendAfter(
+  sql: Sql,
+  digest: string,
+  createdAt: Date,
+) {
+  const { opens_at } = await phoneOtpSendWindow(sql, null, digest, null);
+  return new Date(
+    Math.max(
+      createdAt.getTime() + phoneOtpResendMinutes * 60_000,
+      opens_at?.getTime() ?? 0,
+    ),
+  ).toISOString();
+}
+
 export async function reservePhoneOtpSend(
   sql: Sql,
-  userId: string,
+  userId: string | null,
   destination: string,
+  trustedIp: string,
 ) {
+  parse(smsPhoneSchema, destination);
   const cfg = loadConfig();
-  if (!phoneOtpCapability(cfg).available) return;
-  const digest = phoneOtpDestinationDigest(
-    Buffer.from(cfg.PHONE_OTP_PEPPER!, 'base64url'),
-    destination,
-  );
+  if (!cfg.PHONE_OTP_PEPPER) {
+    // The local file fixture never sends a real SMS. The legacy webhook does.
+    if (!cfg.VERIFICATION_GATEWAY_URL) return;
+    throw new ServiceUnavailableException('SMS rate limiter unavailable');
+  }
+  const pepper = Buffer.from(cfg.PHONE_OTP_PEPPER, 'base64url');
+  const digest = phoneOtpDestinationDigest(pepper, destination);
+  const ipDigest = createHmac('sha256', pepper)
+    .update(JSON.stringify(['raui.phone-otp.ip.v1', trustedIp]))
+    .digest('hex');
+  // Every sender takes these locks in the same order within its allocation transaction.
+  await lockPhoneOtpDestination(sql, digest);
+  const blocked = await phoneOtpLockRemaining(sql, digest);
+  if (blocked) throw phoneOtpLocked(blocked);
   await sql.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
-    'phone-otp-destination:' + digest,
+    'phone-otp-ip:' + ipDigest,
   ]);
-  const { rows } = await sql.query<{ retry: number }>(
-    `WITH moment AS (SELECT clock_timestamp() AS t),
- recent AS (SELECT e.*,m.t FROM phone_otp_send_events e CROSS JOIN moment m WHERE e.created_at>m.t-interval '1 hour' AND (e.user_id=$1 OR e.destination_digest=$2)),
- limits AS (SELECT max(created_at) FILTER (WHERE user_id=$1) AS latest,
- count(*) FILTER (WHERE user_id=$1) AS own_count, count(*) FILTER (WHERE destination_digest=$2) AS dest_count,
- min(created_at) FILTER (WHERE user_id=$1) AS own_first, min(created_at) FILTER (WHERE destination_digest=$2) AS dest_first FROM recent)
- SELECT ceil(greatest(0,extract(epoch FROM latest+interval '60 seconds'-t),
- CASE WHEN own_count>=5 THEN extract(epoch FROM own_first+interval '1 hour'-t) ELSE 0 END,
- CASE WHEN dest_count>=5 THEN extract(epoch FROM dest_first+interval '1 hour'-t) ELSE 0 END))::integer AS retry FROM limits CROSS JOIN moment`,
-    [userId, digest],
+  const { retry, reason } = await phoneOtpSendWindow(
+    sql,
+    userId,
+    digest,
+    ipDigest,
   );
-  const retry = rows[0]?.retry ?? 0;
   if (retry > 0)
     throw new HttpException(
       {
         code: 'phone_otp_rate_limited',
+        limitReason: reason,
         retryAfterSeconds: retry,
         message: 'Phone verification temporarily unavailable',
       },
       429,
     );
   await sql.query(
-    'INSERT INTO phone_otp_send_events(id,user_id,destination_digest,created_at) VALUES($1,$2,$3,clock_timestamp())',
-    [randomUUID(), userId, digest],
+    'INSERT INTO phone_otp_send_events(id,user_id,destination_digest,ip_digest,created_at) VALUES($1,$2,$3,$4,clock_timestamp())',
+    [randomUUID(), userId, digest, ipDigest],
   );
 }
 @Injectable()
@@ -138,7 +265,9 @@ export class PhoneOtpService {
     await this.db.transaction((sql) => lockPhoneOtpActor(sql, actor));
     return {
       numericOtp: phoneOtpCapability(loadConfig()),
-      legacyToken: { available: true as const },
+      legacyToken: {
+        available: loadConfig().PHONE_LEGACY_TOKEN_ENABLED === 'true',
+      },
     };
   }
   private async keyLock(sql: Sql, actor: Actor, key: string) {
@@ -151,6 +280,7 @@ export class PhoneOtpService {
     actor: Actor,
     body: unknown,
     key: unknown,
+    trustedIp: string,
   ): Promise<PhoneOtpRequestResult> {
     const input = parse(phoneOtpRequestSchema, body),
       normalized = parse(phoneOtpKeySchema, key);
@@ -180,10 +310,11 @@ export class PhoneOtpService {
           );
         return prior.response;
       }
-      await reservePhoneOtpSend(sql, actor.id, input.phone);
+      await guardLoginPhoneChange(sql, actor.id, input.phone);
+      await reservePhoneOtpSend(sql, actor.id, input.phone, trustedIp);
       await invalidatePhoneChallenges(sql, actor.id);
-      code = randomInt(0, 1_000_000).toString().padStart(6, '0');
       const id = randomUUID();
+      code = smsChallengeCode(id);
       const digest = phoneOtpDigest(
         Buffer.from(cfg.PHONE_OTP_PEPPER!, 'base64url'),
         id,
@@ -194,16 +325,27 @@ export class PhoneOtpService {
       const row = (
         await sql.query<{ expires_at: Date; created_at: Date }>(
           `INSERT INTO phone_otp_challenges(id,user_id,destination,code_digest,created_at,expires_at)
- SELECT $1,$2,$3,$4,t,t+interval '5 minutes' FROM (SELECT clock_timestamp() t) m RETURNING expires_at,created_at`,
+ SELECT $1,$2,$3,$4,t,t+interval '${phoneOtpValidityMinutes} minutes' FROM (SELECT clock_timestamp() t) m RETURNING expires_at,created_at`,
           [id, actor.id, input.phone, digest],
         )
       ).rows[0]!;
       const result: PhoneOtpRequestResult = {
         challengeId: id,
         expiresAt: row.expires_at.toISOString(),
-        resendAfter: new Date(row.created_at.getTime() + 60_000).toISOString(),
+        resendAfter: phoneOtpResendAfter(row.created_at),
         delivery: 'unknown',
       };
+      if (
+        await enqueueNotificoreSms(sql, {
+          version: 1,
+          challengeId: id,
+          destination: input.phone,
+          expiresAt: result.expiresAt,
+        })
+      ) {
+        result.deliveryStatus = true;
+        code = undefined;
+      }
       await sql.query(
         'INSERT INTO idempotency_records(actor_id,scope,key,request_hash,response) VALUES($1,$2,$3,$4,$5)',
         [actor.id, scope, normalized, fingerprint, JSON.stringify(result)],
@@ -257,6 +399,16 @@ export class PhoneOtpService {
     });
     return result;
   }
+  async deliveryStatus(actor: Actor, challengeId: unknown) {
+    const id = parse(uuid, challengeId);
+    const [owned] = await this.db.rows<{ id: string }>(
+      'SELECT id FROM phone_otp_challenges WHERE id=$1 AND user_id=$2',
+      [id, actor.id],
+    );
+    const result = owned && (await readSmsDelivery(this.db.pool, id));
+    if (!result) throw new NotFoundException('SMS delivery status unavailable');
+    return result;
+  }
   async confirm(actor: Actor, body: unknown): Promise<{ verified: true }> {
     const input = parse(phoneOtpConfirmSchema, body);
     const cfg = loadConfig();
@@ -271,24 +423,30 @@ export class PhoneOtpService {
         await sql.query<{
           destination: string;
           code_digest: string;
-          eligible: boolean;
+          attempts: number;
         }>(
-          `SELECT destination,code_digest,(used_at IS NULL AND invalidated_at IS NULL AND attempts<5 AND expires_at>clock_timestamp()) eligible FROM phone_otp_challenges WHERE id=$1 AND user_id=$2 FOR UPDATE`,
+          'SELECT destination,code_digest,attempts FROM phone_otp_challenges WHERE id=$1 AND user_id=$2',
           [input.challengeId, actor.id],
         )
       ).rows[0];
-      const eligible =
-        row &&
-        (
-          await sql.query<{ eligible: boolean }>(
-            'SELECT used_at IS NULL AND invalidated_at IS NULL AND attempts<5 AND expires_at>clock_timestamp() eligible FROM phone_otp_challenges WHERE id=$1',
-            [input.challengeId],
-          )
-        ).rows[0]?.eligible;
-      if (!eligible || !row) return 'invalid';
+      if (!row) return 'invalid';
+      const pepper = Buffer.from(cfg.PHONE_OTP_PEPPER!, 'base64url');
+      const destination = phoneOtpDestinationDigest(pepper, row.destination);
+      await lockPhoneOtpDestination(sql, destination);
+      const blocked = await phoneOtpLockRemaining(sql, destination);
+      if (blocked) return blocked;
+      await sql.query(
+        'SELECT id FROM phone_otp_challenges WHERE id=$1 FOR UPDATE',
+        [input.challengeId],
+      );
+      const eligible = await sql.query(
+        'SELECT id FROM phone_otp_challenges WHERE id=$1 AND used_at IS NULL AND invalidated_at IS NULL AND attempts<$2 AND expires_at>clock_timestamp()',
+        [input.challengeId, phoneOtpMaxAttempts],
+      );
+      if (!eligible.rowCount) return 'invalid';
       const expected = Buffer.from(
           phoneOtpDigest(
-            Buffer.from(cfg.PHONE_OTP_PEPPER!, 'base64url'),
+            pepper,
             input.challengeId,
             actor.id,
             row.destination,
@@ -301,12 +459,17 @@ export class PhoneOtpService {
         actual.length !== expected.length ||
         !timingSafeEqual(actual, expected)
       ) {
+        const exhausted = row.attempts + 1 >= phoneOtpMaxAttempts;
         await sql.query(
-          'UPDATE phone_otp_challenges SET attempts=attempts+1,invalidated_at=CASE WHEN attempts+1>=5 THEN clock_timestamp() ELSE invalidated_at END WHERE id=$1',
-          [input.challengeId],
+          'UPDATE phone_otp_challenges SET attempts=attempts+1,invalidated_at=CASE WHEN $2 THEN clock_timestamp() ELSE invalidated_at END WHERE id=$1',
+          [input.challengeId, exhausted],
         );
-        return 'invalid';
+        return (
+          (await recordPhoneOtpFailure(sql, destination, exhausted)) ||
+          'invalid'
+        );
       }
+      await guardLoginPhoneChange(sql, actor.id, row.destination);
       await sql.query('SAVEPOINT phone_otp_contact');
       try {
         await sql.query(
@@ -337,6 +500,7 @@ export class PhoneOtpService {
       );
       return 'verified';
     });
+    if (typeof outcome === 'number') throw phoneOtpLocked(outcome);
     if (outcome === 'conflict')
       throw new ConflictException({
         code: 'phone_otp_contact_unavailable',

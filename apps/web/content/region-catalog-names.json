@@ -1,0 +1,334 @@
+{
+  "adygea": {
+    "slug": "adygeya",
+    "location": "в Адыгее"
+  },
+  "altai_krai": {
+    "slug": "altayskiy-kray",
+    "location": "в Алтайском крае"
+  },
+  "altai_republic": {
+    "slug": "respublika-altay",
+    "location": "в Республике Алтай"
+  },
+  "amur": {
+    "slug": "amurskaya-oblast",
+    "location": "в Амурской области"
+  },
+  "arkhangelsk": {
+    "slug": "arhangelskaya-oblast",
+    "location": "в Архангельской области"
+  },
+  "astrakhan": {
+    "slug": "astrahanskaya-oblast",
+    "location": "в Астраханской области"
+  },
+  "bashkortostan": {
+    "slug": "bashkortostan",
+    "location": "в Башкортостане"
+  },
+  "belgorod": {
+    "slug": "belgorodskaya-oblast",
+    "location": "в Белгородской области"
+  },
+  "bryansk": {
+    "slug": "bryanskaya-oblast",
+    "location": "в Брянской области"
+  },
+  "buryatia": {
+    "slug": "buryatiya",
+    "location": "в Бурятии"
+  },
+  "chechnya": {
+    "slug": "chechenskaya-respublika",
+    "location": "в Чеченской Республике"
+  },
+  "chelyabinsk": {
+    "slug": "chelyabinskaya-oblast",
+    "location": "в Челябинской области"
+  },
+  "chukotka": {
+    "slug": "chukotskiy-avtonomnyiy-okrug",
+    "location": "на Чукотке"
+  },
+  "chuvashia": {
+    "slug": "chuvashskaya-respublika",
+    "location": "в Чувашии"
+  },
+  "dagestan": {
+    "slug": "dagestan",
+    "location": "в Дагестане"
+  },
+  "ingushetia": {
+    "slug": "ingushetiya",
+    "location": "в Ингушетии"
+  },
+  "irkutsk": {
+    "slug": "irkutskaya-oblast",
+    "location": "в Иркутской области"
+  },
+  "ivanovo": {
+    "slug": "ivanovskaya-oblast",
+    "location": "в Ивановской области"
+  },
+  "jewish": {
+    "slug": "evreyskaya-avtonomnaya-oblast",
+    "location": "в Еврейской автономной области"
+  },
+  "kabardino_balkaria": {
+    "slug": "kabardino-balkarskaya-respublika",
+    "location": "в Кабардино-Балкарии"
+  },
+  "kaliningrad": {
+    "slug": "kaliningradskaya-oblast",
+    "location": "в Калининградской области"
+  },
+  "kalmykia": {
+    "slug": "kalmykiya",
+    "location": "в Калмыкии"
+  },
+  "kaluga": {
+    "slug": "kalujskaya-oblast",
+    "location": "в Калужской области"
+  },
+  "kamchatka": {
+    "slug": "kamchatskiy-kray",
+    "location": "в Камчатском крае"
+  },
+  "karachay_cherkessia": {
+    "slug": "karachaevo-cherkesiya",
+    "location": "в Карачаево-Черкесии"
+  },
+  "karelia": {
+    "slug": "kareliya",
+    "location": "в Карелии"
+  },
+  "kemerovo": {
+    "slug": "kemerovskaya-oblast",
+    "location": "в Кемеровской области"
+  },
+  "khabarovsk": {
+    "slug": "habarovskiy-kray",
+    "location": "в Хабаровском крае"
+  },
+  "khakassia": {
+    "slug": "hakasiya",
+    "location": "в Хакасии"
+  },
+  "khanty_mansi": {
+    "slug": "hantyi-mansiyskiy-avtonomnyiy-okrug",
+    "location": "в Ханты-Мансийском автономном округе"
+  },
+  "kirov": {
+    "slug": "kirovskaya-oblast",
+    "location": "в Кировской области"
+  },
+  "komi": {
+    "slug": "komi",
+    "location": "в Республике Коми"
+  },
+  "kostroma": {
+    "slug": "kostromskaya-oblast",
+    "location": "в Костромской области"
+  },
+  "krasnodar": {
+    "slug": "krasnodarskiy-kray",
+    "location": "в Краснодарском крае"
+  },
+  "krasnoyarsk": {
+    "slug": "krasnoyarskiy-kray",
+    "location": "в Красноярском крае"
+  },
+  "kurgan": {
+    "slug": "kurganskaya-oblast",
+    "location": "в Курганской области"
+  },
+  "kursk": {
+    "slug": "kurskaya-oblast",
+    "location": "в Курской области"
+  },
+  "leningrad": {
+    "slug": "leningradskaya-oblast",
+    "location": "в Ленинградской области"
+  },
+  "lipetsk": {
+    "slug": "lipetskaya-oblast",
+    "location": "в Липецкой области"
+  },
+  "magadan": {
+    "slug": "magadanskaya-oblast",
+    "location": "в Магаданской области"
+  },
+  "mari_el": {
+    "slug": "mariy-el",
+    "location": "в Марий Эл"
+  },
+  "mordovia": {
+    "slug": "mordoviya",
+    "location": "в Мордовии"
+  },
+  "moscow": {
+    "slug": "moskva",
+    "location": "в Москве"
+  },
+  "moscow_oblast": {
+    "slug": "moskovskaya-oblast",
+    "location": "в Московской области"
+  },
+  "murmansk": {
+    "slug": "murmanskaya-oblast",
+    "location": "в Мурманской области"
+  },
+  "nenets": {
+    "slug": "nenetskiy-avtonomnyy-okrug",
+    "location": "в Ненецком автономном округе"
+  },
+  "nizhny_novgorod": {
+    "slug": "nizhegorodskaya-oblast",
+    "location": "в Нижегородской области"
+  },
+  "north_ossetia": {
+    "slug": "severnaya-osetiya",
+    "location": "в Северной Осетии"
+  },
+  "novgorod": {
+    "slug": "novgorodskaya-oblast",
+    "location": "в Новгородской области"
+  },
+  "novosibirsk": {
+    "slug": "novosibirskaya-oblast",
+    "location": "в Новосибирской области"
+  },
+  "omsk": {
+    "slug": "omskaya-oblast",
+    "location": "в Омской области"
+  },
+  "orenburg": {
+    "slug": "orenburgskaya-oblast",
+    "location": "в Оренбургской области"
+  },
+  "oryol": {
+    "slug": "orlovskaya-oblast",
+    "location": "в Орловской области"
+  },
+  "penza": {
+    "slug": "penzenskaya-oblast",
+    "location": "в Пензенской области"
+  },
+  "perm": {
+    "slug": "permskiy-kray",
+    "location": "в Пермском крае"
+  },
+  "primorsky": {
+    "slug": "primorskiy-kray",
+    "location": "в Приморском крае"
+  },
+  "pskov": {
+    "slug": "pskovskaya-oblast",
+    "location": "в Псковской области"
+  },
+  "rostov": {
+    "slug": "rostovskaya-oblast",
+    "location": "в Ростовской области"
+  },
+  "ryazan": {
+    "slug": "ryazanskaya-oblast",
+    "location": "в Рязанской области"
+  },
+  "saint_petersburg": {
+    "slug": "sankt-peterburg",
+    "location": "в Санкт-Петербурге"
+  },
+  "sakha": {
+    "slug": "saha-yakutiya",
+    "location": "в Якутии"
+  },
+  "sakhalin": {
+    "slug": "sahalinskaya-oblast",
+    "location": "в Сахалинской области"
+  },
+  "samara": {
+    "slug": "samarskaya-oblast",
+    "location": "в Самарской области"
+  },
+  "saratov": {
+    "slug": "saratovskaya-oblast",
+    "location": "в Саратовской области"
+  },
+  "smolensk": {
+    "slug": "smolenskaya-oblast",
+    "location": "в Смоленской области"
+  },
+  "stavropol": {
+    "slug": "stavropolskiy-kray",
+    "location": "в Ставропольском крае"
+  },
+  "sverdlovsk": {
+    "slug": "sverdlovskaya-oblast",
+    "location": "в Свердловской области"
+  },
+  "tambov": {
+    "slug": "tambovskaya-oblast",
+    "location": "в Тамбовской области"
+  },
+  "tatarstan": {
+    "slug": "tatarstan",
+    "location": "в Татарстане"
+  },
+  "tomsk": {
+    "slug": "tomskaya-oblast",
+    "location": "в Томской области"
+  },
+  "tula": {
+    "slug": "tulskaya-oblast",
+    "location": "в Тульской области"
+  },
+  "tuva": {
+    "slug": "tyva",
+    "location": "в Тыве"
+  },
+  "tver": {
+    "slug": "tverskaya-oblast",
+    "location": "в Тверской области"
+  },
+  "tyumen": {
+    "slug": "tyumenskaya-oblast",
+    "location": "в Тюменской области"
+  },
+  "udmurtia": {
+    "slug": "udmurtiya",
+    "location": "в Удмуртии"
+  },
+  "ulyanovsk": {
+    "slug": "ulyanovskaya-oblast",
+    "location": "в Ульяновской области"
+  },
+  "vladimir": {
+    "slug": "vladimirskaya-oblast",
+    "location": "во Владимирской области"
+  },
+  "volgograd": {
+    "slug": "volgogradskaya-oblast",
+    "location": "в Волгоградской области"
+  },
+  "vologda": {
+    "slug": "vologodskaya-oblast",
+    "location": "в Вологодской области"
+  },
+  "voronezh": {
+    "slug": "voronezhskaya-oblast",
+    "location": "в Воронежской области"
+  },
+  "yamalo_nenets": {
+    "slug": "yamalo-nenetskiy-avtonomnyy-okrug",
+    "location": "в Ямало-Ненецком автономном округе"
+  },
+  "yaroslavl": {
+    "slug": "yaroslavskaya-oblast",
+    "location": "в Ярославской области"
+  },
+  "zabaykalsky": {
+    "slug": "zabaykalskiy-kray",
+    "location": "в Забайкальском крае"
+  }
+}

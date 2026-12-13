@@ -1,47 +1,46 @@
-import Link from 'next/link';
+import {
+  catalogRegionByCode,
+  catalogRegions,
+  regionalCatalogPath,
+} from '../lib/region-catalog';
 import type { SearchDefinition } from '@raui/types/product';
+import { catalogHref } from '../lib/catalog-links';
 import geography from '../lib/archived-geography.json';
 import districts from '../lib/moscow-districts.json';
+import styles from './home-geography.module.css';
 
 function Collection({
   title,
-  items,
+  names,
+  featured,
+  filters,
 }: {
   title: string;
-  items: {
-    name: string;
-    filters: SearchDefinition;
-    count?: number | undefined;
-  }[];
+  names: string[];
+  featured: string[];
+  filters: (name: string) => SearchDefinition;
 }) {
-  const renderLinks = (entries: typeof items) => (
-    <ul className="home-geography-links">
-      {entries.map(({ name, filters, count }) => (
+  const locations = [...new Set(names)];
+  const shortcuts = featured.filter((name) => locations.includes(name));
+  const remaining = locations.filter((name) => !shortcuts.includes(name));
+  const renderLinks = (entries: string[], className: string | undefined) => (
+    <ul className={className}>
+      {entries.map((name) => (
         <li key={name}>
-          <Link
-            href={{
-              pathname: '/search',
-              query: { definition: JSON.stringify({ limit: 20, ...filters }) },
-            }}
-          >
-            {name}
-            {count !== undefined && ` (${count.toLocaleString('ru-RU')})`}
-          </Link>
+          <a href={catalogHref({ limit: 20, ...filters(name) })}>{name}</a>
         </li>
       ))}
     </ul>
   );
 
   return (
-    <section>
+    <section className={styles.collection}>
       <h3>{title}</h3>
-      {renderLinks(items.slice(0, 8))}
-      {items.length > 8 && (
+      {renderLinks(shortcuts, styles.shortcuts)}
+      {remaining.length > 0 && (
         <details>
-          <summary aria-label={`Показать остальные варианты — ${title}`}>
-            Показать остальные
-          </summary>
-          {renderLinks(items.slice(8))}
+          <summary aria-label={`Ещё варианты: ${title}`}>Ещё варианты</summary>
+          {renderLinks(remaining, styles.moreLinks)}
         </details>
       )}
     </section>
@@ -50,67 +49,80 @@ function Collection({
 
 export function HomeGeography({
   regions,
-  counts,
 }: {
   regions: { code: string; name: string }[];
-  counts: Record<string, number>;
 }) {
-  const sortedRegions = [...regions].sort((a, b) =>
-    a.name.localeCompare(b.name, 'ru'),
+  const namesByCode = new Map(
+    [...catalogRegions, ...regions].map(({ code, name }) => [code, name]),
   );
+  const sortedRegions = [...namesByCode].sort(([, first], [, second]) =>
+    first.localeCompare(second, 'ru'),
+  );
+
   return (
-    <nav className="home-geography" aria-labelledby="home-geography-title">
-      <h2 id="home-geography-title">Недвижимость по городам и регионам</h2>
-      <Collection
-        title="Квартиры у метро Москвы"
-        items={geography.moscow.map((name) => ({
-          name,
-          filters: {
+    <section
+      className={styles.geography}
+      aria-labelledby="home-geography-title"
+    >
+      <div className={styles.heading}>
+        <h2 id="home-geography-title">Недвижимость по городам и регионам</h2>
+        <a href="#raui-footer">
+          Помощь и контакты <span aria-hidden="true">↓</span>
+        </a>
+      </div>
+      <div className={styles.collections}>
+        <Collection
+          title="У метро в Москве"
+          names={geography.moscow}
+          featured={['Арбатская', 'Тверская', 'Сокол']}
+          filters={(name) => ({
             regionCode: 'moscow',
             category: 'apartment',
-            attributes: { metro: name },
-          },
-        }))}
-      />
-      <Collection
-        title="Квартиры у метро Санкт-Петербурга"
-        items={geography.petersburg.map((name) => ({
-          name,
-          filters: {
+            metroStations: [name],
+          })}
+        />
+        <Collection
+          title="У метро в Петербурге"
+          names={geography.petersburg}
+          featured={['Невский проспект', 'Петроградская', 'Московская']}
+          filters={(name) => ({
             regionCode: 'saint_petersburg',
             category: 'apartment',
-            attributes: { metro: name },
-          },
-        }))}
-      />
-      <Collection
-        title="Квартиры в районах Москвы"
-        items={districts.map((name) => ({
-          name,
-          filters: {
+            metroStations: [name],
+          })}
+        />
+        <Collection
+          title="По районам Москвы"
+          names={districts}
+          featured={['Арбат', 'Тверской', 'Хамовники']}
+          filters={(name) => ({
             regionCode: 'moscow',
             category: 'apartment',
             district: name,
-          },
-        }))}
-      />
-      <Collection
-        title="Недвижимость в Подмосковье"
-        items={geography.cities.map((name) => ({
-          name,
-          filters: { regionCode: 'moscow_oblast', locality: name },
-        }))}
-      />
-      {sortedRegions.length > 0 && (
-        <Collection
-          title="Объявления по всей России"
-          items={sortedRegions.map(({ name, code: regionCode }) => ({
-            name,
-            filters: { regionCode },
-            count: counts[regionCode],
-          }))}
+          })}
         />
-      )}
-    </nav>
+        <Collection
+          title="Подмосковье"
+          names={geography.cities}
+          featured={['Долгопрудный', 'Мытищи', 'Химки']}
+          filters={(name) => ({ regionCode: 'moscow_oblast', locality: name })}
+        />
+      </div>
+      <nav className={styles.regions} aria-label="Быстрые ссылки по регионам">
+        <ul className={styles.regionLinks}>
+          {sortedRegions.map(([regionCode, name]) => {
+            const region = catalogRegionByCode(regionCode);
+            const href = region
+              ? regionalCatalogPath(region)
+              : catalogHref({ limit: 20, regionCode });
+            return (
+              <li key={regionCode}>
+                <a href={href}>{name}</a>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+    </section>
   );
 }

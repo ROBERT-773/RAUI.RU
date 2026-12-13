@@ -1,0 +1,117 @@
+.identity {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-block: 0.7rem;
+  min-width: 0;
+}
+.portrait,
+.logo {
+  width: 4.5rem;
+  height: 4.5rem;
+  flex: none;
+  object-fit: contain;
+  background: white;
+  border-radius: 0.6rem;
+}
+.portrait {
+  border-radius: 50%;
+  object-fit: cover;
+}
+.initialAvatar,
+.cropPreview {
+  display: inline-grid;
+  width: 4.5rem;
+  height: 4.5rem;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+}
+.initialAvatar {
+  font-size: 1.35rem;
+  font-weight: 720;
+  letter-spacing: -0.025em;
+}
+.cropPreview {
+  width: 7rem;
+  height: 7rem;
+  outline: 1px solid var(--raui-line);
+  outline-offset: 0.3rem;
+}
+.caption {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.caption a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 650;
+}
+.caption p,
+.caption h1 {
+  margin: 0;
+}
+.caption p {
+  color: #465c6b;
+}
+.authors {
+  padding: 0;
+  list-style: none;
+}
+.authors li + li {
+  border-top: 1px solid #d7e1e7;
+}
+.imageEditor {
+  display: grid;
+  justify-items: start;
+  gap: 0.55rem;
+  margin-block: 1rem;
+  padding: clamp(1rem, 3vw, 1.5rem);
+  border: 1px solid var(--raui-line);
+  border-radius: 1rem;
+  background: var(--raui-surface);
+}
+.imageEditor h3,
+.imageEditor p {
+  margin: 0;
+}
+.imageEditor form {
+  width: 100%;
+  min-width: 0;
+}
+.cropControls {
+  display: grid;
+  gap: 0.35rem;
+  margin-block-start: 0.8rem;
+  border: 1px solid var(--raui-line);
+  border-radius: 0.75rem;
+  min-width: 0;
+}
+.cropControls input {
+  display: block;
+  width: min(100%, 22rem);
+  accent-color: var(--cabinet-accent, #245982);
+}
+.imageEditor label {
+  margin-block: 0.5rem;
+}
+.imageEditor input[type='file'] {
+  max-width: 100%;
+}
+.imageEditor input::file-selector-button {
+  margin-inline-end: 0.5rem;
+  padding: 0.4rem 0.65rem;
+  border: 0;
+  border-radius: 0.4rem;
+  background: #eef5fb;
+  color: #17384b;
+  font: inherit;
+  font-weight: 600;
+}
+.imageActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  margin-top: 0.65rem;
+}

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="194" height="80" viewBox="0 0 194 80" role="img" aria-labelledby="name">
+  <title id="name">РАУИ</title>
+  <defs>
+    <linearGradient id="sapphire-0" x1="18" y1="70" x2="38" y2="10" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#105DC5"/>
+      <stop offset=".58" stop-color="#187BE7"/>
+      <stop offset="1" stop-color="#3E9BEF"/>
+    </linearGradient>
+    <linearGradient id="sapphire-1" x1="62" y1="70" x2="42" y2="10" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#2343C9"/>
+      <stop offset=".58" stop-color="#4263F2"/>
+      <stop offset="1" stop-color="#6791FE"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#sapphire-0)" d="m5 62 32.8-52v23Zm0 0 32.8-25.4v14.8Zm0 0 32.8-7.15V70Z"/>
+  <path fill="url(#sapphire-1)" d="m75 62-32.8-52v23Zm0 0-32.8-25.4v14.8Zm0 0-32.8-7.15V70Z"/>
+  <g transform="translate(88 40) scale(.7) translate(-92 -40)" fill="none" stroke="#142843" stroke-width="2.85" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M92 55V25h13.1c6.1 0 10 3.5 10 8.8 0 5.4-3.9 8.9-10 8.9H92"/>
+    <path transform="translate(3 0)" d="m122 55 13.3-30 13.3 30m-22.1-9.5h17.6"/>
+    <path transform="translate(6 0)" d="m156.5 25 11.6 18.6M180 25l-12.4 23.8c-2.2 4.3-5.2 6.2-9 6.2"/>
+    <path transform="translate(9 0)" d="M191 25v30l27-30v30"/>
+  </g>
+</svg>

@@ -4,6 +4,7 @@ import {
   copyFileSync,
   mkdtempSync,
   mkdirSync,
+  readdirSync,
   writeFileSync,
   rmSync,
 } from 'node:fs';
@@ -11,8 +12,16 @@ import { tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
+import { migrationNames } from './runtime-image-verification.mjs';
 
 const entrypoint = resolve('infra/runtime/entrypoint.sh');
+
+test('runtime image verification includes every repository migration', () => {
+  const files = readdirSync('apps/api/migrations')
+    .filter((name) => name.endsWith('.sql'))
+    .sort();
+  assert.deepEqual(migrationNames, files);
+});
 
 function fixtureGitEnvironment() {
   const env = { ...process.env };

@@ -1,0 +1,89 @@
+.heart,
+.action {
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid #c9d8d1;
+  border-radius: 10px;
+  background: white;
+  color: #235540;
+  cursor: pointer;
+  position: relative;
+}
+.heart {
+  position: absolute;
+  inset: 4px 4px auto auto;
+  z-index: 2;
+  border-radius: 50%;
+}
+.heart:is(:hover, :focus-visible, [aria-pressed='true']) {
+  color: #a51f45;
+  background: #fff3f6;
+}
+.heart[aria-pressed='true'] svg {
+  fill: currentColor;
+}
+.action:is(:hover, :focus-visible) {
+  background: #e6f4eb;
+}
+:is(.heart, .action):focus-visible {
+  outline: 3px solid #196a48;
+  outline-offset: -2px;
+}
+:is(.heart, .action):is(:hover, :focus-visible)::after {
+  content: attr(data-tip);
+  pointer-events: none;
+  position: absolute;
+  z-index: 5;
+  inset-block-end: calc(100% + 2px);
+  width: max-content;
+  max-width: 160px;
+  padding: 0.3rem 0.55rem;
+  border-radius: 6px;
+  font:
+    500 13px/1.35 system-ui,
+    sans-serif;
+  color: white;
+  background: #193a2d;
+}
+.heart:is(:hover, :focus-visible)::after {
+  inset: calc(100% + 2px) 0 auto auto;
+}
+.action:first-child::after {
+  inset-inline-start: 0;
+}
+
+.mapAction {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  width: fit-content;
+  min-height: 44px;
+  padding: 0.35rem 0.7rem;
+  box-sizing: border-box;
+  border: 1px solid #a9c5b7;
+  border-radius: 0.6rem;
+  background: #fff;
+  color: #205740;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+.mapAction svg {
+  flex: 0 0 20px;
+}
+.mapAction:is(:hover, :focus-visible) {
+  background: #e6f4eb;
+}
+.mapAction:focus-visible {
+  outline: 3px solid #196a48;
+  outline-offset: -2px;
+}
+.mapAction:active {
+  background: #cbe8d6;
+}

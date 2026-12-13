@@ -1,0 +1,237 @@
+import {
+  attributeLabels,
+  houseOfferFieldLabel,
+  listingAttributeValue,
+} from '../../../lib/labels';
+import {
+  commercialInfrastructureLabels,
+  isCommercialInfrastructureCode,
+  type PublicNewBuildFacts,
+} from '@raui/types/product';
+import { commercialInfrastructureOptions } from '../../../lib/commercial-infrastructure';
+import { listingAttributeName } from '../../../lib/listing-attribute-fields';
+import {
+  accessibilityFields,
+  accessibilityLegend,
+  isAccessibilityField,
+  isKnownAccessibilityFact,
+} from '../../../lib/listing-accessibility';
+import { displayNewBuildFacts } from '../../../lib/new-build-facts';
+import {
+  readRoomDetails,
+  roomLayoutLabels,
+} from '../../../lib/listing-room-details';
+import styles from './listing-summary.module.css';
+
+const primaryKeys = [
+  houseOfferFieldLabel('sale'),
+  houseOfferFieldLabel('long_rent'),
+  'rooms',
+  'country_bedroom_count',
+  'area',
+  'floor',
+  'land_area',
+  'living_area',
+  'kitchen_area',
+];
+const roomPrimaryKeys = [
+  'rooms_in_apartment',
+  'rooms_for_rent',
+  'area',
+  'room_area',
+  'kitchen_area',
+];
+
+function Facts({
+  items,
+  land,
+  room,
+}: {
+  items: [string, unknown][];
+  land: boolean;
+  room: boolean;
+}) {
+  return (
+    <dl className={`${styles.facts} ${styles.propertyFacts}`}>
+      {items.map(([key, value]) => (
+        <div key={key}>
+          <dt>
+            {listingAttributeName(
+              { code: key, name: attributeLabels[key] ?? key },
+              land,
+              room ? 'room' : undefined,
+            )}
+          </dt>
+          <dd>
+            {listingAttributeValue(key, value)}
+            {(key === 'land_area' || (land && key === 'area')) &&
+              Number.isFinite(Number(value)) &&
+              Number(value) > 0 &&
+              ` (${(Number(value) / 100).toLocaleString('ru-RU', { maximumFractionDigits: 4 })} сот.)`}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+export function PropertyFacts({
+  items,
+  land = false,
+  room = false,
+  newBuild,
+  expanded = false,
+}: {
+  items: [string, unknown][];
+  land?: boolean;
+  room?: boolean;
+  newBuild?: PublicNewBuildFacts | undefined;
+  expanded?: boolean;
+}) {
+  const { completion, finish, saleContract } = displayNewBuildFacts(newBuild);
+  const byKey = new Map(items);
+  const rooms = readRoomDetails(byKey.get('room_details')).map((detail) =>
+    room && byKey.has('room_area')
+      ? { layout: detail.layout, area: undefined }
+      : detail,
+  );
+  const metrics = room ? roomPrimaryKeys : primaryKeys;
+  const exactCount = (code: string) => {
+    const value = byKey.get(code);
+    return (
+      typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+    );
+  };
+  const ordered: [string, unknown][] = [];
+  if (completion) ordered.push(['Срок сдачи ЖК', completion]);
+  if (finish) ordered.push(['Отделка новостройки', finish]);
+  if (saleContract) ordered.push(['Вид договора', saleContract]);
+  ordered.push(
+    ...metrics
+      .filter((key) => byKey.has(key))
+      .map((key): [string, unknown] => [key, byKey.get(key)]),
+    ...items.filter(
+      ([key]) =>
+        key !== 'room_details' &&
+        !isAccessibilityField(key) &&
+        !isCommercialInfrastructureCode(key) &&
+        !metrics.includes(key) &&
+        !(room && key === 'rooms') &&
+        !(key === 'balcony' && exactCount('balcony_count')) &&
+        !(key === 'loggia' && exactCount('loggia_count')),
+    ),
+  );
+  const hasRoomDetails = rooms.some(({ area, layout }) => area || layout);
+  const roomLabel =
+    room && byKey.has('room_area')
+      ? 'Планировка комнаты'
+      : 'Площади и планировка комнат';
+  const roomFacts = hasRoomDetails && (
+    <dl className={`${styles.facts} ${styles.propertyFacts}`}>
+      {rooms.map(({ area, layout }, index) =>
+        area || layout ? (
+          <div key={index}>
+            <dt>Комната {index + 1}</dt>
+            <dd>
+              {[
+                area && `${area.toLocaleString('ru-RU')} м²`,
+                layout && roomLayoutLabels[layout],
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </dd>
+          </div>
+        ) : null,
+      )}
+    </dl>
+  );
+  const accessibility = accessibilityFields(
+    items
+      .filter(([code, value]) => isKnownAccessibilityFact(code, value))
+      .map(([code, value]) => ({ code, value })),
+  ).map(({ code, value }): [string, unknown] => [code, value]);
+  const infrastructure = commercialInfrastructureOptions.filter(
+    (code) => byKey.get(code) === true,
+  );
+  if (
+    !ordered.length &&
+    !hasRoomDetails &&
+    !accessibility.length &&
+    !infrastructure.length
+  )
+    return null;
+  return (
+    <>
+      {(ordered.length > 0 || hasRoomDetails) && (
+        <section className={styles.section}>
+          <h2>Характеристики</h2>
+          {ordered.length > 0 && (
+            <Facts
+              items={expanded ? ordered : ordered.slice(0, 5)}
+              land={land}
+              room={room}
+            />
+          )}
+          {roomFacts &&
+            (expanded ? (
+              <>
+                <h3>{roomLabel}</h3>
+                {roomFacts}
+              </>
+            ) : (
+              <details className={styles.disclosure}>
+                <summary>{roomLabel}</summary>
+                {roomFacts}
+              </details>
+            ))}
+          {!expanded && ordered.length > 5 && (
+            <details className={styles.disclosure}>
+              <summary>Все характеристики</summary>
+              <Facts items={ordered.slice(5)} land={land} room={room} />
+            </details>
+          )}
+        </section>
+      )}
+      {accessibility.length > 0 && (
+        <section className={styles.section}>
+          <h2>{accessibilityLegend}</h2>
+          <Facts items={accessibility} land={false} room={room} />
+        </section>
+      )}
+      {infrastructure.length > 0 && (
+        <section className={styles.section}>
+          <h2>Инфраструктура</h2>
+          <p>
+            {infrastructure
+              .map((code) => commercialInfrastructureLabels[code])
+              .join(' · ')}
+          </p>
+        </section>
+      )}
+    </>
+  );
+}
+
+export function PropertyDescription({ text }: { text: string }) {
+  const value = text.trim();
+  if (!value) return null;
+  const boundary =
+    value.length > 360 ? value.slice(220, 360).search(/\s/u) : -1;
+  const cut =
+    value.length <= 360 ? value.length : boundary < 0 ? 360 : 220 + boundary;
+  return (
+    <section className={`${styles.section} ${styles.descriptionSection}`}>
+      <h2>Описание</h2>
+      <p className={styles.description}>{value.slice(0, cut)}</p>
+      {cut < value.length && (
+        <details className={styles.disclosure}>
+          <summary>
+            <span className={styles.whenClosed}>Читать далее</span>
+            <span className={styles.whenOpen}>Свернуть описание</span>
+          </summary>
+          <p className={styles.description}>{value.slice(cut).trimStart()}</p>
+        </details>
+      )}
+    </section>
+  );
+}

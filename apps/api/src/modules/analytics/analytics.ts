@@ -8,25 +8,35 @@ import {
   Body,
   Query,
   ConflictException,
+  NotFoundException,
+  ForbiddenException,
+  Header,
 } from '@nestjs/common';
 import { z } from 'zod';
+import { createHash } from 'node:crypto';
 import {
   Actor,
   CurrentActor,
+  isApprovedAgent,
+  Public,
   parse,
   uuid,
   verified,
 } from '../../common/security';
 import { Database } from '../database/database';
 import { ListingAccess, ListingAccessModule } from '../listings/access';
+import { publicListingContact } from '../listings/contact-settings';
+import { apartmentPrices } from './apartment-prices';
+import { analyticsRetentionDays, analyticsUtcDay } from './listing-metrics';
 export const analyticsEvent = z
   .object({
     schemaVersion: z.literal(1),
     eventId: uuid,
     listingId: uuid,
-    kind: z.enum(['view', 'contact_reveal']),
+    kind: z.enum(['view', 'contact_reveal', 'call_click']),
   })
   .strict();
+export const firstVisitInput = z.strictObject({ receipt: z.uuidv4() });
 export const marketQuery = z
   .object({
     category: z
@@ -37,6 +47,19 @@ export const marketQuery = z
     dealType: z.enum(['sale', 'long_rent', 'short_rent']).optional(),
   })
   .strict();
+
+type ListingDailyMetrics = {
+  day: Date;
+  views: number;
+  unique_views: number;
+  contact_reveals: number;
+  promoted_views: number;
+};
+type ListingReportRow = {
+  period: { startDate: string; endDate: string };
+  totals: { favorites: number; leads: number; messages: number };
+} & (ListingDailyMetrics | { [Key in keyof ListingDailyMetrics]: null });
+
 @Injectable()
 export class Analytics {
   constructor(
@@ -45,21 +68,30 @@ export class Analytics {
   ) {}
   async record(actor: Actor, body: unknown) {
     verified(actor);
+    return this.storeEvent(actor, body);
+  }
+  async storeEvent(actor: Actor | null, body: unknown) {
     const input = parse(analyticsEvent, body);
     return this.db.transaction(async (sql) => {
       const listing = await this.access.visible(input.listingId, sql);
-      if (!listing) {
-        const { NotFoundException } = await import('@nestjs/common');
+      if (!listing) throw new NotFoundException();
+      if (
+        (input.kind === 'call_click' ||
+          (!actor && input.kind === 'contact_reveal')) &&
+        !(await publicListingContact(sql, input.listingId)).phones.length
+      )
         throw new NotFoundException();
-      }
-      await sql.query(
-        'INSERT INTO analytics_daily_keys(day) VALUES(CURRENT_DATE) ON CONFLICT DO NOTHING',
-      );
-      const [pseudonym] = await this.db.rows<{ hash: string }>(
-        "SELECT encode(hmac($1,secret,'sha256'),'hex') AS hash FROM analytics_daily_keys WHERE day=CURRENT_DATE",
-        [actor.id],
-        sql,
-      );
+      if (actor)
+        await sql.query(
+          `INSERT INTO analytics_daily_keys(day) VALUES(${analyticsUtcDay}) ON CONFLICT DO NOTHING`,
+        );
+      const [pseudonym] = actor
+        ? await this.db.rows<{ hash: string }>(
+            `SELECT encode(hmac($1,secret,'sha256'),'hex') AS hash FROM analytics_daily_keys WHERE day=${analyticsUtcDay}`,
+            [actor.id],
+            sql,
+          )
+        : [];
       // Serialize the global event identity even when the daily pseudonym rotates.
       await sql.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
         'analytics:' + input.eventId,
@@ -69,8 +101,8 @@ export class Analytics {
         kind: string;
         actor_matches: boolean;
       }>(
-        "SELECT e.listing_id,e.kind,e.actor_hash=encode(hmac($2,k.secret,'sha256'),'hex') AS actor_matches FROM analytics_events e JOIN analytics_daily_keys k ON k.day=e.day WHERE e.event_key=$1",
-        [input.eventId, actor.id],
+        "SELECT e.listing_id,e.kind,CASE WHEN $2::text IS NULL THEN e.actor_hash IS NULL ELSE e.actor_hash=encode(hmac(convert_to($2,'UTF8'),k.secret,'sha256'),'hex') END AS actor_matches FROM analytics_events e LEFT JOIN analytics_daily_keys k ON k.day=e.day WHERE e.event_key=$1",
+        [input.eventId, actor?.id ?? null],
         sql,
       );
       if (prior) {
@@ -83,28 +115,67 @@ export class Analytics {
         return { accepted: true, schemaVersion: 1 };
       }
       await sql.query(
-        `INSERT INTO analytics_events(schema_version,event_key,listing_id,actor_hash,kind,promoted) VALUES(1,$1,$2,$3,$4,EXISTS(SELECT 1 FROM commerce_promotion_activations WHERE listing_id=$2 AND status='active' AND starts_at<=now() AND ends_at>now()) AND EXISTS(SELECT 1 FROM commerce_feature_flags WHERE code='promotions' AND enabled)) ON CONFLICT(event_key) DO NOTHING`,
-        [input.eventId, input.listingId, pseudonym!.hash, input.kind],
+        `INSERT INTO analytics_events(schema_version,event_key,listing_id,day,actor_hash,kind,promoted) VALUES(1,$1,$2,${analyticsUtcDay},$3,$4,EXISTS(SELECT 1 FROM commerce_promotion_activations WHERE listing_id=$2 AND status='active' AND starts_at<=now() AND ends_at>now()) AND EXISTS(SELECT 1 FROM commerce_feature_flags WHERE code='promotions' AND enabled)) ON CONFLICT(event_key) DO NOTHING`,
+        [input.eventId, input.listingId, pseudonym?.hash ?? null, input.kind],
       );
       return { accepted: true, schemaVersion: 1 };
     });
   }
   async listing(actor: Actor, id: string) {
-    verified(actor);
-    await this.access.get(actor, id);
-    const daily = await this.db.rows(
-      `SELECT day,count(*) FILTER(WHERE kind='view')::int AS views,count(DISTINCT actor_hash) FILTER(WHERE kind='view')::int AS unique_views,count(*) FILTER(WHERE kind='contact_reveal')::int AS contact_reveals,count(*) FILTER(WHERE promoted AND kind='view')::int AS promoted_views FROM analytics_events WHERE listing_id=$1 AND day>=CURRENT_DATE-13 GROUP BY day ORDER BY day`,
+    const ownAgentReport = isApprovedAgent(actor);
+    if (!ownAgentReport) verified(actor);
+    const listing = await this.access.get(actor, id);
+    if (listing.seller_id !== actor.id) throw new ForbiddenException();
+    if (
+      ownAgentReport &&
+      (listing.organization_id !== null || listing.seller_id !== actor.id)
+    )
+      verified(actor);
+    // Keep each stored calendar bucket and serialize it at UTC midnight
+    // regardless of the API host's timezone.
+    const report = await this.db.rows<ListingReportRow>(
+      `WITH report_end AS (
+         SELECT ${analyticsUtcDay} AS end_date
+       ), report_window AS (
+         SELECT end_date-13 AS start_date,end_date FROM report_end
+       ), daily AS (
+         SELECT e.day,
+           (count(*) FILTER(WHERE e.kind='view'))::int AS views,
+           (count(DISTINCT e.actor_hash) FILTER(WHERE e.kind='view'))::int AS unique_views,
+           (count(*) FILTER(WHERE e.kind='contact_reveal'))::int AS contact_reveals,
+           (count(*) FILTER(WHERE e.promoted AND e.kind='view'))::int AS promoted_views
+         FROM analytics_events e CROSS JOIN report_window w
+          WHERE e.listing_id=$1 AND e.kind IN ('view', 'contact_reveal')
+            AND e.day BETWEEN w.start_date AND w.end_date
+         GROUP BY e.day
+       ), totals AS (
+         SELECT
+           (SELECT count(*)::int FROM account_listings WHERE listing_id=$1 AND kind='favorite') AS favorites,
+           (SELECT count(*)::int FROM inquiry_threads WHERE listing_id=$1) AS leads,
+           (SELECT count(*)::int FROM inquiry_messages m JOIN inquiry_threads t ON t.id=m.thread_id
+            WHERE t.listing_id=$1 AND m.sender_id=t.buyer_id) AS messages
+       )
+       SELECT jsonb_build_object('startDate',to_char(w.start_date,'YYYY-MM-DD'),
+                 'endDate',to_char(w.end_date,'YYYY-MM-DD')) AS period,
+         to_jsonb(t) AS totals, d.day::timestamp AT TIME ZONE 'UTC' AS day,
+         d.views,d.unique_views,d.contact_reveals,d.promoted_views
+       FROM report_window w CROSS JOIN totals t LEFT JOIN daily d ON true
+       ORDER BY d.day`,
       [id],
     );
-    const [totals] = await this.db.rows(
-      `SELECT (SELECT count(*)::int FROM account_listings WHERE listing_id=$1 AND kind='favorite') AS favorites,(SELECT count(*)::int FROM inquiry_threads WHERE listing_id=$1) AS leads,(SELECT count(*)::int FROM inquiry_messages m JOIN inquiry_threads t ON t.id=m.thread_id WHERE t.listing_id=$1 AND m.sender_id=t.buyer_id) AS messages`,
-      [id],
+    const { period, totals } = report[0]!;
+    const daily = report.flatMap(
+      ({ day, views, unique_views, contact_reveals, promoted_views }) =>
+        day === null
+          ? []
+          : [{ day, views, unique_views, contact_reveals, promoted_views }],
     );
     const views = daily.reduce((sum, x) => sum + Number(x.views), 0),
       contacts = daily.reduce((sum, x) => sum + Number(x.contact_reveals), 0);
     return {
       schemaVersion: 1,
       windowDays: 14,
+      period,
       metricWindows: {
         views: 'last-14-UTC-days',
         contacts: 'last-14-UTC-days',
@@ -115,7 +186,8 @@ export class Analytics {
       daily,
       totals: { ...totals, views, contactReveals: contacts },
       contactConversion: views ? contacts / views : null,
-      privacy: 'aggregate-only; unique views are daily pseudonyms',
+      privacy:
+        'aggregate-only; unique views count authenticated daily pseudonyms',
       promotionEffect: 'observational counts; no causal uplift claim',
     };
   }
@@ -135,25 +207,54 @@ export class Analytics {
         'Indicative public asking prices, not completed transactions or professional valuation',
     };
   }
+  estimateApartment(body: unknown) {
+    return apartmentPrices(this.db, body);
+  }
   async prune() {
     await this.db.transaction(async (sql) => {
-      await sql.query('DELETE FROM analytics_events WHERE day<CURRENT_DATE-90');
       await sql.query(
-        'DELETE FROM analytics_daily_keys WHERE day<CURRENT_DATE-90',
+        "DELETE FROM admin_visitor_first_seen WHERE first_seen_at < now() - interval '90 days'",
+      );
+      await sql.query(
+        `DELETE FROM analytics_events WHERE day<${analyticsUtcDay}-$1::int`,
+        [analyticsRetentionDays],
+      );
+      await sql.query(
+        `DELETE FROM analytics_daily_keys WHERE day<${analyticsUtcDay}-$1::int`,
+        [analyticsRetentionDays],
       );
     });
+  }
+  async firstVisit(body: unknown) {
+    const { receipt } = parse(firstVisitInput, body);
+    const digest = createHash('sha256').update(receipt.toLowerCase()).digest();
+    await this.db.rows(
+      'INSERT INTO admin_visitor_first_seen(visitor_digest) VALUES($1) ON CONFLICT DO NOTHING',
+      [digest],
+    );
+    return { recorded: true };
   }
 }
 @Controller('v1/analytics')
 class AnalyticsController {
   constructor(readonly analytics: Analytics) {}
+  @Public() @Post('first-visit') firstVisit(@Body() body: unknown) {
+    return this.analytics.firstVisit(body);
+  }
+  @Public() @Post('apartment-prices') apartmentPrices(@Body() body: unknown) {
+    return this.analytics.estimateApartment(body);
+  }
+  @Public()
+  @Post('public-events')
+  observe(@Body() body: unknown) {
+    return this.analytics.storeEvent(null, body);
+  }
   @Post('events') record(@CurrentActor() actor: Actor, @Body() body: unknown) {
     return this.analytics.record(actor, body);
   }
-  @Get('listings/:id') listing(
-    @CurrentActor() actor: Actor,
-    @Param('id') id: string,
-  ) {
+  @Get('listings/:id')
+  @Header('Cache-Control', 'private, no-store')
+  listing(@CurrentActor() actor: Actor, @Param('id') id: string) {
     return this.analytics.listing(actor, id);
   }
   @Get('market') market(@CurrentActor() actor: Actor, @Query() query: unknown) {

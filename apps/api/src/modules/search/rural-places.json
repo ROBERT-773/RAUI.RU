@@ -1,0 +1,4246 @@
+[
+  {
+    "path": "adygeya",
+    "name": "Республика Адыгея",
+    "kind": "region",
+    "region": "adygea"
+  },
+  {
+    "path": "altayskiy-kray",
+    "name": "Алтайский край",
+    "kind": "region",
+    "region": "altai_krai"
+  },
+  {
+    "path": "amurskaya-oblast",
+    "name": "Амурская область",
+    "kind": "region",
+    "region": "amur"
+  },
+  {
+    "path": "arhangelskaya-oblast",
+    "name": "Архангельская область",
+    "kind": "region",
+    "region": "arkhangelsk"
+  },
+  {
+    "path": "astrahanskaya-oblast",
+    "name": "Астраханская область",
+    "kind": "region",
+    "region": "astrakhan"
+  },
+  {
+    "path": "bashkortostan",
+    "name": "Республика Башкортостан",
+    "kind": "region",
+    "region": "bashkortostan"
+  },
+  {
+    "path": "belgorodskaya-oblast",
+    "name": "Белгородская область",
+    "kind": "region",
+    "region": "belgorod"
+  },
+  {
+    "path": "bryanskaya-oblast",
+    "name": "Брянская область",
+    "kind": "region",
+    "region": "bryansk"
+  },
+  {
+    "path": "buryatiya",
+    "name": "Республика Бурятия",
+    "kind": "region",
+    "region": "buryatia"
+  },
+  {
+    "path": "chechenskaya-respublika",
+    "name": "Чеченская Республика",
+    "kind": "region",
+    "region": "chechnya"
+  },
+  {
+    "path": "chelyabinskaya-oblast",
+    "name": "Челябинская область",
+    "kind": "region",
+    "region": "chelyabinsk"
+  },
+  {
+    "path": "chukotskiy-avtonomnyiy-okrug",
+    "name": "Чукотский автономный округ",
+    "kind": "region",
+    "region": "chukotka"
+  },
+  {
+    "path": "chuvashskaya-respublika",
+    "name": "Чувашская Республика",
+    "kind": "region",
+    "region": "chuvashia"
+  },
+  {
+    "path": "dagestan",
+    "name": "Республика Дагестан",
+    "kind": "region",
+    "region": "dagestan"
+  },
+  {
+    "path": "evreyskaya-avtonomnaya-oblast",
+    "name": "Еврейская автономная область",
+    "kind": "region",
+    "region": "jewish"
+  },
+  {
+    "path": "habarovskiy-kray",
+    "name": "Хабаровский край",
+    "kind": "region",
+    "region": "khabarovsk"
+  },
+  {
+    "path": "hakasiya",
+    "name": "Республика Хакасия",
+    "kind": "region",
+    "region": "khakassia"
+  },
+  {
+    "path": "hantyi-mansiyskiy-avtonomnyiy-okrug",
+    "name": "Ханты-Мансийский автономный округ",
+    "kind": "region",
+    "region": "khanty_mansi"
+  },
+  {
+    "path": "ingushetiya",
+    "name": "Республика Ингушетия",
+    "kind": "region",
+    "region": "ingushetia"
+  },
+  {
+    "path": "irkutskaya-oblast",
+    "name": "Иркутская область",
+    "kind": "region",
+    "region": "irkutsk"
+  },
+  {
+    "path": "ivanovskaya-oblast",
+    "name": "Ивановская область",
+    "kind": "region",
+    "region": "ivanovo"
+  },
+  {
+    "path": "kabardino-balkarskaya-respublika",
+    "name": "Кабардино-Балкарская Республика",
+    "kind": "region",
+    "region": "kabardino_balkaria"
+  },
+  {
+    "path": "kaliningradskaya-oblast",
+    "name": "Калининградская область",
+    "kind": "region",
+    "region": "kaliningrad"
+  },
+  {
+    "path": "kalmykiya",
+    "name": "Республика Калмыкия",
+    "kind": "region",
+    "region": "kalmykia"
+  },
+  {
+    "path": "kalujskaya-oblast",
+    "name": "Калужская область",
+    "kind": "region",
+    "region": "kaluga"
+  },
+  {
+    "path": "kamchatskiy-kray",
+    "name": "Камчатский край",
+    "kind": "region",
+    "region": "kamchatka"
+  },
+  {
+    "path": "karachaevo-cherkesiya",
+    "name": "Карачаево-Черкесская Республика",
+    "kind": "region",
+    "region": "karachay_cherkessia"
+  },
+  {
+    "path": "kareliya",
+    "name": "Республика Карелия",
+    "kind": "region",
+    "region": "karelia"
+  },
+  {
+    "path": "kemerovskaya-oblast",
+    "name": "Кемеровская область — Кузбасс",
+    "kind": "region",
+    "region": "kemerovo"
+  },
+  {
+    "path": "kirovskaya-oblast",
+    "name": "Кировская область",
+    "kind": "region",
+    "region": "kirov"
+  },
+  {
+    "path": "komi",
+    "name": "Республика Коми",
+    "kind": "region",
+    "region": "komi"
+  },
+  {
+    "path": "kostromskaya-oblast",
+    "name": "Костромская область",
+    "kind": "region",
+    "region": "kostroma"
+  },
+  {
+    "path": "krasnodarskiy-kray",
+    "name": "Краснодарский край",
+    "kind": "region",
+    "region": "krasnodar"
+  },
+  {
+    "path": "krasnoyarskiy-kray",
+    "name": "Красноярский край",
+    "kind": "region",
+    "region": "krasnoyarsk"
+  },
+  {
+    "path": "kurganskaya-oblast",
+    "name": "Курганская область",
+    "kind": "region",
+    "region": "kurgan"
+  },
+  {
+    "path": "kurskaya-oblast",
+    "name": "Курская область",
+    "kind": "region",
+    "region": "kursk"
+  },
+  {
+    "path": "leningradskaya-oblast",
+    "name": "Ленинградская область",
+    "kind": "region",
+    "region": "leningrad"
+  },
+  {
+    "path": "lipetskaya-oblast",
+    "name": "Липецкая область",
+    "kind": "region",
+    "region": "lipetsk"
+  },
+  {
+    "path": "magadanskaya-oblast",
+    "name": "Магаданская область",
+    "kind": "region",
+    "region": "magadan"
+  },
+  {
+    "path": "mariy-el",
+    "name": "Республика Марий Эл",
+    "kind": "region",
+    "region": "mari_el"
+  },
+  {
+    "path": "mordoviya",
+    "name": "Республика Мордовия",
+    "kind": "region",
+    "region": "mordovia"
+  },
+  {
+    "path": "moskovskaya-oblast",
+    "name": "Московская область",
+    "kind": "region",
+    "region": "moscow_oblast"
+  },
+  {
+    "path": "moskva",
+    "name": "Москва",
+    "kind": "region",
+    "region": "moscow"
+  },
+  {
+    "path": "murmanskaya-oblast",
+    "name": "Мурманская область",
+    "kind": "region",
+    "region": "murmansk"
+  },
+  {
+    "path": "nenetskiy-avtonomnyy-okrug",
+    "name": "Ненецкий автономный округ",
+    "kind": "region",
+    "region": "nenets"
+  },
+  {
+    "path": "nizhegorodskaya-oblast",
+    "name": "Нижегородская область",
+    "kind": "region",
+    "region": "nizhny_novgorod"
+  },
+  {
+    "path": "novgorodskaya-oblast",
+    "name": "Новгородская область",
+    "kind": "region",
+    "region": "novgorod"
+  },
+  {
+    "path": "novosibirskaya-oblast",
+    "name": "Новосибирская область",
+    "kind": "region",
+    "region": "novosibirsk"
+  },
+  {
+    "path": "omskaya-oblast",
+    "name": "Омская область",
+    "kind": "region",
+    "region": "omsk"
+  },
+  {
+    "path": "orenburgskaya-oblast",
+    "name": "Оренбургская область",
+    "kind": "region",
+    "region": "orenburg"
+  },
+  {
+    "path": "orlovskaya-oblast",
+    "name": "Орловская область",
+    "kind": "region",
+    "region": "oryol"
+  },
+  {
+    "path": "penzenskaya-oblast",
+    "name": "Пензенская область",
+    "kind": "region",
+    "region": "penza"
+  },
+  {
+    "path": "permskiy-kray",
+    "name": "Пермский край",
+    "kind": "region",
+    "region": "perm"
+  },
+  {
+    "path": "primorskiy-kray",
+    "name": "Приморский край",
+    "kind": "region",
+    "region": "primorsky"
+  },
+  {
+    "path": "pskovskaya-oblast",
+    "name": "Псковская область",
+    "kind": "region",
+    "region": "pskov"
+  },
+  {
+    "path": "respublika-altay",
+    "name": "Республика Алтай",
+    "kind": "region",
+    "region": "altai_republic"
+  },
+  {
+    "path": "rostovskaya-oblast",
+    "name": "Ростовская область",
+    "kind": "region",
+    "region": "rostov"
+  },
+  {
+    "path": "ryazanskaya-oblast",
+    "name": "Рязанская область",
+    "kind": "region",
+    "region": "ryazan"
+  },
+  {
+    "path": "saha-yakutiya",
+    "name": "Республика Саха (Якутия)",
+    "kind": "region",
+    "region": "sakha"
+  },
+  {
+    "path": "sahalinskaya-oblast",
+    "name": "Сахалинская область",
+    "kind": "region",
+    "region": "sakhalin"
+  },
+  {
+    "path": "samarskaya-oblast",
+    "name": "Самарская область",
+    "kind": "region",
+    "region": "samara"
+  },
+  {
+    "path": "sankt-peterburg",
+    "name": "Санкт-Петербург",
+    "kind": "region",
+    "region": "saint_petersburg"
+  },
+  {
+    "path": "saratovskaya-oblast",
+    "name": "Саратовская область",
+    "kind": "region",
+    "region": "saratov"
+  },
+  {
+    "path": "severnaya-osetiya",
+    "name": "Республика Северная Осетия — Алания",
+    "kind": "region",
+    "region": "north_ossetia"
+  },
+  {
+    "path": "smolenskaya-oblast",
+    "name": "Смоленская область",
+    "kind": "region",
+    "region": "smolensk"
+  },
+  {
+    "path": "stavropolskiy-kray",
+    "name": "Ставропольский край",
+    "kind": "region",
+    "region": "stavropol"
+  },
+  {
+    "path": "sverdlovskaya-oblast",
+    "name": "Свердловская область",
+    "kind": "region",
+    "region": "sverdlovsk"
+  },
+  {
+    "path": "tambovskaya-oblast",
+    "name": "Тамбовская область",
+    "kind": "region",
+    "region": "tambov"
+  },
+  {
+    "path": "tatarstan",
+    "name": "Республика Татарстан",
+    "kind": "region",
+    "region": "tatarstan"
+  },
+  {
+    "path": "tomskaya-oblast",
+    "name": "Томская область",
+    "kind": "region",
+    "region": "tomsk"
+  },
+  {
+    "path": "tulskaya-oblast",
+    "name": "Тульская область",
+    "kind": "region",
+    "region": "tula"
+  },
+  {
+    "path": "tverskaya-oblast",
+    "name": "Тверская область",
+    "kind": "region",
+    "region": "tver"
+  },
+  {
+    "path": "tyumenskaya-oblast",
+    "name": "Тюменская область",
+    "kind": "region",
+    "region": "tyumen"
+  },
+  {
+    "path": "tyva",
+    "name": "Республика Тыва",
+    "kind": "region",
+    "region": "tuva"
+  },
+  {
+    "path": "udmurtiya",
+    "name": "Удмуртская Республика",
+    "kind": "region",
+    "region": "udmurtia"
+  },
+  {
+    "path": "ulyanovskaya-oblast",
+    "name": "Ульяновская область",
+    "kind": "region",
+    "region": "ulyanovsk"
+  },
+  {
+    "path": "vladimirskaya-oblast",
+    "name": "Владимирская область",
+    "kind": "region",
+    "region": "vladimir"
+  },
+  {
+    "path": "volgogradskaya-oblast",
+    "name": "Волгоградская область",
+    "kind": "region",
+    "region": "volgograd"
+  },
+  {
+    "path": "vologodskaya-oblast",
+    "name": "Вологодская область",
+    "kind": "region",
+    "region": "vologda"
+  },
+  {
+    "path": "voronezhskaya-oblast",
+    "name": "Воронежская область",
+    "kind": "region",
+    "region": "voronezh"
+  },
+  {
+    "path": "yamalo-nenetskiy-avtonomnyy-okrug",
+    "name": "Ямало-Ненецкий автономный округ",
+    "kind": "region",
+    "region": "yamalo_nenets"
+  },
+  {
+    "path": "yaroslavskaya-oblast",
+    "name": "Ярославская область",
+    "kind": "region",
+    "region": "yaroslavl"
+  },
+  {
+    "path": "zabaykalskiy-kray",
+    "name": "Забайкальский край",
+    "kind": "region",
+    "region": "zabaykalsky"
+  },
+  {
+    "path": "altayskiy-kray/aleyskiy-rayon",
+    "name": "Алейский район",
+    "kind": "area",
+    "aliases": ["Алейский р-н", "Алейский р-н."]
+  },
+  {
+    "path": "altayskiy-kray/altayskiy-rayon",
+    "name": "Алтайский район",
+    "kind": "area",
+    "aliases": ["Алтайский р-н", "Алтайский р-н."]
+  },
+  {
+    "path": "altayskiy-kray/baevskiy-rayon",
+    "name": "Баевский район",
+    "kind": "area",
+    "aliases": ["Баевский р-н", "Баевский р-н."]
+  },
+  {
+    "path": "altayskiy-kray/biyskiy-rayon",
+    "name": "Бийский район",
+    "kind": "area",
+    "aliases": ["Бийский р-н", "Бийский р-н."]
+  },
+  {
+    "path": "altayskiy-kray/burlinskiy-rayon",
+    "name": "Бурлинский район",
+    "kind": "area",
+    "aliases": ["Бурлинский р-н", "Бурлинский р-н."]
+  },
+  {
+    "path": "altayskiy-kray/byistroistokskiy-rayon",
+    "name": "Быстроистокский район",
+    "kind": "area",
+    "aliases": ["Быстроистокский р-н", "Быстроистокский р-н."]
+  },
+  {
+    "path": "altayskiy-kray/gorodskoy-okrug-aleysk",
+    "name": "городской округ Алейск",
+    "kind": "area",
+    "aliases": ["г.о. Алейск", "г. о. Алейск", "г.о Алейск"]
+  },
+  {
+    "path": "altayskiy-kray/gorodskoy-okrug-barnaul",
+    "name": "городской округ Барнаул",
+    "kind": "area",
+    "aliases": ["г.о. Барнаул", "г. о. Барнаул", "г.о Барнаул"]
+  },
+  {
+    "path": "altayskiy-kray/gorodskoy-okrug-belokuriha",
+    "name": "городской округ Белокуриха",
+    "kind": "area",
+    "aliases": ["г.о. Белокуриха", "г. о. Белокуриха", "г.о Белокуриха"]
+  },
+  {
+    "path": "altayskiy-kray/gorodskoy-okrug-biysk",
+    "name": "городской округ Бийск",
+    "kind": "area",
+    "aliases": ["г.о. Бийск", "г. о. Бийск", "г.о Бийск"]
+  },
+  {
+    "path": "altayskiy-kray/gorodskoy-okrug-novoaltaysk",
+    "name": "городской округ Новоалтайск",
+    "kind": "area",
+    "aliases": ["г.о. Новоалтайск", "г. о. Новоалтайск", "г.о Новоалтайск"]
+  },
+  {
+    "path": "altayskiy-kray/gorodskoy-okrug-rubtsovsk",
+    "name": "городской округ Рубцовск",
+    "kind": "area",
+    "aliases": ["г.о. Рубцовск", "г. о. Рубцовск", "г.о Рубцовск"]
+  },
+  {
+    "path": "altayskiy-kray/gorodskoy-okrug-yarovoe",
+    "name": "городской округ Яровое",
+    "kind": "area",
+    "aliases": ["г.о. Яровое", "г. о. Яровое", "г.о Яровое"]
+  },
+  {
+    "path": "altayskiy-kray/gorodskoy-okrug-zarinsk",
+    "name": "городской округ Заринск",
+    "kind": "area",
+    "aliases": ["г.о. Заринск", "г. о. Заринск", "г.о Заринск"]
+  },
+  {
+    "path": "altayskiy-kray/kalmanskiy-rayon",
+    "name": "Калманский район",
+    "kind": "area",
+    "aliases": ["Калманский р-н", "Калманский р-н."]
+  },
+  {
+    "path": "altayskiy-kray/klyuchevskiy-rayon",
+    "name": "Ключевский район",
+    "kind": "area",
+    "aliases": ["Ключевский р-н", "Ключевский р-н."]
+  },
+  {
+    "path": "altayskiy-kray/kosihinskiy-rayon",
+    "name": "Косихинский район",
+    "kind": "area",
+    "aliases": ["Косихинский р-н", "Косихинский р-н."]
+  },
+  {
+    "path": "altayskiy-kray/krasnogorskiy-rayon",
+    "name": "Красногорский район",
+    "kind": "area",
+    "aliases": ["Красногорский р-н", "Красногорский р-н."]
+  },
+  {
+    "path": "altayskiy-kray/krasnoschekovskiy-rayon",
+    "name": "Краснощековский район",
+    "kind": "area",
+    "aliases": ["Краснощековский р-н", "Краснощековский р-н."]
+  },
+  {
+    "path": "altayskiy-kray/kurinskiy-rayon",
+    "name": "Курьинский район",
+    "kind": "area",
+    "aliases": ["Курьинский р-н", "Курьинский р-н."]
+  },
+  {
+    "path": "altayskiy-kray/loktevskiy-rayon",
+    "name": "Локтевский район",
+    "kind": "area",
+    "aliases": ["Локтевский р-н", "Локтевский р-н."]
+  },
+  {
+    "path": "altayskiy-kray/novichihinskiy-rayon",
+    "name": "Новичихинский район",
+    "kind": "area",
+    "aliases": ["Новичихинский р-н", "Новичихинский р-н."]
+  },
+  {
+    "path": "altayskiy-kray/pankrushihinskiy-rayon",
+    "name": "Панкрушихинский район",
+    "kind": "area",
+    "aliases": ["Панкрушихинский р-н", "Панкрушихинский р-н."]
+  },
+  {
+    "path": "altayskiy-kray/pavlovskiy-rayon",
+    "name": "Павловский район",
+    "kind": "area",
+    "aliases": ["Павловский р-н", "Павловский р-н."]
+  },
+  {
+    "path": "altayskiy-kray/pervomayskiy-rayon",
+    "name": "Первомайский район",
+    "kind": "area",
+    "aliases": ["Первомайский р-н", "Первомайский р-н."]
+  },
+  {
+    "path": "altayskiy-kray/pospelihinskiy-rayon",
+    "name": "Поспелихинский район",
+    "kind": "area",
+    "aliases": ["Поспелихинский р-н", "Поспелихинский р-н."]
+  },
+  {
+    "path": "altayskiy-kray/rebrihinskiy-rayon",
+    "name": "Ребрихинский район",
+    "kind": "area",
+    "aliases": ["Ребрихинский р-н", "Ребрихинский р-н."]
+  },
+  {
+    "path": "altayskiy-kray/shipunovskiy-rayon",
+    "name": "Шипуновский район",
+    "kind": "area",
+    "aliases": ["Шипуновский р-н", "Шипуновский р-н."]
+  },
+  {
+    "path": "altayskiy-kray/smolenskiy-rayon",
+    "name": "Смоленский район",
+    "kind": "area",
+    "aliases": ["Смоленский р-н", "Смоленский р-н."]
+  },
+  {
+    "path": "altayskiy-kray/tabunskiy-rayon",
+    "name": "Табунский район",
+    "kind": "area",
+    "aliases": ["Табунский р-н", "Табунский р-н."]
+  },
+  {
+    "path": "altayskiy-kray/talmenskiy-rayon",
+    "name": "Тальменский район",
+    "kind": "area",
+    "aliases": ["Тальменский р-н", "Тальменский р-н."]
+  },
+  {
+    "path": "altayskiy-kray/topchihinskiy-rayon",
+    "name": "Топчихинский район",
+    "kind": "area",
+    "aliases": ["Топчихинский р-н", "Топчихинский р-н."]
+  },
+  {
+    "path": "altayskiy-kray/zalesovskiy-rayon",
+    "name": "Залесовский район",
+    "kind": "area",
+    "aliases": ["Залесовский р-н", "Залесовский р-н."]
+  },
+  {
+    "path": "altayskiy-kray/zarinskiy-rayon",
+    "name": "Заринский район",
+    "kind": "area",
+    "aliases": ["Заринский р-н", "Заринский р-н."]
+  },
+  {
+    "path": "altayskiy-kray/zavyalovskiy-rayon",
+    "name": "Завьяловский район",
+    "kind": "area",
+    "aliases": ["Завьяловский р-н", "Завьяловский р-н."]
+  },
+  {
+    "path": "amurskaya-oblast/bureyskiy-rayon",
+    "name": "Бурейский район",
+    "kind": "area",
+    "aliases": ["Бурейский р-н", "Бурейский р-н."]
+  },
+  {
+    "path": "amurskaya-oblast/dom",
+    "name": "Дом",
+    "kind": "kind"
+  },
+  {
+    "path": "amurskaya-oblast/gorodskoy-okrug-blagoveschensk",
+    "name": "городской округ Благовещенск",
+    "kind": "area",
+    "aliases": ["г.о. Благовещенск", "г. о. Благовещенск", "г.о Благовещенск"]
+  },
+  {
+    "path": "amurskaya-oblast/gorodskoy-okrug-shimanovsk",
+    "name": "городской округ Шимановск",
+    "kind": "area",
+    "aliases": ["г.о. Шимановск", "г. о. Шимановск", "г.о Шимановск"]
+  },
+  {
+    "path": "amurskaya-oblast/gorodskoy-okrug-svobodnyiy",
+    "name": "городской округ Свободный",
+    "kind": "area",
+    "aliases": ["г.о. Свободный", "г. о. Свободный", "г.о Свободный"]
+  },
+  {
+    "path": "amurskaya-oblast/gorodskoy-okrug-tyinda",
+    "name": "городской округ Тында",
+    "kind": "area",
+    "aliases": ["г.о. Тында", "г. о. Тында", "г.о Тында"]
+  },
+  {
+    "path": "amurskaya-oblast/ivanovskiy-rayon",
+    "name": "Ивановский район",
+    "kind": "area",
+    "aliases": ["Ивановский р-н", "Ивановский р-н."]
+  },
+  {
+    "path": "amurskaya-oblast/konstantinovskiy-rayon",
+    "name": "Константиновский район",
+    "kind": "area",
+    "aliases": ["Константиновский р-н", "Константиновский р-н."]
+  },
+  {
+    "path": "amurskaya-oblast/seryishevskiy-rayon",
+    "name": "Серышевский район",
+    "kind": "area",
+    "aliases": ["Серышевский р-н", "Серышевский р-н."]
+  },
+  {
+    "path": "amurskaya-oblast/svobodnenskiy-rayon",
+    "name": "Свободненский район",
+    "kind": "area",
+    "aliases": ["Свободненский р-н", "Свободненский р-н."]
+  },
+  {
+    "path": "amurskaya-oblast/zavitinskiy-rayon",
+    "name": "Завитинский район",
+    "kind": "area",
+    "aliases": ["Завитинский р-н", "Завитинский р-н."]
+  },
+  {
+    "path": "arhangelskaya-oblast/gorodskoy-okrug-arhangelsk",
+    "name": "городской округ Архангельск",
+    "kind": "area",
+    "aliases": ["г.о. Архангельск", "г. о. Архангельск", "г.о Архангельск"]
+  },
+  {
+    "path": "arhangelskaya-oblast/kargopolskiy-rayon",
+    "name": "Каргопольский район",
+    "kind": "area",
+    "aliases": ["Каргопольский р-н", "Каргопольский р-н."]
+  },
+  {
+    "path": "arhangelskaya-oblast/krasnoborskiy-rayon",
+    "name": "Красноборский район",
+    "kind": "area",
+    "aliases": ["Красноборский р-н", "Красноборский р-н."]
+  },
+  {
+    "path": "arhangelskaya-oblast/onejskiy-rayon",
+    "name": "Онежский район",
+    "kind": "area",
+    "aliases": ["Онежский р-н", "Онежский р-н."]
+  },
+  {
+    "path": "arhangelskaya-oblast/ustyanskiy-rayon",
+    "name": "Устьянский район",
+    "kind": "area",
+    "aliases": ["Устьянский р-н", "Устьянский р-н."]
+  },
+  {
+    "path": "astrahanskaya-oblast/ahtubinskiy-rayon",
+    "name": "Ахтубинский район",
+    "kind": "area",
+    "aliases": ["Ахтубинский р-н", "Ахтубинский р-н."]
+  },
+  {
+    "path": "astrahanskaya-oblast/gorodskoy-okrug-astrahan",
+    "name": "городской округ Астрахань",
+    "kind": "area",
+    "aliases": ["г.о. Астрахань", "г. о. Астрахань", "г.о Астрахань"]
+  },
+  {
+    "path": "astrahanskaya-oblast/ikryaninskiy-rayon",
+    "name": "Икрянинский район",
+    "kind": "area",
+    "aliases": ["Икрянинский р-н", "Икрянинский р-н."]
+  },
+  {
+    "path": "astrahanskaya-oblast/narimanovskiy-rayon",
+    "name": "Наримановский район",
+    "kind": "area",
+    "aliases": ["Наримановский р-н", "Наримановский р-н."]
+  },
+  {
+    "path": "belgorodskaya-oblast/alekseevskiy-rayon",
+    "name": "Алексеевский район",
+    "kind": "area",
+    "aliases": ["Алексеевский р-н", "Алексеевский р-н."]
+  },
+  {
+    "path": "belgorodskaya-oblast/belgorodskiy-rayon",
+    "name": "Белгородский район",
+    "kind": "area",
+    "aliases": ["Белгородский р-н", "Белгородский р-н."]
+  },
+  {
+    "path": "belgorodskaya-oblast/gorodskoy-okrug-belgorod",
+    "name": "городской округ Белгород",
+    "kind": "area",
+    "aliases": ["г.о. Белгород", "г. о. Белгород", "г.о Белгород"]
+  },
+  {
+    "path": "belgorodskaya-oblast/ivnyanskiy-rayon",
+    "name": "Ивнянский район",
+    "kind": "area",
+    "aliases": ["Ивнянский р-н", "Ивнянский р-н."]
+  },
+  {
+    "path": "belgorodskaya-oblast/korochanskiy-rayon",
+    "name": "Корочанский район",
+    "kind": "area",
+    "aliases": ["Корочанский р-н", "Корочанский р-н."]
+  },
+  {
+    "path": "belgorodskaya-oblast/novooskolskiy-rayon",
+    "name": "Новооскольский район",
+    "kind": "area",
+    "aliases": ["Новооскольский р-н", "Новооскольский р-н."]
+  },
+  {
+    "path": "belgorodskaya-oblast/prohorovskiy-rayon",
+    "name": "Прохоровский район",
+    "kind": "area",
+    "aliases": ["Прохоровский р-н", "Прохоровский р-н."]
+  },
+  {
+    "path": "belgorodskaya-oblast/shebekinskiy-rayon",
+    "name": "Шебекинский район",
+    "kind": "area",
+    "aliases": ["Шебекинский р-н", "Шебекинский р-н."]
+  },
+  {
+    "path": "belgorodskaya-oblast/valuyskiy-rayon",
+    "name": "Валуйский район",
+    "kind": "area",
+    "aliases": ["Валуйский р-н", "Валуйский р-н."]
+  },
+  {
+    "path": "belgorodskaya-oblast/yakovlevskiy-rayon",
+    "name": "Яковлевский район",
+    "kind": "area",
+    "aliases": ["Яковлевский р-н", "Яковлевский р-н."]
+  },
+  {
+    "path": "bryanskaya-oblast/bryanskiy-rayon",
+    "name": "Брянский район",
+    "kind": "area",
+    "aliases": ["Брянский р-н", "Брянский р-н."]
+  },
+  {
+    "path": "bryanskaya-oblast/dubrovskiy-rayon",
+    "name": "Дубровский район",
+    "kind": "area",
+    "aliases": ["Дубровский р-н", "Дубровский р-н."]
+  },
+  {
+    "path": "bryanskaya-oblast/gorodskoy-okrug-bryansk",
+    "name": "городской округ Брянск",
+    "kind": "area",
+    "aliases": ["г.о. Брянск", "г. о. Брянск", "г.о Брянск"]
+  },
+  {
+    "path": "bryanskaya-oblast/gorodskoy-okrug-klintsyi",
+    "name": "городской округ Клинцы",
+    "kind": "area",
+    "aliases": ["г.о. Клинцы", "г. о. Клинцы", "г.о Клинцы"]
+  },
+  {
+    "path": "bryanskaya-oblast/pochepskiy-rayon",
+    "name": "Почепский район",
+    "kind": "area",
+    "aliases": ["Почепский р-н", "Почепский р-н."]
+  },
+  {
+    "path": "bryanskaya-oblast/suzemskiy-rayon",
+    "name": "Суземский район",
+    "kind": "area",
+    "aliases": ["Суземский р-н", "Суземский р-н."]
+  },
+  {
+    "path": "bryanskaya-oblast/vyigonichskiy-rayon",
+    "name": "Выгоничский район",
+    "kind": "area",
+    "aliases": ["Выгоничский р-н", "Выгоничский р-н."]
+  },
+  {
+    "path": "chelyabinskaya-oblast/gorodskoy-okrug-chelyabinsk",
+    "name": "городской округ Челябинск",
+    "kind": "area",
+    "aliases": ["г.о. Челябинск", "г. о. Челябинск", "г.о Челябинск"],
+    "shared": true
+  },
+  {
+    "path": "chelyabinskaya-oblast/gorodskoy-okrug-kopeysk",
+    "name": "городской округ Копейск",
+    "kind": "area",
+    "aliases": ["г.о. Копейск", "г. о. Копейск", "г.о Копейск"]
+  },
+  {
+    "path": "chelyabinskaya-oblast/gorodskoy-okrug-troitsk",
+    "name": "городской округ Троицк",
+    "kind": "area",
+    "aliases": ["г.о. Троицк", "г. о. Троицк", "г.о Троицк"]
+  },
+  {
+    "path": "chelyabinskaya-oblast/kaslinskiy-rayon",
+    "name": "Каслинский район",
+    "kind": "area",
+    "aliases": ["Каслинский р-н", "Каслинский р-н."]
+  },
+  {
+    "path": "chelyabinskaya-oblast/kunashakskiy-rayon",
+    "name": "Кунашакский район",
+    "kind": "area",
+    "aliases": ["Кунашакский р-н", "Кунашакский р-н."]
+  },
+  {
+    "path": "chuvashskaya-respublika/alatyirskiy-rayon",
+    "name": "Алатырский район",
+    "kind": "area",
+    "aliases": ["Алатырский р-н", "Алатырский р-н."]
+  },
+  {
+    "path": "chuvashskaya-respublika/gorodskoy-okrug-cheboksaryi",
+    "name": "городской округ Чебоксары",
+    "kind": "area",
+    "aliases": ["г.о. Чебоксары", "г. о. Чебоксары", "г.о Чебоксары"]
+  },
+  {
+    "path": "chuvashskaya-respublika/gorodskoy-okrug-novocheboksarsk",
+    "name": "городской округ Новочебоксарск",
+    "kind": "area",
+    "aliases": [
+      "г.о. Новочебоксарск",
+      "г. о. Новочебоксарск",
+      "г.о Новочебоксарск"
+    ]
+  },
+  {
+    "path": "chuvashskaya-respublika/krasnochetayskiy-rayon",
+    "name": "Красночетайский район",
+    "kind": "area",
+    "aliases": ["Красночетайский р-н", "Красночетайский р-н."]
+  },
+  {
+    "path": "chuvashskaya-respublika/mariinsko-posadskiy-rayon",
+    "name": "Мариинско-Посадский район",
+    "kind": "area",
+    "aliases": ["Мариинско-Посадский р-н", "Мариинско-Посадский р-н."]
+  },
+  {
+    "path": "chuvashskaya-respublika/poretskiy-rayon",
+    "name": "Порецкий район",
+    "kind": "area",
+    "aliases": ["Порецкий р-н", "Порецкий р-н."]
+  },
+  {
+    "path": "chuvashskaya-respublika/yadrinskiy-rayon",
+    "name": "Ядринский район",
+    "kind": "area",
+    "aliases": ["Ядринский р-н", "Ядринский р-н."]
+  },
+  {
+    "path": "chuvashskaya-respublika/yalchikskiy-rayon",
+    "name": "Яльчикский район",
+    "kind": "area",
+    "aliases": ["Яльчикский р-н", "Яльчикский р-н."]
+  },
+  {
+    "path": "evreyskaya-avtonomnaya-oblast/smidovichskiy-rayon",
+    "name": "Смидовичский район",
+    "kind": "area",
+    "aliases": ["Смидовичский р-н", "Смидовичский р-н."]
+  },
+  {
+    "path": "habarovskiy-kray/gorodskoy-okrug-habarovsk",
+    "name": "городской округ Хабаровск",
+    "kind": "area",
+    "aliases": ["г.о. Хабаровск", "г. о. Хабаровск", "г.о Хабаровск"]
+  },
+  {
+    "path": "habarovskiy-kray/habarovskiy-rayon",
+    "name": "Хабаровский район",
+    "kind": "area",
+    "aliases": ["Хабаровский р-н", "Хабаровский р-н."]
+  },
+  {
+    "path": "habarovskiy-kray/komsomolskiy-rayon",
+    "name": "Комсомольский район",
+    "kind": "area",
+    "aliases": ["Комсомольский р-н", "Комсомольский р-н."]
+  },
+  {
+    "path": "habarovskiy-kray/nikolaevskiy-rayon",
+    "name": "Николаевский район",
+    "kind": "area",
+    "aliases": ["Николаевский р-н", "Николаевский р-н."]
+  },
+  {
+    "path": "habarovskiy-kray/sovetsko-gavanskiy-rayon",
+    "name": "Советско-Гаванский район",
+    "kind": "area",
+    "aliases": ["Советско-Гаванский р-н", "Советско-Гаванский р-н."]
+  },
+  {
+    "path": "irkutskaya-oblast/alarskiy-rayon",
+    "name": "Аларский район",
+    "kind": "area",
+    "aliases": ["Аларский р-н", "Аларский р-н."]
+  },
+  {
+    "path": "irkutskaya-oblast/angarskoe-gorodskoe-munitsipalnoe-obrazovanie",
+    "name": "Ангарское городское муниципальное образование",
+    "kind": "area"
+  },
+  {
+    "path": "irkutskaya-oblast/bratskiy-rayon",
+    "name": "Братский район",
+    "kind": "area",
+    "aliases": ["Братский р-н", "Братский р-н."]
+  },
+  {
+    "path": "irkutskaya-oblast/ehirit-bulagatskiy-rayon",
+    "name": "Эхирит-Булагатский район",
+    "kind": "area",
+    "aliases": ["Эхирит-Булагатский р-н", "Эхирит-Булагатский р-н."]
+  },
+  {
+    "path": "irkutskaya-oblast/gorodskoy-okrug-cheremhovo",
+    "name": "городской округ Черемхово",
+    "kind": "area",
+    "aliases": ["г.о. Черемхово", "г. о. Черемхово", "г.о Черемхово"]
+  },
+  {
+    "path": "irkutskaya-oblast/gorodskoy-okrug-irkutsk",
+    "name": "городской округ Иркутск",
+    "kind": "area",
+    "aliases": ["г.о. Иркутск", "г. о. Иркутск", "г.о Иркутск"]
+  },
+  {
+    "path": "irkutskaya-oblast/gorodskoy-okrug-tulun",
+    "name": "городской округ Тулун",
+    "kind": "area",
+    "aliases": ["г.о. Тулун", "г. о. Тулун", "г.о Тулун"]
+  },
+  {
+    "path": "irkutskaya-oblast/gorodskoy-okrug-usole-sibirskoe",
+    "name": "городской округ Усолье-Сибирское",
+    "kind": "area",
+    "aliases": [
+      "г.о. Усолье-Сибирское",
+      "г. о. Усолье-Сибирское",
+      "г.о Усолье-Сибирское"
+    ]
+  },
+  {
+    "path": "irkutskaya-oblast/gorodskoy-okrug-ust-ilimsk",
+    "name": "городской округ Усть-Илимск",
+    "kind": "area",
+    "aliases": ["г.о. Усть-Илимск", "г. о. Усть-Илимск", "г.о Усть-Илимск"]
+  },
+  {
+    "path": "irkutskaya-oblast/irkutskiy-rayon",
+    "name": "Иркутский район",
+    "kind": "area",
+    "aliases": ["Иркутский р-н", "Иркутский р-н."]
+  },
+  {
+    "path": "irkutskaya-oblast/jigalovskiy-rayon",
+    "name": "Жигаловский район",
+    "kind": "area",
+    "aliases": ["Жигаловский р-н", "Жигаловский р-н."]
+  },
+  {
+    "path": "irkutskaya-oblast/kachugskiy-rayon",
+    "name": "Качугский район",
+    "kind": "area",
+    "aliases": ["Качугский р-н", "Качугский р-н."]
+  },
+  {
+    "path": "irkutskaya-oblast/kuytunskiy-rayon",
+    "name": "Куйтунский район",
+    "kind": "area",
+    "aliases": ["Куйтунский р-н", "Куйтунский р-н."]
+  },
+  {
+    "path": "irkutskaya-oblast/nukutskiy-rayon",
+    "name": "Нукутский район",
+    "kind": "area",
+    "aliases": ["Нукутский р-н", "Нукутский р-н."]
+  },
+  {
+    "path": "irkutskaya-oblast/shelehovskiy-rayon",
+    "name": "Шелеховский район",
+    "kind": "area",
+    "aliases": ["Шелеховский р-н", "Шелеховский р-н."]
+  },
+  {
+    "path": "irkutskaya-oblast/slyudyanskiy-rayon",
+    "name": "Слюдянский район",
+    "kind": "area",
+    "aliases": ["Слюдянский р-н", "Слюдянский р-н."]
+  },
+  {
+    "path": "irkutskaya-oblast/ust-ilimskiy-rayon",
+    "name": "Усть-Илимский район",
+    "kind": "area",
+    "aliases": ["Усть-Илимский р-н", "Усть-Илимский р-н."]
+  },
+  {
+    "path": "irkutskaya-oblast/ust-udinskiy-rayon",
+    "name": "Усть-Удинский район",
+    "kind": "area",
+    "aliases": ["Усть-Удинский р-н", "Усть-Удинский р-н."]
+  },
+  {
+    "path": "ivanovskaya-oblast/furmanovskiy-rayon",
+    "name": "Фурмановский район",
+    "kind": "area",
+    "aliases": ["Фурмановский р-н", "Фурмановский р-н."]
+  },
+  {
+    "path": "ivanovskaya-oblast/gavrilovo-posadskiy-rayon",
+    "name": "Гаврилово-Посадский район",
+    "kind": "area",
+    "aliases": ["Гаврилово-Посадский р-н", "Гаврилово-Посадский р-н."]
+  },
+  {
+    "path": "ivanovskaya-oblast/gorodskoy-okrug-ivanovo",
+    "name": "городской округ Иваново",
+    "kind": "area",
+    "aliases": ["г.о. Иваново", "г. о. Иваново", "г.о Иваново"]
+  },
+  {
+    "path": "ivanovskaya-oblast/gorodskoy-okrug-kohma",
+    "name": "городской округ Кохма",
+    "kind": "area",
+    "aliases": ["г.о. Кохма", "г. о. Кохма", "г.о Кохма"]
+  },
+  {
+    "path": "ivanovskaya-oblast/gorodskoy-okrug-shuya",
+    "name": "городской округ Шуя",
+    "kind": "area",
+    "aliases": ["г.о. Шуя", "г. о. Шуя", "г.о Шуя"]
+  },
+  {
+    "path": "ivanovskaya-oblast/ivanovskiy-rayon",
+    "name": "Ивановский район",
+    "kind": "area",
+    "aliases": ["Ивановский р-н", "Ивановский р-н."]
+  },
+  {
+    "path": "ivanovskaya-oblast/kineshemskiy-rayon",
+    "name": "Кинешемский район",
+    "kind": "area",
+    "aliases": ["Кинешемский р-н", "Кинешемский р-н."]
+  },
+  {
+    "path": "ivanovskaya-oblast/lejnevskiy-rayon",
+    "name": "Лежневский район",
+    "kind": "area",
+    "aliases": ["Лежневский р-н", "Лежневский р-н."]
+  },
+  {
+    "path": "ivanovskaya-oblast/luhskiy-rayon",
+    "name": "Лухский район",
+    "kind": "area",
+    "aliases": ["Лухский р-н", "Лухский р-н."]
+  },
+  {
+    "path": "ivanovskaya-oblast/privoljskiy-rayon",
+    "name": "Приволжский район",
+    "kind": "area",
+    "aliases": ["Приволжский р-н", "Приволжский р-н."]
+  },
+  {
+    "path": "ivanovskaya-oblast/puchejskiy-rayon",
+    "name": "Пучежский район",
+    "kind": "area",
+    "aliases": ["Пучежский р-н", "Пучежский р-н."]
+  },
+  {
+    "path": "ivanovskaya-oblast/rodnikovskiy-rayon",
+    "name": "Родниковский район",
+    "kind": "area",
+    "aliases": ["Родниковский р-н", "Родниковский р-н."]
+  },
+  {
+    "path": "ivanovskaya-oblast/shuyskiy-rayon",
+    "name": "Шуйский район",
+    "kind": "area",
+    "aliases": ["Шуйский р-н", "Шуйский р-н."]
+  },
+  {
+    "path": "ivanovskaya-oblast/vichugskiy-rayon",
+    "name": "Вичугский район",
+    "kind": "area",
+    "aliases": ["Вичугский р-н", "Вичугский р-н."]
+  },
+  {
+    "path": "ivanovskaya-oblast/yujskiy-rayon",
+    "name": "Южский район",
+    "kind": "area",
+    "aliases": ["Южский р-н", "Южский р-н."]
+  },
+  {
+    "path": "ivanovskaya-oblast/yurevetskiy-rayon",
+    "name": "Юрьевецкий район",
+    "kind": "area",
+    "aliases": ["Юрьевецкий р-н", "Юрьевецкий р-н."]
+  },
+  {
+    "path": "ivanovskaya-oblast/zavoljskiy-rayon",
+    "name": "Заволжский район",
+    "kind": "area",
+    "aliases": ["Заволжский р-н", "Заволжский р-н."]
+  },
+  {
+    "path": "kabardino-balkarskaya-respublika/cherekskiy-rayon",
+    "name": "Черекский район",
+    "kind": "area",
+    "aliases": ["Черекский р-н", "Черекский р-н."]
+  },
+  {
+    "path": "kabardino-balkarskaya-respublika/elbrusskiy-rayon",
+    "name": "Эльбрусский район",
+    "kind": "area",
+    "aliases": ["Эльбрусский р-н", "Эльбрусский р-н."]
+  },
+  {
+    "path": "kabardino-balkarskaya-respublika/gorodskoy-okrug-prohladnyiy",
+    "name": "городской округ Прохладный",
+    "kind": "area",
+    "aliases": ["г.о. Прохладный", "г. о. Прохладный", "г.о Прохладный"]
+  },
+  {
+    "path": "kabardino-balkarskaya-respublika/leskenskiy-rayon",
+    "name": "Лескенский район",
+    "kind": "area",
+    "aliases": ["Лескенский р-н", "Лескенский р-н."]
+  },
+  {
+    "path": "kaliningradskaya-oblast/bagrationovskiy-gorodskoy-okrug",
+    "name": "Багратионовский городской округ",
+    "kind": "area"
+  },
+  {
+    "path": "kaliningradskaya-oblast/baltiyskiy-rayon",
+    "name": "Балтийский район",
+    "kind": "area",
+    "aliases": ["Балтийский р-н", "Балтийский р-н."]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gorodskoy-okrug-kaliningrad",
+    "name": "городской округ Калининград",
+    "kind": "area",
+    "aliases": ["г.о. Калининград", "г. о. Калининград", "г.о Калининград"],
+    "shared": true
+  },
+  {
+    "path": "kaliningradskaya-oblast/gorodskoy-okrug-pionerskiy",
+    "name": "городской округ Пионерский",
+    "kind": "area",
+    "aliases": ["г.о. Пионерский", "г. о. Пионерский", "г.о Пионерский"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gorodskoy-okrug-poselok-yantarnyiy",
+    "name": "городской округ Поселок Янтарный",
+    "kind": "area",
+    "aliases": [
+      "г.о. Поселок Янтарный",
+      "г. о. Поселок Янтарный",
+      "г.о Поселок Янтарный"
+    ]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gorodskoy-okrug-sovetsk",
+    "name": "городской округ Советск",
+    "kind": "area",
+    "aliases": ["г.о. Советск", "г. о. Советск", "г.о Советск"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug",
+    "name": "Гурьевский городской округ",
+    "kind": "area"
+  },
+  {
+    "path": "kaliningradskaya-oblast/gusevskiy-gorodskoy-okrug",
+    "name": "Гусевский городской округ",
+    "kind": "area"
+  },
+  {
+    "path": "kaliningradskaya-oblast/gvardeyskiy-gorodskoy-okrug",
+    "name": "Гвардейский городской округ",
+    "kind": "area"
+  },
+  {
+    "path": "kaliningradskaya-oblast/krasnoznamenskiy-gorodskoy-okrug",
+    "name": "Краснознаменский городской округ",
+    "kind": "area"
+  },
+  {
+    "path": "kaliningradskaya-oblast/ladushkinskiy-gorodskoy-okrug",
+    "name": "Ладушкинский городской округ",
+    "kind": "area"
+  },
+  {
+    "path": "kaliningradskaya-oblast/nesterovskiy-rayon",
+    "name": "Нестеровский район",
+    "kind": "area",
+    "aliases": ["Нестеровский р-н", "Нестеровский р-н."]
+  },
+  {
+    "path": "kaliningradskaya-oblast/polesskiy-rayon",
+    "name": "Полесский район",
+    "kind": "area",
+    "aliases": ["Полесский р-н", "Полесский р-н."]
+  },
+  {
+    "path": "kaliningradskaya-oblast/pravdinskiy-gorodskoy-okrug",
+    "name": "Правдинский городской округ",
+    "kind": "area"
+  },
+  {
+    "path": "kaliningradskaya-oblast/slavskiy-gorodskoy-okrug",
+    "name": "Славский городской округ",
+    "kind": "area"
+  },
+  {
+    "path": "kaliningradskaya-oblast/svetlogorskiy-rayon",
+    "name": "Светлогорский район",
+    "kind": "area",
+    "aliases": ["Светлогорский р-н", "Светлогорский р-н."]
+  },
+  {
+    "path": "kaliningradskaya-oblast/svetlovskiy-gorodskoy-okrug",
+    "name": "Светловский городской округ",
+    "kind": "area"
+  },
+  {
+    "path": "kaliningradskaya-oblast/zelenogradskiy-gorodskoy-okrug",
+    "name": "Зеленоградский городской округ",
+    "kind": "area"
+  },
+  {
+    "path": "kalujskaya-oblast/babyininskiy-rayon",
+    "name": "Бабынинский район",
+    "kind": "area",
+    "aliases": ["Бабынинский р-н", "Бабынинский р-н."]
+  },
+  {
+    "path": "kalujskaya-oblast/baryatinskiy-rayon",
+    "name": "Барятинский район",
+    "kind": "area",
+    "aliases": ["Барятинский р-н", "Барятинский р-н."]
+  },
+  {
+    "path": "kalujskaya-oblast/borovskiy-rayon",
+    "name": "Боровский район",
+    "kind": "area",
+    "aliases": ["Боровский р-н", "Боровский р-н."]
+  },
+  {
+    "path": "kalujskaya-oblast/duminichskiy-rayon",
+    "name": "Думиничский район",
+    "kind": "area",
+    "aliases": ["Думиничский р-н", "Думиничский р-н."]
+  },
+  {
+    "path": "kalujskaya-oblast/dzerjinskiy-rayon",
+    "name": "Дзержинский район",
+    "kind": "area",
+    "aliases": ["Дзержинский р-н", "Дзержинский р-н."]
+  },
+  {
+    "path": "kalujskaya-oblast/ferzikovskiy-rayon",
+    "name": "Ферзиковский район",
+    "kind": "area",
+    "aliases": ["Ферзиковский р-н", "Ферзиковский р-н."]
+  },
+  {
+    "path": "kalujskaya-oblast/gorodskoy-okrug-kaluga",
+    "name": "городской округ Калуга",
+    "kind": "area",
+    "aliases": ["г.о. Калуга", "г. о. Калуга", "г.о Калуга"]
+  },
+  {
+    "path": "kalujskaya-oblast/gorodskoy-okrug-obninsk",
+    "name": "городской округ Обнинск",
+    "kind": "area",
+    "aliases": ["г.о. Обнинск", "г. о. Обнинск", "г.о Обнинск"]
+  },
+  {
+    "path": "kalujskaya-oblast/hvastovichskiy-rayon",
+    "name": "Хвастовичский район",
+    "kind": "area",
+    "aliases": ["Хвастовичский р-н", "Хвастовичский р-н."]
+  },
+  {
+    "path": "kalujskaya-oblast/iznoskovskiy-rayon",
+    "name": "Износковский район",
+    "kind": "area",
+    "aliases": ["Износковский р-н", "Износковский р-н."]
+  },
+  {
+    "path": "kalujskaya-oblast/jizdrinskiy-rayon",
+    "name": "Жиздринский район",
+    "kind": "area",
+    "aliases": ["Жиздринский р-н", "Жиздринский р-н."]
+  },
+  {
+    "path": "kalujskaya-oblast/jukovskiy-rayon",
+    "name": "Жуковский район",
+    "kind": "area",
+    "aliases": ["Жуковский р-н", "Жуковский р-н."]
+  },
+  {
+    "path": "kalujskaya-oblast/kirovskiy-rayon",
+    "name": "Кировский район",
+    "kind": "area",
+    "aliases": ["Кировский р-н", "Кировский р-н."]
+  },
+  {
+    "path": "kalujskaya-oblast/kozelskiy-rayon",
+    "name": "Козельский район",
+    "kind": "area",
+    "aliases": ["Козельский р-н", "Козельский р-н."]
+  },
+  {
+    "path": "kalujskaya-oblast/kuybyishevskiy-rayon",
+    "name": "Куйбышевский район",
+    "kind": "area",
+    "aliases": ["Куйбышевский р-н", "Куйбышевский р-н."]
+  },
+  {
+    "path": "kalujskaya-oblast/lyudinovskiy-rayon",
+    "name": "Людиновский район",
+    "kind": "area",
+    "aliases": ["Людиновский р-н", "Людиновский р-н."]
+  },
+  {
+    "path": "kalujskaya-oblast/maloyaroslavetskiy-rayon",
+    "name": "Малоярославецкий район",
+    "kind": "area",
+    "aliases": ["Малоярославецкий р-н", "Малоярославецкий р-н."]
+  },
+  {
+    "path": "kalujskaya-oblast/medyinskiy-rayon",
+    "name": "Медынский район",
+    "kind": "area",
+    "aliases": ["Медынский р-н", "Медынский р-н."]
+  },
+  {
+    "path": "kalujskaya-oblast/meschovskiy-rayon",
+    "name": "Мещовский район",
+    "kind": "area",
+    "aliases": ["Мещовский р-н", "Мещовский р-н."]
+  },
+  {
+    "path": "kalujskaya-oblast/mosalskiy-rayon",
+    "name": "Мосальский район",
+    "kind": "area",
+    "aliases": ["Мосальский р-н", "Мосальский р-н."]
+  },
+  {
+    "path": "kalujskaya-oblast/peremyishlskiy-rayon",
+    "name": "Перемышльский район",
+    "kind": "area",
+    "aliases": ["Перемышльский р-н", "Перемышльский р-н."]
+  },
+  {
+    "path": "altayskiy-kray/aleyskiy-rayon/selo-borovskoe",
+    "name": "село Боровское",
+    "kind": "city",
+    "aliases": ["с. Боровское", "с Боровское", "Боровское"]
+  },
+  {
+    "path": "altayskiy-kray/altayskiy-rayon/selo-altayskoe",
+    "name": "село Алтайское",
+    "kind": "city",
+    "aliases": ["с. Алтайское", "с Алтайское", "Алтайское"]
+  },
+  {
+    "path": "altayskiy-kray/biyskiy-rayon/selo-maloeniseyskoe",
+    "name": "село Малоенисейское",
+    "kind": "city",
+    "aliases": ["с. Малоенисейское", "с Малоенисейское", "Малоенисейское"]
+  },
+  {
+    "path": "altayskiy-kray/biyskiy-rayon/selo-pervomayskoe",
+    "name": "село Первомайское",
+    "kind": "city",
+    "aliases": ["с. Первомайское", "с Первомайское", "Первомайское"]
+  },
+  {
+    "path": "altayskiy-kray/burlinskiy-rayon/dom",
+    "name": "Дом",
+    "kind": "kind"
+  },
+  {
+    "path": "altayskiy-kray/burlinskiy-rayon/selo-asyamovka",
+    "name": "село Асямовка",
+    "kind": "city",
+    "aliases": ["с. Асямовка", "с Асямовка", "Асямовка"]
+  },
+  {
+    "path": "altayskiy-kray/burlinskiy-rayon/selo-bigeldyi",
+    "name": "село Бигельды",
+    "kind": "city",
+    "aliases": ["с. Бигельды", "с Бигельды", "Бигельды"]
+  },
+  {
+    "path": "altayskiy-kray/burlinskiy-rayon/selo-burla",
+    "name": "село Бурла",
+    "kind": "city",
+    "aliases": ["с. Бурла", "с Бурла", "Бурла"]
+  },
+  {
+    "path": "altayskiy-kray/burlinskiy-rayon/selo-chernavka",
+    "name": "село Чернавка",
+    "kind": "city",
+    "aliases": ["с. Чернавка", "с Чернавка", "Чернавка"]
+  },
+  {
+    "path": "altayskiy-kray/burlinskiy-rayon/selo-gusinaya-lyaga",
+    "name": "село Гусиная Ляга",
+    "kind": "city",
+    "aliases": ["с. Гусиная Ляга", "с Гусиная Ляга", "Гусиная Ляга"]
+  },
+  {
+    "path": "altayskiy-kray/burlinskiy-rayon/selo-kineral",
+    "name": "село Кинерал",
+    "kind": "city",
+    "aliases": ["с. Кинерал", "с Кинерал", "Кинерал"]
+  },
+  {
+    "path": "altayskiy-kray/burlinskiy-rayon/selo-lesnoe",
+    "name": "село Лесное",
+    "kind": "city",
+    "aliases": ["с. Лесное", "с Лесное", "Лесное"]
+  },
+  {
+    "path": "altayskiy-kray/burlinskiy-rayon/selo-mihaylovka",
+    "name": "село Михайловка",
+    "kind": "city",
+    "aliases": ["с. Михайловка", "с Михайловка", "Михайловка"]
+  },
+  {
+    "path": "altayskiy-kray/burlinskiy-rayon/selo-novoalekseevka",
+    "name": "село Новоалексеевка",
+    "kind": "city",
+    "aliases": ["с. Новоалексеевка", "с Новоалексеевка", "Новоалексеевка"]
+  },
+  {
+    "path": "altayskiy-kray/burlinskiy-rayon/selo-novoandreevka",
+    "name": "село Новоандреевка",
+    "kind": "city",
+    "aliases": ["с. Новоандреевка", "с Новоандреевка", "Новоандреевка"]
+  },
+  {
+    "path": "altayskiy-kray/burlinskiy-rayon/selo-novoselskoe",
+    "name": "село Новосельское",
+    "kind": "city",
+    "aliases": ["с. Новосельское", "с Новосельское", "Новосельское"]
+  },
+  {
+    "path": "altayskiy-kray/burlinskiy-rayon/selo-orehovo",
+    "name": "село Орехово",
+    "kind": "city",
+    "aliases": ["с. Орехово", "с Орехово", "Орехово"]
+  },
+  {
+    "path": "altayskiy-kray/burlinskiy-rayon/selo-partizanskoe",
+    "name": "село Партизанское",
+    "kind": "city",
+    "aliases": ["с. Партизанское", "с Партизанское", "Партизанское"]
+  },
+  {
+    "path": "altayskiy-kray/burlinskiy-rayon/selo-petrovka",
+    "name": "село Петровка",
+    "kind": "city",
+    "aliases": ["с. Петровка", "с Петровка", "Петровка"]
+  },
+  {
+    "path": "altayskiy-kray/burlinskiy-rayon/selo-rojkovka",
+    "name": "село Рожковка",
+    "kind": "city",
+    "aliases": ["с. Рожковка", "с Рожковка", "Рожковка"]
+  },
+  {
+    "path": "altayskiy-kray/burlinskiy-rayon/selo-tsvetopol",
+    "name": "село Цветополь",
+    "kind": "city",
+    "aliases": ["с. Цветополь", "с Цветополь", "Цветополь"]
+  },
+  {
+    "path": "altayskiy-kray/burlinskiy-rayon/selo-ustyanka",
+    "name": "село Устьянка",
+    "kind": "city",
+    "aliases": ["с. Устьянка", "с Устьянка", "Устьянка"]
+  },
+  {
+    "path": "altayskiy-kray/burlinskiy-rayon/taunkhaus",
+    "name": "Таунхаус",
+    "kind": "kind"
+  },
+  {
+    "path": "altayskiy-kray/burlinskiy-rayon/uchastok",
+    "name": "Участок",
+    "kind": "kind"
+  },
+  {
+    "path": "altayskiy-kray/byistroistokskiy-rayon/selo-akutiha",
+    "name": "село Акутиха",
+    "kind": "city",
+    "aliases": ["с. Акутиха", "с Акутиха", "Акутиха"]
+  },
+  {
+    "path": "altayskiy-kray/gorodskoy-okrug-aleysk/aleysk",
+    "name": "Алейск",
+    "kind": "city"
+  },
+  {
+    "path": "altayskiy-kray/gorodskoy-okrug-barnaul/barnaul",
+    "name": "Барнаул",
+    "kind": "city"
+  },
+  {
+    "path": "altayskiy-kray/gorodskoy-okrug-barnaul/poselok-mohnatushka",
+    "name": "поселок Мохнатушка",
+    "kind": "city",
+    "aliases": ["пос. Мохнатушка", "пос Мохнатушка", "Мохнатушка"]
+  },
+  {
+    "path": "altayskiy-kray/gorodskoy-okrug-barnaul/rabochiy-poselok-yujnyiy",
+    "name": "рабочий поселок Южный",
+    "kind": "city",
+    "aliases": ["рп Южный", "Южный"]
+  },
+  {
+    "path": "altayskiy-kray/gorodskoy-okrug-barnaul/selo-lebyaje",
+    "name": "село Лебяжье",
+    "kind": "city",
+    "aliases": ["с. Лебяжье", "с Лебяжье", "Лебяжье"]
+  },
+  {
+    "path": "altayskiy-kray/gorodskoy-okrug-barnaul/uchastok",
+    "name": "Участок",
+    "kind": "kind"
+  },
+  {
+    "path": "altayskiy-kray/gorodskoy-okrug-belokuriha/belokuriha",
+    "name": "Белокуриха",
+    "kind": "city"
+  },
+  {
+    "path": "altayskiy-kray/gorodskoy-okrug-biysk/biysk",
+    "name": "Бийск",
+    "kind": "city"
+  },
+  {
+    "path": "altayskiy-kray/gorodskoy-okrug-rubtsovsk/rubtsovsk",
+    "name": "Рубцовск",
+    "kind": "city"
+  },
+  {
+    "path": "altayskiy-kray/gorodskoy-okrug-zarinsk/zarinsk",
+    "name": "Заринск",
+    "kind": "city"
+  },
+  {
+    "path": "altayskiy-kray/kalmanskiy-rayon/selo-kalistratiha",
+    "name": "село Калистратиха",
+    "kind": "city",
+    "aliases": ["с. Калистратиха", "с Калистратиха", "Калистратиха"]
+  },
+  {
+    "path": "altayskiy-kray/kalmanskiy-rayon/selo-kalmanka",
+    "name": "село Калманка",
+    "kind": "city",
+    "aliases": ["с. Калманка", "с Калманка", "Калманка"]
+  },
+  {
+    "path": "altayskiy-kray/kalmanskiy-rayon/selo-shadrino",
+    "name": "село Шадрино",
+    "kind": "city",
+    "aliases": ["с. Шадрино", "с Шадрино", "Шадрино"]
+  },
+  {
+    "path": "altayskiy-kray/kosihinskiy-rayon/poselok-ukrainskiy",
+    "name": "поселок Украинский",
+    "kind": "city",
+    "aliases": ["пос. Украинский", "пос Украинский", "Украинский"]
+  },
+  {
+    "path": "altayskiy-kray/kosihinskiy-rayon/selo-kosiha",
+    "name": "село Косиха",
+    "kind": "city",
+    "aliases": ["с. Косиха", "с Косиха", "Косиха"]
+  },
+  {
+    "path": "altayskiy-kray/krasnogorskiy-rayon/selo-lebyaje",
+    "name": "село Лебяжье",
+    "kind": "city",
+    "aliases": ["с. Лебяжье", "с Лебяжье", "Лебяжье"]
+  },
+  {
+    "path": "altayskiy-kray/loktevskiy-rayon/gornyak",
+    "name": "Горняк",
+    "kind": "city"
+  },
+  {
+    "path": "altayskiy-kray/pankrushihinskiy-rayon/selo-pankrushiha",
+    "name": "село Панкрушиха",
+    "kind": "city",
+    "aliases": ["с. Панкрушиха", "с Панкрушиха", "Панкрушиха"]
+  },
+  {
+    "path": "altayskiy-kray/pavlovskiy-rayon/poselok-buranovka",
+    "name": "поселок Бурановка",
+    "kind": "city",
+    "aliases": ["пос. Бурановка", "пос Бурановка", "Бурановка"]
+  },
+  {
+    "path": "altayskiy-kray/pavlovskiy-rayon/poselok-prutskoy",
+    "name": "поселок Прутской",
+    "kind": "city",
+    "aliases": ["пос. Прутской", "пос Прутской", "Прутской"]
+  },
+  {
+    "path": "altayskiy-kray/pavlovskiy-rayon/selo-cheremnoe",
+    "name": "село Черемное",
+    "kind": "city",
+    "aliases": ["с. Черемное", "с Черемное", "Черемное"]
+  },
+  {
+    "path": "altayskiy-kray/pavlovskiy-rayon/selo-stukovo",
+    "name": "село Стуково",
+    "kind": "city",
+    "aliases": ["с. Стуково", "с Стуково", "Стуково"]
+  },
+  {
+    "path": "altayskiy-kray/pervomayskiy-rayon/poselok-kazachiy",
+    "name": "поселок Казачий",
+    "kind": "city",
+    "aliases": ["пос. Казачий", "пос Казачий", "Казачий"]
+  },
+  {
+    "path": "altayskiy-kray/pervomayskiy-rayon/poselok-lesnoy",
+    "name": "поселок Лесной",
+    "kind": "city",
+    "aliases": ["пос. Лесной", "пос Лесной", "Лесной"]
+  },
+  {
+    "path": "altayskiy-kray/pervomayskiy-rayon/poselok-sibirskiy",
+    "name": "поселок Сибирский",
+    "kind": "city",
+    "aliases": ["пос. Сибирский", "пос Сибирский", "Сибирский"]
+  },
+  {
+    "path": "altayskiy-kray/pervomayskiy-rayon/selo-bayunovskie-klyuchi",
+    "name": "село Баюновские Ключи",
+    "kind": "city",
+    "aliases": ["с. Баюновские Ключи", "с Баюновские Ключи", "Баюновские Ключи"]
+  },
+  {
+    "path": "altayskiy-kray/pervomayskiy-rayon/selo-berezovka",
+    "name": "село Березовка",
+    "kind": "city",
+    "aliases": ["с. Березовка", "с Березовка", "Березовка"]
+  },
+  {
+    "path": "altayskiy-kray/pervomayskiy-rayon/selo-bobrovka",
+    "name": "село Бобровка",
+    "kind": "city",
+    "aliases": ["с. Бобровка", "с Бобровка", "Бобровка"]
+  },
+  {
+    "path": "altayskiy-kray/pervomayskiy-rayon/selo-firsovo",
+    "name": "село Фирсово",
+    "kind": "city",
+    "aliases": ["с. Фирсово", "с Фирсово", "Фирсово"]
+  },
+  {
+    "path": "altayskiy-kray/pervomayskiy-rayon/selo-logovskoe",
+    "name": "село Логовское",
+    "kind": "city",
+    "aliases": ["с. Логовское", "с Логовское", "Логовское"]
+  },
+  {
+    "path": "altayskiy-kray/pervomayskiy-rayon/selo-sannikovo",
+    "name": "село Санниково",
+    "kind": "city",
+    "aliases": ["с. Санниково", "с Санниково", "Санниково"]
+  },
+  {
+    "path": "altayskiy-kray/pervomayskiy-rayon/selo-sorochiy-log",
+    "name": "село Сорочий Лог",
+    "kind": "city",
+    "aliases": ["с. Сорочий Лог", "с Сорочий Лог", "Сорочий Лог"]
+  },
+  {
+    "path": "altayskiy-kray/pervomayskiy-rayon/selo-zudilovo",
+    "name": "село Зудилово",
+    "kind": "city",
+    "aliases": ["с. Зудилово", "с Зудилово", "Зудилово"]
+  },
+  {
+    "path": "altayskiy-kray/pospelihinskiy-rayon/uchastok",
+    "name": "Участок",
+    "kind": "kind"
+  },
+  {
+    "path": "altayskiy-kray/rebrihinskiy-rayon/selo-rebriha",
+    "name": "село Ребриха",
+    "kind": "city",
+    "aliases": ["с. Ребриха", "с Ребриха", "Ребриха"]
+  },
+  {
+    "path": "altayskiy-kray/talmenskiy-rayon/poselok-litvinovka",
+    "name": "поселок Литвиновка",
+    "kind": "city",
+    "aliases": ["пос. Литвиновка", "пос Литвиновка", "Литвиновка"]
+  },
+  {
+    "path": "altayskiy-kray/zavyalovskiy-rayon/selo-zavyalovo",
+    "name": "село Завьялово",
+    "kind": "city",
+    "aliases": ["с. Завьялово", "с Завьялово", "Завьялово"]
+  },
+  {
+    "path": "amurskaya-oblast/gorodskoy-okrug-blagoveschensk/poselok-muhinka",
+    "name": "поселок Мухинка",
+    "kind": "city",
+    "aliases": ["пос. Мухинка", "пос Мухинка", "Мухинка"]
+  },
+  {
+    "path": "amurskaya-oblast/gorodskoy-okrug-tyinda/chast_doma",
+    "name": "Часть дома",
+    "kind": "kind"
+  },
+  {
+    "path": "amurskaya-oblast/gorodskoy-okrug-tyinda/uchastok",
+    "name": "Участок",
+    "kind": "kind"
+  },
+  {
+    "path": "amurskaya-oblast/ivanovskiy-rayon/selo-ivanovka",
+    "name": "село Ивановка",
+    "kind": "city",
+    "aliases": ["с. Ивановка", "с Ивановка", "Ивановка"]
+  },
+  {
+    "path": "amurskaya-oblast/konstantinovskiy-rayon/selo-konstantinovka",
+    "name": "село Константиновка",
+    "kind": "city",
+    "aliases": ["с. Константиновка", "с Константиновка", "Константиновка"]
+  },
+  {
+    "path": "arhangelskaya-oblast/gorodskoy-okrug-arhangelsk/uchastok",
+    "name": "Участок",
+    "kind": "kind"
+  },
+  {
+    "path": "arhangelskaya-oblast/krasnoborskiy-rayon/derevnya-rassohinskaya",
+    "name": "деревня Рассохинская",
+    "kind": "city",
+    "aliases": ["д. Рассохинская", "д Рассохинская", "Рассохинская"]
+  },
+  {
+    "path": "arhangelskaya-oblast/krasnoborskiy-rayon/uchastok",
+    "name": "Участок",
+    "kind": "kind"
+  },
+  {
+    "path": "arhangelskaya-oblast/ustyanskiy-rayon/derevnya-spasskaya",
+    "name": "деревня Спасская",
+    "kind": "city",
+    "aliases": ["д. Спасская", "д Спасская", "Спасская"]
+  },
+  {
+    "path": "arhangelskaya-oblast/ustyanskiy-rayon/poselok-kostyilevo",
+    "name": "поселок Костылево",
+    "kind": "city",
+    "aliases": ["пос. Костылево", "пос Костылево"]
+  },
+  {
+    "path": "astrahanskaya-oblast/gorodskoy-okrug-astrahan/astrahan",
+    "name": "Астрахань",
+    "kind": "city"
+  },
+  {
+    "path": "astrahanskaya-oblast/ikryaninskiy-rayon/poselok-tovarnyiy",
+    "name": "поселок Товарный",
+    "kind": "city",
+    "aliases": ["пос. Товарный", "пос Товарный", "Товарный"]
+  },
+  {
+    "path": "belgorodskaya-oblast/belgorodskiy-rayon/poselok-dubovoe",
+    "name": "поселок Дубовое",
+    "kind": "city",
+    "aliases": ["пос. Дубовое", "пос Дубовое", "Дубовое"]
+  },
+  {
+    "path": "belgorodskaya-oblast/belgorodskiy-rayon/poselok-gorodskogo-tipa-severnyiy",
+    "name": "поселок городского типа Северный",
+    "kind": "city",
+    "aliases": ["пгт Северный", "Северный"]
+  },
+  {
+    "path": "belgorodskaya-oblast/belgorodskiy-rayon/poselok-komsomolskiy",
+    "name": "поселок Комсомольский",
+    "kind": "city",
+    "aliases": ["пос. Комсомольский", "пос Комсомольский", "Комсомольский"]
+  },
+  {
+    "path": "belgorodskaya-oblast/belgorodskiy-rayon/poselok-mayskiy",
+    "name": "поселок Майский",
+    "kind": "city",
+    "aliases": ["пос. Майский", "пос Майский", "Майский"]
+  },
+  {
+    "path": "belgorodskaya-oblast/belgorodskiy-rayon/poselok-novosadovyiy",
+    "name": "поселок Новосадовый",
+    "kind": "city",
+    "aliases": ["пос. Новосадовый", "пос Новосадовый", "Новосадовый"]
+  },
+  {
+    "path": "belgorodskaya-oblast/belgorodskiy-rayon/selo-blijnyaya-igumenka",
+    "name": "село Ближняя Игуменка",
+    "kind": "city",
+    "aliases": ["с. Ближняя Игуменка", "с Ближняя Игуменка", "Ближняя Игуменка"]
+  },
+  {
+    "path": "belgorodskaya-oblast/belgorodskiy-rayon/selo-karnauhovka",
+    "name": "село Карнауховка",
+    "kind": "city",
+    "aliases": ["с. Карнауховка", "с Карнауховка", "Карнауховка"]
+  },
+  {
+    "path": "belgorodskaya-oblast/belgorodskiy-rayon/selo-krutoy-log",
+    "name": "село Крутой Лог",
+    "kind": "city",
+    "aliases": ["с. Крутой Лог", "с Крутой Лог", "Крутой Лог"]
+  },
+  {
+    "path": "belgorodskaya-oblast/belgorodskiy-rayon/selo-nijniy-olshanets",
+    "name": "село Нижний Ольшанец",
+    "kind": "city",
+    "aliases": ["с. Нижний Ольшанец", "с Нижний Ольшанец", "Нижний Ольшанец"]
+  },
+  {
+    "path": "belgorodskaya-oblast/belgorodskiy-rayon/selo-nikolskoe",
+    "name": "село Никольское",
+    "kind": "city",
+    "aliases": ["с. Никольское", "с Никольское", "Никольское"]
+  },
+  {
+    "path": "belgorodskaya-oblast/belgorodskiy-rayon/selo-novaya-nelidovka",
+    "name": "село Новая Нелидовка",
+    "kind": "city",
+    "aliases": ["с. Новая Нелидовка", "с Новая Нелидовка", "Новая Нелидовка"]
+  },
+  {
+    "path": "belgorodskaya-oblast/belgorodskiy-rayon/selo-pushkarnoe",
+    "name": "село Пушкарное",
+    "kind": "city",
+    "aliases": ["с. Пушкарное", "с Пушкарное", "Пушкарное"]
+  },
+  {
+    "path": "belgorodskaya-oblast/belgorodskiy-rayon/selo-streletskoe",
+    "name": "село Стрелецкое",
+    "kind": "city",
+    "aliases": ["с. Стрелецкое", "с Стрелецкое", "Стрелецкое"]
+  },
+  {
+    "path": "belgorodskaya-oblast/belgorodskiy-rayon/selo-tavrovo",
+    "name": "село Таврово",
+    "kind": "city",
+    "aliases": ["с. Таврово", "с Таврово", "Таврово"]
+  },
+  {
+    "path": "belgorodskaya-oblast/gorodskoy-okrug-belgorod/belgorod",
+    "name": "Белгород",
+    "kind": "city"
+  },
+  {
+    "path": "belgorodskaya-oblast/ivnyanskiy-rayon/selo-orlovka",
+    "name": "село Орловка",
+    "kind": "city",
+    "aliases": ["с. Орловка", "с Орловка", "Орловка"]
+  },
+  {
+    "path": "belgorodskaya-oblast/korochanskiy-rayon/korocha",
+    "name": "Короча",
+    "kind": "city"
+  },
+  {
+    "path": "belgorodskaya-oblast/prohorovskiy-rayon/selo-kazache",
+    "name": "село Казачье",
+    "kind": "city",
+    "aliases": ["с. Казачье", "с Казачье", "Казачье"]
+  },
+  {
+    "path": "belgorodskaya-oblast/valuyskiy-rayon/valuyki",
+    "name": "Валуйки",
+    "kind": "city"
+  },
+  {
+    "path": "bryanskaya-oblast/bryanskiy-rayon/derevnya-kurnyavtsevo",
+    "name": "деревня Курнявцево",
+    "kind": "city",
+    "aliases": ["д. Курнявцево", "д Курнявцево", "Курнявцево"]
+  },
+  {
+    "path": "bryanskaya-oblast/bryanskiy-rayon/derevnya-novonikolaevka",
+    "name": "деревня Новониколаевка",
+    "kind": "city",
+    "aliases": ["д. Новониколаевка", "д Новониколаевка", "Новониколаевка"]
+  },
+  {
+    "path": "bryanskaya-oblast/bryanskiy-rayon/poselok-kuzmino",
+    "name": "поселок Кузьмино",
+    "kind": "city",
+    "aliases": ["пос. Кузьмино", "пос Кузьмино", "Кузьмино"]
+  },
+  {
+    "path": "bryanskaya-oblast/bryanskiy-rayon/poselok-michurinskiy",
+    "name": "поселок Мичуринский",
+    "kind": "city",
+    "aliases": ["пос. Мичуринский", "пос Мичуринский", "Мичуринский"]
+  },
+  {
+    "path": "bryanskaya-oblast/bryanskiy-rayon/poselok-tolbino",
+    "name": "поселок Толбино",
+    "kind": "city",
+    "aliases": ["пос. Толбино", "пос Толбино", "Толбино"]
+  },
+  {
+    "path": "bryanskaya-oblast/gorodskoy-okrug-bryansk/bryansk",
+    "name": "Брянск",
+    "kind": "city"
+  },
+  {
+    "path": "bryanskaya-oblast/pochepskiy-rayon/derevnya-nijnyaya-zlobinka",
+    "name": "деревня Нижняя Злобинка",
+    "kind": "city",
+    "aliases": ["д. Нижняя Злобинка", "д Нижняя Злобинка", "Нижняя Злобинка"]
+  },
+  {
+    "path": "bryanskaya-oblast/suzemskiy-rayon/derevnya-ulitsa",
+    "name": "деревня Улица",
+    "kind": "city",
+    "aliases": ["д. Улица", "д Улица", "Улица"]
+  },
+  {
+    "path": "chuvashskaya-respublika/gorodskoy-okrug-cheboksaryi/cheboksaryi",
+    "name": "Чебоксары",
+    "kind": "city"
+  },
+  {
+    "path": "chuvashskaya-respublika/gorodskoy-okrug-novocheboksarsk/novocheboksarsk",
+    "name": "Новочебоксарск",
+    "kind": "city"
+  },
+  {
+    "path": "chuvashskaya-respublika/gorodskoy-okrug-novocheboksarsk/uchastok",
+    "name": "Участок",
+    "kind": "kind"
+  },
+  {
+    "path": "chuvashskaya-respublika/mariinsko-posadskiy-rayon/derevnya-bolshoe-kamaevo",
+    "name": "деревня Большое Камаево",
+    "kind": "city",
+    "aliases": ["д. Большое Камаево", "д Большое Камаево", "Большое Камаево"]
+  },
+  {
+    "path": "chuvashskaya-respublika/mariinsko-posadskiy-rayon/derevnya-elbarusovo",
+    "name": "деревня Эльбарусово",
+    "kind": "city",
+    "aliases": ["д. Эльбарусово", "д Эльбарусово", "Эльбарусово"]
+  },
+  {
+    "path": "chuvashskaya-respublika/mariinsko-posadskiy-rayon/derevnya-shulgino",
+    "name": "деревня Шульгино",
+    "kind": "city",
+    "aliases": ["д. Шульгино", "д Шульгино", "Шульгино"]
+  },
+  {
+    "path": "chuvashskaya-respublika/mariinsko-posadskiy-rayon/derevnya-sutchevo",
+    "name": "деревня Сутчево",
+    "kind": "city",
+    "aliases": ["д. Сутчево", "д Сутчево", "Сутчево"]
+  },
+  {
+    "path": "chuvashskaya-respublika/mariinsko-posadskiy-rayon/selo-sotnikovo",
+    "name": "село Сотниково",
+    "kind": "city",
+    "aliases": ["с. Сотниково", "с Сотниково", "Сотниково"]
+  },
+  {
+    "path": "chuvashskaya-respublika/yadrinskiy-rayon/selo-polyanki",
+    "name": "село Полянки",
+    "kind": "city",
+    "aliases": ["с. Полянки", "с Полянки", "Полянки"]
+  },
+  {
+    "path": "chuvashskaya-respublika/yalchikskiy-rayon/selo-bolshie-yalchiki",
+    "name": "село Большие Яльчики",
+    "kind": "city",
+    "aliases": ["с. Большие Яльчики", "с Большие Яльчики", "Большие Яльчики"]
+  },
+  {
+    "path": "habarovskiy-kray/gorodskoy-okrug-habarovsk/habarovsk",
+    "name": "Хабаровск",
+    "kind": "city"
+  },
+  {
+    "path": "habarovskiy-kray/habarovskiy-rayon/selo-svechino",
+    "name": "село Свечино",
+    "kind": "city",
+    "aliases": ["с. Свечино", "с Свечино", "Свечино"]
+  },
+  {
+    "path": "irkutskaya-oblast/alarskiy-rayon/poselok-kutulik",
+    "name": "поселок Кутулик",
+    "kind": "city",
+    "aliases": ["пос. Кутулик", "пос Кутулик", "Кутулик"]
+  },
+  {
+    "path": "irkutskaya-oblast/gorodskoy-okrug-cheremhovo/cheremhovo",
+    "name": "Черемхово",
+    "kind": "city"
+  },
+  {
+    "path": "irkutskaya-oblast/gorodskoy-okrug-irkutsk/dom",
+    "name": "Дом",
+    "kind": "kind"
+  },
+  {
+    "path": "irkutskaya-oblast/gorodskoy-okrug-irkutsk/irkutsk",
+    "name": "Иркутск",
+    "kind": "city"
+  },
+  {
+    "path": "irkutskaya-oblast/gorodskoy-okrug-tulun/tulun",
+    "name": "Тулун",
+    "kind": "city"
+  },
+  {
+    "path": "irkutskaya-oblast/gorodskoy-okrug-ust-ilimsk/ust-ilimsk",
+    "name": "Усть-Илимск",
+    "kind": "city"
+  },
+  {
+    "path": "irkutskaya-oblast/irkutskiy-rayon/derevnya-galki",
+    "name": "деревня Галки",
+    "kind": "city",
+    "aliases": ["д. Галки", "д Галки", "Галки"]
+  },
+  {
+    "path": "irkutskaya-oblast/irkutskiy-rayon/derevnya-granovschina",
+    "name": "деревня Грановщина",
+    "kind": "city",
+    "aliases": ["д. Грановщина", "д Грановщина", "Грановщина"]
+  },
+  {
+    "path": "irkutskaya-oblast/irkutskiy-rayon/derevnya-kuda",
+    "name": "деревня Куда",
+    "kind": "city",
+    "aliases": ["д. Куда", "д Куда", "Куда"]
+  },
+  {
+    "path": "irkutskaya-oblast/irkutskiy-rayon/derevnya-shiryaeva",
+    "name": "деревня Ширяева",
+    "kind": "city",
+    "aliases": ["д. Ширяева", "д Ширяева", "Ширяева"]
+  },
+  {
+    "path": "irkutskaya-oblast/irkutskiy-rayon/derevnya-talka",
+    "name": "деревня Талька",
+    "kind": "city",
+    "aliases": ["д. Талька", "д Талька", "Талька"]
+  },
+  {
+    "path": "irkutskaya-oblast/irkutskiy-rayon/poselok-molodejnyiy",
+    "name": "поселок Молодежный",
+    "kind": "city",
+    "aliases": ["пос. Молодежный", "пос Молодежный", "Молодежный"]
+  },
+  {
+    "path": "irkutskaya-oblast/irkutskiy-rayon/poselok-nikola",
+    "name": "поселок Никола",
+    "kind": "city",
+    "aliases": ["пос. Никола", "пос Никола", "Никола"]
+  },
+  {
+    "path": "irkutskaya-oblast/irkutskiy-rayon/poselok-plishkino",
+    "name": "поселок Плишкино",
+    "kind": "city",
+    "aliases": ["пос. Плишкино", "пос Плишкино", "Плишкино"]
+  },
+  {
+    "path": "irkutskaya-oblast/irkutskiy-rayon/selo-pivovariha",
+    "name": "село Пивовариха",
+    "kind": "city",
+    "aliases": ["с. Пивовариха", "с Пивовариха", "Пивовариха"]
+  },
+  {
+    "path": "irkutskaya-oblast/irkutskiy-rayon/selo-urik",
+    "name": "село Урик",
+    "kind": "city",
+    "aliases": ["с. Урик", "с Урик", "Урик"]
+  },
+  {
+    "path": "irkutskaya-oblast/jigalovskiy-rayon/poselok-gorodskogo-tipa-jigalovo",
+    "name": "поселок городского типа Жигалово",
+    "kind": "city",
+    "aliases": ["пгт Жигалово", "Жигалово"]
+  },
+  {
+    "path": "irkutskaya-oblast/slyudyanskiy-rayon/poselok-gorodskogo-tipa-kultuk",
+    "name": "поселок городского типа Култук",
+    "kind": "city",
+    "aliases": ["пгт Култук", "Култук"]
+  },
+  {
+    "path": "irkutskaya-oblast/slyudyanskiy-rayon/poselok-mangutay",
+    "name": "поселок Мангутай",
+    "kind": "city",
+    "aliases": ["пос. Мангутай", "пос Мангутай", "Мангутай"]
+  },
+  {
+    "path": "irkutskaya-oblast/ust-ilimskiy-rayon/poselok-badarminsk",
+    "name": "поселок Бадарминск",
+    "kind": "city",
+    "aliases": ["пос. Бадарминск", "пос Бадарминск", "Бадарминск"]
+  },
+  {
+    "path": "irkutskaya-oblast/ust-ilimskiy-rayon/poselok-nevon",
+    "name": "поселок Невон",
+    "kind": "city",
+    "aliases": ["пос. Невон", "пос Невон", "Невон"]
+  },
+  {
+    "path": "ivanovskaya-oblast/gavrilovo-posadskiy-rayon/gavrilov-posad",
+    "name": "Гаврилов Посад",
+    "kind": "city"
+  },
+  {
+    "path": "ivanovskaya-oblast/gorodskoy-okrug-ivanovo/ivanovo",
+    "name": "Иваново",
+    "kind": "city"
+  },
+  {
+    "path": "ivanovskaya-oblast/gorodskoy-okrug-kohma/kohma",
+    "name": "Кохма",
+    "kind": "city"
+  },
+  {
+    "path": "ivanovskaya-oblast/gorodskoy-okrug-shuya/chast_doma",
+    "name": "Часть дома",
+    "kind": "kind"
+  },
+  {
+    "path": "ivanovskaya-oblast/gorodskoy-okrug-shuya/dom",
+    "name": "Дом",
+    "kind": "kind"
+  },
+  {
+    "path": "ivanovskaya-oblast/ivanovskiy-rayon/derevnya-belyanitsyi",
+    "name": "деревня Беляницы",
+    "kind": "city",
+    "aliases": ["д. Беляницы", "д Беляницы", "Беляницы"]
+  },
+  {
+    "path": "ivanovskaya-oblast/ivanovskiy-rayon/derevnya-ignatovo",
+    "name": "деревня Игнатово",
+    "kind": "city",
+    "aliases": ["д. Игнатово", "д Игнатово", "Игнатово"]
+  },
+  {
+    "path": "ivanovskaya-oblast/ivanovskiy-rayon/derevnya-ivantsevo",
+    "name": "деревня Иванцево",
+    "kind": "city",
+    "aliases": ["д. Иванцево", "д Иванцево", "Иванцево"]
+  },
+  {
+    "path": "ivanovskaya-oblast/ivanovskiy-rayon/derevnya-jukovo",
+    "name": "деревня Жуково",
+    "kind": "city",
+    "aliases": ["д. Жуково", "д Жуково", "Жуково"]
+  },
+  {
+    "path": "ivanovskaya-oblast/ivanovskiy-rayon/derevnya-konohovo",
+    "name": "деревня Конохово",
+    "kind": "city",
+    "aliases": ["д. Конохово", "д Конохово", "Конохово"]
+  },
+  {
+    "path": "ivanovskaya-oblast/ivanovskiy-rayon/derevnya-pesochnevo",
+    "name": "деревня Песочнево",
+    "kind": "city",
+    "aliases": ["д. Песочнево", "д Песочнево", "Песочнево"]
+  },
+  {
+    "path": "ivanovskaya-oblast/ivanovskiy-rayon/selo-novo-talitsyi",
+    "name": "село Ново-Талицы",
+    "kind": "city",
+    "aliases": ["с. Ново-Талицы", "с Ново-Талицы", "Ново-Талицы"]
+  },
+  {
+    "path": "ivanovskaya-oblast/lejnevskiy-rayon/derevnya-kozino",
+    "name": "деревня Козино",
+    "kind": "city",
+    "aliases": ["д. Козино", "д Козино", "Козино"]
+  },
+  {
+    "path": "ivanovskaya-oblast/privoljskiy-rayon/plyos",
+    "name": "Плёс",
+    "kind": "city"
+  },
+  {
+    "path": "ivanovskaya-oblast/puchejskiy-rayon/derevnya-granino",
+    "name": "деревня Гранино",
+    "kind": "city",
+    "aliases": ["д. Гранино", "д Гранино", "Гранино"]
+  },
+  {
+    "path": "ivanovskaya-oblast/rodnikovskiy-rayon/selo-filisovo",
+    "name": "село Филисово",
+    "kind": "city",
+    "aliases": ["с. Филисово", "с Филисово", "Филисово"]
+  },
+  {
+    "path": "ivanovskaya-oblast/shuyskiy-rayon/selo-dunilovo",
+    "name": "село Дунилово",
+    "kind": "city",
+    "aliases": ["с. Дунилово", "с Дунилово", "Дунилово"]
+  },
+  {
+    "path": "ivanovskaya-oblast/vichugskiy-rayon/derevnya-semigore",
+    "name": "деревня Семигорье",
+    "kind": "city",
+    "aliases": ["д. Семигорье", "д Семигорье", "Семигорье"]
+  },
+  {
+    "path": "ivanovskaya-oblast/yujskiy-rayon/yuja",
+    "name": "Южа",
+    "kind": "city"
+  },
+  {
+    "path": "ivanovskaya-oblast/zavoljskiy-rayon/selo-vozdvijene",
+    "name": "село Воздвиженье",
+    "kind": "city",
+    "aliases": ["с. Воздвиженье", "с Воздвиженье", "Воздвиженье"]
+  },
+  {
+    "path": "kabardino-balkarskaya-respublika/elbrusskiy-rayon/chast_doma",
+    "name": "Часть дома",
+    "kind": "kind"
+  },
+  {
+    "path": "kabardino-balkarskaya-respublika/elbrusskiy-rayon/selo-terskol",
+    "name": "село Терскол",
+    "kind": "city",
+    "aliases": ["с. Терскол", "с Терскол", "Терскол"]
+  },
+  {
+    "path": "kabardino-balkarskaya-respublika/leskenskiy-rayon/taunkhaus",
+    "name": "Таунхаус",
+    "kind": "kind"
+  },
+  {
+    "path": "kaliningradskaya-oblast/gorodskoy-okrug-kaliningrad/kaliningrad",
+    "name": "Калининград",
+    "kind": "city"
+  },
+  {
+    "path": "kaliningradskaya-oblast/gorodskoy-okrug-pionerskiy/pionerskiy",
+    "name": "Пионерский",
+    "kind": "city"
+  },
+  {
+    "path": "kaliningradskaya-oblast/gorodskoy-okrug-poselok-yantarnyiy/poselok-gorodskogo-tipa-yantarnyiy",
+    "name": "поселок городского типа Янтарный",
+    "kind": "city",
+    "aliases": ["пгт Янтарный", "Янтарный"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gorodskoy-okrug-poselok-yantarnyiy/poselok-sinyavino",
+    "name": "поселок Синявино",
+    "kind": "city",
+    "aliases": ["пос. Синявино", "пос Синявино", "Синявино"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/gurevsk",
+    "name": "Гурьевск",
+    "kind": "city"
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-avangardnoe",
+    "name": "поселок Авангардное",
+    "kind": "city",
+    "aliases": ["пос. Авангардное", "пос Авангардное", "Авангардное"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-bolshoe-isakovo",
+    "name": "поселок Большое Исаково",
+    "kind": "city",
+    "aliases": [
+      "пос. Большое Исаково",
+      "пос Большое Исаково",
+      "Большое Исаково"
+    ]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-dobrino",
+    "name": "поселок Добрино",
+    "kind": "city",
+    "aliases": ["пос. Добрино", "пос Добрино", "Добрино"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-dobroe",
+    "name": "поселок Доброе",
+    "kind": "city",
+    "aliases": ["пос. Доброе", "пос Доброе", "Доброе"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-drujnyiy",
+    "name": "поселок Дружный",
+    "kind": "city",
+    "aliases": ["пос. Дружный", "пос Дружный", "Дружный"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-georgievskoe",
+    "name": "поселок Георгиевское",
+    "kind": "city",
+    "aliases": ["пос. Георгиевское", "пос Георгиевское", "Георгиевское"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-golubevo",
+    "name": "поселок Голубево",
+    "kind": "city",
+    "aliases": ["пос. Голубево", "пос Голубево", "Голубево"],
+    "shared": true
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-kosmodemyanskoe",
+    "name": "поселок Космодемьянское",
+    "kind": "city",
+    "aliases": [
+      "пос. Космодемьянское",
+      "пос Космодемьянское",
+      "Космодемьянское"
+    ]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-kumachevo",
+    "name": "поселок Кумачево",
+    "kind": "city",
+    "aliases": ["пос. Кумачево", "пос Кумачево", "Кумачево"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-laskino",
+    "name": "поселок Ласкино",
+    "kind": "city",
+    "aliases": ["пос. Ласкино", "пос Ласкино", "Ласкино"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-lazovskoe",
+    "name": "поселок Лазовское",
+    "kind": "city",
+    "aliases": ["пос. Лазовское", "пос Лазовское", "Лазовское"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-lesnoe",
+    "name": "поселок Лесное",
+    "kind": "city",
+    "aliases": ["пос. Лесное", "пос Лесное", "Лесное"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-lugovoe",
+    "name": "поселок Луговое",
+    "kind": "city",
+    "aliases": ["пос. Луговое", "пос Луговое", "Луговое"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-malinniki",
+    "name": "поселок Малинники",
+    "kind": "city",
+    "aliases": ["пос. Малинники", "пос Малинники", "Малинники"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-maloe-lesnoe",
+    "name": "поселок Малое Лесное",
+    "kind": "city",
+    "aliases": ["пос. Малое Лесное", "пос Малое Лесное", "Малое Лесное"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-maloe-lugovoe",
+    "name": "поселок Малое Луговое",
+    "kind": "city",
+    "aliases": ["пос. Малое Луговое", "пос Малое Луговое", "Малое Луговое"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-maloe-vasilkovo",
+    "name": "поселок Малое Васильково",
+    "kind": "city",
+    "aliases": [
+      "пос. Малое Васильково",
+      "пос Малое Васильково",
+      "Малое Васильково"
+    ]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-medvedevka",
+    "name": "поселок Медведевка",
+    "kind": "city",
+    "aliases": ["пос. Медведевка", "пос Медведевка", "Медведевка"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-mendeleevo",
+    "name": "поселок Менделеево",
+    "kind": "city",
+    "aliases": ["пос. Менделеево", "пос Менделеево", "Менделеево"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-morshanskoe",
+    "name": "поселок Моршанское",
+    "kind": "city",
+    "aliases": ["пос. Моршанское", "пос Моршанское", "Моршанское"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-novyiy",
+    "name": "поселок Новый",
+    "kind": "city",
+    "aliases": ["пос. Новый", "пос Новый", "Новый"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-orlovka",
+    "name": "поселок Орловка",
+    "kind": "city",
+    "aliases": ["пос. Орловка", "пос Орловка", "Орловка"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-otradnoe",
+    "name": "поселок Отрадное",
+    "kind": "city",
+    "aliases": ["пос. Отрадное", "пос Отрадное", "Отрадное"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-petrovo",
+    "name": "поселок Петрово",
+    "kind": "city",
+    "aliases": ["пос. Петрово", "пос Петрово", "Петрово"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-poddubnoe",
+    "name": "поселок Поддубное",
+    "kind": "city",
+    "aliases": ["пос. Поддубное", "пос Поддубное", "Поддубное"],
+    "shared": true
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-pribrejnoe",
+    "name": "поселок Прибрежное",
+    "kind": "city",
+    "aliases": ["пос. Прибрежное", "пос Прибрежное", "Прибрежное"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-rassvet",
+    "name": "поселок Рассвет",
+    "kind": "city",
+    "aliases": ["пос. Рассвет", "пос Рассвет", "Рассвет"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-rodniki",
+    "name": "поселок Родники",
+    "kind": "city",
+    "aliases": ["пос. Родники", "пос Родники", "Родники"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-ryibnoe",
+    "name": "поселок Рыбное",
+    "kind": "city",
+    "aliases": ["пос. Рыбное", "пос Рыбное", "Рыбное"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-sazonovka",
+    "name": "поселок Сазоновка",
+    "kind": "city",
+    "aliases": ["пос. Сазоновка", "пос Сазоновка", "Сазоновка"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-shosseynoe",
+    "name": "поселок Шоссейное",
+    "kind": "city",
+    "aliases": ["пос. Шоссейное", "пос Шоссейное", "Шоссейное"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-slavyanskoe",
+    "name": "поселок Славянское",
+    "kind": "city",
+    "aliases": ["пос. Славянское", "пос Славянское", "Славянское"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-sosnovka",
+    "name": "поселок Сосновка",
+    "kind": "city",
+    "aliases": ["пос. Сосновка", "пос Сосновка", "Сосновка"],
+    "shared": true
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-svobodnoe",
+    "name": "поселок Свободное",
+    "kind": "city",
+    "aliases": ["пос. Свободное", "пос Свободное", "Свободное"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-trubkino",
+    "name": "поселок Трубкино",
+    "kind": "city",
+    "aliases": ["пос. Трубкино", "пос Трубкино", "Трубкино"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-urojaynoe",
+    "name": "поселок Урожайное",
+    "kind": "city",
+    "aliases": ["пос. Урожайное", "пос Урожайное", "Урожайное"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-vasilkovo",
+    "name": "поселок Васильково",
+    "kind": "city",
+    "aliases": ["пос. Васильково", "пос Васильково", "Васильково"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-vishnevka",
+    "name": "поселок Вишневка",
+    "kind": "city",
+    "aliases": ["пос. Вишневка", "пос Вишневка", "Вишневка"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-vladimirovka",
+    "name": "поселок Владимировка",
+    "kind": "city",
+    "aliases": ["пос. Владимировка", "пос Владимировка", "Владимировка"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-vyisokoe",
+    "name": "поселок Высокое",
+    "kind": "city",
+    "aliases": ["пос. Высокое", "пос Высокое", "Высокое"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-yablonevka",
+    "name": "поселок Яблоневка",
+    "kind": "city",
+    "aliases": ["пос. Яблоневка", "пос Яблоневка", "Яблоневка"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gurevskiy-gorodskoy-okrug/poselok-zareche",
+    "name": "поселок Заречье",
+    "kind": "city",
+    "aliases": ["пос. Заречье", "пос Заречье", "Заречье"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gvardeyskiy-gorodskoy-okrug/gvardeysk",
+    "name": "Гвардейск",
+    "kind": "city"
+  },
+  {
+    "path": "kaliningradskaya-oblast/gvardeyskiy-gorodskoy-okrug/poselok-komsomolsk",
+    "name": "поселок Комсомольск",
+    "kind": "city",
+    "aliases": ["пос. Комсомольск", "пос Комсомольск", "Комсомольск"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gvardeyskiy-gorodskoy-okrug/poselok-ozerki",
+    "name": "поселок Озерки",
+    "kind": "city",
+    "aliases": ["пос. Озерки", "пос Озерки", "Озерки"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/gvardeyskiy-gorodskoy-okrug/poselok-tumanovka",
+    "name": "поселок Тумановка",
+    "kind": "city",
+    "aliases": ["пос. Тумановка", "пос Тумановка", "Тумановка"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/krasnoznamenskiy-gorodskoy-okrug/poselok-illovayskoe",
+    "name": "поселок Илловайское",
+    "kind": "city",
+    "aliases": ["пос. Илловайское", "пос Илловайское", "Илловайское"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/krasnoznamenskiy-gorodskoy-okrug/poselok-uzlovoe",
+    "name": "поселок Узловое",
+    "kind": "city",
+    "aliases": ["пос. Узловое", "пос Узловое", "Узловое"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/polesskiy-rayon/poselok-elnikovo",
+    "name": "поселок Ельниково",
+    "kind": "city",
+    "aliases": ["пос. Ельниково", "пос Ельниково", "Ельниково"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/polesskiy-rayon/poselok-fevralskoe",
+    "name": "поселок Февральское",
+    "kind": "city",
+    "aliases": ["пос. Февральское", "пос Февральское", "Февральское"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/polesskiy-rayon/poselok-krasnoe",
+    "name": "поселок Красное",
+    "kind": "city",
+    "aliases": ["пос. Красное", "пос Красное", "Красное"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/pravdinskiy-gorodskoy-okrug/poselok-vishnevoe",
+    "name": "поселок Вишневое",
+    "kind": "city",
+    "aliases": ["пос. Вишневое", "пос Вишневое", "Вишневое"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/slavskiy-gorodskoy-okrug/poselok-bolshie-berejki",
+    "name": "поселок Большие Бережки",
+    "kind": "city",
+    "aliases": [
+      "пос. Большие Бережки",
+      "пос Большие Бережки",
+      "Большие Бережки"
+    ]
+  },
+  {
+    "path": "kaliningradskaya-oblast/svetlovskiy-gorodskoy-okrug/poselok-vzmore",
+    "name": "поселок Взморье",
+    "kind": "city",
+    "aliases": ["пос. Взморье", "пос Взморье", "Взморье"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/zelenogradskiy-gorodskoy-okrug/poselok-dubrovka",
+    "name": "поселок Дубровка",
+    "kind": "city",
+    "aliases": ["пос. Дубровка", "пос Дубровка", "Дубровка"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/zelenogradskiy-gorodskoy-okrug/poselok-filino",
+    "name": "поселок Филино",
+    "kind": "city",
+    "aliases": ["пос. Филино", "пос Филино", "Филино"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/zelenogradskiy-gorodskoy-okrug/poselok-gorbatovka",
+    "name": "поселок Горбатовка",
+    "kind": "city",
+    "aliases": ["пос. Горбатовка", "пос Горбатовка", "Горбатовка"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/zelenogradskiy-gorodskoy-okrug/poselok-gorkovskoe",
+    "name": "поселок Горьковское",
+    "kind": "city",
+    "aliases": ["пос. Горьковское", "пос Горьковское", "Горьковское"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/zelenogradskiy-gorodskoy-okrug/poselok-holmogorovka",
+    "name": "поселок Холмогоровка",
+    "kind": "city",
+    "aliases": ["пос. Холмогоровка", "пос Холмогоровка", "Холмогоровка"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/zelenogradskiy-gorodskoy-okrug/poselok-kamenka",
+    "name": "поселок Каменка",
+    "kind": "city",
+    "aliases": ["пос. Каменка", "пос Каменка", "Каменка"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/zelenogradskiy-gorodskoy-okrug/poselok-kashtanovka",
+    "name": "поселок Каштановка",
+    "kind": "city",
+    "aliases": ["пос. Каштановка", "пос Каштановка", "Каштановка"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/zelenogradskiy-gorodskoy-okrug/poselok-klyukvennoe",
+    "name": "поселок Клюквенное",
+    "kind": "city",
+    "aliases": ["пос. Клюквенное", "пос Клюквенное", "Клюквенное"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/zelenogradskiy-gorodskoy-okrug/poselok-krasnoflotskoe",
+    "name": "поселок Краснофлотское",
+    "kind": "city",
+    "aliases": ["пос. Краснофлотское", "пос Краснофлотское", "Краснофлотское"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/zelenogradskiy-gorodskoy-okrug/poselok-kumachevo",
+    "name": "поселок Кумачево",
+    "kind": "city",
+    "aliases": ["пос. Кумачево", "пос Кумачево", "Кумачево"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/zelenogradskiy-gorodskoy-okrug/poselok-lesenkovo",
+    "name": "поселок Лесенково",
+    "kind": "city",
+    "aliases": ["пос. Лесенково", "пос Лесенково", "Лесенково"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/zelenogradskiy-gorodskoy-okrug/poselok-melnikovo",
+    "name": "поселок Мельниково",
+    "kind": "city",
+    "aliases": ["пос. Мельниково", "пос Мельниково", "Мельниково"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/zelenogradskiy-gorodskoy-okrug/poselok-otkosovo",
+    "name": "поселок Откосово",
+    "kind": "city",
+    "aliases": ["пос. Откосово", "пос Откосово", "Откосово"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/zelenogradskiy-gorodskoy-okrug/poselok-pereslavskoe",
+    "name": "поселок Переславское",
+    "kind": "city",
+    "aliases": ["пос. Переславское", "пос Переславское", "Переславское"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/zelenogradskiy-gorodskoy-okrug/poselok-povarovka",
+    "name": "поселок Поваровка",
+    "kind": "city",
+    "aliases": ["пос. Поваровка", "пос Поваровка", "Поваровка"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/zelenogradskiy-gorodskoy-okrug/poselok-putilovo",
+    "name": "поселок Путилово",
+    "kind": "city",
+    "aliases": ["пос. Путилово", "пос Путилово", "Путилово"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/zelenogradskiy-gorodskoy-okrug/poselok-romanovo",
+    "name": "поселок Романово",
+    "kind": "city",
+    "aliases": ["пос. Романово", "пос Романово", "Романово"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/zelenogradskiy-gorodskoy-okrug/poselok-roschino",
+    "name": "поселок Рощино",
+    "kind": "city",
+    "aliases": ["пос. Рощино", "пос Рощино", "Рощино"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/zelenogradskiy-gorodskoy-okrug/poselok-sirenevo",
+    "name": "поселок Сиренево",
+    "kind": "city",
+    "aliases": ["пос. Сиренево", "пос Сиренево", "Сиренево"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/zelenogradskiy-gorodskoy-okrug/poselok-sokolniki",
+    "name": "поселок Сокольники",
+    "kind": "city",
+    "aliases": ["пос. Сокольники", "пос Сокольники", "Сокольники"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/zelenogradskiy-gorodskoy-okrug/poselok-voloshino",
+    "name": "поселок Волошино",
+    "kind": "city",
+    "aliases": ["пос. Волошино", "пос Волошино", "Волошино"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/zelenogradskiy-gorodskoy-okrug/poselok-yantarovka",
+    "name": "поселок Янтаровка",
+    "kind": "city",
+    "aliases": ["пос. Янтаровка", "пос Янтаровка", "Янтаровка"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/zelenogradskiy-gorodskoy-okrug/poselok-zaostrove",
+    "name": "поселок Заостровье",
+    "kind": "city",
+    "aliases": ["пос. Заостровье", "пос Заостровье", "Заостровье"]
+  },
+  {
+    "path": "kaliningradskaya-oblast/zelenogradskiy-gorodskoy-okrug/zelenogradsk",
+    "name": "Зеленоградск",
+    "kind": "city"
+  },
+  {
+    "path": "kalujskaya-oblast/babyininskiy-rayon/derevnya-besovo",
+    "name": "деревня Бесово",
+    "kind": "city",
+    "aliases": ["д. Бесово", "д Бесово", "Бесово"]
+  },
+  {
+    "path": "kalujskaya-oblast/babyininskiy-rayon/derevnya-brajnikovo",
+    "name": "деревня Бражниково",
+    "kind": "city",
+    "aliases": ["д. Бражниково", "д Бражниково", "Бражниково"]
+  },
+  {
+    "path": "kalujskaya-oblast/babyininskiy-rayon/derevnya-dmitrievka",
+    "name": "деревня Дмитриевка",
+    "kind": "city",
+    "aliases": ["д. Дмитриевка", "д Дмитриевка", "Дмитриевка"]
+  },
+  {
+    "path": "kalujskaya-oblast/babyininskiy-rayon/derevnya-gubino",
+    "name": "деревня Губино",
+    "kind": "city",
+    "aliases": ["д. Губино", "д Губино", "Губино"]
+  },
+  {
+    "path": "kalujskaya-oblast/babyininskiy-rayon/derevnya-harskoe",
+    "name": "деревня Харское",
+    "kind": "city",
+    "aliases": ["д. Харское", "д Харское", "Харское"]
+  },
+  {
+    "path": "kalujskaya-oblast/babyininskiy-rayon/derevnya-kosmachi",
+    "name": "деревня Космачи",
+    "kind": "city",
+    "aliases": ["д. Космачи", "д Космачи", "Космачи"]
+  },
+  {
+    "path": "kalujskaya-oblast/babyininskiy-rayon/derevnya-lapino",
+    "name": "деревня Лапино",
+    "kind": "city",
+    "aliases": ["д. Лапино", "д Лапино", "Лапино"]
+  },
+  {
+    "path": "kalujskaya-oblast/babyininskiy-rayon/derevnya-lenskoe",
+    "name": "деревня Ленское",
+    "kind": "city",
+    "aliases": ["д. Ленское", "д Ленское", "Ленское"]
+  },
+  {
+    "path": "kalujskaya-oblast/babyininskiy-rayon/derevnya-mordvinovo",
+    "name": "деревня Мордвиново",
+    "kind": "city",
+    "aliases": ["д. Мордвиново", "д Мордвиново", "Мордвиново"]
+  },
+  {
+    "path": "kalujskaya-oblast/babyininskiy-rayon/derevnya-nijnee-somovo",
+    "name": "деревня Нижнее Сомово",
+    "kind": "city",
+    "aliases": ["д. Нижнее Сомово", "д Нижнее Сомово", "Нижнее Сомово"]
+  },
+  {
+    "path": "kalujskaya-oblast/babyininskiy-rayon/derevnya-ryijkovo",
+    "name": "деревня Рыжково",
+    "kind": "city",
+    "aliases": ["д. Рыжково", "д Рыжково", "Рыжково"]
+  },
+  {
+    "path": "kalujskaya-oblast/babyininskiy-rayon/derevnya-ryikovo",
+    "name": "деревня Рыково",
+    "kind": "city",
+    "aliases": ["д. Рыково", "д Рыково", "Рыково"]
+  },
+  {
+    "path": "kalujskaya-oblast/babyininskiy-rayon/derevnya-semyikino",
+    "name": "деревня Семыкино",
+    "kind": "city",
+    "aliases": ["д. Семыкино", "д Семыкино", "Семыкино"]
+  },
+  {
+    "path": "kalujskaya-oblast/babyininskiy-rayon/derevnya-spornoe",
+    "name": "деревня Спорное",
+    "kind": "city",
+    "aliases": ["д. Спорное", "д Спорное", "Спорное"]
+  },
+  {
+    "path": "kalujskaya-oblast/babyininskiy-rayon/derevnya-ukolovka",
+    "name": "деревня Уколовка",
+    "kind": "city",
+    "aliases": ["д. Уколовка", "д Уколовка", "Уколовка"]
+  },
+  {
+    "path": "kalujskaya-oblast/babyininskiy-rayon/derevnya-verhniy-doets",
+    "name": "деревня Верхний Доец",
+    "kind": "city",
+    "aliases": ["д. Верхний Доец", "д Верхний Доец", "Верхний Доец"]
+  },
+  {
+    "path": "kalujskaya-oblast/babyininskiy-rayon/poselok-vorotyinsk",
+    "name": "поселок Воротынск",
+    "kind": "city",
+    "aliases": ["пос. Воротынск", "пос Воротынск", "Воротынск"]
+  },
+  {
+    "path": "kalujskaya-oblast/babyininskiy-rayon/selo-antopevo",
+    "name": "село Антопьево",
+    "kind": "city",
+    "aliases": ["с. Антопьево", "с Антопьево", "Антопьево"]
+  },
+  {
+    "path": "kalujskaya-oblast/babyininskiy-rayon/selo-muromtsevo",
+    "name": "село Муромцево",
+    "kind": "city",
+    "aliases": ["с. Муромцево", "с Муромцево", "Муромцево"]
+  },
+  {
+    "path": "kalujskaya-oblast/babyininskiy-rayon/selo-nikolskoe",
+    "name": "село Никольское",
+    "kind": "city",
+    "aliases": ["с. Никольское", "с Никольское", "Никольское"]
+  },
+  {
+    "path": "kalujskaya-oblast/babyininskiy-rayon/selo-uteshevo",
+    "name": "село Утешево",
+    "kind": "city",
+    "aliases": ["с. Утешево", "с Утешево", "Утешево"]
+  },
+  {
+    "path": "kalujskaya-oblast/baryatinskiy-rayon/selo-baryatino",
+    "name": "село Барятино",
+    "kind": "city",
+    "aliases": ["с. Барятино", "с Барятино", "Барятино"]
+  },
+  {
+    "path": "kalujskaya-oblast/baryatinskiy-rayon/selo-milyatino",
+    "name": "село Милятино",
+    "kind": "city",
+    "aliases": ["с. Милятино", "с Милятино", "Милятино"]
+  },
+  {
+    "path": "kalujskaya-oblast/borovskiy-rayon/balabanovo",
+    "name": "Балабаново",
+    "kind": "city"
+  },
+  {
+    "path": "kalujskaya-oblast/borovskiy-rayon/borovsk",
+    "name": "Боровск",
+    "kind": "city"
+  },
+  {
+    "path": "kalujskaya-oblast/borovskiy-rayon/derevnya-akulovo",
+    "name": "деревня Акулово",
+    "kind": "city",
+    "aliases": ["д. Акулово", "д Акулово", "Акулово"]
+  },
+  {
+    "path": "kalujskaya-oblast/borovskiy-rayon/derevnya-bashkardovo",
+    "name": "деревня Башкардово",
+    "kind": "city",
+    "aliases": ["д. Башкардово", "д Башкардово", "Башкардово"]
+  },
+  {
+    "path": "kalujskaya-oblast/borovskiy-rayon/derevnya-butovka",
+    "name": "деревня Бутовка",
+    "kind": "city",
+    "aliases": ["д. Бутовка", "д Бутовка", "Бутовка"]
+  },
+  {
+    "path": "kalujskaya-oblast/borovskiy-rayon/derevnya-gordeevo",
+    "name": "деревня Гордеево",
+    "kind": "city",
+    "aliases": ["д. Гордеево", "д Гордеево", "Гордеево"]
+  },
+  {
+    "path": "kalujskaya-oblast/borovskiy-rayon/derevnya-kabitsyino",
+    "name": "деревня Кабицыно",
+    "kind": "city",
+    "aliases": ["д. Кабицыно", "д Кабицыно", "Кабицыно"]
+  },
+  {
+    "path": "kalujskaya-oblast/borovskiy-rayon/derevnya-kaverino",
+    "name": "деревня Каверино",
+    "kind": "city",
+    "aliases": ["д. Каверино", "д Каверино", "Каверино"]
+  },
+  {
+    "path": "kalujskaya-oblast/borovskiy-rayon/derevnya-krivskoe",
+    "name": "деревня Кривское",
+    "kind": "city",
+    "aliases": ["д. Кривское", "д Кривское", "Кривское"]
+  },
+  {
+    "path": "kalujskaya-oblast/borovskiy-rayon/derevnya-mityaevo",
+    "name": "деревня Митяево",
+    "kind": "city",
+    "aliases": ["д. Митяево", "д Митяево", "Митяево"]
+  },
+  {
+    "path": "kalujskaya-oblast/borovskiy-rayon/derevnya-nikolaevka",
+    "name": "деревня Николаевка",
+    "kind": "city",
+    "aliases": ["д. Николаевка", "д Николаевка", "Николаевка"]
+  },
+  {
+    "path": "kalujskaya-oblast/borovskiy-rayon/derevnya-podsobnoe-hozyaystvo",
+    "name": "деревня Подсобное Хозяйство",
+    "kind": "city",
+    "aliases": [
+      "д. Подсобное Хозяйство",
+      "д Подсобное Хозяйство",
+      "Подсобное Хозяйство"
+    ]
+  },
+  {
+    "path": "kalujskaya-oblast/borovskiy-rayon/derevnya-rogachevo",
+    "name": "деревня Рогачево",
+    "kind": "city",
+    "aliases": ["д. Рогачево", "д Рогачево", "Рогачево"]
+  },
+  {
+    "path": "kalujskaya-oblast/borovskiy-rayon/derevnya-satino",
+    "name": "деревня Сатино",
+    "kind": "city",
+    "aliases": ["д. Сатино", "д Сатино", "Сатино"]
+  },
+  {
+    "path": "kalujskaya-oblast/borovskiy-rayon/derevnya-sovyaki",
+    "name": "деревня Совьяки",
+    "kind": "city",
+    "aliases": ["д. Совьяки", "д Совьяки", "Совьяки"]
+  },
+  {
+    "path": "kalujskaya-oblast/borovskiy-rayon/derevnya-timashovo",
+    "name": "деревня Тимашово",
+    "kind": "city",
+    "aliases": ["д. Тимашово", "д Тимашово", "Тимашово"]
+  },
+  {
+    "path": "kalujskaya-oblast/borovskiy-rayon/derevnya-tishnevo",
+    "name": "деревня Тишнево",
+    "kind": "city",
+    "aliases": ["д. Тишнево", "д Тишнево", "Тишнево"]
+  },
+  {
+    "path": "kalujskaya-oblast/borovskiy-rayon/derevnya-vashutino",
+    "name": "деревня Вашутино",
+    "kind": "city",
+    "aliases": ["д. Вашутино", "д Вашутино", "Вашутино"]
+  },
+  {
+    "path": "kalujskaya-oblast/borovskiy-rayon/ermolino",
+    "name": "Ермолино",
+    "kind": "city"
+  },
+  {
+    "path": "kalujskaya-oblast/borovskiy-rayon/selo-vorsino",
+    "name": "село Ворсино",
+    "kind": "city",
+    "aliases": ["с. Ворсино", "с Ворсино", "Ворсино"]
+  },
+  {
+    "path": "kalujskaya-oblast/dzerjinskiy-rayon/derevnya-akatovo",
+    "name": "деревня Акатово",
+    "kind": "city",
+    "aliases": ["д. Акатово", "д Акатово", "Акатово"]
+  },
+  {
+    "path": "kalujskaya-oblast/dzerjinskiy-rayon/derevnya-barsuki",
+    "name": "деревня Барсуки",
+    "kind": "city",
+    "aliases": ["д. Барсуки", "д Барсуки", "Барсуки"]
+  },
+  {
+    "path": "kalujskaya-oblast/dzerjinskiy-rayon/derevnya-beli",
+    "name": "деревня Бели",
+    "kind": "city",
+    "aliases": ["д. Бели", "д Бели", "Бели"]
+  },
+  {
+    "path": "kalujskaya-oblast/dzerjinskiy-rayon/derevnya-chunosovo",
+    "name": "деревня Чуносово",
+    "kind": "city",
+    "aliases": ["д. Чуносово", "д Чуносово", "Чуносово"]
+  },
+  {
+    "path": "kalujskaya-oblast/dzerjinskiy-rayon/derevnya-dubinino",
+    "name": "деревня Дубинино",
+    "kind": "city",
+    "aliases": ["д. Дубинино", "д Дубинино", "Дубинино"]
+  },
+  {
+    "path": "kalujskaya-oblast/dzerjinskiy-rayon/derevnya-gorbenki",
+    "name": "деревня Горбенки",
+    "kind": "city",
+    "aliases": ["д. Горбенки", "д Горбенки", "Горбенки"]
+  },
+  {
+    "path": "kalujskaya-oblast/dzerjinskiy-rayon/derevnya-gruzdovka",
+    "name": "деревня Груздовка",
+    "kind": "city",
+    "aliases": ["д. Груздовка", "д Груздовка", "Груздовка"]
+  },
+  {
+    "path": "kalujskaya-oblast/dzerjinskiy-rayon/derevnya-jiletovo",
+    "name": "деревня Жилетово",
+    "kind": "city",
+    "aliases": ["д. Жилетово", "д Жилетово", "Жилетово"]
+  },
+  {
+    "path": "kalujskaya-oblast/dzerjinskiy-rayon/derevnya-kamelgino",
+    "name": "деревня Камельгино",
+    "kind": "city",
+    "aliases": ["д. Камельгино", "д Камельгино", "Камельгино"]
+  },
+  {
+    "path": "kalujskaya-oblast/dzerjinskiy-rayon/derevnya-karavay",
+    "name": "деревня Каравай",
+    "kind": "city",
+    "aliases": ["д. Каравай", "д Каравай", "Каравай"]
+  },
+  {
+    "path": "kalujskaya-oblast/dzerjinskiy-rayon/derevnya-kiryanovo",
+    "name": "деревня Кирьяново",
+    "kind": "city",
+    "aliases": ["д. Кирьяново", "д Кирьяново", "Кирьяново"]
+  },
+  {
+    "path": "kalujskaya-oblast/dzerjinskiy-rayon/derevnya-kojuhovo",
+    "name": "деревня Кожухово",
+    "kind": "city",
+    "aliases": ["д. Кожухово", "д Кожухово", "Кожухово"],
+    "shared": true
+  },
+  {
+    "path": "kalujskaya-oblast/dzerjinskiy-rayon/derevnya-kolyishevo",
+    "name": "деревня Колышево",
+    "kind": "city",
+    "aliases": ["д. Колышево", "д Колышево", "Колышево"]
+  },
+  {
+    "path": "kalujskaya-oblast/dzerjinskiy-rayon/derevnya-korchajkino",
+    "name": "деревня Корчажкино",
+    "kind": "city",
+    "aliases": ["д. Корчажкино", "д Корчажкино", "Корчажкино"]
+  },
+  {
+    "path": "kalujskaya-oblast/dzerjinskiy-rayon/derevnya-korokino",
+    "name": "деревня Корокино",
+    "kind": "city",
+    "aliases": ["д. Корокино", "д Корокино", "Корокино"]
+  },
+  {
+    "path": "kalujskaya-oblast/dzerjinskiy-rayon/derevnya-kosatyin",
+    "name": "деревня Косатынь",
+    "kind": "city",
+    "aliases": ["д. Косатынь", "д Косатынь", "Косатынь"]
+  },
+  {
+    "path": "kalujskaya-oblast/dzerjinskiy-rayon/derevnya-kurovskoe",
+    "name": "деревня Куровское",
+    "kind": "city",
+    "aliases": ["д. Куровское", "д Куровское", "Куровское"]
+  },
+  {
+    "path": "kalujskaya-oblast/dzerjinskiy-rayon/derevnya-lujnoe",
+    "name": "деревня Лужное",
+    "kind": "city",
+    "aliases": ["д. Лужное", "д Лужное", "Лужное"]
+  },
+  {
+    "path": "kalujskaya-oblast/dzerjinskiy-rayon/derevnya-maloe-bolyintovo",
+    "name": "деревня Малое Болынтово",
+    "kind": "city",
+    "aliases": ["д. Малое Болынтово", "д Малое Болынтово", "Малое Болынтово"]
+  },
+  {
+    "path": "kalujskaya-oblast/dzerjinskiy-rayon/derevnya-matovo",
+    "name": "деревня Матово",
+    "kind": "city",
+    "aliases": ["д. Матово", "д Матово", "Матово"]
+  },
+  {
+    "path": "kalujskaya-oblast/dzerjinskiy-rayon/derevnya-nedetovo",
+    "name": "деревня Недетово",
+    "kind": "city",
+    "aliases": ["д. Недетово", "д Недетово", "Недетово"]
+  },
+  {
+    "path": "kalujskaya-oblast/dzerjinskiy-rayon/derevnya-novoe-utkino",
+    "name": "деревня Новое Уткино",
+    "kind": "city",
+    "aliases": ["д. Новое Уткино", "д Новое Уткино", "Новое Уткино"]
+  },
+  {
+    "path": "kalujskaya-oblast/dzerjinskiy-rayon/derevnya-ozerna",
+    "name": "деревня Озерна",
+    "kind": "city",
+    "aliases": ["д. Озерна", "д Озерна", "Озерна"]
+  },
+  {
+    "path": "kalujskaya-oblast/dzerjinskiy-rayon/derevnya-shenyano-sloboda",
+    "name": "деревня Шеняно-Слобода",
+    "kind": "city",
+    "aliases": ["д. Шеняно-Слобода", "д Шеняно-Слобода", "Шеняно-Слобода"]
+  },
+  {
+    "path": "kalujskaya-oblast/dzerjinskiy-rayon/derevnya-staroe-utkino",
+    "name": "деревня Старое Уткино",
+    "kind": "city",
+    "aliases": ["д. Старое Уткино", "д Старое Уткино", "Старое Уткино"]
+  },
+  {
+    "path": "kalujskaya-oblast/dzerjinskiy-rayon/derevnya-svinuhovo",
+    "name": "деревня Свинухово",
+    "kind": "city",
+    "aliases": ["д. Свинухово", "д Свинухово", "Свинухово"]
+  },
+  {
+    "path": "kalujskaya-oblast/dzerjinskiy-rayon/derevnya-tuchnevo",
+    "name": "деревня Тучнево",
+    "kind": "city",
+    "aliases": ["д. Тучнево", "д Тучнево", "Тучнево"]
+  },
+  {
+    "path": "kalujskaya-oblast/dzerjinskiy-rayon/derevnya-uste",
+    "name": "деревня Устье",
+    "kind": "city",
+    "aliases": ["д. Устье", "д Устье", "Устье"]
+  },
+  {
+    "path": "kalujskaya-oblast/dzerjinskiy-rayon/poselok-gorodskogo-tipa-polotnyanyiy-zavod",
+    "name": "поселок городского типа Полотняный Завод",
+    "kind": "city",
+    "aliases": ["пгт Полотняный Завод", "Полотняный Завод"]
+  },
+  {
+    "path": "kalujskaya-oblast/dzerjinskiy-rayon/poselok-gorodskogo-tipa-tovarkovo",
+    "name": "поселок городского типа Товарково",
+    "kind": "city",
+    "aliases": ["пгт Товарково", "Товарково"]
+  },
+  {
+    "path": "kalujskaya-oblast/dzerjinskiy-rayon/selo-baryatino",
+    "name": "село Барятино",
+    "kind": "city",
+    "aliases": ["с. Барятино", "с Барятино", "Барятино"]
+  },
+  {
+    "path": "kalujskaya-oblast/dzerjinskiy-rayon/selo-makovtsyi",
+    "name": "село Маковцы",
+    "kind": "city",
+    "aliases": ["с. Маковцы", "с Маковцы", "Маковцы"]
+  },
+  {
+    "path": "kalujskaya-oblast/ferzikovskiy-rayon/derevnya-aristovo",
+    "name": "деревня Аристово",
+    "kind": "city",
+    "aliases": ["д. Аристово", "д Аристово", "Аристово"]
+  },
+  {
+    "path": "kalujskaya-oblast/ferzikovskiy-rayon/derevnya-aseevki",
+    "name": "деревня Асеевки",
+    "kind": "city",
+    "aliases": ["д. Асеевки", "д Асеевки", "Асеевки"]
+  },
+  {
+    "path": "kalujskaya-oblast/ferzikovskiy-rayon/derevnya-bebelevo",
+    "name": "деревня Бебелево",
+    "kind": "city",
+    "aliases": ["д. Бебелево", "д Бебелево", "Бебелево"]
+  },
+  {
+    "path": "kalujskaya-oblast/ferzikovskiy-rayon/derevnya-brontsyi",
+    "name": "деревня Бронцы",
+    "kind": "city",
+    "aliases": ["д. Бронцы", "д Бронцы", "Бронцы"]
+  },
+  {
+    "path": "kalujskaya-oblast/ferzikovskiy-rayon/derevnya-butyirki",
+    "name": "деревня Бутырки",
+    "kind": "city",
+    "aliases": ["д. Бутырки", "д Бутырки", "Бутырки"]
+  },
+  {
+    "path": "kalujskaya-oblast/ferzikovskiy-rayon/derevnya-cherkasovo",
+    "name": "деревня Черкасово",
+    "kind": "city",
+    "aliases": ["д. Черкасово", "д Черкасово", "Черкасово"]
+  },
+  {
+    "path": "kalujskaya-oblast/ferzikovskiy-rayon/derevnya-felisovo",
+    "name": "деревня Фелисово",
+    "kind": "city",
+    "aliases": ["д. Фелисово", "д Фелисово", "Фелисово"]
+  },
+  {
+    "path": "kalujskaya-oblast/ferzikovskiy-rayon/derevnya-filenevo",
+    "name": "деревня Филенево",
+    "kind": "city",
+    "aliases": ["д. Филенево", "д Филенево", "Филенево"]
+  },
+  {
+    "path": "kalujskaya-oblast/ferzikovskiy-rayon/derevnya-ivashevo",
+    "name": "деревня Ивашево",
+    "kind": "city",
+    "aliases": ["д. Ивашево", "д Ивашево", "Ивашево"],
+    "shared": true
+  },
+  {
+    "path": "kalujskaya-oblast/ferzikovskiy-rayon/derevnya-kaptevka",
+    "name": "деревня Каптевка",
+    "kind": "city",
+    "aliases": ["д. Каптевка", "д Каптевка", "Каптевка"]
+  },
+  {
+    "path": "kalujskaya-oblast/ferzikovskiy-rayon/derevnya-komola",
+    "name": "деревня Комола",
+    "kind": "city",
+    "aliases": ["д. Комола", "д Комола", "Комола"]
+  },
+  {
+    "path": "kalujskaya-oblast/ferzikovskiy-rayon/derevnya-krasnyiy-gorodok",
+    "name": "деревня Красный Городок",
+    "kind": "city",
+    "aliases": ["д. Красный Городок", "д Красный Городок", "Красный Городок"]
+  },
+  {
+    "path": "kalujskaya-oblast/ferzikovskiy-rayon/derevnya-krasotyinka",
+    "name": "деревня Красотынка",
+    "kind": "city",
+    "aliases": ["д. Красотынка", "д Красотынка", "Красотынка"]
+  },
+  {
+    "path": "kalujskaya-oblast/ferzikovskiy-rayon/derevnya-krosna",
+    "name": "деревня Кросна",
+    "kind": "city",
+    "aliases": ["д. Кросна", "д Кросна", "Кросна"]
+  },
+  {
+    "path": "kalujskaya-oblast/ferzikovskiy-rayon/derevnya-natalino",
+    "name": "деревня Натальино",
+    "kind": "city",
+    "aliases": ["д. Натальино", "д Натальино", "Натальино"]
+  },
+  {
+    "path": "kalujskaya-oblast/ferzikovskiy-rayon/derevnya-nezyimaevo",
+    "name": "деревня Незымаево",
+    "kind": "city",
+    "aliases": ["д. Незымаево", "д Незымаево", "Незымаево"]
+  },
+  {
+    "path": "kalujskaya-oblast/ferzikovskiy-rayon/derevnya-pertsevo",
+    "name": "деревня Перцево",
+    "kind": "city",
+    "aliases": ["д. Перцево", "д Перцево", "Перцево"]
+  },
+  {
+    "path": "kalujskaya-oblast/ferzikovskiy-rayon/derevnya-stopkino",
+    "name": "деревня Стопкино",
+    "kind": "city",
+    "aliases": ["д. Стопкино", "д Стопкино", "Стопкино"]
+  },
+  {
+    "path": "kalujskaya-oblast/ferzikovskiy-rayon/derevnya-suhininki",
+    "name": "деревня Сухининки",
+    "kind": "city",
+    "aliases": ["д. Сухининки", "д Сухининки", "Сухининки"]
+  },
+  {
+    "path": "kalujskaya-oblast/ferzikovskiy-rayon/derevnya-tibekino",
+    "name": "деревня Тибекино",
+    "kind": "city",
+    "aliases": ["д. Тибекино", "д Тибекино", "Тибекино"]
+  },
+  {
+    "path": "kalujskaya-oblast/ferzikovskiy-rayon/derevnya-tinkovo",
+    "name": "деревня Тиньково",
+    "kind": "city",
+    "aliases": ["д. Тиньково", "д Тиньково", "Тиньково"]
+  },
+  {
+    "path": "kalujskaya-oblast/ferzikovskiy-rayon/derevnya-ugryumovo",
+    "name": "деревня Угрюмово",
+    "kind": "city",
+    "aliases": ["д. Угрюмово", "д Угрюмово", "Угрюмово"]
+  },
+  {
+    "path": "kalujskaya-oblast/ferzikovskiy-rayon/derevnya-verhovoe",
+    "name": "деревня Верховое",
+    "kind": "city",
+    "aliases": ["д. Верховое", "д Верховое", "Верховое"]
+  },
+  {
+    "path": "kalujskaya-oblast/ferzikovskiy-rayon/derevnya-voinka",
+    "name": "деревня Воинка",
+    "kind": "city",
+    "aliases": ["д. Воинка", "д Воинка", "Воинка"]
+  },
+  {
+    "path": "kalujskaya-oblast/ferzikovskiy-rayon/poselok-ferzikovo",
+    "name": "поселок Ферзиково",
+    "kind": "city",
+    "aliases": ["пос. Ферзиково", "пос Ферзиково"]
+  },
+  {
+    "path": "kalujskaya-oblast/ferzikovskiy-rayon/selo-bogdanino",
+    "name": "село Богданино",
+    "kind": "city",
+    "aliases": ["с. Богданино", "с Богданино", "Богданино"]
+  },
+  {
+    "path": "kalujskaya-oblast/ferzikovskiy-rayon/selo-grabtsevo",
+    "name": "село Грабцево",
+    "kind": "city",
+    "aliases": ["с. Грабцево", "с Грабцево", "Грабцево"]
+  },
+  {
+    "path": "kalujskaya-oblast/gorodskoy-okrug-kaluga/derevnya-babenki",
+    "name": "деревня Бабенки",
+    "kind": "city",
+    "aliases": ["д. Бабенки", "д Бабенки", "Бабенки"]
+  },
+  {
+    "path": "kalujskaya-oblast/gorodskoy-okrug-kaluga/derevnya-belaya",
+    "name": "деревня Белая",
+    "kind": "city",
+    "aliases": ["д. Белая", "д Белая", "Белая"]
+  },
+  {
+    "path": "kalujskaya-oblast/gorodskoy-okrug-kaluga/derevnya-bolshaya-kamenka",
+    "name": "деревня Большая Каменка",
+    "kind": "city",
+    "aliases": ["д. Большая Каменка", "д Большая Каменка", "Большая Каменка"]
+  },
+  {
+    "path": "kalujskaya-oblast/gorodskoy-okrug-kaluga/derevnya-georgievskoe",
+    "name": "деревня Георгиевское",
+    "kind": "city",
+    "aliases": ["д. Георгиевское", "д Георгиевское", "Георгиевское"]
+  },
+  {
+    "path": "kalujskaya-oblast/gorodskoy-okrug-kaluga/derevnya-grigorovka",
+    "name": "деревня Григоровка",
+    "kind": "city",
+    "aliases": ["д. Григоровка", "д Григоровка", "Григоровка"]
+  },
+  {
+    "path": "kalujskaya-oblast/gorodskoy-okrug-kaluga/derevnya-gruzdovo",
+    "name": "деревня Груздово",
+    "kind": "city",
+    "aliases": ["д. Груздово", "д Груздово", "Груздово"]
+  },
+  {
+    "path": "kalujskaya-oblast/gorodskoy-okrug-kaluga/derevnya-ilinka",
+    "name": "деревня Ильинка",
+    "kind": "city",
+    "aliases": ["д. Ильинка", "д Ильинка", "Ильинка"]
+  },
+  {
+    "path": "kalujskaya-oblast/gorodskoy-okrug-kaluga/derevnya-jelyibino",
+    "name": "деревня Желыбино",
+    "kind": "city",
+    "aliases": ["д. Желыбино", "д Желыбино", "Желыбино"]
+  },
+  {
+    "path": "kalujskaya-oblast/gorodskoy-okrug-kaluga/derevnya-jerelo",
+    "name": "деревня Жерело",
+    "kind": "city",
+    "aliases": ["д. Жерело", "д Жерело", "Жерело"]
+  },
+  {
+    "path": "kalujskaya-oblast/gorodskoy-okrug-kaluga/derevnya-jivotinki",
+    "name": "деревня Животинки",
+    "kind": "city",
+    "aliases": ["д. Животинки", "д Животинки", "Животинки"]
+  },
+  {
+    "path": "kalujskaya-oblast/gorodskoy-okrug-kaluga/derevnya-karachevo",
+    "name": "деревня Карачево",
+    "kind": "city",
+    "aliases": ["д. Карачево", "д Карачево", "Карачево"]
+  },
+  {
+    "path": "kalujskaya-oblast/gorodskoy-okrug-kaluga/derevnya-kolyupanovo",
+    "name": "деревня Колюпаново",
+    "kind": "city",
+    "aliases": ["д. Колюпаново", "д Колюпаново", "Колюпаново"]
+  },
+  {
+    "path": "kalujskaya-oblast/gorodskoy-okrug-kaluga/derevnya-krutitsyi",
+    "name": "деревня Крутицы",
+    "kind": "city",
+    "aliases": ["д. Крутицы", "д Крутицы", "Крутицы"]
+  },
+  {
+    "path": "kalujskaya-oblast/gorodskoy-okrug-kaluga/derevnya-lihun",
+    "name": "деревня Лихун",
+    "kind": "city",
+    "aliases": ["д. Лихун", "д Лихун", "Лихун"]
+  },
+  {
+    "path": "kalujskaya-oblast/gorodskoy-okrug-kaluga/derevnya-lobanovo",
+    "name": "деревня Лобаново",
+    "kind": "city",
+    "aliases": ["д. Лобаново", "д Лобаново", "Лобаново"]
+  },
+  {
+    "path": "kalujskaya-oblast/gorodskoy-okrug-kaluga/derevnya-mstihino",
+    "name": "деревня Мстихино",
+    "kind": "city",
+    "aliases": ["д. Мстихино", "д Мстихино", "Мстихино"]
+  },
+  {
+    "path": "kalujskaya-oblast/gorodskoy-okrug-kaluga/derevnya-nikolo-lapinosovo",
+    "name": "деревня Николо-Лапиносово",
+    "kind": "city",
+    "aliases": ["д. Николо-Лапиносово", "д Николо-Лапиносово"]
+  },
+  {
+    "path": "kalujskaya-oblast/gorodskoy-okrug-kaluga/derevnya-novoselki",
+    "name": "деревня Новоселки",
+    "kind": "city",
+    "aliases": ["д. Новоселки", "д Новоселки", "Новоселки"]
+  },
+  {
+    "path": "kalujskaya-oblast/gorodskoy-okrug-kaluga/derevnya-oreshkovo",
+    "name": "деревня Орешково",
+    "kind": "city",
+    "aliases": ["д. Орешково", "д Орешково", "Орешково"]
+  },
+  {
+    "path": "kalujskaya-oblast/gorodskoy-okrug-kaluga/derevnya-petrovo",
+    "name": "деревня Петрово",
+    "kind": "city",
+    "aliases": ["д. Петрово", "д Петрово", "Петрово"]
+  },
+  {
+    "path": "kalujskaya-oblast/gorodskoy-okrug-kaluga/derevnya-shopino",
+    "name": "деревня Шопино",
+    "kind": "city",
+    "aliases": ["д. Шопино", "д Шопино", "Шопино"]
+  },
+  {
+    "path": "kalujskaya-oblast/gorodskoy-okrug-kaluga/derevnya-sivkovo",
+    "name": "деревня Сивково",
+    "kind": "city",
+    "aliases": ["д. Сивково", "д Сивково", "Сивково"]
+  },
+  {
+    "path": "kalujskaya-oblast/gorodskoy-okrug-kaluga/derevnya-sokorevo",
+    "name": "деревня Сокорево",
+    "kind": "city",
+    "aliases": ["д. Сокорево", "д Сокорево", "Сокорево"]
+  },
+  {
+    "path": "kalujskaya-oblast/gorodskoy-okrug-kaluga/derevnya-ugra",
+    "name": "деревня Угра",
+    "kind": "city",
+    "aliases": ["д. Угра", "д Угра", "Угра"]
+  },
+  {
+    "path": "kalujskaya-oblast/gorodskoy-okrug-kaluga/derevnya-vorovaya",
+    "name": "деревня Воровая",
+    "kind": "city",
+    "aliases": ["д. Воровая", "д Воровая", "Воровая"]
+  },
+  {
+    "path": "kalujskaya-oblast/gorodskoy-okrug-kaluga/derevnya-yurevka",
+    "name": "деревня Юрьевка",
+    "kind": "city",
+    "aliases": ["д. Юрьевка", "д Юрьевка", "Юрьевка"]
+  },
+  {
+    "path": "kalujskaya-oblast/gorodskoy-okrug-kaluga/kaluga",
+    "name": "Калуга",
+    "kind": "city"
+  },
+  {
+    "path": "kalujskaya-oblast/gorodskoy-okrug-kaluga/selo-kozlovo",
+    "name": "село Козлово",
+    "kind": "city",
+    "aliases": ["с. Козлово", "с Козлово", "Козлово"]
+  },
+  {
+    "path": "kalujskaya-oblast/gorodskoy-okrug-kaluga/selo-muratovka",
+    "name": "село Муратовка",
+    "kind": "city",
+    "aliases": ["с. Муратовка", "с Муратовка", "Муратовка"]
+  },
+  {
+    "path": "kalujskaya-oblast/gorodskoy-okrug-kaluga/selo-rosva",
+    "name": "село Росва",
+    "kind": "city",
+    "aliases": ["с. Росва", "с Росва", "Росва"]
+  },
+  {
+    "path": "kalujskaya-oblast/gorodskoy-okrug-kaluga/selo-ryabinki",
+    "name": "село Рябинки",
+    "kind": "city",
+    "aliases": ["с. Рябинки", "с Рябинки", "Рябинки"]
+  },
+  {
+    "path": "kalujskaya-oblast/hvastovichskiy-rayon/selo-podbuje",
+    "name": "село Подбужье",
+    "kind": "city",
+    "aliases": ["с. Подбужье", "с Подбужье", "Подбужье"]
+  },
+  {
+    "path": "kalujskaya-oblast/iznoskovskiy-rayon/derevnya-bogdanovo",
+    "name": "деревня Богданово",
+    "kind": "city",
+    "aliases": ["д. Богданово", "д Богданово", "Богданово"]
+  },
+  {
+    "path": "kalujskaya-oblast/iznoskovskiy-rayon/derevnya-gridnevo",
+    "name": "деревня Гриднево",
+    "kind": "city",
+    "aliases": ["д. Гриднево", "д Гриднево", "Гриднево"]
+  },
+  {
+    "path": "kalujskaya-oblast/iznoskovskiy-rayon/derevnya-kosmovo",
+    "name": "деревня Косьмово",
+    "kind": "city",
+    "aliases": ["д. Косьмово", "д Косьмово", "Косьмово"]
+  },
+  {
+    "path": "kalujskaya-oblast/iznoskovskiy-rayon/selo-iznoski",
+    "name": "село Износки",
+    "kind": "city",
+    "aliases": ["с. Износки", "с Износки", "Износки"]
+  },
+  {
+    "path": "kalujskaya-oblast/jukovskiy-rayon/belousovo",
+    "name": "Белоусово",
+    "kind": "city"
+  },
+  {
+    "path": "kalujskaya-oblast/jukovskiy-rayon/derevnya-aleshinka",
+    "name": "деревня Алешинка",
+    "kind": "city",
+    "aliases": ["д. Алешинка", "д Алешинка", "Алешинка"]
+  },
+  {
+    "path": "kalujskaya-oblast/jukovskiy-rayon/derevnya-alopovo",
+    "name": "деревня Алопово",
+    "kind": "city",
+    "aliases": ["д. Алопово", "д Алопово", "Алопово"]
+  },
+  {
+    "path": "kalujskaya-oblast/jukovskiy-rayon/derevnya-buhlovka",
+    "name": "деревня Бухловка",
+    "kind": "city",
+    "aliases": ["д. Бухловка", "д Бухловка", "Бухловка"]
+  },
+  {
+    "path": "kalujskaya-oblast/jukovskiy-rayon/derevnya-chernaya-gryaz",
+    "name": "деревня Черная Грязь",
+    "kind": "city",
+    "aliases": ["д. Черная Грязь", "д Черная Грязь", "Черная Грязь"]
+  },
+  {
+    "path": "kalujskaya-oblast/jukovskiy-rayon/derevnya-chubarovo",
+    "name": "деревня Чубарово",
+    "kind": "city",
+    "aliases": ["д. Чубарово", "д Чубарово", "Чубарово"]
+  },
+  {
+    "path": "kalujskaya-oblast/jukovskiy-rayon/derevnya-dobroe",
+    "name": "деревня Доброе",
+    "kind": "city",
+    "aliases": ["д. Доброе", "д Доброе", "Доброе"]
+  },
+  {
+    "path": "kalujskaya-oblast/jukovskiy-rayon/derevnya-drozdovo",
+    "name": "деревня Дроздово",
+    "kind": "city",
+    "aliases": ["д. Дроздово", "д Дроздово", "Дроздово"]
+  },
+  {
+    "path": "kalujskaya-oblast/jukovskiy-rayon/derevnya-dubrovka",
+    "name": "деревня Дубровка",
+    "kind": "city",
+    "aliases": ["д. Дубровка", "д Дубровка", "Дубровка"]
+  },
+  {
+    "path": "kalujskaya-oblast/jukovskiy-rayon/derevnya-ershovo",
+    "name": "деревня Ершово",
+    "kind": "city",
+    "aliases": ["д. Ершово", "д Ершово", "Ершово"]
+  },
+  {
+    "path": "kalujskaya-oblast/jukovskiy-rayon/derevnya-gornevo",
+    "name": "деревня Горнево",
+    "kind": "city",
+    "aliases": ["д. Горнево", "д Горнево", "Горнево"]
+  },
+  {
+    "path": "kalujskaya-oblast/jukovskiy-rayon/derevnya-komarovo",
+    "name": "деревня Комарово",
+    "kind": "city",
+    "aliases": ["д. Комарово", "д Комарово", "Комарово"]
+  },
+  {
+    "path": "kalujskaya-oblast/jukovskiy-rayon/derevnya-korsakovo",
+    "name": "деревня Корсаково",
+    "kind": "city",
+    "aliases": ["д. Корсаково", "д Корсаково", "Корсаково"]
+  },
+  {
+    "path": "kalujskaya-oblast/jukovskiy-rayon/derevnya-krivosheino",
+    "name": "деревня Кривошеино",
+    "kind": "city",
+    "aliases": ["д. Кривошеино", "д Кривошеино", "Кривошеино"]
+  },
+  {
+    "path": "kalujskaya-oblast/jukovskiy-rayon/derevnya-makarovo",
+    "name": "деревня Макарово",
+    "kind": "city",
+    "aliases": ["д. Макарово", "д Макарово", "Макарово"],
+    "shared": true
+  },
+  {
+    "path": "kalujskaya-oblast/jukovskiy-rayon/derevnya-marino",
+    "name": "деревня Марьино",
+    "kind": "city",
+    "aliases": ["д. Марьино", "д Марьино", "Марьино"],
+    "shared": true
+  },
+  {
+    "path": "kalujskaya-oblast/jukovskiy-rayon/derevnya-mashkovo",
+    "name": "деревня Машково",
+    "kind": "city",
+    "aliases": ["д. Машково", "д Машково", "Машково"]
+  },
+  {
+    "path": "kalujskaya-oblast/jukovskiy-rayon/derevnya-mihaylovka",
+    "name": "деревня Михайловка",
+    "kind": "city",
+    "aliases": ["д. Михайловка", "д Михайловка", "Михайловка"]
+  },
+  {
+    "path": "kalujskaya-oblast/jukovskiy-rayon/derevnya-ogub",
+    "name": "деревня Огубь",
+    "kind": "city",
+    "aliases": ["д. Огубь", "д Огубь", "Огубь"]
+  },
+  {
+    "path": "kalujskaya-oblast/jukovskiy-rayon/derevnya-olhovo",
+    "name": "деревня Ольхово",
+    "kind": "city",
+    "aliases": ["д. Ольхово", "д Ольхово", "Ольхово"]
+  },
+  {
+    "path": "kalujskaya-oblast/jukovskiy-rayon/derevnya-orehovka",
+    "name": "деревня Ореховка",
+    "kind": "city",
+    "aliases": ["д. Ореховка", "д Ореховка", "Ореховка"]
+  },
+  {
+    "path": "kalujskaya-oblast/jukovskiy-rayon/derevnya-orehovo",
+    "name": "деревня Орехово",
+    "kind": "city",
+    "aliases": ["д. Орехово", "д Орехово", "Орехово"]
+  },
+  {
+    "path": "kalujskaya-oblast/jukovskiy-rayon/derevnya-panteleevka",
+    "name": "деревня Пантелеевка",
+    "kind": "city",
+    "aliases": ["д. Пантелеевка", "д Пантелеевка", "Пантелеевка"]
+  },
+  {
+    "path": "kalujskaya-oblast/jukovskiy-rayon/derevnya-strelkovka",
+    "name": "деревня Стрелковка",
+    "kind": "city",
+    "aliases": ["д. Стрелковка", "д Стрелковка", "Стрелковка"]
+  },
+  {
+    "path": "kalujskaya-oblast/jukovskiy-rayon/derevnya-uspenskie-hutora",
+    "name": "деревня Успенские Хутора",
+    "kind": "city",
+    "aliases": ["д. Успенские Хутора", "д Успенские Хутора", "Успенские Хутора"]
+  },
+  {
+    "path": "kalujskaya-oblast/jukovskiy-rayon/derevnya-verhove",
+    "name": "деревня Верховье",
+    "kind": "city",
+    "aliases": ["д. Верховье", "д Верховье", "Верховье"]
+  },
+  {
+    "path": "kalujskaya-oblast/jukovskiy-rayon/derevnya-vorobi",
+    "name": "деревня Воробьи",
+    "kind": "city",
+    "aliases": ["д. Воробьи", "д Воробьи", "Воробьи"]
+  },
+  {
+    "path": "kalujskaya-oblast/jukovskiy-rayon/selo-pokrov",
+    "name": "село Покров",
+    "kind": "city",
+    "aliases": ["с. Покров", "с Покров", "Покров"]
+  },
+  {
+    "path": "kalujskaya-oblast/jukovskiy-rayon/selo-tarutino",
+    "name": "село Тарутино",
+    "kind": "city",
+    "aliases": ["с. Тарутино", "с Тарутино", "Тарутино"]
+  },
+  {
+    "path": "kalujskaya-oblast/jukovskiy-rayon/selo-tinkovo",
+    "name": "село Тиньково",
+    "kind": "city",
+    "aliases": ["с. Тиньково", "с Тиньково", "Тиньково"]
+  },
+  {
+    "path": "kalujskaya-oblast/jukovskiy-rayon/selo-trubino",
+    "name": "село Трубино",
+    "kind": "city",
+    "aliases": ["с. Трубино", "с Трубино", "Трубино"]
+  },
+  {
+    "path": "kalujskaya-oblast/kirovskiy-rayon/kirov",
+    "name": "Киров",
+    "kind": "city"
+  },
+  {
+    "path": "kalujskaya-oblast/kozelskiy-rayon/derevnya-podborki",
+    "name": "деревня Подборки",
+    "kind": "city",
+    "aliases": ["д. Подборки", "д Подборки", "Подборки"]
+  },
+  {
+    "path": "kalujskaya-oblast/kuybyishevskiy-rayon/derevnya-zimnitsyi",
+    "name": "деревня Зимницы",
+    "kind": "city",
+    "aliases": ["д. Зимницы", "д Зимницы", "Зимницы"],
+    "shared": true
+  },
+  {
+    "path": "kalujskaya-oblast/lyudinovskiy-rayon/derevnya-slobodka",
+    "name": "деревня Слободка",
+    "kind": "city",
+    "aliases": ["д. Слободка", "д Слободка", "Слободка"]
+  },
+  {
+    "path": "kalujskaya-oblast/maloyaroslavetskiy-rayon/derevnya-adlerovka",
+    "name": "деревня Адлеровка",
+    "kind": "city",
+    "aliases": ["д. Адлеровка", "д Адлеровка", "Адлеровка"]
+  },
+  {
+    "path": "kalujskaya-oblast/maloyaroslavetskiy-rayon/derevnya-afanasovo",
+    "name": "деревня Афанасово",
+    "kind": "city",
+    "aliases": ["д. Афанасово", "д Афанасово", "Афанасово"],
+    "shared": true
+  },
+  {
+    "path": "kalujskaya-oblast/maloyaroslavetskiy-rayon/derevnya-berezovka",
+    "name": "деревня Березовка",
+    "kind": "city",
+    "aliases": ["д. Березовка", "д Березовка", "Березовка"]
+  },
+  {
+    "path": "kalujskaya-oblast/maloyaroslavetskiy-rayon/derevnya-chulkovo",
+    "name": "деревня Чулково",
+    "kind": "city",
+    "aliases": ["д. Чулково", "д Чулково", "Чулково"]
+  },
+  {
+    "path": "kalujskaya-oblast/maloyaroslavetskiy-rayon/derevnya-erdenevo",
+    "name": "деревня Ерденево",
+    "kind": "city",
+    "aliases": ["д. Ерденево", "д Ерденево", "Ерденево"]
+  },
+  {
+    "path": "kalujskaya-oblast/maloyaroslavetskiy-rayon/derevnya-gurevo",
+    "name": "деревня Гурьево",
+    "kind": "city",
+    "aliases": ["д. Гурьево", "д Гурьево", "Гурьево"]
+  },
+  {
+    "path": "kalujskaya-oblast/maloyaroslavetskiy-rayon/derevnya-ilichevka",
+    "name": "деревня Ильичевка",
+    "kind": "city",
+    "aliases": ["д. Ильичевка", "д Ильичевка", "Ильичевка"]
+  },
+  {
+    "path": "kalujskaya-oblast/maloyaroslavetskiy-rayon/derevnya-jeludovka",
+    "name": "деревня Желудовка",
+    "kind": "city",
+    "aliases": ["д. Желудовка", "д Желудовка", "Желудовка"]
+  },
+  {
+    "path": "kalujskaya-oblast/maloyaroslavetskiy-rayon/derevnya-kurdyukovka",
+    "name": "деревня Курдюковка",
+    "kind": "city",
+    "aliases": ["д. Курдюковка", "д Курдюковка", "Курдюковка"]
+  },
+  {
+    "path": "kalujskaya-oblast/maloyaroslavetskiy-rayon/derevnya-lisenki",
+    "name": "деревня Лисенки",
+    "kind": "city",
+    "aliases": ["д. Лисенки", "д Лисенки", "Лисенки"]
+  },
+  {
+    "path": "kalujskaya-oblast/maloyaroslavetskiy-rayon/derevnya-menshovka",
+    "name": "деревня Меньшовка",
+    "kind": "city",
+    "aliases": ["д. Меньшовка", "д Меньшовка", "Меньшовка"]
+  },
+  {
+    "path": "kalujskaya-oblast/maloyaroslavetskiy-rayon/derevnya-mihalevo",
+    "name": "деревня Михалево",
+    "kind": "city",
+    "aliases": ["д. Михалево", "д Михалево", "Михалево"]
+  },
+  {
+    "path": "kalujskaya-oblast/maloyaroslavetskiy-rayon/derevnya-nikolaevka",
+    "name": "деревня Николаевка",
+    "kind": "city",
+    "aliases": ["д. Николаевка", "д Николаевка", "Николаевка"]
+  },
+  {
+    "path": "kalujskaya-oblast/maloyaroslavetskiy-rayon/derevnya-panskoe",
+    "name": "деревня Панское",
+    "kind": "city",
+    "aliases": ["д. Панское", "д Панское", "Панское"]
+  },
+  {
+    "path": "kalujskaya-oblast/maloyaroslavetskiy-rayon/derevnya-pnevo",
+    "name": "деревня Пнево",
+    "kind": "city",
+    "aliases": ["д. Пнево", "д Пнево", "Пнево"]
+  },
+  {
+    "path": "kalujskaya-oblast/maloyaroslavetskiy-rayon/derevnya-seliverstovo",
+    "name": "деревня Селиверстово",
+    "kind": "city",
+    "aliases": ["д. Селиверстово", "д Селиверстово", "Селиверстово"]
+  },
+  {
+    "path": "kalujskaya-oblast/maloyaroslavetskiy-rayon/derevnya-shemyakino",
+    "name": "деревня Шемякино",
+    "kind": "city",
+    "aliases": ["д. Шемякино", "д Шемякино", "Шемякино"]
+  },
+  {
+    "path": "kalujskaya-oblast/maloyaroslavetskiy-rayon/derevnya-torbeevo",
+    "name": "деревня Торбеево",
+    "kind": "city",
+    "aliases": ["д. Торбеево", "д Торбеево", "Торбеево"]
+  },
+  {
+    "path": "kalujskaya-oblast/maloyaroslavetskiy-rayon/derevnya-verhove",
+    "name": "деревня Верховье",
+    "kind": "city",
+    "aliases": ["д. Верховье", "д Верховье"],
+    "shared": true
+  },
+  {
+    "path": "kalujskaya-oblast/maloyaroslavetskiy-rayon/derevnya-vetkino",
+    "name": "деревня Веткино",
+    "kind": "city",
+    "aliases": ["д. Веткино", "д Веткино", "Веткино"]
+  },
+  {
+    "path": "kalujskaya-oblast/maloyaroslavetskiy-rayon/selo-detchino",
+    "name": "село Детчино",
+    "kind": "city",
+    "aliases": ["с. Детчино", "с Детчино", "Детчино"]
+  },
+  {
+    "path": "kalujskaya-oblast/maloyaroslavetskiy-rayon/selo-ilinskoe",
+    "name": "село Ильинское",
+    "kind": "city",
+    "aliases": ["с. Ильинское", "с Ильинское", "Ильинское"]
+  },
+  {
+    "path": "kalujskaya-oblast/maloyaroslavetskiy-rayon/selo-kollontay",
+    "name": "село Коллонтай",
+    "kind": "city",
+    "aliases": ["с. Коллонтай", "с Коллонтай", "Коллонтай"]
+  },
+  {
+    "path": "kalujskaya-oblast/maloyaroslavetskiy-rayon/selo-maklino",
+    "name": "село Маклино",
+    "kind": "city",
+    "aliases": ["с. Маклино", "с Маклино", "Маклино"]
+  },
+  {
+    "path": "kalujskaya-oblast/medyinskiy-rayon/derevnya-kryukovo",
+    "name": "деревня Крюково",
+    "kind": "city",
+    "aliases": ["д. Крюково", "д Крюково", "Крюково"]
+  },
+  {
+    "path": "kalujskaya-oblast/medyinskiy-rayon/derevnya-mihalchukovo",
+    "name": "деревня Михальчуково",
+    "kind": "city",
+    "aliases": ["д. Михальчуково", "д Михальчуково", "Михальчуково"]
+  },
+  {
+    "path": "kalujskaya-oblast/medyinskiy-rayon/derevnya-obuhovo",
+    "name": "деревня Обухово",
+    "kind": "city",
+    "aliases": ["д. Обухово", "д Обухово", "Обухово"]
+  },
+  {
+    "path": "kalujskaya-oblast/medyinskiy-rayon/derevnya-pushkino",
+    "name": "деревня Пушкино",
+    "kind": "city",
+    "aliases": ["д. Пушкино", "д Пушкино", "Пушкино"]
+  },
+  {
+    "path": "kalujskaya-oblast/medyinskiy-rayon/medyin",
+    "name": "Медынь",
+    "kind": "city"
+  },
+  {
+    "path": "kalujskaya-oblast/meschovskiy-rayon/derevnya-golovino",
+    "name": "деревня Головино",
+    "kind": "city",
+    "aliases": ["д. Головино", "д Головино", "Головино"]
+  },
+  {
+    "path": "kalujskaya-oblast/meschovskiy-rayon/derevnya-korovino",
+    "name": "деревня Коровино",
+    "kind": "city",
+    "aliases": ["д. Коровино", "д Коровино", "Коровино"]
+  },
+  {
+    "path": "kalujskaya-oblast/meschovskiy-rayon/derevnya-ryindino",
+    "name": "деревня Рындино",
+    "kind": "city",
+    "aliases": ["д. Рындино", "д Рындино", "Рындино"]
+  },
+  {
+    "path": "kalujskaya-oblast/mosalskiy-rayon/derevnya-syichevo",
+    "name": "деревня Сычево",
+    "kind": "city",
+    "aliases": ["д. Сычево", "д Сычево", "Сычево"]
+  },
+  {
+    "path": "kalujskaya-oblast/peremyishlskiy-rayon/derevnya-bokovo",
+    "name": "деревня Боково",
+    "kind": "city",
+    "aliases": ["д. Боково", "д Боково", "Боково"]
+  },
+  {
+    "path": "kalujskaya-oblast/peremyishlskiy-rayon/derevnya-bolshie-kozlyi",
+    "name": "деревня Большие Козлы",
+    "kind": "city",
+    "aliases": ["д. Большие Козлы", "д Большие Козлы", "Большие Козлы"]
+  },
+  {
+    "path": "kalujskaya-oblast/peremyishlskiy-rayon/derevnya-bolshie-sushki",
+    "name": "деревня Большие Сушки",
+    "kind": "city",
+    "aliases": ["д. Большие Сушки", "д Большие Сушки", "Большие Сушки"]
+  },
+  {
+    "path": "kalujskaya-oblast/peremyishlskiy-rayon/derevnya-bragino",
+    "name": "деревня Брагино",
+    "kind": "city",
+    "aliases": ["д. Брагино", "д Брагино", "Брагино"]
+  },
+  {
+    "path": "kalujskaya-oblast/peremyishlskiy-rayon/derevnya-bushovka",
+    "name": "деревня Бушовка",
+    "kind": "city",
+    "aliases": ["д. Бушовка", "д Бушовка", "Бушовка"]
+  },
+  {
+    "path": "altayskiy-kray/burlinskiy-rayon/selo-burla/severnaya-ulitsa",
+    "name": "Северная улица",
+    "kind": "street"
+  },
+  {
+    "path": "altayskiy-kray/burlinskiy-rayon/selo-burla/ulitsa-jukovskogo",
+    "name": "улица Жуковского",
+    "kind": "street"
+  },
+  {
+    "path": "altayskiy-kray/gorodskoy-okrug-barnaul/poselok-mohnatushka/chast_doma",
+    "name": "Часть дома",
+    "kind": "kind"
+  },
+  {
+    "path": "altayskiy-kray/gorodskoy-okrug-barnaul/poselok-mohnatushka/dom",
+    "name": "Дом",
+    "kind": "kind"
+  },
+  {
+    "path": "altayskiy-kray/gorodskoy-okrug-rubtsovsk/rubtsovsk/revolyutsionnaya-ulitsa",
+    "name": "Революционная улица",
+    "kind": "street"
+  },
+  {
+    "path": "arhangelskaya-oblast/krasnoborskiy-rayon/derevnya-rassohinskaya/uchastok",
+    "name": "Участок",
+    "kind": "kind"
+  },
+  {
+    "path": "ivanovskaya-oblast/yujskiy-rayon/yuja/ulitsa-mayakovskogo",
+    "name": "улица Маяковского",
+    "kind": "street"
+  },
+  {
+    "path": "kabardino-balkarskaya-respublika/elbrusskiy-rayon/selo-terskol/chast_doma",
+    "name": "Часть дома",
+    "kind": "kind"
+  },
+  {
+    "path": "altayskiy-kray/gorodskoy-okrug-rubtsovsk/rubtsovsk/revolyutsionnaya-ulitsa/37",
+    "name": "37",
+    "kind": "number"
+  }
+]

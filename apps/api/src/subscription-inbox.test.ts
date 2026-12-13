@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NotFoundException } from '@nestjs/common';
 import { Product } from './modules/product/product';
-import { Actor } from './common/security';
+import { Actor, Idempotency } from './common/security';
 import { Database } from './modules/database/database';
 import { ListingAccess } from './modules/listings/access';
 import { Search } from './modules/search/search';
@@ -81,7 +81,7 @@ function fixture(
     }),
   } as unknown as ListingAccess;
   return {
-    service: new Product(db, access, {} as Search),
+    service: new Product(db, access, {} as Search, new Idempotency(db)),
     reads: () => reads,
     readInputs,
   };
