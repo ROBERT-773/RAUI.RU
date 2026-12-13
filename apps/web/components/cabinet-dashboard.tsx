@@ -14,11 +14,9 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { useId, useRef, useState, type ReactNode } from 'react';
-import {
-  CabinetDashboardCharts,
-  type CabinetDashboardDay,
-} from './cabinet-dashboard-charts';
+import type { CabinetDashboardDay } from './cabinet-dashboard-charts';
 import { Drawer } from './ui/drawer';
 import {
   useCabinetDashboard,
@@ -30,6 +28,12 @@ import {
   type DashboardResource,
 } from './use-cabinet-dashboard';
 import styles from './cabinet-dashboard.module.css';
+
+const CabinetDashboardCharts = dynamic(
+  () =>
+    import('./cabinet-dashboard-charts').then((m) => m.CabinetDashboardCharts),
+  { loading: () => <p role="status">Загружаем графики…</p> },
+);
 
 type DrawerKind = 'offices' | 'employees';
 type DashboardRole = 'agency' | 'agent' | 'owner';

@@ -63,7 +63,12 @@ test('a new agent sees their card and daily work without opening contact setting
   });
   render(<Account />);
   const card = within(
-    await screen.findByRole('region', { name: 'Моя карточка' }),
+    // The first authenticated render also transforms the lazy workspace in Vitest.
+    await screen.findByRole(
+      'region',
+      { name: 'Моя карточка' },
+      { timeout: 5000 },
+    ),
   );
   expect(
     await card.findByRole('link', { name: 'Добавить фото' }),

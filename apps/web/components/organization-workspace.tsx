@@ -1,9 +1,14 @@
 'use client';
 import { useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { api, ApiError } from '../lib/client';
 import AgencyMembers from './agency-members';
-import OrganizationActivity from './organization-activity';
 import s from './partner-desk.module.css';
+
+const OrganizationActivity = dynamic(() => import('./organization-activity'), {
+  loading: () => <p role="status">Загружаем статистику…</p>,
+});
+
 export type Office = { id: string; name: string; address: string };
 type Stats = {
   employees: number;

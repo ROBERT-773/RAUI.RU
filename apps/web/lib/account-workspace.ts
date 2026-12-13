@@ -24,3 +24,6 @@ export function canReadAccountTab(
     ['favorite', 'compare', 'recent', 'saved'].includes(tab)
   );
 }
+
+export const sessionExpired = (error: unknown) =>
+  error instanceof Error && 'status' in error && error.status === 401;
