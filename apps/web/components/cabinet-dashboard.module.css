@@ -1,0 +1,334 @@
+.dashboard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  margin-block-end: 1.25rem;
+  color: var(--cabinet-ink);
+}
+
+.tile {
+  min-width: 0;
+  padding: clamp(1.125rem, 2.2vw, 1.65rem);
+  border: 1px solid var(--cabinet-line);
+  border-radius: var(--cabinet-radius-card);
+  background: var(--cabinet-surface);
+  box-shadow: var(--cabinet-shadow);
+}
+
+.tileHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.875rem;
+  margin-block-end: 0.875rem;
+}
+
+.tile .tileHeader h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0;
+  color: inherit;
+  font-size: clamp(1.16rem, 1.65vw, 1.42rem);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.035em;
+}
+.sectionMark[data-cabinet-tone] {
+  box-sizing: content-box;
+  flex: none;
+  padding: 0.325rem;
+  border-radius: 0.55rem;
+  background: var(--section-tint);
+  color: var(--section-tone);
+}
+.inventory .sectionMark[data-cabinet-tone] {
+  background: rgb(235 248 255 / 10%);
+  color: #cce6fa;
+}
+.quick .sectionMark[data-cabinet-tone] {
+  padding: 0.25rem;
+}
+
+.tileLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 44px;
+  color: var(--cabinet-link);
+  font-size: 0.8125rem;
+  font-weight: 650;
+  text-underline-offset: 0.18em;
+  text-decoration: none;
+}
+
+.tileLink:hover {
+  text-decoration: underline;
+}
+
+.inventory {
+  --raui-focus: #c1e6ff;
+  --desk-focus: #c1e6ff;
+  border-color: #1c3e60;
+  background:
+    radial-gradient(ellipse at 92% -18%, #305b82, transparent 62%), #132d48;
+  color: #fff;
+}
+
+.inventory .tileLink {
+  color: #e4f1fc;
+}
+
+.inventoryCounts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(0.375rem, 1.1vw, 0.75rem);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.inventoryCounts a {
+  display: grid;
+  align-content: center;
+  gap: 0.28rem;
+  min-height: 5.6rem;
+  padding: clamp(0.55rem, 1.7vw, 1.05rem);
+  border: 1px solid rgb(184 214 238 / 17%);
+  border-radius: 0.875rem;
+  background: rgb(235 248 255 / 6%);
+  color: #fff;
+  text-decoration: none;
+}
+
+.inventoryCounts a:hover {
+  background: rgb(235 248 255 / 13%);
+}
+
+.inventoryCounts strong {
+  font-size: clamp(1.5rem, 3.2vw, 2.5rem);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  letter-spacing: -0.045em;
+}
+
+.inventoryCounts span {
+  color: #d3e2ef;
+  font-size: clamp(0.7rem, 1.3vw, 0.875rem);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.quickLinks {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.primaryAction,
+.quick .action,
+.tile .retry,
+.drawerDetails .retry {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.65rem;
+  min-height: 44px;
+  padding: 0.55rem 0.8rem;
+  border: 1px solid transparent;
+  border-radius: var(--cabinet-radius-control);
+  cursor: pointer;
+  font-size: 0.875rem;
+  font-weight: 650;
+  line-height: 1.3;
+  text-align: start;
+  text-decoration: none;
+}
+
+.primaryAction,
+.primaryAction:visited {
+  background: var(--cabinet-accent);
+  color: white;
+}
+
+.primaryAction:hover {
+  background: var(--cabinet-action-hover);
+  color: white;
+}
+
+.quick .action {
+  width: 100%;
+  border-color: var(--cabinet-line);
+  background: var(--cabinet-canvas);
+  color: var(--cabinet-ink);
+}
+
+.quick .action:hover:not(:disabled) {
+  border-color: var(--cabinet-line);
+  background: var(--cabinet-raised);
+}
+
+.quickLinks svg,
+.row svg,
+.primaryAction svg {
+  flex: none;
+}
+
+.actionArrow {
+  margin-inline-start: auto;
+  color: var(--cabinet-muted);
+}
+
+.dashboard .inventory a:focus-visible {
+  outline: 2px solid #c1e6ff;
+  outline-offset: 2px;
+}
+
+.dashboard :is(button, a):focus-visible,
+.drawerDetails button:focus-visible,
+.primaryAction:focus-visible {
+  outline: 2px solid var(--cabinet-focus);
+  outline-offset: 2px;
+}
+
+.caption {
+  margin: -0.625rem 0 1rem;
+  color: var(--cabinet-muted);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.rows {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.7rem;
+  min-height: 4.15rem;
+  padding-block: 0.65rem;
+  border-block-end: 1px solid var(--cabinet-line);
+}
+
+.row:last-child {
+  border-block-end: 0;
+}
+
+.avatar {
+  display: grid;
+  place-items: center;
+  width: 2.375rem;
+  height: 2.375rem;
+  border-radius: 0.875rem;
+  background: var(--cabinet-tint);
+  color: var(--cabinet-navy);
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.rowText {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.rowText strong {
+  color: var(--cabinet-ink);
+  font-size: 0.875rem;
+}
+
+.rowText span,
+.feedback,
+.empty p {
+  color: var(--cabinet-muted);
+  font-size: 0.8125rem;
+}
+
+.status {
+  max-width: 7rem;
+  padding: 0.25rem 0.55rem;
+  border-radius: 1rem;
+  background: var(--cabinet-tint);
+  color: var(--cabinet-navy);
+  font-size: 0.75rem;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.feedback {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.625rem;
+  margin: 0.5rem 0;
+}
+
+.inventory .feedback {
+  color: #e3edf6;
+}
+
+.tile .retry,
+.drawerDetails .retry {
+  background: var(--cabinet-tint);
+  color: var(--cabinet-navy);
+}
+
+.tile .retry:hover,
+.drawerDetails .retry:hover {
+  background: var(--cabinet-raised);
+}
+
+.skeleton {
+  width: 2rem;
+  height: 0.55rem;
+  border-radius: 2rem;
+  background: var(--cabinet-tint);
+}
+
+.empty {
+  display: grid;
+  justify-items: start;
+  gap: 0.55rem;
+  padding: 1rem;
+  border-radius: 0.875rem;
+  background: var(--cabinet-raised);
+  color: var(--cabinet-link);
+}
+
+.empty p {
+  margin: 0;
+}
+
+.empty a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--cabinet-link);
+  font-size: 0.8125rem;
+  font-weight: 650;
+  text-underline-offset: 0.2em;
+}
+
+@media (min-width: 975px) {
+  .dashboard {
+    grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr);
+    gap: 1.125rem;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .primaryAction,
+  .quick .action,
+  .inventoryCounts a {
+    transition:
+      background-color 160ms ease,
+      border-color 160ms ease;
+  }
+}

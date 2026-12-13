@@ -7,6 +7,7 @@ import type { AccountUser } from './account';
 import AccountWallet from './account-wallet';
 import AgencyPublicProfiles from './agency-public-profiles';
 import AgentPersonalStats from './agent-personal-stats';
+import { AccountDashboard } from './cabinet-dashboard';
 import AgentPublicProfile from './agent-public-profile';
 import PartnerClients from './partner-clients';
 import PartnerDesk, { deskPages, type DeskPage } from './partner-desk';
@@ -86,6 +87,7 @@ export default function AgentDesk({
   const approved = access === 'approved';
   const canEditCard = access !== 'rejected';
   const canReadOwn = access !== 'rejected' && user.documentsAccepted !== false;
+  const dashboard = current === 'home' && approved && canReadOwn;
   const contactTarget = !user.email_verified_at
     ? 'verify-email'
     : user.listing_contact_ready === false
@@ -120,9 +122,18 @@ export default function AgentDesk({
             : 'Регистрация отклонена. Подробности доступны в профиле.'}
         </p>
       )}
-      {canReadOwn && (current === 'home' || current === 'analytics') && (
-        <AgentPersonalStats detailed={current === 'analytics'} />
+      {dashboard && (
+        <AccountDashboard
+          role="agent"
+          userId={user.id}
+          canPost={listingReady}
+        />
       )}
+      {!dashboard &&
+        canReadOwn &&
+        (current === 'home' || current === 'analytics') && (
+          <AgentPersonalStats detailed={current === 'analytics'} />
+        )}
       {approved && current === 'home' && (!listingReady || continueListing) && (
         <section aria-label="Контакты для публикации">
           {listingReady ? (

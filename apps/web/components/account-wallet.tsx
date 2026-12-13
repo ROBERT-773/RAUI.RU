@@ -1,5 +1,12 @@
 'use client';
 
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  Package,
+  ReceiptText,
+  Wallet as WalletIcon,
+} from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { api, ApiError } from '../lib/client';
 import { searchCategories } from '../lib/labels';
@@ -68,7 +75,12 @@ const calendar = new Intl.DateTimeFormat('ru-RU', {
   timeZone: 'Europe/Moscow',
 });
 function WalletDate({ value }: { value: string }) {
-  return <time dateTime={value}>{calendar.format(new Date(value))}</time>;
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) ? (
+    <time dateTime={value}>{calendar.format(timestamp)}</time>
+  ) : (
+    <span>Дата недоступна</span>
+  );
 }
 function regionName(value: string) {
   return Object.hasOwn(regionNames, value)
@@ -134,7 +146,7 @@ export default function AccountWallet() {
 
   if (!wallet)
     return (
-      <section className="panel" aria-label="Кошелёк">
+      <section className={s.card} aria-label="Кошелёк">
         {error ? (
           <>
             <p role="alert">{error}</p>
@@ -143,29 +155,95 @@ export default function AccountWallet() {
             </button>
           </>
         ) : (
-          <p role="status">Загружаем кошелёк…</p>
+          <div className={s.loading} role="status">
+            <span aria-hidden="true" />
+            Загружаем кошелёк…
+          </div>
         )}
       </section>
     );
 
   return (
-    <>
-      <section className="panel" aria-labelledby={id + '-balance'}>
-        <h2 id={id + '-balance'}>Баланс</h2>
-        <p className={s.balance}>{amount(wallet.balanceMinor)}</p>
-        <p>Размещение объявлений бесплатно.</p>
-        <div className={s.payment}>
-          <button type="button" disabled aria-describedby={id + '-payment'}>
-            Пополнить
-          </button>
-          <small id={id + '-payment'}>Приём платежей пока не подключён.</small>
+    <div className={s.wallet}>
+      <div className={s.balances}>
+        <section
+          className={`${s.card} ${s.primaryBalance}`}
+          aria-labelledby={id + '-balance'}
+        >
+          <div className={s.heading}>
+            <WalletIcon size={20} aria-hidden="true" />
+            <h2 id={id + '-balance'}>Баланс</h2>
+          </div>
+          <p className={s.balance}>{amount(wallet.balanceMinor)}</p>
+          <div className={s.payment}>
+            <button type="button" disabled aria-describedby={id + '-payment'}>
+              Пополнить
+            </button>
+            <small id={id + '-payment'}>
+              Приём платежей пока не подключён.
+            </small>
+          </div>
+        </section>
+        <AccountPromotionBalance className={`${s.card} ${s.bonus}`} />
+      </div>
+
+      <section className={s.card} aria-labelledby={id + '-history'}>
+        <div className={s.heading}>
+          <ReceiptText size={20} aria-hidden="true" />
+          <h2 id={id + '-history'}>История операций</h2>
         </div>
+        {wallet.items.length === 0 ? (
+          <p className={s.empty}>Операций пока нет.</p>
+        ) : (
+          <ol className={s.list}>
+            {wallet.items.map((item) => {
+              const incoming = item.kind === 'top_up' || item.kind === 'refund';
+              const Icon = incoming ? ArrowDownLeft : ArrowUpRight;
+              return (
+                <li key={item.id} className={s.operation}>
+                  <span className={s.operationIcon} aria-hidden="true">
+                    <Icon size={17} />
+                  </span>
+                  <div className={s.operationDescription}>
+                    <strong>{kinds[item.kind]}</strong>
+                    <WalletDate value={item.createdAt} />
+                  </div>
+                  <div className={s.operationAmount}>
+                    <strong>{amount(item.amountMinor)}</strong>
+                    <span className={s.badge} data-state={item.state}>
+                      {states[item.state]}
+                    </span>
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+        {error && <p role="alert">{error}</p>}
+        {wallet.nextCursor && (
+          <button
+            className={s.more}
+            type="button"
+            disabled={loading}
+            onClick={() => setRequest({ before: wallet.nextCursor })}
+          >
+            {loading
+              ? 'Загружаем…'
+              : error
+                ? 'Повторить загрузку'
+                : 'Показать ещё операции'}
+          </button>
+        )}
       </section>
-      <AccountPromotionBalance />
-      <section className="panel" aria-labelledby={id + '-packages'}>
-        <h2 id={id + '-packages'}>Мои пакеты</h2>
+
+      <section className={s.card} aria-labelledby={id + '-packages'}>
+        <div className={s.heading}>
+          <Package size={20} aria-hidden="true" />
+          <h2 id={id + '-packages'}>Мои пакеты</h2>
+        </div>
+        <p className={s.note}>Размещение объявлений бесплатно.</p>
         {wallet.packages.length === 0 ? (
-          <p>Купленных пакетов пока нет.</p>
+          <p className={s.empty}>Купленных пакетов пока нет.</p>
         ) : (
           <ul className={s.list}>
             {wallet.packages.map((pack) => (
@@ -226,41 +304,6 @@ export default function AccountWallet() {
           </ul>
         )}
       </section>
-      <section className="panel" aria-labelledby={id + '-history'}>
-        <h2 id={id + '-history'}>История операций</h2>
-        {wallet.items.length === 0 ? (
-          <p>Операций пока нет.</p>
-        ) : (
-          <ol className={s.list}>
-            {wallet.items.map((item) => (
-              <li key={item.id} className={s.operation}>
-                <div>
-                  <strong>{kinds[item.kind]}</strong>
-                  <WalletDate value={item.createdAt} />
-                </div>
-                <div>
-                  <strong>{amount(item.amountMinor)}</strong>
-                  <span>{states[item.state]}</span>
-                </div>
-              </li>
-            ))}
-          </ol>
-        )}
-        {error && <p role="alert">{error}</p>}
-        {wallet.nextCursor && (
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => setRequest({ before: wallet.nextCursor })}
-          >
-            {loading
-              ? 'Загружаем…'
-              : error
-                ? 'Повторить загрузку'
-                : 'Показать ещё операции'}
-          </button>
-        )}
-      </section>
-    </>
+    </div>
   );
 }

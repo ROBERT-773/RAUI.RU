@@ -1,3 +1,4 @@
+import { PencilLine } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { pricePeriod } from '../lib/labels';
 
@@ -8,6 +9,7 @@ export default function ListingRowPrice({
   deal,
   disabled,
   onSave,
+  compact = false,
 }: {
   name: string;
   price?: string | null | undefined;
@@ -15,6 +17,7 @@ export default function ListingRowPrice({
   deal?: string | undefined;
   disabled: boolean;
   onSave: (version: number, price: number) => Promise<boolean>;
+  compact?: boolean;
 }) {
   const [editingVersion, setEditingVersion] = useState<number | null>(null);
   const edit = useRef<HTMLButtonElement>(null);
@@ -30,9 +33,14 @@ export default function ListingRowPrice({
         disabled={disabled}
         data-listing-price-trigger=""
         aria-label={'Изменить цену: ' + name}
+        title={compact ? 'Изменить цену' : undefined}
         onClick={() => setEditingVersion(version)}
       >
-        Изменить цену
+        {compact ? (
+          <PencilLine aria-hidden="true" size={17} />
+        ) : (
+          'Изменить цену'
+        )}
       </button>
     );
   return (

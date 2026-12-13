@@ -1,3 +1,5 @@
+import { CloudUpload } from 'lucide-react';
+import { useState } from 'react';
 import styles from './listing-author-media.module.css';
 
 export default function ListingUploadControl({
@@ -5,16 +7,26 @@ export default function ListingUploadControl({
   disabled,
   onFiles,
   suggestion,
+  dropzone = false,
 }: {
   kind: 'photo' | 'floor_plan';
   disabled: boolean;
   onFiles: (files: File[]) => void;
   suggestion?: { title: string; inputLabel: string };
+  dropzone?: boolean;
 }) {
   const photos = kind === 'photo';
+  const [dragging, setDragging] = useState(false);
   return (
     <div
-      className={photos || suggestion ? undefined : 'listing-upload'}
+      className={
+        dropzone
+          ? styles.dropzone
+          : photos || suggestion
+            ? undefined
+            : 'listing-upload'
+      }
+      data-dragging={dropzone && dragging && !disabled ? true : undefined}
       role="group"
       aria-label={
         suggestion?.title ??
@@ -24,23 +36,41 @@ export default function ListingUploadControl({
         if (!event.dataTransfer.types.includes('Files')) return;
         event.preventDefault();
         event.dataTransfer.dropEffect = disabled ? 'none' : 'copy';
+        if (dropzone && !disabled) setDragging(true);
+      }}
+      onDragLeave={(event) => {
+        if (
+          dropzone &&
+          (!(event.relatedTarget instanceof Node) ||
+            !event.currentTarget.contains(event.relatedTarget))
+        )
+          setDragging(false);
       }}
       onDrop={(event) => {
         if (!event.dataTransfer.files.length) return;
         event.preventDefault();
+        if (dropzone) setDragging(false);
         if (!disabled) onFiles(Array.from(event.dataTransfer.files));
       }}
     >
       <label
         className={
-          suggestion
-            ? styles.addSuggestion
-            : photos
-              ? styles.addTile
-              : undefined
+          dropzone
+            ? styles.dropzoneLabel
+            : suggestion
+              ? styles.addSuggestion
+              : photos
+                ? styles.addTile
+                : undefined
         }
       >
-        {suggestion ? (
+        {dropzone ? (
+          <>
+            <CloudUpload size={23} strokeWidth={1.6} aria-hidden="true" />
+            <strong>Перетащите фото сюда</strong>
+            <span>Или выберите файлы · JPEG, PNG, WebP</span>
+          </>
+        ) : suggestion ? (
           <>
             <span>{suggestion.title}</span>
             <span aria-hidden="true">+</span>
@@ -64,7 +94,9 @@ export default function ListingUploadControl({
             </svg>
           )
         )}
-        {!suggestion && (photos ? 'Добавить фото' : 'Добавить планировку')}
+        {!dropzone &&
+          !suggestion &&
+          (photos ? 'Добавить фото' : 'Добавить планировку')}
         <input
           aria-label={
             suggestion?.inputLabel ??

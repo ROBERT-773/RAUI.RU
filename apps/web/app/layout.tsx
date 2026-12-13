@@ -14,7 +14,7 @@ import {
   HeaderAccountLinks,
   SiteHeaderTools,
 } from '../components/site-header-tools';
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { Suspense, type ReactNode } from 'react';
 import VisitorStatistics from '../components/visitor-statistics';
 import { catalogNavigation } from '../lib/catalog-links';
@@ -24,6 +24,24 @@ import { PublicYandexTiles } from '../components/public-yandex-tiles';
 export const metadata: Metadata = {
   title: 'RAUI.RU',
   description: 'Портал недвижимости',
+  appleWebApp: {
+    capable: true,
+    title: 'РАУИ',
+    statusBarStyle: 'default',
+  },
+  other: {
+    'apple-mobile-web-app-capable': 'yes',
+  },
+  icons: {
+    apple: {
+      url: '/pwa/raui-apple-touch.png',
+      sizes: '180x180',
+    },
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: '#153a5b',
 };
 
 function SectionLinks() {

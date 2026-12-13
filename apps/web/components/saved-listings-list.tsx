@@ -2,7 +2,10 @@ import CabinetListingsTable from './cabinet-listings-table';
 import Link from 'next/link';
 import styles from './cabinet-listings-table.module.css';
 import { useContext, useRef, useState, type Ref } from 'react';
-import CabinetListingFilters from './cabinet-listing-filters';
+import CabinetListingFilters, {
+  InventoryListingFilters,
+  type CabinetInventoryView,
+} from './cabinet-listing-filters';
 import {
   DraftSavedAt,
   draftName,
@@ -30,6 +33,8 @@ import { displayPartnerCommission } from '../lib/partner-commission';
 type Props = {
   headingRef?: Ref<HTMLHeadingElement>;
   inventory?: boolean;
+  view?: CabinetInventoryView;
+  onViewChange?: (view: CabinetInventoryView) => void;
   activeListingId?: string | undefined;
   readOnly?: boolean;
   promotion?: ListingPromotionControls | undefined;
@@ -67,6 +72,7 @@ type Props = {
     cabinet_longitude?: number | null;
     terms?: Record<string, string | number | boolean>;
     canViewActivity?: boolean;
+    canDuplicate?: boolean;
   }[];
   loadFailed: boolean;
   checking: boolean;
@@ -82,6 +88,7 @@ type Props = {
   onOpen: (id: string, edit?: boolean) => void;
   onActivity?: (id: string) => void;
   onRenew?: (id: string) => void;
+  onDuplicate?: (id: string) => void;
   onChangeStatus?: (id: string, status: 'paused' | 'archived') => void;
   onDelete?: (id: string) => void;
   onBulkAction?: (
@@ -103,6 +110,8 @@ function addressKey(value: string) {
     .replaceAll('ё', 'е')
     .replace(/\s+/g, ' ');
 }
+
+const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
 
 function rowTitle(title: string, address: string, locality?: string | null) {
   if (!title || !address) return title || address;
@@ -282,6 +291,8 @@ function recordedListingStats(item: Props['items'][number]) {
 export default function SavedListingsList({
   headingRef,
   inventory = false,
+  view = 'table',
+  onViewChange,
   activeListingId,
   readOnly = false,
   promotion,
@@ -300,6 +311,7 @@ export default function SavedListingsList({
   onOpen,
   onActivity,
   onRenew,
+  onDuplicate,
   onChangeStatus,
   onDelete,
   onBulkAction,
@@ -310,12 +322,17 @@ export default function SavedListingsList({
   const status = new URLSearchParams(filters).get('status');
   const drafts = !status || status === 'draft' ? draftContext : null;
   const listTitle = status === 'draft' ? 'Черновики' : 'Список объявлений';
+  const [inventoryOpenedAt] = useState(() => Date.now());
   const [visibleCount, setVisibleCount] = useState(20);
   const [menuListingId, setMenuListingId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [selectionResult, setSelectionResult] =
     useState<ListingSelectionResult | null>(null);
   const applyingSelection = useRef(false);
+  const search = onSearch
+    ? (value: string) =>
+        onSearch(value, value === filters ? drafts?.onRetry : undefined)
+    : undefined;
   const early =
     drafts?.drafts.map((record, index) => {
       const { id, form } = record;
@@ -325,6 +342,7 @@ export default function SavedListingsList({
       const continueDisabled = openDisabled || drafts.disabled;
       return {
         id: 'form-' + id,
+        name,
         dealType: form.deal,
         price:
           Number.isFinite(Number(form.price)) && Number(form.price) > 0
@@ -469,27 +487,37 @@ export default function SavedListingsList({
   }
   return (
     <>
-      {onSearch && (
-        <CabinetListingFilters
-          key={filters}
-          filters={filters}
-          compact={inventory}
-          disabled={filtersDisabled}
-          onSearch={(value) =>
-            onSearch(value, value === filters ? drafts?.onRetry : undefined)
-          }
-        />
-      )}
+      {search &&
+        (inventory && onViewChange ? (
+          <InventoryListingFilters
+            key={filters}
+            filters={filters}
+            disabled={filtersDisabled}
+            onSearch={search}
+            view={view}
+            onViewChange={onViewChange}
+          />
+        ) : (
+          <CabinetListingFilters
+            key={filters}
+            filters={filters}
+            compact={inventory}
+            disabled={filtersDisabled}
+            onSearch={search}
+          />
+        ))}
       <h2 id="placement-report" ref={headingRef} tabIndex={-1}>
         {listTitle}
       </h2>
       {promotion && !readOnly && (
         <>
-          <p className={promotionStyles.balance}>
-            Бонусный баланс{' '}
-            <strong>{formatBonusCredits(promotion.balance)}</strong>{' '}
-            <Link href={promotionTariffsPath}>Тарифы и подсказки</Link>
-          </p>
+          {view === 'table' && (
+            <p className={promotionStyles.balance}>
+              Бонусный баланс{' '}
+              <strong>{formatBonusCredits(promotion.balance)}</strong>{' '}
+              <Link href={promotionTariffsPath}>Тарифы и подсказки</Link>
+            </p>
+          )}
           {promotion.notice && <p role="status">{promotion.notice}</p>}
         </>
       )}
@@ -553,6 +581,7 @@ export default function SavedListingsList({
       )}
       <CabinetListingsTable
         inventory={inventory}
+        layout={view}
         label={listTitle}
         rows={[
           ...early.slice(0, visibleCount),
@@ -574,6 +603,11 @@ export default function SavedListingsList({
               'rejected',
             ].includes(item.status);
             const published = item.status === 'published';
+            const placements =
+              published && !item.publication_expired
+                ? (promotion?.activePlacements(item.id) ?? [])
+                : [];
+            const canEdit = !readOnly && editable && item.status !== 'draft';
             const showActivity =
               !readOnly && item.canViewActivity && onActivity;
             const hasMenu =
@@ -583,9 +617,37 @@ export default function SavedListingsList({
             const openCard = () => onOpen(item.id, item.status === 'draft');
             return {
               ...item,
+              name,
               status: item.publication_expired ? 'expired' : item.status,
               dealType: item.deal_type,
               cover: item.cover_photo_id,
+              ...(item.status !== 'draft' && {
+                cardActivity: {
+                  views: item.recorded_views ?? null,
+                  callClicks: item.recorded_call_clicks ?? null,
+                  inquiries: item.lifetime_inquiries ?? null,
+                  favoriteAdditions: item.recorded_favorite_additions ?? null,
+                },
+                suggestRefreshing:
+                  published &&
+                  !item.publication_expired &&
+                  item.recorded_views === 0 &&
+                  (item.views ?? 0) === 0 &&
+                  Boolean(
+                    item.published_at &&
+                    inventoryOpenedAt - Date.parse(item.published_at) >=
+                      threeDaysMs,
+                  ),
+              }),
+              promotionBadges: placements.length > 0 && (
+                <>
+                  {placements.map(({ kind }) => (
+                    <span key={kind}>
+                      {kind === 'highlight' ? 'Выделено цветом' : 'На витрине'}
+                    </span>
+                  ))}
+                </>
+              ),
               ...(inventory && { metro: rowMetro(item) }),
               priceDetails: (fees.length > 0 || pricePerArea) && (
                 <ul
@@ -662,7 +724,12 @@ export default function SavedListingsList({
                     >
                       <span id={'saved-title-' + item.id}>{title}</span>
                       {item.status === 'draft' && (
-                        <span id={'resume-' + item.id}>
+                        <span
+                          className={
+                            view === 'grid' ? styles.draftHint : undefined
+                          }
+                          id={'resume-' + item.id}
+                        >
                           {' '}
                           · Продолжить с шага «Фотографии и описание»
                         </span>
@@ -683,20 +750,20 @@ export default function SavedListingsList({
                   )}
                   {item.status === 'published' && (
                     <>
-                      <PublicationDeadline publishedAt={item.published_at} />
-                      {!item.publication_expired &&
-                        promotion
-                          ?.activePlacements(item.id)
-                          .map(({ kind, until }) => (
-                            <small className={styles.address} key={kind}>
-                              {kind === 'highlight'
-                                ? 'Выделено до'
-                                : 'На витрине до'}{' '}
-                              <time dateTime={until}>
-                                {formatPromotionDate(until)}
-                              </time>
-                            </small>
-                          ))}
+                      {view !== 'grid' && (
+                        <PublicationDeadline publishedAt={item.published_at} />
+                      )}
+                      {view === 'table' &&
+                        placements.map(({ kind, until }) => (
+                          <small className={styles.address} key={kind}>
+                            {kind === 'highlight'
+                              ? 'Выделено до'
+                              : 'На витрине до'}{' '}
+                            <time dateTime={until}>
+                              {formatPromotionDate(until)}
+                            </time>
+                          </small>
+                        ))}
                     </>
                   )}
                   {!inventory &&
@@ -735,6 +802,7 @@ export default function SavedListingsList({
                     price={item.price}
                     version={item.version}
                     deal={item.deal_type}
+                    compact={view === 'grid'}
                     disabled={openDisabled}
                     onSave={(version, price) =>
                       onPriceChange(item.id, version, price)
@@ -787,7 +855,7 @@ export default function SavedListingsList({
                           onClick={() => showActivity(item.id)}
                         />
                       )}
-                      {!readOnly && editable && item.status !== 'draft' && (
+                      {canEdit && (
                         <RowAction
                           menu
                           icon="edit"
@@ -795,6 +863,16 @@ export default function SavedListingsList({
                           name={name}
                           disabled={openDisabled}
                           onClick={() => onOpen(item.id, true)}
+                        />
+                      )}
+                      {!readOnly && item.canDuplicate && onDuplicate && (
+                        <RowAction
+                          menu
+                          icon="copy"
+                          title="Дублировать"
+                          name={name}
+                          disabled={openDisabled}
+                          onClick={() => onDuplicate(item.id)}
                         />
                       )}
                       {!readOnly &&
@@ -809,6 +887,24 @@ export default function SavedListingsList({
                             disabled={openDisabled}
                             onClick={() =>
                               promotion.open({ id: item.id, title: name })
+                            }
+                          />
+                        )}
+                      {!readOnly &&
+                        promotion?.hasBump &&
+                        published &&
+                        !item.publication_expired && (
+                          <RowAction
+                            menu
+                            icon="promote"
+                            title="Поднять в поиске"
+                            name={name}
+                            disabled={openDisabled}
+                            onClick={() =>
+                              promotion.open(
+                                { id: item.id, title: name },
+                                'bump',
+                              )
                             }
                           />
                         )}

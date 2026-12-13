@@ -1,7 +1,10 @@
 .form {
-  --home-accent: #006a91;
-  --home-accent-light: #dbeef5;
-  --home-rule: #a7c3d1;
+  --home-accent: var(--public-button, #006a91);
+  --home-accent-light: var(--public-raised, #dbeef5);
+  --home-focus: var(--public-accent, #006a91);
+  --home-rule: var(--public-control-line, #a7c3d1);
+  --home-panel: var(--public-search-panel, #fff);
+  --home-text: var(--public-search-ink, #152b3a);
   display: grid;
   gap: 0.7rem;
   width: 100%;
@@ -9,7 +12,7 @@
   padding: clamp(0.65rem, 1.8vw, 1rem);
   border: 1px solid var(--home-rule);
   border-radius: 0.95rem;
-  background: #fff;
+  background: var(--home-panel);
 }
 
 .hidden {
@@ -32,7 +35,7 @@
   padding: 0.18rem;
   border: 0;
   border-radius: 0.67rem;
-  background: #edf4f7;
+  background: var(--public-raised, #edf4f7);
 }
 
 .deal span,
@@ -44,8 +47,8 @@
   justify-content: center;
   padding: 0.35rem clamp(0.5rem, 1.1vw, 0.8rem);
   border-radius: 0.55rem;
-  background: #fff;
-  color: #152b3a;
+  background: var(--home-panel);
+  color: var(--home-text);
   font: inherit;
   font-size: 0.875rem;
   font-weight: 650;
@@ -62,7 +65,7 @@
 .deal input:focus-visible + span,
 .form :is(button, select):focus-visible,
 .query:focus-within {
-  outline: 2px solid var(--home-accent);
+  outline: 2px solid var(--home-focus);
   outline-offset: 2px;
 }
 
@@ -87,14 +90,14 @@
 .category {
   width: 100%;
   padding: 0 0.5rem;
-  background-color: #fff;
-  color: #152b3a;
+  background-color: var(--home-panel);
+  color: var(--home-text);
   font: inherit;
 }
 
 .query {
   display: flex;
-  background: #fff;
+  background: var(--home-panel);
 }
 
 .query input {
@@ -106,7 +109,7 @@
   border: 0;
   border-radius: inherit;
   background: transparent;
-  color: #152b3a;
+  color: var(--home-text);
   font: inherit;
 }
 
@@ -123,7 +126,7 @@
   border: 0;
   border-radius: 0.5rem;
   background: var(--home-accent-light);
-  color: #234b60;
+  color: var(--public-search-ink, #234b60);
   cursor: pointer;
 }
 

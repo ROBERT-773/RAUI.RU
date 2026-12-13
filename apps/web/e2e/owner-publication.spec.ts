@@ -152,16 +152,15 @@ async function openListingCreation(page: Page) {
 }
 
 async function openAgentInventory(page: Page) {
-  const navigation = page.getByRole('navigation', {
-    name: 'Разделы кабинета партнёра',
+  const tabs = page.getByRole('navigation', {
+    name: 'Быстрая навигация кабинета',
   });
-  const toggle = navigation.getByRole('button', { name: 'Разделы кабинета' });
-  if (
-    (await toggle.isVisible()) &&
-    (await toggle.getAttribute('aria-expanded')) === 'false'
-  )
-    await toggle.click();
-  await navigation
+  if (await tabs.isVisible()) {
+    await tabs.getByRole('link', { name: 'Объекты', exact: true }).click();
+    return;
+  }
+  await page
+    .getByRole('navigation', { name: 'Разделы кабинета партнёра' })
     .getByRole('link', { name: 'Мои объявления', exact: true })
     .click();
 }
@@ -857,7 +856,9 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
         exact: true,
       }),
     ).toBeVisible(saveTimeout);
-    await expect(activeEditor.getByText(title, { exact: true })).toBeVisible();
+    await expect(
+      activeEditor.getByRole('textbox', { name: 'Название', exact: true }),
+    ).toHaveValue(title);
     await expect(
       activeEditor.getByText('Статус: Опубликовано', { exact: true }),
     ).toBeVisible();
@@ -910,7 +911,9 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
     await expect(
       files.getByText('Загружено фотографий: 4 из 21.'),
     ).toBeVisible();
-    const photoInput = files.getByLabel('Добавить фотографию', { exact: true });
+    const photoInput = files
+      .getByRole('group', { name: 'Загрузка фотографий', exact: true })
+      .getByLabel('Добавить фотографию', { exact: true });
     await expect(photoInput).toBeEnabled();
     const replacement = page.waitForResponse(
       (response) =>
@@ -933,14 +936,17 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
       ).status(),
     ).toBe(404);
     await expect(
-      files.getByText('Готовые фото: 5.', { exact: false }),
+      files.getByText('Загружено фотографий: 5 из 21.', { exact: true }),
     ).toBeVisible(saveTimeout);
+    const saveActiveEditor = activeEditor.getByRole('button', {
+      name: 'Сохранить изменения',
+      exact: true,
+    });
+    await expect(saveActiveEditor).toBeEnabled(saveTimeout);
     const savedEdit = page.waitForResponse((response) =>
       endpoint(response, 'PATCH', `/api/v1/listings/${listingId}/active-edit`),
     );
-    await activeEditor
-      .getByRole('button', { name: 'Сохранить изменения', exact: true })
-      .click();
+    await saveActiveEditor.click();
     const edited = await savedEdit;
     expect(edited.status()).toBe(200);
     const editedBody = (await edited.json()) as {
@@ -1410,8 +1416,7 @@ test('opens the photo stage before pricing and publishes an apartment in a new b
     (value) => endpoint(value, 'GET', `/api/v1/listings/${id}`),
     saveTimeout,
   );
-  await page
-    .getByRole('table', { name: 'Черновики' })
+  await savedDrafts(page)
     .getByRole('button', { name: `Продолжить: ${title}`, exact: true })
     .click(saveTimeout);
   const reopened = await savedDraft;
@@ -1565,8 +1570,7 @@ test('owner keeps ten saved drafts and can replace one after reaching the cap', 
     const anotherPage = await anotherSession.newPage();
     await login(anotherPage, email);
     await anotherPage.goto(`${listingsPath}?status=draft`);
-    await anotherPage
-      .getByRole('table', { name: 'Черновики' })
+    await savedDrafts(anotherPage)
       .getByRole('button', {
         name: `Продолжить: ${apartmentSaleAddress}`,
         exact: true,
@@ -1733,7 +1737,10 @@ test('agency creates its first organization and publishes a listing after modera
     await expect(
       visitor.getByRole('heading', { name: title, exact: true }),
     ).toBeVisible();
-    await checkProfessionalImage(page, visitor, draft.id, agencyId);
+    await checkProfessionalImage(page, visitor, draft.id, {
+      id: agencyId,
+      name: agencyName,
+    });
     const searchPath =
       '/search?' +
       new URLSearchParams({
@@ -1762,6 +1769,20 @@ async function filterOwnerListings(
   status: 'draft' | 'published' = 'draft',
 ) {
   const filters = page.getByRole('form', { name: 'Фильтры моих объявлений' });
+  const searchBar = page.getByRole('form', {
+    name: 'Поиск по моим объявлениям',
+  });
+  await expect(searchBar.or(filters)).toBeVisible();
+  if (await searchBar.isVisible()) {
+    await page.getByRole('button', { name: /^Фильтры(?:\s|$)/u }).click();
+    const drawer = page.getByRole('dialog', { name: 'Фильтры объявлений' });
+    await drawer.getByRole('searchbox').fill(query);
+    await drawer.getByLabel('Фильтр по сделке').selectOption(deal);
+    await drawer.getByLabel('Фильтр по статусу').selectOption(status);
+    await drawer.getByRole('button', { name: 'Найти объявления' }).click();
+    await expect(drawer).toBeHidden();
+    return;
+  }
   const search = filters.getByRole('searchbox');
   await expect(search).toBeVisible();
   const exactStatus = filters.getByText('Точный статус', { exact: true });
@@ -1787,6 +1808,13 @@ async function filterOwnerListings(
   await search.fill(query);
   await filters.getByLabel('Фильтр по статусу').selectOption(status);
   await filters.getByRole('button', { name: 'Найти объявления' }).click();
+}
+
+function savedDrafts(page: Page) {
+  const name = 'Черновики';
+  return page
+    .getByRole('list', { name, exact: true })
+    .or(page.getByRole('table', { name, exact: true }));
 }
 
 for (const committed of [false, true]) {
@@ -1831,7 +1859,7 @@ for (const committed of [false, true]) {
     await page.unroute(route);
     await page.goto(listingsPath);
     await filterOwnerListings(page, address, 'sale');
-    const table = page.getByRole('table', { name: 'Черновики' });
+    const table = savedDrafts(page);
     if (committed) {
       await table
         .getByRole('button', { name: `Продолжить: ${address}`, exact: true })
@@ -1977,7 +2005,7 @@ test('returning to inventory keeps unsynced edits on the same saved draft', asyn
 
   await page.goto(listingsPath);
   await filterOwnerListings(page, address, 'sale');
-  const drafts = page.getByRole('table', { name: 'Черновики' });
+  const drafts = savedDrafts(page);
   const resume = drafts.getByRole('button', { name: `Продолжить: ${address}` });
   await resume.click();
   const editor = page.locator('#listing-editor');
@@ -2016,7 +2044,7 @@ test('returning to inventory keeps unsynced edits on the same saved draft', asyn
   await expect(
     page.getByText(/Правки черновика остались в этом браузере/),
   ).toBeVisible();
-  await expect(drafts.locator('tbody tr')).toHaveCount(1);
+  await expect(drafts.locator('[data-listing-row], tbody tr')).toHaveCount(1);
   const stillOnServer = await page.request.get(draftPath);
   expect(await stillOnServer.json()).toMatchObject({
     id,
@@ -2187,20 +2215,31 @@ test('checks the same submission after losing the final response', async ({
 async function dashboardCounts(page: Page) {
   const response = await page.request.get('/api/v1/listings/summary');
   expect(response.ok()).toBe(true);
-  const { total, sale, rent } = (await response.json()) as {
-    total: number;
-    sale: number;
-    rent: number;
-  };
+  const { total, sale, rent, active, drafts, needsAction } =
+    (await response.json()) as {
+      total: number;
+      sale: number;
+      rent: number;
+      active: number;
+      drafts: number;
+      needsAction: number;
+    };
   const summary = page.getByRole('region', {
-    name: 'Личная статистика',
+    name: 'Мои объявления',
     exact: true,
   });
-  await expect(
-    summary
-      .getByText('Мои объекты', { exact: true })
-      .locator('xpath=following-sibling::dd'),
-  ).toHaveText(total.toLocaleString('ru-RU'));
+  for (const [label, count] of [
+    ['Активные', active],
+    ['Черновики', drafts],
+    ['Ждут действий', needsAction],
+  ] as const) {
+    await expect(
+      summary.getByRole('link', {
+        name: `${count.toLocaleString('ru-RU')} ${label}`,
+        exact: true,
+      }),
+    ).toBeVisible();
+  }
   return [total, sale, rent] as const;
 }
 
@@ -2256,8 +2295,8 @@ test('recovers the first address through the inventory before any draft request 
 
   await page.goto(listingsPath);
   await filterOwnerListings(page, value, 'rent');
-  const drafts = page.getByRole('table', { name: 'Черновики' });
-  const rows = drafts.locator('tbody tr');
+  const drafts = savedDrafts(page);
+  const rows = drafts.locator('[data-listing-row], tbody tr');
   await expect(rows).toHaveCount(1);
   await expect(rows.getByText('Сохранено в этом браузере')).toBeVisible();
   const resume = rows.getByRole('link', { name: /^Продолжить:/ });
@@ -2374,10 +2413,10 @@ test('independent agent reopens an apartment sale draft, revises its preview and
         otherPage.getByText('По этим фильтрам объявлений нет.'),
       ).toBeVisible();
       await filterOwnerListings(otherPage, partialAddress, 'sale');
-      const results = otherPage.getByRole('table', {
-        name: 'Черновики',
-      });
-      await expect(results.locator('tbody tr')).toHaveCount(1);
+      const results = savedDrafts(otherPage);
+      await expect(results.locator('[data-listing-row], tbody tr')).toHaveCount(
+        1,
+      );
       await results
         .getByRole('link', {
           name: new RegExp(`^Продолжить:.*${partialAddress}$`),
@@ -2395,8 +2434,8 @@ test('independent agent reopens an apartment sale draft, revises its preview and
     resetE2eRateLimits();
     await page.goto(listingsPath);
     await filterOwnerListings(page, partialId, 'sale');
-    const drafts = page.getByRole('table', { name: 'Черновики' });
-    await expect(drafts.locator('tbody tr')).toHaveCount(1);
+    const drafts = savedDrafts(page);
+    await expect(drafts.locator('[data-listing-row], tbody tr')).toHaveCount(1);
     await drafts
       .getByRole('link', {
         name: new RegExp(`^Продолжить:.*${partialAddress}$`),
@@ -2799,10 +2838,15 @@ test('independent agent reopens an apartment sale draft, revises its preview and
     await photoEdit.click();
     const activeEditor = page.locator('#listing-editor');
     const photoSection = activeEditor.getByRole('region', {
-      name: 'Фото и видео',
+      name: 'Фото',
       exact: true,
     });
-    await expect(photoSection).toBeFocused(saveTimeout);
+    const photoHeading = photoSection.getByRole('heading', {
+      name: 'Фото',
+      exact: true,
+      level: 3,
+    });
+    await expect(photoHeading).toBeFocused(saveTimeout);
     await activeEditor
       .getByRole('button', { name: 'Отмена', exact: true })
       .click();
@@ -2819,22 +2863,11 @@ test('independent agent reopens an apartment sale draft, revises its preview and
     await savedCard
       .getByRole('button', { name: 'Улучшить', exact: true })
       .click();
-    const livingArea = activeEditor.getByLabel(/^Жилая площадь/);
+    const livingArea = activeEditor
+      .getByRole('region', { name: 'Параметры', exact: true })
+      .getByLabel(/^Жилая площадь/);
     await expect(livingArea).toBeFocused(saveTimeout);
     await livingArea.fill('24');
-    const editorNavigation = activeEditor.getByRole('navigation', {
-      name: 'Разделы объявления',
-    });
-    await expect(
-      editorNavigation.getByRole('button', {
-        name: /^Параметры квартиры(?:\s|$)/u,
-      }),
-    ).toHaveAttribute('aria-current', 'step');
-    await editorNavigation
-      .getByRole('button', { name: /^Фото и видео(?:\s|$)/u })
-      .click();
-    await expect(photoSection).toBeFocused();
-
     const editorFiles = photoSection.getByRole('region', {
       name: 'Файлы объявления',
       exact: true,
@@ -2869,6 +2902,7 @@ test('independent agent reopens an apartment sale draft, revises its preview and
         saveTimeout,
       ),
       editorFiles
+        .getByRole('group', { name: 'Загрузка фотографий', exact: true })
         .getByLabel('Добавить фотографию', { exact: true })
         .setInputFiles({
           name: 'replacement-acceptance.png',
@@ -2881,8 +2915,13 @@ test('independent agent reopens an apartment sale draft, revises its preview and
     const replacementPath = `/api/v1/media/${replacementId}/small`;
     const nextPhotoIds = [...photoIds.slice(0, -1), replacementId];
     await expect(
-      editorFiles.getByText('Готовые фото: 5.', { exact: false }),
+      editorFiles.getByText('Загружено фотографий: 5 из 21.', { exact: true }),
     ).toBeVisible(saveTimeout);
+    const saveActiveEditor = activeEditor.getByRole('button', {
+      name: 'Сохранить изменения',
+      exact: true,
+    });
+    await expect(saveActiveEditor).toBeEnabled(saveTimeout);
 
     const [savedEdit] = await Promise.all([
       page.waitForResponse(
@@ -2894,9 +2933,7 @@ test('independent agent reopens an apartment sale draft, revises its preview and
           ),
         saveTimeout,
       ),
-      activeEditor
-        .getByRole('button', { name: 'Сохранить изменения', exact: true })
-        .click(),
+      saveActiveEditor.click(),
     ]);
     expect(savedEdit.request().postDataJSON()).toMatchObject({
       attributes: { living_area: 24 },
@@ -3594,9 +3631,10 @@ for (const [
           title,
           dealType === 'sale' ? 'sale' : 'rent',
         );
-        const resume = page
-          .getByRole('table', { name: 'Черновики' })
-          .getByRole('link', { name: `Продолжить: ${title}`, exact: true });
+        const resume = savedDrafts(page).getByRole('link', {
+          name: `Продолжить: ${title}`,
+          exact: true,
+        });
         await expect(resume).toHaveAttribute(
           'href',
           `${creationPath}?draft=${restoredDraftId}`,

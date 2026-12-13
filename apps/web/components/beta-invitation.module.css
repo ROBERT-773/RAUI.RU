@@ -10,10 +10,10 @@
   flex-wrap: wrap;
   gap: 0.8rem 1.5rem;
   padding: 1rem 3rem 1rem 1.2rem;
-  border: 1px solid #d0e0e7;
-  border-left: 4px solid #07537b;
+  border: 1px solid var(--public-raised, #d0e0e7);
+  border-left: 4px solid var(--public-accent, #07537b);
   border-radius: 0.8rem;
-  background: #f1f7fa;
+  background: var(--public-search-panel, #f1f7fa);
 }
 .copy {
   flex: 1 1 26rem;
@@ -28,7 +28,7 @@
 }
 .copy summary {
   cursor: pointer;
-  color: #07537b;
+  color: var(--public-accent, #07537b);
   text-decoration: underline;
   padding: 0.35rem 0;
 }
@@ -46,7 +46,7 @@
 }
 .actions a {
   font-weight: 650;
-  color: #07537b;
+  color: var(--public-accent, #07537b);
 }
 .close {
   position: absolute;
@@ -68,10 +68,10 @@
   width: min(28rem, calc(100% - 2rem));
   max-height: calc(100dvh - 2rem);
   padding: 2.4rem 1.3rem 1.3rem;
-  border: 1px solid #c6d2df;
+  border: 1px solid var(--public-raised, #c6d2df);
   border-radius: 1rem;
-  color: #17384b;
-  background: white;
+  color: var(--public-search-ink, #17384b);
+  background: var(--public-search-panel, white);
   overflow: auto;
 }
 .dialog::backdrop {

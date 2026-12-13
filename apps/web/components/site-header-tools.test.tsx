@@ -155,10 +155,13 @@ test('account routes only show the home return and the open workspace; public na
   expect(screen.queryByRole('contentinfo')).toBeNull();
   expect(screen.queryByRole('img', { name: 'РАУИ' })).toBeNull();
   expect(
+    screen.queryByRole('navigation', { name: 'Нижняя навигация' }),
+  ).toBeNull();
+  expect(
     screen.getByRole('link', { name: 'На главную' }).getAttribute('href'),
   ).toBe('/#page-top');
   expect(screen.getByRole('main').textContent).toBe('Раздел');
-  for (const segment of [null, 'professionals']) {
+  for (const segment of [null, 'search', 'professionals']) {
     selectedSegment.mockReturnValue(segment);
     rerender(frame());
     expect(screen.getByRole('banner')).toBeTruthy();
@@ -167,7 +170,29 @@ test('account routes only show the home return and the open workspace; public na
     expect(within(footer).queryByText('RAUI.RU')).toBeNull();
     expect(within(footer).getAllByRole('navigation')).toHaveLength(3);
     expect(screen.queryByRole('link', { name: 'На главную' })).toBeNull();
+    const tabs = within(
+      screen.getByRole('navigation', { name: 'Нижняя навигация' }),
+    );
+    expect(tabs.getAllByRole('link')).toHaveLength(4);
+    expect(
+      tabs.getByRole('link', { name: 'Избранное' }).getAttribute('href'),
+    ).toBe('/account?tab=favorite');
+    expect(
+      tabs.getByRole('link', { name: 'Профиль' }).getAttribute('href'),
+    ).toBe('/account');
+    expect(
+      tabs.getByRole('link', { name: 'Главная' }).getAttribute('aria-current'),
+    ).toBe(segment === null ? 'page' : null);
+    expect(
+      tabs.getByRole('link', { name: 'Поиск' }).getAttribute('aria-current'),
+    ).toBe(segment === 'search' ? 'page' : null);
   }
+
+  selectedSegment.mockReturnValue('admin');
+  rerender(frame());
+  expect(
+    screen.queryByRole('navigation', { name: 'Нижняя навигация' }),
+  ).toBeNull();
 });
 
 test('the public mobile menu keeps its gated account links', () => {

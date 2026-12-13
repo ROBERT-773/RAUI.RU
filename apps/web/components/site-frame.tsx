@@ -4,8 +4,10 @@ import { useSelectedLayoutSegment } from 'next/navigation';
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import BrandLogo from './brand-logo';
+import PublicMobileTabs from './public-mobile-tabs';
 import StaffLogout from './staff-logout';
 import styles from './staff-overview.module.css';
+import '../styles/public-dark.css';
 
 export default function SiteFrame({
   header,
@@ -57,6 +59,11 @@ export default function SiteFrame({
       {statisticsChoice}
       {children}
       {segment === null ? (homeFooter ?? footer) : footer}
+      <PublicMobileTabs
+        active={
+          segment === null ? '/' : segment === 'search' ? '/search' : undefined
+        }
+      />
     </>
   );
 }

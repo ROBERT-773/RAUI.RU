@@ -48,3 +48,186 @@
 .compact :is(input, select) {
   min-block-size: 2.75rem;
 }
+.toolbar {
+  display: grid;
+  gap: 0.6rem;
+  margin-block: 0 1rem;
+  padding: clamp(0.65rem, 1.5vw, 0.95rem);
+  border: 1px solid var(--cabinet-line);
+  border-radius: var(--cabinet-radius-card);
+  background: var(--cabinet-surface);
+  box-shadow: var(--cabinet-shadow);
+}
+
+.toolbarRow,
+.toolbarButtons,
+.quickSearch {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 0.5rem;
+}
+
+.quickSearch {
+  flex: 1;
+}
+
+.quickSearch label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.46rem;
+  min-width: 0;
+  padding-inline: 0.65rem;
+  border: 1px solid var(--cabinet-line);
+  border-radius: var(--cabinet-radius-control);
+  background: var(--cabinet-canvas);
+  color: var(--cabinet-muted);
+}
+
+.quickSearch label:focus-within {
+  border-color: var(--cabinet-focus);
+}
+
+.quickSearch label svg {
+  flex: none;
+}
+
+.toolbar .quickSearch label input[type='search'] {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding: 0.45rem 0;
+  border: 0;
+  background: transparent;
+  color: var(--cabinet-ink);
+  font-size: 0.875rem;
+  outline: none;
+}
+
+.quickSearch input[type='search']::placeholder {
+  color: var(--cabinet-muted);
+}
+
+.toolbar :is(.quickSearch, .toolbarButtons) button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--cabinet-line);
+  border-radius: var(--cabinet-radius-control);
+  background: var(--cabinet-surface);
+  color: var(--cabinet-ink);
+  font-size: 0.875rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.toolbar .quickSearch button {
+  border-color: var(--cabinet-accent);
+  background: var(--cabinet-accent);
+  color: white;
+}
+
+.toolbar .quickSearch button:hover:enabled {
+  background: var(--cabinet-action-hover);
+}
+
+.toolbar .toolbarButtons button:hover:enabled,
+.toolbar .toolbarButtons button[aria-expanded='true'],
+.toolbar .toolbarButtons button[aria-pressed='true'] {
+  background: var(--cabinet-tint);
+  color: var(--cabinet-navy);
+}
+
+.trigger span {
+  border-radius: 999px;
+  padding: 0.05rem 0.35rem;
+  background: var(--cabinet-tint);
+  color: var(--cabinet-navy);
+  font-variant-numeric: tabular-nums;
+}
+
+.view {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+
+.toolbar .view button {
+  padding-inline: 0.55rem;
+}
+
+.active {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.active li {
+  padding: 0.22rem 0.55rem;
+  border-radius: 1rem;
+  background: var(--cabinet-tint);
+  color: var(--cabinet-navy);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.sheetForm fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.85rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.sheetForm legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.sheetForm label {
+  display: grid;
+  gap: 0.35rem;
+  color: var(--cabinet-ink);
+  font-size: 0.875rem;
+}
+
+.sheetForm :is(input, select, button) {
+  min-height: 44px;
+  margin: 0;
+  border: 1px solid var(--cabinet-line);
+  border-radius: var(--cabinet-radius-control);
+  background: var(--cabinet-surface);
+  color: var(--cabinet-ink);
+}
+
+.sheetForm button[type='submit'] {
+  background: var(--cabinet-accent);
+  color: white;
+}
+
+.sheetForm button[type='submit']:hover:enabled {
+  background: var(--cabinet-action-hover);
+}
+
+@media (max-width: 42rem) {
+  .toolbarRow {
+    display: grid;
+  }
+  .toolbarButtons {
+    justify-content: space-between;
+  }
+}

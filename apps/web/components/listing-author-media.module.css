@@ -554,6 +554,96 @@
   line-height: 1.15;
 }
 
+.dropzone {
+  margin-block: 0.6rem 0.85rem;
+}
+.dropzone .dropzoneLabel {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 0.35rem;
+  min-block-size: 7.5rem;
+  margin: 0;
+  padding: clamp(0.75rem, 2vw, 1rem);
+  overflow: clip;
+  border: 1px dashed #9ab4c9;
+  border-radius: 0.875rem;
+  background: var(--cabinet-raised, #f6f9fc);
+  color: var(--cabinet-ink, #18213d);
+  text-align: center;
+  cursor: pointer;
+}
+.dropzoneLabel svg {
+  margin-block-end: 0.1rem;
+  color: var(--cabinet-link, #245982);
+}
+.dropzoneLabel strong {
+  font-size: 0.875rem;
+  font-weight: 680;
+}
+.dropzoneLabel span {
+  color: var(--cabinet-muted, #526279);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+.dropzoneLabel input {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.dropzoneLabel:has(input:disabled) {
+  opacity: 0.55;
+}
+.dropzoneLabel input:disabled {
+  cursor: not-allowed;
+}
+.dropzone[data-dragging='true'] .dropzoneLabel,
+.dropzoneLabel:has(input:enabled):hover,
+.dropzoneLabel:focus-within {
+  border-color: var(--cabinet-focus, #245982);
+  background: var(--cabinet-tint, #eaf1f7);
+}
+.dropzoneLabel:focus-within {
+  outline: 2px solid var(--cabinet-focus, #245982);
+  outline-offset: 2px;
+}
+.photoGallery[data-editor-gallery] {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.photoGallery[data-editor-gallery] .gallerySummary {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--cabinet-muted, #526279);
+}
+.photoGallery[data-editor-gallery] .gallerySummary p:empty {
+  display: none;
+}
+.photoGallery[data-editor-gallery] .extraPlan .addSuggestion {
+  border: 1px solid var(--cabinet-line, #dfe8ef);
+  background: var(--cabinet-surface, #fff);
+  color: var(--cabinet-link, #245982);
+}
+.photoGallery[data-editor-gallery] .extraPlan .addSuggestion span:last-of-type {
+  color: inherit;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dropzoneLabel {
+    transition:
+      background-color 160ms ease,
+      border-color 160ms ease;
+  }
+}
+
 .addTile svg {
   color: #0c5841;
 }

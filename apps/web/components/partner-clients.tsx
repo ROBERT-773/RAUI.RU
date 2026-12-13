@@ -1,7 +1,19 @@
 'use client';
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowUpRight,
+  Check,
+  ListFilter,
+  MessageSquare,
+  Plus,
+  Search,
+  UsersRound,
+} from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, ApiError } from '../lib/client';
+import { Drawer } from './ui/drawer';
 import s from './partner-clients.module.css';
 
 const statuses = {
@@ -9,6 +21,12 @@ const statuses = {
   active: 'В работе',
   archived: 'В архиве',
 } as const;
+const statusFilters = [
+  ['', 'Все'],
+  ['new', 'Новые'],
+  ['active', 'В работе'],
+  ['archived', 'Архив'],
+] as const;
 type Status = keyof typeof statuses;
 type Work = {
   id: string;
@@ -94,6 +112,16 @@ function withQuery(path: string, values: Record<string, string>) {
   return params.size ? path + '?' + params.toString() : path;
 }
 
+function clientInitials(name: string) {
+  return name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => Array.from(part)[0] ?? '')
+    .join('')
+    .toLocaleUpperCase('ru-RU');
+}
+
 function AddClientObject({
   profile,
   onSaved,
@@ -157,6 +185,7 @@ function AddClientObject({
     >
       <h3>{profile ? 'Добавить объект клиенту' : 'Добавить клиента'}</h3>
       <form
+        className={s.search}
         onSubmit={(event) => {
           event.preventDefault();
           setListing('');
@@ -165,13 +194,19 @@ function AddClientObject({
       >
         <label>
           Поиск своего объекта
-          <input
-            value={query}
-            maxLength={200}
-            onChange={(e) => setQuery(e.target.value)}
-          />
+          <span className={s.searchInput}>
+            <Search size={18} aria-hidden="true" />
+            <input
+              type="search"
+              value={query}
+              maxLength={200}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </span>
         </label>
-        <button disabled={pending}>Найти объект</button>
+        <button className={s.secondary} disabled={pending}>
+          Найти объект
+        </button>
       </form>
       <form onSubmit={(e) => void save(e)}>
         <fieldset disabled={pending}>
@@ -205,29 +240,45 @@ function AddClientObject({
             </select>
           </label>
           {choices.state === 'loading' && (
-            <p role="status">Загружаем объекты…</p>
+            <p role="status" className={s.muted}>
+              Загружаем объекты…
+            </p>
           )}
           {choices.state === 'error' && (
-            <button type="button" onClick={choices.retry}>
+            <button
+              type="button"
+              className={s.secondary}
+              onClick={choices.retry}
+            >
               Повторить загрузку объектов
             </button>
           )}
           {choices.state === 'ready' && !choices.rows.length && (
-            <p>
+            <p className={s.muted}>
               {search
                 ? 'Объекты по этому запросу не найдены.'
                 : 'У вас пока нет своих объявлений.'}
             </p>
           )}
           {choices.cursor && choices.state === 'ready' && (
-            <button type="button" onClick={() => choices.load(choices.cursor!)}>
+            <button
+              type="button"
+              className={s.secondary}
+              onClick={() => choices.load(choices.cursor!)}
+            >
               Показать ещё объекты
             </button>
           )}
-          {error && <p role="alert">{error}</p>}
-          <div className={s.actions}>
-            <button disabled={!listing || !name.trim()}>Сохранить</button>
-            <button type="button" onClick={onCancel}>
+          {error && (
+            <p role="alert" className={s.error}>
+              {error}
+            </p>
+          )}
+          <div className={s.formActions}>
+            <button className={s.primary} disabled={!listing || !name.trim()}>
+              Сохранить
+            </button>
+            <button type="button" className={s.secondary} onClick={onCancel}>
               Отмена
             </button>
           </div>
@@ -243,6 +294,7 @@ export default function PartnerClients() {
   const [query, setQuery] = useState(''),
     [search, setSearch] = useState('');
   const [status, setStatus] = useState<Status | ''>('');
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const work = usePage<Work>(
     withQuery(
       'v1/account/clients/work',
@@ -254,8 +306,12 @@ export default function PartnerClients() {
     [notice, setNotice] = useState('');
   const saving = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
+  const filterTrigger = useRef<HTMLButtonElement>(null);
+  const selectedFilter = useRef<HTMLButtonElement>(null);
+  const wasInProfile = useRef(false);
   useEffect(() => {
-    if (profile) heading.current?.focus();
+    if (profile || wasInProfile.current) heading.current?.focus();
+    wasInProfile.current = Boolean(profile);
   }, [profile]);
   function open(client: Profile | null) {
     setAdding(false);
@@ -298,18 +354,36 @@ export default function PartnerClients() {
     >
       {profile && (
         <button
+          type="button"
           className={s.back}
           disabled={pending}
           onClick={() => open(null)}
         >
-          ← К списку клиентов
+          <ArrowLeft size={17} aria-hidden="true" />К списку клиентов
         </button>
       )}
-      <h2 ref={heading} tabIndex={-1}>
-        {profile ? profile.name : 'Список клиентов'}
-      </h2>
+      <div className={s.header}>
+        <h2 ref={heading} tabIndex={-1}>
+          {profile ? profile.name : 'Список клиентов'}
+        </h2>
+        {!adding && (
+          <button
+            type="button"
+            className={s.primary}
+            disabled={pending}
+            onClick={() => {
+              setAdding(true);
+              setError('');
+              setNotice('');
+            }}
+          >
+            <Plus size={19} aria-hidden="true" />
+            {profile ? 'Добавить объект' : 'Добавить клиента'}
+          </button>
+        )}
+      </div>
       {!profile && (
-        <>
+        <div className={s.toolbar}>
           <form
             className={s.search}
             onSubmit={(event) => {
@@ -319,26 +393,25 @@ export default function PartnerClients() {
           >
             <label>
               Поиск по ФИО или адресу
-              <input
-                type="search"
-                maxLength={200}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
+              <span className={s.searchInput}>
+                <Search size={18} aria-hidden="true" />
+                <input
+                  type="search"
+                  maxLength={200}
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+              </span>
             </label>
-            <button disabled={pending}>Найти</button>
+            <button className={s.secondary} disabled={pending}>
+              Найти
+            </button>
           </form>
-          <div className={s.actions} role="group" aria-label="Статус работы">
-            {(
-              [
-                ['', 'Все'],
-                ['new', 'Новые'],
-                ['active', 'В работе'],
-                ['archived', 'Архив'],
-              ] as const
-            ).map(([key, label]) => (
+          <div className={s.filters} role="group" aria-label="Статус работы">
+            {statusFilters.map(([key, label]) => (
               <button
                 key={key}
+                type="button"
                 disabled={pending}
                 aria-pressed={status === key}
                 onClick={() => setStatus(key)}
@@ -347,21 +420,56 @@ export default function PartnerClients() {
               </button>
             ))}
           </div>
-        </>
+          <div className={s.filterControl}>
+            <button
+              type="button"
+              ref={filterTrigger}
+              className={s.secondary}
+              aria-haspopup="dialog"
+              aria-expanded={filtersOpen}
+              disabled={pending}
+              onClick={() => setFiltersOpen(true)}
+            >
+              <ListFilter size={17} aria-hidden="true" />
+              Фильтры
+            </button>
+            {status && <span>{statuses[status]}</span>}
+          </div>
+          <Drawer
+            open={filtersOpen}
+            onOpenChange={setFiltersOpen}
+            returnFocus={filterTrigger}
+            initialFocus={selectedFilter}
+            appearance="navy"
+            title="Фильтры клиентов"
+            description="Выберите статус работы"
+          >
+            <div
+              className={s.sheetOptions}
+              role="group"
+              aria-label="Статус работы"
+            >
+              {statusFilters.map(([key, label]) => (
+                <button
+                  type="button"
+                  className={s.sheetOption}
+                  key={key}
+                  ref={key === status ? selectedFilter : undefined}
+                  aria-pressed={key === status}
+                  onClick={() => {
+                    setStatus(key);
+                    setFiltersOpen(false);
+                  }}
+                >
+                  {label}
+                  {key === status && <Check size={18} aria-hidden="true" />}
+                </button>
+              ))}
+            </div>
+          </Drawer>
+        </div>
       )}
-      {!adding ? (
-        <button
-          className={s.addButton}
-          disabled={pending}
-          onClick={() => {
-            setAdding(true);
-            setError('');
-            setNotice('');
-          }}
-        >
-          {profile ? 'Добавить объект' : 'Добавить клиента'}
-        </button>
-      ) : (
+      {adding && (
         <AddClientObject
           key={profile?.id ?? 'new'}
           profile={profile}
@@ -373,95 +481,196 @@ export default function PartnerClients() {
           }}
         />
       )}
-      {error && <p role="alert">{error}</p>}
-      {notice && <p role="status">{notice}</p>}
-      {work.state === 'loading' && <p role="status">Загружаем обращения…</p>}
+      {error && (
+        <p role="alert" className={s.error}>
+          {error}
+        </p>
+      )}
+      {notice && (
+        <p role="status" className={s.notice}>
+          {notice}
+        </p>
+      )}
+      {work.state === 'loading' &&
+        (work.rows.length ? (
+          <p role="status" className={s.muted}>
+            Загружаем обращения…
+          </p>
+        ) : (
+          <div role="status" className={s.loading}>
+            <span className={s.screenReader}>Загружаем обращения…</span>
+            <span aria-hidden="true" />
+            <span aria-hidden="true" />
+            <span aria-hidden="true" />
+          </div>
+        ))}
       {work.state === 'error' && (
-        <div>
+        <div className={s.loadError}>
           <p role="alert">Не удалось загрузить обращения.</p>
-          <button onClick={work.retry}>Повторить загрузку</button>
+          <button type="button" className={s.secondary} onClick={work.retry}>
+            Повторить загрузку
+          </button>
         </div>
       )}
       {work.state === 'ready' && !work.rows.length && (
-        <p>
-          {profile
-            ? 'Доступных объектов пока нет.'
-            : search || status
-              ? 'Обращения по этим условиям не найдены.'
-              : 'Здесь появятся вопросы по вашим объявлениям. Клиента можно добавить вручную.'}
-        </p>
+        <div className={s.empty}>
+          <span aria-hidden="true" className={s.emptyIcon}>
+            <UsersRound size={25} strokeWidth={1.7} />
+          </span>
+          <p>
+            {profile
+              ? 'Доступных объектов пока нет.'
+              : search || status
+                ? 'Обращения по этим условиям не найдены.'
+                : 'Здесь появятся вопросы по вашим объявлениям. Клиента можно добавить вручную.'}
+          </p>
+        </div>
       )}
-      <div className={s.cards}>
-        {work.rows.map((row) => (
-          <article key={row.id} className={s.card}>
-            {!profile && (
-              <h3>
-                <button
-                  disabled={pending}
-                  className={s.name}
-                  onClick={() =>
-                    open({ id: row.profile_id, name: row.display_name })
-                  }
-                >
-                  {row.display_name}
-                </button>
-              </h3>
-            )}
-            <strong>
-              {row.address || row.listing_title || 'Объект недоступен'}
-            </strong>
-            {row.address && row.listing_title && (
-              <span>{row.listing_title}</span>
-            )}
-            {deal(row.deal_type) && <span>{deal(row.deal_type)}</span>}
-            <span>{statuses[row.status]}</span>
-            <div className={s.actions}>
-              {row.listing_id && (
-                <Link
-                  href={
-                    '/account/listings?listing=' +
-                    encodeURIComponent(row.listing_id)
-                  }
-                >
-                  Открыть объект
-                </Link>
-              )}
-              {row.thread_id && (
-                <Link
-                  href={
-                    '/account?tab=messages&thread=' +
-                    encodeURIComponent(row.thread_id)
-                  }
-                >
-                  Открыть переписку
-                </Link>
-              )}
-            </div>
-            <div className={s.actions}>
-              {row.status !== 'active' && (
-                <button
-                  disabled={busy}
-                  onClick={() => void change(row, 'active')}
-                >
-                  {row.status === 'archived'
-                    ? 'Вернуть в работу'
-                    : 'Взять в работу'}
-                </button>
-              )}
-              {row.status !== 'archived' && (
-                <button
-                  disabled={busy}
-                  onClick={() => void change(row, 'archived')}
-                >
-                  В архив
-                </button>
-              )}
-            </div>
-          </article>
-        ))}
-      </div>
+      {work.rows.length > 0 && (
+        <div className={s.tableShell}>
+          <table
+            className={s.table}
+            role="table"
+            aria-label={profile ? 'Объекты клиента' : 'Клиенты и объекты'}
+          >
+            <thead role="rowgroup">
+              <tr role="row">
+                {!profile && (
+                  <th
+                    className={s.clientColumn}
+                    scope="col"
+                    role="columnheader"
+                  >
+                    Клиент
+                  </th>
+                )}
+                <th scope="col" role="columnheader">
+                  Объект
+                </th>
+                <th className={s.statusColumn} scope="col" role="columnheader">
+                  Статус
+                </th>
+                <th className={s.actionColumn} scope="col" role="columnheader">
+                  Действия
+                </th>
+              </tr>
+            </thead>
+            <tbody role="rowgroup">
+              {work.rows.map((row) => {
+                const dealName = deal(row.deal_type);
+                const ObjectCell = profile ? 'th' : 'td';
+                return (
+                  <tr key={row.id} role="row">
+                    {!profile && (
+                      <th scope="row" role="rowheader" className={s.clientCell}>
+                        <button
+                          type="button"
+                          disabled={pending}
+                          className={s.name}
+                          onClick={() =>
+                            open({ id: row.profile_id, name: row.display_name })
+                          }
+                        >
+                          <span className={s.avatar} aria-hidden="true">
+                            {clientInitials(row.display_name)}
+                          </span>
+                          <span>{row.display_name}</span>
+                        </button>
+                      </th>
+                    )}
+                    <ObjectCell
+                      scope={profile ? 'row' : undefined}
+                      role={profile ? 'rowheader' : 'cell'}
+                      className={s.objectCell}
+                      data-label={profile ? undefined : 'Объект'}
+                    >
+                      <strong>
+                        {row.address ||
+                          row.listing_title ||
+                          'Объект недоступен'}
+                      </strong>
+                      {row.address && row.listing_title && (
+                        <span>{row.listing_title}</span>
+                      )}
+                      {dealName && <span>{dealName}</span>}
+                    </ObjectCell>
+                    <td role="cell" data-label="Статус">
+                      <span className={s.status} data-status={row.status}>
+                        {statuses[row.status]}
+                      </span>
+                    </td>
+                    <td role="cell" data-label="Действия">
+                      <div className={s.rowActions}>
+                        {(row.listing_id || row.thread_id) && (
+                          <div className={s.links}>
+                            {row.listing_id && (
+                              <Link
+                                href={
+                                  '/account/listings?listing=' +
+                                  encodeURIComponent(row.listing_id)
+                                }
+                              >
+                                <ArrowUpRight size={16} aria-hidden="true" />
+                                Открыть объект
+                              </Link>
+                            )}
+                            {row.thread_id && (
+                              <Link
+                                href={
+                                  '/account?tab=messages&thread=' +
+                                  encodeURIComponent(row.thread_id)
+                                }
+                              >
+                                <MessageSquare size={15} aria-hidden="true" />
+                                Открыть переписку
+                              </Link>
+                            )}
+                          </div>
+                        )}
+                        <div className={s.workActions}>
+                          {row.status !== 'active' && (
+                            <button
+                              type="button"
+                              className={s.secondary}
+                              disabled={busy}
+                              onClick={() => void change(row, 'active')}
+                            >
+                              {row.status === 'archived'
+                                ? 'Вернуть в работу'
+                                : 'Взять в работу'}
+                            </button>
+                          )}
+                          {row.status !== 'archived' && (
+                            <button
+                              type="button"
+                              className={s.archive}
+                              disabled={busy}
+                              onClick={() => void change(row, 'archived')}
+                            >
+                              В архив
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
       {work.cursor && work.state === 'ready' && (
-        <button onClick={() => work.load(work.cursor!)}>Показать ещё</button>
+        <div className={s.pagination}>
+          <button
+            type="button"
+            className={s.secondary}
+            onClick={() => work.load(work.cursor!)}
+          >
+            Показать ещё
+            <ArrowDown size={16} aria-hidden="true" />
+          </button>
+        </div>
       )}
     </section>
   );

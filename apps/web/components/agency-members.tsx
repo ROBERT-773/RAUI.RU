@@ -12,6 +12,7 @@ import { api } from '../lib/client';
 import OrganizationInvitations, {
   type InvitationTarget,
 } from './organization-invitations';
+import { Button } from './ui/button';
 import styles from './agency-members.module.css';
 
 type Role = 'admin' | 'member';
@@ -47,6 +48,14 @@ const labels = {
   admin: 'Администратор',
   member: 'Сотрудник',
 };
+const statusTerms = new Map([
+  ['активен', true],
+  ['действующие', true],
+  ['неактивен', false],
+  ['бывший', false],
+  ['бывшие', false],
+]);
+const employeesPerPage = 10;
 
 function memberName(member: Member) {
   return (
@@ -57,6 +66,16 @@ function memberName(member: Member) {
 
 function normalizeName(name: string) {
   return name.toLocaleLowerCase('ru').replaceAll('ё', 'е');
+}
+
+function memberInitials(name: string) {
+  return name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((word) => Array.from(word)[0] ?? '')
+    .join('')
+    .toLocaleUpperCase('ru');
 }
 
 function ProfileForm({
@@ -102,6 +121,7 @@ function ProfileForm({
   return (
     <form
       aria-label="Карточка сотрудника"
+      aria-busy={busy || undefined}
       className={styles.profile}
       onSubmit={submit}
       autoComplete="off"
@@ -166,19 +186,19 @@ function ProfileForm({
         </label>
       )}
       <div className={styles.formActions}>
-        <button type="submit" disabled={busy}>
+        <Button type="submit" className={styles.primaryAction} disabled={busy}>
           Сохранить карточку
-        </button>
-        <button type="button" disabled={busy} onClick={onCancel}>
+        </Button>
+        <Button variant="outline" disabled={busy} onClick={onCancel}>
           Отмена
-        </button>
+        </Button>
       </div>
     </form>
   );
 }
 
 export default function AgencyMembers(props: Props) {
-  return <Directory key={props.agencyId} {...props} />;
+  return <Directory key={props.userId + ':' + props.agencyId} {...props} />;
 }
 
 function Directory({
@@ -198,6 +218,8 @@ function Directory({
   const [notice, setNotice] = useState('');
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(true);
+  const [roleFilter, setRoleFilter] = useState('');
+  const [page, setPage] = useState(1);
   const [editing, setEditing] = useState('');
   const [target, setTarget] = useState<
     (InvitationTarget & { revision: number }) | null
@@ -250,13 +272,42 @@ function Directory({
     }
   }
 
-  const terms = normalizeName(query.trim()).split(/\s+/);
-  const visible = members?.filter(
-    (member) =>
-      member.active === active &&
-      terms.every((term) => normalizeName(memberName(member)).includes(term)),
-  );
+  const terms = normalizeName(query.trim()).split(/\s+/).filter(Boolean);
+  const filtered = (members ?? []).filter((member) => {
+    if (member.active !== active || (roleFilter && member.role !== roleFilter))
+      return false;
+    const searchText = normalizeName(
+      [
+        memberName(member),
+        member.display_name,
+        labels[member.role],
+        member.active ? 'Активен действующий' : 'Неактивен бывший',
+      ].join(' '),
+    );
+    return terms.every((term) => {
+      const status = statusTerms.get(term);
+      return status === undefined
+        ? searchText.includes(term)
+        : status === member.active;
+    });
+  });
+  const pages = Math.max(1, Math.ceil(filtered.length / employeesPerPage));
+  const currentPage = Math.min(page, pages);
+  const firstIndex = (currentPage - 1) * employeesPerPage;
+  const visible = filtered.slice(firstIndex, firstIndex + employeesPerPage);
   const activeCount = members?.filter((member) => member.active).length ?? 0;
+  const hasFilters = terms.length > 0 || Boolean(roleFilter);
+
+  function chooseStatus(status: boolean) {
+    setActive(status);
+    setPage(1);
+    setEditing('');
+  }
+
+  function changePage(next: number) {
+    setPage(next);
+    setEditing('');
+  }
 
   return (
     <section
@@ -269,24 +320,50 @@ function Directory({
         <h3>{kind === 'developer' ? 'Список сотрудников' : 'Сотрудники'}</h3>
         {canManage && members && (
           <a className={styles.invite} href={'#' + invitationInput}>
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <path d="M12 5v14M5 12h14" />
+            </svg>
             Пригласить сотрудника
           </a>
         )}
       </div>
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p className={styles.error} role="alert">
+          {error}
+        </p>
+      )}
       {!members && error && (
-        <button
-          type="button"
+        <Button
+          variant="outline"
           onClick={() => {
             setError('');
             setRevision((n) => n + 1);
           }}
         >
           Обновить список
-        </button>
+        </Button>
       )}
-      {notice && <p role="status">{notice}</p>}
-      {!members && !error && <p role="status">Загружаем сотрудников…</p>}
+      {notice && (
+        <p className={styles.notice} role="status">
+          {notice}
+        </p>
+      )}
+      {!members && !error && (
+        <div className={styles.loading} role="status">
+          <span>Загружаем сотрудников…</span>
+          <span aria-hidden="true" />
+          <span aria-hidden="true" />
+        </div>
+      )}
       {members && (
         <>
           <div className={styles.controls}>
@@ -306,41 +383,71 @@ function Directory({
                   event.key === 'Home' || (event.key !== 'End' && !active);
                 const tabs = event.currentTarget.querySelectorAll('button');
                 tabs[next ? 0 : 1]?.focus();
-                setActive(next);
-                setEditing('');
+                chooseStatus(next);
               }}
             >
               {[true, false].map((status) => (
-                <button
-                  type="button"
+                <Button
+                  variant="ghost"
                   role="tab"
                   key={String(status)}
                   id={id + '-tab-' + status}
                   aria-selected={active === status}
                   aria-controls={id + '-panel'}
                   tabIndex={active === status ? 0 : -1}
-                  onClick={() => {
-                    setActive(status);
-                    setEditing('');
-                  }}
+                  onClick={() => chooseStatus(status)}
                 >
                   {status ? 'Действующие' : 'Бывшие'}{' '}
                   <span>
                     {status ? activeCount : members.length - activeCount}
                   </span>
-                </button>
+                </Button>
               ))}
             </div>
-            <input
-              type="search"
-              aria-label="Поиск по имени и фамилии"
-              placeholder="Поиск по имени и фамилии"
-              value={query}
-              onChange={(event) => {
-                setQuery(event.target.value);
-                setEditing('');
-              }}
-            />
+            <div className={styles.filters}>
+              <div className={styles.search}>
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="10.5" cy="10.5" r="5.5" />
+                  <path d="m15 15 4 4" />
+                </svg>
+                <input
+                  type="search"
+                  aria-label="Поиск по имени, роли или статусу"
+                  placeholder="Имя, роль или статус"
+                  value={query}
+                  onChange={(event) => {
+                    setQuery(event.target.value);
+                    setPage(1);
+                    setEditing('');
+                  }}
+                />
+              </div>
+              <select
+                aria-label="Роль сотрудника"
+                value={roleFilter}
+                onChange={(event) => {
+                  setRoleFilter(event.target.value);
+                  setPage(1);
+                  setEditing('');
+                }}
+              >
+                <option value="">Все роли</option>
+                {Object.entries(labels).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
           <div
             role="tabpanel"
@@ -348,20 +455,25 @@ function Directory({
             aria-labelledby={id + '-tab-' + active}
             className={styles.scroll}
           >
-            <table className={styles.table} aria-label="Список сотрудников">
-              <thead>
-                <tr>
+            <table
+              className={styles.table}
+              role="table"
+              aria-label="Список сотрудников"
+            >
+              <thead role="rowgroup">
+                <tr role="row">
                   {['Сотрудник', 'Контакты', 'Офис', 'Действия'].map(
                     (heading) => (
-                      <th key={heading} scope="col">
+                      <th key={heading} role="columnheader" scope="col">
                         {heading}
                       </th>
                     ),
                   )}
                 </tr>
               </thead>
-              <tbody>
-                {visible?.map((member) => {
+              <tbody role="rowgroup">
+                {visible.map((member) => {
+                  const name = memberName(member);
                   const own = member.user_id === userId;
                   const canManageMember =
                     canManage &&
@@ -373,12 +485,25 @@ function Directory({
                   );
                   return (
                     <Fragment key={member.user_id}>
-                      <tr>
-                        <th scope="row">
-                          <strong>{memberName(member)}</strong>
-                          <small>{labels[member.role]}</small>
+                      <tr className={styles.memberRow} role="row">
+                        <th role="rowheader" scope="row">
+                          <div className={styles.memberIdentity}>
+                            <span className={styles.avatar} aria-hidden="true">
+                              {memberInitials(name)}
+                            </span>
+                            <div className={styles.memberDetails}>
+                              <strong>{name}</strong>
+                              <small>{labels[member.role]}</small>
+                              <span
+                                className={styles.badge}
+                                data-active={member.active || undefined}
+                              >
+                                {member.active ? 'Активен' : 'Бывший'}
+                              </span>
+                            </div>
+                          </div>
                         </th>
-                        <td data-label="Контакты">
+                        <td role="cell" data-label="Контакты">
                           {member.work_phone && (
                             <a
                               href={
@@ -396,7 +521,7 @@ function Directory({
                           )}
                           {!member.work_phone && !member.work_email && '—'}
                         </td>
-                        <td data-label="Офис">
+                        <td role="cell" data-label="Офис">
                           {office ? (
                             <>
                               <span>{office.name}</span>
@@ -408,11 +533,13 @@ function Directory({
                             '—'
                           )}
                         </td>
-                        <td>
+                        <td role="cell" data-label="Действия">
                           <div className={styles.actions}>
                             {member.active && (own || canManageMember) && (
-                              <button
-                                type="button"
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className={styles.rowAction}
                                 disabled={busy}
                                 aria-expanded={editing === member.user_id}
                                 onClick={() =>
@@ -424,13 +551,15 @@ function Directory({
                                 }
                               >
                                 Редактировать карточку
-                              </button>
+                              </Button>
                             )}
                             {canManageMember && member.role !== 'owner' && (
                               <>
                                 {role === 'owner' && member.active && (
-                                  <button
-                                    type="button"
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className={styles.rowAction}
                                     disabled={busy}
                                     onClick={() =>
                                       void save(path, {
@@ -446,11 +575,13 @@ function Directory({
                                     {member.role === 'admin'
                                       ? 'Назначить сотрудником'
                                       : 'Назначить администратором'}
-                                  </button>
+                                  </Button>
                                 )}
                                 {member.active ? (
-                                  <button
-                                    type="button"
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className={`${styles.rowAction} ${styles.dangerAction}`}
                                     disabled={busy}
                                     onClick={() =>
                                       void save(path, {
@@ -464,10 +595,13 @@ function Directory({
                                     }
                                   >
                                     Отключить доступ
-                                  </button>
+                                  </Button>
                                 ) : (
-                                  <button
-                                    type="button"
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className={styles.rowAction}
+                                    disabled={busy}
                                     onClick={() =>
                                       setTarget((previous) => ({
                                         userId: member.user_id,
@@ -480,7 +614,7 @@ function Directory({
                                     }
                                   >
                                     Пригласить снова
-                                  </button>
+                                  </Button>
                                 )}
                               </>
                             )}
@@ -489,8 +623,8 @@ function Directory({
                         </td>
                       </tr>
                       {editing === member.user_id && (
-                        <tr>
-                          <td colSpan={4}>
+                        <tr className={styles.profileRow} role="row">
+                          <td role="cell" colSpan={4}>
                             <ProfileForm
                               member={member}
                               offices={offices}
@@ -509,10 +643,10 @@ function Directory({
                     </Fragment>
                   );
                 })}
-                {!visible?.length && (
-                  <tr>
-                    <td colSpan={4} className={styles.empty}>
-                      {query.trim()
+                {!visible.length && (
+                  <tr role="row">
+                    <td role="cell" colSpan={4} className={styles.empty}>
+                      {hasFilters
                         ? 'Сотрудники не найдены.'
                         : active
                           ? 'Действующих сотрудников пока нет.'
@@ -522,6 +656,35 @@ function Directory({
                 )}
               </tbody>
             </table>
+            {pages > 1 && (
+              <nav
+                className={styles.pagination}
+                aria-label="Страницы сотрудников"
+              >
+                <span aria-live="polite">
+                  {firstIndex + 1}–{firstIndex + visible.length} из{' '}
+                  {filtered.length}
+                </span>
+                <div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={currentPage === 1}
+                    onClick={() => changePage(currentPage - 1)}
+                  >
+                    Назад
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={currentPage === pages}
+                    onClick={() => changePage(currentPage + 1)}
+                  >
+                    Дальше
+                  </Button>
+                </div>
+              </nav>
+            )}
           </div>
           {canManage && (
             <OrganizationInvitations

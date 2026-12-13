@@ -924,7 +924,7 @@ test.each([
     const draft = await screen.findByRole('button', {
       name: 'Квартира у парка',
     });
-    const row = within(draft.closest('tr')!);
+    const row = within(draft.closest('[data-listing-row], tr')!);
     expect(
       row.getAllByText('Черновик', { exact: true }).length,
     ).toBeGreaterThan(0);
@@ -1267,7 +1267,9 @@ test('owner sees the saved published card and can cancel editing without pausing
     name: 'Файлы объявления',
   });
   expect(document.activeElement).toBe(
-    within(targetGallery).getByLabelText('Добавить планировку'),
+    within(targetGallery).getByLabelText('Добавить планировку', {
+      selector: 'input[type="file"]',
+    }),
   );
   expect(window.location.href).toBe(before);
   const description = await screen.findByRole('textbox', { name: 'Описание' });
@@ -1297,31 +1299,29 @@ test('owner sees the saved published card and can cancel editing without pausing
   expect(
     screen.queryByRole('region', { name: 'Сохранённые данные объявления' }),
   ).toBeNull();
-  const sections = screen.getByRole('navigation', {
-    name: 'Разделы объявления',
+  expect(
+    screen.queryByRole('navigation', { name: 'Разделы объявления' }),
+  ).toBeNull();
+  const descriptionSection = screen.getByRole('region', {
+    name: 'Описание',
   });
   expect(
-    within(sections)
-      .getByRole('button', { name: /Разделы редактирования/ })
-      .getAttribute('aria-expanded'),
-  ).toBe('true');
-  const descriptionSection = screen.getByRole('region', {
-    name: 'Название и описание',
-  });
-  expect(within(descriptionSection).getByLabelText('Описание')).toHaveProperty(
-    'value',
-    listing.description,
-  );
+    within(descriptionSection).getByRole('textbox', { name: 'Описание' }),
+  ).toHaveProperty('value', listing.description);
   const gallery = screen.getByRole('region', { name: 'Файлы объявления' });
-  expect(within(gallery).getByLabelText('Добавить фотографию')).toBeTruthy();
+  expect(
+    within(gallery).getByLabelText('Добавить фотографию', {
+      selector: 'input[type="file"]',
+    }),
+  ).toBeTruthy();
   expect(
     within(gallery).getAllByRole('button', { name: 'Удалить фото' }),
   ).toHaveLength(5);
 });
 
 test.each([
-  ['description', 'Название и описание'],
-  ['photos', 'Фото и видео'],
+  ['description', 'Описание'],
+  ['photos', 'Фото'],
 ])(
   'a direct published correction link focuses its %s section',
   async (section, heading) => {
@@ -1346,10 +1346,16 @@ test.each([
     );
     try {
       render(<OwnerListings />);
-      const target = await screen.findByRole('region', {
+      const target = await screen.findByRole('heading', {
         name: heading,
+        level: 3,
       });
       expect(document.activeElement).toBe(target);
+      expect(
+        target
+          .closest('[data-listing-section]')
+          ?.getAttribute('data-listing-section'),
+      ).toBe(section);
     } finally {
       window.history.replaceState(previousState, '', previousUrl);
     }
@@ -1569,22 +1575,9 @@ test.each(['save', 'cancel'] as const)(
       const livingArea = await screen.findByLabelText('Жилая площадь');
       expect(document.activeElement).toBe(livingArea);
       fireEvent.change(livingArea, { target: { value: '24' } });
-      const tabs = within(
-        screen.getByRole('navigation', { name: 'Разделы объявления' }),
-      );
       expect(
-        tabs
-          .getByText('Параметры квартиры')
-          .closest('button')
-          ?.getAttribute('aria-current'),
-      ).toBe('step');
-      fireEvent.click(tabs.getByText('Фото и видео').closest('button')!);
-      expect(
-        tabs
-          .getByText('Фото и видео')
-          .closest('button')
-          ?.getAttribute('aria-current'),
-      ).toBe('step');
+        screen.getByRole('region', { name: 'Параметры' }).contains(livingArea),
+      ).toBe(true);
     } else {
       fireEvent.click(
         (await openRowActions()).getByRole('button', {
@@ -1592,8 +1585,11 @@ test.each(['save', 'cancel'] as const)(
         }),
       );
     }
+    const photosSection = await screen.findByRole('region', { name: 'Фото' });
     const gallery = within(
-      await screen.findByRole('region', { name: 'Файлы объявления' }),
+      within(photosSection).getByRole('region', {
+        name: 'Файлы объявления',
+      }),
     );
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     try {
@@ -1608,14 +1604,20 @@ test.each(['save', 'cancel'] as const)(
         .mocked(api)
         .mock.calls.filter(([, method]) => method && method !== 'GET'),
     ).toEqual([]);
-    fireEvent.change(gallery.getByLabelText('Добавить фотографию'), {
-      target: {
-        files: [
-          new File(['test-image'], 'replacement.png', { type: 'image/png' }),
-        ],
+    expect(gallery.getByText('Загружено фотографий: 4 из 21.')).toBeTruthy();
+    fireEvent.change(
+      gallery.getByLabelText('Добавить фотографию', {
+        selector: 'input[type="file"]',
+      }),
+      {
+        target: {
+          files: [
+            new File(['test-image'], 'replacement.png', { type: 'image/png' }),
+          ],
+        },
       },
-    });
-    await gallery.findByText('Готовые фото: 5.');
+    );
+    await gallery.findByText('Загружено фотографий: 5 из 21.');
     expect(api).toHaveBeenCalledWith(
       privateMedia,
       'POST',
@@ -4237,7 +4239,7 @@ test.each(['title', 'cover', 'menu'] as const)(
         await screen.findByRole('button', { name: 'Показать ещё объявления' }),
       );
     const title = await screen.findByRole('button', { name: listing.title });
-    const row = title.closest('tr')!;
+    const row = title.closest<HTMLElement>('[data-listing-row], tr')!;
     const checkbox = within(row).getByRole('checkbox', {
       name: 'Выбрать: ' + listing.title,
     });

@@ -112,7 +112,7 @@
 .secondaryMap:is(:hover, [aria-expanded='true']),
 .secondaryControls [data-listing-action='compare']:hover,
 .secondaryComplaint > a:hover {
-  background: #e6f4eb;
+  background: var(--public-raised, #e6f4eb);
 }
 
 .secondaryToggle:focus-visible,
@@ -166,7 +166,7 @@
 }
 
 .shareOptions :is(button, a):is(:hover, :focus-visible) {
-  background: #edf4f6;
+  background: var(--public-raised, #edf4f6);
 }
 
 .shareOptions :is(label, p) {
@@ -295,14 +295,14 @@
   padding: 0.6rem 1rem;
   border-radius: 0.625rem;
   color: #fff;
-  background: var(--raui-action, #155642);
+  background: var(--public-button, var(--raui-action, #155642));
   text-align: center;
   text-decoration: none;
   font-weight: 650;
 }
 
 .action:hover {
-  background: #0e4535;
+  background: var(--public-button-hover, #0e4535);
 }
 
 .action:focus-visible {
@@ -313,9 +313,9 @@
 .action.photoEdit {
   width: auto;
   padding-inline: 0.75rem;
-  border: 1px solid #c2d6e0;
-  background: #fff;
-  color: #006a91;
+  border: 1px solid var(--public-control-line, #c2d6e0);
+  background: var(--public-search-panel, #fff);
+  color: var(--public-accent, #006a91);
 }
 
 .action.photoEdit:hover {

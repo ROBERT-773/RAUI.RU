@@ -2,9 +2,10 @@ import type { ReactNode } from 'react';
 import Image from 'next/image';
 import { dealLabel, formatListingPrice } from '../lib/labels';
 import { listingStatusLabel } from './listing-editor-status';
+import CabinetInventoryGrid from './cabinet-inventory-grid';
 import styles from './cabinet-listings-table.module.css';
 
-type Row = {
+export type CabinetListingRow = {
   id: string;
   object: ReactNode;
   cover?: string | null | undefined;
@@ -19,6 +20,15 @@ type Row = {
   stats?: ReactNode;
   statsSummary?: ReactNode;
   recordedStats?: ReactNode;
+  cardActivity?: {
+    views: number | null;
+    callClicks: number | null;
+    inquiries: number | null;
+    favoriteAdditions: number | null;
+  };
+  suggestRefreshing?: boolean;
+  promotionBadges?: ReactNode;
+  name?: string;
   price?: string | null | undefined;
   dealType?: string | undefined;
   area?: string | null | undefined;
@@ -28,6 +38,7 @@ type Row = {
   priceDetails?: ReactNode;
   priceEditor?: ReactNode;
 };
+type Row = CabinetListingRow;
 
 function RowControls({ row }: { row: Row }) {
   const {
@@ -82,12 +93,16 @@ export default function CabinetListingsTable({
   label,
   rows,
   inventory = false,
+  layout = 'table',
 }: {
   label: string;
   rows: Row[];
   inventory?: boolean;
+  layout?: 'table' | 'grid';
 }) {
   if (!rows.length) return null;
+  if (layout === 'grid')
+    return <CabinetInventoryGrid label={label} rows={rows} />;
   if (inventory)
     return (
       <table

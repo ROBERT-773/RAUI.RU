@@ -112,6 +112,8 @@ export default function AgentActivityChart({
               contentStyle={{
                 border: '1px solid var(--line, #dce4e8)',
                 borderRadius: 10,
+                backgroundColor: 'var(--cabinet-surface)',
+                color: 'var(--cabinet-ink)',
                 fontSize: '0.85rem',
               }}
             />

@@ -3437,6 +3437,7 @@ test('approved agency without a confirmed phone reads its photos, metrics and un
     return fallback(path, ...args);
   });
   render(<OwnerListings />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Таблица' }));
   const table = within(
     await screen.findByRole('table', { name: 'Список объявлений' }),
   );

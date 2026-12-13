@@ -6,6 +6,7 @@ import {
   Line,
   LineChart,
   ResponsiveContainer,
+  Tooltip,
   XAxis,
   YAxis,
 } from 'recharts';
@@ -29,11 +30,36 @@ const periods = [
 ] as const;
 type Period = (typeof periods)[number]['value'];
 const metrics = [
-  { key: 'views', label: 'Просмотры объявлений', color: '#086786' },
-  { key: 'reveals', label: 'Открытия телефона', color: '#176a59' },
-  { key: 'placements', label: 'Размещения', color: '#654687' },
-  { key: 'expenses', label: 'Расходы', color: '#8a4c10' },
-  { key: 'profileViews', label: 'Просмотры профиля', color: '#84334f' },
+  {
+    key: 'views',
+    label: 'Просмотры объявлений',
+    color: 'var(--cabinet-graph)',
+    dash: '',
+  },
+  {
+    key: 'reveals',
+    label: 'Открытия телефона',
+    color: 'var(--cabinet-graph-secondary)',
+    dash: '6 4',
+  },
+  {
+    key: 'placements',
+    label: 'Размещения',
+    color: 'var(--cabinet-tone-wallet)',
+    dash: '2 4',
+  },
+  {
+    key: 'expenses',
+    label: 'Расходы',
+    color: 'var(--cabinet-muted)',
+    dash: '',
+  },
+  {
+    key: 'profileViews',
+    label: 'Просмотры профиля',
+    color: 'var(--cabinet-muted)',
+    dash: '',
+  },
 ] as const;
 type Metric = (typeof metrics)[number];
 const dateFormat = new Intl.DateTimeFormat('ru-RU', {
@@ -76,6 +102,9 @@ function Chart({
   if (!series.length) return null;
   const points = days.map((day) => ({
     timestamp: Date.parse(day.date),
+    raw: Object.fromEntries(
+      series.map((metric) => [metric.key, metricValue(day, metric)]),
+    ),
     ...Object.fromEntries(
       series.map((metric) => {
         const value = metricValue(day, metric);
@@ -96,6 +125,8 @@ function Chart({
       >
         <LineChart
           data={points}
+          accessibilityLayer
+          aria-label="График показателей по дням"
           margin={{ top: 10, right: 12, bottom: 4, left: 0 }}
         >
           <CartesianGrid vertical={false} stroke="var(--line, #dce4e8)" />
@@ -106,12 +137,35 @@ function Chart({
             domain={['dataMin', 'dataMax']}
             tickFormatter={(value: number) => dateFormat.format(value)}
             minTickGap={22}
-            tick={{ fontSize: 12 }}
+            tick={{ fontSize: 12, fill: 'var(--cabinet-muted)' }}
           />
           <YAxis
             width={normalize ? 0 : 38}
             hide={normalize}
             allowDecimals={false}
+            tick={{ fontSize: 12, fill: 'var(--cabinet-muted)' }}
+          />
+          <Tooltip
+            isAnimationActive={false}
+            labelFormatter={(value) =>
+              typeof value === 'number' ? fullDate.format(value) : ''
+            }
+            formatter={(_, name, item) => {
+              const value = item.payload?.raw?.[String(item.dataKey)];
+              return [
+                typeof value === 'number'
+                  ? value.toLocaleString('ru-RU')
+                  : 'Нет данных',
+                name ?? '',
+              ];
+            }}
+            contentStyle={{
+              border: '1px solid var(--cabinet-line)',
+              borderRadius: 'var(--cabinet-radius-control)',
+              backgroundColor: 'var(--cabinet-surface)',
+              color: 'var(--cabinet-ink)',
+              fontSize: '0.8125rem',
+            }}
           />
           {series.map((metric) => (
             <Line
@@ -120,6 +174,7 @@ function Chart({
               name={metric.label}
               stroke={metric.color}
               strokeWidth={2}
+              strokeDasharray={metric.dash}
               dot={({ cx, cy, payload }) => {
                 const selected = payload?.timestamp === selectedTimestamp;
                 if (
@@ -135,7 +190,7 @@ function Chart({
                     cy={cy}
                     r={selected ? 5 : 3}
                     fill={metric.color}
-                    stroke={selected ? 'white' : metric.color}
+                    stroke={selected ? 'var(--cabinet-surface)' : metric.color}
                     strokeWidth={selected ? 2 : 1}
                     data-selected-day={selected ? selectedDate : undefined}
                   />

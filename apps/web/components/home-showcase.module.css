@@ -12,7 +12,7 @@
 
 .label {
   align-self: center;
-  color: #53675c;
+  color: var(--public-search-ink, #53675c);
   font-size: 0.875rem;
 }
 

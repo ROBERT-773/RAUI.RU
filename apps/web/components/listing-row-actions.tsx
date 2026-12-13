@@ -1,9 +1,11 @@
+import { Ellipsis } from 'lucide-react';
 import Link from 'next/link';
 import { useId, useRef, useState, type ReactNode } from 'react';
 import styles from './cabinet-listings-table.module.css';
 import menuStyles from './listing-row-menu.module.css';
 
 const icons = {
+  copy: <path d="M8 8h12v12H8zM16 8V4H4v12h4" />,
   promote: <path d="M12 3 10 9l-6 2 6 2 2 6 2-6 6-2-6-2-2-6Z" />,
   edit: (
     <>
@@ -133,17 +135,27 @@ export function ListingRowMenu({
     const node = dialog.current;
     const bounds = trigger.current?.getBoundingClientRect();
     if (!node || !bounds || node.open) return;
-    const spaceBelow = window.innerHeight - bounds.bottom;
+    const gap = 8;
+    const margin = 12;
+    const spaceAbove = bounds.top - gap - margin;
+    const spaceBelow = window.innerHeight - bounds.bottom - gap - margin;
     const placement =
-      spaceBelow >= 360 ? 'below' : bounds.top >= 360 ? 'above' : 'center';
+      spaceBelow >= 360 ? 'below' : spaceAbove >= 360 ? 'above' : 'center';
+    const availableHeight =
+      placement === 'above'
+        ? spaceAbove
+        : placement === 'below'
+          ? spaceBelow
+          : window.innerHeight - 2 * margin;
     node.dataset.placement = placement;
+    node.style.setProperty('--row-menu-max-height', availableHeight + 'px');
     node.style.setProperty(
       '--row-menu-top',
-      (placement === 'above' ? bounds.top - 8 : bounds.bottom + 8) + 'px',
+      (placement === 'above' ? bounds.top - gap : bounds.bottom + gap) + 'px',
     );
     node.style.setProperty(
       '--row-menu-right',
-      Math.max(12, window.innerWidth - bounds.right) + 'px',
+      Math.max(margin, window.innerWidth - bounds.right) + 'px',
     );
     if (typeof node.showModal === 'function') node.showModal();
     else node.open = true;
@@ -166,7 +178,7 @@ export function ListingRowMenu({
         data-emphasized={emphasizeTrigger || undefined}
         onClick={show}
       >
-        <span aria-hidden="true">⋯</span>
+        <Ellipsis size={22} strokeWidth={2.25} aria-hidden="true" />
       </button>
       <dialog
         ref={dialog}

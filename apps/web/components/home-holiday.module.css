@@ -10,10 +10,10 @@
   align-items: center;
   gap: clamp(0.875rem, 3vw, 2.5rem);
   padding: clamp(0.875rem, 2.4vw, 1.75rem);
-  border: 1px solid #b9d1db;
+  border: 1px solid var(--public-raised, #b9d1db);
   border-radius: 1rem;
-  background: linear-gradient(110deg, #f8fcff 35%, #e8f4fa);
-  color: #142e3d;
+  background: var(--public-hero, linear-gradient(110deg, #f8fcff 35%, #e8f4fa));
+  color: var(--public-search-ink, #142e3d);
 }
 
 .offerCopy h2 {
@@ -32,7 +32,7 @@
 .offerCopy p {
   max-inline-size: 47ch;
   margin: 0.5rem 0 0;
-  color: #345362;
+  color: var(--public-search-ink, #345362);
   font-size: 0.9375rem;
   line-height: 1.45;
 }
@@ -76,19 +76,19 @@
 }
 
 .publish {
-  border-color: #9fbdcb;
-  background: #fff;
-  color: #0e4b65;
+  border-color: var(--public-control-line, #9fbdcb);
+  background: var(--public-search-panel, #fff);
+  color: var(--public-accent, #0e4b65);
 }
 
 .publish:hover {
-  background: #e7f2f7;
-  color: #0e4b65;
+  background: var(--public-raised, #e7f2f7);
+  color: var(--public-accent, #0e4b65);
 }
 
 .join:focus-visible,
 .publish:focus-visible {
-  outline: 2px solid #005678;
+  outline: 2px solid var(--public-accent, #005678);
   outline-offset: 3px;
 }
 

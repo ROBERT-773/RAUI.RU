@@ -35,7 +35,8 @@ type Credits = {
 type Listing = { id: string; title: string };
 export type ListingPromotionControls = {
   balance: number;
-  open: (listing: Listing) => void;
+  open: (listing: Listing, initialKind?: PromotionKind) => void;
+  hasBump?: boolean;
   activePlacements: (
     listingId: string,
   ) => { kind: 'highlight' | 'showcase'; until: string }[];
@@ -100,11 +101,13 @@ function usePromotionCredits(enabled: boolean) {
   return { credits, setCredits, request, read };
 }
 
-export function AccountPromotionBalance() {
+export function AccountPromotionBalance({
+  className = 'panel',
+}: { className?: string } = {}) {
   const { credits } = usePromotionCredits(true);
   if (!credits?.offers?.length) return null;
   return (
-    <section className="panel" aria-label="Бонусы за продвижение">
+    <section className={className} aria-label="Бонусы за продвижение">
       <h2>Бонусы за продвижение</h2>
       <p>{formatBonusCredits(credits.balance)}</p>
       <p>
@@ -117,7 +120,10 @@ export function AccountPromotionBalance() {
 
 export function useListingPromotions(enabled: boolean, signIn: () => void) {
   const { credits, setCredits, request, read } = usePromotionCredits(enabled);
-  const [selected, setSelected] = useState<Listing>();
+  const [selected, setSelected] = useState<{
+    listing: Listing;
+    initialKind?: PromotionKind | undefined;
+  }>();
   const [notice, setNotice] = useState('');
   const [now, setNow] = useState(Date.now);
   const attempts = useRef(new Map<string, string>());
@@ -201,9 +207,10 @@ export function useListingPromotions(enabled: boolean, signIn: () => void) {
   const controls: ListingPromotionControls = {
     balance: credits.balance,
     notice,
-    open: (listing) => {
+    hasBump: credits.offers.some(({ kind }) => kind === 'bump'),
+    open: (listing, initialKind) => {
       setNow(Date.now());
-      setSelected(listing);
+      setSelected({ listing, initialKind });
       setNotice('');
     },
     activePlacements: (listingId) =>
@@ -216,12 +223,13 @@ export function useListingPromotions(enabled: boolean, signIn: () => void) {
     controls,
     dialog: selected && (
       <PromotionDialog
-        key={selected.id}
+        key={selected.listing.id}
         credits={credits}
-        listing={selected}
+        listing={selected.listing}
+        initialKind={selected.initialKind}
         now={now}
         onClose={() => setSelected(undefined)}
-        onActivate={(kind) => activate(selected, kind)}
+        onActivate={(kind) => activate(selected.listing, kind)}
       />
     ),
   };
@@ -230,12 +238,14 @@ export function useListingPromotions(enabled: boolean, signIn: () => void) {
 function PromotionDialog({
   credits,
   listing,
+  initialKind,
   now,
   onClose,
   onActivate,
 }: {
   credits: Credits;
   listing: Listing;
+  initialKind?: PromotionKind | undefined;
   now: number;
   onClose: () => void;
   onActivate: (kind: PromotionKind) => Promise<void>;
@@ -245,7 +255,7 @@ function PromotionDialog({
   const dialog = useRef<HTMLDialogElement>(null);
   const sending = useRef(false);
   const [busy, setBusy] = useState(false);
-  const [kind, setKind] = useState<PromotionKind>();
+  const [kind, setKind] = useState<PromotionKind | undefined>(initialKind);
   const [error, setError] = useState('');
 
   useLayoutEffect(() => {

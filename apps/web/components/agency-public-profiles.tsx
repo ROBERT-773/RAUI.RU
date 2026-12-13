@@ -1,6 +1,13 @@
 'use client';
 
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
+import { Building2 } from 'lucide-react';
 import Link from 'next/link';
 import { api } from '../lib/client';
 import AgentPublicProfile from './agent-public-profile';
@@ -13,6 +20,7 @@ import OrganizationInvitations, {
   InvitationCode,
 } from './organization-invitations';
 import ProfessionalFeedLinks from './professional-feed-links';
+import type { DashboardResource } from './use-cabinet-dashboard';
 
 type Organization = {
   id: string;
@@ -47,6 +55,7 @@ export default function AgencyPublicProfiles({
   canList = true,
   canCreateDeveloperProject = false,
   showCompanyProfile = true,
+  renderOverview,
 }: {
   userId: string;
   canCreate: boolean;
@@ -59,6 +68,9 @@ export default function AgencyPublicProfiles({
   canList?: boolean;
   canCreateDeveloperProject?: boolean;
   showCompanyProfile?: boolean;
+  renderOverview?: (
+    organization: DashboardResource<{ id: string; name: string }>,
+  ) => ReactNode;
   onVerifyContacts?: (() => void) | undefined;
 }) {
   const [agencies, setAgencies] = useState<Organization[]>([]);
@@ -69,6 +81,7 @@ export default function AgencyPublicProfiles({
   const [name, setName] = useState('');
   const [creating, setCreating] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState('');
   const creation = useRef<{ name: string; key: string } | null>(null);
   const developer = kind === 'developer';
@@ -124,7 +137,7 @@ export default function AgencyPublicProfiles({
     return () => {
       active = false;
     };
-  }, [accepted, developerWorkspace, selectionKey, userId, view]);
+  }, [accepted, attempt, developerWorkspace, selectionKey, userId, view]);
   useEffect(() => {
     if (selectedId && !loading && !error && view !== 'all') {
       try {
@@ -137,6 +150,24 @@ export default function AgencyPublicProfiles({
   const selected = loading
     ? undefined
     : agencies.find(({ id }) => id === selectedId);
+  const overviewOrganization: DashboardResource<{ id: string; name: string }> =
+    loading
+      ? { state: 'loading' }
+      : error
+        ? {
+            state: 'error',
+            retry: () => {
+              setError('');
+              setLoading(true);
+              setAttempt((current) => current + 1);
+            },
+          }
+        : selected
+          ? { state: 'ready', data: { id: selected.id, name: selected.name } }
+          : {
+              state: 'unavailable',
+              message: 'Выберите компанию, чтобы открыть её аналитику.',
+            };
   const editorRequested = useSyncExternalStore(
     subscribeToHash,
     isProfileEditorLink,
@@ -189,7 +220,7 @@ export default function AgencyPublicProfiles({
     if (editorReady && selected)
       document.getElementById('agency-profile-editor')?.focus();
   }, [editorReady, selected]);
-  return (
+  const profile = (
     <section
       id="agencies"
       aria-label={view === 'projects' ? 'Проекты застройщика' : sectionName}
@@ -331,62 +362,60 @@ export default function AgencyPublicProfiles({
         </form>
       )}
       {view === 'company' && !developerWorkspace && agencies.length > 0 && (
-        <div className={s.scroll}>
-          <table className={s.rows}>
-            <thead>
-              <tr>
-                <th>Компания</th>
-                <th>Офисы</th>
-                <th>Сотрудники</th>
-              </tr>
-            </thead>
-            <tbody>
-              {agencies.map((a) => (
-                <tr key={a.id}>
-                  <td>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedId(a.id)}
-                      aria-pressed={selectedId === a.id}
-                    >
-                      {a.name}
-                    </button>
-                    {a.public_inn && <small>ИНН {a.public_inn}</small>}
-                  </td>
-                  <td>{a.office_count ?? '—'}</td>
-                  <td>{a.employee_count ?? '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ul className={s.companyCards} aria-label="Компании" role="list">
+          {agencies.map((a) => (
+            <li key={a.id}>
+              <button
+                type="button"
+                aria-label={a.name}
+                aria-pressed={selectedId === a.id}
+                onClick={() => {
+                  setSelectedId(a.id);
+                  setRenaming(false);
+                }}
+              >
+                <Building2 size={20} aria-hidden="true" />
+                <span>
+                  <strong>{a.name}</strong>
+                  {a.public_inn && <small>ИНН {a.public_inn}</small>}
+                  <small>
+                    Офисы {a.office_count ?? '—'} · Сотрудники{' '}
+                    {a.employee_count ?? '—'}
+                  </small>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
       )}
       {selected && (
         <>
-          <label
-            className={developerWorkspace ? s.companySelection : undefined}
-          >
-            {developerWorkspace
-              ? 'Организация застройщика'
-              : selected.kind === 'developer' ||
-                  sectionName === 'Мои организации'
-                ? 'Организация'
-                : 'Агентство'}
-            <select
-              value={selectedId}
-              disabled={developerWorkspace && creating}
-              onChange={(event) => {
-                setSelectedId(event.target.value);
-                setRenaming(false);
-              }}
+          {(view !== 'company' || developerWorkspace) && (
+            <label
+              className={developerWorkspace ? s.companySelection : undefined}
             >
-              {agencies.map(({ id, name }) => (
-                <option key={id} value={id}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </label>
+              {developerWorkspace
+                ? 'Организация застройщика'
+                : selected.kind === 'developer' ||
+                    sectionName === 'Мои организации'
+                  ? 'Организация'
+                  : 'Агентство'}
+              <select
+                value={selectedId}
+                disabled={developerWorkspace && creating}
+                onChange={(event) => {
+                  setSelectedId(event.target.value);
+                  setRenaming(false);
+                }}
+              >
+                {agencies.map(({ id, name }) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {(view === 'all' || view === 'home') &&
             selected.kind === 'agency' &&
             canList && (
@@ -439,7 +468,10 @@ export default function AgencyPublicProfiles({
                       setCreating(true);
                       setError('');
                       try {
-                        const updated = await api<{ id: string; name: string }>(
+                        const updated = await api<{
+                          id: string;
+                          name: string;
+                        }>(
                           'v1/organizations/' + selected.id + '/name',
                           'PATCH',
                           { name: next },
@@ -475,23 +507,25 @@ export default function AgencyPublicProfiles({
                 )}
               </div>
             )}
-          {view !== 'all' && view !== 'projects' && (
-            <OrganizationWorkspace
-              key={selectedId}
-              id={selectedId}
-              role={selected.membership_role}
-              kind={selected.kind === 'developer' ? 'developer' : 'agency'}
-              userId={userId}
-              view={view}
-              onOfficeCount={(count) =>
-                setAgencies((old) =>
-                  old.map((a) =>
-                    a.id === selectedId ? { ...a, office_count: count } : a,
-                  ),
-                )
-              }
-            />
-          )}
+          {view !== 'all' &&
+            view !== 'projects' &&
+            !(view === 'home' && renderOverview) && (
+              <OrganizationWorkspace
+                key={selectedId}
+                id={selectedId}
+                role={selected.membership_role}
+                kind={selected.kind === 'developer' ? 'developer' : 'agency'}
+                userId={userId}
+                view={view}
+                onOfficeCount={(count) =>
+                  setAgencies((old) =>
+                    old.map((a) =>
+                      a.id === selectedId ? { ...a, office_count: count } : a,
+                    ),
+                  )
+                }
+              />
+            )}
           {view === 'all' && (
             <AgencyMembers
               key={selectedId}
@@ -525,5 +559,13 @@ export default function AgencyPublicProfiles({
         </>
       )}
     </section>
+  );
+  return view === 'home' && renderOverview ? (
+    <>
+      {renderOverview(overviewOrganization)}
+      {profile}
+    </>
+  ) : (
+    profile
   );
 }

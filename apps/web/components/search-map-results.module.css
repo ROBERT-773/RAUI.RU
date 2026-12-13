@@ -190,7 +190,7 @@
 }
 
 .searchFilters :global(.search-deal-choices input:checked + span) {
-  background: var(--raui-action, #155642);
+  background: var(--public-button, var(--raui-action, #155642));
   border-color: var(--raui-action, #155642);
   color: #fff;
 }
@@ -419,7 +419,7 @@
 }
 
 .toolbar button:active {
-  background: var(--raui-action, #155642);
+  background: var(--public-button, var(--raui-action, #155642));
   color: #fff;
 }
 .toolbar button:focus-visible,
@@ -495,7 +495,7 @@
   cursor: pointer;
 }
 .saveSearch:is(:hover, :focus-visible, [aria-pressed='true']) svg {
-  color: #b42c47;
+  color: var(--public-error, #b42c47);
   fill: currentColor;
 }
 @media (min-width: 720px) {
@@ -629,14 +629,17 @@
   min-height: 44px;
 }
 .pages button[aria-current='page'] {
-  background: var(--raui-action, #155642);
+  background: var(--public-button, var(--raui-action, #155642));
   color: #fff;
 }
 
 .backToTop {
   position: fixed;
   inset-inline-start: max(1rem, env(safe-area-inset-left));
-  bottom: max(1rem, env(safe-area-inset-bottom));
+  bottom: max(
+    calc(1rem + var(--public-mobile-tabs-height, 0px)),
+    env(safe-area-inset-bottom)
+  );
   z-index: 4;
   display: inline-flex;
   align-items: center;
@@ -653,7 +656,7 @@
 }
 .backToTop:hover,
 .backToTop:focus-visible {
-  background: #e2f5e9;
+  background: var(--public-raised, #e2f5e9);
 }
 
 .objectActions,
