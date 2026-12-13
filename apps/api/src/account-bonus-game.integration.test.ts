@@ -7,6 +7,7 @@ import { Pool } from 'pg';
 import { AppModule } from './app.module';
 import { configure } from './bootstrap';
 import { hash, token } from './common/security';
+import { loadConfig } from './config';
 import { bonusGameResponse } from './modules/commerce/account-bonus-game-rules';
 import { migrate } from './modules/database/migrate';
 import { acceptFixtureDocuments } from './test-helpers/registration-acceptance';
@@ -65,6 +66,7 @@ test('bonus game is session-scoped, resistant to replays, and isolated from real
         ...(identity && { cookie: `raui_session=${identity.session}` }),
         ...(identity?.csrf && { 'x-csrf-token': identity.csrf }),
         ...(data !== undefined && { 'content-type': 'application/json' }),
+        ...(data !== undefined && { origin: loadConfig().WEB_ORIGIN }),
       },
       ...(data !== undefined && { body: JSON.stringify(data) }),
     });
