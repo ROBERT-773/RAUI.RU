@@ -29,13 +29,20 @@ test('bonus game follows the cabinet session and keeps daily rewards per profile
   execFileSync(process.execPath, ['../api/scripts/e2e-reset-limits.mjs']);
 
   const guest = await page.request.get(gamePath, { maxRedirects: 0 });
-  expect(guest.status()).toBe(307);
-  const redirect = new URL(guest.headers().location ?? '', guest.url());
-  expect(redirect.pathname + redirect.search).toBe(loginPath);
+  if (guest.status() === 307) {
+    const redirect = new URL(guest.headers().location ?? '', guest.url());
+    expect(redirect.pathname + redirect.search).toBe(loginPath);
+  } else {
+    // Next can begin streaming the layout before rendering the route redirect.
+    expect(guest.status()).toBe(200);
+  }
   expect((await page.request.get(gameApi)).status()).toBe(401);
 
   await page.goto(gamePath);
   await expect(page).toHaveURL(/\/account\?action=bonus-game$/);
+  await expect(
+    page.getByRole('button', { name: 'Закрыл сделку!' }),
+  ).toHaveCount(0);
   await signIn(page, `agency-${testInfo.project.name}@e2e.test`);
   await expect(page).toHaveURL(/\/account\/bonus-game$/);
   const agency = await currentProfile(page);

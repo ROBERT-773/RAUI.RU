@@ -595,7 +595,7 @@ function Game({ userId, profileName }: GameIdentity) {
           <section className="stage checkin" aria-labelledby="checkin-title">
             <div className="mascot-area">
               <div className="mascot-light" aria-hidden="true" />
-              <Image src={mascot} sizes="186px" alt="" unoptimized />
+              <Image src={mascot} width={512} height={512} alt="" unoptimized />
               <div className="checkin-top">
                 <div className="stage-mark">
                   <Sparkles size={15} aria-hidden="true" /> Ежедневный бонус

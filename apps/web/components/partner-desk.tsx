@@ -623,7 +623,9 @@ export default function PartnerDesk({
               <Image
                 src={bonusMascot}
                 alt=""
-                sizes="(max-width: 760px) 140px, 230px"
+                width={512}
+                height={512}
+                unoptimized
               />
             </div>
           </section>
