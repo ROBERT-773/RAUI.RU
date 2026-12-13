@@ -8,6 +8,7 @@ import {
 import { execFileSync } from 'node:child_process';
 import AxeBuilder from '@axe-core/playwright';
 import type { SearchDefinition, SearchMapResult } from '@raui/types/product';
+import { openCabinetPersonalMenu } from './cabinet-menu';
 import { continueWithIdentifier, readFixturePassword } from './sign-in';
 test.beforeEach(() => {
   execFileSync(process.execPath, ['../api/scripts/e2e-reset-limits.mjs']);
@@ -23,9 +24,13 @@ async function login(page: Page) {
   await expect(
     page.getByRole('heading', { name: 'Кабинет покупателя', exact: true }),
   ).toBeVisible();
-  await expect(
-    page.getByText('Тестовый пользователь', { exact: true }),
-  ).toBeVisible();
+  const identity = await page.request.get('/api/v1/auth/me');
+  expect(identity.status()).toBe(200);
+  expect(await identity.json()).toMatchObject({
+    email: 'buyer@e2e.test',
+    role: 'buyer',
+    display_name: 'Тестовый пользователь',
+  });
 }
 
 type Bounds = [number, number, number, number];
@@ -67,6 +72,15 @@ async function openDisclosure(page: Page, name: string) {
   )
     await summary.click();
   return summary.locator('..');
+}
+function personalTab(menu: Locator, name: string) {
+  return menu
+    .getByRole('button', { name, exact: true })
+    .or(menu.getByRole('link', { name, exact: true }));
+}
+async function logout(page: Page) {
+  const menu = await openCabinetPersonalMenu(page);
+  await menu.getByRole('button', { name: 'Выйти', exact: true }).click();
 }
 async function applyMaxPrice(page: Page, max: number) {
   const filter = await openDisclosure(page, 'Цена');
@@ -259,11 +273,9 @@ async function savedArticle(page: Page, id: string): Promise<Locator | null> {
   await expect(
     page.getByRole('heading', { name: 'Кабинет покупателя', exact: true }),
   ).toBeVisible();
-  const personal = await openDisclosure(page, 'Личное и настройки');
+  const personal = await openCabinetPersonalMenu(page);
   let pending = page.waitForResponse((response) => savedResponse(response));
-  await personal
-    .getByRole('button', { name: 'Сохранённые поиски', exact: true })
-    .click();
+  await personalTab(personal, 'Сохранённые поиски').click();
   const entries: SavedRow[] = [];
   for (let count = 0; count < 100; count++) {
     const response = await pending;
@@ -387,10 +399,8 @@ test('search → filter → detail → favorite and comparison', async ({ page }
   await expect(
     page.getByRole('link', { name: 'Квартира 2 комнаты', exact: true }),
   ).toBeVisible();
-  const personal = await openDisclosure(page, 'Личное и настройки');
-  await personal
-    .getByRole('button', { name: 'Сравнение', exact: true })
-    .click();
+  const personal = await openCabinetPersonalMenu(page);
+  await personalTab(personal, 'Сравнение').click();
   await expect(
     page.getByRole('table', { name: 'Сравнение объектов' }),
   ).toBeVisible();
@@ -613,16 +623,20 @@ test('inquiry and account messages', async ({ page }, testInfo) => {
   await login(page);
   await sendInquiry(page, text);
   await page.goto('/account');
-  const personal = await openDisclosure(page, 'Личное и настройки');
-  await personal
-    .getByRole('button', { name: 'Сообщения', exact: true })
-    .click();
-  await expect(page.getByText(text, { exact: true })).toBeVisible();
-  await page
+  const personal = await openCabinetPersonalMenu(page);
+  const chat = personal.getByRole('button', { name: 'Чат', exact: true });
+  const useChatDrawer = await chat.isVisible();
+  const messages = useChatDrawer
+    ? page.getByRole('dialog', { name: 'Чат', exact: true })
+    : page;
+  if (useChatDrawer) await chat.click();
+  else await personalTab(personal, 'Сообщения').click();
+  await expect(messages.getByText(text, { exact: true })).toBeVisible();
+  await messages
     .getByRole('button', { name: 'Открыть переписку', exact: true })
     .click();
   await expect(
-    page
+    messages
       .getByRole('region', { name: 'Переписка', exact: true })
       .getByText(text, { exact: false }),
   ).toBeVisible();
@@ -653,13 +667,19 @@ for (const delayed of [false, true]) {
     await login(page);
     await sendInquiry(page, text);
     await page.goto('/account');
-    const personal = await openDisclosure(page, 'Личное и настройки');
+    const personal = await openCabinetPersonalMenu(page);
     const threadsResponse = page.waitForResponse((response) =>
       response.url().endsWith('/api/v1/account/threads'),
     );
-    await personal
-      .getByRole('button', { name: 'Сообщения', exact: true })
-      .click();
+    if (
+      await personal
+        .getByRole('button', { name: 'Чат', exact: true })
+        .isVisible()
+    ) {
+      // The mobile shortcut opens a separate inbox in a drawer.
+      // Mount the full inbox before testing an identity change without navigation.
+      await page.goto('/account?tab=messages');
+    } else await personalTab(personal, 'Сообщения').click();
     const { items } = (await (await threadsResponse).json()) as {
       items: { id: string }[];
     };
@@ -703,9 +723,7 @@ for (const delayed of [false, true]) {
       ).toBeVisible();
     }
     try {
-      await personal
-        .getByRole('button', { name: 'Выйти', exact: true })
-        .click();
+      await logout(page);
       await expect(
         page.getByRole('dialog', { name: 'Вход или регистрация', exact: true }),
       ).toBeVisible();
@@ -905,11 +923,10 @@ test('Cookie session survives a fresh tab without CSRF storage and permits searc
         exact: true,
       }),
     ).toBeVisible();
-    const personal = await openDisclosure(restored, 'Личное и настройки');
     const logoutResponse = restored.waitForResponse((response) =>
       endpoint(response, 'POST', '/api/v1/auth/logout'),
     );
-    await personal.getByRole('button', { name: 'Выйти', exact: true }).click();
+    await logout(restored);
     expect((await logoutResponse).status()).toBe(201);
     await expect(
       restored.getByRole('dialog', {

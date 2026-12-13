@@ -3,6 +3,7 @@ import {
   createScenarioPassword,
   readFixturePassword,
 } from './sign-in';
+import { openCabinetPersonalMenu } from './cabinet-menu';
 import { test, expect, type Page, type Response } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -185,11 +186,11 @@ test('pending owner verifies onboarding boundaries and staff rejection revokes e
     ).toBeVisible();
     await expect(page.getByText(name, { exact: true })).toHaveCount(0);
     // Another already-open onboarding session can exit after the same revocation.
+    const secondOwnerMenu = await openCabinetPersonalMenu(secondOwner);
     const logout = secondOwner.waitForResponse((response) =>
       endpoint(response, 'POST', '/api/v1/auth/logout'),
     );
-    await secondOwner.getByText('Личное и настройки', { exact: true }).click();
-    await secondOwner
+    await secondOwnerMenu
       .getByRole('button', { name: 'Выйти', exact: true })
       .click();
     expect((await logout).status()).toBe(401);
