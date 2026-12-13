@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
+import { cookies, headers } from 'next/headers';
+import { AccountEntryGate } from '../../components/account-document-gate';
 import { parseAccountTab } from '../../lib/account-tabs';
 import AccountPageEntry from '../../components/account-page-entry';
 import { signInCapabilities } from '../../lib/sign-in-capabilities';
@@ -19,9 +21,26 @@ export default async function Page({
     social?: string | string[];
   }>;
 }) {
-  const [{ action, tab, section, direction, thread, social }, channels] =
-    await Promise.all([searchParams, signInCapabilities()]);
+  const [
+    { action, tab, section, direction, thread, social },
+    channels,
+    request,
+    jar,
+  ] = await Promise.all([
+    searchParams,
+    signInCapabilities(),
+    headers(),
+    cookies(),
+  ]);
   if (action === 'recover') redirect('/account/forgot-password');
+  // Only a fresh document request can vouch for a missing session cookie.
+  // Never reuse a possibly stale layout or a prefetched route as proof.
+  const previewRegistration =
+    action === 'register' &&
+    !social &&
+    !jar.has('raui_session') &&
+    request.get('sec-fetch-dest') === 'document' &&
+    !request.has('rsc');
   const initialTab = parseAccountTab(tab);
   const agentSection =
     section === 'work' ||
@@ -54,31 +73,37 @@ export default async function Page({
       : '';
   const initialIncoming = initialTab === 'messages' && direction === 'incoming';
   return (
-    <main id="content" className="account-page">
-      <AccountPageEntry
-        key={[
-          initialTab,
-          initialIncoming,
-          deskPage,
-          agentSection,
-          initialThread,
-          action,
-          social,
-        ].join('-')}
-        initialContacts={section === 'contacts'}
-        {...(agentSection && { agentSection })}
-        deskPage={deskPage}
-        initialThread={initialThread}
-        initialTab={initialTab}
-        initialIncoming={initialIncoming}
-        {...channels}
-        initialRegister={action === 'register'}
-        {...((social === 'profile-ready' || social === 'failed') && {
-          socialStatus: social,
-        })}
-        continueListing={action === 'publish'}
-        continueFeedback={action === 'feedback'}
-      />
-    </main>
+    <AccountEntryGate
+      key={previewRegistration ? 'registration' : 'account'}
+      previewRegistration={previewRegistration}
+    >
+      <main id="content" className="account-page">
+        <AccountPageEntry
+          key={[
+            initialTab,
+            initialIncoming,
+            deskPage,
+            agentSection,
+            initialThread,
+            action,
+            social,
+          ].join('-')}
+          initialContacts={section === 'contacts'}
+          {...(agentSection && { agentSection })}
+          deskPage={deskPage}
+          initialThread={initialThread}
+          initialTab={initialTab}
+          initialIncoming={initialIncoming}
+          {...channels}
+          initialRegister={action === 'register'}
+          inlineDialog={previewRegistration}
+          {...((social === 'profile-ready' || social === 'failed') && {
+            socialStatus: social,
+          })}
+          continueListing={action === 'publish'}
+          continueFeedback={action === 'feedback'}
+        />
+      </main>
+    </AccountEntryGate>
   );
 }

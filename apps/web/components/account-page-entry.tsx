@@ -18,9 +18,12 @@ function closeDirectEntry() {
   }
 }
 
-export default function AccountPageEntry(
-  props: NonNullable<ComponentProps<typeof Account>>,
-) {
+export default function AccountPageEntry({
+  inlineDialog = false,
+  ...props
+}: NonNullable<ComponentProps<typeof Account>> & {
+  inlineDialog?: boolean;
+}) {
   const title = props.initialRegister
     ? 'Регистрация на РАУИ'
     : props.continueListing
@@ -34,6 +37,7 @@ export default function AccountPageEntry(
       renderEntry={(content) => (
         <AuthDialog
           wide
+          inline={inlineDialog}
           title={props.recoverAccess ? 'Восстановить доступ' : title}
           onClose={closeDirectEntry}
         >

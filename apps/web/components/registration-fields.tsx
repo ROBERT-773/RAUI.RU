@@ -85,6 +85,7 @@ function RegistrationRoleField({ busy }: { busy: boolean }) {
 
 export default function RegistrationFields({
   busy,
+  pendingSession = false,
   email = '',
   initialName,
   initialFamilyName,
@@ -92,6 +93,7 @@ export default function RegistrationFields({
   onDocumentsReady,
 }: {
   busy: boolean;
+  pendingSession?: boolean;
   email?: string;
   initialName?: string | undefined;
   initialFamilyName?: string | undefined;
@@ -216,7 +218,7 @@ export default function RegistrationFields({
               type="button"
               aria-controls={id + '-password'}
               aria-label={visible ? 'Скрыть пароль' : 'Показать пароль'}
-              disabled={busy}
+              disabled={busy || pendingSession}
               onPointerDown={(event) => event.preventDefault()}
               onClick={() => setVisible(!visible)}
             >

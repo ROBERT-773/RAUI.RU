@@ -110,7 +110,9 @@ export default async function Layout({ children }: { children: ReactNode }) {
           <PublicYandexTiles
             enabled={Boolean(process.env.YANDEX_MAPS_TILE_KEY?.trim())}
           >
-            <AccountDocumentGate>{children}</AccountDocumentGate>
+            <AccountDocumentGate accountEntryGatedByPage>
+              {children}
+            </AccountDocumentGate>
           </PublicYandexTiles>
         </SiteFrame>
         {statisticsDeployment(

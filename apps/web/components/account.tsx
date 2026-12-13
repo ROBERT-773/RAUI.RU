@@ -3,6 +3,8 @@ import { recordStatisticsGoal } from '../lib/metrika';
 import { Button } from '@raui/ui';
 import { LoaderCircle } from 'lucide-react';
 import {
+  useCallback,
+  useContext,
   useEffect,
   useEffectEvent,
   useId,
@@ -12,6 +14,7 @@ import {
 } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
+import { GuestRegistrationProbe } from './account-document-gate';
 import { api, ApiError, setCsrf } from '../lib/client';
 import type { AccountTab as Tab } from '../lib/account-tabs';
 import type { DeskPage } from './partner-desk';
@@ -111,6 +114,8 @@ export default function Account({
   renderEntry?: (content: ReactNode) => ReactNode;
 } = {}) {
   const passwordInputId = useId();
+  const probe = useContext(GuestRegistrationProbe);
+  const gateChecksRegistration = Boolean(probe && initialRegister);
   const identifierEntry = compactEntry && !recoverAccess;
   const externalAccount = Boolean(onAuthenticated);
   const [emailDelivery, setEmailDelivery] = useState<RegistrationDelivery>();
@@ -124,7 +129,7 @@ export default function Account({
     } else onAuthenticated?.(sessionUser);
   });
   const [user, setUser] = useState<AccountUser | null>(null),
-    [sessionCheck, setSessionCheck] = useState<'checking' | 'ready' | 'failed'>(
+    [ownCheck, setSessionCheck] = useState<'checking' | 'ready' | 'failed'>(
       'checking',
     ),
     [sessionAttempt, setSessionAttempt] = useState(0),
@@ -159,6 +164,39 @@ export default function Account({
     useSocialProfileState(socialStatus === 'profile-ready', user?.id ?? null);
   const socialRegistration = register && socialProfile && !socialProfile.linked;
   const signupMode = socialRegistration ? 'social' : 'password';
+  const sessionCheck =
+    gateChecksRegistration && !user
+      ? probe?.status === 'guest'
+        ? 'ready'
+        : 'checking'
+      : ownCheck;
+  const pendingProbe =
+    gateChecksRegistration && !user && sessionCheck === 'checking';
+  const preview = pendingProbe && register;
+  const pausedLogin = pendingProbe && !register;
+  const probeNotice =
+    probe?.status === 'error' ? (
+      <div role="alert">
+        <p>{probe.message}</p>
+        <Button type="button" onClick={probe.retry}>
+          Повторить проверку
+        </Button>
+      </div>
+    ) : (
+      <p role="status">
+        Проверяем аккаунт…{preview && ' Можно заполнять форму.'}
+      </p>
+    );
+  const restoreRegistration = useCallback(
+    (form: HTMLFormElement | null) => {
+      if (!form || !gateChecksRegistration || !register) return;
+      // Uncontrolled inputs can already contain user or autofill data at hydration.
+      const data = new FormData(form);
+      setSignupFieldsReady(signupFieldsValid(data, signupMode));
+      setSignupDocumentsReady(signupDocumentsAccepted(data));
+    },
+    [gateChecksRegistration, register, signupMode],
+  );
   const passwordRequestPending = useRef(false);
   const phoneLogin = identifierEntry && /^\+\d+$/.test(identifier);
   const identityEpoch = useRef(0);
@@ -193,6 +231,7 @@ export default function Account({
     setNewRegistration(newlyRegistered);
     setCsrf(session.csrfToken);
     setUser(session.user);
+    setSessionCheck('ready');
     setFocusOnOpen(true);
     if (
       newlyRegistered &&
@@ -215,6 +254,10 @@ export default function Account({
   useEffect(() => {
     const epochRef = identityEpoch;
     const epoch = identityEpoch.current;
+    if (gateChecksRegistration)
+      return () => {
+        epochRef.current++;
+      };
     api<AccountUser>('v1/auth/me')
       .then((u) => {
         if (epoch !== identityEpoch.current) return;
@@ -242,10 +285,11 @@ export default function Account({
     externalAccount,
     sessionAttempt,
     continueListing,
+    gateChecksRegistration,
   ]);
   function guestEntry(content: ReactNode) {
     const entry = compactEntry ? (
-      <section className="raui-auth-surface">
+      <section className="raui-auth-surface" inert={pausedLogin}>
         {socialStatus === 'failed' && (
           <p role="alert">
             Не удалось войти через соцсеть. Попробуйте ещё раз или выберите
@@ -263,7 +307,14 @@ export default function Account({
     ) : (
       content
     );
-    return renderEntry ? renderEntry(entry) : entry;
+    return renderEntry
+      ? renderEntry(
+          <>
+            {pausedLogin && probeNotice}
+            {entry}
+          </>,
+        )
+      : entry;
   }
   const recoveryHref = '/account/forgot-password';
   function openPassword(value: string, registering = false) {
@@ -282,7 +333,7 @@ export default function Account({
       setSignInMethod(signInMethod === 'phone' ? 'email' : 'phone');
     else setSignInMethod('password');
   }
-  if (sessionCheck === 'checking')
+  if (sessionCheck === 'checking' && !pendingProbe)
     return <p role="status">Проверяем аккаунт…</p>;
   if (sessionCheck === 'failed')
     return guestEntry(
@@ -399,7 +450,7 @@ export default function Account({
         {identifierEntry && (
           <AuthEntryModes
             register={register}
-            busy={passwordSubmitting}
+            busy={passwordSubmitting || preview}
             onLogin={() => {
               if (register) {
                 setRegister(false);
@@ -442,6 +493,8 @@ export default function Account({
           </>
         )}
         <form
+          ref={restoreRegistration}
+          method={gateChecksRegistration ? 'dialog' : 'post'}
           key={register ? 'register' : 'password'}
           className={compactEntry ? 'account-form' : 'account-form panel'}
           aria-busy={passwordSubmitting}
@@ -457,7 +510,8 @@ export default function Account({
           }}
           onSubmit={async (e) => {
             e.preventDefault();
-            if (passwordRequestPending.current) return;
+            if (sessionCheck !== 'ready' || passwordRequestPending.current)
+              return;
             const d = new FormData(e.currentTarget);
             if (
               register &&
@@ -564,6 +618,7 @@ export default function Account({
           {register ? (
             <RegistrationFields
               busy={passwordSubmitting}
+              pendingSession={preview}
               onDocumentsReady={setSignupDocumentsReady}
               initialName={
                 socialProfile?.givenName ??
@@ -667,6 +722,7 @@ export default function Account({
               </div>
             </div>
           )}
+          {preview && probeNotice}
           <Button
             className={
               register
@@ -676,6 +732,7 @@ export default function Account({
             type="submit"
             aria-busy={passwordSubmitting}
             disabled={
+              preview ||
               passwordSubmitting ||
               (register && (!signupDocumentsReady || !signupFieldsReady))
             }

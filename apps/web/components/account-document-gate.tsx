@@ -1,7 +1,13 @@
 'use client';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useState, useRef, type ReactNode } from 'react';
+import {
+  createContext,
+  useEffect,
+  useState,
+  useRef,
+  type ReactNode,
+} from 'react';
 import { api, ApiError, setCsrf } from '../lib/client';
 import {
   announceFeedbackIdentityChange,
@@ -12,7 +18,34 @@ import RegistrationDocuments, {
 } from './registration-documents';
 
 type Profile = { id: string; display_name: string; documentsAccepted: boolean };
-type GateState = 'checking' | 'open' | 'error' | Profile;
+type GateState =
+  | 'checking'
+  | 'open'
+  | 'error'
+  | 'preview'
+  | 'guest'
+  | 'preview-error'
+  | Profile;
+type RegistrationProbe =
+  | { status: 'pending' | 'guest' }
+  | { status: 'error'; message: string; retry: () => void };
+export const GuestRegistrationProbe = createContext<RegistrationProbe | null>(
+  null,
+);
+
+export function AccountEntryGate({
+  children,
+  previewRegistration,
+}: {
+  children: ReactNode;
+  previewRegistration: boolean;
+}) {
+  return (
+    <Gate privatePage previewRegistration={previewRegistration}>
+      {children}
+    </Gate>
+  );
+}
 const documentCheckFailure = 'Не удалось проверить документы аккаунта.';
 const publicAccountPages = new Set([
   '/account/forgot-password',
@@ -22,11 +55,14 @@ const publicAccountPages = new Set([
 
 export default function AccountDocumentGate({
   children,
+  accountEntryGatedByPage = false,
 }: {
   children: ReactNode;
+  accountEntryGatedByPage?: boolean;
 }) {
   const pathname = usePathname();
   if (
+    (accountEntryGatedByPage && pathname === '/account') ||
     pathname === '/terms' ||
     pathname === '/privacy' ||
     pathname === '/consent/registration' ||
@@ -46,13 +82,16 @@ export default function AccountDocumentGate({
 function Gate({
   privatePage,
   children,
+  previewRegistration = false,
 }: {
   privatePage: boolean;
   children: ReactNode;
+  previewRegistration?: boolean;
 }) {
   const [state, setState] = useState<GateState>(
-    privatePage ? 'checking' : 'open',
+    previewRegistration ? 'preview' : privatePage ? 'checking' : 'open',
   );
+  const previewing = useRef(previewRegistration);
   const [retry, setRetry] = useState(0);
   const [problem, setProblem] = useState(documentCheckFailure);
   const generation = useRef(0);
@@ -66,6 +105,7 @@ function Gate({
       try {
         const profile = await api<Profile>('v1/auth/me');
         if (current !== currentGeneration.current) return;
+        previewing.current = false;
         if (profile.documentsAccepted === true) {
           needsCheck.current = privatePage;
           setState('open');
@@ -80,20 +120,21 @@ function Gate({
         if (current !== currentGeneration.current) return;
         if (error instanceof ApiError && error.status === 401) {
           needsCheck.current = privatePage;
-          setState('open');
+          setState(previewing.current ? 'guest' : 'open');
         } else {
           setProblem(
             error instanceof ApiError && error.status === 429
               ? error.message
               : documentCheckFailure,
           );
-          setState('error');
+          setState(previewing.current ? 'preview-error' : 'error');
         }
       } finally {
         if (current === currentGeneration.current) refreshing = false;
       }
     }
     const gate = () => {
+      previewing.current = false;
       needsCheck.current = true;
       setState('checking');
       void refresh();
@@ -130,7 +171,31 @@ function Gate({
       document.removeEventListener('visibilitychange', verify);
     };
   }, [privatePage, retry]);
-  if (state === 'open') return children;
+  if (
+    state === 'open' ||
+    state === 'preview' ||
+    state === 'guest' ||
+    state === 'preview-error'
+  ) {
+    const probe: RegistrationProbe | null =
+      state === 'open'
+        ? null
+        : state === 'preview-error'
+          ? {
+              status: 'error',
+              message: problem,
+              retry: () => {
+                setState('preview');
+                setRetry((n) => n + 1);
+              },
+            }
+          : { status: state === 'guest' ? 'guest' : 'pending' };
+    return (
+      <GuestRegistrationProbe.Provider value={probe}>
+        {children}
+      </GuestRegistrationProbe.Provider>
+    );
+  }
   if (state === 'checking')
     return (
       <main id="content">

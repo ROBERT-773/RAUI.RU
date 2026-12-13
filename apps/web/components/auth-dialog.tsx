@@ -21,26 +21,41 @@ export default function AuthDialog({
   onClose,
   onNavigate,
   wide = false,
+  inline = false,
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
   onNavigate?: (href: string) => void;
   wide?: boolean;
+  inline?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const backdropPressed = useRef(false);
   useLayoutEffect(() => {
     const node = ref.current!;
     const previousOverflow = document.body.style.overflow;
-    if (typeof node.showModal === 'function') node.showModal();
-    else node.open = true;
+    const active =
+      node.contains(document.activeElement) &&
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    const scrollTop = node.scrollTop;
+    if (typeof node.showModal === 'function') {
+      // Upgrade the server-rendered, non-modal dialog without replacing its fields.
+      if (node.open) node.close();
+      node.showModal();
+    } else node.open = true;
     document.body.style.overflow = 'hidden';
-    node
-      .querySelector<HTMLElement>(
-        'select:enabled, input:not([type="hidden"]):enabled',
-      )
-      ?.focus();
+    if (active) {
+      active.focus({ preventScroll: true });
+      node.scrollTop = scrollTop;
+    } else
+      node
+        .querySelector<HTMLElement>(
+          'select:enabled, input:not([type="hidden"]):enabled',
+        )
+        ?.focus();
     return () => {
       if (node.open && typeof node.close === 'function') node.close();
       document.body.style.overflow = previousOverflow;
@@ -72,9 +87,10 @@ export default function AuthDialog({
     onNavigate(link.href);
   }
 
-  return createPortal(
+  const dialog = (
     <dialog
       ref={ref}
+      open={inline || undefined}
       className={wide ? styles.dialog + ' ' + styles.wide : styles.dialog}
       aria-label={title}
       onClickCapture={handleLink}
@@ -149,7 +165,7 @@ export default function AuthDialog({
           <SignInHelp />
         </div>
       </div>
-    </dialog>,
-    document.body,
+    </dialog>
   );
+  return inline ? dialog : createPortal(dialog, document.body);
 }
