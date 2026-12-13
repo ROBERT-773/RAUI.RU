@@ -128,7 +128,8 @@ for (const [prefix, heading, expectedRole] of [
   ['code-buyer', 'Кабинет покупателя', 'buyer'],
   ['code-owner', 'Кабинет собственника', 'owner'],
 ] as const) {
-  test(`email code opens the ${expectedRole} cabinet when SMS is unavailable`, async ({
+  const scenario = prefix === 'agent' ? 'existing account' : 'new signup';
+  test(`email code opens the ${expectedRole} cabinet when SMS is unavailable (${scenario})`, async ({
     page,
   }, info) => {
     const address = prefix + '-' + info.project.name + '@e2e.test';
