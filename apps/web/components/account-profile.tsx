@@ -10,6 +10,14 @@ import {
 } from 'react';
 import { api } from '../lib/client';
 import { invalidPhoneInput, normalizePhoneInput } from '../lib/phone-input';
+import { BadgeCheck, TrendingUp } from 'lucide-react';
+import {
+  AccountSecurity,
+  ContactCard,
+  VerificationSuccess,
+} from './account-security';
+import AccountEmailOtp from './account-email-otp';
+import security from './account-security.module.css';
 import PhoneOtpForm from './phone-otp-form';
 import PhoneSignIn from './phone-sign-in';
 import AccountContactSettings from './account-contact-settings';
@@ -141,6 +149,8 @@ export default function AccountProfile({
     }
     if (focusContacts) nextContact.current?.focus();
   }, [focusContacts, profileId]);
+  const [editingPhone, setEditingPhone] = useState(false);
+  const [confirmed, setConfirmed] = useState<ContactChannel | null>(null);
   const [openCodes, setOpenCodes] = useState({ email: false, phone: false });
   const [emailRetryAt, setEmailRetryAt] = useState(0);
   const [now, setNow] = useState(Date.now);
@@ -155,7 +165,7 @@ export default function AccountProfile({
     const timer = window.setInterval(tick, 1000);
     return () => window.clearInterval(timer);
   }, [emailRetryAt]);
-  const [editingPhone, setEditingPhone] = useState(false);
+
   const [feedbackChannel, setFeedbackChannel] = useState<ContactChannel | null>(
     null,
   );
@@ -304,6 +314,7 @@ export default function AccountProfile({
     body?: unknown,
     confirm = false,
     fromOtp = false,
+    proof?: ContactChannel,
   ) {
     if (
       lock.current ||
@@ -312,11 +323,12 @@ export default function AccountProfile({
     )
       return;
     const channel: ContactChannel | null =
-      fromOtp || path?.startsWith('v1/auth/verification/phone')
+      proof ??
+      (fromOtp || path?.startsWith('v1/auth/verification/phone')
         ? 'phone'
         : path?.startsWith('v1/auth/verification/email')
           ? 'email'
-          : null;
+          : null);
     setFeedbackChannel(channel);
     lock.current = true;
     setBusy(true);
@@ -336,12 +348,15 @@ export default function AccountProfile({
         setProfile(value);
         refreshCallback.current?.();
         const verifiedContact =
-          path === 'v1/auth/verification/email/confirm'
+          channel === 'email'
             ? value.email_verified_at
             : value.phone_verified_at;
         if (confirm && verifiedContact && channel) {
           setOpenCodes((v) => ({ ...v, [channel]: false }));
-          if (channel === 'phone') setEditingPhone(false);
+          if (!contactsOnly) {
+            setFeedbackChannel(null);
+            if (proof) setConfirmed(proof);
+          }
         }
         setNotice(
           !confirm
@@ -415,9 +430,33 @@ export default function AccountProfile({
       {notice && <p role="status">{notice}</p>}
     </>
   );
+  const emailLink = profile &&
+    !profile.email_verified_at &&
+    !profile.pendingEmailChange && (
+      <>
+        <Button
+          disabled={busy || otpBusy || emailWait > 0}
+          onClick={() => void action('v1/auth/verification/email')}
+        >
+          {openCodes.email || contactsOnly
+            ? 'Отправить ссылку повторно'
+            : 'Подтвердить email'}
+        </Button>
+        {emailWait > 0 &&
+          !profile.email_verified_at &&
+          !profile.pendingEmailChange && (
+            <p role="timer">Повторная отправка через {emailWait} с.</p>
+          )}
+
+        {feedbackChannel === 'email' && feedback}
+      </>
+    );
   return (
-    <section className="panel" aria-label="Профиль и подтверждение контактов">
-      <h2>{contactsOnly ? 'Подтвердите контакты' : 'Профиль'}</h2>
+    <section
+      className={contactsOnly ? 'panel' : 'panel ' + security.profile}
+      aria-label="Профиль и подтверждение контактов"
+    >
+      <h2>{contactsOnly ? 'Подтвердите контакты' : 'Настройки аккаунта'}</h2>
       {loading && <p role="status">Загружаем профиль…</p>}
       {profile && (
         <>
@@ -458,7 +497,9 @@ export default function AccountProfile({
                   </Button>
                 </form>
               ) : (
-                <p>Роль: {roles[profile.role] ?? profile.role}</p>
+                <p className={security.role}>
+                  Роль: {roles[profile.role] ?? profile.role}
+                </p>
               )}
               {profile.registration_approval_state === 'approved' && (
                 <EarlyParticipant
@@ -476,7 +517,13 @@ export default function AccountProfile({
                   аккаунте.
                 </p>
               )}
-              <p>
+              <p
+                className={security.approval}
+                data-state={profile.registration_approval_state}
+              >
+                {profile.registration_approval_state === 'approved' && (
+                  <BadgeCheck aria-hidden size={16} />
+                )}
                 {profile.registration_approval_state === 'pending'
                   ? profile.registrationAutoApproveEmail
                     ? 'Подтвердите почту для одобрения регистрации'
@@ -513,48 +560,38 @@ export default function AccountProfile({
                   : 'Оба контакта подтверждены.'}
             </p>
           )}
-          <div className="profile-contacts">
-            <section
-              className="profile-contact"
-              id="verify-email"
-              tabIndex={-1}
-              aria-label="Подтверждение email"
+
+          <div
+            className={contactsOnly ? 'profile-contacts' : security.contacts}
+          >
+            <ContactCard
+              inline={contactsOnly}
+              channel="email"
+              value={profile.email}
+              key={'email-' + profile.email + '-' + profile.email_verified_at}
+              verified={profile.email_verified_at}
+              headingRef={!profile.email_verified_at ? nextContact : undefined}
+              pending={!!profile.pendingEmailChange}
+              busy={busy || otpBusy}
+              canEdit={
+                profile.passwordChangeMode === 'current-password' ||
+                profile.passwordChangeMode === 'recent-code'
+              }
             >
-              <div className="contact-heading">
-                <h3
-                  ref={!profile.email_verified_at ? nextContact : undefined}
-                  tabIndex={-1}
-                >
-                  {contactsOnly ? 'Почта' : 'Email'}
-                </h3>
-                <span
-                  className="contact-state"
-                  data-verified={Boolean(profile.email_verified_at)}
-                >
-                  <span aria-hidden="true">
-                    {profile.email_verified_at ? '✓' : '!'}
-                  </span>
-                  {profile.email_verified_at ? 'Подтверждён' : 'Не подтверждён'}
-                </span>
-              </div>
-              <div className="contact-action-row">
-                <span className="contact-address">{profile.email}</span>
-                {!profile.email_verified_at && !profile.pendingEmailChange && (
-                  <Button
-                    disabled={busy || otpBusy || emailWait > 0}
-                    onClick={() => void action('v1/auth/verification/email')}
-                  >
-                    {openCodes.email || contactsOnly
-                      ? 'Отправить ссылку повторно'
-                      : 'Подтвердить email'}
-                  </Button>
-                )}
-              </div>
-              {emailWait > 0 &&
-                !profile.email_verified_at &&
-                !profile.pendingEmailChange && (
-                  <p role="timer">Повторная отправка через {emailWait} с.</p>
-                )}
+              {contactsOnly
+                ? emailLink
+                : !profile.email_verified_at &&
+                  !profile.pendingEmailChange && (
+                    <AccountEmailOtp
+                      id={profile.id}
+                      email={profile.email}
+                      fallback={emailLink}
+                      expired={expireSession}
+                      confirmed={() =>
+                        action(undefined, undefined, true, false, 'email')
+                      }
+                    />
+                  )}
               {contactsOnly &&
                 !profile.email_verified_at &&
                 !profile.pendingEmailChange &&
@@ -567,14 +604,17 @@ export default function AccountProfile({
                         : 'Откройте последнее письмо РАУИ. Если письма нет во входящих и в папке «Спам», запросите ссылку повторно.'}
                   </p>
                 )}
-              {!profile.email_verified_at &&
-                feedbackChannel === 'email' &&
-                feedback}
+
               {(profile.passwordChangeMode === 'recent-code' ||
                 profile.passwordChangeMode === 'current-password') &&
                 (!contactsOnly || !profile.email_verified_at) && (
                   <AccountEmailChange
                     key={profile.id}
+                    autoEdit={
+                      !contactsOnly &&
+                      !!profile.email_verified_at &&
+                      !profile.pendingEmailChange
+                    }
                     userId={profile.id}
                     email={profile.email}
                     correcting={!profile.email_verified_at}
@@ -597,57 +637,64 @@ export default function AccountProfile({
                     }
                   />
                 )}
-            </section>
-            <section
-              id="verify-primary-phone"
-              tabIndex={-1}
-              className="profile-contact"
-              aria-label="Подтверждение телефона"
+            </ContactCard>
+            <ContactCard
+              inline={contactsOnly}
+              channel="phone"
+              onOpen={setEditingPhone}
+              value={profile.phone}
+              key={'phone-' + profile.phone_verified_at + '-' + profile.phone}
+              verified={profile.phone_verified_at}
+              headingRef={
+                profile.email_verified_at && !profile.phone_verified_at
+                  ? nextContact
+                  : undefined
+              }
+              busy={busy || otpBusy}
+              secondary={
+                <>
+                  {!contactsOnly &&
+                    smsAvailable &&
+                    profile.phone_verified_at &&
+                    profile.phone &&
+                    profile.role !== 'admin' &&
+                    (profile.phone_sign_in_enrolled_at ? (
+                      <p>Вход по SMS подключён</p>
+                    ) : enrollingSms ? (
+                      <PhoneSignIn
+                        key={profile.phone}
+                        enrollmentPhone={profile.phone}
+                        onOther={() => setEnrollingSms(false)}
+                        onEnrolled={() => {
+                          setEnrollingSms(false);
+                          void action();
+                        }}
+                      />
+                    ) : (
+                      <Button onClick={() => setEnrollingSms(true)}>
+                        Подключить вход по SMS
+                      </Button>
+                    ))}
+                </>
+              }
             >
-              <div className="contact-heading">
-                <h3
-                  ref={
-                    profile.email_verified_at && !profile.phone_verified_at
-                      ? nextContact
-                      : undefined
-                  }
-                  tabIndex={-1}
-                >
-                  Телефон
-                </h3>
-                <span
-                  className="contact-state"
-                  data-verified={Boolean(profile.phone_verified_at)}
-                >
-                  <span aria-hidden="true">
-                    {profile.phone_verified_at ? '✓' : '!'}
-                  </span>
-                  {profile.phone_verified_at ? 'Подтверждён' : 'Не подтверждён'}
-                </span>
-              </div>
-              {profile.phone_verified_at && (
-                <div className="contact-action-row">
-                  <span className="contact-address">{profile.phone}</span>
-                  {!contactsOnly && (
-                    <Button
-                      disabled={busy || otpBusy}
-                      onClick={() => setEditingPhone(!editingPhone)}
-                    >
-                      {editingPhone ? 'Отменить' : 'Изменить номер'}
-                    </Button>
-                  )}
-                </div>
-              )}
-              {(!profile.phone_verified_at || editingPhone) &&
+              {(!profile.phone_verified_at || !contactsOnly) &&
                 (numericOtp === null ? (
                   <p role="status">Проверяем способы подтверждения телефона…</p>
                 ) : numericOtp ? (
                   <PhoneOtpForm
-                    initialPhone={editingPhone ? '+7' : (profile.phone ?? '+7')}
+                    compact={!contactsOnly}
+                    initialPhone={
+                      editingPhone || profile.phone_verified_at
+                        ? '+7'
+                        : (profile.phone ?? '+7')
+                    }
                     disabled={busy}
                     onBusy={setOtpBusy}
                     onSessionExpired={expireSession}
-                    onConfirmed={() => action(undefined, undefined, true, true)}
+                    onConfirmed={() =>
+                      action(undefined, undefined, true, true, 'phone')
+                    }
                   />
                 ) : !legacyAvailable ? (
                   <>
@@ -658,7 +705,9 @@ export default function AccountProfile({
                           type="tel"
                           autoComplete="tel"
                           defaultValue={
-                            editingPhone ? '+7' : (profile.phone ?? '+7')
+                            editingPhone || profile.phone_verified_at
+                              ? '+7'
+                              : (profile.phone ?? '+7')
                           }
                           disabled
                         />
@@ -695,7 +744,9 @@ export default function AccountProfile({
                           type="tel"
                           autoComplete="tel"
                           defaultValue={
-                            editingPhone ? '+7' : (profile.phone ?? '+7')
+                            editingPhone || profile.phone_verified_at
+                              ? '+7'
+                              : (profile.phone ?? '+7')
                           }
                           onChange={() => {
                             if (openCodes.phone)
@@ -718,81 +769,84 @@ export default function AccountProfile({
                   </>
                 ))}
               {feedbackChannel === 'phone' && feedback}
-              {!contactsOnly &&
-                smsAvailable &&
-                profile.phone_verified_at &&
-                profile.phone &&
-                profile.role !== 'admin' &&
-                (profile.phone_sign_in_enrolled_at ? (
-                  <p>Вход по SMS подключён</p>
-                ) : enrollingSms ? (
-                  <PhoneSignIn
-                    key={profile.phone}
-                    enrollmentPhone={profile.phone}
-                    onOther={() => setEnrollingSms(false)}
-                    onEnrolled={() => {
-                      setEnrollingSms(false);
-                      void action();
-                    }}
-                  />
-                ) : (
-                  <Button onClick={() => setEnrollingSms(true)}>
-                    Подключить вход по SMS
-                  </Button>
-                ))}
-            </section>
+            </ContactCard>
           </div>
+          {!contactsOnly &&
+            (!profile.email_verified_at || !profile.phone_verified_at) && (
+              <p className={security.tip}>
+                <TrendingUp size={19} aria-hidden />
+                Подтвержденные аккаунты получают на 30% больше звонков от
+                клиентов.
+              </p>
+            )}
+          {confirmed && (
+            <VerificationSuccess
+              channel={confirmed}
+              close={() => {
+                setConfirmed(null);
+                setNotice('');
+              }}
+            />
+          )}
+          {!contactsOnly && (
+            <AccountSecurity
+              key={profile.id}
+              onSessionExpired={expireSession}
+            />
+          )}
           {!contactsOnly && (
             <>
-              {profile.passwordChangeMode === 'current-password' ||
-              profile.passwordChangeMode === 'recent-code' ? (
-                <AccountPassword
-                  key={profile.id}
-                  userId={profile.id}
-                  mode={profile.passwordChangeMode}
-                  email={
-                    emailAvailable && profile.email_verified_at
-                      ? profile.email
-                      : undefined
-                  }
-                  phone={
-                    smsAvailable &&
-                    profile.phone_verified_at &&
-                    profile.phone_sign_in_enrolled_at
-                      ? (profile.phone ?? undefined)
-                      : undefined
-                  }
-                  onSessionExpired={expireSession}
-                />
-              ) : (
-                profile.email_verified_at && (
-                  <>
-                    <h3>Пароль</h3>
-                    {resetLinkAvailable ? (
-                      <>
+              <div className={security.password}>
+                {profile.passwordChangeMode === 'current-password' ||
+                profile.passwordChangeMode === 'recent-code' ? (
+                  <AccountPassword
+                    key={profile.id}
+                    userId={profile.id}
+                    mode={profile.passwordChangeMode}
+                    email={
+                      emailAvailable && profile.email_verified_at
+                        ? profile.email
+                        : undefined
+                    }
+                    phone={
+                      smsAvailable &&
+                      profile.phone_verified_at &&
+                      profile.phone_sign_in_enrolled_at
+                        ? (profile.phone ?? undefined)
+                        : undefined
+                    }
+                    onSessionExpired={expireSession}
+                  />
+                ) : (
+                  profile.email_verified_at && (
+                    <>
+                      <h3>Пароль</h3>
+                      {resetLinkAvailable ? (
+                        <>
+                          <p>
+                            Для установки или смены пароля запросите письмо на{' '}
+                            {profile.email}.
+                          </p>
+                          <Button
+                            disabled={busy || otpBusy}
+                            onClick={() =>
+                              void action('v1/auth/password-reset', {
+                                email: profile.email,
+                              })
+                            }
+                          >
+                            Установить или сменить пароль
+                          </Button>
+                        </>
+                      ) : (
                         <p>
-                          Для установки или смены пароля запросите письмо на{' '}
-                          {profile.email}.
+                          Отправка ссылки для смены пароля временно недоступна.
                         </p>
-                        <Button
-                          disabled={busy || otpBusy}
-                          onClick={() =>
-                            void action('v1/auth/password-reset', {
-                              email: profile.email,
-                            })
-                          }
-                        >
-                          Установить или сменить пароль
-                        </Button>
-                      </>
-                    ) : (
-                      <p>
-                        Отправка ссылки для смены пароля временно недоступна.
-                      </p>
-                    )}
-                  </>
-                )
-              )}
+                      )}
+                    </>
+                  )
+                )}
+              </div>
               {profile.registration_approval_state === 'approved' &&
                 profile.email_verified_at &&
                 ['owner', 'agent', 'agency', 'developer', 'admin'].includes(

@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import {
   acceptance,
+  acceptFixtureDocuments,
   documentAcceptance,
 } from './test-helpers/registration-acceptance';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -10,6 +11,7 @@ import { Test } from '@nestjs/testing';
 import { Pool } from 'pg';
 import { AppModule } from './app.module';
 import { configure } from './bootstrap';
+import { hash, token } from './common/security';
 import { migrate } from './modules/database/migrate';
 import { EmailSignInDelivery } from './modules/auth/email-sign-in-delivery';
 import { SmtpServiceUnavailable } from './modules/auth/reset-smtp';
@@ -31,6 +33,7 @@ test('email verification creates one ordinary session and guards account and cre
     EMAIL_SIGN_IN_PEPPER: randomBytes(32).toString('base64url'),
   });
   const sent = new Map<string, string>();
+  const purposes = new Map<string, string | undefined>();
   let deliveries = 0;
   let notifyDeliveryStarted!: () => void;
   let finishDelivery!: () => void;
@@ -43,10 +46,13 @@ test('email verification creates one ordinary session and guards account and cre
   const m = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(EmailSignInDelivery)
     .useValue({
-      async send(to: string, code: string) {
+      async send(to: string, code: string, purpose?: string) {
         assert.match(code, /^\d{6}$/);
         sent.set(to, code);
+        purposes.set(to, purpose);
         deliveries++;
+        if (to === 'verification-unavailable@example.test')
+          throw new Error('private SMTP details');
         if (to === 'global-failure@example.test') {
           notifyDeliveryStarted();
           await deliveryCanFinish;
@@ -702,4 +708,207 @@ test('email verification creates one ordinary session and guards account and cre
       403,
     );
   }
+
+  const verification = authUrl + '/verification/email';
+  const ownerSession = async (id: string) => {
+    const secret = token();
+    await db.query(
+      `INSERT INTO sessions(user_id,token_hash,csrf_hash,expires_at)
+       VALUES($1,$2,$3,now()+interval '1 day')`,
+      [id, hash(secret), hash(token())],
+    );
+    return { Authorization: 'Bearer ' + secret };
+  };
+  const unverifiedOwner = async (email: string) => {
+    const id = await savedUser(email, 'owner', false);
+    await acceptFixtureDocuments(db, id);
+    const headers = await ownerSession(id);
+    const request = (
+      key = randomUUID(),
+      body: unknown = { expectedUserId: id },
+    ) =>
+      fetch(verification + '/otp', {
+        method: 'POST',
+        headers: {
+          ...headers,
+          'Content-Type': 'application/json',
+          'Idempotency-Key': key,
+        },
+        body: JSON.stringify(body),
+      });
+    const verify = (body: unknown, session = headers) =>
+      fetch(verification + '/otp/confirm', {
+        method: 'POST',
+        headers: { ...session, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    async function issue() {
+      const res = await request();
+      assert.equal(res.status, 201);
+      const { challengeId } = (await res.json()) as { challengeId: string };
+      return { challengeId, code: sent.get(email)! };
+    }
+    return { id, headers, request, verify, issue };
+  };
+
+  await t.test(
+    'current email uses a distinct session-bound proof and shared address budget',
+    async () => {
+      await noFlood();
+      const email = 'verify-current@example.test';
+      const owner = await unverifiedOwner(email);
+      const other = await unverifiedOwner('verify-other@example.test');
+      const anotherSession = await ownerSession(owner.id);
+      const capabilities = verification + '/capabilities';
+      assert.equal((await fetch(capabilities)).status, 401);
+      const offered = await fetch(capabilities, { headers: owner.headers });
+      assert.deepEqual(await offered.json(), { otpAvailable: true });
+      assert.equal(offered.headers.get('cache-control'), 'no-store');
+      assert.equal(
+        (await owner.request(randomUUID(), { expectedUserId: other.id }))
+          .status,
+        409,
+      );
+      assert.equal(
+        (await owner.request(randomUUID(), { expectedUserId: owner.id, email }))
+          .status,
+        400,
+      );
+      const key = randomUUID();
+      const before = deliveries;
+      const [first, retry] = await Promise.all([
+        owner.request(key),
+        owner.request(key),
+      ]);
+      assert.equal(first.status, 201);
+      assert.equal(retry.status, 201);
+      const receipt = (await first.json()) as {
+        challengeId: string;
+        expiresAt: string;
+        resendAfter: string;
+      };
+      assert.deepEqual(await retry.json(), receipt);
+      assert.deepEqual(Object.keys(receipt).sort(), [
+        'challengeId',
+        'expiresAt',
+        'resendAfter',
+      ]);
+      assert.equal(
+        Date.parse(receipt.expiresAt) - Date.parse(receipt.resendAfter),
+        9 * 60_000,
+      );
+      assert.equal(deliveries, before + 1);
+      assert.equal(purposes.get(email), 'verify-current-email');
+      const proof = {
+        challengeId: receipt.challengeId,
+        code: sent.get(email)!,
+      };
+      const cooldown = await owner.request();
+      assert.equal(cooldown.status, 429);
+      assert.ok(Number(cooldown.headers.get('retry-after')) > 0);
+      assert.equal((await post('', { email, browserKey })).status, 429);
+      assert.equal((await confirm(email, proof.challengeId)).status, 401);
+      assert.equal((await owner.verify(proof, anotherSession)).status, 400);
+      assert.equal((await other.verify(proof)).status, 400);
+      assert.equal(
+        (await owner.verify({ ...proof, code: '12345' })).status,
+        400,
+      );
+      const [a, b] = await Promise.all([
+        owner.verify(proof),
+        owner.verify(proof),
+      ]);
+      assert.deepEqual([a.status, b.status].sort(), [201, 409]);
+      const success = a.status === 201 ? a : b;
+      assert.deepEqual(await success.json(), { verified: true });
+      assert.equal(success.headers.get('set-cookie'), null);
+      assert.equal((await owner.verify(proof)).status, 409);
+      const { rows } = await db.query(
+        `SELECT email_verified_at IS NOT NULL AS verified,
+        (SELECT count(*)::int FROM sessions WHERE user_id=u.id) AS sessions,
+        (SELECT count(*)::int FROM audit_events WHERE actor_id=u.id AND action='auth.email.confirmed') AS confirmations
+       FROM users u WHERE id=$1`,
+        [owner.id],
+      );
+      assert.deepEqual(rows, [
+        { verified: true, sessions: 2, confirmations: 1 },
+      ]);
+    },
+  );
+
+  await t.test(
+    'current email invalidates superseded, exhausted, expired and stale-address codes',
+    async () => {
+      await noFlood();
+      const email = 'verify-retry@example.test';
+      const owner = await unverifiedOwner(email);
+      const old = await owner.issue();
+      await db.query(
+        "UPDATE email_sign_in_challenges SET created_at=created_at-interval '61 seconds' WHERE id=$1",
+        [old.challengeId],
+      );
+      const current = await owner.issue();
+      assert.equal((await owner.verify(old)).status, 400);
+      const wrong = current.code === '000000' ? '000001' : '000000';
+      for (let i = 0; i < 5; i++)
+        assert.equal(
+          (await owner.verify({ ...current, code: wrong })).status,
+          400,
+        );
+      assert.equal((await owner.verify(current)).status, 400);
+      const limit = await owner.request();
+      assert.equal(limit.status, 429);
+      assert.ok(Number(limit.headers.get('retry-after')) > 60);
+      const stale = await unverifiedOwner('verify-stale@example.test');
+      const expired = await stale.issue();
+      await db.query(
+        `UPDATE email_sign_in_challenges SET created_at=created_at-interval '11 minutes',
+       expires_at=clock_timestamp()-interval '1 second' WHERE id=$1`,
+        [expired.challengeId],
+      );
+      assert.equal((await stale.verify(expired)).status, 400);
+      const moved = await stale.issue();
+      await db.query(
+        "UPDATE users SET email='moved@example.test' WHERE id=$1",
+        [stale.id],
+      );
+      assert.equal((await stale.verify(moved)).status, 400);
+      await db.query(
+        "UPDATE users SET email='verify-stale@example.test' WHERE id=$1",
+        [stale.id],
+      );
+      assert.equal((await stale.verify(moved)).status, 400);
+    },
+  );
+
+  await t.test(
+    'verification does not enable public sign-in or disclose failed SMTP delivery',
+    async () => {
+      await noFlood();
+      const email = 'verification-unavailable@example.test';
+      const owner = await unverifiedOwner(email);
+      const previous = process.env;
+      process.env = { ...previous, EMAIL_SIGN_IN_ENABLED: 'false' };
+      try {
+        const key = randomUUID();
+        const before = deliveries;
+        for (let i = 0; i < 2; i++) {
+          const res = await owner.request(key);
+          assert.equal(res.status, 503);
+          assert.doesNotMatch(await res.text(), /private SMTP details/);
+        }
+        assert.equal(deliveries, before + 1);
+        assert.equal((await post('', { email, browserKey })).status, 503);
+        process.env.RESET_SMTP_ENABLED = 'false';
+        const offered = await fetch(verification + '/capabilities', {
+          headers: owner.headers,
+        });
+        assert.deepEqual(await offered.json(), { otpAvailable: false });
+        assert.equal((await owner.request()).status, 503);
+        assert.equal(deliveries, before + 1);
+      } finally {
+        process.env = previous;
+      }
+    },
+  );
 });

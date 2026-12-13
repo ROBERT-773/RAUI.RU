@@ -3453,8 +3453,13 @@ test('approved agency without a confirmed phone reads its photos, metrics and un
   const published = within(
     table.getByRole('row', { name: /Квартира на Тверской/ }),
   );
-  expect(published.getAllByText('Просмотры: 0')).toHaveLength(2);
-  expect(published.getAllByText('Открытия телефона: 4')).toHaveLength(2);
+  for (const [label, value] of [
+    ['Просмотры · За 14 дней', '0'],
+    ['Открытия телефона · За 14 дней', '4'],
+  ] as const) {
+    const metric = published.getByTitle(label);
+    expect(within(metric).getByRole('definition').textContent).toBe(value);
+  }
   const menu = published.getByRole('button', {
     name: 'Действия: Квартира на Тверской',
   });
@@ -3473,9 +3478,10 @@ test('approved agency without a confirmed phone reads its photos, metrics and un
       .map((button) => button.getAttribute('aria-label')),
   ).toEqual(['Закрыть меню']);
   fireEvent.click(actions.getByRole('button', { name: 'Закрыть меню' }));
-  expect(
-    document.querySelector('img[src="/api/v1/media/cover-id/small"]'),
-  ).toBeTruthy();
+  const cover = published
+    .getByRole('group', { name: 'Фотографии: Квартира на Тверской' })
+    .querySelector('img')!;
+  expect(new URL(cover.src).pathname).toBe('/api/v1/media/cover-id/small');
   expect(document.querySelector('form.listing-wizard')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Черновики 1' }));
   await waitFor(() =>

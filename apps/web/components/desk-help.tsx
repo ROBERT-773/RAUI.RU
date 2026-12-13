@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { Info } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import styles from './agent-desk.module.css';
 
@@ -122,7 +123,7 @@ export default function DeskHelp({
           setMode((current) => (current === 'pinned' ? 'closed' : 'pinned'));
         }}
       >
-        <span aria-hidden="true">?</span>
+        <Info aria-hidden="true" size={16} strokeWidth={1.7} />
       </button>
       {open &&
         createPortal(

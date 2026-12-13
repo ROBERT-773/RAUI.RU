@@ -307,23 +307,13 @@
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: #47685e;
+  color: var(--cabinet-muted);
   cursor: help;
-}
-.helpButton span {
-  width: 18px;
-  height: 18px;
-  border: 1.5px solid currentColor;
-  border-radius: 50%;
-  font:
-    600 13px/17px system-ui,
-    sans-serif;
-  text-align: center;
 }
 .help .helpButton:hover,
 .help .helpButton[aria-expanded='true'] {
-  color: #065745;
-  background: #e2f1e9;
+  color: var(--cabinet-link);
+  background: var(--cabinet-tint);
 }
 .bubble {
   box-sizing: border-box;
@@ -332,7 +322,7 @@
   width: max-content;
   max-width: min(260px, calc(100vw - 16px));
   padding: 10px 13px;
-  background: #163d35;
+  background: #18324f;
   color: white;
   border-radius: 9px;
   font:

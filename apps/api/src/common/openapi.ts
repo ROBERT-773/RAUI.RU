@@ -63,6 +63,10 @@ import {
   emailSignInRequestResultSchema,
 } from '../modules/auth/email-sign-in';
 import {
+  emailVerificationProof,
+  emailVerificationRequest,
+} from '../modules/auth/email-verification';
+import {
   phoneSignInConfirmSchema,
   phoneSignInDeliverySchema,
   phoneSignInRequestSchema,
@@ -737,6 +741,8 @@ const bodyContracts: Record<string, z.ZodType> = {
   'post /v1/auth/verification/email/confirm': object({
     token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
   }),
+  'post /v1/auth/verification/email/otp': emailVerificationRequest,
+  'post /v1/auth/verification/email/otp/confirm': emailVerificationProof,
   'post /v1/auth/password-reset': object({ email: z.email().max(254) }),
   'post /v1/auth/password-reset/code': recoveryCodeRequest,
   'post /v1/auth/password-reset/code/verify': recoveryCodeConfirmation,
@@ -957,6 +963,7 @@ post /v1/partner/listings/bulk-pause`.split('\n'),
 );
 const idempotentOperations = new Set(
   `post /v1/auth/verification/phone/otp
+post /v1/auth/verification/email/otp
 post /v1/auth/staff-sign-in/sms
 post /v1/auth/phone-sign-in
 post /v1/auth/email-sign-in
@@ -1351,6 +1358,56 @@ export function enrichOpenApi(document: OpenAPIObject) {
           headers: {
             'Retry-After': { schema: { type: 'integer', minimum: 1 } },
           },
+        };
+      }
+      if (operationId === 'get /v1/auth/verification/email/capabilities') {
+        operation.responses['200'] = {
+          description:
+            'Availability of current-address email verification by code',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(
+                z.strictObject({ otpAvailable: z.boolean() }),
+              ) as SchemaObject,
+            },
+          },
+        };
+      }
+      if (
+        operationId === 'post /v1/auth/verification/email/otp' ||
+        operationId === 'post /v1/auth/verification/email/otp/confirm'
+      ) {
+        const request = path.endsWith('/otp');
+        operation.responses['201'] = {
+          description: request
+            ? 'Ten-minute code sent to the current account email. Reuse the same key on retry.'
+            : 'Current email verified in the session that requested the code.',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(
+                request
+                  ? emailSignInRequestResultSchema
+                  : z.strictObject({ verified: z.literal(true) }),
+              ) as SchemaObject,
+            },
+          },
+        };
+        operation.responses['400'] = {
+          description: request
+            ? 'Invalid request or idempotency key'
+            : 'Invalid, exhausted or expired code',
+        };
+        operation.responses['409'] = {
+          description: 'Account changed, email changed or already verified',
+        };
+        operation.responses['429'] = {
+          description: 'Address or IP request budget exhausted',
+          headers: {
+            'Retry-After': { schema: { type: 'integer', minimum: 1 } },
+          },
+        };
+        operation.responses['503'] = {
+          description: 'Email verification by code unavailable',
         };
       }
       if (
@@ -3415,6 +3472,52 @@ export function enrichOpenApi(document: OpenAPIObject) {
             description: 'Current session verified',
           };
         }
+      }
+      if (operationId === 'get /v1/auth/last-login') {
+        operation.responses['200'] = {
+          description:
+            'Most recent active session of the signed-in user. Device and trusted IP are null when unavailable, including for legacy sessions.',
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['created_at', 'current', 'device', 'ip'],
+                properties: {
+                  created_at: { type: 'string', format: 'date-time' },
+                  current: {
+                    type: 'boolean',
+                    description: 'Whether this is the requesting session.',
+                  },
+                  device: { type: 'string', nullable: true, maxLength: 80 },
+                  ip: { type: 'string', nullable: true, maxLength: 45 },
+                },
+              },
+            },
+          },
+        };
+        operation.responses['401'] = {
+          description: 'Active session required.',
+        };
+      }
+      if (operationId === 'post /v1/auth/logout-all') {
+        operation.responses['201'] = {
+          description:
+            'All sessions of the signed-in user revoked, including the current session. Session cookie cleared.',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(
+                z.strictObject({ ok: z.literal(true) }),
+              ) as SchemaObject,
+            },
+          },
+        };
+        operation.responses['401'] = {
+          description: 'Active session required.',
+        };
+        operation.responses['403'] = {
+          description: 'Invalid origin or CSRF token for a cookie session.',
+        };
       }
       if (operationId === 'get /v1/auth/csrf') {
         operation.security = [{ cookie: [] }];

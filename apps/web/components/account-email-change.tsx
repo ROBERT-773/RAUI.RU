@@ -17,6 +17,7 @@ interface Props {
   phone?: string | undefined;
   mode: PasswordChangeMode;
   correcting?: boolean;
+  autoEdit?: boolean;
   pending: PendingEmailChange | null;
   onPending: (value: PendingEmailChange | null) => void;
   onSessionExpired: () => void;
@@ -27,11 +28,12 @@ export default function AccountEmailChange({
   phone,
   mode,
   correcting = false,
+  autoEdit = false,
   pending,
   onPending,
   onSessionExpired,
 }: Props) {
-  const [edit, setEdit] = useState(false),
+  const [edit, setEdit] = useState(autoEdit),
     [sms, setSms] = useState(false);
   const [proof, setProof] = useState<{
     serverMode: PasswordChangeMode;

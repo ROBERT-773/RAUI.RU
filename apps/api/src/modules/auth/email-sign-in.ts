@@ -7,14 +7,8 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
-import {
-  createHmac,
-  randomInt,
-  randomUUID,
-  timingSafeEqual,
-} from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { setTimeout as delay } from 'node:timers/promises';
 import { hash, parse, passwordHash, token, uuid } from '../../common/security';
 import { loadConfig } from '../../config';
 import { Database, type Sql } from '../database/database';
@@ -28,7 +22,17 @@ import {
   recordSignupAcceptance,
 } from './registration-acceptance';
 import { phoneOtpKeySchema } from './phone-otp';
-import { SMTP_DEADLINE_MS, SmtpServiceUnavailable } from './reset-smtp';
+import { SmtpServiceUnavailable } from './reset-smtp';
+import {
+  type Challenge,
+  consumeEmailCode,
+  digest,
+  lockDestination,
+  receipt,
+  replay,
+  retryDelay,
+} from './email-otp';
+export { emailOtpReceiptSchema as emailSignInRequestResultSchema } from './email-otp';
 
 export const emailSignInRequestSchema = z.strictObject({
   email: z
@@ -56,61 +60,14 @@ export const emailSignInConfirmSchema = emailSignInRequestSchema.extend({
     )
     .optional(),
 });
-export const emailSignInRequestResultSchema = z.strictObject({
-  challengeId: uuid,
-  expiresAt: z.iso.datetime(),
-  resendAfter: z.iso.datetime(),
-});
-type RequestResult = z.infer<typeof emailSignInRequestResultSchema>;
-interface Challenge {
-  dispatch_state: 'sending' | 'receipt' | 'unavailable';
-  id: string;
-  destination_digest: string;
-  created_at: Date;
-  expires_at: Date;
-}
-function receipt(row: Challenge): RequestResult {
-  return {
-    challengeId: row.id,
-    expiresAt: row.expires_at.toISOString(),
-    resendAfter: new Date(row.created_at.getTime() + 60000).toISOString(),
-  };
-}
 function signingKey() {
   const cfg = loadConfig();
   if (!emailSignInAvailable(cfg))
     throw new ServiceUnavailableException('Email sign-in unavailable');
   return Buffer.from(cfg.EMAIL_SIGN_IN_PEPPER!, 'base64url');
 }
-function digest(secret: Buffer, ...parts: string[]) {
-  return createHmac('sha256', secret)
-    .update(JSON.stringify(['raui.email-sign-in.v1', ...parts]))
-    .digest('hex');
-}
-// All budget checks and allocations for an address serialize across browsers.
-async function lockDestination(sql: Sql, dest: string) {
-  await sql.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
-    'email-sign-in:' + dest,
-  ]);
-}
 const eligible = `u.active AND u.email_verified_at IS NOT NULL AND u.registration_approval_state IN ('approved','pending')
   AND u.role IN ('buyer','owner','agent','agency','developer') AND NOT EXISTS(SELECT FROM staff_permission_grants g WHERE g.user_id=u.id)`;
-async function retryDelay(sql: Sql, dest: string) {
-  const {
-    rows: [row],
-  } = await sql.query<{ delay: number }>(
-    `WITH clock AS MATERIALIZED (SELECT clock_timestamp() AS t),
-    sends AS (SELECT count(*) AS n,max(created_at) AS last,min(created_at) AS first FROM email_sign_in_challenges,clock
-              WHERE destination_digest=$1 AND created_at>clock.t-interval '1 hour'),
-    guesses AS (SELECT count(*) AS n,min(occurred_at) AS first FROM email_sign_in_failures,clock
-              WHERE destination_digest=$1 AND occurred_at>clock.t-interval '1 hour')
-    SELECT ceil(extract(epoch FROM greatest(clock.t,sends.last+interval '60 seconds',
-      CASE WHEN sends.n>=5 THEN sends.first+interval '1 hour' END, CASE WHEN guesses.n>=5 THEN guesses.first+interval '1 hour' END)-clock.t))::int AS delay
-    FROM clock,sends,guesses`,
-    [dest],
-  );
-  return row!.delay;
-}
 @Injectable()
 export class EmailSignInService {
   private readonly logger = new Logger(EmailSignInService.name);
@@ -119,28 +76,6 @@ export class EmailSignInService {
     private readonly mail: EmailSignInDelivery,
     private readonly audit: Audit,
   ) {}
-  private async replay(row: Challenge) {
-    // The allocating request commits before SMTP, so a replay can arrive while
-    // mail is in flight. Hold no database connection during the bounded wait.
-    const maxWait = SMTP_DEADLINE_MS + 1000;
-    const age = Math.max(0, Date.now() - row.created_at.getTime());
-    const until = performance.now() + Math.max(0, maxWait - age);
-    let state = row.dispatch_state;
-    for (let wait = 100; state === 'sending' && performance.now() < until;) {
-      await delay(Math.min(wait, until - performance.now()));
-      const [latest] = await this.db.rows<Pick<Challenge, 'dispatch_state'>>(
-        'SELECT dispatch_state FROM email_sign_in_challenges WHERE id=$1',
-        [row.id],
-      );
-      state = latest?.dispatch_state ?? 'receipt';
-      wait = Math.min(wait * 2, 800);
-    }
-    if (state === 'unavailable')
-      throw new ServiceUnavailableException('Email sign-in unavailable');
-    // If the sender stopped before recording an outcome, SMTP might already
-    // have accepted the message. The old receipt is safe to return and reuse.
-    return receipt(row);
-  }
   async request(body: unknown, key: unknown) {
     const { email, browserKey } = parse(emailSignInRequestSchema, body),
       request = hash(parse(phoneOtpKeySchema, key));
@@ -208,7 +143,7 @@ export class EmailSignInService {
       );
       return { row: row!, code };
     });
-    if (allocation.code === null) return this.replay(allocation.row);
+    if (allocation.code === null) return replay(this.db, allocation.row);
     try {
       await this.mail.send(email, allocation.code);
     } catch (error) {
@@ -252,47 +187,15 @@ export class EmailSignInService {
         [email],
         sql,
       );
-      const [challenge] = await this.db.rows<{
-        code_digest: string;
-        user_id: string | null;
-        eligible_at_request: boolean;
-      }>(
-        `SELECT user_id,code_digest,eligible_at_request FROM email_sign_in_challenges
-        WHERE id=$1 AND browser_digest=$2 AND destination_digest=$3 AND used_at IS NULL AND attempts<5 AND expires_at>clock_timestamp() FOR UPDATE`,
-        [challengeId, browser, dest],
+      const challenge = await consumeEmailCode(
+        this.db,
         sql,
+        challengeId,
+        browser,
+        dest,
+        digest(secret, 'code', challengeId, browser, dest, code),
       );
-      if (!challenge) return null;
-      const [budget] = await this.db.rows<{ ok: boolean }>(
-        "SELECT count(*)<5 AS ok FROM email_sign_in_failures WHERE destination_digest=$1 AND occurred_at>clock_timestamp()-interval '1 hour'",
-        [dest],
-        sql,
-      );
-      if (!budget?.ok) return null;
-      if (
-        !timingSafeEqual(
-          Buffer.from(challenge.code_digest, 'hex'),
-          Buffer.from(
-            digest(secret, 'code', challengeId, browser, dest, code),
-            'hex',
-          ),
-        )
-      ) {
-        await sql.query(
-          'UPDATE email_sign_in_challenges SET attempts=attempts+1 WHERE id=$1',
-          [challengeId],
-        );
-        await sql.query(
-          'INSERT INTO email_sign_in_failures(destination_digest) VALUES($1)',
-          [dest],
-        );
-        return null;
-      }
-      const consumed = await sql.query(
-        'UPDATE email_sign_in_challenges SET used_at=clock_timestamp() WHERE id=$1 AND expires_at>clock_timestamp() AND used_at IS NULL',
-        [challengeId],
-      );
-      if (!consumed.rowCount || !challenge.eligible_at_request) return null;
+      if (!challenge?.eligible_at_request) return null;
       if (challenge.user_id) {
         if (user?.id !== challenge.user_id) return null;
         const current = await sql.query(

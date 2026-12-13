@@ -4,7 +4,22 @@ import { createHmac } from 'node:crypto';
 import type { ExecutionContext } from '@nestjs/common';
 import * as config from './config';
 import { RateGuard } from './common/security';
+import { sessionLoginDetails } from './modules/auth/session-login';
+import type { Request } from 'express';
 import { normalizeIp } from '@raui/config/ingress';
+
+test('optional login details never use an unverified address or raw client label', () => {
+  const missing = { ip: null, device: null };
+  assert.deepEqual(sessionLoginDetails(undefined), missing);
+  const request = {
+    headers: {
+      'x-forwarded-for': '192.0.2.9',
+      'x-raui-client-ip': '192.0.2.10',
+      'user-agent': 'unknown private device name',
+    },
+  } as unknown as Request;
+  assert.deepEqual(sessionLoginDetails(request), missing);
+});
 
 test('Forwarded IP canonicalization rejects scoped IPv6 without throwing', () => {
   assert.equal(normalizeIp('fe80::1%eth0'), null);
@@ -149,6 +164,9 @@ test('Credential and account-contact checks remain in the authentication quota',
     ['POST', '/v1/auth/login'],
     ['POST', '/v1/auth/phone-sign-in'],
     ['GET', '/v1/auth/verification/phone/capabilities'],
+    ['GET', '/v1/auth/verification/email/capabilities'],
+    ['POST', '/v1/auth/verification/email/otp'],
+    ['POST', '/v1/auth/verification/email/otp/confirm'],
     ['POST', '/v1/auth/me'],
     ['GET', '/v1/auth/me/extra'],
   ] as const) {

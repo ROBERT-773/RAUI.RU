@@ -369,7 +369,7 @@ export class OrganizationEmailInvitations {
         invitation.id,
         { organizationId: organization.id },
       );
-      return this.auth.issueSession(sql, user.id);
+      return this.auth.issueSession(sql, user.id, res.req);
     });
     return this.auth.respondSession(res, session);
   }

@@ -95,6 +95,9 @@ export async function GET(
     }
     if (!query.has('state') || (!query.has('code') && !query.has('error')))
       return navigation(failure);
+    const agent = request.headers.get('user-agent');
+    if (query.has('code') && agent)
+      headers.set('user-agent', agent.slice(0, 512));
     upstream = await backendFetch(
       `/v1/auth/social/${provider}/callback?${query}`,
       request.headers,

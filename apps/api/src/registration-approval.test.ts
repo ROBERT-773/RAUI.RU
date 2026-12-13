@@ -209,6 +209,13 @@ test('decision replay requires a fresh approved staff actor', async () => {
 });
 
 for (const [method, url, allowed] of [
+  ['GET', '/v1/auth/verification/email/capabilities', true],
+  ['POST', '/v1/auth/verification/email/otp', true],
+  ['POST', '/v1/auth/verification/email/otp/confirm', true],
+  ['GET', '/v1/auth/verification/email/otp', false],
+  ['POST', '/v1/auth/verification/email/capabilities', false],
+  ['GET', '/v1/auth/verification/email/otp/confirm', false],
+  ['POST', '/v1/auth/verification/email/otp/confirm/extra', false],
   ['GET', '/v1/auth/verification/phone/capabilities', true],
   ['POST', '/v1/auth/verification/phone/otp', true],
   ['POST', '/v1/auth/verification/phone/otp/confirm', true],

@@ -242,6 +242,7 @@ export class SessionGuard implements CanActivate {
         'POST /v1/auth/document-acceptance',
         'GET /v1/auth/csrf',
         'GET /v1/auth/sessions',
+        'GET /v1/auth/last-login',
         'POST /v1/auth/logout',
         'POST /v1/auth/logout-all',
         'POST /v1/auth/password',
@@ -250,6 +251,9 @@ export class SessionGuard implements CanActivate {
         'POST /v1/auth/email-change/confirm',
         'DELETE /v1/auth/email-change',
         'POST /v1/auth/verification/email',
+        'GET /v1/auth/verification/email/capabilities',
+        'POST /v1/auth/verification/email/otp',
+        'POST /v1/auth/verification/email/otp/confirm',
         'POST /v1/auth/verification/phone',
         'POST /v1/auth/verification/phone/confirm',
         'GET /v1/auth/verification/phone/capabilities',
@@ -389,6 +393,7 @@ function publicSupportRequest(req: Request) {
 }
 const authReadPaths = new Set([
   '/v1/auth/me',
+  '/v1/auth/last-login',
   '/v1/auth/social/capabilities',
   '/v1/auth/csrf',
   '/v1/auth/email-sign-in/capabilities',
@@ -398,8 +403,13 @@ const authReadPaths = new Set([
 
 const requestIps = new WeakMap<Request, string>();
 
+// Optional session metadata must never fall back to caller-supplied headers.
+export function trustedSessionIp(req: Request | undefined) {
+  return req ? requestIps.get(req) : undefined;
+}
+
 export function trustedRequestIp(req: Request) {
-  const ip = requestIps.get(req);
+  const ip = trustedSessionIp(req);
   if (!ip)
     throw new ServiceUnavailableException('Request identity unavailable');
   return ip;

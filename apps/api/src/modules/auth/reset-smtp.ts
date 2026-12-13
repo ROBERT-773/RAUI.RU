@@ -104,6 +104,33 @@ export async function sendEmailSignInSmtp(
   );
 }
 
+export async function sendEmailVerificationSmtp(
+  destination: string,
+  code: string,
+  password: string,
+  connector: TlsConnector = connect,
+) {
+  if (!recipient.safeParse(destination).success || !/^[0-9]{6}$/.test(code))
+    throw unavailable();
+  const instructions =
+    'Введите код в настройках того же аккаунта и браузера, где его запросили. Код действует 10 минут. Если вы его не запрашивали, проигнорируйте письмо.';
+  const heading = 'Подтверждение почты РАУИ';
+  const { html } = renderRauiEmail({
+    siteOrigin: 'https://raui.ru',
+    heading,
+    title: code,
+    paragraphs: [instructions],
+  });
+  await sendSmtpEmail(
+    destination,
+    password,
+    heading,
+    `Ваш код подтверждения почты: ${code}. ${instructions}`,
+    html,
+    connector,
+  );
+}
+
 export async function sendOrganizationInvitationSmtp(
   message: { destination: string; organizationName: string; token: string },
   config: ResetSmtpConfig,

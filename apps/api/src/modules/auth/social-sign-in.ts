@@ -242,7 +242,7 @@ export class SocialSignInService {
       );
       return {
         session: linked
-          ? await this.auth.issueSession(sql, linked.user_id)
+          ? await this.auth.issueSession(sql, linked.user_id, req)
           : null,
       };
     });
@@ -331,7 +331,7 @@ export class SocialSignInService {
         user.id,
         { provider: profile.provider },
       );
-      return this.auth.issueSession(sql, user.id);
+      return this.auth.issueSession(sql, user.id, req);
     });
     const verificationDelivery = await this.auth.sendRegistrationEmail(
       session.user,

@@ -17,6 +17,14 @@ const emailRow = () =>
   within(screen.getByRole('region', { name: 'Подтверждение email' }));
 const phoneRow = () =>
   within(screen.getByRole('region', { name: 'Подтверждение телефона' }));
+async function openPhone() {
+  await screen.findByRole('region', { name: 'Подтверждение телефона' });
+  fireEvent.click(phoneRow().getByRole('button', { name: 'Подтвердить' }));
+}
+async function requestLink() {
+  fireEvent.click(emailRow().getByRole('button', { name: 'Подтвердить' }));
+  return emailRow().findByRole('button', { name: 'Подтвердить email' });
+}
 const user = {
   email: 'owner@example.test',
   phone: null,
@@ -261,9 +269,7 @@ test('provider failure leaves request controls usable without claiming delivery'
   });
   render(<AccountProfile />);
   await screen.findByText('owner@example.test');
-  fireEvent.click(
-    emailRow().getByRole('button', { name: 'Подтвердить email' }),
-  );
+  fireEvent.click(await requestLink());
   await screen.findByRole('alert');
   expect(
     (
@@ -285,6 +291,7 @@ test('phone confirmation refreshes persisted state before notifying parent', asy
   );
   render(<AccountProfile onRefresh={refresh} />);
   await screen.findByText('owner@example.test');
+  await openPhone();
   fireEvent.click(
     await screen.findByRole('button', { name: 'У меня есть код из сообщения' }),
   );
@@ -314,6 +321,7 @@ test('unmounted confirmation cannot refresh parent or start another profile requ
   );
   const view = render(<AccountProfile onRefresh={refresh} />);
   await screen.findByText('owner@example.test');
+  await openPhone();
   fireEvent.click(
     await screen.findByRole('button', { name: 'У меня есть код из сообщения' }),
   );
@@ -341,7 +349,7 @@ test('busy action prevents duplicate requests and reports acceptance only', asyn
   );
   render(<AccountProfile />);
   await screen.findByText('owner@example.test');
-  const button = emailRow().getByRole('button', { name: 'Подтвердить email' });
+  const button = await requestLink();
   fireEvent.click(button);
   fireEvent.click(button);
   expect(
@@ -377,6 +385,7 @@ test('failed persisted refresh does not tell parent that confirmation state chan
   });
   render(<AccountProfile onRefresh={refresh} />);
   await screen.findByText('owner@example.test');
+  await openPhone();
   fireEvent.click(
     await screen.findByRole('button', { name: 'У меня есть код из сообщения' }),
   );
@@ -394,6 +403,7 @@ test('normalizes domestic numbers in the fallback form without marking them veri
   );
   render(<AccountProfile />);
   await screen.findByText('owner@example.test');
+  await openPhone();
   fireEvent.change(screen.getByLabelText('Номер телефона'), {
     target: { value: '8 (999) 123-45-67' },
   });
@@ -451,12 +461,12 @@ test('provider unavailability never expires the current session', async () => {
   });
   render(<AccountProfile onSessionExpired={expired} />);
   await screen.findByText('owner@example.test');
-  fireEvent.click(
-    emailRow().getByRole('button', { name: 'Подтвердить email' }),
-  );
+  fireEvent.click(await requestLink());
   await screen.findByRole('alert');
   expect(expired).not.toHaveBeenCalled();
-  expect(screen.getByText('owner@example.test')).toBeTruthy();
+  expect(screen.getByRole('dialog').textContent).toContain(
+    'owner@example.test',
+  );
 });
 test('accepted legacy phone token does not claim this profile is verified when refreshed contact is unverified', async () => {
   vi.mocked(api).mockImplementation(async (path) =>
@@ -464,6 +474,7 @@ test('accepted legacy phone token does not claim this profile is verified when r
   );
   render(<AccountProfile />);
   await screen.findByText('owner@example.test');
+  await openPhone();
   fireEvent.click(
     await screen.findByRole('button', { name: 'У меня есть код из сообщения' }),
   );
@@ -490,6 +501,7 @@ for (const reason of ['disabled', 'unconfigured'])
         : user,
     );
     render(<AccountProfile />);
+    await openPhone();
     await screen.findByLabelText('Номер телефона');
     expect(screen.queryByLabelText('Код из сообщения')).toBeNull();
     fireEvent.click(
@@ -519,6 +531,7 @@ test('numeric phone confirmation refreshes timestamps without approving pending 
     return { verified: true };
   });
   render(<AccountProfile onRefresh={refreshed} />);
+  await openPhone();
   await screen.findByLabelText('Номер телефона для SMS');
   fireEvent.change(screen.getByLabelText('Номер телефона для SMS'), {
     target: { value: '+79991234567' },
@@ -555,6 +568,7 @@ test('late capability for old identity cannot replace new identity fallback', as
   );
   view.rerender(<AccountProfile key="new" />);
   await screen.findByText('new@example.test');
+  await openPhone();
   await act(async () => finish(numericCapability));
   expect(screen.queryByLabelText('Номер телефона для SMS')).toBeNull();
   expect(screen.getByLabelText('Номер телефона')).toBeTruthy();

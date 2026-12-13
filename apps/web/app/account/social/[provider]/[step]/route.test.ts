@@ -149,12 +149,18 @@ it('keeps upstream codes out of the landing address and rejects repeated authent
     request(
       'callback',
       '?state=state&code=one-time&next=https%3A%2F%2Fexample.net',
+      { 'user-agent': 'test browser' },
     ),
     params('callback'),
   );
   expect(vi.mocked(backendFetch).mock.calls[0]?.[0]).toBe(
     '/v1/auth/social/google/callback?state=state&code=one-time',
   );
+  expect(
+    new Headers(vi.mocked(backendFetch).mock.calls[0]?.[2]?.headers).get(
+      'user-agent',
+    ),
+  ).toBe('test browser');
   expect(response.headers.get('Location')).toBe(
     `${origin}/account?action=register&social=profile-ready`,
   );

@@ -5,12 +5,38 @@ import {
   guestSessionProbeHeader,
   isBrowserSessionProbe,
 } from '../../../lib/session-probe';
+
+const sessionCreation = new Set([
+  'v1/auth/login',
+  'v1/auth/register',
+  'v1/auth/password',
+  'v1/auth/social/register',
+  'v1/auth/organization-email-invitations/register',
+  'v1/auth/email-sign-in/confirm',
+  'v1/auth/phone-sign-in/confirm',
+  'v1/auth/phone-sign-in/register',
+  'v1/auth/staff-sign-in/confirm',
+]);
+const securityRoutes = new Map([
+  ['v1/auth/last-login', 'GET'],
+  ['v1/auth/logout-all', 'POST'],
+  ['v1/auth/verification/email/capabilities', 'GET'],
+  ['v1/auth/verification/email/otp', 'POST'],
+  ['v1/auth/verification/email/otp/confirm', 'POST'],
+]);
+
 async function proxy(
   request: NextRequest,
   context: { params: Promise<{ path: string[] }> },
 ) {
   const { path } = await context.params;
   const endpoint = path.join('/');
+  if (
+    (securityRoutes.has(path.slice(0, 3).join('/')) ||
+      securityRoutes.has(path.slice(0, 5).join('/'))) &&
+    (request.nextUrl.search || securityRoutes.get(endpoint) !== request.method)
+  )
+    return NextResponse.json({ message: 'Not found' }, { status: 404 });
   const isUuid = (value: string | undefined) =>
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
       value ?? '',
@@ -481,6 +507,10 @@ async function proxy(
     const value = request.headers.get(key);
     if (value) headers.set(key, value);
   }
+  if (request.method === 'POST' && sessionCreation.has(endpoint)) {
+    const agent = request.headers.get('user-agent');
+    if (agent) headers.set('user-agent', agent.slice(0, 512));
+  }
   if (mutation)
     headers.set(
       'origin',
@@ -557,7 +587,10 @@ async function proxy(
       headers: {
         'Content-Type': certificateType ?? responseType ?? 'application/json',
         'Cache-Control':
-          listingAnalyticsRoute || reviewAppealRoute || profileCertificates
+          securityRoutes.has(endpoint) ||
+          listingAnalyticsRoute ||
+          reviewAppealRoute ||
+          profileCertificates
             ? 'private, no-store'
             : 'no-store',
         'X-Content-Type-Options': 'nosniff',

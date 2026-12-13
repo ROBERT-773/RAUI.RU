@@ -68,11 +68,17 @@ import {
 } from './email-change';
 import { EmailSignInService } from './email-sign-in';
 import {
+  EmailVerificationController,
+  EmailVerificationService,
+  markEmailVerified,
+} from './email-verification';
+import {
   ConfiguredEmailSignInDelivery,
   EmailSignInDelivery,
   emailSignInAvailable,
 } from './email-sign-in-delivery';
 import { StaffTotpController } from './staff-totp-controller';
+import { SessionLoginCleanup, sessionLoginDetails } from './session-login';
 import { beginStaffSignIn, finishStaffSignIn } from './staff-sign-in';
 import { guardLoginPhoneChange } from './contact-guards';
 import {
@@ -304,7 +310,7 @@ export class AuthService {
     const encoded = await passwordHash(input.password);
     const session = await this.db.transaction(async (sql) => {
       const user = await this.createPendingUser(sql, input, encoded);
-      return this.issueSession(sql, user.id);
+      return this.issueSession(sql, user.id, res.req);
     });
     const verificationDelivery = await this.sendRegistrationEmail(session.user);
     const signedIn = this.respondSession(res, session);
@@ -326,7 +332,7 @@ export class AuthService {
         encoded,
         input.phone,
       );
-      return this.issueSession(sql, user.id);
+      return this.issueSession(sql, user.id, res.req);
     });
     const verificationDelivery = await this.sendRegistrationEmail(session.user);
     return { ...this.respondSession(res, session), verificationDelivery };
@@ -380,7 +386,7 @@ export class AuthService {
   async login(body: unknown, res: Response) {
     const input = parse(loginSchema, body);
     const session = await this.withPassword(input, (sql, id) =>
-      this.issueSession(sql, id),
+      this.issueSession(sql, id, res.req),
     );
     return this.respondSession(res, session, input.transport);
   }
@@ -391,7 +397,8 @@ export class AuthService {
     const session = await finishStaffSignIn(
       this.db,
       body,
-      (sql, id, factorId) => this.issueSession(sql, id, false, factorId),
+      (sql, id, factorId) =>
+        this.issueSession(sql, id, res.req, false, factorId),
     );
     return this.respondSession(res, session);
   }
@@ -435,6 +442,7 @@ export class AuthService {
   async issueSession(
     sql: Sql,
     userId: string,
+    req: Request,
     verifiedByCode = false,
     staffFactorId: string | null = null,
   ) {
@@ -451,11 +459,21 @@ export class AuthService {
     const secret = token();
     const csrf = token();
     const days = loadConfig().SESSION_DAYS;
+    const { ip, device } = sessionLoginDetails(req);
     await sql.query(
-      `INSERT INTO sessions(user_id,token_hash,csrf_hash,expires_at,password_change_until,staff_totp_factor_id,staff_assured_until)
+      `INSERT INTO sessions(user_id,token_hash,csrf_hash,expires_at,password_change_until,staff_totp_factor_id,staff_assured_until,login_ip,login_device)
        VALUES($1,$2,$3,now()+$4*interval '1 day',CASE WHEN $5::boolean THEN clock_timestamp()+interval '15 minutes' END,
-         $6::uuid,CASE WHEN $6::uuid IS NOT NULL THEN clock_timestamp()+interval '15 minutes' END)`,
-      [userId, hash(secret), hash(csrf), days, verifiedByCode, staffFactorId],
+         $6::uuid,CASE WHEN $6::uuid IS NOT NULL THEN clock_timestamp()+interval '15 minutes' END,$7,$8)`,
+      [
+        userId,
+        hash(secret),
+        hash(csrf),
+        days,
+        verifiedByCode,
+        staffFactorId,
+        ip,
+        device,
+      ],
     );
     await this.audit.record(sql, userId, 'auth.login', 'user', userId);
     return { user, secret, csrf, days };
@@ -699,7 +717,7 @@ export class AuthService {
     );
     return this.emailChanges.send(actor, { email: input.email, authorize });
   }
-  async changePassword(actor: Actor, body: unknown) {
+  async changePassword(actor: Actor, body: unknown, req: Request) {
     const { password, currentPassword, expectedUserId } = parse(
       changePasswordSchema,
       body,
@@ -732,7 +750,7 @@ export class AuthService {
         'user',
         actor.id,
       );
-      return this.issueSession(sql, actor.id);
+      return this.issueSession(sql, actor.id, req);
     });
   }
   async request(body: unknown, purpose: 'email' | 'reset', actor?: Actor) {
@@ -824,14 +842,7 @@ export class AuthService {
         challenge.id,
       ]);
       if (purpose === 'email') {
-        await sql.query(
-          'UPDATE users SET email_verified_at=now(),updated_at=now() WHERE id=$1',
-          [challenge.user_id],
-        );
-        if (loadConfig().REGISTRATION_AUTO_APPROVE_EMAIL === 'true')
-          await sql.query('SELECT approve_registration_by_email($1)', [
-            challenge.user_id,
-          ]);
+        await markEmailVerified(sql, challenge.user_id);
       }
       if (purpose === 'phone') {
         const current = await sql.query(
@@ -878,6 +889,7 @@ export class AuthService {
   }
   async logout(actor: Actor, all: boolean, res: Response) {
     await this.db.transaction(async (sql) => {
+      if (all) await lockPhoneOtpActor(sql, actor);
       await sql.query(
         all
           ? 'UPDATE sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL'
@@ -894,6 +906,25 @@ export class AuthService {
     });
     res.clearCookie('raui_session', { path: '/' });
     return { ok: true };
+  }
+  async lastLogin(actor: Actor) {
+    const [login] = await this.db.rows<{
+      created_at: Date;
+      current: boolean;
+      device: string | null;
+      ip: string | null;
+    }>(
+      `SELECT s.created_at, s.id=$2 AS current, s.login_device AS device, host(s.login_ip) AS ip
+       FROM sessions s
+       WHERE s.user_id=$1 AND s.revoked_at IS NULL AND s.expires_at>statement_timestamp()
+         AND EXISTS (SELECT 1 FROM sessions active_session
+           WHERE active_session.id=$2 AND active_session.user_id=$1 AND active_session.revoked_at IS NULL
+             AND active_session.expires_at>statement_timestamp())
+       ORDER BY s.created_at DESC,s.id DESC LIMIT 1`,
+      [actor.id, actor.session_id],
+    );
+    if (!login) throw new UnauthorizedException();
+    return login;
   }
   async sessions(actor: Actor) {
     return this.db.rows(
@@ -984,7 +1015,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const session = await this.emailSignIn.confirm(body, (sql, id) =>
-      this.auth.issueSession(sql, id, true),
+      this.auth.issueSession(sql, id, res.req, true),
     );
     return this.auth.respondSession(res, session);
   }
@@ -1082,7 +1113,7 @@ export class AuthController {
   ) {
     res.setHeader('Cache-Control', 'no-store');
     const result = await this.phoneSignIn.confirm(body, (sql, userId) =>
-      this.auth.issueSession(sql, userId, true),
+      this.auth.issueSession(sql, userId, res.req, true),
     );
     return result.kind === 'signup'
       ? result
@@ -1129,7 +1160,7 @@ export class AuthController {
   ) {
     return this.auth.respondSession(
       res,
-      await this.auth.changePassword(actor, body),
+      await this.auth.changePassword(actor, body, res.req),
     );
   }
   @Get('csrf') csrf(
@@ -1148,11 +1179,18 @@ export class AuthController {
   ) {
     return this.auth.logout(actor, false, res);
   }
-  @Post('logout-all') logoutAll(
+  @Post('logout-all')
+  @Header('Cache-Control', 'private, no-store')
+  logoutAll(
     @CurrentActor() actor: Actor,
     @Res({ passthrough: true }) res: Response,
   ) {
     return this.auth.logout(actor, true, res);
+  }
+  @Get('last-login')
+  @Header('Cache-Control', 'private, no-store')
+  lastLogin(@CurrentActor() actor: Actor) {
+    return this.auth.lastLogin(actor);
   }
   @Get('sessions') sessions(@CurrentActor() actor: Actor) {
     return this.auth.sessions(actor);
@@ -1280,17 +1318,20 @@ export class AuthController {
 @Module({
   controllers: [
     AuthController,
+    EmailVerificationController,
     StaffTotpController,
     ContactSettingsController,
     PasswordRecoveryController,
   ],
   providers: [
     AuthService,
+    SessionLoginCleanup,
     ContactSettingsService,
     PhoneOtpService,
     PhoneSignInService,
     NotificoreSmsWorker,
     EmailSignInService,
+    EmailVerificationService,
     PasswordRecoveryService,
     { provide: PasswordRecoveryMail, useClass: ConfiguredPasswordRecoveryMail },
     { provide: EmailSignInDelivery, useClass: ConfiguredEmailSignInDelivery },

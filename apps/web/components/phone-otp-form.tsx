@@ -32,12 +32,14 @@ export default function PhoneOtpForm({
   onConfirmed,
   onSessionExpired,
   onBusy,
+  compact = false,
   initialPhone = '+7',
   disabled = false,
 }: {
   onConfirmed: () => void | Promise<void>;
   onSessionExpired?: () => void;
   onBusy?: (busy: boolean) => void;
+  compact?: boolean;
   initialPhone?: string;
   disabled?: boolean;
 }) {
@@ -282,8 +284,13 @@ export default function PhoneOtpForm({
       }
     }
   }
+  const enteringCode =
+    compact && challenge && challenge.delivery !== 'unavailable';
   return (
-    <section aria-label="Подтверждение телефона SMS-кодом">
+    <section
+      data-entering-code={enteringCode || undefined}
+      aria-label="Подтверждение телефона SMS-кодом"
+    >
       <form
         className="contact-action-row"
         onSubmit={(event) => {
@@ -338,7 +345,7 @@ export default function PhoneOtpForm({
               phoneField.current?.select();
             }}
           >
-            Исправить номер
+            {compact ? 'Изменить номер' : 'Исправить номер'}
           </Button>
         )}
         <Button
@@ -347,6 +354,7 @@ export default function PhoneOtpForm({
           }
           type="submit"
           aria-busy={operation === 'request'}
+          hidden={!!enteringCode && remaining > 0}
           disabled={busy || disabled || remaining > 0}
         >
           {operation === 'request' && (
@@ -371,7 +379,13 @@ export default function PhoneOtpForm({
           номера введите +7 и десять цифр.
         </p>
       )}
-      {notice && <p role="status">{notice}</p>}
+      {enteringCode && challenge.delivery === 'accepted' ? (
+        <p role="status">
+          Введите код из SMS на <strong>{phone}</strong>.
+        </p>
+      ) : (
+        notice && <p role="status">{notice}</p>
+      )}
       {remaining > 0 && (
         <p role="timer">
           {challenge &&
@@ -380,7 +394,11 @@ export default function PhoneOtpForm({
             ? 'Код действует ещё ' +
               clock(remaining) +
               '. Затем можно запросить новый.'
-            : 'Повторная отправка через ' + clock(remaining) + '.'}
+            : (compact
+                ? 'Отправить код повторно через '
+                : 'Повторная отправка через ') +
+              clock(remaining) +
+              '.'}
         </p>
       )}
       {challenge && challenge.delivery !== 'unavailable' && (
@@ -395,6 +413,7 @@ export default function PhoneOtpForm({
             SMS-код из 6 цифр
             <input
               ref={codeField}
+              aria-invalid={Boolean(error)}
               type="text"
               inputMode="numeric"
               autoComplete="one-time-code"
@@ -403,9 +422,10 @@ export default function PhoneOtpForm({
               required
               value={code}
               disabled={busy || disabled || expired}
-              onChange={(event) =>
-                setCode(event.target.value.replace(/\D/g, '').slice(0, 6))
-              }
+              onChange={(event) => {
+                setCode(event.target.value.replace(/\D/g, '').slice(0, 6));
+                setError('');
+              }}
               onPaste={(event) => {
                 const text = event.clipboardData.getData('text');
                 const candidates = text
@@ -443,13 +463,17 @@ export default function PhoneOtpForm({
             )}
             Подтвердить телефон
           </Button>
-          {!expired && Date.parse(challenge.expiresAt) !== resendAt && (
-            <p role="timer">
-              Код действует ещё{' '}
-              {clock(Math.ceil((Date.parse(challenge.expiresAt) - now) / 1000))}
-              .
-            </p>
-          )}
+          {!compact &&
+            !expired &&
+            Date.parse(challenge.expiresAt) !== resendAt && (
+              <p role="timer">
+                Код действует ещё{' '}
+                {clock(
+                  Math.ceil((Date.parse(challenge.expiresAt) - now) / 1000),
+                )}
+                .
+              </p>
+            )}
           {expired && (
             <p role="status">Срок действия кода истёк. Запросите новый код.</p>
           )}

@@ -2991,6 +2991,9 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
       assert.equal(contactResponse.additionalProperties, false);
       assert.equal(contactResponse.properties.phones.maxItems, 2);
       assert.ok(schema.paths['/v1/auth/verification/phone/otp']);
+      assert.ok(schema.paths['/v1/auth/verification/email/capabilities']);
+      assert.ok(schema.paths['/v1/auth/verification/email/otp']);
+      assert.ok(schema.paths['/v1/auth/verification/email/otp/confirm']);
       assert.ok(schema.paths['/v1/auth/verification/phone/otp/confirm']);
       const propertyContract = schema.paths['/v1/properties'] as {
         post: {
@@ -3113,6 +3116,7 @@ post /v1/partner/listings/bulk-pause`.split('\n'),
       );
       const keys = new Set(
         `post /v1/auth/verification/phone/otp
+post /v1/auth/verification/email/otp
 post /v1/auth/staff-sign-in/sms
 post /v1/auth/phone-sign-in
 post /v1/auth/email-sign-in

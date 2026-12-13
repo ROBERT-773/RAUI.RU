@@ -16,6 +16,84 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
+test('security routes keep the session, protect mutations and forward user agents only when creating sessions', async () => {
+  const origin = 'https://raui.ru';
+  vi.stubEnv('API_INTERNAL_URL', 'http://127.0.0.1:3001');
+  vi.stubEnv('WEB_ORIGIN', origin);
+  vi.stubEnv('DEPLOYMENT_ENV', 'local');
+  const upstream: Headers[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (_url: string, init: RequestInit) => {
+      upstream.push(new Headers(init.headers));
+      return Response.json({});
+    }),
+  );
+  const call = (
+    path: string,
+    method: 'GET' | 'POST',
+    from = origin,
+    query = '',
+  ) => {
+    const request = new NextRequest(origin + '/api/v1/auth/' + path + query, {
+      method,
+      headers: {
+        origin: from,
+        cookie: 'raui_session=sample',
+        'user-agent': 'test browser',
+        'x-csrf-token': 'token',
+        'x-forwarded-for': '192.0.2.10',
+      },
+    });
+    const handler = method === 'POST' ? POST : GET;
+    return handler(request, {
+      params: Promise.resolve({ path: ['v1', 'auth', ...path.split('/')] }),
+    });
+  };
+  for (const [path, method] of [
+    ['last-login', 'GET'],
+    ['logout-all', 'POST'],
+    ['verification/email/capabilities', 'GET'],
+    ['verification/email/otp', 'POST'],
+    ['verification/email/otp/confirm', 'POST'],
+  ] as const) {
+    const before = upstream.length;
+    expect((await call(path, method === 'GET' ? 'POST' : 'GET')).status).toBe(
+      404,
+    );
+    expect((await call(path + '/extra', method)).status).toBe(404);
+    expect((await call(path, method, origin, '?user=someone')).status).toBe(
+      404,
+    );
+    if (method === 'POST')
+      expect(
+        (await call(path, method, 'https://different.example')).status,
+      ).toBe(403);
+    expect(upstream.length).toBe(before);
+    const response = await call(path, method);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Cache-Control')).toBe('private, no-store');
+    const headers = upstream.at(-1)!;
+    expect(headers.get('cookie')).toBe('raui_session=sample');
+    expect(headers.get('x-csrf-token')).toBe('token');
+    expect(headers.has('user-agent')).toBe(false);
+    expect(headers.has('x-forwarded-for')).toBe(false);
+  }
+  for (const path of [
+    'register',
+    'login',
+    'password',
+    'phone-sign-in/register',
+    'phone-sign-in/confirm',
+    'staff-sign-in/confirm',
+    'email-sign-in/confirm',
+    'social/register',
+    'organization-email-invitations/register',
+  ]) {
+    expect((await call(path, 'POST')).status).toBe(200);
+    expect(upstream.at(-1)!.get('user-agent')).toBe('test browser');
+  }
+});
 test('the browser proxy forwards Retry-After from the API on a 429', async () => {
   vi.stubEnv('API_INTERNAL_URL', 'http://127.0.0.1:3001');
   vi.stubEnv('DEPLOYMENT_ENV', 'local');

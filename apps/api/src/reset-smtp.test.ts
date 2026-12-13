@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   sendResetSmtp,
   sendEmailSignInSmtp,
+  sendEmailVerificationSmtp,
   SmtpServiceUnavailable,
 } from './modules/auth/reset-smtp';
 
@@ -212,6 +213,29 @@ test('email sign-in delivers a six-digit code and separate instructions over loc
     await server.close();
   }
 });
+test('current-email verification sends only the purpose-specific code and lifetime over local TLS', async () => {
+  const server = await smtpServer();
+  try {
+    await sendEmailVerificationSmtp(
+      message.destination,
+      '012345',
+      config.RESET_SMTP_PASSWORD,
+      server.connector,
+    );
+    assert.ok(server.encrypted && server.commands.includes('AUTH LOGIN'));
+    for (const part of ['plain', 'html'] as const) {
+      const body = messagePart(server.data, part);
+      assert.match(body, /012345/);
+      assert.match(body, /10 минут/);
+      assert.match(body, /настройках/);
+      assert.doesNotMatch(body, /Код входа|reset-password|#token=/);
+      assert.ok(!body.includes(config.RESET_SMTP_PASSWORD));
+    }
+  } finally {
+    await server.close();
+  }
+});
+
 test('Verified implicit TLS authenticates with LOGIN and delivers an exact fragment reset link', async () => {
   const server = await smtpServer();
   try {
