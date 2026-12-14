@@ -875,7 +875,8 @@ test('active edit moderates the generated pair and saves a manually edited descr
   await screen.findByRole('button', { name: 'Отменить генерацию' });
   expect(description.value).toContain('50 м²');
   expect(description.value).toContain(property.address.formatted);
-  const title = 'Двухкомнатная квартира 50 м²';
+  const title = 'Сдаётся двухкомнатная квартира 50 м²';
+  expect(description.value).toMatch(/^Сдаётся двухкомнатная квартира /);
   expect(api).toHaveBeenCalledWith(
     'v1/listings/content-check',
     'POST',
