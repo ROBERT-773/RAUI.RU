@@ -22,6 +22,7 @@ test.each([
   ['hall.heic', 'image/heic'],
   ['hall.png', 'application/octet-stream'],
   ['hall.jpg', 'image/png'],
+  ['hall.heif', 'image/x-heif'],
 ])(
   'recovers the image metadata for %s / %s from the actual header',
   async (name, type) => {
@@ -115,6 +116,11 @@ test('unreadable HEIC gives an actionable per-file message', async () => {
     },
   );
   await expect(prepareListingFile(heic())).rejects.toThrow(/HEIC.*JPEG/);
+  // A share sheet can relabel a HEIF container without transcoding it.
+  for (const type of ['image/jpeg', 'image/x-heic', '']) {
+    const relabelled = new File([heic()], 'flat.jpg', { type });
+    await expect(prepareListingFile(relabelled)).rejects.toThrow(/HEIC.*JPEG/);
+  }
 });
 test('an unfinished batch is scoped to the current tab and draft', () => {
   listingBatchPending('one', true);

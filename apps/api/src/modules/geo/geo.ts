@@ -66,7 +66,7 @@ export const reverseAddressInput = addressSchema.pick({
   latitude: true,
   longitude: true,
 });
-const reverseAddress = addressSchema.omit({ district: true }).extend({
+const reverseAddress = addressSchema.extend({
   regionCode: regionCodeSchema,
   source: z.enum(['catalogue', 'openstreetmap']),
   attribution: z.string().optional(),
@@ -263,7 +263,8 @@ export class AddressSuggestions {
       'v.point',
     );
     const candidates = await this.db.rows(
-      `SELECT v.address AS formatted, v.locality, v.region_code AS "regionCode",
+      `SELECT v.address AS formatted, v.locality, v.district, v.region_code AS "regionCode",
+              jsonb_strip_nulls(jsonb_build_object('floors',v.attributes->'floors','building_type',v.attributes->'building_type','building_year',v.attributes->'building_year')) AS "houseHints",
               v.latitude, v.longitude,
               ST_Distance(v.point::geography, ST_SetSRID(ST_MakePoint($1,$2),4326)::geography) AS distance
          FROM public_search_listings v
@@ -282,6 +283,8 @@ export class AddressSuggestions {
       regionCode,
       latitude,
       longitude,
+      district,
+      houseHints,
     } of candidates) {
       const match = reverseAddress.safeParse({
         formatted,
@@ -289,6 +292,8 @@ export class AddressSuggestions {
         regionCode,
         latitude,
         longitude,
+        ...(district && { district }),
+        ...(houseHints && Object.keys(houseHints).length && { houseHints }),
         source: 'catalogue',
       });
       if (
@@ -333,7 +338,7 @@ export class AddressSuggestions {
       latitude: number;
     }>(
       `SELECT DISTINCT ON (v.region_code,v.locality,v.address)
-      v.address AS formatted,v.locality,v.region_code AS "regionCode", v.longitude,v.latitude,
+      v.address AS formatted,v.locality,v.district,v.region_code AS "regionCode", v.longitude,v.latitude,
       'catalogue' AS source, jsonb_strip_nulls(jsonb_build_object(
         'building_year',v.attributes->'building_year','building_type',v.attributes->'building_type',
         'floors',v.attributes->'floors','metro',v.attributes->'metro',

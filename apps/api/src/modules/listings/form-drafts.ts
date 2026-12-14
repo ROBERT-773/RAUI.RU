@@ -47,6 +47,7 @@ const listingFormObject = z
     region: z.string().max(100),
     organizationId: z.string().max(100),
     locality: text,
+    district: z.string().max(100).optional(),
     address: text,
     longitude: z.string().max(100),
     latitude: z.string().max(100),

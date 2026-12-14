@@ -76,16 +76,19 @@
     background: #101e34;
   }
 
-  body:has(> .site-header)
-    .site-default-tools
-    :is(.site-post-action, .site-search-submit) {
+  body:has(> .site-header) .site-default-tools .site-post-action {
+    background: #245c98;
+    color: #fff;
+  }
+  body:has(> .site-header) .site-default-tools .site-search-submit {
     background: var(--public-button);
     color: #fff;
   }
 
-  body:has(> .site-header)
-    .site-default-tools
-    :is(.site-post-action, .site-search-submit):hover {
+  body:has(> .site-header) .site-default-tools .site-post-action:hover {
+    background: #16477b;
+  }
+  body:has(> .site-header) .site-default-tools .site-search-submit:hover {
     background: var(--public-button-hover);
   }
 }

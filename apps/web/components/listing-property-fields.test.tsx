@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -13,6 +14,605 @@ import ListingPropertyFields, {
 } from './listing-property-fields';
 
 afterEach(cleanup);
+
+const buildingFields: PropertyField[] = [
+  {
+    code: 'building_year',
+    name: 'Год постройки',
+    kind: 'number',
+    required: false,
+    options: [],
+  },
+  {
+    code: 'ceiling_height',
+    name: 'Высота потолков',
+    kind: 'number',
+    required: false,
+    options: [],
+  },
+];
+
+function BuildingFields({ controlled }: { controlled: boolean }) {
+  const [values, setValues] = useState({
+    building_year: '2021',
+    ceiling_height: '2.75',
+  });
+  return (
+    <form>
+      <ListingPropertyFields
+        sapphire={controlled}
+        category="commercial"
+        attributes={values}
+        propertyFields={buildingFields}
+        commercialType="Офис"
+        dirty={false}
+        disabled={false}
+        {...(controlled && {
+          onFieldChange: (code: string, value: string) =>
+            setValues((prev) => ({ ...prev, [code]: value })),
+        })}
+      />
+    </form>
+  );
+}
+
+test.each([true, false])(
+  'building metrics keep decimals and recover from invalid text, controlled=%s',
+  (controlled) => {
+    render(<BuildingFields controlled={controlled} />);
+    const year = screen.getByLabelText<HTMLInputElement>('Год постройки');
+    const height =
+      screen.getByLabelText<HTMLInputElement>('Высота потолков, м');
+    const data = () => Object.fromEntries(new FormData(year.form!));
+    expect(data()).toMatchObject({
+      building_year: '2021',
+      ceiling_height: '2.75',
+    });
+    fireEvent.keyDown(height, { key: 'ArrowUp' });
+    expect(data().ceiling_height).toBe('2.85');
+    fireEvent.click(
+      screen.getByRole('button', { name: /Уменьшить высоту потолков/ }),
+    );
+    expect(data().ceiling_height).toBe('2.75');
+    fireEvent.change(height, { target: { value: '3,1' } });
+    expect(data().ceiling_height).toBe('3.1');
+    fireEvent.keyDown(height, { key: 'ArrowUp' });
+    expect(data().ceiling_height).toBe('3.2');
+    fireEvent.change(year, { target: { value: '202' } });
+    fireEvent.blur(year);
+    expect(year.value).toBe('202');
+    expect(year.validity.valid).toBe(false);
+    expect(screen.getByRole('alert').textContent).toContain('четырьмя цифрами');
+    fireEvent.change(year, { target: { value: '2024' } });
+    expect(year.validity.valid).toBe(true);
+    fireEvent.change(height, { target: { value: '0' } });
+    fireEvent.blur(height);
+    expect(height.value).toBe('0');
+    expect(screen.getByRole('alert').textContent).toContain('больше нуля');
+    fireEvent.change(height, { target: { value: '2.78' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    for (const control of [year, height])
+      fireEvent.change(control, { target: { value: '' } });
+    expect(data()).toMatchObject({ building_year: '', ceiling_height: '' });
+    expect(year.form!.checkValidity()).toBe(true);
+    if (!controlled) {
+      act(() => year.form!.reset());
+      expect(data()).toMatchObject({
+        building_year: '2021',
+        ceiling_height: '2.75',
+      });
+    }
+  },
+);
+
+test('only valid building years and positive heights are accepted by the shared validation', () => {
+  for (const year of ['202', '1e03', '0000', '20212', '2021.1']) {
+    expect(
+      attributeIssues(buildingFields, { building_year: year }, false)
+        .building_year,
+    ).toBeTruthy();
+  }
+  for (const height of ['0', '-0.25', '2,5,4', '3м', '1e3']) {
+    expect(
+      attributeIssues(buildingFields, { ceiling_height: height }, false)
+        .ceiling_height,
+    ).toBeTruthy();
+  }
+  for (const height of ['2,75', 3.125, '0.1', '']) {
+    expect(
+      attributeIssues(
+        buildingFields,
+        { building_year: 1998, ceiling_height: height },
+        false,
+      ),
+    ).toEqual({});
+  }
+  expect(
+    Object.keys(
+      attributeIssues(
+        buildingFields.map((field) => ({ ...field, required: true })),
+        {},
+        false,
+      ),
+    ),
+  ).toEqual(['building_year', 'ceiling_height']);
+});
+
+test.each(['land', 'commercial', 'house'])(
+  'industrial land status is reserved for old land offers only (%s)',
+  (category) => {
+    const historical = 'Земля промназначения';
+    const show = (value: string) => (
+      <ListingPropertyFields
+        sapphire
+        category={category}
+        commercialType="Коммерческая земля"
+        attributes={{ land_status: value }}
+        propertyFields={[
+          {
+            code: 'land_status',
+            name: 'Статус земли',
+            kind: 'enum',
+            options: ['ИЖС', historical],
+            required: false,
+          },
+        ]}
+        dirty={false}
+        disabled={false}
+        onFieldChange={vi.fn()}
+      />
+    );
+    const { rerender } = render(show(''));
+    expect(Boolean(screen.queryByRole('radio', { name: historical }))).toBe(
+      category === 'house',
+    );
+    rerender(show(historical));
+    expect(screen.getByRole('radio', { name: historical })).toHaveProperty(
+      'checked',
+      true,
+    );
+  },
+);
+
+function RoomCounters({
+  initial = {},
+  category = 'apartment',
+}: {
+  initial?: Record<string, string>;
+  category?: string;
+}) {
+  const [values, setValues] = useState(initial);
+  const fields: PropertyField[] = [
+    {
+      code: 'rooms',
+      name: 'Комнаты',
+      kind: 'number',
+      required: false,
+      options: [],
+    },
+    {
+      code: 'room_details',
+      name: 'Планировка',
+      kind: 'string',
+      required: false,
+      options: [],
+    },
+    {
+      code: 'bathroom_area',
+      name: 'Площадь санузлов, м²',
+      kind: 'number',
+      required: false,
+      options: [],
+    },
+    {
+      code: 'combined_bathrooms',
+      name: 'Совмещённые санузлы',
+      kind: 'number',
+      required: false,
+      options: [],
+    },
+    {
+      code: 'balcony_count',
+      name: 'Балконы',
+      kind: 'number',
+      required: false,
+      options: [],
+    },
+  ];
+  return (
+    <form>
+      <ListingPropertyFields
+        sapphire
+        category={category}
+        apartmentSteps={category === 'apartment'}
+        attributes={values}
+        propertyFields={fields}
+        commercialType={undefined}
+        disabled={false}
+        dirty={false}
+        onFieldChange={(code, value) =>
+          setValues((old) => ({ ...old, [code]: value }))
+        }
+      />
+    </form>
+  );
+}
+
+test('a studio is zero rooms, distinct from an empty count and reversible without losing the bathroom', () => {
+  render(<RoomCounters initial={{ bathroom_area: '4.5' }} />);
+  const input = screen.getByLabelText<HTMLInputElement>('Комнаты');
+  const data = () => new FormData(input.form!);
+  const studio = screen.getByRole('button', { name: 'Студия' });
+  const down = screen.getByRole<HTMLButtonElement>('button', {
+    name: 'Уменьшить — Комнаты',
+  });
+  expect(data().get('rooms')).toBe('');
+  expect(studio.getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(studio);
+  expect(data().get('rooms')).toBe('0');
+  expect(data().getAll('bathroom_area')).toEqual(['4.5']);
+  expect(studio.getAttribute('aria-pressed')).toBe('true');
+  expect(down.disabled).toBe(true);
+  expect(screen.queryByText('Площади и планировка комнат')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Увеличить — Комнаты' }));
+  expect(data().get('rooms')).toBe('1');
+  expect(screen.getByLabelText('Площадь комнаты 1, м²')).toBeTruthy();
+  fireEvent.change(input, { target: { value: '2' } });
+  expect(screen.getByLabelText('Площадь комнаты 2, м²')).toBeTruthy();
+  fireEvent.change(input, { target: { value: '' } });
+  expect(data().get('rooms')).toBe('');
+  expect(data().getAll('bathroom_area')).toEqual(['4.5']);
+  fireEvent.click(down);
+  expect(data().get('rooms')).toBe('0');
+  fireEvent.click(studio);
+  expect(data().get('rooms')).toBe('');
+});
+
+test('choosing a studio protects any saved room layout until the author confirms', () => {
+  const layout = '[{"area":14,"layout":"isolated"}]';
+  render(<RoomCounters initial={{ rooms: '1', room_details: layout }} />);
+  const input = screen.getByLabelText<HTMLInputElement>('Комнаты');
+  const data = () => Object.fromEntries(new FormData(input.form!));
+  fireEvent.click(screen.getByRole('button', { name: 'Студия' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Оставить комнаты' }));
+  expect(data()).toMatchObject({ rooms: '1', room_details: layout });
+  fireEvent.change(input, { target: { value: '0' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Выбрать студию' }));
+  expect(data().rooms).toBe('0');
+  expect(data().room_details).toBeUndefined();
+  fireEvent.click(screen.getByRole('button', { name: 'Увеличить — Комнаты' }));
+  expect(data().room_details).toBe('');
+});
+
+test.each([
+  ['Совмещённые санузлы', 'combined_bathrooms'],
+  ['Балконы', 'balcony_count'],
+])(
+  'the Sapphire counter for %s can be cleared after specifying zero',
+  (label, key) => {
+    render(<RoomCounters />);
+    const field = screen.getByLabelText<HTMLInputElement>(label);
+    const data = () => new FormData(field.form!).get(key);
+    expect(data()).toBe('');
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Увеличить — ' + label }),
+    );
+    expect(data()).toBe('1');
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Уменьшить — ' + label }),
+    );
+    expect(data()).toBe('0');
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Сбросить — ' + label }),
+    );
+    expect(data()).toBe('');
+  },
+);
+
+test('house room count has no studio option and can be empty', () => {
+  render(<RoomCounters category="house" />);
+  expect(screen.queryByRole('button', { name: 'Студия' })).toBeNull();
+  const rooms = screen.getByLabelText<HTMLInputElement>('Комнаты');
+  expect(rooms.value).toBe('');
+  fireEvent.click(screen.getByRole('button', { name: 'Увеличить — Комнаты' }));
+  expect(rooms.value).toBe('1');
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Уменьшить — Комнаты',
+    }).disabled,
+  ).toBe(true);
+});
+
+const metricFields: PropertyField[] = [
+  { code: 'floor', name: 'Этаж', kind: 'number', required: false, options: [] },
+  {
+    code: 'floors',
+    name: 'Этажей',
+    kind: 'number',
+    required: false,
+    options: [],
+  },
+  {
+    code: 'kitchen_area',
+    name: 'Кухня, м²',
+    kind: 'number',
+    required: false,
+    options: [],
+  },
+];
+
+function Metrics({
+  initial = {},
+  addressCount,
+  sapphire = true,
+}: {
+  initial?: Record<string, string>;
+  addressCount?: string;
+  sapphire?: boolean;
+}) {
+  const [values, setValues] = useState(initial);
+  const [source, setSource] = useState(addressCount);
+  return (
+    <form>
+      <ListingPropertyFields
+        apartmentSteps
+        sapphire={sapphire}
+        autofilledFloors={source}
+        category="apartment"
+        attributes={values}
+        propertyFields={metricFields}
+        commercialType={undefined}
+        dirty={false}
+        disabled={false}
+        onFieldChange={(code, value) => {
+          setValues((current) => ({ ...current, [code]: value }));
+          if (code === 'floors') setSource(undefined);
+        }}
+      />
+    </form>
+  );
+}
+
+function floorInputs() {
+  const floor = screen.getByLabelText<HTMLInputElement>('Этаж');
+  const floors = screen.getByLabelText<HTMLInputElement>('Этажей');
+  const paste = (text: string) =>
+    fireEvent.paste(floor, { clipboardData: { getData: () => text } });
+  const data = () => Object.fromEntries(new FormData(floor.form!));
+  return { floor, floors, paste, data };
+}
+
+test('standalone floor controls preserve empty fields, basement, ground and keyboard entry', () => {
+  render(<Metrics />);
+  const { floor, floors, data } = floorInputs();
+  expect(data()).toMatchObject({ floor: '', floors: '' });
+  expect(screen.getAllByRole('button', { name: /этаж/i })).toHaveLength(4);
+  fireEvent.click(screen.getByRole('button', { name: 'Этаж ниже' }));
+  expect(data()).toMatchObject({ floor: '-1', floors: '' });
+  fireEvent.keyDown(floor, { key: 'ArrowUp' });
+  expect(data().floor).toBe('0');
+  fireEvent.keyDown(floors, { key: 'ArrowUp' });
+  fireEvent.keyDown(floors, { key: 'ArrowDown' });
+  expect(data().floors).toBe('1');
+  fireEvent.click(screen.getByRole('button', { name: 'Этаж выше' }));
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', { name: 'Этаж выше' })
+      .disabled,
+  ).toBe(true);
+  fireEvent.keyDown(floor, { key: 'ArrowUp' });
+  expect(data().floor).toBe('1');
+  fireEvent.change(floor, { target: { value: '8' } });
+  expect(floor.getAttribute('aria-invalid')).toBe('true');
+  expect(screen.getByRole('alert').textContent).toContain('Этаж не может');
+  fireEvent.change(floors, { target: { value: '9' } });
+  expect(screen.queryByRole('alert')).toBeNull();
+  fireEvent.change(floor, { target: { value: '' } });
+  expect(data()).toMatchObject({ floor: '', floors: '9' });
+  fireEvent.change(floors, { target: { value: '0' } });
+  expect(floors.checkValidity()).toBe(false);
+  expect(screen.getByRole('alert').textContent).toContain('положительным');
+});
+
+test('floor shortcuts use the current count without inventing or overwriting it', () => {
+  render(<Metrics />);
+  const { floor, floors, data } = floorInputs();
+  const first = screen.getByRole('button', { name: 'Первый' });
+  const last = screen.getByRole<HTMLButtonElement>('button', {
+    name: 'Последний',
+  });
+  expect(last.disabled).toBe(true);
+  fireEvent.click(first);
+  expect(data()).toMatchObject({ floor: '1', floors: '' });
+  expect(first.getAttribute('aria-pressed')).toBe('true');
+  for (const value of ['0', '-1', '3.5']) {
+    fireEvent.change(floors, { target: { value } });
+    expect(last.disabled).toBe(true);
+  }
+  fireEvent.change(floors, { target: { value: '17' } });
+  expect(last.disabled).toBe(false);
+  fireEvent.click(last);
+  expect(data()).toMatchObject({ floor: '17', floors: '17' });
+  expect(last.getAttribute('aria-pressed')).toBe('true');
+  expect(first.getAttribute('aria-pressed')).toBe('false');
+  fireEvent.change(floors, { target: { value: '19' } });
+  expect(floor.value).toBe('17');
+  expect(last.getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(last);
+  expect(floor.value).toBe('19');
+  fireEvent.change(floor, { target: { value: '5' } });
+  expect(last.getAttribute('aria-pressed')).toBe('false');
+  fireEvent.change(floors, { target: { value: '' } });
+  expect(last.disabled).toBe(true);
+  expect(floor.value).toBe('5');
+});
+
+test('floor shortcuts keep the address source and clear pending pasted values', () => {
+  render(<Metrics initial={{ floors: '9' }} addressCount="9" />);
+  const { paste, data, floors } = floorInputs();
+  fireEvent.click(screen.getByRole('button', { name: 'Последний' }));
+  expect(data()).toMatchObject({ floor: '9', floors: '9' });
+  expect(screen.getByText(/Этажность из адреса/)).toBeTruthy();
+  fireEvent.change(floors, { target: { value: '15' } });
+  paste('4/6');
+  expect(screen.getByRole('button', { name: 'Заменить' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Первый' }));
+  expect(screen.queryByRole('button', { name: 'Заменить' })).toBeNull();
+  expect(data()).toMatchObject({ floor: '1', floors: '15' });
+});
+
+test('a pasted floor pair can replace an address hint but needs consent to change a manual count', () => {
+  render(<Metrics initial={{ floors: '9' }} addressCount="9" />);
+  const { paste, data, floors } = floorInputs();
+  paste(' 0 / 9 ');
+  expect(screen.getByText(/Этажность из адреса/)).toBeTruthy();
+  paste('11/17');
+  expect(data()).toMatchObject({ floor: '11', floors: '17' });
+  expect(screen.queryByText(/Этажность из адреса/)).toBeNull();
+  fireEvent.change(floors, { target: { value: '15' } });
+  paste('−1 / 19');
+  expect(data()).toMatchObject({ floor: '11', floors: '15' });
+  fireEvent.click(screen.getByRole('button', { name: 'Оставить' }));
+  expect(data()).toMatchObject({ floor: '11', floors: '15' });
+  paste('-1/19');
+  fireEvent.click(screen.getByRole('button', { name: 'Заменить' }));
+  expect(data()).toMatchObject({ floor: '-1', floors: '19' });
+  paste('11/17');
+  fireEvent.keyDown(floors, { key: 'ArrowDown' });
+  expect(screen.queryByRole('button', { name: 'Заменить' })).toBeNull();
+  paste('12/8');
+  expect(screen.getByRole('alert').textContent).toContain('Проверьте');
+  expect(data()).toMatchObject({ floor: '-1', floors: '18' });
+});
+
+test('standalone kitchen displays the local decimal separator and regular editors keep native inputs', () => {
+  const { rerender } = render(<Metrics />);
+  const kitchen = screen.getByLabelText<HTMLInputElement>('Кухня, м²');
+  fireEvent.change(kitchen, { target: { value: '12,5 м²' } });
+  expect(kitchen.value).toBe('12,5');
+  rerender(<Metrics sapphire={false} />);
+  expect(screen.getByLabelText<HTMLInputElement>('Кухня, м²').value).toBe(
+    '12.5',
+  );
+  expect(screen.queryByRole('button', { name: 'Этаж ниже' })).toBeNull();
+  expect(floorInputs().floor.step).toBe('any');
+});
+
+function PlotMeasures({
+  category,
+  changed,
+}: {
+  category: 'land' | 'house' | 'townhouse';
+  changed: (code: string, value: string) => void;
+}) {
+  const [values, setValues] = useState({
+    area: category === 'land' ? '750' : '120',
+    land_area: '750',
+    highway_distance: '7.25',
+  });
+  const fields: PropertyField[] = [
+    {
+      code: 'area',
+      name: category === 'land' ? 'Площадь участка, м²' : 'Площадь дома, м²',
+      kind: 'number',
+      required: true,
+      options: [],
+    },
+    {
+      code: 'highway_distance',
+      name: 'До шоссе, км',
+      kind: 'number',
+      required: false,
+      options: [],
+    },
+  ];
+  if (category !== 'land')
+    fields.push({
+      code: 'land_area',
+      name: 'Площадь участка, м²',
+      kind: 'number',
+      required: false,
+      options: [],
+    });
+  return (
+    <form>
+      <ListingPropertyFields
+        sapphire
+        category={category}
+        propertyFields={fields}
+        attributes={values}
+        commercialType={undefined}
+        dirty={false}
+        disabled={false}
+        onFieldChange={(code, value) => {
+          setValues((current) => ({ ...current, [code]: value }));
+          changed(code, value);
+        }}
+      />
+    </form>
+  );
+}
+
+test.each(['house', 'townhouse', 'land'] as const)(
+  'standalone %s measurements retain names and save square metres and kilometres',
+  (category) => {
+    const changed = vi.fn();
+    render(<PlotMeasures category={category} changed={changed} />);
+    const road = screen.getByText('Дорога и доступ').closest('details')!;
+    expect(road.open).toBe(false);
+    fireEvent.click(screen.getByText('Дорога и доступ'));
+    const distance = screen.getByRole<HTMLInputElement>('textbox', {
+      name: 'До шоссе, км',
+    });
+    expect(distance.inputMode).toBe('decimal');
+    expect(distance.value).toBe('7,25');
+    expect(
+      distance.parentElement?.querySelector(
+        '[aria-hidden="true"][data-unit="км"]',
+      ),
+    ).toBeTruthy();
+    fireEvent.change(distance, { target: { value: '2,05 км' } });
+    expect(changed).toHaveBeenLastCalledWith('highway_distance', '2.05');
+    fireEvent.change(distance, { target: { value: '-1' } });
+    expect(distance.checkValidity()).toBe(false);
+    fireEvent.change(distance, { target: { value: '0' } });
+    expect(distance.checkValidity()).toBe(true);
+    expect(changed).toHaveBeenLastCalledWith('highway_distance', '0');
+    fireEvent.change(distance, { target: { value: '' } });
+    expect(changed).toHaveBeenLastCalledWith('highway_distance', '');
+
+    const plotCode = category === 'land' ? 'area' : 'land_area';
+    const plot = screen.getByLabelText<HTMLInputElement>(/Площадь участка, м²/);
+    expect(plot.value).toBe('750');
+    expect(plot.required).toBe(category === 'land');
+    expect(plot.type).toBe('text');
+    fireEvent.click(screen.getByRole('button', { name: 'Ввести в сотках' }));
+    const sotkas = screen.getByLabelText<HTMLInputElement>(
+      /Площадь участка, сотки/,
+    );
+    expect(sotkas.value).toBe('7,5');
+    for (const value of ['7', '7,', '7,0', '7,0525']) {
+      fireEvent.change(sotkas, { target: { value } });
+      expect(sotkas.value).toBe(value);
+    }
+    expect(changed).toHaveBeenLastCalledWith(plotCode, '705.25');
+    expect(new FormData(sotkas.form!).getAll(plotCode)).toEqual(['705.25']);
+    fireEvent.change(sotkas, { target: { value: '0.00001' } });
+    expect(sotkas.checkValidity()).toBe(false);
+    fireEvent.change(sotkas, { target: { value: '0.0001 сот.' } });
+    expect(sotkas.checkValidity()).toBe(true);
+    expect(changed).toHaveBeenLastCalledWith(plotCode, '0.01');
+    fireEvent.click(screen.getByRole('button', { name: 'Ввести в м²' }));
+    expect(screen.getByLabelText(/Площадь участка, м²/)).toHaveProperty(
+      'value',
+      '0,01',
+    );
+    if (category !== 'land')
+      expect(screen.getByLabelText('Площадь дома, м² *')).toHaveProperty(
+        'value',
+        '120',
+      );
+  },
+);
 
 test('a saved apartment form keeps independent accessibility answers in its normal form data', () => {
   const { container } = render(

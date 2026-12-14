@@ -5,6 +5,27 @@ export const roomLayoutLabels = {
   passage: 'Проходная',
 } as const;
 
+export function roomAreaSummary(
+  rooms: readonly RoomDetail[],
+  kitchen: string | undefined,
+  bathroom: string | undefined,
+  total: string,
+) {
+  const area = (value: string | undefined) => {
+    const number = Number(value?.replace(',', '.'));
+    return Number.isFinite(number) && number > 0 ? number : 0;
+  };
+  const rounded = (value: number) => Math.round(value * 100) / 100 || 0;
+  const roomSum = rooms.reduce((sum, room) => sum + (room.area ?? 0), 0);
+  const sum = roomSum + area(kitchen) + area(bathroom);
+  const full = area(total);
+  return {
+    rooms: rounded(roomSum),
+    sum: rounded(sum),
+    remainder: full > 0 ? rounded(full - sum) : undefined,
+  };
+}
+
 export function readRoomDetails(value: unknown): RoomDetail[] {
   if (typeof value !== 'string' || value.length > 2000) return [];
   try {

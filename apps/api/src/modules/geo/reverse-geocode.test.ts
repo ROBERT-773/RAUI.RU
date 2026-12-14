@@ -63,6 +63,13 @@ test('reverse lookup returns distinct numbered houses published within the catal
   ]);
 });
 
+test('a catalogue address can include a district and known building details', async () => {
+  const facts = { ...house, district: 'Тверской', houseHints: { floors: 17 } };
+  assert.deepEqual(await controller([facts]).reverseLookup(origin), [
+    { ...facts, source: 'catalogue' },
+  ]);
+});
+
 test('reverse lookup returns an empty list when no catalogue address is close', async () => {
   assert.deepEqual(await controller([]).reverseLookup(origin), []);
 });

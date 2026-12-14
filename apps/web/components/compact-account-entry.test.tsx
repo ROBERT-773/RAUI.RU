@@ -11,7 +11,6 @@ import { api, ApiError } from '../lib/client';
 import Account from './account';
 import {
   checkRequiredSignupDocuments,
-  openAdditionalSignupConsents,
   requiredSignupCheckboxes,
 } from './registration-documents.test-helpers';
 
@@ -205,19 +204,11 @@ test('keeps password registration and recovery accessible with delivery disabled
   expect(
     [terms, privacy, rules].every((item) => item?.required && !item.checked),
   ).toBe(true);
-  openAdditionalSignupConsents();
-  const processing = screen.getByRole<HTMLInputElement>('checkbox', {
-    name: /согласие на обработку персональных данных при регистрации/i,
-  });
-  expect(processing.checked).toBe(false);
-  expect(processing.required).toBe(false);
   expect(
-    screen
-      .getByRole('link', {
-        name: 'согласие на обработку персональных данных при регистрации',
-      })
-      .getAttribute('href'),
-  ).toBe('/consent/registration');
+    screen.queryByRole('checkbox', {
+      name: /согласие на обработку персональных данных при регистрации/i,
+    }),
+  ).toBeNull();
   const newsletter = screen.getByRole<HTMLInputElement>('checkbox', {
     name: /Согласен получать от ООО/,
   });

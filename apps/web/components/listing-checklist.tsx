@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import { Check, ChevronDown, CircleDashed, ListChecks } from 'lucide-react';
 import styles from './listing-checklist.module.css';
 
 export type ListingSection = {
@@ -16,6 +17,7 @@ export default function ListingChecklist({
   heading,
   initiallyExpanded = false,
   compact = false,
+  hideCount = false,
 }: {
   sections: ListingSection[];
   current: string;
@@ -24,6 +26,7 @@ export default function ListingChecklist({
   heading?: string;
   initiallyExpanded?: boolean;
   compact?: boolean;
+  hideCount?: boolean;
 }) {
   const [expanded, setExpanded] = useState(initiallyExpanded);
   const listId = useId();
@@ -39,6 +42,7 @@ export default function ListingChecklist({
         compact ? `${styles.checklist} ${styles.compact}` : styles.checklist
       }
       aria-label="Разделы объявления"
+      data-condensed={hideCount || undefined}
     >
       <div className={styles.desktopHeading}>{checklistHeading}</div>
       <button
@@ -48,7 +52,12 @@ export default function ListingChecklist({
         aria-controls={listId}
         onClick={() => setExpanded(!expanded)}
       >
-        {compact && !heading ? (
+        {hideCount ? (
+          <>
+            <ListChecks size={17} aria-hidden="true" />
+            Разделы
+          </>
+        ) : compact && !heading ? (
           <>
             Заполнено {complete} из {sections.length} разделов
           </>
@@ -60,7 +69,7 @@ export default function ListingChecklist({
             </span>
           </>
         )}
-        <span aria-hidden="true">{expanded ? '▴' : '▾'}</span>
+        <ChevronDown size={16} className={styles.chevron} aria-hidden="true" />
       </button>
       <ol id={listId} data-expanded={expanded}>
         {sections.map(({ key, label, hint, disabled: unavailable }, index) => (
@@ -77,7 +86,17 @@ export default function ListingChecklist({
               }}
             >
               <span className={styles.mark} aria-hidden="true">
-                {hint ? index + 1 : '✓'}
+                {hideCount ? (
+                  hint ? (
+                    <CircleDashed size={16} />
+                  ) : (
+                    <Check size={16} />
+                  )
+                ) : hint ? (
+                  index + 1
+                ) : (
+                  '✓'
+                )}
               </span>
               <span>
                 <strong>{label}</strong>

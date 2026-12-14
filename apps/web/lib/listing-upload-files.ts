@@ -17,8 +17,9 @@ export function selectionIssue(file: File) {
     return 'Файл пуст или превышает 10 МБ.';
   if (file.name.length > 200 || /[/\\\p{Cc}]/u.test(file.name))
     return 'Укажите имя до 200 символов без специальных знаков.';
-  if (!unknownType(file) && !extensions.has(file.type) && !heif.has(file.type))
-    return unsupported;
+  // iOS pickers can report a vendor-specific image MIME. This is only a
+  // preflight; unknown image formats must still pass the binary checks below.
+  if (!unknownType(file) && !file.type.startsWith('image/')) return unsupported;
 }
 
 export function listingUploadSelection(files: File[]): UploadFile[] {
@@ -34,6 +35,7 @@ export function listingUploadSelection(files: File[]): UploadFile[] {
 // Only trigger a native HEIF decode for a compatible still-image container.
 // A camera can also return a JPEG with the original .heic filename.
 async function isHeif(file: File) {
+  if (file.size < 16) return false;
   const header = new DataView(await file.slice(0, 64).arrayBuffer());
   if (header.byteLength < 16 || header.getUint32(4) !== 0x66747970)
     return false;
@@ -51,14 +53,21 @@ async function isHeif(file: File) {
 export async function prepareListingFile(file: File): Promise<File> {
   const issue = selectionIssue(file);
   if (issue) throw new InvalidListingFile(issue);
-  // Matching metadata can go straight to the API's mandatory image decoder.
-  if (extensions.get(file.type)?.test(file.name)) return file;
+  // A share sheet may rewrite both MIME and extension to JPEG without
+  // transcoding the bytes. Check the container even for a matching pair.
+  const heifSource = await isHeif(file);
+  if (!heifSource && extensions.get(file.type)?.test(file.name)) return file;
   const { convertListingHeif, validateListingImage } =
     await import('./listing-image-edit');
-  const opaque = unknownType(file);
-  if ((opaque || heif.has(file.type)) && (await isHeif(file))) {
+  if (heifSource) {
     try {
-      return await convertListingHeif(file);
+      const source = heif.has(file.type)
+        ? file
+        : new File([file], file.name, {
+            type: 'image/heic',
+            lastModified: file.lastModified,
+          });
+      return await convertListingHeif(source);
     } catch (cause) {
       throw new InvalidListingFile(
         'Не удалось преобразовать HEIC. Сохраните фото в JPEG и выберите его снова.',
@@ -67,10 +76,9 @@ export async function prepareListingFile(file: File): Promise<File> {
     }
   }
   // With missing or stale metadata, infer the type from the file header.
-  const source =
-    opaque || heif.has(file.type)
-      ? new File([file], file.name, { lastModified: file.lastModified })
-      : file;
+  const source = new File([file], file.name, {
+    lastModified: file.lastModified,
+  });
   try {
     const type = await validateListingImage(source);
     const stem = file.name.replace(/\.[^.]*$/, '').slice(0, 190) || 'photo';

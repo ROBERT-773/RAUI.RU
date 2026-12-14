@@ -1,5 +1,4 @@
 import { descriptionError } from '@raui/config/listing-text';
-import { compareListings } from './listing-comparison';
 
 export type DescriptionFacts = {
   title: string;
@@ -8,91 +7,96 @@ export type DescriptionFacts = {
   price: string;
   address: string;
   attributes: Record<string, unknown>;
-  features?: string[];
 };
-export type CopyPlatform = 'raui' | 'cian' | 'avito' | 'social';
-export type ListingCopy = { text: string; titles: string[]; analysis: string };
 
 function positive(value: unknown) {
   if (typeof value !== 'number' && typeof value !== 'string') return;
   const n = Number(String(value).trim().replace(',', '.'));
   if (Number.isFinite(n) && n > 0) return n;
 }
+function count(value: unknown) {
+  const n = positive(value);
+  return Number.isInteger(n) ? n : undefined;
+}
 function formatted(value: number) {
   return value.toLocaleString('ru-RU').replace(/\s/g, ' ');
 }
-function clean(value: string) {
-  return value
-    .trim()
-    .replace(/\s+/g, ' ')
-    .replace(/[.,!;?]+$/u, '');
+function clean(value: unknown) {
+  return typeof value === 'string'
+    ? value
+        .trim()
+        .replace(/\s+/gu, ' ')
+        .replace(/[.,!;?]+$/u, '')
+    : '';
 }
 function upper(value: string) {
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
+function yes(value: unknown) {
+  return value === true || value === 'true';
+}
+
 const propertyNames: Record<string, string> = {
   room: 'комната',
   house: 'дом',
   townhouse: 'таунхаус',
   land: 'земельный участок',
-  commercial: 'коммерческая недвижимость',
-  parking: 'объект паркинга',
+  commercial: 'коммерческое помещение',
+  parking: 'место для автомобиля',
 };
-const limits = { raui: 3000, cian: 3000, avito: 650, social: 950 };
+const list = new Intl.ListFormat('ru', { type: 'conjunction' });
 
-function checkText(value: string) {
-  const error = descriptionError(value);
-  if (error) throw new Error(error);
-}
-// Omit secondary details only at sentence boundaries. Never cut an address, price or word.
-function fit(
-  required: string[],
-  optional: string[],
-  end: string[],
-  limit: number,
-) {
-  const lines = required.filter(Boolean);
-  const render = () => [...lines, ...end].filter(Boolean).join('\n\n');
-  if (render().length > limit)
-    throw new Error(
-      'Сократите адрес или особенности объекта для выбранного формата.',
+function subjectOf(category: string, a: DescriptionFacts['attributes']) {
+  if (category === 'commercial')
+    return (
+      clean(a.commercial_property_type).toLowerCase() ||
+      'коммерческое помещение'
     );
-  for (const item of optional.filter(Boolean)) {
-    lines.push(item);
-    if (render().length > limit) lines.pop();
+  if (category === 'parking') {
+    if (a.parking_unit_type === 'garage') return 'гараж';
+    if (a.parking_unit_type === 'box') return 'гаражный бокс';
+    if (a.parking_unit_type === 'parking_space') return 'машино-место';
   }
-  return render();
+  if (!['apartment', 'secondary', 'new_build', 'aparthotel'].includes(category))
+    return propertyNames[category] ?? 'объект недвижимости';
+  if (a.rooms === 0 || a.rooms === '0' || a.rooms === 'studio' || yes(a.studio))
+    return category === 'new_build' ? 'студия в новостройке' : 'студия';
+  const rooms = count(a.rooms);
+  const stem = rooms
+    ? (['', 'одно', 'двух', 'трёх', 'четырёх', 'пяти'][rooms] ?? rooms + '-')
+    : '';
+  if (category === 'aparthotel')
+    return (stem ? stem + 'комнатные ' : '') + 'апартаменты';
+  return (
+    (stem ? stem + 'комнатная ' : '') +
+    (category === 'new_build' ? 'квартира в новостройке' : 'квартира')
+  );
 }
-export function composeCopy(
-  facts: DescriptionFacts,
-  platform: CopyPlatform,
-): ListingCopy {
+
+// Use the current form, including unsaved edits. Do not infer nearby places from an address.
+export function composeCopy(facts: DescriptionFacts) {
   const { category, deal, attributes: a } = facts;
+  const home = category === 'house' || category === 'townhouse';
   const apartment = [
     'apartment',
     'secondary',
     'new_build',
     'aparthotel',
   ].includes(category);
-  const area = positive(
-    category === 'room'
-      ? a.room_area
-      : category === 'land'
-        ? a.land_area
-        : a.area,
-  );
+  const plot =
+    category === 'land' ||
+    (category === 'commercial' &&
+      a.commercial_property_type === 'Коммерческая земля');
+  const area = positive(category === 'room' ? a.room_area : a.area);
   const address = clean(facts.address);
   if (!area && !address)
     throw new Error(
       'Укажите адрес или площадь объекта, чтобы составить описание.',
     );
-  const rooms = positive(a.rooms),
-    floor = positive(a.floor),
-    floors = positive(a.floors);
-  const rent = deal === 'long_rent' || deal === 'short_rent' || deal === 'rent';
-  const studio =
-    a.studio === true || a.studio === 'true' || a.rooms === 'studio';
-  const plural = category === 'aparthotel' && !studio;
+  const subject = subjectOf(category, a);
+  const plural = subject.endsWith('апартаменты');
+  const daily = deal === 'short_rent';
+  const rent = daily || deal === 'long_rent' || deal === 'rent';
   const action = rent
     ? plural
       ? 'Сдаются'
@@ -100,218 +104,162 @@ export function composeCopy(
     : plural
       ? 'Продаются'
       : 'Продаётся';
-  const layout =
-    rooms && Number.isInteger(rooms)
-      ? rooms + '-комнатн' + (plural ? 'ые ' : 'ая ')
-      : '';
-  const subject = apartment
-    ? studio
-      ? 'студия'
-      : layout +
-        (plural ? 'апартаменты' : 'квартира') +
-        (category === 'new_build' ? ' в новостройке' : '')
-    : category === 'parking' && a.parking_unit_type === 'garage'
-      ? 'гараж'
-      : category === 'parking' && a.parking_unit_type === 'parking_space'
-        ? 'машино-место'
-        : (propertyNames[category] ?? 'объект недвижимости');
   const size = area ? formatted(area) + ' м²' : '';
+  const floor = count(a.floor);
+  const floors = count(a.floors);
   const level =
-    floor && Number.isInteger(floor) && category !== 'land'
+    floor && !home && !plot
       ? 'на ' +
         floor +
         '-м этаже' +
-        (floors && Number.isInteger(floors) && floors >= floor
-          ? ' ' + floors + '-этажного дома'
+        (floors && floors >= floor
+          ? ' ' +
+            floors +
+            '-этажного ' +
+            (apartment || category === 'room' ? 'дома' : 'здания')
           : '')
       : '';
+  const living = positive(a.living_area);
+  const kitchen = positive(a.kitchen_area);
+  const rooms = count(a.rooms);
+  const bedrooms = count(a.country_bedroom_count);
+  const landArea = positive(a.land_area);
+  const balcony = yes(a.balcony) || count(a.balcony_count);
+  const loggia = yes(a.loggia) || count(a.loggia_count);
+  const feature =
+    apartment && loggia
+      ? 'с лоджией'
+      : apartment && balcony
+        ? 'с балконом'
+        : home && landArea
+          ? 'на участке ' + formatted(landArea) + ' м²'
+          : plot && a.land_status === 'ИЖС'
+            ? 'под ИЖС'
+            : category === 'parking' && yes(a.heating)
+              ? 'с отоплением'
+              : '';
+  const title = [upper(subject), size, feature, daily ? 'посуточно' : '']
+    .filter(Boolean)
+    .join(' ');
   const intro =
     [
       action,
-      deal === 'short_rent' ? 'посуточно' : '',
+      daily ? 'посуточно' : '',
       subject,
-      area ? 'площадью ' + size : '',
+      size ? 'площадью ' + size : '',
       level,
     ]
       .filter(Boolean)
       .join(' ') + '.';
-
-  const yes = (v: unknown) => v === true || v === 'true';
-  const living = positive(a.living_area),
-    kitchen = positive(a.kitchen_area);
-  const kitchenShare = kitchen && area && kitchen * 4 === area;
-  const metrics = [
-    apartment && living ? 'Жилая площадь — ' + formatted(living) + ' м².' : '',
-    apartment && kitchen
-      ? 'Кухня — ' +
-        formatted(kitchen) +
-        ' м²' +
-        (kitchenShare && platform === 'raui'
-          ? ', четверть всей площади квартиры.'
-          : '.')
-      : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
-  const furnished =
-    yes(a.furniture) ||
-    a.finish === 'fine_with_furniture' ||
-    (yes(a.room_furniture) && yes(a.kitchen_furniture));
-  const options = [
-    furnished
-      ? 'с мебелью'
-      : yes(a.room_furniture)
-        ? 'мебель в комнатах'
-        : yes(a.kitchen_furniture)
-          ? 'кухонный гарнитур'
-          : '',
-    yes(a.air_conditioning) ? 'кондиционер' : '',
-    yes(a.dishwasher) ? 'посудомоечная машина' : '',
-    yes(a.balcony) || positive(a.balcony_count) ? 'балкон' : '',
-    yes(a.loggia) || positive(a.loggia_count) ? 'лоджия' : '',
-  ];
-  const features = [
-    ...new Set(
-      [...(facts.features ?? []), ...options]
-        .map((v) => upper(clean(v)))
-        .filter(Boolean),
-    ),
-  ];
-  const metro = typeof a.metro === 'string' ? clean(a.metro) : '';
-  const minutes = positive(a.metro_walk_minutes);
-  checkText([facts.title, address, metro, ...features].join('\n'));
-  const { ranked, analysis, places } = compareListings(facts, features);
-  const [lead, ...other] = ranked;
-  const focus = lead && lead.length <= 48 ? lead : '';
-  const windows = lead === 'Заменены окна' || lead === 'Окна заменены';
-  const detail =
-    windows && apartment
-      ? 'В квартире ' + lead.toLowerCase() + '.'
-      : lead === 'С мебелью'
-        ? upper(subject) + ' с мебелью.'
-        : lead
-          ? lead + '.'
-          : '';
-  const transit = metro
-    ? minutes
-      ? 'До метро «' + metro + '» — ' + minutes + ' мин пешком.'
-      : 'Метро «' + metro + '».'
-    : '';
-  const price = positive(facts.price);
-  const period = deal === 'short_rent' ? ' в сутки' : rent ? ' в месяц' : '';
-  const money = price ? formatted(price) + ' ₽' + period : '';
-  const titles = [
-    windows
-      ? upper(subject) + ' с заменёнными окнами'
-      : focus
-        ? upper(subject) + ' — ' + focus[0]!.toLowerCase() + focus.slice(1)
-        : '',
-    metro && minutes
-      ? upper(subject) +
-        ' · ' +
-        minutes +
-        ' мин пешком до метро «' +
-        metro +
-        '»'
-      : '',
-    apartment && kitchen && level
-      ? upper(subject) +
-        ' с кухней ' +
-        formatted(kitchen) +
-        ' м² на ' +
-        floor +
-        '-м этаже'
-      : level
-        ? upper(subject) + ' ' + level
-        : '',
-    [
-      upper(subject),
-      size,
-      deal === 'short_rent' ? 'посуточно' : rent ? 'в аренду' : 'на продажу',
+  const details: string[] = [];
+  if (home) {
+    if (landArea)
+      details.push('Площадь участка — ' + formatted(landArea) + ' м².');
+    if (floors) details.push('Этажей — ' + floors + '.');
+    if (rooms)
+      details.push(
+        'Комнат — ' +
+          rooms +
+          (bedrooms ? ', из них спален — ' + bedrooms : '') +
+          '.',
+      );
+    else if (bedrooms) details.push('Спален — ' + bedrooms + '.');
+  }
+  const totalRooms = count(a.rooms_in_apartment);
+  if (category === 'room' && totalRooms)
+    details.push('Комнат в квартире — ' + totalRooms + '.');
+  if (apartment || home) {
+    const measures = [
+      living && 'жилая площадь — ' + formatted(living) + ' м²',
+      kitchen && 'кухня — ' + formatted(kitchen) + ' м²',
     ]
       .filter(Boolean)
-      .join(' '),
-    address ? upper(subject) + ' · ' + address : '',
-    money ? upper(subject) + ' за ' + money : '',
-    (rent ? 'Аренда' : 'Продажа') + ' · ' + upper(subject),
-    upper(subject),
-  ].filter((v) => v && v.length <= 200 && !descriptionError(v));
-  const social = platform === 'social',
-    cian = platform === 'cian',
-    short = platform === 'avito';
-  const addressLine = address
-    ? (cian ? 'Адрес — ' : '📍 ') + address + '.'
-    : '';
-  const nearby = [
-    transit ? (cian ? '' : '🚇 ') + transit : '',
-    places ? (cian ? '' : '🏫 ') + places : '',
+      .join(', ');
+    if (measures) details.push(upper(measures) + '.');
+  }
+  if (plot && clean(a.land_status))
+    details.push('Разрешённое использование — ' + clean(a.land_status) + '.');
+  if (plot && a.land_access === 'asphalt')
+    details.push('К участку ведёт асфальтированная дорога.');
+  if (home || plot) {
+    const extras = [
+      yes(a.bathhouse) && 'баня',
+      yes(a.swimming_pool) && 'бассейн',
+      yes(a.gazebo) && 'беседка',
+      yes(a.terrace) && 'терраса',
+      yes(a.barbecue) && 'мангал',
+      home && yes(a.garage_on_site) && 'гараж',
+    ].filter((item): item is string => Boolean(item));
+    if (extras.length)
+      details.push('На участке есть ' + list.format(extras) + '.');
+    const utilities = [
+      yes(a.electricity) && 'электричество',
+      yes(a.water_supply) && 'водоснабжение',
+      yes(a.sewerage) && 'канализация',
+      (a.country_gas_source === 'connected' ||
+        (!a.country_gas_source && yes(a.gas_supply))) &&
+        'газ',
+    ].filter((item): item is string => Boolean(item));
+    if (utilities.length) details.push('Есть ' + list.format(utilities) + '.');
+  }
+  const amenities: string[] = [];
+  if (apartment || home || category === 'room') {
+    if (yes(a.furniture) || yes(a.room_furniture)) amenities.push('мебель');
+    if (yes(a.kitchen_furniture) && !yes(a.furniture))
+      amenities.push('кухонный гарнитур');
+    if (yes(a.air_conditioning)) amenities.push('кондиционер');
+    if (yes(a.dishwasher)) amenities.push('посудомоечная машина');
+    if (balcony) amenities.push('балкон');
+    if (loggia && !home) amenities.push('лоджия');
+  }
+  if (category === 'parking') {
+    if (yes(a.heating)) amenities.push('отопление');
+    if (yes(a.ventilation)) amenities.push('вентиляция');
+    if (yes(a.security)) amenities.push('охрана');
+  }
+  if (category === 'commercial' && !plot) {
+    const height = positive(a.ceiling_height);
+    if (height) details.push('Высота потолков — ' + formatted(height) + ' м.');
+    if (yes(a.commercial_has_parking)) amenities.push('парковка');
+    if (yes(a.separate_entrance)) amenities.push('отдельный вход');
+  }
+  if (amenities.length) details.push('Есть ' + list.format(amenities) + '.');
+  const metro = clean(a.metro);
+  const walk = count(a.metro_walk_minutes);
+  const transit = count(a.metro_transit_minutes);
+  const route = walk
+    ? walk + ' мин пешком'
+    : transit
+      ? transit + ' мин на транспорте'
+      : '';
+  const location = [
+    address && 'Адрес — ' + address + '.',
+    metro &&
+      (route
+        ? 'До метро «' + metro + '» — ' + route + '.'
+        : 'Метро «' + metro + '».'),
   ]
     .filter(Boolean)
-    .join('\n');
-  const offer =
-    deal === 'short_rent' ? 'Посуточно' : rent ? 'Аренда' : 'Продажа';
-  const heading = social
-    ? '🔑 ' + [offer, subject, size].filter(Boolean).join(' · ')
-    : short
-      ? [upper(subject), size, offer.toLowerCase()].filter(Boolean).join(' · ')
-      : cian
-        ? intro
-        : '🔑 ' + intro;
-  const body =
-    (social || short) && level && floor
-      ? 'Этаж ' +
-        floor +
-        (floors && floors >= floor ? ' из ' + floors : '') +
-        '.'
-      : '';
-  const extras = other
-    .filter((v) => !(places && v === 'Рядом парк' && places.includes('парка')))
-    .map((v) => {
-      if (v === 'С мебелью')
-        return apartment
-          ? 'В квартире есть мебель.'
-          : 'Объект предлагается с мебелью.';
-      if (
-        ['Кондиционер', 'Посудомоечная машина', 'Лоджия', 'Балкон'].includes(v)
-      )
-        return 'Есть ' + v.toLowerCase() + '.';
-      return v + '.';
-    })
     .join(' ');
-  const closing = money
-    ? (cian ? (rent ? 'Аренда — ' : 'Стоимость — ') : '💰 ') + money + '.'
+  const price = positive(facts.price);
+  const closing = price
+    ? (rent ? 'Аренда — ' : 'Цена — ') +
+      formatted(price) +
+      ' ₽' +
+      (daily ? ' в сутки' : rent ? ' в месяц' : '') +
+      '.'
     : '';
-  const summary = [detail, body].filter(Boolean).join(' ');
-  const text = short
-    ? fit(
-        [heading, summary, closing, addressLine],
-        [transit, extras],
-        [],
-        limits.avito,
-      )
-    : social
-      ? fit(
-          [heading, summary, addressLine],
-          [nearby, [metrics, extras].filter(Boolean).join(' ')],
-          [closing, 'Напишите, чтобы договориться о просмотре.'],
-          limits.social,
-        )
-      : fit(
-          [heading, detail, addressLine],
-          [[metrics, extras].filter(Boolean).join(' '), nearby],
-          [closing],
-          limits[platform],
-        );
-  checkText(text);
-  return { text, titles: [...new Set(titles)].slice(0, 3), analysis };
-}
-
-// Local mock. No listing or address data is sent to third parties.
-export async function generateListingCopy(
-  facts: DescriptionFacts,
-  platform: CopyPlatform,
-): Promise<ListingCopy> {
-  const input = structuredClone(facts);
-  await new Promise((resolve) => setTimeout(resolve, 850));
-  return composeCopy(input, platform);
+  const text = [intro, details.join(' '), location, closing]
+    .filter(Boolean)
+    .join('\n\n');
+  const error = descriptionError(title) || descriptionError(text);
+  if (error) throw new Error(error);
+  if (
+    title.length < 3 ||
+    title.length > 200 ||
+    text.length < 15 ||
+    text.length > 3000
+  )
+    throw new Error('Уточните данные объекта и попробуйте ещё раз.');
+  return { title, text };
 }

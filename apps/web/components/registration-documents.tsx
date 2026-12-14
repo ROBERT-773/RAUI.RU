@@ -1,7 +1,6 @@
 import styles from './registration-documents.module.css';
 import versions from '@raui/config/registration-documents.json';
 import listingRules from '@raui/config/registration-listing-rules.json';
-import processingConsent from '@raui/config/registration-processing-consent.json';
 import { useEffect } from 'react';
 import NewsletterConsent, {
   newsletterConsentVersion,
@@ -48,9 +47,6 @@ export function signupRegistrationAcceptance(form: FormData) {
     privacyAcknowledged: form.get('privacyAcknowledged') === 'on',
     listingRulesAccepted: form.get('listingRulesAccepted') === 'on',
     listingRulesVersion: listingRules.version,
-    ...(form.get('processingConsent') === 'on' && {
-      processingConsentVersion: processingConsent.version,
-    }),
     ...(form.get('newsletterConsent') === 'on' && { newsletterConsentVersion }),
   };
 }
@@ -104,34 +100,14 @@ export default function RegistrationDocuments({
                     </a>
                   </>
                 )}
-                .
               </span>
             </label>
           ))}
         </fieldset>
-        <details className={styles.optional}>
-          <summary>Дополнительные согласия</summary>
-          <label className={`check-row ${styles.choice}`}>
-            <input
-              type="checkbox"
-              name="processingConsent"
-              autoComplete="off"
-              disabled={disabled}
-            />
-            <span>
-              Даю{' '}
-              <a
-                href="/consent/registration"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                согласие на обработку персональных данных при регистрации
-              </a>
-              . Это добровольно. Без согласия аккаунт тоже можно создать.
-            </span>
-          </label>
-          <NewsletterConsent disabled={disabled} />
-        </details>
+        <fieldset className={styles.optional}>
+          <legend>По желанию</legend>
+          <NewsletterConsent signup disabled={disabled} />
+        </fieldset>
       </>
     );
   return (

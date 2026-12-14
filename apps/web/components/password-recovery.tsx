@@ -36,6 +36,7 @@ function RecoveryForm({
   const capturedToken = useRef<string | null>(null);
   const [ready, setReady] = useState(!confirm);
   const [busy, setBusy] = useState(false);
+  const [emailValid, setEmailValid] = useState(false);
   const submitting = useRef(false);
   const [complete, setComplete] = useState(false);
   const [error, setError] = useState('');
@@ -158,6 +159,12 @@ function RecoveryForm({
                 name="email"
                 type="email"
                 autoComplete="email"
+                onChange={(event) =>
+                  setEmailValid(
+                    event.currentTarget.validity.valid &&
+                      !!event.currentTarget.value.trim(),
+                  )
+                }
                 maxLength={254}
                 required
                 disabled={busy}
@@ -166,7 +173,11 @@ function RecoveryForm({
           )}
           {!confirm && (
             <>
-              <Button className="primary" type="submit" disabled={busy}>
+              <Button
+                className={'primary ' + styles.recoveryAction}
+                type="submit"
+                disabled={busy || !emailValid}
+              >
                 {busy ? 'Отправляем…' : 'Отправить ссылку'}
               </Button>
               {error && <p role="alert">{error}</p>}

@@ -1,6 +1,12 @@
-import { isCommercialInfrastructureCode } from '@raui/types/product';
+import {
+  isCommercialInfrastructureCode,
+  supportsAccessibilitySearch,
+} from '@raui/types/product';
+import { isAccessibilityField } from './listing-accessibility';
 
+const landOnlyFields = new Set(['land_category', 'land_access', 'land_shape']);
 const landFields = new Set([
+  ...landOnlyFields,
   'area',
   'land_status',
   'electricity',
@@ -34,6 +40,8 @@ const parkingFields = new Set([
   'electricity',
   'water_supply',
   'heating',
+  'security',
+  'ventilation',
   'fire_suppression',
   'building_type',
   'building_year',
@@ -70,6 +78,13 @@ export function listingAttributeName(
   isCommercialLand: boolean,
   category?: string,
 ) {
+  if (field.code === 'land_status') return 'Разрешённое использование';
+  if (field.code === 'country_house_material') return 'Материал стен';
+  if (
+    field.code === 'building_type' &&
+    (category === 'commercial' || category === 'parking')
+  )
+    return 'Тип здания';
   if (field.code === 'area') {
     if (isCommercialLand) return 'Площадь участка, м²';
     if (category === 'room') return 'Общая площадь, м²';
@@ -120,8 +135,8 @@ function attributeAppliesToCategory(
 ) {
   if (isCommercialInfrastructureCode(code)) return category === 'commercial';
   if (category === 'parking') return parkingFields.has(code);
-  if (category === 'land')
-    return landFields.has(code) || code === 'country_gas_source';
+  if (category === 'land') return landFields.has(code) || code === 'security';
+  if (landOnlyFields.has(code)) return false;
   if (category === 'commercial' && commercialType === commercialLand)
     return commercialLandFields.has(code);
   if (category === 'commercial')
@@ -136,24 +151,81 @@ function attributeAppliesToCategory(
 
 export function listingAttributeFields<
   T extends { code: string; required: boolean },
->(category: string, fields: T[], commercialType?: unknown): T[] {
-  if (
-    category === 'room' &&
-    fields.some(({ code }) => code === 'rooms_in_apartment')
-  )
-    return fields.filter(({ code }) => code !== 'rooms');
-  if (
-    category !== 'parking' &&
-    category !== 'land' &&
-    category !== 'commercial'
-  )
-    return fields;
-  return fields.filter(
-    ({ code, required }) =>
-      required || attributeAppliesToCategory(code, category, commercialType),
-  );
+>(
+  category: string,
+  fields: T[],
+  commercialType?: unknown,
+  answers: Readonly<Record<string, unknown>> = {},
+): T[] {
+  const house = category === 'house' || category === 'townhouse';
+  const has = (code: string) => fields.some((field) => field.code === code);
+  const omit = new Set<string>();
+  // A legacy yes/no cannot be converted into a specific utility type.
+  // Keep the answered control for existing drafts, including an explicit "no".
+  const preferDetail = (legacy: string, detail: string) => {
+    if (!has(legacy) || !has(detail)) return;
+    const answered = (key: string) =>
+      answers[key] != null && answers[key] !== '';
+    const required = (key: string) =>
+      fields.some((f) => f.code === key && f.required);
+    if (required(legacy) && required(detail)) return;
+    const useLegacy =
+      required(legacy) ||
+      (!required(detail) && answered(legacy) && !answered(detail));
+    omit.add(useLegacy ? detail : legacy);
+  };
+  if (house || category === 'land')
+    preferDetail('gas_supply', 'country_gas_source');
+  if (house) {
+    preferDetail('heating', 'country_heating_type');
+    preferDetail('bathroom', 'country_indoor_bathroom');
+  }
+  return fields.filter(({ code, required }) => {
+    if (isAccessibilityField(code))
+      return supportsAccessibilitySearch(category);
+    if (code === 'bathroom_area')
+      return (
+        house ||
+        category === 'aparthotel' ||
+        supportsAccessibilitySearch(category)
+      );
+    if (required) return true;
+    if (omit.has(code)) return false;
+    if (roomFields.has(code)) return category === 'room';
+    if (houseFields.has(code) || code === 'land_area') return house;
+    if (plotFields.has(code)) return house || category === 'land';
+    if (code === 'land_status')
+      return (
+        house ||
+        category === 'land' ||
+        (category === 'commercial' && commercialType === commercialLand)
+      );
+    if (code === 'automatic_gates' && category !== 'commercial') return false;
+    if (parkingUnitFields.has(code)) return category === 'parking';
+    if (code.startsWith('new_build_')) return category === 'new_build';
+    // Older catalogs attach these apartment defaults to every object.
+    if (house && houseExcludedFields.has(code)) return false;
+    if (house && code === 'building_type' && has('country_house_material'))
+      return false;
+    if (category === 'commercial') {
+      if (code === 'parking' && has('commercial_has_parking')) return false;
+      if (code === 'renovation' && has('commercial_finish')) return false;
+    }
+    if (category === 'room') {
+      if (code === 'rooms' && has('rooms_in_apartment')) return false;
+      if (code === 'living_area' && has('room_area')) return false;
+    }
+    if (
+      category === 'parking' &&
+      code === 'parking' &&
+      has('parking_facility_type')
+    )
+      return false;
+    return attributeAppliesToCategory(code, category, commercialType);
+  });
 }
 
+const houseExcludedFields = new Set(['floor', 'elevator', 'market', 'loggia']);
 const publicCatalogFields = new Set([
   ...residentialFields,
   'floor',
@@ -178,26 +250,34 @@ const publicResidentialFields = new Set([
   'intercom',
   'concierge',
 ]);
-const publicRoomFields = new Set([
+const roomFields = new Set([
   'rooms_in_apartment',
   'rooms_for_rent',
   'room_area',
 ]);
-const publicHouseFields = new Set([
+const houseFields = new Set([
   'country_house_use',
   'country_house_material',
   'country_heating_type',
   'country_bedroom_count',
   'country_indoor_bathroom',
+  'garage_on_site',
+]);
+const plotFields = new Set([
+  'country_gas_source',
   'bathhouse',
   'swimming_pool',
+  'barbecue',
   'terrace',
+  'gazebo',
+  'fence',
 ]);
-const publicParkingFields = new Set([
+const parkingUnitFields = new Set([
   'parking_unit_type',
   'parking_facility_type',
   'parking_status',
   'fire_suppression',
+  'ventilation',
 ]);
 
 export function publicListingAttributeEntries(
@@ -211,10 +291,15 @@ export function publicListingAttributeEntries(
       return false;
     if (isCommercialInfrastructureCode(code))
       return category === 'commercial' && value === true;
-    if (publicRoomFields.has(code)) return category === 'room';
-    if (publicHouseFields.has(code))
+    if (roomFields.has(code)) return category === 'room';
+    if (houseFields.has(code))
       return category === 'house' || category === 'townhouse';
-    if (publicParkingFields.has(code)) return category === 'parking';
+    if (plotFields.has(code))
+      return (
+        category === 'house' || category === 'townhouse' || category === 'land'
+      );
+    if (parkingUnitFields.has(code)) return category === 'parking';
+    if (landOnlyFields.has(code)) return category === 'land';
     if (publicResidentialFields.has(code))
       return (
         category !== 'land' &&

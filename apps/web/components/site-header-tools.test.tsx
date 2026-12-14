@@ -144,7 +144,7 @@ test('the signed-in publish action offers the draft list and a new listing', () 
   ).toBe('/account/listings/new');
 });
 
-test('account routes only show the home return and the open workspace; public navigation is restored on exit', () => {
+test('listing creation has a Sapphire home link and workspace breadcrumbs, with public navigation restored on exit', () => {
   const frame = () => (
     <SiteFrame header={<header>Каталог</header>} footer={<SiteFooter />}>
       <main>Раздел</main>
@@ -154,7 +154,12 @@ test('account routes only show the home return and the open workspace; public na
   const { rerender } = render(frame());
   expect(screen.queryByRole('banner')).toBeNull();
   expect(screen.queryByRole('contentinfo')).toBeNull();
-  expect(screen.queryByRole('img', { name: 'РАУИ' })).toBeNull();
+  expect(
+    screen
+      .getByRole('img', { name: 'РАУИ' })
+      .closest('a')
+      ?.getAttribute('href'),
+  ).toBe('/');
   expect(
     screen.queryByRole('navigation', { name: 'Нижняя навигация' }),
   ).toBeNull();

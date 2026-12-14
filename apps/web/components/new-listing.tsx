@@ -1,5 +1,6 @@
 'use client';
 import { supportsLongRentDuration } from '@raui/types/product';
+import { supportsGuestTerms } from '../lib/rental-facts';
 import { nearestMetro } from '../lib/nearby-metro';
 import { recordStatisticsGoal } from '../lib/metrika';
 import { ListingPointPicker } from './listing-location-map';
@@ -19,7 +20,29 @@ import {
   type ReactNode,
 } from 'react';
 import Link from 'next/link';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Building,
+  Building2,
+  CalendarDays,
+  CarFront,
+  Check,
+  CloudCheck,
+  DoorOpen,
+  Fence,
+  Hotel,
+  House,
+  KeyRound,
+  LandPlot,
+  MoonStar,
+  PencilLine,
+  Store,
+  Tag,
+  type LucideIcon,
+} from 'lucide-react';
 import { mayPublishForAgency } from '../lib/listing-permissions';
+import AuthSkyline from './auth-skyline';
 import { useBeforeUnload } from '../lib/use-before-unload';
 import { api, ApiError, ListingDraftLimitError } from '../lib/client';
 import {
@@ -53,6 +76,8 @@ import ListingChecklist from './listing-checklist';
 import ListingPropertyFields, {
   metroAttributeCodes,
 } from './listing-property-fields';
+import ListingMeasureInput from './listing-measure-input';
+import { motion, useReducedMotion } from 'motion/react';
 import ListingStationChoices from './listing-station-choices';
 import {
   ListingCreationMeter,
@@ -143,6 +168,32 @@ const deals = [
 const dealKinds = [deals[0]!, { code: 'rent', name: 'Сдать' }];
 const apartmentTypes = ['secondary', 'new_build'];
 const firstPropertyTypes = ['apartment', 'room'];
+const choiceDetails = new Map<string, { icon: LucideIcon; hint?: string }>([
+  ['sale', { icon: Tag, hint: 'Цена за весь объект' }],
+  ['rent', { icon: KeyRound, hint: 'Надолго или посуточно' }],
+  ['long_rent', { icon: CalendarDays, hint: 'Арендная плата за месяц' }],
+  ['short_rent', { icon: MoonStar, hint: 'Стоимость за сутки' }],
+  ['apartment', { icon: Building2 }],
+  ['aparthotel', { icon: Hotel }],
+  ['secondary', { icon: Building }],
+  ['new_build', { icon: Building2 }],
+  ['room', { icon: DoorOpen }],
+  ['house', { icon: House }],
+  ['townhouse', { icon: Fence }],
+  ['land', { icon: LandPlot }],
+  ['commercial', { icon: Store }],
+  ['parking', { icon: CarFront }],
+]);
+
+function ChoiceIcon({ code }: { code: string }) {
+  const Icon = choiceDetails.get(code)?.icon ?? Building;
+  return (
+    <span className={wizardStyles.choiceIcon} aria-hidden="true">
+      <Icon size={22} strokeWidth={1.75} />
+    </span>
+  );
+}
+
 function ListingChoices({
   name,
   options,
@@ -154,21 +205,42 @@ function ListingChoices({
   value: string;
   onChoose: (value: string) => void;
 }) {
+  const reduced = useReducedMotion();
   return (
-    <div className={wizardStyles.choices}>
-      {options.map((option) => (
-        <button
-          key={option.code}
-          name={name}
-          type="button"
-          value={option.code}
-          className={wizardStyles.choice}
-          aria-pressed={option.code === value}
-          onClick={() => onChoose(option.code)}
-        >
-          {option.name}
-        </button>
-      ))}
+    <div
+      className={wizardStyles.choices}
+      data-pair={options.length === 2 || undefined}
+    >
+      {options.map((option) => {
+        const selected = option.code === value;
+        const hint = choiceDetails.get(option.code)?.hint;
+        const Indicator = selected ? Check : ArrowRight;
+        return (
+          <motion.button
+            key={option.code}
+            initial={false}
+            {...(!reduced && { whileTap: { scale: 0.98 } })}
+            transition={{ type: 'spring', stiffness: 520, damping: 34 }}
+            name={name}
+            type="button"
+            value={option.code}
+            className={wizardStyles.choice}
+            aria-pressed={selected}
+            aria-label={option.name}
+            aria-description={hint}
+            onClick={() => onChoose(option.code)}
+          >
+            <ChoiceIcon code={option.code} />
+            <span className={wizardStyles.choiceText}>
+              <span>{option.name}</span>
+              {hint && <small>{hint}</small>}
+            </span>
+            <span className={wizardStyles.choiceIndicator} aria-hidden="true">
+              <Indicator size={17} strokeWidth={2} />
+            </span>
+          </motion.button>
+        );
+      })}
     </div>
   );
 }
@@ -336,6 +408,7 @@ export default function NewListing({
     category,
     dealAttributeFields(definitions ?? [], deal),
     attributes.commercial_property_type,
+    attributes,
   );
   const commercialTypeField =
     category === 'commercial'
@@ -366,6 +439,7 @@ export default function NewListing({
   const [externalMedia, setExternalMedia] = useState<ListingExternalMedia>({});
   const [address, setAddress] = useState('');
   const [locality, setLocality] = useState('');
+  const [district, setDistrict] = useState('');
   const [locationRevision, setLocationRevision] = useState(0);
   const [manualAddressScope, setManualAddressScope] = useState(false);
   const [pointLookup, setPointLookup] = useState<'pending' | 'missing'>();
@@ -535,6 +609,7 @@ export default function NewListing({
     region,
     organizationId: selectedAgency?.id ?? organizationId,
     locality,
+    ...(district && { district }),
     address,
     longitude,
     latitude,
@@ -956,13 +1031,25 @@ export default function NewListing({
     if (match.regionCode) setRegion(match.regionCode);
     setAddress(match.formatted);
     setLocality(match.locality);
+    if (standalone) {
+      const sameAddress =
+        address.trim() === match.formatted.trim() &&
+        (!locality.trim() || locality.trim() === match.locality.trim()) &&
+        (!match.regionCode || region === match.regionCode);
+      setDistrict(
+        match.district?.trim().slice(0, 100) || (sameAddress ? district : ''),
+      );
+    }
     setLongitude(String(point.longitude));
     setLatitude(String(point.latitude));
     setCoordinateSource(
       hasOsmAddressCredit(match) ? 'openstreetmap' : 'suggestion',
     );
   }
-  function applyLocatedAddress(match: AddressSuggestion) {
+  function applyLocatedAddress(
+    match: AddressSuggestion,
+    point: Pick<AddressSuggestion, 'latitude' | 'longitude'> = match,
+  ) {
     const changed =
       address !== match.formatted ||
       longitude !== String(match.longitude) ||
@@ -989,7 +1076,7 @@ export default function NewListing({
       setAttributes((current) => ({ ...current, ...hints }));
       setHouseAutofill((current) => ({ ...current, ...hints }));
     }
-    setSelectedAddress(match);
+    setSelectedAddress(match, point);
     markFormChanged();
   }
   async function setMapAddress(
@@ -999,6 +1086,7 @@ export default function NewListing({
     if (coordinatesFromSuggestion) {
       setAddress('');
       setLocality('');
+      setDistrict('');
     }
     setLatitude(String(point.latitude));
     setLongitude(String(point.longitude));
@@ -1017,8 +1105,7 @@ export default function NewListing({
         regionOptions.some(({ code }) => code === regionCode),
       );
       if (match) {
-        setSelectedAddress(match, point);
-        markFormChanged();
+        applyLocatedAddress(match, point);
       } else setPointLookup('missing');
     } catch {
       if (mounted.current && request === addressRequest.current)
@@ -1027,6 +1114,7 @@ export default function NewListing({
   }
   function invalidateAddressLookup() {
     clearAddressSuggestion();
+    setDistrict('');
     if (!coordinatesFromSuggestion) return;
     setLongitude('');
     setLatitude('');
@@ -1233,6 +1321,21 @@ export default function NewListing({
     setTerms(({ childrenPolicy, petsPolicy, smokingPolicy, ...previous }) => {
       const next = { ...previous, ...defaults };
       if (!supportsLongRentDuration(value)) delete next.longRentDuration;
+      if (deal !== 'short_rent' || !supportsGuestTerms(value)) {
+        delete next.minimumNights;
+        delete next.guestCapacity;
+      }
+      if (
+        deal !== 'sale' ||
+        ![
+          'apartment',
+          'room',
+          'house',
+          'townhouse',
+          ...apartmentTypes,
+        ].includes(value)
+      )
+        delete next.registeredResidents;
       if (defaults.childrenPolicy && childrenPolicy)
         next.childrenPolicy = childrenPolicy;
       if (defaults.petsPolicy && petsPolicy) next.petsPolicy = petsPolicy;
@@ -1358,6 +1461,8 @@ export default function NewListing({
     );
   }
   function changePropertyField(code: string, value: string) {
+    // Clicks on a stepper and a paired paste do not dispatch a form change.
+    markFormChanged();
     setAttributes((current) => ({ ...current, [code]: value }));
     setHouseAutofill((current) => {
       if (!Object.hasOwn(current, code)) return current;
@@ -1441,6 +1546,7 @@ export default function NewListing({
           address: {
             formatted: address.trim(),
             locality: locality.trim(),
+            ...(district.trim() && { district: district.trim() }),
             regionCode: region,
             longitude: longitudeValue,
             latitude: latitudeValue,
@@ -1884,6 +1990,7 @@ export default function NewListing({
     setRegion(saved.region);
     setAddress(saved.address);
     setLocality(saved.locality);
+    setDistrict(saved.district ?? '');
     setManualAddressScope(false);
     setLongitude(saved.longitude);
     setLatitude(saved.latitude);
@@ -2222,10 +2329,56 @@ export default function NewListing({
       </div>
     </>
   );
+  const propertyStep = useCreationLayout && step === 2;
+  const stepNavigation = (
+    <div
+      className={wizardStyles.navigation}
+      data-property-navigation={propertyStep || undefined}
+      role="group"
+      aria-label="Действия на шаге"
+    >
+      {step > 0 && !locked && (
+        <button
+          type="button"
+          disabled={busy || disabled}
+          onClick={() => {
+            if (stepAdvancePending.current) return;
+            setError('');
+            setStep(step - 1);
+          }}
+        >
+          Назад
+        </button>
+      )}
+      <button
+        className={`primary ${wizardStyles.advance}`}
+        disabled={advanceDisabled}
+        aria-describedby={firstStepHint ? hintId + '-continue' : undefined}
+        type="submit"
+      >
+        {busy
+          ? 'Сохраняем…'
+          : locked
+            ? 'Повторить сохранение'
+            : step === 0
+              ? 'Указать адрес'
+              : step === finalFormStep
+                ? 'Перейти к фотографиям'
+                : useCreationLayout
+                  ? step === 1
+                    ? 'К характеристикам'
+                    : 'К цене и условиям'
+                  : 'Далее'}
+      </button>
+    </div>
+  );
   const wizardContent = (
     <>
       {useCreationLayout ? (
-        <>
+        <div className={creationStep === 1 ? creationStyles.intro : undefined}>
+          {creationStep === 1 && (
+            <AuthSkyline className={creationStyles.introArt} />
+          )}
           <ListingCreationMeter
             step={creationStep}
             apartmentSteps={apartmentSteps}
@@ -2238,7 +2391,7 @@ export default function NewListing({
           >
             {step === 1 ? 'Где находится объект?' : screenTitle}
           </h1>
-        </>
+        </div>
       ) : (
         <h2>Новое объявление</h2>
       )}
@@ -2291,7 +2444,10 @@ export default function NewListing({
           </div>
         )}
       {locallySaved && category ? (
-        <p role="status">
+        <p
+          role="status"
+          className={useCreationLayout ? wizardStyles.saveStatus : undefined}
+        >
           {autoSaving
             ? 'Сохраняем черновик в кабинете…'
             : locallySaved.mediaOmitted
@@ -2299,7 +2455,15 @@ export default function NewListing({
               : 'Сохранено в этом браузере. Ожидается синхронизация с кабинетом.'}
         </p>
       ) : (
-        activeDraft && <DraftSavedAt value={activeDraft.updated_at} />
+        activeDraft &&
+        (useCreationLayout ? (
+          <div className={wizardStyles.saveStatus} role="status">
+            <CloudCheck aria-hidden="true" size={17} />
+            <DraftSavedAt account value={activeDraft.updated_at} />
+          </div>
+        ) : (
+          <DraftSavedAt value={activeDraft.updated_at} />
+        ))
       )}
       {mediaNeedsInput && (
         <p>
@@ -2419,6 +2583,7 @@ export default function NewListing({
               : styles.fields
           }
           ref={wizardFields}
+          data-property-step={propertyStep || undefined}
         >
           <fieldset
             className={wizardStyles.selection}
@@ -2454,6 +2619,7 @@ export default function NewListing({
                       type="button"
                       onClick={() => setChoosingRentTerm(false)}
                     >
+                      <ArrowLeft size={16} aria-hidden />
                       Назад к выбору сделки
                     </button>
                   </div>
@@ -2462,8 +2628,12 @@ export default function NewListing({
             ) : (
               <>
                 <div className={wizardStyles.selectionSummary}>
-                  <strong>{selectedDeal?.name}</strong>
+                  <strong>
+                    <ChoiceIcon code={deal} />
+                    {selectedDeal?.name}
+                  </strong>
                   <button type="button" onClick={() => setChoosingDeal(true)}>
+                    <PencilLine size={16} aria-hidden />
                     Изменить сделку
                   </button>
                 </div>
@@ -2483,6 +2653,7 @@ export default function NewListing({
                           setChoosingCategory(true);
                         }}
                       >
+                        <ArrowLeft size={16} aria-hidden />
                         Изменить тип недвижимости
                       </button>
                     </div>
@@ -2502,11 +2673,15 @@ export default function NewListing({
                   />
                 ) : (
                   <div className={wizardStyles.selectionSummary}>
-                    <strong>{selectedCategory?.name}</strong>
+                    <strong>
+                      <ChoiceIcon code={category} />
+                      {selectedCategory?.name}
+                    </strong>
                     <button
                       type="button"
                       onClick={() => setChoosingCategory(true)}
                     >
+                      <PencilLine size={16} aria-hidden />
                       Изменить тип недвижимости
                     </button>
                   </div>
@@ -2814,6 +2989,19 @@ export default function NewListing({
                 }}
               />
             )}
+            {useCreationLayout && (district || address.trim().length >= 3) && (
+              <label className={wizardStyles.district}>
+                Район
+                <input
+                  name="district"
+                  autoComplete="off"
+                  maxLength={100}
+                  placeholder="Уточните при необходимости"
+                  value={district}
+                  onChange={(event) => setDistrict(event.target.value)}
+                />
+              </label>
+            )}
             {Object.keys(houseAutofill).length > 0 && (
               <p role="status">
                 Из адресной подсказки заполнены характеристики (
@@ -2844,6 +3032,8 @@ export default function NewListing({
             )}
           </fieldset>
           <ListingPropertyFields
+            sapphire={standalone}
+            autofilledFloors={houseAutofill.floors}
             category={category}
             deal={deal}
             apartmentSteps={apartmentFlow}
@@ -2910,20 +3100,32 @@ export default function NewListing({
                   : deal === 'short_rent'
                     ? 'Цена, ₽ за сутки'
                     : 'Цена, ₽'}
-                <input
-                  required
-                  type="number"
-                  min={0.01}
-                  max={99999999999999}
-                  step="0.01"
-                  {...fieldAttrs('price')}
-                  value={price}
-                  onChange={(event) => setPrice(event.target.value)}
-                />
+                {standalone ? (
+                  <ListingMeasureInput
+                    kind="price"
+                    required
+                    {...fieldAttrs('price')}
+                    value={price}
+                    onValueChange={setPrice}
+                  />
+                ) : (
+                  <input
+                    required
+                    type="number"
+                    min={0.01}
+                    max={99999999999999}
+                    step="0.01"
+                    {...fieldAttrs('price')}
+                    value={price}
+                    onChange={(event) => setPrice(event.target.value)}
+                  />
+                )}
               </label>
               {fieldHint('price')}
             </div>
             <ListingTermsFields
+              sapphire={standalone}
+              area={attributes.area}
               category={category}
               sellerRole={sellerRole}
               price={Number(price)}
@@ -2955,47 +3157,7 @@ export default function NewListing({
           )}
           {!completed && (step > 0 || choiceMade) && (
             <div className={wizardStyles.footer}>
-              <div
-                className={wizardStyles.navigation}
-                role="group"
-                aria-label="Действия на шаге"
-              >
-                {step > 0 && !locked && (
-                  <button
-                    type="button"
-                    disabled={busy || disabled}
-                    onClick={() => {
-                      if (stepAdvancePending.current) return;
-                      setError('');
-                      setStep(step - 1);
-                    }}
-                  >
-                    Назад
-                  </button>
-                )}
-                <button
-                  className={`primary ${wizardStyles.advance}`}
-                  disabled={advanceDisabled}
-                  aria-describedby={
-                    firstStepHint ? hintId + '-continue' : undefined
-                  }
-                  type="submit"
-                >
-                  {busy
-                    ? 'Сохраняем…'
-                    : locked
-                      ? 'Повторить сохранение'
-                      : step === 0
-                        ? 'Указать адрес'
-                        : step === finalFormStep
-                          ? 'Перейти к фотографиям'
-                          : useCreationLayout
-                            ? step === 1
-                              ? 'К характеристикам'
-                              : 'К цене и условиям'
-                            : 'Далее'}
-                </button>
-              </div>
+              {!propertyStep && stepNavigation}
               {firstStepHint && (
                 <p
                   id={hintId + '-continue'}
@@ -3037,6 +3199,7 @@ export default function NewListing({
               )}
             </div>
           )}
+          {propertyStep && stepNavigation}
           {completed && (
             <>
               <p role="status">

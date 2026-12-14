@@ -4,16 +4,14 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api, ApiError } from '../lib/client';
 import PhoneSignIn from './phone-sign-in';
-import {
-  checkRequiredSignupDocuments,
-  openAdditionalSignupConsents,
-} from './registration-documents.test-helpers';
+import { checkRequiredSignupDocuments } from './registration-documents.test-helpers';
 import { recordStatisticsGoal } from '../lib/metrika';
 vi.mock('../lib/metrika', () => ({ recordStatisticsGoal: vi.fn() }));
 
@@ -42,7 +40,7 @@ test.each([90, undefined])(
     screen.getByRole('textbox', { name: 'Телефон' }).blur();
     fireEvent.click(request);
     const feedback = await screen.findByRole(delay ? 'status' : 'alert');
-    expect(document.activeElement).toBe(feedback);
+    await waitFor(() => expect(document.activeElement).toBe(feedback));
     expect(api).toHaveBeenCalledOnce();
   },
 );
@@ -309,16 +307,15 @@ test('partial codes do not submit; network errors allow manually retrying the sa
     name: /Я принимаю Пользовательское соглашение/,
   });
   expect(checkbox.checked).toBe(false);
-  openAdditionalSignupConsents();
   const newsletter = screen.getByRole<HTMLInputElement>('checkbox', {
     name: /Согласен получать от ООО/,
   });
   expect(newsletter.checked).toBe(false);
-  const processing = screen.getByRole<HTMLInputElement>('checkbox', {
-    name: /согласие на обработку персональных данных при регистрации/i,
-  });
-  expect(processing.checked).toBe(false);
-  fireEvent.click(processing);
+  expect(
+    screen.queryByRole('checkbox', {
+      name: /согласие на обработку персональных данных при регистрации/i,
+    }),
+  ).toBeNull();
   fireEvent.click(newsletter);
   checkRequiredSignupDocuments();
   fireEvent.click(screen.getByRole('button', { name: 'Создать аккаунт' }));
@@ -341,7 +338,6 @@ test('partial codes do not submit; network errors allow manually retrying the sa
         listingRulesAccepted: true,
         listingRulesVersion: '2026-12-13',
         newsletterConsentVersion: '2026-12-08',
-        processingConsentVersion: '2026-12-08',
       },
     }),
   );

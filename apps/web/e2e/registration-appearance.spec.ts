@@ -1,4 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import VisitorStatisticsChoice from '../components/visitor-statistics-choice';
 import { checkSignupDocuments, createScenarioPassword } from './sign-in';
 
 async function capture(page: Page, name: string) {
@@ -85,19 +88,111 @@ test('direct registration keeps all roles, errors and consent controls usable', 
   await expect(submit).toBeInViewport({ ratio: 1 });
   await checkWidth(page);
   await capture(page, 'ready');
-  await page.getByText('Дополнительные согласия', { exact: true }).click();
-  await expect(
-    page.locator('input[name="processingConsent"]'),
-  ).not.toBeChecked();
+  await expect(page.locator('input[name="processingConsent"]')).toHaveCount(0);
+  await expect(dialog.getByRole('checkbox')).toHaveCount(4);
+  const optionalBox = page.locator('input[name="newsletterConsent"]');
+  const gap = await optionalBox.evaluate(
+    (box) =>
+      box.parentElement!.querySelector('span')!.getBoundingClientRect().left -
+      box.getBoundingClientRect().right,
+  );
+  expect(gap).toBeGreaterThanOrEqual(8);
+  const centerDocuments = () =>
+    page
+      .locator('input[name="listingRulesAccepted"]')
+      .evaluate((elem) =>
+        elem.scrollIntoView({ block: 'center', behavior: 'instant' }),
+      );
+  await centerDocuments();
+  await capture(page, 'consents');
   await expect(
     page.locator('input[name="newsletterConsent"]'),
   ).not.toBeChecked();
   await expect(submit).toBeEnabled();
   await page.locator('input[name="termsAccepted"]').uncheck();
   await expect(submit).toBeDisabled();
+  await optionalBox.check();
+  await expect(submit).toBeDisabled();
+  await optionalBox.uncheck();
+  await page.locator('input[name="termsAccepted"]').check();
+  await expect(submit).toBeEnabled();
+  if (test.info().project.use.isMobile) {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await centerDocuments();
+    await submit.evaluate((e) =>
+      e.scrollIntoView({ block: 'end', behavior: 'instant' }),
+    );
+    await expect(submit).toBeInViewport({ ratio: 1 });
+    await checkWidth(page);
+    await capture(page, 'consents-320');
+  }
   await checkWidth(page);
   await close.click();
   await expect(dialog).toBeHidden();
+});
+
+test('compact public home and password recovery keep their mobile controls in view', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+  await page.goto('/');
+  await expect(page.locator('.site-post-action')).toHaveCSS(
+    'background-color',
+    'rgb(32, 79, 131)',
+  );
+  const nav = page.getByRole('navigation', { name: 'Нижняя навигация' });
+  await expect(nav).toBeVisible();
+  const slot = page.locator('#home-statistics-choice-slot');
+  // The actual consent UI, mounted without loading analytics on a local origin.
+  const top = await page
+    .locator('main')
+    .first()
+    .evaluate((n) => n.getBoundingClientRect().top);
+  const markup = renderToStaticMarkup(
+    createElement(VisitorStatisticsChoice, { onChoose: () => {} }),
+  );
+  await slot.evaluate((node, html) => {
+    node.innerHTML = html;
+  }, markup);
+  const panel = page.getByRole('region', { name: 'Статистика посещений' });
+  await expect(panel).toBeInViewport({ ratio: 1 });
+  const rect = (await panel.boundingBox())!;
+  expect(rect.height).toBeLessThan(140);
+  expect(rect.y + rect.height).toBeLessThanOrEqual(
+    (await nav.boundingBox())!.y,
+  );
+  expect(
+    await page
+      .locator('main')
+      .first()
+      .evaluate((n) => n.getBoundingClientRect().top),
+  ).toBeCloseTo(top, 0);
+  const regionLink = page.locator('a[href="#home-geography-title"]').first();
+  expect((await regionLink.boundingBox())!.y).toBeGreaterThanOrEqual(
+    rect.y + rect.height,
+  );
+  await capture(page, 'home-320');
+  await slot.evaluate((n) => n.replaceChildren());
+  await capture(page, 'home-320-clear');
+  const countdown = page.getByRole('region', { name: 'Новогодний счётчик' });
+  if (await countdown.isVisible()) {
+    await countdown.evaluate((e) =>
+      e.scrollIntoView({ block: 'center', behavior: 'instant' }),
+    );
+    await expect(countdown).toBeInViewport();
+    await capture(page, 'holiday-320');
+  }
+  await page.goto('/account/forgot-password?mode=password');
+  const send = page.getByRole('button', {
+    name: 'Отправить ссылку',
+    exact: true,
+  });
+  await expect(send).toBeDisabled();
+  await page.locator('input[name=email]').fill('agent@example.test');
+  await expect(send).toBeEnabled();
+  await expect(send).toHaveCSS('background-color', 'rgb(32, 79, 131)');
+  await capture(page, 'password-320');
 });
 
 test('registration tab fits dark and compact displays', async ({

@@ -8,10 +8,7 @@ import {
 import { afterEach, expect, test, vi } from 'vitest';
 import { api, ApiError } from '../lib/client';
 import EmailCodeSignIn from './email-code-sign-in';
-import {
-  checkRequiredSignupDocuments,
-  openAdditionalSignupConsents,
-} from './registration-documents.test-helpers';
+import { checkRequiredSignupDocuments } from './registration-documents.test-helpers';
 import { recordStatisticsGoal } from '../lib/metrika';
 vi.mock('../lib/metrika', () => ({ recordStatisticsGoal: vi.fn() }));
 
@@ -93,16 +90,15 @@ test('a proven new email requires an explicit agent role and preserves the same 
   expect(role.value).toBe('');
   expect(document.activeElement).toBe(role);
   expect(checkbox.checked).toBe(false);
-  openAdditionalSignupConsents();
   const newsletter = screen.getByRole<HTMLInputElement>('checkbox', {
     name: /Согласен получать от ООО/,
   });
   expect(newsletter.checked).toBe(false);
-  const processing = screen.getByRole<HTMLInputElement>('checkbox', {
-    name: /согласие на обработку персональных данных при регистрации/i,
-  });
-  expect(processing.checked).toBe(false);
-  fireEvent.click(processing);
+  expect(
+    screen.queryByRole('checkbox', {
+      name: /согласие на обработку персональных данных при регистрации/i,
+    }),
+  ).toBeNull();
   expect(newsletter.checked).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: 'Создать аккаунт' }));
   expect(api).toHaveBeenCalledTimes(2);
@@ -141,7 +137,6 @@ test('a proven new email requires an explicit agent role and preserves the same 
         privacyVersion: '2026-11-29',
         listingRulesAccepted: true,
         listingRulesVersion: '2026-12-13',
-        processingConsentVersion: '2026-12-08',
       },
     }),
   );

@@ -1,6 +1,10 @@
 'use client';
 
 import { usePathname, useSelectedLayoutSegment } from 'next/navigation';
+import Link from 'next/link';
+import { listingCreationPath } from '../lib/publish-intent';
+import BrandLogo from './brand-logo';
+import creation from './listing-creation-progress.module.css';
 import type { ReactNode } from 'react';
 import Breadcrumbs from './breadcrumbs';
 import PublicMobileTabs from './public-mobile-tabs';
@@ -65,6 +69,11 @@ export default function SiteFrame({
     return (
       <>
         <div className="account-home-return">
+          {path === listingCreationPath && (
+            <Link href="/" className={creation.brand}>
+              <BrandLogo showCaption={false} />
+            </Link>
+          )}
           <WorkspaceBreadcrumbs />
         </div>
         {statisticsChoice}

@@ -1,4 +1,5 @@
 import Image from 'next/image';
+import { GripVertical } from 'lucide-react';
 import { useRef, useState, type ReactNode } from 'react';
 import LocalThumbnail from './listing-upload-thumbnail';
 import ListingUploadControl from './listing-upload-controls';
@@ -233,7 +234,7 @@ export default function ListingMediaGallery({
   const moved = useRef(false);
   const [targetId, setTargetId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [sortByOrder, setSortByOrder] = useState(false);
+  const [sortByOrder, setSortByOrder] = useState(photoLayout === 'creation');
   const photographs = media.filter((item) => item.kind === 'photo');
   const plans = media.filter((item) => item.kind === 'floor_plan');
   const planCount = plans.length;
@@ -370,6 +371,7 @@ export default function ListingMediaGallery({
           disabled={removalDisabled || photoCount >= 21}
           onFiles={uploadPhotos}
           dropzone
+          showPhotoStack={photoLayout === 'creation' && photoCount === 0}
         />
       )}
       {!cleanGallery && hasScenes && (
@@ -471,7 +473,9 @@ export default function ListingMediaGallery({
                     moved.current = false;
                     if (
                       !e.currentTarget.dataset.movable ||
-                      (e.pointerType === 'touch' && !editing) ||
+                      (e.pointerType === 'touch' &&
+                        !editing &&
+                        !(e.target as Element).closest('[data-drag-handle]')) ||
                       (e.target as Element).closest(
                         'select,dialog,button:not([aria-haspopup=dialog])',
                       )
@@ -564,6 +568,22 @@ export default function ListingMediaGallery({
                       <ActionIcon kind={editing ? 'close' : 'edit'} />
                     </button>
                   )}
+                  {photoLayout === 'creation' &&
+                    !showScenes &&
+                    editable &&
+                    onOrder &&
+                    position >= 0 &&
+                    readyCount > 1 &&
+                    !removalDisabled &&
+                    !editing && (
+                      <span
+                        className={styles.dragHandle}
+                        data-drag-handle
+                        aria-hidden="true"
+                      >
+                        <GripVertical size={19} />
+                      </span>
+                    )}
                   {position >= 0 && (
                     <div
                       className={styles.photoPosition}

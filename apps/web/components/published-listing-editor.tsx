@@ -438,6 +438,7 @@ function PublishedListingForm<T extends Listing>({
     property.category_code,
     visibleFields,
     commercialType,
+    savedAttributes,
   );
   const attributes = { ...savedAttributes };
   if (

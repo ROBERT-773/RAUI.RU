@@ -13,6 +13,82 @@ import ListingTermsFields, {
 
 afterEach(cleanup);
 
+test('Sapphire owner stepper preserves 3+ and clears an optional count', () => {
+  const change = vi.fn();
+  const fields = (terms: ListingTerms) => (
+    <ListingTermsFields sapphire deal="sale" terms={terms} onChange={change} />
+  );
+  const { rerender } = render(fields({ ownerCount: '2', negotiable: true }));
+  const plus = screen.getByRole<HTMLButtonElement>('button', {
+    name: /Увеличить количество собственников/,
+  });
+  fireEvent.click(plus);
+  expect(change).toHaveBeenLastCalledWith({
+    ownerCount: '3+',
+    negotiable: true,
+  });
+  rerender(fields({ ownerCount: '3+' }));
+  expect(plus.disabled).toBe(true);
+  expect(screen.getByLabelText('Количество собственников').textContent).toBe(
+    '3+',
+  );
+  rerender(fields({ ownerCount: '1', negotiable: true }));
+  fireEvent.click(
+    screen.getByRole('button', { name: /Уменьшить количество собственников/ }),
+  );
+  expect(change).toHaveBeenLastCalledWith({ negotiable: true });
+});
+
+test('Sapphire rental shortcuts keep a custom deposit and separate guest policies', () => {
+  const change = vi.fn();
+  const terms = {
+    deposit: 17100,
+    commissionMode: 'fixed',
+    commissionFixed: 7000,
+    petsPolicy: 'Нет',
+    childrenPolicy: 'Да',
+  };
+  const { rerender } = render(
+    <ListingTermsFields
+      sapphire
+      deal="long_rent"
+      category="apartment"
+      price={92000}
+      terms={terms}
+      onChange={change}
+    />,
+  );
+  expect(screen.getByLabelText('Залог, ₽')).toHaveProperty('value', '17100');
+  fireEvent.click(screen.getByRole('button', { name: '½ месяца' }));
+  expect(change).toHaveBeenLastCalledWith({ ...terms, deposit: 46000 });
+  fireEvent.click(screen.getByRole('button', { name: 'Без залога' }));
+  expect(change).toHaveBeenLastCalledWith({ ...terms, deposit: 0 });
+  fireEvent.click(screen.getByRole('button', { name: '50%' }));
+  expect(change).toHaveBeenLastCalledWith({
+    commissionMode: 'percent',
+    commission: 50,
+    deposit: 17100,
+    petsPolicy: 'Нет',
+    childrenPolicy: 'Да',
+  });
+  const pets = within(screen.getByRole('group', { name: 'Можно с животными' }));
+  fireEvent.click(pets.getByRole('button', { name: 'Да' }));
+  expect(change).toHaveBeenLastCalledWith({ ...terms, petsPolicy: 'Да' });
+  rerender(
+    <ListingTermsFields
+      sapphire
+      deal="short_rent"
+      category="apartment"
+      price={5100}
+      terms={{}}
+      onChange={change}
+    />,
+  );
+  expect(screen.queryByRole('button', { name: '50%' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'За сутки' }));
+  expect(change).toHaveBeenLastCalledWith({ deposit: 5100 });
+});
+
 test('commercial lease type is optional, editable and separate from rental terms', () => {
   const change = vi.fn();
   const terms = { prepayment: '1 месяц' };

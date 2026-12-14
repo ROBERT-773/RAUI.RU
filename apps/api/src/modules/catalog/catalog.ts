@@ -132,6 +132,12 @@ export function validateAttributes(
       throw new BadRequestException(`Invalid attribute: ${code}`);
   }
   const { floor, floors, area, kitchen_area: kitchen } = values;
+  const bathroom = values.bathroom_area;
+  if (
+    typeof bathroom === 'number' &&
+    (bathroom < 0 || (typeof area === 'number' && bathroom > area))
+  )
+    throw new BadRequestException('Invalid attribute: bathroom_area');
   validateRoomAttributes(category, values);
   validateNewBuildAttributes(category, values);
   validateParkingAttributes(category, values);

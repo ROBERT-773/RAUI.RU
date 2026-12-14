@@ -1,10 +1,9 @@
 import { expect, test } from 'vitest';
 import { composeCopy, type DescriptionFacts } from './listing-description';
-import { compareListings } from './listing-comparison';
 import { descriptionError } from '@raui/config/listing-text';
 
 const facts: DescriptionFacts = {
-  title: 'Квартира на Лобачевского',
+  title: 'Квартира рядом с парком',
   deal: 'long_rent',
   category: 'secondary',
   price: '92000',
@@ -14,98 +13,135 @@ const facts: DescriptionFacts = {
     rooms: 2,
     floor: 11,
     floors: 17,
+    living_area: 30,
     kitchen_area: 12,
+    loggia_count: 1,
     metro: 'Проспект Вернадского',
     metro_walk_minutes: 9,
   },
-  features: ['С мебелью', 'заменены окна', 'рядом парк'],
 };
 
-test('four formats use verified data and offer three distinct compliant titles', () => {
-  const texts = new Set<string>();
-  for (const key of ['raui', 'cian', 'avito', 'social'] as const) {
-    const { text, titles, analysis } = composeCopy(facts, key);
-    texts.add(text);
-    expect(text).toContain('92 000 ₽ в месяц');
-    expect(text).toContain('48 м²');
-    expect(text).toContain('11');
-    expect(text).toContain('17');
-    expect(text).toContain('9 мин пешком');
-    expect(text).toContain('заменены окна');
-    expect(analysis).toContain('3 аналога');
-    expect(text.length).toBeLessThanOrEqual(key === 'avito' ? 650 : 3000);
-    if (key === 'cian') expect(text).not.toMatch(/🔑|🏫|🚇/u);
-    if (key === 'social') expect(text).toContain('🏫');
-    expect(new Set(titles).size).toBe(3);
-    for (const value of [text, ...titles])
-      expect(descriptionError(value)).toBeNull();
-  }
-  expect(texts.size).toBe(4);
-});
-test('comparison ranks rare features only within the sample, never invents features or nearby places', () => {
-  const data = compareListings(facts, ['С мебелью', 'Заменены окна']);
-  expect(data.ranked[0]).toBe('Заменены окна');
-  expect(data.places).toContain('школы');
-  for (const address of [
-    'Москва, ул. Лобачевского, 80',
-    'Москва, ул. Лобачевского, 8 к. 2',
-    'Тверь, ул. Лобачевского, 8',
-  ]) {
-    const copy = composeCopy({ ...facts, address, features: [] }, 'raui');
-    expect(copy.text).not.toMatch(/школ|парк|окна|мебель/iu);
-  }
-  for (const attributes of [
-    { area: 220, rooms: 2 },
-    { area: 48, rooms: 4 },
-  ]) {
-    expect(
-      compareListings({ ...facts, attributes }, ['Парк']).analysis,
-    ).toContain('нет объектов');
+test('both fields use entered facts, not the old title or sample neighbourhood', () => {
+  const { title, text } = composeCopy(facts);
+  expect(title).toBe('Двухкомнатная квартира 48 м² с лоджией');
+  for (const fragment of [
+    'Сдаётся двухкомнатная квартира площадью 48 м²',
+    '11-м этаже 17-этажного дома',
+    'жилая площадь — 30 м²',
+    'кухня — 12 м²',
+    '9 мин пешком',
+    '92 000 ₽ в месяц',
+  ])
+    expect(text.toLowerCase()).toContain(fragment.toLowerCase());
+  for (const copy of [title, text]) {
+    expect(copy).not.toMatch(
+      /школ|парк|ремонт|окна|рынок|Циан|Авито|🔑|🏫|🚇/iu,
+    );
+    expect(descriptionError(copy)).toBeNull();
   }
 });
-test('reject unsafe source data before formatting and avoid unverified claims for partial facts', () => {
+
+test.each([0, '0'])('studio indicated by zero rooms (%s)', (rooms) => {
+  const { title, text } = composeCopy({
+    ...facts,
+    deal: 'short_rent',
+    attributes: { area: 28, rooms },
+  });
+  expect(title).toBe('Студия 28 м² посуточно');
+  expect(text).toContain('Сдаётся посуточно студия');
+  expect(text).toContain('в сутки');
+  expect(text).not.toContain('0-комнат');
+});
+
+test.each([
+  [
+    'house',
+    { area: 110, land_area: 600, floors: 2, terrace: true },
+    'Дом 110 м² на участке 600 м²',
+    'терраса',
+  ],
+  [
+    'townhouse',
+    { area: 160, country_bedroom_count: 3 },
+    'Таунхаус 160 м²',
+    'Спален — 3',
+  ],
+  [
+    'room',
+    { area: 70, room_area: 14, rooms_in_apartment: 3 },
+    'Комната 14 м²',
+    'Комнат в квартире — 3',
+  ],
+  [
+    'land',
+    { area: 900, land_status: 'ИЖС', land_access: 'asphalt', floor: 2 },
+    'Земельный участок 900 м² под ИЖС',
+    'асфальтированная дорога',
+  ],
+  [
+    'commercial',
+    {
+      area: 200,
+      commercial_property_type: 'Офис',
+      commercial_has_parking: true,
+    },
+    'Офис 200 м²',
+    'парковка',
+  ],
+  [
+    'parking',
+    { area: 20, parking_unit_type: 'garage', heating: true },
+    'Гараж 20 м² с отоплением',
+    'отопление',
+  ],
+  [
+    'parking',
+    { area: 13, parking_unit_type: 'parking_space', security: true },
+    'Машино-место 13 м²',
+    'охрана',
+  ],
+] as const)(
+  'uses the specific %s property and its own area',
+  (category, attributes, heading, detail) => {
+    const { title, text } = composeCopy({
+      ...facts,
+      category,
+      attributes: { ...attributes, kitchen_area: 9, balcony: true },
+      deal: 'sale',
+      address: '',
+      price: '',
+    });
+    expect(title).toBe(heading);
+    expect(text).toContain(detail);
+    expect(text).not.toMatch(/школ|парк рядом|₽|метро|на 2-м этаже/iu);
+    if (!['townhouse', 'house', 'room'].includes(category))
+      expect(text).not.toMatch(/кухн|балкон/iu);
+  },
+);
+
+test('reject unsafe source data and avoid unverified claims for partial facts', () => {
   for (const unsafe of [
     'Бля',
     'https://foo.test',
     'Телефон +7 900 123-45-67',
     'Голосуйте за кандидата',
   ]) {
+    expect(() => composeCopy({ ...facts, address: unsafe })).toThrow();
     expect(() =>
-      composeCopy({ ...facts, features: [unsafe] }, 'social'),
-    ).toThrow();
-    expect(() => composeCopy({ ...facts, address: unsafe }, 'avito')).toThrow();
-    expect(() =>
-      composeCopy({ ...facts, attributes: { metro: unsafe } }, 'raui'),
+      composeCopy({ ...facts, attributes: { metro: unsafe } }),
     ).toThrow();
   }
-  const sparse = composeCopy(
-    {
-      ...facts,
-      deal: 'sale',
-      attributes: { area: '44,5' },
-      address: 'Казань',
-      price: '',
-      features: [],
-    },
-    'cian',
-  );
+  const sparse = composeCopy({
+    ...facts,
+    deal: 'sale',
+    attributes: { area: '44,5' },
+    address: 'Казань',
+    price: '',
+  });
   expect(sparse.text).toContain('Продаётся квартира площадью 44,5 м²');
   expect(sparse.text).not.toMatch(/этаж|метро|парк|₽|комнат/iu);
-  expect(new Set(sparse.titles).size).toBe(3);
-  expect(() =>
-    composeCopy({ ...facts, attributes: {}, address: '' }, 'raui'),
-  ).toThrow('Укажите адрес');
-});
-test('platform limits keep the price intact and reject an overlong lead rather than truncating it', () => {
-  const extra = Array.from({ length: 190 }, (_, n) => 'Особенность номер ' + n);
-  for (const platform of ['avito', 'cian', 'social'] as const) {
-    const result = composeCopy({ ...facts, features: extra }, platform);
-    expect(result.text).toContain('92 000 ₽');
-    expect(result.text.length).toBeLessThanOrEqual(
-      { avito: 650, cian: 3000, social: 950 }[platform],
-    );
-  }
-  expect(() =>
-    composeCopy({ ...facts, address: 'Л'.repeat(3100) }, 'cian'),
-  ).toThrow();
+  expect(() => composeCopy({ ...facts, attributes: {}, address: '' })).toThrow(
+    'Укажите адрес',
+  );
+  expect(() => composeCopy({ ...facts, address: 'Л'.repeat(3100) })).toThrow();
 });

@@ -1,0 +1,46 @@
+.measure {
+  display: block;
+  position: relative;
+  min-inline-size: 0;
+  margin-block-start: 0.45rem;
+}
+
+:global([data-creation-sapphire]) .measure > input[inputmode='decimal'] {
+  display: block;
+  min-inline-size: 0;
+  inline-size: 100%;
+  margin: 0;
+  padding-inline-end: var(--measure-padding, 2.85rem);
+  font-variant-numeric: tabular-nums;
+}
+
+.measure[data-measure='sotka'] {
+  --measure-padding: 3.625rem;
+}
+
+.unit {
+  position: absolute;
+  inset-inline-end: 0.9rem;
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--creation-muted, var(--cabinet-muted));
+  pointer-events: none;
+  user-select: none;
+}
+
+.unit::after {
+  content: attr(data-unit);
+}
+
+.measure:focus-within .unit {
+  color: var(--creation-action, var(--cabinet-action));
+}
+
+@media (forced-colors: active) {
+  .measure .unit {
+    color: CanvasText;
+  }
+}

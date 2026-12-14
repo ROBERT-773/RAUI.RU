@@ -262,6 +262,7 @@ export default async function Home({
         <div className={styles.heroContent}>
           <h1 id="home-title">Найдите идеальную недвижимость</h1>
           <HomePropertySearch formId={searchFormId} regionCode={regionCode} />
+          <div id="home-statistics-choice-slot" />
           <a className={styles.geographyJump} href="#home-geography-title">
             Города и регионы <span aria-hidden="true">↓</span>
           </a>

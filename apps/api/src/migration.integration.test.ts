@@ -993,6 +993,57 @@ test('Populated upgrade from the pinned historical commit through current migrat
         ],
       ],
     );
+    addAttributes(
+      residential.filter((category) => category !== 'room'),
+      [['bathroom_area', 'Площадь санузлов, м²', 'number']],
+    );
+    addAttributes(
+      ['land'],
+      [
+        [
+          'land_category',
+          'Категория земли',
+          'enum',
+          [
+            'settlement',
+            'agricultural',
+            'industrial',
+            'protected',
+            'forest',
+            'water',
+            'reserve',
+          ],
+        ],
+        [
+          'land_access',
+          'Подъезд к участку',
+          'enum',
+          ['asphalt', 'gravel', 'dirt', 'none'],
+        ],
+        [
+          'land_shape',
+          'Форма участка',
+          'enum',
+          ['rectangular', 'square', 'irregular', 'other'],
+        ],
+        ['bathhouse', 'Баня', 'boolean'],
+        ['swimming_pool', 'Бассейн', 'boolean'],
+        ['terrace', 'Терраса', 'boolean'],
+        ['security', 'Охрана', 'boolean'],
+      ],
+    );
+    addAttributes(land, [
+      ['barbecue', 'Мангал', 'boolean'],
+      ['gazebo', 'Беседка', 'boolean'],
+      ['fence', 'Забор', 'boolean'],
+    ]);
+    addAttributes(
+      ['parking'],
+      [
+        ['security', 'Охрана', 'boolean'],
+        ['ventilation', 'Вентиляция', 'boolean'],
+      ],
+    );
     const keyed = (rows: typeof upgradedAttributes) =>
       new Map(rows.map((row) => [row.category_code + '.' + row.code, row]));
     assert.deepEqual(keyed(upgradedAttributes), keyed(expectedAttributes));

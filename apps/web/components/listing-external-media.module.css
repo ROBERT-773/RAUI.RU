@@ -7,6 +7,23 @@
   margin: 0;
   line-height: 1.4;
 }
+:global([data-creation-sapphire]) .fields {
+  gap: 0.75rem;
+  margin-block: 1.25rem;
+}
+:global([data-creation-sapphire]) .fields p {
+  font-size: 0.875rem;
+  color: var(--cabinet-muted);
+  grid-column: 1 / -1;
+}
+@media (min-width: 64rem) {
+  :global([data-creation-sapphire]) .fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+:global([data-creation-sapphire]) .error {
+  color: var(--cabinet-danger-ink);
+}
 .fields label,
 .fields input {
   min-inline-size: 0;

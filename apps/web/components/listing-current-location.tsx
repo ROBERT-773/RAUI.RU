@@ -13,6 +13,7 @@ export interface ListingAddressSuggestion {
   houseHints?: Record<string, string | number>;
   formatted: string;
   locality: string;
+  district?: string | null;
   regionCode?: string;
   longitude: number;
   latitude: number;

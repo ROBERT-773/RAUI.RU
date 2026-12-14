@@ -10,6 +10,7 @@ export type ListingForm = {
   region: string;
   organizationId: string;
   locality: string;
+  district?: string;
   address: string;
   longitude: string;
   latitude: string;
@@ -108,11 +109,17 @@ export function draftName(
   );
 }
 
-export function DraftSavedAt({ value }: { value?: string | undefined }) {
+export function DraftSavedAt({
+  value,
+  account = false,
+}: {
+  value?: string | undefined;
+  account?: boolean;
+}) {
   if (!value || !Number.isFinite(Date.parse(value))) return null;
   return (
     <small>
-      Сохранено{' '}
+      {account ? 'Сохранено в кабинете' : 'Сохранено'}{' '}
       <time dateTime={value}>
         {new Date(value).toLocaleString('ru-RU', {
           dateStyle: 'short',

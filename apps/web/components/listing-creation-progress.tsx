@@ -1,3 +1,5 @@
+import { Check } from 'lucide-react';
+import AuthSkyline from './auth-skyline';
 import styles from './listing-creation-progress.module.css';
 
 const steps = [
@@ -50,7 +52,7 @@ export function ListingCreationProgress({
             const content = (
               <>
                 <span className={styles.stepNumber} aria-hidden="true">
-                  {complete ? '✓' : number}
+                  {complete ? <Check size={16} strokeWidth={2.4} /> : number}
                 </span>
                 <span>{label}</span>
               </>
@@ -86,6 +88,7 @@ export function ListingCreationProgress({
           {property}
         </p>
       )}
+      <AuthSkyline className={styles.skyline} />
     </aside>
   );
 }

@@ -7,6 +7,29 @@ afterEach(cleanup);
 const address = { key: 'address', label: 'Расположение' };
 const details = { key: 'details', label: 'Параметры квартиры' };
 
+test('wizard keeps a single progress count and an accessible section picker', () => {
+  const onSelect = vi.fn();
+  render(
+    <ListingChecklist
+      compact
+      hideCount
+      sections={[address, details]}
+      current="details"
+      disabled={false}
+      onSelect={onSelect}
+    />,
+  );
+  const toggle = screen.getByRole('button', { name: 'Разделы' });
+  const list = document.getElementById(toggle.getAttribute('aria-controls')!);
+  expect(screen.queryByText(/Заполнено .* разделов/)).toBeNull();
+  expect(list?.dataset.expanded).toBe('false');
+  fireEvent.click(toggle);
+  expect(list?.dataset.expanded).toBe('true');
+  fireEvent.click(screen.getByRole('button', { name: /Расположение/ }));
+  expect(onSelect).toHaveBeenCalledWith('address');
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+});
+
 test('compact submission summary explicitly counts sections, separate from steps', () => {
   render(
     <ListingChecklist

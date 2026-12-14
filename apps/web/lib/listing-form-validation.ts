@@ -33,6 +33,21 @@ type Field = {
   required: boolean;
 };
 
+export function buildingMetricIssue(code: string, value: string) {
+  if (!value) return;
+  if (code === 'building_year' && !/^[1-9]\d{3}$/.test(value))
+    return 'Укажите год постройки четырьмя цифрами.';
+  if (code === 'ceiling_height') {
+    const height = value.replace(',', '.');
+    if (
+      !/^(?:\d+|\d*\.\d+)$/.test(height) ||
+      !Number.isFinite(Number(height)) ||
+      Number(height) <= 0
+    )
+      return 'Укажите высоту потолков больше нуля в метрах.';
+  }
+}
+
 export function attributeIssues(
   fields: Field[],
   values: Record<string, unknown>,
@@ -48,6 +63,14 @@ export function attributeIssues(
     const value = String(values[field.code] ?? '').trim();
     const name = listingAttributeName(field, commercialLand);
     if (!value) continue;
+    if (
+      field.kind === 'number' &&
+      (field.code === 'building_year' || field.code === 'ceiling_height')
+    ) {
+      const issue = buildingMetricIssue(field.code, value);
+      if (issue) issues[field.code] = issue;
+      continue;
+    }
     const areaError = listingAreaError([field], values, commercialLand);
     if (areaError) issues[field.code] = areaError;
     else if (field.kind === 'number' && !Number.isFinite(Number(value)))
@@ -112,6 +135,13 @@ export function attributeIssues(
   )
     issues.kitchen_area =
       'Площадь кухни должна быть от нуля до общей площади объекта.';
+  if (
+    has('bathroom_area') &&
+    (Number(values.bathroom_area) < 0 ||
+      (has('area') && Number(values.bathroom_area) > Number(values.area)))
+  )
+    issues.bathroom_area =
+      'Площадь санузлов должна быть от нуля до общей площади объекта.';
   if (
     has('floor') &&
     has('floors') &&

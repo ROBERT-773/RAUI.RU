@@ -95,11 +95,11 @@
   align-items: center;
   gap: clamp(0.625rem, 1.6vw, 1.25rem);
   padding: 0.875rem clamp(0.875rem, 2.4vw, 1.75rem);
-  border: 1px solid #205249;
+  border: 1px solid #244975;
   border-radius: 1rem;
   background:
-    radial-gradient(ellipse at 68% 145%, #397865 0, transparent 70%),
-    linear-gradient(105deg, #112e2a, #14453c 65%, #103630);
+    radial-gradient(ellipse at 68% 145%, #336292 0, transparent 70%),
+    linear-gradient(105deg, #102744, #173b66 65%, #102e53);
   color: #fff7e8;
 }
 
@@ -137,7 +137,7 @@
   border: 1px solid #fff2ce45;
   border-radius: 0.5rem;
   background: linear-gradient(180deg, #fff4d11f, #f8fff209);
-  color: #e2efe9;
+  color: #dfebff;
   font-size: 0.71875rem;
   line-height: 1.15;
   text-align: center;
@@ -145,7 +145,7 @@
 
 .unit strong {
   margin: 0;
-  color: #fff0bf;
+  color: #ffdda3;
   font-size: clamp(1.25rem, 3.2vw, 2rem);
   font-weight: 730;
   font-variant-numeric: tabular-nums;
@@ -175,7 +175,7 @@
   inset: auto 0 0;
   z-index: -1;
   block-size: 40%;
-  background: radial-gradient(ellipse at center, #d6f1e62e 0%, transparent 72%);
+  background: radial-gradient(ellipse at center, #e9c68540 0%, transparent 72%);
   content: '';
   pointer-events: none;
 }
@@ -208,12 +208,12 @@
 .animationToggle {
   justify-self: end;
   border-color: #fff2ce62;
-  background: #163f36;
+  background: #18355b;
   color: #fff7e8;
 }
 
 .animationToggle:hover {
-  background: #285d50;
+  background: #294f82;
   color: #fff7e8;
 }
 

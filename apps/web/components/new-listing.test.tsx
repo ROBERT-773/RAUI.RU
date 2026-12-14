@@ -2201,6 +2201,7 @@ test('a standalone address suggestion fills only empty house fields and keeps ma
     ...firstAddress,
     formatted: 'Москва, Тверская улица, 11',
     latitude: 55.7609,
+    district: 'Тверской',
     houseHints: { floors: 14, building_year: 2006, building_type: 'Другой' },
   };
   let suggestion: typeof firstAddress | typeof secondAddress = firstAddress;
@@ -2261,11 +2262,15 @@ test('a standalone address suggestion fills only empty house fields and keeps ma
   expect(updatedHint.textContent).toContain('Год постройки — 2006');
   expect(updatedHint.textContent).not.toContain('Этажей');
   expect(updatedHint.textContent).not.toContain('Тип дома');
+  const district = screen.getByLabelText<HTMLInputElement>('Район');
+  expect(district.value).toBe('Тверской');
+  fireEvent.change(district, { target: { value: 'Уточнённый район' } });
   await advanceStep(
     screen.getByRole('button', { name: 'Сохранить в черновики' }),
   );
   expect([...drafts.values()][0]?.form).toMatchObject({
     address: secondAddress.formatted,
+    district: 'Уточнённый район',
     attributes: { floors: '9', building_year: '2006' },
     houseAutofill: { building_year: '2006' },
   });
@@ -2458,6 +2463,57 @@ test('a pending address lookup is ignored after the region changes', async () =>
   expect((screen.getByLabelText('Долгота') as HTMLInputElement).value).toBe('');
   expect(screen.getByRole('button', { name: 'Найти адрес' })).toBeTruthy();
 });
+test('a coordinate correction or a repeated house selection keeps the manual district until the address changes', async () => {
+  map.simulateSelection = true;
+  setup();
+  const respond = vi.mocked(api).getMockImplementation()!;
+  const match = { ...nearbyAddress, district: ' ', houseHints: { floors: 12 } };
+  vi.mocked(api).mockImplementation(async (path, ...args) => {
+    if (path === 'v1/geo/nominatim')
+      return { candidates: [match], status: 'ok' };
+    if (path === 'v1/geo/reverse-geocode') return [match];
+    return respond(path, ...args);
+  });
+  render(<NewListing standalone onCreated={vi.fn()} />);
+  await chooseApartment();
+  await screen.findByLabelText('Площадь *');
+  await advanceStep();
+  const address = screen.getByLabelText('Адрес');
+  fireEvent.change(address, { target: { value: match.formatted } });
+  async function selectHouse() {
+    fireEvent.click(screen.getByRole('button', { name: 'Найти адрес' }));
+    fireEvent.click(
+      await screen.findByRole('button', { name: match.formatted }),
+    );
+  }
+  await selectHouse();
+  const district = () => screen.getByLabelText<HTMLInputElement>('Район');
+  fireEvent.change(district(), { target: { value: 'Тверской' } });
+  for (const [label, value] of [
+    ['Долгота', '37.62'],
+    ['Широта', '55.75'],
+  ] as const) {
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    expect(district().value).toBe('Тверской');
+  }
+  await selectHouse();
+  expect(district().value).toBe('Тверской');
+  expect(
+    screen.getByText(/Из адресной подсказки заполнены характеристики/)
+      .textContent,
+  ).toContain('Этажей — 12');
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Подтвердить точку на карте' }),
+    );
+  });
+  expect(district().value).toBe('Тверской');
+  fireEvent.change(address, {
+    target: { value: 'Москва, Тверская улица, 11' },
+  });
+  expect(district().value).toBe('');
+});
+
 test('a standalone address fills the region and city and keeps the selected map point', async () => {
   map.simulateSelection = true;
   const drafts = setup();
@@ -2503,11 +2559,15 @@ test('a standalone address fills the region and city and keeps the selected map 
     screen.getByLabelText<HTMLInputElement>('Населённый пункт').value,
   ).toBe('Долгопрудный');
   expect(manual?.open).toBe(false);
+  fireEvent.change(screen.getByLabelText('Район'), {
+    target: { value: 'Другой район' },
+  });
   await act(async () =>
     fireEvent.click(
       screen.getByRole('button', { name: 'Подтвердить точку на карте' }),
     ),
   );
+  expect(screen.getByLabelText<HTMLInputElement>('Район').value).toBe('');
   await advanceStep(
     screen.getByRole('button', { name: 'Сохранить в черновики' }),
   );
@@ -2804,7 +2864,7 @@ test.each(['long_rent', 'sale'] as const)(
       screen.getByLabelText<HTMLInputElement>(
         deal === 'long_rent' ? 'Цена, ₽ в месяц' : 'Цена, ₽',
       ).value,
-    ).toBe(price);
+    ).toBe(deal === 'long_rent' ? '50 000' : '5 000 000');
     expect(created).not.toHaveBeenCalled();
   },
 );
@@ -3292,6 +3352,69 @@ test('changing category clears category-specific values', async () => {
   );
 });
 
+test.each(['sale', 'short_rent'])(
+  'changing category keeps shared %s terms and removes only hidden ones',
+  async (deal) => {
+    const drafts = setup();
+    const respond = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation(async (path, ...args) =>
+      path === 'v1/categories'
+        ? [
+            { code: 'apartment', name: 'Квартира' },
+            { code: 'room', name: 'Комната' },
+            { code: 'land', name: 'Участок' },
+          ]
+        : respond(path, ...args),
+    );
+    render(<NewListing onCreated={vi.fn()} />);
+    await fill(deal);
+    if (deal === 'sale') {
+      const residents = screen.getByRole('group', {
+        name: 'Зарегистрировано жильцов',
+      });
+      fireEvent.click(within(residents).getByRole('button', { name: '2' }));
+      fireEvent.click(screen.getByLabelText('Возможен торг'));
+    } else {
+      fireEvent.change(screen.getByLabelText('Максимум гостей'), {
+        target: { value: '4' },
+      });
+      fireEvent.change(screen.getByLabelText('Минимум ночей'), {
+        target: { value: '2' },
+      });
+      fireEvent.change(screen.getByLabelText('Доступно с'), {
+        target: { value: '2030-05-02' },
+      });
+      fireEvent.change(screen.getByLabelText('Доступно до (дата выезда)'), {
+        target: { value: '2030-05-05' },
+      });
+    }
+    const changeType = async (name: string) => {
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Изменить тип недвижимости' }),
+      );
+      fireEvent.click(screen.getByRole('button', { name }));
+      await screen.findByLabelText(
+        name === 'Комната' ? 'Общая площадь, м² *' : 'Площадь *',
+      );
+      await advanceStep();
+      return [...drafts.values()][0]!.form.terms;
+    };
+    for (let step = 0; step < 3; step++)
+      fireEvent.click(screen.getByRole('button', { name: 'Назад' }));
+    expect(await changeType('Комната')).toMatchObject(
+      deal === 'sale'
+        ? { registeredResidents: '2', negotiable: true }
+        : { guestCapacity: 4, minimumNights: 2, availableFrom: '2030-05-02' },
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Назад' }));
+    expect(await changeType('Участок')).toEqual(
+      deal === 'sale'
+        ? { negotiable: true }
+        : { availableFrom: '2030-05-02', availableUntil: '2030-05-05' },
+    );
+  },
+);
+
 test('ignores late definitions from a previous category', async () => {
   let release: ((value: unknown) => void) | undefined;
   vi.mocked(api).mockImplementation(async (path) => {
@@ -3646,14 +3769,17 @@ test('owner finds an unfinished form in the same paginated table and resumes the
   expect(
     screen.getAllByRole('link', { name: 'Продолжить: Уютная студия' }),
   ).toHaveLength(1);
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Показать ещё объявления' }),
-  );
-  await screen.findByRole('button', { name: final.title });
-  expect(table().getAllByRole('row')).toHaveLength(24);
+  const more = () =>
+    screen.queryByText('Показать ещё объявления', { selector: 'button' });
+  fireEvent.click(more()!);
+  const addedRow = (await table().findAllByText(final.title))[0]!.closest(
+    'tr',
+  )!;
   expect(
-    screen.queryByRole('button', { name: 'Показать ещё объявления' }),
-  ).toBeNull();
+    within(addedRow).getByRole('button', { name: final.title }),
+  ).toBeTruthy();
+  expect(table().getAllByRole('row')).toHaveLength(24);
+  expect(more()).toBeNull();
   const filter = async (text: string, deal: string, status: string) => {
     const panel = within(
       screen.getByRole('form', { name: 'Фильтры моих объявлений' }),
@@ -3668,7 +3794,7 @@ test('owner finds an unfinished form in the same paginated table and resumes the
     fireEvent.click(panel.getByRole('button', { name: 'Найти объявления' }));
     await waitFor(() =>
       expect(
-        screen.getByRole<HTMLButtonElement>('button', {
+        panel.getByRole<HTMLButtonElement>('button', {
           name: 'Найти объявления',
         }).disabled,
       ).toBe(false),

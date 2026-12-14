@@ -2681,7 +2681,7 @@ test('apartment preview hints reflect the typed price but preview still waits fo
   sessionStorage.setItem(stageKey, 'price');
   try {
     render(<OwnerListings creationOnly initialListingId={listing.id} />);
-    const price = await screen.findByRole('spinbutton', { name: 'Цена, ₽' });
+    const price = await screen.findByRole('textbox', { name: 'Цена, ₽' });
     const preview = screen.getByRole<HTMLButtonElement>('button', {
       name: 'Перейти к предпросмотру',
     });
@@ -2694,6 +2694,7 @@ test('apartment preview hints reflect the typed price but preview still waits fo
     expect(price.getAttribute('aria-invalid')).toBe('true');
     expect(preview.disabled).toBe(true);
     fireEvent.change(price, { target: { value: '12800000' } });
+    expect(price).toHaveProperty('value', '12 800 000');
     expect(hint()).toBeNull();
     expect(
       screen.getByText('Сохраните изменения перед отправкой.'),
@@ -2760,14 +2761,17 @@ test.each([
         />,
       );
     const rent = () =>
-      screen.findByRole<HTMLInputElement>('spinbutton', {
-        name: 'Цена, ₽ в месяц',
-      });
+      screen.findByRole<HTMLInputElement>(
+        creationOnly ? 'textbox' : 'spinbutton',
+        {
+          name: 'Цена, ₽ в месяц',
+        },
+      );
     sessionStorage.setItem(stageKey, 'price');
     try {
       const first = open();
       const input = await rent();
-      expect(Number(input.value)).toBe(92000);
+      expect(input.value).toBe(creationOnly ? '92 000,00' : '92000.00');
       fireEvent.change(input, { target: { value: '' } });
       const button = screen.getByRole<HTMLButtonElement>('button', {
         name: action,
@@ -2894,9 +2898,7 @@ test('an apartment rental draft opens photos and preserves partial rental terms 
 
   await screen.findByRole('heading', { name: 'Фото и видео' });
   expect(screen.queryByRole('textbox', { name: 'Описание' })).toBeNull();
-  expect(
-    screen.queryByRole('spinbutton', { name: 'Цена, ₽ в месяц' }),
-  ).toBeNull();
+  expect(screen.queryByRole('textbox', { name: 'Цена, ₽ в месяц' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'К описанию' }));
   fireEvent.change(await screen.findByRole('textbox', { name: 'Название' }), {
     target: { value: 'Квартира рядом с парком' },
@@ -2925,14 +2927,14 @@ test('an apartment rental draft opens photos and preserves partial rental terms 
     target: { value: 'Квартира в тихом районе рядом с парком.' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'К цене и условиям' }));
-  await screen.findByRole('spinbutton', { name: 'Цена, ₽ в месяц' });
+  await screen.findByRole('textbox', { name: 'Цена, ₽ в месяц' });
   expect(api).toHaveBeenCalledWith(`v1/listings/${listing.id}`, 'PATCH', {
     version: 3,
     title: 'Квартира рядом с парком',
     description: 'Квартира в тихом районе рядом с парком.',
   });
   expect(screen.queryByRole('textbox', { name: 'Описание' })).toBeNull();
-  const price = screen.getByRole<HTMLInputElement>('spinbutton', {
+  const price = screen.getByRole<HTMLInputElement>('textbox', {
     name: 'Цена, ₽ в месяц',
   });
   expect(price.getAttribute('aria-invalid')).toBeNull();
@@ -2975,12 +2977,9 @@ test('an apartment rental draft opens photos and preserves partial rental terms 
   firstView.unmount();
 
   render(<OwnerListings creationOnly initialListingId={listing.id} />);
-  const restoredPrice = await screen.findByRole<HTMLInputElement>(
-    'spinbutton',
-    {
-      name: 'Цена, ₽ в месяц',
-    },
-  );
+  const restoredPrice = await screen.findByRole<HTMLInputElement>('textbox', {
+    name: 'Цена, ₽ в месяц',
+  });
   expect(restoredPrice.value).toBe('');
   expect(depositField().value).toBe('20000');
   fireEvent.change(depositField(), { target: { value: '22000' } });
@@ -3049,7 +3048,7 @@ test.each([true, false])(
 
     if (creationOnly) {
       await screen.findByRole('heading', { name: 'Фото и видео' });
-      expect(screen.queryByRole('spinbutton', { name: 'Цена, ₽' })).toBeNull();
+      expect(screen.queryByRole('textbox', { name: 'Цена, ₽' })).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: 'К описанию' }));
     }
     expect(
@@ -3059,7 +3058,8 @@ test.each([true, false])(
       fireEvent.click(
         screen.getByRole('button', { name: 'К цене и условиям' }),
       );
-    const price = await screen.findByRole('spinbutton', { name: 'Цена, ₽' });
+    const priceRole = creationOnly ? 'textbox' : 'spinbutton';
+    const price = await screen.findByRole(priceRole, { name: 'Цена, ₽' });
     expect(price).toHaveProperty('value', '');
     const type = screen.getByLabelText('Тип продажи');
     expect(type).toHaveProperty('value', 'alternative');
@@ -3097,7 +3097,7 @@ test.each([true, false])(
       'value',
       'direct',
     );
-    expect(screen.getByRole('spinbutton', { name: 'Цена, ₽' })).toHaveProperty(
+    expect(screen.getByRole(priceRole, { name: 'Цена, ₽' })).toHaveProperty(
       'value',
       '',
     );
@@ -4309,15 +4309,23 @@ test.each([
   new File(['bytes'], 'x'.repeat(201) + '.png', { type: 'image/png' }),
   new File(['bytes'], 'wrong.png', { type: 'image/jpeg' }),
 ])(
-  'invalid image name or MIME leaves the file chooser usable',
+  'invalid image name or MIME leaves the file chooser usable (case %#)',
   async (file) => {
+    // Load the real decoder before timing validation on a cold Vitest worker.
+    await import('../lib/listing-image-edit');
     setup();
     render(<OwnerListings />);
     fireEvent.click(await screen.findByRole('button', { name: listing.title }));
-    fireEvent.change(await screen.findByLabelText('Добавить фотографию'), {
-      target: { files: [file] },
-    });
-    await screen.findByRole('alert', {}, { timeout: 3000 });
+    const chooser = await screen.findByLabelText('Добавить фотографию');
+    await waitFor(() => expect(chooser).toHaveProperty('disabled', false));
+    fireEvent.change(chooser, { target: { files: [file] } });
+    const message = await screen.findByText(
+      'Выберите подходящие файлы. Причина указана рядом с каждым именем.',
+      { selector: '[role="alert"]' },
+      { timeout: 3000 },
+    );
+    expect(screen.getByRole('alert')).toBe(message);
+    expect(screen.getByText(file.name)).toBeTruthy();
     expect(
       vi.mocked(api).mock.calls.filter((call) => call[0] === 'v1/media'),
     ).toHaveLength(0);

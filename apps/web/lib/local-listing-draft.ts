@@ -37,6 +37,8 @@ function isLocalForm(form: ListingForm | undefined) {
     ['sale', 'long_rent', 'short_rent'].includes(form.deal) &&
     typeof form.organizationId === 'string' &&
     typeof form.address === 'string' &&
+    (form.district === undefined ||
+      (typeof form.district === 'string' && form.district.length <= 100)) &&
     typeof form.category === 'string' &&
     typeof form.region === 'string' &&
     typeof form.locality === 'string' &&

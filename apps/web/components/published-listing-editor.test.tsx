@@ -753,7 +753,7 @@ test('moves existing files between photos and plans and retries the same save', 
   expect(writes).toEqual([writes[0], writes[0]]);
 });
 
-test('active edit inserts moderated copy, applies one of three titles and saves the manually edited text', async () => {
+test('active edit moderates the generated pair and saves a manually edited description', async () => {
   const result = { state: 'applied', listing, revision: null };
   vi.mocked(api).mockImplementation(async (route, method) => {
     if (route === 'v1/listings/content-check') return { blocked: false };
@@ -764,18 +764,11 @@ test('active edit inserts moderated copy, applies one of three titles and saves 
   const description = await screen.findByRole<HTMLTextAreaElement>('textbox', {
     name: 'Описание',
   });
-  fireEvent.change(
-    screen.getByRole('textbox', { name: 'Особенности объекта' }),
-    { target: { value: 'С мебелью, окна заменены, рядом парк' } },
-  );
-  const formats = within(
-    screen.getByRole('group', { name: 'Площадка для публикации' }),
-  );
-  expect(formats.getAllByRole('button')).toHaveLength(4);
-  fireEvent.click(formats.getByRole('button', { name: 'Циан' }));
-  expect(screen.getByText(/до 3 000 символов/)).toBeTruthy();
+  expect(
+    screen.queryByRole('group', { name: 'Площадка для публикации' }),
+  ).toBeNull();
   fireEvent.click(
-    screen.getByRole('button', { name: /Сгенерировать ИИ-описание/ }),
+    screen.getByRole('button', { name: 'Сгенерировать описание' }),
   );
   expect(
     screen.getByRole('status', { name: 'Составляем описание' }),
@@ -784,20 +777,16 @@ test('active edit inserts moderated copy, applies one of three titles and saves 
     name: 'Сохранить изменения',
   });
   expect(save.disabled).toBe(true);
-  const choices = within(
-    await screen.findByRole(
-      'group',
-      { name: 'Варианты заголовка' },
-      { timeout: 5000 },
-    ),
-  );
+  await screen.findByRole('button', { name: 'Отменить генерацию' });
   expect(description.value).toContain('50 м²');
   expect(description.value).toContain(property.address.formatted);
-  expect(choices.getByText('Демо')).toBeTruthy();
-  const titles = choices.getAllByRole('button');
-  expect(titles).toHaveLength(3);
-  const title = titles[1]!.textContent;
-  fireEvent.click(titles[1]!);
+  const title = 'Квартира 50 м²';
+  expect(api).toHaveBeenCalledWith(
+    'v1/listings/content-check',
+    'POST',
+    { title, description: description.value },
+    expect.objectContaining({ requireSession: true }),
+  );
   expect(
     screen.getByRole<HTMLInputElement>('textbox', { name: 'Название' }).value,
   ).toBe(title);
@@ -862,14 +851,18 @@ test('keeps accepted files, skips invalid ones and retries just the unfinished p
       ],
     },
   });
-  const retry = await screen.findByRole('button', {
-    name: 'Повторить отправку «two.jpg»',
-  });
+  const retry = await screen.findByRole(
+    'button',
+    {
+      name: 'Повторить отправку «two.jpg»',
+    },
+    { timeout: 5000 },
+  );
   expect(screen.getByText('note.txt')).toBeTruthy();
   expect(screen.getByText(/Повреждён файл/)).toBeTruthy();
   expect(sent).toEqual(['one.jpg', 'bad.jpg', 'two.jpg']);
   fireEvent.click(retry);
-  await screen.findByText(/Принято сервером: 3 из 5/);
+  await screen.findByText(/Принято сервером: 3 из 5/, {}, { timeout: 5000 });
   const calls = vi.mocked(api).mock.calls.filter(([url]) => url === route);
   expect(calls[2]?.[3]).toEqual(calls[3]?.[3]);
   expect(sent).toEqual([

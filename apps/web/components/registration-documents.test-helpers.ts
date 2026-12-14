@@ -12,7 +12,3 @@ export function checkRequiredSignupDocuments() {
   for (const checkbox of requiredSignupCheckboxes())
     if (!checkbox.checked) fireEvent.click(checkbox);
 }
-
-export function openAdditionalSignupConsents() {
-  fireEvent.click(screen.getByText('Дополнительные согласия', { exact: true }));
-}

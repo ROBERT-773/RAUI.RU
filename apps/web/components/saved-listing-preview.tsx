@@ -128,6 +128,7 @@ export default function SavedListingPreview({
         property.category_code,
         dealAttributeFields(propertyFields, listing.deal_type),
         attributes.commercial_property_type,
+        attributes,
       )
     : [];
   const savedFields = applicableFields.filter(

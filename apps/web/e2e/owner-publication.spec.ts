@@ -10,14 +10,29 @@ import {
 } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { checkProfessionalImage } from './professional-image';
 import { nearbyMetroStations } from '../lib/nearby-metro';
 import { invitationLink } from './invitation-mailbox';
 
-// UUIDs can contain phone-shaped digit groups. Keep fixture titles unique
-// without accidentally submitting a contact number to the real text filter.
-function titleToken() {
-  return randomUUID().replace(/\d/g, (n) => 'ghijklmnop'.charAt(Number(n)));
+// Each project runs in the same disposable database. Use a readable address
+// in the form, and keep identifiers confined to API and routing assertions.
+function titleLocation() {
+  const streets = [
+    'Тверской',
+    'Садовой',
+    'Лесной',
+    'Новой',
+    'Парковой',
+    'Заречной',
+  ];
+  const sample = Number.parseInt(randomUUID().slice(0, 8), 16);
+  return (
+    'на ' +
+    streets[sample % streets.length] +
+    ' улице, дом ' +
+    (1 + (Math.floor(sample / streets.length) % 240))
+  );
 }
 
 const png = Buffer.from(
@@ -203,6 +218,7 @@ async function prepareDraftPreview(
     page.getByText('Изменения сохранены.', { exact: true }),
   ).toBeVisible();
   await uploadDraftPhotos(page, draft, listingId, { withFloorPlan });
+  await expect(descriptionField).toBeVisible();
   await expect(descriptionField).toHaveValue(savedDescription);
   return openDraftPreview(page, draft);
 }
@@ -258,19 +274,28 @@ async function uploadDraftPhotos(
       await help.click();
     }
   }
-  const photos = await page.evaluate(() => {
-    const canvas = document.createElement('canvas');
-    canvas.width = 80;
-    canvas.height = 40;
-    const context = canvas.getContext('2d')!;
-    return ['#ddeeff', '#336699', '#663399', '#33aa66', '#bb6633'].map(
-      (color) => {
-        context.fillStyle = color;
-        context.fillRect(0, 0, canvas.width, canvas.height);
-        return canvas.toDataURL('image/png').split(',')[1]!;
-      },
-    );
-  });
+  const useInteriors =
+    process.env.RAUI_CAPTURE_WIZARD === '1' && !previewAvailableOnStep;
+  const photos = useInteriors
+    ? ['living', 'kitchen', 'bedroom', 'bathroom', 'facade'].map((name) =>
+        readFileSync(
+          'components/admin-demo/assets/' + name + '.webp',
+          'base64',
+        ),
+      )
+    : await page.evaluate(() => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 80;
+        canvas.height = 40;
+        const context = canvas.getContext('2d')!;
+        return ['#ddeeff', '#336699', '#663399', '#33aa66', '#bb6633'].map(
+          (color) => {
+            context.fillStyle = color;
+            context.fillRect(0, 0, canvas.width, canvas.height);
+            return canvas.toDataURL('image/png').split(',')[1]!;
+          },
+        );
+      });
   for (let index = 0; index < photos.length; index++) {
     const number = index + 1;
     await expect(photoInput).toBeEnabled();
@@ -280,8 +305,15 @@ async function uploadDraftPhotos(
       .slice(index, index + (batch ? 2 : 1))
       .map((photo, offset) => ({
         name:
-          offset === 1 ? 'local-gallery' : `apartment-${number + offset}.png`,
-        mimeType: offset === 1 ? 'application/octet-stream' : 'image/png',
+          offset === 1
+            ? 'local-gallery'
+            : `apartment-${number + offset}.${useInteriors ? 'webp' : 'png'}`,
+        mimeType:
+          offset === 1
+            ? 'application/octet-stream'
+            : useInteriors
+              ? 'image/webp'
+              : 'image/png',
         buffer: Buffer.from(photo, 'base64'),
       }));
     const chooser =
@@ -690,7 +722,7 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
   browser,
 }, info) => {
   test.setTimeout(360000);
-  const title = `Проверка публикации ${info.project.name} ${titleToken()}`;
+  const title = `Квартира с просторной кухней ${titleLocation()}`;
   let listingId: string | undefined;
   let cleanupFailure: { error: unknown } | undefined;
   const visitorContext = await browser.newContext();
@@ -1316,10 +1348,102 @@ test('owner spends promotion credits on a published listing', async ({
   }
 });
 
+async function captureWizardStage(page: Page, name: string) {
+  if (process.env.RAUI_CAPTURE_WIZARD !== '1') return;
+  const original = page.viewportSize();
+  const scheme = await page.evaluate(() =>
+    matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
+  );
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  });
+  const capture = async (suffix = '') => {
+    await page.evaluate(async () => {
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
+    });
+    await page.screenshot({
+      path: test.info().outputPath(name + suffix + '.png'),
+      scale: 'css',
+      animations: 'disabled',
+    });
+    expect
+      .soft(
+        await page.evaluate(
+          () =>
+            document.documentElement.scrollWidth -
+            document.documentElement.clientWidth,
+        ),
+        name + suffix,
+      )
+      .toBeLessThanOrEqual(1);
+  };
+  try {
+    await page.emulateMedia({ colorScheme: 'light' });
+    await capture();
+    if (original) {
+      await page.setViewportSize({
+        ...original,
+        height: test.info().project.use.isMobile ? 896 : 1010,
+      });
+      await capture('-wide');
+      await page.setViewportSize(original);
+    }
+    if (test.info().project.use.isMobile && /^step[3-8]$/.test(name)) {
+      await page.evaluate(() =>
+        window.scrollTo({
+          top: document.documentElement.scrollHeight,
+          behavior: 'instant',
+        }),
+      );
+      await capture('-bottom');
+      await page.evaluate(() =>
+        window.scrollTo({ top: 0, behavior: 'instant' }),
+      );
+    }
+    if (original && test.info().project.name === 'android-chromium') {
+      for (const viewport of [
+        { width: 320, height: 640 },
+        { width: 768, height: 1024 },
+      ]) {
+        await page.setViewportSize(viewport);
+        await capture('-' + viewport.width);
+        if (name === 'step5') {
+          const sources = page
+            .locator('#listing-editor')
+            .getByRole('group', { name: 'Загрузка фотографий' });
+          await expect
+            .soft(sources.getByText('Из галереи', { exact: true }))
+            .toBeInViewport({ ratio: 1 });
+          await expect
+            .soft(sources.getByText('Снять фото', { exact: true }))
+            .toBeInViewport({ ratio: 1 });
+        }
+      }
+      await page.setViewportSize(original);
+    }
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await capture('-dark');
+  } finally {
+    await page.emulateMedia({ colorScheme: scheme });
+    if (original && page.viewportSize()?.width !== original.width)
+      await page.setViewportSize(original);
+  }
+}
+
 async function selectApartmentSale(form: Locator, kind = 'Вторичное жильё') {
+  await expect(form.getByRole('heading', { level: 1 })).toHaveCSS(
+    'outline-style',
+    'none',
+  );
+  await captureWizardStage(form.page(), 'step1');
   await form.getByRole('button', { name: 'Продать', exact: true }).click();
+  await captureWizardStage(form.page(), 'step2');
   await form.getByRole('button', { name: 'Квартира', exact: true }).click();
   await form.getByRole('button', { name: kind, exact: true }).click();
+  await captureWizardStage(form.page(), 'step2-selected');
 }
 
 async function fillApartmentDetails(
@@ -1336,6 +1460,20 @@ async function fillApartmentDetails(
     withAdditionalStations?: boolean;
   } = {},
 ) {
+  const page = form.page();
+  const tiles = new Map<string, number>();
+  const onTile = (r: Response) => {
+    if (/^https:\/\/tile\.openstreetmap\.org\//.test(r.url()))
+      tiles.set(
+        r.url(),
+        r.status() === 200 &&
+          !r.headers()['content-type']?.startsWith('image/png')
+          ? 0
+          : r.status(),
+      );
+  };
+  const measureMap = process.env.RAUI_VERIFY_ADDRESS_TILES === '1';
+  if (measureMap) page.on('response', onTile);
   await mockStationRoutes(form.page(), withAdditionalStations);
   await selectApartmentSale(form, kind);
   const next = form.getByRole('button', {
@@ -1347,6 +1485,7 @@ async function fillApartmentDetails(
     exact: true,
   });
   await expect(location).toBeVisible(saveTimeout);
+  await captureWizardStage(form.page(), 'step3');
   await openManualAddress(form);
   await form
     .getByRole('combobox', { name: 'Регион', exact: true })
@@ -1367,6 +1506,77 @@ async function fillApartmentDetails(
     ['Широта', String(listingPoint.lat)],
   ] as const)
     await form.getByLabel(label, { exact: true }).fill(value);
+  if (measureMap) {
+    const map = form.locator('.leaflet-container').first();
+    await map.scrollIntoViewIfNeeded();
+    await expect(
+      map.locator('.leaflet-marker-icon[title="Метка объекта"]'),
+    ).toHaveCSS('opacity', '1', saveTimeout);
+    const visibleTiles = () =>
+      map.evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        return Array.from(
+          el.querySelectorAll<HTMLImageElement>('img.leaflet-tile'),
+        )
+          .filter((img) => {
+            const tile = img.getBoundingClientRect();
+            return (
+              tile.right > rect.left &&
+              tile.left < rect.right &&
+              tile.bottom > rect.top &&
+              tile.top < rect.bottom
+            );
+          })
+          .map((img) => {
+            const b = img.getBoundingClientRect();
+            return {
+              url: img.src,
+              ok:
+                img.complete &&
+                img.naturalWidth === 256 &&
+                img.naturalHeight === 256 &&
+                img.classList.contains('leaflet-tile-loaded'),
+              center:
+                b.left <= rect.left + rect.width / 2 &&
+                b.right >= rect.left + rect.width / 2 &&
+                b.top <= rect.top + rect.height / 2 &&
+                b.bottom >= rect.top + rect.height / 2,
+            };
+          });
+      });
+    await expect
+      .poll(
+        async () => {
+          const rows = await visibleTiles();
+          return (
+            rows.some((t) => t.center) &&
+            rows.every(
+              (t) => t.ok && t.url.includes('/16/') && tiles.get(t.url) === 200,
+            )
+          );
+        },
+        { timeout: 25000 },
+      )
+      .toBe(true);
+    expect([...tiles.values()]).not.toContain(403);
+    console.log(
+      'Address tiles observed:',
+      tiles.size,
+      'visible PNG 200:',
+      (await visibleTiles()).length,
+      '403:',
+      [...tiles.values()].filter((s) => s === 403).length,
+    );
+    await map.evaluate((el) =>
+      el.scrollIntoView({ block: 'center', behavior: 'instant' }),
+    );
+    await page.screenshot({
+      path: test.info().outputPath('step3-map.png'),
+      scale: 'css',
+      animations: 'disabled',
+    });
+    page.off('response', onTile);
+  }
   const transit = await selectTverskaya(form);
   if (withAdditionalStations) await selectAdditionalStations(transit);
   await next.click(saveTimeout);
@@ -1379,6 +1589,7 @@ async function fillApartmentDetails(
   ).toBeVisible(saveTimeout);
   await form.getByLabel('Площадь, м² *', { exact: true }).fill('48');
   await form.getByLabel(/Площадь кухни, м²/).fill('9');
+
   await expect(form.getByLabel('Заголовок', { exact: true })).toBeHidden();
   await expect(form.getByLabel('Цена, ₽', { exact: true })).toBeHidden();
 }
@@ -1417,14 +1628,126 @@ async function prepareApartmentSalePreview(
   );
   await expect(stage('Фото и видео')).toBeVisible(saveTimeout);
   await expect(editor.getByText('Шаг 5 из 8', { exact: true })).toBeVisible();
+  await expect(editor.getByText(/Заполнено \d+ из \d+ разделов/)).toHaveCount(
+    0,
+  );
+  const sections = editor.getByRole('button', { name: 'Разделы', exact: true });
+  await expect(sections).toHaveAttribute('aria-expanded', 'false');
+  if (test.info().project.use.isMobile) {
+    await expect(
+      editor
+        .getByRole('group', { name: 'Загрузка фотографий' })
+        .getByText('Из галереи', { exact: true }),
+    ).toBeInViewport({ ratio: 1 });
+  }
+  await captureWizardStage(page, 'step5');
+  await sections.click();
+  await expect(sections).toHaveAttribute('aria-expanded', 'true');
+  await expect(
+    editor
+      .getByRole('navigation', { name: 'Разделы объявления' })
+      .getByRole('list'),
+  ).toBeVisible();
+  if (process.env.RAUI_CAPTURE_WIZARD === '1') {
+    await page.screenshot({
+      path: test.info().outputPath('step5-sections.png'),
+      scale: 'css',
+      animations: 'disabled',
+    });
+  }
+  await sections.click();
+  await expect(sections).toHaveAttribute('aria-expanded', 'false');
+  if (test.info().project.use.isMobile) {
+    const sources = editor.getByRole('group', { name: 'Загрузка фотографий' });
+    await expect(
+      sources.getByText('Из галереи', { exact: true }),
+    ).toBeInViewport({ ratio: 1 });
+    await expect(
+      sources.getByText('Снять фото', { exact: true }),
+    ).toBeInViewport({ ratio: 1 });
+  }
   await expect(editor.getByLabel('Описание', { exact: true })).toBeHidden();
   await expect(editor.getByLabel('Цена, ₽', { exact: true })).toBeHidden();
   await uploadDraftPhotos(page, editor, listingId, {
     withFloorPlan,
     previewAvailableOnStep: false,
   });
+  if (process.env.RAUI_CAPTURE_WIZARD === '1' && !withFloorPlan) {
+    const orderPath = '/api/v1/media/listing/' + listingId + '/photo-order';
+    const chosen = editor
+      .getByRole('button', { name: 'Сделать обложкой' })
+      .first();
+    const [order] = await Promise.all([
+      page.waitForResponse(
+        (response) => endpoint(response, 'PUT', orderPath),
+        saveTimeout,
+      ),
+      test.info().project.use.isMobile ? chosen.tap() : chosen.click(),
+    ]);
+    expect(order.ok()).toBe(true);
+    await expect(
+      page.getByText('Обложка и порядок фотографий сохранены.', {
+        exact: true,
+      }),
+    ).toBeVisible(saveTimeout);
+    await expect(chosen).toBeEnabled();
+    await editor.locator('[data-cover]').first().scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: test.info().outputPath('step5-gallery.png'),
+      scale: 'css',
+      animations: 'disabled',
+      fullPage: true,
+    });
+  }
+  await captureWizardStage(page, 'step5-loaded');
   await action('К описанию').click();
   await expect(stage('Описание')).toBeFocused(saveTimeout);
+  await expect(
+    editor.getByLabel('Название', { exact: true }),
+  ).not.toHaveAttribute('aria-invalid', 'true');
+  await captureWizardStage(page, 'step6');
+  if (test.info().project.use.isMobile) {
+    const name = editor.getByLabel('Название', { exact: true });
+    await name.tap();
+    await name.blur();
+    await expect(name).toHaveAttribute('aria-invalid', 'true');
+    await action('Назад к фото').tap();
+    await expect(stage('Фото и видео')).toBeFocused(saveTimeout);
+    await expect(sections).toHaveAttribute('aria-expanded', 'false');
+    await action('К описанию').tap();
+    await expect(stage('Описание')).toBeFocused(saveTimeout);
+  }
+  if (process.env.RAUI_CAPTURE_WIZARD === '1' && !withFloorPlan) {
+    await expect(
+      editor.getByText(
+        /ИИ-копирайтер|Характеристики, преимущества и условия сделки|Циан|Авито|Соцсети|^Демо$/,
+      ),
+    ).toHaveCount(0);
+    const generate = editor.getByRole('button', {
+      name: 'Сгенерировать описание',
+      exact: true,
+    });
+    const [review] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          endpoint(response, 'POST', '/api/v1/listings/content-check'),
+        saveTimeout,
+      ),
+      generate.click(),
+    ]);
+    expect(review.ok()).toBe(true);
+    const generated = review.request().postDataJSON();
+    expect(generated.title.length).toBeGreaterThan(3);
+    expect(generated.description).toMatch(/48/);
+    await expect(editor.getByLabel('Название', { exact: true })).toHaveValue(
+      generated.title,
+    );
+    await expect(editor.getByLabel('Описание', { exact: true })).toHaveValue(
+      generated.description,
+    );
+    await expect(action('К цене и условиям')).toBeEnabled(saveTimeout);
+    await captureWizardStage(page, 'step6-generated');
+  }
   const description = 'Тестовое объявление для проверки публикации и поиска.';
   await editor.getByLabel('Название', { exact: true }).fill(title);
   await editor.getByLabel('Описание', { exact: true }).fill(description);
@@ -1450,6 +1773,16 @@ async function prepareApartmentSalePreview(
     .getByRole('combobox', { name: 'Тип продажи', exact: true })
     .selectOption(saleType, saveTimeout);
   await expect(action('Перейти к предпросмотру')).toBeDisabled();
+  await expect(
+    editor.getByRole('heading', { level: 2, name: title, exact: true }),
+  ).toBeVisible();
+  await expect(priceField).toHaveValue(
+    price.replace(/\B(?=(\d{3})+(?!\d))/g, ' '),
+  );
+  if (price === '8200000') {
+    await expect(editor.getByText(/170\s833 ₽\/м²/)).toBeVisible();
+  }
+  await captureWizardStage(page, 'step7');
   const [priceSaved] = await Promise.all([
     page.waitForResponse(
       (response) => endpoint(response, 'PATCH', listingPath),
@@ -1469,6 +1802,7 @@ async function prepareApartmentSalePreview(
   });
   const preview = await openDraftPreview(page, editor);
   await expect(page.getByText('Шаг 8 из 8', { exact: true })).toBeVisible();
+  await captureWizardStage(page, 'step8');
   return { editor, preview };
 }
 
@@ -1496,7 +1830,7 @@ test('opens the photo stage before pricing and publishes an apartment in a new b
   });
   expect(body).not.toHaveProperty('price');
   const { id } = (await response.json()) as { id: string };
-  const title = `Продажа новостройки ${titleToken()}`;
+  const title = `Квартира в новостройке ${titleLocation()}`;
   const { editor, preview } = await prepareApartmentSalePreview(
     page,
     id,
@@ -1760,7 +2094,7 @@ test('agency creates its first organization and publishes a listing after modera
   await fillApartmentDetails(form);
   await expect(form.getByLabel('От чьего имени')).toHaveCount(0);
   await expect(form.getByText(`Агентство: ${agencyName}`)).toHaveCount(0);
-  const title = `Черновик агентства ${titleToken()}`;
+  const title = `Квартира с ремонтом ${titleLocation()}`;
   const saved = await createListingDraft(page, form);
   const draft = (await saved.json()) as { id: string; organization_id: string };
   expect(draft.organization_id).toBe(agencyId);
@@ -2184,8 +2518,112 @@ test('checks the same submission after losing the final response', async ({
   );
   await openListingCreation(page);
   const form = page.locator('form.listing-wizard');
-  const title = `Квартира после обрыва ${titleToken()}`;
+  const title = '2-комнатная квартира на Тверской улице';
   await fillApartmentDetails(form);
+  const recordWrite = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'PUT' &&
+      new URL(response.url()).pathname.startsWith(
+        '/api/v1/account/listing-drafts/',
+      ) &&
+      response.request().postDataJSON().form?.attributes?.floor === '11',
+    saveTimeout,
+  );
+  await form.locator('input[name="rooms"]').fill('2');
+  await form.locator('input[name="living_area"]').fill('28');
+  await form.getByLabel(/Площадь кухни, м²/).fill('9,5');
+  const layout = form
+    .locator('summary')
+    .filter({ hasText: 'Площади и планировка комнат' });
+  await layout.click();
+  await form.getByLabel('Площадь комнаты 1, м²', { exact: true }).fill('16');
+  await form.getByLabel('Площадь комнаты 2, м²', { exact: true }).fill('12');
+  await form.getByLabel('Санузел, м²', { exact: true }).fill('4,5');
+  await expect(form.getByLabel('Сумма площадей')).toContainText('42 м²');
+  await layout.click();
+  await form.locator('input[name="floors"]').fill('17');
+  await form.locator('input[name="floor"]').fill('10');
+  await form.getByRole('button', { name: 'Этаж выше', exact: true }).click();
+  const written = await recordWrite;
+  expect(written.status(), await written.text()).toBe(200);
+  const draft = await written.json();
+  const facts = {
+    rooms: '2',
+    living_area: '28',
+    area: '48',
+    kitchen_area: '9.5',
+    bathroom_area: '4.5',
+    floor: '11',
+    floors: '17',
+  };
+  expect(draft.form).toMatchObject({ step: 2, attributes: facts });
+  await expect(form.locator('time[datetime]')).toBeVisible(saveTimeout);
+  await expect(form.getByText(/Ожидается синхронизация/)).toHaveCount(0);
+  await expect(form.getByText(/Интерактивный макет/)).toHaveCount(0);
+  await expect(form.getByLabel(/Площадь кухни, м²/)).toHaveAttribute(
+    'inputmode',
+    'decimal',
+  );
+  const second = await browser.newContext();
+  try {
+    const restored = await second.newPage();
+    await login(
+      restored,
+      scenarioAgentEmail(info.project.name, 'retry-after'),
+      'Кабинет риелтора',
+    );
+    const proof = await restored.request.get(
+      '/api/v1/account/listing-drafts/' + draft.id,
+    );
+    expect(proof.ok()).toBe(true);
+    expect(await proof.json()).toMatchObject({
+      id: draft.id,
+      form: { step: 2, attributes: facts },
+    });
+    await restored.goto(creationPath + '?draft=' + draft.id);
+    const reopened = restored.locator('form.listing-wizard');
+    await expect(
+      reopened.getByRole('heading', { name: 'Параметры квартиры' }),
+    ).toBeVisible(saveTimeout);
+    await expect(reopened.locator('input[name="floor"]')).toHaveValue('11');
+    await expect(reopened.locator('input[name="floors"]')).toHaveValue('17');
+    await expect(reopened.getByLabel(/Площадь кухни, м²/)).toHaveValue('9,5');
+    await reopened
+      .locator('summary')
+      .filter({ hasText: 'Площади и планировка комнат' })
+      .click();
+    await expect(
+      reopened.getByLabel('Санузел, м²', { exact: true }),
+    ).toHaveValue('4,5');
+    await expect(reopened.getByLabel('Сумма площадей')).toContainText('42 м²');
+  } finally {
+    await second.close();
+  }
+  await captureWizardStage(page, 'step4');
+  if (process.env.RAUI_CAPTURE_WIZARD === '1') {
+    await layout.click();
+    const viewport = page.viewportSize()!;
+    try {
+      await page.setViewportSize({
+        ...viewport,
+        height: test.info().project.use.isMobile ? 896 : 1010,
+      });
+      await layout.evaluate((el) =>
+        el.scrollIntoView({ block: 'start', behavior: 'instant' }),
+      );
+      await expect(form.getByLabel('Сумма площадей')).toBeInViewport({
+        ratio: 1,
+      });
+      await page.screenshot({
+        path: test.info().outputPath('step4-layout.png'),
+        scale: 'css',
+        animations: 'disabled',
+      });
+    } finally {
+      await page.setViewportSize(viewport);
+      await layout.click();
+    }
+  }
   const created = await createListingDraft(page, form);
   const { id } = (await created.json()) as { id: string };
   const { editor } = await prepareApartmentSalePreview(page, id, title, {
@@ -2212,6 +2650,22 @@ test('checks the same submission after losing the final response', async ({
     const send = page.getByRole('button', { name: 'Отправить на модерацию' });
     await expect(send).toHaveCSS('background-color', 'rgb(0, 106, 145)');
     await expect(send).toHaveCSS('font-size', '14px');
+    await page.evaluate(() =>
+      window.scrollTo({
+        top: document.documentElement.scrollHeight,
+        behavior: 'instant',
+      }),
+    );
+    await expect(send).toBeVisible();
+    await expect(send).toBeEnabled();
+    await expect(send).toBeInViewport({ ratio: 1 });
+    await send.click({ trial: true });
+    if (process.env.RAUI_CAPTURE_WIZARD === '1')
+      await page.screenshot({
+        path: info.outputPath('step8-action.png'),
+        scale: 'css',
+        animations: 'disabled',
+      });
     await send.click();
     const check = page.getByRole('button', {
       name: 'Проверить статус отправки',
@@ -2279,6 +2733,24 @@ test('checks the same submission after losing the final response', async ({
     await expect(inventory).toHaveCSS('background-color', 'rgb(0, 106, 145)');
     await inventory.click();
     await expect(page).toHaveURL(/\/account\/listings$/);
+    const row = page
+      .getByRole('article', { name: title, exact: true })
+      .or(page.getByRole('row').filter({ hasText: title }));
+    await expect(row).toHaveCount(1, saveTimeout);
+    await expect(row).toContainText('На модерации');
+    const pending = row
+      .getByText('На модерации', { exact: true })
+      .filter({ visible: true })
+      .first();
+    await expect(pending).toHaveText('На модерации');
+    await expect(pending).toBeVisible();
+    await pending.scrollIntoViewIfNeeded();
+    if (process.env.RAUI_CAPTURE_WIZARD === '1')
+      await page.screenshot({
+        path: info.outputPath('step8-moderation.png'),
+        scale: 'css',
+        animations: 'disabled',
+      });
   } finally {
     await context.setOffline(false);
     await page.unroute(routePattern);
@@ -2550,7 +3022,7 @@ test('independent agent reopens an apartment sale draft, revises its preview and
   await addBalcony.click();
   await addBalcony.click();
   await outdoor.getByRole('button', { name: 'Уменьшить — Лоджии' }).click();
-  const title = `Объявление риелтора ${titleToken()}`;
+  const title = `Двухкомнатная квартира ${titleLocation()}`;
   expect(partialId).toBeTruthy();
   const saved = await createListingDraft(page, form);
   const initialDraft = saved.request().postDataJSON();
@@ -2639,9 +3111,9 @@ test('independent agent reopens an apartment sale draft, revises its preview and
         level: 1,
       }),
     ).toBeVisible(saveTimeout);
-    await expect(
-      editor.getByLabel('Цена, ₽', { exact: true }),
-    ).toHaveJSProperty('valueAsNumber', 11000000);
+    await expect(editor.getByLabel('Цена, ₽', { exact: true })).toHaveValue(
+      '11 000 000,00',
+    );
     await editor
       .getByRole('button', { name: 'Перейти к предпросмотру', exact: true })
       .click();
@@ -3274,7 +3746,9 @@ async function prepareLongRentalPreview(
   await expect(priceField).toBeEmpty();
   await priceField.pressSequentially(price);
   await priceField.press('Tab');
-  await expect(priceField).toHaveValue(price);
+  await expect(priceField).toHaveValue(
+    price.replace(/\B(?=(\d{3})+(?!\d))/g, ' '),
+  );
   await draft
     .getByRole('group', { name: 'Комиссия агента', exact: true })
     .getByRole('button', { name: 'Процент', exact: true })
@@ -3304,7 +3778,11 @@ async function prepareLongRentalPreview(
   await expect(page).toHaveURL(sameListing, saveTimeout);
   await expect(stage('Цена и условия')).toBeVisible(saveTimeout);
   await expect(priceField).toBeVisible();
-  expect(Number(await priceField.inputValue())).toBe(Number(price));
+  expect(
+    Number(
+      (await priceField.inputValue()).replaceAll(' ', '').replace(',', '.'),
+    ),
+  ).toBe(Number(price));
   for (const [label, value] of apartmentRentals.long_rent.fields) {
     await expect(draft.getByLabel(label, { exact: true })).toHaveValue(value);
   }
@@ -3594,6 +4072,19 @@ for (const [
         })
         .click();
     }
+    const panels = form.locator('details[data-section]');
+    if (
+      ['room', 'commercial', 'parking', 'aparthotel'].includes(category) &&
+      !isCommercialLand
+    ) {
+      expect(await panels.count()).toBeGreaterThan(0);
+      await expect(form.locator('details[data-section][open]')).toHaveCount(0);
+      if (category === 'parking')
+        for (const summary of await form
+          .locator('details[data-section] > summary')
+          .all())
+          await summary.click();
+    }
     if (verifyProperty) {
       await expect(form.getByLabel('Комнаты', { exact: true })).toHaveCount(0);
       for (const [, label, value] of roomFields)
@@ -3621,9 +4112,371 @@ for (const [
         ).toBeChecked();
       }
     }
-    await expect(form.locator('time')).toBeVisible();
-    const titleSuffix = titleToken();
-    const titlePrefix = 'Проверка публикации ';
+    const selectedFacts: Record<string, string | number | boolean> = {};
+    if (dealType === 'sale' && category !== 'room') {
+      const field = (name: string) =>
+        form.locator('[name="' + name + '"]').first();
+      const pick = async (name: string, value: string) => {
+        const option = form.locator(
+          'input[name="' + name + '"][value="' + value + '"]',
+        );
+        const empty = form.locator(
+          'input[name="' + name + '"][value=""] + span',
+        );
+        const inactive = await empty.evaluate(
+          (node) => getComputedStyle(node).backgroundColor,
+        );
+        await option.locator('+ span').click();
+        await expect(option).toBeChecked();
+        await expect(empty).toHaveCSS('background-color', inactive);
+        await expect(option.locator('+ span')).not.toHaveCSS(
+          'background-color',
+          inactive,
+        );
+        selectedFacts[name] = value === 'true' ? true : value;
+      };
+      const country = ['land', 'house', 'townhouse'].includes(category);
+      const sections = form.locator('details[data-section]');
+      const section = (name: string) =>
+        form.locator('details[data-section="' + name + '"]');
+      const setExpanded = async (expanded: string[]) => {
+        for (const row of await sections.all()) {
+          const id = await row.getAttribute('data-section');
+          if (
+            (await row.evaluate((node) => node.hasAttribute('open'))) !==
+            expanded.includes(id!)
+          )
+            await row.locator(':scope > summary').click();
+        }
+      };
+      if (country) {
+        await expect(form.locator('details[data-section][open]')).toHaveCount(
+          0,
+        );
+        for (const id of ['utilities', 'access', 'site', 'security'])
+          await expect(section(id)).toBeVisible();
+        await setExpanded([
+          'building',
+          'utilities',
+          'access',
+          'site',
+          'security',
+          'other',
+        ]);
+        for (const name of [
+          'bathhouse',
+          'swimming_pool',
+          'barbecue',
+          'terrace',
+          'gazebo',
+          'fence',
+          'security',
+        ]) {
+          await expect(field(name)).toHaveAttribute('type', 'checkbox');
+          await expect(field(name)).not.toBeChecked();
+        }
+        const tag = async (name: string) => {
+          await field(name).locator('+ span').click();
+          await expect(field(name)).toBeChecked();
+          selectedFacts[name] = true;
+        };
+        await tag('fence');
+        await tag('gazebo');
+        await tag('barbecue');
+        if (category !== 'land') await tag('garage_on_site');
+        await field('highway_distance').fill('3,5');
+        selectedFacts.highway_distance = 3.5;
+        await expect(field('highway_distance')).toHaveAttribute('type', 'text');
+      }
+      if (category === 'land') {
+        for (const name of [
+          'water_supply',
+          'sewerage',
+          'land_category',
+          'land_status',
+          'land_access',
+          'land_shape',
+        ]) {
+          await expect(field(name), name).toBeVisible();
+          await expect(field(name), name).toBeEnabled();
+        }
+        await field('land_category').selectOption('industrial');
+        await form
+          .getByRole('button', { name: 'Полное название категории земли' })
+          .click();
+        await expect(form.getByRole('tooltip')).toContainText(
+          'земли для обеспечения космической деятельности',
+        );
+        await page.keyboard.press('Escape');
+        await field('land_category').selectOption('settlement');
+        selectedFacts.land_category = 'settlement';
+        await pick('land_status', 'ИЖС');
+        await pick('land_access', 'asphalt');
+        await pick('land_shape', 'rectangular');
+        await pick('water_supply', 'true');
+        await pick('country_gas_source', 'none');
+        await expect(field('gas_supply')).toHaveCount(0);
+      } else if (category === 'house' || category === 'townhouse') {
+        for (const name of [
+          'land_area',
+          'country_house_material',
+          'floors',
+          'country_heating_type',
+          'water_supply',
+          'sewerage',
+          'country_gas_source',
+          'country_indoor_bathroom',
+          'electricity',
+          'garage_on_site',
+          'parking',
+        ]) {
+          await expect(field(name), name).toBeVisible();
+          await expect(field(name), name).toBeEnabled();
+        }
+        await field('land_area').fill('750');
+        await field('floors').fill('2');
+        Object.assign(selectedFacts, { land_area: 750, floors: 2 });
+        await pick('country_house_material', 'brick');
+        await pick('country_gas_source', 'connected');
+        await pick('country_heating_type', 'central_gas');
+        await pick('country_indoor_bathroom', 'true');
+        for (const code of ['gas_supply', 'heating', 'bathroom'])
+          await expect(field(code)).toHaveCount(0);
+      } else if (category === 'parking') {
+        await pick('security', 'true');
+        await pick('heating', 'true');
+        await pick('ventilation', 'true');
+      } else if (category === 'commercial') {
+        await expect(
+          form.getByText('Тип здания', { exact: true }),
+        ).toBeVisible();
+        await expect(form.getByText('Тип дома', { exact: true })).toHaveCount(
+          0,
+        );
+        const year = field('building_year'),
+          height = field('ceiling_height');
+        await year.fill('2021');
+        await height.fill('3,1');
+        await height.press('ArrowUp');
+        await expect(height).toHaveValue('3.2');
+        Object.assign(selectedFacts, {
+          building_year: 2021,
+          ceiling_height: 3.2,
+        });
+      }
+      if (country) {
+        await setExpanded([]);
+        await expect(section('security').locator('summary small')).toHaveText(
+          '1 / 2',
+        );
+        await expect(section('site').locator('summary small')).toHaveText(
+          category === 'land' ? '2 / 5' : '3 / 6',
+        );
+        await expect(field('gazebo')).toBeChecked();
+        if (process.env.RAUI_CAPTURE_WIZARD === '1') {
+          const original = page.viewportSize()!;
+          const nav = form.locator('[data-property-navigation]');
+          const shot = async (label: string) => {
+            await expect(form.getByText(/Ожидается синхронизация/)).toHaveCount(
+              0,
+              saveTimeout,
+            );
+            await expect(nav).toBeInViewport({ ratio: 0.95 });
+            await expect(nav).toHaveCSS('position', 'sticky');
+            await expect(
+              nav.getByText('К цене и условиям', { exact: true }),
+            ).toBeInViewport({ ratio: 1 });
+            await page.screenshot({
+              path: test
+                .info()
+                .outputPath('category-' + category + '-' + label + '-390.png'),
+              animations: 'disabled',
+              scale: 'css',
+            });
+          };
+          try {
+            await page.setViewportSize({ width: 390, height: 844 });
+            await page.evaluate(() =>
+              window.scrollTo({ top: 0, behavior: 'instant' }),
+            );
+            await shot('closed');
+            await setExpanded(['site', 'security']);
+            await section('utilities').evaluate((el) =>
+              el.scrollIntoView({ block: 'start', behavior: 'instant' }),
+            );
+            await shot('opened');
+            await setExpanded(['utilities', 'access']);
+            await section('utilities').evaluate((el) =>
+              el.scrollIntoView({ block: 'start', behavior: 'instant' }),
+            );
+            await shot('utilities');
+            await setExpanded([
+              'building',
+              'utilities',
+              'access',
+              'site',
+              'security',
+              'other',
+            ]);
+            await page.setViewportSize({ width: 740, height: 360 });
+            await page.evaluate(() =>
+              window.scrollTo({
+                top: document.documentElement.scrollHeight / 2,
+                behavior: 'instant',
+              }),
+            );
+            await expect(nav).toBeInViewport({ ratio: 0.95 });
+            await page.evaluate(() =>
+              window.scrollTo({
+                top: document.documentElement.scrollHeight,
+                behavior: 'instant',
+              }),
+            );
+            const draft = form.getByRole('group', {
+              name: 'Действия с черновиком',
+            });
+            if (await draft.isVisible()) {
+              const box = await draft.boundingBox();
+              expect(box!.y + box!.height).toBeLessThanOrEqual(
+                (await nav.boundingBox())!.y + 1,
+              );
+            }
+          } finally {
+            await page.setViewportSize(original);
+          }
+        }
+      }
+    }
+    await expect(form.locator('time')).toBeVisible(saveTimeout);
+    if (category === 'room') {
+      await expect(
+        form.locator(
+          '[name="rooms"]:visible, [name="land_area"]:visible, [name="parking_unit_type"]:visible',
+        ),
+      ).toHaveCount(0);
+      await expect(form.locator('[name="room_area"]')).toBeVisible();
+    }
+    if (
+      ['land', 'house', 'commercial', 'parking', 'townhouse'].includes(category)
+    ) {
+      for (const code of [
+        'apartment_type',
+        'loggia_count',
+        'balcony_count',
+        'lift',
+        'room_area',
+      ])
+        await expect(form.locator('[name="' + code + '"]:visible')).toHaveCount(
+          0,
+        );
+      if (category !== 'house' && category !== 'townhouse')
+        for (const code of [
+          'kitchen_area',
+          'living_area',
+          'rooms',
+          'room_details',
+          'bathroom_area',
+        ])
+          await expect(
+            form.locator('[name="' + code + '"]:visible'),
+          ).toHaveCount(0);
+    }
+    const setPanels = async (open: boolean) => {
+      for (const row of await panels.all()) {
+        if ((await row.evaluate((el) => el.hasAttribute('open'))) !== open)
+          await row.locator(':scope > summary').click();
+      }
+    };
+    await setPanels(false);
+    if (process.env.RAUI_CAPTURE_WIZARD === '1') {
+      const viewport = page.viewportSize()!;
+      try {
+        await expect(form.getByText(/Ожидается синхронизация/)).toHaveCount(
+          0,
+          saveTimeout,
+        );
+        for (const width of [viewport.width, 390, 320]) {
+          await setPanels(false);
+          await page.setViewportSize({
+            width,
+            height: width > 500 ? 1000 : 844,
+          });
+          await page.evaluate(() =>
+            window.scrollTo({ top: 0, behavior: 'instant' }),
+          );
+          await expect
+            .poll(() =>
+              page.evaluate(
+                () =>
+                  document.documentElement.scrollWidth -
+                  document.documentElement.clientWidth,
+              ),
+            )
+            .toBeLessThanOrEqual(1);
+          await page.screenshot({
+            path: test
+              .info()
+              .outputPath(
+                'category-' +
+                  scenarioType +
+                  '-' +
+                  dealType +
+                  '-' +
+                  width +
+                  '.png',
+              ),
+            scale: 'css',
+            animations: 'disabled',
+          });
+          const nav = form.locator('[data-property-navigation]');
+          await expect(nav.getByText('Назад', { exact: true })).toBeInViewport({
+            ratio: 1,
+          });
+          await expect(next).toBeInViewport({ ratio: 1 });
+          if (width === 390 || width === 320) {
+            await setPanels(true);
+            expect(
+              await page.evaluate(
+                () =>
+                  document.documentElement.scrollWidth -
+                  document.documentElement.clientWidth,
+              ),
+            ).toBeLessThanOrEqual(1);
+          }
+          if (width === 390) {
+            await page.evaluate(() =>
+              window.scrollTo({ top: 0, behavior: 'instant' }),
+            );
+            const height = await page.evaluate(
+              () => document.documentElement.scrollHeight,
+            );
+            await page.setViewportSize({ width, height });
+            await page.screenshot({
+              path: test
+                .info()
+                .outputPath(
+                  `category-${scenarioType}-${dealType}-full-390.png`,
+                ),
+              scale: 'css',
+              animations: 'disabled',
+              fullPage: true,
+            });
+          }
+        }
+      } finally {
+        await page.setViewportSize(viewport);
+      }
+    }
+    await setPanels(false);
+    const titleSuffix = titleLocation();
+    const titlePrefix =
+      (isCommercialLand
+        ? 'Участок под коммерцию'
+        : category === 'parking'
+          ? 'Гараж'
+          : category === 'house'
+            ? 'Дом'
+            : categoryName[category]) + ' ';
     const title = titlePrefix + titleSuffix;
     let saved: Response;
     if (apartmentLongRental) {
@@ -3768,7 +4621,9 @@ for (const [
       await expect(priceInput).toBeEditable(saveTimeout);
       await priceInput.pressSequentially(price);
       await priceInput.press('Tab');
-      await expect(priceInput).toHaveValue(price);
+      await expect(priceInput).toHaveValue(
+        price.replace(/\B(?=(\d{3})+(?!\d))/g, ' '),
+      );
       const persistedDraftId = await savePublicationForm(page, form, {
         title,
         price,
@@ -3839,7 +4694,17 @@ for (const [
         exact: true,
       });
       await expect(heading).toBeVisible();
+      if (process.env.RAUI_CAPTURE_WIZARD === '1') {
+        await visitor.screenshot({
+          path: test
+            .info()
+            .outputPath('published-' + scenarioType + '-' + dealType + '.png'),
+          scale: 'css',
+          animations: 'disabled',
+        });
+      }
       if (
+        Object.keys(selectedFacts).length > 0 ||
         verifyProperty ||
         landLongRental ||
         houseOffer ||
@@ -3853,6 +4718,7 @@ for (const [
         expect(listing.property.attributes).toMatchObject({
           area: Number(size),
           ...propertyAttributes,
+          ...selectedFacts,
         });
         if (category === 'parking')
           expect(listing.property.attributes).not.toHaveProperty(

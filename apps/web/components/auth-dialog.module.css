@@ -696,3 +696,44 @@
   outline: 2px solid var(--raui-focus);
   outline-offset: 2px;
 }
+
+:is(.embeddedRecovery, .content)
+  :global(.account-form)
+  button.recoveryAction[type='submit'] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  width: 100%;
+  border-radius: 0.85rem;
+  color: #fff;
+  background: #204f83;
+  border: 1px solid transparent;
+  font-weight: 650;
+  transition:
+    background-color 0.15s,
+    box-shadow 0.15s;
+  box-shadow: 0 6px 12px -6px rgb(22 57 98 / 28%);
+}
+:is(.embeddedRecovery, .content)
+  :global(.account-form)
+  button.recoveryAction[type='submit']:disabled {
+  color: var(--auth-muted, #536987);
+  background: var(--raui-action-tint, #e6eff9);
+  border-color: var(--cabinet-line, #cbd9ea);
+  opacity: 1;
+  box-shadow: none;
+}
+:is(.embeddedRecovery, .content)
+  :global(.account-form)
+  button.recoveryAction[type='submit']:hover:enabled {
+  background: #14365e;
+}
+:is(.embeddedRecovery, .content) form button.recoveryAction:focus-visible {
+  outline: 3px solid #6ea3e1;
+  outline-offset: 3px;
+}
+.embeddedRecovery input[type='email'] {
+  border-radius: 0.8rem;
+  min-height: 48px;
+}

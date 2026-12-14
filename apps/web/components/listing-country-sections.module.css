@@ -1,0 +1,98 @@
+.sections {
+  display: grid;
+  min-inline-size: 0;
+  grid-column: 1/-1;
+  gap: 0.55rem;
+}
+.sections .card {
+  border: 1px solid color-mix(in srgb, var(--cabinet-ink) 14%, transparent);
+  background: var(--cabinet-surface);
+  border-radius: 1rem;
+  padding: 0;
+  min-inline-size: 0;
+  margin: 0;
+  scroll-margin-block: 6rem;
+}
+.sections .card[open] {
+  border-color: color-mix(in srgb, var(--cabinet-focus) 45%, transparent);
+  box-shadow: 0 6px 16px #0f305309;
+}
+.sections .card > summary {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) max-content 16px;
+  min-height: 56px;
+  padding: 0.65rem 0.82rem;
+  align-items: center;
+  gap: 0.58rem;
+  font-size: 0.94rem;
+  font-weight: 620;
+  line-height: 1.32;
+  color: var(--cabinet-ink);
+  list-style: none;
+  cursor: pointer;
+  border-radius: inherit;
+}
+.card > summary::-webkit-details-marker {
+  display: none;
+}
+.card > summary:focus-visible {
+  outline: 2px solid var(--cabinet-focus);
+  outline-offset: 2px;
+}
+.card > summary > svg {
+  color: var(--cabinet-link);
+}
+.card > summary > svg:last-child {
+  color: var(--cabinet-muted);
+  transition: transform 0.18s ease;
+}
+.card[open] > summary > svg:last-child {
+  transform: rotate(180deg);
+}
+.card > summary small {
+  border-radius: 2rem;
+  padding: 0.2rem 0.52rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--cabinet-muted);
+  background: color-mix(in srgb, var(--cabinet-ink) 5%, transparent);
+  font-variant-numeric: tabular-nums;
+}
+.card > summary small[data-filled='true'] {
+  background: var(--cabinet-tint);
+  color: var(--cabinet-link);
+}
+.card[data-error] > summary small {
+  color: var(--cabinet-danger-ink);
+}
+.sections .card > div {
+  padding: 0.6rem 0.875rem 1rem;
+  min-width: 0;
+}
+.sections .card:is([data-section='site'], [data-section='security']) > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+.sections .card > div > button {
+  grid-column: 1/-1;
+  justify-self: start;
+}
+@media (max-width: 380px) {
+  .sections .card > summary {
+    font-size: 0.875rem;
+    gap: 0.38rem;
+    padding: 0.65rem 0.56rem;
+  }
+  .card > summary small {
+    padding-inline: 0.34rem;
+  }
+  .sections .card > div {
+    padding-inline: 0.6rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card > summary > svg:last-child {
+    transition: none;
+  }
+}

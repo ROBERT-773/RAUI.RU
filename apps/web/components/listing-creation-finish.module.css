@@ -5,6 +5,11 @@
 .stagePanel:global(.panel) {
   margin-block: 0;
 }
+.stagePanel:global(.panel) > button {
+  margin-block-end: 0.875rem;
+  color: var(--cabinet-link);
+  font-size: 0.875rem;
+}
 
 .stepDetails {
   display: grid;
@@ -38,41 +43,82 @@
 }
 
 .draftBar {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.25rem 1rem;
-  padding-block-end: 0.875rem;
-  margin-block-end: 1.25rem;
+  gap: 0.25rem 0.5rem;
+  padding-block-end: 0.65rem;
+  margin-block-end: 1.15rem;
   border-bottom: 1px solid var(--cabinet-line);
 }
-.draftBar > div {
+.draftBar > nav {
+  display: contents;
+}
+.draftBar > nav > ol {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+.saved,
+.draftBar > button {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.saved {
   min-inline-size: 0;
-  flex: 1 1 13rem;
+  color: var(--cabinet-muted);
+}
+.saved svg {
+  flex: none;
+  color: var(--cabinet-link);
+}
+.saved:not(:has(time)) {
+  visibility: hidden;
 }
 .draftBar > button {
+  justify-content: center;
+  min-inline-size: 44px;
   min-block-size: 44px;
+  padding: 0.35rem 0.875rem;
   font-size: 0.875rem;
   font-weight: 600;
   color: var(--cabinet-link);
   border-radius: 999px;
 }
 .draftBar small {
-  display: block;
-  margin-block-start: 0.25rem;
   color: var(--cabinet-muted);
+  font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
+  line-height: 1.35;
 }
-@media (max-width: 42rem) {
+@media (max-width: 64rem) {
+  .draftBar > button > span {
+    display: none;
+  }
   .draftBar > button {
     padding-inline: 0;
-    background: transparent;
-    border-color: transparent;
+    background: var(--cabinet-raised);
   }
+}
+@media (max-width: 42rem) {
   .draftBar {
-    padding-block-end: 0.375rem;
-    margin-block-end: 1rem;
+    gap: 0.25rem;
+    padding-block-end: 0.5rem;
+    margin-block-end: 0.875rem;
+  }
+  .draftBar small {
+    font-size: 0.75rem;
+  }
+  .draftBar time {
+    display: block;
+  }
+  .stepDetails .photoHelp {
+    font-size: 0.8125rem;
+  }
+}
+@media (max-width: 23rem) {
+  .saved svg {
+    display: none;
   }
 }
 
@@ -120,7 +166,7 @@
 .confirmation {
   max-inline-size: 40rem;
   margin-inline: auto;
-  color: #142f29;
+  color: var(--cabinet-ink);
 }
 
 .checkmark {
@@ -129,10 +175,10 @@
   block-size: 3rem;
   margin-block-end: 0.9rem;
   place-items: center;
-  border: 1px solid #d7e1d9;
+  border: 1px solid var(--cabinet-line);
   border-radius: 50%;
-  background: #f2f5f0;
-  color: #155642;
+  background: var(--cabinet-success-bg);
+  color: var(--cabinet-success-ink);
   font-size: 1.35rem;
 }
 
@@ -152,4 +198,129 @@
 
 .inventoryLink:hover {
   background: var(--raui-action-hover, #07537b);
+}
+
+.draftInfo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.375rem 0.875rem;
+  padding: 0.65rem 0.875rem;
+  margin: 1.15rem 0 0.45rem;
+  background: var(--cabinet-raised);
+  color: var(--cabinet-muted);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  border-radius: 1rem;
+}
+.draftInfo p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.draftInfo p:first-child {
+  font-weight: 650;
+  color: var(--cabinet-ink);
+}
+.draftInfo button,
+.stepDetails button.exit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.625rem;
+  min-height: 44px;
+  background: transparent;
+  color: var(--cabinet-link);
+  border-color: transparent;
+  font-size: 0.875rem;
+}
+@media (hover: hover) and (pointer: fine) {
+  .draftInfo button:hover,
+  .stepDetails button.exit:hover {
+    background: var(--cabinet-tint);
+  }
+}
+.stepDetails [data-listing-section='contacts'] > div,
+.stepDetails [data-listing-section='contacts'] > div > fieldset,
+.stepDetails [data-listing-section='preview'] {
+  margin-block-start: 1rem;
+}
+.stepDetails [data-listing-section='contacts'] fieldset {
+  min-inline-size: 0;
+  border-color: var(--cabinet-line);
+  border-radius: 0.875rem;
+}
+.stepDetails [data-listing-section='contacts'] fieldset legend {
+  margin-bottom: 0.4rem;
+}
+.stepDetails [data-listing-section='preview'] button:global(.primary) {
+  min-block-size: 3rem;
+}
+@media (max-width: 42rem) {
+  .stepDetails .stepActions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+    gap: 0.5rem;
+    max-inline-size: none;
+  }
+  .stepDetails .stepActions.photoNavigation {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  }
+  .stepDetails .stepActions button {
+    min-block-size: 3rem;
+    font-size: 0.875rem;
+    padding: 0.5rem 0.35rem;
+  }
+  .draftInfo button {
+    padding-inline: 0.25rem;
+    font-size: 0.8125rem;
+  }
+  .stepDetails .exit,
+  .stepDetails [data-listing-section='preview'] button:global(.primary) {
+    inline-size: 100%;
+  }
+}
+
+@media (min-height: 32rem) {
+  :global([data-creation-sapphire]) .stepDetails .stepActions {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    background: var(--creation-surface);
+    border-top: 1px solid var(--creation-line);
+    padding-block: 0.65rem max(0.65rem, env(safe-area-inset-bottom));
+  }
+}
+
+.summary {
+  inline-size: min(24rem, calc(100% - 2rem));
+  border: 1px solid var(--creation-line);
+  border-radius: 1.35rem;
+  padding: 1.5rem;
+  box-shadow: 0 24px 80px rgb(3 23 48 / 18%);
+  color: var(--creation-ink);
+  background: var(--creation-surface);
+  overflow-wrap: anywhere;
+}
+.summary::backdrop {
+  background: rgb(8 27 50 / 40%);
+  backdrop-filter: blur(4px);
+}
+.summary h2 {
+  margin: 0.35rem 0 0.75rem;
+  font-size: 1.3rem;
+}
+.summary p {
+  margin: 0 0 0.65rem;
+}
+.summary small {
+  color: var(--creation-muted);
+  line-height: 1.45;
+}
+.summary button {
+  display: block;
+  width: 100%;
+  margin-top: 1.2rem;
+  min-height: 44px;
 }

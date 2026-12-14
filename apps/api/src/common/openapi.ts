@@ -4691,6 +4691,51 @@ export function enrichOpenApi(document: OpenAPIObject) {
           },
         };
       }
+      if (operationId === 'get /v1/geo/geocode') {
+        operation.parameters = [
+          {
+            name: 'q',
+            in: 'query',
+            required: true,
+            schema: { type: 'string', minLength: 3, maxLength: 300 },
+          },
+          {
+            name: 'address',
+            in: 'query',
+            schema: { type: 'string', minLength: 3, maxLength: 300 },
+          },
+          {
+            name: 'locality',
+            in: 'query',
+            schema: { type: 'string', maxLength: 100 },
+          },
+          { name: 'regionCode', in: 'query', schema: { type: 'string' } },
+        ];
+        operation.responses['200'] = {
+          description:
+            'Address suggestions for the listing editor. District and building details may be unavailable.',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(
+                z.array(
+                  addressSchema
+                    .extend({
+                      district: addressSchema.shape.district.nullable(),
+                      regionCode: addressSchema.shape.regionCode.nullable(),
+                      source: z.string().optional(),
+                      houseHints: z
+                        .record(z.string(), z.union([z.string(), z.number()]))
+                        .optional(),
+                      attribution: z.string().optional(),
+                      attributionUrl: z.string().optional(),
+                    })
+                    .loose(),
+                ),
+              ) as SchemaObject,
+            },
+          },
+        };
+      }
       if (operationId === 'post /v1/geo/reverse-geocode') {
         operation.responses['200'] = {
           description:

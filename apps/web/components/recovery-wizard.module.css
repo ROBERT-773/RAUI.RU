@@ -126,7 +126,13 @@
 
   .steps li {
     flex-direction: column;
-    align-items: flex-start;
+    align-items: center;
+    text-align: center;
+    font-size: 0.75rem;
+  }
+  .steps li[aria-current] .stepNumber {
+    background: #204f83;
+    color: #fff;
   }
 }
 

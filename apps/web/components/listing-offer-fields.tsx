@@ -3,6 +3,7 @@ import styles from './listing-checklist.module.css';
 import { useId, useState, type ReactNode } from 'react';
 import { descriptionError } from '@raui/config/listing-text';
 import ListingDescriptionField from './listing-description-field';
+import ListingMeasureInput from './listing-measure-input';
 import {
   ListingContentAlert,
   useListingContentWarning,
@@ -31,6 +32,7 @@ export default function ListingOfferFields({
   onTermsChange,
   onReset,
   showActions = true,
+  sapphire = false,
   section = 'both',
   children,
 }: {
@@ -56,6 +58,7 @@ export default function ListingOfferFields({
   onTermsChange: (value: ListingTerms) => void;
   onReset?: () => void;
   showActions?: boolean;
+  sapphire?: boolean;
   section?: 'both' | 'description' | 'price';
 }) {
   const hintId = useId();
@@ -72,11 +75,25 @@ export default function ListingOfferFields({
       !generating,
   );
   const warningId = warning ? hintId + '-content-warning' : undefined;
+  const [titleVisited, setTitleVisited] = useState(false);
+  const titleIssue =
+    section === 'description' && !titleVisited && !title
+      ? undefined
+      : issues.title;
   const [priceVisited, setPriceVisited] = useState(false);
   const priceIssue =
     section === 'price' && !priceVisited && !price.trim()
       ? undefined
       : issues.price;
+  const priceProps = {
+    name: 'price',
+    'aria-invalid': priceIssue ? (true as const) : undefined,
+    'aria-describedby': priceIssue ? hintId + '-price' : undefined,
+    onBlur: () => setPriceVisited(true),
+    onInvalid: () => setPriceVisited(true),
+    required: true,
+    value: price,
+  };
   return (
     <fieldset
       disabled={disabled}
@@ -96,14 +113,22 @@ export default function ListingOfferFields({
           tabIndex={-1}
           className={`${styles.target} ${styles.editorSection}`}
         >
-          <h3 id={hintId + '-description-heading'}>Название и описание</h3>
+          <h3
+            id={hintId + '-description-heading'}
+            hidden={sapphire && section === 'description'}
+          >
+            Название и описание
+          </h3>
           <label>
             Название
             <input
               name="title"
-              aria-invalid={issues.title ? true : undefined}
+              placeholder="Тип объекта и его главная особенность"
+              aria-invalid={titleIssue ? true : undefined}
+              onBlur={() => setTitleVisited(true)}
+              onInvalid={() => setTitleVisited(true)}
               aria-describedby={
-                [issues.title && hintId + '-title', warningId]
+                [titleIssue && hintId + '-title', warningId]
                   .filter(Boolean)
                   .join(' ') || undefined
               }
@@ -114,9 +139,9 @@ export default function ListingOfferFields({
               onChange={(e) => onTitleChange(e.target.value)}
             />
           </label>
-          {issues.title && (
+          {titleIssue && (
             <small id={hintId + '-title'} className={styles.help}>
-              {issues.title}
+              {titleIssue}
             </small>
           )}
           <ListingDescriptionField
@@ -154,20 +179,22 @@ export default function ListingOfferFields({
               : deal === 'short_rent'
                 ? 'Цена, ₽ за сутки'
                 : 'Цена, ₽'}
-            <input
-              name="price"
-              aria-invalid={priceIssue ? true : undefined}
-              aria-describedby={priceIssue ? hintId + '-price' : undefined}
-              onBlur={() => setPriceVisited(true)}
-              onInvalid={() => setPriceVisited(true)}
-              required
-              type="number"
-              min="0.01"
-              max="99999999999999"
-              step="0.01"
-              value={price}
-              onChange={(e) => onPriceChange(e.target.value)}
-            />
+            {sapphire ? (
+              <ListingMeasureInput
+                {...priceProps}
+                kind="price"
+                onValueChange={onPriceChange}
+              />
+            ) : (
+              <input
+                {...priceProps}
+                type="number"
+                min="0.01"
+                max="99999999999999"
+                step="0.01"
+                onChange={(e) => onPriceChange(e.target.value)}
+              />
+            )}
           </label>
           {priceIssue && (
             <small id={hintId + '-price'} className={styles.help}>
@@ -175,6 +202,8 @@ export default function ListingOfferFields({
             </small>
           )}
           <ListingTermsFields
+            sapphire={sapphire}
+            area={attributes.area}
             category={category}
             sellerRole={sellerRole}
             price={Number(price)}

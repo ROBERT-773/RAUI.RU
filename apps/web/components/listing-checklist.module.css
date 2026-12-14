@@ -39,6 +39,63 @@
 .mobileHeading span:first-child {
   margin-inline-start: auto;
 }
+.mobileHeading[aria-expanded='true'] .chevron {
+  transform: rotate(180deg);
+}
+.checklist[data-condensed] {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: var(--cabinet-ink);
+}
+.checklist[data-condensed] .mobileHeading {
+  width: fit-content;
+  padding-inline: 0.7rem;
+  background: transparent;
+  color: var(--cabinet-link);
+  font-size: 0.875rem;
+  border-radius: 1.5rem;
+}
+@media (hover: hover) and (pointer: fine) {
+  .checklist[data-condensed] .mobileHeading:hover {
+    background: var(--cabinet-tint);
+  }
+}
+.checklist[data-condensed] .mobileHeading[aria-expanded='true'] {
+  background: var(--cabinet-tint);
+}
+.checklist[data-condensed] ol {
+  margin: 0;
+  padding: 0.45rem;
+  border-radius: 1rem;
+  background: var(--cabinet-raised);
+}
+.checklist[data-condensed] .step {
+  color: var(--cabinet-ink);
+}
+.checklist[data-condensed] .step small {
+  color: var(--cabinet-muted);
+}
+.checklist[data-condensed] .step[aria-current='step'] {
+  border-color: var(--cabinet-focus);
+  background: var(--cabinet-tint);
+}
+.checklist[data-condensed] .step[data-ready='true'] .mark {
+  background: var(--cabinet-success-bg);
+  color: var(--cabinet-success-ink);
+}
+@media (max-width: 42rem) {
+  .checklist[data-condensed] .mobileHeading {
+    padding-inline: 0.35rem;
+    gap: 0.3rem;
+    font-size: 0.8125rem;
+  }
+}
+@media (max-width: 23rem) {
+  .checklist[data-condensed] .mobileHeading svg:first-child {
+    display: none;
+  }
+}
 .checklist ol {
   margin: 0.5rem 0 0;
   padding: 0;
@@ -375,8 +432,228 @@
   background: var(--raui-action-tint, #e2f4e8);
   color: var(--raui-action, #124c2b);
 }
+.landClass {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem 0.4rem;
+  flex-wrap: wrap;
+  min-inline-size: 0;
+}
+:global([data-creation-sapphire]) .landClass select {
+  inline-size: 100%;
+  min-width: 0;
+  white-space: normal;
+  padding-inline-end: 1.9rem;
+  text-overflow: ellipsis;
+  color: var(--cabinet-ink);
+}
+:global([data-creation-sapphire])
+  .landClass
+  select:has(option[value='']:checked) {
+  color: var(--cabinet-muted);
+  background-color: color-mix(in srgb, var(--cabinet-surface) 94%, #848b95);
+}
+:global([data-creation-sapphire])
+  .landClass
+  select:not(:has(option[value='']:checked)) {
+  color: var(--cabinet-link);
+  border-color: var(--cabinet-focus);
+  background-color: var(--cabinet-tint);
+}
 .guestPolicies {
   display: flex;
   flex-wrap: wrap;
   gap: 0.25rem 1rem;
+}
+:global([data-creation-sapphire])
+  :is(.accessibilityHint, .infrastructureGrid small) {
+  color: var(--cabinet-muted);
+}
+:global([data-creation-sapphire]) .help {
+  color: var(--cabinet-danger-ink);
+}
+:global([data-creation-sapphire]) :is(.termChoice, .choice span) {
+  min-block-size: 44px;
+  border-radius: 0.8rem;
+  border-color: var(--raui-control-line);
+  background: var(--cabinet-surface);
+  color: var(--cabinet-ink);
+}
+:global([data-creation-sapphire])
+  :is(
+    .termChoice[aria-pressed='true'],
+    .choice
+      input:checked:not([value=''], [value='false'], [value='none'])
+      + span
+  ) {
+  border-color: var(--cabinet-focus);
+  color: var(--cabinet-link);
+  background: var(--cabinet-tint);
+  box-shadow: inset 0 0 0 1px var(--cabinet-focus);
+}
+
+:global([data-creation-sapphire])
+  .choices
+  .choice
+  input[type='radio'][value='']
+  + span {
+  color: var(--cabinet-muted, #566476);
+  background: color-mix(in srgb, var(--cabinet-surface) 94%, #848b95);
+  border-color: color-mix(in srgb, var(--cabinet-surface) 63%, #848b95);
+  font-weight: 500;
+  box-shadow: none;
+}
+:global([data-creation-sapphire])
+  .choices
+  .choice
+  input:is([value='false'], [value='none']):checked
+  + span {
+  color: var(--cabinet-ink);
+  background: color-mix(in srgb, var(--cabinet-surface) 89%, #848b95);
+  border-color: var(--cabinet-muted);
+  box-shadow: inset 0 0 0 1px var(--cabinet-muted);
+}
+:global([data-creation-sapphire]) [data-site-tag] .choice span {
+  border-radius: 999px;
+  min-block-size: 44px;
+  font-size: 0.9rem;
+  padding-inline: 0.82rem;
+  gap: 0.35rem;
+  transition:
+    background 0.16s ease,
+    box-shadow 0.16s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  :global([data-creation-sapphire]) [data-site-tag] .choice span {
+    transition: none;
+  }
+}
+:global([data-creation-sapphire]) .propertyGrid {
+  grid-column: 1/-1;
+  gap: 1rem;
+}
+:global([data-creation-sapphire]) .propertyGrid .choices {
+  margin-block: 0;
+}
+:global([data-creation-sapphire]) .choices label:has(input:focus-visible) {
+  border-radius: 0.8rem;
+  outline: none;
+}
+:global([data-creation-sapphire]) .choices label input:focus-visible + span {
+  outline: 2px solid var(--cabinet-focus);
+  outline-offset: 3px;
+}
+:global([data-creation-sapphire]) .propertyGrid > [data-land-area] {
+  grid-column: 1/-1;
+  display: flex;
+  align-items: flex-end;
+  gap: 0.625rem;
+  flex-wrap: wrap;
+}
+:global([data-creation-sapphire]) .propertyGrid > [data-land-area] label {
+  flex: 1 1 8rem;
+  max-width: 22rem;
+}
+:global([data-creation-sapphire]) .propertyGrid > [data-land-area] button {
+  margin: 0;
+  min-height: 45px;
+  padding-inline: 0.75rem;
+  font-size: 0.875rem;
+}
+:global([data-creation-sapphire]) .propertyGrid > [data-compact] > label {
+  display: block;
+  line-height: 1.3;
+}
+:global([data-creation-sapphire])
+  .propertyGrid
+  > [data-compact]
+  > label
+  > input[type='number'] {
+  display: block;
+  max-inline-size: 100%;
+  margin-block-start: 0.45rem;
+}
+:global([data-creation-sapphire])
+  .apartmentGrid:has([data-metric='rooms'])
+  > [data-metric]:not([data-metric='room_details']) {
+  grid-column: auto;
+}
+:global([data-creation-sapphire])
+  .apartmentGrid
+  > [data-metric='room_details'] {
+  grid-column: 1/-1;
+}
+@media (min-width: 62rem) {
+  :global([data-creation-sapphire]) .apartmentGrid:has([data-metric='rooms']) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (max-width: 499px) {
+  :global([data-creation-sapphire]) .apartmentGrid:has([data-metric='rooms']) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 0.65rem;
+  }
+  :global([data-creation-sapphire]) .apartmentGrid > [data-metric] > label {
+    font-size: 0.875rem;
+  }
+}
+@media (max-width: 370px) {
+  :global([data-creation-sapphire]) .apartmentGrid:has([data-metric='rooms']) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+:global([data-creation-sapphire]) .editorSection > label {
+  display: block;
+  margin-block-end: 0.85rem;
+}
+:global([data-creation-sapphire]) .editorSection > label:has(+ .help) {
+  margin-block-end: 0;
+}
+:global([data-creation-sapphire]) .editorSection input[name='price'] {
+  font-size: 1.35rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+:global([data-creation-sapphire]) .stageFields > .editorSection {
+  padding: 0;
+  border: none;
+}
+:global([data-creation-sapphire]) .stageFields > .editorSection > h3 {
+  font-size: 1rem;
+}
+:global([data-creation-sapphire]) .choices p {
+  color: var(--cabinet-ink);
+}
+:global([data-creation-sapphire]) .accessibilityFields {
+  grid-column: 1/-1;
+  background: var(--cabinet-raised);
+}
+:global([data-creation-sapphire])
+  :global(.listing-wizard)
+  .accessibilityGroup:not([hidden]) {
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+:global([data-creation-sapphire]) .accessibilityGroup .accessibilityGrid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+}
+
+:global([data-creation-sapphire])
+  .apartmentGrid
+  > [data-metric][data-compact]
+  > label {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+:global([data-creation-sapphire]) .apartmentGrid > [data-metric][data-compact] {
+  align-self: end;
+  min-width: 0;
+}
+@media (min-width: 761px) and (max-width: 1199px) {
+  :global([data-creation-sapphire]) .apartmentGrid:has([data-metric='rooms']) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
