@@ -274,6 +274,13 @@
   object-fit: cover;
 }
 
+/* Swap the 16:10 box before rotating the unsaved cover in a published edit. */
+.image img[data-quarter-turn] {
+  inline-size: 62.5%;
+  block-size: 160%;
+  inset: -30% auto auto 18.75%;
+}
+
 .visualPlaceholder {
   display: grid;
   place-content: center;

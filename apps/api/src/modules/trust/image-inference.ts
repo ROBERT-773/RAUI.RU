@@ -2,7 +2,30 @@ import { Worker } from 'node:worker_threads';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 
-type Verdict = 'explicit_image' | 'person' | 'vehicle' | 'off_topic' | null;
+type Verdict = {
+  violation: 'explicit_image' | 'person' | 'off_topic' | null;
+  vehicleConfidence?: number;
+};
+
+export function workerVerdict(result: unknown): Verdict | undefined {
+  const report =
+    typeof result === 'object' && result !== null && 'scene' in result
+      ? result
+      : undefined;
+  const scene = report?.scene ?? result;
+  if (scene === 'explicit_image' || scene === 'person' || scene === 'off_topic')
+    return { violation: scene };
+  // Older workers reported a vehicle only after all blocking checks.
+  if (scene !== 'safe' && scene !== 'vehicle') return;
+  const score =
+    report && 'vehicleConfidence' in report && report.vehicleConfidence;
+  return {
+    violation: null,
+    ...(typeof score === 'number' &&
+      score >= 0.5 &&
+      score <= 1 && { vehicleConfidence: score }),
+  };
+}
 type Task = {
   bytes: Buffer;
   resolve: (verdict: Verdict) => void;
@@ -28,15 +51,10 @@ function processNext() {
       current.off('message', finish);
       current.off('error', finish);
       current.off('exit', finish);
-      if (
-        result === 'safe' ||
-        result === 'explicit_image' ||
-        result === 'person' ||
-        result === 'vehicle' ||
-        result === 'off_topic'
-      ) {
+      const decision = workerVerdict(result);
+      if (decision) {
         current.unref();
-        task!.resolve(result === 'safe' ? null : result);
+        task!.resolve(decision);
       } else {
         worker = undefined;
         void current.terminate();

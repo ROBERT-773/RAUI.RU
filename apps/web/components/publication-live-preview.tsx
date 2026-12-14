@@ -16,6 +16,7 @@ type PreviewProps = {
   attributes?: Record<string, unknown> | undefined;
   cover?: { id: string; url: string; rotation?: number } | undefined;
   coverFile?: File | undefined;
+  localRotation?: number | undefined;
   description?: string | undefined;
   edit?: {
     title: (value: string) => void;
@@ -39,6 +40,7 @@ export default function PublicationLivePreview({
   attributes,
   cover,
   coverFile,
+  localRotation,
   description,
   edit,
 }: PreviewProps) {
@@ -60,6 +62,7 @@ export default function PublicationLivePreview({
 
   const localUrl = localCover?.file === coverFile ? localCover?.url : undefined;
   const selectedImage = localUrl ?? cover?.url;
+  const rotation = (localUrl ? localRotation : cover?.rotation) ?? 0;
   const image = selectedImage === unavailableImage ? undefined : selectedImage;
   const value = Number(price);
   const area = Number(attributes?.area);
@@ -112,11 +115,10 @@ export default function PublicationLivePreview({
             <img
               src={image}
               alt="Обложка объявления"
+              data-quarter-turn={Math.abs(rotation) % 180 === 90 || undefined}
               onError={() => setUnavailableImage(image)}
               style={
-                !localUrl && cover?.rotation
-                  ? { transform: `rotate(${cover.rotation}deg)` }
-                  : undefined
+                rotation ? { transform: `rotate(${rotation}deg)` } : undefined
               }
             />
           ) : (

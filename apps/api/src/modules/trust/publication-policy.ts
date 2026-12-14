@@ -11,12 +11,7 @@ import type { Sql } from '../database/database';
 import { prohibitedText, type ProhibitedCategory } from './prohibited-text';
 
 export type ImageViolation =
-  | 'explicit_image'
-  | 'prohibited_image'
-  | 'off_topic'
-  | 'person'
-  | 'vehicle'
-  | 'extremism';
+  'explicit_image' | 'prohibited_image' | 'off_topic' | 'person' | 'extremism';
 type Operation = 'submission' | 'edit' | 'renewal' | 'upload' | 'edit_upload';
 type Category = ProhibitedCategory | ImageViolation;
 const labels: Record<ProhibitedCategory, string> = {
@@ -55,20 +50,8 @@ export function contentMessage(category: ProhibitedCategory) {
 }
 export const imageMessage =
   'Фотография нарушает правила портала (запрещенный контент)';
-export const vehicleMessage =
-  'На фотографии обнаружен автомобиль. Снимки автомобилей допустимы только при продаже гаража или парковочного места.';
 export const unrelatedMessage =
   'Фотография не относится к недвижимости. Загрузите фото квартиры';
-export function parkingSale(category: string, deal: string) {
-  return category === 'parking' && deal === 'sale';
-}
-export async function allowedVehicle(sql: Sql, listing: Listing) {
-  const { rows } = await sql.query<{ category_code: string }>(
-    'SELECT category_code FROM properties WHERE id=$1 FOR SHARE',
-    [listing.property_id],
-  );
-  return !!rows[0] && parkingSale(rows[0].category_code, listing.deal_type);
-}
 export const peopleMessage =
   'Пожалуйста, загрузите фото без людей. Объявления с людьми на фото отклоняются. Это правило создано для защиты вашей приватности и безопасности.';
 
@@ -123,7 +106,6 @@ type Refusal = {
     | 'PROHIBITED_CONTENT'
     | 'PROHIBITED_IMAGE'
     | 'PERSON_IN_IMAGE'
-    | 'VEHICLE_IN_IMAGE'
     | 'NOT_REAL_ESTATE';
   message: string;
   accountBlocked: boolean;
@@ -146,12 +128,6 @@ export async function refusePublication(
     return {
       code: 'PERSON_IN_IMAGE',
       message: peopleMessage,
-      accountBlocked: false,
-    };
-  if (category === 'vehicle')
-    return {
-      code: 'VEHICLE_IN_IMAGE',
-      message: vehicleMessage,
       accountBlocked: false,
     };
   if (category === 'off_topic')

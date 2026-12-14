@@ -143,11 +143,306 @@ test('one click removes the chosen removable file without a dialog', () => {
     screen.getByText('Принято сервером · В очереди на обработку'),
   ).toBeTruthy();
   const remove = screen.getByRole('button', { name: 'Удалить фото с ошибкой' });
-  expect(screen.getAllByRole('button', { name: /Удалить/ })).toHaveLength(1);
+  expect(screen.getAllByRole('button', { name: /Удалить/ })).toHaveLength(2);
   fireEvent.click(remove);
   expect(confirm).not.toHaveBeenCalled();
   expect(onRemove).toHaveBeenCalledExactlyOnceWith(photo);
 });
+
+test.each(['creation', 'tiles', 'dropzone'] as const)(
+  '%s lets the owner rotate and delete accepted and processing photos before a preview exists',
+  (photoLayout) => {
+    const media = ['accepted', 'queued', 'pending', 'processing'].map(
+      (state) => ({
+        id: state,
+        state,
+        kind: 'photo',
+      }),
+    );
+    const onRemove = vi.fn();
+    const onRotate = vi.fn();
+    render(
+      <ListingMediaGallery
+        photoLayout={photoLayout}
+        media={media}
+        photoCount={media.length}
+        refreshNeeded={false}
+        editable
+        removalDisabled={false}
+        onRemove={onRemove}
+        onRotate={onRotate}
+      />,
+    );
+    expect(screen.getByText(/В очереди или обработке: 4/)).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /Повернуть/ })).toHaveLength(
+      8,
+    );
+    media.forEach((item, index) => {
+      const actions = screen.getByRole('group', {
+        name: 'Действия — Фотография ' + (index + 1),
+      });
+      fireEvent.click(
+        within(actions).getByRole('button', { name: 'Повернуть влево' }),
+      );
+      expect(onRotate).toHaveBeenLastCalledWith(item, 270);
+      fireEvent.click(
+        within(actions).getByRole('button', { name: 'Повернуть вправо' }),
+      );
+      expect(onRotate).toHaveBeenLastCalledWith(item, 90);
+      fireEvent.click(
+        within(actions).getByRole('button', { name: 'Удалить фото' }),
+      );
+      expect(onRemove).toHaveBeenNthCalledWith(index + 1, item);
+    });
+  },
+);
+
+test.each(['creation', 'tiles', 'dropzone'] as const)(
+  '%s keeps the action strip outside the touch editor and respects disabled and read-only access',
+  (photoLayout) => {
+    const photo = { id: 'one', kind: 'photo', state: 'ready', rotation: 270 };
+    const media = [photo, { id: 'two', kind: 'photo', state: 'processing' }];
+    const onRotate = vi.fn();
+    const onRemove = vi.fn();
+    const view = (
+      editable: boolean,
+      removalDisabled: boolean,
+      angle?: number,
+    ) => (
+      <ListingMediaGallery
+        photoLayout={photoLayout}
+        media={media}
+        photoCount={media.length}
+        refreshNeeded={false}
+        editable={editable}
+        removalDisabled={removalDisabled}
+        onRemove={onRemove}
+        onRotate={onRotate}
+        onChangeKind={vi.fn()}
+        previewRotations={angle === undefined ? {} : { one: angle }}
+      />
+    );
+    const { rerender } = render(view(true, false));
+    const strip = screen.getByRole('group', {
+      name: 'Действия — Фотография 1',
+    });
+    const image = screen.getByRole('button', {
+      name: 'Увеличить «Фотография 1»',
+    });
+    expect(strip.parentElement).toBe(image.closest('li'));
+    const toggle = screen.getByRole('button', {
+      name: 'Редактировать — Фотография 1',
+    });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    const right = within(strip).getByRole('button', {
+      name: 'Повернуть вправо',
+    });
+    const left = within(strip).getByRole('button', { name: 'Повернуть влево' });
+    fireEvent.click(right);
+    expect(onRotate).toHaveBeenLastCalledWith(photo, 0);
+    rerender(view(true, false, 0));
+    expect(
+      within(image).getByRole('img').hasAttribute('data-quarter-turn'),
+    ).toBe(true);
+    fireEvent.click(left);
+    expect(onRotate).toHaveBeenLastCalledWith(photo, 270);
+    rerender(view(true, false, 90));
+    expect(
+      within(image).getByRole('img').hasAttribute('data-quarter-turn'),
+    ).toBe(false);
+    fireEvent.click(toggle);
+    fireEvent.click(right);
+    expect(onRotate).toHaveBeenLastCalledWith(photo, 180);
+    expect(onRemove).not.toHaveBeenCalled();
+    rerender(view(true, true));
+    const actions = screen.getAllByRole<HTMLButtonElement>('button', {
+      name: /Повернуть|Удалить фото/,
+    });
+    expect(actions).toHaveLength(6);
+    for (const button of actions) {
+      expect(button.disabled).toBe(true);
+      fireEvent.click(button);
+    }
+    expect(onRotate).toHaveBeenCalledTimes(3);
+    expect(onRemove).not.toHaveBeenCalled();
+    rerender(view(false, false));
+    expect(
+      screen.queryByRole('button', { name: /Повернуть|Удалить фото/ }),
+    ).toBeNull();
+  },
+);
+
+test('local thumbnail uses the absolute rotation and the ready image uses only the unsaved difference', () => {
+  const file = new File(['image'], 'фасад.jpg', { type: 'image/jpeg' });
+  const onRotate = vi.fn();
+  const view = (state: string, angle?: number) => (
+    <ListingMediaGallery
+      media={[{ id: 'one', kind: 'photo', state, rotation: 90 }]}
+      photoCount={1}
+      editable
+      refreshNeeded={false}
+      removalDisabled={false}
+      onRotate={onRotate}
+      onRemove={vi.fn()}
+      localFiles={{ one: file }}
+      privatePreviews={{ one: '/private-media/one/' }}
+      previewRotations={angle === undefined ? {} : { one: angle }}
+    />
+  );
+  const { rerender } = render(view('queued'));
+  const local = screen.getByRole('img', { name: 'Предпросмотр — фасад.jpg' });
+  expect(local.style.transform).toBe('rotate(90deg)');
+  expect(local.hasAttribute('data-quarter-turn')).toBe(true);
+  rerender(view('processing', 0));
+  expect(local.style.transform).toBe('rotate(0deg)');
+  expect(local.hasAttribute('data-quarter-turn')).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Повернуть влево' }));
+  expect(onRotate).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ id: 'one' }),
+    270,
+  );
+  rerender(view('processing', 270));
+  expect(local.style.transform).toBe('rotate(270deg)');
+  expect(screen.queryByText(/Поворот принят/)).toBeNull();
+  rerender(view('ready', 270));
+  const img = screen.getByRole('img', { name: 'Фотография объекта' });
+  expect(img.getAttribute('src')).toMatch(
+    /\/private-media\/one\/small\?rotation=90$/,
+  );
+  expect(img.style.transform).toBe('rotate(180deg)');
+  rerender(view('ready'));
+  expect(img.style.transform).toBe('');
+});
+
+test('reports the pending turn without a local image, then clears the notice once the photo is ready', () => {
+  const view = (state: string, angle: number) => (
+    <ListingMediaGallery
+      media={[{ id: 'one', kind: 'photo', state, rotation: angle }]}
+      photoCount={1}
+      editable
+      removalDisabled={false}
+      refreshNeeded={false}
+      onRotate={vi.fn()}
+      onRemove={vi.fn()}
+    />
+  );
+  const { rerender } = render(view('queued', 0));
+  expect(screen.queryByText(/Поворот принят/)).toBeNull();
+  rerender(view('processing', 90));
+  expect(screen.getByText('Поворот принят · 90°')).toBeTruthy();
+  rerender(view('ready', 90));
+  expect(screen.queryByText(/Поворот принят/)).toBeNull();
+});
+
+test.each(['creation', 'tiles', 'dropzone'] as const)(
+  '%s re-enables photo pickers after uploading and deleting from a full gallery',
+  (layout) => {
+    const view = (disabled: boolean, count: number) => (
+      <ListingMediaGallery
+        photoLayout={layout}
+        media={[{ id: 'one', kind: 'photo', state: 'processing' }]}
+        photoCount={count}
+        editable
+        removalDisabled={disabled}
+        refreshNeeded={false}
+        onRotate={vi.fn()}
+        onRemove={vi.fn()}
+        onAddPhotos={vi.fn()}
+      />
+    );
+    const { rerender } = render(view(true, 20));
+    const check = (disabled: boolean) => {
+      for (const label of [
+        'Добавить фотографию',
+        'Снять фото',
+        'Выбрать файлы на устройстве',
+      ]) {
+        expect(screen.getByLabelText<HTMLInputElement>(label).disabled).toBe(
+          disabled,
+        );
+      }
+      expect(screen.getByText('Из галереи')).toBeTruthy();
+    };
+    check(true);
+    rerender(view(false, 20));
+    check(false);
+    rerender(view(false, 21));
+    check(true);
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Удалить фото' })
+        .disabled,
+    ).toBe(false);
+    rerender(view(false, 20));
+    check(false);
+  },
+);
+
+test.each(['creation', 'tiles', 'dropzone'] as const)(
+  '%s keeps uploads, rotation and removal available while ordering and changing kind are locked',
+  (photoLayout) => {
+    const media = ['one', 'two'].map((id) => ({
+      id,
+      kind: 'photo',
+      state: 'ready',
+    }));
+    const onRotate = vi.fn();
+    const onRemove = vi.fn();
+    render(
+      <ListingMediaGallery
+        media={media}
+        photoCount={2}
+        photoLayout={photoLayout}
+        refreshNeeded={false}
+        editable
+        removalDisabled
+        photoActionsDisabled={false}
+        onRotate={onRotate}
+        onRemove={onRemove}
+        onAddPhotos={vi.fn()}
+        onAddFloorPlan={vi.fn()}
+        onOrder={vi.fn()}
+        onChangeKind={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByLabelText<HTMLInputElement>('Добавить фотографию').disabled,
+    ).toBe(false);
+    for (const name of [
+      'Снять фото',
+      'Выбрать файлы на устройстве',
+      'Добавить планировку',
+    ]) {
+      expect(
+        screen.getByLabelText<HTMLInputElement>(name, { selector: 'input' })
+          .disabled,
+      ).toBe(false);
+    }
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', {
+        name: 'Сделать обложкой',
+      }).disabled,
+    ).toBe(true);
+    expect(
+      screen.getByRole<HTMLSelectElement>('combobox', {
+        name: 'Позиция — Фотография 2',
+      }).disabled,
+    ).toBe(true);
+    expect(
+      screen
+        .getAllByRole<HTMLButtonElement>('button', {
+          name: 'Отметить как планировку',
+        })
+        .every((b) => b.disabled),
+    ).toBe(true);
+    const actions = within(
+      screen.getByRole('group', { name: 'Действия — Фотография 2' }),
+    );
+    fireEvent.click(actions.getByRole('button', { name: 'Повернуть влево' }));
+    fireEvent.click(actions.getByRole('button', { name: 'Удалить фото' }));
+    expect(onRotate).toHaveBeenCalledExactlyOnceWith(media[1], 270);
+    expect(onRemove).toHaveBeenCalledExactlyOnceWith(media[1]);
+  },
+);
 
 test('counts ready, pending and failed photos independently of plans and names the exact removal', () => {
   const onRemove = vi.fn();

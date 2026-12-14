@@ -887,12 +887,12 @@ function PublishedListingForm<T extends Listing>({
     }
     if (editId && privatePreviews[item.id]) {
       void run(async () => {
+        await api(mediaPath(editId) + '/' + item.id, 'DELETE');
         setLocalFiles((previous) => {
           const next = { ...previous };
           delete next[item.id];
           return next;
         });
-        await api(mediaPath(editId) + '/' + item.id, 'DELETE');
         setStaged((previous) => previous.filter(({ id }) => id !== item.id));
         detach();
       });
@@ -1044,6 +1044,7 @@ function PublishedListingForm<T extends Listing>({
         editable
         removalDisabled={locked}
         privatePreviews={privatePreviews}
+        localFiles={localFiles}
         previewRotations={rotations}
         onAddPhotos={(files) => void addFiles(files, 'photo')}
         onAddFloorPlan={(files) => void addFiles(files, 'floor_plan')}
@@ -1403,6 +1404,9 @@ function PublishedListingForm<T extends Listing>({
           address={editorAddress?.formatted ?? listing.address}
           price={price}
           attributes={attributeInputs}
+          localRotation={
+            coverPhoto && (rotations[coverPhoto.id] ?? coverPhoto.rotation)
+          }
           coverFile={
             coverPhoto &&
             coverPhoto.state !== 'ready' &&

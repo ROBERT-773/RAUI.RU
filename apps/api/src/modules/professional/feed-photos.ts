@@ -12,10 +12,10 @@ import {
   confirmedImage,
   imageMessage,
   peopleMessage,
-  vehicleMessage,
   unrelatedMessage,
 } from '../trust/publication-policy';
-import { reviewImage } from '../trust/image-review';
+import { reviewImageDetails } from '../trust/image-review';
+import { recordVehicleHint } from '../trust/photo-observation';
 import { ObjectStorage } from '../media/storage';
 import {
   storeImageVariants,
@@ -33,6 +33,7 @@ export interface PreparedFeedPhoto {
   originalKey: string;
   variants: MediaRow['variants'];
   reused: boolean;
+  vehicleConfidence?: number;
 }
 
 interface FeedRecordKey {
@@ -96,7 +97,6 @@ export class FeedPhotos {
     inputs: FeedPhotoInput[],
     heartbeat?: () => Promise<void>,
     source?: FeedRecordKey,
-    allowVehicle = false,
   ): Promise<PreparedFeedPhoto[]> {
     const photos = parse(feedPhotosSchema, inputs);
     const existing = source && photos.length ? await this.existing(source) : [];
@@ -110,18 +110,18 @@ export class FeedPhotos {
         const extension = mime.split('/')[1];
         await validateImage(bytes, mime, 'source.' + extension);
         const sha256 = hash(bytes);
-        const violation =
-          (await confirmedImage(this.db.pool, [sha256])) ??
-          (await reviewImage(bytes, 'source.' + extension));
-        if (violation && !(violation === 'vehicle' && allowVehicle))
+        const confirmed = await confirmedImage(this.db.pool, [sha256]);
+        const report = confirmed
+          ? undefined
+          : await reviewImageDetails(bytes, 'source.' + extension);
+        const violation = confirmed ?? report?.violation;
+        if (violation)
           throw new BadRequestException(
             violation === 'person'
               ? peopleMessage
-              : violation === 'vehicle'
-                ? vehicleMessage
-                : violation === 'off_topic'
-                  ? unrelatedMessage
-                  : imageMessage,
+              : violation === 'off_topic'
+                ? unrelatedMessage
+                : imageMessage,
           );
         if (digests.has(sha256))
           throw new BadRequestException(
@@ -170,6 +170,9 @@ export class FeedPhotos {
           originalKey,
           variants,
           reused: false,
+          ...(report?.vehicleConfidence && {
+            vehicleConfidence: report.vehicleConfidence,
+          }),
         });
       }
       return prepared;
@@ -269,6 +272,7 @@ export class FeedPhotos {
           replaced?.manual_photo_position ?? null,
         ],
       );
+      await recordVehicleHint(sql, photo.id, photo.vehicleConfidence);
     }
     if (remaining.size)
       await sql.query('DELETE FROM media WHERE id=ANY($1::uuid[])', [

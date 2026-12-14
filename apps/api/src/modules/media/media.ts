@@ -39,15 +39,19 @@ import { activeEditMediaLimits } from '../listings/active-edit-media';
 import { ObjectStorage, StorageModule, MediaDelivery } from './storage';
 import { listingPhotoOrder, photoOrderInput } from './photo-order';
 import {
-  allowedVehicle,
   confirmedImage,
   lockSubmitter,
   publicationResult,
   refusePublication,
 } from '../trust/publication-policy';
-import { reviewImage } from '../trust/image-review';
+import { reviewImageDetails } from '../trust/image-review';
+import { recordVehicleHint } from '../trust/photo-observation';
 import { photoScenes, type PhotoScene } from './photo-scene';
-import { listingVariantKeys, storeImageVariants } from './image-variants';
+import {
+  listingVariantKeys,
+  storeImageVariants,
+  variantKeys,
+} from './image-variants';
 import {
   brandLegacyRendition,
   isStampedKey,
@@ -67,6 +71,18 @@ export const uploadSchema = z
   })
   .strict();
 export const activeEditUploadSchema = uploadSchema.omit({ listingId: true });
+export const photoRotationInput = z
+  .object({
+    version: z.number().int().positive(),
+    rotation: z.union([
+      z.literal(0),
+      z.literal(90),
+      z.literal(180),
+      z.literal(270),
+    ]),
+  })
+  .strict();
+
 export const mediaKindInput = z
   .object({
     version: z.number().int().positive(),
@@ -171,7 +187,10 @@ export class Media {
     await validateImage(bytes, input.mime, input.filename);
     const fingerprint = hash(bytes);
     await this.access.get(actor, input.listingId);
-    const decision = await reviewImage(bytes, input.filename);
+    const { violation: decision, vehicleConfidence } = await reviewImageDetails(
+      bytes,
+      input.filename,
+    );
     let uploaded: string | undefined;
     try {
       const result = await this.idem.run(
@@ -191,10 +210,7 @@ export class Media {
             throw new ConflictException('Listing must be editable');
           const violation =
             (await confirmedImage(sql, [fingerprint])) ?? decision;
-          if (
-            violation &&
-            !(violation === 'vehicle' && (await allowedVehicle(sql, listing)))
-          )
+          if (violation)
             return refusePublication(
               sql,
               this.audit,
@@ -248,6 +264,7 @@ export class Media {
             sql,
           );
           await sql.query('INSERT INTO media_jobs(media_id) VALUES($1)', [id]);
+          await recordVehicleHint(sql, id, vehicleConfidence);
           await sql.query(
             "UPDATE listings SET status='draft',version=version+1,updated_at=now() WHERE id=$1",
             [listing.id],
@@ -322,7 +339,10 @@ export class Media {
     await validateImage(bytes, input.mime, input.filename);
     const fingerprint = hash(bytes);
     await this.activeEdit(actor, editId);
-    const decision = await reviewImage(bytes, input.filename);
+    const { violation: decision, vehicleConfidence } = await reviewImageDetails(
+      bytes,
+      input.filename,
+    );
     let uploaded: { id: string; key: string } | undefined;
     try {
       const result = await this.idem.run(
@@ -335,10 +355,7 @@ export class Media {
           const listing = await this.activeEdit(actor, editId, sql, true);
           const violation =
             (await confirmedImage(sql, [fingerprint])) ?? decision;
-          if (
-            violation &&
-            !(violation === 'vehicle' && (await allowedVehicle(sql, listing)))
-          )
+          if (violation)
             return refusePublication(
               sql,
               this.audit,
@@ -400,6 +417,7 @@ export class Media {
           await sql.query('INSERT INTO media_jobs(media_id) VALUES($1)', [
             mediaId,
           ]);
+          await recordVehicleHint(sql, mediaId, vehicleConfidence);
           await this.audit.record(
             sql,
             actor.id,
@@ -559,26 +577,13 @@ export class Media {
     body: unknown,
   ) {
     listingSeller(actor);
-    const { version, rotation } = parse(
-      z
-        .object({
-          version: z.number().int().positive(),
-          rotation: z.union([
-            z.literal(0),
-            z.literal(90),
-            z.literal(180),
-            z.literal(270),
-          ]),
-        })
-        .strict(),
-      body,
-    );
+    const { version, rotation } = parse(photoRotationInput, body);
     return this.db.transaction(async (sql) => {
       const listing = await this.access.get(actor, listingId, sql, true);
       if (!['draft', 'paused', 'rejected'].includes(listing.status))
         throw new ConflictException('Listing must be editable');
       const [photo] = await this.db.rows<{ rotation: number }>(
-        "SELECT rotation FROM media WHERE listing_id=$1 AND id=$2 AND kind='photo' AND state='ready' FOR UPDATE",
+        "SELECT rotation FROM media WHERE listing_id=$1 AND id=$2 AND kind='photo' AND state IN ('queued','processing','ready') FOR UPDATE",
         [listing.id, mediaId],
         sql,
       );
@@ -706,34 +711,26 @@ export class Media {
     listingSeller(actor);
     const id = parse(uuid, mediaId);
     const keys = await this.db.transaction(async (sql) => {
-      const [media] = await this.db.rows<MediaRow>(
-        'SELECT * FROM media WHERE id=$1',
+      const [owner] = await this.db.rows<Pick<MediaRow, 'listing_id'>>(
+        'SELECT listing_id FROM media WHERE id=$1',
         [id],
         sql,
       );
-      if (!media?.listing_id) throw new NotFoundException('Media not found');
-      const listing = await this.access.get(actor, media.listing_id, sql, true);
+      if (!owner?.listing_id) throw new NotFoundException('Media not found');
+      const listing = await this.access.get(actor, owner.listing_id, sql, true);
       if (!['draft', 'paused', 'rejected'].includes(listing.status))
         throw new ConflictException('Listing must be editable');
-      if (!['ready', 'failed'].includes(media.state))
-        throw new ConflictException('Image processing must finish first');
-      const job = await sql.query(
-        'DELETE FROM media_jobs WHERE media_id=$1 AND state=$2 RETURNING id',
-        [id, media.state === 'ready' ? 'done' : 'dead'],
+      // Same lock order as the worker: job, then media. Removing the lease
+      // fences off late heartbeats, completion and retries in the same commit.
+      await sql.query('DELETE FROM media_jobs WHERE media_id=$1', [id]);
+      const [media] = await this.db.rows<
+        MediaRow & { feed_photo_position: number | null }
+      >(
+        'DELETE FROM media WHERE id=$1 AND listing_id=$2 RETURNING *',
+        [id, listing.id],
+        sql,
       );
-      if (!job.rowCount) {
-        const remaining = await sql.query(
-          'SELECT id FROM media_jobs WHERE media_id=$1',
-          [id],
-        );
-        if (media.state === 'failed' || remaining.rowCount)
-          throw new ConflictException('Image processing must finish first');
-      }
-      const removed = await sql.query(
-        'DELETE FROM media WHERE id=$1 RETURNING id',
-        [id],
-      );
-      if (!removed.rowCount) throw new NotFoundException('Media not found');
+      if (!media) throw new NotFoundException('Media not found');
       await sql.query(
         'UPDATE listings SET version=version+1,updated_at=now() WHERE id=$1',
         [listing.id],
@@ -746,6 +743,22 @@ export class Media {
         { mediaId: id, version: listing.version },
         { version: listing.version + 1 },
       );
+      // The feed trigger already enqueues its own cleanup. For an unfinished
+      // upload a PUT may still be in flight, with no keys in variants yet.
+      if (media.feed_photo_position != null) return new Set<string>();
+      if (media.state === 'queued' || media.state === 'processing') {
+        const pending = new Set([
+          media.original_key,
+          ...variantKeys(media.id, true),
+          ...variantKeys(media.id, false),
+        ]);
+        await sql.query(
+          `INSERT INTO professional_photo_cleanup(media_id,object_keys,available_at)
+           VALUES($1,$2,clock_timestamp()+interval '15 minutes')`,
+          [id, [...pending]],
+        );
+        return new Set<string>();
+      }
       return new Set([
         media.original_key,
         ...listingVariantKeys(media.id, media.variants),
@@ -947,7 +960,8 @@ export class MediaController {
     );
   }
   @ApiOperation({
-    summary: 'Remove a processed photo or floor plan from an editable listing',
+    summary:
+      'Remove a photo or floor plan and cancel pending processing on an editable listing',
   })
   @Delete(':id')
   removeImage(@CurrentActor() actor: Actor, @Param('id') id: string) {

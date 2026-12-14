@@ -95,7 +95,6 @@ export function ListingContentAlert({
 const rejectionTitles = {
   PROHIBITED_IMAGE: 'Загрузка отклонена',
   PERSON_IN_IMAGE: 'Нарушение: присутствие людей',
-  VEHICLE_IN_IMAGE: 'На фото автомобиль',
   NOT_REAL_ESTATE: 'Фото не подходит для объявления',
 };
 
@@ -110,8 +109,7 @@ export function RejectedPhoto({
   issue: ListingImageError;
   onDismiss: () => void;
 }) {
-  const preview =
-    issue.code === 'PERSON_IN_IMAGE' || issue.code === 'VEHICLE_IN_IMAGE';
+  const preview = issue.code === 'PERSON_IN_IMAGE';
   return (
     <div className={styles.alert + ' ' + styles.photo} role="alert">
       {preview ? (

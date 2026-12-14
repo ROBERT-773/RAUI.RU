@@ -1,5 +1,5 @@
 import Image from 'next/image';
-import { GripVertical } from 'lucide-react';
+import { GripVertical, ImageIcon } from 'lucide-react';
 import { useRef, useState, type ReactNode } from 'react';
 import LocalThumbnail from './listing-upload-thumbnail';
 import ListingUploadControl from './listing-upload-controls';
@@ -34,6 +34,10 @@ const residentialCategories = new Set([
   'house',
   'townhouse',
 ]);
+
+function isProcessing(item: Media) {
+  return ['accepted', 'queued', 'pending', 'processing'].includes(item.state);
+}
 
 function ActionIcon({
   kind,
@@ -106,6 +110,7 @@ function ReadyThumbnail({
   const src = privatePreview ?? '/api/v1/media/' + item.id + '/';
   const rotation =
     (previewRotation ?? item.rotation ?? 0) - (item.rotation ?? 0);
+  const quarterTurn = Math.abs(rotation) % 180 === 90;
   const style = rotation ? { transform: `rotate(${rotation}deg)` } : undefined;
   if (failed)
     return <span className={styles.status}>Миниатюра недоступна</span>;
@@ -134,6 +139,7 @@ function ReadyThumbnail({
         <Image
           unoptimized
           className={styles.preview}
+          data-quarter-turn={quarterTurn || undefined}
           src={src + 'small' + orientation}
           width={96}
           height={72}
@@ -170,18 +176,20 @@ function ReadyThumbnail({
             Закрыть
           </button>
           {expanded && (
-            <Image
-              unoptimized
-              width={1200}
-              height={900}
-              style={style}
-              alt={name}
-              src={
-                src +
-                (item.variants && !item.variants.large ? 'small' : 'large') +
-                orientation
-              }
-            />
+            <div className={quarterTurn ? styles.turnedFrame : undefined}>
+              <Image
+                unoptimized
+                width={1200}
+                height={900}
+                style={style}
+                alt={name}
+                src={
+                  src +
+                  (item.variants && !item.variants.large ? 'small' : 'large') +
+                  orientation
+                }
+              />
+            </div>
           )}
         </div>
       </dialog>
@@ -195,6 +203,7 @@ export default function ListingMediaGallery({
   refreshNeeded,
   editable,
   removalDisabled,
+  photoActionsDisabled = removalDisabled,
   onRemove,
   onAddPhotos,
   onAddFloorPlan,
@@ -214,6 +223,7 @@ export default function ListingMediaGallery({
   refreshNeeded: boolean;
   editable: boolean;
   removalDisabled: boolean;
+  photoActionsDisabled?: boolean;
   onAddPhotos?: (files: File[]) => void;
   onAddFloorPlan?: (files: File[]) => void;
   onRemove: (item: Media) => void;
@@ -308,9 +318,7 @@ export default function ListingMediaGallery({
   const failedCount = photographs.filter(
     (item) => item.state === 'failed',
   ).length;
-  const processingCount = photographs.filter((item) =>
-    ['queued', 'pending', 'processing'].includes(item.state),
-  ).length;
+  const processingCount = photographs.filter(isProcessing).length;
   return (
     <section
       aria-label="Файлы объявления"
@@ -360,7 +368,7 @@ export default function ListingMediaGallery({
           key={choice.id}
           files={choice.files}
           remaining={remaining}
-          disabled={removalDisabled}
+          disabled={photoActionsDisabled}
           onChoose={uploadPhotos}
           onCancel={() => setChoice(null)}
         />
@@ -368,7 +376,7 @@ export default function ListingMediaGallery({
       {uploadFirst && uploadPhotos && (
         <ListingUploadControl
           kind="photo"
-          disabled={removalDisabled || photoCount >= 21}
+          disabled={photoActionsDisabled || photoCount >= 21}
           onFiles={uploadPhotos}
           dropzone
           showPhotoStack={photoLayout === 'creation' && photoCount === 0}
@@ -404,7 +412,12 @@ export default function ListingMediaGallery({
             const preview = hasReadyPreview(item);
             const position = photoIds.indexOf(item.id);
             const failed = item.state === 'failed';
-            const rotate = position >= 0 ? onRotate : undefined;
+            const processingPhoto = !plan && isProcessing(item);
+            const rotate =
+              position >= 0 || processingPhoto ? onRotate : undefined;
+            const currentRotation =
+              previewRotations?.[item.id] ?? item.rotation ?? 0;
+            const localFile = localFiles[item.id];
             const changeKind =
               editable && ready && preview ? onChangeKind : undefined;
             const changeKindLabel = plan
@@ -412,9 +425,15 @@ export default function ListingMediaGallery({
               : 'Отметить как планировку';
             const targetKind = plan ? 'photo' : 'floor_plan';
             const canRemove =
-              ready || failed || Boolean(privatePreviews?.[item.id]);
+              ready ||
+              failed ||
+              processingPhoto ||
+              Boolean(privatePreviews?.[item.id]);
             const canEdit =
-              editable && Boolean(rotate || canRemove || changeKind);
+              editable &&
+              Boolean(
+                changeKind || (onOrder && position >= 0 && readyCount > 1),
+              );
             const number =
               (plan ? plans : photographs).findIndex(
                 ({ id }) => id === item.id,
@@ -430,7 +449,7 @@ export default function ListingMediaGallery({
                 ? 'Удалить фото с ошибкой'
                 : 'Удалить фото';
             const name =
-              localFiles[item.id]?.name ??
+              localFile?.name ??
               (plan ? 'Планировка ' : 'Фотография ') + number;
             const status = ready
               ? 'Готово'
@@ -551,8 +570,27 @@ export default function ListingMediaGallery({
                           : undefined
                       }
                     />
+                  ) : localFile ? (
+                    <div className={styles.localFrame}>
+                      <div
+                        role="img"
+                        aria-label={'Предпросмотр — ' + name}
+                        className={styles.localPreview}
+                        data-quarter-turn={
+                          currentRotation % 180 === 90 || undefined
+                        }
+                        style={{ transform: `rotate(${currentRotation}deg)` }}
+                      >
+                        <LocalThumbnail file={localFile} />
+                      </div>
+                    </div>
                   ) : (
-                    <LocalThumbnail file={localFiles[item.id]} />
+                    <span className={styles.pendingPreview} aria-live="polite">
+                      <ImageIcon size={24} aria-hidden="true" />
+                      {processingPhoto &&
+                        currentRotation !== 0 &&
+                        `Поворот принят · ${currentRotation}°`}
+                    </span>
                   )}
                   {canEdit && (
                     <button
@@ -653,59 +691,50 @@ export default function ListingMediaGallery({
                       />
                     </button>
                   )}
-                  {editable && (rotate || canRemove) && (
-                    <div
-                      className={styles.photoActions}
-                      role="group"
-                      aria-label={'Действия — ' + name}
-                    >
-                      {rotate &&
-                        [-90, 90].map((step) => {
-                          const label =
-                            step < 0 ? 'Повернуть влево' : 'Повернуть вправо';
-                          return (
-                            <button
-                              key={step}
-                              type="button"
-                              className={styles.rotateAction}
-                              aria-label={label}
-                              title={label}
-                              disabled={removalDisabled}
-                              onClick={() =>
-                                rotate(
-                                  item,
-                                  ((previewRotations?.[item.id] ??
-                                    item.rotation ??
-                                    0) +
-                                    step +
-                                    360) %
-                                    360,
-                                )
-                              }
-                            >
-                              <ActionIcon kind={step < 0 ? 'left' : 'right'} />
-                            </button>
-                          );
-                        })}
-                      {canRemove && (
-                        <button
-                          type="button"
-                          className={styles.removeAction}
-                          aria-label={removeLabel}
-                          title={removeLabel}
-                          disabled={removalDisabled}
-                          onClick={() => onRemove(item)}
-                        >
-                          <ActionIcon kind="remove" />
-                        </button>
-                      )}
-                    </div>
-                  )}
                 </div>
-                {localFiles[item.id] && <small>{name}</small>}
+                {editable && canRemove && (
+                  <div
+                    className={styles.photoActions}
+                    role="group"
+                    aria-label={'Действия — ' + name}
+                  >
+                    {rotate &&
+                      [-90, 90].map((step) => {
+                        const label =
+                          step < 0 ? 'Повернуть влево' : 'Повернуть вправо';
+                        return (
+                          <button
+                            key={step}
+                            type="button"
+                            className={styles.rotateAction}
+                            aria-label={label}
+                            title={label + ' на 90°'}
+                            disabled={photoActionsDisabled}
+                            onClick={() =>
+                              rotate(item, (currentRotation + step + 360) % 360)
+                            }
+                          >
+                            <ActionIcon kind={step < 0 ? 'left' : 'right'} />
+                          </button>
+                        );
+                      })}
+                    <button
+                      type="button"
+                      className={styles.removeAction}
+                      aria-label={removeLabel}
+                      title={removeLabel}
+                      disabled={photoActionsDisabled}
+                      onClick={() => onRemove(item)}
+                    >
+                      <ActionIcon kind="remove" />
+                      {!rotate && 'Удалить'}
+                    </button>
+                  </div>
+                )}
+                {localFile && <small>{name}</small>}
                 <span
                   className={
-                    ready && preview && !localFiles[item.id]
+                    ready && preview && !localFile
                       ? styles.quietStatus
                       : styles.photoStatus
                   }
@@ -719,7 +748,7 @@ export default function ListingMediaGallery({
             <li className={styles.uploadSlot}>
               <ListingUploadControl
                 kind="photo"
-                disabled={removalDisabled || photoCount >= 21}
+                disabled={photoActionsDisabled || photoCount >= 21}
                 onFiles={uploadPhotos}
               />
             </li>
@@ -736,7 +765,7 @@ export default function ListingMediaGallery({
                 : 'Добавить ещё планировку',
               inputLabel: 'Добавить планировку',
             }}
-            disabled={removalDisabled || planCount >= 100}
+            disabled={photoActionsDisabled || planCount >= 100}
             onFiles={uploadFloorPlan}
           />
         </div>
@@ -757,7 +786,7 @@ export default function ListingMediaGallery({
                     title: 'Планировка',
                     inputLabel: 'Добавить планировку',
                   }}
-                  disabled={removalDisabled || planCount >= 100}
+                  disabled={photoActionsDisabled || planCount >= 100}
                   onFiles={uploadFloorPlan}
                 />
               )}
@@ -767,7 +796,7 @@ export default function ListingMediaGallery({
                     key={scene}
                     kind="photo"
                     suggestion={{ title, inputLabel }}
-                    disabled={removalDisabled || photoCount >= 21}
+                    disabled={photoActionsDisabled || photoCount >= 21}
                     onFiles={uploadPhotos}
                   />
                 ))}

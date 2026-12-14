@@ -17,7 +17,7 @@ const reply = (value: unknown = {}, status = 200) => ({
 
 test.each([
   ['v1/media', 'PROHIBITED_IMAGE', 'Фотография нарушает правила портала'],
-  ['v1/media', 'VEHICLE_IN_IMAGE', 'На фотографии обнаружен автомобиль.'],
+  ['v1/media', 'PERSON_IN_IMAGE', 'Пожалуйста, загрузите фото без людей.'],
   [
     'v1/media/active-edit/rev',
     'NOT_REAL_ESTATE',

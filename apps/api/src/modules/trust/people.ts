@@ -121,7 +121,7 @@ export async function inspectScene(bytes: Buffer) {
     'int32',
   );
   try {
-    return classifyScene(
+    return sceneReport(
       face,
       await bodyModel.detect(input, 40, 0.45),
       info.width * info.height,
@@ -199,6 +199,23 @@ export function classifyScene(
     })
   )
     return 'off_topic';
-  if (confident.some((o) => vehicles.has(o.class))) return 'vehicle';
   return 'safe';
+}
+
+// Keep informational detections separate from the decision. A vehicle never
+// overrides a refusal and does not by itself require a human review.
+export function sceneReport(
+  face: number,
+  objects: coco.DetectedObject[],
+  area: number,
+) {
+  const scene = classifyScene(face, objects, area);
+  if (scene !== 'safe') return { scene };
+  const vehicleConfidence = Math.max(
+    0,
+    ...objects
+      .filter((o) => vehicles.has(o.class) && o.score >= 0.5 && o.score <= 1)
+      .map((o) => o.score),
+  );
+  return { scene, ...(vehicleConfidence && { vehicleConfidence }) };
 }

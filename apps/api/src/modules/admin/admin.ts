@@ -2,6 +2,7 @@ import { RegistrationApprovals } from './registration-approval';
 import { Trust, TrustModule } from '../trust/trust';
 import { RULE_VERSION } from '../ai/contracts';
 import { visibleFindings } from './moderation-findings';
+import { privatePhotoHint } from '../trust/photo-observation';
 import { AdminDirectorySearch } from './directory-search';
 import { hasLongRentDurationScope } from '../../common/long-rent-duration';
 import { publicRoomAttributes } from '../../common/room-attributes';
@@ -406,6 +407,7 @@ export class Administration {
                  CASE WHEN $4='both' THEN a.formatted ELSE '' END) AS property,
              CASE WHEN $4='text' THEN '[]'::jsonb ELSE coalesce((
                SELECT jsonb_agg(jsonb_build_object('id',m.id,'kind',m.kind,'state',m.state,'rotation',m.rotation)
+                 || ${privatePhotoHint}
                  ORDER BY (m.kind='photo') DESC,coalesce(m.manual_photo_position,m.feed_photo_position) NULLS LAST,m.created_at,m.id)
                FROM media m WHERE m.listing_id=l.id AND m.active_edit_discarded_at IS NULL
                  AND m.kind IN ('photo','floor_plan')
@@ -445,6 +447,7 @@ export class Administration {
              ELSE '{}'::jsonb END AS property,
         coalesce((SELECT jsonb_agg(jsonb_build_object('id',m.id,'kind',${reviewMediaKind},'state',m.state,
           'rotation',coalesce((e.fields #>> ARRAY['media','rotations',m.id::text])::integer,m.rotation))
+          || ${privatePhotoHint}
           ORDER BY (${reviewMediaKind})='photo' DESC,coalesce((
             SELECT item.position FROM jsonb_array_elements_text(
               e.fields #> ARRAY['media',CASE WHEN (${reviewMediaKind})='photo' THEN 'photoIds' ELSE 'floorPlanIds' END]

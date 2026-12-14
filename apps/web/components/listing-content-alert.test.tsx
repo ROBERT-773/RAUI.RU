@@ -24,7 +24,7 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-test('only people and vehicles have temporary thumbnails, released on dismissal or reset', () => {
+test('only people have temporary thumbnails, released on dismissal or reset', () => {
   const dismiss = vi.fn();
   const createObjectURL = vi.fn((file: File) => 'blob:' + file.name);
   const revokeObjectURL = vi.fn();
@@ -32,7 +32,6 @@ test('only people and vehicles have temporary thumbnails, released on dismissal 
   const codes = [
     'PROHIBITED_IMAGE',
     'PERSON_IN_IMAGE',
-    'VEHICLE_IN_IMAGE',
     'NOT_REAL_ESTATE',
   ] as const;
   const photos = codes.map((code, index) => (
@@ -46,7 +45,7 @@ test('only people and vehicles have temporary thumbnails, released on dismissal 
   ));
   const { rerender, unmount } = render(<>{photos}</>);
   const alerts = screen.getAllByRole('alert');
-  expect(alerts).toHaveLength(4);
+  expect(alerts).toHaveLength(3);
   expect(alerts[1]!.textContent).toContain('Нарушение: присутствие людей');
   expect(alerts[1]!.textContent).toContain(
     'Пожалуйста, загрузите фото без людей.',
@@ -54,13 +53,9 @@ test('only people and vehicles have temporary thumbnails, released on dismissal 
   expect(alerts[1]!.textContent).toContain(
     'Файл 2 отклонён · PERSON_IN_IMAGE.jpg',
   );
-  expect(alerts[2]!.textContent).toContain(
-    'На фотографии обнаружен автомобиль.',
-  );
-  expect(alerts[3]!.textContent).toContain('Загрузите фото квартиры');
+  expect(alerts[2]!.textContent).toContain('Загрузите фото квартиры');
   expect(createObjectURL.mock.calls.map(([file]) => file.name)).toEqual([
     'PERSON_IN_IMAGE.jpg',
-    'VEHICLE_IN_IMAGE.jpg',
   ]);
   fireEvent.click(
     screen.getByRole('button', { name: 'Убрать «PERSON_IN_IMAGE.jpg»' }),
@@ -71,7 +66,7 @@ test('only people and vehicles have temporary thumbnails, released on dismissal 
     'blob:PERSON_IN_IMAGE.jpg',
   );
   unmount();
-  expect(revokeObjectURL).toHaveBeenLastCalledWith('blob:VEHICLE_IN_IMAGE.jpg');
+  expect(revokeObjectURL).toHaveBeenCalledTimes(1);
 });
 
 test('a late check cannot replace a newer verdict and the preview makes no publication request', async () => {

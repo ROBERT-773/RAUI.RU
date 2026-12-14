@@ -23,6 +23,8 @@ import {
 } from './modules/auth/delivery';
 import { MediaWorker, WorkerModule } from './modules/media/worker';
 import { ObjectStorage } from './modules/media/storage';
+import { variantKeys } from './modules/media/image-variants';
+import { FeedPhotos } from './modules/professional/feed-photos';
 import { InvitationMailer } from './modules/organizations/email-invitations';
 import { signIdentity } from '@raui/config/ingress';
 
@@ -1723,10 +1725,133 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
         );
       },
     );
+    for (const state of ['queued', 'processing'] as const) {
+      await t.test(
+        `deleting a ${state} photo cancels its job and cleans up late writes`,
+        async (ctx) => {
+          const image = await sharp({
+            create: {
+              width: 300,
+              height: 150,
+              channels: 3,
+              background: '#778899',
+            },
+          })
+            .jpeg()
+            .toBuffer();
+          const { id } = await ok<{ id: string }>(
+            '/media',
+            'POST',
+            {
+              listingId: listing.id,
+              filename: 'cancel.jpg',
+              mime: 'image/jpeg',
+              base64: image.toString('base64'),
+            },
+            owner,
+            `cancel-photo-${state}`,
+          );
+          const path = `/media/${id}`;
+          const original = (
+            await pool.query<{ original_key: string }>(
+              'SELECT original_key FROM media WHERE id=$1',
+              [id],
+            )
+          ).rows[0]!.original_key;
+          const remove = async () => {
+            const current = await pool.query(
+              'SELECT m.state,j.state AS job FROM media m JOIN media_jobs j ON j.media_id=m.id WHERE m.id=$1',
+              [id],
+            );
+            assert.deepEqual(current.rows, [
+              { state, job: state === 'queued' ? 'pending' : 'running' },
+            ]);
+            assert.deepEqual(await ok(path, 'DELETE', undefined, owner), {
+              ok: true,
+            });
+          };
+          let lateKey: string | undefined;
+          if (state === 'processing') {
+            // Interleave a real DELETE between the last heartbeat and the first object write.
+            const put = storage.put.bind(storage);
+            let deletion: Promise<void> | undefined;
+            ctx.mock.method(
+              storage,
+              'put',
+              async (...args: Parameters<ObjectStorage['put']>) => {
+                lateKey = args[0];
+                deletion = remove();
+                await deletion;
+                await put(...args);
+              },
+              { times: 1 },
+            );
+            assert.ok(await worker.once());
+            assert.ok(deletion);
+            await deletion;
+            assert.ok(lateKey && (await storage.exists(lateKey)));
+          } else {
+            assert.equal(
+              (await call(path, 'DELETE', undefined, other)).status,
+              403,
+            );
+            await remove();
+          }
+          assert.equal(await worker.once(), false);
+          assert.equal(
+            (await call(path, 'DELETE', undefined, owner)).status,
+            404,
+          );
+          assert.deepEqual(
+            (
+              await pool.query(
+                'SELECT id FROM media WHERE id=$1 UNION ALL SELECT media_id FROM media_jobs WHERE media_id=$1',
+                [id],
+              )
+            ).rows,
+            [],
+          );
+          const cleanup = app.get(FeedPhotos);
+          await cleanup.cleanup();
+          const queue = await pool.query<{ object_keys: string[] }>(
+            'SELECT object_keys FROM professional_photo_cleanup WHERE media_id=$1 AND NOT cleaning AND available_at>clock_timestamp()',
+            [id],
+          );
+          assert.equal(queue.rowCount, 1);
+          const keys = queue.rows[0]!.object_keys;
+          assert.deepEqual(
+            new Set(keys),
+            new Set([
+              original,
+              ...variantKeys(id, true),
+              ...variantKeys(id, false),
+            ]),
+          );
+          assert.ok(await storage.exists(original));
+          if (lateKey) assert.ok(keys.includes(lateKey));
+          await pool.query(
+            'UPDATE professional_photo_cleanup SET available_at=now() WHERE media_id=$1',
+            [id],
+          );
+          await cleanup.cleanup();
+          assert.equal(
+            (
+              await pool.query(
+                'SELECT 1 FROM professional_photo_cleanup WHERE media_id=$1',
+                [id],
+              )
+            ).rowCount,
+            0,
+          );
+          for (const key of keys)
+            assert.equal(await storage.exists(key), false);
+        },
+      );
+    }
     let mediaId: string;
     await t.test(
-      'async object-storage pipeline produces stripped responsive WebP/AVIF and private originals',
-      async () => {
+      'async object-storage pipeline preserves queued and processing rotations after EXIF normalization',
+      async (ctx) => {
         const image = await sharp({
           create: {
             width: 300,
@@ -1774,12 +1899,55 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
         assert.equal(duplicate.id, uploaded.id);
         mediaId = uploaded.id;
         assert.equal((await call(`/media/${mediaId}/thumb`)).status, 404);
+        const current = await ok<Entity>(
+          `/listings/${listing.id}`,
+          'GET',
+          undefined,
+          owner,
+        );
+        const rotate = async (
+          version: number,
+          rotation: number,
+          state: string,
+        ) => {
+          const result = await ok<{ version: number }>(
+            `/media/listing/${listing.id}/photo/${mediaId}/rotation`,
+            'PUT',
+            { version, rotation },
+            owner,
+          );
+          assert.equal(result.version, version + 1);
+          const photos = await ok<
+            { id: string; state: string; rotation: number }[]
+          >(`/media/listing/${listing.id}`, 'GET', undefined, owner);
+          const photo = photos.find((entry) => entry.id === mediaId);
+          assert.ok(photo);
+          assert.equal(photo.state, state);
+          assert.equal(photo.rotation, rotation);
+          return result.version;
+        };
+        const queuedVersion = await rotate(current.version, 180, 'queued');
+        const put = storage.put.bind(storage);
+        let duringProcessing: Promise<number> | undefined;
+        ctx.mock.method(
+          storage,
+          'put',
+          async (...args: Parameters<ObjectStorage['put']>) => {
+            duringProcessing = rotate(queuedVersion, 90, 'processing');
+            await duringProcessing;
+            await put(...args);
+          },
+          { times: 1 },
+        );
         const claims = await Promise.all([worker.once(), worker.once()]);
+        assert.ok(duringProcessing);
+        const processedVersion = await duringProcessing;
         assert.equal(claims.filter(Boolean).length, 1);
         const row = (
           await pool.query('SELECT * FROM media WHERE id=$1', [mediaId])
         ).rows[0];
         assert.equal(row.state, 'ready');
+        assert.equal(row.rotation, 90);
         assert.equal(row.content_sha256, hash(image));
         assert.deepEqual(Object.keys(row.variants).sort(), [
           'avif',
@@ -1794,6 +1962,18 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
         assert.equal(metadata.orientation, undefined);
         assert.equal(metadata.width, 150);
         assert.equal(metadata.height, 300);
+        const response = await fetch(`${base}/v1/media/${mediaId}/large`, {
+          headers: { Authorization: `Bearer ${owner.sessionToken}` },
+        });
+        assert.equal(response.status, 200);
+        const delivered = await sharp(
+          Buffer.from(await response.arrayBuffer()),
+        ).metadata();
+        assert.equal(delivered.width, 300);
+        assert.equal(delivered.height, 150);
+        assert.equal(delivered.orientation, undefined);
+        await rotate(processedVersion, 0, 'ready');
+        assert.deepEqual(await storage.get(row.variants.large.key), processed);
         assert.equal(
           (await call(`/media/${mediaId}/thumb`, 'GET', undefined, other))
             .status,

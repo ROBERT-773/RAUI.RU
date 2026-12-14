@@ -139,6 +139,7 @@ import {
 import {
   activeEditUploadSchema,
   mediaKindInput,
+  photoRotationInput,
   uploadSchema,
 } from '../modules/media/media';
 import { photoOrderInput } from '../modules/media/photo-order';
@@ -493,6 +494,14 @@ const reviewImages = z.array(
   activeEditMediaUpload.extend({
     kind: activeEditMediaKind,
     rotation: z.number().int(),
+    vehicleConfidence: z
+      .number()
+      .min(0.5)
+      .max(1)
+      .describe(
+        'Informational only. Never a reason to block or queue a listing.',
+      )
+      .optional(),
   }),
 );
 const moderationMaterials = z.union([
@@ -610,6 +619,9 @@ const contactResponses: Record<string, z.ZodType> = {
   'get /v1/listings/{id}/contact-settings': listingContactSettings,
   'put /v1/listings/{id}/contact-settings': listingContactSettings,
   'put /v1/media/listing/{id}/photo-order': z.object({
+    version: z.number().int().positive(),
+  }),
+  'put /v1/media/listing/{id}/photo/{photoId}/rotation': z.object({
     version: z.number().int().positive(),
   }),
   'put /v1/media/listing/{id}/file/{mediaId}/kind': z.object({
@@ -873,6 +885,7 @@ const bodyContracts: Record<string, z.ZodType> = {
   'post /v1/media': uploadSchema,
   'post /v1/media/active-edit/{id}': activeEditUploadSchema,
   'put /v1/media/listing/{id}/photo-order': photoOrderInput,
+  'put /v1/media/listing/{id}/photo/{photoId}/rotation': photoRotationInput,
   'put /v1/media/listing/{id}/file/{mediaId}/kind': mediaKindInput,
   'post /v1/structures/complexes': object({
     organizationId: uuid,
@@ -1700,7 +1713,6 @@ export function enrichOpenApi(document: OpenAPIObject) {
                     ? z.enum([
                         'PROHIBITED_IMAGE',
                         'PERSON_IN_IMAGE',
-                        'VEHICLE_IN_IMAGE',
                         'NOT_REAL_ESTATE',
                       ])
                     : z.enum(['PROHIBITED_CONTENT', 'LISTING_TEXT_INVALID']),

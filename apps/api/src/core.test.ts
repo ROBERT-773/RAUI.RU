@@ -2181,7 +2181,7 @@ test('publication validates stored title, description and price before checking 
   await service.validate(sql, listing, actor);
   assert.equal(photoChecks, 2);
 });
-test('removing a photo requires an editable listing and completed processing', async () => {
+test('photo deletion cancels queued or leased work and fences late writes on editable listings', async () => {
   const id = '11111111-1111-4111-8111-111111111111';
   const actor: Actor = {
     id,
@@ -2191,32 +2191,75 @@ test('removing a photo requires an editable listing and completed processing', a
     phone_verified_at: 'now',
   };
   let status = 'published';
-  let dead = false;
-  let state = 'failed';
+  let state = 'queued';
   const deleted: string[] = [];
+  const calls: string[] = [];
+  const deferred: string[][] = [];
   const service = Object.assign(Object.create(Media.prototype) as object, {
     access: { get: async () => ({ id, status, version: 1 }) },
     db: {
-      rows: async () => [
-        {
-          state,
-          kind: 'photo',
-          listing_id: id,
-          original_key: 'original-photo',
-          variants: state === 'ready' ? { thumb: { key: 'small-photo' } } : {},
-        },
-      ],
+      rows: async (query: string, params: string[]) => {
+        if (query.startsWith('SELECT')) return [{ listing_id: id }];
+        assert.match(
+          query,
+          /DELETE FROM media WHERE id=\$1 AND listing_id=\$2 RETURNING/,
+        );
+        assert.deepEqual(params, [id, id]);
+        calls.push('remove');
+        return [
+          {
+            id,
+            state,
+            kind: 'photo',
+            listing_id: id,
+            feed_photo_position: null,
+            original_key: 'original-photo',
+            variants:
+              state === 'ready' ? { thumb: { key: 'small-photo' } } : {},
+          },
+        ];
+      },
       transaction: async (operation: (sql: object) => unknown) =>
-        operation({ query: async () => ({ rowCount: dead ? 1 : 0 }) }),
+        operation({
+          query: async (query: string, params: unknown[]) => {
+            if (query.startsWith('DELETE FROM media_jobs')) {
+              assert.equal(query, 'DELETE FROM media_jobs WHERE media_id=$1');
+              assert.deepEqual(params, [id]);
+              calls.push('cancel');
+            } else if (
+              query.includes('INSERT INTO professional_photo_cleanup')
+            ) {
+              assert.match(query, /interval '15 minutes'/);
+              assert.equal(params[0], id);
+              deferred.push(params[1] as string[]);
+              calls.push('defer');
+            } else if (
+              query.startsWith('UPDATE listings SET version=version+1')
+            )
+              calls.push('version');
+            else assert.fail(query);
+            return { rowCount: 1 };
+          },
+        }),
     },
     audit: { history: async () => {} },
     storage: { delete: async (key: string) => deleted.push(key) },
   }) as unknown as Media;
   await assert.rejects(service.removeImage(actor, id), /editable/);
+  assert.deepEqual(calls, []);
   status = 'draft';
-  await assert.rejects(service.removeImage(actor, id), /processing/);
-  assert.deepEqual(deleted, []);
-  dead = true;
+  for (state of ['queued', 'processing']) {
+    assert.deepEqual(await service.removeImage(actor, id), { ok: true });
+    assert.deepEqual(calls.splice(0), ['cancel', 'remove', 'version', 'defer']);
+    const keys = deferred.shift()!;
+    assert.ok(keys.includes('original-photo'));
+    assert.equal(keys.length, 9);
+    assert.ok(
+      keys.slice(1).every((key) => key.startsWith('processed/' + id + '/')),
+    );
+    assert.deepEqual(deleted, []);
+  }
+  state = 'failed';
   assert.deepEqual(await service.removeImage(actor, id), { ok: true });
   assert.deepEqual(deleted, ['original-photo']);
   state = 'ready';

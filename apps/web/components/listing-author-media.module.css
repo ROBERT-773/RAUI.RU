@@ -223,6 +223,7 @@
 }
 
 .tile .openPreview {
+  container-type: size;
   position: absolute;
   inset: 0;
   display: block;
@@ -239,6 +240,51 @@
 .openPreview .preview {
   height: 100%;
   border-radius: 0;
+}
+
+.localFrame {
+  position: absolute;
+  inset: 0;
+  container-type: size;
+}
+
+.localPreview,
+.localPreview .preview {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+}
+
+.pendingPreview {
+  display: grid;
+  justify-items: center;
+  gap: 0.4rem;
+  padding: 0.375rem;
+  color: var(--cabinet-muted);
+  font-size: 0.8125rem;
+  text-align: center;
+}
+
+/* A quarter-turn swaps the dimensions of the frame before the crop. */
+.openPreview .preview[data-quarter-turn],
+.localFrame .localPreview[data-quarter-turn],
+.viewerBody .turnedFrame img {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  width: 100cqh;
+  height: 100cqw;
+  max-width: none;
+  max-height: none;
+}
+
+.turnedFrame {
+  position: relative;
+  container-type: size;
+  width: calc(96vw - 16px);
+  height: calc(96dvh - 76px);
+  overflow: hidden;
 }
 
 .previewIcon {
@@ -270,20 +316,15 @@
 }
 
 .photoPosition,
-.photoActions,
 .tile .kindAction,
 .planBadge {
   position: absolute;
   z-index: 2;
 }
 
-.photoPosition,
-.photoActions {
+.photoPosition {
   display: flex;
   align-items: center;
-}
-
-.photoPosition {
   inset-block-start: 0.25rem;
   inset-inline-start: 0.25rem;
   gap: 0.125rem;
@@ -446,24 +487,45 @@
   stroke-width: 5.5;
 }
 
-.tile .removeAction {
-  --photo-icon: #ffd8d4;
-  --photo-icon-edge: #732b2c;
+.photoActions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: center;
+  padding-block: 0.125rem;
 }
 
-.photoActions {
-  inset-inline: 0;
-  inset-block-end: 0.25rem;
-  inline-size: max-content;
-  max-inline-size: calc(100% - 0.5rem);
-  margin-inline: auto;
+.tile .photoActions :is(.rotateAction, .removeAction) {
+  inline-size: 100%;
+  min-block-size: 44px;
+  gap: 0.35rem;
+  color: var(--cabinet-link, #1651a4);
+  touch-action: manipulation;
+}
+
+.tile .photoActions .removeAction {
+  color: var(--cabinet-danger-ink, #a83341);
+}
+
+.photoActions .removeAction:only-child {
+  grid-column: 1 / -1;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.tile .photoActions .rotateAction:enabled:is(:hover, :focus-visible, :active) {
+  background: color-mix(in srgb, currentColor 11%, transparent);
+}
+
+.tile .photoActions .removeAction:enabled:is(:hover, :focus-visible, :active) {
+  background: var(--cabinet-danger-bg, #fff0ef);
 }
 
 .tile
   .imageBox
-  :is(.rotateAction, .coverAction, .kindAction, .removeAction, .editToggle):not(
-    :disabled
-  ):is(:hover, :focus-visible) {
+  :is(.coverAction, .kindAction, .editToggle):not(:disabled):is(
+    :hover,
+    :focus-visible
+  ) {
   background: transparent;
   color: #fff;
 }
@@ -487,7 +549,6 @@
   .imageBox:not(:hover, [data-editing], :has(:focus-visible))
     :is(
       .photoPosition:not([data-current], [data-scene]),
-      .photoActions,
       .kindAction,
       .previewIcon
     ) {
@@ -497,19 +558,28 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .imageBox :is(.photoPosition, .photoActions, .kindAction, .previewIcon) {
+  .imageBox :is(.photoPosition, .kindAction, .previewIcon) {
     transition: opacity 140ms ease-out;
+  }
+
+  .photoActions button {
+    transition:
+      background-color 140ms ease-out,
+      transform 140ms ease-out;
+  }
+
+  .photoActions button:active:enabled {
+    transform: scale(0.94);
   }
 }
 
-@media (hover: none), (pointer: coarse) {
+@media (hover: none), (any-pointer: coarse) {
   .tile .editToggle {
     display: inline-flex;
   }
 
   .imageBox:not([data-editing])
     :is(
-      .photoActions,
       .kindAction,
       .coverAction,
       .rank,
@@ -553,14 +623,14 @@
   }
 }
 
-/* Preserve vertical scrolling through a long gallery. The pencil opens
-   the full-size tile where touch dragging and all tools remain available. */
-@media (hover: none), (pointer: coarse) {
+/* Keep vertical scrolling until the user chooses to rearrange photos. */
+@media (hover: none), (any-pointer: coarse) {
   .photoGallery .imageBox[data-movable]:not([data-editing]) {
     touch-action: pan-y pinch-zoom;
   }
 
-  @container (min-width: 12rem) and (max-width: 24rem) {
+  /* Two columns need space for three 44px targets per photo. */
+  @container (min-width: 284px) and (max-width: 24rem) {
     .photoGallery .gallery {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
@@ -679,7 +749,8 @@
   background: var(--cabinet-tint, #eaf1f7);
 }
 @media (hover: hover) and (pointer: fine) {
-  :is(.uploadLabel, .dropzoneLabel):has(input:enabled):hover .uploadPill {
+  :is(.uploadLabel, .dropzoneLabel):has(input:enabled):hover
+    .uploadPill:not(.galleryPill) {
     background: var(--cabinet-tint);
     color: var(--cabinet-navy);
   }
@@ -776,8 +847,8 @@
 
   .photoSources > label .galleryPill {
     display: inline-flex;
-    background: var(--cabinet-accent);
-    border-color: var(--cabinet-accent);
+    background: var(--selection, #145db6);
+    border-color: var(--selection, #145db6);
     color: #fff;
   }
 
@@ -849,8 +920,8 @@
   .photoGallery:not([data-creation-gallery]) .photoSources .galleryPill {
     display: inline-flex;
     color: #fff;
-    background: var(--cabinet-accent);
-    border-color: var(--cabinet-accent);
+    background: var(--selection, #145db6);
+    border-color: var(--selection, #145db6);
   }
   .photoGallery:not([data-creation-gallery])
     :is(
@@ -1152,7 +1223,7 @@
 .dragHandle {
   display: none;
 }
-@media (hover: none), (pointer: coarse) {
+@media (hover: none), (any-pointer: coarse) {
   :global([data-creation-sapphire])
     .photoGallery
     .imageBox:not([data-editing])

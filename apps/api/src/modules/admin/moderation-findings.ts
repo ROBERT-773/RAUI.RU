@@ -7,7 +7,6 @@ const channels = {
   person_detected: 'photo',
   person_in_photo: 'photo',
   face_detected: 'photo',
-  vehicle: 'photo',
   contacts_in_description: 'text',
   contact_details: 'text',
   invalid_listing_text: 'text',

@@ -55,12 +55,20 @@ export async function reviewImage(
   filename: string,
   vision: VisionProvider = provider,
 ): Promise<ImageViolation | null> {
+  return (await reviewImageDetails(bytes, filename, vision)).violation;
+}
+
+export async function reviewImageDetails(
+  bytes: Buffer,
+  filename: string,
+  vision: VisionProvider = provider,
+): Promise<{ violation: ImageViolation | null; vehicleConfidence?: number }> {
   try {
     const verdict = await vision.review(bytes);
-    if (verdict === 'extremism') return verdict;
-    if (verdict === 'prohibited') return 'prohibited_image';
+    if (verdict === 'extremism') return { violation: verdict };
+    if (verdict === 'prohibited') return { violation: 'prohibited_image' };
     if (verdict === 'off_topic' || (await unrelatedImage(bytes, filename)))
-      return 'off_topic';
+      return { violation: 'off_topic' };
     if (verdict !== 'safe') throw new Error('Unrecognized image review result');
     return await inferImage(bytes);
   } catch {

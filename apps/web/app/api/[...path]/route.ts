@@ -340,14 +340,19 @@ async function proxy(
     path[1] === 'search' &&
     ['professional-profile', 'professionals'].includes(path[2] ?? '') &&
     path.includes('image', 3);
-  const photoOrder =
-    path[1] === 'media' && path[2] === 'listing' && path[4] === 'photo-order';
-  const photoOrderRoute =
-    photoOrder &&
+  const listingMedia = path[1] === 'media' && path[2] === 'listing';
+  const photoMutation =
+    listingMedia && ['photo-order', 'photo', 'file'].includes(path[4] ?? '');
+  const photoMutationRoute =
+    photoMutation &&
     isUuid(path[3]) &&
-    path.length === 5 &&
     request.method === 'PUT' &&
-    !request.nextUrl.search;
+    !request.nextUrl.search &&
+    ((path[4] === 'photo-order' && path.length === 5) ||
+      (path.length === 7 &&
+        isUuid(path[5]) &&
+        ((path[4] === 'photo' && path[6] === 'rotation') ||
+          (path[4] === 'file' && path[6] === 'kind'))));
   const myProfile = path[2] === 'professional-profile';
   const assetIndex = myProfile && path[3] === 'agency' ? 5 : myProfile ? 3 : 4;
   const validProfile = myProfile
@@ -407,9 +412,9 @@ async function proxy(
       !formDraftItem &&
       !personalDraftRoute &&
       !listingContactsRoute &&
-      !photoOrderRoute &&
+      !photoMutationRoute &&
       !uploadPicture) ||
-    (photoOrder && !photoOrderRoute) ||
+    (photoMutation && !photoMutationRoute) ||
     (profilePictures && !uploadPicture && !versionedPicture) ||
     (profileCertificates &&
       !uploadCertificate &&

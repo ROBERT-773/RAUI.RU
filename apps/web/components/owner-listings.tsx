@@ -974,6 +974,43 @@ function OwnerListingsWorkspace({
       ),
     );
   }, []);
+  // A media response must never reset unsaved title, terms or property inputs.
+  // Keep the old edit baseline if someone else changed the offer concurrently.
+  const syncPhotoChange = useCallback(
+    (
+      value: Listing,
+      preserveEdits: boolean,
+      confirmedVersion?: number,
+      changes = 1,
+    ) => {
+      if (!preserveEdits) {
+        assign(value);
+        return;
+      }
+      setListing((previous) => {
+        if (
+          !previous ||
+          previous.id !== value.id ||
+          value.version !== confirmedVersion ||
+          value.version !== previous.version + changes
+        )
+          return previous;
+        return {
+          ...previous,
+          version: value.version,
+          status: value.status,
+          cover_photo_id: value.cover_photo_id ?? null,
+          photo_ids: value.photo_ids ?? [],
+        };
+      });
+      setItems((current) =>
+        current.map((item) =>
+          item.id === value.id ? { ...item, ...value } : item,
+        ),
+      );
+    },
+    [assign],
+  );
   async function open(id: string, edit = false) {
     listGeneration.current++;
     if (inventoryOrigin.current?.listingId !== id)
@@ -2344,7 +2381,7 @@ function OwnerListingsWorkspace({
   const readyPhotos = readyListingPhotos(media).length;
   const photoCount = media.filter((item) => item.kind === 'photo').length;
   const processingImages = media.some((item) =>
-    ['queued', 'pending', 'processing'].includes(item.state),
+    ['accepted', 'queued', 'pending', 'processing'].includes(item.state),
   );
   const listingId = listing?.id;
   const listingStatus = listing?.status;
@@ -2487,7 +2524,7 @@ function OwnerListingsWorkspace({
           updated?.photos ??
           (await api<Media[]>(`v1/media/listing/${listingId}`));
         if (active && !acting.current) {
-          if (updated) assign(updated.value);
+          if (updated) syncPhotoChange(updated.value, hasUnsavedChanges);
           setMedia(images);
           setMediaRefreshNeeded(false);
         }
@@ -2517,7 +2554,8 @@ function OwnerListingsWorkspace({
     mediaRefreshNeeded,
     busy,
     creating,
-    assign,
+    hasUnsavedChanges,
+    syncPhotoChange,
     refresh,
     requireSignIn,
   ]);
@@ -3283,14 +3321,7 @@ function OwnerListingsWorkspace({
           </p>
           {photoCount > 0 && (
             <p>
-              <span className={finishStyles.touchHelp}>
-                Чтобы удалить фото, нажмите карандаш, затем корзину. Крестик
-                закрывает инструменты.
-              </span>
-              <span className={finishStyles.mouseHelp}>
-                Чтобы удалить фото, наведите на него указатель и нажмите
-                корзину.
-              </span>{' '}
+              Поворот и удаление доступны под фото.{' '}
               {photoCount >= 21
                 ? 'Достигнут лимит. Чтобы добавить новый снимок, сначала удалите один из загруженных.'
                 : 'Для замены добавьте новый снимок и удалите прежний.'}
@@ -3299,10 +3330,7 @@ function OwnerListingsWorkspace({
         </div>
       )}
       {editable && hasUnsavedChanges && (
-        <p>
-          Сохраните изменения в описании, условиях или характеристиках, чтобы
-          продолжить работу с фото.
-        </p>
+        <p>Сохраните правки, чтобы изменить порядок фото или тип файла.</p>
       )}
       {interruptedBatch && editable && (
         <p role="status">
@@ -3322,7 +3350,7 @@ function OwnerListingsWorkspace({
                 : null;
             })
           }
-          disabled={busy || creating || hasUnsavedChanges}
+          disabled={busy || creating}
           onRetry={() => void run(sendPhoto)}
           onCancel={() =>
             void run(async () => {
@@ -3334,7 +3362,7 @@ function OwnerListingsWorkspace({
               if (!mounted.current) return;
               setMediaRefreshNeeded(!result);
               if (!result) return;
-              assign(result.value);
+              syncPhotoChange(result.value, hasUnsavedChanges);
               setMedia(result.photos);
             })
           }
@@ -3361,8 +3389,9 @@ function OwnerListingsWorkspace({
           onRotate={(photo, rotation) =>
             void run(async () => {
               const request = epoch.current;
+              let confirmedVersion: number | undefined;
               try {
-                await api(
+                const result = await api<{ version: number }>(
                   `v1/media/listing/${listing.id}/photo/${photo.id}/rotation`,
                   'PUT',
                   {
@@ -3370,12 +3399,17 @@ function OwnerListingsWorkspace({
                     rotation,
                   },
                 );
+                confirmedVersion = result.version;
               } finally {
                 if (mounted.current && request === epoch.current) {
                   setMediaRefreshNeeded(true);
                   const fresh = await refresh(listing.id);
                   if (mounted.current && request === epoch.current) {
-                    assign(fresh.value);
+                    syncPhotoChange(
+                      fresh.value,
+                      hasUnsavedChanges,
+                      confirmedVersion,
+                    );
                     setMedia(fresh.photos);
                     setMediaRefreshNeeded(false);
                   }
@@ -3388,6 +3422,13 @@ function OwnerListingsWorkspace({
           photoCount={photoCount}
           refreshNeeded={mediaRefreshNeeded}
           editable={Boolean(editable)}
+          photoActionsDisabled={
+            imageBlocked ||
+            busy ||
+            creating ||
+            uploadPending ||
+            mediaRefreshNeeded
+          }
           removalDisabled={
             imageBlocked ||
             busy ||
@@ -3412,7 +3453,11 @@ function OwnerListingsWorkspace({
                 setMediaRefreshNeeded(true);
                 return;
               }
-              assign(result.value);
+              syncPhotoChange(
+                result.value,
+                hasUnsavedChanges,
+                listing.version + 1,
+              );
               setMedia(result.photos);
               setNotice(
                 item.kind === 'floor_plan'
@@ -3507,7 +3552,9 @@ function OwnerListingsWorkspace({
         (item) =>
           item.kind === 'photo' &&
           localMedia[item.id] &&
-          ['accepted', 'processing'].includes(item.state) &&
+          ['accepted', 'queued', 'pending', 'processing'].includes(
+            item.state,
+          ) &&
           !readyListingPhotos(media).length,
       ) ?? readyListingPhotos(media)[0])
     : undefined;
@@ -4754,8 +4801,9 @@ function OwnerListingsWorkspace({
                           ...property?.attributes,
                           ...propertyEdits,
                         }}
+                        localRotation={inventoryCover?.rotation}
                         cover={
-                          inventoryCover
+                          inventoryCover?.state === 'ready'
                             ? {
                                 id: inventoryCover.id,
                                 url:
@@ -5130,7 +5178,14 @@ function OwnerListingsWorkspace({
         const result = await refresh(first.listingId).catch(() => null);
         if (current()) {
           if (result) {
-            assign(result.value);
+            syncPhotoChange(
+              result.value,
+              hasUnsavedChanges,
+              listing && listing.id === first.listingId
+                ? listing.version + sent
+                : undefined,
+              sent,
+            );
             setMedia(result.photos);
           }
           refreshFailed = !result;

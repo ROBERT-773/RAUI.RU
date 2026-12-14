@@ -2415,7 +2415,7 @@ test('unsaved offer changes cannot be overwritten by media refresh or navigation
   ).toBe(true);
   expect(
     (screen.getByLabelText('Добавить фотографию') as HTMLInputElement).disabled,
-  ).toBe(true);
+  ).toBe(false);
   expect(
     (screen.getByRole('button', { name: listing.title }) as HTMLButtonElement)
       .disabled,
@@ -2648,7 +2648,9 @@ test('a full apartment photo gallery puts the next action before images and clos
     expect(
       next.compareDocumentPosition(tools) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    expect(screen.getByText(/карандаш, затем корзину/)).toBeTruthy();
+    expect(
+      screen.getByText(/Поворот и удаление доступны под фото/),
+    ).toBeTruthy();
     expect(screen.getByText(/Достигнут лимит.*сначала удалите/)).toBeTruthy();
     fireEvent.click(tools);
     fireEvent.click(
@@ -4152,8 +4154,8 @@ test('one upload can show several independent photo refusals and keep an accepte
       const { filename } = body as { filename: string };
       if (filename === 'person.png')
         throw new ListingImageError(false, 'PERSON_IN_IMAGE');
-      if (filename === 'car.png')
-        throw new ListingImageError(false, 'VEHICLE_IN_IMAGE');
+      if (filename === 'restricted.png')
+        throw new ListingImageError(false, 'PROHIBITED_IMAGE');
       if (filename === 'other.png')
         throw new ListingImageError(false, 'NOT_REAL_ESTATE');
       return { id: filename, state: 'ready' };
@@ -4165,7 +4167,7 @@ test('one upload can show several independent photo refusals and keep an accepte
   const input = await screen.findByLabelText<HTMLInputElement>(
     'Добавить фотографию',
   );
-  const files = ['person.png', 'home.png', 'car.png', 'other.png'].map(
+  const files = ['person.png', 'car.png', 'restricted.png', 'other.png'].map(
     (name) => new File(['test'], name, { type: 'image/png' }),
   );
   fireEvent.change(input, { target: { files } });
@@ -4173,13 +4175,15 @@ test('one upload can show several independent photo refusals and keep an accepte
   const queue = within(screen.getByRole('region', { name: 'Выбранные файлы' }));
   expect(queue.getAllByRole('alert')).toHaveLength(3);
   expect(queue.getByText('Нарушение: присутствие людей')).toBeTruthy();
-  expect(queue.getByText(/На фотографии обнаружен автомобиль/)).toBeTruthy();
-  fireEvent.click(queue.getByRole('button', { name: 'Убрать «car.png»' }));
+  expect(queue.getByText(/Файл 3 отклонён · restricted.png/)).toBeTruthy();
+  fireEvent.click(
+    queue.getByRole('button', { name: 'Убрать «restricted.png»' }),
+  );
   expect(queue.getAllByRole('alert')).toHaveLength(2);
   expect(queue.getByText(/Принято сервером: 1 из 4/)).toBeTruthy();
   expect(queue.getByText(/Файл 1 отклонён · person.png/)).toBeTruthy();
   expect(queue.getByText(/Файл 4 отклонён · other.png/)).toBeTruthy();
-  expect(queue.queryByText(/На фотографии обнаружен автомобиль/)).toBeNull();
+  expect(queue.queryByText(/Файл 3 отклонён · restricted.png/)).toBeNull();
   await waitFor(() => expect(input.disabled).toBe(false));
   fireEvent.change(input, { target: { files: [files[1]] } });
   await screen.findByText(/Принято сервером: 1 из 1/);

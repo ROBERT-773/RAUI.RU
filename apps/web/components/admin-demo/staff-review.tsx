@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  CarFront,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -27,7 +28,6 @@ const flags = {
   person_in_photo: 'Человек на фото',
   person_detected: 'Человек на фото',
   face_detected: 'Лицо на фото',
-  vehicle: 'Автомобиль на фото',
   contacts_in_description: 'Контакты в описании',
   contact_details: 'Контакты в описании',
   duplicate_candidate: 'Возможный дубль',
@@ -74,7 +74,6 @@ function Verdict({ findings }: { findings: Finding[] }) {
                   'person_detected',
                   'person_in_photo',
                   'face_detected',
-                  'vehicle',
                 ].includes(code) ? (
                   <ImageIcon size={18} />
                 ) : (
@@ -119,7 +118,12 @@ type Materials = {
     externalMedia?: ListingExternalMedia;
   };
   property: { address: string };
-  media: { id: string; state: string; kind: string }[];
+  media: {
+    id: string;
+    state: string;
+    kind: string;
+    vehicleConfidence?: number;
+  }[];
 };
 const time = new Intl.DateTimeFormat('ru-RU', {
   hour: '2-digit',
@@ -337,9 +341,15 @@ function Material({
   const { listing, property, media } = data;
   const reviewScope = data.reviewScope ?? row.reviewScope;
   const allowText = reviewScope !== 'photo';
-  const photos = media
-    .filter((m) => m.kind === 'photo' && m.state === 'ready')
-    .map((m) => m.id);
+  const readyPhotos = media.filter(
+    (m) => m.kind === 'photo' && m.state === 'ready',
+  );
+  const photos = readyPhotos.map((m) => m.id);
+  const vehicleHints = readyPhotos.flatMap(({ vehicleConfidence: score }, i) =>
+    typeof score === 'number' && score >= 0.5 && score <= 1
+      ? [`№${i + 1} (${Math.round(score * 100)}%)`]
+      : [],
+  );
   const title = reviewTitle(reviewScope, listing.title);
   const scope =
     reviewScope === 'text'
@@ -381,6 +391,19 @@ function Material({
               '/api/' + endpoint + id + '/media/' + photo + '/small'
             }
           />
+        )}
+        {reviewScope !== 'text' && vehicleHints.length > 0 && (
+          <div
+            className="rd-row rd-muted"
+            role="note"
+            aria-label="Подсказка к фотографиям"
+          >
+            <CarFront size={18} aria-hidden="true" />
+            <span>
+              Возможен автомобиль на фото {vehicleHints.join(', ')}. Автомобили
+              в кадре разрешены.
+            </span>
+          </div>
         )}
         {allowText && listing.description && (
           <div className="rd-description">

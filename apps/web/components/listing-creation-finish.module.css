@@ -133,20 +133,6 @@
   margin: 0 0 0.375rem;
 }
 
-.touchHelp {
-  display: none;
-}
-
-@media (hover: none), (pointer: coarse) {
-  .touchHelp {
-    display: inline;
-  }
-
-  .mouseHelp {
-    display: none;
-  }
-}
-
 .submittedListing {
   display: inline-flex;
   align-items: center;

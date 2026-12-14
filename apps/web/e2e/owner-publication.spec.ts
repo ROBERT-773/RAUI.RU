@@ -2420,6 +2420,216 @@ test('one click continues the same apartment draft during address autosave', asy
   }
 });
 
+test('phone photo controls persist turns and replace the deleted cover', async ({
+  page,
+}, info) => {
+  test.setTimeout(110000);
+  await login(page, `agent-${info.project.name}@e2e.test`, 'Кабинет риелтора');
+  await openListingCreation(page);
+  const form = page.locator('form.listing-wizard');
+  const address = `${apartmentSaleAddress}, тест ${randomUUID()}`;
+  await fillApartmentDetails(form, { address });
+  const created = await createListingDraft(page, form);
+  const { id } = (await created.json()) as { id: string };
+  const draftPath = `/api/v1/listings/${id}`;
+  const mediaPath = '/api/v1/media/listing/' + id;
+  const editor = page.locator('#listing-editor');
+  const cover = editor.getByRole('img', {
+    name: 'Обложка объявления',
+    exact: true,
+  });
+  const bar = editor.locator('[data-editor-bar]');
+  const gallery = editor.getByRole('region', { name: 'Файлы объявления' });
+  const action = (name: string) =>
+    gallery.getByRole('button', { name, exact: true }).first();
+  const tap = async (control: Locator) => {
+    await expect(control).toBeEnabled({ timeout: 15000 });
+    if (info.project.use.hasTouch) await control.tap();
+    else await control.click();
+  };
+  const files = async () => {
+    const response = await page.request.get(mediaPath);
+    expect(response.ok()).toBe(true);
+    return (await response.json()) as {
+      id: string;
+      state: string;
+      rotation?: number;
+    }[];
+  };
+  const resume = async () => {
+    await page.goto(listingsPath);
+    await filterOwnerListings(page, address, 'sale');
+    await savedDrafts(page)
+      .getByRole('button', { name: `Продолжить: ${address}` })
+      .click();
+    await expect(editor).toBeVisible();
+  };
+  const snapshot = async (label: string) => {
+    const remove = action('Удалить фото');
+    await remove.evaluate((el) =>
+      el.scrollIntoView({ block: 'center', behavior: 'instant' }),
+    );
+    await expect(remove).toBeInViewport({ ratio: 1 });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+    await page.screenshot({
+      path: info.outputPath(label + '.png'),
+      scale: 'css',
+    });
+  };
+  try {
+    await resume();
+    const input = editor.getByLabel('Добавить фотографию', { exact: true });
+    const titleBefore = editor.getByLabel('Название', { exact: true });
+    const initialTitle = await titleBefore.inputValue();
+    const editedTitle = 'Квартира рядом с парком и рекой';
+    await titleBefore.fill(editedTitle);
+    await expect(input).toBeEnabled();
+    await input.setInputFiles(
+      ['living', 'kitchen'].map((name) => ({
+        name: name + '.webp',
+        mimeType: 'image/webp',
+        buffer: readFileSync('components/admin-demo/assets/' + name + '.webp'),
+      })),
+    );
+    await expect(bar).toContainText('Фото 2/21', { timeout: 30000 });
+    await expect
+      .poll(async () => (await files()).map((p) => p.state), { timeout: 30000 })
+      .toEqual(['ready', 'ready']);
+    const [first, second] = await files();
+    const url = '/api/v1/media/' + first!.id + '/small';
+    await expect(cover).toHaveAttribute('src', url, { timeout: 15000 });
+    const thumb = gallery
+      .getByRole('img', { name: 'Фотография объекта' })
+      .first();
+    // A rotated square keeps its dimensions. Compare the rendered pixels
+    // against the expected turn, allowing for WebP recompression.
+    const pixels = (image: Locator, degrees: number) =>
+      image.evaluate(async (element, angle) => {
+        const img = element as HTMLImageElement;
+        await img.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 12;
+        const ctx = canvas.getContext('2d')!;
+        ctx.translate(6, 6);
+        ctx.rotate((angle * Math.PI) / 180);
+        ctx.drawImage(img, -6, -6, 12, 12);
+        return Array.from(ctx.getImageData(0, 0, 12, 12).data);
+      }, degrees);
+    const expected = new Map<number, number[]>();
+    for (const angle of [0, 90, 270])
+      expected.set(angle, await pixels(cover, angle));
+    const verifyTurn = async (angle: number) => {
+      const source = url + (angle ? '?rotation=' + angle : '');
+      for (const image of [cover, thumb]) {
+        await image.scrollIntoViewIfNeeded();
+        await expect(image).toHaveJSProperty(
+          'src',
+          new URL(source, page.url()).href,
+        );
+        const actual = await pixels(image, 0);
+        const difference = (ref: number[]) =>
+          actual.reduce((sum, value, i) => sum + Math.abs(value - ref[i]!), 0) /
+          actual.length;
+        expect(difference(expected.get(angle)!)).toBeLessThan(9);
+        if (angle !== 0)
+          expect(difference(expected.get(0)!)).toBeGreaterThan(10);
+      }
+    };
+    await expect(input).toBeEnabled();
+    await verifyTurn(0);
+    if (info.project.use.hasTouch) {
+      const [chooser] = await Promise.all([
+        page.waitForEvent('filechooser'),
+        input.tap(),
+      ]);
+      expect(chooser.isMultiple()).toBe(true);
+      await chooser.setFiles([]);
+      await expect(input).toBeEnabled();
+    }
+    const title = editor.getByLabel('Название', { exact: true });
+    const originalTitle = initialTitle;
+    const edit = editedTitle;
+    await expect(title).toHaveValue(edit);
+    await snapshot('photo-controls');
+    for (const [direction, rotation] of [
+      ['влево', 270],
+      ['вправо', 0],
+      ['вправо', 90],
+    ] as const) {
+      const completed = page.waitForResponse((response) =>
+        endpoint(
+          response,
+          'PUT',
+          mediaPath + '/photo/' + first!.id + '/rotation',
+        ),
+      );
+      await tap(action('Повернуть ' + direction));
+      expect((await completed).ok()).toBe(true);
+      await verifyTurn(rotation);
+      await expect(input).toBeEnabled();
+      await expect(title).toHaveValue(edit);
+      await expect(bar).toContainText('Фото 2/21');
+      expect((await files())[0]?.rotation ?? 0).toBe(rotation);
+    }
+    await title.fill(originalTitle);
+    await resume();
+    await expect(cover).toHaveAttribute('src', url + '?rotation=90');
+    await verifyTurn(90);
+    await snapshot('photo-rotated');
+    await title.fill(edit);
+    const removed = page.waitForResponse((response) =>
+      endpoint(response, 'DELETE', '/api/v1/media/' + first!.id),
+    );
+    await tap(action('Удалить фото'));
+    expect((await removed).ok()).toBe(true);
+    await expect(bar).toContainText('Фото 1/21');
+    await expect(title).toHaveValue(edit);
+    await expect(cover).toHaveAttribute(
+      'src',
+      '/api/v1/media/' + second!.id + '/small',
+    );
+    expect((await files()).map((p) => p.id)).toEqual([second!.id]);
+    await snapshot('photo-new-cover');
+    await title.fill(originalTitle);
+    await resume();
+    await expect(bar).toContainText('Фото 1/21');
+    await expect(cover).toHaveAttribute(
+      'src',
+      '/api/v1/media/' + second!.id + '/small',
+    );
+    await tap(action('Удалить фото'));
+    await expect(bar).toContainText('Фото 0/21');
+    await expect(cover).toHaveCount(0);
+    await expect(thumb).toHaveCount(0);
+    await expect(action('Удалить фото')).toHaveCount(0);
+    await expect(input).toBeEnabled();
+    expect(await files()).toEqual([]);
+    if (info.project.use.hasTouch) {
+      const [chooser] = await Promise.all([
+        page.waitForEvent('filechooser'),
+        input.tap(),
+      ]);
+      expect(chooser.isMultiple()).toBe(true);
+      await chooser.setFiles([]);
+    }
+    await page.screenshot({
+      path: info.outputPath('photo-empty.png'),
+      scale: 'css',
+    });
+  } finally {
+    const draft = await page.request.get(draftPath);
+    if (draft.ok()) {
+      const { version, status } = await draft.json();
+      if (status === 'draft')
+        await page.request.delete(draftPath, { data: { version } });
+    }
+  }
+});
+
 test('returning to inventory keeps unsynced edits on the same saved draft', async ({
   page,
 }, info) => {

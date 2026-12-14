@@ -1010,8 +1010,8 @@ test('active edit keeps approved photos when one of the files is rejected', asyn
         : result;
     if (route === path) return { revision: null };
     if (route === 'v1/media/active-edit/edit-1' && method === 'POST') {
-      if ((body as { filename: string }).filename === 'car.png')
-        throw new ListingImageError(false, 'VEHICLE_IN_IMAGE');
+      if ((body as { filename: string }).filename === 'person.png')
+        throw new ListingImageError(false, 'PERSON_IN_IMAGE');
       if ((body as { filename: string }).filename === 'bad.png')
         throw new ListingImageError(false);
       return uploaded;
@@ -1028,20 +1028,20 @@ test('active edit keeps approved photos when one of the files is rejected', asyn
   );
   fireEvent.change(gallery.getAllByLabelText('Добавить фотографию')[0]!, {
     target: {
-      files: ['bad.png', 'car.png', 'good.png'].map(
+      files: ['bad.png', 'person.png', 'car.png'].map(
         (name) => new File(['x'], name, { type: 'image/png' }),
       ),
     },
   });
   await screen.findByText(/Файл 1 отклонён · bad.png/);
-  await screen.findByText(/Файл 2 отклонён · car.png/);
+  await screen.findByText(/Файл 2 отклонён · person.png/);
   await vi.waitFor(() =>
     expect(
       gallery.getAllByRole('img', { name: 'Фотография объекта' }),
     ).toHaveLength(6),
   );
   fireEvent.click(screen.getByRole('button', { name: 'Убрать «bad.png»' }));
-  expect(screen.getByText(/На фотографии обнаружен автомобиль/)).toBeTruthy();
+  expect(screen.getByText('Нарушение: присутствие людей')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
   await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(result));
   expect(api).toHaveBeenCalledWith(
