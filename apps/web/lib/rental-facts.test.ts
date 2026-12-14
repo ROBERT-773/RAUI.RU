@@ -1,6 +1,41 @@
 import { expect, test } from 'vitest';
 import { rentalFacts, rentalMoveInAmount } from './rental-facts';
 
+test('short stays publish the supplied local times only on compatible offers', () => {
+  const times = { checkInTime: '23:59', checkOutTime: '00:00' };
+  expect(
+    rentalFacts(
+      {
+        minimumNights: 2,
+        guestCapacity: 3,
+        ...times,
+        childrenPolicy: 'Да',
+      },
+      'short_rent',
+      'apartment',
+    ),
+  ).toEqual([
+    { label: 'Минимум ночей', value: 2 },
+    { label: 'Максимум гостей', value: 3 },
+    { label: 'Время заезда', value: '23:59' },
+    { label: 'Время выезда', value: '00:00' },
+    { label: 'Можно с детьми', value: 'Да' },
+  ]);
+  expect(rentalFacts({ checkOutTime: '11:25' }, 'short_rent', 'house')).toEqual(
+    [{ label: 'Время выезда', value: '11:25' }],
+  );
+  expect(
+    rentalFacts(
+      { checkInTime: '24:00', checkOutTime: '10:60' },
+      'short_rent',
+      'room',
+    ),
+  ).toEqual([]);
+  expect(rentalFacts(times, 'sale', 'apartment')).toEqual([]);
+  expect(rentalFacts(times, 'long_rent', 'apartment')).toEqual([]);
+  expect(rentalFacts(times, 'short_rent', 'commercial')).toEqual([]);
+});
+
 test('public commercial rental facts label only an explicit lease type', () => {
   expect(
     rentalFacts({ commercialLeaseType: 'sublease' }, 'long_rent', 'commercial'),

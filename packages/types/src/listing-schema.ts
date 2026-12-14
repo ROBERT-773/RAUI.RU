@@ -541,6 +541,12 @@ export function cleanListingAttributes<T extends object>(
     ),
   ) as T;
 }
+export const shortRentTimeKeys = ['checkInTime', 'checkOutTime'] as const;
+export const shortRentTimePattern = /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/;
+export function isShortRentTime(value: unknown): value is string {
+  return typeof value === 'string' && shortRentTimePattern.test(value);
+}
+
 export function listingTermVisible(
   deal: string,
   category: string,
@@ -548,6 +554,8 @@ export function listingTermVisible(
 ): boolean {
   if (key === 'contactName' || key === 'contactMode') return true;
   if (!has(listingModes, deal)) return false;
+  if (has(shortRentTimeKeys, key))
+    return deal === 'short_rent' && isListingScenario(deal, category);
   const housing = residential(category);
   if (key === 'houseOffer')
     return category === 'house' && deal !== 'short_rent';
@@ -638,6 +646,9 @@ export function listingTermsIssues(
   )
     issues.saleType = 'Выберите тип продажи.';
   if (deal === 'short_rent') {
+    for (const key of shortRentTimeKeys)
+      if (values[key] !== undefined && !isShortRentTime(values[key]))
+        issues[key] = 'Укажите время в формате ЧЧ:ММ от 00:00 до 23:59.';
     if (publish && missing('guestCapacity'))
       issues.guestCapacity = 'Укажите количество гостей.';
     if (publish && missing('minimumNights'))

@@ -81,13 +81,37 @@ test('copies facts into a new account form without original publication, contact
           attributes: { floors: '12', has_balcony: 'false', metro: 'Парк' },
           title: 'Квартира рядом с парком',
           price: '65000.00',
-          terms: { deposit: 25000, negotiable: false },
+          terms: { deposit: 25000 },
         },
       },
       { requireSession: true },
     ],
   ]);
 });
+
+test.each([
+  ['short_rent', { checkInTime: '15:15', checkOutTime: '00:00' }],
+  ['long_rent', {}],
+  ['sale', {}],
+] as const)(
+  'copies only valid applicable times into %s drafts',
+  async (deal, expected) => {
+    request
+      .mockResolvedValueOnce({
+        ...listing,
+        deal_type: deal,
+        terms: { checkInTime: '15:15', checkOutTime: '00:00' },
+      })
+      .mockResolvedValueOnce(property)
+      .mockResolvedValueOnce({ id: identity.draftId, version: 1 });
+    await duplicateListingDraft(identity);
+    expect(request.mock.calls[2]?.[2]).toEqual(
+      expect.objectContaining({
+        form: expect.objectContaining({ terms: expected }),
+      }),
+    );
+  },
+);
 
 test('does not read the property or write a draft for another seller', async () => {
   request.mockResolvedValueOnce({ ...listing, seller_id: 'another-seller' });

@@ -61,7 +61,11 @@ import { photoScenes } from './modules/media/photo-scene';
 import { envSchema } from './config';
 import sharp from 'sharp';
 import { enrichOpenApi } from './common/openapi';
-import type { OpenAPIObject } from '@nestjs/swagger';
+import type {
+  OpenAPIObject,
+  ReferenceObject,
+  SchemaObject,
+} from '@nestjs/swagger';
 import { migrate } from './modules/database/migrate';
 import type { Pool } from 'pg';
 import { Database } from './modules/database/database';
@@ -160,6 +164,22 @@ test('unfinished forms keep incomplete input but reject unsupported scenarios an
   const save = (changes: object) =>
     saveListingForm.safeParse({ version: 0, form: { ...form, ...changes } });
   assert.equal(save({}).success, true);
+  const stay = { deal: 'short_rent', category: 'room' };
+  const times = { checkInTime: '15:30', checkOutTime: '11:00' };
+  assert.equal(save({ ...stay, terms: times }).success, true);
+  assert.equal(
+    save({ ...stay, terms: { checkOutTime: '09:00' } }).success,
+    true,
+  );
+  assert.equal(
+    save({ ...stay, terms: { checkInTime: '25:30' } }).success,
+    false,
+  );
+  assert.equal(save({ terms: times }).success, false);
+  assert.equal(
+    save({ ...stay, deal: 'long_rent', terms: times }).success,
+    false,
+  );
   assert.equal(save({ deal: 'unexpected' }).success, false);
   assert.equal(save({ category: 'unknown', deal: 'sale' }).success, false);
   assert.equal(
@@ -276,6 +296,77 @@ test('short lets validate both real calendar dates and the minimum stay while dr
     { guestCapacity: 1, minimumNights: 1, availableUntil: '2028-03-01' },
   ])
     assert.throws(() => check(invalid), BadRequestException);
+});
+
+test('arrival and departure are independent local times for short residential stays only', () => {
+  const required = { guestCapacity: 2, minimumNights: 1 };
+  const hours = { checkInTime: '23:59', checkOutTime: '00:00' };
+  for (const category of [
+    'apartment',
+    'room',
+    'aparthotel',
+    'house',
+    'townhouse',
+  ]) {
+    for (const times of [
+      {},
+      hours,
+      { checkInTime: '00:00' },
+      { checkOutTime: '23:59' },
+      { checkInTime: '12:00', checkOutTime: '12:00' },
+    ]) {
+      requireManualTerms(
+        'short_rent',
+        category,
+        { ...required, ...times },
+        true,
+      );
+      assert.deepEqual(publicRentalTerms('short_rent', times, category), times);
+      assert.deepEqual(cleanManualTerms('short_rent', category, times), times);
+    }
+  }
+  for (const [deal, category] of [
+    ['sale', 'apartment'],
+    ['long_rent', 'room'],
+    ['short_rent', 'secondary'],
+    ['short_rent', 'new_build'],
+    ['short_rent', 'land'],
+    ['short_rent', 'commercial'],
+    ['short_rent', 'parking'],
+    ['short_rent', 'other'],
+  ] as const) {
+    assert.throws(
+      () => requireManualTerms(deal, category, hours),
+      BadRequestException,
+    );
+    assert.deepEqual(cleanManualTerms(deal, category, hours), {});
+    assert.deepEqual(publicRentalTerms(deal, hours, category), {});
+  }
+  for (const key of ['checkInTime', 'checkOutTime']) {
+    for (const invalid of [
+      '',
+      '9:00',
+      '00:0',
+      '12:60',
+      '24:00',
+      '00:00:00',
+      '11:30Z',
+      ' 10:30',
+      '12:00\n',
+      1200,
+      false,
+      null,
+    ]) {
+      const terms = { [key]: invalid };
+      assert.equal(fields.terms.safeParse(terms).success, false);
+      assert.equal(activeEditFields.safeParse({ terms }).success, false);
+      assert.throws(
+        () => requireManualTerms('short_rent', 'house', terms),
+        BadRequestException,
+      );
+      assert.deepEqual(publicRentalTerms('short_rent', terms, 'house'), {});
+    }
+  }
 });
 
 test('commercial rental amounts and public rate follow the current price and area, without leaking data to other deals', () => {
@@ -703,6 +794,20 @@ function publicListingSchema() {
   assert.ok(schema && 'properties' in schema);
   return schema;
 }
+
+test('public listing OpenAPI describes optional local check-in and check-out times', () => {
+  const rental = publicListingSchema().properties?.rentalTerms;
+  assert.ok(rental && 'properties' in rental);
+  for (const key of ['checkInTime', 'checkOutTime']) {
+    const time: SchemaObject | ReferenceObject | undefined =
+      rental.properties?.[key];
+    assert.ok(time && 'pattern' in time && time.pattern);
+    assert.equal(time.type, 'string');
+    assert.match('23:59', new RegExp(time.pattern));
+    assert.doesNotMatch('24:00', new RegExp(time.pattern));
+    assert.ok(!rental.required?.includes(key));
+  }
+});
 
 test('public listing OpenAPI documents an optional sale type without a default', () => {
   const schema = publicListingSchema();

@@ -2794,15 +2794,18 @@ test('apartment preview hints reflect the typed price but preview still waits fo
   }
 });
 
-function setupPricedApartmentRental() {
+function setupPricedApartmentRental(deal = 'long_rent') {
   setup();
   const fallback = vi.mocked(api).getMockImplementation()!;
   let rental = {
     ...listing,
-    deal_type: 'long_rent',
+    deal_type: deal,
     property_id: 'property-1',
     price: '92000.00' as string | null,
-    terms: { deposit: 46000 },
+    terms: {
+      deposit: 46000,
+      ...(deal === 'short_rent' && { minimumNights: 2, guestCapacity: 3 }),
+    },
   };
   vi.mocked(api).mockImplementation(async (path, method, body, options) => {
     if (path === `v1/listings/${listing.id}`) {
@@ -2825,6 +2828,71 @@ function setupPricedApartmentRental() {
     return fallback(path, method, body, options);
   });
 }
+
+test('the price step reveals a deposit obscured by the sticky actions on focus', async () => {
+  setupPricedApartmentRental();
+  sessionStorage.setItem('raui:listing-stage:' + listing.id, 'price');
+  render(<OwnerListings creationOnly initialListingId={listing.id} />);
+  const field = await screen.findByLabelText('Залог, ₽');
+  const bar = screen.getByRole('button', {
+    name: 'Назад к описанию',
+  }).parentElement!;
+  const actionsRect = vi
+    .spyOn(bar, 'getBoundingClientRect')
+    .mockReturnValue(new DOMRect(0, 540, 300, 100));
+  const fieldRect = vi
+    .spyOn(field, 'getBoundingClientRect')
+    .mockReturnValue(new DOMRect(0, 510, 270, 48));
+  const scroll = vi
+    .spyOn(window, 'scrollBy')
+    .mockImplementation(() => undefined);
+  try {
+    fireEvent.focus(field);
+    expect(scroll).toHaveBeenCalledWith({ top: 30, behavior: 'instant' });
+    fieldRect.mockReturnValue(new DOMRect(0, 440, 270, 48));
+    fireEvent.focus(field);
+    expect(scroll).toHaveBeenCalledTimes(1);
+  } finally {
+    actionsRect.mockRestore();
+    fieldRect.mockRestore();
+    scroll.mockRestore();
+  }
+});
+
+test('the price step saves daily check-in and check-out times with the other rental terms', async () => {
+  setupPricedApartmentRental('short_rent');
+  sessionStorage.setItem('raui:listing-stage:' + listing.id, 'price');
+  render(<OwnerListings creationOnly initialListingId={listing.id} />);
+  fireEvent.change(await screen.findByLabelText('Время заезда'), {
+    target: { value: '14:30' },
+  });
+  fireEvent.change(screen.getByLabelText('Время выезда'), {
+    target: { value: '11:00' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
+  await screen.findByText('Изменения сохранены.');
+  expect(api).toHaveBeenCalledWith(
+    `v1/listings/${listing.id}`,
+    'PATCH',
+    expect.objectContaining({
+      terms: {
+        deposit: 46000,
+        minimumNights: 2,
+        guestCapacity: 3,
+        checkInTime: '14:30',
+        checkOutTime: '11:00',
+      },
+    }),
+  );
+  expect(screen.getByLabelText('Время заезда')).toHaveProperty(
+    'value',
+    '14:30',
+  );
+  expect(screen.getByLabelText('Время выезда')).toHaveProperty(
+    'value',
+    '11:00',
+  );
+});
 
 test.each([
   [true, 'Сохранить и выйти'],

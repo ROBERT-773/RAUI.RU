@@ -110,6 +110,7 @@ test('active listing keeps its public data until an authorized revision is appro
         title: string;
         description: string;
         price: string;
+        rentalTerms: Record<string, unknown>;
         property: { formatted: string; attributes: { area: number } };
       }>(request(publicPath, 'GET'));
     const readSearchTitle = async () =>
@@ -119,13 +120,31 @@ test('active listing keeps its public data until an authorized revision is appro
           [listing.id],
         )
       ).rows[0]?.title;
+    const hours = { checkInTime: '15:30', checkOutTime: '10:00' };
     const fields = {
+      dealType: 'short_rent',
+      terms: { contactMode: 'messages', ...hours },
       title: 'Исправленный заголовок',
       description: 'Новое описание квартиры после проверки.',
       price: 1200000,
       attributes: { ...apartment, area: 56 },
     };
     const edit = { version: 1, propertyVersion: 1, ...fields };
+    for (const change of [
+      { dealType: 'long_rent' },
+      { terms: { checkInTime: '24:00' } },
+    ]) {
+      assert.equal(
+        (
+          await request(path, 'PATCH', owner.secret, {
+            ...edit,
+            mode: 'draft',
+            ...change,
+          })
+        ).status,
+        400,
+      );
+    }
     assert.equal((await snapshot()).title, 'Исходный заголовок');
     assert.equal((await request(path, 'GET')).status, 401);
     assert.equal(
@@ -215,6 +234,7 @@ test('active listing keeps its public data until an authorized revision is appro
       request(path, 'PATCH', owner.secret, edit, key),
     );
     assert.equal(pending.state, 'pending');
+    assert.deepEqual((await snapshot()).rentalTerms, {});
     assert.deepEqual(
       await ok(request(path, 'PATCH', owner.secret, edit, key)),
       pending,
@@ -267,6 +287,7 @@ test('active listing keeps its public data until an authorized revision is appro
       }),
     );
     const current = await snapshot();
+    assert.deepEqual(current.rentalTerms, hours);
     assert.equal(current.title, fields.title);
     assert.equal(Number(current.price), fields.price);
     assert.equal(current.property.attributes.area, fields.attributes.area);
@@ -293,10 +314,23 @@ test('active listing keeps its public data until an authorized revision is appro
     const rejected = await ok<{ state: string; revision: Revision }>(
       request(path, 'PATCH', owner.secret, {
         ...newBase,
+        dealType: 'long_rent',
         title: 'Отклонённые правки',
       }),
     );
     assert.equal(rejected.state, 'pending');
+    const proposed = await ok<{ listing: { terms: Record<string, unknown> } }>(
+      request(
+        '/admin/moderation/' +
+          rejected.revision.moderationCaseId +
+          '/materials',
+        'GET',
+        reviewer.secret,
+      ),
+    );
+    assert.ok(!('checkInTime' in proposed.listing.terms));
+    assert.ok(!('checkOutTime' in proposed.listing.terms));
+    assert.deepEqual((await snapshot()).rentalTerms, hours);
     await ok(
       request(
         '/admin/moderation/' + rejected.revision.moderationCaseId + '/decision',

@@ -1444,6 +1444,7 @@ function PublishedListingForm<T extends Listing>({
         <PublicationLivePreview
           id={previewId}
           category={category}
+          terms={terms}
           title={title}
           deal={deal}
           address={editorAddress?.formatted ?? listing.address}

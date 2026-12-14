@@ -81,6 +81,34 @@ test.each([
   },
 );
 
+test.each([
+  ['v1/account/listing-drafts/draft', 'PUT', 'form.terms.checkInTime', true],
+  ['v1/listings/one/active-edit', 'PATCH', 'terms.checkOutTime', true],
+  ['v1/listings', 'POST', 'terms.checkInTime', true],
+  ['v1/listings', 'POST', 'terms.contactName', false],
+  ['v1/account/contact-settings', 'PUT', 'terms.checkOutTime', false],
+] as const)(
+  'keeps time validation guidance scoped to %s and %s %s',
+  async (path, method, field, applies) => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(reply({ csrfToken: 'test' }))
+        .mockResolvedValueOnce(
+          reply({ fields: [{ path: field, message: 'private details' }] }, 400),
+        ),
+    );
+    const { api } = await import('./client');
+    await expect(api(path, method, {})).rejects.toMatchObject({
+      status: 400,
+      message: applies
+        ? 'Проверьте время заезда и выезда. Для посуточной аренды укажите время от 00:00 до 23:59 или оставьте поле пустым.'
+        : 'Не удалось выполнить запрос. Попробуйте ещё раз.',
+    });
+  },
+);
+
 test('only a listing submission exposes the moderated refusal and committed version', async () => {
   const request = {
     code: 'PROHIBITED_CONTENT',

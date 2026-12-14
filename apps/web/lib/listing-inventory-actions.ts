@@ -1,3 +1,8 @@
+import {
+  cleanListingTerms,
+  isShortRentTime,
+  shortRentTimeKeys,
+} from '@raui/types/product';
 import type {
   AccountListingDraft,
   ListingForm,
@@ -75,6 +80,10 @@ function makeDraftForm(
     const value = listing.terms?.[field];
     if (isFormValue(value)) terms[field] = value;
   }
+  for (const field of shortRentTimeKeys) {
+    const time = listing.terms?.[field];
+    if (isShortRentTime(time)) terms[field] = time;
+  }
   const address = property.address;
 
   return {
@@ -90,7 +99,7 @@ function makeDraftForm(
     attributes,
     title: listing.title,
     price: String(listing.price ?? ''),
-    terms,
+    terms: cleanListingTerms(listing.deal_type, property.category_code, terms),
   };
 }
 

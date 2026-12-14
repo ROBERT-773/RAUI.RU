@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { descriptionError } from '@raui/config/listing-text';
 import { LISTING_DESCRIPTION_LIMIT } from '@raui/types/product';
 import { dealLabel, formatListingPrice } from '../lib/labels';
+import { shortRentTimeFacts } from '../lib/rental-facts';
 import { ListingInlineEdit } from './listing-inline-edit';
 import { HeicPlaceholder } from './listing-upload-thumbnail';
 import styles from './publication-live-preview.module.css';
@@ -17,6 +18,7 @@ type PreviewProps = {
   address?: string | undefined;
   price?: string | number | undefined;
   attributes?: Record<string, unknown> | undefined;
+  terms?: Record<string, unknown> | undefined;
   cover?: { id: string; url: string; rotation?: number } | undefined;
   coverFile?: File | undefined;
   localRotation?: number | undefined;
@@ -42,6 +44,7 @@ export default function PublicationLivePreview({
   address,
   price,
   attributes,
+  terms,
   cover,
   coverFile,
   localRotation,
@@ -105,6 +108,9 @@ export default function PublicationLivePreview({
           ? 'Студия'
           : `${rooms} комн.`
       : '',
+    ...shortRentTimeFacts(terms, deal, category).map(
+      ({ label, value }) => `${label} ${value}`,
+    ),
   ].filter(Boolean);
 
   return (

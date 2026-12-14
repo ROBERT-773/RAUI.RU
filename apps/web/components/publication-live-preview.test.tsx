@@ -4,6 +4,20 @@ import PublicationLivePreview from './publication-live-preview';
 
 afterEach(cleanup);
 
+test('live preview shows only the short stay times entered by the owner', () => {
+  const props = { category: 'room', deal: 'short_rent' };
+  const { rerender } = render(<PublicationLivePreview {...props} />);
+  expect(screen.queryByText(/Время заезда/)).toBeNull();
+  const terms = { checkInTime: '15:45', checkOutTime: '00:00' };
+  rerender(<PublicationLivePreview {...props} terms={terms} />);
+  expect(screen.getByText('Время заезда 15:45')).toBeTruthy();
+  expect(screen.getByText('Время выезда 00:00')).toBeTruthy();
+  rerender(
+    <PublicationLivePreview {...props} terms={terms} deal="long_rent" />,
+  );
+  expect(screen.queryByText(/Время заезда|Время выезда/)).toBeNull();
+});
+
 test('live preview shows the offered room size and caps inline description edits at 3000', () => {
   render(
     <PublicationLivePreview

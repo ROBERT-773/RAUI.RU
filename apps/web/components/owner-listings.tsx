@@ -4239,6 +4239,23 @@ function OwnerListingsWorkspace({
                         ).closest<HTMLElement>('[data-listing-section]')
                           ?.dataset.listingSection;
                         if (key) setEditorSection(key);
+                        if (priceStage && key === 'price') {
+                          // A partly visible input may already count as visible
+                          // to the browser despite the sticky actions over it.
+                          const bar = event.currentTarget
+                            .querySelector('[data-listing-section="preview"]')
+                            ?.getBoundingClientRect();
+                          if (bar?.height) {
+                            const bottom =
+                              event.target.getBoundingClientRect().bottom;
+                            const shift = bottom + 12 - bar.top;
+                            if (shift > 0)
+                              window.scrollBy({
+                                top: shift,
+                                behavior: 'instant',
+                              });
+                          }
+                        }
                       }}
                     >
                       {inventoryEditPreview && (
@@ -4767,6 +4784,7 @@ function OwnerListingsWorkspace({
                       <PublicationLivePreview
                         id={inventoryPreviewId}
                         category={property?.category_code}
+                        terms={terms}
                         coverFile={
                           inventoryCover && inventoryCover.state !== 'ready'
                             ? localMedia[inventoryCover.id]

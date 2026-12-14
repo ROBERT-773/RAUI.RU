@@ -6,7 +6,10 @@ import { savedSearchSubscriptionInput } from '../modules/product/saved-search-de
 import { moderationFinding } from '../modules/admin/moderation-findings';
 import { longRentDurationSchema } from './long-rent-duration';
 import { commercialLeaseTypeOpenApi } from './commercial-lease-type';
-import { commercialRentalProperties } from './manual-listing';
+import {
+  commercialRentalProperties,
+  shortRentTimeProperties,
+} from './manual-listing';
 import { roomAttributesOpenApi } from './room-attributes';
 import { publicNewBuildFactsSchema } from './new-build-facts';
 import { aiRequest, flagRequest } from '../modules/ai/contracts';
@@ -2533,6 +2536,7 @@ export function enrichOpenApi(document: OpenAPIObject) {
                     additionalProperties: false,
                     properties: {
                       ...commercialRentalProperties,
+                      ...shortRentTimeProperties,
                       deposit: {
                         type: 'number',
                         minimum: 0,

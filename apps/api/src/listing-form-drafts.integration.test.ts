@@ -155,6 +155,34 @@ test('seller can search and page private draft summaries, resume and remove an u
           kitchen_area: 10,
         });
         const daily = { propertyId: flat, dealType: 'short_rent' };
+        const times = { checkInTime: '18:30', checkOutTime: '10:15' };
+        for (const invalid of [
+          { ...daily, terms: { checkInTime: '24:00' } },
+          { ...daily, dealType: 'sale', terms: times },
+          { propertyId: commercial, dealType: 'long_rent', terms: times },
+        ])
+          assert.equal((await submit(invalid)).status, 400);
+        const timed = await submit({ ...daily, terms: times });
+        assert.equal(timed.status, 201, await timed.clone().text());
+        const saved = (await timed.json()) as {
+          id: string;
+          version: number;
+          terms: object;
+        };
+        assert.deepEqual(saved.terms, times);
+        const clear = await request(
+          '/v1/listings/' + saved.id,
+          owner,
+          'PATCH',
+          {
+            version: saved.version,
+            terms: { checkOutTime: '00:00' },
+          },
+        );
+        assert.equal(clear.status, 200, await clear.clone().text());
+        assert.deepEqual(((await clear.json()) as { terms: object }).terms, {
+          checkOutTime: '00:00',
+        });
         assert.equal(
           (
             await submit({

@@ -5,12 +5,16 @@ import { bonusHighlightUntil } from '../commerce/bonus-signals';
 import {
   LISTING_DESCRIPTION_LIMIT,
   cleanListingAttributes,
+  isShortRentTime,
+  listingTermVisible,
+  shortRentTimeKeys,
   supportsHouseOffer,
   type ListingMetrics,
 } from '@raui/types/product';
 import {
   commercialRentalFields,
   commercialRentalProperties,
+  shortRentTimeProperties,
   manualDeal,
   manualListingVersion,
   requireManualAttributes,
@@ -218,6 +222,13 @@ export const fields = {
       message: 'Use the externalMedia field to update media links',
     })
     .superRefine((terms, context) => {
+      for (const key of shortRentTimeKeys)
+        if (terms[key] !== undefined && !isShortRentTime(terms[key]))
+          context.addIssue({
+            code: 'custom',
+            path: [key],
+            message: 'Укажите время в формате ЧЧ:ММ от 00:00 до 23:59.',
+          });
       const validated = commercialRentalFields.safeParse(terms);
       if (!validated.success)
         for (const { path, message } of validated.error.issues)
@@ -278,6 +289,7 @@ export const fields = {
       properties: {
         ...longRentDurationTermsOpenApi.properties,
         ...commercialRentalProperties,
+        ...shortRentTimeProperties,
         saleType: { type: 'string', enum: ['direct', 'alternative'] },
         guestCapacity: { type: 'integer', minimum: 1, maximum: 9999 },
         minimumNights: { type: 'integer', minimum: 1, maximum: 365 },
@@ -2256,6 +2268,15 @@ export function publicRentalTerms(
       .safeParse(terms.minimumNights);
     if (residential && guests.success) result.guestCapacity = guests.data;
     if (residential && nights.success) result.minimumNights = nights.data;
+    for (const key of shortRentTimeKeys) {
+      const time = terms[key];
+      if (
+        category &&
+        listingTermVisible(deal, category, key) &&
+        isShortRentTime(time)
+      )
+        result[key] = time;
+    }
     const from = z.iso.date().safeParse(terms.availableFrom);
     const until = z.iso.date().safeParse(terms.availableUntil);
     if (from.success && until.success && from.data < until.data) {

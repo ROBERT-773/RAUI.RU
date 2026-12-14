@@ -5659,6 +5659,22 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
             mode === 'short_rent' ? 1 : 0,
           );
         }
+        const nightlyTerms = {
+          minimumNights: 2,
+          guestCapacity: 4,
+          checkInTime: '15:00',
+          checkOutTime: '11:00',
+          availableFrom: '2027-05-10',
+          availableUntil: '2027-05-18',
+        };
+        const condition = (name: string) =>
+          draft.locator('[name="' + name + '"]');
+        if (mode !== 'short_rent')
+          await expect(
+            draft.locator(
+              '[name=checkInTime],[name=checkOutTime],[name=minimumNights],[name=guestCapacity]',
+            ),
+          ).toHaveCount(0);
         if (mode === 'sale') {
           await expect(
             draft.locator(
@@ -5692,15 +5708,75 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
               .fill('6500');
           }
           if (mode === 'short_rent') {
-            await draft.locator('input[name=minimumNights]').fill('2');
-            await draft.locator('input[name=guestCapacity]').fill('4');
+            await expect(
+              draft.getByText('Цена, ₽ за сутки', { exact: true }),
+            ).toBeVisible();
+            await expect(condition('longRentDuration')).toHaveCount(0);
+            for (const [name, value] of Object.entries(nightlyTerms))
+              await condition(name).fill(String(value));
           }
+        }
+        const ownership = 'От 3 до 5 лет';
+        const deposit = mode === 'short_rent' ? 5000 : 46000;
+        if (category === 'apartment') {
+          if (mode === 'sale')
+            await draft
+              .getByRole('button', { name: ownership, exact: true })
+              .click();
+          else await condition('deposit').fill(String(deposit));
         }
         if (category === 'apartment' && mode === 'sale')
           await expect(
             draft.locator('output[aria-label="Количество собственников"]'),
           ).toHaveText('Не указано');
         await capture('terms');
+        if (category === 'apartment' && mode !== 'sale') {
+          const depositInput = condition('deposit');
+          await depositInput.evaluate((el) => {
+            (el as HTMLInputElement).blur();
+            const bar = document.querySelector(
+              '[data-listing-section="preview"]:not([hidden])',
+            )!;
+            const top = bar.getBoundingClientRect().top;
+            window.scrollBy({
+              top: el.getBoundingClientRect().top - top + 16,
+              behavior: 'instant',
+            });
+          });
+          await depositInput.focus();
+          await expect
+            .poll(() =>
+              depositInput.evaluate((el) => {
+                const rect = el.getBoundingClientRect();
+                return [rect.top + 4, rect.bottom - 4].every(
+                  (y) =>
+                    document.elementFromPoint(rect.left + rect.width / 2, y) ===
+                    el,
+                );
+              }),
+            )
+            .toBe(true);
+          if (process.env.RAUI_CAPTURE_WIZARD === '1')
+            await page.screenshot({
+              path: info.outputPath(
+                [category, mode, 'deposit', fixedWidth].join('-') + '.png',
+              ),
+              animations: 'disabled',
+              scale: 'css',
+            });
+        }
+        if (mode === 'short_rent') {
+          const lastDate = condition('availableUntil');
+          await lastDate.evaluate((el) =>
+            el.scrollIntoView({ block: 'end', behavior: 'instant' }),
+          );
+          await expect(lastDate).toBeInViewport({ ratio: 0.99 });
+          const bar = draft.locator('[data-listing-section="preview"]:visible');
+          const rect = (await lastDate.boundingBox())!;
+          expect(rect.y + rect.height).toBeLessThanOrEqual(
+            (await bar.boundingBox())!.y,
+          );
+        }
         await draft
           .getByRole('button', { name: 'Сохранить изменения', exact: true })
           .click();
@@ -5717,13 +5793,28 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
         await toModeration.scrollIntoViewIfNeeded();
         await expect(toModeration).toBeInViewport({ ratio: 0.99 });
         await capture('preview');
+        if (mode === 'short_rent') {
+          const facts = preview.locator('dl[aria-label="Условия аренды"]');
+          for (const [label, value] of [
+            ['Время заезда', nightlyTerms.checkInTime],
+            ['Время выезда', nightlyTerms.checkOutTime],
+          ] as const) {
+            const row = facts.locator('div').filter({ hasText: label });
+            await expect(row.locator('dd')).toHaveText(value);
+          }
+        }
         const stored = await page.request.get('/api/v1/listings/' + id);
-        expect(await stored.json()).toMatchObject({
+        const saved = await stored.json();
+        const expectedPrice =
+          mode === 'sale' ? 12300000 : mode === 'long_rent' ? 92000 : 4900;
+        expect(Number(saved.price)).toBe(expectedPrice);
+        expect(saved).toMatchObject({
           id,
           deal_type: mode,
           title: generatedTitle,
           description: generatedDescription,
           status: 'draft',
+          ...(mode === 'short_rent' ? { terms: nightlyTerms } : {}),
           ...(mode === 'long_rent' && category === 'commercial'
             ? {
                 terms: {
@@ -5734,10 +5825,69 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
               }
             : {}),
         });
+        if (category === 'apartment') {
+          expect(saved.terms).toMatchObject(
+            mode === 'sale'
+              ? { saleType: 'direct', ownershipPeriod: ownership }
+              : { deposit },
+          );
+          // Resume the same ID from inventory without replacing the wizard's step 8.
+          const inventory = await page.context().newPage();
+          if (fixedWidth) await inventory.setViewportSize(page.viewportSize()!);
+          await inventory.goto(listingsPath);
+          await inventory
+            .getByRole('button', {
+              name: 'Продолжить: ' + generatedTitle,
+              exact: true,
+            })
+            .click(saveTimeout);
+          const editor = inventory.locator('#listing-editor');
+          await expect(
+            editor.getByLabel('Описание', { exact: true }),
+          ).toHaveValue(generatedDescription, saveTimeout);
+          await expect(
+            editor.getByLabel('Название', { exact: true }),
+          ).toHaveValue(generatedTitle);
+          const reopened = editor.getByLabel(/^Цена, ₽/).first();
+          await expect(reopened).toHaveValue(/\d/, saveTimeout);
+          expect(
+            Number(
+              (await reopened.inputValue())
+                .replace(/\s/g, '')
+                .replace(',', '.'),
+            ),
+          ).toBe(expectedPrice);
+          const details = editor
+            .locator('details:not([open]) > summary')
+            .filter({ hasText: 'Условия сделки' });
+          if (await details.count()) await details.click();
+          if (mode === 'sale') {
+            await expect(editor.locator('[name=saleType]')).toHaveValue(
+              'direct',
+            );
+            await expect(
+              editor.getByRole('button', { name: ownership, exact: true }),
+            ).toHaveAttribute('aria-pressed', 'true');
+          } else {
+            expect(
+              Number(await editor.locator('[name=deposit]').inputValue()),
+            ).toBe(deposit);
+            if (mode === 'short_rent')
+              for (const [key, value] of Object.entries(nightlyTerms))
+                await expect(
+                  editor.locator('[name="' + key + '"]'),
+                ).toHaveValue(String(value));
+          }
+          await inventory.close();
+        }
         await submitReviewedDraft(page, draft, id);
         expect(
           await (await page.request.get('/api/v1/listings/' + id)).json(),
-        ).toMatchObject({ id, status: 'moderation' });
+        ).toMatchObject({
+          id,
+          status: 'moderation',
+          ...(mode === 'short_rent' ? { terms: nightlyTerms } : {}),
+        });
       });
     }
   }

@@ -252,9 +252,28 @@
   overflow-wrap: anywhere;
 }
 @media (min-height: 32rem) {
+  :global(html):has(.stepDetails .stepActions[data-listing-section='preview']) {
+    --price-actions-space: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+    scroll-padding-block-end: var(--price-actions-space);
+  }
+  /* The sticky row itself reserves the space at the end of the form. */
+  :global([data-creation-sapphire])
+    .stepDetails
+    .stepActions[data-listing-section='preview'] {
+    min-block-size: var(--price-actions-space);
+    padding-block-end: calc(0.65rem + env(safe-area-inset-bottom, 0px));
+    align-items: center;
+  }
   .stepDetails:has(.stepActions[data-listing-section='preview'])
     :is(input, select, button, summary, textarea) {
-    scroll-margin-block-end: calc(6.5rem + env(safe-area-inset-bottom));
+    scroll-margin-block-end: 0.875rem;
+  }
+  @media (max-width: 42rem) {
+    :global(html):has(
+      .stepDetails .stepActions[data-listing-section='preview']
+    ) {
+      --price-actions-space: calc(5.5rem + env(safe-area-inset-bottom, 0px));
+    }
   }
 }
 @media (max-width: 42rem) {

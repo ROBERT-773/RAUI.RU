@@ -20,11 +20,13 @@ import {
   cleanListingAttributes,
   listingCategories,
   isListingScenario,
+  shortRentTimeKeys,
   LISTING_DESCRIPTION_LIMIT,
 } from '@raui/types/product';
 import {
   commercialRentalFields,
   commercialRentalProperties,
+  shortRentTimeProperties,
   manualDeal,
   manualTermIssues,
 } from '../../common/manual-listing';
@@ -116,6 +118,7 @@ const listingFormObject = z
         properties: {
           ...longRentDurationTermsOpenApi.properties,
           ...commercialRentalProperties,
+          ...shortRentTimeProperties,
           commercialLeaseType: commercialLeaseTypeOpenApi,
         },
       }),
@@ -124,7 +127,17 @@ const listingFormObject = z
 export const listingForm = listingFormObject
   .superRefine(({ deal, category, terms, attributes }, context) => {
     // The first step can be autosaved before a category or deal is selected.
-    if (!deal || !category) return;
+    if (!deal || !category) {
+      for (const key of shortRentTimeKeys)
+        if (terms[key] !== undefined)
+          context.addIssue({
+            code: 'custom',
+            path: ['terms', key],
+            message:
+              'Время заезда и выезда доступно только при посуточной аренде жилья.',
+          });
+      return;
+    }
     if (!isListingScenario(deal, category)) {
       context.addIssue({
         code: 'custom',

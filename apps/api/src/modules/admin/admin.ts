@@ -5,6 +5,11 @@ import { visibleFindings } from './moderation-findings';
 import { privatePhotoHint } from '../trust/photo-observation';
 import { AdminDirectorySearch } from './directory-search';
 import { hasLongRentDurationScope } from '../../common/long-rent-duration';
+import {
+  isShortRentTime,
+  listingTermVisible,
+  shortRentTimeKeys,
+} from '@raui/types/product';
 import { publicRoomAttributes } from '../../common/room-attributes';
 import { StaffOverviewController, StaffOverviewMetrics } from './overview';
 import {
@@ -476,6 +481,17 @@ export class Administration {
         )
       : (currentTerms ?? {});
     const { externalMedia, ...dealTerms } = terms;
+    for (const key of shortRentTimeKeys) {
+      if (
+        !listingTermVisible(
+          row.listing.deal_type,
+          row.property.category_code,
+          key,
+        ) ||
+        !isShortRentTime(dealTerms[key])
+      )
+        delete dealTerms[key];
+    }
     if (
       dealTerms.longRentDuration !== undefined &&
       !hasLongRentDurationScope(

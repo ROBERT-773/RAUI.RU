@@ -1,4 +1,6 @@
 import {
+  isShortRentTime,
+  shortRentTimeKeys,
   longRentDurations,
   listingTermVisible,
   supportsCommercialLeaseType,
@@ -27,6 +29,26 @@ export const longRentDurationLabels = {
   year_or_longer: 'От года',
   several_months: 'На несколько месяцев',
 } satisfies Record<LongRentDuration, string>;
+
+export const shortRentTimeLabels = {
+  checkInTime: 'Время заезда',
+  checkOutTime: 'Время выезда',
+} satisfies Record<(typeof shortRentTimeKeys)[number], string>;
+
+export function shortRentTimeFacts(
+  terms: PublicRentalTerms | Record<string, unknown> | undefined,
+  deal?: string,
+  category?: string,
+) {
+  if (!terms || deal !== 'short_rent') return [];
+  return shortRentTimeKeys.flatMap((key) => {
+    const value = terms[key];
+    return listingTermVisible(deal, category ?? 'apartment', key) &&
+      isShortRentTime(value)
+      ? [{ label: shortRentTimeLabels[key], value }]
+      : [];
+  });
+}
 
 export const commercialVatLabels = {
   included: 'Включён в ставку',
@@ -173,6 +195,26 @@ export function rentalFacts(
         : undefined,
     ],
     [
+      'Минимум ночей',
+      supportsGuestTerms(category) &&
+      deal !== 'long_rent' &&
+      typeof minimumNights === 'number'
+        ? minimumNights
+        : undefined,
+    ],
+    [
+      'Максимум гостей',
+      supportsGuestTerms(category) &&
+      deal !== 'long_rent' &&
+      typeof guestCapacity === 'number'
+        ? guestCapacity
+        : undefined,
+    ],
+    ...shortRentTimeFacts(terms, deal, category).map(({ label, value }) => [
+      label,
+      value,
+    ]),
+    [
       'Можно с детьми',
       supportsGuestTerms(category) &&
       (terms.childrenPolicy === 'Да' || terms.childrenPolicy === 'Нет')
@@ -249,22 +291,6 @@ export function rentalFacts(
       'Коммунальные платежи включены',
       deal !== 'short_rent' && typeof utilitiesIncluded === 'boolean'
         ? attributeValue(utilitiesIncluded)
-        : undefined,
-    ],
-    [
-      'Максимум гостей',
-      supportsGuestTerms(category) &&
-      deal !== 'long_rent' &&
-      typeof guestCapacity === 'number'
-        ? guestCapacity
-        : undefined,
-    ],
-    [
-      'Минимум ночей',
-      supportsGuestTerms(category) &&
-      deal !== 'long_rent' &&
-      typeof minimumNights === 'number'
-        ? minimumNights
         : undefined,
     ],
   ].flatMap(([label, value]) =>

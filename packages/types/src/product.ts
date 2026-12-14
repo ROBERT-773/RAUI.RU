@@ -117,6 +117,8 @@ export interface PublicRentalTerms {
   commercialRatePerMetre?: number;
   availableFrom?: string;
   availableUntil?: string;
+  checkInTime?: string;
+  checkOutTime?: string;
   deposit?: number;
   commission?: number;
   commissionFixed?: number;

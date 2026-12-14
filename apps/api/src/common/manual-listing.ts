@@ -7,6 +7,7 @@ import {
   listingMeasurementIssues,
   listingRequiredFields,
   listingTermsIssues,
+  shortRentTimePattern,
 } from '@raui/types/product';
 import { z } from 'zod';
 
@@ -27,6 +28,16 @@ export const commercialRentalProperties = z.toJSONSchema(
     io: 'input',
   },
 ).properties;
+
+const shortRentTime = {
+  type: 'string',
+  pattern: shortRentTimePattern.source,
+  description: 'Local time (HH:mm), short-term residential rentals only.',
+};
+export const shortRentTimeProperties = {
+  checkInTime: { ...shortRentTime, example: '14:00' },
+  checkOutTime: { ...shortRentTime, example: '12:00' },
+};
 
 type Answers = Record<string, unknown>;
 

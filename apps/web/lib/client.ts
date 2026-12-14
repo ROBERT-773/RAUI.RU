@@ -300,6 +300,28 @@ export async function api<T>(
     if ([400, 403, 409, 429, 503].includes(response.status)) {
       const failure: unknown = await response.json().catch(() => null);
       if (
+        response.status === 400 &&
+        /^(?:v1\/listings(?:\/[^/]+(?:\/(?:active-edit|transitions|renew))?)?|v1\/account\/listing-drafts\/[^/]+)$/.test(
+          path,
+        ) &&
+        failure &&
+        typeof failure === 'object' &&
+        'fields' in failure &&
+        Array.isArray(failure.fields) &&
+        failure.fields.some(
+          (field: unknown) =>
+            field &&
+            typeof field === 'object' &&
+            'path' in field &&
+            typeof field.path === 'string' &&
+            /^(?:form\.)?terms\.check(?:In|Out)Time$/.test(field.path),
+        )
+      )
+        throw new ApiError(
+          'Проверьте время заезда и выезда. Для посуточной аренды укажите время от 00:00 до 23:59 или оставьте поле пустым.',
+          400,
+        );
+      if (
         /^v1\/media(?:\/active-edit\/[^/]+)?$/.test(path) &&
         normalizedMethod === 'POST' &&
         failure &&

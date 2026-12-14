@@ -49,6 +49,73 @@ test.each(['commercial', 'parking', 'land'])(
   },
 );
 
+test('short stay fields start with nights, guests and empty local times before policies, deposit and dates', () => {
+  const { container } = render(
+    <ListingTermsFields
+      deal="short_rent"
+      category="room"
+      onChange={vi.fn()}
+      terms={{}}
+      sapphire
+    />,
+  );
+  expect(
+    Array.from(
+      container.querySelectorAll('input,legend'),
+      (node) => node.getAttribute('name') ?? node.textContent,
+    ),
+  ).toEqual([
+    'minimumNights',
+    'guestCapacity',
+    'checkInTime',
+    'checkOutTime',
+    'Можно с детьми',
+    'Можно с животными',
+    'Можно курить',
+    'deposit',
+    'availableFrom',
+    'availableUntil',
+  ]);
+  for (const label of ['Время заезда', 'Время выезда']) {
+    const input = screen.getByLabelText<HTMLInputElement>(label);
+    expect(input.type).toBe('time');
+    expect(input.step).toBe('60');
+    expect(input.value).toBe('');
+    expect(input.required).toBe(false);
+  }
+});
+
+test.each([
+  ['checkInTime', 'Время заезда', '15:45'],
+  ['checkOutTime', 'Время выезда', '00:00'],
+] as const)(
+  'sets and clears %s independently while retaining availability',
+  (key, label, value) => {
+    const onChange = vi.fn();
+    const terms = {
+      availableFrom: '2028-04-04',
+      availableUntil: '2028-04-06',
+      [key === 'checkInTime' ? 'checkOutTime' : 'checkInTime']: '10:15',
+    };
+    const props = { deal: 'short_rent', category: 'apartment', onChange };
+    const view = render(<ListingTermsFields {...props} terms={terms} />);
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    const updated = { ...terms, [key]: value };
+    expect(onChange).toHaveBeenLastCalledWith(updated);
+    view.rerender(<ListingTermsFields {...props} terms={updated} />);
+    const input = screen.getByLabelText<HTMLInputElement>(label);
+    expect(input.value).toBe(value);
+    fireEvent.change(input, { target: { value: '' } });
+    expect(onChange).toHaveBeenLastCalledWith(terms);
+    for (const deal of ['sale', 'long_rent']) {
+      view.rerender(
+        <ListingTermsFields {...props} deal={deal} terms={updated} />,
+      );
+      expect(screen.queryByLabelText(label)).toBeNull();
+    }
+  },
+);
+
 test('the first permitted check-out respects the minimum stay across a month boundary', () => {
   const fields = (minimumNights: number) => (
     <ListingTermsFields

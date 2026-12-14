@@ -96,6 +96,8 @@ export default function ListingOfferFields({
       'saleType',
       'minimumNights',
       'guestCapacity',
+      'checkInTime',
+      'checkOutTime',
     ]) {
       if (
         !termValidation.show(key) &&

@@ -1,5 +1,7 @@
 'use client';
 import Link from 'next/link';
+import { isShortRentTime, listingTermVisible } from '@raui/types/product';
+import { shortRentTimeLabels } from '../lib/rental-facts';
 import ListingExternalMediaLinks from './listing-external-media-links';
 import type { ListingExternalMedia } from '../lib/listing-external-media';
 import { useEffect, useRef, useState } from 'react';
@@ -70,6 +72,7 @@ const termLabels: Record<string, string> = {
   availableFrom: 'Доступно с',
   availableUntil: 'Доступно до',
   minimumNights: 'Минимум ночей',
+  ...shortRentTimeLabels,
   houseOffer: 'Дом целиком или часть',
   contactMode: 'Способ связи',
   contactName: 'Контактное лицо',
@@ -486,6 +489,16 @@ export default function ModerationWorkbench() {
                 <dl>
                   {Object.entries(materials.listing.terms).map(
                     ([key, value]) => {
+                      if (
+                        Object.hasOwn(shortRentTimeLabels, key) &&
+                        (!isShortRentTime(value) ||
+                          !listingTermVisible(
+                            materials.listing.deal_type,
+                            materials.property.category_code,
+                            key,
+                          ))
+                      )
+                        return null;
                       const label = termLabels[key];
                       const description = termValue(value);
                       return label && description ? (

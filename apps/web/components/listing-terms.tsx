@@ -2,6 +2,7 @@ import {
   isListingScenario,
   listingTermsIssues,
   listingTermVisible,
+  shortRentTimeKeys,
 } from '@raui/types/product';
 import type { FieldIssues } from '../lib/listing-form-validation';
 import {
@@ -20,6 +21,7 @@ import {
   longRentDurationLabels,
   prepaymentOptions,
   readLongRentDuration,
+  shortRentTimeLabels,
   supportsGuestTerms,
 } from '../lib/rental-facts';
 import styles from './listing-checklist.module.css';
@@ -649,6 +651,56 @@ export default function ListingTermsFields({
           )}
         </div>
       )}
+      {visible('minimumNights') && (
+        <div className={termsStyles.stay}>
+          {(
+            [
+              ['minimumNights', 'Минимум ночей', 365],
+              ['guestCapacity', 'Максимум гостей', 9999],
+            ] as const
+          ).map(([key, label, max]) => (
+            <div key={key}>
+              <label>
+                {label}
+                <input
+                  {...attributes(key)}
+                  aria-required="true"
+                  inputMode="numeric"
+                  type="number"
+                  min={1}
+                  max={max}
+                  step={1}
+                  value={String(terms[key] ?? '')}
+                  onChange={(event) =>
+                    set(
+                      key,
+                      event.currentTarget.value === ''
+                        ? ''
+                        : event.currentTarget.valueAsNumber,
+                    )
+                  }
+                />
+              </label>
+              {hint(key)}
+            </div>
+          ))}
+          {shortRentTimeKeys.filter(visible).map((key) => (
+            <div key={key}>
+              <label>
+                {shortRentTimeLabels[key]}
+                <input
+                  {...attributes(key)}
+                  type="time"
+                  step={60}
+                  value={String(terms[key] ?? '')}
+                  onChange={(event) => set(key, event.currentTarget.value)}
+                />
+              </label>
+              {hint(key)}
+            </div>
+          ))}
+        </div>
+      )}
       {category && visible('childrenPolicy') && (
         <div className={sapphire ? termsStyles.policies : styles.guestPolicies}>
           {Object.entries(guestPolicies).map(([key, label]) => (
@@ -751,105 +803,50 @@ export default function ListingTermsFields({
           </label>
         </>
       ) : (
-        <>
-          {visible('minimumNights') && (
-            <>
-              <div>
-                <label>
-                  Минимум ночей
-                  <input
-                    {...attributes('minimumNights')}
-                    aria-required="true"
-                    inputMode="numeric"
-                    type="number"
-                    min={1}
-                    max={365}
-                    value={String(terms.minimumNights ?? '')}
-                    onChange={(event) =>
-                      set(
-                        'minimumNights',
-                        event.target.value === ''
-                          ? ''
-                          : event.target.valueAsNumber,
-                      )
-                    }
-                  />
-                </label>
-                {hint('minimumNights')}
-              </div>
-              <div>
-                <label>
-                  Максимум гостей
-                  <input
-                    {...attributes('guestCapacity')}
-                    aria-required="true"
-                    inputMode="numeric"
-                    type="number"
-                    min={1}
-                    max={9999}
-                    step={1}
-                    value={String(terms.guestCapacity ?? '')}
-                    onChange={(event) =>
-                      set(
-                        'guestCapacity',
-                        event.target.value === ''
-                          ? ''
-                          : event.target.valueAsNumber,
-                      )
-                    }
-                  />
-                </label>
-                {hint('guestCapacity')}
-              </div>
-            </>
-          )}
-          <div className={termsStyles.calendar}>
-            <div>
-              <label>
-                Доступно с
-                <input
-                  {...attributes('availableFrom')}
-                  type="date"
-                  required={Boolean(terms.availableUntil)}
-                  value={String(terms.availableFrom ?? '')}
-                  onChange={(event) => set('availableFrom', event.target.value)}
-                />
-              </label>
-              {hint('availableFrom')}
-            </div>
-            <div>
-              <label>
-                {supportsGuestTerms(category)
-                  ? 'Доступно до (дата выезда)'
-                  : 'Доступно до'}
-                <input
-                  {...attributes('availableUntil')}
-                  type="date"
-                  min={firstDeparture(terms.availableFrom, terms.minimumNights)}
-                  required={Boolean(terms.availableFrom)}
-                  aria-invalid={
-                    dateError || issues.availableUntil ? true : undefined
-                  }
-                  aria-describedby={
-                    dateError || issues.availableUntil ? dateErrorId : undefined
-                  }
-                  ref={(input) => {
-                    input?.setCustomValidity(dateError);
-                  }}
-                  value={String(terms.availableUntil ?? '')}
-                  onChange={(event) =>
-                    set('availableUntil', event.target.value)
-                  }
-                />
-              </label>
-              {(dateError || issues.availableUntil) && (
-                <p className={styles.help} id={dateErrorId}>
-                  {dateError || issues.availableUntil}
-                </p>
-              )}
-            </div>
+        <div className={termsStyles.calendar}>
+          <div>
+            <label>
+              Доступно с
+              <input
+                {...attributes('availableFrom')}
+                type="date"
+                required={Boolean(terms.availableUntil)}
+                value={String(terms.availableFrom ?? '')}
+                onChange={(event) => set('availableFrom', event.target.value)}
+              />
+            </label>
+            {hint('availableFrom')}
           </div>
-        </>
+          <div>
+            <label>
+              {supportsGuestTerms(category)
+                ? 'Доступно до (дата выезда)'
+                : 'Доступно до'}
+              <input
+                {...attributes('availableUntil')}
+                type="date"
+                min={firstDeparture(terms.availableFrom, terms.minimumNights)}
+                required={Boolean(terms.availableFrom)}
+                aria-invalid={
+                  dateError || issues.availableUntil ? true : undefined
+                }
+                aria-describedby={
+                  dateError || issues.availableUntil ? dateErrorId : undefined
+                }
+                ref={(input) => {
+                  input?.setCustomValidity(dateError);
+                }}
+                value={String(terms.availableUntil ?? '')}
+                onChange={(event) => set('availableUntil', event.target.value)}
+              />
+            </label>
+            {(dateError || issues.availableUntil) && (
+              <p className={styles.help} id={dateErrorId}>
+                {dateError || issues.availableUntil}
+              </p>
+            )}
+          </div>
+        </div>
       )}
     </>
   );

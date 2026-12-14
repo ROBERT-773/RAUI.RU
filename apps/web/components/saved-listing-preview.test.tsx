@@ -217,6 +217,29 @@ test('external media displays only safe links and hides absent media for older l
   expect(screen.queryAllByRole('link')).toHaveLength(0);
 });
 
+test('показывает сохранённое время посуточной аренды без сдвига часов', () => {
+  render(
+    <SavedListingPreview
+      listing={{
+        title: 'Квартира',
+        deal_type: 'short_rent',
+        price: null,
+        description: '',
+        terms: { checkInTime: '16:20', checkOutTime: '09:45' },
+      }}
+      property={null}
+      propertyFields={[]}
+      media={[]}
+    />,
+  );
+  expect(screen.getByText('Время заезда').nextElementSibling?.textContent).toBe(
+    '16:20',
+  );
+  expect(screen.getByText('Время выезда').nextElementSibling?.textContent).toBe(
+    '09:45',
+  );
+});
+
 test('показывает сохранённые условия продажи владельцу', () => {
   const listing = {
     title: 'Квартира',
