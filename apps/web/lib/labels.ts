@@ -10,6 +10,7 @@ import {
   accessibilityWidthLabels,
   isAccessibilityDoor,
 } from './listing-accessibility';
+import { readRoomDetails, roomLayoutLabels } from './listing-room-details';
 
 export const commercialLeaseTypeLabels = {
   direct: 'Прямая аренда',
@@ -271,6 +272,18 @@ export const listingOptionLabels: Record<
 };
 
 export function listingAttributeValue(code: string, value: unknown): string {
+  if (code === 'room_details') {
+    const rooms = readRoomDetails(value).flatMap(({ area, layout }, index) => {
+      const details = [
+        area && area.toLocaleString('ru-RU') + ' м²',
+        layout && roomLayoutLabels[layout].toLowerCase(),
+      ].filter(Boolean);
+      return details.length
+        ? ['Комната ' + (index + 1) + ' — ' + details.join(', ')]
+        : [];
+    });
+    return rooms.join(' · ') || 'Не указано';
+  }
   if (
     isAccessibilityDoor(code) &&
     typeof value === 'string' &&

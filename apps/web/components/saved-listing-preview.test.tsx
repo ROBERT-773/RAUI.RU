@@ -10,6 +10,34 @@ import SavedListingPreview from './saved-listing-preview';
 
 afterEach(cleanup);
 
+test('room measurements in the preview are readable and keep their original numbers', () => {
+  render(
+    <SavedListingPreview
+      listing={{
+        title: 'Квартира',
+        deal_type: 'sale',
+        price: '9000000',
+        description: 'Две комнаты',
+      }}
+      property={{
+        category_code: 'apartment',
+        attributes: { room_details: '[{},{"area":12.5,"layout":"isolated"}]' },
+      }}
+      propertyFields={[
+        {
+          code: 'room_details',
+          name: 'Площади и планировка комнат',
+          required: false,
+        },
+      ]}
+      media={[]}
+      onComplete={vi.fn()}
+    />,
+  );
+  expect(screen.getByText('Комната 2 — 12,5 м², изолированная')).toBeTruthy();
+  expect(screen.queryByText(/"area"/)).toBeNull();
+});
+
 test('prioritises missing basics and offers specific improvements for the published card', () => {
   const onComplete = vi.fn();
   const listing = {

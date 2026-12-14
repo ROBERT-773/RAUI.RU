@@ -2631,6 +2631,9 @@ test('checks the same submission after losing the final response', async ({
   });
   await expect(editor).toBeHidden();
 
+  await expect(
+    page.getByText('Комната 1 — 16 м² · Комната 2 — 12 м²', { exact: true }),
+  ).toBeVisible();
   const transitions: string[] = [];
   const routePattern = `**/api/v1/listings/${id}/transitions`;
   await page.route(routePattern, async (route) => {
@@ -4604,6 +4607,7 @@ for (const [
             .getByRole('button', { name: 'Назад', exact: true })
             .click();
           await expect(area).toHaveValue(size);
+          await setPanels(true);
           for (const [, label, value] of roomFields)
             await expect(form.getByLabel(label, { exact: true })).toHaveValue(
               String(value),
