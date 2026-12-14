@@ -133,6 +133,7 @@ export type Command =
   | { op: 'report'; id: string; status: 'resolved' | 'dismissed' }
   | { op: 'account'; id: string; key: 'pro' | 'banned'; enabled: boolean }
   | { op: 'reply'; id: string; text: string; requestId?: string }
+  | { op: 'incoming'; id: string; text: string }
   | { op: 'macro'; id: string; title: string; text: string }
   | { op: 'settings'; support: string; review: string }
   | { op: 'login'; email: string; password: string }
@@ -169,6 +170,7 @@ export function allowedReasons(kind: 'photo' | 'text'): string[] {
 }
 export type Desk = {
   view: Snapshot;
+  unreadChats: number;
   tab: Tab;
   target: string;
   run: Run;

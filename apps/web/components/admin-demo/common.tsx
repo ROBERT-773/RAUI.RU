@@ -121,7 +121,7 @@ export function Sidebar({
   const counts: Partial<Record<Tab, number>> = {
     moderation: view.queue.length,
     reports: view.complaints.filter((v) => v.status === 'open').length,
-    chat: view.threads.filter((v) => v.unread).length,
+    chat: desk.unreadChats,
   };
   const groups: [string, Tab[]][] = [
     ['Рабочее место', ['overview', 'moderation', 'reports', 'chat']],

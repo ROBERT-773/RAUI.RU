@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { isUnread } from './inbox';
 import {
   ArrowUpRight,
   ArrowRight,
@@ -330,9 +331,9 @@ export function Overview({ view, go, open }: Desk) {
                 <small>{t.topic}</small>
               </span>
               <span
-                className={'rd-badge ' + (t.unread ? 'rd-blue' : 'rd-green')}
+                className={'rd-badge ' + (t.closed ? 'rd-green' : 'rd-blue')}
               >
-                {t.unread ? 'Новое' : 'В работе'}
+                {t.closed ? 'Закрыто' : isUnread(t) ? 'Новое' : 'В работе'}
               </span>
               <small>{t.messages.at(-1)?.time}</small>
             </button>

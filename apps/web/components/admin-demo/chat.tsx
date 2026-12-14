@@ -16,7 +16,31 @@ import {
 } from 'lucide-react';
 import type { Desk, Open } from './model';
 import { Avatar, SearchBox, Empty } from './common';
-import { suggestMacro, type Thread } from './inbox';
+import { formatMacro, isUnread, suggestMacro, type Thread } from './inbox';
+
+type ChatFilter = { mode: 'all' | 'new' | 'closed'; query: string };
+export const initialFilter: ChatFilter = { mode: 'all', query: '' };
+export function filterThreads(threads: Thread[], { mode, query }: ChatFilter) {
+  const term = query.trim().toLowerCase();
+  return threads.filter(
+    (t) =>
+      (mode === 'all' || (mode === 'closed' ? t.closed : isUnread(t))) &&
+      (!term ||
+        [t.id, t.name, t.topic, ...t.messages.map((m) => m.text)]
+          .join(' ')
+          .toLowerCase()
+          .includes(term)),
+  );
+}
+
+const draftText = (text: string) =>
+  text
+    .replaceAll('#rules', '[Открыть правила]')
+    .replaceAll('#calculator', '[Открыть калькулятор]');
+const messageText = (text: string) =>
+  text
+    .replaceAll('[Открыть правила]', '#rules')
+    .replaceAll('[Открыть калькулятор]', '#calculator');
 export function Message({ text, open }: { text: string; open: Open }) {
   return (
     <>
@@ -39,34 +63,47 @@ export function Message({ text, open }: { text: string; open: Open }) {
     </>
   );
 }
-export function Inbox({ view, run, go, open, target, busy }: Desk) {
+export function Inbox({
+  view,
+  run,
+  go,
+  open,
+  target,
+  busy,
+  unreadChats,
+  rows,
+  filter,
+  onFilter,
+}: Desk & {
+  rows: Thread[];
+  filter: ChatFilter;
+  onFilter: (filter: ChatFilter) => void;
+}) {
   const { threads, macros } = view;
-  const [query, search] = useState(''),
-    [mode, setMode] = useState('all'),
-    [drafts, write] = useState<Record<string, string>>({}),
+  const { query, mode } = filter;
+  const [initialId] = useState(rows[0]?.id);
+  const [drafts, write] = useState<Record<string, string>>({}),
     [short, expand] = useState(false);
   const key = useRef<{ id: string; text: string; requestId: string } | null>(
     null,
   );
   const field = useRef<HTMLTextAreaElement>(null),
     list = useRef<HTMLDivElement>(null);
-  const rows = threads.filter(
-    (t) =>
-      (mode === 'all' || (mode === 'closed' ? t.closed : t.unread)) &&
-      [t.id, t.name, t.topic, ...t.messages.map((m) => m.text)]
-        .join(' ')
-        .toLowerCase()
-        .includes(query.trim().toLowerCase()),
-  );
-  const thread = threads.find((t) => t.id === target) ?? rows[0];
+  const thread =
+    threads.find((t) => t.id === target) ??
+    rows.find((t) => t.id === initialId) ??
+    rows[0];
   const draft = thread ? (drafts[thread.id] ?? '') : '';
   const suggested = thread ? suggestMacro(thread, macros) : undefined;
+  const suggestion = suggested && thread ? formatMacro(suggested, thread) : '';
   const store = (text: string) => {
     if (thread) write((old) => ({ ...old, [thread.id]: text }));
   };
+  const combined = (text: string) =>
+    (draft.trim() ? draft.trimEnd() + '\n' : '') + draftText(text);
   const insert = (text: string) => {
     if (!thread || thread.closed) return;
-    const next = draft.trim() ? draft.trimEnd() + '\n' + text : text;
+    const next = combined(text);
     if (next.length > 3000) return;
     store(next);
     expand(false);
@@ -76,11 +113,12 @@ export function Inbox({ view, run, go, open, target, busy }: Desk) {
     });
   };
   const reply = async () => {
-    if (!thread || !draft.trim() || busy) return;
-    if (key.current?.id !== thread.id || key.current.text !== draft)
+    if (!thread || thread.closed || !draft.trim() || busy) return;
+    const text = messageText(draft);
+    if (key.current?.id !== thread.id || key.current.text !== text)
       key.current = {
         id: thread.id,
-        text: draft,
+        text,
         requestId: crypto.randomUUID(),
       };
     if (await run({ op: 'reply', ...key.current })) {
@@ -91,31 +129,33 @@ export function Inbox({ view, run, go, open, target, busy }: Desk) {
   };
   useEffect(() => {
     if (list.current) list.current.scrollTop = list.current.scrollHeight;
-  }, [thread?.id, thread?.messages.length]);
+  }, [thread?.id, thread?.messages.length, thread?.closed, target]);
   const choose = (row: Thread) => {
     go('chat', row.id);
     expand(false);
-    if (row.unread) void run({ op: 'read', id: row.id });
   };
-  const unread = threads.filter((t) => t.unread).length;
   return (
     <>
       <div className="rd-heading">
         <div className="rd-row">
           <h1>Обращения</h1>
-          {!!unread && (
-            <span className="rd-badge rd-blue">
-              {unread}{' '}
-              {unread % 10 === 1 && unread % 100 !== 11 ? 'новое' : 'новых'}
+          {!!unreadChats && (
+            <span className="rd-badge rd-blue" aria-live="polite">
+              {unreadChats}{' '}
+              {unreadChats % 10 === 1 && unreadChats % 100 !== 11
+                ? 'новое'
+                : 'новых'}
             </span>
           )}
         </div>
         <button
           className="rd-outline rd-showmacros"
+          aria-label="Шаблоны"
+          disabled={!thread}
           onClick={() => expand(!short)}
         >
           <ClipboardList size={17} />
-          Шаблоны
+          <span>Шаблоны</span>
         </button>
       </div>
       <div
@@ -129,7 +169,7 @@ export function Inbox({ view, run, go, open, target, busy }: Desk) {
           <SearchBox
             label="Поиск по обращениям"
             value={query}
-            onChange={search}
+            onChange={(value) => onFilter({ mode, query: value })}
           />
           <div className="rd-tabs">
             {['Все', 'Новые', 'Закрытые'].map((name, i) => (
@@ -137,8 +177,11 @@ export function Inbox({ view, run, go, open, target, busy }: Desk) {
                 key={name}
                 aria-pressed={mode === ['all', 'new', 'closed'][i]}
                 onClick={() => {
-                  setMode(['all', 'new', 'closed'][i]!);
-                  go('chat');
+                  onFilter({
+                    mode: (['all', 'new', 'closed'] as const)[i]!,
+                    query,
+                  });
+                  expand(false);
                 }}
               >
                 {name}
@@ -161,7 +204,13 @@ export function Inbox({ view, run, go, open, target, busy }: Desk) {
                   </span>
                   <span className="rd-line">
                     <span>{t.topic}</span>
-                    {t.unread && <i aria-label="Новое" />}
+                    {isUnread(t) && (
+                      <i
+                        role="img"
+                        aria-label="Новое"
+                        title="Непрочитанное обращение"
+                      />
+                    )}
                   </span>
                 </span>
               </button>
@@ -175,14 +224,24 @@ export function Inbox({ view, run, go, open, target, busy }: Desk) {
               <div className="rd-dialogtop rd-row">
                 <button
                   className="rd-icon rd-back"
-                  onClick={() => go('chat')}
+                  onClick={() => onFilter(filter)}
                   aria-label="К обращениям"
                 >
                   <ArrowLeft size={18} />
                 </button>
                 <Avatar name={thread.name} size={40} />
                 <div className="rd-column">
-                  <b>{thread.name}</b>
+                  <div className="rd-chatname">
+                    <b>{thread.name}</b>
+                    <span
+                      role="status"
+                      className={
+                        'rd-badge ' + (thread.closed ? 'rd-green' : 'rd-blue')
+                      }
+                    >
+                      {thread.closed ? 'Закрыто' : 'В работе'}
+                    </span>
+                  </div>
                   <small>
                     {thread.role} · № {thread.id}
                   </small>
@@ -192,10 +251,10 @@ export function Inbox({ view, run, go, open, target, busy }: Desk) {
                   className="rd-resolve"
                   disabled={busy}
                   onClick={() =>
-                    run(
-                      { op: thread.closed ? 'reopen' : 'close', id: thread.id },
-                      thread.closed ? 'Обращение открыто' : 'Обращение закрыто',
-                    )
+                    run({
+                      op: thread.closed ? 'reopen' : 'close',
+                      id: thread.id,
+                    })
                   }
                 >
                   {thread.closed ? (
@@ -203,7 +262,7 @@ export function Inbox({ view, run, go, open, target, busy }: Desk) {
                   ) : (
                     <CheckCircle2 size={16} />
                   )}
-                  {thread.closed ? 'Открыть' : 'Решено'}
+                  {thread.closed ? 'Вернуть в работу' : 'Закрыть'}
                 </button>
               </div>
               <div
@@ -237,8 +296,8 @@ export function Inbox({ view, run, go, open, target, busy }: Desk) {
                   {suggested && (
                     <button
                       className="rd-assist"
-                      onClick={() => insert(suggested.text)}
-                      disabled={draft.length + suggested.text.length >= 3000}
+                      onClick={() => insert(suggestion)}
+                      disabled={busy || combined(suggestion).length > 3000}
                     >
                       <Sparkles size={16} />
                       {suggested.title}
@@ -250,16 +309,20 @@ export function Inbox({ view, run, go, open, target, busy }: Desk) {
                       key={thread.id}
                       disabled={busy}
                       ref={field}
-                      rows={3}
+                      rows={draft.length > 110 ? 5 : 3}
                       value={draft}
                       aria-label="Ответ пользователю"
                       placeholder="Напишите ответ…"
                       maxLength={3000}
                       onChange={(e) => store(e.target.value)}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                        if (
+                          !e.nativeEvent.isComposing &&
+                          e.key === 'Enter' &&
+                          (e.ctrlKey || e.metaKey)
+                        ) {
                           e.preventDefault();
-                          void reply();
+                          if (!e.repeat) void reply();
                         }
                       }}
                     />
@@ -307,12 +370,12 @@ export function Inbox({ view, run, go, open, target, busy }: Desk) {
                   </div>
                   <b>{suggested.title}</b>
                   <p>
-                    <Message open={open} text={suggested.text} />
+                    <Message open={open} text={suggestion} />
                   </p>
                   <button
                     className="rd-outline"
-                    disabled={draft.length + suggested.text.length >= 3000}
-                    onClick={() => insert(suggested.text)}
+                    disabled={busy || combined(suggestion).length > 3000}
+                    onClick={() => insert(suggestion)}
                   >
                     Вставить ответ
                     <ArrowUpRight size={16} />
@@ -320,30 +383,33 @@ export function Inbox({ view, run, go, open, target, busy }: Desk) {
                 </div>
               )}
               <small>Быстрые ответы</small>
-              {macros.map((m) => (
-                <div key={m.id} className="rd-macro">
-                  <button
-                    title={m.text}
-                    disabled={
-                      thread.closed || draft.length + m.text.length >= 3000
-                    }
-                    onClick={() => insert(m.text)}
-                  >
-                    <MessageSquareText size={16} />
-                    {m.title}
-                    {!view.owner && <ChevronRight size={14} />}
-                  </button>
-                  {view.owner && (
+              {macros.map((m) => {
+                const text = formatMacro(m, thread);
+                return (
+                  <div key={m.id} className="rd-macro">
                     <button
-                      className="rd-icon"
-                      aria-label={'Изменить шаблон ' + m.title}
-                      onClick={() => open('macro', m.id)}
+                      title={draftText(text)}
+                      disabled={
+                        busy || thread.closed || combined(text).length > 3000
+                      }
+                      onClick={() => insert(text)}
                     >
-                      <Pencil size={14} />
+                      <MessageSquareText size={16} />
+                      {m.title}
+                      {!view.owner && <ChevronRight size={14} />}
                     </button>
-                  )}
-                </div>
-              ))}
+                    {view.owner && (
+                      <button
+                        className="rd-icon"
+                        aria-label={'Изменить шаблон ' + m.title}
+                        onClick={() => open('macro', m.id)}
+                      >
+                        <Pencil size={14} />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </>
         ) : (

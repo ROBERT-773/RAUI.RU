@@ -24,7 +24,8 @@ import {
 import { Sidebar, Topbar } from './common';
 import { Overview } from './overview';
 import { Moderation } from './review';
-import { Inbox } from './chat';
+import { Inbox, filterThreads, initialFilter } from './chat';
+import { countUnread, isUnread } from './inbox';
 import { Management, Details, panelTitles } from './management';
 async function request(command?: Command) {
   const res = await fetch(
@@ -52,12 +53,14 @@ export default function AdminDemo() {
     [collapsed, collapse] = useState(false);
   const [sheet, setSheet] = useState<{ panel: Panel; id: string }>(),
     [mail, setMail] = useState<Result['mail']>();
+  const [chatFilter, setChatFilter] = useState(initialFilter);
   const returnTo = useRef<HTMLElement | null>(null),
     generation = useRef(0),
     working = useRef(false),
     booted = useRef(false),
     identity = useRef('');
   const clear = useCallback(() => {
+    setChatFilter(initialFilter);
     setSheet(undefined);
     setMail(undefined);
     setView(undefined);
@@ -68,6 +71,7 @@ export default function AdminDemo() {
   const update = useCallback((data: Snapshot) => {
     const role = data.me.id + data.me.rights.join('-');
     if (identity.current && role !== identity.current) {
+      setChatFilter(initialFilter);
       setSheet(undefined);
       setMail(undefined);
     }
@@ -171,6 +175,7 @@ export default function AdminDemo() {
   useEffect(() => {
     if (!signedIn) return;
     const change = () => {
+      setChatFilter(initialFilter);
       setPage(location.hash.slice(1));
       setSheet(undefined);
       setError('');
@@ -187,14 +192,17 @@ export default function AdminDemo() {
     window.addEventListener('focus', tick);
     window.addEventListener('hashchange', change);
     window.addEventListener('keydown', keyboard);
-    const interval = setInterval(tick, 15000);
+    const interval = setInterval(
+      tick,
+      page.split('/')[0] === 'chat' ? 5000 : 15000,
+    );
     return () => {
       clearInterval(interval);
       window.removeEventListener('keydown', keyboard);
       window.removeEventListener('hashchange', change);
       window.removeEventListener('focus', tick);
     };
-  }, [signedIn, sync, open]);
+  }, [signedIn, sync, open, page]);
   useEffect(() => {
     if (!notice) return;
     const t = setTimeout(() => setNotice(''), 3200);
@@ -215,6 +223,14 @@ export default function AdminDemo() {
   }
   const go: Go = (tab, id = '') => {
     hide();
+    if (tab !== 'chat' || !id || sheet) setChatFilter(initialFilter);
+    if (
+      tab === 'chat' &&
+      id &&
+      view?.threads.some((t) => t.id === id && isUnread(t))
+    ) {
+      void run({ op: 'read', id });
+    }
     const path = tab + (id ? '/' + id : '');
     setPage(path);
     if (location.hash.slice(1) !== path)
@@ -306,7 +322,18 @@ export default function AdminDemo() {
   const allowed = sections(view.me);
   const [section, target = ''] = page.split('/');
   const tab = allowed.find((t) => t === section) ?? allowed[0]!;
-  const desk: Desk = { tab, view, target, go, open, busy, run };
+  const chatRows =
+    tab === 'chat' ? filterThreads(view.threads, chatFilter) : view.threads;
+  const desk: Desk = {
+    tab,
+    view,
+    target,
+    go,
+    open,
+    busy,
+    run,
+    unreadChats: countUnread(chatRows),
+  };
   return (
     <div className={'rd rd-layout' + (collapsed ? ' rd-compact' : '')}>
       <aside>
@@ -324,7 +351,15 @@ export default function AdminDemo() {
           ) : tab === 'moderation' ? (
             <Moderation {...desk} />
           ) : tab === 'chat' ? (
-            <Inbox {...desk} />
+            <Inbox
+              {...desk}
+              rows={chatRows}
+              filter={chatFilter}
+              onFilter={(next) => {
+                if (target) go('chat');
+                setChatFilter(next);
+              }}
+            />
           ) : (
             <Management {...desk} />
           )}

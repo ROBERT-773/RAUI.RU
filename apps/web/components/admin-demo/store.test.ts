@@ -150,6 +150,7 @@ test('even a moderator with every grant cannot read owner data or perform admin 
     },
     { op: 'account', id: office().accounts[0]!.id, key: 'pro', enabled: true },
     { op: 'macro', id: '', title: 'Пример', text: 'Ответ' },
+    { op: 'incoming', id: me.threads[0]!.id, text: 'Новый вопрос' },
     { op: 'export', id: '' },
   ];
   const before = store.view(admin);
@@ -259,6 +260,62 @@ test('a reply retry never creates a second message and rechecks permissions', ()
   adminAction({ op: 'rights', id: agent.id, rights: ['reports'] });
   denied(403, () => store.run(key, reply));
   expect(store.view(key).threads).toEqual([]);
+});
+
+test('new customer messages reopen the case and count its unread thread only once', () => {
+  const key = invite(['chat']).accept();
+  const inbox = () => store.view(key).threads;
+  const unread = () => inbox().filter((t) => t.unread).length;
+  const { id } = inbox().find((t, i) => i > 0 && !t.closed)!;
+  const thread = () => inbox().find((t) => t.id === id)!;
+  const send = (text: string) => adminAction({ op: 'incoming', id, text });
+  store.run(key, { op: 'close', id });
+  const before = unread();
+  const initial = thread().messages.length;
+  expect(thread()).toMatchObject({ closed: true, unread: false });
+  const snapshot = store.view(admin);
+  denied(400, () => send('   '));
+  denied(400, () => send('x'.repeat(3001)));
+  denied(404, () => adminAction({ op: 'incoming', id: 'missing', text: '?' }));
+  expect(store.view(admin)).toEqual(snapshot);
+
+  send('  Снова нужна помощь.  ');
+  expect(inbox()[0]).toMatchObject({ id, closed: false, unread: true });
+  expect(thread().messages.at(-1)).toEqual({
+    from: 'user',
+    text: 'Снова нужна помощь.',
+    time: expect.stringMatching(/^\d{2}:\d{2}$/),
+  });
+  expect(unread()).toBe(before + 1);
+  send('Как добавить фотографию?');
+  expect(thread().messages).toHaveLength(initial + 2);
+  expect(unread()).toBe(before + 1);
+  expect(inbox().filter((t) => t.id === id)).toHaveLength(1);
+  store.run(key, { op: 'read', id });
+  expect(unread()).toBe(before);
+  store.run(key, { op: 'close', id });
+  expect(thread().closed).toBe(true);
+  store.run(key, { op: 'reopen', id });
+  expect(thread()).toMatchObject({ closed: false, unread: false });
+});
+
+test('a retried reply cannot clear the notification after a customer reopened the chat', () => {
+  const key = invite(['chat']).accept();
+  const { id } = store.view(key).threads[1]!;
+  const reply = { op: 'reply', id, text: 'Ответ', requestId: 'old' } as const;
+  store.run(key, reply);
+  expect(store.view(admin).threads[0]?.id).toBe(id);
+  store.run(key, { op: 'close', id });
+  adminAction({ op: 'incoming', id, text: 'Есть ещё вопрос.' });
+  const before = store.view(admin);
+  store.run(key, reply);
+  store.run(key, { op: 'reopen', id });
+  expect(store.view(admin)).toEqual(before);
+  const result = store.run(key, { ...reply, requestId: 'new' });
+  const thread = result.view.threads[0]!;
+  expect(thread).toMatchObject({ id, closed: false, unread: false });
+  expect(thread.messages).toHaveLength(before.threads[0]!.messages.length + 1);
+  expect(thread.messages.at(-1)?.from).toBe('admin');
 });
 
 test('complaints require an explicit grant and cannot be resolved twice', () => {

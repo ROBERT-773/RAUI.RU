@@ -10,6 +10,14 @@ export type Thread = {
 
 export type Macro = { id: string; title: string; text: string };
 
+export function isUnread(thread: Thread): boolean {
+  return thread.unread && !thread.closed;
+}
+
+export function countUnread(threads: readonly Thread[]): number {
+  return threads.filter(isUnread).length;
+}
+
 export const threads: Thread[] = [
   {
     id: '1058',
@@ -91,7 +99,7 @@ export const threads: Thread[] = [
     name: 'Анна Крылова',
     role: 'Агентство',
     topic: 'Платёж за продвижение',
-    unread: false,
+    unread: true,
     closed: false,
     messages: [
       {
@@ -158,17 +166,17 @@ export const macros: Macro[] = [
   {
     id: 'moderation',
     title: 'Как проходит модерация',
-    text: 'После изменений мы проверяем текст и фотографии объявления. Пока идёт проверка, ничего исправлять не нужно. Если понадобятся правки, вы увидите причину в разделе «Мои объявления». Правила размещения #rules',
+    text: 'Объявление проходит проверку. Пока ничего менять не нужно. Если понадобятся правки, вы увидите причину в разделе «Мои объявления». #rules',
   },
   {
     id: 'mortgage',
     title: 'Ипотечный калькулятор',
-    text: 'Здравствуйте! Чтобы узнать примерный ежемесячный платёж, укажите стоимость квартиры, первоначальный взнос, срок и ставку. Ипотечный калькулятор #calculator',
+    text: 'Здравствуйте! Чтобы узнать примерный ежемесячный платёж, укажите стоимость квартиры, первоначальный взнос, срок и ставку. #calculator',
   },
   {
     id: 'photos',
     title: 'Требования к фото',
-    text: 'Пожалуйста, загрузите фотографии объекта без людей. Проверьте, чтобы в зеркалах и окнах не было видно отражений людей. Правила размещения #rules',
+    text: 'Пожалуйста, загрузите фотографии объекта без людей. Проверьте, чтобы в зеркалах и окнах не было видно отражений людей. #rules',
   },
   {
     id: 'pro',
@@ -206,16 +214,41 @@ const patterns: [string, RegExp][] = [
   ['listing', /редактир|изменить|поменять|исправить/],
 ];
 
+function lastQuestion(thread: Thread) {
+  return [...thread.messages].reverse().find((m) => m.from === 'user')?.text;
+}
+
+export function formatMacro(macro: Macro, thread: Thread): string {
+  const { text } = macro;
+  if (
+    !['moderation', 'photos', 'listing'].includes(macro.id) ||
+    text.includes('№')
+  )
+    return text;
+
+  // Only an explicit listing reference in the latest question is safe to quote.
+  const question = lastQuestion(thread)?.trim();
+  if (!question || question.split('№').length !== 2) return text;
+  const reference =
+    question.match(
+      /(?:^|\s)объявлени(?:е|я|ю|и|ем)\s*№\s*([1-9]\d{0,11})(?=$|[\s.,!?])/iu,
+    ) ??
+    question.match(/^№\s*([1-9]\d{0,11})[.,]?\s+объявление(?=$|[\s.,!?])/iu);
+  if (!reference) return text;
+  const label = 'Объявление №' + reference[1];
+  return text.startsWith('Объявление ')
+    ? text.replace(/^Объявление/, label)
+    : label + '. ' + text;
+}
+
 export function suggestMacro(
   thread: Thread,
   options: Macro[],
 ): Macro | undefined {
   if (thread.closed) return;
-  const incoming = [...thread.messages]
-    .reverse()
-    .find((m) => m.from === 'user');
+  const incoming = lastQuestion(thread);
   if (!incoming) return;
-  const text = incoming.text.toLowerCase().replaceAll('ё', 'е');
+  const text = incoming.toLowerCase().replaceAll('ё', 'е');
   const match = patterns.find(([, pattern]) => pattern.test(text));
   if (match) return options.find((option) => option.id === match[0]);
 }

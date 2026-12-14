@@ -5,7 +5,7 @@ import {
   createHash,
 } from 'node:crypto';
 import { checks, complaints, office, owner } from './fixtures';
-import { threads, macros, answer } from './inbox';
+import { threads, macros, answer, type Thread } from './inbox';
 import {
   rights,
   grants,
@@ -93,6 +93,10 @@ export class PreviewStore {
       minute: '2-digit',
       timeZone: 'Europe/Moscow',
     });
+  }
+  private moveToTop(thread: Thread) {
+    if (this.threads[0] === thread) return;
+    this.threads = [thread, ...this.threads.filter((t) => t.id !== thread.id)];
   }
   private audit(actor: Profile, action: string) {
     const time = new Date().toLocaleString('ru-RU', {
@@ -311,10 +315,13 @@ export class PreviewStore {
         }
         requireThat(!thread.closed, 'Обращение закрыто.', 409);
         Object.assign(thread, answer(thread, text, this.now()));
+        this.moveToTop(thread);
         if (receipt) this.replies.set(receipt, payload);
         this.audit(me, 'Ответ на обращение № ' + thread.id);
       }
       if (cmd.op === 'close' || cmd.op === 'reopen') {
+        if (thread.closed === (cmd.op === 'close'))
+          return { view: this.view(key) };
         thread.closed = cmd.op === 'close';
         this.audit(
           me,
@@ -328,6 +335,20 @@ export class PreviewStore {
       requireThat(me.role === 'admin');
       this.expireInvitations();
       switch (cmd.op) {
+        case 'incoming': {
+          // The local owner can simulate a customer event for the demo inbox.
+          const thread = find(this.threads, string(cmd.id));
+          const text = string(cmd.text, 3000);
+          thread.messages.push({ from: 'user', text, time: this.now() });
+          thread.closed = false;
+          thread.unread = true;
+          this.moveToTop(thread);
+          this.audit(
+            me,
+            'Тестовое сообщение клиента · обращение № ' + thread.id,
+          );
+          break;
+        }
         case 'invite': {
           const email = string(cmd.email, 254).toLowerCase();
           requireThat(
