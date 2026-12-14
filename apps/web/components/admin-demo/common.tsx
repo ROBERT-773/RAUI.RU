@@ -129,6 +129,7 @@ export function Sidebar({
     ['Финансы', ['leads', 'payments']],
   ];
   const permitted = sections(view.me);
+  if (view.owner) groups.push(['Система', ['audit', 'settings']]);
   const row = (t: Tab) => {
     const [title, Icon] = menu[t];
     const n = counts[t];
@@ -171,29 +172,29 @@ export function Sidebar({
         {groups.map(
           ([label, items]) =>
             items.some((t) => permitted.includes(t)) && (
-              <div className="rd-group" key={label}>
+              <div
+                className={
+                  label === 'Система' ? 'rd-group rd-system' : 'rd-group'
+                }
+                key={label}
+              >
                 <div>{label}</div>
                 {items.filter((t) => permitted.includes(t)).map(row)}
               </div>
             ),
         )}
       </nav>
-      <div className="rd-spacer" />
-      {view.owner && (
-        <div className="rd-group rd-system">
-          {row('audit')}
-          {row('settings')}
-        </div>
+      {collapse && (
+        <button
+          type="button"
+          onClick={() => open('profile')}
+          className="rd-stamp"
+        >
+          <span className="rd-localdot" />
+          <span>Локальный стенд</span>
+          <ArrowUpRight size={14} />
+        </button>
       )}
-      <button
-        type="button"
-        onClick={() => open('profile')}
-        className="rd-stamp"
-      >
-        <span className="rd-localdot" />
-        <span>Локальный стенд</span>
-        <ArrowUpRight size={14} />
-      </button>
     </div>
   );
 }

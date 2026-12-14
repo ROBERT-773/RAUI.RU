@@ -14,8 +14,6 @@ import {
   LockKeyhole,
   LogOut,
   Download,
-  Star,
-  Ban,
   X,
   Clock3,
   ReceiptText,
@@ -24,6 +22,8 @@ import {
 import { Button } from '../ui/button';
 import { menu, roleName, Sidebar, SearchBox, Avatar, Empty } from './common';
 import { Finance, FinanceDetails } from './finance';
+import { Accounts, AccountDetails } from './accounts';
+import { Reports, ReportDetails } from './reports';
 import {
   rights,
   grants,
@@ -66,47 +66,8 @@ const stateNames = {
 };
 export function Management(desk: Desk) {
   const { view, open, tab, run, busy } = desk;
-  const [query, search] = useState(''),
-    [group, filter] = useState(0);
   const owner = view.owner;
-  if (tab === 'reports')
-    return (
-      <>
-        <div className="rd-heading">
-          <h1>Жалобы</h1>
-        </div>
-        <div className="rd-card">
-          {view.complaints.map((c) => (
-            <button
-              key={c.id}
-              className="rd-item"
-              onClick={() => open('report', c.id)}
-            >
-              <span className="rd-square rd-gold">
-                <Flag size={19} />
-              </span>
-              <span className="rd-column">
-                <b>{c.category}</b>
-                <small>{c.object}</small>
-              </span>
-              <span className="rd-spacer" />
-              <span
-                className={
-                  'rd-badge ' + (c.status === 'open' ? 'rd-gold' : 'rd-green')
-                }
-              >
-                {c.status === 'open'
-                  ? 'Новая'
-                  : c.status === 'dismissed'
-                    ? 'Отклонена'
-                    : 'Рассмотрена'}
-              </span>
-              <ChevronRight size={17} />
-            </button>
-          ))}
-        </div>
-      </>
-    );
+  if (tab === 'reports') return <Reports {...desk} />;
   if (!owner) return null;
   if (tab === 'leads' || tab === 'payments') return <Finance {...desk} />;
   if (tab === 'team')
@@ -276,59 +237,7 @@ export function Management(desk: Desk) {
         </form>
       </>
     );
-  const rows = owner.accounts.filter(
-    (a) =>
-      (!group || (group === 1 ? !a.company : a.company)) &&
-      [a.name, a.email, a.id]
-        .join(' ')
-        .toLowerCase()
-        .includes(query.trim().toLowerCase()),
-  );
-  return (
-    <>
-      <div className="rd-heading">
-        <h1>Пользователи</h1>
-        <SearchBox
-          label="Имя, компания, почта или ID"
-          value={query}
-          onChange={search}
-        />
-      </div>
-      <div className="rd-tabs">
-        {['Все', 'Агенты', 'Агентства'].map((t, i) => (
-          <button key={t} aria-pressed={i === group} onClick={() => filter(i)}>
-            {t}
-          </button>
-        ))}
-      </div>
-      <div className="rd-card">
-        {rows.map((a) => (
-          <button
-            key={a.id}
-            onClick={() => open('account', a.id)}
-            className="rd-item"
-          >
-            <Avatar name={a.name} company={a.company} />
-            <span className="rd-column">
-              <b>{a.name}</b>
-              <small>
-                {a.company ? 'Агентство' : 'Агент'} · {a.email}
-              </small>
-            </span>
-            <span className="rd-spacer" />
-            {a.pro && <span className="rd-badge rd-gold">PRO</span>}
-            <span className={'rd-badge ' + (a.banned ? 'rd-red' : 'rd-green')}>
-              {a.banned
-                ? 'Заблокирован'
-                : 'В каталоге · ' + visibleOffers(a).length}
-            </span>
-            <ChevronRight size={16} />
-          </button>
-        ))}
-        {!rows.length && <Empty>Никого не нашли</Empty>}
-      </div>
-    </>
-  );
+  return <Accounts {...desk} />;
 }
 type Props = Desk & {
   panel: Panel;
@@ -534,10 +443,17 @@ function Finder({ view, go, open }: Props) {
 }
 export function Details(props: Props) {
   const { panel, id, view, mail, run, busy, hide, open } = props;
-  const [confirm, ask] = useState(false);
   const owner = view.owner;
   function body() {
-    if (panel === 'navigation') return <Sidebar desk={props} />;
+    if (panel === 'navigation')
+      return (
+        <>
+          <span className="rd-menu-role rd-badge rd-blue">
+            {roleName(!!owner)}
+          </span>
+          <Sidebar desk={props} />
+        </>
+      );
     if (panel === 'profile')
       return (
         <div className="rd-stack">
@@ -578,35 +494,7 @@ export function Details(props: Props) {
         </div>
       );
     if (panel === 'calculator') return <Calculator />;
-    if (panel === 'report') {
-      const c = view.complaints.find((a) => a.id === id);
-      if (!c) return;
-      return (
-        <div className="rd-stack">
-          <h2>{c.category}</h2>
-          <small>{c.object}</small>
-          <p>{c.body}</p>
-          {c.status === 'open' &&
-            (['resolved', 'dismissed'] as const).map((status) => (
-              <button
-                key={status}
-                className={status === 'resolved' ? 'rd-primary' : 'rd-outline'}
-                disabled={busy}
-                onClick={async () => {
-                  if (
-                    await run({ op: 'report', id, status }, 'Решение сохранено')
-                  )
-                    hide();
-                }}
-              >
-                {status === 'resolved'
-                  ? 'Отметить рассмотренной'
-                  : 'Отклонить жалобу'}
-              </button>
-            ))}
-        </div>
-      );
-    }
+    if (panel === 'report') return <ReportDetails {...props} />;
     if (!owner) return null;
     if (panel === 'invite' || panel === 'team')
       return <Permissions {...props} />;
@@ -727,75 +615,7 @@ export function Details(props: Props) {
           )}
         </div>
       );
-    const a = owner.accounts.find((a) => a.id === id);
-    if (!a) return null;
-    return (
-      <div className="rd-stack">
-        <div className="rd-row">
-          <Avatar name={a.name} company={a.company} size={56} />
-          <div className="rd-column">
-            <h2>{a.name}</h2>
-            <small>{a.email}</small>
-          </div>
-        </div>
-        <h3>Объявления в каталоге · {visibleOffers(a).length}</h3>
-        {a.banned ? (
-          <span className="rd-alert">
-            Аккаунт заблокирован. Все объявления скрыты.
-          </span>
-        ) : (
-          visibleOffers(a).map((title) => (
-            <div key={title} className="rd-row">
-              <Check size={17} />
-              {title}
-            </div>
-          ))
-        )}
-        <button
-          className="rd-outline"
-          disabled={busy || a.banned}
-          onClick={() =>
-            run(
-              { op: 'account', id, key: 'pro', enabled: !a.pro },
-              a.pro ? 'Статус снят' : 'Статус PRO выдан',
-            )
-          }
-        >
-          <Star size={16} />
-          {a.pro ? 'Снять статус PRO' : 'Выдать статус PRO'}
-        </button>
-        {confirm && (
-          <p>
-            Будут скрыты все объявления пользователя. Снять блокировку сможет
-            администратор.
-          </p>
-        )}
-        <button
-          className="rd-outline rd-neg"
-          disabled={busy}
-          onClick={async () => {
-            if (!a.banned && !confirm) {
-              ask(true);
-              return;
-            }
-            if (
-              await run(
-                { op: 'account', id, key: 'banned', enabled: !a.banned },
-                a.banned ? 'Доступ восстановлен' : 'Аккаунт заблокирован',
-              )
-            )
-              ask(false);
-          }}
-        >
-          <Ban size={16} />
-          {a.banned
-            ? 'Разблокировать'
-            : confirm
-              ? 'Заблокировать и скрыть объявления'
-              : 'Заблокировать'}
-        </button>
-      </div>
-    );
+    return panel === 'account' ? <AccountDetails {...props} /> : null;
   }
   return (
     <>

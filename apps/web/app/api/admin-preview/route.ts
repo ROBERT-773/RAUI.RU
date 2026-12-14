@@ -40,9 +40,9 @@ async function respond(request: NextRequest) {
     if (request.method === 'GET') {
       const photo = request.nextUrl.searchParams.get('photo');
       if (photo) {
-        store.photo(key, photo);
+        const asset = store.photo(key, photo);
         const bytes = await readFile(
-          join(photo.startsWith('extra') ? archive : assets, photo + '.webp'),
+          join(asset.startsWith('extra') ? archive : assets, asset + '.webp'),
         );
         return new NextResponse(new Uint8Array(bytes), {
           headers: { ...headers, 'Content-Type': 'image/webp' },

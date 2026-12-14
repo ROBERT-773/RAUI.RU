@@ -89,6 +89,18 @@ export type Complaint = {
   category: string;
   object: string;
   body: string;
+  reporter: string;
+  date: string;
+  owner: string;
+  author: string;
+  listingId: string;
+  title: string;
+  price: string;
+  address: string;
+  photo?: string;
+  removed?: boolean;
+  banned?: boolean;
+  resolution?: 'withdraw' | 'ban';
   status: 'open' | 'resolved' | 'dismissed';
 };
 export type Payment = {
@@ -118,6 +130,8 @@ export type Snapshot = {
 export const currency = (n: number) => n.toLocaleString('ru-RU') + ' ₽';
 export const photoUrl = (name: string) =>
   '/api/admin-preview?photo=' + encodeURIComponent(name);
+export const offerLabel = (title: string, listingId: string) =>
+  title + ' · № ' + listingId;
 export function visibleOffers(account: Account) {
   return account.banned ? [] : account.offers;
 }
@@ -130,7 +144,11 @@ export type Command =
       id: string;
     }
   | { op: 'decision'; id: string; reason: string }
-  | { op: 'report'; id: string; status: 'resolved' | 'dismissed' }
+  | {
+      op: 'report';
+      id: string;
+      status: 'resolved' | 'dismissed' | 'withdraw' | 'ban';
+    }
   | { op: 'account'; id: string; key: 'pro' | 'banned'; enabled: boolean }
   | { op: 'reply'; id: string; text: string; requestId?: string }
   | { op: 'incoming'; id: string; text: string }

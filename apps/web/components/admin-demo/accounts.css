@@ -1,0 +1,102 @@
+.rd .rd-accounts button.rd-account {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-areas: 'photo name labels arrow';
+  gap: 12px;
+}
+.rd .rd-account .rd-avatar {
+  grid-area: photo;
+}
+.rd .rd-account .rd-column {
+  grid-area: name;
+}
+.rd .rd-account > svg {
+  grid-area: arrow;
+}
+.rd .rd-account-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.rd .rd-account .rd-account-badges {
+  grid-area: labels;
+}
+.rd .rd-account-badges .rd-badge {
+  gap: 5px;
+}
+.rd .rd-account-badges .rd-blocked {
+  --tone: #b31b33;
+  --tint: #ffe8ec;
+  box-shadow: inset 0 0 0 1px #ffcbd2;
+}
+.rd .rd-account-details {
+  gap: 18px;
+}
+.rd .rd-account-details h2 {
+  overflow-wrap: anywhere;
+}
+.rd .rd-account-details h3 {
+  font-size: 15px;
+  margin-bottom: 4px;
+}
+.rd .rd-offers {
+  list-style: none;
+  border: 1px solid var(--line);
+  padding: 0 14px;
+  margin: 4px 0 0;
+  border-radius: 12px;
+}
+.rd .rd-offers li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 0;
+  color: #314462;
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+.rd .rd-offers li + li {
+  border-top: 1px solid var(--line);
+}
+.rd .rd-offers svg {
+  color: #62799f;
+}
+.rd .rd-account-actions {
+  display: grid;
+  gap: 9px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.rd .rd-account-actions .rd-account-warning {
+  background: #fff3f4;
+  color: #95233b;
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-size: 13px;
+}
+@media (max-width: 580px) {
+  .rd .rd-accounts button.rd-account {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'photo name arrow'
+      '. labels arrow';
+    gap: 7px 10px;
+    padding: 13px 0;
+  }
+  .rd .rd-account .rd-avatar {
+    align-self: start;
+  }
+  .rd .rd-account .rd-column small {
+    font-size: 12px;
+  }
+  .rd .rd-account-badges .rd-badge {
+    font-size: 11.5px;
+    padding: 4px 8px;
+  }
+  .rd .rd-offers li {
+    padding: 11px 0;
+  }
+  .rd .rd-account-details {
+    gap: 14px;
+  }
+}

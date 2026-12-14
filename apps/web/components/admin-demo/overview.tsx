@@ -23,6 +23,9 @@ import {
 } from 'recharts';
 import { photoUrl, currency, type Desk } from './model';
 import { Avatar, Empty } from './common';
+
+const priorityReasons = new Set(['Человек на фото', 'Контакты в описании']);
+
 const stock = [
   35, 46, 43, 69, 55, 80, 54, 38, 53, 49, 68, 82, 71, 78, 90, 91, 69, 77, 59,
   48, 62, 54, 82, 102, 87, 104, 121, 112, 139, 112, 122, 89, 116, 124, 91, 81,
@@ -281,9 +284,13 @@ export function Overview({ view, go, open }: Desk) {
             </ResponsiveContainer>
           </div>
         </div>
-        <div className="rd-card rd-recent">
+        <div
+          className="rd-card rd-recent rd-queue"
+          role="group"
+          aria-labelledby="rd-queue-title"
+        >
           <div className="rd-line">
-            <h2>Очередь проверки</h2>
+            <h2 id="rd-queue-title">Очередь проверки</h2>
             <span className="rd-badge rd-red">{view.queue.length}</span>
           </div>
           {view.queue.slice(0, 3).map((row) => (
@@ -300,7 +307,14 @@ export function Overview({ view, go, open }: Desk) {
               />
               <span className="rd-column">
                 <b>{row.title}</b>
-                <small>{row.reason}</small>
+                <span
+                  className={
+                    'rd-badge rd-reason ' +
+                    (priorityReasons.has(row.reason) ? 'rd-red' : 'rd-gold')
+                  }
+                >
+                  {row.reason}
+                </span>
               </span>
               <ChevronRight size={16} />
             </button>
@@ -311,9 +325,13 @@ export function Overview({ view, go, open }: Desk) {
             <ArrowRight size={16} />
           </button>
         </div>
-        <div className="rd-card rd-recent">
+        <div
+          className="rd-card rd-recent rd-support"
+          role="group"
+          aria-labelledby="rd-support-title"
+        >
           <div className="rd-line">
-            <h2>Последние обращения</h2>
+            <h2 id="rd-support-title">Последние обращения</h2>
             <button className="rd-link" onClick={() => go('chat')}>
               Все обращения
               <ArrowRight size={15} />
@@ -339,9 +357,13 @@ export function Overview({ view, go, open }: Desk) {
             </button>
           ))}
         </div>
-        <div className="rd-card rd-recent">
+        <div
+          className="rd-card rd-recent rd-loans"
+          role="group"
+          aria-labelledby="rd-loans-title"
+        >
           <div className="rd-line">
-            <h2>Ипотечные заявки</h2>
+            <h2 id="rd-loans-title">Ипотечные заявки</h2>
             <button className="rd-link" onClick={() => go('leads')}>
               Все <ArrowRight size={15} />
             </button>

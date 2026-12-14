@@ -456,7 +456,7 @@
   margin-top: 22px;
 }
 .rd .rd-group > div {
-  color: #74839b;
+  color: var(--muted);
   font-weight: 610;
   letter-spacing: 0.075em;
   text-transform: uppercase;
@@ -507,6 +507,17 @@
 .rd .rd-system {
   padding-top: 12px;
   border-top: 1px solid var(--line);
+}
+.rd-layout > aside .rd-sidebar nav {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+}
+.rd-layout > aside .rd-system {
+  margin-block-start: auto;
+}
+.rd-layout > aside .rd-system > div {
+  display: none;
 }
 .rd .rd-stamp,
 .rd .rd-stamp:hover {
@@ -643,10 +654,79 @@
   right: 20px;
   background: #f5f7fb;
 }
-.rd-sheet .rd-sidebar {
-  height: auto;
-  max-height: 70dvh;
+/* The admin workspace uses a light palette, including panels portalled to body. */
+[data-slot='drawer'][data-appearance='navy']:has([data-admin-panel]) {
+  color-scheme: light;
+  --raui-ds-paper: #fff;
+  --raui-ds-ink: #192941;
+  --raui-ds-muted: #607189;
+  --raui-ds-line: #e4e9f1;
+  --raui-ds-chalk: #f6f8fc;
+}
+[data-slot='drawer']:has([data-admin-panel='navigation']) {
+  max-height: 85vh;
+  max-height: min(
+    85dvh,
+    calc(
+      100dvh - env(safe-area-inset-top, 0px) -
+        env(safe-area-inset-bottom, 0px) - 16px
+    )
+  );
+  inset-block-end: max(8px, env(safe-area-inset-bottom, 0px));
+}
+[data-slot='drawer'][data-position='right']:has(
+    [data-admin-panel='navigation']
+  ) {
+  width: min(25rem, 94vw);
+  inset-block-start: max(12px, env(safe-area-inset-top, 0px));
+  inset-block-end: auto;
+}
+[data-raui-scroll]:has(> [data-admin-panel='navigation']) {
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding-block: 12px 15px;
+  scrollbar-width: thin;
+  scrollbar-color: #cad6e9 transparent;
+}
+.rd-sheet[data-admin-panel='navigation'] {
   padding: 0;
+}
+.rd-sheet .rd-menu-role {
+  position: absolute;
+  left: 112px;
+  top: 28px;
+}
+[data-position='bottom'] .rd-sheet .rd-menu-role {
+  top: 40px;
+  left: 100px;
+}
+.rd-sheet .rd-sidebar {
+  position: static;
+  height: auto;
+  overflow: visible;
+  padding: 0;
+}
+.rd-sheet .rd-sidebar .rd-group {
+  margin-top: 13px;
+  gap: 1px;
+}
+.rd-sheet .rd-group:first-child {
+  margin-top: 0;
+}
+.rd-sheet .rd-sidebar .rd-group > div {
+  margin: 0 0 3px 12px;
+}
+.rd-sheet .rd-sidebar .rd-system {
+  padding-top: 12px;
+}
+.rd-sheet .rd-sidebar .rd-nav,
+.rd-sheet .rd-sidebar .rd-nav:hover {
+  min-height: 44px;
+  scroll-margin-block: 7px;
+  gap: 13px;
+  font-size: 15px;
 }
 .rd .rd-team .rd-line {
   margin-bottom: 12px;

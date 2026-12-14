@@ -1,4 +1,4 @@
-// Start the already built web app on loopback with isolated, temporary credentials.
+// Run on loopback with isolated, temporary credentials. --dev needs no release build.
 import { spawn } from 'node:child_process';
 import { mkdir, open, stat, unlink } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
@@ -17,7 +17,7 @@ const child = spawn(
   process.execPath,
   [
     'node_modules/next/dist/bin/next',
-    'start',
+    ...(process.argv.includes('--dev') ? ['dev', '--webpack'] : ['start']),
     '--hostname',
     '127.0.0.1',
     '--port',

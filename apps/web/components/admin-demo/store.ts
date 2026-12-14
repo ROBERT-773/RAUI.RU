@@ -10,8 +10,10 @@ import {
   rights,
   grants,
   sections,
+  offerLabel,
   allowedReasons,
   type Command,
+  type Complaint,
   type Grant,
   type Profile,
   type Snapshot,
@@ -63,6 +65,8 @@ function find<T extends { id: string }>(rows: T[], id: string) {
 const deniedLogin = 'Неверная почта или пароль.';
 const grantNames = (values: Grant[]) =>
   values.map((value) => grants[value]).join(', ');
+const abbreviated = (name: string) => name.replace(/ (\S)\S*$/u, ' $1.');
+const reportPhoto = (id: string) => 'report-' + id;
 export class PreviewStore {
   private office = structuredClone(office);
   private threads = structuredClone(threads);
@@ -223,6 +227,29 @@ export class PreviewStore {
         !find(this.office.accounts, row.owner).banned,
     );
   }
+  private complaint(me: Profile, record: Complaint): Complaint {
+    const account = find(this.office.accounts, record.owner);
+    const { photo, ...fields } = record;
+    return {
+      ...fields,
+      ...(me.role === 'admin'
+        ? {}
+        : {
+            owner: '',
+            author: account.company
+              ? record.author
+              : abbreviated(record.author),
+            reporter: abbreviated(record.reporter),
+          }),
+      ...(photo && me.rights.includes('photo')
+        ? { photo: reportPhoto(record.id) }
+        : {}),
+      banned: account.banned,
+      removed: !account.offers.includes(
+        offerLabel(record.title, record.listingId),
+      ),
+    };
+  }
   view(key: string): Snapshot {
     const me = this.who(key),
       tabs = sections(me);
@@ -237,17 +264,24 @@ export class PreviewStore {
       me,
       ...(me.role === 'admin' ? { owner: this.office } : {}),
       queue,
-      complaints: tabs.includes('reports') ? this.reports : [],
+      complaints: tabs.includes('reports')
+        ? this.reports.map((report) => this.complaint(me, report))
+        : [],
       threads: chat ? this.threads : [],
       macros: chat ? this.macros : [],
     });
   }
   photo(key: string, name: string) {
     const me = this.who(key);
-    requireThat(
-      me.rights.includes('photo') &&
-        this.pending(me).some((row) => row.photos.includes(name)),
-    );
+    requireThat(me.rights.includes('photo'));
+    if (name.startsWith('report-')) {
+      requireThat(me.rights.includes('reports'));
+      const report = this.reports.find((r) => reportPhoto(r.id) === name);
+      requireThat(report?.photo);
+      return report.photo;
+    }
+    requireThat(this.pending(me).some((row) => row.photos.includes(name)));
+    return name;
   }
   run(key: string, cmd: Command) {
     const me = this.who(key);
@@ -263,7 +297,7 @@ export class PreviewStore {
       listing.decision = cmd.reason;
       if (!cmd.reason)
         find(this.office.accounts, listing.owner).offers.push(
-          listing.title + ' · № ' + listing.id,
+          offerLabel(listing.title, listing.id),
         );
       this.audit(
         me,
@@ -273,20 +307,41 @@ export class PreviewStore {
       );
     } else if (cmd.op === 'report') {
       requireThat(me.rights.includes('reports'));
+      if (cmd.status === 'withdraw' || cmd.status === 'ban')
+        requireThat(me.role === 'admin');
       const record = find(this.reports, cmd.id);
       requireThat(
         record.status === 'open' &&
-          ['resolved', 'dismissed'].includes(cmd.status),
+          ['resolved', 'dismissed', 'withdraw', 'ban'].includes(cmd.status),
         'Жалоба уже рассмотрена или статус неизвестен.',
         409,
       );
-      record.status = cmd.status;
-      this.audit(
-        me,
-        'Жалоба № ' +
-          cmd.id +
-          (cmd.status === 'resolved' ? ' рассмотрена' : ' отклонена'),
-      );
+      let action: string;
+      if (cmd.status === 'withdraw' || cmd.status === 'ban') {
+        const account = find(this.office.accounts, record.owner);
+        const index = account.offers.indexOf(
+          offerLabel(record.title, record.listingId),
+        );
+        requireThat(index >= 0, 'Объявление уже снято.', 409);
+        if (cmd.status === 'withdraw') {
+          account.offers.splice(index, 1);
+          action = '· снято объявление № ' + record.listingId;
+        } else {
+          requireThat(!account.banned, 'Пользователь уже заблокирован.', 409);
+          account.banned = true;
+          action =
+            '· блокировка · ' +
+            account.name +
+            ' · объявление № ' +
+            record.listingId;
+        }
+        record.resolution = cmd.status;
+        record.status = 'resolved';
+      } else {
+        record.status = cmd.status;
+        action = cmd.status === 'resolved' ? 'рассмотрена' : 'отклонена';
+      }
+      this.audit(me, 'Жалоба № ' + record.id + ' ' + action);
     } else if (
       cmd.op === 'read' ||
       cmd.op === 'reply' ||

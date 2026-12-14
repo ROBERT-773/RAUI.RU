@@ -1,5 +1,5 @@
 import type { Account, Check, Complaint, OwnerData, Profile } from './model';
-import { rights } from './model';
+import { offerLabel, rights } from './model';
 export const owner: Profile = {
   id: 'owner',
   role: 'admin',
@@ -26,15 +26,88 @@ const stock = [
   'Офис на Арбате',
   'Двухкомнатная на Мосфильмовской',
 ];
-const accounts: Account[] = names.map((name, i) => ({
-  name,
-  id: String(2420 + i),
-  email: 'agent' + (i + 1) + '@example.test',
-  company: i === 6 || i === 7,
-  banned: false,
-  pro: [0, 1, 6].includes(i),
-  offers: [stock[i % 5]!, stock[(i + 2) % 5]!],
-}));
+const listings = [
+  {
+    owner: '2421',
+    listingId: '42187',
+    title: '2-комнатная квартира, 52 м²',
+    price: '85 000 ₽ / мес.',
+    address: 'Москва, ул. Академика Королёва, 12',
+    photo: 'living',
+  },
+  {
+    owner: '2420',
+    listingId: '42122',
+    title: 'Студия на Соколе, 31 м²',
+    price: '63 000 ₽ / мес.',
+    address: 'Москва, ул. Усиевича, 19',
+    photo: 'kitchen',
+  },
+  {
+    owner: '2426',
+    listingId: '41810',
+    title: 'Квартира в ЖК «Берег», 48 м²',
+    price: '16 900 000 ₽',
+    address: 'Химки, ул. Совхозная, 8',
+    photo: 'facade',
+  },
+  {
+    owner: '2423',
+    listingId: '41673',
+    title: 'Апартаменты, 43 м²',
+    price: '98 000 ₽ / мес.',
+    address: 'Москва, ул. Покровка, 23',
+    photo: 'bedroom',
+  },
+  {
+    owner: '2427',
+    listingId: '41564',
+    title: 'Дом с террасой, 160 м²',
+    price: '31 800 000 ₽',
+    address: 'Красногорск, ул. Садовая, 14',
+    photo: 'living',
+  },
+  {
+    owner: '2422',
+    listingId: '41518',
+    title: '3-комнатная квартира, 78 м²',
+    price: '22 600 000 ₽',
+    address: 'Москва, ул. Крылатские Холмы, 18',
+    photo: 'kitchen',
+  },
+  {
+    owner: '2425',
+    listingId: '41486',
+    title: '1-комнатная квартира, 39 м²',
+    price: '67 000 ₽ / мес.',
+    address: 'Москва, ул. Свободы, 71',
+    photo: 'bathroom',
+  },
+  {
+    owner: '2428',
+    listingId: '41302',
+    title: 'Студия, 29 м²',
+    price: '10 500 000 ₽',
+    address: 'Долгопрудный, ул. Набережная, 4',
+    photo: 'bedroom',
+  },
+];
+const accounts: Account[] = names.map((name, i) => {
+  const id = String(2420 + i);
+  const listing = listings.find((row) => row.owner === id);
+  return {
+    name,
+    id,
+    email: 'agent' + (i + 1) + '@example.test',
+    company: i === 6 || i === 7,
+    banned: false,
+    pro: [0, 1, 6].includes(i),
+    offers: [
+      listing ? offerLabel(listing.title, listing.listingId) : stock[i % 5]!,
+      stock[(i + 2) % 5]!,
+    ],
+  };
+});
 const samples = [
   [
     '2-комнатная квартира, 64 м²',
@@ -115,29 +188,90 @@ export const checks: Check[] = samples.map(
     ai: true,
   }),
 );
-export const complaints: Complaint[] = [
+const reports = [
   {
     id: '189',
     category: 'Неверная цена',
-    object: 'Объявление № 42187',
-    body: 'В карточке указано 85 000 ₽ в месяц. На просмотре агент назвал другую цену.',
+    listingId: '42187',
+    reporter: 'Екатерина Смирнова',
+    date: '14.12.2026, 10:48',
+    body: 'В объявлении указано 85 000 ₽ в месяц. На показе агент назвал 97 000 ₽ без учёта коммунальных платежей.',
     status: 'open',
   },
   {
     id: '188',
     category: 'Объект уже сдан',
-    object: 'Объявление № 42122',
+    listingId: '42122',
+    reporter: 'Илья Морозов',
+    date: '14.12.2026, 10:15',
     body: 'Собственник подтвердил, что квартира сдана на год. Просьба проверить актуальность.',
     status: 'open',
   },
   {
     id: '187',
     category: 'Повтор объявления',
-    object: 'Объявление № 41810',
+    listingId: '41810',
+    reporter: 'Вера Зайцева',
+    date: '14.12.2026, 09:56',
     body: 'Этот объект размещён дважды с одинаковыми фотографиями.',
     status: 'resolved',
   },
-];
+  {
+    id: '186',
+    category: 'Чужие фотографии',
+    listingId: '41673',
+    reporter: 'Сергей Новиков',
+    date: '14.12.2026, 09:38',
+    body: 'В галерее использовали фотографии моей квартиры без разрешения. Могу показать оригиналы.',
+    status: 'open',
+  },
+  {
+    id: '185',
+    category: 'Неверный адрес',
+    listingId: '41564',
+    reporter: 'Полина Козлова',
+    date: '14.12.2026, 09:21',
+    body: 'Перед показом агент прислал адрес дома в другом посёлке. От указанного в карточке места ещё 12 км.',
+    status: 'open',
+  },
+  {
+    id: '184',
+    category: 'Ошибка в площади',
+    listingId: '41518',
+    reporter: 'Степан Зорин',
+    date: '13.12.2026, 18:54',
+    body: 'На плане квартиры указано 72 м². Подскажите, входит ли лоджия в общую площадь?',
+    status: 'dismissed',
+  },
+  {
+    id: '183',
+    category: 'Скрытая комиссия',
+    listingId: '41486',
+    reporter: 'Михаил Котов',
+    date: '13.12.2026, 16:22',
+    body: 'После просмотра агент сообщил о комиссии за подбор. В условиях аренды её не было.',
+    status: 'resolved',
+  },
+  {
+    id: '182',
+    category: 'Недостоверное описание',
+    listingId: '41302',
+    reporter: 'Софья Лебедева',
+    date: '12.12.2026, 12:08',
+    body: 'В объявлении указана отделка под ключ. На фотографии я вижу только черновой пол.',
+    status: 'dismissed',
+  },
+] as const;
+export const complaints: Complaint[] = reports.map((report) => {
+  const listing = listings.find((row) => row.listingId === report.listingId)!;
+  const account = accounts.find((row) => row.id === listing.owner)!;
+  return {
+    ...listing,
+    ...report,
+    object: 'Объявление № ' + listing.listingId,
+    author: account.name,
+  };
+});
 export const office: OwnerData = {
   accounts,
   staff: [],

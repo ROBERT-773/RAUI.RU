@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { owner } from './fixtures';
 import {
+  offerLabel,
   sections,
   visibleOffers,
   type Command,
@@ -332,4 +333,122 @@ test('complaints require an explicit grant and cannot be resolved twice', () => 
   );
   denied(409, resolve);
   expect(office().audit[0]?.action).toContain(id);
+});
+
+test('a report photo requires both grants and does not expose a path or the owner account', () => {
+  const mod = invite(['photo']);
+  const key = mod.accept();
+  const set = (rights: Grant[]) =>
+    adminAction({ op: 'rights', id: mod.id, rights });
+  const complaint = () => store.view(key).complaints[0]!;
+  const first = store.view(admin).complaints[0]!;
+  const preview = first.photo!;
+  expect(preview).toBe('report-' + first.id);
+  expect(store.view(key).complaints).toEqual([]);
+  denied(403, () => store.photo(key, preview));
+  set(['reports']);
+  expect(complaint()).not.toHaveProperty('photo');
+  expect(complaint().owner).toBe('');
+  expect(complaint().reporter).not.toBe(first.reporter);
+  expect(complaint().author).not.toBe(first.author);
+  denied(403, () => store.photo(key, preview));
+  set(['reports', 'photo']);
+  expect(complaint().photo).toBe(preview);
+  expect(store.photo(key, preview)).toBe('living');
+  denied(403, () => store.photo(key, preview + '/../living'));
+  set(['photo']);
+  denied(403, () => store.photo(key, preview));
+  set(['reports']);
+  denied(403, () => store.photo(key, preview));
+});
+
+test('a moderator can dismiss complaints, but only the owner can withdraw or ban', () => {
+  const key = invite(['reports', 'photo', 'text', 'chat']).accept();
+  const id = '189';
+  const before = store.view(admin);
+  for (const status of ['withdraw', 'ban'] as const) {
+    denied(403, () => store.run(key, { op: 'report', id, status }));
+  }
+  expect(store.view(admin)).toEqual(before);
+  store.run(key, { op: 'report', id, status: 'dismissed' });
+  expect(store.view(admin).complaints.find((c) => c.id === id)).toMatchObject({
+    status: 'dismissed',
+    removed: false,
+    banned: false,
+  });
+  expect(office().accounts).toEqual(before.owner!.accounts);
+  denied(409, () => adminAction({ op: 'report', id, status: 'ban' }));
+});
+
+test('withdrawal removes exactly the reported offer and survives a ban followed by restoration', () => {
+  const before = store.view(admin);
+  for (const complaint of before.complaints) {
+    const account = before.owner!.accounts.find(
+      (a) => a.id === complaint.owner,
+    )!;
+    expect(account.name).toBe(complaint.author);
+    expect(account.offers).toContain(
+      offerLabel(complaint.title, complaint.listingId),
+    );
+  }
+  const report = () =>
+    store.view(admin).complaints.find((c) => c.id === '189')!;
+  const { id, owner: accountId, title, listingId } = report();
+  const account = () => office().accounts.find((a) => a.id === accountId)!;
+  const kept = account().offers.filter(
+    (s) => s !== offerLabel(title, listingId),
+  );
+  expect(kept).toHaveLength(1);
+  adminAction({ op: 'report', id, status: 'withdraw' });
+  expect(report()).toMatchObject({
+    status: 'resolved',
+    resolution: 'withdraw',
+    removed: true,
+    banned: false,
+  });
+  expect(visibleOffers(account())).toEqual(kept);
+  expect(office().accounts.filter((a) => a.id !== accountId)).toEqual(
+    before.owner!.accounts.filter((a) => a.id !== accountId),
+  );
+  expect(store.view(admin).queue).toEqual(before.queue);
+  expect(office().audit[0]?.action).toContain(listingId);
+  denied(409, () => adminAction({ op: 'report', id, status: 'withdraw' }));
+  denied(409, () => adminAction({ op: 'report', id, status: 'ban' }));
+  for (const enabled of [true, false]) {
+    adminAction({ op: 'account', id: accountId, key: 'banned', enabled });
+  }
+  expect(visibleOffers(account())).toEqual(kept);
+});
+
+test('banning via a complaint hides all offers without deleting them or reapplying a finished decision', () => {
+  const report = () =>
+    store.view(admin).complaints.find((c) => c.id === '188')!;
+  const { id, owner: accountId } = report();
+  const account = () => office().accounts.find((a) => a.id === accountId)!;
+  const before = account();
+  const ban = () => adminAction({ op: 'report', id, status: 'ban' });
+  const toggle = (enabled: boolean) =>
+    adminAction({ op: 'account', id: accountId, key: 'banned', enabled });
+  toggle(true);
+  denied(409, ban);
+  expect(report().status).toBe('open');
+  toggle(false);
+  ban();
+  expect(report()).toMatchObject({
+    status: 'resolved',
+    resolution: 'ban',
+    removed: false,
+    banned: true,
+  });
+  expect(office().audit[0]?.action).toContain(before.name);
+  expect(account().offers).toEqual(before.offers);
+  expect(visibleOffers(account())).toEqual([]);
+  expect(store.view(admin).queue.some((q) => q.owner === accountId)).toBe(
+    false,
+  );
+  toggle(false);
+  denied(409, ban);
+  expect(report()).toMatchObject({ resolution: 'ban', banned: false });
+  expect(account()).toEqual(before);
+  expect(visibleOffers(account())).toEqual(before.offers);
 });

@@ -388,7 +388,7 @@ export default function AdminDemo() {
         returnFocus={returnTo}
       >
         {sheet && (
-          <div className="rd rd-sheet">
+          <div className="rd rd-sheet" data-admin-panel={sheet.panel}>
             <Details
               key={sheet.panel + sheet.id}
               {...desk}

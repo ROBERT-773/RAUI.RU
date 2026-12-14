@@ -1,5 +1,9 @@
 import type { NextConfig } from 'next';
 const config: NextConfig = {
+  ...(process.env.DEPLOYMENT_ENV === 'local' &&
+  process.env.RAUI_ADMIN_DEMO_ORIGIN
+    ? { devIndicators: false as const }
+    : {}),
   poweredByHeader: false,
   async redirects() {
     return [
