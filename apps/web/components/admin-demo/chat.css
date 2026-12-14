@@ -1,0 +1,325 @@
+.rd .rd-inbox {
+  display: grid;
+  grid-template-columns: clamp(236px, 25%, 315px) minmax(0, 1fr) clamp(
+      245px,
+      25%,
+      335px
+    );
+  padding: 0;
+  overflow: hidden;
+  height: calc(100dvh - 194px);
+  min-height: 584px;
+  position: relative;
+}
+.rd .rd-inbox > * {
+  min-width: 0;
+  min-height: 0;
+}
+.rd .rd-showmacros,
+.rd .rd-back,
+.rd .rd-assist {
+  display: none;
+}
+.rd .rd-threads {
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--line);
+  padding: 17px 9px 10px;
+}
+.rd .rd-threads .rd-search {
+  margin: 0 7px;
+}
+.rd .rd-threads .rd-search input {
+  font-size: 12.5px;
+  background: #f8fafd;
+  border-color: #e4e9f2;
+}
+.rd .rd-threads .rd-tabs {
+  gap: 15px;
+  margin: 6px 8px 8px;
+  flex-shrink: 0;
+}
+.rd .rd-threads .rd-tabs button {
+  font-size: 12.5px;
+}
+.rd .rd-thread,
+.rd .rd-thread:is(:hover, [aria-pressed='true']) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 14px 10px;
+  font-size: 13px;
+  border-radius: 11px;
+}
+.rd .rd-thread:hover {
+  background: #f6f8fc;
+}
+.rd .rd-thread[aria-pressed='true'] {
+  background: #eaf1ff;
+}
+.rd .rd-thread > span + span {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  flex: 1;
+}
+.rd .rd-thread .rd-line {
+  gap: 6px;
+}
+.rd .rd-thread .rd-line :is(b, span) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rd .rd-thread .rd-line:nth-child(2) {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.rd .rd-thread i {
+  height: 7px;
+  flex-shrink: 0;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #2863eb;
+}
+.rd .rd-thread small {
+  font-size: 11px;
+}
+.rd .rd-dialog {
+  display: flex;
+  flex-direction: column;
+}
+.rd .rd-dialogtop {
+  min-height: 77px;
+  border-bottom: 1px solid var(--line);
+  padding: 12px 20px;
+  gap: 10px;
+}
+.rd .rd-dialogtop .rd-column {
+  gap: 1px;
+}
+.rd .rd-resolve,
+.rd .rd-resolve:hover {
+  color: #127456;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 580;
+  padding: 7px 10px;
+  background: #e8f7f0;
+}
+.rd .rd-messages {
+  padding: 18px 22px;
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 17px;
+  flex: 1;
+}
+.rd .rd-today {
+  align-self: center;
+  font-size: 12px;
+  color: #718096;
+}
+.rd .rd-balloon {
+  max-width: 83%;
+  border-radius: 15px 15px 15px 4px;
+  padding: 12px 15px 8px;
+  background: #f1f4f9;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  line-height: 1.55;
+}
+.rd .rd-balloon small {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  font-size: 11px;
+  margin-top: 3px;
+}
+.rd .rd-outgoing {
+  align-self: flex-end;
+  background: #e5efff;
+  border-radius: 15px 15px 4px 15px;
+}
+.rd .rd-outgoing small svg,
+.rd .rd-balloon a {
+  color: var(--blue);
+}
+.rd .rd-compose {
+  padding: 12px 20px 19px;
+}
+.rd .rd-compose > div {
+  padding: 13px;
+  border-radius: 13px;
+  border: 1px solid #d5deeb;
+  box-shadow: 0 3px 11px #203c6610;
+}
+.rd .rd-compose > div:focus-within {
+  border-color: #6288ea;
+  box-shadow: 0 0 0 3px #4877f119;
+}
+.rd .rd-compose textarea {
+  border: 0;
+  resize: none;
+  padding: 0 3px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  outline: none;
+}
+.rd .rd-compose .rd-primary {
+  min-height: 36px;
+  font-size: 13px;
+  padding: 7px 13px;
+}
+.rd .rd-compose small {
+  font-size: 11.5px;
+}
+.rd .rd-macros {
+  padding: 19px;
+  border-left: 1px solid var(--line);
+  background: #fcfdff;
+}
+.rd .rd-macros .rd-line {
+  margin-bottom: 15px;
+}
+.rd .rd-macros h2 {
+  font-size: 17px;
+}
+.rd .rd-smart {
+  display: grid;
+  gap: 10px;
+  border-radius: 13px;
+  background: linear-gradient(145deg, #f3efff, #eff4ff);
+  border: 1px solid #e2e3fa;
+  padding: 15px;
+  margin-bottom: 23px;
+}
+.rd .rd-smart .rd-row,
+.rd .rd-assist,
+.rd .rd-assist:hover {
+  font-size: 12.5px;
+  color: #633fbe;
+  font-weight: 590;
+  gap: 7px;
+}
+.rd .rd-smart p {
+  font-size: 12.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.rd .rd-smart .rd-outline {
+  font-size: 12.5px;
+  min-height: 35px;
+  padding: 7px 10px;
+  border-color: #d6dafa;
+  color: #484baa;
+}
+.rd .rd-macros > small {
+  font-size: 12px;
+  font-weight: 550;
+  display: block;
+  margin-bottom: 7px;
+}
+.rd .rd-macro {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.rd .rd-macro > button:first-child {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 9px;
+  min-height: 41px;
+  padding: 5px 2px;
+  color: #344968;
+  font-size: 13px;
+}
+.rd .rd-macro > button:first-child svg {
+  color: #7688a3;
+}
+.rd .rd-macro > button:first-child:hover {
+  color: var(--blue);
+}
+.rd .rd-macro .rd-icon {
+  color: #7787a0;
+  width: 25px;
+  height: 28px;
+}
+@media (max-width: 1210px) {
+  .rd .rd-inbox {
+    grid-template-columns: 272px minmax(0, 1fr);
+  }
+  .rd .rd-macros {
+    display: none;
+  }
+  .rd .rd-suggest .rd-macros {
+    display: block;
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: min(320px, 100%);
+    box-shadow: -12px 0 28px #142b4721;
+  }
+  .rd .rd-showmacros,
+  .rd .rd-assist {
+    display: flex;
+    align-items: center;
+  }
+  .rd .rd-assist {
+    margin-bottom: 9px;
+  }
+}
+@media (max-width: 760px) {
+  .rd .rd-inbox {
+    grid-template-columns: minmax(0, 1fr);
+    height: calc(100dvh - 156px);
+    min-height: 460px;
+  }
+  .rd .rd-inbox:not(.rd-discuss) .rd-dialog,
+  .rd .rd-discuss .rd-threads,
+  .rd .rd-heading:has(+ .rd-inbox:not(.rd-discuss)) .rd-showmacros {
+    display: none;
+  }
+  .rd .rd-back {
+    display: flex;
+  }
+  .rd .rd-thread {
+    font-size: 14px;
+  }
+  .rd .rd-messages,
+  .rd .rd-compose {
+    padding: 12px;
+  }
+  .rd .rd-dialogtop {
+    padding: 10px 8px;
+    gap: 5px;
+  }
+  .rd .rd-dialogtop b {
+    font-size: 13px;
+  }
+  .rd .rd-dialogtop small {
+    font-size: 11px;
+  }
+  .rd .rd-resolve {
+    font-size: 11px;
+    padding: 6px;
+  }
+  .rd .rd-balloon {
+    max-width: 90%;
+    font-size: 13px;
+  }
+  .rd .rd-dialogtop .rd-avatar {
+    display: none;
+  }
+  .rd .rd-heading:has(+ .rd-inbox) .rd-badge {
+    display: none;
+  }
+  .rd .rd-threads {
+    border-right: none;
+  }
+}

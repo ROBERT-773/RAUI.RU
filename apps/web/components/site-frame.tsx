@@ -55,6 +55,8 @@ export default function SiteFrame({
   children: ReactNode;
 }) {
   const segment = useSelectedLayoutSegment();
+  const path = usePathname();
+  if (path === '/admin/preview') return children;
   const statisticsChoice = <div id="visitor-statistics-choice-slot" />;
   if (segment === 'admin') {
     return (

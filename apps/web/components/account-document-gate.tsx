@@ -61,6 +61,8 @@ export default function AccountDocumentGate({
   accountEntryGatedByPage?: boolean;
 }) {
   const pathname = usePathname();
+  // The local-only prototype has an isolated session and never calls the portal API.
+  if (pathname === '/admin/preview') return children;
   if (
     (accountEntryGatedByPage && pathname === '/account') ||
     pathname === '/terms' ||
