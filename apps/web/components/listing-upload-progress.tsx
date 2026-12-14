@@ -1,4 +1,6 @@
 import LocalThumbnail from './listing-upload-thumbnail';
+import { RejectedPhoto } from './listing-content-alert';
+import type { ListingImageError } from '../lib/client';
 import styles from './listing-author-media.module.css';
 
 export type UploadFile = {
@@ -7,11 +9,13 @@ export type UploadFile = {
   file: File;
   phase: 'waiting' | 'reading' | 'sending' | 'uncertain' | 'error' | 'invalid';
   message?: string;
+  rejection?: ListingImageError;
 };
 export type UploadProgress = {
   kind: 'photo' | 'floor_plan';
   total: number;
   files: UploadFile[];
+  dismissed?: number;
 };
 
 const descriptions = {
@@ -28,16 +32,19 @@ export default function ListingUploadProgress({
   disabled,
   onRetry,
   onCancel,
+  onDismiss,
 }: {
   progress: UploadProgress;
   disabled: boolean;
   onRetry: () => void;
   onCancel: () => void;
+  onDismiss?: (key: string) => void;
 }) {
   const stopped = progress.files.find(
     (item) => item.phase === 'uncertain' || item.phase === 'error',
   );
-  const received = progress.total - progress.files.length;
+  const received =
+    progress.total - progress.files.length - (progress.dismissed ?? 0);
   const sending = progress.files.find((item) => item.phase === 'sending');
   return (
     <section aria-label="Выбранные файлы" className={styles.queue}>
@@ -48,28 +55,39 @@ export default function ListingUploadProgress({
       </p>
       {progress.files.length > 0 && (
         <ul className={styles.files}>
-          {progress.files.map((item) => (
-            <li key={item.key} className={styles.file}>
-              <LocalThumbnail
-                file={item.phase === 'invalid' ? undefined : item.file}
-              />
-              <div>
-                <strong>{item.file.name}</strong>
-                <span className={styles.position}>
-                  Файл {item.position} из {progress.total}
-                </span>
-                <span className={styles.status}>
-                  {descriptions[item.phase]}
-                  {item.message && ' · ' + item.message}
-                </span>
-                {item === stopped && (
-                  <button type="button" disabled={disabled} onClick={onRetry}>
-                    Повторить отправку «{item.file.name}»
-                  </button>
-                )}
-              </div>
-            </li>
-          ))}
+          {progress.files.map((item) =>
+            item.rejection ? (
+              <li key={item.key}>
+                <RejectedPhoto
+                  position={item.position}
+                  file={item.file}
+                  issue={item.rejection}
+                  onDismiss={() => onDismiss?.(item.key)}
+                />
+              </li>
+            ) : (
+              <li key={item.key} className={styles.file}>
+                <LocalThumbnail
+                  file={item.phase === 'invalid' ? undefined : item.file}
+                />
+                <div>
+                  <strong>{item.file.name}</strong>
+                  <span className={styles.position}>
+                    Файл {item.position} из {progress.total}
+                  </span>
+                  <span className={styles.status}>
+                    {descriptions[item.phase]}
+                    {item.message && ' · ' + item.message}
+                  </span>
+                  {item === stopped && (
+                    <button type="button" disabled={disabled} onClick={onRetry}>
+                      Повторить отправку «{item.file.name}»
+                    </button>
+                  )}
+                </div>
+              </li>
+            ),
+          )}
         </ul>
       )}
       {stopped && (

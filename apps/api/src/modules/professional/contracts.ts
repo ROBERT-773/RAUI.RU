@@ -1,4 +1,5 @@
 import { hash } from '../../common/security';
+import { descriptionError } from '@raui/config/listing-text';
 import { z } from 'zod';
 import { addressSchema } from '../geo/geo';
 import { fields } from '../listings/listings';
@@ -23,14 +24,20 @@ export const feedPhotosSchema = z
     (items) => items.filter((item) => item.kind === 'photo').length <= 21,
   );
 export type FeedPhotoInput = z.infer<typeof feedPhotosSchema>[number];
+// Validate a single incoming row before fetching its photos or writing a draft.
+// The importer can then quarantine just that row and continue the batch.
+const checkedText = z.string().superRefine((value, context) => {
+  const message = descriptionError(value);
+  if (message) context.addIssue({ code: 'custom', message });
+});
 export const importItem = z
   .object({
     externalReference: z.string().trim().min(1).max(200),
-    title: fields.title.min(3),
+    title: fields.title.min(3).pipe(checkedText),
     price: fields.price,
     dealType: z.enum(['sale', 'long_rent', 'short_rent']),
     categoryCode: codeSchema,
-    description: fields.description.default(''),
+    description: fields.description.pipe(checkedText).default(''),
     attributes: z
       .record(
         z.string().max(50),

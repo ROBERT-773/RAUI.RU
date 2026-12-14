@@ -16,6 +16,8 @@ import ListingSummary from './listing-summary';
 import {
   api,
   ApiError,
+  ListingContentError,
+  ListingImageError,
   ListingContactSelectionChangedError,
 } from '../lib/client';
 import { getListingContactSettings } from '../lib/contact-settings';
@@ -2753,6 +2755,26 @@ test('an apartment rental draft opens photos and preserves partial rental terms 
   fireEvent.change(await screen.findByRole('textbox', { name: 'Название' }), {
     target: { value: 'Квартира рядом с парком' },
   });
+  const invalidDescription = screen.getByRole('textbox', { name: 'Описание' });
+  fireEvent.change(invalidDescription, {
+    target: {
+      value: 'Квартира рядом с парком, подробности на https://example.com',
+    },
+  });
+  expect(invalidDescription.getAttribute('aria-invalid')).toBe('true');
+  expect(
+    within(invalidDescription.closest('form')!).getByRole('alert').textContent,
+  ).toBe('Уберите ссылки на другие сайты.');
+  for (const name of ['Назад к фото', 'К цене и условиям', 'Сохранить и выйти'])
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name }).disabled,
+    ).toBe(true);
+  fireEvent.submit(invalidDescription.closest('form')!);
+  expect(api).not.toHaveBeenCalledWith(
+    `v1/listings/${listing.id}`,
+    'PATCH',
+    expect.anything(),
+  );
   fireEvent.change(screen.getByRole('textbox', { name: 'Описание' }), {
     target: { value: 'Квартира в тихом районе рядом с парком.' },
   });
@@ -2954,6 +2976,48 @@ test('opening the same submitted listing in the creation route restores the conf
   expect(
     vi.mocked(api).mock.calls.some(([url]) => url.endsWith('/transitions')),
   ).toBe(false);
+});
+
+test('a policy rejection refreshes the version and only a second submission can block the account', async () => {
+  setup();
+  const respond = vi.mocked(api).getMockImplementation()!;
+  let saved = listing;
+  const attempts: string[] = [];
+  vi.mocked(api).mockImplementation(async (url, method, body, options) => {
+    if (url === `v1/listings/${listing.id}` && !method) return saved;
+    if (url.endsWith('/transitions')) {
+      const { status, version } = body as { status: string; version: number };
+      expect(version).toBe(saved.version);
+      saved = { ...saved, status, version: version + 1 };
+      if (status === 'moderation') {
+        attempts.push(options!.idempotencyKey!);
+        saved = { ...saved, status: 'rejected', version: saved.version + 1 };
+        throw new ListingContentError(
+          'Объявление отклонено.',
+          attempts.length === 2,
+          saved.version,
+        );
+      }
+      return saved;
+    }
+    return respond(url, method, body, options);
+  });
+  render(<OwnerListings creationOnly initialListingId={listing.id} />);
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Перейти к предпросмотру' }),
+  );
+  const submit = await screen.findByRole<HTMLButtonElement>('button', {
+    name: 'Отправить на модерацию',
+  });
+  fireEvent.click(submit);
+  await screen.findByText('Публикация остановлена');
+  expect(attempts).toHaveLength(1);
+  expect(screen.queryByText('Аккаунт заблокирован')).toBeNull();
+  fireEvent.click(submit);
+  await screen.findByText('Аккаунт заблокирован');
+  expect(submit.disabled).toBe(true);
+  expect(attempts).toHaveLength(2);
+  expect(attempts[1]).not.toBe(attempts[0]);
 });
 
 test.each(['reconnect', 'leave', 'expire'] as const)(
@@ -3846,6 +3910,101 @@ test('cancelling an uncertain transfer and selecting the same file reuses the or
   expect(server.size).toBe(1);
   expect(keys).toHaveLength(2);
   expect(keys[1]).toBe(keys[0]);
+});
+
+test.each([false, true])(
+  'policy image rejection has no preview, saves valid uploads and stops on ban %s',
+  async (blocked) => {
+    setup('draft', false, 0);
+    const respond = vi.mocked(api).getMockImplementation()!;
+    const uploaded: string[] = [];
+    vi.mocked(api).mockImplementation(async (url, method, body, options) => {
+      if (url === 'v1/media' && method === 'POST') {
+        const { filename } = body as { filename: string };
+        uploaded.push(filename);
+        if (filename === 'rejected.png') throw new ListingImageError(blocked);
+        return { id: filename, state: 'ready' };
+      }
+      return respond(url, method, body, options);
+    });
+    render(<OwnerListings />);
+    fireEvent.click(await screen.findByRole('button', { name: listing.title }));
+    const input = await screen.findByLabelText<HTMLInputElement>(
+      'Добавить фотографию',
+    );
+    const files = ['first.png', 'rejected.png', 'last.png'].map(
+      (name) => new File(['test'], name, { type: 'image/png' }),
+    );
+    fireEvent.change(input, { target: { files } });
+    const feedback = await screen.findByText(
+      /Фотография нарушает правила портала/,
+    );
+    const alert = feedback.closest('[role="alert"]')!;
+    expect(alert.textContent).toContain('Файл 2 отклонён · rejected.png');
+    expect(alert.querySelector('img')).toBeNull();
+    await screen.findByText(
+      blocked ? /Аккаунт заблокирован/ : /Принято сервером: 2 из 3/,
+    );
+    expect(uploaded).toEqual(
+      blocked
+        ? ['first.png', 'rejected.png']
+        : ['first.png', 'rejected.png', 'last.png'],
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Убрать «rejected.png»' }),
+    );
+    expect(
+      screen.queryByText(/Фотография нарушает правила портала/),
+    ).toBeNull();
+    await waitFor(() => expect(input.disabled).toBe(blocked));
+    if (!blocked) {
+      fireEvent.change(input, { target: { files: [files[2]] } });
+      await screen.findByText(/Принято сервером: 1 из 1/);
+      expect(uploaded.at(-1)).toBe('last.png');
+    }
+  },
+);
+
+test('one upload can show several independent photo refusals and keep an accepted file', async () => {
+  setup('draft', false, 0);
+  const respond = vi.mocked(api).getMockImplementation()!;
+  vi.mocked(api).mockImplementation(async (url, method, body, options) => {
+    if (url === 'v1/media' && method === 'POST') {
+      const { filename } = body as { filename: string };
+      if (filename === 'person.png')
+        throw new ListingImageError(false, 'PERSON_IN_IMAGE');
+      if (filename === 'car.png')
+        throw new ListingImageError(false, 'VEHICLE_IN_IMAGE');
+      if (filename === 'other.png')
+        throw new ListingImageError(false, 'NOT_REAL_ESTATE');
+      return { id: filename, state: 'ready' };
+    }
+    return respond(url, method, body, options);
+  });
+  render(<OwnerListings />);
+  fireEvent.click(await screen.findByRole('button', { name: listing.title }));
+  const input = await screen.findByLabelText<HTMLInputElement>(
+    'Добавить фотографию',
+  );
+  const files = ['person.png', 'home.png', 'car.png', 'other.png'].map(
+    (name) => new File(['test'], name, { type: 'image/png' }),
+  );
+  fireEvent.change(input, { target: { files } });
+  await screen.findByText(/Файл 4 отклонён · other.png/);
+  const queue = within(screen.getByRole('region', { name: 'Выбранные файлы' }));
+  expect(queue.getAllByRole('alert')).toHaveLength(3);
+  expect(queue.getByText('Нарушение: присутствие людей')).toBeTruthy();
+  expect(queue.getByText(/На фотографии обнаружен автомобиль/)).toBeTruthy();
+  fireEvent.click(queue.getByRole('button', { name: 'Убрать «car.png»' }));
+  expect(queue.getAllByRole('alert')).toHaveLength(2);
+  expect(queue.getByText(/Принято сервером: 1 из 4/)).toBeTruthy();
+  expect(queue.getByText(/Файл 1 отклонён · person.png/)).toBeTruthy();
+  expect(queue.getByText(/Файл 4 отклонён · other.png/)).toBeTruthy();
+  expect(queue.queryByText(/На фотографии обнаружен автомобиль/)).toBeNull();
+  await waitFor(() => expect(input.disabled).toBe(false));
+  fireEvent.change(input, { target: { files: [files[1]] } });
+  await screen.findByText(/Принято сервером: 1 из 1/);
+  expect(queue.queryByRole('alert')).toBeNull();
 });
 
 test('invalid files stay named while valid files in the same selection upload', async () => {

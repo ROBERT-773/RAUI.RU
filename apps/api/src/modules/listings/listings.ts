@@ -53,6 +53,7 @@ import {
   Headers,
   Header,
   HttpCode,
+  Req,
   Res,
   Query,
   ConflictException,
@@ -60,11 +61,12 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import { z } from 'zod';
 import {
   Actor,
   CurrentActor,
+  trustedRequestIp,
   Idempotency,
   isApprovedAgent,
   pendingSellerInventory,
@@ -145,6 +147,15 @@ import {
   ListingQualityReports,
 } from './listing-quality';
 import { cabinetSearchClause } from './cabinet-search';
+import { listingTextError, requireListingText } from '../trust/listing-text';
+import {
+  contentCategory,
+  contentMessage,
+  listingViolation,
+  lockSubmitter,
+  publicationResult,
+  refusePublication,
+} from '../trust/publication-policy';
 
 const archiveRestoreSources = ['direct', 'agency', 'developer'];
 export const transitions: Record<ListingState, ListingState[]> = {
@@ -384,6 +395,7 @@ export class Listings {
       throw new ForbiddenException(
         'Учётная запись изменилась. Откройте кабинет заново.',
       );
+    requireListingText(input);
     requireValidPartnerCommission(input.terms, input.dealType, actor.role);
     if ('property' in input)
       validateOfferedRoomCount(
@@ -923,6 +935,7 @@ export class Listings {
         throw new ConflictException('Stale listing version');
       if (!['draft', 'paused', 'rejected'].includes(listing.status))
         throw new ConflictException('Pause active listing before editing');
+      requireListingText(input);
       if (
         input.description !== undefined &&
         input.description !== listing.description &&
@@ -1217,15 +1230,22 @@ export class Listings {
     else await this.media.ready(sql, proposed.id, minimumPhotos);
     return minimumPhotos;
   }
-  async saveActiveEdit(actor: Actor, id: string, body: unknown, key: unknown) {
+  async saveActiveEdit(
+    actor: Actor,
+    id: string,
+    body: unknown,
+    key: unknown,
+    ip?: string,
+  ) {
     listingSeller(actor);
     const input = parse(activeListingEditSchema, body);
-    return this.idem.run(
+    const result = await this.idem.run(
       actor,
       `listing.active_edit:${id}`,
       key,
       input,
       async (sql) => {
+        if (input.mode === 'submit') await lockSubmitter(sql, actor.id);
         const { listing, property } = await this.activeEditListing(
           actor,
           id,
@@ -1288,6 +1308,23 @@ export class Listings {
             property,
             proposedFields,
           );
+        if (input.mode === 'submit') {
+          const violation = await listingViolation(sql, proposed, {
+            id: current?.id,
+            selection: proposedFields.media,
+          });
+          if (violation)
+            return refusePublication(
+              sql,
+              this.audit,
+              actor.id,
+              ip,
+              listing,
+              'edit',
+              violation,
+            );
+        }
+        requireListingText(proposed);
         const [revision] = current
           ? await this.db.rows<ActiveEditRevision>(
               `UPDATE listing_active_edits SET fields=$2,version=version+1,updated_at=statement_timestamp()
@@ -1373,6 +1410,7 @@ export class Listings {
       },
       (sql) => this.access.get(actor, id, sql),
     );
+    return publicationResult(result);
   }
   async cancelActiveEdit(actor: Actor, id: string, body: unknown) {
     listingSeller(actor);
@@ -1634,6 +1672,7 @@ export class Listings {
     );
   }
   private validateOfferContent(listing: Listing) {
+    requireListingText(listing);
     if (listing.description.trim().length < 15)
       throw new BadRequestException(
         'Description must contain at least 15 characters',
@@ -1806,23 +1845,47 @@ export class Listings {
       (sql) => this.access.get(actor, id, sql, false, true),
     );
   }
-  async renew(actor: Actor, id: string, body: unknown, key: unknown) {
+  async renew(
+    actor: Actor,
+    id: string,
+    body: unknown,
+    key: unknown,
+    ip?: string,
+  ) {
     listingSeller(actor);
     const input = parse(
       z.object({ version: z.number().int().positive() }).strict(),
       body,
     );
-    return this.idem.run(
+    const result = await this.idem.run(
       actor,
       `listing.renew:${id}`,
       key,
       input,
       async (sql) => {
+        await lockSubmitter(sql, actor.id);
         const listing = await this.access.get(actor, id, sql, true);
         if (listing.version !== input.version)
           throw new ConflictException(
             'Объявление изменилось. Обновите его перед продлением.',
           );
+        if (
+          listing.status === 'published' &&
+          (await this.access.visible(id, sql))
+        ) {
+          const violation = await listingViolation(sql, listing);
+          if (violation)
+            return refusePublication(
+              sql,
+              this.audit,
+              actor.id,
+              ip,
+              listing,
+              'renewal',
+              violation,
+            );
+          requireListingText(listing);
+        }
         const [renewed] = await this.db.rows<Listing & { published_at: Date }>(
           `UPDATE listings SET published_at=statement_timestamp(), updated_at=statement_timestamp(), version=version+1
            WHERE id=$1 AND status='published' AND listing_publication_expires_at(published_at)>statement_timestamp()
@@ -1850,8 +1913,15 @@ export class Listings {
       },
       (sql) => this.access.get(actor, id, sql),
     );
+    return publicationResult(result);
   }
-  async transition(actor: Actor, id: string, body: unknown, key: unknown) {
+  async transition(
+    actor: Actor,
+    id: string,
+    body: unknown,
+    key: unknown,
+    ip?: string,
+  ) {
     listingSeller(actor);
     const input = parse(
       z
@@ -1870,13 +1940,16 @@ export class Listings {
         .strict(),
       body,
     );
-    return this.idem.run(
+    const result = await this.idem.run(
       actor,
       `listing.transition:${id}`,
       key,
       input,
       async (sql) => {
-        if (input.status === 'moderation') await lockContactSeller(sql, id);
+        if (input.status === 'moderation') {
+          await lockSubmitter(sql, actor.id);
+          await lockContactSeller(sql, id);
+        }
         const before = await this.access.get(actor, id, sql);
         await this.properties.access(actor, before.property_id, sql, true);
         const listing = await this.currentForEditor(actor, id, sql);
@@ -1897,6 +1970,17 @@ export class Listings {
         if (input.status === 'draft' && listing.status !== 'draft')
           await requireFreeListingDraftSlot(sql, listing.seller_id);
         if (input.status === 'moderation') {
+          const violation = await listingViolation(sql, listing);
+          if (violation)
+            return refusePublication(
+              sql,
+              this.audit,
+              actor.id,
+              ip,
+              listing,
+              'submission',
+              violation,
+            );
           await this.validate(sql, listing, actor);
           await sql.query(
             'INSERT INTO moderation_cases(listing_id,listing_version) VALUES($1,$2)',
@@ -1939,6 +2023,7 @@ export class Listings {
       },
       (sql) => this.access.get(actor, id, sql),
     );
+    return publicationResult(result);
   }
   async source(actor: Actor, id: string) {
     const listing = await this.access.get(actor, id);
@@ -2064,9 +2149,28 @@ export function publicRentalTerms(
   }
   return result;
 }
+export const contentCheckSchema = z
+  .object({
+    title: fields.title.default(''),
+    description: fields.description.default(''),
+  })
+  .strict();
+
 @Controller('v1/listings')
 export class ListingController {
   constructor(private readonly listings: Listings) {}
+  @Post('content-check')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  checkContent(@CurrentActor() actor: Actor, @Body() body: unknown) {
+    listingSeller(actor);
+    const fields = parse(contentCheckSchema, body);
+    const category = contentCategory(fields);
+    const message = category
+      ? contentMessage(category)
+      : listingTextError(fields);
+    return message ? { blocked: true, message } : { blocked: false };
+  }
   @Post() async create(
     @CurrentActor() actor: Actor,
     @Body() body: unknown,
@@ -2139,12 +2243,19 @@ export class ListingController {
     return this.listings.activeEdit(actor, parse(uuid, id));
   }
   @Patch(':id/active-edit') saveActiveEdit(
+    @Req() req: Request,
     @CurrentActor() actor: Actor,
     @Param('id') id: string,
     @Body() body: unknown,
     @Headers('idempotency-key') key: unknown,
   ) {
-    return this.listings.saveActiveEdit(actor, parse(uuid, id), body, key);
+    return this.listings.saveActiveEdit(
+      actor,
+      parse(uuid, id),
+      body,
+      key,
+      trustedRequestIp(req),
+    );
   }
   @Delete(':id/active-edit')
   @HttpCode(204)
@@ -2164,23 +2275,37 @@ export class ListingController {
     return this.listings.remove(actor, parse(uuid, id), body, key);
   }
   @Post(':id/renew') async renew(
+    @Req() req: Request,
     @CurrentActor() actor: Actor,
     @Param('id') id: string,
     @Body() body: unknown,
     @Headers('idempotency-key') key: unknown,
   ) {
     return listingWithExternalMedia(
-      await this.listings.renew(actor, parse(uuid, id), body, key),
+      await this.listings.renew(
+        actor,
+        parse(uuid, id),
+        body,
+        key,
+        trustedRequestIp(req),
+      ),
     );
   }
   @Post(':id/transitions') async transition(
+    @Req() req: Request,
     @CurrentActor() actor: Actor,
     @Param('id') id: string,
     @Body() body: unknown,
     @Headers('idempotency-key') key: unknown,
   ) {
     return listingWithExternalMedia(
-      await this.listings.transition(actor, parse(uuid, id), body, key),
+      await this.listings.transition(
+        actor,
+        parse(uuid, id),
+        body,
+        key,
+        trustedRequestIp(req),
+      ),
     );
   }
   @Get(':id/source') source(

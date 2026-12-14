@@ -95,7 +95,12 @@ test('an active commercial lease change goes to moderation and preserves current
         _key: string,
         _input: unknown,
         operation: (sql: object) => unknown,
-      ) => operation({ query: async () => ({}) }),
+      ) =>
+        operation({
+          query: async (sql: string) => ({
+            rows: sql.includes('FROM users') ? [{ id }] : [],
+          }),
+        }),
     },
     audit: { history: async () => undefined },
     db: {

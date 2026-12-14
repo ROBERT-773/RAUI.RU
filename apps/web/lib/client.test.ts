@@ -15,6 +15,65 @@ const reply = (value: unknown = {}, status = 200) => ({
   json: async () => value,
 });
 
+test.each([
+  ['v1/media', 'PROHIBITED_IMAGE', 'Фотография нарушает правила портала'],
+  ['v1/media', 'VEHICLE_IN_IMAGE', 'На фотографии обнаружен автомобиль.'],
+  [
+    'v1/media/active-edit/rev',
+    'NOT_REAL_ESTATE',
+    'Фотография не относится к недвижимости.',
+  ],
+  [
+    'v1/media/active-edit/rev',
+    'PERSON_IN_IMAGE',
+    'Пожалуйста, загрузите фото без людей.',
+  ],
+] as const)(
+  'a known rejection of a listing image has a safe message at %s',
+  async (path, code, expected) => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(reply({ csrfToken: 'test' }))
+      .mockResolvedValueOnce(
+        reply({ code, message: 'internal error', accountBlocked: false }, 422),
+      );
+    vi.stubGlobal('fetch', fetcher);
+    const { api, ListingImageError } = await import('./client');
+    const error = await api(path, 'POST', {}).catch((e) => e);
+    if (!(error instanceof ListingImageError))
+      throw new Error('Expected a listing image refusal');
+    expect(error).toMatchObject({ status: 422, code, accountBlocked: false });
+    expect(error.message).toContain(expected);
+    expect(error.message).not.toContain('internal error');
+  },
+);
+
+test('only a listing submission exposes the moderated refusal and committed version', async () => {
+  const request = {
+    code: 'PROHIBITED_CONTENT',
+    message: 'Объявление отклонено.',
+    accountBlocked: true,
+    status: 'rejected',
+    version: 6,
+  };
+  const fetcher = vi.fn(async (url: string) =>
+    url.endsWith('csrf') ? reply({ csrfToken: 'test' }) : reply(request, 422),
+  );
+  vi.stubGlobal('fetch', fetcher);
+  const { api } = await import('./client');
+  await expect(
+    api('v1/listings/abc/transitions', 'POST', {}),
+  ).rejects.toMatchObject({
+    message: request.message,
+    accountBlocked: true,
+    rejectedVersion: 6,
+    status: 422,
+  });
+  await expect(api('v1/account', 'PATCH', {})).rejects.toMatchObject({
+    message: 'Не удалось выполнить запрос. Попробуйте ещё раз.',
+  });
+});
+
 test.each(['v1/search', 'v1/search/map', 'v1/search/selection'])(
   'sends the public read-only POST for %s without cookies or a CSRF probe',
   async (path) => {

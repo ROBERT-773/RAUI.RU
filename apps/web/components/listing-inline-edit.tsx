@@ -12,6 +12,7 @@ import { cn } from './ui/cn';
 
 type ListingInlineEditProps = {
   label: string;
+  error?: string | null;
   editLabel?: string;
   value: string;
   placeholder?: string | undefined;
@@ -37,6 +38,7 @@ const controlFocus =
 
 export function ListingInlineEdit({
   label,
+  error,
   editLabel = 'Редактировать ' + label,
   value,
   placeholder = 'Введите значение',
@@ -117,6 +119,8 @@ export function ListingInlineEdit({
   if (editing) {
     const props = {
       'aria-label': label,
+      'aria-invalid': error ? true : undefined,
+      'aria-describedby': error ? descriptionId : undefined,
       className: cn(
         'tw:block tw:min-h-11 tw:w-full tw:min-w-0 tw:rounded-premium-control tw:border tw:border-solid tw:border-premium-accent tw:bg-premium-surface tw:px-2.5 tw:py-2 tw:text-inherit tw:shadow-sm',
         controlFocus,
@@ -141,7 +145,7 @@ export function ListingInlineEdit({
         onChange(next);
       },
     };
-    return multiline ? (
+    const control = multiline ? (
       <textarea
         {...props}
         rows={3}
@@ -157,6 +161,19 @@ export function ListingInlineEdit({
           field.current = node;
         }}
       />
+    );
+    return (
+      <>
+        {control}
+        {error && (
+          <small
+            id={descriptionId}
+            className="tw:block tw:text-sm tw:text-red-700"
+          >
+            {error}
+          </small>
+        )}
+      </>
     );
   }
 

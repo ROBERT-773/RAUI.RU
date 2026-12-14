@@ -8,7 +8,7 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
-import { api } from '../lib/client';
+import { api, ListingImageError } from '../lib/client';
 import type { ListingFile } from '../lib/listing-photo-order';
 import type { PropertyField } from './listing-property-fields';
 import type { ListingTerms } from './listing-terms';
@@ -751,6 +751,150 @@ test('moves existing files between photos and plans and retries the same save', 
     { idempotencyKey: expect.any(String) },
   ]);
   expect(writes).toEqual([writes[0], writes[0]]);
+});
+
+test('active edit inserts moderated copy, applies one of three titles and saves the manually edited text', async () => {
+  const result = { state: 'applied', listing, revision: null };
+  vi.mocked(api).mockImplementation(async (route, method) => {
+    if (route === 'v1/listings/content-check') return { blocked: false };
+    if (route === path) return method === 'PATCH' ? result : { revision: null };
+    throw new Error('Unexpected request: ' + route);
+  });
+  const { onSaved } = renderEditor();
+  const description = await screen.findByRole<HTMLTextAreaElement>('textbox', {
+    name: 'Описание',
+  });
+  fireEvent.change(
+    screen.getByRole('textbox', { name: 'Особенности объекта' }),
+    { target: { value: 'С мебелью, окна заменены, рядом парк' } },
+  );
+  const formats = within(
+    screen.getByRole('group', { name: 'Площадка для публикации' }),
+  );
+  expect(formats.getAllByRole('button')).toHaveLength(4);
+  fireEvent.click(formats.getByRole('button', { name: 'Циан' }));
+  expect(screen.getByText(/до 3 000 символов/)).toBeTruthy();
+  fireEvent.click(
+    screen.getByRole('button', { name: /Сгенерировать ИИ-описание/ }),
+  );
+  expect(
+    screen.getByRole('status', { name: 'Составляем описание' }),
+  ).toBeTruthy();
+  const save = screen.getByRole<HTMLButtonElement>('button', {
+    name: 'Сохранить изменения',
+  });
+  expect(save.disabled).toBe(true);
+  const choices = within(
+    await screen.findByRole(
+      'group',
+      { name: 'Варианты заголовка' },
+      { timeout: 5000 },
+    ),
+  );
+  expect(description.value).toContain('50 м²');
+  expect(description.value).toContain(property.address.formatted);
+  expect(choices.getByText('Демо')).toBeTruthy();
+  const titles = choices.getAllByRole('button');
+  expect(titles).toHaveLength(3);
+  const title = titles[1]!.textContent;
+  fireEvent.click(titles[1]!);
+  expect(
+    screen.getByRole<HTMLInputElement>('textbox', { name: 'Название' }).value,
+  ).toBe(title);
+  const text = description.value + ' Новые двери.';
+  fireEvent.change(description, {
+    target: { value: 'Подробности на https://example.com' },
+  });
+  expect(
+    screen.queryByRole('group', { name: 'Варианты заголовка' }),
+  ).toBeNull();
+  expect(
+    screen.queryByRole('button', { name: 'Скопировать описание' }),
+  ).toBeNull();
+  expect(description.getAttribute('aria-invalid')).toBe('true');
+  expect(save.disabled).toBe(true);
+  fireEvent.submit(description.closest('form')!);
+  expect(onSaved).not.toHaveBeenCalled();
+  fireEvent.change(description, { target: { value: text } });
+  expect(description.hasAttribute('aria-invalid')).toBe(false);
+  fireEvent.click(save);
+  await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(result));
+  expect(api).toHaveBeenCalledWith(
+    path,
+    'PATCH',
+    expect.objectContaining({ mode: 'submit', title, description: text }),
+    expect.anything(),
+  );
+});
+
+test('active edit keeps approved photos when one of the files is rejected', async () => {
+  const photos = Array.from({ length: 5 }, (_, i) => ({
+    id: 'p-' + i,
+    state: 'ready',
+    kind: 'photo',
+  }));
+  const revision = {
+    id: 'edit-1',
+    version: 1,
+    status: 'draft',
+    listingVersion: 3,
+    propertyVersion: 4,
+    fields: {},
+  };
+  const uploaded = { id: 'accepted', state: 'ready', kind: 'photo' };
+  const result = { state: 'applied', listing, revision: null };
+  vi.mocked(api).mockImplementation(async (route, method, body) => {
+    if (route === path && method === 'PATCH')
+      return (body as { mode: string }).mode === 'draft'
+        ? { ...result, state: 'draft', revision }
+        : result;
+    if (route === path) return { revision: null };
+    if (route === 'v1/media/active-edit/edit-1' && method === 'POST') {
+      if ((body as { filename: string }).filename === 'car.png')
+        throw new ListingImageError(false, 'VEHICLE_IN_IMAGE');
+      if ((body as { filename: string }).filename === 'bad.png')
+        throw new ListingImageError(false);
+      return uploaded;
+    }
+    throw new Error('Unexpected request: ' + route);
+  });
+  const { onSaved } = renderEditor(
+    listing.deal_type,
+    property.category_code,
+    photos,
+  );
+  const gallery = within(
+    await screen.findByRole('region', { name: 'Файлы объявления' }),
+  );
+  fireEvent.change(gallery.getAllByLabelText('Добавить фотографию')[0]!, {
+    target: {
+      files: ['bad.png', 'car.png', 'good.png'].map(
+        (name) => new File(['x'], name, { type: 'image/png' }),
+      ),
+    },
+  });
+  await screen.findByText(/Файл 1 отклонён · bad.png/);
+  await screen.findByText(/Файл 2 отклонён · car.png/);
+  await vi.waitFor(() =>
+    expect(
+      gallery.getAllByRole('img', { name: 'Фотография объекта' }),
+    ).toHaveLength(6),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Убрать «bad.png»' }));
+  expect(screen.getByText(/На фотографии обнаружен автомобиль/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
+  await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(result));
+  expect(api).toHaveBeenCalledWith(
+    path,
+    'PATCH',
+    expect.objectContaining({
+      mode: 'submit',
+      media: expect.objectContaining({
+        photoIds: [...photos.map((item) => item.id), 'accepted'],
+      }),
+    }),
+    expect.anything(),
+  );
 });
 
 test.each(['ready', 'queued'] as const)(

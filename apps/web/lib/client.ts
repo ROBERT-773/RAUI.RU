@@ -20,6 +20,38 @@ export class ApiError extends Error {
     this.name = 'ApiError';
   }
 }
+export class ListingContentError extends ApiError {
+  constructor(
+    message: string,
+    readonly accountBlocked: boolean,
+    readonly rejectedVersion?: number,
+  ) {
+    super(message, 422);
+  }
+}
+const listingImageMessages = {
+  PROHIBITED_IMAGE: 'Фотография нарушает правила портала (запрещенный контент)',
+  PERSON_IN_IMAGE:
+    'Пожалуйста, загрузите фото без людей. Объявления с людьми на фото отклоняются. Это правило создано для защиты вашей приватности и безопасности.',
+  VEHICLE_IN_IMAGE:
+    'На фотографии обнаружен автомобиль. Снимки автомобилей допустимы только при продаже гаража или парковочного места.',
+  NOT_REAL_ESTATE:
+    'Фотография не относится к недвижимости. Загрузите фото квартиры',
+};
+type ListingImageCode = keyof typeof listingImageMessages;
+function isListingImageCode(value: unknown): value is ListingImageCode {
+  return (
+    typeof value === 'string' && Object.hasOwn(listingImageMessages, value)
+  );
+}
+export class ListingImageError extends ApiError {
+  constructor(
+    readonly accountBlocked: boolean,
+    readonly code: ListingImageCode = 'PROHIBITED_IMAGE',
+  ) {
+    super(listingImageMessages[code], 422);
+  }
+}
 function rateLimitError(response: Response) {
   const delay = retryAfterMs(response.headers.get('Retry-After'));
   const seconds = delay === undefined ? undefined : Math.ceil(delay / 1000);
@@ -151,7 +183,11 @@ export async function api<T>(
   path: string,
   method = 'GET',
   body?: unknown,
-  options?: { idempotencyKey?: string; requireSession?: boolean },
+  options?: {
+    idempotencyKey?: string;
+    requireSession?: boolean;
+    signal?: AbortSignal;
+  },
 ): Promise<T> {
   let token: string | undefined;
   const normalizedMethod = method.toUpperCase();
@@ -183,6 +219,7 @@ export async function api<T>(
   const request = scheduleRead ? fetchApiRead : fetch;
   const response = await request('/api/' + path, {
     method,
+    ...(options?.signal && { signal: options.signal }),
     ...(readOnlyPost ? { credentials: 'omit' } : {}),
     headers: {
       'Content-Type': 'application/json',
@@ -207,6 +244,60 @@ export async function api<T>(
           428,
         );
       }
+    }
+    if (response.status === 422) {
+      const failure: unknown = await response.json().catch(() => null);
+      if (
+        /^v1\/listings(?:\/[^/]+(?:\/(?:transitions|active-edit|renew))?)?$/.test(
+          path,
+        ) &&
+        (normalizedMethod === 'POST' || normalizedMethod === 'PATCH') &&
+        failure &&
+        typeof failure === 'object' &&
+        'code' in failure &&
+        failure.code === 'LISTING_TEXT_INVALID' &&
+        'message' in failure &&
+        typeof failure.message === 'string' &&
+        failure.message.trim() &&
+        failure.message.length <= 512
+      )
+        throw new ApiError(failure.message, 422);
+      if (
+        /^v1\/media(?:\/active-edit\/[^/]+)?$/.test(path) &&
+        normalizedMethod === 'POST' &&
+        failure &&
+        typeof failure === 'object' &&
+        'code' in failure &&
+        isListingImageCode(failure.code) &&
+        'accountBlocked' in failure &&
+        typeof failure.accountBlocked === 'boolean'
+      )
+        throw new ListingImageError(failure.accountBlocked, failure.code);
+      if (
+        /^v1\/listings\/[^/]+\/(?:transitions|active-edit|renew)$/.test(path) &&
+        failure &&
+        typeof failure === 'object' &&
+        'code' in failure &&
+        failure.code === 'PROHIBITED_CONTENT' &&
+        'message' in failure &&
+        typeof failure.message === 'string' &&
+        failure.message.trim() &&
+        failure.message.length <= 512 &&
+        'accountBlocked' in failure &&
+        typeof failure.accountBlocked === 'boolean'
+      )
+        throw new ListingContentError(
+          failure.message,
+          failure.accountBlocked,
+          'status' in failure &&
+            failure.status === 'rejected' &&
+            'version' in failure &&
+            typeof failure.version === 'number' &&
+            Number.isSafeInteger(failure.version) &&
+            failure.version > 0
+            ? failure.version
+            : undefined,
+        );
     }
     if ([400, 403, 409, 429, 503].includes(response.status)) {
       const failure: unknown = await response.json().catch(() => null);

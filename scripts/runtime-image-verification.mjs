@@ -139,6 +139,7 @@ export const migrationNames = [
   '129_notificore_sms_outbox.sql',
   '130_registration_listing_rules.sql',
   '131_session_login_details.sql',
+  '132_listing_content_policy.sql',
 ];
 export async function verifyMigrationPackage(root) {
   const directory = resolve(root, 'apps/api/migrations');

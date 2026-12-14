@@ -53,6 +53,7 @@ import { Geocoder, GeoModule } from '../geo/geo';
 import { FeedGeocoding } from './feed-geocoding';
 import { TrustedFeedSources } from './trusted-feed-sources';
 import { FeedPhotos, type PreparedFeedPhoto } from './feed-photos';
+import { parkingSale } from '../trust/publication-policy';
 import { FeedPhotoFetcher } from './feed-photos-fetch';
 import { StorageModule } from '../media/storage';
 import {
@@ -700,6 +701,7 @@ export class ProfessionalImports {
             externalReference: item.data.externalReference,
             foldReference: feed.transport.provider === 'cian',
           },
+          parkingSale(item.data.categoryCode, item.data.dealType),
         );
       } catch (e) {
         if (!(
@@ -1071,6 +1073,11 @@ export class ProfessionalImports {
           };
           errors = parsed.error.issues.slice(0, 12).map((issue) => {
             const field = issue.path.join('.');
+            if (
+              issue.code === 'custom' &&
+              (field === 'title' || field === 'description')
+            )
+              return { code: 'validation', field, message: issue.message };
             return Object.hasOwn(labels, field)
               ? {
                   code: 'validation',

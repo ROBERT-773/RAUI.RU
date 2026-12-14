@@ -2286,7 +2286,12 @@ test('listing uploads store a smaller oriented source and reuse the exact same f
         _key: unknown,
         _body: unknown,
         work: (sql: object) => unknown,
-      ) => work({ query: async () => {} }),
+      ) =>
+        work({
+          query: async (query: string) => ({
+            rows: query.includes('FROM users') ? [{ id: actor.id }] : [],
+          }),
+        }),
     } as never,
   );
   const input = {

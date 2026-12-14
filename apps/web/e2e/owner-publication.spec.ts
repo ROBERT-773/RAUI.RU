@@ -14,6 +14,12 @@ import { checkProfessionalImage } from './professional-image';
 import { nearbyMetroStations } from '../lib/nearby-metro';
 import { invitationLink } from './invitation-mailbox';
 
+// UUIDs can contain phone-shaped digit groups. Keep fixture titles unique
+// without accidentally submitting a contact number to the real text filter.
+function titleToken() {
+  return randomUUID().replace(/\d/g, (n) => 'ghijklmnop'.charAt(Number(n)));
+}
+
 const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWP4//8/AAX+Av5Y8msOAAAAAElFTkSuQmCC',
   'base64',
@@ -331,7 +337,9 @@ async function submitReviewedDraft(
       page.getByRole('heading', { name: 'На модерации', exact: true }),
     ).toBeFocused();
     await expect(
-      page.getByRole('link', { name: 'Мои объявления', exact: true }),
+      page
+        .locator('#content')
+        .getByRole('link', { name: 'Мои объявления', exact: true }),
     ).toHaveAttribute('href', '/account/listings');
   } else {
     await expect(
@@ -592,7 +600,7 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
   browser,
 }, info) => {
   test.setTimeout(360000);
-  const title = `Проверка публикации ${info.project.name} ${randomUUID()}`;
+  const title = `Проверка публикации ${info.project.name} ${titleToken()}`;
   let listingId: string | undefined;
   let cleanupFailure: { error: unknown } | undefined;
   const visitorContext = await browser.newContext();
@@ -1001,12 +1009,15 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
     ).toBe(200);
 
     await page.goto(`/account/listings?listing=${listingId}`);
+    await draft
+      .getByRole('button', { name: 'Действия: Управление публикацией' })
+      .click(saveTimeout);
     const paused = page.waitForResponse((value) =>
       endpoint(value, 'POST', `/api/v1/listings/${listingId}/transitions`),
     );
     await draft
       .getByRole('button', { name: 'Приостановить', exact: true })
-      .click();
+      .click(saveTimeout);
     expect((await paused).status()).toBe(201);
     expect((await visitor.request.get(`/listings/${listingId}`)).status()).toBe(
       404,
@@ -1395,7 +1406,7 @@ test('opens the photo stage before pricing and publishes an apartment in a new b
   });
   expect(body).not.toHaveProperty('price');
   const { id } = (await response.json()) as { id: string };
-  const title = `Продажа новостройки ${randomUUID()}`;
+  const title = `Продажа новостройки ${titleToken()}`;
   const { editor, preview } = await prepareApartmentSalePreview(
     page,
     id,
@@ -1659,7 +1670,7 @@ test('agency creates its first organization and publishes a listing after modera
   await fillApartmentDetails(form);
   await expect(form.getByLabel('От чьего имени')).toHaveCount(0);
   await expect(form.getByText(`Агентство: ${agencyName}`)).toHaveCount(0);
-  const title = `Черновик агентства ${randomUUID()}`;
+  const title = `Черновик агентства ${titleToken()}`;
   const saved = await createListingDraft(page, form);
   const draft = (await saved.json()) as { id: string; organization_id: string };
   expect(draft.organization_id).toBe(agencyId);
@@ -2083,7 +2094,7 @@ test('checks the same submission after losing the final response', async ({
   );
   await openListingCreation(page);
   const form = page.locator('form.listing-wizard');
-  const title = `Квартира после обрыва ${randomUUID()}`;
+  const title = `Квартира после обрыва ${titleToken()}`;
   await fillApartmentDetails(form);
   const created = await createListingDraft(page, form);
   const { id } = (await created.json()) as { id: string };
@@ -2171,7 +2182,7 @@ test('checks the same submission after losing the final response', async ({
           entry.after_data.status === 'moderation',
       ),
     ).toHaveLength(1);
-    const inventory = page.getByRole('link', {
+    const inventory = page.locator('#content').getByRole('link', {
       name: 'Мои объявления',
       exact: true,
     });
@@ -2449,7 +2460,7 @@ test('independent agent reopens an apartment sale draft, revises its preview and
   await addBalcony.click();
   await addBalcony.click();
   await outdoor.getByRole('button', { name: 'Уменьшить — Лоджии' }).click();
-  const title = `Объявление риелтора ${randomUUID()}`;
+  const title = `Объявление риелтора ${titleToken()}`;
   expect(partialId).toBeTruthy();
   const saved = await createListingDraft(page, form);
   const initialDraft = saved.request().postDataJSON();
@@ -3521,7 +3532,7 @@ for (const [
       }
     }
     await expect(form.locator('time')).toBeVisible();
-    const titleSuffix = randomUUID();
+    const titleSuffix = titleToken();
     const titlePrefix = 'Проверка публикации ';
     const title = titlePrefix + titleSuffix;
     let saved: Response;
@@ -3841,10 +3852,13 @@ for (const [
       await expect(
         draft.getByText('Статус: Опубликовано', { exact: true }),
       ).toBeVisible();
+      await draft
+        .getByRole('button', { name: 'Действия: Управление публикацией' })
+        .click(saveTimeout);
       page.once('dialog', (dialog) => dialog.accept());
       await draft
         .getByRole('button', { name: 'Перенести в архив', exact: true })
-        .click();
+        .click(saveTimeout);
       await expect(
         draft.getByText('Статус: В архиве', { exact: true }),
       ).toBeVisible();

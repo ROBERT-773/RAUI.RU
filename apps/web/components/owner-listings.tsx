@@ -23,6 +23,8 @@ import Link from 'next/link';
 import { listingUploadAttempt } from '../lib/listing-upload-attempt';
 import { useBeforeUnload } from '../lib/use-before-unload';
 import ListingPublicationActions from './listing-publication-actions';
+import { ListingContentAlert } from './listing-content-alert';
+import { descriptionError } from '@raui/config/listing-text';
 import { RefreshCw } from 'lucide-react';
 import { CardActivity, listingCounters } from './cabinet-inventory-grid';
 import ListingActivity from './listing-activity';
@@ -44,6 +46,8 @@ import ListingUploadProgress, {
 import {
   api,
   ApiError,
+  ListingContentError,
+  ListingImageError,
   ListingContactSelectionChangedError,
 } from '../lib/client';
 import SavedListingPreview from './saved-listing-preview';
@@ -623,7 +627,7 @@ function OwnerListingsWorkspace({
     [price, setPrice] = useState(''),
     [description, setDescription] = useState('');
   const [notice, setNotice] = useState(''),
-    [error, setError] = useState(''),
+    [error, setError] = useState<string | ListingContentError>(''),
     [busy, setBusy] = useState(false),
     [loading, setLoading] = useState(false);
   const [terms, setTerms] = useState<ListingTerms>({});
@@ -691,6 +695,7 @@ function OwnerListingsWorkspace({
   const [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(
     null,
   );
+  const [imageBlocked, setImageBlocked] = useState(false);
   const [localMedia, setLocalMedia] = useState<Record<string, File>>({});
   const uploadPending =
     uploadProgress?.files.some(({ phase }) => phase !== 'invalid') ?? false;
@@ -1107,6 +1112,10 @@ function OwnerListingsWorkspace({
       await action();
     } catch (e) {
       if (mounted.current) {
+        if (e instanceof ListingContentError) {
+          setError(e);
+          return;
+        }
         if (e instanceof ApiError && e.status === 401) requireSignIn();
         setError(
           savingEdits && e instanceof ApiError && e.status === 409
@@ -1184,13 +1193,19 @@ function OwnerListingsWorkspace({
       await refreshQuota();
     return updated;
   }
-  function sendRenewal(value: Listing) {
-    return api<Listing>(
-      `v1/listings/${value.id}/renew`,
-      'POST',
-      { version: value.version },
-      { idempotencyKey: key(value, 'renew') },
-    );
+  async function sendRenewal(value: Listing) {
+    try {
+      return await api<Listing>(
+        `v1/listings/${value.id}/renew`,
+        'POST',
+        { version: value.version },
+        { idempotencyKey: key(value, 'renew') },
+      );
+    } catch (failure) {
+      if (failure instanceof ListingContentError)
+        transitionKeys.current.delete(`${value.id}:${value.version}:renew`);
+      throw failure;
+    }
   }
   function sendDeletion(value: Listing) {
     return api<{ id: string; deleted: boolean }>(
@@ -1447,7 +1462,11 @@ function OwnerListingsWorkspace({
           applied++;
           outcomes.push({ id, title, outcome: 'applied' });
         } catch (failure) {
-          if (failure instanceof ApiError && failure.status === 401) {
+          if (failure instanceof ListingContentError) {
+            if (sessionCurrent()) setError(failure);
+            if (failure.accountBlocked) blocked = failure.message;
+            skip(failure.message);
+          } else if (failure instanceof ApiError && failure.status === 401) {
             requireNewSession();
             skip(blocked);
           } else if (failure instanceof ApiError && failure.status === 429) {
@@ -1722,6 +1741,21 @@ function OwnerListingsWorkspace({
           throw new Error('Не удалось подтвердить статус этого объявления.');
         return updated;
       } catch (error) {
+        if (
+          mounted.current &&
+          request === epoch.current &&
+          error instanceof ListingContentError &&
+          error.rejectedVersion !== undefined &&
+          error.rejectedVersion > item.version
+        ) {
+          assign({
+            ...item,
+            status: 'rejected',
+            version: error.rejectedVersion,
+          });
+          setReason(error.message);
+          setSubmissionStatusPending(false);
+        }
         if (
           !mounted.current ||
           request !== epoch.current ||
@@ -2423,7 +2457,13 @@ function OwnerListingsWorkspace({
   const savedOfferError = listing
     ? offerValidationError(listing.title, Number(listing.price))
     : undefined;
+  const [generating, setGenerating] = useState(false);
+  const textIssue = descriptionError(description);
+  const textBlocked = Boolean(
+    textIssue || descriptionError(title) || generating,
+  );
   const currentOfferIssues = offerIssues(title, Number(price));
+  if (textIssue) currentOfferIssues.description = textIssue;
   const currentTermIssues = termsIssues(
     listing?.deal_type ?? 'sale',
     terms,
@@ -2448,6 +2488,7 @@ function OwnerListingsWorkspace({
       : Object.values(currentPropertyIssues)[0];
   const descriptionProblem =
     currentOfferIssues.title ||
+    textIssue ||
     (description.trim().length < 15
       ? 'Добавьте описание от 15 символов.'
       : undefined);
@@ -2474,6 +2515,7 @@ function OwnerListingsWorkspace({
         : undefined;
   const previewBlocked = Boolean(
     !ready ||
+    textBlocked ||
     propertyProblem ||
     savedOfferError ||
     (listing?.description.trim().length ?? 0) < 15 ||
@@ -2543,9 +2585,11 @@ function OwnerListingsWorkspace({
   function clearFieldError() {
     if (
       error &&
-      [currentOfferIssues, currentTermIssues, currentPropertyIssues].some(
-        (issues) => Object.values(issues).includes(error),
-      )
+      (typeof error !== 'string'
+        ? !error.accountBlocked
+        : [currentOfferIssues, currentTermIssues, currentPropertyIssues].some(
+            (issues) => Object.values(issues).includes(error),
+          ))
     )
       setError('');
   }
@@ -2708,7 +2752,7 @@ function OwnerListingsWorkspace({
     listing?.status === 'draft' &&
     listing.deal_type === 'sale';
   async function saveApartmentDescription(next: 'photos' | 'price' | 'exit') {
-    if (!listing) return;
+    if (!listing || textBlocked) return;
     if (next === 'photos' && !dirty) {
       showApartmentStage(next);
       return;
@@ -2771,6 +2815,12 @@ function OwnerListingsWorkspace({
       id={formId + '-offer'}
       onSubmit={(event) => {
         event.preventDefault();
+        if (textBlocked) {
+          event.currentTarget
+            .querySelector<HTMLElement>('[aria-invalid="true"]')
+            ?.focus();
+          return;
+        }
         const action = (
           event.nativeEvent as SubmitEvent
         ).submitter?.getAttribute('value');
@@ -2841,6 +2891,10 @@ function OwnerListingsWorkspace({
         key={listing.id}
         listingId={listing.id}
         category={property?.category_code}
+        address={property?.address?.formatted ?? listing.address}
+        attributes={{ ...property?.attributes, ...propertyEdits }}
+        generating={generating}
+        onGenerating={setGenerating}
         sellerRole={sellerRole}
         deal={listing.deal_type}
         title={title}
@@ -2869,12 +2923,16 @@ function OwnerListingsWorkspace({
         <div className={finishStyles.stepActions}>
           <button
             type="button"
-            disabled={busy || creating}
+            disabled={busy || creating || textBlocked}
             onClick={() => void saveApartmentDescription('photos')}
           >
             Назад к фото
           </button>
-          <button type="submit" className="primary" disabled={busy || creating}>
+          <button
+            type="submit"
+            className="primary"
+            disabled={busy || creating || textBlocked}
+          >
             К цене и условиям
           </button>
         </div>
@@ -3006,6 +3064,15 @@ function OwnerListingsWorkspace({
       {uploadProgress && editable && (
         <ListingUploadProgress
           progress={uploadProgress}
+          onDismiss={(key) =>
+            setUploadProgress((current) => {
+              if (!current) return current;
+              const files = current.files.filter((item) => item.key !== key);
+              return files.length
+                ? { ...current, files, dismissed: (current.dismissed ?? 0) + 1 }
+                : null;
+            })
+          }
           disabled={busy || creating || hasUnsavedChanges}
           onRetry={() => void run(sendPhoto)}
           onCancel={() =>
@@ -3023,6 +3090,10 @@ function OwnerListingsWorkspace({
           }
         />
       )}
+      {imageBlocked &&
+        !uploadProgress?.files.some(
+          (item) => item.rejection?.accountBlocked,
+        ) && <p role="alert">Аккаунт заблокирован</p>}
       {listing.status !== 'published' && (
         <ListingMediaGallery
           photoLayout={creationOnly ? 'creation' : 'tiles'}
@@ -3067,6 +3138,7 @@ function OwnerListingsWorkspace({
           refreshNeeded={mediaRefreshNeeded}
           editable={Boolean(editable)}
           removalDisabled={
+            imageBlocked ||
             busy ||
             creating ||
             hasUnsavedChanges ||
@@ -3173,6 +3245,8 @@ function OwnerListingsWorkspace({
     </>
   );
   const showingPreview = allowed && previewOpen && listing !== null;
+  const accountBlocked =
+    imageBlocked || (typeof error !== 'string' && error.accountBlocked);
   const inventoryEditPreview = Boolean(
     listing && editable && !readOnly && !creationStep && !publishedEditing,
   );
@@ -3340,7 +3414,13 @@ function OwnerListingsWorkspace({
                 onClose={() => setActivityTarget(null)}
               />
             ))}
-          {error && !showingPreview && <p role="alert">{error}</p>}
+          {error &&
+            !showingPreview &&
+            (typeof error === 'string' ? (
+              <p role="alert">{error}</p>
+            ) : (
+              <ListingContentAlert issue={error} />
+            ))}
           {identityUnavailable && (
             <button type="button" onClick={retryIdentity}>
               Повторить подключение
@@ -4115,6 +4195,7 @@ function OwnerListingsWorkspace({
                           }
                           value="save-draft"
                           disabled={
+                            textBlocked ||
                             busy ||
                             creating ||
                             loading ||
@@ -4273,6 +4354,7 @@ function OwnerListingsWorkspace({
                                 type="submit"
                                 form={formId + '-offer'}
                                 disabled={
+                                  textBlocked ||
                                   busy ||
                                   creating ||
                                   propertyDirty ||
@@ -4307,6 +4389,7 @@ function OwnerListingsWorkspace({
                             submissionStatusPending
                           }
                           previewDisabled={
+                            textBlocked ||
                             busy ||
                             creating ||
                             loading ||
@@ -4492,18 +4575,27 @@ function OwnerListingsWorkspace({
                     role="group"
                     aria-label="Действия предпросмотра"
                   >
-                    {(error || notice) && (
-                      <p
+                    {typeof error !== 'string' ? (
+                      <ListingContentAlert
                         id={reviewFeedbackId}
-                        className={listingStepStyles.reviewFeedback}
-                        role={error ? 'alert' : 'status'}
-                      >
-                        {error || notice}
-                      </p>
+                        issue={error}
+                      />
+                    ) : (
+                      (error || notice) && (
+                        <p
+                          id={reviewFeedbackId}
+                          className={listingStepStyles.reviewFeedback}
+                          role={error ? 'alert' : 'status'}
+                        >
+                          {error || notice}
+                        </p>
+                      )
                     )}
                     <button
                       type="button"
-                      disabled={busy || submissionStatusPending}
+                      disabled={
+                        busy || submissionStatusPending || accountBlocked
+                      }
                       onClick={() => void run(keepDraft)}
                     >
                       Сохранить в черновики
@@ -4515,7 +4607,9 @@ function OwnerListingsWorkspace({
                         error || notice ? reviewFeedbackId : undefined
                       }
                       disabled={
-                        busy || (!submissionStatusPending && submissionBlocked)
+                        busy ||
+                        accountBlocked ||
+                        (!submissionStatusPending && submissionBlocked)
                       }
                       onClick={() =>
                         void run(
@@ -4610,6 +4704,7 @@ function OwnerListingsWorkspace({
     key: string,
     phase: UploadFile['phase'],
     message?: string,
+    rejection?: ListingImageError,
   ) {
     setUploadProgress(
       (current) =>
@@ -4617,7 +4712,12 @@ function OwnerListingsWorkspace({
           ...current,
           files: current.files.map((item) =>
             item.key === key
-              ? { ...item, phase, message: message ?? '' }
+              ? {
+                  ...item,
+                  phase,
+                  message: message ?? '',
+                  ...(rejection && { rejection }),
+                }
               : item,
           ),
         },
@@ -4708,6 +4808,18 @@ function OwnerListingsWorkspace({
             error.status !== 408;
           if (rejected) attempt?.clear();
           if (!current()) return;
+          if (error instanceof ListingImageError) {
+            upload.current.shift();
+            markUpload(pending.key, 'invalid', error.message, error);
+            if (error.accountBlocked) {
+              setImageBlocked(true);
+              for (const remaining of upload.current)
+                markUpload(remaining.key, 'invalid', 'Загрузка остановлена.');
+              upload.current = [];
+              return;
+            }
+            continue;
+          }
           if (
             error instanceof ApiError &&
             [400, 413, 415, 422].includes(error.status)

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { descriptionError } from '@raui/config/listing-text';
 import { dealLabel, formatListingPrice } from '../lib/labels';
 import { ListingInlineEdit } from './listing-inline-edit';
 import styles from './publication-live-preview.module.css';
@@ -163,6 +164,7 @@ export default function PublicationLivePreview({
             {edit ? (
               <ListingInlineEdit
                 label="Название в предпросмотре"
+                error={descriptionError(title ?? '')}
                 editLabel="Редактировать название"
                 value={title ?? ''}
                 placeholder={property ?? 'Добавьте название'}
@@ -188,6 +190,7 @@ export default function PublicationLivePreview({
             <div className={styles.descriptionEditor}>
               <ListingInlineEdit
                 label="Описание в предпросмотре"
+                error={descriptionError(description ?? '')}
                 editLabel="Редактировать описание"
                 value={description ?? ''}
                 placeholder="Добавьте описание"

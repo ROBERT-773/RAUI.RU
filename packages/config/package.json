@@ -3,6 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "exports": {
+    "./listing-text": {
+      "types": "./listing-text.d.mts",
+      "default": "./listing-text.mjs"
+    },
     "./ingress": {
       "types": "./ingress.d.mts",
       "default": "./ingress.mjs"

@@ -17,6 +17,12 @@ import {
 } from '../organizations/organizations';
 import type { Listing } from '../listings/access';
 import type { RuleFinding } from './rules';
+import { listingTextError } from './listing-text';
+import {
+  confirmedImage,
+  contentCategory,
+  contentMessage,
+} from './publication-policy';
 
 const fixes: Record<string, { reason: string; section: string }> = {
   invalid_price: { reason: 'Укажите цену больше нуля.', section: 'price' },
@@ -113,6 +119,12 @@ export class AutomaticModeration {
           sql,
         );
         if (eligible && assessment) {
+          const violation =
+            contentCategory(listing) ??
+            (await confirmedImage(
+              sql,
+              snapshot.media.map((asset) => asset.content_sha256),
+            ));
           const block = assessment.findings.find(
             (f) => f.severity === 'block' && Object.hasOwn(fixes, f.code),
           );
@@ -120,15 +132,20 @@ export class AutomaticModeration {
             /\[(?:уточнить|вставить|указать|заполнить)(?:\s[^\]\n]{0,80})?\]/iu.test(
               snapshot.description,
             );
-          const fix = block
-            ? fixes[block.code]
-            : unfinished
-              ? {
-                  reason:
-                    'В описании осталась подсказка в квадратных скобках. Замените её сведениями об объекте.',
-                  section: 'description',
-                }
-              : undefined;
+          const textIssue = violation
+            ? contentMessage(violation)
+            : listingTextError(listing);
+          const fix = textIssue
+            ? { reason: textIssue, section: 'description' }
+            : block
+              ? fixes[block.code]
+              : unfinished
+                ? {
+                    reason:
+                      'В описании осталась подсказка в квадратных скобках. Замените её сведениями об объекте.',
+                    section: 'description',
+                  }
+                : undefined;
           if (fix) {
             await sql.query(
               "UPDATE listings SET status='rejected',version=version+1,updated_at=now() WHERE id=$1",

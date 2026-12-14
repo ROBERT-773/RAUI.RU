@@ -1,3 +1,4 @@
+import { descriptionError } from '@raui/config/listing-text';
 import {
   isPositiveCountField,
   listingAreaError,
@@ -148,7 +149,9 @@ export function locationIssues(
 
 export function offerIssues(title: string, price: number) {
   const issues: FieldIssues = {};
-  if (title.trim().length < 3)
+  const problem = descriptionError(title);
+  if (problem) issues.title = problem;
+  else if (title.trim().length < 3)
     issues.title = 'Введите заголовок длиной не менее трёх символов.';
   else if (title.trim().length > 200)
     issues.title = 'Сократите заголовок до 200 символов.';

@@ -135,8 +135,10 @@
     color-mix(in srgb, var(--cabinet-focus, #245982) 18%, transparent);
 }
 
-.split > .formColumn .editorBlock [aria-invalid='true'] {
+.split > .formColumn .editorBlock [aria-invalid='true'],
+.preview .cardContent :is(input, textarea)[aria-invalid='true'] {
   border-color: var(--cabinet-danger-ink, #8e3449);
+  box-shadow: 0 0 0 2px #c92c3f26;
 }
 
 .editorActions {

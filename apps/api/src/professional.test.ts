@@ -307,6 +307,37 @@ test('JSON, bounded CSV and entity-free XML decode into normalized mapped feeds'
   assert.throws(() => parseFeed('[{}]', 'json', { '__proto__.p': 'x' }));
   assert.throws(() => parseFeed('x'.repeat(2_000_001), 'json', {}));
 });
+test('imported text errors are confined to their row and identify the affected field', () => {
+  const clean = {
+    externalReference: '1',
+    title: 'Квартира у парка',
+    price: 92_000,
+    dealType: 'long_rent',
+    categoryCode: 'apartment',
+    description: '📍 Москва, ул. Лобачевского, 8. Метро рядом.',
+    address: {
+      formatted: 'Москва, ул. Лобачевского, 8',
+      locality: 'Москва',
+      longitude: 37.6,
+      latitude: 55.7,
+    },
+  };
+  for (const field of ['title', 'description']) {
+    const invalid = importItem.safeParse({
+      ...clean,
+      [field]: 'Подробности на https://example.test/flat',
+    });
+    assert.equal(invalid.success, false);
+    assert.deepEqual(invalid.error?.issues, [
+      {
+        code: 'custom',
+        path: [field],
+        message: 'Уберите ссылки на другие сайты.',
+      },
+    ]);
+  }
+  assert.equal(importItem.safeParse(clean).success, true);
+});
 const cianXml = `<feed><feed_version>2</feed_version><object>
   <Category>newBuildingFlatSale</Category><ExternalId>001</ExternalId>
   <Address>Москва, улица Тестовая, 1</Address><Coordinates><Lat>55.7</Lat><Lng>37.6</Lng></Coordinates>

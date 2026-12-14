@@ -132,6 +132,7 @@ test('real derivatives are reserved before writes; partial storage failures are 
     rows: async () => existing,
     pool: {
       query: async (sql: string, args: unknown[] = []) => {
+        if (sql.includes('FROM prohibited_listing_images')) return { rows: [] };
         if (sql.startsWith('INSERT INTO professional_photo_cleanup'))
           reservations.set(args[0] as string, {
             keys: args[1] as string[],

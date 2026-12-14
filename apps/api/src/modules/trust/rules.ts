@@ -1,3 +1,6 @@
+import { contentCategory } from './publication-policy';
+import { listingTextError } from './listing-text';
+
 export interface RuleFinding {
   code: string;
   severity: 'review' | 'block';
@@ -9,6 +12,18 @@ export function evaluateRules(input: {
   price: number | null;
 }): RuleFinding[] {
   const findings: RuleFinding[] = [];
+  if (contentCategory(input))
+    findings.push({
+      code: 'prohibited_content',
+      severity: 'block',
+      confidence: 1,
+    });
+  else if (listingTextError(input))
+    findings.push({
+      code: 'invalid_listing_text',
+      severity: 'block',
+      confidence: 1,
+    });
   if (!input.price || !Number.isFinite(input.price) || input.price <= 0)
     findings.push({ code: 'invalid_price', severity: 'block', confidence: 1 });
   if (input.title.trim().length < 3)

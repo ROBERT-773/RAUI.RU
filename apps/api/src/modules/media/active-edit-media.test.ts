@@ -63,7 +63,11 @@ function fixture(
     },
   };
   const sql = {
-    query: async (query: string) => operations.push(query),
+    query: async (query: string) => {
+      if (query.includes('FROM users')) return { rows: [{ id: seller.id }] };
+      if (query.includes('FROM prohibited_listing_images')) return { rows: [] };
+      return operations.push(query);
+    },
   } as unknown as Sql;
   const service = new Media(
     {

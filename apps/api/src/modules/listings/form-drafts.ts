@@ -1,4 +1,5 @@
 import { requireFreeListingDraftSlot } from './draft-limit';
+import { requireListingText } from '../trust/listing-text';
 import { cabinetSearchClause } from './cabinet-search';
 import {
   Body,
@@ -308,6 +309,10 @@ export class ListingFormDrafts {
       throw new ForbiddenException(
         'Учётная запись изменилась. Откройте кабинет заново.',
       );
+    requireListingText({
+      title: form.title,
+      description: form.attributes.description,
+    });
     const payload = JSON.stringify(form);
     return this.db.transaction(async (sql) => {
       const findExisting = () =>

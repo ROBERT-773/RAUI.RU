@@ -157,6 +157,7 @@ import {
   createListingSchema,
   editableDescription,
   fields,
+  contentCheckSchema,
   transitions,
 } from '../modules/listings/listings';
 import {
@@ -587,6 +588,7 @@ const contactResponses: Record<string, z.ZodType> = {
   'get /v1/listings/{id}/public/contact': publicContact,
 };
 const bodyContracts: Record<string, z.ZodType> = {
+  'post /v1/listings/content-check': contentCheckSchema,
   'post /v1/admin/search/users': adminDirectorySearchSchema,
   'post /v1/admin/search/listings': adminListingDirectorySearchSchema,
   'put /v1/search/professional-profile/image': professionalImageInput,
@@ -1636,6 +1638,83 @@ export function enrichOpenApi(document: OpenAPIObject) {
         };
       }
       const activeEditResponse = activeEditResponses[operationId];
+      if (operationId === 'post /v1/listings/content-check') {
+        operation.responses['200'] = {
+          description: 'Private preview, no publication attempt or strike.',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(
+                object({
+                  blocked: z.boolean(),
+                  message: z.string().optional(),
+                }),
+              ) as SchemaObject,
+            },
+          },
+        };
+      }
+      if (
+        [
+          'post /v1/listings',
+          'patch /v1/listings/{id}',
+          'put /v1/account/listing-drafts/{id}',
+        ].includes(operationId)
+      ) {
+        operation.responses['422'] = {
+          description:
+            'Listing text failed validation. No strike or change was persisted.',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(
+                object({
+                  code: z.literal('LISTING_TEXT_INVALID'),
+                  message: z.string(),
+                  accountBlocked: z.literal(false),
+                }),
+              ) as SchemaObject,
+            },
+          },
+        };
+      }
+      if (
+        [
+          'post /v1/listings/{id}/transitions',
+          'patch /v1/listings/{id}/active-edit',
+          'post /v1/listings/{id}/renew',
+          'post /v1/media',
+          'post /v1/media/active-edit/{id}',
+        ].includes(operationId)
+      ) {
+        const upload = path.startsWith('/v1/media');
+        operation.responses['422'] = {
+          description:
+            'A text validation failure carries no strike. Replay a committed policy refusal with the original idempotency key.',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(
+                object({
+                  code: upload
+                    ? z.enum([
+                        'PROHIBITED_IMAGE',
+                        'PERSON_IN_IMAGE',
+                        'VEHICLE_IN_IMAGE',
+                        'NOT_REAL_ESTATE',
+                      ])
+                    : z.enum(['PROHIBITED_CONTENT', 'LISTING_TEXT_INVALID']),
+                  message: z.string(),
+                  accountBlocked: z.boolean(),
+                  status: z.literal('rejected').optional(),
+                  version: z.number().int().positive().optional(),
+                }),
+              ) as SchemaObject,
+            },
+          },
+        };
+        if (upload)
+          operation.responses['503'] = {
+            description: 'Image review unavailable. No upload persisted.',
+          };
+      }
       if (activeEditResponse) {
         operation.responses[method === 'post' ? '201' : '200'] = {
           description: activeEditResponse.description,

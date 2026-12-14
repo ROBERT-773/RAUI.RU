@@ -9,7 +9,17 @@ import {
 } from 'react';
 import type { DealType } from '@raui/types/core';
 import { supportsHouseOffer } from '@raui/types/product';
-import { api, ApiError } from '../lib/client';
+import {
+  api,
+  ApiError,
+  ListingContentError,
+  ListingImageError,
+} from '../lib/client';
+import {
+  ListingContentAlert,
+  RejectedPhoto,
+  useListingContentWarning,
+} from './listing-content-alert';
 import { dealLabel, readHouseOffer } from '../lib/labels';
 import {
   accessibilityFields,
@@ -42,6 +52,8 @@ import { listingStatusLabel } from './listing-editor-status';
 import ListingExternalMediaFields from './listing-external-media-fields';
 import ListingMediaGallery from './listing-media-gallery';
 import PublicationLivePreview from './publication-live-preview';
+import { descriptionError } from '@raui/config/listing-text';
+import ListingDescriptionField from './listing-description-field';
 import ListingPropertyFields, {
   metroAttributeCodes,
   type PropertyField,
@@ -351,7 +363,16 @@ function PublishedListingForm<T extends Listing>({
   );
   const [rotations, setRotations] = useState(initial?.media?.rotations ?? {});
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<string | ListingContentError>('');
+  const [rejectedPhotos, setRejectedPhotos] = useState<
+    {
+      key: string;
+      file: File;
+      position: number;
+      issue: ListingImageError;
+    }[]
+  >([]);
+  const [imageBlocked, setImageBlocked] = useState(false);
   const [mediaError, setMediaError] = useState(false);
   const [conflict, setConflict] = useState(false);
   const stale = Boolean(
@@ -359,7 +380,9 @@ function PublishedListingForm<T extends Listing>({
     (revision.listingVersion !== listing.version ||
       revision.propertyVersion !== property.version),
   );
-  const locked = busy || stale || conflict;
+  const accountBlocked =
+    imageBlocked || (typeof error !== 'string' && error.accountBlocked);
+  const locked = busy || stale || conflict || accountBlocked;
   const available = new Map(
     [...media, ...staged].map((file) => [file.id, file]),
   );
@@ -471,6 +494,22 @@ function PublishedListingForm<T extends Listing>({
     !addressEdit.needsSelection,
   );
   const dirty = Object.keys(updates).length > 0 || resetDraftAddress;
+  const [generating, setGenerating] = useState(false);
+  const textIssue = descriptionError(description);
+  const textBlocked = Boolean(
+    textIssue || descriptionError(title) || generating,
+  );
+  const warning = useListingContentWarning(
+    title,
+    description,
+    !locked &&
+      !textBlocked &&
+      typeof error === 'string' &&
+      (updates.title !== undefined || updates.description !== undefined),
+  );
+  function clearContentError() {
+    if (typeof error !== 'string' && !accountBlocked) setError('');
+  }
   function syncStaged(files: ListingFile[]) {
     const detectedPlans = files
       .filter(
@@ -526,6 +565,11 @@ function PublishedListingForm<T extends Listing>({
     try {
       await action();
     } catch (failure) {
+      if (failure instanceof ListingContentError) {
+        request.current = null;
+        setError(failure);
+        return;
+      }
       if (failure instanceof ApiError) {
         if (failure.status === 401) onSignInRequired();
         if (failure.status === 409) {
@@ -600,7 +644,8 @@ function PublishedListingForm<T extends Listing>({
       if (!current)
         throw new Error('Не удалось создать черновик для загрузки файлов.');
       setRevision(current);
-      for (const file of files) {
+      setRejectedPhotos([]);
+      for (const [index, file] of files.entries()) {
         const base64 = await readImage(file);
         const attempt = await listingUploadAttempt(
           current.id,
@@ -618,7 +663,25 @@ function PublishedListingForm<T extends Listing>({
           'POST',
           { kind, filename: file.name, mime: file.type, base64 },
           { idempotencyKey: attempt.key },
-        );
+        ).catch((issue: unknown) => {
+          if (!(issue instanceof ListingImageError)) throw issue;
+          attempt.clear();
+          setRejectedPhotos((previous) => [
+            ...previous,
+            {
+              key: attempt.key,
+              file,
+              position: index + 1,
+              issue,
+            },
+          ]);
+          if (issue.accountBlocked) setImageBlocked(true);
+          return issue;
+        });
+        if (result instanceof ListingImageError) {
+          if (result.accountBlocked) return;
+          continue;
+        }
         if (!result.id)
           throw new Error('Сервер не вернул идентификатор файла.');
         attempt.clear();
@@ -736,7 +799,7 @@ function PublishedListingForm<T extends Listing>({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (locked || !dirty || addressEdit.needsSelection) return;
+    if (locked || !dirty || addressEdit.needsSelection || textBlocked) return;
     const problem =
       (updates.title !== undefined && offer.title) ||
       (updates.price !== undefined && offer.price) ||
@@ -805,6 +868,7 @@ function PublishedListingForm<T extends Listing>({
   const accessible = accessibilityFields(visibleAttributes);
   const previewId = 'published-listing-preview-' + listing.id;
   const headingId = 'published-edit-' + listing.id;
+  const warningId = warning ? headingId + '-content-warning' : undefined;
   const propertyLabel = apartmentSteps
     ? 'Параметры квартиры'
     : 'Характеристики';
@@ -817,6 +881,21 @@ function PublishedListingForm<T extends Listing>({
       <h3 id={headingId + '-photos'} data-editor-heading tabIndex={-1}>
         Фото
       </h3>
+      {rejectedPhotos.map(({ key, ...photo }) => (
+        <RejectedPhoto
+          key={key}
+          {...photo}
+          onDismiss={() =>
+            setRejectedPhotos((previous) =>
+              previous.filter((item) => item.key !== key),
+            )
+          }
+        />
+      ))}
+      {imageBlocked &&
+        !rejectedPhotos.some((item) => item.issue.accountBlocked) && (
+          <p role="alert">Аккаунт заблокирован</p>
+        )}
       <ListingMediaGallery
         category={property.category_code}
         photoLayout="dropzone"
@@ -855,6 +934,7 @@ function PublishedListingForm<T extends Listing>({
         className={styles.fields + ' ' + previewStyles.formColumn}
         noValidate
         onSubmit={submit}
+        onChange={clearContentError}
       >
         <a className={previewStyles.previewLink} href={'#' + previewId}>
           К предпросмотру
@@ -876,7 +956,9 @@ function PublishedListingForm<T extends Listing>({
                 value={title}
                 aria-invalid={offer.title ? true : undefined}
                 aria-describedby={
-                  offer.title ? headingId + '-title-error' : undefined
+                  [offer.title && headingId + '-title-error', warningId]
+                    .filter(Boolean)
+                    .join(' ') || undefined
                 }
                 onChange={(event) => setTitle(event.target.value)}
               />
@@ -1078,23 +1160,31 @@ function PublishedListingForm<T extends Listing>({
             >
               Описание
             </h3>
-            <label>
-              Описание
-              <textarea
-                name="description"
-                className={styles.description}
-                rows={8}
-                maxLength={3000}
-                aria-describedby={headingId + '-description-length'}
-                value={description}
-                onChange={(event) => setDescription(event.target.value)}
-              />
-            </label>
-            <small id={headingId + '-description-length'}>
-              Символов в описании: {description.trim().length}. Лимит с
-              пробелами: {description.length} / 3 000. Для отправки нужно не
-              менее 15.
-            </small>
+            <ListingDescriptionField
+              listingId={listing.id}
+              facts={{
+                title,
+                deal,
+                price,
+                category: property.category_code,
+                address: editorAddress?.formatted ?? listing.address ?? '',
+                attributes: attributeInputs,
+              }}
+              value={description}
+              issue={textIssue}
+              warningId={warningId}
+              disabled={locked}
+              onChange={(value) => {
+                clearContentError();
+                setDescription(value);
+              }}
+              onTitleChange={(value) => {
+                clearContentError();
+                setTitle(value);
+              }}
+              onGenerating={setGenerating}
+            />
+            {warning && <ListingContentAlert id={warningId} issue={warning} />}
           </section>
         </fieldset>
         {mediaError && editId && (
@@ -1118,13 +1208,18 @@ function PublishedListingForm<T extends Listing>({
             начать с актуальных данных.
           </p>
         )}
-        {error && <p role="alert">{error}</p>}
+        {typeof error !== 'string' ? (
+          <ListingContentAlert issue={error} />
+        ) : (
+          error && <p role="alert">{error}</p>
+        )}
         <div className={previewStyles.editorActions}>
           <button
             type="submit"
             className="primary"
             disabled={
               locked ||
+              textBlocked ||
               !dirty ||
               Boolean(mediaProblem) ||
               addressEdit.needsSelection
@@ -1153,9 +1248,15 @@ function PublishedListingForm<T extends Listing>({
         cover={cover}
         description={description}
         edit={{
-          title: setTitle,
+          title: (value) => {
+            clearContentError();
+            setTitle(value);
+          },
           price: setPrice,
-          description: setDescription,
+          description: (value) => {
+            clearContentError();
+            setDescription(value);
+          },
           disabled: locked,
           titleLimit: 200,
           descriptionLimit: 3000,

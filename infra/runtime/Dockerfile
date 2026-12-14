@@ -42,6 +42,7 @@ ARG SITE_URL
 ARG DEPLOYMENT_ENV=staging
 RUN --mount=type=bind,from=build,source=/app,target=/build \
     cp -a /build/apps/api/dist /build/apps/api/migrations apps/api/ && \
+    mkdir -p apps/api/.cache && cp -a /build/apps/api/.cache/coco-ssd apps/api/.cache/ && \
     cp -a /build/apps/web/.next /build/apps/web/next.config.ts apps/web/ && \
     if [ -d /build/apps/web/public ]; then cp -a /build/apps/web/public apps/web/; fi && \
     mkdir -p apps/ai scripts infra/runtime && \

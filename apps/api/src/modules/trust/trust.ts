@@ -26,6 +26,7 @@ import { Database, Sql } from '../database/database';
 import { Audit } from '../audit/audit';
 import { ListingAccess, ListingAccessModule } from '../listings/access';
 import { evaluateRules } from './rules';
+import { confirmedImage } from './publication-policy';
 import { RULE_VERSION } from '../ai/contracts';
 export const trustDecision = z
   .object({
@@ -149,7 +150,13 @@ export class Trust {
         ...snapshot,
         price: snapshot.price ? Number(snapshot.price) : null,
       });
-    if (findings.some((x) => x.severity === 'block'))
+    if (
+      findings.some((x) => x.severity === 'block') ||
+      (await confirmedImage(
+        sql,
+        snapshot.media.map((item) => item.content_sha256),
+      ))
+    )
       throw new ConflictException(
         'Deterministic trust rule blocked publication',
       );

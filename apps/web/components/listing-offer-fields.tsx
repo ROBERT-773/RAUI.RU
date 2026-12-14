@@ -1,13 +1,22 @@
 import type { FieldIssues } from '../lib/listing-form-validation';
 import styles from './listing-checklist.module.css';
 import { useId, useState, type ReactNode } from 'react';
-import { api } from '../lib/client';
+import { descriptionError } from '@raui/config/listing-text';
+import ListingDescriptionField from './listing-description-field';
+import {
+  ListingContentAlert,
+  useListingContentWarning,
+} from './listing-content-alert';
 import ListingTermsFields, { type ListingTerms } from './listing-terms';
 
 export default function ListingOfferFields({
   listingId,
   deal,
   category,
+  address = '',
+  attributes = {},
+  generating = false,
+  onGenerating,
   sellerRole,
   title,
   price,
@@ -29,6 +38,10 @@ export default function ListingOfferFields({
   children?: ReactNode;
   deal: string;
   category?: string | undefined;
+  address?: string | undefined;
+  attributes?: Record<string, unknown> | undefined;
+  generating?: boolean;
+  onGenerating?: (pending: boolean) => void;
   sellerRole?: string | undefined;
   title: string;
   price: string;
@@ -46,34 +59,24 @@ export default function ListingOfferFields({
   section?: 'both' | 'description' | 'price';
 }) {
   const hintId = useId();
-  const [generating, setGenerating] = useState(false);
-  const [suggestion, setSuggestion] = useState('');
-  const [generationError, setGenerationError] = useState('');
+  const textIssue = descriptionError(description);
+  const invalid = Boolean(textIssue || descriptionError(title));
+  const warning = useListingContentWarning(
+    title,
+    description,
+    Boolean(listingId) &&
+      section !== 'price' &&
+      dirty &&
+      !disabled &&
+      !invalid &&
+      !generating,
+  );
+  const warningId = warning ? hintId + '-content-warning' : undefined;
   const [priceVisited, setPriceVisited] = useState(false);
   const priceIssue =
     section === 'price' && !priceVisited && !price.trim()
       ? undefined
       : issues.price;
-  async function generateDescription() {
-    if (!listingId || generating) return;
-    setGenerating(true);
-    setGenerationError('');
-    try {
-      const response = await api<{
-        advice?: string;
-        result?: { text?: string };
-      }>('v1/ai/assist', 'POST', { capability: 'description', listingId });
-      const draft = response.advice?.trim() || response.result?.text?.trim();
-      if (draft) setSuggestion(draft);
-      else setGenerationError('Для описания не хватило данных об объекте.');
-    } catch {
-      setGenerationError(
-        'Не удалось составить описание. Можно повторить попытку.',
-      );
-    } finally {
-      setGenerating(false);
-    }
-  }
   return (
     <fieldset
       disabled={disabled}
@@ -99,7 +102,11 @@ export default function ListingOfferFields({
             <input
               name="title"
               aria-invalid={issues.title ? true : undefined}
-              aria-describedby={issues.title ? hintId + '-title' : undefined}
+              aria-describedby={
+                [issues.title && hintId + '-title', warningId]
+                  .filter(Boolean)
+                  .join(' ') || undefined
+              }
               required
               minLength={3}
               maxLength={200}
@@ -112,56 +119,25 @@ export default function ListingOfferFields({
               {issues.title}
             </small>
           )}
-          <label>
-            Описание
-            <textarea
-              name="description"
-              className={styles.description}
-              rows={8}
-              maxLength={3000}
-              aria-describedby={hintId + '-description-length'}
-              value={description}
-              onChange={(e) => onDescriptionChange(e.target.value)}
-            />
-          </label>
-          <small id={hintId + '-description-length'}>
-            Символов в описании: {description.trim().length}. Лимит с пробелами:{' '}
-            {description.length} / 3 000. Для отправки нужно не менее 15.
-          </small>
-          {listingId && (
-            <div>
-              <button
-                type="button"
-                disabled={generating}
-                onClick={() => void generateDescription()}
-              >
-                {generating
-                  ? 'Составляем описание…'
-                  : 'Составить описание по данным объекта'}
-              </button>
-              {generationError && <p role="alert">{generationError}</p>}
-              {suggestion && (
-                <section aria-label="Предложенное описание">
-                  <p>{suggestion}</p>
-                  <button
-                    type="button"
-                    disabled={generating}
-                    onClick={() => {
-                      onDescriptionChange(suggestion);
-                      setSuggestion('');
-                    }}
-                  >
-                    {description.trim()
-                      ? 'Заменить описание этим текстом'
-                      : 'Вставить описание'}
-                  </button>
-                  <button type="button" onClick={() => setSuggestion('')}>
-                    Закрыть вариант
-                  </button>
-                </section>
-              )}
-            </div>
-          )}
+          <ListingDescriptionField
+            listingId={listingId}
+            facts={{
+              title,
+              deal,
+              price,
+              category: category ?? '',
+              address,
+              attributes,
+            }}
+            value={description}
+            issue={textIssue}
+            warningId={warningId}
+            disabled={disabled}
+            onChange={onDescriptionChange}
+            onTitleChange={onTitleChange}
+            onGenerating={onGenerating}
+          />
+          {warning && <ListingContentAlert id={warningId} issue={warning} />}
         </section>
       )}
       {section !== 'description' && (
@@ -210,7 +186,11 @@ export default function ListingOfferFields({
           {children}
         </section>
       )}
-      {showActions && <button type="submit">Сохранить изменения</button>}
+      {showActions && (
+        <button type="submit" disabled={invalid || generating}>
+          Сохранить изменения
+        </button>
+      )}
       {showActions && dirty && onReset && (
         <button type="button" onClick={onReset}>
           Отменить несохранённые изменения

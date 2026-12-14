@@ -8,6 +8,14 @@ import { isDeepStrictEqual } from 'node:util';
 import { hash, parse } from '../../common/security';
 import { Database, Sql } from '../database/database';
 import { validateImage, type MediaRow } from '../media/media';
+import {
+  confirmedImage,
+  imageMessage,
+  peopleMessage,
+  vehicleMessage,
+  unrelatedMessage,
+} from '../trust/publication-policy';
+import { reviewImage } from '../trust/image-review';
 import { ObjectStorage } from '../media/storage';
 import {
   storeImageVariants,
@@ -88,6 +96,7 @@ export class FeedPhotos {
     inputs: FeedPhotoInput[],
     heartbeat?: () => Promise<void>,
     source?: FeedRecordKey,
+    allowVehicle = false,
   ): Promise<PreparedFeedPhoto[]> {
     const photos = parse(feedPhotosSchema, inputs);
     const existing = source && photos.length ? await this.existing(source) : [];
@@ -101,6 +110,19 @@ export class FeedPhotos {
         const extension = mime.split('/')[1];
         await validateImage(bytes, mime, 'source.' + extension);
         const sha256 = hash(bytes);
+        const violation =
+          (await confirmedImage(this.db.pool, [sha256])) ??
+          (await reviewImage(bytes, 'source.' + extension));
+        if (violation && !(violation === 'vehicle' && allowVehicle))
+          throw new BadRequestException(
+            violation === 'person'
+              ? peopleMessage
+              : violation === 'vehicle'
+                ? vehicleMessage
+                : violation === 'off_topic'
+                  ? unrelatedMessage
+                  : imageMessage,
+          );
         if (digests.has(sha256))
           throw new BadRequestException(
             'В XML повторяется одно и то же изображение.',

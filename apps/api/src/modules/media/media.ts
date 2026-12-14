@@ -10,12 +10,13 @@ import {
   Param,
   Post,
   Put,
+  Req,
   Res,
   BadRequestException,
   ConflictException,
   NotFoundException,
 } from '@nestjs/common';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import { ApiOperation } from '@nestjs/swagger';
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
@@ -23,6 +24,7 @@ import { z } from 'zod';
 import {
   Actor,
   CurrentActor,
+  trustedRequestIp,
   Idempotency,
   Public,
   hash,
@@ -36,6 +38,14 @@ import { ListingAccess, ListingAccessModule } from '../listings/access';
 import { activeEditMediaLimits } from '../listings/active-edit-media';
 import { ObjectStorage, StorageModule, MediaDelivery } from './storage';
 import { listingPhotoOrder, photoOrderInput } from './photo-order';
+import {
+  allowedVehicle,
+  confirmedImage,
+  lockSubmitter,
+  publicationResult,
+  refusePublication,
+} from '../trust/publication-policy';
+import { reviewImage } from '../trust/image-review';
 import { photoScenes, type PhotoScene } from './photo-scene';
 import { listingVariantKeys, storeImageVariants } from './image-variants';
 import {
@@ -154,20 +164,23 @@ export class Media {
     private readonly audit: Audit,
     private readonly idem: Idempotency,
   ) {}
-  async upload(actor: Actor, body: unknown, key: unknown) {
+  async upload(actor: Actor, body: unknown, key: unknown, ip?: string) {
     listingSeller(actor);
     const input = parse(uploadSchema, body);
     const bytes = Buffer.from(input.base64, 'base64');
     await validateImage(bytes, input.mime, input.filename);
     const fingerprint = hash(bytes);
+    await this.access.get(actor, input.listingId);
+    const decision = await reviewImage(bytes, input.filename);
     let uploaded: string | undefined;
     try {
-      return await this.idem.run(
+      const result = await this.idem.run(
         actor,
         'media.upload',
         key,
         input,
         async (sql) => {
+          await lockSubmitter(sql, actor.id);
           const listing = await this.access.get(
             actor,
             input.listingId,
@@ -176,6 +189,21 @@ export class Media {
           );
           if (!['draft', 'paused', 'rejected'].includes(listing.status))
             throw new ConflictException('Listing must be editable');
+          const violation =
+            (await confirmedImage(sql, [fingerprint])) ?? decision;
+          if (
+            violation &&
+            !(violation === 'vehicle' && (await allowedVehicle(sql, listing)))
+          )
+            return refusePublication(
+              sql,
+              this.audit,
+              actor.id,
+              ip,
+              listing,
+              'upload',
+              violation,
+            );
           const [existing] = await this.db.rows<
             Pick<MediaRow, 'id' | 'state' | 'kind'>
           >(
@@ -236,6 +264,7 @@ export class Media {
         },
         (sql) => this.access.get(actor, input.listingId, sql),
       );
+      return publicationResult(result);
     } catch (error) {
       if (uploaded)
         await this.storage
@@ -276,12 +305,14 @@ export class Media {
       if (!locked || locked.actor_id !== actor.id || locked.state !== 'draft')
         throw new NotFoundException();
     }
+    return listing;
   }
   async uploadActiveEdit(
     actor: Actor,
     id: string,
     body: unknown,
     key: unknown,
+    ip?: string,
   ) {
     listingSeller(actor);
     const editId = parse(uuid, id);
@@ -289,14 +320,33 @@ export class Media {
     const bytes = Buffer.from(input.base64, 'base64');
     await validateImage(bytes, input.mime, input.filename);
     const fingerprint = hash(bytes);
+    await this.activeEdit(actor, editId);
+    const decision = await reviewImage(bytes, input.filename);
     let uploaded: { id: string; key: string } | undefined;
     try {
-      return await this.idem.run(
+      const result = await this.idem.run(
         actor,
         `media.active-edit:${editId}`,
         key,
         input,
         async (sql) => {
+          await lockSubmitter(sql, actor.id);
+          const listing = await this.activeEdit(actor, editId, sql, true);
+          const violation =
+            (await confirmedImage(sql, [fingerprint])) ?? decision;
+          if (
+            violation &&
+            !(violation === 'vehicle' && (await allowedVehicle(sql, listing)))
+          )
+            return refusePublication(
+              sql,
+              this.audit,
+              actor.id,
+              ip,
+              listing,
+              'edit_upload',
+              violation,
+            );
           const [existing] = await this.db.rows<
             Pick<MediaRow, 'id' | 'state' | 'kind'>
           >(
@@ -359,8 +409,9 @@ export class Media {
           );
           return row!;
         },
-        (sql) => this.activeEdit(actor, editId, sql, true),
+        (sql) => this.activeEdit(actor, editId, sql),
       );
+      return publicationResult(result);
     } catch (error) {
       if (uploaded) {
         await this.db.pool
@@ -800,11 +851,12 @@ export class Media {
 export class MediaController {
   constructor(private readonly media: Media) {}
   @Post() upload(
+    @Req() req: Request,
     @CurrentActor() actor: Actor,
     @Body() body: unknown,
     @Headers('idempotency-key') key: unknown,
   ) {
-    return this.media.upload(actor, body, key);
+    return this.media.upload(actor, body, key, trustedRequestIp(req));
   }
   @Get('listing/:id') list(
     @CurrentActor() actor: Actor,
@@ -814,12 +866,19 @@ export class MediaController {
   }
   @Post('active-edit/:id')
   uploadActiveEdit(
+    @Req() req: Request,
     @CurrentActor() actor: Actor,
     @Param('id') id: string,
     @Body() body: unknown,
     @Headers('idempotency-key') key: unknown,
   ) {
-    return this.media.uploadActiveEdit(actor, id, body, key);
+    return this.media.uploadActiveEdit(
+      actor,
+      id,
+      body,
+      key,
+      trustedRequestIp(req),
+    );
   }
   @Get('active-edit/:id')
   @Header('Cache-Control', 'private, no-store')

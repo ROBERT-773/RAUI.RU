@@ -157,6 +157,7 @@ test('Populated upgrade from the pinned historical commit through current migrat
       'listing_daily_items',
       'listing_daily_runs',
       'listing_form_drafts',
+      'listing_policy_events',
       'listing_media_retirements',
       'listing_notes',
       'listing_subscriptions',
@@ -173,6 +174,7 @@ test('Populated upgrade from the pinned historical commit through current migrat
       'professional_photo_cleanup',
       'professional_review_appeals',
       'professional_review_replies',
+      'prohibited_listing_images',
       'realtor_client_notes',
       'realtor_client_selections',
       'registration_document_acceptances',
@@ -245,7 +247,7 @@ test('Populated upgrade from the pinned historical commit through current migrat
       const sequences = [];
       for (const config of (
         await pool.query(
-          "SELECT sequencename,data_type::text,start_value,min_value,max_value,increment_by,cycle,cache_size FROM pg_sequences WHERE schemaname='public' AND sequencename NOT IN ('users_public_id_seq','listing_daily_candidates_id_seq','subscription_visibility_generation_seq','saved_search_publication_dispatch_order','newsletter_consent_events_id_seq') ORDER BY sequencename",
+          "SELECT sequencename,data_type::text,start_value,min_value,max_value,increment_by,cycle,cache_size FROM pg_sequences WHERE schemaname='public' AND sequencename NOT IN ('users_public_id_seq','listing_daily_candidates_id_seq','subscription_visibility_generation_seq','saved_search_publication_dispatch_order','newsletter_consent_events_id_seq','listing_policy_events_id_seq') ORDER BY sequencename",
         )
       ).rows) {
         const state = (
@@ -575,6 +577,14 @@ test('Populated upgrade from the pinned historical commit through current migrat
           "SELECT listing_id, count(*) AS recorded_views FROM analytics_events WHERE kind='view' GROUP BY listing_id ORDER BY listing_id",
         )
       ).rows,
+    );
+    assert.deepEqual(
+      (
+        await pool.query(
+          'SELECT last_value::text, is_called FROM listing_policy_events_id_seq',
+        )
+      ).rows,
+      [{ last_value: '1', is_called: false }],
     );
     for (const table of emptyAdditiveTables) {
       assert.equal(
