@@ -14,6 +14,79 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+test('chooses a photo for the last available slot without opening the picker again', () => {
+  const onAddPhotos = vi.fn();
+  render(
+    <ListingMediaGallery
+      media={[]}
+      photoCount={20}
+      refreshNeeded={false}
+      editable
+      removalDisabled={false}
+      onRemove={vi.fn()}
+      onAddPhotos={onAddPhotos}
+      photoLayout="creation"
+    />,
+  );
+  const files = ['first.png', 'second.png'].map(
+    (name) => new File([name], name, { type: 'image/png' }),
+  );
+  fireEvent.change(screen.getByLabelText('Добавить фотографию'), {
+    target: { files },
+  });
+  expect(onAddPhotos).not.toHaveBeenCalled();
+  const first = screen.getByRole<HTMLInputElement>('checkbox', {
+    name: /first.png/,
+  });
+  fireEvent.click(screen.getByRole('checkbox', { name: /second.png/ }));
+  expect(first.disabled).toBe(true);
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Добавить выбранные (1)' }),
+  );
+  expect(onAddPhotos).toHaveBeenCalledExactlyOnceWith([files[1]]);
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+test('a large selection only mounts one page and keeps the original file order', () => {
+  const onAddPhotos = vi.fn();
+  render(
+    <ListingMediaGallery
+      media={[]}
+      photoCount={19}
+      refreshNeeded={false}
+      editable
+      removalDisabled={false}
+      onRemove={vi.fn()}
+      onAddPhotos={onAddPhotos}
+      photoLayout="creation"
+    />,
+  );
+  const files = Array.from(
+    { length: 25 },
+    (_, i) =>
+      new File(['image'], 'photo-' + i + '.png', {
+        type: i === 0 ? 'text/plain' : 'image/png',
+      }),
+  );
+  fireEvent.change(screen.getByLabelText('Добавить фотографию'), {
+    target: { files },
+  });
+  expect(screen.getAllByRole('checkbox')).toHaveLength(12);
+  expect(screen.getByLabelText<HTMLInputElement>(/photo-0.png/).disabled).toBe(
+    true,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Следующие фотографии' }));
+  fireEvent.click(screen.getByLabelText(/photo-19.png/));
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Предыдущие фотографии' }),
+  );
+  fireEvent.click(screen.getByLabelText(/photo-2.png/));
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Добавить выбранные (2)' }),
+  );
+  expect(onAddPhotos).toHaveBeenCalledExactlyOnceWith([files[2], files[19]]);
+});
+
 test('one click removes the chosen removable file without a dialog', () => {
   const photo = { id: 'failed', kind: 'photo', state: 'failed' };
   const onRemove = vi.fn();

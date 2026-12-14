@@ -501,6 +501,86 @@ test.each(['saved', 'conflict', 'closed'] as const)(
   },
 );
 
+test.each(['saved', 'conflict', 'closed'] as const)(
+  'one tap opens photos after the last parameter autosaves: %s',
+  async (outcome) => {
+    const drafts = setup();
+    const respond = vi.mocked(api).getMockImplementation()!;
+    let finish!: () => void;
+    const paused = new Promise<void>((resolve) => (finish = resolve));
+    let waiting = false;
+    vi.mocked(api).mockImplementation(async (path, method, body, options) => {
+      if (
+        method === 'PUT' &&
+        path.startsWith('v1/account/listing-drafts/') &&
+        !waiting &&
+        (body as { form: { attributes: { area?: string } } }).form.attributes
+          .area === '48'
+      ) {
+        waiting = true;
+        await paused;
+        if (outcome === 'conflict') throw new ApiError('Conflict', 409);
+      }
+      return respond(path, method, body, options);
+    });
+    const created = vi.fn();
+    const view = render(
+      <NewListing
+        standalone
+        accountUserId="owner-photo-handoff"
+        onCreated={created}
+      />,
+    );
+    await chooseApartment('Сдать надолго');
+    await screen.findByLabelText('Площадь *');
+    await advanceStep();
+    for (const [label, value] of [
+      ['Адрес', 'Москва, Тверская улица, 19'],
+      ['Населённый пункт', 'Москва'],
+      ['Долгота', '37.62'],
+      ['Широта', '55.76'],
+    ] as const)
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    await advanceStep(
+      screen.getByRole('button', { name: 'К характеристикам' }),
+    );
+    fireEvent.change(screen.getByLabelText('Площадь *'), {
+      target: { value: '48' },
+    });
+    await waitFor(() => expect(waiting).toBe(true), { timeout: 3000 });
+    const advance = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Перейти к фотографиям',
+    });
+    expect(advance.disabled).toBe(false);
+    fireEvent.click(advance);
+    fireEvent.submit(advance.form!);
+    const posts = () =>
+      vi
+        .mocked(api)
+        .mock.calls.filter(
+          ([path, method]) => path === 'v1/listings' && method === 'POST',
+        );
+    expect(posts()).toHaveLength(0);
+    if (outcome === 'closed') view.unmount();
+    await act(async () => finish());
+    if (outcome === 'saved') {
+      await waitFor(() =>
+        expect(created).toHaveBeenCalledExactlyOnceWith('listing-1'),
+      );
+      expect(posts()).toHaveLength(1);
+      const saved = [...drafts.values()][0]!;
+      expect(posts()[0]![2]).toMatchObject({
+        formDraft: { id: saved.id, version: saved.version },
+        property: { attributes: { area: 48 } },
+      });
+    } else {
+      expect(posts()).toHaveLength(0);
+      if (outcome === 'conflict')
+        await screen.findByText(/Черновик изменился или уже завершён/);
+    }
+  },
+);
+
 test('rental duration stays on the deal step and choosing the same deal keeps the selected property type', async () => {
   setup();
   render(<NewListing onCreated={vi.fn()} />);

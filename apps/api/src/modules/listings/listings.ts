@@ -269,6 +269,19 @@ const manualDescriptionLimit = 3000;
 export const editableDescription = fields.description.describe(
   'Up to 3000 characters when changed. A longer existing description may be sent unchanged.',
 );
+export const patchListingSchema = z.strictObject({
+  version: z.number().int().positive(),
+  title: fields.title.optional(),
+  price: fields.price
+    .nullable()
+    .optional()
+    .describe(
+      'Omit to keep the current price. Only a draft accepts null to clear it.',
+    ),
+  description: editableDescription.optional(),
+  terms: fields.terms.optional(),
+  externalMedia: listingExternalMediaChanges.optional(),
+});
 const createFields = {
   accountUserId: uuid.optional(),
   dealType: z.enum(['sale', 'long_rent', 'short_rent']),
@@ -916,25 +929,15 @@ export class Listings {
   }
   async patch(actor: Actor, id: string, body: unknown) {
     listingSeller(actor);
-    const input = parse(
-      z
-        .object({
-          version: z.number().int().positive(),
-          title: fields.title.optional(),
-          price: fields.price.optional(),
-          description: editableDescription.optional(),
-          terms: fields.terms.optional(),
-          externalMedia: listingExternalMediaChanges.optional(),
-        })
-        .strict(),
-      body,
-    );
+    const input = parse(patchListingSchema, body);
     return this.db.transaction(async (sql) => {
       const listing = await this.currentForEditor(actor, id, sql);
       if (listing.version !== input.version)
         throw new ConflictException('Stale listing version');
       if (!['draft', 'paused', 'rejected'].includes(listing.status))
         throw new ConflictException('Pause active listing before editing');
+      if (input.price === null && listing.status !== 'draft')
+        throw new BadRequestException('Only a draft price can be cleared');
       requireListingText(input);
       if (
         input.description !== undefined &&
@@ -1000,11 +1003,11 @@ export class Listings {
       if (listing.status !== 'draft')
         await requireFreeListingDraftSlot(sql, listing.seller_id);
       const [updated] = await this.db.rows<Listing>(
-        `UPDATE listings SET title=COALESCE($2,title),price=COALESCE($3,price),description=COALESCE($4,description),terms=COALESCE($5,terms),status='draft',version=version+1,updated_at=now() WHERE id=$1 RETURNING *`,
+        `UPDATE listings SET title=COALESCE($2,title),price=$3,description=COALESCE($4,description),terms=COALESCE($5,terms),status='draft',version=version+1,updated_at=now() WHERE id=$1 RETURNING *`,
         [
           id,
           input.title ?? null,
-          input.price ?? null,
+          input.price === undefined ? listing.price : input.price,
           input.description ?? null,
           input.terms || input.externalMedia
             ? JSON.stringify(

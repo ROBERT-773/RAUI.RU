@@ -8,7 +8,7 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
-import { api, ListingImageError } from '../lib/client';
+import { api, ApiError, ListingImageError } from '../lib/client';
 import type { ListingFile } from '../lib/listing-photo-order';
 import type { PropertyField } from './listing-property-fields';
 import type { ListingTerms } from './listing-terms';
@@ -825,6 +825,162 @@ test('active edit inserts moderated copy, applies one of three titles and saves 
     expect.objectContaining({ mode: 'submit', title, description: text }),
     expect.anything(),
   );
+});
+
+test('keeps accepted files, skips invalid ones and retries just the unfinished part with the same key', async () => {
+  const revision = {
+    id: 'edit-retry',
+    version: 1,
+    status: 'draft',
+    listingVersion: 3,
+    propertyVersion: 4,
+    fields: {},
+  };
+  const route = 'v1/media/active-edit/edit-retry';
+  const sent: string[] = [];
+  vi.mocked(api).mockImplementation(async (endpoint, method, body) => {
+    if (endpoint === path)
+      return { revision: method === 'PATCH' ? revision : null };
+    if (endpoint === route && method === 'POST') {
+      const { filename } = body as { filename: string };
+      sent.push(filename);
+      if (filename === 'bad.jpg') throw new ApiError('Повреждён файл.', 415);
+      if (filename === 'two.jpg' && sent.length === 3)
+        throw new Error('Потеря сети.');
+      return { id: filename, kind: 'photo', state: 'ready' };
+    }
+    throw new Error('Unexpected request');
+  });
+  renderEditor();
+  fireEvent.change(await screen.findByLabelText('Добавить фотографию'), {
+    target: {
+      files: [
+        new File(['oops'], 'note.txt', { type: 'text/plain' }),
+        ...['one.jpg', 'bad.jpg', 'two.jpg', 'three.jpg'].map(
+          (name) => new File(['test'], name, { type: 'image/jpeg' }),
+        ),
+      ],
+    },
+  });
+  const retry = await screen.findByRole('button', {
+    name: 'Повторить отправку «two.jpg»',
+  });
+  expect(screen.getByText('note.txt')).toBeTruthy();
+  expect(screen.getByText(/Повреждён файл/)).toBeTruthy();
+  expect(sent).toEqual(['one.jpg', 'bad.jpg', 'two.jpg']);
+  fireEvent.click(retry);
+  await screen.findByText(/Принято сервером: 3 из 5/);
+  const calls = vi.mocked(api).mock.calls.filter(([url]) => url === route);
+  expect(calls[2]?.[3]).toEqual(calls[3]?.[3]);
+  expect(sent).toEqual([
+    'one.jpg',
+    'bad.jpg',
+    'two.jpg',
+    'two.jpg',
+    'three.jpg',
+  ]);
+  expect(screen.getByText('Загружено фотографий: 3 из 21.')).toBeTruthy();
+});
+
+test('a replaced photo stays replaced after a lost response, cancellation and reopening at the 21 photo limit', async () => {
+  const original = Array.from({ length: 21 }, (_, i) => ({
+    id: 'photo-' + i,
+    kind: 'photo',
+    state: 'ready',
+  }));
+  const replacement = { id: 'private', state: 'ready', kind: 'photo' };
+  const staged = 'v1/media/active-edit/replacing';
+  let revision: unknown = null;
+  const ids = original.slice(1).map(({ id }) => id);
+  vi.mocked(api).mockImplementation(async (route, method, body) => {
+    if (route === path && method === 'PATCH') {
+      const { media } = body as { media: { photoIds: string[] } };
+      expect(media.photoIds).toEqual(ids);
+      revision = {
+        id: 'replacing',
+        version: 1,
+        status: 'draft',
+        listingVersion: 3,
+        propertyVersion: 4,
+        fields: { media },
+      };
+      return { revision, state: 'draft', listing };
+    }
+    if (route === path) return { revision };
+    if (route === staged && method === 'POST') throw new Error('Потерян ответ');
+    if (route === staged) return [replacement];
+    throw new Error('Unexpected request: ' + route);
+  });
+  const open = () =>
+    renderEditor(listing.deal_type, property.category_code, original);
+  open();
+  const gallery = within(
+    await screen.findByRole('region', { name: 'Файлы объявления' }),
+  );
+  fireEvent.click(gallery.getAllByRole('button', { name: 'Удалить фото' })[0]!);
+  expect(gallery.getByText('Загружено фотографий: 20 из 21.')).toBeTruthy();
+  fireEvent.change(gallery.getByLabelText('Добавить фотографию'), {
+    target: { files: [new File(['test'], 'new.png', { type: 'image/png' })] },
+  });
+  fireEvent.click(
+    await screen.findByRole('button', {
+      name: 'Отменить загрузку оставшихся файлов',
+    }),
+  );
+  await gallery.findByText('Загружено фотографий: 21 из 21.');
+  expect(
+    gallery
+      .getAllByRole('img', { name: 'Фотография объекта' })
+      .at(-1)
+      ?.getAttribute('src'),
+  ).toContain('private');
+  cleanup();
+  open();
+  const after = within(
+    await screen.findByRole('region', { name: 'Файлы объявления' }),
+  );
+  expect(after.getByText('Загружено фотографий: 21 из 21.')).toBeTruthy();
+  const pictures = after.getAllByRole('img', { name: 'Фотография объекта' });
+  expect(pictures).toHaveLength(21);
+  expect(pictures[0]?.getAttribute('src')).toContain('photo-1/');
+  expect(pictures.at(-1)?.getAttribute('src')).toContain('private');
+  expect(
+    vi
+      .mocked(api)
+      .mock.calls.filter(
+        ([url, method]) => url === staged && method === 'POST',
+      ),
+  ).toHaveLength(1);
+});
+
+test('a confirmed upload limit permits cancellation without locking an active edit', async () => {
+  const revision = {
+    id: 'cap',
+    version: 1,
+    status: 'draft',
+    listingVersion: 3,
+    propertyVersion: 4,
+    fields: {},
+  };
+  vi.mocked(api).mockImplementation(async (route, method) => {
+    if (route === path) return { revision };
+    if (method === 'POST')
+      throw new ApiError('Превышен лимит фотографий.', 409);
+    return [];
+  });
+  renderEditor();
+  const input = await screen.findByLabelText<HTMLInputElement>(
+    'Добавить фотографию',
+  );
+  fireEvent.change(input, {
+    target: { files: [new File(['test'], 'one.jpg', { type: 'image/jpeg' })] },
+  });
+  await screen.findByText(/Превышен лимит фотографий/);
+  expect(screen.queryByText(/Сервер не подтвердил приём/)).toBeNull();
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Отменить загрузку оставшихся файлов' }),
+  );
+  expect(input.disabled).toBe(false);
 });
 
 test('active edit keeps approved photos when one of the files is rejected', async () => {

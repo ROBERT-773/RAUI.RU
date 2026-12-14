@@ -10,15 +10,19 @@ export default function ListingExternalMediaFields({
   value,
   onChange,
   form,
+  disabled = false,
 }: {
   value: ListingExternalMedia;
   onChange: (media: ListingExternalMedia) => void;
   form?: string;
+  disabled?: boolean;
 }) {
   const hint = useId();
   return (
     <div role="group" aria-label="Видео и 3D-тур" className={styles.fields}>
       <p id={hint}>
+        {disabled &&
+          'Завершите или отмените загрузку файлов, чтобы изменить ссылки. '}
         Для видео подойдёт ссылка на ролик в RUTUBE или VK Видео. Для 3D-тура
         укажите ссылку на просмотр.
       </p>
@@ -32,6 +36,7 @@ export default function ListingExternalMediaFields({
               {label}
               <input
                 type="text"
+                disabled={disabled}
                 name={key}
                 form={form}
                 inputMode="url"

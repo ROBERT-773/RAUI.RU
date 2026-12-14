@@ -2,6 +2,8 @@ import LocalThumbnail from './listing-upload-thumbnail';
 import { RejectedPhoto } from './listing-content-alert';
 import type { ListingImageError } from '../lib/client';
 import styles from './listing-author-media.module.css';
+import { ImageOff } from 'lucide-react';
+import feedback from './listing-photo-choice.module.css';
 
 export type UploadFile = {
   key: string;
@@ -66,16 +68,34 @@ export default function ListingUploadProgress({
                 />
               </li>
             ) : (
-              <li key={item.key} className={styles.file}>
-                <LocalThumbnail
-                  file={item.phase === 'invalid' ? undefined : item.file}
-                />
+              <li
+                key={item.key}
+                className={styles.file}
+                data-issue={
+                  item.phase === 'invalid' || item === stopped
+                    ? true
+                    : undefined
+                }
+              >
+                {item.phase === 'invalid' ? (
+                  <span className={feedback.errorIcon} aria-hidden="true">
+                    <ImageOff size={20} />
+                  </span>
+                ) : (
+                  <LocalThumbnail file={item.file} />
+                )}
                 <div>
                   <strong>{item.file.name}</strong>
                   <span className={styles.position}>
                     Файл {item.position} из {progress.total}
                   </span>
-                  <span className={styles.status}>
+                  <span
+                    className={
+                      item.phase === 'invalid' || item === stopped
+                        ? feedback.issue
+                        : styles.status
+                    }
+                  >
                     {descriptions[item.phase]}
                     {item.message && ' · ' + item.message}
                   </span>

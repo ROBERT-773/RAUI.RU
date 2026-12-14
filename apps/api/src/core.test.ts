@@ -20,10 +20,12 @@ import {
 } from './common/security';
 import { Properties } from './modules/properties/properties';
 import {
+  activeEditFields,
   assertTransition,
   createListingSchema,
   fields,
   Listings,
+  patchListingSchema,
   publicRentalTerms,
   publicSaleTerms,
 } from './modules/listings/listings';
@@ -196,6 +198,20 @@ test('explicit listing removal clears the offer text and terms without copying t
     { status: 'draft', version: 3 },
     { status: 'archived', deleted: true, version: 4 },
   ]);
+});
+
+test('only the draft PATCH schema accepts an explicit price removal', () => {
+  const clear = { version: 1, price: null };
+  assert.deepEqual(patchListingSchema.parse(clear), clear);
+  assert.deepEqual(patchListingSchema.parse({ version: 1 }), { version: 1 });
+  for (const price of [0, -1, 0.001, '']) {
+    assert.equal(
+      patchListingSchema.safeParse({ ...clear, price }).success,
+      false,
+    );
+  }
+  assert.equal(activeEditFields.safeParse({ price: null }).success, false);
+  assert.equal(fields.price.safeParse(null).success, false);
 });
 
 test('editing a manual listing enforces the description limit without discarding legacy text', async () => {

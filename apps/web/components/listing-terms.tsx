@@ -197,6 +197,7 @@ export default function ListingTermsFields({
           Комиссия, ₽
           <input
             {...attributes('commissionFixed')}
+            aria-label="Комиссия, ₽"
             type="number"
             min="0.01"
             step="0.01"

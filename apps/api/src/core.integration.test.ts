@@ -1691,6 +1691,38 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
         );
       },
     );
+    await t.test(
+      'draft autosave distinguishes an omitted price from an explicit removal',
+      async () => {
+        const path = `/listings/${listing.id}`;
+        type Priced = Entity & { price: string | null };
+        const retained = await ok<Priced>(
+          path,
+          'PATCH',
+          { version: listing.version, title: 'Квартира в Москве' },
+          owner,
+        );
+        assert.equal(Number(retained.price), 15000000);
+        const cleared = await ok<Priced>(
+          path,
+          'PATCH',
+          { version: retained.version, price: null },
+          owner,
+        );
+        assert.equal(cleared.status, 'draft');
+        assert.equal(cleared.price, null);
+        const reopened = await ok<Priced>(path, 'GET', undefined, owner);
+        assert.equal(reopened.price, null);
+        assert.equal(reopened.id, listing.id);
+        assert.equal(reopened.version, cleared.version);
+        listing = await ok<Priced>(
+          path,
+          'PATCH',
+          { version: reopened.version, price: 15000000 },
+          owner,
+        );
+      },
+    );
     let mediaId: string;
     await t.test(
       'async object-storage pipeline produces stripped responsive WebP/AVIF and private originals',
@@ -1941,6 +1973,14 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
           undefined,
           owner,
         );
+        const clearPrice = () =>
+          call(
+            `/listings/${listing.id}`,
+            'PATCH',
+            { version: listing.version, price: null },
+            owner,
+          );
+        assert.equal((await clearPrice()).status, 409);
         assert.equal(
           (
             await call(
@@ -1959,6 +1999,7 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
           owner,
           'pause-listing',
         );
+        assert.equal((await clearPrice()).status, 400);
         assert.equal(
           (
             await call(

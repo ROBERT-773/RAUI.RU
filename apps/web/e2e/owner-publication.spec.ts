@@ -214,6 +214,50 @@ async function uploadDraftPhotos(
   { withFloorPlan = false, previewAvailableOnStep = true } = {},
 ) {
   const photoInput = draft.getByLabel('Добавить фотографию', { exact: true });
+  const sources = draft.getByRole('group', {
+    name: 'Загрузка фотографий',
+    exact: true,
+  });
+  await expect(photoInput).toHaveAttribute('accept', 'image/*');
+  await expect(photoInput).toHaveAttribute('multiple', '');
+  expect(await photoInput.getAttribute('capture')).toBeNull();
+  const camera = sources.getByLabel('Снять фото', { exact: true });
+  await expect(camera).toHaveAttribute('capture', 'environment');
+  expect(await camera.getAttribute('multiple')).toBeNull();
+  const mobile = test.info().project.use.isMobile;
+  if (mobile) {
+    await expect(
+      sources.getByText('Из галереи', { exact: true }),
+    ).toBeVisible();
+    await expect(
+      sources.getByText('Снять фото', { exact: true }),
+    ).toBeVisible();
+    const galleryBox = await photoInput.boundingBox();
+    const cameraBox = await camera.boundingBox();
+    expect(galleryBox?.height).toBeGreaterThanOrEqual(44);
+    expect(galleryBox?.height).toBeLessThan(72);
+    expect(cameraBox?.height).toEqual(galleryBox?.height);
+    expect(cameraBox?.y).toEqual(galleryBox?.y);
+  }
+  if (process.env.RAUI_CAPTURE_PHOTO_STEP && !previewAvailableOnStep) {
+    await sources.scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: test.info().outputPath('photo-sources.png'),
+      scale: 'css',
+    });
+    if (mobile) {
+      const help = sources.getByText('Открылось облако?', { exact: true });
+      await help.click();
+      const fallback = sources.getByLabel('Выбрать файлы на устройстве');
+      await expect(fallback).toBeVisible();
+      await fallback.scrollIntoViewIfNeeded();
+      await page.screenshot({
+        path: test.info().outputPath('photo-help.png'),
+        scale: 'css',
+      });
+      await help.click();
+    }
+  }
   const photos = await page.evaluate(() => {
     const canvas = document.createElement('canvas');
     canvas.width = 80;
@@ -227,22 +271,40 @@ async function uploadDraftPhotos(
       },
     );
   });
-  for (const [index, photo] of photos.entries()) {
+  for (let index = 0; index < photos.length; index++) {
     const number = index + 1;
     await expect(photoInput).toBeEnabled();
+    const uploadInput = index === 0 && mobile ? camera : photoInput;
+    const batch = index === 1 && !previewAvailableOnStep;
+    const files = photos
+      .slice(index, index + (batch ? 2 : 1))
+      .map((photo, offset) => ({
+        name:
+          offset === 1 ? 'local-gallery' : `apartment-${number + offset}.png`,
+        mimeType: offset === 1 ? 'application/octet-stream' : 'image/png',
+        buffer: Buffer.from(photo, 'base64'),
+      }));
+    const chooser =
+      mobile && !previewAvailableOnStep && index < 2
+        ? (
+            await Promise.all([
+              page.waitForEvent('filechooser', { timeout: 10000 }),
+              uploadInput.tap({ timeout: 10000 }),
+            ])
+          )[0]
+        : null;
+    if (chooser) expect(chooser.isMultiple()).toBe(index === 1);
     const uploaded = page.waitForResponse((value) =>
       endpoint(value, 'POST', '/api/v1/media'),
     );
-    await photoInput.setInputFiles({
-      name: `apartment-${number}.png`,
-      mimeType: 'image/png',
-      buffer: Buffer.from(photo, 'base64'),
-    });
+    if (chooser) await chooser.setFiles(files);
+    else await uploadInput.setInputFiles(files);
     expect((await uploaded).status()).toBe(201);
+    if (batch) index++;
     await expect(
-      draft.getByText(`Загружено фотографий: ${number} из 21.`),
+      draft.getByText(`Загружено фотографий: ${index + 1} из 21.`),
     ).toBeVisible();
-    if (number < 5 && previewAvailableOnStep)
+    if (index < 4 && previewAvailableOnStep)
       await expect(
         draft.getByRole('button', {
           name: 'Перейти к предпросмотру',
@@ -464,8 +526,41 @@ async function approveListing(
     photoId: string;
   },
 ) {
-  if (!revision) await login(staff, 'admin@e2e.test', 'Мой аккаунт');
-  if (revision) {
+  if (!revision) {
+    await staff.goto('/admin/login');
+    await staff
+      .getByLabel('Электронная почта', { exact: true })
+      .fill('admin@e2e.test');
+    await staff
+      .getByLabel('Пароль', { exact: true })
+      .fill(readFixturePassword());
+    const [signIn] = await Promise.all([
+      staff.waitForResponse(
+        (response) =>
+          endpoint(response, 'POST', '/api/v1/auth/staff-sign-in/password'),
+        saveTimeout,
+      ),
+      staff.getByRole('button', { name: 'Войти', exact: true }).click(),
+    ]);
+    expect(signIn.status()).toBe(201);
+    await expect(
+      staff.getByRole('heading', { name: 'Обзор портала', exact: true }),
+    ).toBeVisible(saveTimeout);
+  }
+
+  // The desk opens the first case automatically, before the queue is rendered.
+  const materials = new Map<string, Response>();
+  const collect = (response: Response) => {
+    const path = new URL(response.url()).pathname;
+    if (
+      path.startsWith('/api/v1/admin/moderation/') &&
+      path.endsWith('/materials')
+    )
+      materials.set(path, response);
+  };
+  staff.on('response', collect);
+  let caseId: string;
+  try {
     const [queue] = await Promise.all([
       staff.waitForResponse(
         (response) => endpoint(response, 'GET', '/api/v1/admin/moderation'),
@@ -473,120 +568,115 @@ async function approveListing(
       ),
       staff.goto('/admin/moderation', saveTimeout),
     ]);
-    expect(queue.status(), 'Загрузка очереди для правки').toBe(200);
-    const listingVersion = revision.listingVersion;
-    expect(await queue.json()).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          id: revision.caseId,
-          listing_id: listingId,
-          listing_version: listingVersion,
-          state: 'pending_edit',
-        }),
-      ]),
+    expect(queue.status(), 'Загрузка очереди проверки').toBe(200);
+    const cases = (await queue.json()) as {
+      id: string;
+      listing_id: string;
+      listing_version: number;
+      state: string;
+      title: string;
+    }[];
+    const index = cases.findIndex(
+      (row) =>
+        row.listing_id === listingId &&
+        row.state === (revision ? 'pending_edit' : 'pending'),
     );
-    const openCase = staff
-      .locator(`#moderation-case-${revision.caseId}`)
-      .getByRole('button', {
-        name: `Открыть проверку ${listingId}, версия ${listingVersion}`,
-        exact: true,
-      });
-    await expect(openCase).toBeEnabled(saveTimeout);
-    const [response] = await Promise.all([
-      staff.waitForResponse(
-        (response) =>
-          endpoint(
-            response,
-            'GET',
-            `/api/v1/admin/moderation/${revision.caseId}/materials`,
-          ),
-        saveTimeout,
-      ),
-      openCase.click(saveTimeout),
-    ]);
-    expect(
-      response.status(),
-      `Загрузка материалов правки ${revision.caseId}`,
-    ).toBe(200);
-    expect(await response.json()).toMatchObject({
-      caseId: revision.caseId,
-      activeEdit: true,
-      listingVersion,
-      listing: {
-        id: listingId,
-        title,
-        description: revision.description,
-        version: listingVersion,
-      },
-      media: expect.arrayContaining([
-        expect.objectContaining({
-          id: revision.photoId,
-          kind: 'photo',
-          state: 'ready',
-        }),
-      ]),
+    expect(index, 'Объявление есть в очереди').toBeGreaterThanOrEqual(0);
+    const current = cases[index]!;
+    expect(current.title).toBe(title);
+    caseId = current.id;
+    if (revision) {
+      expect(caseId).toBe(revision.caseId);
+      expect(current.listing_version).toBe(revision.listingVersion);
+    }
+    if (index > 0) {
+      const row = staff.locator('.rd-staff-queue button').nth(index);
+      await expect(row).toContainText(title, saveTimeout);
+      await row.click(saveTimeout);
+    }
+    const path = `/api/v1/admin/moderation/${caseId}/materials`;
+    await expect.poll(() => materials.has(path), saveTimeout).toBe(true);
+    const response = materials.get(path)!;
+    expect(response.status(), 'Загрузка материалов объявления').toBe(200);
+    const body = await response.json();
+    expect(body).toMatchObject({
+      caseId,
+      listingVersion: current.listing_version,
+      canDecide: true,
+      listing: { id: listingId, title, version: current.listing_version },
     });
-    await expect(
-      staff.getByText('Проверка правок активного объявления', { exact: true }),
-    ).toBeVisible();
-    await expect(
-      staff.getByText(revision.description, { exact: true }),
-    ).toBeVisible();
-  } else {
-    await staff.goto('/admin/moderation');
-    await staff
-      .getByRole('button', {
-        name: new RegExp(`Открыть проверку ${listingId}, версия`),
-      })
-      .click(saveTimeout);
+    if (revision) {
+      expect(body).toMatchObject({
+        activeEdit: true,
+        listing: { description: revision.description },
+        media: expect.arrayContaining([
+          expect.objectContaining({
+            id: revision.photoId,
+            kind: 'photo',
+            state: 'ready',
+          }),
+        ]),
+      });
+      await expect(
+        staff.getByText('Изменение объявления', { exact: true }),
+      ).toBeVisible(saveTimeout);
+      await expect(
+        staff.getByText(revision.description, { exact: true }),
+      ).toBeVisible();
+    }
+  } finally {
+    staff.off('response', collect);
   }
   await expect(
     staff.getByRole('heading', { name: title, exact: true }),
-  ).toBeVisible();
-  const thumbnails = staff.getByRole('img', {
-    name: 'Фотография объекта для проверки',
-  });
+  ).toBeVisible(saveTimeout);
+  await staff
+    .getByRole('button', { name: 'Все фото · 5', exact: true })
+    .click(saveTimeout);
+  const album = staff.getByRole('dialog', { name: 'Фотографии объекта' });
+  const thumbnails = album
+    .getByRole('button', { name: /^Открыть фото \d+$/ })
+    .locator('img');
   await expect(thumbnails).toHaveCount(5);
   await expect
     .poll(() =>
       thumbnails.evaluateAll(
-        (images: HTMLImageElement[]) =>
+        (images: HTMLImageElement[], prefix: string) =>
           images.length === 5 &&
-          images.every((image) => image.complete && image.naturalWidth > 0),
+          new Set(images.map((image) => image.src)).size === 5 &&
+          images.every(
+            (image) =>
+              image.complete &&
+              image.naturalWidth > 0 &&
+              new URL(image.src).pathname.startsWith(prefix),
+          ),
+        `/api/v1/admin/moderation/${caseId}/media/`,
       ),
     )
     .toBe(true);
-  const approve = staff.getByRole('button', {
-    name: revision ? 'Одобрить правки' : 'Одобрить',
-    exact: true,
-  });
-  await expect(approve).toBeDisabled();
-  await staff
-    .getByLabel('Причина решения', { exact: true })
-    .fill('Материалы проверены сотрудником, разрешена публикация.');
-  await approve.click();
+  await album.getByRole('button', { name: 'Закрыть галерею' }).click();
+  const approve = staff.getByRole('button', { name: 'Одобрить', exact: true });
+  await expect(approve).toBeEnabled();
   const [decision] = await Promise.all([
     staff.waitForResponse(
       (value) =>
-        value.request().method() === 'POST' &&
-        (revision
-          ? new URL(value.url()).pathname ===
-            `/api/v1/admin/moderation/${revision.caseId}/decision`
-          : /\/api\/v1\/admin\/moderation\/[^/]+\/decision$/.test(
-              new URL(value.url()).pathname,
-            )),
+        endpoint(value, 'POST', `/api/v1/admin/moderation/${caseId}/decision`),
       saveTimeout,
     ),
-    staff
-      .getByRole('button', { name: 'Подтвердить решение', exact: true })
-      .click(saveTimeout),
+    approve.click(saveTimeout),
   ]);
+  expect(decision.request().postDataJSON()).toMatchObject({
+    decision: 'approve',
+    reason: expect.stringMatching(/\S/),
+  });
   expect(decision.status()).toBe(201);
-  await expect(staff.locator('main').getByRole('status')).toContainText(
-    revision
-      ? 'Правки применены к опубликованному объявлению.'
-      : 'Решение сохранено.',
-  );
+  expect(await decision.json()).toMatchObject({
+    listingId,
+    status: 'published',
+  });
+  await expect(
+    staff.getByRole('status').filter({ hasText: 'Проверка завершена' }),
+  ).toHaveText('Проверка завершена', saveTimeout);
 }
 
 function resetE2eRateLimits() {

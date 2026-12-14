@@ -1,6 +1,19 @@
 // Keep the attempt key until acceptance, including an interrupted response or tab reload.
 const active = new Map<string, string>();
 
+// Keep no local photos or filenames here. This tab may be discarded by the OS
+// while the browser is in the background. The server remains authoritative.
+export function listingBatchPending(listingId: string, pending?: boolean) {
+  const key = 'raui-upload-incomplete:' + listingId;
+  try {
+    if (pending === true) sessionStorage.setItem(key, '1');
+    if (pending === false) sessionStorage.removeItem(key);
+    return sessionStorage.getItem(key) === '1';
+  } catch {
+    return false;
+  }
+}
+
 export async function listingUploadAttempt(
   listingId: string,
   kind: string,

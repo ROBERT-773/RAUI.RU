@@ -277,7 +277,8 @@ export class Media {
     await this.access.get(actor, listingId);
     return this.db.rows<AuthorMedia>(
       `SELECT m.id,m.kind,m.state,m.rotation,m.variants,m.scene,m.scene_status AS "sceneStatus",m.created_at
-       FROM media m WHERE listing_id=$1 ORDER BY ${listingPhotoOrder} LIMIT 100`,
+       FROM media m WHERE listing_id=$1 ORDER BY ${listingPhotoOrder}
+       LIMIT ${activeEditMediaLimits.photo + activeEditMediaLimits.floor_plan}`,
       [listingId],
     );
   }

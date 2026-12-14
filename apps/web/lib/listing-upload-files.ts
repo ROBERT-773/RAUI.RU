@@ -1,0 +1,94 @@
+import type { UploadFile } from '../components/listing-upload-progress';
+
+const extensions = new Map([
+  ['image/jpeg', /^.+\.jpe?g$/i],
+  ['image/png', /^.+\.png$/i],
+  ['image/webp', /^.+\.webp$/i],
+]);
+const heif = new Set(['image/heic', 'image/heif']);
+const unsupported = 'Нужен JPEG, PNG или WebP. Выберите другой снимок.';
+const unknownType = (file: File) =>
+  !file.type || file.type === 'application/octet-stream';
+
+export class InvalidListingFile extends Error {}
+
+export function selectionIssue(file: File) {
+  if (!file.size || file.size > 10 * 1024 * 1024)
+    return 'Файл пуст или превышает 10 МБ.';
+  if (file.name.length > 200 || /[/\\\p{Cc}]/u.test(file.name))
+    return 'Укажите имя до 200 символов без специальных знаков.';
+  if (!unknownType(file) && !extensions.has(file.type) && !heif.has(file.type))
+    return unsupported;
+}
+
+export function listingUploadSelection(files: File[]): UploadFile[] {
+  return files.map((file, index) => {
+    const message = selectionIssue(file);
+    const item = { key: crypto.randomUUID(), position: index + 1, file };
+    return message
+      ? { ...item, phase: 'invalid', message }
+      : { ...item, phase: 'waiting' };
+  });
+}
+
+// Only trigger a native HEIF decode for a compatible still-image container.
+// A camera can also return a JPEG with the original .heic filename.
+async function isHeif(file: File) {
+  const header = new DataView(await file.slice(0, 64).arrayBuffer());
+  if (header.byteLength < 16 || header.getUint32(4) !== 0x66747970)
+    return false;
+  const length = header.getUint32(0);
+  if (length < 16 || length > file.size) return false;
+  for (let at = 8; at + 4 <= Math.min(length, header.byteLength); at += 4) {
+    if (at === 12) continue;
+    const brand = header.getUint32(at);
+    if (brand === 0x68656963 || brand === 0x68656978) return true; // heic, heix
+    if (at === 8 && brand !== 0x6d696631) return false; // mif1
+  }
+  return false;
+}
+
+export async function prepareListingFile(file: File): Promise<File> {
+  const issue = selectionIssue(file);
+  if (issue) throw new InvalidListingFile(issue);
+  // Matching metadata can go straight to the API's mandatory image decoder.
+  if (extensions.get(file.type)?.test(file.name)) return file;
+  const { convertListingHeif, validateListingImage } =
+    await import('./listing-image-edit');
+  const opaque = unknownType(file);
+  if ((opaque || heif.has(file.type)) && (await isHeif(file))) {
+    try {
+      return await convertListingHeif(file);
+    } catch (cause) {
+      throw new InvalidListingFile(
+        'Не удалось преобразовать HEIC. Сохраните фото в JPEG и выберите его снова.',
+        { cause },
+      );
+    }
+  }
+  // With missing or stale metadata, infer the type from the file header.
+  const source =
+    opaque || heif.has(file.type)
+      ? new File([file], file.name, { lastModified: file.lastModified })
+      : file;
+  try {
+    const type = await validateListingImage(source);
+    const stem = file.name.replace(/\.[^.]*$/, '').slice(0, 190) || 'photo';
+    const name = extensions.get(type)?.test(file.name)
+      ? file.name
+      : stem + '.' + (type === 'image/jpeg' ? 'jpg' : type.slice(6));
+    return new File([file], name, { type, lastModified: file.lastModified });
+  } catch (cause) {
+    throw new InvalidListingFile(unsupported, { cause });
+  }
+}
+
+export function readListingFile(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = reader.onabort = () =>
+      reject(new Error('Не удалось прочитать файл.'));
+    reader.onload = () => resolve(String(reader.result).split(',')[1]!);
+    reader.readAsDataURL(file);
+  });
+}

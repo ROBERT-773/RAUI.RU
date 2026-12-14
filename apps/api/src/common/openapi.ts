@@ -157,15 +157,12 @@ import {
   activeEditReference,
   activeListingEditSchema,
   createListingSchema,
-  editableDescription,
+  patchListingSchema,
   fields,
   contentCheckSchema,
   transitions,
 } from '../modules/listings/listings';
-import {
-  listingExternalMedia,
-  listingExternalMediaChanges,
-} from '../modules/listings/external-media';
+import { listingExternalMedia } from '../modules/listings/external-media';
 import {
   savedListingForm,
   draftPage,
@@ -855,14 +852,7 @@ const bodyContracts: Record<string, z.ZodType> = {
       ),
   }),
   'post /v1/listings': createListingSchema,
-  'patch /v1/listings/{id}': object({
-    version,
-    title: fields.title.optional(),
-    price: fields.price.optional(),
-    description: editableDescription.optional(),
-    terms: fields.terms.optional(),
-    externalMedia: listingExternalMediaChanges.optional(),
-  }),
+  'patch /v1/listings/{id}': patchListingSchema,
   'post /v1/listings/{id}/renew': object({ version }),
   'patch /v1/listings/{id}/price': object({ version, price: fields.price }),
   'patch /v1/listings/{id}/active-edit': activeListingEditSchema,

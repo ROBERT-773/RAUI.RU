@@ -2711,6 +2711,152 @@ test('apartment preview hints reflect the typed price but preview still waits fo
   }
 });
 
+function setupPricedApartmentRental() {
+  setup();
+  const fallback = vi.mocked(api).getMockImplementation()!;
+  let rental = {
+    ...listing,
+    deal_type: 'long_rent',
+    property_id: 'property-1',
+    price: '92000.00' as string | null,
+    terms: { deposit: 46000 },
+  };
+  vi.mocked(api).mockImplementation(async (path, method, body, options) => {
+    if (path === `v1/listings/${listing.id}`) {
+      if (method === 'PATCH')
+        rental = {
+          ...rental,
+          ...(body as Partial<typeof rental>),
+          version: rental.version + 1,
+        };
+      return rental;
+    }
+    if (path === 'v1/properties/property-1')
+      return {
+        id: 'property-1',
+        version: 1,
+        category_code: 'apartment',
+        attributes: { area: 48 },
+      };
+    if (path === 'v1/categories/apartment/attributes') return [];
+    return fallback(path, method, body, options);
+  });
+}
+
+test.each([
+  [true, 'Сохранить и выйти'],
+  [true, 'Назад к описанию'],
+  [false, 'Сохранить и выйти'],
+] as const)(
+  'clearing a saved apartment rent persists across reopening (creation: %s, %s)',
+  async (creationOnly, action) => {
+    setupPricedApartmentRental();
+    const stageKey = 'raui:listing-stage:' + listing.id;
+    const open = () =>
+      render(
+        <OwnerListings
+          creationOnly={creationOnly}
+          initialListingId={listing.id}
+        />,
+      );
+    const rent = () =>
+      screen.findByRole<HTMLInputElement>('spinbutton', {
+        name: 'Цена, ₽ в месяц',
+      });
+    sessionStorage.setItem(stageKey, 'price');
+    try {
+      const first = open();
+      const input = await rent();
+      expect(Number(input.value)).toBe(92000);
+      fireEvent.change(input, { target: { value: '' } });
+      const button = screen.getByRole<HTMLButtonElement>('button', {
+        name: action,
+      });
+      expect(button.formNoValidate).toBe(true);
+      fireEvent(
+        button.form!,
+        new SubmitEvent('submit', {
+          bubbles: true,
+          cancelable: true,
+          submitter: button,
+        }),
+      );
+      if (action === 'Назад к описанию')
+        await screen.findByRole('textbox', { name: 'Описание' });
+      else await screen.findByText(/Черновик сохранён\. Продолжить заполнение/);
+      expect(api).toHaveBeenCalledWith(
+        `v1/listings/${listing.id}`,
+        'PATCH',
+        expect.objectContaining({ version: 3, price: null }),
+      );
+      first.unmount();
+      localStorage.clear();
+      sessionStorage.setItem(stageKey, 'price');
+      open();
+      expect((await rent()).value).toBe('');
+      expect(screen.getByLabelText('Залог, ₽')).toHaveProperty(
+        'value',
+        '46000',
+      );
+      expect(
+        screen.getByRole('button', { name: 'Перейти к предпросмотру' }),
+      ).toHaveProperty('disabled', true);
+    } finally {
+      sessionStorage.removeItem(stageKey);
+    }
+  },
+);
+
+test.each([
+  ['Процент', 'Комиссия, %', 'commission', 'percent'],
+  ['Фиксированная', 'Комиссия, ₽', 'commissionFixed', 'fixed'],
+])(
+  'a draft can save %s without an amount but points to the incomplete commission before preview',
+  async (mode, label, name, value) => {
+    setupPricedApartmentRental();
+    const stageKey = 'raui:listing-stage:' + listing.id;
+    sessionStorage.setItem(stageKey, 'price');
+    try {
+      render(<OwnerListings creationOnly initialListingId={listing.id} />);
+      fireEvent.click(await screen.findByRole('button', { name: mode }));
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Сохранить изменения' }),
+      );
+      await screen.findByText('Изменения сохранены.');
+      expect(api).toHaveBeenCalledWith(
+        `v1/listings/${listing.id}`,
+        'PATCH',
+        expect.objectContaining({
+          terms: expect.objectContaining({ commissionMode: value }),
+        }),
+      );
+      const checklistPrice = () =>
+        screen.getByRole('button', { name: /Цена и условия.*комиссии/ });
+      expect(checklistPrice().getAttribute('data-ready')).toBe('false');
+      expect(
+        screen.getByRole('button', { name: 'Перейти к предпросмотру' }),
+      ).toHaveProperty('disabled', true);
+      fireEvent.click(screen.getByRole('button', { name: 'Назад к описанию' }));
+      await screen.findByRole('textbox', { name: 'Описание' });
+      fireEvent.click(checklistPrice());
+      const field = await screen.findByRole('spinbutton', { name: label });
+      expect(field.getAttribute('name')).toBe(name);
+      expect(document.activeElement).toBe(field);
+      fireEvent.change(field, { target: { value: '50' } });
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Сохранить изменения' }),
+      );
+      await waitFor(() =>
+        expect(
+          screen.getByRole('button', { name: 'Перейти к предпросмотру' }),
+        ).toHaveProperty('disabled', false),
+      );
+    } finally {
+      sessionStorage.removeItem(stageKey);
+    }
+  },
+);
+
 test('an apartment rental draft opens photos and preserves partial rental terms on the same listing', async () => {
   setup('draft', false, 0);
   const fallback = vi.mocked(api).getMockImplementation()!;
@@ -3846,8 +3992,24 @@ test.each(['new', 'existing'])(
     await waitFor(() => expect(release).toBeTypeOf('function'));
     expect(selected.getByText('Отправляем файл')).toBeTruthy();
     expect(selected.getByText('В очереди на отправку')).toBeTruthy();
+    const video = screen.getByLabelText<HTMLInputElement>('Ссылка на видео');
+    expect(video.disabled).toBe(true);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const link = document.createElement('a');
+    link.href = '/account';
+    document.body.append(link);
+    try {
+      expect(fireEvent.click(link)).toBe(false);
+      expect(confirm).toHaveBeenCalledWith(
+        expect.stringContaining('Загрузка фото'),
+      );
+    } finally {
+      link.remove();
+      confirm.mockRestore();
+    }
     await act(async () => release!());
     await screen.findByText(/Принято сервером: 2 из 2/);
+    await waitFor(() => expect(video.disabled).toBe(false));
     const gallery = within(
       screen.getByRole('region', { name: 'Файлы объявления' }),
     );
@@ -4155,7 +4317,7 @@ test.each([
     fireEvent.change(await screen.findByLabelText('Добавить фотографию'), {
       target: { files: [file] },
     });
-    await screen.findByRole('alert');
+    await screen.findByRole('alert', {}, { timeout: 3000 });
     expect(
       vi.mocked(api).mock.calls.filter((call) => call[0] === 'v1/media'),
     ).toHaveLength(0);

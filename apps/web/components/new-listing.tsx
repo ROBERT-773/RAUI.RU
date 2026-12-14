@@ -1332,7 +1332,7 @@ export default function NewListing({
     step === 0 && !locked && !sessionExpired
       ? Object.values(choiceIssues)[0]
       : undefined;
-  const canAdvanceWhileSaving = !locked && step < finalFormStep;
+  const canAdvanceWhileSaving = !locked;
   const advanceDisabled =
     busy ||
     (autoSaving && !canAdvanceWhileSaving) ||
@@ -1473,7 +1473,28 @@ export default function NewListing({
       const current = attempt.current;
       if (!current.draft) {
         try {
-          const { id, version } = await persistDraft();
+          // A background PUT may start between pointer-down and submit. Keep
+          // this transition pending, and use the version it acknowledges.
+          const background = backgroundDraftSave.current;
+          let base = activeDraft;
+          if (background) {
+            stepAdvancePending.current = true;
+            const saved = await background;
+            if (
+              !saved ||
+              !mounted.current ||
+              !allowed.current ||
+              saved.id !== pendingDraftId.current ||
+              saved.form.organizationId !== formData.organizationId
+            ) {
+              attempt.current = undefined;
+              if (mounted.current) setLocked(false);
+              return;
+            }
+            saving.current = true;
+            base = saved;
+          }
+          const { id, version } = await persistDraft(base);
           current.draft = { id, version };
         } catch (failure) {
           if (mounted.current) {
@@ -1551,6 +1572,7 @@ export default function NewListing({
         );
       }
     } finally {
+      stepAdvancePending.current = false;
       saving.current = false;
       if (mounted.current) {
         setBusy(false);

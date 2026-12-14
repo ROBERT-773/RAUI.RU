@@ -20,7 +20,16 @@ import {
   type ReactNode,
 } from 'react';
 import Link from 'next/link';
-import { listingUploadAttempt } from '../lib/listing-upload-attempt';
+import {
+  listingUploadAttempt,
+  listingBatchPending,
+} from '../lib/listing-upload-attempt';
+import {
+  InvalidListingFile,
+  listingUploadSelection,
+  prepareListingFile,
+  readListingFile,
+} from '../lib/listing-upload-files';
 import { useBeforeUnload } from '../lib/use-before-unload';
 import ListingPublicationActions from './listing-publication-actions';
 import { ListingContentAlert } from './listing-content-alert';
@@ -353,6 +362,12 @@ function mediaReadyForModeration(media: Media[]) {
 function offerValidationError(title: string, price: number) {
   return Object.values(offerIssues(title, price))[0];
 }
+function focusOfferField(form: HTMLFormElement | null, name: string) {
+  const field = form?.elements.namedItem(name);
+  if (!(field instanceof HTMLElement)) return false;
+  field.focus();
+  return true;
+}
 interface History {
   event: string;
   after_data: { reason?: string };
@@ -360,11 +375,6 @@ interface History {
 const lastModerationReason = (history: History[]) =>
   history.filter(({ event }) => event === 'moderation.decided').at(-1)
     ?.after_data.reason ?? '';
-const imageExtensions: Record<string, RegExp> = {
-  'image/jpeg': /\.(jpg|jpeg)$/i,
-  'image/png': /\.png$/i,
-  'image/webp': /\.webp$/i,
-};
 
 const listingRepresentation = (item: Listing) =>
   item.organization_id ? 'От организации' : 'От своего имени';
@@ -590,6 +600,8 @@ function OwnerListingsWorkspace({
   const restoreEditorFocus = useRef(false);
   const [editorSection, setEditorSection] = useState('description');
   const returnToField = useRef<HTMLElement | null>(null);
+  const offerForm = useRef<HTMLFormElement>(null);
+  const pendingPriceField = useRef<string | null>(null);
   const editorHeading = useRef<HTMLHeadingElement>(null);
   const focusPublishedDetails = useRef(false);
   useLayoutEffect(() => {
@@ -697,6 +709,7 @@ function OwnerListingsWorkspace({
   );
   const [imageBlocked, setImageBlocked] = useState(false);
   const [localMedia, setLocalMedia] = useState<Record<string, File>>({});
+  const [interruptedBatch, setInterruptedBatch] = useState(false);
   const uploadPending =
     uploadProgress?.files.some(({ phase }) => phase !== 'invalid') ?? false;
   const epoch = useRef(0),
@@ -957,6 +970,7 @@ function OwnerListingsWorkspace({
       if (request !== epoch.current || !mounted.current) return;
       if (value.id !== id)
         throw new Error('Не удалось проверить данные этого объявления.');
+      setInterruptedBatch(listingBatchPending(id));
       if (creationOnly) setCreationListing(id);
       if (edit && value.status === 'published') {
         const target = correctionTarget.current;
@@ -2221,9 +2235,11 @@ function OwnerListingsWorkspace({
     hasUnsavedChanges,
     nearestDeadline,
   ]);
-  useBeforeUnload(hasUnsavedChanges || uploadPending || publishedEditBusy);
+  const pendingEdits =
+    hasUnsavedChanges || wizardDirty || uploadPending || publishedEditBusy;
+  useBeforeUnload(pendingEdits);
   useEffect(() => {
-    if (!hasUnsavedChanges && !wizardDirty) return;
+    if (!pendingEdits) return;
     function protectListingEdits(event: MouseEvent) {
       if (
         event.defaultPrevented ||
@@ -2256,7 +2272,9 @@ function OwnerListingsWorkspace({
         return;
       if (
         !window.confirm(
-          'В объявлении есть несохранённые правки. Выйти без сохранения?',
+          uploadPending
+            ? 'Загрузка фото ещё не завершена. При выходе оставшиеся файлы придётся выбрать заново. Выйти?'
+            : 'В объявлении есть несохранённые правки. Выйти без сохранения?',
         )
       ) {
         event.preventDefault();
@@ -2266,7 +2284,7 @@ function OwnerListingsWorkspace({
     document.addEventListener('click', protectListingEdits, true);
     return () =>
       document.removeEventListener('click', protectListingEdits, true);
-  }, [hasUnsavedChanges, wizardDirty]);
+  }, [pendingEdits, uploadPending]);
   const readyPhotos = readyListingPhotos(media).length;
   const photoCount = media.filter((item) => item.kind === 'photo').length;
   const processingImages = media.some((item) =>
@@ -2464,13 +2482,15 @@ function OwnerListingsWorkspace({
   );
   const currentOfferIssues = offerIssues(title, Number(price));
   if (textIssue) currentOfferIssues.description = textIssue;
-  const currentTermIssues = termsIssues(
-    listing?.deal_type ?? 'sale',
-    terms,
-    externalMedia,
-    false,
-    property?.category_code,
-  );
+  const validateTerms = (forPublication: boolean) =>
+    termsIssues(
+      listing?.deal_type ?? 'sale',
+      terms,
+      externalMedia,
+      forPublication,
+      property?.category_code,
+    );
+  const currentTermIssues = validateTerms(true);
   const currentPropertyIssues = property
     ? attributeIssues(
         listingAttributeFields(
@@ -2594,9 +2614,17 @@ function OwnerListingsWorkspace({
       setError('');
   }
   function selectEditorSection(key: string) {
+    const priceField = currentOfferIssues.price
+      ? 'price'
+      : Object.keys(currentTermIssues)[0];
     if (apartmentCreation && key !== 'preview') {
       if (hasUnsavedChanges || uploadPending) return;
       setPreviewOpen(false);
+      if (key === 'price' && priceField) {
+        if (apartmentStage === 'price' && !previewOpen)
+          focusOfferField(offerForm.current, priceField);
+        else pendingPriceField.current = priceField;
+      }
       const target =
         key === 'address' ? 'property' : key === 'contacts' ? 'price' : key;
       if (Object.hasOwn(apartmentStages, target))
@@ -2624,9 +2652,7 @@ function OwnerListingsWorkspace({
     const names: Record<string, string | undefined> = {
       property: Object.keys(currentPropertyIssues)[0],
       description: currentOfferIssues.title ? 'title' : 'description',
-      price: currentOfferIssues.price
-        ? 'price'
-        : Object.keys(currentTermIssues)[0],
+      price: priceField,
     };
     const target =
       fields.find((field) => field.name === names[key]) ??
@@ -2741,16 +2767,19 @@ function OwnerListingsWorkspace({
     }
   }
   useLayoutEffect(() => {
-    if (apartmentCreation && !previewOpen) editorHeading.current?.focus();
+    if (!apartmentCreation || previewOpen) return;
+    if (apartmentStage === 'price' && pendingPriceField.current) {
+      const name = pendingPriceField.current;
+      pendingPriceField.current = null;
+      if (focusOfferField(offerForm.current, name)) return;
+    }
+    editorHeading.current?.focus();
   }, [apartmentCreation, apartmentStage, previewOpen]);
   const apartmentDescription =
     apartmentCreation && apartmentStage === 'description';
   const apartmentPrice = apartmentCreation && apartmentStage === 'price';
-  const inlineSaleDraft =
-    !creationOnly &&
-    apartmentSteps &&
-    listing?.status === 'draft' &&
-    listing.deal_type === 'sale';
+  const inlineApartmentDraft =
+    !creationOnly && apartmentSteps && listing?.status === 'draft';
   async function saveApartmentDescription(next: 'photos' | 'price' | 'exit') {
     if (!listing || textBlocked) return;
     if (next === 'photos' && !dirty) {
@@ -2811,6 +2840,7 @@ function OwnerListingsWorkspace({
   }
   const offerEditor = listing && editable && (
     <form
+      ref={offerForm}
       onChange={clearFieldError}
       id={formId + '-offer'}
       onSubmit={(event) => {
@@ -2828,7 +2858,7 @@ function OwnerListingsWorkspace({
         const returnToDescription = action === 'back-to-description';
         const partialApartmentPrice =
           (apartmentPrice && (closeAfterSave || returnToDescription)) ||
-          (inlineSaleDraft && closeAfterSave);
+          (inlineApartmentDraft && closeAfterSave);
         const listingTitle = title.trim();
         const listingPrice = Number(price);
         const priceEntered = Boolean(price.trim());
@@ -2850,7 +2880,7 @@ function OwnerListingsWorkspace({
                 : undefined)
           : (partialApartmentPrice
               ? priceEntered && currentOfferIssues.price
-              : offerError) || Object.values(currentTermIssues)[0];
+              : offerError) || Object.values(validateTerms(false))[0];
         if (errorMessage) {
           setError(errorMessage);
           event.currentTarget
@@ -2868,12 +2898,12 @@ function OwnerListingsWorkspace({
             'PATCH',
             {
               version: listing.version,
-              ...((!partialApartmentPrice || inlineSaleDraft) && {
+              ...((!partialApartmentPrice || inlineApartmentDraft) && {
                 title: listingTitle,
                 description,
               }),
-              ...((!partialApartmentPrice || priceEntered) && {
-                price: listingPrice,
+              ...((priceEntered || listing.price !== null) && {
+                price: priceEntered ? listingPrice : null,
               }),
               ...(termsChanged ? { terms } : {}),
               ...(linksChanged && { externalMedia: changedLinks }),
@@ -3026,6 +3056,15 @@ function OwnerListingsWorkspace({
       Обновить состояние
     </button>
   );
+  const returnAction = (inventoryLayout || creationOnly) && (
+    <button
+      type="button"
+      onClick={returnToInventory}
+      disabled={busy || creating || loading || uploadPending}
+    >
+      {creationOnly ? 'Создать ещё объявление' : '← К списку объявлений'}
+    </button>
+  );
   const listingPhotos = listing && (
     <div
       data-listing-section="photos"
@@ -3061,6 +3100,12 @@ function OwnerListingsWorkspace({
           продолжить работу с фото.
         </p>
       )}
+      {interruptedBatch && editable && (
+        <p role="status">
+          Загрузка прервалась. Проверьте уже добавленные фото и выберите только
+          недостающие файлы.
+        </p>
+      )}
       {uploadProgress && editable && (
         <ListingUploadProgress
           progress={uploadProgress}
@@ -3078,6 +3123,7 @@ function OwnerListingsWorkspace({
           onCancel={() =>
             void run(async () => {
               upload.current = [];
+              listingBatchPending(listing.id, false);
               setUploadProgress(null);
               setNotice('Оставшаяся загрузка отменена.');
               const result = await refresh(listing.id).catch(() => null);
@@ -3096,6 +3142,7 @@ function OwnerListingsWorkspace({
         ) && <p role="alert">Аккаунт заблокирован</p>}
       {listing.status !== 'published' && (
         <ListingMediaGallery
+          key={listing.id}
           photoLayout={creationOnly ? 'creation' : 'tiles'}
           navigation={photoCount >= 5 ? photoNavigation : null}
           category={property?.category_code}
@@ -3179,6 +3226,7 @@ function OwnerListingsWorkspace({
         <ListingExternalMediaFields
           form={formId + (apartmentCreation ? '-apartment-media' : '-offer')}
           value={externalMedia}
+          disabled={uploadPending}
           onChange={setExternalMedia}
         />
       )}
@@ -3769,22 +3817,20 @@ function OwnerListingsWorkspace({
                           ? apartmentStages[apartmentStage].title
                           : 'Фотографии и описание'}
                       </h1>
-                      <h2 className={finishStyles.listingTitle}>
-                        {listing.title || 'Черновик объявления'}
-                      </h2>
+                      <div className={finishStyles.draftBar}>
+                        <div>
+                          <h2 className={finishStyles.listingTitle}>
+                            {listing.title || 'Черновик объявления'}
+                          </h2>
+                          {editable && (
+                            <DraftSavedAt value={listing.updated_at} />
+                          )}
+                        </div>
+                        {returnAction}
+                      </div>
                     </>
                   )}
-                  {(inventoryLayout || creationOnly) && (
-                    <button
-                      type="button"
-                      onClick={returnToInventory}
-                      disabled={busy || creating || loading || uploadPending}
-                    >
-                      {creationOnly
-                        ? 'Создать ещё объявление'
-                        : '← К списку объявлений'}
-                    </button>
-                  )}
+                  {!creationStep && returnAction}
                   {!creationStep &&
                     (creationOnly ? (
                       <h1 ref={editorHeading} tabIndex={-1}>
@@ -3795,7 +3841,9 @@ function OwnerListingsWorkspace({
                         {listing.title || 'Черновик объявления'}
                       </h2>
                     ))}
-                  {editable && <DraftSavedAt value={listing.updated_at} />}
+                  {!creationStep && editable && (
+                    <DraftSavedAt value={listing.updated_at} />
+                  )}
                   {canReview &&
                     previewBlocked &&
                     (!apartmentCreation || apartmentStage === 'price') && (
@@ -4191,7 +4239,7 @@ function OwnerListingsWorkspace({
                             !propertyDirty &&
                             (apartmentDescription ||
                               apartmentPrice ||
-                              inlineSaleDraft)
+                              inlineApartmentDraft)
                           }
                           value="save-draft"
                           disabled={
@@ -4641,7 +4689,7 @@ function OwnerListingsWorkspace({
       canPost={allowed && !readOnly}
       page="listings"
       heading="Мои объявления"
-      dirty={hasUnsavedChanges || wizardDirty}
+      dirty={pendingEdits}
     >
       {content}
     </PartnerDesk>
@@ -4663,31 +4711,7 @@ function OwnerListingsWorkspace({
         throw new Error(
           `Выбрано файлов: ${files.length}. Выберите один файл планировки.`,
         );
-      const selection: UploadFile[] = files.map((file, index) => {
-        const key = crypto.randomUUID();
-        if (
-          file.name.length > 200 ||
-          !imageExtensions[file.type]?.test(file.name) ||
-          /[/\\]/.test(file.name)
-        )
-          return {
-            key,
-            position: index + 1,
-            file,
-            phase: 'invalid',
-            message:
-              'Нужен JPEG, PNG или WebP с подходящим расширением и именем до 200 символов.',
-          };
-        if (!file.size || file.size > 10 * 1024 * 1024)
-          return {
-            key,
-            position: index + 1,
-            file,
-            phase: 'invalid',
-            message: 'Файл пуст или превышает 10 МБ.',
-          };
-        return { key, position: index + 1, file, phase: 'waiting' };
-      });
+      const selection = listingUploadSelection(files);
       setUploadProgress({ total: files.length, kind, files: selection });
       upload.current = selection
         .filter(({ phase }) => phase === 'waiting')
@@ -4696,6 +4720,8 @@ function OwnerListingsWorkspace({
         throw new Error(
           'Выберите подходящие файлы. Причина указана рядом с каждым именем.',
         );
+      setInterruptedBatch(false);
+      listingBatchPending(listingId, true);
       await sendPhoto();
     });
   }
@@ -4739,15 +4765,11 @@ function OwnerListingsWorkspace({
         let attempt:
           Awaited<ReturnType<typeof listingUploadAttempt>> | undefined;
         try {
-          if (!pending.base64)
-            pending.base64 = await new Promise<string>((resolve, reject) => {
-              const reader = new FileReader();
-              reader.onerror = () =>
-                reject(new Error('Не удалось прочитать файл.'));
-              reader.onload = () =>
-                resolve(String(reader.result).split(',')[1]!);
-              reader.readAsDataURL(pending.file);
-            });
+          if (!pending.base64) {
+            pending.file = await prepareListingFile(pending.file);
+            if (!current()) return;
+            pending.base64 = await readListingFile(pending.file);
+          }
           if (!current()) return;
           attempt = await listingUploadAttempt(
             pending.listingId,
@@ -4821,8 +4843,9 @@ function OwnerListingsWorkspace({
             continue;
           }
           if (
-            error instanceof ApiError &&
-            [400, 413, 415, 422].includes(error.status)
+            error instanceof InvalidListingFile ||
+            (error instanceof ApiError &&
+              [400, 413, 415, 422].includes(error.status))
           ) {
             upload.current.shift();
             markUpload(pending.key, 'invalid', error.message);
@@ -4843,6 +4866,8 @@ function OwnerListingsWorkspace({
         }
       }
     } finally {
+      if (current() && !upload.current.length)
+        listingBatchPending(first.listingId, false);
       if (current() && sent > 0) {
         const result = await refresh(first.listingId).catch(() => null);
         if (current()) {
@@ -4855,6 +4880,10 @@ function OwnerListingsWorkspace({
         }
       }
     }
+    if (current() && !sent && !upload.current.length)
+      setError(
+        'Выберите подходящие файлы. Причина указана рядом с каждым именем.',
+      );
     if (current() && sent > 0 && !upload.current.length && !refreshFailed) {
       setNotice(
         first.kind === 'floor_plan'

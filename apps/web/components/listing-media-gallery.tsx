@@ -2,6 +2,7 @@ import Image from 'next/image';
 import { useRef, useState, type ReactNode } from 'react';
 import LocalThumbnail from './listing-upload-thumbnail';
 import ListingUploadControl from './listing-upload-controls';
+import ListingPhotoChoice from './listing-photo-choice';
 import styles from './listing-author-media.module.css';
 import {
   hasReadyPreview,
@@ -239,7 +240,21 @@ export default function ListingMediaGallery({
   const needsFloorPlan = !plans.some((plan) => plan.state !== 'failed');
   const photoIds = readyListingPhotos(media).map((item) => item.id);
   const readyCount = photoIds.length;
-  const uploadPhotos = editable ? onAddPhotos : undefined;
+  const [choice, setChoice] = useState<{ id: string; files: File[] } | null>(
+    null,
+  );
+  const remaining = Math.max(0, 21 - photoCount);
+  const uploadPhotos =
+    editable && onAddPhotos
+      ? (files: File[]) => {
+          if (files.length > remaining) {
+            setChoice({ id: crypto.randomUUID(), files });
+            return;
+          }
+          setChoice(null);
+          onAddPhotos(files);
+        }
+      : undefined;
   const uploadFloorPlan = editable ? onAddFloorPlan : undefined;
   const hasRecognition = photographs.some((photo) => photo.scene);
   const hasScenes = hasRecognition || planCount > 0;
@@ -249,6 +264,7 @@ export default function ListingMediaGallery({
   const analysisUsed =
     hasRecognition || photographs.some((photo) => photo.sceneStatus === 'done');
   const cleanGallery = photoLayout === 'dropzone';
+  const uploadFirst = cleanGallery || photoLayout === 'creation';
   const showScenes = !cleanGallery && hasScenes && !sortByOrder;
   const residential = !category || residentialCategories.has(category);
   const privateHouse = category === 'house' || category === 'townhouse';
@@ -314,29 +330,41 @@ export default function ListingMediaGallery({
           </p>
         )}
       </div>
-      <div className={styles.gallerySummary}>
-        <p aria-live="polite">
-          {!cleanGallery && <>Готовые фото: {readyCount}.</>}
-          {readyCount < 5 && (
-            <>
-              {cleanGallery || photoLayout === 'creation'
-                ? ` Не хватает фото для модерации: ${5 - readyCount}.`
-                : ` До пяти готовых фото для модерации осталось: ${5 - readyCount}.`}
-            </>
-          )}
-          {processingCount > 0 && (
-            <> В очереди или обработке: {processingCount}.</>
-          )}
-          {failedCount > 0 && <> С ошибкой: {failedCount}.</>}
-        </p>
-        {planCount > 0 && <p>Планировок: {planCount}.</p>}
-        {analysing && <p role="status">Подбираем ракурсы…</p>}
-      </div>
+      {(!uploadFirst || photoCount > 0 || planCount > 0) && (
+        <div className={styles.gallerySummary}>
+          <p aria-live="polite">
+            {!uploadFirst && <>Готовые фото: {readyCount}.</>}
+            {readyCount < 5 && (
+              <>
+                {uploadFirst
+                  ? ` Не хватает фото для модерации: ${5 - readyCount}.`
+                  : ` До пяти готовых фото для модерации осталось: ${5 - readyCount}.`}
+              </>
+            )}
+            {processingCount > 0 && (
+              <> В очереди или обработке: {processingCount}.</>
+            )}
+            {failedCount > 0 && <> С ошибкой: {failedCount}.</>}
+          </p>
+          {planCount > 0 && <p>Планировок: {planCount}.</p>}
+          {analysing && <p role="status">Подбираем ракурсы…</p>}
+        </div>
+      )}
       {refreshNeeded && (
         <p role="status">Список файлов не обновился. Проверяем его повторно.</p>
       )}
       {navigation}
-      {cleanGallery && uploadPhotos && (
+      {choice && uploadPhotos && (
+        <ListingPhotoChoice
+          key={choice.id}
+          files={choice.files}
+          remaining={remaining}
+          disabled={removalDisabled}
+          onChoose={uploadPhotos}
+          onCancel={() => setChoice(null)}
+        />
+      )}
+      {uploadFirst && uploadPhotos && (
         <ListingUploadControl
           kind="photo"
           disabled={removalDisabled || photoCount >= 21}
@@ -366,7 +394,7 @@ export default function ListingMediaGallery({
           </button>
         </div>
       )}
-      {(media.length > 0 || (!cleanGallery && uploadPhotos)) && (
+      {(media.length > 0 || (!uploadFirst && uploadPhotos)) && (
         <ul className={styles.gallery}>
           {visiblePhotos.map(({ item, title }) => {
             const plan = item.kind === 'floor_plan';
@@ -443,6 +471,7 @@ export default function ListingMediaGallery({
                     moved.current = false;
                     if (
                       !e.currentTarget.dataset.movable ||
+                      (e.pointerType === 'touch' && !editing) ||
                       (e.target as Element).closest(
                         'select,dialog,button:not([aria-haspopup=dialog])',
                       )
@@ -666,7 +695,7 @@ export default function ListingMediaGallery({
               </li>
             );
           })}
-          {!cleanGallery && uploadPhotos && (
+          {!uploadFirst && uploadPhotos && (
             <li className={styles.uploadSlot}>
               <ListingUploadControl
                 kind="photo"

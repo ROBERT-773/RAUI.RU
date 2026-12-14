@@ -17,7 +17,6 @@ import {
 } from '../lib/client';
 import {
   ListingContentAlert,
-  RejectedPhoto,
   useListingContentWarning,
 } from './listing-content-alert';
 import { dealLabel, readHouseOffer } from '../lib/labels';
@@ -43,6 +42,16 @@ import {
 } from '../lib/listing-form-validation';
 import { hasReadyPreview, type ListingFile } from '../lib/listing-photo-order';
 import { listingUploadAttempt } from '../lib/listing-upload-attempt';
+import {
+  InvalidListingFile,
+  listingUploadSelection,
+  prepareListingFile,
+  readListingFile,
+} from '../lib/listing-upload-files';
+import ListingUploadProgress, {
+  type UploadProgress,
+  type UploadFile,
+} from './listing-upload-progress';
 import ListingAccessibilityFields from './listing-accessibility-fields';
 import PublishedListingAddress, {
   type PublishedAddress,
@@ -154,15 +163,36 @@ type Props<T extends Listing> = {
 };
 
 const dealTypes = ['sale', 'long_rent', 'short_rent'] as const;
-const imageExtensions: Record<string, RegExp> = {
-  'image/jpeg': /\.(jpg|jpeg)$/i,
-  'image/png': /\.png$/i,
-  'image/webp': /\.webp$/i,
-};
 const mediaPath = (editId: string) => 'v1/media/active-edit/' + editId;
 
 function mediaIds(files: ListingFile[], kind: string) {
   return files.filter((file) => file.kind === kind).map((file) => file.id);
+}
+
+// A draft records the edited order before a batch starts. Files accepted by
+// the server after that checkpoint are private, but already belong in the UI.
+function restoreMedia(
+  original: ListingFile[],
+  staged: ListingFile[],
+  saved?: ActiveMedia,
+) {
+  const known = new Set([...original, ...staged].map((file) => file.id));
+  const photos = (saved?.photoIds ?? mediaIds(original, 'photo')).filter((id) =>
+    known.has(id),
+  );
+  const plans = (
+    saved?.floorPlanIds ?? mediaIds(original, 'floor_plan')
+  ).filter((id) => known.has(id));
+  const selected = new Set([...photos, ...plans]);
+  for (const file of staged) {
+    if (selected.has(file.id)) continue;
+    (file.kind === 'photo' ? photos : plans).push(file.id);
+    selected.add(file.id);
+  }
+  const rotations = Object.fromEntries(
+    Object.entries(saved?.rotations ?? {}).filter(([id]) => selected.has(id)),
+  );
+  return { photoIds: photos, floorPlanIds: plans, rotations };
 }
 
 function different(left: unknown, right: unknown) {
@@ -177,15 +207,6 @@ function recordChanged(
     Object.keys(left).length !== Object.keys(right).length ||
     Object.entries(left).some(([key, value]) => different(value, right[key]))
   );
-}
-
-function readImage(file: File) {
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Не удалось прочитать файл.'));
-    reader.onload = () => resolve(String(reader.result).split(',')[1]!);
-    reader.readAsDataURL(file);
-  });
 }
 
 export default function PublishedListingEditor<T extends Listing>(
@@ -347,31 +368,17 @@ function PublishedListingForm<T extends Listing>({
     },
   );
   const [staged, setStaged] = useState(session.staged);
-  const [photos, setPhotos] = useState(
-    () =>
-      initial?.media?.photoIds ?? [
-        ...originalPhotos,
-        ...mediaIds(session.staged, 'photo'),
-      ],
+  const [restored] = useState(() =>
+    restoreMedia(media, session.staged, initial?.media),
   );
-  const [plans, setPlans] = useState(
-    () =>
-      initial?.media?.floorPlanIds ?? [
-        ...originalPlans,
-        ...mediaIds(session.staged, 'floor_plan'),
-      ],
-  );
-  const [rotations, setRotations] = useState(initial?.media?.rotations ?? {});
+  const [photos, setPhotos] = useState(restored.photoIds);
+  const [plans, setPlans] = useState(restored.floorPlanIds);
+  const [rotations, setRotations] = useState(restored.rotations);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | ListingContentError>('');
-  const [rejectedPhotos, setRejectedPhotos] = useState<
-    {
-      key: string;
-      file: File;
-      position: number;
-      issue: ListingImageError;
-    }[]
-  >([]);
+  const [progress, setProgress] = useState<UploadProgress | null>(null);
+  const uploadPending =
+    progress?.files.some((item) => item.phase !== 'invalid') ?? false;
   const [imageBlocked, setImageBlocked] = useState(false);
   const [mediaError, setMediaError] = useState(false);
   const [conflict, setConflict] = useState(false);
@@ -382,7 +389,7 @@ function PublishedListingForm<T extends Listing>({
   );
   const accountBlocked =
     imageBlocked || (typeof error !== 'string' && error.accountBlocked);
-  const locked = busy || stale || conflict || accountBlocked;
+  const locked = busy || stale || conflict || accountBlocked || uploadPending;
   const available = new Map(
     [...media, ...staged].map((file) => [file.id, file]),
   );
@@ -415,12 +422,14 @@ function PublishedListingForm<T extends Listing>({
         ? 'Дождитесь обработки фотографий и планировки.'
         : photos.length === 0
           ? 'Оставьте хотя бы одну фотографию.'
-          : plans.length > 100
-            ? 'Оставьте не больше 100 планировок.'
-            : gallery.length !== photos.length + plans.length ||
-                gallery.some((file) => !hasReadyPreview(file))
-              ? 'Удалите файлы с ошибкой обработки или загрузите замену.'
-              : undefined);
+          : photos.length > 21
+            ? 'Оставьте до 21 фотографии. Уберите лишние снимки перед сохранением.'
+            : plans.length > 100
+              ? 'Оставьте не больше 100 планировок.'
+              : gallery.length !== photos.length + plans.length ||
+                  gallery.some((file) => !hasReadyPreview(file))
+                ? 'Удалите файлы с ошибкой обработки или загрузите замену.'
+                : undefined);
   const visibleFields = dealAttributeFields(fields, deal);
   const savedAttributes = initial?.attributes ?? property.attributes;
   const attributeInputs = { ...savedAttributes, ...attributeEdits };
@@ -611,7 +620,7 @@ function PublishedListingForm<T extends Listing>({
   }
 
   async function addFiles(files: File[], kind: 'photo' | 'floor_plan') {
-    if (!files.length) return;
+    if (!files.length || locked) return;
     await run(async () => {
       if (kind === 'photo' && files.length > 21 - photos.length)
         throw new Error('Можно добавить до 21 фотографии.');
@@ -619,40 +628,75 @@ function PublishedListingForm<T extends Listing>({
         throw new Error(
           'Выберите один файл планировки. Всего можно добавить до 100 файлов.',
         );
-      for (const file of files) {
-        if (
-          !file.size ||
-          file.size > 10 * 1024 * 1024 ||
-          file.name.length > 200 ||
-          /[/\\]/.test(file.name) ||
-          !imageExtensions[file.type]?.test(file.name)
-        )
-          throw new Error(
-            'Выберите JPEG, PNG или WebP до 10 МБ с подходящим расширением.',
-          );
+      const batch = {
+        total: files.length,
+        files: listingUploadSelection(files),
+        kind,
+      };
+      setProgress(batch);
+      await sendBatch(batch);
+    });
+  }
+
+  async function sendBatch(batch: UploadProgress) {
+    const { kind } = batch;
+    let current = revision;
+    const selection = { photoIds: photos, floorPlanIds: plans, rotations };
+    let checkpoint = different(
+      selection,
+      restoreMedia(media, staged, current?.fields.media),
+    );
+    for (const item of batch.files) {
+      if (item.phase === 'invalid') continue;
+      function mark(update: Partial<UploadFile>) {
+        setProgress(
+          (previous) =>
+            previous && {
+              ...previous,
+              files: previous.files.map((entry) =>
+                entry.key === item.key ? { ...entry, ...update } : entry,
+              ),
+            },
+        );
       }
-      const current =
-        revision ??
-        (
-          await write(
-            'draft',
-            addressChanged && selectedAddress
-              ? { address: selectedAddress }
-              : {},
-          )
-        ).revision;
-      if (!current)
-        throw new Error('Не удалось создать черновик для загрузки файлов.');
-      setRevision(current);
-      setRejectedPhotos([]);
-      for (const [index, file] of files.entries()) {
-        const base64 = await readImage(file);
-        const attempt = await listingUploadAttempt(
+      mark({ phase: 'reading', message: '' });
+      let file: File;
+      let base64: string;
+      try {
+        file = await prepareListingFile(item.file);
+        base64 = await readListingFile(file);
+      } catch (issue) {
+        if (issue instanceof InvalidListingFile) {
+          mark({ phase: 'invalid', message: issue.message });
+          continue;
+        }
+        mark({ phase: 'error' });
+        throw issue;
+      }
+      let attempt: Awaited<ReturnType<typeof listingUploadAttempt>> | undefined;
+      try {
+        if (!current || checkpoint) {
+          current = (
+            await write('draft', {
+              ...current?.fields,
+              ...(!current &&
+                addressChanged &&
+                selectedAddress && { address: selectedAddress }),
+              ...(checkpoint && { media: selection }),
+            })
+          ).revision;
+          if (!current)
+            throw new Error('Не удалось создать черновик для загрузки файлов.');
+          setRevision(current);
+          checkpoint = false;
+        }
+        mark({ phase: 'sending', file });
+        attempt = await listingUploadAttempt(
           current.id,
           kind,
           file,
           base64,
-          crypto.randomUUID(),
+          item.key,
         );
         const result = await api<{
           id: string;
@@ -663,25 +707,7 @@ function PublishedListingForm<T extends Listing>({
           'POST',
           { kind, filename: file.name, mime: file.type, base64 },
           { idempotencyKey: attempt.key },
-        ).catch((issue: unknown) => {
-          if (!(issue instanceof ListingImageError)) throw issue;
-          attempt.clear();
-          setRejectedPhotos((previous) => [
-            ...previous,
-            {
-              key: attempt.key,
-              file,
-              position: index + 1,
-              issue,
-            },
-          ]);
-          if (issue.accountBlocked) setImageBlocked(true);
-          return issue;
-        });
-        if (result instanceof ListingImageError) {
-          if (result.accountBlocked) return;
-          continue;
-        }
+        );
         if (!result.id)
           throw new Error('Сервер не вернул идентификатор файла.');
         attempt.clear();
@@ -696,7 +722,85 @@ function PublishedListingForm<T extends Listing>({
         (acceptedKind === 'photo' ? setPhotos : setPlans)((previous) =>
           previous.includes(result.id) ? previous : [...previous, result.id],
         );
+        setProgress(
+          (previous) =>
+            previous && {
+              ...previous,
+              files: previous.files.filter((entry) => entry.key !== item.key),
+            },
+        );
+      } catch (issue) {
+        if (
+          attempt &&
+          issue instanceof ApiError &&
+          [400, 413, 415, 422].includes(issue.status)
+        ) {
+          attempt.clear();
+          mark({
+            phase: 'invalid',
+            message: issue.message,
+            ...(issue instanceof ListingImageError && { rejection: issue }),
+          });
+          if (issue instanceof ListingImageError && issue.accountBlocked) {
+            setImageBlocked(true);
+            setProgress(
+              (previous) =>
+                previous && {
+                  ...previous,
+                  files: previous.files.map((entry) =>
+                    entry.phase === 'waiting'
+                      ? {
+                          ...entry,
+                          phase: 'invalid',
+                          message: 'Загрузка остановлена.',
+                        }
+                      : entry,
+                  ),
+                },
+            );
+            return;
+          }
+          continue;
+        }
+        if (attempt && issue instanceof ApiError && issue.status === 409) {
+          attempt.clear();
+          mark({ phase: 'error', message: issue.message });
+          return;
+        }
+        mark({
+          phase:
+            attempt &&
+            (!(issue instanceof ApiError) ||
+              issue.status >= 500 ||
+              issue.status === 408)
+              ? 'uncertain'
+              : 'error',
+        });
+        throw issue;
       }
+    }
+  }
+
+  function cancelBatch(batch: UploadProgress) {
+    if (!editId || !batch.files.some(({ phase }) => phase === 'uncertain')) {
+      setProgress(null);
+      setError('');
+      return;
+    }
+    // A vanished response can still mean a successful upload. Reconcile
+    // against staged assets without restoring a locally removed original.
+    void run(async () => {
+      const current = await api<ListingFile[]>(mediaPath(editId));
+      const recovered = restoreMedia(media, current, {
+        photoIds: photos,
+        floorPlanIds: plans,
+        rotations,
+      });
+      setPhotos(recovered.photoIds);
+      setPlans(recovered.floorPlanIds);
+      setRotations(recovered.rotations);
+      syncStaged(current);
+      setProgress(null);
     });
   }
 
@@ -721,7 +825,7 @@ function PublishedListingForm<T extends Listing>({
           if (candidate instanceof HTMLInputElement) {
             if (candidate.type === 'radio' && !candidate.value) return false;
             if (candidate.type === 'file') {
-              return field === (candidate.multiple ? 'photo' : 'floor_plan');
+              return field === candidate.dataset.mediaKind;
             }
           }
           return candidate.name === field;
@@ -881,19 +985,25 @@ function PublishedListingForm<T extends Listing>({
       <h3 id={headingId + '-photos'} data-editor-heading tabIndex={-1}>
         Фото
       </h3>
-      {rejectedPhotos.map(({ key, ...photo }) => (
-        <RejectedPhoto
-          key={key}
-          {...photo}
-          onDismiss={() =>
-            setRejectedPhotos((previous) =>
-              previous.filter((item) => item.key !== key),
-            )
+      {progress && (
+        <ListingUploadProgress
+          progress={progress}
+          disabled={busy || conflict || stale || accountBlocked}
+          onDismiss={(key) =>
+            setProgress((batch) => {
+              if (!batch) return null;
+              const files = batch.files.filter((item) => item.key !== key);
+              return files.length
+                ? { ...batch, files, dismissed: (batch.dismissed ?? 0) + 1 }
+                : null;
+            })
           }
+          onRetry={() => void run(() => sendBatch(progress))}
+          onCancel={() => cancelBatch(progress)}
         />
-      ))}
+      )}
       {imageBlocked &&
-        !rejectedPhotos.some((item) => item.issue.accountBlocked) && (
+        !progress?.files.some((item) => item.rejection?.accountBlocked) && (
           <p role="alert">Аккаунт заблокирован</p>
         )}
       <ListingMediaGallery

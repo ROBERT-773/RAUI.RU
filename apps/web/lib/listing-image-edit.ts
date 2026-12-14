@@ -114,7 +114,7 @@ function webpSize(view: DataView): Size | undefined {
   }
 }
 
-async function validateInput(file: File): Promise<ImageMime> {
+export async function validateListingImage(file: File): Promise<ImageMime> {
   if (file.type && !(file.type in extensions))
     throw new Error('Поддерживаются только фотографии JPG, PNG и WebP.');
   if (file.size < 1 || file.size > maxBytes)
@@ -373,7 +373,24 @@ export async function renderListingImage(
   options: { maxEdge?: number; signal?: AbortSignal } = {},
 ): Promise<File> {
   options.signal?.throwIfAborted();
-  const type = await validateInput(file);
+  const type = await validateListingImage(file);
+  return renderImage(file, type, edit, options);
+}
+
+// The browser's native decoder handles HEIF orientation. Re-encoding via the
+// canvas strips source metadata, including coordinates, before transmission.
+export async function convertListingHeif(file: File): Promise<File> {
+  if (!file.size || file.size > maxBytes)
+    throw new Error('Размер фотографии должен быть не больше 10 МБ.');
+  return renderImage(file, 'image/jpeg', {}, {});
+}
+
+async function renderImage(
+  file: File,
+  type: ImageMime,
+  edit: ListingImageEdit,
+  options: { maxEdge?: number; signal?: AbortSignal },
+) {
   options.signal?.throwIfAborted();
   if (edit.watermark && !edit.watermark.naturalWidth) {
     try {
