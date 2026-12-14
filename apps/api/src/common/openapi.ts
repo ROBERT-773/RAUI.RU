@@ -140,6 +140,7 @@ import {
   uploadSchema,
 } from '../modules/media/media';
 import { photoOrderInput } from '../modules/media/photo-order';
+import { photoScenes } from '../modules/media/photo-scene';
 import {
   createSchema,
   propertyAttributesSchema,
@@ -452,6 +453,25 @@ const activeEditMediaState = z.enum([
   'failed',
 ]);
 const activeEditMediaKind = z.enum(['photo', 'floor_plan']);
+const publicListingMedia = z.array(
+  object({
+    id: uuid,
+    kind: z.enum(['photo', 'floor_plan']),
+    scene: z
+      .enum(photoScenes)
+      .describe('Only present on a photo with a recognized scene.')
+      .optional(),
+    variants: z.record(
+      z.string(),
+      object({
+        width: z.number().int().positive(),
+        height: z.number().int().positive(),
+        mime: z.string(),
+        url: z.string(),
+      }),
+    ),
+  }),
+);
 const activeEditMediaUpload = object({
   id: uuid,
   state: activeEditMediaState,
@@ -2339,6 +2359,7 @@ export function enrichOpenApi(document: OpenAPIObject) {
                       },
                     },
                   },
+                  media: z.toJSONSchema(publicListingMedia) as SchemaObject,
                   externalMedia: z.toJSONSchema(
                     listingExternalMedia,
                   ) as SchemaObject,

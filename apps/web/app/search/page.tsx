@@ -1,6 +1,8 @@
 import { cookies } from 'next/headers';
 import { preferredCatalogRegion } from '../../lib/region-catalog';
 import type { Metadata } from 'next';
+import { PageBreadcrumbs } from '../../components/breadcrumbs';
+import { site } from '../../lib/server';
 import {
   decodeSearchDefinition,
   normalizeSearchDefinition,
@@ -12,6 +14,7 @@ import Link from 'next/link';
 import { countrysideHref, readCountryside } from '../../lib/countryside';
 import SearchProduct from '../../components/search';
 export const metadata: Metadata = {
+  alternates: { canonical: site + '/search' },
   title: 'Поиск недвижимости — RAUI.RU',
   robots: { index: false, follow: true },
 };
@@ -94,6 +97,7 @@ export default async function Page({
       : null;
   return (
     <main id="content">
+      <PageBreadcrumbs title={rural?.title ?? 'Поиск недвижимости'} />
       <SearchProduct
         {...(rural && {
           title: rural.title,

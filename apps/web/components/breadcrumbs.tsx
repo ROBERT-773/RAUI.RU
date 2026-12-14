@@ -1,7 +1,26 @@
 import Link from 'next/link';
+import { House } from 'lucide-react';
 import styles from './breadcrumbs.module.css';
 
 type Crumb = { label: string; href: string };
+
+export function PageBreadcrumbs({
+  title,
+  parents = [],
+}: {
+  title: string;
+  parents?: readonly Crumb[];
+}) {
+  return (
+    <Breadcrumbs
+      items={[
+        { label: 'Главная', href: '/' },
+        ...parents,
+        { label: title, href: '' },
+      ]}
+    />
+  );
+}
 
 export default function Breadcrumbs({ items }: { items: readonly Crumb[] }) {
   return (
@@ -20,6 +39,9 @@ export default function Breadcrumbs({ items }: { items: readonly Crumb[] }) {
               </span>
             ) : (
               <Link itemProp="item" href={href}>
+                {index === 0 && (href === '/' || href === '/#page-top') && (
+                  <House size={16} strokeWidth={1.8} aria-hidden="true" />
+                )}
                 <span itemProp="name">{label}</span>
               </Link>
             )}

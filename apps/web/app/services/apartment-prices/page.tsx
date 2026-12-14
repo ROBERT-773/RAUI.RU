@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import { PageBreadcrumbs } from '../../../components/breadcrumbs';
 import ApartmentPrices from '../../../components/apartment-prices';
 import { catalogRegionByCode } from '../../../lib/region-catalog';
 import { site } from '../../../lib/server';
@@ -22,7 +22,10 @@ export default async function ApartmentPricePage({
       : undefined;
   return (
     <main id="content">
-      <Link href="/services">Сервисы</Link>
+      <PageBreadcrumbs
+        title="Оценка квартиры"
+        parents={[{ label: 'Сервисы', href: '/services' }]}
+      />
       <h1>Узнать ориентир цены</h1>
       <p>
         Выберите дом{region ? ' в регионе «' + region.name + '»' : ''}, укажите

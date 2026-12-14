@@ -1,16 +1,19 @@
 import type { Metadata } from 'next';
+import { PageBreadcrumbs } from '../../components/breadcrumbs';
+import { site } from '../../lib/server';
 import Link from 'next/link';
 import { companyDetailsHref, portalOperator } from '../../lib/site-operator';
 import styles from '../legal.module.css';
 
 export const metadata: Metadata = {
+  alternates: { canonical: site + '/terms' },
   title: 'Пользовательское соглашение — РАУИ',
 };
 
 export default function TermsPage() {
   return (
     <main id="content" className={styles.document}>
-      <Link href="/">На главную</Link>
+      <PageBreadcrumbs title="Пользовательское соглашение" />
       <h1>Пользовательское соглашение</h1>
       <p className={styles.date}>Редакция от 29 ноября 2026 года</p>
       <h2>О портале</h2>

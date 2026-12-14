@@ -516,23 +516,12 @@
   margin-inline: auto;
   padding: 12px clamp(12px, 2.5vw, 40px) 0;
 }
-.account-home-return a {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 6px 13px;
-  border: 1px solid var(--raui-line);
-  border-radius: 8px;
-  background: var(--raui-surface);
-  color: var(--raui-action);
-  font-size: 0.9rem;
-  font-weight: 600;
-  text-decoration: none;
+.staff-breadcrumbs {
+  max-width: 1200px;
+  margin-inline: auto;
+  padding: 12px 1.25rem 0;
 }
-.account-home-return a:hover {
-  background: var(--raui-action-tint);
-}
-.account-home-return a:focus-visible {
-  outline-offset: 2px;
+.account-home-return nav,
+.staff-breadcrumbs nav {
+  margin-bottom: 0;
 }

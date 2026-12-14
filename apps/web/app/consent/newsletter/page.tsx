@@ -1,11 +1,15 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { site } from '../../../lib/server';
 import newsletterConsent from '@raui/config/newsletter-consent.json';
 import ConsentDocument from '../consent-document';
 
 const title = 'Согласие на получение новостей и рекламных предложений';
 
-export const metadata: Metadata = { title: `${title} — РАУИ` };
+export const metadata: Metadata = {
+  title: `${title} — РАУИ`,
+  alternates: { canonical: site + '/consent/newsletter' },
+};
 
 export default function NewsletterConsentPage() {
   return (

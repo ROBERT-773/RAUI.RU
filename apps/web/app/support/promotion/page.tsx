@@ -1,14 +1,16 @@
 import type { Metadata } from 'next';
+import { PageBreadcrumbs } from '../../../components/breadcrumbs';
 import Link from 'next/link';
 import {
   formatBonusCredits,
   offerDescription,
   offerName,
 } from '../../../lib/promotion-tariffs';
-import { publicPromotionTariffs } from '../../../lib/server';
+import { publicPromotionTariffs, site } from '../../../lib/server';
 import styles from '../support.module.css';
 
 export const metadata: Metadata = {
+  alternates: { canonical: site + '/support/promotion' },
   title: 'Тарифы и продвижение объявлений — RAUI.RU',
   description:
     'Что дают поднятие, выделение и витрина и когда списываются бонусы.',
@@ -19,7 +21,10 @@ export default async function PromotionTariffsPage() {
   const offers = tariffs?.offers ?? [];
   return (
     <main id="content" className={styles.page}>
-      <Link href="/support">Служба поддержки</Link>
+      <PageBreadcrumbs
+        title="Тарифы и продвижение"
+        parents={[{ label: 'Служба поддержки', href: '/support' }]}
+      />
       <h1>Тарифы и продвижение</h1>
       <p>
         Обычная публикация бесплатна. Бонусы нужны только для выбранных услуг

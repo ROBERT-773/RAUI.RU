@@ -1,0 +1,298 @@
+import type { Metadata } from 'next';
+import { dealLabel, formatListingPrice } from '../../../lib/labels';
+import { commercialLand } from '../../../lib/listing-attribute-fields';
+import { listingImageAlt } from '../../../lib/listing-image-alt';
+import type { PhotoScene } from '../../../lib/listing-photo-order';
+import { catalogRegionByCode } from '../../../lib/region-catalog';
+import { site, type Detail } from '../../../lib/server';
+
+function text(input: string, limit: number) {
+  const clean = input.trim().replace(/\s+/g, ' ');
+  const chars = Array.from(clean);
+  if (chars.length <= limit) return clean;
+  const cut = chars.slice(0, limit - 1).join('');
+  const space = cut.lastIndexOf(' ');
+  return (
+    (space > limit * 0.6 ? cut.slice(0, space) : cut).replace(/[,. —]+$/, '') +
+    '…'
+  );
+}
+
+function number(value: unknown) {
+  const n =
+    typeof value === 'string' && /^-?\d+(?:[.,]\d+)?$/.test(value.trim())
+      ? Number(value.replace(',', '.'))
+      : value;
+  return typeof n === 'number' && Number.isFinite(n) ? n : undefined;
+}
+
+const sceneNames = {
+  room: 'Комната',
+  kitchen: 'Кухня',
+  bathroom: 'Санузел',
+  hallway: 'Прихожая',
+  balcony: 'Балкон',
+  window_view: 'Вид из окна',
+  facade: 'Фасад дома',
+  entrance: 'Подъезд',
+  elevator: 'Лифт',
+  surroundings: 'Окрестности',
+} satisfies Record<PhotoScene, string>;
+
+function images(data: Detail, kind: 'photo' | 'floor_plan') {
+  const usable = data.media.flatMap(
+    ({ id, kind: mediaKind, variants, scene }) => {
+      if (mediaKind !== kind || !/^[\w-]+$/.test(id)) return [];
+      for (const size of ['large', 'small'] as const) {
+        const file = variants[size];
+        if (!file || !(file.width > 0 && file.height > 0)) continue;
+        return [
+          {
+            id,
+            scene,
+            src: '/api/v1/media/' + id + '/' + size,
+            width: file.width,
+            height: file.height,
+            ...(variants.small && {
+              thumbnail: '/api/v1/media/' + id + '/small',
+            }),
+          },
+        ];
+      }
+      return [];
+    },
+  );
+  return usable.map(({ scene, ...item }, index) => ({
+    ...item,
+    alt: listingImageAlt(
+      data.title,
+      data.property.formatted,
+      index,
+      usable.length,
+      kind,
+      kind === 'photo' &&
+        typeof scene === 'string' &&
+        Object.hasOwn(sceneNames, scene)
+        ? sceneNames[scene]
+        : undefined,
+    ),
+  }));
+}
+
+function kindFor(category: string, land: boolean) {
+  if (land) return ['Place', 'участок'] as const;
+  switch (category) {
+    case 'apartment':
+    case 'secondary':
+    case 'new_build':
+      return ['Apartment', 'квартиру'] as const;
+    case 'aparthotel':
+      return ['Apartment', 'апартаменты'] as const;
+    case 'room':
+      return ['Room', 'комнату'] as const;
+    case 'house':
+      return ['House', 'дом'] as const;
+    case 'townhouse':
+      return ['House', 'таунхаус'] as const;
+    case 'parking':
+      return ['Place', 'гараж или машино-место'] as const;
+    case 'commercial':
+      return ['Place', 'коммерческую недвижимость'] as const;
+    default:
+      return ['Place', 'недвижимость'] as const;
+  }
+}
+
+export function listingPresentation(data: Detail) {
+  const {
+    category_code: category,
+    attributes,
+    latitude,
+    longitude,
+    locality,
+    formatted,
+    region_code,
+  } = data.property;
+  const canonical = site + '/listings/' + encodeURIComponent(data.id);
+  const photos = images(data, 'photo');
+  const plans = images(data, 'floor_plan');
+  const cover = photos[0];
+  const image = cover && site + cover.src;
+  const land =
+    category === 'land' ||
+    (category === 'commercial' &&
+      attributes.commercial_property_type === commercialLand);
+  const [type, noun] = kindFor(category, land);
+  const apartment = noun === 'квартиру';
+  const rooms =
+    type === 'Apartment' || type === 'House'
+      ? number(attributes.rooms)
+      : undefined;
+  const count =
+    rooms !== undefined && Number.isSafeInteger(rooms) && rooms > 0
+      ? rooms
+      : undefined;
+  const size = number(
+    category === 'room'
+      ? attributes.room_area
+      : land
+        ? (attributes.land_area ?? attributes.area)
+        : attributes.area,
+  );
+  const area = size && size > 0 ? size : undefined;
+  const price = number(data.price);
+  const cost =
+    price && price > 0 ? formatListingPrice(price, data.dealType) : '';
+  const subject =
+    apartment && rooms === 0
+      ? 'студию'
+      : apartment && count
+        ? count + '-комнатную квартиру'
+        : noun;
+  const action =
+    data.dealType === 'sale'
+      ? 'Купить'
+      : data.dealType === 'short_rent'
+        ? 'Снять посуточно'
+        : 'Снять';
+  const location = [
+    locality && !formatted.includes(locality) ? locality.trim() : '',
+    formatted.trim(),
+  ]
+    .filter(Boolean)
+    .join(', ');
+  const offer = [
+    action + ' ' + subject,
+    area && area.toLocaleString('ru-RU') + ' м²',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const where = text(location, Math.max(23, 76 - offer.length - cost.length));
+  const title = [[offer, where].filter(Boolean).join(', '), cost, 'РАУИ']
+    .filter(Boolean)
+    .join(' — ');
+  const headline = data.title.trim() || offer;
+  const description = text(
+    [
+      [dealLabel(data.dealType), text(headline, 62)]
+        .filter(Boolean)
+        .join(' — '),
+      cost.replace(/\.$/, ''),
+      text(location, 65),
+      data.description,
+    ]
+      .filter(Boolean)
+      .join('. '),
+    160,
+  );
+  const metadata: Metadata = {
+    title,
+    description,
+    alternates: { canonical },
+    openGraph: {
+      type: 'website',
+      locale: 'ru_RU',
+      siteName: 'РАУИ',
+      url: canonical,
+      title,
+      description,
+      ...(cover &&
+        image && {
+          images: [
+            {
+              url: image,
+              width: cover.width,
+              height: cover.height,
+              alt: cover.alt,
+            },
+          ],
+        }),
+    },
+    twitter: {
+      card: image ? 'summary_large_image' : 'summary',
+      title,
+      description,
+      ...(cover && image && { images: [{ url: image, alt: cover.alt }] }),
+    },
+    robots: { index: true, follow: true },
+  };
+  const region = catalogRegionByCode(
+    region_code ?? (locality === 'Москва' ? 'moscow' : null),
+  );
+  const street =
+    locality && location.startsWith(locality + ',')
+      ? location.slice(locality.length + 1).trim()
+      : location;
+  const floor = number(attributes.floor);
+  const located =
+    Number.isFinite(latitude) &&
+    Number.isFinite(longitude) &&
+    Math.abs(latitude) <= 90 &&
+    Math.abs(longitude) <= 180 &&
+    (latitude !== 0 || longitude !== 0);
+  const item = {
+    '@type': type,
+    '@id': canonical + '#property',
+    name: headline,
+    image,
+    address: {
+      '@type': 'PostalAddress',
+      addressCountry: 'RU',
+      addressRegion: region?.name,
+      addressLocality: locality || undefined,
+      streetAddress: street && street !== locality ? street : undefined,
+    },
+    ...(located && { geo: { '@type': 'GeoCoordinates', latitude, longitude } }),
+    ...(type !== 'Place' && {
+      numberOfRooms: count,
+      ...(Number.isSafeInteger(floor) && { floorLevel: String(floor) }),
+      ...(area && {
+        floorSize: {
+          '@type': 'QuantitativeValue',
+          value: area,
+          unitCode: 'MTK',
+        },
+      }),
+    }),
+    ...(type === 'Place' &&
+      area && {
+        additionalProperty: {
+          '@type': 'PropertyValue',
+          name: land ? 'Площадь участка' : 'Площадь',
+          value: area,
+          unitCode: 'MTK',
+        },
+      }),
+  };
+  const sale = data.dealType === 'sale';
+  const structured = {
+    '@context': 'https://schema.org',
+    '@type': 'RealEstateListing',
+    name: headline,
+    url: canonical,
+    inLanguage: 'ru-RU',
+    description: data.description.trim() || description,
+    image,
+    mainEntity: { '@id': item['@id'] },
+    offers: {
+      '@type': 'Offer',
+      url: canonical,
+      businessFunction:
+        'http://purl.org/goodrelations/v1#' + (sale ? 'Sell' : 'LeaseOut'),
+      ...(cost && {
+        price,
+        priceCurrency: 'RUB',
+        ...(!sale && {
+          priceSpecification: {
+            '@type': 'UnitPriceSpecification',
+            price,
+            priceCurrency: 'RUB',
+            unitCode: data.dealType === 'short_rent' ? 'DAY' : 'MON',
+          },
+        }),
+      }),
+      itemOffered: item,
+    },
+  };
+  return { metadata, structured, headline, region, photos, plans, land };
+}

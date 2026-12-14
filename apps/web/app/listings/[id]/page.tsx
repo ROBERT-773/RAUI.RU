@@ -14,6 +14,7 @@ import {
 import { headers } from 'next/headers';
 import { Suspense } from 'react';
 import SimilarListings from './similar-listings';
+import { listingPresentation } from './listing-seo';
 import { PropertyDescription, PropertyFacts } from './property-details';
 import { jsonLd } from '../../../lib/security';
 import type { Metadata } from 'next';
@@ -37,8 +38,8 @@ import {
 import { rentalFacts, rentalMoveInAmount } from '../../../lib/rental-facts';
 import { displayPartnerCommission } from '../../../lib/partner-commission';
 import {
-  catalogRegionByCode,
   catalogTitle,
+  dolgoprudnyCatalog,
   regionalCatalogPath,
   type RegionIntent,
 } from '../../../lib/region-catalog';
@@ -54,10 +55,7 @@ import Breadcrumbs from '../../../components/breadcrumbs';
 import { nearbyHotels } from '../../../lib/hotels';
 import { dealGuidePath, guideForListing } from '../../../lib/deal-guides';
 import { professionalListingReturn } from '../../../lib/professional-listing-return';
-import {
-  commercialLand,
-  publicListingAttributeEntries,
-} from '../../../lib/listing-attribute-fields';
+import { publicListingAttributeEntries } from '../../../lib/listing-attribute-fields';
 function readListing(id: string) {
   return detail(id).catch((error: unknown) => {
     if (error instanceof BackendRateLimitError) return error;
@@ -77,21 +75,7 @@ export async function generateMetadata({
       robots: { index: false, follow: true },
     };
   if (!data) notFound();
-  return data
-    ? {
-        title: data.title + ' — RAUI.RU',
-        description: data.description.slice(0, 160),
-        alternates: { canonical: site + '/listings/' + id },
-        openGraph: {
-          title: data.title,
-          description: data.description.slice(0, 160),
-        },
-        robots: { index: true, follow: true },
-      }
-    : {
-        title: 'Объявление недоступно',
-        robots: { index: false, follow: false },
-      };
+  return listingPresentation(data).metadata;
 }
 export default async function Page({
   params,
@@ -161,27 +145,9 @@ export default async function Page({
     data.dealType,
     data.property.attributes.market,
   );
-  const images = data.media.flatMap((item) => {
-    const size = item.variants.large ? 'large' : 'small';
-    const variant = item.variants[size];
-    return variant
-      ? [
-          {
-            id: item.id,
-            kind: item.kind,
-            src: `/api/v1/media/${item.id}/${size}`,
-            ...(item.variants.small && {
-              thumbnail: `/api/v1/media/${item.id}/small`,
-            }),
-            width: variant.width,
-            height: variant.height,
-          },
-        ]
-      : [];
-  });
-  const photos = images.filter((image) => image.kind === 'photo');
+  const { photos, plans, region, land, headline, structured } =
+    listingPresentation(data);
   const coverPhoto = photos[0];
-  const plans = images.filter((image) => image.kind === 'floor_plan');
   const { latitude, longitude, district, locality, region_code } =
     data.property;
   const searchArea = {
@@ -194,10 +160,6 @@ export default async function Page({
     dealType: data.dealType,
   };
   const category = data.property.category_code;
-  const land =
-    category === 'land' ||
-    (category === 'commercial' &&
-      data.property.attributes.commercial_property_type === commercialLand);
   const attributeEntries = publicListingAttributeEntries(
     data.property.attributes,
     category,
@@ -299,33 +261,14 @@ export default async function Page({
           ],
         }) + '&mode=map'
       : null;
-  const region = catalogRegionByCode(
-    data.property.region_code ??
-      (data.property.locality === 'Москва' ? 'moscow' : null),
-  );
   const intent: RegionIntent =
-    data.property.category_code === 'apartment' &&
-    (data.dealType === 'sale' || data.dealType === 'long_rent')
-      ? data.dealType
-      : 'all';
+    data.dealType === 'sale' &&
+    ['apartment', 'new_build', 'secondary'].includes(category)
+      ? 'sale'
+      : data.dealType === 'long_rent' && category === 'apartment'
+        ? 'long_rent'
+        : 'all';
   const catalog = region ? regionalCatalogPath(region, intent) : null;
-  const structured = {
-    '@context': 'https://schema.org',
-    '@type': 'RealEstateListing',
-    name: data.title,
-    description: data.description,
-    url: site + '/listings/' + id,
-    offers: { '@type': 'Offer', price: data.price, priceCurrency: 'RUB' },
-    contentLocation: {
-      '@type': 'Place',
-      address: data.property.formatted,
-      geo: {
-        '@type': 'GeoCoordinates',
-        latitude: data.property.latitude,
-        longitude: data.property.longitude,
-      },
-    },
-  };
   return (
     <main id="content" className={management ? styles.printPage : undefined}>
       <Breadcrumbs
@@ -340,8 +283,13 @@ export default async function Page({
                     ]),
                 { label: catalogTitle(region, intent), href: catalog },
               ]
+            : [{ label: 'Поиск недвижимости', href: '/search' }]),
+          ...(intent === 'sale' &&
+          region_code === dolgoprudnyCatalog.regionCode &&
+          locality === dolgoprudnyCatalog.locality
+            ? [{ label: locality, href: dolgoprudnyCatalog.path }]
             : []),
-          { label: data.title, href: '/listings/' + id },
+          { label: headline, href: '/listings/' + id },
         ]}
       />
       {(hasSearchContext || profileContext || !catalog) && (
@@ -373,7 +321,7 @@ export default async function Page({
             <BonusHighlightBadge until={data.bonusHighlightUntil} />
           )}
           {deal && <p className={styles.deal}>{deal}</p>}
-          <h1>{data.title}</h1>
+          <h1>{headline}</h1>
           <p className={styles.address}>{data.property.formatted}</p>
           {!management && transitDetails}
           <div className={styles.pricing}>
@@ -597,12 +545,12 @@ export default async function Page({
           {plans.length > 0 && (
             <section aria-label="Планировки">
               <h2>Планировки</h2>
-              {plans.map(({ src, width, height }) => (
+              {plans.map(({ src, width, height, alt }) => (
                 <div key={src}>
                   <Image
                     className="detail-photo"
                     src={src}
-                    alt="Планировка объекта"
+                    alt={alt}
                     width={width}
                     height={height}
                     sizes="100vw"
@@ -642,7 +590,7 @@ export default async function Page({
         >
           <div className={styles.printHeading}>
             {deal && <p>{deal}</p>}
-            <h1>{data.title}</h1>
+            <h2>{headline}</h2>
             <p>{data.property.formatted}</p>
             <p className={styles.printPrice}>
               {formatListingPrice(data.price, data.dealType)}
@@ -653,7 +601,7 @@ export default async function Page({
             <Image
               className={styles.printCover}
               src={coverPhoto.src}
-              alt="Основное фото объекта"
+              alt={coverPhoto.alt}
               width={coverPhoto.width}
               height={coverPhoto.height}
               unoptimized

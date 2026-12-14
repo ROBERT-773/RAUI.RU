@@ -1448,7 +1448,7 @@ test('opens the photo stage before pricing and publishes an apartment in a new b
       visitor.getByRole('heading', { name: title, exact: true }),
     ).toBeVisible();
     await expect(
-      visitor.getByRole('img', { name: 'Планировка объекта', exact: true }),
+      visitor.getByRole('img', { name: /^Планировка объекта .*— .+/ }),
     ).toBeVisible();
     const listing = await visitor.request.get(`/api/v1/listings/${id}/public`);
     expect(listing.ok()).toBe(true);
@@ -2697,8 +2697,7 @@ test('independent agent reopens an apartment sale draft, revises its preview and
       exact: true,
     });
     const visiblePhoto = gallery.getByRole('img', {
-      name: 'Фото недвижимости',
-      exact: true,
+      name: /^(?:Фото недвижимости|.+, фото) \d+ из 5 — .+/,
     });
     const price = visitor.getByText('10 650 000 ₽', { exact: true }).first();
     const address = visitor

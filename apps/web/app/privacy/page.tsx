@@ -1,15 +1,18 @@
 import type { Metadata } from 'next';
+import { PageBreadcrumbs } from '../../components/breadcrumbs';
+import { site } from '../../lib/server';
 import Link from 'next/link';
 import styles from '../legal.module.css';
 
 export const metadata: Metadata = {
+  alternates: { canonical: site + '/privacy' },
   title: 'Политика конфиденциальности — РАУИ',
 };
 
 export default function PrivacyPage() {
   return (
     <main id="content" className={styles.document}>
-      <Link href="/">На главную</Link>
+      <PageBreadcrumbs title="Политика конфиденциальности" />
       <h1>Политика конфиденциальности</h1>
       <p className={styles.date}>
         Политика обработки персональных данных. Редакция от 29 ноября 2026 года.

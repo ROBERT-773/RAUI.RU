@@ -4,7 +4,7 @@ import { isIP } from 'node:net';
 import sharp from 'sharp';
 import { z } from 'zod';
 
-const scenes = [
+export const photoScenes = [
   'facade',
   'entrance',
   'elevator',
@@ -16,8 +16,8 @@ const scenes = [
   'balcony',
   'surroundings',
 ] as const;
-export type PhotoScene = (typeof scenes)[number];
-const labels = [...scenes, 'floor_plan'] as const;
+export type PhotoScene = (typeof photoScenes)[number];
+const labels = [...photoScenes, 'floor_plan'] as const;
 type PhotoClassification = (typeof labels)[number];
 const answer = z.strictObject({
   scene: z.enum(labels).nullable(),

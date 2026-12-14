@@ -10,7 +10,13 @@ import {
 } from 'react';
 import styles from './public-photo-gallery.module.css';
 
-type Photo = { src: string; thumbnail?: string; width: number; height: number };
+type Photo = {
+  src: string;
+  thumbnail?: string;
+  width: number;
+  height: number;
+  alt?: string;
+};
 
 export default function PublicPhotoGallery({
   photos,
@@ -222,7 +228,7 @@ export default function PublicPhotoGallery({
                 key={src}
                 className={styles.photo}
                 src={photo.src}
-                alt="Фото недвижимости"
+                alt={photo.alt ?? 'Фото недвижимости'}
                 width={photo.width}
                 height={photo.height}
                 sizes="(max-width: 832px) 100vw, 60vw"
@@ -261,7 +267,8 @@ export default function PublicPhotoGallery({
                   src={item.thumbnail ?? item.src}
                   width={100}
                   height={72}
-                  alt=""
+                  alt={'Миниатюра — ' + (item.alt ?? 'фото ' + (position + 1))}
+                  aria-hidden="true"
                   unoptimized
                 />
               </button>
@@ -342,6 +349,7 @@ export default function PublicPhotoGallery({
                   onLoad={() => setLoadedSrc(src)}
                   onError={fail}
                   alt={
+                    photo.alt ??
                     'Фото недвижимости ' + (index + 1) + ' из ' + photos.length
                   }
                 />

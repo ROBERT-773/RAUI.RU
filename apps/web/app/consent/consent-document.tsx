@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { PageBreadcrumbs } from '../../components/breadcrumbs';
 import type { ReactNode } from 'react';
 import styles from '../legal.module.css';
 
@@ -18,7 +19,10 @@ export default function ConsentDocument({
 }) {
   return (
     <main id="content" className={styles.document}>
-      <Link href="/privacy">Политика конфиденциальности</Link>
+      <PageBreadcrumbs
+        title={title}
+        parents={[{ label: 'Политика конфиденциальности', href: '/privacy' }]}
+      />
       <h1>{title}</h1>
       <p className={styles.date}>
         Редакция от{' '}

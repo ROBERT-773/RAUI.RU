@@ -3,14 +3,21 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import Home from './page';
+import Home, { metadata } from './page';
+import SearchPage from './search/page';
+
+vi.mock('next/navigation', async (original) => ({
+  ...(await original<object>()),
+  useRouter: () => ({ replace: vi.fn() }),
+}));
 
 vi.mock('next/headers', () => ({
   cookies: async () => ({ get: () => undefined }),
-  headers: async () => new Headers(),
+  headers: async () => new Headers({ 'x-nonce': 'homepage-test' }),
 }));
 
 vi.mock('../lib/server', () => ({
@@ -30,7 +37,64 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+test('the WebSite SearchAction reaches the visible query field and the listings API', async () => {
+  const query = 'Москва, Арбат 7 & 8';
+  const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(
+    async (url) =>
+      Response.json(
+        url.includes('/categories/')
+          ? []
+          : { items: [], total: 0, cursor: null, facets: {} },
+      ),
+  );
+  vi.stubGlobal('fetch', fetch);
+  const home = render(await Home({ searchParams: Promise.resolve({}) }));
+  expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  const script = home.container.querySelector<HTMLScriptElement>(
+    'script[type="application/ld+json"]',
+  )!;
+  expect(script.nonce).toBe('homepage-test');
+  const graph = JSON.parse(script.textContent!)['@graph'];
+  const website = graph.find(
+    (entry: { '@type': string }) => entry['@type'] === 'WebSite',
+  );
+  expect(website.url).toBe('https://raui.ru/');
+  expect(metadata.alternates?.canonical).toBe(website.url);
+  expect(metadata.openGraph?.url).toBe(website.url);
+  const action = website.potentialAction;
+  expect(action).toMatchObject({
+    '@type': 'SearchAction',
+    target: {
+      '@type': 'EntryPoint',
+      urlTemplate: 'https://raui.ru/search?q={search_term_string}',
+    },
+    'query-input': 'required name=search_term_string',
+  });
+  const target = new URL(
+    action.target.urlTemplate.replace(
+      '{search_term_string}',
+      encodeURIComponent(query),
+    ),
+  );
+  home.unmount();
+  render(
+    await SearchPage({
+      searchParams: Promise.resolve(Object.fromEntries(target.searchParams)),
+    }),
+  );
+  expect(screen.getByLabelText('Поиск')).toHaveProperty('value', query);
+  await waitFor(() => {
+    const request = fetch.mock.calls.find(([url]) => url === '/api/v1/search');
+    expect(request?.[1]?.method).toBe('POST');
+    expect(JSON.parse(String(request?.[1]?.body))).toEqual({
+      q: query,
+      limit: 20,
+    });
+  });
 });
 
 test('homepage exposes the public sections and live service destinations', async () => {

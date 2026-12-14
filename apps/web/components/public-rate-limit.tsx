@@ -1,4 +1,5 @@
 'use client';
+import { PageBreadcrumbs } from './breadcrumbs';
 
 export default function PublicRateLimit({
   title,
@@ -9,6 +10,7 @@ export default function PublicRateLimit({
 }) {
   return (
     <main id="content">
+      <PageBreadcrumbs title={title} />
       <h1>{title}</h1>
       <p role="status">
         {retryAfterSeconds && retryAfterSeconds <= 3600

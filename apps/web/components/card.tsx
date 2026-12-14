@@ -29,6 +29,7 @@ import BonusHighlightBadge from './bonus-highlight-badge';
 import ListingFavorite from './listing-favorite';
 import ListingComplaintLink from './listing-complaint-link';
 import { profileListingAnchorPrefix } from '../lib/professional-listing-return';
+import { listingImageAlt } from '../lib/listing-image-alt';
 
 function numericValue(value: unknown) {
   const number =
@@ -291,6 +292,11 @@ export function Card({
         <Heading className={styles.heading}>
           <Link
             className={styles.link}
+            aria-label={
+              compactHome && formattedPrice
+                ? formattedPrice + ' ' + listing.title
+                : listing.title
+            }
             id={
               professionalFrom
                 ? profileListingAnchorPrefix + listing.id
@@ -344,7 +350,12 @@ export function Card({
               {current && failed !== current.id ? (
                 <Image
                   src={'/api' + current.url}
-                  alt=""
+                  alt={listingImageAlt(
+                    listing.title,
+                    listing.address,
+                    index,
+                    listing.photoCount ?? listing.media.length,
+                  )}
                   width={640}
                   height={480}
                   sizes="(max-width: 700px) 100vw, 33vw"

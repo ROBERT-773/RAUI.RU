@@ -3,7 +3,10 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { publicPromotionTariffs } from '../../../lib/server';
 import PromotionTariffsPage from './page';
 
-vi.mock('../../../lib/server', () => ({ publicPromotionTariffs: vi.fn() }));
+vi.mock('../../../lib/server', () => ({
+  publicPromotionTariffs: vi.fn(),
+  site: 'https://portal.example',
+}));
 afterEach(cleanup);
 
 test('shows matching live bonus terms and explains publication renewal separately', async () => {

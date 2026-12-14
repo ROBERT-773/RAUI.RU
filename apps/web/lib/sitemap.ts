@@ -36,7 +36,6 @@ function shardNames(cursors: (string | null)[], prefix: string) {
     !Array.isArray(cursors) ||
     cursors[0] !== null ||
     cursors.length > 50000 ||
-    new Set(cursors).size !== cursors.length ||
     cursors
       .slice(1)
       .some(
@@ -44,7 +43,12 @@ function shardNames(cursors: (string | null)[], prefix: string) {
       )
   )
     throw new Error('Sitemap partitions invalid');
-  return cursors.map((cursor) => prefix + (cursor ?? 'start'));
+  const names = cursors.map(
+    (cursor) => prefix + (cursor?.toLowerCase() ?? 'start'),
+  );
+  if (new Set(names).size !== names.length)
+    throw new Error('Sitemap partitions invalid');
+  return names;
 }
 
 export function sitemapIndex(
@@ -54,6 +58,7 @@ export function sitemapIndex(
   hasCountryside = true,
 ) {
   const names = [
+    'pages',
     'articles',
     'hotels',
     'regions',
@@ -108,18 +113,41 @@ export function sitemapPage(
 ) {
   if (!Array.isArray(rows) || rows.length > sitemapPageSize)
     throw new Error('Sitemap page invalid');
+  const seen = new Set<string>();
   const listings = rows.map((row) => {
     if (
+      typeof row?.id !== 'string' ||
       !sitemapCursor.test(row.id) ||
+      typeof row.published_at !== 'string' ||
       !Number.isFinite(Date.parse(row.published_at))
     )
       throw new Error('Sitemap row invalid');
-    return `<url><loc>${escape(origin + '/listings/' + row.id)}</loc><lastmod>${escape(new Date(row.published_at).toISOString())}</lastmod></url>`;
+    const id = row.id.toLowerCase();
+    if (seen.has(id)) throw new Error('Duplicate listing sitemap ID');
+    seen.add(id);
+    return `<url><loc>${escape(origin + '/listings/' + id)}</loc><lastmod>${escape(new Date(row.published_at).toISOString())}</lastmod></url>`;
   });
   return xml(
     'urlset',
-    (first ? `<url><loc>${escape(origin)}</loc></url>` : '') +
+    (first ? `<url><loc>${escape(origin + '/')}</loc></url>` : '') +
       listings.join(''),
+  );
+}
+export function publicPagesSitemap(origin = site) {
+  const paths = [
+    '/sitemap',
+    '/support',
+    '/support/placement-rules',
+    '/support/promotion',
+    '/support/xml',
+    '/terms',
+    '/privacy',
+  ];
+  return xml(
+    'urlset',
+    paths
+      .map((path) => '<url><loc>' + escape(origin + path) + '</loc></url>')
+      .join(''),
   );
 }
 export function regionCatalogSitemap(

@@ -18,6 +18,7 @@ const { refresh, selectedSegment } = vi.hoisted(() => ({
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh }),
   useSelectedLayoutSegment: selectedSegment,
+  usePathname: () => '/account/listings/new',
 }));
 const regions = [
   { code: 'moscow', name: 'Москва' },
@@ -160,6 +161,15 @@ test('account routes only show the home return and the open workspace; public na
   expect(
     screen.getByRole('link', { name: 'На главную' }).getAttribute('href'),
   ).toBe('/#page-top');
+  const crumbs = screen.getByRole('navigation', { name: 'Хлебные крошки' });
+  expect(
+    within(crumbs)
+      .getByRole('link', { name: 'Мои объявления' })
+      .getAttribute('href'),
+  ).toBe('/account/listings');
+  expect(crumbs.querySelector('[aria-current="page"]')?.textContent).toBe(
+    'Новое объявление',
+  );
   expect(screen.getByRole('main').textContent).toBe('Раздел');
   for (const segment of [null, 'search', 'professionals']) {
     selectedSegment.mockReturnValue(segment);

@@ -1,9 +1,11 @@
 import type { Metadata } from 'next';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { cache } from 'react';
 import { regionPreferenceCookie } from '../../lib/region-preference';
 import Link from 'next/link';
 import { publicProfessionals, publicRegions, site } from '../../lib/server';
+import Breadcrumbs from '../../components/breadcrumbs';
+import { directoryCrumbs } from './public-profile';
 import ProfessionalProfileFocus from '../../components/professional-profile-focus';
 import DirectoryResults from './directory-results';
 import DirectoryAgencyFilter from './directory-agency-filter';
@@ -34,9 +36,21 @@ export async function generateMetadata({
     ? null
     : await readNationalDirectory();
   const counts = directory?.counts;
+  const title = 'Агенты и агентства — RAUI.RU';
+  const description =
+    'Найдите агента или агентство недвижимости по региону, району и специализации. Сравните услуги, отзывы клиентов и активные объявления.';
+  const canonical = site + '/professionals';
   return {
-    title: 'Агенты и агентства — RAUI.RU',
-    alternates: { canonical: site + '/professionals' },
+    title,
+    description,
+    alternates: { canonical },
+    openGraph: {
+      type: 'website',
+      title,
+      description,
+      url: canonical,
+      images: [{ url: site + '/raui-logo-sapphire.png', alt: 'РАУИ' }],
+    },
     robots: {
       index: Boolean(counts && (counts.agent > 0 || counts.agency > 0)),
       follow: true,
@@ -45,10 +59,11 @@ export async function generateMetadata({
 }
 
 export default async function Page({ searchParams }: Props) {
-  const [query, regions, preferences] = await Promise.all([
+  const [query, regions, preferences, incoming] = await Promise.all([
     searchParams,
     publicRegions(),
     cookies(),
+    headers(),
   ]);
   const preferred =
     preferences.get(regionPreferenceCookie)?.value ??
@@ -70,6 +85,7 @@ export default async function Page({ searchParams }: Props) {
     directoryParams(region, tab, filters, targetPage, layout);
   return (
     <main id="content" className={styles.directory}>
+      <Breadcrumbs items={directoryCrumbs} />
       <h1>Агенты и агентства</h1>
       <nav className={styles.tabs} aria-label="Тип специалиста">
         {(['agent', 'agency'] as const).map((tab) => (
@@ -217,6 +233,7 @@ export default async function Page({ searchParams }: Props) {
             layout={layout}
             kind={kind}
             regions={regions}
+            nonce={incoming.get('x-nonce')}
           />
         )}
         {(page > 1 || results?.hasMore) && (

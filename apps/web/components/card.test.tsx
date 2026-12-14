@@ -426,10 +426,16 @@ test('search previews distinguish taps, horizontal swipes, vertical scrolling an
       'https://example.test',
     ).searchParams.get('photo');
   expect(selected()).toBe('a');
+  expect(frame.querySelector('img')?.alt).toContain(
+    'Фото недвижимости 1 из 3 — ' + listing.title,
+  );
   expect(screen.getByRole('article').querySelectorAll('img')).toHaveLength(1);
   expect(next.closest('a')).toBeNull();
   fireEvent.click(next);
   expect(selected()).toBe('b');
+  expect(frame.querySelector('img')?.alt).toContain(
+    'Фото недвижимости 2 из 3 — ' + listing.title,
+  );
   expect(track).not.toHaveBeenCalled();
   function gesture(x: number, y: number) {
     fireEvent.touchStart(frame, { touches: [{ clientX: 120, clientY: 120 }] });

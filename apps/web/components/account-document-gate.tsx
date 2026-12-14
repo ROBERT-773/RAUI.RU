@@ -199,12 +199,14 @@ function Gate({
   if (state === 'checking')
     return (
       <main id="content">
+        <h1>Проверка доступа</h1>
         <p role="status">Проверяем доступ к аккаунту…</p>
       </main>
     );
   if (state === 'error')
     return (
       <main id="content">
+        <h1>Не удалось проверить доступ</h1>
         <p role="alert">{problem}</p>
         <button
           onClick={() => {

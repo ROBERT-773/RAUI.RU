@@ -4,13 +4,27 @@ export default function robots(): MetadataRoute.Robots {
   return {
     rules: {
       userAgent: '*',
-      allow: '/',
-      disallow: ['/account', '/api/'],
+      allow: [
+        '/',
+        '/api/v1/media/*/thumb$',
+        '/api/v1/media/*/small$',
+        '/api/v1/media/*/large$',
+        '/api/v1/media/*/avif$',
+        '/api/v1/search/professionals/*/image/*',
+      ],
+      disallow: [
+        '/account',
+        '/admin',
+        '/cart',
+        '/basket',
+        '/support/status',
+        '/api/',
+        '/v1/',
+        '/api/v1/media/active-edit/',
+        '/search?*',
+        '/search/?*',
+      ],
     },
-    sitemap: [
-      site + '/sitemap.xml',
-      site + '/sitemaps/articles.xml',
-      site + '/sitemaps/regions.xml',
-    ],
+    sitemap: site + '/sitemap.xml',
   };
 }

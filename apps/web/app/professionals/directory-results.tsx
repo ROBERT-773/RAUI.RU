@@ -9,6 +9,8 @@ import {
 } from '../../lib/professional-directory';
 import type { ProfessionalDirectoryEntry } from '../../lib/server';
 import { publicWrittenReviewCount } from '../../lib/professional-reviews';
+import { jsonLd } from '../../lib/security';
+import { professionalEntity } from './public-profile';
 import styles from './directory.module.css';
 
 type Profile = ProfessionalDirectoryEntry;
@@ -69,12 +71,14 @@ export default function DirectoryResults({
   layout,
   kind,
   regions,
+  nonce,
 }: {
   items: Profile[];
   directoryQuery: string;
   layout: DirectoryLayout;
   kind: Profile['kind'];
   regions: { code: string; name: string }[];
+  nonce: string | null;
 }) {
   const pictured = items.filter(({ imageId }) => imageId);
   const unpictured = items.filter(({ imageId }) => !imageId);
@@ -169,6 +173,23 @@ export default function DirectoryResults({
 
   return (
     <>
+      <script
+        type="application/ld+json"
+        nonce={nonce ?? undefined}
+        dangerouslySetInnerHTML={{
+          __html: jsonLd({
+            '@context': 'https://schema.org',
+            '@type': 'ItemList',
+            itemListElement: [...pictured, ...unpictured].map(
+              (profile, index) => ({
+                '@type': 'ListItem',
+                position: index + 1,
+                item: professionalEntity(profile),
+              }),
+            ),
+          }),
+        }}
+      />
       {pictured.length > 0 && cards(pictured)}
       {unpictured.length > 0 && (
         <section

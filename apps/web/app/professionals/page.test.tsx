@@ -6,7 +6,7 @@ import { backendFetch } from '../../lib/backend';
 import { publicProfessionals, site } from '../../lib/server';
 
 vi.mock('next/headers', () => ({
-  headers: async () => new Headers(),
+  headers: async () => new Headers({ 'x-nonce': 'directory-test' }),
   cookies: async () => new Map(),
 }));
 vi.mock('next/navigation', async (original) => ({
@@ -43,6 +43,129 @@ afterEach(() => {
   cleanup();
   backend.mockReset();
 });
+
+test.each([
+  ['agency', 'https://agency.example/', true],
+  ['agency', 'https://hidden:login@agency.example/', false],
+  ['agent', 'https://agent.example/', true],
+  ['agent', null, false],
+] as const)(
+  'directory and profile only mark up visible details for %s with website %s',
+  async (kind, websiteUrl, pictured) => {
+    const imageId = pictured ? '48a8d300-6d3d-4850-a48a-56142522478c' : null;
+    const entry = {
+      ...profile,
+      kind,
+      imageId,
+      websiteUrl,
+      name: kind === 'agency' ? 'Дом & офис' : 'Марина Орлова',
+      officeAddresses: ['Москва, ул. Арбат, 8'],
+      // The public API does not expose these. Extra fields must never leak to crawlers.
+      email: 'private@example.test',
+      phone: '+79999999999',
+      contacts: { telephone: '+79999999999' },
+      avatarUrl: 'https://hidden.example/photo.webp',
+    };
+    backend.mockImplementation(async (path) => {
+      if (path === '/v1/regions') return Response.json({ items: regions });
+      if (path.includes('/reviews?') || path.includes('/team?'))
+        return Response.json({
+          items: [],
+          total: 0,
+          reviewCount: 0,
+          rating: null,
+        });
+      if (path.startsWith('/v1/search/professionals?'))
+        return Response.json({
+          items: [entry],
+          hasMore: false,
+          counts: { agent: 1, agency: 1 },
+        });
+      return Response.json({
+        ...entry,
+        listings: [],
+        listingPageCount: 1,
+        listingCountsByRegion: {},
+      });
+    });
+    const canonical = site + '/professionals/' + profile.id;
+    const image =
+      site + '/api/v1/search/professionals/' + profile.id + '/image/' + imageId;
+    const expected = {
+      '@id': canonical + '#professional',
+      '@type':
+        kind === 'agency' ? ['Organization', 'RealEstateAgent'] : 'Person',
+      name: entry.name,
+      url: canonical,
+      address: entry.officeAddresses,
+      ...(kind === 'agent' && { jobTitle: 'Агент по недвижимости' }),
+      ...(pictured && { image }),
+      ...(pictured && kind === 'agency' && { logo: image }),
+      ...(websiteUrl === 'https://agency.example/' && { sameAs: websiteUrl }),
+    };
+    function readPage(heading: string, breadcrumbLabels: string[]) {
+      expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+      expect(
+        screen.getByRole('heading', { level: 1, name: heading }),
+      ).toBeTruthy();
+      const trail = screen.getByRole('navigation', { name: 'Хлебные крошки' });
+      expect(
+        trail.querySelector('[itemtype="https://schema.org/BreadcrumbList"]'),
+      ).toBeTruthy();
+      expect(
+        within(trail)
+          .getAllByRole('listitem')
+          .map((item) => item.textContent),
+      ).toEqual(breadcrumbLabels);
+      const script = document.querySelector<HTMLScriptElement>(
+        'script[type="application/ld+json"]',
+      )!;
+      expect(script.nonce).toBe('directory-test');
+      expect(script.textContent).not.toMatch(
+        /private@|79999999999|hidden|agent\.example|secret-query/,
+      );
+      return JSON.parse(script.textContent!);
+    }
+
+    const directoryProps = {
+      searchParams: Promise.resolve({ kind, q: 'secret-query' }),
+    };
+    const directory = render(await DirectoryPage(directoryProps));
+    const list = readPage('Агенты и агентства', ['Главная', 'Специалисты']);
+    expect(list['@type']).toBe('ItemList');
+    expect(list.itemListElement).toEqual([
+      { '@type': 'ListItem', position: 1, item: expected },
+    ]);
+    const catalogTags = await directoryMetadata(directoryProps);
+    expect(catalogTags.openGraph?.url).toBe(site + '/professionals');
+    expect(JSON.stringify(catalogTags)).not.toContain('secret-query');
+    directory.unmount();
+
+    const props = {
+      params: Promise.resolve({ id: profile.id }),
+      searchParams: Promise.resolve({
+        from: 'q=secret-query',
+        region: 'moscow',
+      }),
+    };
+    render(await ProfilePage(props));
+    const graph = readPage(entry.name, ['Главная', 'Специалисты', entry.name])[
+      '@graph'
+    ];
+    expect(graph).toContainEqual(expected);
+    expect(href('Специалисты').pathname).toBe('/professionals');
+    expect(href('Специалисты').search).toBe('');
+    const metadata = await generateMetadata(props);
+    expect(metadata.alternates?.canonical).toBe(canonical);
+    expect(metadata.openGraph?.url).toBe(canonical);
+    expect(metadata.openGraph?.images).toEqual(
+      pictured ? [{ url: image, alt: entry.name }] : undefined,
+    );
+    expect(JSON.stringify(metadata)).not.toMatch(
+      /private@|79999999999|hidden|secret-query/,
+    );
+  },
+);
 
 test('public agent experience is visible in both directory layouts and in the profile', async () => {
   const agent = {
@@ -538,7 +661,7 @@ test('filtering, pagination, tabs, profile navigation and reset retain the inten
   )['@graph'];
   expect(graph).toContainEqual(
     expect.objectContaining({
-      '@type': 'RealEstateAgent',
+      '@type': ['Organization', 'RealEstateAgent'],
       name: profile.name,
       url: canonical,
     }),

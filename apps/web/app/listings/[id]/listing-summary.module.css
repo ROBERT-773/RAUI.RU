@@ -355,7 +355,7 @@
     break-after: avoid;
   }
 
-  .printHeading h1 {
+  .printHeading h2 {
     margin: 0.1em 0;
     font-size: 19pt;
   }

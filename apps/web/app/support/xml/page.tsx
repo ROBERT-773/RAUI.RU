@@ -1,8 +1,11 @@
 import type { Metadata } from 'next';
+import { PageBreadcrumbs } from '../../../components/breadcrumbs';
+import { site } from '../../../lib/server';
 import Link from 'next/link';
 import styles from '../support.module.css';
 
 export const metadata: Metadata = {
+  alternates: { canonical: site + '/support/xml' },
   title: 'Как подключить фид объявлений — РАУИ',
   description:
     'Где взять ссылку на XML-фид и как проверить объявления в кабинете РАУИ.',
@@ -11,6 +14,10 @@ export const metadata: Metadata = {
 export default function FeedGuide() {
   return (
     <main id="content" className={styles.page}>
+      <PageBreadcrumbs
+        title="Как подключить фид объявлений"
+        parents={[{ label: 'Служба поддержки', href: '/support' }]}
+      />
       <Link href="/account/listings?tab=feed">Назад к фидам</Link>
       <h1>Как подключить фид объявлений</h1>
       <h2>Где взять ссылку</h2>

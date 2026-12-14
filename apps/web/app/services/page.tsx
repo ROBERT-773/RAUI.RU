@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import type { Metadata } from 'next';
+import { PageBreadcrumbs } from '../../components/breadcrumbs';
 import { site } from '../../lib/server';
 import styles from './services.module.css';
 
@@ -11,6 +12,7 @@ export const metadata: Metadata = {
 export default function Services() {
   return (
     <main id="content" className={styles.page}>
+      <PageBreadcrumbs title="Сервисы" />
       <h1>Сервисы</h1>
       <div className={styles.services}>
         <section className={styles.card} id="deals">

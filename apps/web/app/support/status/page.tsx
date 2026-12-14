@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import { PageBreadcrumbs } from '../../../components/breadcrumbs';
 import { TicketStatus } from '../../../components/support-ticket';
 import styles from '../support.module.css';
 export const metadata = {
@@ -9,7 +9,10 @@ export const metadata = {
 export default function Page() {
   return (
     <main id="content" className={styles.page}>
-      <Link href="/support">Служба поддержки</Link>
+      <PageBreadcrumbs
+        title="Моё обращение"
+        parents={[{ label: 'Служба поддержки', href: '/support' }]}
+      />
       <h1>Моё обращение</h1>
       <TicketStatus />
     </main>

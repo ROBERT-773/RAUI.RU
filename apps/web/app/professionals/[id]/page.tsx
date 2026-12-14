@@ -3,6 +3,13 @@ import { headers } from 'next/headers';
 import Link from 'next/link';
 import { cache } from 'react';
 import { jsonLd } from '../../../lib/security';
+import Breadcrumbs from '../../../components/breadcrumbs';
+import {
+  directoryCrumbs,
+  professionalEntity,
+  profileImage,
+  profilePath,
+} from '../public-profile';
 import { ProfessionalFacts } from '../../../components/professional-facts';
 import AgencyPublicTeam from '../../../components/agency-public-team';
 import ProfessionalProfileFocus from '../../../components/professional-profile-focus';
@@ -33,7 +40,7 @@ import {
   publicRegions,
   site,
   type ProfessionalReviews,
-  type ProfessionalSummary,
+  type ProfessionalDirectoryEntry,
 } from '../../../lib/server';
 import { ProfessionalIdentity } from '../../../components/professional-identity';
 
@@ -59,10 +66,6 @@ const loadProfile = cache(
     return { profile, regions, selected, workRegions };
   },
 );
-
-function profileUrl(profile: ProfessionalSummary) {
-  return site + '/professionals/' + encodeURIComponent(profile.id);
-}
 
 export async function generateMetadata({
   params,
@@ -111,21 +114,29 @@ export async function generateMetadata({
       ? ['Отзывов клиентов — ' + writtenReviewCount + '.']
       : []),
   ].join(' ');
-  const canonical = profileUrl(profile);
+  const canonical = site + profilePath(profile);
+  const image = profileImage(profile);
   return {
     title,
     description,
     alternates: { canonical },
-    openGraph: { title, description, url: canonical },
+    openGraph: {
+      type: profile.kind === 'agent' ? 'profile' : 'website',
+      title,
+      description,
+      url: canonical,
+      ...(image && { images: [{ url: image, alt: profile.name }] }),
+    },
   };
 }
 
 function profileSchema(
-  profile: ProfessionalSummary & { showRating?: boolean },
+  profile: ProfessionalDirectoryEntry,
   reviews: ProfessionalReviews | null,
 ) {
-  const url = profileUrl(profile);
-  const itemReviewed = { '@id': url + '#professional' };
+  const entity = professionalEntity(profile);
+  const { url } = entity;
+  const itemReviewed = { '@id': entity['@id'] };
   const publicReviews =
     profile.showRating !== false &&
     reviews &&
@@ -135,12 +146,7 @@ function profileSchema(
     '@context': 'https://schema.org',
     '@graph': [
       { '@type': 'ProfilePage', '@id': url, url, mainEntity: itemReviewed },
-      {
-        ...itemReviewed,
-        '@type': profile.kind === 'agency' ? 'RealEstateAgent' : 'Person',
-        name: profile.name,
-        url,
-      },
+      entity,
       ...(publicReviews
         ? [
             {
@@ -299,12 +305,23 @@ export default async function Page({ params, searchParams }: Props) {
           __html: jsonLd(profileSchema(profile, reviews)),
         }}
       />
-      <Link
-        className={styles.profileBack}
-        href={agencyOrigin?.href ?? directoryHref}
-      >
-        {agencyOrigin ? 'К команде агентства' : 'Агенты и агентства'}
-      </Link>
+      <Breadcrumbs
+        items={[
+          ...directoryCrumbs,
+          { label: profile.name, href: profilePath(profile) },
+        ]}
+      />
+      {(agencyOrigin ||
+        typeof from === 'string' ||
+        selected ||
+        profile.kind === 'agency') && (
+        <Link
+          className={styles.profileBack}
+          href={agencyOrigin?.href ?? directoryHref}
+        >
+          {agencyOrigin ? 'К команде агентства' : 'Агенты и агентства'}
+        </Link>
+      )}
       <header className={styles.profileHero}>
         <div className={styles.profileOverview}>
           <ProfessionalIdentity profile={profile} heading />

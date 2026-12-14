@@ -1,11 +1,15 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { site } from '../../../lib/server';
 import processingConsent from '@raui/config/registration-processing-consent.json';
 import ConsentDocument from '../consent-document';
 
 const title = 'Согласие на обработку персональных данных при регистрации';
 
-export const metadata: Metadata = { title: `${title} — РАУИ` };
+export const metadata: Metadata = {
+  title: `${title} — РАУИ`,
+  alternates: { canonical: site + '/consent/registration' },
+};
 
 export default function RegistrationConsentPage() {
   return (

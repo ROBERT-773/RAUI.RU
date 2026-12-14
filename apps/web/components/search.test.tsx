@@ -25,9 +25,10 @@ vi.mock('next/link', () => ({
     children,
     href,
     onClick,
+    'aria-label': label,
   }: Pick<
     React.ComponentProps<typeof import('next/link').default>,
-    'children' | 'href' | 'onClick'
+    'children' | 'href' | 'onClick' | 'aria-label'
   >) => {
     const url =
       typeof href === 'string'
@@ -36,7 +37,7 @@ vi.mock('next/link', () => ({
           '?' +
           new URLSearchParams(href.query as Record<string, string>);
     return (
-      <a href={url} onClick={onClick}>
+      <a href={url} onClick={onClick} aria-label={label}>
         {children}
       </a>
     );
@@ -3057,6 +3058,9 @@ test('returning from a later result restores fresh pages, the selected frame and
     await screen.findByRole('link', { name: 'Первая' });
     fireEvent.click(screen.getByRole('button', { name: 'Далее' }));
     const item = await screen.findByRole('link', { name: 'Вторая' });
+    expect(within(item).getByRole('img').getAttribute('alt')).toBe(
+      'Фото недвижимости 1 из 2 — Вторая',
+    );
     const article = item.closest('article')!;
     fireEvent.click(
       article.querySelector('button[aria-label="Следующее фото"]')!,

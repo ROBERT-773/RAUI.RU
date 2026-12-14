@@ -22,11 +22,22 @@ import {
   site,
 } from '../lib/server';
 
+const title = 'Купить и снять недвижимость в России — РАУИ';
+const description =
+  'Квартиры, дома и участки по городам России. Поиск по карте и метро, продажа, аренда и памятка о том, как разместить объявление.';
 export const metadata: Metadata = {
-  title: 'Купить и снять недвижимость в России — РАУИ',
-  description:
-    'Квартиры, дома и участки по городам России. Поиск по карте и метро, продажа, аренда и памятка о том, как разместить объявление.',
+  title,
+  description,
   alternates: { canonical: site + '/' },
+  openGraph: {
+    type: 'website',
+    title,
+    description,
+    url: site + '/',
+    images: [
+      { url: site + '/raui-moscow-evening.webp', alt: 'Вечерняя Москва' },
+    ],
+  },
 };
 
 const organization = site + '/#organization';
@@ -40,6 +51,14 @@ const homeMarkup = jsonLd({
       url: site + '/',
       inLanguage: 'ru',
       publisher: { '@id': organization },
+      potentialAction: {
+        '@type': 'SearchAction',
+        target: {
+          '@type': 'EntryPoint',
+          urlTemplate: site + '/search?q={search_term_string}',
+        },
+        'query-input': 'required name=search_term_string',
+      },
     },
     {
       '@type': 'Organization',

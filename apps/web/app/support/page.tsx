@@ -1,5 +1,7 @@
 import { cookies } from 'next/headers';
 import type { Metadata } from 'next';
+import { PageBreadcrumbs } from '../../components/breadcrumbs';
+import { site } from '../../lib/server';
 import Link from 'next/link';
 import styles from './support.module.css';
 import { NewSupportTicket } from '../../components/support-ticket';
@@ -11,6 +13,7 @@ import {
 import { isSupportTopic, supportUuid } from '../../lib/support';
 
 export const metadata: Metadata = {
+  alternates: { canonical: site + '/support' },
   title: 'Служба поддержки — RAUI.RU',
   description:
     'Помощь со входом в кабинет и размещением объявлений на RAUI.RU.',
@@ -142,6 +145,10 @@ export default async function SupportPage({
   if (params.write === '1' && params.topic === 'complaint' && listingId) {
     return (
       <main id="content" className={styles.page}>
+        <PageBreadcrumbs
+          title="Жалоба на объявление"
+          parents={[{ label: 'Служба поддержки', href: '/support' }]}
+        />
         <h1>Жалоба на объявление</h1>
         <Link href={'/listings/' + listingId}>Вернуться к объявлению</Link>
         <NewSupportTicket
@@ -167,6 +174,7 @@ export default async function SupportPage({
 
   return (
     <main id="content" className={styles.page}>
+      <PageBreadcrumbs title="Служба поддержки" />
       <h1>Служба поддержки</h1>
       <ul className={styles.contacts} aria-label="Контакты службы поддержки">
         {supportContacts.map(({ label, href }) => (

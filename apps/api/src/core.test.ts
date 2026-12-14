@@ -42,6 +42,7 @@ import {
   readListingExternalMedia,
 } from './modules/listings/external-media';
 import { Media, validateImage } from './modules/media/media';
+import { photoScenes } from './modules/media/photo-scene';
 import { envSchema } from './config';
 import sharp from 'sharp';
 import { enrichOpenApi } from './common/openapi';
@@ -466,7 +467,7 @@ test('public sale terms expose only a recognized sale type and preserve older te
   assert.deepEqual(publicSaleTerms({ saleType: true }), {});
 });
 
-test('public listing OpenAPI documents an optional sale type without a default', () => {
+function publicListingSchema() {
   const path = '/v1/listings/{id}/public';
   const document: OpenAPIObject = {
     openapi: '3.0.0',
@@ -478,6 +479,11 @@ test('public listing OpenAPI documents an optional sale type without a default',
   assert.ok(response && 'content' in response);
   const schema = response.content!['application/json']!.schema;
   assert.ok(schema && 'properties' in schema);
+  return schema;
+}
+
+test('public listing OpenAPI documents an optional sale type without a default', () => {
+  const schema = publicListingSchema();
   const saleTerms = schema.properties?.saleTerms;
   assert.ok(saleTerms && 'properties' in saleTerms);
   assert.deepEqual(saleTerms.properties?.saleType, {
@@ -485,6 +491,49 @@ test('public listing OpenAPI documents an optional sale type without a default',
     enum: ['direct', 'alternative'],
   });
   assert.ok(!saleTerms.required?.includes('saleType'));
+});
+
+test('public listing media exposes only known photo scenes, never private processing data', async () => {
+  const media = publicListingSchema().properties?.media;
+  assert.ok(media && 'items' in media);
+  const item = media.items;
+  assert.ok(item && 'properties' in item);
+  const scene = item.properties?.scene;
+  assert.ok(scene && 'enum' in scene);
+  assert.deepEqual(scene.enum, photoScenes);
+  assert.ok(!item.required?.includes('scene'));
+
+  const small = { width: 640, height: 480, mime: 'image/webp' };
+  const rows = [
+    { kind: 'photo', scene: 'kitchen' },
+    { kind: 'photo', scene: null },
+    { kind: 'photo', scene: 'untrusted text' },
+    { kind: 'floor_plan', scene: 'room' },
+  ].map((asset, index) => ({
+    ...asset,
+    id: String(index),
+    scene_status: 'done',
+    variants: { small: { ...small, key: 'private-key' } },
+  }));
+  const service = Object.assign(Object.create(Media.prototype) as object, {
+    db: {
+      rows: async (query: string) => {
+        assert.match(query, /\bscene\b/);
+        assert.match(query, /listing_id=\$1 AND state='ready'/);
+        return rows;
+      },
+    },
+    delivery: { url: (id: string, name: string) => `/v1/media/${id}/${name}` },
+  }) as unknown as Media;
+  const photos = await service.publicAssets({} as never, 'listing');
+  assert.deepEqual(photos[0], {
+    id: '0',
+    kind: 'photo',
+    scene: 'kitchen',
+    variants: { small: { ...small, url: '/v1/media/0/small' } },
+  });
+  assert.equal(photos.length, rows.length);
+  for (const asset of photos.slice(1)) assert.ok(!('scene' in asset));
 });
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

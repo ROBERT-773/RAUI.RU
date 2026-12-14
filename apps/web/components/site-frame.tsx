@@ -1,13 +1,47 @@
 'use client';
 
-import { useSelectedLayoutSegment } from 'next/navigation';
+import { usePathname, useSelectedLayoutSegment } from 'next/navigation';
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import BrandLogo from './brand-logo';
+import Breadcrumbs from './breadcrumbs';
 import PublicMobileTabs from './public-mobile-tabs';
 import StaffLogout from './staff-logout';
 import styles from './staff-overview.module.css';
 import '../styles/public-dark.css';
+
+const workspacePages: Record<string, string> = {
+  '/account': 'Личный кабинет',
+  '/account/accept-invitation': 'Приглашение в агентство',
+  '/account/forgot-password': 'Восстановить пароль',
+  '/account/reset-password': 'Новый пароль',
+  '/account/verify-email': 'Подтверждение почты',
+  '/account/listings': 'Мои объявления',
+  '/account/listings/new': 'Новое объявление',
+  '/admin': 'Управление сайтом',
+  '/admin/audit': 'Журнал действий',
+  '/admin/feedback': 'Предложения о портале',
+  '/admin/feeds': 'Автопубликация из XML',
+  '/admin/message-reports': 'Жалобы на сообщения',
+  '/admin/moderation': 'Модерация',
+  '/admin/operations': 'Состояние сайта',
+  '/admin/registration-approvals': 'Заявки на регистрацию',
+  '/admin/search': 'Поиск пользователей и объявлений',
+  '/admin/staff': 'Права сотрудников',
+  '/admin/support': 'Обращения в поддержку',
+};
+
+function WorkspaceBreadcrumbs() {
+  const path = usePathname();
+  const items = [{ label: 'На главную', href: '/#page-top' }];
+  let href = '';
+  for (const segment of path.split('/').filter(Boolean)) {
+    href += '/' + segment;
+    const label = workspacePages[href];
+    if (label) items.push({ label, href });
+  }
+  return <Breadcrumbs items={items} />;
+}
 
 export default function SiteFrame({
   header,
@@ -35,6 +69,9 @@ export default function SiteFrame({
             <StaffLogout />
           </nav>
         </header>
+        <div className="staff-breadcrumbs">
+          <WorkspaceBreadcrumbs />
+        </div>
         {statisticsChoice}
         {children}
       </>
@@ -44,9 +81,7 @@ export default function SiteFrame({
     return (
       <>
         <div className="account-home-return">
-          <a href="/#page-top">
-            <span aria-hidden="true">←</span> На главную
-          </a>
+          <WorkspaceBreadcrumbs />
         </div>
         {statisticsChoice}
         {children}

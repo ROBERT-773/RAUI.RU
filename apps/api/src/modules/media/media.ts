@@ -36,7 +36,7 @@ import { ListingAccess, ListingAccessModule } from '../listings/access';
 import { activeEditMediaLimits } from '../listings/active-edit-media';
 import { ObjectStorage, StorageModule, MediaDelivery } from './storage';
 import { listingPhotoOrder, photoOrderInput } from './photo-order';
-import type { PhotoScene } from './photo-scene';
+import { photoScenes, type PhotoScene } from './photo-scene';
 import { listingVariantKeys, storeImageVariants } from './image-variants';
 import {
   brandLegacyRendition,
@@ -709,8 +709,10 @@ export class Media {
     return { ok: true };
   }
   async publicAssets(sql: Sql, listingId: string) {
-    const rows = await this.db.rows<MediaRow & { kind: string }>(
-      `SELECT id,kind,rotation,variants FROM media m WHERE listing_id=$1 AND state='ready' AND variants ? 'small'
+    const rows = await this.db.rows<
+      Pick<MediaRow, 'id' | 'kind' | 'rotation' | 'variants' | 'scene'>
+    >(
+      `SELECT id,kind,rotation,variants,scene FROM media m WHERE listing_id=$1 AND state='ready' AND variants ? 'small'
        ORDER BY (kind='photo') DESC, ${listingPhotoOrder} LIMIT 100`,
       [listingId],
       sql,
@@ -718,6 +720,9 @@ export class Media {
     return rows.map((row) => ({
       id: row.id,
       kind: row.kind,
+      ...(row.kind === 'photo' &&
+        row.scene &&
+        photoScenes.includes(row.scene) && { scene: row.scene }),
       variants: Object.fromEntries(
         Object.entries(row.variants).map(([name, value]) => [
           name,

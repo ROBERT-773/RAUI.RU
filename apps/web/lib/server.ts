@@ -19,6 +19,7 @@ import type {
   SearchPage,
 } from '@raui/types/product';
 import { publicOrigin } from './security';
+import type { PhotoScene } from './listing-photo-order';
 import { cache } from 'react';
 import { headers } from 'next/headers';
 import { BackendRateLimitError, backendFetch } from './backend';
@@ -316,6 +317,7 @@ export interface Detail {
   media: {
     id: string;
     kind: 'photo' | 'floor_plan';
+    scene?: PhotoScene | null;
     variants: Record<string, { url: string; width: number; height: number }>;
   }[];
 }
