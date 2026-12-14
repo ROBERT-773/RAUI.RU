@@ -44,6 +44,9 @@ export class StaffTotpController {
   @Header('Cache-Control', 'no-store')
   async status(@CurrentActor() actor: Actor) {
     verified(actor);
+    const config = loadConfig();
+    if (config.STAFF_TOTP_REQUIRED !== 'true' && !actor.staffSession)
+      throw new ForbiddenException('Staff session required');
     const [state] = await this.db.rows<{
       enrolled: boolean;
       assuredUntil: Date | null;
@@ -62,7 +65,6 @@ export class StaffTotpController {
       [actor.id, actor.session_id],
     );
     if (!state) throw new ForbiddenException('Staff permissions required');
-    const config = loadConfig();
     return {
       enrolled: state.enrolled,
       assuredUntil: state.assuredUntil?.toISOString() ?? null,

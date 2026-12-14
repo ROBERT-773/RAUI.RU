@@ -23,11 +23,25 @@ const production = {
   VERIFICATION_GATEWAY_URL: 'https://verification.example/generate',
   VERIFICATION_GATEWAY_TOKEN: 'test-only-verification-token',
 };
+test('Staff TOTP is opt-in in production and cannot be enabled without a key', () => {
+  for (const required of [undefined, 'false']) {
+    const config = envSchema.parse({
+      ...production,
+      STAFF_TOTP_REQUIRED: required,
+      STAFF_TOTP_ENCRYPTION_KEY: undefined,
+    });
+    assert.equal(config.STAFF_TOTP_REQUIRED, 'false');
+  }
+  assert.equal(envSchema.parse(production).STAFF_TOTP_REQUIRED, 'true');
+  assert.equal(
+    envSchema.safeParse({ ...production, STAFF_TOTP_ENCRYPTION_KEY: undefined })
+      .success,
+    false,
+  );
+});
 test('Production contracts require verified DB TLS, Redis TLS and matching clean public HTTPS origins', () => {
   assert.ok(envSchema.safeParse(production).success);
   for (const fields of [
-    { STAFF_TOTP_REQUIRED: 'false' },
-    { STAFF_TOTP_ENCRYPTION_KEY: undefined },
     { WEB_ORIGIN: 'http://raui.ru' },
     { PROXY_IDENTITY_SECRET: undefined },
     { TRUSTED_PROXY_PEERS: '' },

@@ -9,6 +9,10 @@ import { AppModule } from './app.module';
 import { configure } from './bootstrap';
 import { migrate } from './modules/database/migrate';
 import { hash, token } from './common/security';
+import {
+  freshStaffBearer,
+  staffBearerHash,
+} from './test-helpers/staff-session';
 import { ObjectStorage } from './modules/media/storage';
 import { Trust } from './modules/trust/trust';
 import { RULE_VERSION } from './modules/ai/contracts';
@@ -53,7 +57,11 @@ test(
       await acceptFixtureDocuments(pool, id);
       await pool.query(
         "INSERT INTO sessions(user_id,token_hash,csrf_hash,expires_at) VALUES($1,$2,$3,now()+interval '1 day')",
-        [id, hash(secret), hash(token())],
+        [
+          id,
+          role === 'admin' ? staffBearerHash(secret) : hash(secret),
+          hash(token()),
+        ],
       );
       return { id, secret };
     }
@@ -181,6 +189,9 @@ test(
             200,
           );
         }
+        assert.equal((await call(queue, agent)).status, 403);
+        agent.secret = await freshStaffBearer(pool, agent.id);
+        assert.equal((await call(queue, agent)).status, 200);
         const combined = await assign(agent, ['support.chat']);
         assert.deepEqual(await combined.json(), {
           userId: agent.id,
@@ -214,6 +225,13 @@ test(
         ]) {
           const u = grant === 'moderation.text' ? text : photo;
           assert.equal((await assign(u, [grant])).status, 200);
+          if (grant === 'support.chat' || grant === 'moderation.text') {
+            assert.equal(
+              (await call('/auth/staff-totp/status', u)).status,
+              403,
+            );
+            u.secret = await freshStaffBearer(pool, u.id);
+          }
           const me = (await (await call('/auth/me', u)).json()) as {
             staffReadPermissions: string[];
           };

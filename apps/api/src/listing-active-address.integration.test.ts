@@ -8,6 +8,7 @@ import { Pool } from 'pg';
 import { AppModule } from './app.module';
 import { configure } from './bootstrap';
 import { hash, token } from './common/security';
+import { staffBearerHash } from './test-helpers/staff-session';
 import { migrate } from './modules/database/migrate';
 import { Geocoder } from './modules/geo/geo';
 import { SearchIndex } from './modules/search/index';
@@ -77,7 +78,11 @@ test('a verified relocation is private until approval and an attached property k
       await pool.query(
         `INSERT INTO sessions(user_id,token_hash,csrf_hash,expires_at)
          VALUES($1,$2,$3,now()+interval '1 day')`,
-        [id, hash(bearer), hash(token())],
+        [
+          id,
+          role === 'admin' ? staffBearerHash(bearer) : hash(bearer),
+          hash(token()),
+        ],
       );
       return { id, bearer };
     }

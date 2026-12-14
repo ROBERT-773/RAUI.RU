@@ -14,6 +14,7 @@ import { migrate } from './modules/database/migrate';
 import { assertAppliedMigrations } from './test-helpers/migration-ledger';
 import { Database } from './modules/database/database';
 import { hash, token, Actor } from './common/security';
+import { staffBearerHash } from './test-helpers/staff-session';
 import { AiService } from './modules/ai/ai';
 import { AiProvider } from './modules/ai/provider';
 import { Trust } from './modules/trust/trust';
@@ -104,7 +105,12 @@ test('Phase 4C real PostgreSQL/PostGIS HTTP acceptance', async (t) => {
       await acceptFixtureDocuments(pool, id);
       await pool.query(
         "INSERT INTO sessions(id,user_id,token_hash,csrf_hash,expires_at) VALUES($1,$2,$3,$4,now()+interval '1 day')",
-        [session, id, hash(secret), hash(token())],
+        [
+          session,
+          id,
+          role === 'admin' ? staffBearerHash(secret) : hash(secret),
+          hash(token()),
+        ],
       );
       actors.push({
         id,

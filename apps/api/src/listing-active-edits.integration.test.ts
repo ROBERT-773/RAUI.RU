@@ -7,6 +7,10 @@ import { Pool } from 'pg';
 import { AppModule } from './app.module';
 import { configure } from './bootstrap';
 import { hash, token } from './common/security';
+import {
+  freshStaffBearer,
+  staffBearerHash,
+} from './test-helpers/staff-session';
 import { migrate } from './modules/database/migrate';
 import { acceptFixtureDocuments } from './test-helpers/registration-acceptance';
 
@@ -38,7 +42,11 @@ test('active listing keeps its public data until an authorized revision is appro
       await acceptFixtureDocuments(pool, id);
       await pool.query(
         `INSERT INTO sessions(user_id,token_hash,csrf_hash,expires_at) VALUES($1,$2,$3,now()+interval '1 day')`,
-        [id, hash(secret), hash(token())],
+        [
+          id,
+          role === 'admin' ? staffBearerHash(secret) : hash(secret),
+          hash(token()),
+        ],
       );
       return { id, secret };
     }
@@ -352,6 +360,11 @@ test('active listing keeps its public data until an authorized revision is appro
       decision: 'approve',
       reason: 'Проверены обстоятельства оплаты.',
     };
+    assert.equal(
+      (await request(trustDecision, 'POST', outsider.secret, approval)).status,
+      403,
+    );
+    outsider.secret = await freshStaffBearer(pool, outsider.id);
     const delegated = await request(
       trustDecision,
       'POST',

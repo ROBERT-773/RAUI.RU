@@ -498,6 +498,8 @@ export class Product {
   }
   private async mayReadSupport(actor: Actor, sql: Sql) {
     if (actor.role !== 'admin') return false;
+    if (loadConfig().STAFF_TOTP_REQUIRED !== 'true' && !actor.staffSession)
+      return false;
     const [recipient] = await this.db.rows(
       `SELECT u.id FROM users u JOIN sessions s ON s.user_id=u.id
        WHERE u.id=$1 AND s.id=$2 AND ${supportAdminRecipient}

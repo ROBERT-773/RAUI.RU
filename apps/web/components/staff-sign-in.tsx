@@ -1,7 +1,15 @@
 'use client';
 
 import { useRef, useState, type FormEvent } from 'react';
-import Link from 'next/link';
+import {
+  ArrowRight,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Mail,
+  MessageSquare,
+  ShieldCheck,
+} from 'lucide-react';
 import { api, ApiError, setCsrf } from '../lib/client';
 import {
   signInBrowserKey,
@@ -15,13 +23,11 @@ type Step =
   | { method: 'sms'; phone: string; browserKey: string; challengeId: string }
   | { method: 'totp'; ticket: string };
 
-export default function StaffSignIn({
-  onVerified,
-  onCheckEnrollment,
-}: {
-  onVerified: () => void;
-  onCheckEnrollment: () => Promise<boolean>;
-}) {
+type LoginResult =
+  | { ticket: string }
+  | { csrfToken: string; user: { documentsAccepted: boolean } };
+export default function StaffSignIn() {
+  const [visible, setVisible] = useState(false);
   const [step, setStep] = useState<Step>({ method: 'password' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -33,6 +39,7 @@ export default function StaffSignIn({
   const endpoint = 'v1/auth/staff-sign-in/';
 
   function changeStep(next: Step) {
+    setVisible(false);
     setStep(next);
     setError('');
   }
@@ -67,32 +74,39 @@ export default function StaffSignIn({
         );
         smsRequest.current = null;
         changeStep({ method: 'sms', phone, browserKey, challengeId });
-      } else if (step.method === 'totp') {
-        const session = await api<{
-          csrfToken: string;
-          user: { documentsAccepted: boolean };
-        }>(endpoint + 'confirm', 'POST', { ticket: step.ticket, code });
-        setCsrf(session.csrfToken);
-        window.dispatchEvent(
-          new CustomEvent('raui-session-changed', {
-            detail: { documentsAccepted: session.user.documentsAccepted },
-          }),
-        );
-        onVerified();
       } else {
         const response =
-          step.method === 'sms'
-            ? await api<{ ticket: string }>(endpoint + 'sms/confirm', 'POST', {
-                phone: step.phone,
-                browserKey: step.browserKey,
-                challengeId: step.challengeId,
+          step.method === 'totp'
+            ? await api<LoginResult>(endpoint + 'confirm', 'POST', {
+                ticket: step.ticket,
                 code,
               })
-            : await api<{ ticket: string }>(endpoint + 'password', 'POST', {
-                email: String(values.get('email')).trim(),
-                password: values.get('password'),
-              });
-        changeStep({ method: 'totp', ticket: response.ticket });
+            : step.method === 'sms'
+              ? await api<LoginResult>(endpoint + 'sms/confirm', 'POST', {
+                  phone: step.phone,
+                  browserKey: step.browserKey,
+                  challengeId: step.challengeId,
+                  code,
+                })
+              : await api<LoginResult>(endpoint + 'password', 'POST', {
+                  email: String(values.get('email')).trim(),
+                  password: values.get('password'),
+                });
+        if ('ticket' in response) {
+          changeStep({ method: 'totp', ticket: response.ticket });
+        } else {
+          setCsrf(response.csrfToken);
+          window.dispatchEvent(
+            new CustomEvent('raui-session-changed', {
+              detail: { documentsAccepted: response.user.documentsAccepted },
+            }),
+          );
+          form.reset();
+          window.location.replace(
+            response.user.documentsAccepted ? '/admin' : '/account',
+          );
+          return;
+        }
       }
       form.reset();
     } catch (failure) {
@@ -103,7 +117,7 @@ export default function StaffSignIn({
             ? 'Служба входа временно недоступна. Попробуйте позже.'
             : step.method === 'totp' || step.method === 'sms'
               ? 'Проверьте код. Если срок действия истёк, начните вход заново.'
-              : 'Не удалось продолжить вход. Проверьте данные служебной учётной записи.',
+              : 'Проверьте данные для входа и повторите попытку.',
       );
     } finally {
       setBusy(false);
@@ -111,130 +125,145 @@ export default function StaffSignIn({
   }
 
   const primary = step.method === 'password' || step.method === 'phone';
+  const Reveal = visible ? EyeOff : Eye;
   return (
-    <section className={styles.entry} aria-labelledby="staff-login-heading">
-      <h1 id="staff-login-heading">Служебный вход</h1>
-      <p>
-        {primary
-          ? 'После первого шага понадобится код из приложения-аутентификатора.'
-          : step.method === 'sms'
-            ? 'Введите код из SMS для подтверждённого номера.'
-            : 'Введите текущий код из подключённого приложения-аутентификатора.'}
-      </p>
-      <form key={step.method} onSubmit={submit}>
-        {step.method === 'password' ? (
-          <>
-            <label>
-              Электронная почта
-              <input
-                type="email"
-                name="email"
-                autoComplete="username"
-                required
-              />
-            </label>
-            <label>
-              Пароль
-              <input
-                type="password"
-                name="password"
-                autoComplete="current-password"
-                maxLength={128}
-                required
-              />
-            </label>
-          </>
-        ) : step.method === 'phone' ? (
-          <label>
-            Подтверждённый телефон
-            <input
-              type="tel"
-              name="phone"
-              autoComplete="tel"
-              placeholder="+7"
-              required
-            />
-          </label>
-        ) : (
-          <label>
-            {step.method === 'sms' ? 'Код из SMS' : 'Код из приложения'}
-            <input
-              name="code"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              pattern="[0-9]{6}"
-              maxLength={6}
-              required
-            />
-          </label>
-        )}
-        {error && <p role="alert">{error}</p>}
-        <button type="submit" disabled={busy}>
-          {step.method === 'phone'
-            ? 'Получить SMS'
-            : step.method === 'totp'
-              ? 'Войти'
-              : 'Продолжить'}
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() =>
-            changeStep({
-              method: step.method === 'password' ? 'phone' : 'password',
-            })
-          }
-        >
-          {primary
-            ? step.method === 'password'
-              ? 'Войти по SMS'
-              : 'Войти по паролю'
-            : 'Начать вход заново'}
-        </button>
-      </form>
-      {primary && (
-        <details className={styles.setup}>
-          <summary>Первое подключение приложения</summary>
-          <ol>
-            <li>
-              <Link href="/account" target="_blank" rel="noopener noreferrer">
-                Откройте вход в аккаунт в новой вкладке
-              </Link>{' '}
-              и войдите по паролю в учётную запись, которой администратор
-              назначил служебные права.
-            </li>
-            <li>
-              Вернитесь сюда и нажмите «Проверить доступ». Для подключения
-              приложения понадобится пароль аккаунта.
-            </li>
-          </ol>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={async () => {
-              setBusy(true);
-              setError('');
-              try {
-                if (!(await onCheckEnrollment()))
-                  setError(
-                    'Приложение уже подключено. Выберите способ входа выше.',
-                  );
-              } catch (failure) {
-                setError(
-                  failure instanceof ApiError &&
-                    [401, 403].includes(failure.status)
-                    ? 'Войдите по паролю в учётную запись сотрудника и повторите проверку.'
-                    : 'Не удалось проверить доступ. Попробуйте ещё раз.',
-                );
-              } finally {
-                setBusy(false);
-              }
-            }}
+    <main id="content" className={styles.stage}>
+      <section className={styles.entry} aria-labelledby="staff-login-heading">
+        <span aria-hidden="true" className={styles.emblem}>
+          <ShieldCheck size={27} strokeWidth={1.8} />
+        </span>
+        <h1 id="staff-login-heading">
+          {primary ? 'Вход для сотрудников' : 'Подтверждение входа'}
+        </h1>
+        {primary ? (
+          <div
+            className={styles.methods}
+            role="group"
+            aria-label="Способ входа"
           >
-            Проверить доступ
+            <button
+              type="button"
+              disabled={busy}
+              aria-pressed={step.method === 'password'}
+              onClick={() => changeStep({ method: 'password' })}
+            >
+              <Mail size={17} />
+              По почте
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              aria-pressed={step.method === 'phone'}
+              onClick={() => changeStep({ method: 'phone' })}
+            >
+              <MessageSquare size={17} />
+              По SMS
+            </button>
+          </div>
+        ) : (
+          <p className={styles.hint}>
+            {step.method === 'sms'
+              ? 'Введите код из SMS для номера ' + step.phone
+              : 'Введите одноразовый код из приложения.'}
+          </p>
+        )}
+        <form key={step.method} onSubmit={submit} aria-busy={busy}>
+          {step.method === 'password' ? (
+            <>
+              <div className={styles.field}>
+                <label htmlFor="staff-email">Электронная почта</label>
+                <input
+                  id="staff-email"
+                  type="email"
+                  name="email"
+                  autoComplete="username"
+                  placeholder="name@company.ru"
+                  required
+                />
+              </div>
+              <div className={styles.field}>
+                <label htmlFor="staff-password">Пароль</label>
+                <div className={styles.secret}>
+                  <input
+                    id="staff-password"
+                    type={visible ? 'text' : 'password'}
+                    name="password"
+                    autoComplete="current-password"
+                    placeholder="Введите пароль"
+                    maxLength={128}
+                    required
+                  />
+                  <button
+                    type="button"
+                    aria-label={visible ? 'Скрыть пароль' : 'Показать пароль'}
+                    onClick={() => setVisible(!visible)}
+                  >
+                    <Reveal size={19} />
+                  </button>
+                </div>
+              </div>
+            </>
+          ) : step.method === 'phone' ? (
+            <div className={styles.field}>
+              <label htmlFor="staff-phone">Номер телефона</label>
+              <input
+                id="staff-phone"
+                type="tel"
+                name="phone"
+                autoComplete="tel"
+                placeholder="+7 (000) 000-00-00"
+                required
+              />
+            </div>
+          ) : (
+            <div className={styles.field}>
+              <label htmlFor="staff-code">
+                {step.method === 'sms' ? 'Код из SMS' : 'Код из приложения'}
+              </label>
+              <input
+                id="staff-code"
+                name="code"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9]{6}"
+                maxLength={6}
+                required
+              />
+            </div>
+          )}
+          {error && (
+            <p className={styles.error} role="alert">
+              {error}
+            </p>
+          )}
+          <button type="submit" className={styles.submit} disabled={busy}>
+            {busy
+              ? 'Подождите…'
+              : step.method === 'phone'
+                ? 'Получить код'
+                : 'Войти'}
+            <ArrowRight size={19} aria-hidden="true" />
           </button>
-        </details>
-      )}
-    </section>
+          {!primary && (
+            <button
+              type="button"
+              className={styles.reset}
+              disabled={busy}
+              onClick={() =>
+                changeStep({
+                  method: step.method === 'sms' ? 'phone' : 'password',
+                })
+              }
+            >
+              Назад
+            </button>
+          )}
+        </form>
+      </section>
+      <span className={styles.caption}>
+        <KeyRound size={15} aria-hidden="true" /> Доступ только для сотрудников
+        РАУИ
+      </span>
+    </main>
   );
 }

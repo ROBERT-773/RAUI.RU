@@ -40,6 +40,8 @@ export interface Actor {
   phone_verified_at: string | null;
   listing_contact_ready?: boolean;
   session_id: string;
+  /** Issued by a dedicated staff login, never inferred from a client header. */
+  staffSession?: boolean;
   documentsAccepted?: boolean;
   /** Matching grants for the current staff-only request. */
   grantedStaffPermissions?: StaffPermission[];
@@ -246,11 +248,15 @@ export class SessionGuard implements CanActivate {
     const [actor] = await this.db.rows<
       Actor & { csrf_hash: string; documentsAccepted: boolean }
     >(
-      `SELECT u.id,u.role,u.email_verified_at,u.phone_verified_at,${listingContactReadySql} AS listing_contact_ready,u.registration_approval_state,s.id AS session_id,s.csrf_hash,${documentsAcceptedSql} AS "documentsAccepted" FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now() AND u.active`,
+      `SELECT u.id,u.role,u.email_verified_at,u.phone_verified_at,${listingContactReadySql} AS listing_contact_ready,u.registration_approval_state,s.id AS session_id,s.csrf_hash,${documentsAcceptedSql} AS "documentsAccepted",
+       s.token_hash=($4::text || $1::text) AS "staffSession"
+       FROM sessions s JOIN users u ON u.id=s.user_id
+       WHERE s.token_hash IN ($1,$4::text || $1::text) AND s.revoked_at IS NULL AND s.expires_at>now() AND u.active`,
       [
         hash(secret),
         registrationDocumentVersions.termsVersion,
         registrationDocumentVersions.privacyVersion,
+        bearer ? 'staff-api:v1:' : 'staff:v1:',
       ],
     );
     if (!actor) throw new UnauthorizedException();
@@ -376,12 +382,13 @@ export class SessionGuard implements CanActivate {
         actor.grantedStaffPermissions = grants.map((grant) => grant.permission);
       }
     }
-    if (
-      (adminOnly || permissions) &&
-      loadConfig().STAFF_TOTP_REQUIRED === 'true'
-    ) {
-      const [assurance] = await this.db.rows<{ assured: boolean }>(
-        `SELECT true AS assured
+    if (adminOnly || permissions) {
+      if (loadConfig().STAFF_TOTP_REQUIRED !== 'true') {
+        if (!actor.staffSession)
+          throw new ForbiddenException('Staff session required');
+      } else {
+        const [assurance] = await this.db.rows<{ assured: boolean }>(
+          `SELECT true AS assured
            FROM sessions s
            JOIN staff_totp_factors f
              ON f.user_id=s.user_id AND f.id=s.staff_totp_factor_id
@@ -389,10 +396,11 @@ export class SessionGuard implements CanActivate {
             AND s.expires_at>clock_timestamp()
             AND s.staff_assured_until>clock_timestamp()
             AND f.activated_at IS NOT NULL`,
-        [actor.session_id, actor.id],
-      );
-      if (!assurance)
-        throw new ForbiddenException('Staff second factor required');
+          [actor.session_id, actor.id],
+        );
+        if (!assurance)
+          throw new ForbiddenException('Staff second factor required');
+      }
     }
     // An optional session on a public route cannot disclose private data before acceptance.
     if (actor.documentsAccepted || !isPublic || submitSupport)
@@ -420,6 +428,7 @@ function publicSupportRequest(req: Request) {
   );
 }
 const authReadPaths = new Set([
+  '/v1/auth/staff-totp/status',
   '/v1/auth/me',
   '/v1/auth/last-login',
   '/v1/auth/social/capabilities',

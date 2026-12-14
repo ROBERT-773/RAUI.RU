@@ -86,6 +86,8 @@ test('security routes keep the session, protect mutations and forward user agent
     'phone-sign-in/register',
     'phone-sign-in/confirm',
     'staff-sign-in/confirm',
+    'staff-sign-in/password',
+    'staff-sign-in/sms/confirm',
     'email-sign-in/confirm',
     'social/register',
     'organization-email-invitations/register',

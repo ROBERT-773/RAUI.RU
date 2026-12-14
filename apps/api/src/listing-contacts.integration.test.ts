@@ -8,9 +8,11 @@ import { Test } from '@nestjs/testing';
 import { AppModule } from './app.module';
 import { configure } from './bootstrap';
 import { hash, token } from './common/security';
+import { staffBearerHash } from './test-helpers/staff-session';
 import { migrate } from './modules/database/migrate';
 type Settings = {
   canEdit: boolean;
+  publicationContactReady?: boolean;
   mode: string;
   phones: { id: string; phone: string }[];
   selectedPhoneIds: string[];
@@ -41,7 +43,11 @@ test('listing selection, visibility, and inquiries follow the seller contact pre
       await acceptFixtureDocuments(pool, id);
       await pool.query(
         "INSERT INTO sessions(user_id,token_hash,csrf_hash,expires_at) VALUES($1,$2,$3,now()+interval '1 day')",
-        [id, hash(secret), hash(token())],
+        [
+          id,
+          role === 'admin' ? staffBearerHash(secret) : hash(secret),
+          hash(token()),
+        ],
       );
       return { id, secret };
     }
@@ -447,10 +453,18 @@ test('listing selection, visibility, and inquiries follow the seller contact pre
     assert.deepEqual(await get(coworker.secret), {
       canEdit: false,
       mode: 'both',
+      publicationContactReady: true,
       phones: [],
       selectedPhoneIds: [],
     });
     assert.equal((await put(seller.secret, [])).status, 200);
+    assert.deepEqual(await get(coworker.secret), {
+      canEdit: false,
+      mode: 'both',
+      publicationContactReady: false,
+      phones: [],
+      selectedPhoneIds: [],
+    });
     const {
       rows: [cur],
     } = await pool.query('SELECT version FROM listings WHERE id=$1', [listing]);

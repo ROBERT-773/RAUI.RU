@@ -9,6 +9,7 @@
 }
 .rd-staff-entry {
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: space-between;
   background: #fff;
@@ -26,6 +27,22 @@
 .rd-staff-entry img {
   display: block;
   object-fit: contain;
+}
+.rd-staff-entry > a {
+  font-size: 15px;
+  letter-spacing: -0.01em;
+  font-weight: 600;
+  min-height: 44px;
+  align-items: center;
+}
+.rd-staff-entry > a:last-child {
+  padding: 0 15px;
+  border: 1px solid #d6e2f5;
+  border-radius: 12px;
+  color: #184da8;
+}
+.rd-staff-entry > a:last-child:hover {
+  background: #f0f5ff;
 }
 .rd-staff-wrap > section,
 .rd-staff-loading {

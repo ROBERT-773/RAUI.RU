@@ -539,11 +539,19 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
           ['.cache/test/modules/auth/bootstrap-admin.js', 'admin@example.test'],
           { stdio: 'pipe' },
         );
+        assert.equal(
+          (await call('/admin/users', 'GET', undefined, admin)).status,
+          401,
+        );
         admin = await ok<Session>('/auth/login', 'POST', {
           email: 'admin@example.test',
           password: 'correct-long-password',
           transport: 'bearer',
         });
+        assert.equal(
+          (await call('/admin/users', 'GET', undefined, admin)).status,
+          200,
+        );
         assert.equal(
           (await call('/admin/users', 'GET', undefined, owner)).status,
           403,

@@ -42,7 +42,7 @@ export default function StaffLogout() {
 export function SessionLogout({
   destination,
 }: {
-  destination: '/' | '/admin';
+  destination: '/' | '/admin' | '/admin/login';
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);

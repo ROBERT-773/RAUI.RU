@@ -17,6 +17,10 @@ import { configure } from './bootstrap';
 import { migrate } from './modules/database/migrate';
 import { hash, token } from './common/security';
 import {
+  freshStaffBearer,
+  staffBearerHash,
+} from './test-helpers/staff-session';
+import {
   VerificationDelivery,
   type VerificationMessage,
 } from './modules/auth/delivery';
@@ -129,7 +133,11 @@ test('registration approval preserves existing users and enforces onboarding and
     const secret = token();
     await pool.query(
       "INSERT INTO sessions(user_id,token_hash,csrf_hash,expires_at) VALUES($1,$2,$3,now()+interval '1 day')",
-      [id, hash(secret), hash(token())],
+      [
+        id,
+        role === 'admin' ? staffBearerHash(secret) : hash(secret),
+        hash(token()),
+      ],
     );
     return { id, secret };
   }
@@ -402,6 +410,13 @@ test('registration approval preserves existing users and enforces onboarding and
         );
         assert.equal(
           (await call('/admin/registration-approvals', reader)).status,
+          403,
+        );
+        assert.equal((await decision(pending, decider)).status, 403);
+        reader.secret = await freshStaffBearer(pool, reader.id);
+        decider.secret = await freshStaffBearer(pool, decider.id);
+        assert.equal(
+          (await call('/admin/registration-approvals', reader)).status,
           200,
         );
         assert.equal(
@@ -531,6 +546,11 @@ test('registration approval preserves existing users and enforces onboarding and
           (await decision(unverified, unverified.actor)).status,
           403,
         );
+        const promoted = {
+          id: unverified.id,
+          secret: await freshStaffBearer(pool, unverified.id),
+        };
+        assert.equal((await decision(unverified, promoted)).status, 403);
         await pool.query(
           "UPDATE users SET registration_approval_state='pending' WHERE id=$1",
           [unverified.id],
@@ -721,6 +741,8 @@ test('registration approval preserves existing users and enforces onboarding and
             );
             const user = await applicant();
             await contacts(user);
+            assert.equal((await decision(user, reviewer)).status, 403);
+            reviewer.secret = await freshStaffBearer(pool, reviewer.id);
             const key = randomUUID();
             if (replay)
               assert.equal(
@@ -764,7 +786,7 @@ test('registration approval preserves existing users and enforces onboarding and
                 // then forces the final authorization to happen after wall time expires.
                 await pool.query(
                   "UPDATE sessions SET expires_at=clock_timestamp()+interval '3 seconds' WHERE user_id=$1 AND token_hash=$2",
-                  [reviewer.id, hash(reviewer.secret)],
+                  [reviewer.id, staffBearerHash(reviewer.secret)],
                 );
               }
               response = fetch(
@@ -806,7 +828,7 @@ test('registration approval preserves existing users and enforces onboarding and
               if (wait === 'idempotency') {
                 const expired = await pool.query(
                   'UPDATE sessions SET expires_at=clock_timestamp() WHERE user_id=$1 AND token_hash=$2 RETURNING id',
-                  [reviewer.id, hash(reviewer.secret)],
+                  [reviewer.id, staffBearerHash(reviewer.secret)],
                 );
                 assert.equal(expired.rowCount, 1);
               }
@@ -815,7 +837,7 @@ test('registration approval preserves existing users and enforces onboarding and
                 expired = (
                   await pool.query(
                     'SELECT expires_at<=clock_timestamp() AS expired FROM sessions WHERE user_id=$1 AND token_hash=$2',
-                    [reviewer.id, hash(reviewer.secret)],
+                    [reviewer.id, staffBearerHash(reviewer.secret)],
                   )
                 ).rows[0].expired as boolean;
                 if (expired) break;

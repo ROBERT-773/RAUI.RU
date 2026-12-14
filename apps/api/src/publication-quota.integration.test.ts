@@ -9,6 +9,7 @@ import { AppModule } from './app.module';
 import { configure } from './bootstrap';
 import { migrate } from './modules/database/migrate';
 import { hash, token, type Actor } from './common/security';
+import { staffBearerHash } from './test-helpers/staff-session';
 import { Audit } from './modules/audit/audit';
 import { readLastPublicPriceSnapshot } from './modules/listings/public-price-history';
 import {
@@ -47,7 +48,11 @@ test(
       await acceptFixtureDocuments(pool, id);
       await pool.query(
         "INSERT INTO sessions(user_id,token_hash,csrf_hash,expires_at) VALUES($1,$2,$3,now()+interval '1 day')",
-        [id, hash(secret), hash(token())],
+        [
+          id,
+          role === 'admin' ? staffBearerHash(secret) : hash(secret),
+          hash(token()),
+        ],
       );
       return { id, secret };
     }

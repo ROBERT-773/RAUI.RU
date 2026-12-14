@@ -8,6 +8,10 @@ import { Pool } from 'pg';
 import { AppModule } from './app.module';
 import { configure } from './bootstrap';
 import { hash, token } from './common/security';
+import {
+  freshStaffBearer,
+  staffBearerHash,
+} from './test-helpers/staff-session';
 import { migrate } from './modules/database/migrate';
 
 test('public directory uses the services, specializations, districts and agency INN published by each profile', async (t) => {
@@ -36,7 +40,11 @@ test('public directory uses the services, specializations, districts and agency 
     await acceptFixtureDocuments(db, id);
     await db.query(
       "INSERT INTO sessions(user_id,token_hash,csrf_hash,expires_at) VALUES($1,$2,$3,now()+interval '1 hour')",
-      [id, hash(secret), hash(token())],
+      [
+        id,
+        role === 'admin' ? staffBearerHash(secret) : hash(secret),
+        hash(token()),
+      ],
     );
     return { id, secret };
   }
@@ -590,6 +598,8 @@ test('public directory uses the services, specializations, districts and agency 
         "INSERT INTO staff_permission_grants(user_id,permission,granted_by) VALUES($1,'moderation.read',$2)",
         [delegate.id, moderator.id],
       );
+      assert.equal((await call(queue, 'GET', delegate.secret)).status, 403);
+      delegate.secret = await freshStaffBearer(db, delegate.id);
       const readOnly = await call(queue, 'GET', delegate.secret);
       assert.equal(readOnly.status, 200);
       assert.equal((await json<StaffPage>(readOnly)).canDecide, false);

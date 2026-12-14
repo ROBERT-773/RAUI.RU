@@ -16,6 +16,8 @@ const sessionCreation = new Set([
   'v1/auth/phone-sign-in/confirm',
   'v1/auth/phone-sign-in/register',
   'v1/auth/staff-sign-in/confirm',
+  'v1/auth/staff-sign-in/password',
+  'v1/auth/staff-sign-in/sms/confirm',
 ]);
 const securityRoutes = new Map([
   ['v1/auth/last-login', 'GET'],

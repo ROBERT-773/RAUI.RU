@@ -28,7 +28,22 @@ export function requireStaffSignInKey() {
     throw new ServiceUnavailableException('Staff verification unavailable');
 }
 
-export async function beginStaffSignIn(sql: Sql, userId: string) {
+export async function beginStaffSignIn<T>(
+  sql: Sql,
+  userId: string,
+  issue: (sql: Sql, userId: string) => Promise<T>,
+) {
+  if (loadConfig().STAFF_TOTP_REQUIRED !== 'true') {
+    // Both first-factor flows hold the account lock. A grant change locks the
+    // same row, so eligibility and session issuance stay in one transaction.
+    const eligible = await sql.query(
+      `SELECT u.id FROM users u WHERE u.id=$1 AND ${staffLoginEligible} FOR UPDATE OF u`,
+      [userId],
+    );
+    if (!eligible.rowCount)
+      throw new UnauthorizedException('Invalid staff credentials');
+    return issue(sql, userId);
+  }
   requireStaffSignInKey();
   const ticket = token();
   const created = await sql.query(

@@ -80,7 +80,11 @@ import {
 } from './email-sign-in-delivery';
 import { StaffTotpController } from './staff-totp-controller';
 import { SessionLoginCleanup, sessionLoginDetails } from './session-login';
-import { beginStaffSignIn, finishStaffSignIn } from './staff-sign-in';
+import {
+  beginStaffSignIn,
+  finishStaffSignIn,
+  staffLoginEligible,
+} from './staff-sign-in';
 import { guardLoginPhoneChange } from './contact-guards';
 import {
   ContactSettingsController,
@@ -180,6 +184,15 @@ export const loginSchema = z.union([
   }),
 ]);
 
+const cookieOnly = { transport: z.literal('cookie').default('cookie') };
+export const staffPasswordSchema = z.union([
+  loginSchema.options[0].extend(cookieOnly),
+  loginSchema.options[1].extend(cookieOnly),
+  loginSchema.options[2].extend(cookieOnly),
+]);
+
+type StaffLoginResult =
+  { ticket: string } | Awaited<ReturnType<AuthService['issueSession']>>;
 function passwordLoginIdentity(input: z.infer<typeof loginSchema>) {
   if ('phone' in input)
     return {
@@ -389,20 +402,50 @@ export class AuthService {
   }
   async login(body: unknown, res: Response) {
     const input = parse(loginSchema, body);
-    const session = await this.withPassword(input, (sql, id) =>
-      this.issueSession(sql, id, res.req),
-    );
+    const session = await this.withPassword(input, async (sql, id) => {
+      // Programmatic access must start with a fresh password verification.
+      // withPassword already locks this account through session creation.
+      if (
+        input.transport === 'bearer' &&
+        loadConfig().STAFF_TOTP_REQUIRED === 'false'
+      ) {
+        const eligible = await sql.query(
+          `SELECT u.id FROM users u WHERE u.id=$1 AND ${staffLoginEligible}`,
+          [id],
+        );
+        if (eligible.rowCount)
+          return this.issueSession(sql, id, res.req, false, { mode: 'api' });
+      }
+      return this.issueSession(sql, id, res.req);
+    });
     return this.respondSession(res, session, input.transport);
   }
-  staffPassword(body: unknown) {
-    return this.withPassword(parse(loginSchema, body), beginStaffSignIn);
+  staffPassword(body: unknown, res: Response) {
+    const input = parse(staffPasswordSchema, body);
+    return this.staffFirstFactor(res, (verified) =>
+      this.withPassword(input, verified),
+    );
+  }
+  async staffFirstFactor(
+    res: Response,
+    verify: (
+      complete: (sql: Sql, id: string) => Promise<StaffLoginResult>,
+    ) => Promise<StaffLoginResult>,
+  ) {
+    const result = await verify((sql, id) =>
+      beginStaffSignIn(sql, id, (tx, userId) =>
+        this.issueSession(tx, userId, res.req, false, { mode: 'direct' }),
+      ),
+    );
+    // Both password and SMS transactions must commit before we send any cookie.
+    return 'ticket' in result ? result : this.respondSession(res, result);
   }
   async staffConfirm(body: unknown, res: Response) {
     const session = await finishStaffSignIn(
       this.db,
       body,
       (sql, id, factorId) =>
-        this.issueSession(sql, id, res.req, false, factorId),
+        this.issueSession(sql, id, res.req, false, { mode: 'totp', factorId }),
     );
     return this.respondSession(res, session);
   }
@@ -448,7 +491,7 @@ export class AuthService {
     userId: string,
     req: Request,
     verifiedByCode = false,
-    staffFactorId: string | null = null,
+    staff?: { mode: 'direct' | 'api' } | { mode: 'totp'; factorId: string },
   ) {
     const [user] = await this.db.rows<User>(
       `SELECT u.*, ${staffReadPermissions}, ${documentsAcceptedSql} AS "documentsAccepted" FROM users u WHERE u.id=$1`,
@@ -470,11 +513,15 @@ export class AuthService {
          $6::uuid,CASE WHEN $6::uuid IS NOT NULL THEN clock_timestamp()+interval '15 minutes' END,$7,$8)`,
       [
         userId,
-        hash(secret),
+        staff?.mode === 'direct'
+          ? 'staff:v1:' + hash(secret)
+          : staff?.mode === 'api'
+            ? 'staff-api:v1:' + hash(secret)
+            : hash(secret),
         hash(csrf),
         days,
         verifiedByCode,
-        staffFactorId,
+        staff?.mode === 'totp' ? staff.factorId : null,
         ip,
         device,
       ],
@@ -1044,8 +1091,11 @@ export class AuthController {
   @Public()
   @Post('staff-sign-in/password')
   @Header('Cache-Control', 'no-store')
-  staffPassword(@Body() body: unknown) {
-    return this.auth.staffPassword(body);
+  staffPassword(
+    @Body() body: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return this.auth.staffPassword(body, res);
   }
   @Public()
   @Post('staff-sign-in/sms')
@@ -1076,8 +1126,13 @@ export class AuthController {
   @Public()
   @Post('staff-sign-in/sms/confirm')
   @Header('Cache-Control', 'no-store')
-  staffSmsConfirm(@Body() body: unknown) {
-    return this.phoneSignIn.confirmStaff(body);
+  staffSmsConfirm(
+    @Body() body: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return this.auth.staffFirstFactor(res, (verified) =>
+      this.phoneSignIn.confirmStaff(body, verified),
+    );
   }
   @Public()
   @Post('staff-sign-in/confirm')

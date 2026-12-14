@@ -290,7 +290,7 @@ export function StaffWorkArea() {
 function LoginHeader() {
   return (
     <header className="rd-staff-entry">
-      <Link href="/admin" aria-label="РАУИ — служебный кабинет">
+      <Link href="/" aria-label="РАУИ — на главную">
         <img
           src="/raui-logo-sapphire-light.svg"
           alt="РАУИ"
@@ -311,9 +311,13 @@ export function StaffPortal({ children }: { children: ReactNode }) {
     <StaffMode.Provider value={true}>
       <div className="rd-staff-wrap">
         <LoginHeader />
-        <StaffTwoFactor serviceEntry>
-          <Workspace>{children}</Workspace>
-        </StaffTwoFactor>
+        {path === '/admin/login' ? (
+          children
+        ) : (
+          <StaffTwoFactor>
+            <Workspace>{children}</Workspace>
+          </StaffTwoFactor>
+        )}
       </div>
     </StaffMode.Provider>
   );
@@ -456,7 +460,7 @@ function Workspace({ children }: { children: ReactNode }) {
           </button>
         )}
         {data && <Link href="/admin">Вернуться в кабинет</Link>}
-        <SessionLogout destination="/admin" />
+        <SessionLogout destination="/admin/login" />
       </main>
     );
   const { view, account, queue } = data;
@@ -645,7 +649,7 @@ function Workspace({ children }: { children: ReactNode }) {
                     <RefreshCw size={16} /> Обновить данные
                   </button>
                   <Link href="/">Перейти на сайт</Link>
-                  <SessionLogout destination="/admin" />
+                  <SessionLogout destination="/admin/login" />
                 </div>
               ) : panel.panel === 'search' ? (
                 <div className="rd-stack">

@@ -133,6 +133,7 @@ import {
   registerWithPhoneSchema,
   phoneSignInEnrollmentSchema,
   loginSchema,
+  staffPasswordSchema,
   passwordSchema,
 } from '../modules/auth/auth';
 import {
@@ -766,7 +767,7 @@ const bodyContracts: Record<string, z.ZodType> = {
   'patch /v1/auth/newsletter-consent': newsletterConsentInput,
   'post /v1/auth/document-acceptance': sessionAcceptanceSchema,
   'post /v1/auth/login': loginSchema,
-  'post /v1/auth/staff-sign-in/password': loginSchema,
+  'post /v1/auth/staff-sign-in/password': staffPasswordSchema,
   'post /v1/auth/staff-sign-in/sms': phoneSignInRequestSchema,
   'post /v1/auth/staff-sign-in/sms/confirm': phoneSignInConfirmSchema,
   'post /v1/auth/staff-sign-in/confirm': staffLoginConfirmSchema,
@@ -1310,28 +1311,10 @@ export function enrichOpenApi(document: OpenAPIObject) {
           },
         };
       }
-      if (
-        operationId === 'post /v1/auth/staff-sign-in/password' ||
-        operationId === 'post /v1/auth/staff-sign-in/sms/confirm'
-      ) {
-        operation.responses['201'] = {
-          description:
-            'First factor verified. This single-use five-minute ticket is accepted only by staff-sign-in/confirm.',
-          content: {
-            'application/json': {
-              schema: z.toJSONSchema(
-                z.strictObject({
-                  ticket: staffLoginConfirmSchema.shape.ticket,
-                }),
-              ) as SchemaObject,
-            },
-          },
-        };
-      }
       if (operationId === 'post /v1/auth/staff-sign-in/sms') {
         operation.responses['201'] = {
           description:
-            'Uniform SMS receipt. Delivery is limited to a previously verified phone on an eligible staff account with an active authenticator.',
+            'Uniform SMS receipt. Delivery is limited to a verified phone on an eligible staff account. An active authenticator is required only when staff TOTP is enabled.',
           content: {
             'application/json': {
               schema: z.toJSONSchema(
@@ -3212,7 +3195,11 @@ export function enrichOpenApi(document: OpenAPIObject) {
           },
         };
       }
+      const staffFirstFactor =
+        operationId === 'post /v1/auth/staff-sign-in/password' ||
+        operationId === 'post /v1/auth/staff-sign-in/sms/confirm';
       if (
+        staffFirstFactor ||
         [
           'post /v1/auth/register',
           'post /v1/auth/social/register',
@@ -3328,20 +3315,40 @@ export function enrichOpenApi(document: OpenAPIObject) {
           operationId === 'post /v1/auth/social/register' ||
           operationId === 'post /v1/auth/phone-sign-in/register';
         operation.responses[operationId.startsWith('post') ? '201' : '200'] = {
-          description: invitedRegistration
-            ? 'Pending account session for the address in a valid agency invitation. Agency access requires SMS verification and acceptance.'
-            : registration
-              ? 'New account session in an HttpOnly cookie with its CSRF token.'
-              : 'Account identity; public_id is informational only',
+          description: staffFirstFactor
+            ? 'An HttpOnly staff session cookie and a CSRF token by default. When staff TOTP is required this returns only a five-minute, single-use ticket for staff-sign-in/confirm.'
+            : invitedRegistration
+              ? 'Pending account session for the address in a valid agency invitation. Agency access requires SMS verification and acceptance.'
+              : registration
+                ? 'New account session in an HttpOnly cookie with its CSRF token.'
+                : 'Account identity; public_id is informational only',
           content: {
             'application/json': {
-              schema:
-                registration ||
-                invitedRegistration ||
-                operationId === 'post /v1/auth/login' ||
-                operationId === 'post /v1/auth/staff-sign-in/confirm' ||
-                operationId === 'post /v1/auth/password' ||
-                operationId === 'post /v1/auth/email-sign-in/confirm'
+              schema: staffFirstFactor
+                ? {
+                    oneOf: [
+                      {
+                        type: 'object',
+                        additionalProperties: false,
+                        required: ['user', 'csrfToken'],
+                        properties: {
+                          user: userSchema,
+                          csrfToken: { type: 'string' },
+                        },
+                      },
+                      z.toJSONSchema(
+                        z.strictObject({
+                          ticket: staffLoginConfirmSchema.shape.ticket,
+                        }),
+                      ) as SchemaObject,
+                    ],
+                  }
+                : registration ||
+                    invitedRegistration ||
+                    operationId === 'post /v1/auth/login' ||
+                    operationId === 'post /v1/auth/staff-sign-in/confirm' ||
+                    operationId === 'post /v1/auth/password' ||
+                    operationId === 'post /v1/auth/email-sign-in/confirm'
                   ? {
                       type: 'object',
                       required: [

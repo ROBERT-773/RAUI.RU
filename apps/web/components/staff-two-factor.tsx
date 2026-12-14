@@ -3,7 +3,6 @@
 import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
 import { api, ApiError } from '../lib/client';
-import StaffSignIn from './staff-sign-in';
 
 interface StaffVerification {
   enrolled: boolean;
@@ -14,19 +13,12 @@ interface StaffVerification {
 
 const endpoint = 'v1/auth/staff-totp/';
 
-export default function StaffTwoFactor({
-  children,
-  serviceEntry = false,
-}: {
-  children: ReactNode;
-  serviceEntry?: boolean;
-}) {
+export default function StaffTwoFactor({ children }: { children: ReactNode }) {
   const [state, setState] = useState<StaffVerification>();
   const [secret, setSecret] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const [signIn, setSignIn] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -44,24 +36,23 @@ export default function StaffTwoFactor({
       (failure: unknown) => {
         if (!active) return;
         if (
-          serviceEntry &&
           failure instanceof ApiError &&
           [401, 403].includes(failure.status)
         ) {
-          setSignIn(true);
+          window.location.replace('/account');
           return;
         }
         setError(
-          failure instanceof ApiError && failure.status === 401
-            ? 'Войдите в аккаунт сотрудника.'
-            : 'Не удалось проверить доступ сотрудника.',
+          failure instanceof ApiError && failure.status === 429
+            ? 'Слишком много запросов. Подождите минуту и повторите попытку.'
+            : 'Сервис временно недоступен. Повторите попытку.',
         );
       },
     );
     return () => {
       active = false;
     };
-  }, [loadAttempt, serviceEntry]);
+  }, [loadAttempt]);
 
   const assuredUntil = state?.assuredUntil;
   useEffect(() => {
@@ -77,27 +68,8 @@ export default function StaffTwoFactor({
     );
     return () => window.clearTimeout(timeout);
   }, [assuredUntil]);
-  if (state && (assuredUntil || (!serviceEntry && !state.required)))
-    return children;
+  if (state && (assuredUntil || !state.required)) return children;
   const enrolling = state?.enrolled === false;
-  if (serviceEntry && (signIn || state) && !enrolling)
-    return (
-      <StaffSignIn
-        onCheckEnrollment={async () => {
-          const status = await api<StaffVerification>(endpoint + 'status');
-          if (status.enrolled) return false;
-          setState(status);
-          setSignIn(false);
-          return true;
-        }}
-        onVerified={() => {
-          setSignIn(false);
-          setState(undefined);
-          setError('');
-          setLoadAttempt((value) => value + 1);
-        }}
-      />
-    );
   return (
     <section className="panel" aria-labelledby="staff-two-factor-heading">
       <h1 id="staff-two-factor-heading">
@@ -109,7 +81,7 @@ export default function StaffTwoFactor({
       {error && <p role="alert">{error}</p>}
       {!state && error && (
         <div className="actions">
-          {!serviceEntry && <Link href="/admin">Служебный вход</Link>}
+          <Link href="/">На сайт</Link>
           <button
             type="button"
             onClick={() => {

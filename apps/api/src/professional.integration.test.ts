@@ -13,6 +13,7 @@ import { assertAppliedMigrations } from './test-helpers/migration-ledger';
 import { Database } from './modules/database/database';
 import { Organizations } from './modules/organizations/organizations';
 import { Actor, hash, token } from './common/security';
+import { staffBearerHash } from './test-helpers/staff-session';
 import { ProfessionalFeeds } from './modules/professional/feeds';
 import { ProfessionalImports } from './modules/professional/imports';
 import { ProfessionalPlatform } from './modules/professional/platform';
@@ -160,7 +161,12 @@ test('Phase 4B real PostgreSQL and HTTP acceptance', async (t) => {
       await acceptFixtureDocuments(pool, id);
       await pool.query(
         "INSERT INTO sessions(id,user_id,token_hash,csrf_hash,expires_at) VALUES($1,$2,$3,$4,now()+interval '1 day')",
-        [session, id, hash(secret), hash(token())],
+        [
+          session,
+          id,
+          role === 'admin' ? staffBearerHash(secret) : hash(secret),
+          hash(token()),
+        ],
       );
       actors.push({
         id,

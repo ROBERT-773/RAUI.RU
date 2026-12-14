@@ -18,6 +18,10 @@ const ticket = z
 import { AppModule } from './app.module';
 import { configure } from './bootstrap';
 import { hash, token } from './common/security';
+import {
+  freshStaffBearer,
+  staffBearerHash,
+} from './test-helpers/staff-session';
 import { migrate } from './modules/database/migrate';
 import { SupportTickets } from './modules/product/support';
 
@@ -55,7 +59,11 @@ test('complaints require sign-in, guest support stays available and only staff c
     }
     await pool.query(
       "INSERT INTO sessions(user_id,token_hash,csrf_hash,expires_at) VALUES($1,$2,$3,now()+interval '1 hour')",
-      [id, hash(session), hash(token())],
+      [
+        id,
+        role === 'admin' ? staffBearerHash(session) : hash(session),
+        hash(token()),
+      ],
     );
     return { id, session };
   }
@@ -300,6 +308,10 @@ test('complaints require sign-in, guest support stays available and only staff c
     [complaints.id, chat.id, reviewer.id, staff],
   );
   const desk = 'admin/support?view=desk';
+  for (const employee of [complaints, chat, reviewer]) {
+    assert.equal((await call(desk, undefined, employee.session)).status, 403);
+    employee.session = await freshStaffBearer(pool, employee.id);
+  }
   const complaintPath = 'admin/support/' + id;
   const chatPath = 'admin/support/' + other.id;
   assert.equal((await call(desk, undefined, reviewer.session)).status, 403);

@@ -25,6 +25,7 @@ for (const testFile of [
   'staff-permissions.integration.test.js',
   'staff-scopes.integration.test.js',
   'staff-assurance.integration.test.js',
+  'staff-direct.integration.test.js',
   'support.integration.test.js',
   'public-id.integration.test.js',
   'registration-approval.integration.test.js',

@@ -10,6 +10,7 @@ import { AppModule } from './app.module';
 import { configure } from './bootstrap';
 import { migrate } from './modules/database/migrate';
 import { hash, passwordHash, token } from './common/security';
+import { staffBearerHash } from './test-helpers/staff-session';
 import { ObjectStorage } from './modules/media/storage';
 
 test('delegated moderation permissions require explicit admin grants and respect immediate revocation', async (t) => {
@@ -36,7 +37,11 @@ test('delegated moderation permissions require explicit admin grants and respect
     await acceptFixtureDocuments(pool, id);
     await pool.query(
       "INSERT INTO sessions(user_id,token_hash,csrf_hash,expires_at) VALUES($1,$2,$3,now()+interval '1 day')",
-      [id, hash(secret), hash(token())],
+      [
+        id,
+        role === 'admin' ? staffBearerHash(secret) : hash(secret),
+        hash(token()),
+      ],
     );
     return { id, secret };
   }
@@ -78,6 +83,7 @@ test('delegated moderation permissions require explicit admin grants and respect
     assert.deepEqual(await readPermissions(staff), []);
     assert.equal((await call('/admin/moderation', staff)).status, 403);
     assert.equal((await grant('moderation.read', true)).status, 200);
+    assert.equal((await call('/admin/moderation', staff)).status, 403);
     assert.deepEqual(await readPermissions(staff), ['moderation.read']);
     assert.deepEqual(await readPermissions(other), []);
     const password = 'test-only-fixture-password';
@@ -88,12 +94,19 @@ test('delegated moderation permissions require explicit admin grants and respect
     const login = await fetch(base + '/v1/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: staff.id + '@example.test', password }),
+      body: JSON.stringify({
+        email: staff.id + '@example.test',
+        password,
+        transport: 'bearer',
+      }),
     });
     assert.equal(login.status, 201);
     const session = (await login.json()) as {
+      sessionToken: string;
       user: { staffReadPermissions: string[] };
     };
+    assert.ok(session.sessionToken && session.sessionToken !== staff.secret);
+    staff.secret = session.sessionToken;
     assert.deepEqual(session.user.staffReadPermissions, ['moderation.read']);
     await pool.query(
       "UPDATE users SET registration_approval_state='pending' WHERE id=$1",
@@ -632,7 +645,7 @@ test('delegated moderation permissions require explicit admin grants and respect
                   boundary === 'revoked'
                     ? 'UPDATE sessions SET revoked_at=clock_timestamp() WHERE user_id=$1 AND token_hash=$2 RETURNING id'
                     : 'UPDATE sessions SET expires_at=clock_timestamp() WHERE user_id=$1 AND token_hash=$2 RETURNING id',
-                  [staff.id, hash(staff.secret)],
+                  [staff.id, staffBearerHash(staff.secret)],
                 );
                 assert.equal(result.rowCount, 1);
               });
@@ -643,7 +656,7 @@ test('delegated moderation permissions require explicit admin grants and respect
             } finally {
               await pool.query(
                 "UPDATE sessions SET revoked_at=NULL,expires_at=clock_timestamp()+interval '1 day' WHERE user_id=$1 AND token_hash=$2",
-                [staff.id, hash(staff.secret)],
+                [staff.id, staffBearerHash(staff.secret)],
               );
             }
           }

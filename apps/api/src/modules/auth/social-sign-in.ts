@@ -215,7 +215,7 @@ export class SocialSignInService {
         if (!eligible) return null;
         if (currentSession) {
           const [current] = await this.db.rows<{ user_id: string }>(
-            'SELECT user_id FROM sessions WHERE token_hash=$1 AND revoked_at IS NULL AND expires_at>clock_timestamp()',
+            "SELECT user_id FROM sessions WHERE token_hash IN ($1,'staff:v1:' || $1::text) AND revoked_at IS NULL AND expires_at>clock_timestamp()",
             [hash(currentSession)],
             sql,
           );
@@ -264,7 +264,7 @@ export class SocialSignInService {
                 THEN p.suggested_email END AS suggested_email FROM auth_social_profiles p
        WHERE p.proof_digest=$1 AND p.expires_at>clock_timestamp() AND
          (p.signed_in_user_id IS NULL OR EXISTS (SELECT 1 FROM sessions s JOIN users u ON u.id=s.user_id
-            WHERE s.user_id=p.signed_in_user_id AND s.token_hash=$2 AND s.revoked_at IS NULL
+            WHERE s.user_id=p.signed_in_user_id AND s.token_hash IN ($2,'staff:v1:' || $2::text) AND s.revoked_at IS NULL
               AND s.expires_at>clock_timestamp() AND u.active AND u.registration_approval_state<>'rejected' AND NOT (${hasStaffAccess})))`,
       [hash(proof), session ? hash(session) : null],
     );
@@ -290,7 +290,7 @@ export class SocialSignInService {
       if (currentSession) {
         const current = await sql.query(
           `SELECT 1 FROM sessions s JOIN users u ON u.id=s.user_id
-           WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp() AND u.active`,
+           WHERE s.token_hash IN ($1,'staff:v1:' || $1::text) AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp() AND u.active`,
           [hash(currentSession)],
         );
         if (current.rowCount)

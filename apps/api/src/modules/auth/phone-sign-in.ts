@@ -31,11 +31,7 @@ import {
   readSmsDelivery,
   smsChallengeCode,
 } from './notificore-outbox';
-import {
-  beginStaffSignIn,
-  requireStaffSignInKey,
-  staffLoginEligible,
-} from './staff-sign-in';
+import { requireStaffSignInKey, staffLoginEligible } from './staff-sign-in';
 
 function browserDigest(key: string, staff: boolean) {
   return hash(staff ? 'raui.staff-phone-sign-in.v1:' + key : key);
@@ -120,7 +116,8 @@ export class PhoneSignInService {
       throw new ServiceUnavailableException('SMS sign-in unavailable');
     const pepper = Buffer.from(config.PHONE_OTP_PEPPER!, 'base64url');
     const destination = phoneOtpDestinationDigest(pepper, input.phone);
-    if (staff) requireStaffSignInKey();
+    const requiresTotp = staff && config.STAFF_TOTP_REQUIRED === 'true';
+    if (requiresTotp) requireStaffSignInKey();
     const browser = browserDigest(input.browserKey, staff);
     const allocation = await this.db.transaction(async (sql) => {
       await sql.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
@@ -160,7 +157,10 @@ export class PhoneSignInService {
              id,user_id,destination_digest,browser_digest,request_key_digest,
              code_digest,created_at,expires_at,dispatch_state
            )
-           SELECT $1,(SELECT u.id FROM users u WHERE u.phone=$2 ${staff ? `AND ${staffLoginEligible} AND EXISTS (SELECT FROM staff_totp_factors f WHERE f.user_id=u.id AND f.activated_at IS NOT NULL)` : ''}),$3,$4,$5,$6,t,t+interval '${phoneOtpValidityMinutes} minutes','unknown'
+           SELECT $1,(SELECT u.id FROM users u WHERE u.phone=$2
+             ${staff ? `AND ${staffLoginEligible}` : ''}
+             ${requiresTotp ? 'AND EXISTS (SELECT FROM staff_totp_factors f WHERE f.user_id=u.id AND f.activated_at IS NOT NULL)' : ''}
+           ),$3,$4,$5,$6,t,t+interval '${phoneOtpValidityMinutes} minutes','unknown'
            FROM (SELECT clock_timestamp() t) moment
            RETURNING id,destination_digest,created_at,expires_at,dispatch_state,user_id`,
           [id, input.phone, destination, browser, requestKey, digest],
@@ -234,13 +234,11 @@ export class PhoneSignInService {
     return this.confirmCode(body, issueSession, enrollmentUserId, false);
   }
 
-  async confirmStaff(body: unknown) {
-    const result = await this.confirmCode(
-      body,
-      beginStaffSignIn,
-      undefined,
-      true,
-    );
+  async confirmStaff<T>(
+    body: unknown,
+    onVerified: (sql: Sql, userId: string) => Promise<T>,
+  ) {
+    const result = await this.confirmCode(body, onVerified, undefined, true);
     if (result.kind !== 'session') throw new UnauthorizedException();
     return result.session;
   }
