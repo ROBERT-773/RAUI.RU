@@ -68,7 +68,7 @@ export default function PublicationLivePreview({
   const dealText = deal ? dealLabel(deal) : undefined;
   const priceText =
     Number.isFinite(value) && value > 0
-      ? formatListingPrice(value, deal ?? '')
+      ? formatListingPrice(value, deal ?? '', 2)
       : undefined;
   const facts = [
     Number.isFinite(area) && area > 0 ? `${decimal.format(area)} м²` : '',

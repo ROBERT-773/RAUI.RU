@@ -1,0 +1,98 @@
+.metrics {
+  --creation-ink: var(--cabinet-ink);
+  --creation-tint: var(--cabinet-tint);
+  --creation-surface: var(--cabinet-raised);
+  --creation-muted: var(--cabinet-muted);
+  --creation-action: var(--raui-action, #145db6);
+  --creation-line: var(--cabinet-line);
+}
+.metrics.metrics {
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(min(100%, max(10.75rem, 42%)), 1fr)
+  );
+  gap: 0.9rem;
+}
+.metrics.metrics > [data-metric][data-compact] {
+  min-inline-size: 0;
+  grid-column: auto;
+  align-self: start;
+}
+.metrics > [data-metric] > label {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.metrics [data-measure] > input[inputmode='decimal'] {
+  box-sizing: border-box;
+  min-block-size: 2.8rem;
+  inline-size: 100%;
+  margin: 0;
+  padding-inline-end: 2.8rem;
+  font-variant-numeric: tabular-nums;
+}
+.metrics [data-metric='rooms'] {
+  align-self: start;
+}
+.metrics [data-metric='rooms'] > button {
+  font-size: 0.8125rem;
+  color: var(--cabinet-link);
+}
+.metrics [data-metric='rooms'] > button[aria-pressed='true'] {
+  color: white;
+  background-color: var(--creation-action);
+}
+.sections details > summary > svg:last-child {
+  grid-column: -2 / -1;
+}
+.sections details > div {
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(min(100%, max(10rem, 42%)), 1fr)
+  );
+  align-items: end;
+}
+.sections
+  details
+  > div
+  > [data-metric='ceiling_height']:not(:has(+ [data-compact])) {
+  grid-column: 1 / -1;
+}
+.select {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.4375rem;
+  align-self: end;
+}
+.select > label {
+  margin: 0;
+  color: var(--cabinet-ink);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.select > select {
+  appearance: none;
+  -webkit-appearance: none;
+  grid-area: 2 / 1;
+  padding-inline-end: 2.25rem;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 2.8rem;
+  margin: 0;
+  border: 1px solid var(--raui-control-line);
+  border-radius: 0.8125rem;
+  color: var(--cabinet-ink);
+  background-color: var(--cabinet-raised);
+  text-overflow: ellipsis;
+}
+.select > svg {
+  grid-area: 2 / 1;
+  place-self: center end;
+  margin-inline-end: 0.75rem;
+  color: var(--cabinet-link);
+  z-index: 1;
+  pointer-events: none;
+}

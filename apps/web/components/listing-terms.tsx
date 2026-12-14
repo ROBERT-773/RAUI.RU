@@ -321,10 +321,11 @@ export default function ListingTermsFields({
           Тип продажи
           <select
             name="saleType"
+            data-awaiting-choice={!saleTypeOption(terms.saleType) || undefined}
             value={saleTypeOption(terms.saleType)?.value ?? ''}
             onChange={(event) => set('saleType', event.target.value)}
           >
-            <option value="">Не указан</option>
+            <option value="">Выберите тип продажи</option>
             {saleTypeOptions.map(({ value, label }) => (
               <option key={value} value={value}>
                 {label}

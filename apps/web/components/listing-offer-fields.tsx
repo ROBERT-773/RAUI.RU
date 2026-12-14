@@ -1,3 +1,4 @@
+import { EditorSection } from './listing-editor-shell';
 import type { FieldIssues } from '../lib/listing-form-validation';
 import styles from './listing-checklist.module.css';
 import { useId, useState, type ReactNode } from 'react';
@@ -32,6 +33,7 @@ export default function ListingOfferFields({
   onTermsChange,
   onReset,
   showActions = true,
+  ownerEditor = false,
   sapphire = false,
   section = 'both',
   children,
@@ -58,6 +60,7 @@ export default function ListingOfferFields({
   onTermsChange: (value: ListingTerms) => void;
   onReset?: () => void;
   showActions?: boolean;
+  ownerEditor?: boolean;
   sapphire?: boolean;
   section?: 'both' | 'description' | 'price';
 }) {
@@ -99,7 +102,7 @@ export default function ListingOfferFields({
       disabled={disabled}
       className={section === 'both' ? undefined : styles.stageFields}
     >
-      <legend>
+      <legend hidden={ownerEditor}>
         {section === 'both'
           ? 'Данные объявления'
           : section === 'description'
@@ -155,7 +158,7 @@ export default function ListingOfferFields({
               attributes,
             }}
             value={description}
-            issue={textIssue}
+            issue={ownerEditor ? (issues.description ?? null) : textIssue}
             warningId={warningId}
             disabled={disabled}
             onChange={onDescriptionChange}
@@ -179,7 +182,7 @@ export default function ListingOfferFields({
               : deal === 'short_rent'
                 ? 'Цена, ₽ за сутки'
                 : 'Цена, ₽'}
-            {sapphire ? (
+            {sapphire || ownerEditor ? (
               <ListingMeasureInput
                 {...priceProps}
                 kind="price"
@@ -201,17 +204,19 @@ export default function ListingOfferFields({
               {priceIssue}
             </small>
           )}
-          <ListingTermsFields
-            sapphire={sapphire}
-            area={attributes.area}
-            category={category}
-            sellerRole={sellerRole}
-            price={Number(price)}
-            deal={deal}
-            terms={terms}
-            issues={issues}
-            onChange={onTermsChange}
-          />
+          <EditorSection enabled={ownerEditor} label="Условия сделки">
+            <ListingTermsFields
+              sapphire={sapphire}
+              area={attributes.area}
+              category={category}
+              sellerRole={sellerRole}
+              price={Number(price)}
+              deal={deal}
+              terms={terms}
+              issues={issues}
+              onChange={onTermsChange}
+            />
+          </EditorSection>
           {children}
         </section>
       )}
@@ -220,7 +225,7 @@ export default function ListingOfferFields({
           Сохранить изменения
         </button>
       )}
-      {showActions && dirty && onReset && (
+      {(showActions || ownerEditor) && dirty && onReset && (
         <button type="button" onClick={onReset}>
           Отменить несохранённые изменения
         </button>

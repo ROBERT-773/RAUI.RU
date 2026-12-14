@@ -1,0 +1,355 @@
+.editor {
+  --selection: #145db6;
+  --surface: var(--cabinet-surface, #fff);
+  --text: var(--cabinet-ink, #18213d);
+  --rule: var(--cabinet-line, #dfe8ef);
+  --subtle: var(--cabinet-muted, #42576c);
+  --accent: var(--cabinet-link, #125596);
+  min-inline-size: 0;
+  color: var(--text);
+  container: editor / inline-size;
+}
+.editor :is(input, textarea, select, summary, button, [tabindex]) {
+  scroll-margin-block: 4.5rem 12rem;
+}
+.editor :is(h2, h3, h4, label, legend, summary) {
+  overflow-wrap: anywhere;
+}
+.editor :is(section, fieldset, details, form, label, summary) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.editor [data-listing-section] {
+  min-inline-size: 0;
+}
+.editor input[type='number'] {
+  appearance: textfield;
+}
+.editor input::-webkit-inner-spin-button,
+.editor input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+.editor :is(input, textarea)::placeholder {
+  color: var(--subtle);
+  opacity: 1;
+}
+:global(#listing-editor)
+  .editor
+  :is(
+    select,
+    input:not([type='checkbox'], [type='radio'], [type='file']),
+    textarea
+  ),
+:global(#listing-editor).editor
+  :is(
+    select,
+    input:not([type='checkbox'], [type='radio'], [type='file']),
+    textarea
+  ) {
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  color: var(--text);
+  background: var(--surface);
+}
+.editor.editor.editor
+  :global(.listing-contacts)
+  :is(span, label, legend, p, small),
+.editor.editor.editor .contacts label {
+  color: var(--text);
+}
+:is(:global(#listing-editor).editor, :global(#listing-editor) .editor)
+  :is(
+    label:not(:global(.check-row))
+      input:is([type='radio'], [type='checkbox'])
+      + span,
+    button[aria-pressed]
+  ) {
+  color: var(--text);
+  background: var(--cabinet-tint, #f3f6fa);
+  border: 1px solid var(--rule);
+  border-radius: 0.8rem;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s,
+    color 0.15s;
+}
+:is(:global(#listing-editor).editor, :global(#listing-editor) .editor)
+  :is(
+    label:not(:global(.check-row)) input:checked:not([value='']) + span,
+    button[aria-pressed='true']
+  ) {
+  color: #fff;
+  background: var(--selection);
+  border-color: var(--selection);
+  box-shadow: 0 2px 6px #0e4b9120;
+}
+:is(:global(#listing-editor).editor, :global(#listing-editor) .editor)
+  :is(
+    label:not(:global(.check-row)) input:checked:not([value='']) + span,
+    button[aria-pressed='true']
+  )
+  :is(small, span, svg) {
+  color: inherit;
+}
+:is(:global(#listing-editor).editor, :global(#listing-editor) .editor)
+  :is(
+    label input:focus-visible + span,
+    button:focus-visible,
+    summary:focus-visible
+  ) {
+  outline: 2px solid var(--cabinet-focus, #1973ce);
+  outline-offset: 3px;
+}
+.editor
+  :is([data-listing-section='property'], [data-listing-section='contacts']) {
+  display: grid;
+  gap: 0.75rem;
+}
+.editor form > fieldset:not([class]),
+.contacts fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.editor .fold {
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+  color: var(--text);
+  border-radius: 0.9rem;
+  border: 1px solid var(--rule);
+  background: var(--surface);
+}
+.editor .fold > summary {
+  color: var(--text);
+  cursor: pointer;
+  font-weight: 630;
+  font-size: 0.94rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-block-size: 3.15rem;
+  list-style: none;
+  padding: 0.7rem 0.9rem;
+}
+.fold > summary::-webkit-details-marker {
+  display: none;
+}
+.fold > summary svg {
+  flex: none;
+  color: var(--accent);
+}
+.fold[open] > summary svg {
+  transform: rotate(180deg);
+}
+.fold[open] > summary {
+  border-block-end: 1px solid var(--rule);
+}
+.fold > div {
+  min-width: 0;
+  padding: clamp(0.5rem, 2cqi, 1rem);
+}
+.contacts {
+  display: grid;
+  gap: 0.85rem;
+  min-width: 0;
+}
+.meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.bar {
+  position: sticky;
+  inset-block-end: 0;
+  z-index: 30;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.65rem;
+  margin-block-start: 1rem;
+  border: 1px solid var(--rule);
+  border-radius: 1rem;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 -6px 28px rgb(22 46 77 / 10%);
+  padding: 0.75rem;
+}
+.editor .checks,
+.editor .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  min-inline-size: 0;
+}
+.editor .checks li {
+  color: var(--subtle);
+  font-size: 0.77rem;
+  display: flex;
+  gap: 0.23rem;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  white-space: nowrap;
+}
+.editor .checks [data-done='true'] svg {
+  color: var(--accent);
+  stroke-width: 3;
+}
+.editor .actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  border-radius: 0.77rem;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  padding: 0.62rem 0.8rem;
+  min-block-size: 44px;
+  font-weight: 600;
+  font-size: 0.87rem;
+  margin: 0;
+  width: auto;
+}
+.editor .actions button:hover:enabled {
+  background: var(--cabinet-tint, #f1f5fb);
+  color: var(--text);
+}
+.editor .actions .save {
+  background: var(--selection);
+  border-color: var(--selection);
+  color: white;
+}
+.editor .actions .save:hover:enabled {
+  background: #0e4a95;
+  color: white;
+}
+.editor .actions button:disabled {
+  opacity: 0.65;
+}
+@media (max-width: 760px) {
+  .bar {
+    inset-block-end: env(safe-area-inset-bottom, 0px);
+  }
+  :global(#listing-editor):has(.bar) {
+    padding-inline: 0.6rem;
+  }
+}
+@container editor (max-width: 46rem) {
+  .bar {
+    padding: 0.6rem;
+    gap: 0.45rem;
+    justify-content: center;
+  }
+  .editor .checks,
+  .editor .actions {
+    justify-content: center;
+    width: 100%;
+  }
+  .editor .actions button {
+    flex: auto;
+  }
+}
+@container editor (max-width: 27rem) {
+  .bar {
+    margin-inline: -0.5rem;
+    padding: 0.45rem;
+  }
+  .editor .actions {
+    flex-wrap: nowrap;
+    gap: 0.32rem;
+  }
+  .editor .actions button {
+    padding: 0.45rem 0.25rem;
+    font-size: 0.81rem;
+    min-inline-size: 0;
+  }
+  .editor .actions button:last-child {
+    min-inline-size: 40px;
+    flex: none;
+  }
+  .editor .actions button:last-child span,
+  .editor .actions button:not(:last-child) svg {
+    display: none;
+  }
+  .editor .checks {
+    gap: 0.22rem 0.45rem;
+  }
+  .editor .checks li {
+    font-size: 0.7rem;
+    gap: 0.1rem;
+  }
+  .editor .checks li svg {
+    width: 11px;
+  }
+}
+@container editor (max-width: 19rem) {
+  .editor .checks {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .editor .checks li {
+    justify-content: center;
+  }
+  .editor .actions button {
+    font-size: 0.75rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .editor :is(span, button) {
+    transition: none;
+  }
+}
+:global(#listing-editor):has(.bar) select[data-awaiting-choice] {
+  border: 1.5px solid var(--cabinet-focus, #2564b4);
+  box-shadow: 0 0 0 3px
+    color-mix(in srgb, var(--cabinet-focus, #2564b4) 12%, transparent);
+  font-weight: 550;
+}
+.editor [data-listing-section='price'] > .fold {
+  margin-block-start: 0.8rem;
+}
+.editor
+  :is([data-listing-section='contacts'], [data-listing-section='property'])
+  > h3 {
+  margin-block: 0.3rem;
+}
+.editor
+  :is(
+    aside[aria-label='Живой предпросмотр'],
+    form:has(+ aside[aria-label='Живой предпросмотр'])
+  ) {
+  padding-block-end: 1.75rem;
+}
+@media (max-width: 1199px) {
+  .editor [data-listing-section='contacts'] {
+    padding-block-end: 1.25rem;
+  }
+  .editor aside[aria-label='Живой предпросмотр'] {
+    padding-block-end: calc(5rem + env(safe-area-inset-bottom, 0px));
+  }
+  .editor [data-listing-section='property'] {
+    scroll-margin-block-end: 7rem;
+  }
+}
+@media (prefers-color-scheme: dark) {
+  :global(#listing-editor):has(.bar)
+    [data-listing-section='description']
+    button[aria-busy] {
+    color: #a0d4ff;
+    border-color: #42698d;
+    background: #203951;
+  }
+}

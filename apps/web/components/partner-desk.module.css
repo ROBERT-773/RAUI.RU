@@ -669,6 +669,9 @@
     backdrop-filter: blur(18px);
     font-family: var(--cabinet-font);
   }
+  .desk:has([data-editor-bar]) .mobileTabs {
+    display: none;
+  }
   .mobileTabs > :is(a, button) {
     display: grid;
     justify-items: center;

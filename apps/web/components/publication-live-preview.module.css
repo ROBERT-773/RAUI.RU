@@ -432,3 +432,34 @@
     inset-block-start: 1.25rem;
   }
 }
+:global(#listing-editor) .editorHeader {
+  padding: 0 0 1rem;
+  background: transparent;
+  inline-size: 100%;
+  max-inline-size: 100%;
+}
+.editorHeader .editorHeading {
+  margin: 0;
+}
+.split .editorBlock[data-listing-section='title'] {
+  padding-block-end: 0;
+  border: 0;
+}
+.split .editorBlock[data-listing-section='description'] {
+  padding-block-start: 0;
+}
+.split .editorBlock[data-listing-section='description'] > h3:not(:focus) {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+@media (max-width: 760px) {
+  .split .editorBlock {
+    padding-block: 1.1rem;
+  }
+  .editorHeader .editorHeading {
+    font-size: 1.125rem;
+  }
+}

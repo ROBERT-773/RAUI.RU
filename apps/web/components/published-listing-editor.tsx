@@ -62,6 +62,7 @@ import ListingExternalMediaFields from './listing-external-media-fields';
 import ListingMediaGallery from './listing-media-gallery';
 import PublicationLivePreview from './publication-live-preview';
 import { descriptionError } from '@raui/config/listing-text';
+import ListingMeasureInput from './listing-measure-input';
 import ListingDescriptionField from './listing-description-field';
 import ListingPropertyFields, {
   metroAttributeCodes,
@@ -73,6 +74,18 @@ import ListingTermsFields, {
   type ListingTerms,
 } from './listing-terms';
 import styles from './listing-checklist.module.css';
+import {
+  ContactPreferences,
+  EditorBar,
+  EditorSection,
+  revealField,
+  useEditorValidation,
+} from './listing-editor-shell';
+import shell from './listing-editor-shell.module.css';
+import {
+  contactModes,
+  type ListingContactSettings,
+} from '../lib/contact-settings';
 import previewStyles from './publication-live-preview.module.css';
 
 type ActiveMedia = {
@@ -152,6 +165,7 @@ type Props<T extends Listing> = {
   property: Property;
   fields: PropertyField[];
   media: ListingFile[];
+  contacts?: ListingContactSettings | null;
   sellerRole?: string | undefined;
   initialSection?: PublishedListingSection | undefined;
   initialField?: PublishedListingField | undefined;
@@ -304,6 +318,7 @@ function PublishedListingForm<T extends Listing>({
   property,
   fields,
   media,
+  contacts,
   sellerRole,
   initialSection,
   initialField,
@@ -318,6 +333,8 @@ function PublishedListingForm<T extends Listing>({
   path: string;
   session: EditorSession;
 }) {
+  const validation = useEditorValidation();
+  const [localFiles, setLocalFiles] = useState<Record<string, File>>({});
   const originalDeal =
     dealTypes.find((deal) => deal === listing.deal_type) ?? 'sale';
   const originalPhotos = mediaIds(media, 'photo');
@@ -475,6 +492,7 @@ function PublishedListingForm<T extends Listing>({
   );
   const priceValue = Number(price);
   const offer = offerIssues(title, priceValue);
+  const shownOffer = validation.filter(offer);
   const conditions = termsIssues(
     deal,
     terms,
@@ -713,6 +731,7 @@ function PublishedListingForm<T extends Listing>({
           throw new Error('Сервер не вернул идентификатор файла.');
         attempt.clear();
         const acceptedKind = result.kind ?? kind;
+        setLocalFiles((previous) => ({ ...previous, [result.id]: file }));
         setStaged((previous) => [
           ...previous.filter(({ id }) => id !== result.id),
           { ...result, kind: acceptedKind },
@@ -836,6 +855,7 @@ function PublishedListingForm<T extends Listing>({
       control ??
       target.querySelector<HTMLElement>('[data-editor-heading]') ??
       target;
+    revealField(focusTarget);
     focusTarget.focus({ preventScroll: true });
     focusTarget.scrollIntoView?.({ block });
   }
@@ -867,6 +887,11 @@ function PublishedListingForm<T extends Listing>({
     }
     if (editId && privatePreviews[item.id]) {
       void run(async () => {
+        setLocalFiles((previous) => {
+          const next = { ...previous };
+          delete next[item.id];
+          return next;
+        });
         await api(mediaPath(editId) + '/' + item.id, 'DELETE');
         setStaged((previous) => previous.filter(({ id }) => id !== item.id));
         detach();
@@ -917,9 +942,7 @@ function PublishedListingForm<T extends Listing>({
       mediaProblem;
     if (problem) {
       setError(problem);
-      form.current
-        ?.querySelector<HTMLElement>('[aria-invalid="true"]')
-        ?.focus();
+      validation.check(form.current);
       return;
     }
     void run(async () => {
@@ -931,6 +954,11 @@ function PublishedListingForm<T extends Listing>({
   }
 
   function cancel() {
+    if (
+      (dirty || revision || addressEdit.needsSelection) &&
+      !window.confirm('Выйти из редактора и отменить несохранённые изменения?')
+    )
+      return;
     if (!revision) {
       onCancel();
       return;
@@ -1039,339 +1067,386 @@ function PublishedListingForm<T extends Listing>({
   );
 
   return (
-    <div className={previewStyles.split}>
-      <form
-        ref={form}
-        className={styles.fields + ' ' + previewStyles.formColumn}
-        noValidate
-        onSubmit={submit}
-        onChange={clearContentError}
-      >
-        <a className={previewStyles.previewLink} href={'#' + previewId}>
-          К предпросмотру
-        </a>
-        <fieldset className={previewStyles.editorSections} disabled={busy}>
-          <section
-            aria-labelledby={headingId + '-title'}
-            data-listing-section="title"
-            className={previewStyles.editorBlock}
-          >
-            <h3 id={headingId + '-title'}>Заголовок</h3>
-            <label>
-              Название
-              <input
-                name="title"
-                required
-                minLength={3}
-                maxLength={200}
-                value={title}
-                aria-invalid={offer.title ? true : undefined}
-                aria-describedby={
-                  [offer.title && headingId + '-title-error', warningId]
-                    .filter(Boolean)
-                    .join(' ') || undefined
-                }
-                onChange={(event) => setTitle(event.target.value)}
-              />
-            </label>
-            {offer.title && (
-              <small id={headingId + '-title-error'} className={styles.help}>
-                {offer.title}
-              </small>
-            )}
-          </section>
-          {photosEditor}
-          <section
-            aria-labelledby={headingId + '-parameters'}
-            data-listing-section="property"
-            className={previewStyles.editorBlock}
-          >
-            <h3
-              id={headingId + '-parameters'}
-              data-editor-heading
-              tabIndex={-1}
+    <div className={shell.editor}>
+      <div className={previewStyles.split}>
+        <form
+          id={headingId + '-form'}
+          onBlurCapture={validation.onBlurCapture}
+          ref={form}
+          className={styles.fields + ' ' + previewStyles.formColumn}
+          noValidate
+          onSubmit={submit}
+          onChange={clearContentError}
+        >
+          <fieldset className={previewStyles.editorSections} disabled={busy}>
+            <section
+              aria-labelledby={headingId + '-title'}
+              data-listing-section="title"
+              className={previewStyles.editorBlock}
             >
-              Параметры
-            </h3>
-            <section data-listing-section="deal" className={styles.target}>
+              <h3 id={headingId + '-title'}>Заголовок</h3>
               <label>
-                Вид сделки
-                <select
-                  value={deal}
-                  onChange={(event) => {
-                    const next = event.target.value as DealType;
-                    const houseOffer = supportsHouseOffer(
-                      next,
-                      property.category_code,
-                    )
-                      ? readHouseOffer(terms.houseOffer)
-                      : undefined;
-                    setDeal(next);
-                    setTerms(
-                      next === originalDeal
-                        ? (listing.terms ?? {})
-                        : {
-                            ...defaultRentalGuestPolicies(
-                              next,
-                              property.category_code,
-                            ),
-                            ...(houseOffer && { houseOffer }),
-                            ...(terms.contactMode !== undefined && {
-                              contactMode: terms.contactMode,
-                            }),
-                            ...(terms.contactName !== undefined && {
-                              contactName: terms.contactName,
-                            }),
-                          },
-                    );
-                  }}
-                >
-                  {dealTypes.map((option) => (
-                    <option key={option} value={option}>
-                      {dealLabel(option)}
-                    </option>
-                  ))}
-                </select>
+                Название
+                <input
+                  name="title"
+                  required
+                  minLength={3}
+                  maxLength={200}
+                  value={title}
+                  aria-invalid={shownOffer.title ? true : undefined}
+                  aria-describedby={
+                    [shownOffer.title && headingId + '-title-error', warningId]
+                      .filter(Boolean)
+                      .join(' ') || undefined
+                  }
+                  onChange={(event) => setTitle(event.target.value)}
+                />
               </label>
-              {session.addressChangeAllowed ? (
-                <PublishedListingAddress
-                  currentAddress={currentAddress?.formatted ?? listing.address}
-                  value={addressEdit}
-                  onChange={setAddressEdit}
-                  onSignInRequired={onSignInRequired}
-                />
-              ) : (
-                <>
-                  <p>
-                    Адрес объекта:{' '}
-                    {currentAddress?.formatted ?? listing.address}
-                  </p>
-                  <p>Адрес сохранённого объявления изменить нельзя.</p>
-                </>
-              )}
-              {transportFields.length > 0 && stationPoint && (
-                <>
-                  {addressChanged && (
-                    <p>
-                      Проверьте выбранные станции и время в пути от нового
-                      адреса.
-                    </p>
-                  )}
-                  <ListingStationChoices
-                    point={stationPoint}
-                    regionCode={editorAddress?.regionCode}
-                    attributes={attributeInputs}
-                    disabled={busy}
-                    onChange={(patch) =>
-                      setAttributeEdits((previous) => ({
-                        ...previous,
-                        ...patch,
-                      }))
-                    }
-                  />
-                </>
-              )}
-              {transportFields.length > 0 && !stationPoint && (
-                <ListingPropertyFields
-                  legend="Метро и МЦД"
-                  category={property.category_code}
-                  attributes={attributeInputs}
-                  propertyFields={transportFields}
-                  commercialType={commercialType}
-                  issues={fieldIssues}
-                  disabled={busy}
-                  dirty={false}
-                  onFieldChange={changeAttribute}
-                />
+              {shownOffer.title && (
+                <small id={headingId + '-title-error'} className={styles.help}>
+                  {shownOffer.title}
+                </small>
               )}
             </section>
-            {detailsFields.length > 0 && (
-              <ListingPropertyFields
-                apartmentSteps={apartmentSteps}
-                category={property.category_code}
-                deal={deal}
-                legend={propertyLabel}
-                attributes={attributeInputs}
-                propertyFields={detailsFields}
-                commercialType={commercialType}
-                issues={fieldIssues}
-                disabled={busy}
-                dirty={false}
-                onFieldChange={changeAttribute}
-              />
-            )}
-            {accessible.length > 0 && (
-              <section
-                data-listing-section="accessibility"
-                className={styles.target}
-              >
-                <h4 data-editor-heading tabIndex={-1}>
-                  {accessibilityLegend}
-                </h4>
-                <ListingAccessibilityFields
-                  fields={accessible}
-                  attributes={attributeInputs}
-                  issues={fieldIssues}
-                  onFieldChange={changeAttribute}
-                />
-              </section>
-            )}
-          </section>
-          <section
-            aria-labelledby={headingId + '-price'}
-            data-listing-section="price"
-            className={previewStyles.editorBlock}
-          >
-            <h3 id={headingId + '-price'}>Цена</h3>
-            <label>
-              {deal === 'long_rent'
-                ? 'Цена, ₽ в месяц'
-                : deal === 'short_rent'
-                  ? 'Цена, ₽ за сутки'
-                  : 'Цена, ₽'}
-              <input
-                type="number"
-                name="price"
-                required
-                min="0.01"
-                max="99999999999999"
-                step="0.01"
-                value={price}
-                aria-invalid={offer.price ? true : undefined}
-                aria-describedby={
-                  offer.price ? headingId + '-price-error' : undefined
-                }
-                onChange={(event) => setPrice(event.target.value)}
-              />
-            </label>
-            {offer.price && (
-              <small id={headingId + '-price-error'} className={styles.help}>
-                {offer.price}
-              </small>
-            )}
-            <ListingTermsFields
-              category={property.category_code}
-              sellerRole={sellerRole}
-              price={priceValue}
-              deal={deal}
-              terms={terms}
-              issues={conditions}
-              onChange={setTerms}
-            />
-          </section>
-          <section
-            aria-labelledby={headingId + '-description'}
-            data-listing-section="description"
-            className={previewStyles.editorBlock}
-          >
-            <h3
-              id={headingId + '-description'}
-              data-editor-heading
-              tabIndex={-1}
+            <section
+              aria-labelledby={headingId + '-description'}
+              data-listing-section="description"
+              className={previewStyles.editorBlock}
             >
-              Описание
-            </h3>
-            <ListingDescriptionField
-              listingId={listing.id}
-              facts={{
-                title,
-                deal,
-                price,
-                category: property.category_code,
-                address: editorAddress?.formatted ?? listing.address ?? '',
-                attributes: attributeInputs,
-              }}
-              value={description}
-              issue={textIssue}
-              warningId={warningId}
-              disabled={locked}
-              onChange={(value) => {
-                clearContentError();
-                setDescription(value);
-              }}
-              onTitleChange={(value) => {
-                clearContentError();
-                setTitle(value);
-              }}
-              onGenerating={setGenerating}
-            />
-            {warning && <ListingContentAlert id={warningId} issue={warning} />}
-          </section>
-        </fieldset>
-        {mediaError && editId && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() =>
-              void run(async () => {
-                syncStaged(await api<ListingFile[]>(mediaPath(editId)));
-                setMediaError(false);
-              })
-            }
-          >
-            Обновить состояние файлов
-          </button>
-        )}
-        {mediaProblem && <p role="status">{mediaProblem}</p>}
-        {stale && (
-          <p role="alert">
-            Опубликованное объявление изменилось. Отмените этот черновик, чтобы
-            начать с актуальных данных.
-          </p>
-        )}
-        {typeof error !== 'string' ? (
-          <ListingContentAlert issue={error} />
-        ) : (
-          error && <p role="alert">{error}</p>
-        )}
-        <div className={previewStyles.editorActions}>
-          <button
-            type="submit"
-            className="primary"
-            disabled={
-              locked ||
-              textBlocked ||
-              !dirty ||
-              Boolean(mediaProblem) ||
-              addressEdit.needsSelection
-            }
-          >
-            Сохранить изменения
-          </button>
-          <button type="button" disabled={busy} onClick={cancel}>
-            Отмена
-          </button>
+              <h3
+                id={headingId + '-description'}
+                data-editor-heading
+                tabIndex={-1}
+              >
+                Описание
+              </h3>
+              <ListingDescriptionField
+                listingId={listing.id}
+                facts={{
+                  title,
+                  deal,
+                  price,
+                  category: property.category_code,
+                  address: editorAddress?.formatted ?? listing.address ?? '',
+                  attributes: attributeInputs,
+                }}
+                value={description}
+                issue={
+                  validation.show('description')
+                    ? textIssue ||
+                      (description.trim().length < 15
+                        ? 'Добавьте описание от 15 символов.'
+                        : null)
+                    : null
+                }
+                warningId={warningId}
+                disabled={locked}
+                onChange={(value) => {
+                  clearContentError();
+                  setDescription(value);
+                }}
+                onTitleChange={(value) => {
+                  clearContentError();
+                  setTitle(value);
+                }}
+                onGenerating={setGenerating}
+              />
+              {warning && (
+                <ListingContentAlert id={warningId} issue={warning} />
+              )}
+            </section>
+            <section
+              aria-labelledby={headingId + '-price'}
+              data-listing-section="price"
+              className={previewStyles.editorBlock}
+            >
+              <h3 id={headingId + '-price'}>Цена и условия</h3>
+              <label>
+                {deal === 'long_rent'
+                  ? 'Цена, ₽ в месяц'
+                  : deal === 'short_rent'
+                    ? 'Цена, ₽ за сутки'
+                    : 'Цена, ₽'}
+                <ListingMeasureInput
+                  kind="price"
+                  name="price"
+                  required
+                  value={price}
+                  aria-invalid={shownOffer.price ? true : undefined}
+                  aria-describedby={
+                    shownOffer.price ? headingId + '-price-error' : undefined
+                  }
+                  onValueChange={setPrice}
+                />
+              </label>
+              {shownOffer.price && (
+                <small id={headingId + '-price-error'} className={styles.help}>
+                  {shownOffer.price}
+                </small>
+              )}
+              <EditorSection label="Условия сделки">
+                <ListingTermsFields
+                  category={property.category_code}
+                  sellerRole={sellerRole}
+                  price={priceValue}
+                  deal={deal}
+                  terms={terms}
+                  issues={validation.filter(conditions)}
+                  onChange={setTerms}
+                />
+              </EditorSection>
+            </section>
+            {photosEditor}
+            <section
+              aria-label="Характеристики"
+              data-listing-section="property"
+              className={previewStyles.editorBlock}
+            >
+              <h3 data-editor-heading tabIndex={-1}>
+                Характеристики
+              </h3>
+              <EditorSection label="Адрес и транспорт">
+                <section data-listing-section="deal" className={styles.target}>
+                  <label>
+                    Вид сделки
+                    <select
+                      value={deal}
+                      onChange={(event) => {
+                        const next = event.target.value as DealType;
+                        const houseOffer = supportsHouseOffer(
+                          next,
+                          property.category_code,
+                        )
+                          ? readHouseOffer(terms.houseOffer)
+                          : undefined;
+                        setDeal(next);
+                        setTerms(
+                          next === originalDeal
+                            ? (listing.terms ?? {})
+                            : {
+                                ...defaultRentalGuestPolicies(
+                                  next,
+                                  property.category_code,
+                                ),
+                                ...(houseOffer && { houseOffer }),
+                                ...(terms.contactMode !== undefined && {
+                                  contactMode: terms.contactMode,
+                                }),
+                                ...(terms.contactName !== undefined && {
+                                  contactName: terms.contactName,
+                                }),
+                              },
+                        );
+                      }}
+                    >
+                      {dealTypes.map((option) => (
+                        <option key={option} value={option}>
+                          {dealLabel(option)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {session.addressChangeAllowed ? (
+                    <PublishedListingAddress
+                      currentAddress={
+                        currentAddress?.formatted ?? listing.address
+                      }
+                      value={addressEdit}
+                      onChange={setAddressEdit}
+                      onSignInRequired={onSignInRequired}
+                    />
+                  ) : (
+                    <>
+                      <p>
+                        Адрес объекта:{' '}
+                        {currentAddress?.formatted ?? listing.address}
+                      </p>
+                      <p>Адрес сохранённого объявления изменить нельзя.</p>
+                    </>
+                  )}
+                  {transportFields.length > 0 && stationPoint && (
+                    <>
+                      {addressChanged && (
+                        <p>
+                          Проверьте выбранные станции и время в пути от нового
+                          адреса.
+                        </p>
+                      )}
+                      <ListingStationChoices
+                        point={stationPoint}
+                        regionCode={editorAddress?.regionCode}
+                        attributes={attributeInputs}
+                        disabled={busy}
+                        onChange={(patch) =>
+                          setAttributeEdits((previous) => ({
+                            ...previous,
+                            ...patch,
+                          }))
+                        }
+                      />
+                    </>
+                  )}
+                  {transportFields.length > 0 && !stationPoint && (
+                    <ListingPropertyFields
+                      ownerEditor
+                      legend="Метро и МЦД"
+                      category={property.category_code}
+                      attributes={attributeInputs}
+                      propertyFields={transportFields}
+                      commercialType={commercialType}
+                      issues={validation.filter(fieldIssues)}
+                      disabled={busy}
+                      dirty={false}
+                      onFieldChange={changeAttribute}
+                    />
+                  )}
+                </section>
+              </EditorSection>
+              {detailsFields.length > 0 && (
+                <EditorSection label="Параметры объекта">
+                  <ListingPropertyFields
+                    ownerEditor
+                    apartmentSteps={apartmentSteps}
+                    category={property.category_code}
+                    deal={deal}
+                    legend={propertyLabel}
+                    attributes={attributeInputs}
+                    propertyFields={detailsFields}
+                    commercialType={commercialType}
+                    issues={validation.filter(fieldIssues)}
+                    disabled={busy}
+                    dirty={false}
+                    onFieldChange={changeAttribute}
+                  />
+                </EditorSection>
+              )}
+              {accessible.length > 0 && (
+                <EditorSection label="Доступная среда">
+                  <section
+                    data-listing-section="accessibility"
+                    className={styles.target}
+                  >
+                    <h4 data-editor-heading tabIndex={-1}>
+                      {accessibilityLegend}
+                    </h4>
+                    <ListingAccessibilityFields
+                      fields={accessible}
+                      attributes={attributeInputs}
+                      issues={validation.filter(fieldIssues)}
+                      onFieldChange={changeAttribute}
+                    />
+                  </section>
+                </EditorSection>
+              )}
+            </section>
+            <section
+              className={previewStyles.editorBlock}
+              data-listing-section="contacts"
+            >
+              <h3>Контакты</h3>
+              {contacts?.canEdit ? (
+                <ContactPreferences
+                  allowChoice={contacts.profileMode === 'both'}
+                  disabled={locked}
+                  terms={terms}
+                  onChange={setTerms}
+                />
+              ) : contacts ? (
+                <p>{contactModes[contacts.mode]}</p>
+              ) : null}
+              <Link
+                href="/account?section=contacts"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Настройки связи в профиле
+              </Link>
+            </section>
+          </fieldset>
+          {mediaError && editId && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  syncStaged(await api<ListingFile[]>(mediaPath(editId)));
+                  setMediaError(false);
+                })
+              }
+            >
+              Обновить состояние файлов
+            </button>
+          )}
+          {mediaProblem && <p role="status">{mediaProblem}</p>}
+          {stale && (
+            <p role="alert">
+              Опубликованное объявление изменилось. Отмените этот черновик,
+              чтобы начать с актуальных данных.
+            </p>
+          )}
+          {typeof error !== 'string' ? (
+            <ListingContentAlert issue={error} />
+          ) : (
+            error && <p role="alert">{error}</p>
+          )}
           {conflict && (
             <button type="button" onClick={onCancel}>
               К объявлению
             </button>
           )}
-        </div>
-        {busy && <p role="status">Выполняем действие…</p>}
-      </form>
-      <PublicationLivePreview
-        id={previewId}
-        title={title}
+          {busy && <p role="status">Выполняем действие…</p>}
+        </form>
+        <PublicationLivePreview
+          id={previewId}
+          title={title}
+          deal={deal}
+          address={editorAddress?.formatted ?? listing.address}
+          price={price}
+          attributes={attributeInputs}
+          coverFile={
+            coverPhoto &&
+            coverPhoto.state !== 'ready' &&
+            coverPhoto.state !== 'rejected' &&
+            coverPhoto.state !== 'failed'
+              ? localFiles[coverPhoto.id]
+              : undefined
+          }
+          cover={cover}
+          description={description}
+          edit={{
+            title: (value) => {
+              clearContentError();
+              setTitle(value);
+            },
+            price: setPrice,
+            description: (value) => {
+              clearContentError();
+              setDescription(value);
+            },
+            disabled: locked,
+            titleLimit: 200,
+            descriptionLimit: 3000,
+          }}
+        />
+      </div>
+      <EditorBar
+        form={headingId + '-form'}
+        previewId={previewId}
+        photos={photos.length}
         deal={deal}
-        address={editorAddress?.formatted ?? listing.address}
-        price={price}
-        attributes={attributeInputs}
-        cover={cover}
+        terms={terms}
+        title={title}
         description={description}
-        edit={{
-          title: (value) => {
-            clearContentError();
-            setTitle(value);
-          },
-          price: setPrice,
-          description: (value) => {
-            clearContentError();
-            setDescription(value);
-          },
-          disabled: locked,
-          titleLimit: 200,
-          descriptionLimit: 3000,
-        }}
+        issues={offer}
+        busy={busy}
+        onExit={cancel}
+        disabled={
+          locked ||
+          textBlocked ||
+          !dirty ||
+          Boolean(mediaProblem) ||
+          Boolean(addressEdit.needsSelection)
+        }
       />
     </div>
   );

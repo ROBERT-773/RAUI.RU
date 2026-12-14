@@ -817,6 +817,57 @@
   }
 }
 
+/* A tablet or narrow browser can still report a mouse as its only pointer.
+   Keep both native pickers in reach in the two owner editor layouts. */
+@media (max-width: 48rem), (any-pointer: coarse) {
+  .photoGallery:not([data-creation-gallery]) .uploadSlot {
+    grid-column: 1 / -1;
+    order: -1;
+  }
+  .photoGallery:not([data-creation-gallery]) .photoSources {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+    max-inline-size: 30rem;
+  }
+  .photoGallery:not([data-creation-gallery]) .photoSources > label {
+    display: flex;
+    min-inline-size: 0;
+    min-block-size: 0;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    border-radius: var(--cabinet-radius-control);
+  }
+  .photoGallery:not([data-creation-gallery]) .photoSources > label .uploadPill {
+    flex: 1;
+    min-block-size: 3.25rem;
+    padding-inline: 0.5rem;
+    border-radius: inherit;
+    font-size: 0.9375rem;
+  }
+  .photoGallery:not([data-creation-gallery]) .photoSources .galleryPill {
+    display: inline-flex;
+    color: #fff;
+    background: var(--cabinet-accent);
+    border-color: var(--cabinet-accent);
+  }
+  .photoGallery:not([data-creation-gallery])
+    :is(
+      .photoSources .addPill,
+      .dropzoneLabel strong,
+      .dropzoneLabel small,
+      .planHint
+    ) {
+    display: none;
+  }
+  @container (max-width: 18rem) {
+    .photoGallery:not([data-creation-gallery]) .photoSources {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}
+
 .extraPlan {
   display: flex;
   margin-block-start: 0.375rem;

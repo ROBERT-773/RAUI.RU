@@ -175,11 +175,11 @@ test('edits the live preview through the versioned form without losing ordered m
   ).toBe(revisedTitle);
   expect(
     (
-      screen.getByRole('spinbutton', {
+      screen.getByRole('textbox', {
         name: 'Цена, ₽ в месяц',
       }) as HTMLInputElement
     ).value,
-  ).toBe('59902.50');
+  ).toBe('59 902,50');
   expect(
     (screen.getByRole('textbox', { name: 'Описание' }) as HTMLTextAreaElement)
       .value,
@@ -231,7 +231,7 @@ test('focuses the missing property field from the saved-listing recommendation',
 test.each([
   ['photos', 'Фото'],
   ['description', 'Описание'],
-  ['property', 'Параметры'],
+  ['property', 'Характеристики'],
 ] as const)(
   'starts in the %s section after the edit session loads',
   async (initialSection, label) => {
@@ -288,12 +288,14 @@ test.each([undefined, 'property'] as const)(
       ...(initialSection && { initialSection }),
       fields: [],
     });
-    const parameters = await screen.findByRole('region', { name: 'Параметры' });
+    const parameters = await screen.findByRole('region', {
+      name: 'Характеристики',
+    });
     expect(within(parameters).getByLabelText('Вид сделки')).toBeTruthy();
     expect(screen.queryByText('Параметры квартиры')).toBeNull();
     expect(document.activeElement).toBe(
       screen.getByRole('heading', {
-        name: initialSection ? 'Параметры' : 'Редактирование объявления',
+        name: initialSection ? 'Характеристики' : 'Редактирование объявления',
       }),
     );
   },
@@ -358,6 +360,11 @@ test('saves accessibility as a versioned revision and clears unknown answers', a
     ],
   });
   const user = userEvent.setup();
+  const summary = await screen.findByText('Доступная среда', {
+    selector: 'summary',
+  });
+  expect(summary.closest('details')?.open).toBe(false);
+  await user.click(summary);
   const group = within(
     await screen.findByRole('group', { name: 'Доступная среда' }),
   );
@@ -800,6 +807,7 @@ test('active edit moderates the generated pair and saves a manually edited descr
   expect(
     screen.queryByRole('button', { name: 'Скопировать описание' }),
   ).toBeNull();
+  fireEvent.blur(description);
   expect(description.getAttribute('aria-invalid')).toBe('true');
   expect(save.disabled).toBe(true);
   fireEvent.submit(description.closest('form')!);
@@ -1145,7 +1153,14 @@ test.each([
         container.querySelectorAll('form > fieldset > section > h3'),
         (item) => item.textContent,
       ),
-    ).toEqual(['Заголовок', 'Фото', 'Параметры', 'Цена', 'Описание']);
+    ).toEqual([
+      'Заголовок',
+      'Описание',
+      'Цена и условия',
+      'Фото',
+      'Характеристики',
+      'Контакты',
+    ]);
     expect(
       screen.getByText('Адрес объекта: ' + property.address.formatted),
     ).toBeTruthy();
@@ -1200,6 +1215,63 @@ test.each([
         container.querySelectorAll('form > fieldset > section > h3'),
         (item) => item.textContent,
       ),
-    ).toEqual(['Заголовок', 'Фото', 'Параметры', 'Цена', 'Описание']);
+    ).toEqual([
+      'Заголовок',
+      'Описание',
+      'Цена и условия',
+      'Фото',
+      'Характеристики',
+      'Контакты',
+    ]);
   },
 );
+
+test('shows one live snapshot, counts photos separately from readiness and waits for sale type', async () => {
+  vi.mocked(api).mockResolvedValue({ revision: null });
+  const photos: ListingFile[] = Array.from({ length: 8 }, (_, id) => ({
+    id: 'cover-' + id,
+    state: 'ready',
+    kind: 'photo',
+  }));
+  renderEditor('sale', 'apartment', photos, { terms: {} });
+  const preview = within(
+    await screen.findByRole('complementary', { name: 'Живой предпросмотр' }),
+  );
+  const price = await screen.findByLabelText('Цена, ₽');
+  const title = screen.getByLabelText('Название');
+  const desc = screen.getByRole('textbox', { name: 'Описание' });
+  expect(
+    screen.getAllByRole('button', { name: 'Сохранить изменения' }),
+  ).toHaveLength(1);
+  expect(screen.getByText('Фото 8/21')).toBeTruthy();
+  const badge = within(
+    screen.getByRole('list', { name: 'Готовность объявления' }),
+  ).getByText('Цена');
+  expect(badge.dataset.done).toBe('false');
+  const type = screen.getByLabelText('Тип продажи');
+  expect(type.closest('details')?.open).toBe(false);
+  fireEvent.change(type, { target: { value: 'direct' } });
+  expect(badge.dataset.done).toBe('true');
+  fireEvent.change(type, { target: { value: '' } });
+  expect(badge.dataset.done).toBe('false');
+  fireEvent.change(title, { target: { value: '' } });
+  expect(title.hasAttribute('aria-invalid')).toBe(false);
+  fireEvent.blur(title);
+  expect(title.getAttribute('aria-invalid')).toBe('true');
+  const heading = 'Светлая квартира с лоджией';
+  const description =
+    'Угловая лоджия с панорамными окнами. В квартире светлые комнаты.';
+  fireEvent.change(title, { target: { value: heading } });
+  fireEvent.change(desc, { target: { value: description } });
+  fireEvent.change(price, { target: { value: '22 400 000' } });
+  expect(preview.getByText(heading)).toBeTruthy();
+  expect(preview.getByText(description)).toBeTruthy();
+  expect(preview.getByText('22 400 000 ₽')).toBeTruthy();
+  expect(
+    preview
+      .getByRole('img', { name: 'Обложка объявления' })
+      .getAttribute('src'),
+  ).toContain('cover-0');
+  fireEvent.change(price, { target: { value: '12 000,55' } });
+  expect(preview.getByText('12 000,55 ₽')).toBeTruthy();
+});

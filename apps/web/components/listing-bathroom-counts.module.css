@@ -226,3 +226,39 @@
     transform: scale(0.94);
   }
 }
+:global(#listing-editor):has([data-editor-bar]) .row {
+  min-inline-size: 0;
+}
+:global(#listing-editor):has([data-editor-bar]) .row .controls {
+  display: grid;
+  inline-size: 100%;
+  max-inline-size: 15rem;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 4px;
+}
+:global(#listing-editor):has([data-editor-bar]) .row .controls button {
+  padding: 0;
+  inline-size: 44px;
+  border-radius: 0.72rem;
+}
+:global(#listing-editor):has([data-editor-bar])
+  .row
+  .controls
+  input[type='number'] {
+  inline-size: 100%;
+  max-inline-size: 100%;
+  padding: 0;
+  font-variant-numeric: tabular-nums;
+}
+:global(#listing-editor):has([data-editor-bar])
+  .row
+  .controls
+  input::placeholder {
+  font-size: 0.75rem;
+}
+:global(#listing-editor):has([data-editor-bar]) .row .controls .reset {
+  grid-column: 1/-1;
+  width: auto;
+  color: var(--cabinet-link);
+}

@@ -1,0 +1,226 @@
+import { useState, type FocusEvent, type ReactNode } from 'react';
+import { Check, ChevronDown, Circle, Eye, LogOut, Save } from 'lucide-react';
+import { descriptionError } from '@raui/config/listing-text';
+import type { FieldIssues } from '../lib/listing-form-validation';
+import { saleTypeOption } from '../lib/labels';
+import { contactModes } from '../lib/contact-settings';
+import type { ListingTerms } from './listing-terms';
+import fields from './listing-checklist.module.css';
+import styles from './listing-editor-shell.module.css';
+
+export function revealField(field: HTMLElement | null | undefined) {
+  let parent = field?.closest('details');
+  while (parent) {
+    parent.open = true;
+    parent = parent.parentElement?.closest('details') ?? null;
+  }
+}
+
+export function useEditorValidation() {
+  const [submitted, setSubmitted] = useState(false);
+  const [visited, setVisited] = useState<Set<string>>(() => new Set());
+  function touch(name: string) {
+    if (name && !visited.has(name)) setVisited((old) => new Set(old).add(name));
+  }
+  function show(name: string) {
+    return submitted || visited.has(name);
+  }
+  function onBlurCapture(event: FocusEvent<HTMLElement>) {
+    touch(event.target.getAttribute('name') ?? '');
+  }
+  function check(root: HTMLElement | null) {
+    setSubmitted(true);
+    requestAnimationFrame(() => {
+      const field = root?.querySelector<HTMLElement>(
+        '[aria-invalid="true"]:not([disabled])',
+      );
+      revealField(field);
+      field?.focus();
+    });
+  }
+  function filter(issues: FieldIssues) {
+    return submitted
+      ? issues
+      : Object.fromEntries(Object.entries(issues).filter(([key]) => show(key)));
+  }
+  function reset() {
+    setVisited(new Set());
+    setSubmitted(false);
+  }
+  return { onBlurCapture, show, check, filter, reset };
+}
+
+export function EditorSection({
+  label,
+  children,
+  enabled = true,
+}: {
+  label: string;
+  children: ReactNode;
+  enabled?: boolean;
+}) {
+  if (!enabled) return <>{children}</>;
+  return (
+    <details className={styles.fold}>
+      <summary>
+        {label}
+        <ChevronDown size={18} aria-hidden="true" />
+      </summary>
+      <div>{children}</div>
+    </details>
+  );
+}
+
+export function ContactPreferences({
+  allowChoice,
+  disabled,
+  form,
+  terms,
+  onChange,
+}: {
+  allowChoice: boolean;
+  disabled: boolean;
+  form?: string;
+  terms: ListingTerms;
+  onChange: (terms: ListingTerms) => void;
+}) {
+  return (
+    <div className={styles.contacts}>
+      <label>
+        Имя для связи в объявлении
+        <input
+          type="text"
+          maxLength={100}
+          form={form}
+          disabled={disabled}
+          value={String(terms.contactName ?? '')}
+          onChange={(event) => {
+            const next = { ...terms };
+            if (event.target.value.trim())
+              next.contactName = event.target.value;
+            else delete next.contactName;
+            onChange(next);
+          }}
+        />
+      </label>
+      {allowChoice && (
+        <fieldset className={fields.choices} disabled={disabled}>
+          <legend>Как связаться по этому объявлению</legend>
+          <div>
+            {(['both', 'calls', 'messages'] as const).map((mode) => (
+              <button
+                type="button"
+                key={mode}
+                className={fields.termChoice}
+                aria-pressed={(terms.contactMode ?? 'both') === mode}
+                onClick={() => {
+                  const next = { ...terms };
+                  if (mode === 'both') delete next.contactMode;
+                  else next.contactMode = mode;
+                  onChange(next);
+                }}
+              >
+                {contactModes[mode]}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+      )}
+    </div>
+  );
+}
+
+export function EditorBar({
+  form,
+  previewId,
+  photos,
+  deal,
+  terms,
+  title,
+  description,
+  issues,
+  disabled,
+  busy,
+  onExit,
+  children,
+}: {
+  form: string;
+  previewId: string;
+  photos: number;
+  deal: string;
+  terms: ListingTerms;
+  title: string;
+  description: string;
+  issues: FieldIssues;
+  disabled: boolean;
+  busy: boolean;
+  onExit: () => void;
+  children?: ReactNode;
+}) {
+  const checks = [
+    { label: 'Фото ' + photos + '/21', done: photos >= 5 && photos <= 21 },
+    { label: 'Название', done: !!title.trim() && !issues.title },
+    {
+      label: 'Описание',
+      done: description.trim().length >= 15 && !descriptionError(description),
+    },
+    {
+      label: 'Цена',
+      done:
+        !issues.price && (deal !== 'sale' || !!saleTypeOption(terms.saleType)),
+    },
+  ];
+  return (
+    <div className={styles.bar} data-editor-bar="">
+      {children}
+      <ul className={styles.checks} aria-label="Готовность объявления">
+        {checks.map(({ label, done }) => {
+          const Icon = done ? Check : Circle;
+          return (
+            <li
+              key={label}
+              data-done={done}
+              aria-label={label + (done ? ' — готово' : ' — не заполнено')}
+            >
+              <Icon aria-hidden="true" size={done ? 14 : 10} />
+              {label}
+            </li>
+          );
+        })}
+      </ul>
+      <div className={styles.actions}>
+        <button
+          type="submit"
+          form={form}
+          className={styles.save}
+          disabled={disabled}
+          aria-label="Сохранить изменения"
+        >
+          <Save size={16} aria-hidden="true" />
+          Сохранить
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            const preview = document.getElementById(previewId);
+            preview?.focus({ preventScroll: true });
+            preview?.scrollIntoView?.({ block: 'start' });
+          }}
+        >
+          <Eye size={16} aria-hidden="true" />
+          Предпросмотр
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onExit}
+          title="Выйти из редактора"
+          aria-label="Выйти из редактора"
+        >
+          <LogOut size={16} aria-hidden="true" />
+          <span>Выйти</span>
+        </button>
+      </div>
+    </div>
+  );
+}

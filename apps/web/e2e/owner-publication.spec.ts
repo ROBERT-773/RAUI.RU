@@ -2454,9 +2454,28 @@ test('returning to inventory keeps unsynced edits on the same saved draft', asyn
   const originalDraft = await original.json();
   const localTitle = 'Квартира рядом с парком';
   const localDescription = 'Просторная квартира рядом с парком и остановкой.';
-  await title.fill(localTitle);
-  await price.fill('9100000');
-  await description.fill(localDescription);
+  const previewCard = editor.getByRole('complementary', {
+    name: 'Живой предпросмотр',
+  });
+  await previewCard
+    .getByRole('button', { name: 'Редактировать название' })
+    .click();
+  const inlineTitle = previewCard.getByLabel('Название в предпросмотре');
+  await inlineTitle.fill(localTitle);
+  await inlineTitle.press('Enter');
+  await previewCard.getByRole('button', { name: 'Редактировать цену' }).click();
+  const inlinePrice = previewCard.getByLabel('Цена в предпросмотре');
+  await inlinePrice.fill('9 100 000');
+  await inlinePrice.press('Enter');
+  await previewCard
+    .getByRole('button', { name: 'Редактировать описание' })
+    .click();
+  const inlineDescription = previewCard.getByLabel('Описание в предпросмотре');
+  await inlineDescription.fill(localDescription);
+  await inlineDescription.blur();
+  await expect(title).toHaveValue(localTitle);
+  await expect(price).toHaveValue('9 100 000');
+  await expect(description).toHaveValue(localDescription);
 
   const interrupted = `**${draftPath}`;
   await page.route(interrupted, (route) =>
@@ -2487,7 +2506,7 @@ test('returning to inventory keeps unsynced edits on the same saved draft', asyn
   await resume.click();
   expect((await reopened).ok()).toBe(true);
   await expect(title).toHaveValue(localTitle);
-  await expect(price).toHaveValue('9100000');
+  await expect(price).toHaveValue('9 100 000');
   await expect(description).toHaveValue(localDescription);
   const saved = page.waitForResponse((response) =>
     endpoint(response, 'PATCH', draftPath),
@@ -2503,6 +2522,14 @@ test('returning to inventory keeps unsynced edits on the same saved draft', asyn
   });
   expect(Number(updated.price)).toBe(9100000);
   expect(updated.version).toBe(originalDraft.version + 1);
+  const persisted = await page.request.get(draftPath);
+  expect(await persisted.json()).toMatchObject({
+    id,
+    title: localTitle,
+    description: localDescription,
+    status: 'draft',
+    version: updated.version,
+  });
 });
 
 test('checks the same submission after losing the final response', async ({

@@ -182,7 +182,9 @@ export default function ListingUploadControl({
         </details>
       )}
       {!photos && !suggestion && (
-        <small>Или перетащите сюда файл планировки</small>
+        <small className={styles.planHint}>
+          Или перетащите сюда файл планировки
+        </small>
       )}
     </div>
   );

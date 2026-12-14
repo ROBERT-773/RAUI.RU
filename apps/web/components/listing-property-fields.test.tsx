@@ -1342,3 +1342,248 @@ test.each(['apartment', 'secondary', 'new_build'])(
     expect(values.get('kitchen_area')).toBe('0');
   },
 );
+
+const ownerAttributes = {
+  rooms: 2,
+  floor: -1,
+  floors: 17,
+  living_area: 31.25,
+  kitchen_area: 0,
+  highway: 'М4',
+  highway_distance: 0,
+  gated_territory: false,
+  okrug: 'Химки',
+  parking: 'Два места у дома',
+  elevator: true,
+  passenger_elevators: 2,
+  freight_elevators: 0,
+  area: 48,
+  renovation: 'Косметический',
+  internet: true,
+};
+const ownerFields: PropertyField[] = (
+  [
+    ['rooms', 'Комнаты', 'number'],
+    ['floor', 'Этаж', 'number'],
+    ['floors', 'Этажей', 'number'],
+    ['living_area', 'Жилая площадь', 'number'],
+    ['kitchen_area', 'Площадь кухни', 'number'],
+    ['highway', 'Шоссе', 'string'],
+    ['highway_distance', 'До шоссе, км', 'number'],
+    ['gated_territory', 'Закрытая территория', 'boolean'],
+    ['okrug', 'Округ', 'string'],
+    ['parking', 'Парковка', 'string'],
+    ['elevator', 'Лифт', 'boolean'],
+    ['passenger_elevators', 'Пассажирские лифты', 'number'],
+    ['freight_elevators', 'Грузовые лифты', 'number'],
+    ['area', 'Общая площадь', 'number'],
+    ['renovation', 'Ремонт', 'string'],
+    ['internet', 'Интернет', 'boolean'],
+  ] as const
+).map(([code, name, kind]) => ({
+  code,
+  name,
+  kind,
+  required: code === 'area',
+  options: [],
+}));
+
+function OwnerAttributes({
+  deal,
+  controlled = false,
+  saved = ownerAttributes,
+  error = false,
+  onMetricChange = vi.fn(),
+}: {
+  deal: string;
+  controlled?: boolean;
+  saved?: Record<string, unknown>;
+  error?: boolean;
+  onMetricChange?: (code: string, value: string) => void;
+}) {
+  const [values, setValues] = useState(saved);
+  return (
+    <form>
+      <details open={!error}>
+        <summary>Характеристики</summary>
+        <ListingPropertyFields
+          ownerEditor
+          onMetricChange={onMetricChange}
+          apartmentSteps
+          category="apartment"
+          deal={deal}
+          attributes={values}
+          propertyFields={ownerFields}
+          commercialType={undefined}
+          dirty={false}
+          disabled={false}
+          issues={
+            error ? { passenger_elevators: 'Проверьте число лифтов' } : {}
+          }
+          {...(controlled && {
+            onFieldChange: (code: string, value: string) =>
+              setValues((prev) => ({ ...prev, [code]: value })),
+          })}
+        />
+      </details>
+    </form>
+  );
+}
+
+test.each([false, true])(
+  'owner metrics preserve decimal areas, studio, basement and ground floor (controlled %s)',
+  (controlled) => {
+    const onMetricChange = vi.fn();
+    render(
+      <OwnerAttributes
+        deal="sale"
+        controlled={controlled}
+        onMetricChange={onMetricChange}
+      />,
+    );
+    const { floor, floors, paste } = floorInputs();
+    const form = floor.form!;
+    const rooms = screen.getByLabelText<HTMLInputElement>('Комнаты');
+    const area = screen.getByLabelText<HTMLInputElement>('Общая площадь *');
+    const kitchen = screen.getByLabelText<HTMLInputElement>('Площадь кухни');
+    const living = screen.getByLabelText<HTMLInputElement>('Жилая площадь');
+    expect(form.querySelectorAll('[data-unit="м²"]')).toHaveLength(3);
+    expect(living.value).toBe('31,25');
+    expect(kitchen.value).toBe('0');
+    expect(floor.value).toBe('-1');
+    fireEvent.click(screen.getByRole('button', { name: 'Этаж выше' }));
+    expect(floor.value).toBe('0');
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Увеличить этажность' }),
+    );
+    expect(floors.value).toBe('18');
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Увеличить — Комнаты' }),
+    );
+    expect(rooms.value).toBe('3');
+    fireEvent.click(screen.getByRole('button', { name: 'Студия' }));
+    expect(rooms.value).toBe('0');
+    fireEvent.change(area, { target: { value: '0' } });
+    expect(area.checkValidity()).toBe(false);
+    fireEvent.change(area, { target: { value: '48,125 м²' } });
+    expect(area.checkValidity()).toBe(true);
+    expect(area.value).toBe('48,125');
+    if (!controlled)
+      expect(onMetricChange).toHaveBeenCalledWith('area', '48.125');
+    fireEvent.change(area, { target: { value: 'bad-data' } });
+    expect(area.value).toBe('48,125');
+    fireEvent.change(kitchen, { target: { value: '8.05' } });
+    expect(kitchen.value).toBe('8,05');
+    fireEvent.change(living, { target: { value: '' } });
+    expect(living.value).toBe('');
+    const formData = new FormData(form);
+    // jsdom does not dispatch the browser's formdata event itself.
+    form.dispatchEvent(Object.assign(new Event('formdata'), { formData }));
+    expect(Object.fromEntries(formData)).toMatchObject({
+      area: '48.125',
+      living_area: '',
+      kitchen_area: '8.05',
+      floor: '0',
+      floors: '18',
+      rooms: '0',
+    });
+    if (!controlled) {
+      paste('7/12');
+      expect(screen.getByRole('button', { name: 'Заменить' })).toBeTruthy();
+      act(() => form.reset());
+      expect(screen.queryByRole('button', { name: 'Заменить' })).toBeNull();
+      expect(area.value).toBe('48');
+      expect(living.value).toBe('31,25');
+      expect(kitchen.value).toBe('0');
+      expect(rooms.value).toBe('2');
+      expect(floorInputs().floor.value).toBe('-1');
+      expect(floorInputs().floors.value).toBe('17');
+    }
+  },
+);
+
+test.each(['sale', 'long_rent', 'short_rent'])(
+  'owner apartment editor retains old attributes after editing and reopening a %s draft',
+  (deal) => {
+    const { container, rerender } = render(<OwnerAttributes deal={deal} />);
+    expect(screen.queryByText('Сохранить характеристики')).toBeNull();
+    const form = container.querySelector('form')!;
+    const building = form.querySelector<HTMLDetailsElement>(
+      'details[data-section="building"]',
+    )!;
+    expect(building.open).toBe(false);
+    expect(
+      screen.getByLabelText('Общая площадь *').closest('details[data-section]'),
+    ).toBeNull();
+    for (const name of ['Шоссе', 'До шоссе, км', 'Закрытая территория']) {
+      expect(screen.queryByLabelText(name)).toBeNull();
+    }
+    fireEvent.click(screen.getByText('Дом и парковка'));
+    expect(building.open).toBe(true);
+    expect(screen.getByRole('combobox', { name: 'Округ' })).toHaveProperty(
+      'value',
+      'Химки',
+    );
+    const parking = screen.getByRole('combobox', { name: 'Парковка' });
+    expect(parking).toHaveProperty('value', 'Два места у дома');
+    expect(screen.getByRole('combobox', { name: 'Лифт' })).toHaveProperty(
+      'value',
+      'true',
+    );
+    const inc = screen.getByRole('button', {
+      name: 'Увеличить — Пассажирские лифты',
+    });
+    fireEvent.change(parking, { target: { value: 'Подземная' } });
+    fireEvent.click(inc);
+    expect(new FormData(form).get('passenger_elevators')).toBe('3');
+    act(() => form.reset());
+    expect(new FormData(form).get('passenger_elevators')).toBe('2');
+    expect(parking).toHaveProperty('value', 'Два места у дома');
+    fireEvent.change(parking, { target: { value: 'Подземная' } });
+    fireEvent.change(screen.getByLabelText('Пассажирские лифты'), {
+      target: { value: '4' },
+    });
+    fireEvent.click(inc);
+    fireEvent.click(screen.getByText('Дом и парковка'));
+    const data = Object.fromEntries(new FormData(form));
+    expect(data).toMatchObject({
+      highway: 'М4',
+      highway_distance: '0',
+      gated_territory: 'false',
+      okrug: 'Химки',
+      parking: 'Подземная',
+      elevator: 'true',
+      passenger_elevators: '5',
+      freight_elevators: '0',
+    });
+    rerender(<OwnerAttributes key="reopened" saved={data} deal={deal} />);
+    expect(
+      Object.fromEntries(new FormData(container.querySelector('form')!)),
+    ).toEqual(data);
+  },
+);
+
+test('published editor controls keep custom parking available and reveal validation inside the enclosing section', () => {
+  const { container, rerender } = render(
+    <OwnerAttributes controlled deal="sale" />,
+  );
+  fireEvent.click(screen.getByText('Дом и парковка'));
+  const parking = screen.getByRole('combobox', { name: 'Парковка' });
+  fireEvent.change(parking, { target: { value: 'Наземная' } });
+  fireEvent.change(parking, { target: { value: 'Два места у дома' } });
+  expect(parking).toHaveProperty('value', 'Два места у дома');
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Уменьшить — Пассажирские лифты' }),
+  );
+  expect(
+    new FormData(container.querySelector('form')!).get('passenger_elevators'),
+  ).toBe('1');
+  fireEvent.click(screen.getByText('Дом и парковка'));
+  rerender(<OwnerAttributes controlled deal="sale" error />);
+  expect(container.querySelectorAll('details[open]')).toHaveLength(2);
+  expect(
+    screen
+      .getByRole('spinbutton', { name: 'Пассажирские лифты' })
+      .getAttribute('aria-invalid'),
+  ).toBe('true');
+});

@@ -304,11 +304,16 @@ export const pricePeriod = (dealType: string) => {
   return '';
 };
 
-export const formatListingPrice = (price: number | string, dealType: string) =>
+export const formatListingPrice = (
+  price: number | string,
+  dealType: string,
+  maximumFractionDigits = 0,
+) =>
   new Intl.NumberFormat('ru-RU', {
     style: 'currency',
     currency: 'RUB',
-    maximumFractionDigits: 0,
+    minimumFractionDigits: 0,
+    maximumFractionDigits,
   }).format(Number(price)) + pricePeriod(dealType);
 
 const dealLabels: Record<string, string | undefined> = {

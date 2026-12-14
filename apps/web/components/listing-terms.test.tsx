@@ -284,7 +284,7 @@ test('выбор типа продажи сохраняет остальные �
   const select = screen.getByRole<HTMLSelectElement>('combobox', {
     name: 'Тип продажи',
   });
-  expect(select.selectedOptions[0]?.text).toBe('Не указан');
+  expect(select.selectedOptions[0]?.text).toBe('Выберите тип продажи');
 
   fireEvent.change(select, { target: { value: 'direct' } });
   expect(change).toHaveBeenLastCalledWith({
@@ -305,7 +305,7 @@ test('выбор типа продажи сохраняет остальные �
   fireEvent.change(select, { target: { value: '' } });
   expect(change).toHaveBeenLastCalledWith(existingTerms);
   rerender(fields({ ...existingTerms, saleType: 'legacy' }));
-  expect(select.selectedOptions[0]?.text).toBe('Не указан');
+  expect(select.selectedOptions[0]?.text).toBe('Выберите тип продажи');
   rerender(fields(existingTerms, 'long_rent'));
   expect(screen.queryByRole('combobox', { name: 'Тип продажи' })).toBeNull();
 });

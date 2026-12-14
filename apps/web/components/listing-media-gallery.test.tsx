@@ -14,6 +14,44 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+test.each(['tiles', 'dropzone'] as const)(
+  'owner %s gallery keeps separate upload controls for the phone library and camera',
+  (photoLayout) => {
+    const onAddPhotos = vi.fn();
+    render(
+      <ListingMediaGallery
+        photoLayout={photoLayout}
+        media={[]}
+        photoCount={0}
+        refreshNeeded={false}
+        editable
+        removalDisabled={false}
+        onRemove={vi.fn()}
+        onAddPhotos={onAddPhotos}
+      />,
+    );
+    const sources = screen.getByRole('group', { name: 'Загрузка фотографий' });
+    const gallery = within(sources).getByLabelText<HTMLInputElement>(
+      'Добавить фотографию',
+    );
+    const camera =
+      within(sources).getByLabelText<HTMLInputElement>('Снять фото');
+    expect(sources.closest('[data-creation-gallery]')).toBeNull();
+    expect(gallery.accept).toBe('image/*');
+    expect(gallery.multiple).toBe(true);
+    expect(gallery.hasAttribute('capture')).toBe(false);
+    expect(camera.getAttribute('capture')).toBe('environment');
+    const files = [
+      new File(['a'], 'one.jpg', { type: 'image/jpeg' }),
+      new File(['b'], 'two.jpg', { type: 'image/jpeg' }),
+    ];
+    fireEvent.change(gallery, { target: { files } });
+    fireEvent.change(camera, { target: { files: [files[0]] } });
+    expect(onAddPhotos).toHaveBeenNthCalledWith(1, files);
+    expect(onAddPhotos).toHaveBeenNthCalledWith(2, [files[0]]);
+  },
+);
+
 test('chooses a photo for the last available slot without opening the picker again', () => {
   const onAddPhotos = vi.fn();
   render(
