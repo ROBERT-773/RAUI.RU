@@ -21,7 +21,7 @@ import { hash, token } from './common/security';
 import { migrate } from './modules/database/migrate';
 import { SupportTickets } from './modules/product/support';
 
-test('a guest can retrieve an answer with their receipt while staff handle the open queue', async (t) => {
+test('complaints require sign-in, guest support stays available and only staff can read the queue', async (t) => {
   assert.ok(process.env.TEST_DATABASE_URL?.includes('/raui_test_'));
   const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
   t.after(() => pool.end());
@@ -117,21 +117,20 @@ test('a guest can retrieve an answer with their receipt while staff handle the o
     (await call('support/tickets', { ...payload, message: ' ' })).status,
     400,
   );
-  const [submit, concurrent] = await Promise.all([
-    call('support/tickets', payload),
-    call('support/tickets', payload),
-  ]);
+  assert.equal((await call('support/tickets', payload)).status, 401);
+  const complain = (body = payload) =>
+    call('support/tickets', body, buyer.session);
+  const [submit, concurrent] = await Promise.all([complain(), complain()]);
   assert.equal(concurrent.status, 201);
   assert.equal(submit.status, 201);
   const { id } = reference.parse(await submit.json());
   assert.deepEqual(await concurrent.json(), { id });
   const later = await member('admin');
-  assert.deepEqual(await (await call('support/tickets', payload)).json(), {
+  assert.deepEqual(await (await complain()).json(), {
     id,
   });
   assert.equal(
-    (await call('support/tickets', { ...payload, message: 'Другое обращение' }))
-      .status,
+    (await complain({ ...payload, message: 'Другое обращение' })).status,
     409,
   );
   const recipients = await pool.query<{ user_id: string }>(
@@ -203,7 +202,9 @@ test('a guest can retrieve an answer with their receipt while staff handle the o
   const adminDetail = await call('admin/support/' + id, undefined, true);
   assert.equal(adminDetail.status, 200);
   assert.match(adminDetail.headers.get('cache-control') ?? '', /no-store/);
-  assert.deepEqual(await adminDetail.json(), row);
+  const author = { displayName: 'Support fixture', role: 'buyer' };
+  assert.ok(!('author' in row));
+  assert.deepEqual(await adminDetail.json(), { ...row, author });
   assert.equal(row.listingId, payload.listingId);
   assert.equal(row.reply, null);
   assert.ok(!('receipt_hash' in row));
@@ -254,7 +255,7 @@ test('a guest can retrieve an answer with their receipt while staff handle the o
   );
   assert.deepEqual(
     await (await call('admin/support/' + id, undefined, true)).json(),
-    answered,
+    { ...answered, author },
   );
   assert.equal(answered.reply, reply.reply);
   assert.ok(answered.repliedAt);
@@ -278,6 +279,17 @@ test('a guest can retrieve an answer with their receipt while staff handle the o
   );
   assert.equal(stored.rows[0].receipt_hash, hash(payload.receipt));
   assert.equal(stored.rows[0].replied_by, staff);
+  const guestReply = { reply: 'Источник принят на проверку.' };
+  assert.equal(
+    (await call('admin/support/' + other.id + '/reply', guestReply, true))
+      .status,
+    201,
+  );
+  const guestView = ticket.parse(
+    await (await call(status, { receipt: question.receipt })).json(),
+  );
+  assert.equal(guestView.reply, guestReply.reply);
+  assert.ok(!('author' in guestView));
 
   const oldRequired = process.env.STAFF_TOTP_REQUIRED;
   const oldKey = process.env.STAFF_TOTP_ENCRYPTION_KEY;

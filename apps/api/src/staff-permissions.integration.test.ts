@@ -403,6 +403,47 @@ test('delegated moderation permissions require explicit admin grants and respect
     );
     assert.equal((await decide(otherCase)).status, 403);
     assert.equal((await grant('moderation.decide', true)).status, 200);
+    await t.test(
+      'a moderator with both grants has no user administration or access to other accounts’ payments',
+      async () => {
+        assert.equal((await call('/admin/moderation', staff)).status, 200);
+        for (const path of [
+          '/admin/users',
+          '/admin/organizations',
+          '/admin/registration-approvals',
+          '/admin/audit',
+          permissions,
+        ]) {
+          assert.equal((await call(path, staff)).status, 403, path);
+        }
+        assert.equal(
+          (
+            await call('/admin/users/' + other.id, staff, 'PATCH', {
+              active: false,
+              reason: 'Forbidden user management',
+            })
+          ).status,
+          403,
+        );
+        const id = randomUUID();
+        await pool.query(
+          `INSERT INTO commerce_payment_orders
+         (id,account_id,provider,reference,idempotency_key,amount_minor,currency,state)
+         VALUES($1,$2,'test',$3,$4,10000,'RUB','created')`,
+          [id, other.id, randomUUID(), randomUUID()],
+        );
+        const orders = async (actor: { secret: string }) => {
+          const response = await call('/commerce/orders', actor);
+          assert.equal(response.status, 200);
+          return (await response.json()) as { id: string }[];
+        };
+        assert.deepEqual(
+          (await orders(other)).map((row) => row.id),
+          [id],
+        );
+        assert.deepEqual(await orders(staff), []);
+      },
+    );
     async function canDecide(actor: { secret: string }, caseId: string) {
       const response = await call(
         `/admin/moderation/${caseId}/materials`,
