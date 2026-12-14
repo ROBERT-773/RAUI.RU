@@ -52,6 +52,7 @@ test.beforeEach(async ({ context, baseURL }) => {
               role: 'buyer',
               display_name: 'Private Name',
               documentsAccepted: true,
+              registration_approval_state: 'approved',
             }
           : { items: [], cursor: null };
       return route.fulfill({ json });
@@ -140,10 +141,12 @@ test('consent, retry, SPA sections and revocation use only sanitized data', asyn
   );
   expect(packets[1]?.[3]).toMatchObject({ referer: 'https://yandex.ru/' });
   await page.getByRole('link', { name: 'Личный кабинет', exact: true }).click();
-  await page.getByRole('button', { name: 'Сообщения', exact: true }).click();
-  await expect
-    .poll(() => packets.map((x) => x[2]))
-    .toContain(portalOrigin + '/account/messages');
+  await page.getByRole('button', { name: 'Открыть чат', exact: true }).click();
+  await expect(
+    page.getByRole('button', { name: 'Открыть переписку' }),
+  ).toBeVisible();
+  // Opening the drawer preserves the current URL. Exercise the dedicated
+  // messages URL with the same private thread before sending the reply.
   await page.evaluate(() => {
     history.replaceState(
       null,
@@ -154,6 +157,9 @@ test('consent, retry, SPA sections and revocation use only sanitized data', asyn
       new CustomEvent('raui-statistics-goal', { detail: 'private-message' }),
     );
   });
+  await expect
+    .poll(() => packets.map((x) => x[2]))
+    .toContain(portalOrigin + '/account/messages');
   await page.getByRole('button', { name: 'Открыть переписку' }).click();
   await expect(
     page.getByText('private incoming text', { exact: false }),
@@ -176,13 +182,14 @@ test('consent, retry, SPA sections and revocation use only sanitized data', asyn
   expect(JSON.stringify(packets)).not.toMatch(
     /private[- ]|Private Name|secret=|thread=|guest@example/,
   );
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Настройки статистики' }).click();
   await page.getByRole('button', { name: 'Отказаться' }).click();
   await expect(
     page.locator('iframe[title="Статистика посещений"]'),
   ).toHaveCount(0);
   const count = packets.length;
-  await page.getByRole('button', { name: 'Избранное', exact: true }).click();
+  await page.getByRole('link', { name: 'Избранное', exact: true }).click();
   await page.reload();
   await expect(
     page.getByRole('button', { name: 'Настройки статистики' }),
