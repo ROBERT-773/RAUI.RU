@@ -1095,6 +1095,55 @@ test('a stale draft keeps the edits and can be saved after reopening', async () 
 });
 
 test.each([
+  { dealType: 'long_rent', title: 'Двухкомнатная квартира 48 м²' },
+  { dealType: undefined, title: 'Сдаётся квартира у парка' },
+])(
+  'a draft isolates unverified local offer ($dealType)',
+  async ({ dealType, title }) => {
+    setup();
+    const respond = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation(async (path, ...args) =>
+      path === 'v1/auth/me'
+        ? { ...((await respond(path, ...args)) as object), id: 'draft-owner' }
+        : respond(path, ...args),
+    );
+    const key = `raui:listing-offer:draft-owner:${listing.id}`;
+    const description = 'Сдаётся на год. Просмотр после семи вечера.';
+    const stored = JSON.stringify({
+      version: listing.version,
+      dealType,
+      edits: { title, description, price: '92000' },
+    });
+    localStorage.setItem(key, stored);
+    render(<OwnerListings />);
+    fireEvent.click(await screen.findByRole('button', { name: listing.title }));
+    expect(await screen.findByLabelText('Название')).toHaveProperty(
+      'value',
+      listing.title,
+    );
+    expect(screen.getByLabelText('Описание')).toHaveProperty(
+      'value',
+      listing.description,
+    );
+    expect(screen.getByLabelText('Цена, ₽')).toHaveProperty(
+      'value',
+      '9 000 000',
+    );
+    fireEvent.click(screen.getByText(/Проверьте локальные правки/));
+    expect(screen.getByText('Описание — ' + description)).toBeTruthy();
+    expect(localStorage.getItem(key)).toBe(stored);
+    fireEvent.change(screen.getByLabelText('Название'), {
+      target: { value: 'Светлая квартира' },
+    });
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual({
+      version: listing.version,
+      dealType: 'sale',
+      edits: { title: 'Светлая квартира' },
+    });
+  },
+);
+
+test.each([
   { committed: false, otherTabEdit: false, resume: 'reload' },
   { committed: true, otherTabEdit: false, resume: 'reload' },
   { committed: false, otherTabEdit: true, resume: 'reload' },

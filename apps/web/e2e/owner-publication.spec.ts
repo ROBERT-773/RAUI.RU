@@ -685,6 +685,7 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
   browser,
 }, info) => {
   test.setTimeout(360000);
+  page.setDefaultTimeout(20000);
   const title = `Офис в бизнес-центре ${titleLocation()}`;
   let listingId: string | undefined;
   let cleanupFailure: { error: unknown } | undefined;
@@ -5613,11 +5614,15 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
               : 'Продаётся'
             : (plural ? 'Сдаются' : 'Сдаётся') +
               (mode === 'short_rent' ? ' посуточно' : '');
-        expect((await description.inputValue()).startsWith(opening + ' ')).toBe(
-          true,
-        );
-        if (mode === 'long_rent')
-          expect(await description.inputValue()).not.toContain('посуточно');
+        const generatedTitle = await draft
+          .getByLabel('Название', { exact: true })
+          .inputValue();
+        const generatedDescription = await description.inputValue();
+        for (const v of [generatedTitle, generatedDescription]) {
+          expect(v.startsWith(opening + ' ')).toBe(true);
+          if (mode !== 'short_rent') expect(v).not.toContain('посуточно');
+          expect(v).not.toMatch(mode === 'sale' ? /сда[ёю]/iu : /прода[ёю]/iu);
+        }
         await capture('description');
         await draft
           .getByRole('button', { name: 'К цене и условиям', exact: true })
@@ -5631,6 +5636,29 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
               ? '92000'
               : '4900',
         );
+        if (category === 'apartment') {
+          if (mode === 'sale') {
+            await expect(
+              draft.getByRole('group', { name: 'Собственников' }),
+            ).toBeVisible();
+            await expect(
+              draft.getByText('Срок владения', { exact: true }),
+            ).toBeVisible();
+          } else {
+            await expect(
+              draft.getByRole('group', { name: 'Собственников' }),
+            ).toHaveCount(0);
+            await expect(
+              draft.getByText('Срок владения', { exact: true }),
+            ).toHaveCount(0);
+          }
+          await expect(
+            draft.locator('select[name=longRentDuration]'),
+          ).toHaveCount(mode === 'long_rent' ? 1 : 0);
+          await expect(draft.locator('input[name=minimumNights]')).toHaveCount(
+            mode === 'short_rent' ? 1 : 0,
+          );
+        }
         if (mode === 'sale') {
           await expect(
             draft.locator(
@@ -5693,6 +5721,8 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
         expect(await stored.json()).toMatchObject({
           id,
           deal_type: mode,
+          title: generatedTitle,
+          description: generatedDescription,
           status: 'draft',
           ...(mode === 'long_rent' && category === 'commercial'
             ? {

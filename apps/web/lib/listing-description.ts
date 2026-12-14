@@ -125,6 +125,8 @@ function subjectOf(category: string, a: DescriptionFacts['attributes']) {
 // Use the current form, including unsaved edits. Do not infer nearby places from an address.
 export function composeCopy(facts: DescriptionFacts) {
   const { category, deal } = facts;
+  if (!isListingScenario(deal, category))
+    throw new Error('Выберите тип недвижимости и сделку.');
   const a = cleanListingAttributes(deal, category, facts.attributes);
   const home = category === 'house' || category === 'townhouse';
   const apartment = [
@@ -146,14 +148,13 @@ export function composeCopy(facts: DescriptionFacts) {
   const subject = subjectOf(category, a);
   const plural = subject.endsWith('апартаменты');
   const daily = deal === 'short_rent';
-  const rent = daily || deal === 'long_rent' || deal === 'rent';
-  const action = rent
-    ? plural
-      ? 'Сдаются'
-      : 'Сдаётся'
-    : plural
-      ? 'Продаются'
-      : 'Продаётся';
+  const rent = daily || deal === 'long_rent';
+  const actions: Record<string, string> = {
+    sale: plural ? 'Продаются' : 'Продаётся',
+    long_rent: plural ? 'Сдаются' : 'Сдаётся',
+    short_rent: plural ? 'Сдаются посуточно' : 'Сдаётся посуточно',
+  };
+  const opening = actions[deal] + ' ' + subject;
   const size = area ? formatted(area) + ' м²' : '';
   const floor = count(a.floor);
   const floors = count(a.floors);
@@ -188,19 +189,10 @@ export function composeCopy(facts: DescriptionFacts) {
             : category === 'parking' && yes(a.heating)
               ? 'с отоплением'
               : '';
-  const title = [upper(subject), size, feature, daily ? 'посуточно' : '']
-    .filter(Boolean)
-    .join(' ');
+  const title = [opening, size, feature].filter(Boolean).join(' ');
   const intro =
-    [
-      action,
-      daily ? 'посуточно' : '',
-      subject,
-      size ? 'площадью ' + size : '',
-      level,
-    ]
-      .filter(Boolean)
-      .join(' ') + '.';
+    [opening, size ? 'площадью ' + size : '', level].filter(Boolean).join(' ') +
+    '.';
   const details: string[] = [];
   if (home) {
     if (landArea)

@@ -228,6 +228,7 @@ type DraftOfferCheckpoint = {
   key: string;
   stored: string;
   version: number;
+  dealType?: string;
   edits: DraftOfferEdits;
 };
 
@@ -239,9 +240,9 @@ function readDraftOffer(key: string): DraftOfferCheckpoint | null {
   try {
     const stored = localStorage.getItem(key);
     if (!stored) return null;
-    const { version, edits } = JSON.parse(stored) as Pick<
+    const { version, dealType, edits } = JSON.parse(stored) as Pick<
       DraftOfferCheckpoint,
-      'version' | 'edits'
+      'version' | 'dealType' | 'edits'
     >;
     if (!Number.isInteger(version) || !edits || typeof edits !== 'object')
       return null;
@@ -262,7 +263,13 @@ function readDraftOffer(key: string): DraftOfferCheckpoint | null {
           )))
     )
       return null;
-    return { key, stored, version, edits };
+    return {
+      key,
+      stored,
+      version,
+      edits,
+      ...(typeof dealType === 'string' && { dealType }),
+    };
   } catch {
     return null;
   }
@@ -768,6 +775,8 @@ function OwnerListingsWorkspace({
     acting = useRef(false);
   const transitionKeys = useRef(new Map<string, string>());
   const draftOffer = useRef<DraftOfferCheckpoint | null>(null);
+  const [unverifiedOffer, setUnverifiedOffer] =
+    useState<DraftOfferEdits | null>(null);
   const upload = useRef<
     {
       listingId: string;
@@ -1045,6 +1054,7 @@ function OwnerListingsWorkspace({
     setReason('');
     setPublishedEditRejection('');
     draftOffer.current = null;
+    setUnverifiedOffer(null);
     setError('');
     setNotice('');
     upload.current = [];
@@ -1082,7 +1092,13 @@ function OwnerListingsWorkspace({
       let restoredEdits: DraftOfferEdits | undefined;
       if (accountUserId && !readOnly && value.status === 'draft') {
         const checkpoint = readDraftOffer(draftOfferKey(accountUserId, id));
-        if (checkpoint) {
+        if (checkpoint && checkpoint.dealType !== value.deal_type) {
+          // Legacy copies have no deal marker. Even a generated title may
+          // contain no verb and the author may have edited the description.
+          const edits = remainingDraftOfferEdits(value, checkpoint.edits);
+          if (Object.keys(edits).length) setUnverifiedOffer(edits);
+          else removeDraftOffer(checkpoint);
+        } else if (checkpoint) {
           draftOffer.current = checkpoint;
           const edits = remainingDraftOfferEdits(value, checkpoint.edits);
           restoredEdits = edits;
@@ -2161,11 +2177,12 @@ function OwnerListingsWorkspace({
       return;
     }
     const version = listing.version;
-    const stored = JSON.stringify({ version, edits });
+    const dealType = listing.deal_type;
+    const stored = JSON.stringify({ version, dealType, edits });
     if (stored === previous?.stored) return;
     try {
       localStorage.setItem(key, stored);
-      draftOffer.current = { key, stored, version, edits };
+      draftOffer.current = { key, stored, version, dealType, edits };
     } catch {
       draftOffer.current = null;
     }
@@ -3768,6 +3785,29 @@ function OwnerListingsWorkspace({
             </button>
           )}
           {notice && !showingPreview && <p role="status">{notice}</p>}
+          {listing?.status === 'draft' &&
+            unverifiedOffer &&
+            !showingPreview && (
+              <details>
+                <summary>
+                  Проверьте локальные правки перед изменением объявления
+                </summary>
+                <p>
+                  Вид сделки отличается или неизвестен. Мы не подставили эти
+                  правки. Скопируйте нужное, пока новые правки не заменили
+                  локальную копию.
+                </p>
+                {unverifiedOffer.title && (
+                  <p>Название — {unverifiedOffer.title}</p>
+                )}
+                {unverifiedOffer.description && (
+                  <p>Описание — {unverifiedOffer.description}</p>
+                )}
+                {unverifiedOffer.price && (
+                  <p>Цена — {unverifiedOffer.price} ₽</p>
+                )}
+              </details>
+            )}
           {duplicate &&
             duplicate.userId === accountUserId &&
             !showingPreview && (

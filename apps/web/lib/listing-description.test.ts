@@ -122,6 +122,7 @@ for (const [category, subject, attributes] of examples) {
       };
       expect(generationHint(input)).toBeUndefined();
       const { title, text } = composeCopy(input);
+      expect(title.startsWith(`${action} ${subject} `)).toBe(true);
       expect(text.startsWith(`${action} ${subject} площадью `)).toBe(true);
       expect(text.split('\n\n').at(-1)).toBe(closing);
       expect(title.includes('посуточно')).toBe(deal === 'short_rent');
@@ -133,7 +134,7 @@ for (const [category, subject, attributes] of examples) {
 
 test('both fields use entered facts, not the old title or sample neighbourhood', () => {
   const { title, text } = composeCopy(facts);
-  expect(title).toBe('Двухкомнатная квартира 48 м² с лоджией');
+  expect(title).toBe('Сдаётся двухкомнатная квартира 48 м² с лоджией');
   for (const fragment of [
     'Сдаётся двухкомнатная квартира площадью 48 м²',
     '11-м этаже 17-этажного дома',
@@ -157,7 +158,7 @@ test.each([0, '0'])('studio indicated by zero rooms (%s)', (rooms) => {
     deal: 'short_rent',
     attributes: { area: 28, rooms },
   });
-  expect(title).toBe('Студия 28 м² посуточно');
+  expect(title).toBe('Сдаётся посуточно студия 28 м²');
   expect(text).toContain('Сдаётся посуточно студия');
   expect(text).toContain('в сутки');
   expect(text).not.toContain('0-комнат');
@@ -221,7 +222,9 @@ test.each([
       address: '',
       price: '',
     });
-    expect(title).toBe(heading);
+    expect(title).toBe(
+      'Продаётся ' + heading.slice(0, 1).toLowerCase() + heading.slice(1),
+    );
     expect(text).toContain(detail);
     expect(text).not.toMatch(/школ|парк рядом|₽|метро|на 2-м этаже/iu);
     if (!['townhouse', 'house', 'room'].includes(category))
@@ -255,3 +258,12 @@ test('reject unsafe source data and avoid unverified claims for partial facts', 
   );
   expect(() => composeCopy({ ...facts, address: 'Л'.repeat(3100) })).toThrow();
 });
+
+test.each(['', 'sale_later', 'rent', 'unknown'])(
+  'refuses to infer sale or duration for unknown deal %s',
+  (deal) => {
+    expect(() => composeCopy({ ...facts, deal })).toThrow(
+      'Выберите тип недвижимости и сделку.',
+    );
+  },
+);

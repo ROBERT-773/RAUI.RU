@@ -133,7 +133,7 @@ test('one secondary action checks both new fields before insertion and restores 
   const undo = await screen.findByRole('button', {
     name: 'Отменить генерацию',
   });
-  expect(heading().value).toBe('Двухкомнатная квартира 48 м²');
+  expect(heading().value).toBe('Сдаётся двухкомнатная квартира 48 м²');
   expect(field().value).toContain('Лобачевского');
   expect(field().value).not.toMatch(/школ|парк/iu);
   expect(api).toHaveBeenCalledExactlyOnceWith(
