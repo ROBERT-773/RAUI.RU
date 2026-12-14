@@ -154,7 +154,8 @@ export function ReportDetails({
     <div className="rd-report-detail">
       <div className="rd-line rd-report-meta">
         <span>
-          № {report.id.slice(0, 8)} · {report.date}
+          {!staff && '№ ' + report.id + ' · '}
+          {report.date}
         </span>
         <Status report={report} />
       </div>
@@ -170,7 +171,7 @@ export function ReportDetails({
         <p>{report.body}</p>
       </div>
       <div className="rd-line rd-report-object">
-        <h3>{report.object}</h3>
+        <h3>{staff && report.listingId ? 'Объявление' : report.object}</h3>
         {(report.removed || report.banned) && (
           <span className="rd-badge rd-red">
             {report.removed ? 'Снято' : 'Скрыто'}

@@ -38,6 +38,7 @@ import { SessionLogout } from '../staff-logout';
 import { Drawer } from '../ui/drawer';
 import { Topbar, menu, roleName, StaffMode, SearchBox, Empty } from './common';
 import {
+  reviewTitle,
   staffPages,
   staffSections,
   type Section,
@@ -209,8 +210,8 @@ function Dashboard({ data, select }: Pick<Context, 'data' | 'select'>) {
                 <Building2 size={19} />
               </span>
               <span className="rd-column">
-                <b>{r.title || 'Объявление'}</b>
-                <small>{r.address}</small>
+                <b>{reviewTitle(r.reviewScope, r.title)}</b>
+                {r.reviewScope !== 'photo' && <small>{r.address}</small>}
               </span>
               <span className="rd-spacer" />
               <span

@@ -30,7 +30,7 @@ export function Gallery({
   listing,
   url = photoUrl,
 }: {
-  listing: Pick<Listing, 'id' | 'title' | 'photos'>;
+  listing: Pick<Listing, 'title' | 'photos'> & { id?: string };
   url?: (id: string) => string;
 }) {
   const { photos } = listing;
@@ -139,7 +139,8 @@ export function Gallery({
                     : 'Фото ' + (current + 1) + ' из ' + photos.length}
                 </Dialog.Title>
                 <small>
-                  {listing.title} · № {listing.id}
+                  {listing.title}
+                  {listing.id && ' · № ' + listing.id}
                 </small>
               </div>
               <div className="rd-spacer" />

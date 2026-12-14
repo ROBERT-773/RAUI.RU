@@ -1,5 +1,6 @@
 export type Thread = {
   id: string;
+  listingId?: string;
   name: string;
   role: string;
   topic: string;

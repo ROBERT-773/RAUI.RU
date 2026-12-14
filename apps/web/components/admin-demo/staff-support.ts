@@ -42,17 +42,15 @@ const rentSuffix = {
   long_rent: ' / мес.',
   short_rent: ' / сутки',
 };
-function linkedObject(id: string) {
-  return 'Объявление № ' + id.slice(0, 8).toUpperCase();
-}
 function toComplaint(ticket: StaffTicket): Complaint {
   const listing = ticket.listing;
   return {
     id: ticket.id,
     category: supportTopics[ticket.topic],
-    object: ticket.listingId
-      ? linkedObject(ticket.listingId)
-      : 'Объявление не указано',
+    object:
+      listing?.title ||
+      listing?.address ||
+      (ticket.listingId ? 'Объявление недоступно' : 'Объявление не указано'),
     listingId: ticket.listingId ?? '',
     body: ticket.message,
     reporter: ticket.author?.displayName || 'Гость',
@@ -94,9 +92,8 @@ function toThread(ticket: StaffTicket): Thread {
     id: ticket.id,
     name: ticket.author?.displayName || 'Гость',
     role: ticket.author ? roles[ticket.author.role] : 'Посетитель',
-    topic:
-      supportTopics[ticket.topic] +
-      (ticket.listingId ? ' · ' + linkedObject(ticket.listingId) : ''),
+    ...(ticket.listingId && { listingId: ticket.listingId }),
+    topic: supportTopics[ticket.topic],
     messages,
     unread: ticket.reply === null,
     closed: ticket.reply !== null,

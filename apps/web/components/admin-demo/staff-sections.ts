@@ -76,6 +76,11 @@ export type StaffCase = {
   reviewScope?: 'photo' | 'text' | 'both';
   reason?: string;
 };
-export function ticketLabel(id: string) {
-  return id.slice(0, 8).toUpperCase();
+export function reviewTitle(
+  scope: StaffCase['reviewScope'],
+  title?: string | null,
+  address?: string,
+) {
+  if (scope === 'photo') return 'Фотографии объекта';
+  return title || address || 'Объявление';
 }

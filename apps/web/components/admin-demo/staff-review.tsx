@@ -19,7 +19,7 @@ import { Button } from '../ui/button';
 import { Gallery } from './review';
 import { Empty } from './common';
 import { allowedReasons, reasons } from './model';
-import { ticketLabel, type StaffCase } from './staff-sections';
+import { reviewTitle, type StaffCase } from './staff-sections';
 import ListingExternalMediaLinks from '../listing-external-media-links';
 import type { ListingExternalMedia } from '../../lib/listing-external-media';
 const flags = {
@@ -222,8 +222,7 @@ export function StaffReview({
               >
                 <span>{i + 1}</span>
                 <b>
-                  {entry.title ||
-                    'Фотографии объекта № ' + ticketLabel(entry.listing_id)}
+                  {reviewTitle(entry.reviewScope, entry.title, entry.address)}
                 </b>
                 <span className="rd-spacer" />
                 <small>{time.format(new Date(entry.created_at))}</small>
@@ -335,11 +334,13 @@ function Material({
         )}
       </div>
     );
-  const { listing, property, media, reviewScope } = data;
+  const { listing, property, media } = data;
+  const reviewScope = data.reviewScope ?? row.reviewScope;
+  const allowText = reviewScope !== 'photo';
   const photos = media
     .filter((m) => m.kind === 'photo' && m.state === 'ready')
     .map((m) => m.id);
-  const title = listing.title || 'Фотографии объекта';
+  const title = reviewTitle(reviewScope, listing.title);
   const scope =
     reviewScope === 'text'
       ? 'Текст объявления'
@@ -361,41 +362,42 @@ function Material({
       <div className="rd-card rd-property">
         <div className="rd-row rd-proptitle">
           <h2>{title}</h2>
-          {listing.price != null && (
+          {allowText && listing.price != null && (
             <strong>
               {price.format(listing.price)} ₽{suffix}
             </strong>
           )}
         </div>
-        {property.address && (
+        {allowText && property.address && (
           <div className="rd-row rd-muted rd-address">
             <MapPin size={15} />
             {property.address}
           </div>
         )}
-        {photos.length > 0 && (
+        {reviewScope !== 'text' && photos.length > 0 && (
           <Gallery
-            listing={{ title, photos, id: ticketLabel(listing.id) }}
+            listing={{ title, photos }}
             url={(photo) =>
               '/api/' + endpoint + id + '/media/' + photo + '/small'
             }
           />
         )}
-        {listing.description && (
+        {allowText && listing.description && (
           <div className="rd-description">
             <h3>Описание</h3>
             <p>{listing.description}</p>
           </div>
         )}
-        {listing.externalMedia && (
+        {allowText && listing.externalMedia && (
           <ListingExternalMediaLinks media={listing.externalMedia} />
         )}
-        {data.complaints?.map((message, i) => (
-          <div className="rd-caution" key={i}>
-            <b>Жалоба</b>
-            <p>{message}</p>
-          </div>
-        ))}
+        {allowText &&
+          data.complaints?.map((message, i) => (
+            <div className="rd-caution" key={i}>
+              <b>Жалоба</b>
+              <p>{message}</p>
+            </div>
+          ))}
       </div>
       <div className="rd-stack rd-verdicts">
         {!!data.findings?.length && <Verdict findings={data.findings} />}
@@ -427,7 +429,9 @@ function Material({
               <b>{listing.description?.length ?? 0} симв.</b>
             </div>
           )}
-          {(row.reason || data.activeEdit || row.complaint_review) && (
+          {((allowText && row.reason) ||
+            data.activeEdit ||
+            row.complaint_review) && (
             <div className="rd-caution">
               <b>
                 {row.complaint_review
@@ -436,7 +440,7 @@ function Material({
                     ? 'Изменение объявления'
                     : 'Причина проверки'}
               </b>
-              {row.reason && <p>{row.reason}</p>}
+              {allowText && row.reason && <p>{row.reason}</p>}
             </div>
           )}
           {media.some((m) => m.state !== 'ready') && (
@@ -503,7 +507,7 @@ function Material({
           </a>
         </section>
         <div className="rd-card rd-line">
-          <b>Объект № {ticketLabel(listing.id)}</b>
+          <b>Объявление</b>
           <span className="rd-badge">Версия {version}</span>
         </div>
       </div>

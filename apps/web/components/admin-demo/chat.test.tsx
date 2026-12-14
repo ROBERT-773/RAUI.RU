@@ -110,8 +110,20 @@ test('a closed chat can be reopened but cannot send replies', () => {
   expect(run.mock.calls[0]?.[0]).toEqual({ op: 'reopen', id: '1051' });
 });
 
+test('staff search still finds tickets by internal identifiers and real numbers in customer messages', () => {
+  const row = {
+    ...threads[0]!,
+    id: '36a1ee7a-dc65-4eab-9c46-9df5dcad824b',
+    listingId: '7912f003-c725-4f4e-9af7-9632e2636712',
+  };
+  for (const query of [row.id, row.listingId, '7912F003', '42816']) {
+    expect(filterThreads([row], { ...initialFilter, query })).toEqual([row]);
+  }
+});
+
 test('staff sees a one-response warning and sends the reply only once', async () => {
   const run = inbox(initialFilter, '1058', true);
+  expect(screen.queryByText(/№\s*1058/)).toBeNull();
   const field = screen.getByRole('textbox', { name: 'Ответ пользователю' });
   const send = screen.getByRole('button', { name: 'Ответить и закрыть' });
   const note = screen.getByText(/Можно отправить только один ответ/);

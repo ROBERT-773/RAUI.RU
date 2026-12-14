@@ -50,7 +50,12 @@ test('desk follows the cursor, preserves listing and question references and mar
   });
   request.mockResolvedValueOnce({
     items: [
-      { ...ticket, reply: 'Да, можно.', repliedAt: '2026-12-10T09:20:00Z' },
+      {
+        ...ticket,
+        listingId: complaint.listingId,
+        reply: 'Да, можно.',
+        repliedAt: '2026-12-10T09:20:00Z',
+      },
     ],
     nextCursor: null,
   });
@@ -60,12 +65,17 @@ test('desk follows the cursor, preserves listing and question references and mar
     'v1/admin/support?view=desk&after=' + complaint.id,
   );
   expect(data.complaints[0]).toMatchObject({
+    id: complaint.id,
+    object: 'Двушка',
     listingId: complaint.listingId,
     title: 'Двушка',
     photo: '/api/v1/media/' + complaint.listing.photoId + '/small',
     status: 'open',
   });
   expect(data.threads[0]).toMatchObject({
+    id: ticket.id,
+    listingId: complaint.listingId,
+    topic: 'Фотографии',
     closed: true,
     unread: false,
     messages: [
@@ -87,6 +97,7 @@ test('ownership is a complaint and no ticket is projected into the other departm
   expect(reports.threads).toEqual([]);
   expect(reports.complaints.map((c) => c.id)).toEqual([complaint.id]);
   expect(reports.complaints[0]?.photo).toBeUndefined();
+  expect(reports.complaints[0]?.object).toBe('Объявление недоступно');
 });
 
 test('a broken cursor cannot trigger an endless pagination loop', async () => {

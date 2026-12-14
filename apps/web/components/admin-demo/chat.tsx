@@ -26,7 +26,7 @@ export function filterThreads(threads: Thread[], { mode, query }: ChatFilter) {
     (t) =>
       (mode === 'all' || (mode === 'closed' ? t.closed : isUnread(t))) &&
       (!term ||
-        [t.id, t.name, t.topic, ...t.messages.map((m) => m.text)]
+        [t.id, t.listingId, t.name, t.topic, ...t.messages.map((m) => m.text)]
           .join(' ')
           .toLowerCase()
           .includes(term)),
@@ -249,7 +249,7 @@ export function Inbox({
                     </span>
                   </div>
                   <small>
-                    {thread.role} · № {thread.id.slice(0, 8)}
+                    {thread.role} · {staff ? thread.topic : '№ ' + thread.id}
                   </small>
                 </div>
                 <div className="rd-spacer" />
