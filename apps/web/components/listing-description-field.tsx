@@ -359,6 +359,7 @@ export default function ListingDescriptionField({
           <div className={styles.result}>
             <button
               type="button"
+              aria-label="Скопировать описание"
               disabled={!value || Boolean(issue) || Boolean(needsReview)}
               onClick={() => void copyDescription()}
             >

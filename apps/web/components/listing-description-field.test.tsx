@@ -88,6 +88,9 @@ test('a checked copy can be copied, edited, and reverted without persisting the 
     );
   });
   expect(writeText).toHaveBeenCalledWith(field().value);
+  expect(
+    screen.getByRole('button', { name: 'Скопировать описание' }).textContent,
+  ).toContain('Скопировано');
   fireEvent.click(
     screen.getByRole('button', { name: 'Вернуть исходный текст' }),
   );
