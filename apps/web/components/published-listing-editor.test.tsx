@@ -923,10 +923,13 @@ test('a replaced photo stays replaced after a lost response, cancellation and re
   fireEvent.change(gallery.getByLabelText('Добавить фотографию'), {
     target: { files: [new File(['test'], 'new.png', { type: 'image/png' })] },
   });
+  // Wait for the upload result before querying buttons across 21 photo cards.
+  const queue = within(
+    await screen.findByRole('region', { name: 'Выбранные файлы' }),
+  );
+  await queue.findByText(/Сервер не подтвердил приём/, {}, { timeout: 3000 });
   fireEvent.click(
-    await screen.findByRole('button', {
-      name: 'Отменить загрузку оставшихся файлов',
-    }),
+    queue.getByRole('button', { name: 'Отменить загрузку оставшихся файлов' }),
   );
   await gallery.findByText('Загружено фотографий: 21 из 21.');
   expect(

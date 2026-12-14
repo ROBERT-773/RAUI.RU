@@ -1,4 +1,4 @@
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 import {
   act,
   cleanup,
@@ -61,6 +61,10 @@ const listing = {
   version: 3,
   deal_type: 'sale',
 };
+// Keep cold decoder setup separate from the file validation timer.
+beforeAll(async () => {
+  await import('../lib/listing-image-edit');
+});
 afterEach(() => {
   cleanup();
   localStorage.clear();
@@ -3567,6 +3571,7 @@ test('a batch that exceeds the photo limit leaves the final slot available', asy
   );
   expect(uploaded).toBe(false);
   fireEvent.change(input, { target: { files: [first] } });
+  await waitFor(() => expect(uploaded).toBe(true), { timeout: 3000 });
   await screen.findByText('Загружено фотографий: 21 из 21.');
   expect(input.disabled).toBe(true);
   expect(
@@ -4323,8 +4328,6 @@ test.each([
 ])(
   'invalid image name or MIME leaves the file chooser usable (case %#)',
   async (file) => {
-    // Load the real decoder before timing validation on a cold Vitest worker.
-    await import('../lib/listing-image-edit');
     setup();
     render(<OwnerListings />);
     fireEvent.click(await screen.findByRole('button', { name: listing.title }));
