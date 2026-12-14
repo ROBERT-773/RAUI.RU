@@ -51,13 +51,41 @@ export type AuthRequest = Request & {
 };
 export const Public = () => SetMetadata('public', true);
 export const AdminOnly = () => SetMetadata('admin', true);
+export const moderatorScopes = [
+  'moderation.photo',
+  'moderation.text',
+  'support.complaints',
+  'support.chat',
+] as const;
 export const staffPermissions = [
   'moderation.read',
   'moderation.decide',
   'registration.read',
   'registration.decide',
+  ...moderatorScopes,
 ] as const;
 export type StaffPermission = (typeof staffPermissions)[number];
+const permissionReason = z
+  .string()
+  .trim()
+  .min(3)
+  .max(2000)
+  .refine((value) => !value.includes('\0'));
+export const staffPermissionChange = z.union([
+  z.strictObject({
+    permission: z.enum(staffPermissions),
+    granted: z.boolean(),
+    reason: permissionReason,
+  }),
+  z.strictObject({
+    rights: z
+      .array(z.enum(moderatorScopes))
+      .max(moderatorScopes.length)
+      .refine((value) => new Set(value).size === value.length),
+    revokeLegacyModeration: z.boolean().optional(),
+    reason: permissionReason,
+  }),
+]);
 export const StaffPermissionOnly = (
   permission: StaffPermission,
   ...alternatives: StaffPermission[]

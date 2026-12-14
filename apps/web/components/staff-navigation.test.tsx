@@ -5,6 +5,16 @@ import StaffNavigation from './staff-navigation';
 afterEach(cleanup);
 
 test.each([
+  { permissions: ['support.chat'], paths: ['/admin/support'] },
+  {
+    permissions: [
+      'moderation.text',
+      'moderation.photo',
+      'support.complaints',
+      'support.chat',
+    ],
+    paths: ['/admin/moderation', '/admin/reports', '/admin/support'],
+  },
   { permissions: ['moderation.read'], paths: ['/admin/moderation'] },
   {
     permissions: ['registration.read'],
@@ -41,6 +51,7 @@ test('keeps all administrator destinations for existing sessions', () => {
     '/admin/search',
     '/admin/staff',
     '/admin/feeds',
+    '/admin/reports',
     '/admin/support',
     '/admin/feedback',
     '/admin/audit',

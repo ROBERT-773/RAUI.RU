@@ -1,0 +1,147 @@
+.rd .rd-team-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) 108px;
+  align-items: center;
+  gap: 18px;
+  padding: 18px 0;
+  border-top: 1px solid var(--line);
+}
+.rd .rd-team-row:last-child {
+  padding-bottom: 0;
+}
+.rd .rd-team-row > small {
+  justify-self: center;
+}
+.rd .rd-person {
+  display: flex;
+  gap: 12px;
+  min-width: 0;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+.rd .rd-person .rd-avatar {
+  width: 40px;
+  height: 40px;
+  font-size: 13px;
+}
+.rd .rd-team-badges {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.rd .rd-team-more {
+  margin-top: 14px;
+}
+.rd .rd-team-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+  color: #056450;
+  background: #e7f8f2;
+  border-radius: 12px;
+  padding: 12px 16px;
+  overflow-wrap: anywhere;
+}
+.rd-staff-sheet .rd-agentsummary .rd-link {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.rd-staff-sheet .rd-staff-revoke,
+.rd-staff-sheet .rd-staff-legacy {
+  border-radius: 12px;
+  padding: 14px;
+  gap: 7px;
+  background: #fff6e2;
+}
+.rd-staff-sheet .rd-staff-legacy small {
+  color: #76520d;
+}
+.rd-staff-sheet .rd-staff-legacy label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.rd-staff-sheet .rd-staff-legacy input {
+  flex: 0 0 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--blue);
+}
+.rd-staff-sheet .rd-staff-revoke {
+  color: #aa233c;
+  background: #fff1f4;
+}
+.rd-staff-sheet .rd-primary.rd-confirm-revoke {
+  background: #bc3042;
+}
+.rd-staff-sheet .rd-primary.rd-confirm-revoke:hover {
+  background: #9c2233;
+}
+.rd-staff-sheet .rd-toggle:has(input:checked) svg {
+  color: var(--blue);
+}
+.rd-staff-sheet .rd-toggle:has(input:disabled) {
+  cursor: default;
+  opacity: 0.7;
+}
+@media (max-width: 890px) {
+  .rd .rd-team-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 12px;
+  }
+  .rd .rd-team-row > :last-child {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .rd .rd-team-badges {
+    grid-column: 1 / -1;
+  }
+}
+[data-slot='drawer'][data-position='bottom']
+  [data-raui-scroll]:has(> .rd-staff-sheet) {
+  /* Keep the last action clear of the browser controls, including on focus. */
+  --staff-clearance: max(4rem, calc(env(safe-area-inset-bottom, 0px) + 2.5rem));
+  min-height: 0;
+  overflow-y: auto;
+  padding-block-end: var(--staff-clearance);
+  scroll-padding-block-end: var(--staff-clearance);
+}
+@supports (height: 100dvh) and (height: 100lvh) {
+  [data-slot='drawer'][data-position='bottom']
+    [data-raui-scroll]:has(> .rd-staff-sheet) {
+    --staff-clearance: max(
+      4rem,
+      calc(env(safe-area-inset-bottom, 0px) + 2.5rem),
+      calc(100lvh - 100dvh + 1rem)
+    );
+  }
+}
+[data-position='bottom'] .rd-staff-sheet .rd-actions button {
+  min-height: 44px;
+}
+@media (max-width: 550px) {
+  .rd .rd-team-title .rd-primary {
+    width: 100%;
+  }
+  .rd .rd-team-row .rd-person {
+    gap: 8px;
+  }
+  .rd .rd-team-row .rd-outline {
+    padding-inline: 9px;
+  }
+  .rd .rd-team-row .rd-person .rd-avatar {
+    width: 32px;
+    height: 32px;
+  }
+  .rd-staff-sheet :is(.rd-fieldicon input, textarea) {
+    font-size: 16px;
+  }
+  .rd-staff-sheet .rd-agentsummary {
+    flex-wrap: wrap;
+  }
+  .rd-staff-sheet .rd-actions button {
+    flex: 1 1 auto;
+  }
+}

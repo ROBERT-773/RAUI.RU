@@ -161,6 +161,7 @@ test('Populated upgrade from the pinned historical commit through current migrat
       'listing_media_retirements',
       'listing_notes',
       'listing_subscriptions',
+      'moderation_scope_approvals',
       'newsletter_consent_events',
       'organization_invitations',
       'organization_offices',

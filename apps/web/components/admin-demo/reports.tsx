@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import {
   Ban,
   CheckCheck,
@@ -10,7 +10,7 @@ import {
   MapPin,
   X,
 } from 'lucide-react';
-import { Empty } from './common';
+import { Empty, StaffMode } from './common';
 import { photoUrl, type Complaint, type Desk } from './model';
 
 const filters = ['Все', 'Новые', 'Рассмотренные'] as const;
@@ -34,8 +34,13 @@ function Status({ report }: { report: Complaint }) {
 }
 
 function Preview({ report }: { report: Complaint }) {
+  const staff = useContext(StaffMode);
   return report.photo ? (
-    <img className="rd-report-image" src={photoUrl(report.photo)} alt="" />
+    <img
+      className="rd-report-image"
+      src={staff ? report.photo : photoUrl(report.photo)}
+      alt=""
+    />
   ) : (
     <span className="rd-report-image rd-noimage" aria-label="Фото недоступно">
       <ImageIcon size={20} aria-hidden />
@@ -135,6 +140,8 @@ export function ReportDetails({
   hide,
 }: Desk & { id: string; hide: () => void }) {
   const [confirm, ask] = useState<'withdraw' | 'ban'>();
+  const staff = useContext(StaffMode);
+  const [reply, setReply] = useState('');
   const report = view.complaints.find((c) => c.id === id);
   if (!report) return <Empty>Жалоба недоступна</Empty>;
   const admin = Boolean(view.owner);
@@ -147,7 +154,7 @@ export function ReportDetails({
     <div className="rd-report-detail">
       <div className="rd-line rd-report-meta">
         <span>
-          № {report.id} · {report.date}
+          № {report.id.slice(0, 8)} · {report.date}
         </span>
         <Status report={report} />
       </div>
@@ -187,7 +194,40 @@ export function ReportDetails({
           </div>
         </div>
       </div>
-      {done ? (
+      {staff && !done ? (
+        <form
+          className="rd-staff-answer"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (
+              reply.trim() &&
+              (await run(
+                { op: 'reply', id, text: reply.trim() },
+                'Ответ отправлен',
+              ))
+            )
+              hide();
+          }}
+        >
+          <label>
+            Ответ заявителю
+            <textarea
+              value={reply}
+              placeholder="Объясните решение по жалобе"
+              onChange={(e) => setReply(e.target.value)}
+              maxLength={2000}
+              required
+            />
+          </label>
+          <button
+            type="submit"
+            className="rd-primary"
+            disabled={busy || !reply.trim()}
+          >
+            Ответить и закрыть жалобу
+          </button>
+        </form>
+      ) : done ? (
         <div className="rd-report-outcome">
           <CircleCheck size={18} />
           {

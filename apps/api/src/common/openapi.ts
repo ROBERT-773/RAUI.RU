@@ -3,6 +3,7 @@ import {
   listingSubscriptionDisableSchema,
 } from '../modules/product/subscription-contract';
 import { savedSearchSubscriptionInput } from '../modules/product/saved-search-delivery';
+import { moderationFinding } from '../modules/admin/moderation-findings';
 import { longRentDurationSchema } from './long-rent-duration';
 import { commercialLeaseTypeOpenApi } from './commercial-lease-type';
 import { roomAttributesOpenApi } from './room-attributes';
@@ -184,7 +185,7 @@ import {
   travelAreaResponseSchema,
   travelCoverageSchema,
 } from '../modules/geo/travel-time';
-import { staffPermissions, uuid } from './security';
+import { moderatorScopes, staffPermissionChange, uuid } from './security';
 import {
   contactModeSchema,
   contactSettingsPatchSchema,
@@ -232,6 +233,18 @@ const adminSupportTicket = supportTicketStatus.extend({
     displayName: z.string(),
     role: z.enum(['buyer', 'owner', 'agent', 'agency', 'developer', 'admin']),
   }).nullable(),
+});
+const deskSupportTicket = adminSupportTicket.extend({
+  listing: object({
+    title: z.string(),
+    price: z.number().nullable(),
+    dealType: z.enum(['sale', 'long_rent', 'short_rent']),
+    address: z.string(),
+    author: z.string(),
+    photoId: uuid.nullable(),
+  })
+    .nullable()
+    .optional(),
 });
 const version = z.number().int().positive();
 const metricCount = z.number().int().nonnegative();
@@ -478,37 +491,58 @@ const activeEditMediaUpload = object({
   state: activeEditMediaState,
   kind: activeEditMediaKind.optional(),
 });
-const moderationMaterials = object({
-  caseId: uuid,
-  listingVersion: version,
-  canDecide: z.boolean(),
-  activeEdit: z.literal(true).optional(),
-  listing: object({
-    id: uuid,
-    title: z.string(),
-    description: z.string(),
-    price: z.number().nullable(),
-    deal_type: z.enum(['sale', 'long_rent', 'short_rent']),
-    version,
-    terms: z.record(z.string(), z.unknown()).optional(),
-    externalMedia: listingExternalMedia,
+const reviewImages = z.array(
+  activeEditMediaUpload.extend({
+    kind: activeEditMediaKind,
+    rotation: z.number().int(),
   }),
-  property: object({
-    id: uuid,
-    category_code: z.string(),
-    attributes: z.record(z.string(), z.unknown()),
-    address: z.string(),
-    originalAddress: z.string().optional(),
-    proposedAddress: publishedEditAddressSchema.optional(),
-  }),
-  complaints: z.array(z.string()).nullable(),
-  media: z.array(
-    activeEditMediaUpload.extend({
-      kind: activeEditMediaKind,
-      rotation: z.number().int(),
+);
+const moderationMaterials = z.union([
+  object({
+    caseId: uuid,
+    findings: z.array(moderationFinding).optional(),
+    listingVersion: version,
+    canDecide: z.boolean(),
+    activeEdit: z.literal(true).optional(),
+    listing: object({
+      id: uuid,
+      title: z.string(),
+      description: z.string(),
+      price: z.number().nullable(),
+      deal_type: z.enum(['sale', 'long_rent', 'short_rent']),
+      version,
+      terms: z.record(z.string(), z.unknown()).optional(),
+      externalMedia: listingExternalMedia,
     }),
-  ),
-});
+    property: object({
+      id: uuid,
+      category_code: z.string(),
+      attributes: z.record(z.string(), z.unknown()),
+      address: z.string(),
+      originalAddress: z.string().optional(),
+      proposedAddress: publishedEditAddressSchema.optional(),
+    }),
+    complaints: z.array(z.string()).nullable(),
+    media: reviewImages,
+  }),
+  object({
+    caseId: uuid,
+    listingVersion: version,
+    canDecide: z.boolean(),
+    reviewScope: z.enum(['photo', 'text', 'both']),
+    findings: z.array(moderationFinding).optional(),
+    listing: object({
+      id: uuid,
+      title: z.string(),
+      description: z.string(),
+      version,
+      price: z.number().nullable().optional(),
+      deal_type: z.enum(['sale', 'long_rent', 'short_rent']).optional(),
+    }),
+    property: object({ attributes: object({}), address: z.string() }),
+    media: reviewImages,
+  }),
+]);
 const activeEditResponses: Record<
   string,
   { description: string; schema: z.ZodType }
@@ -725,11 +759,7 @@ const bodyContracts: Record<string, z.ZodType> = {
   }),
   'patch /v1/account/inquiry-preferences': inquiryPreferenceChanges,
 
-  'patch /v1/admin/users/{id}/permissions': object({
-    permission: z.enum(staffPermissions),
-    granted: z.boolean(),
-    reason: z.string().trim().min(3).max(2000),
-  }),
+  'patch /v1/admin/users/{id}/permissions': staffPermissionChange,
   'post /v1/auth/register': registerSchema,
   'post /v1/auth/social/register': socialRegistrationInput,
   'post /v1/auth/social/profile/link': socialLinkInput,
@@ -1799,9 +1829,31 @@ export function enrichOpenApi(document: OpenAPIObject) {
           operationId === 'post /v1/support/tickets/status';
         operation.description = isPublicStatus
           ? 'Reads the ticket and reply using the private receipt. The response omits account identity.'
-          : 'Administrator only. Author contains the linked account’s current display name and role, or null when no account is linked.';
+          : 'Administrators see all tickets. Staff with support.complaints can view complaint and ownership tickets, support.chat grants access to the other topics. Author contains the linked account’s current display name and role, or null when no account is linked.';
+        if (isQueue)
+          operation.parameters = [
+            {
+              name: 'after',
+              in: 'query',
+              schema: { type: 'string', format: 'uuid' },
+            },
+            {
+              name: 'topic',
+              in: 'query',
+              schema: { type: 'string', enum: [...ticketTopics.options] },
+            },
+            {
+              name: 'view',
+              in: 'query',
+              schema: { type: 'string', enum: ['desk'] },
+              description:
+                'Include answered tickets and public complaint listing previews, newest first.',
+            },
+          ];
         operation.responses[isPublicStatus ? '201' : '200'] = {
-          description: isQueue ? 'Pending support tickets' : 'Support ticket',
+          description: isQueue
+            ? 'Support tickets in the authorized topics'
+            : 'Support ticket',
           headers: {
             'Cache-Control': {
               schema: { type: 'string', example: 'private, no-store' },
@@ -1812,7 +1864,7 @@ export function enrichOpenApi(document: OpenAPIObject) {
               schema: z.toJSONSchema(
                 isQueue
                   ? object({
-                      items: z.array(adminSupportTicket),
+                      items: z.array(deskSupportTicket),
                       nextCursor: uuid.nullable(),
                     })
                   : isPublicStatus
@@ -1824,6 +1876,10 @@ export function enrichOpenApi(document: OpenAPIObject) {
         };
         if (!isQueue)
           operation.responses['404'] = { description: 'Ticket not found.' };
+      }
+      if (operationId === 'post /v1/admin/support/{id}/reply') {
+        operation.description =
+          'An administrator or a staff member with the matching topic grant can answer a ticket once. The server verifies the active grant again before saving.';
       }
       if (operationId === 'get /v1/admin/feedback') {
         operation.description =
@@ -3217,7 +3273,11 @@ export function enrichOpenApi(document: OpenAPIObject) {
               type: 'array' as const,
               items: {
                 type: 'string' as const,
-                enum: ['moderation.read', 'registration.read'],
+                enum: [
+                  'moderation.read',
+                  'registration.read',
+                  ...moderatorScopes,
+                ],
               },
               description:
                 'Delegated queue navigation for this account. Each queue checks the current permission and any required second factor.',
@@ -3363,7 +3423,7 @@ export function enrichOpenApi(document: OpenAPIObject) {
       }
       if (operationId === 'get /v1/admin/moderation') {
         operation.description =
-          'Pending publication, complaint and listing-edit cases ordered by creation time and case ID. A listing-edit case has state pending_edit and its own active_edit_id; an ordinary case for the same listing may be pending independently.';
+          'Pending publication, complaint and listing-edit cases ordered by creation time and case ID. A listing-edit case has state pending_edit and its own active_edit_id. Specialists with moderation.photo or moderation.text see only current, non-complaint submissions awaiting their part of the review. Their search is restricted to the visible fields.';
         operation.parameters = [
           {
             name: 'q',
@@ -3387,7 +3447,7 @@ export function enrichOpenApi(document: OpenAPIObject) {
       }
       if (operationId === 'get /v1/admin/moderation/{id}/materials') {
         operation.description =
-          'Current pending-case materials for an administrator or staff with moderation.read. canDecide reflects the current reviewer’s decision permission for this listing. For activeEdit cases, the listing and media describe the proposed revision while the published listing remains visible. A relocation includes property.originalAddress and property.proposedAddress. listing.externalMedia contains submitted video and tour links. Excludes private contacts, storage keys and authentication data.';
+          'Full materials for an administrator or staff with moderation.read. canDecide reflects the current reviewer’s decision permission for this listing. For activeEdit cases, the listing and media describe the proposed revision while the published listing remains visible. A relocation includes property.originalAddress and property.proposedAddress. listing.externalMedia contains submitted video and tour links. Specialists get reviewScope and only their assigned content. Price and address require both photo and text scopes. Excludes private contacts, storage keys and authentication data.';
         operation.responses['200'] = {
           description: 'Review materials for the current case version.',
           headers: {
@@ -3402,9 +3462,34 @@ export function enrichOpenApi(document: OpenAPIObject) {
           },
         };
       }
+      if (operationId === 'get /v1/admin/users') {
+        operation.parameters = [
+          {
+            name: 'after',
+            in: 'query',
+            schema: { type: 'string', format: 'uuid' },
+          },
+          {
+            name: 'staff',
+            in: 'query',
+            schema: { type: 'boolean' },
+            description: 'Only administrators and delegated staff.',
+          },
+          {
+            name: 'email',
+            in: 'query',
+            schema: { type: 'string', format: 'email' },
+            description: 'Exact email, case-insensitive.',
+          },
+        ];
+      }
+      if (operationId === 'post /v1/admin/moderation/{id}/decision') {
+        operation.description =
+          'A specialist approval is recorded against this listing version. A partial response returns status=moderation and waitingFor=photo or text. The second approval still requires all publication checks. Rejection resolves the case.';
+      }
       if (operationId.endsWith('/v1/admin/users/{id}/permissions')) {
         operation.description =
-          'Administrator-only delegated moderation and registration permissions. Changes require an audit reason and do not change account roles.';
+          'Administrators can grant or revoke a single permission, or replace the four moderator scopes atomically. Legacy moderation rights remain until explicitly revoked. Registration grants are untouched by bulk changes. Each change requires an audit reason and preserves account roles.';
       }
       if (path.startsWith('/v1/admin/registration-approvals')) {
         operation.description =
@@ -3420,7 +3505,7 @@ export function enrichOpenApi(document: OpenAPIObject) {
         const draft = path.startsWith('/v1/media/active-edit/');
         operation.description = draft
           ? 'The authenticated draft author can preview a ready, nondiscarded staged image. No public access or storage keys.'
-          : 'Administrator or staff with moderation.read may inspect ready images belonging to the current pending moderation case, including staged revision images. No public access or storage keys.';
+          : 'Administrator or staff with moderation.read may inspect ready images belonging to the current pending moderation case, including staged revision images. Staff with moderation.photo may inspect only images in their scoped queue. No public access or storage keys.';
         operation.parameters = [
           ...(operation.parameters ?? []).filter(
             (p: ParameterObject | ReferenceObject) =>

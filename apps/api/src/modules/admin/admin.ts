@@ -1,4 +1,7 @@
 import { RegistrationApprovals } from './registration-approval';
+import { Trust, TrustModule } from '../trust/trust';
+import { RULE_VERSION } from '../ai/contracts';
+import { visibleFindings } from './moderation-findings';
 import { AdminDirectorySearch } from './directory-search';
 import { hasLongRentDurationScope } from '../../common/long-rent-duration';
 import { publicRoomAttributes } from '../../common/room-attributes';
@@ -31,7 +34,8 @@ import { ObjectStorage, StorageModule } from '../media/storage';
 import {
   AdminOnly,
   StaffPermissionOnly,
-  staffPermissions,
+  staffPermissionChange,
+  moderatorScopes,
   Actor,
   CurrentActor,
   Idempotency,
@@ -53,6 +57,34 @@ import {
 
 const reviewableListing = `(l.status='moderation' OR
   (l.status='published' AND (c.complaint_review OR e.state='pending')))`;
+type ReviewScope = 'photo' | 'text' | 'both';
+function specialistScope(grants: readonly string[]): ReviewScope {
+  const photo = grants.includes('moderation.photo');
+  const text = grants.includes('moderation.text');
+  if (!photo && !text)
+    throw new ForbiddenException('Staff permission required');
+  return photo && text ? 'both' : photo ? 'photo' : 'text';
+}
+function readScope(reviewer: Actor) {
+  const grants = reviewer.grantedStaffPermissions ?? [];
+  if (reviewer.role === 'admin' || grants.includes('moderation.read')) return;
+  return specialistScope(grants);
+}
+const scopeParts = (scope: ReviewScope) =>
+  scope === 'both' ? ['photo', 'text'] : [scope];
+// Only direct, current submissions can be split. Edits and complaint reviews
+// require a reviewer who can inspect the complete context of a decision.
+const specialistCase = (actor: string, parts: string) => `
+  c.state='pending' AND c.active_edit_id IS NULL AND NOT c.complaint_review
+  AND l.status='moderation' AND c.listing_version=l.version AND l.seller_id<>${actor}
+  AND NOT EXISTS (SELECT FROM support_tickets t WHERE t.moderation_case_id=c.id)
+  AND EXISTS (
+    SELECT FROM unnest(${parts}::text[]) AS assigned(part)
+    WHERE NOT EXISTS (
+      SELECT FROM moderation_scope_approvals approved
+      WHERE approved.case_id=c.id AND approved.listing_version=c.listing_version AND approved.scope=assigned.part
+    )
+  )`;
 const reviewMedia = `(
   (m.listing_id=l.id OR m.active_edit_id=e.id)
   AND m.active_edit_discarded_at IS NULL
@@ -78,6 +110,7 @@ export class Administration {
     private readonly idem: Idempotency,
     private readonly storage: ObjectStorage,
     private readonly quotas: PublicationQuotas,
+    private readonly trust: Trust,
   ) {}
   async mediaJobs() {
     return this.db.rows(
@@ -118,11 +151,25 @@ export class Administration {
     };
     return this.db.rows(queries[kind]);
   }
-  async users(after?: string) {
-    if (after) parse(uuid, after);
+  async users(after?: string, staff?: string, email?: string) {
+    const filter = parse(
+      z.object({
+        after: uuid.optional(),
+        staff: z.enum(['true', 'false']).optional(),
+        email: z.string().trim().max(254).pipe(z.email()).optional(),
+      }),
+      { after, staff, email },
+    );
     return this.db.rows(
-      'SELECT id,email,display_name,role,active,email_verified_at,phone_verified_at,created_at FROM users WHERE ($1::uuid IS NULL OR id>$1) ORDER BY id LIMIT 100',
-      [after ?? null],
+      `SELECT u.id,u.email,u.display_name,u.role,u.active,u.email_verified_at,u.phone_verified_at,u.created_at,
+         ARRAY(SELECT permission FROM staff_permission_grants g WHERE g.user_id=u.id ORDER BY permission) AS permissions
+       FROM users u WHERE ($1::uuid IS NULL OR u.id>$1)
+         AND (NOT $2::boolean OR u.role='admin' OR EXISTS (
+           SELECT 1 FROM staff_permission_grants g WHERE g.user_id=u.id
+         ))
+         AND ($3::text IS NULL OR lower(u.email)=lower($3))
+       ORDER BY u.id LIMIT 100`,
+      [filter.after ?? null, filter.staff === 'true', filter.email ?? null],
     );
   }
   async user(actor: Actor, id: string, body: unknown) {
@@ -163,14 +210,17 @@ export class Administration {
       return row;
     });
   }
-  async permissions(id: string) {
-    const [user] = await this.db.rows('SELECT id FROM users WHERE id=$1', [
-      parse(uuid, id),
-    ]);
+  async permissions(id: string, sql?: Sql) {
+    const [user] = await this.db.rows(
+      'SELECT id FROM users WHERE id=$1',
+      [parse(uuid, id)],
+      sql,
+    );
     if (!user) throw new NotFoundException();
     const grants = await this.db.rows<{ permission: string }>(
       'SELECT permission FROM staff_permission_grants WHERE user_id=$1 ORDER BY permission',
       [id],
+      sql,
     );
     return { userId: id, permissions: grants.map((grant) => grant.permission) };
   }
@@ -180,24 +230,36 @@ export class Administration {
     parse(uuid, id);
     if (id === actor.id)
       throw new ForbiddenException('Cannot change own admin privileges');
-    const input = parse(
-      z
-        .object({
-          permission: z.enum(staffPermissions),
-          granted: z.boolean(),
-          reason: z.string().trim().min(3).max(2000),
-        })
-        .strict(),
-      body,
-    );
+    const input = parse(staffPermissionChange, body);
     return this.db.transaction(async (sql) => {
       const [user] = await this.db.rows(
-        'SELECT id FROM users WHERE id=$1 FOR UPDATE',
+        'SELECT id,role FROM users WHERE id=$1 FOR UPDATE',
         [id],
         sql,
       );
       if (!user) throw new NotFoundException();
-      if (input.granted)
+      if (
+        user.role === 'admin' &&
+        ('rights' in input ||
+          (input.granted &&
+            moderatorScopes.some((scope) => scope === input.permission)))
+      )
+        throw new ForbiddenException('Cannot assign scopes to administrators');
+      if ('rights' in input) {
+        const managed = input.revokeLegacyModeration
+          ? [...moderatorScopes, 'moderation.read', 'moderation.decide']
+          : moderatorScopes;
+        await sql.query(
+          'DELETE FROM staff_permission_grants WHERE user_id=$1 AND permission=ANY($2::text[]) AND NOT(permission=ANY($3::text[]))',
+          [id, managed, input.rights],
+        );
+        await sql.query(
+          `INSERT INTO staff_permission_grants(user_id,permission,granted_by)
+           SELECT $1,permission,$3 FROM unnest($2::text[]) AS selected(permission)
+           ON CONFLICT(user_id,permission) DO NOTHING`,
+          [id, input.rights, actor.id],
+        );
+      } else if (input.granted)
         await sql.query(
           'INSERT INTO staff_permission_grants(user_id,permission,granted_by) VALUES($1,$2,$3) ON CONFLICT(user_id,permission) DO NOTHING',
           [id, input.permission, actor.id],
@@ -215,6 +277,7 @@ export class Administration {
         id,
         input,
       );
+      if ('rights' in input) return this.permissions(id, sql);
       return {
         userId: id,
         permission: input.permission,
@@ -255,7 +318,7 @@ export class Administration {
       [input.after, input.entityId ?? null],
     );
   }
-  async cases(query: unknown = {}) {
+  async cases(query: unknown, reviewer: Actor) {
     const input = parse(
       z.object({
         q: z
@@ -269,6 +332,32 @@ export class Administration {
       }),
       query,
     );
+    const scope = readScope(reviewer);
+    if (scope) {
+      return this.db.rows(
+        `SELECT c.id,c.listing_id,c.listing_version,c.state,c.created_at,
+           CASE WHEN $6::text='photo' THEN '' ELSE l.title END AS title,
+           CASE WHEN $6='both' THEN a.formatted ELSE '' END AS address,
+           CASE WHEN $6='both' THEN l.price END AS price,$6 AS "reviewScope"
+         FROM moderation_cases c JOIN listings l ON l.id=c.listing_id
+         JOIN properties p ON p.id=l.property_id JOIN addresses a ON a.id=p.address_id
+         WHERE ${specialistCase('$4', '$5')}
+           AND ($1='' OR c.listing_id::text=lower($1) OR c.id::text=lower($1)
+                OR ($6<>'photo' AND strpos(lower(l.title),lower($1))>0)
+                OR ($6='both' AND strpos(lower(a.formatted),lower($1))>0))
+           AND ($2::uuid IS NULL OR (c.created_at,c.id) >
+                (SELECT prev.created_at,prev.id FROM moderation_cases prev WHERE prev.id=$2))
+         ORDER BY c.created_at,c.id LIMIT $3`,
+        [
+          input.q,
+          input.after ?? null,
+          input.limit,
+          reviewer.id,
+          scopeParts(scope),
+          scope,
+        ],
+      );
+    }
     return this.db.rows(
       `SELECT c.*, coalesce(e.fields->>'title',l.title) AS title,
               coalesce(e.fields#>>'{address,formatted}',a.formatted) AS address
@@ -288,7 +377,51 @@ export class Administration {
       [input.q, input.after ?? null, input.limit],
     );
   }
+  private async verdict(
+    listing: { id: string; version: number },
+    scope: ReviewScope,
+  ) {
+    const snapshot = await this.trust.snapshot(listing.id);
+    if (snapshot.version !== listing.version) return {};
+    const [assessment] = await this.db.rows<{ findings: unknown }>(
+      'SELECT findings FROM trust_assessments WHERE listing_id=$1 AND listing_version=$2 AND fact_hash=$3 AND rule_version=$4',
+      [snapshot.id, snapshot.version, snapshot.factHash, RULE_VERSION],
+    );
+    const findings = visibleFindings(assessment?.findings, scope);
+    return findings.length ? { findings } : {};
+  }
   async materials(id: string, reviewer?: Actor) {
+    if (reviewer) {
+      const scope = readScope(reviewer);
+      if (scope) {
+        const [materials] = await this.db.rows(
+          `SELECT c.id AS "caseId", c.listing_version AS "listingVersion", $4::text AS "reviewScope",
+             true AS "canDecide",
+             jsonb_build_object('id',l.id,'version',l.version,
+               'title',CASE WHEN $4='photo' THEN '' ELSE l.title END,
+               'description',CASE WHEN $4='photo' THEN '' ELSE l.description END)
+               || CASE WHEN $4='both' THEN jsonb_build_object('price',l.price,'deal_type',l.deal_type)
+                  ELSE '{}'::jsonb END AS listing,
+             jsonb_build_object('attributes','{}'::jsonb,'address',
+                 CASE WHEN $4='both' THEN a.formatted ELSE '' END) AS property,
+             CASE WHEN $4='text' THEN '[]'::jsonb ELSE coalesce((
+               SELECT jsonb_agg(jsonb_build_object('id',m.id,'kind',m.kind,'state',m.state,'rotation',m.rotation)
+                 ORDER BY (m.kind='photo') DESC,coalesce(m.manual_photo_position,m.feed_photo_position) NULLS LAST,m.created_at,m.id)
+               FROM media m WHERE m.listing_id=l.id AND m.active_edit_discarded_at IS NULL
+                 AND m.kind IN ('photo','floor_plan')
+             ),'[]'::jsonb) END AS media
+           FROM moderation_cases c JOIN listings l ON l.id=c.listing_id
+           JOIN properties p ON p.id=l.property_id JOIN addresses a ON a.id=p.address_id
+           WHERE c.id=$1 AND ${specialistCase('$2', '$3')}`,
+          [parse(uuid, id), reviewer.id, scopeParts(scope), scope],
+        );
+        if (!materials) throw new NotFoundException();
+        return {
+          ...materials,
+          ...(await this.verdict(materials.listing, scope)),
+        };
+      }
+    }
     const [row] = await this.db.rows(
       `SELECT c.id AS "caseId",c.listing_version AS "listingVersion",(e.id IS NOT NULL) AS "activeEdit",
         EXISTS (SELECT 1 FROM users u
@@ -350,6 +483,7 @@ export class Administration {
       delete dealTerms.longRentDuration;
     return {
       ...materials,
+      ...(!activeEdit && (await this.verdict(row.listing, 'both'))),
       ...(activeEdit && { activeEdit: true }),
       property: {
         ...row.property,
@@ -371,15 +505,23 @@ export class Administration {
     mediaId: string,
     variant: string,
     res: Response,
+    reviewer: Actor,
   ) {
+    const scope = readScope(reviewer);
+    if (scope === 'text') throw new ForbiddenException();
     const [row] = await this.db.rows<{
       variants: Record<string, { key: string; mime: string }>;
     }>(
       `SELECT m.variants FROM moderation_cases c JOIN listings l ON l.id=c.listing_id
        LEFT JOIN listing_active_edits e ON c.active_edit_id=e.id
        JOIN media m ON ${reviewMedia} WHERE c.id=$1 AND m.id=$2
-       AND c.state IN ('pending','pending_edit') AND ${reviewableListing} AND c.listing_version=l.version AND m.state='ready'`,
-      [parse(uuid, caseId), parse(uuid, mediaId)],
+       AND c.state IN ('pending','pending_edit') AND ${reviewableListing} AND c.listing_version=l.version AND m.state='ready'
+       ${scope ? `AND m.kind IN ('photo','floor_plan') AND ${specialistCase('$3', '$4')}` : ''}`,
+      [
+        parse(uuid, caseId),
+        parse(uuid, mediaId),
+        ...(scope ? [reviewer.id, scopeParts(scope)] : []),
+      ],
     );
     const image =
       row?.variants[
@@ -415,7 +557,11 @@ export class Administration {
       sql,
     );
     const current = users.find((user) => user.id === actor.id);
-    if (!current?.active || current.registration_approval_state !== 'approved')
+    if (
+      !current?.active ||
+      current.role !== actor.role ||
+      current.registration_approval_state !== 'approved'
+    )
       throw new ForbiddenException('Staff access unavailable');
     verified(current);
     const [session] = await this.db.rows(
@@ -424,13 +570,27 @@ export class Administration {
       sql,
     );
     if (!session) throw new ForbiddenException('Staff session unavailable');
+    let scope: ReviewScope | undefined;
     if (current.role !== 'admin') {
-      const [grant] = await this.db.rows(
-        "SELECT user_id FROM staff_permission_grants WHERE user_id=$1 AND permission='moderation.decide' FOR UPDATE",
+      const grants = await this.db.rows<{ permission: string }>(
+        `SELECT permission FROM staff_permission_grants WHERE user_id=$1
+           AND permission IN ('moderation.decide','moderation.photo','moderation.text')
+           ORDER BY permission FOR UPDATE`,
         [actor.id],
         sql,
       );
-      if (!grant) throw new ForbiddenException('Staff permission required');
+      const active = grants.map((g) => g.permission);
+      // Do not reinterpret a queued photo decision as a text approval (or a
+      // full publication) when an administrator edits grants during the wait.
+      const requested = actor.grantedStaffPermissions;
+      if (
+        requested &&
+        (requested.length !== active.length ||
+          requested.some((grant) => !active.includes(grant)))
+      )
+        throw new ForbiddenException('Staff permissions changed');
+      if (!active.includes('moderation.decide'))
+        scope = specialistScope(active);
     }
     // Evaluate wall time only after all authorization locks have been acquired.
     const [validSession] = await this.db.rows(
@@ -440,7 +600,7 @@ export class Administration {
     );
     if (!validSession)
       throw new ForbiddenException('Staff session unavailable');
-    return reference?.seller_id;
+    return { sellerId: reference?.seller_id, scope };
   }
   async decision(actor: Actor, id: string, body: unknown, key: unknown) {
     verified(actor);
@@ -458,6 +618,7 @@ export class Administration {
       body,
     );
     let authorizedSellerId: string | undefined;
+    let reviewScope: ReviewScope | undefined;
     return this.idem.run(
       actor,
       `moderation:${id}`,
@@ -472,6 +633,10 @@ export class Administration {
           active_edit_id: string | null;
         }>('SELECT * FROM moderation_cases WHERE id=$1', [id], sql);
         if (!pending) throw new NotFoundException();
+        // A specialist is never authorized to inspect the publication state of
+        // a complaint or an edit, even when that case has become stale.
+        if (reviewScope && (pending.complaint_review || pending.active_edit_id))
+          throw new ForbiddenException('Review outside assigned scope');
         const [reference] = await this.db.rows<Listing>(
           'SELECT * FROM listings WHERE id=$1',
           [pending.listing_id],
@@ -516,6 +681,82 @@ export class Administration {
           throw new ConflictException('Stale moderation case');
         if (listing!.seller_id === actor.id)
           throw new ForbiddenException('Cannot moderate own listing');
+        if (reviewScope) {
+          // Recheck the assignment under the case and listing locks. The sibling
+          // reviewer can finish while this request is waiting for those locks.
+          const [eligible] = await this.db.rows(
+            `SELECT c.id FROM moderation_cases c JOIN listings l ON l.id=c.listing_id
+              WHERE c.id=$1 AND ${specialistCase('$2', '$3')}`,
+            [id, actor.id, scopeParts(reviewScope)],
+            sql,
+          );
+          if (!eligible)
+            throw new ForbiddenException('Review outside assigned scope');
+          if (
+            input.section &&
+            !(
+              (input.section === 'photos' && reviewScope !== 'text') ||
+              (input.section === 'description' && reviewScope !== 'photo')
+            )
+          )
+            throw new ForbiddenException('Section outside assigned scope');
+          if (input.decision === 'approve') {
+            if (reviewScope !== 'text') {
+              const [ready] = await this.db.rows(
+                `SELECT 1 FROM media m WHERE m.listing_id=$1 AND m.active_edit_discarded_at IS NULL
+                   AND m.kind='photo' AND m.state='ready' LIMIT 1`,
+                [listing.id],
+                sql,
+              );
+              if (!ready) throw new ConflictException('No reviewable photos');
+            }
+            await sql.query(
+              `INSERT INTO moderation_scope_approvals(case_id,listing_version,scope,reviewer_id,reason)
+               SELECT $1,$2,part,$4,$5 FROM unnest($3::text[]) AS assigned(part)
+               ON CONFLICT(case_id,listing_version,scope) DO NOTHING`,
+              [
+                id,
+                listing.version,
+                scopeParts(reviewScope),
+                actor.id,
+                input.reason,
+              ],
+            );
+            const approvals = await this.db.rows<{ scope: 'photo' | 'text' }>(
+              'SELECT scope FROM moderation_scope_approvals WHERE case_id=$1 AND listing_version=$2',
+              [id, listing.version],
+              sql,
+            );
+            const waitingFor = (['photo', 'text'] as const).find(
+              (part) => !approvals.some((a) => a.scope === part),
+            );
+            await this.audit.record(
+              sql,
+              actor.id,
+              'moderation.scope.approved',
+              'moderation_case',
+              id,
+              {
+                scope: reviewScope,
+                reason: input.reason,
+                listingVersion: listing.version,
+                waitingFor,
+              },
+            );
+            if (waitingFor) {
+              // Never let the automatic worker publish a partially reviewed case.
+              await sql.query(
+                'UPDATE moderation_cases SET auto_checked_at=coalesce(auto_checked_at,now()) WHERE id=$1',
+                [id],
+              );
+              return {
+                listingId: listing.id,
+                status: 'moderation',
+                waitingFor,
+              };
+            }
+          }
+        }
         const status =
           input.decision === 'approve' || pending.active_edit_id
             ? 'published'
@@ -584,12 +825,14 @@ export class Administration {
         return { listingId: listing!.id, status };
       },
       async (sql) => {
-        authorizedSellerId = await this.authorizeDecision(
+        const authorization = await this.authorizeDecision(
           sql,
           actor,
           id,
           input.decision === 'approve',
         );
+        authorizedSellerId = authorization.sellerId;
+        reviewScope = authorization.scope;
       },
     );
   }
@@ -640,8 +883,12 @@ export class AdminController {
   @Get('listings') listings() {
     return this.admin.resources('listings');
   }
-  @Get('users') users(@Query('after') after?: string) {
-    return this.admin.users(after);
+  @Get('users') users(
+    @Query('after') after?: string,
+    @Query('staff') staff?: string,
+    @Query('email') email?: string,
+  ) {
+    return this.admin.users(after, staff, email);
   }
   @Patch('users/:id') user(
     @CurrentActor() actor: Actor,
@@ -670,28 +917,34 @@ export class AdminController {
   @Get('audit') audit(@Query() query: unknown) {
     return this.admin.auditLog(query);
   }
-  @StaffPermissionOnly('moderation.read')
+  @StaffPermissionOnly('moderation.read', 'moderation.photo', 'moderation.text')
   @Get('moderation')
-  cases(@Query() query: unknown) {
-    return this.admin.cases(query);
+  @Header('Cache-Control', 'private, no-store')
+  cases(@Query() query: unknown, @CurrentActor() reviewer: Actor) {
+    return this.admin.cases(query, reviewer);
   }
-  @StaffPermissionOnly('moderation.read')
+  @StaffPermissionOnly('moderation.read', 'moderation.photo', 'moderation.text')
   @Get('moderation/:id/materials')
   @Header('Cache-Control', 'private, no-store')
   materials(@CurrentActor() reviewer: Actor, @Param('id') id: string) {
     return this.admin.materials(id, reviewer);
   }
-  @StaffPermissionOnly('moderation.read')
+  @StaffPermissionOnly('moderation.read', 'moderation.photo', 'moderation.text')
   @Get('moderation/:id/media/:mediaId/:variant')
   materialImage(
     @Param('id') id: string,
     @Param('mediaId') mediaId: string,
     @Param('variant') variant: string,
     @Res() res: Response,
+    @CurrentActor() reviewer: Actor,
   ) {
-    return this.admin.materialImage(id, mediaId, variant, res);
+    return this.admin.materialImage(id, mediaId, variant, res, reviewer);
   }
-  @StaffPermissionOnly('moderation.decide')
+  @StaffPermissionOnly(
+    'moderation.decide',
+    'moderation.photo',
+    'moderation.text',
+  )
   @Post('moderation/:id/decision')
   decision(
     @CurrentActor() actor: Actor,
@@ -703,7 +956,12 @@ export class AdminController {
   }
 }
 @Module({
-  imports: [ListingPublicationModule, StorageModule, PublicationQuotaModule],
+  imports: [
+    ListingPublicationModule,
+    StorageModule,
+    PublicationQuotaModule,
+    TrustModule,
+  ],
   controllers: [AdminController, AdminDirectorySearch, StaffOverviewController],
   providers: [
     Administration,

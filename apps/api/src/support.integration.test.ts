@@ -291,6 +291,131 @@ test('complaints require sign-in, guest support stays available and only staff c
   assert.equal(guestView.reply, guestReply.reply);
   assert.ok(!('author' in guestView));
 
+  const complaints = await member('buyer');
+  const chat = await member('buyer');
+  const reviewer = await member('buyer');
+  await pool.query(
+    `INSERT INTO staff_permission_grants(user_id,permission,granted_by) VALUES
+      ($1,'support.complaints',$4),($2,'support.chat',$4),($3,'moderation.photo',$4)`,
+    [complaints.id, chat.id, reviewer.id, staff],
+  );
+  const desk = 'admin/support?view=desk';
+  const complaintPath = 'admin/support/' + id;
+  const chatPath = 'admin/support/' + other.id;
+  assert.equal((await call(desk, undefined, reviewer.session)).status, 403);
+  const history = z.object({
+    items: z.array(
+      reference.extend({ listing: z.null(), reply: z.string().nullable() }),
+    ),
+    nextCursor: z.uuid().nullable(),
+  });
+  const page = async (session: string, cursor = '') => {
+    const response = await call(desk + cursor, undefined, session);
+    assert.equal(response.status, 200);
+    assert.match(
+      response.headers.get('cache-control') ?? '',
+      /private, no-store/,
+    );
+    return history.parse(await response.json());
+  };
+  assert.deepEqual((await page(complaints.session)).items, [
+    { id, listing: null, reply: reply.reply },
+  ]);
+  assert.deepEqual((await page(chat.session)).items, [
+    { id: other.id, listing: null, reply: guestReply.reply },
+  ]);
+  assert.equal((await page(session)).items.length, 2);
+  for (const [member, own, denied, deniedTopic] of [
+    [complaints, complaintPath, chatPath, 'xml'],
+    [chat, chatPath, complaintPath, 'complaint'],
+  ] as const) {
+    assert.equal((await call(own, undefined, member.session)).status, 200);
+    assert.equal((await call(denied, undefined, member.session)).status, 404);
+    assert.equal(
+      (await call(denied + '/reply', reply, member.session)).status,
+      404,
+    );
+    assert.equal(
+      (await call(desk + '&topic=' + deniedTopic, undefined, member.session))
+        .status,
+      403,
+    );
+  }
+  // Both complaint topics are protected. A cursor from a different scope must
+  // not grant a position within the other moderator's queue.
+  const ownerTicket = reference.parse(
+    await (
+      await call(
+        'support/tickets',
+        {
+          receipt: randomUUID(),
+          topic: 'ownership',
+          message: 'Жалоба от владельца',
+        },
+        buyer.session,
+      )
+    ).json(),
+  );
+  const guestTicket = reference.parse(
+    await (
+      await call('support/tickets', {
+        ...question,
+        receipt: randomUUID(),
+      })
+    ).json(),
+  );
+  assert.equal(
+    (await page(chat.session, '&after=' + ownerTicket.id)).items.length,
+    0,
+  );
+  for (const [member, own, denied] of [
+    [complaints, ownerTicket, guestTicket],
+    [chat, guestTicket, ownerTicket],
+  ] as const) {
+    const pending = await call('admin/support', undefined, member.session);
+    assert.deepEqual(queue.parse(await pending.json()).items, [own]);
+    const forbidden = await call(
+      'admin/support/' + denied.id + '/reply',
+      reply,
+      member.session,
+    );
+    assert.equal(forbidden.status, 404);
+    const result = await call(
+      'admin/support/' + own.id + '/reply',
+      reply,
+      member.session,
+    );
+    assert.equal(result.status, 201);
+    const saved = await pool.query(
+      'SELECT replied_by FROM support_tickets WHERE id=$1',
+      [own.id],
+    );
+    assert.equal(saved.rows[0].replied_by, member.id);
+  }
+  await pool.query(
+    `INSERT INTO support_tickets(receipt_hash,topic,message)
+     SELECT gen_random_uuid()::text, 'photos','Фото ' || n FROM generate_series(1,26) n`,
+  );
+  const first = await page(chat.session);
+  assert.equal(first.items.length, 25);
+  assert.ok(first.nextCursor);
+  const last = await page(chat.session, '&after=' + first.nextCursor);
+  assert.equal(last.nextCursor, null);
+  assert.equal(last.items.length, 3);
+  assert.equal(
+    new Set([...first.items, ...last.items].map((t) => t.id)).size,
+    28,
+  );
+  assert.equal((await page(complaints.session)).items.length, 2);
+  await pool.query('DELETE FROM staff_permission_grants WHERE user_id=$1', [
+    chat.id,
+  ]);
+  assert.equal((await call(desk, undefined, chat.session)).status, 403);
+  assert.equal(
+    (await call(chatPath + '/reply', guestReply, chat.session)).status,
+    403,
+  );
+
   const oldRequired = process.env.STAFF_TOTP_REQUIRED;
   const oldKey = process.env.STAFF_TOTP_ENCRYPTION_KEY;
   try {
@@ -305,6 +430,7 @@ test('complaints require sign-in, guest support stays available and only staff c
       (await call('admin/support/' + id, undefined, true)).status,
       403,
     );
+    assert.equal((await call(desk, undefined, complaints.session)).status, 403);
   } finally {
     if (oldRequired === undefined) delete process.env.STAFF_TOTP_REQUIRED;
     else process.env.STAFF_TOTP_REQUIRED = oldRequired;

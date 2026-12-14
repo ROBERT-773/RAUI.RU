@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Desk, Open } from './model';
-import { Avatar, SearchBox, Empty } from './common';
+import { Avatar, SearchBox, Empty, StaffMode } from './common';
 import { formatMacro, isUnread, suggestMacro, type Thread } from './inbox';
 
 type ChatFilter = { mode: 'all' | 'new' | 'closed'; query: string };
@@ -80,6 +80,8 @@ export function Inbox({
   onFilter: (filter: ChatFilter) => void;
 }) {
   const { threads, macros } = view;
+  const staff = useContext(StaffMode);
+  const limit = staff ? 2000 : 3000;
   const { query, mode } = filter;
   const [initialId] = useState(rows[0]?.id);
   const [drafts, write] = useState<Record<string, string>>({}),
@@ -104,7 +106,7 @@ export function Inbox({
   const insert = (text: string) => {
     if (!thread || thread.closed) return;
     const next = combined(text);
-    if (next.length > 3000) return;
+    if (next.length > limit) return;
     store(next);
     expand(false);
     requestAnimationFrame(() => {
@@ -114,7 +116,7 @@ export function Inbox({
   };
   const reply = async () => {
     if (!thread || thread.closed || !draft.trim() || busy) return;
-    const text = messageText(draft);
+    const text = staff ? draft.trim() : messageText(draft);
     if (key.current?.id !== thread.id || key.current.text !== text)
       key.current = {
         id: thread.id,
@@ -243,27 +245,29 @@ export function Inbox({
                     </span>
                   </div>
                   <small>
-                    {thread.role} · № {thread.id}
+                    {thread.role} · № {thread.id.slice(0, 8)}
                   </small>
                 </div>
                 <div className="rd-spacer" />
-                <button
-                  className="rd-resolve"
-                  disabled={busy}
-                  onClick={() =>
-                    run({
-                      op: thread.closed ? 'reopen' : 'close',
-                      id: thread.id,
-                    })
-                  }
-                >
-                  {thread.closed ? (
-                    <RotateCcw size={16} />
-                  ) : (
-                    <CheckCircle2 size={16} />
-                  )}
-                  {thread.closed ? 'Вернуть в работу' : 'Закрыть'}
-                </button>
+                {!staff && (
+                  <button
+                    className="rd-resolve"
+                    disabled={busy}
+                    onClick={() =>
+                      run({
+                        op: thread.closed ? 'reopen' : 'close',
+                        id: thread.id,
+                      })
+                    }
+                  >
+                    {thread.closed ? (
+                      <RotateCcw size={16} />
+                    ) : (
+                      <CheckCircle2 size={16} />
+                    )}
+                    {thread.closed ? 'Вернуть в работу' : 'Закрыть'}
+                  </button>
+                )}
               </div>
               <div
                 className="rd-scroll rd-messages"
@@ -271,7 +275,7 @@ export function Inbox({
                 role="log"
                 aria-label="Переписка"
               >
-                <span className="rd-today">Сегодня</span>
+                {!staff && <span className="rd-today">Сегодня</span>}
                 {thread.messages.map((m, i) => (
                   <div
                     key={i}
@@ -297,7 +301,7 @@ export function Inbox({
                     <button
                       className="rd-assist"
                       onClick={() => insert(suggestion)}
-                      disabled={busy || combined(suggestion).length > 3000}
+                      disabled={busy || combined(suggestion).length > limit}
                     >
                       <Sparkles size={16} />
                       {suggested.title}
@@ -313,7 +317,7 @@ export function Inbox({
                       value={draft}
                       aria-label="Ответ пользователю"
                       placeholder="Напишите ответ…"
-                      maxLength={3000}
+                      maxLength={limit}
                       onChange={(e) => store(e.target.value)}
                       onKeyDown={(e) => {
                         if (
@@ -374,7 +378,7 @@ export function Inbox({
                   </p>
                   <button
                     className="rd-outline"
-                    disabled={busy || combined(suggestion).length > 3000}
+                    disabled={busy || combined(suggestion).length > limit}
                     onClick={() => insert(suggestion)}
                   >
                     Вставить ответ
@@ -390,7 +394,7 @@ export function Inbox({
                     <button
                       title={draftText(text)}
                       disabled={
-                        busy || thread.closed || combined(text).length > 3000
+                        busy || thread.closed || combined(text).length > limit
                       }
                       onClick={() => insert(text)}
                     >

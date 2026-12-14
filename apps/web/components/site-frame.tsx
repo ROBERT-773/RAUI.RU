@@ -2,12 +2,8 @@
 
 import { usePathname, useSelectedLayoutSegment } from 'next/navigation';
 import type { ReactNode } from 'react';
-import Link from 'next/link';
-import BrandLogo from './brand-logo';
 import Breadcrumbs from './breadcrumbs';
 import PublicMobileTabs from './public-mobile-tabs';
-import StaffLogout from './staff-logout';
-import styles from './staff-overview.module.css';
 import '../styles/public-dark.css';
 
 const workspacePages: Record<string, string> = {
@@ -58,27 +54,13 @@ export default function SiteFrame({
   const path = usePathname();
   if (path === '/admin/preview') return children;
   const statisticsChoice = <div id="visitor-statistics-choice-slot" />;
-  if (segment === 'admin') {
+  if (segment === 'admin')
     return (
       <>
-        <header className={styles.header}>
-          <Link href="/admin" aria-label="РАУИ — служебный кабинет">
-            <BrandLogo />
-          </Link>
-          <nav aria-label="Навигация сотрудника">
-            <Link href="/admin">Обзор</Link>
-            <Link href="/">На сайт</Link>
-            <StaffLogout />
-          </nav>
-        </header>
-        <div className="staff-breadcrumbs">
-          <WorkspaceBreadcrumbs />
-        </div>
         {statisticsChoice}
         {children}
       </>
     );
-  }
   if (segment === 'account') {
     return (
       <>

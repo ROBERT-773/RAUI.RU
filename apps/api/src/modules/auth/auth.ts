@@ -45,6 +45,7 @@ import {
 import {
   Actor,
   AuthRequest,
+  type moderatorScopes,
   listingContactReadySql,
   registrationPhoneRequired,
   CurrentActor,
@@ -129,7 +130,8 @@ const staffReadPermissions = `ARRAY(
   SELECT g.permission FROM staff_permission_grants g WHERE g.user_id=u.id
     AND u.active AND u.registration_approval_state='approved'
     AND u.email_verified_at IS NOT NULL AND u.phone_verified_at IS NOT NULL
-    AND g.permission IN ('moderation.read','registration.read')
+    AND g.permission IN ('moderation.read','registration.read','moderation.photo',
+      'moderation.text','support.complaints','support.chat')
   ORDER BY g.permission
 ) AS staff_read_permissions`;
 const emailSchema = registrationEmailSchema;
@@ -217,7 +219,9 @@ interface User {
   documentsAccepted?: boolean;
   registration_approval_state: 'pending' | 'approved' | 'rejected';
   registration_approval_reason?: string | null;
-  staff_read_permissions?: ('moderation.read' | 'registration.read')[];
+  staff_read_permissions?: (
+    'moderation.read' | 'registration.read' | (typeof moderatorScopes)[number]
+  )[];
 }
 function publicUser(user: User) {
   return {

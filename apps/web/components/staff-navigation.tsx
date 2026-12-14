@@ -36,8 +36,16 @@ const sections = [
     queue: false,
   },
   {
+    href: '/admin/reports',
+    label: 'Жалобы',
+    hint: 'Откройте жалобы на объявления.',
+    permission: 'support.complaints',
+    queue: true,
+  },
+  {
     href: '/admin/support',
     label: 'Обращения в поддержку',
+    permission: 'support.chat',
     hint: 'Прочитайте вопрос и ответьте пользователю в карточке обращения.',
     queue: true,
   },
@@ -74,6 +82,10 @@ export default function StaffNavigation({
   const allowed = sections.filter(
     (section) =>
       admin ||
+      (section.permission === 'moderation.read' &&
+        staffReadPermissions.some(
+          (p) => p === 'moderation.photo' || p === 'moderation.text',
+        )) ||
       (section.permission && staffReadPermissions.includes(section.permission)),
   );
   if (!allowed.length) return null;

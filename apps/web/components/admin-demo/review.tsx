@@ -26,7 +26,13 @@ import {
 } from './model';
 import { Avatar, Empty } from './common';
 
-function Gallery({ listing }: { listing: Listing }) {
+export function Gallery({
+  listing,
+  url = photoUrl,
+}: {
+  listing: Pick<Listing, 'id' | 'title' | 'photos'>;
+  url?: (id: string) => string;
+}) {
   const { photos } = listing;
   const [current, select] = useState(0),
     [mode, show] = useState<'grid' | 'full'>();
@@ -58,7 +64,7 @@ function Gallery({ listing }: { listing: Listing }) {
           >
             <img
               alt={'Фото объекта ' + (current + 1)}
-              src={photoUrl(photos[current]!)}
+              src={url(photos[current]!)}
             />
             <span>
               <Maximize2 size={16} />
@@ -78,7 +84,7 @@ function Gallery({ listing }: { listing: Listing }) {
               onClick={() => select(i)}
               aria-label={'Фото ' + (i + 1)}
             >
-              <img alt="" src={photoUrl(src)} />
+              <img alt="" src={url(src)} />
             </button>
           ))}
           <button
@@ -156,7 +162,7 @@ function Gallery({ listing }: { listing: Listing }) {
                       show('full');
                     }}
                   >
-                    <img src={photoUrl(src)} alt="" />
+                    <img src={url(src)} alt="" />
                     <span>{i + 1}</span>
                   </button>
                 ))}
@@ -164,7 +170,7 @@ function Gallery({ listing }: { listing: Listing }) {
             ) : (
               <div className="rd-original">
                 <img
-                  src={photoUrl(photos[current]!)}
+                  src={url(photos[current]!)}
                   alt={'Полный кадр ' + (current + 1)}
                 />
                 <div className="rd-photo-nav">{controls}</div>

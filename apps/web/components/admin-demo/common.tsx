@@ -1,3 +1,4 @@
+import { createContext, useContext } from 'react';
 import {
   PanelLeft,
   LayoutGrid,
@@ -33,6 +34,7 @@ export const menu: Record<Tab, [string, LucideIcon]> = {
 };
 export const roleName = (owner: boolean) =>
   owner ? 'Администратор' : 'Модератор';
+export const StaffMode = createContext(false);
 const faces: Record<string, number> = {
   Роберт: 1,
   'Мария Соколова': 5,
@@ -55,7 +57,7 @@ export function Avatar({
   size?: number;
   company?: boolean;
 }) {
-  const n = faces[name];
+  const n = useContext(StaffMode) ? undefined : faces[name];
   return (
     <span
       aria-hidden
@@ -198,7 +200,7 @@ export function Sidebar({
     </div>
   );
 }
-export function Topbar({ desk }: { desk: Desk }) {
+export function Topbar({ desk, label }: { desk: Desk; label?: string }) {
   const { view, tab, open } = desk;
   return (
     <div className="rd-top">
@@ -218,9 +220,11 @@ export function Topbar({ desk }: { desk: Desk }) {
       />
       <div className="rd-bread">
         <ShieldCheck size={18} aria-hidden />{' '}
-        {view.owner ? 'Управление порталом' : 'Рабочий стол модератора'}
+        {view.me.role === 'admin'
+          ? 'Управление порталом'
+          : 'Рабочий стол модератора'}
         <ChevronRight size={14} aria-hidden />
-        <b>{menu[tab][0]}</b>
+        <b>{label ?? menu[tab][0]}</b>
       </div>
       <div className="rd-spacer" />
       <button
@@ -236,7 +240,7 @@ export function Topbar({ desk }: { desk: Desk }) {
         <Avatar name={view.me.name} size={36} />
         <span>
           <b>{view.me.name}</b>
-          <small>{roleName(!!view.owner)}</small>
+          <small>{roleName(view.me.role === 'admin')}</small>
         </span>
         <ChevronsUpDown size={16} aria-hidden />
       </button>
