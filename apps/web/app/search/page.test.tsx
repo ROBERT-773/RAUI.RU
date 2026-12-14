@@ -1,7 +1,29 @@
 import { render, screen } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import type { SearchDefinition } from '@raui/types/product';
-import Page from './page';
+import Page, { metadata } from './page';
+
+vi.mock('next/headers', () => ({
+  headers: async () => new Headers({ 'x-nonce': 'search-test' }),
+  cookies: async () => new Map(),
+}));
+
+test('search metadata uses the public URL and keeps private filters out of the preview', async () => {
+  const { container, unmount } = render(
+    await Page({ searchParams: Promise.resolve({ q: 'private-query' }) }),
+  );
+  const ld = container.querySelector('script[type="application/ld+json"]');
+  expect(ld?.getAttribute('nonce')).toBe('search-test');
+  expect(JSON.parse(ld!.textContent!)).toMatchObject({
+    '@type': 'SearchResultsPage',
+    url: metadata.alternates?.canonical,
+  });
+  expect(ld?.textContent).not.toContain('private-query');
+  expect(metadata.openGraph?.url).toBe(metadata.alternates?.canonical);
+  expect(metadata.openGraph?.images).toHaveLength(1);
+  expect(metadata.robots).toEqual({ index: false, follow: true });
+  unmount();
+});
 
 vi.mock('../../components/search', () => ({
   default: ({ initialDefinition }: { initialDefinition: SearchDefinition }) => (

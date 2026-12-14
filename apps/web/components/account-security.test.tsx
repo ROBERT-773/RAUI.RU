@@ -20,6 +20,22 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
+test('empty contact cards identify the missing address or phone correctly', () => {
+  const empty = { inline: false, value: null, verified: null, busy: false };
+  render(
+    <>
+      <ContactCard {...empty} channel="email">
+        Подтвердить почту
+      </ContactCard>
+      <ContactCard {...empty} channel="phone">
+        Подтвердить номер
+      </ContactCard>
+    </>,
+  );
+  expect(screen.getByText('Почта не указана')).toBeTruthy();
+  expect(screen.getByText('Номер не указан')).toBeTruthy();
+});
+
 test('email challenge is sent only on request, retries wait, and an invalid code never marks the email verified', async () => {
   const confirmed = vi.fn().mockResolvedValue(undefined);
   vi.mocked(api).mockImplementation(async (path, method, body) => {

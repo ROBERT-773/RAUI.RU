@@ -1,3 +1,4 @@
+import { publicPageMeta } from '../../../../components/public-page-meta';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -25,11 +26,14 @@ async function readGuide(params: Props['params']) {
 }
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const guide = await readGuide(params);
-  return {
-    title: guide.title,
-    description: guide.description,
-    alternates: { canonical: site + guide.path },
-  };
+  return publicPageMeta(
+    {
+      title: guide.title,
+      description: guide.description,
+      url: site + guide.path,
+    },
+    'article',
+  );
 }
 const thousands = new Intl.NumberFormat('ru-RU', {
   minimumFractionDigits: 1,

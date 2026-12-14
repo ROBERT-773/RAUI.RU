@@ -1,3 +1,8 @@
+import {
+  publicPageMeta,
+  PublicPageMarkup,
+} from '../../components/public-page-meta';
+import { headers } from 'next/headers';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import Breadcrumbs from '../../components/breadcrumbs';
@@ -6,21 +11,23 @@ import { archiveArticles, editorialDate } from '../../lib/editorial';
 import { site } from '../../lib/server';
 import styles from './editorial.module.css';
 
-export const metadata: Metadata = {
+const info = {
   title: 'Статьи о недвижимости',
   description:
     'Материалы о покупке, аренде и документах из архива портала и практические статьи по регионам.',
-  alternates: { canonical: site + '/articles' },
+  url: site + '/articles',
 };
+export const metadata: Metadata = publicPageMeta(info);
 
 const propertyChecks = dealGuides.filter((guide) => guide.group === 'checks');
 const propertyResources = ['gisHousing', 'cadastreMap', 'newBuildProjects'].map(
   dealSource,
 );
 
-export default function ArticlesPage() {
+export default async function ArticlesPage() {
   return (
     <main id="content" className={styles.section}>
+      <PublicPageMarkup info={info} nonce={(await headers()).get('x-nonce')} />
       <Breadcrumbs
         items={[
           { label: 'Главная', href: '/' },

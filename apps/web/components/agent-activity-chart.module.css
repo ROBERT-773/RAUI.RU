@@ -74,7 +74,7 @@
   min-height: 44px;
   width: fit-content;
   padding: 0.55rem 0;
-  color: var(--cabinet-accent);
+  color: var(--cabinet-link);
   cursor: pointer;
   font-weight: 600;
 }

@@ -1,3 +1,7 @@
+import {
+  publicPageMeta,
+  PublicPageMarkup,
+} from '../../components/public-page-meta';
 import type { Metadata } from 'next';
 import { cookies, headers } from 'next/headers';
 import { cache } from 'react';
@@ -28,6 +32,12 @@ const readNationalDirectory = cache(() =>
   publicProfessionals(undefined, 'agent'),
 );
 
+const info = {
+  title: 'Агенты и агентства — RAUI.RU',
+  description:
+    'Найдите агента или агентство недвижимости по региону, району и специализации. Сравните услуги, отзывы клиентов и активные объявления.',
+  url: site + '/professionals',
+};
 export async function generateMetadata({
   searchParams,
 }: Props): Promise<Metadata> {
@@ -36,21 +46,8 @@ export async function generateMetadata({
     ? null
     : await readNationalDirectory();
   const counts = directory?.counts;
-  const title = 'Агенты и агентства — RAUI.RU';
-  const description =
-    'Найдите агента или агентство недвижимости по региону, району и специализации. Сравните услуги, отзывы клиентов и активные объявления.';
-  const canonical = site + '/professionals';
   return {
-    title,
-    description,
-    alternates: { canonical },
-    openGraph: {
-      type: 'website',
-      title,
-      description,
-      url: canonical,
-      images: [{ url: site + '/raui-logo-sapphire.png', alt: 'РАУИ' }],
-    },
+    ...publicPageMeta(info),
     robots: {
       index: Boolean(counts && (counts.agent > 0 || counts.agency > 0)),
       follow: true,
@@ -85,6 +82,9 @@ export default async function Page({ searchParams }: Props) {
     directoryParams(region, tab, filters, targetPage, layout);
   return (
     <main id="content" className={styles.directory}>
+      {results?.items.length === 0 && (
+        <PublicPageMarkup info={info} nonce={incoming.get('x-nonce')} />
+      )}
       <Breadcrumbs items={directoryCrumbs} />
       <h1>Агенты и агентства</h1>
       <nav className={styles.tabs} aria-label="Тип специалиста">

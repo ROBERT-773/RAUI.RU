@@ -24,7 +24,6 @@ import { api, setCsrf } from '../lib/client';
 import { accountTabs, type AccountTab } from '../lib/account-tabs';
 import {
   canReadAccountTab,
-  workspaceTitles,
   type WorkspaceRole,
   type WorkspaceAccess,
 } from '../lib/account-workspace';
@@ -585,18 +584,10 @@ export default function PartnerDesk({
         </details>
       </aside>
       <div className={s.main}>
-        <div className={s.crumb}>
-          <span>
-            <Link href="/account">
-              {role === 'agency' ? 'Кабинет партнёра' : workspaceTitles[role]}
-            </Link>{' '}
-            /{' '}
-            {page === 'activity' || page === 'analytics'
-              ? heading
-              : page === 'company' && role === 'developer'
-                ? 'Компания'
-                : deskPages[page]}
-          </span>
+        <div className={s.pageHeader}>
+          <h1 tabIndex={-1} ref={headingRef}>
+            {heading}
+          </h1>
           {mobileViewport && page === 'home' && (
             <Link href={deskHref('contact')} className={s.mobileProfile}>
               <CircleUserRound size={18} aria-hidden="true" />
@@ -604,9 +595,6 @@ export default function PartnerDesk({
             </Link>
           )}
         </div>
-        <h1 tabIndex={-1} ref={headingRef}>
-          {heading}
-        </h1>
         {children}
         {role === 'agency' && page === 'home' && (
           <details>

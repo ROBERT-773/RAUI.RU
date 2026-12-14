@@ -11,9 +11,9 @@
   --raui-brand-focus: #006a91;
   --raui-ink: #152b3a;
   --raui-muted: #5a6d79;
-  --raui-action: #155642;
-  --raui-action-hover: #0e4535;
-  --raui-action-tint: #e8f2ed;
+  --raui-action: #204f82;
+  --raui-action-hover: #153a63;
+  --raui-action-tint: #e8f1fb;
   --raui-surface: #fff;
   --raui-canvas: #f5f7f9;
   --raui-line: #d7e1e7;
@@ -280,12 +280,12 @@ h2 {
   padding: 0.5rem 1.2rem;
   border: 0;
   border-radius: 0.65rem;
-  background: #155642;
+  background: var(--raui-action);
   color: #fff;
   font-weight: 650;
 }
 .home-search .home-search-submit:hover {
-  background: #0e4535;
+  background: var(--raui-action-hover);
 }
 .home-shortcuts,
 .home-preview-heading {
@@ -513,6 +513,15 @@ textarea {
 }
 input:is([type='checkbox'], [type='radio']) {
   accent-color: var(--raui-action);
+}
+input[type='number'] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+input[type='number']::-webkit-inner-spin-button,
+input[type='number']::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 label {
   display: block;
@@ -1161,7 +1170,7 @@ label.check-row:has(> input:is(:disabled, [aria-disabled='true'])) {
   min-height: 2.5rem;
   padding-inline: 1rem;
   border-radius: 0.5rem;
-  background: #086045;
+  background: var(--raui-action);
   color: white;
   font-weight: 600;
   text-decoration: none;

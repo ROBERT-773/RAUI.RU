@@ -43,6 +43,26 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
+test('the default phone prefix is not an identifier, but username autofill enables the next step', async () => {
+  guest();
+  render(<Account compactEntry />);
+  const field = await screen.findByLabelText<HTMLInputElement>(identifier);
+  const next = screen.getByRole<HTMLButtonElement>('button', {
+    name: 'Продолжить',
+  });
+  expect(field.autocomplete).toBe('username');
+  expect(field.value).toBe('+7');
+  expect(next.disabled).toBe(true);
+  fireEvent.input(field, { target: { value: 'user@example.test' } });
+  expect(next.disabled).toBe(false);
+  fireEvent.input(field, { target: { value: '' } });
+  expect(next.disabled).toBe(true);
+  fireEvent.input(field, { target: { value: 'user@example.test' } });
+  fireEvent.click(next);
+  expect(screen.getByLabelText('Пароль')).toBeTruthy();
+  expect(api).toHaveBeenCalledTimes(1);
+});
+
 test('offers password entry first and keeps switching to and from SMS accessible', async () => {
   guest();
   render(

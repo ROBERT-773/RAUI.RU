@@ -72,6 +72,25 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+test('compact profile keeps help text outside interactive disclosure headers', async () => {
+  request.mockImplementation(async (path) => {
+    if (path === personal) return { profile: null };
+    if (path === 'v1/regions') return regions;
+    throw Error(path);
+  });
+  const { container } = render(
+    <AgentPublicProfile expanded initialName="Анна" />,
+  );
+  await screen.findByText('Видимость и сообщения');
+  expect(container.querySelector('summary :is(button, a, input)')).toBeNull();
+  const summary = screen.getByText('Услуги', { selector: 'summary' });
+  fireEvent.click(summary);
+  expect(summary.closest('details')?.open).toBe(true);
+  expect(summary.nextElementSibling?.textContent).toContain(
+    'Отметьте услуги, которые оказываете',
+  );
+});
+
 test('a PDF stays in the owner cabinet until its individual visibility setting is saved', async () => {
   const certificate = '92c9ce99-fa71-4b6b-8f18-af71f1bb3286';
   const title = 'Диплом о квалификации';

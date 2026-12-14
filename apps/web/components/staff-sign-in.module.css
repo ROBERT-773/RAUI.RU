@@ -133,7 +133,7 @@
   box-shadow: 0 1px 3px #15346706;
 }
 .stage .field input::placeholder {
-  color: #71829c;
+  color: #536884;
   opacity: 1;
 }
 .stage .field input:focus {
@@ -177,6 +177,14 @@
 .stage .entry .submit:active:enabled {
   transform: translateY(1px);
 }
+/* Use browser validity so password managers can fill the fields silently.
+   The native required/type/pattern constraints still prevent submission. */
+.stage .entry form:invalid .submit:enabled {
+  color: #50647e;
+  background: #e8eef6;
+  box-shadow: none;
+  transform: none;
+}
 .stage .caption {
   display: flex;
   align-items: center;
@@ -201,6 +209,87 @@
   font-size: 14px;
   margin: 0;
   line-height: 1.5;
+}
+@media screen and (prefers-color-scheme: dark) {
+  :global(.rd-staff-wrap):has(.stage) {
+    background: #0e1929;
+    color-scheme: dark;
+  }
+  :global(.rd-staff-wrap):has(.stage) > :global(.rd-staff-entry) {
+    background: #111f33;
+    border-color: #30425d;
+  }
+  :global(.rd-staff-wrap):has(.stage) :global(.rd-staff-entry) > a:last-child {
+    color: #b7d6ff;
+    border-color: #425f88;
+  }
+  :global(.rd-staff-wrap):has(.stage)
+    :global(.rd-staff-entry)
+    > a:last-child:hover {
+    background: #213958;
+  }
+  .stage {
+    background:
+      radial-gradient(ellipse at 10% 12%, #172f54, transparent 54%),
+      radial-gradient(ellipse at 98% 90%, #152b47, transparent 52%), #0e1929;
+  }
+  .stage .entry {
+    background: #18283d;
+    border-color: #344a67;
+    box-shadow: 0 24px 70px -24px #020914a8;
+    color: #eef4fa;
+  }
+  .emblem {
+    background: #223f64;
+    color: #a4caff;
+    border-color: #37577f;
+  }
+  .stage .entry h1,
+  .stage .field label {
+    color: #eef4fa;
+  }
+  .methods {
+    background: #0f1d2f;
+  }
+  .stage .methods button,
+  .stage .entry .reset,
+  .stage .secret button,
+  .stage .caption,
+  .hint {
+    color: #bccce1;
+  }
+  .stage .methods button[aria-pressed='true'],
+  .stage .secret button:hover {
+    background: #284468;
+    color: #c3deff;
+  }
+  .stage .methods button:hover,
+  .stage .entry .reset:hover {
+    color: #e4f0ff;
+  }
+  .stage .field input {
+    background: #101f32;
+    border-color: #607995;
+    color: #f0f6ff;
+  }
+  .stage .field input::placeholder {
+    color: #a8bbd2;
+  }
+  .stage .field input:focus {
+    border-color: #8ec0ff;
+    box-shadow: 0 0 0 4px #599aff30;
+  }
+  .stage .entry button:focus-visible {
+    outline-color: #8ec0ff;
+  }
+  .stage .entry form:invalid .submit:enabled {
+    background: #273b55;
+    color: #b9cade;
+  }
+  .stage .error {
+    background: #462434;
+    color: #ffc0cf;
+  }
 }
 @media (max-width: 480px) {
   .stage {

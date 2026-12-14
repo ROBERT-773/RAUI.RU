@@ -1,7 +1,22 @@
 .names {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
+  align-items: end;
+  gap: 0.75rem;
+}
+
+.nameDisplay {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+  margin-block: 0.875rem;
+  font-weight: 650;
+}
+
+.nameDisplay select {
+  width: 100%;
+  min-width: 0;
+  font-weight: 400;
 }
 
 .names label {
@@ -11,7 +26,7 @@
 }
 
 .names label span {
-  color: #526878;
+  color: var(--cabinet-muted, #526878);
   font-weight: 400;
 }
 
@@ -46,9 +61,9 @@
 .publication {
   margin-block-start: 4px;
   padding: 8px 10px;
-  border: 1px solid #d5e0e6;
+  border: 1px solid var(--cabinet-line, #d5e0e6);
   border-radius: 8px;
-  background: #f5fafc;
+  background: var(--cabinet-raised, #f5fafc);
 }
 
 .publication p {
@@ -61,8 +76,14 @@
 
 .hint {
   margin: 0;
-  color: #526878;
+  color: var(--cabinet-muted, #526878);
   font-size: 0.875rem;
+  font-weight: 400;
+  line-height: 1.45;
+}
+
+.profileAccordion > summary + .hint {
+  margin-block-end: 0.75rem;
 }
 
 details.profileAccordion {
@@ -272,9 +293,9 @@ form .actions button {
   flex-wrap: wrap;
   gap: 0.35rem 0.8rem;
   padding: 0.45rem 0.65rem;
-  border: 1px solid #d5e0e6;
+  border: 1px solid var(--cabinet-line, #d5e0e6);
   border-radius: 0.625rem;
-  background: #f5fafc;
+  background: var(--cabinet-raised, #f5fafc);
 }
 .certificateItem a {
   display: inline-flex;
@@ -301,7 +322,7 @@ form .actions button {
   outline-color: var(--raui-brand-focus);
 }
 .certificateActions button {
-  color: #8d3434;
+  color: var(--cabinet-danger-ink, #8d3434);
 }
 .certificateForm {
   display: grid;

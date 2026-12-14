@@ -1,3 +1,8 @@
+import {
+  publicPageMeta,
+  PublicPageMarkup,
+} from '../../components/public-page-meta';
+import { headers } from 'next/headers';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import Breadcrumbs from '../../components/breadcrumbs';
@@ -9,6 +14,7 @@ type Props = { searchParams: Promise<{ source?: string | string[] }> };
 const title = 'Журнал РАУИ';
 const description =
   'Новости об ипотеке в России и жилье в Москве с датами и ссылками на первоисточники.';
+const info = { title, description, url: site + '/news' };
 const date = new Intl.DateTimeFormat('ru-RU', {
   dateStyle: 'long',
   timeZone: 'Europe/Moscow',
@@ -23,9 +29,7 @@ export async function generateMetadata({
 }: Props): Promise<Metadata> {
   const filtered = (await searchParams).source !== undefined;
   return {
-    title,
-    description,
-    alternates: { canonical: site + '/news' },
+    ...publicPageMeta(info),
     ...(filtered && { robots: { index: false, follow: true } }),
   };
 }
@@ -42,8 +46,10 @@ export default async function NewsPage({ searchParams }: Props) {
       id="content"
       className={styles.page}
       itemScope
+      itemID={info.url}
       itemType="https://schema.org/CollectionPage"
     >
+      <PublicPageMarkup info={info} nonce={(await headers()).get('x-nonce')} />
       <Breadcrumbs
         items={[
           { label: 'Главная', href: '/' },

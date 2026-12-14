@@ -1111,6 +1111,27 @@ test.each(['list', 'map'] as const)(
   },
 );
 
+test('opening advanced filters on mobile brings the panel above the bottom navigation only on open', () => {
+  captureSearch();
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === '(max-width: 719px)',
+  }));
+  const callbacks: FrameRequestCallback[] = [];
+  vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) =>
+    callbacks.push(fn),
+  );
+  render(<SearchProduct />);
+  const trigger = screen.getByText('Ещё фильтры', { selector: 'summary' });
+  const scroll = vi.fn();
+  trigger.scrollIntoView = scroll;
+  fireEvent.click(trigger);
+  callbacks.splice(0).forEach((fn) => fn(0));
+  expect(scroll).toHaveBeenCalledWith({ block: 'start' });
+  fireEvent.click(trigger);
+  callbacks.splice(0).forEach((fn) => fn(0));
+  expect(scroll).toHaveBeenCalledOnce();
+});
+
 test('Escape closes mobile advanced filters and returns focus without discarding the draft', () => {
   captureSearch();
   vi.stubGlobal('matchMedia', (query: string) => ({

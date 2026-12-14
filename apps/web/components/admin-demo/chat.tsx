@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -96,6 +96,8 @@ export function Inbox({
     rows.find((t) => t.id === initialId) ??
     rows[0];
   const draft = thread ? (drafts[thread.id] ?? '') : '';
+  const canShowTemplates = !staff || Boolean(thread && !thread.closed);
+  const warningId = useId();
   const suggested = thread ? suggestMacro(thread, macros) : undefined;
   const suggestion = suggested && thread ? formatMacro(suggested, thread) : '';
   const store = (text: string) => {
@@ -150,21 +152,23 @@ export function Inbox({
             </span>
           )}
         </div>
-        <button
-          className="rd-outline rd-showmacros"
-          aria-label="Шаблоны"
-          disabled={!thread}
-          onClick={() => expand(!short)}
-        >
-          <ClipboardList size={17} />
-          <span>Шаблоны</span>
-        </button>
+        {canShowTemplates && (
+          <button
+            className="rd-outline rd-showmacros"
+            aria-label="Шаблоны"
+            disabled={!thread}
+            onClick={() => expand(!short)}
+          >
+            <ClipboardList size={17} />
+            <span>Шаблоны</span>
+          </button>
+        )}
       </div>
       <div
         className={
           'rd-card rd-inbox ' +
           (target ? 'rd-discuss ' : '') +
-          (short ? 'rd-suggest' : '')
+          (short && canShowTemplates ? 'rd-suggest' : '')
         }
       >
         <div className="rd-threads">
@@ -316,6 +320,7 @@ export function Inbox({
                       rows={draft.length > 110 ? 5 : 3}
                       value={draft}
                       aria-label="Ответ пользователю"
+                      aria-describedby={staff ? warningId : undefined}
                       placeholder="Напишите ответ…"
                       maxLength={limit}
                       onChange={(e) => store(e.target.value)}
@@ -330,15 +335,26 @@ export function Inbox({
                         }
                       }}
                     />
+                    {staff && (
+                      <small id={warningId} className="rd-reply-warning">
+                        Можно отправить только один ответ. После отправки
+                        обращение закроется.
+                      </small>
+                    )}
                     <div className="rd-row">
-                      <small>Ctrl + Enter</small>
+                      <small
+                        className={staff ? 'rd-staff-shortcut' : undefined}
+                      >
+                        Ctrl + Enter
+                      </small>
                       <div className="rd-spacer" />
                       <button
                         className="rd-primary"
+                        aria-describedby={staff ? warningId : undefined}
                         disabled={busy || !draft.trim()}
                         onClick={reply}
                       >
-                        Отправить
+                        {staff ? 'Ответить и закрыть' : 'Отправить'}
                         <SendHorizontal size={16} />
                       </button>
                     </div>
@@ -346,75 +362,77 @@ export function Inbox({
                 </div>
               )}
             </div>
-            <div className="rd-macros rd-scroll">
-              <div className="rd-line">
-                <h2>Шаблоны</h2>
-                {view.owner && (
+            {canShowTemplates && (
+              <div className="rd-macros rd-scroll">
+                <div className="rd-line">
+                  <h2>Шаблоны</h2>
+                  {view.owner && (
+                    <button
+                      className="rd-icon"
+                      onClick={() => open('macro')}
+                      aria-label="Создать шаблон"
+                    >
+                      <Plus size={19} />
+                    </button>
+                  )}
                   <button
-                    className="rd-icon"
-                    onClick={() => open('macro')}
-                    aria-label="Создать шаблон"
+                    aria-label="Закрыть шаблоны"
+                    className="rd-icon rd-showmacros"
+                    onClick={() => expand(false)}
                   >
-                    <Plus size={19} />
-                  </button>
-                )}
-                <button
-                  aria-label="Закрыть шаблоны"
-                  className="rd-icon rd-showmacros"
-                  onClick={() => expand(false)}
-                >
-                  <X size={17} />
-                </button>
-              </div>
-              {suggested && (
-                <div className="rd-smart">
-                  <div className="rd-row">
-                    <Sparkles size={16} />
-                    Подсказка ИИ
-                  </div>
-                  <b>{suggested.title}</b>
-                  <p>
-                    <Message open={open} text={suggestion} />
-                  </p>
-                  <button
-                    className="rd-outline"
-                    disabled={busy || combined(suggestion).length > limit}
-                    onClick={() => insert(suggestion)}
-                  >
-                    Вставить ответ
-                    <ArrowUpRight size={16} />
+                    <X size={17} />
                   </button>
                 </div>
-              )}
-              <small>Быстрые ответы</small>
-              {macros.map((m) => {
-                const text = formatMacro(m, thread);
-                return (
-                  <div key={m.id} className="rd-macro">
+                {suggested && (
+                  <div className="rd-smart">
+                    <div className="rd-row">
+                      <Sparkles size={16} />
+                      Подсказка ИИ
+                    </div>
+                    <b>{suggested.title}</b>
+                    <p>
+                      <Message open={open} text={suggestion} />
+                    </p>
                     <button
-                      title={draftText(text)}
-                      disabled={
-                        busy || thread.closed || combined(text).length > limit
-                      }
-                      onClick={() => insert(text)}
+                      className="rd-outline"
+                      disabled={busy || combined(suggestion).length > limit}
+                      onClick={() => insert(suggestion)}
                     >
-                      <MessageSquareText size={16} />
-                      {m.title}
-                      {!view.owner && <ChevronRight size={14} />}
+                      Вставить ответ
+                      <ArrowUpRight size={16} />
                     </button>
-                    {view.owner && (
-                      <button
-                        className="rd-icon"
-                        aria-label={'Изменить шаблон ' + m.title}
-                        onClick={() => open('macro', m.id)}
-                      >
-                        <Pencil size={14} />
-                      </button>
-                    )}
                   </div>
-                );
-              })}
-            </div>
+                )}
+                <small>Быстрые ответы</small>
+                {macros.map((m) => {
+                  const text = formatMacro(m, thread);
+                  return (
+                    <div key={m.id} className="rd-macro">
+                      <button
+                        title={draftText(text)}
+                        disabled={
+                          busy || thread.closed || combined(text).length > limit
+                        }
+                        onClick={() => insert(text)}
+                      >
+                        <MessageSquareText size={16} />
+                        {m.title}
+                        {!view.owner && <ChevronRight size={14} />}
+                      </button>
+                      {view.owner && (
+                        <button
+                          className="rd-icon"
+                          aria-label={'Изменить шаблон ' + m.title}
+                          onClick={() => open('macro', m.id)}
+                        >
+                          <Pencil size={14} />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </>
         ) : (
           <Empty>Выберите обращение</Empty>

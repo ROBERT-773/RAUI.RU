@@ -4,6 +4,15 @@
   margin: clamp(1.25rem, 5vw, 4rem) auto;
 }
 
+@media screen and (prefers-color-scheme: dark) {
+  /* The recovery route has no public header to supply the dark canvas. */
+  :global(body):has(.card) {
+    color-scheme: dark;
+    background-color: var(--cabinet-canvas, #111923);
+    color: var(--cabinet-ink, #eef4fa);
+  }
+}
+
 .stepPanel {
   display: grid;
   gap: 1rem;

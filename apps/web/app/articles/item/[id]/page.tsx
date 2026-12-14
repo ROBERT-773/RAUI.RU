@@ -1,3 +1,4 @@
+import { publicPageMeta } from '../../../../components/public-page-meta';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -18,17 +19,14 @@ async function readArticle(params: Props['params']) {
 }
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const article = await readArticle(params);
-  return {
-    title: article.title,
-    description: article.description,
-    alternates: { canonical: site + article.path },
-    openGraph: {
-      type: 'article',
+  return publicPageMeta(
+    {
       title: article.title,
       description: article.description,
       url: site + article.path,
     },
-  };
+    'article',
+  );
 }
 
 export default async function ArchivedPage({ params }: Props) {

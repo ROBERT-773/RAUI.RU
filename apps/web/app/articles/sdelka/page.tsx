@@ -1,3 +1,8 @@
+import {
+  publicPageMeta,
+  PublicPageMarkup,
+} from '../../../components/public-page-meta';
+import { headers } from 'next/headers';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import Breadcrumbs from '../../../components/breadcrumbs';
@@ -10,16 +15,18 @@ import {
 import { site } from '../../../lib/server';
 import styles from '../editorial.module.css';
 
-export const metadata: Metadata = {
+const info = {
   title: 'Проверка недвижимости и документы для сделки',
   description:
     'Как проверить дом, участок, новостройку, квартиру и доверенность. Инструкции, официальные реестры и бланки для покупки или найма жилья.',
-  alternates: { canonical: site + dealGuideHub },
+  url: site + dealGuideHub,
 };
+export const metadata: Metadata = publicPageMeta(info);
 
-export default function DealGuidesPage() {
+export default async function DealGuidesPage() {
   return (
     <main id="content" className={styles.section}>
+      <PublicPageMarkup info={info} nonce={(await headers()).get('x-nonce')} />
       <Breadcrumbs
         items={[
           { label: 'Главная', href: '/' },

@@ -207,6 +207,23 @@
 .rd .rd-compose small {
   font-size: 11.5px;
 }
+.rd .rd-compose .rd-reply-warning {
+  display: block;
+  margin: 4px 0 8px;
+  color: #4b617e;
+  font-size: 12px;
+  line-height: 1.4;
+}
+@media (min-width: 1211px) {
+  .rd .rd-inbox > .rd-dialog:last-child {
+    grid-column: 2 / -1;
+  }
+}
+@media (max-width: 500px) {
+  .rd .rd-compose .rd-staff-shortcut {
+    display: none;
+  }
+}
 .rd .rd-macros {
   padding: 19px;
   border-left: 1px solid var(--line);

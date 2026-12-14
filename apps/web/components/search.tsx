@@ -1367,9 +1367,16 @@ function SearchView({
           <summary
             ref={filterTrigger}
             onClick={(event) => {
+              if (event.defaultPrevented || filterPanel.current?.open) return;
+              if (window.matchMedia?.(mobileFilterViewport).matches) {
+                // Allow the native details toggle and the mobile grid to settle.
+                // Restoring an existing search must keep its saved scroll position.
+                requestAnimationFrame(() => {
+                  if (filterPanel.current?.open)
+                    filterTrigger.current?.scrollIntoView?.({ block: 'start' });
+                });
+              }
               if (
-                event.defaultPrevented ||
-                filterPanel.current?.open ||
                 !filterContent.current ||
                 !window.matchMedia?.(mobileFilterMotion).matches
               )

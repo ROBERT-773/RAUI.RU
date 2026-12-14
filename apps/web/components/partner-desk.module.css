@@ -49,8 +49,11 @@
 .drawerContent .primary:hover {
   background: var(--cabinet-action-hover);
 }
-.dashboardDesk .main h1 {
-  margin-block-end: 1.15rem;
+.dashboardDesk .pageHeader h1 {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
   font-size: clamp(1.7rem, 3vw, 2.45rem);
   line-height: 1.14;
 }
@@ -327,22 +330,20 @@
 .main {
   min-width: 0;
 }
-.crumb {
-  font-size: 0.78rem;
-  color: var(--muted);
-  margin: 5px 0 5px;
-}
-.crumb a {
-  color: inherit;
-  text-decoration: none;
-}
-.crumb:has(.mobileProfile) {
+.pageHeader {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 0.5rem;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  margin-block-end: 1.15rem;
 }
-.crumb .mobileProfile {
+.pageHeader h1:focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: 3px;
+  box-shadow: -0.5rem 0 0 -0.18rem var(--cabinet-focus);
+}
+.pageHeader .mobileProfile {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -357,7 +358,7 @@
   font-size: 0.875rem;
   font-weight: 650;
 }
-.crumb .mobileProfile:is(:hover, :focus-visible) {
+.pageHeader .mobileProfile:is(:hover, :focus-visible) {
   background: var(--cabinet-tint);
 }
 .main h1 {
@@ -423,6 +424,8 @@
 }
 .main :global(.panel) {
   border: 1px solid var(--line);
+  background: var(--cabinet-surface);
+  color: var(--cabinet-ink);
   box-shadow: none;
 }
 .main summary {

@@ -59,6 +59,10 @@ test('mobile home has a direct profile link without opening the drawer', () => {
   expect(
     screen.getByRole('link', { name: 'Профиль' }).getAttribute('href'),
   ).toBe('/account?section=contacts');
+  expect(screen.queryByText('Кабинет партнёра')).toBeNull();
+  expect(
+    screen.getByRole('heading', { name: 'Кабинет', level: 1 }).tabIndex,
+  ).toBe(-1);
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 

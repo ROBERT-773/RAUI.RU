@@ -287,16 +287,24 @@ export function StaffWorkArea() {
     </main>
   );
 }
-function LoginHeader() {
+function LoginHeader({ signingIn }: { signingIn: boolean }) {
   return (
     <header className="rd-staff-entry">
       <Link href="/" aria-label="РАУИ — на главную">
-        <img
-          src="/raui-logo-sapphire-light.svg"
-          alt="РАУИ"
-          width="118"
-          height="48"
-        />
+        <picture>
+          {signingIn && (
+            <source
+              media="(prefers-color-scheme: dark)"
+              srcSet="/raui-logo-sapphire-dark.svg"
+            />
+          )}
+          <img
+            src="/raui-logo-sapphire-light.svg"
+            alt="РАУИ"
+            width="118"
+            height="48"
+          />
+        </picture>
       </Link>
       <Link href="/">
         <ArrowLeft size={16} /> На сайт
@@ -310,7 +318,7 @@ export function StaffPortal({ children }: { children: ReactNode }) {
   return (
     <StaffMode.Provider value={true}>
       <div className="rd-staff-wrap">
-        <LoginHeader />
+        <LoginHeader signingIn={path === '/admin/login'} />
         {path === '/admin/login' ? (
           children
         ) : (

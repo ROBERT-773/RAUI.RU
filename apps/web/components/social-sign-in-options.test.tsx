@@ -32,6 +32,10 @@ it('keeps all four providers legible and gives honest feedback while a provider 
   );
   for (const name of ['ВКонтакте', 'Telegram', 'Google', 'MAX']) {
     const option = options.getByRole('button', { name: `Войти через ${name}` });
+    expect(
+      document.getElementById(option.getAttribute('aria-describedby')!)
+        ?.textContent,
+    ).toBe('Скоро');
     await user.click(option);
     expect(options.getByRole('status').textContent).toBe(
       `Вход через ${name} скоро будет доступен`,

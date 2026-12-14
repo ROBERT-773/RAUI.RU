@@ -936,6 +936,11 @@ export function SignInByCode<T>(
             aria-busy={busy}
             disabled={
               busy ||
+              (Boolean(identifier) &&
+                !challenge &&
+                !signupToken &&
+                !emailSignupCode &&
+                (!normalized || normalized === '+7')) ||
               (Boolean(signupToken || emailSignupCode) &&
                 (!signupDocumentsReady || !signupFieldsReady)) ||
               (!email &&

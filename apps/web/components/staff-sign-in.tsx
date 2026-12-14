@@ -211,6 +211,7 @@ export default function StaffSignIn() {
                 type="tel"
                 name="phone"
                 autoComplete="tel"
+                minLength={8}
                 placeholder="+7 (000) 000-00-00"
                 required
               />

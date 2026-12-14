@@ -312,6 +312,7 @@ button.sheetOption:focus-visible {
 
 .table :is(th, td) {
   min-width: 0;
+  border: 0;
   padding: 0.8rem clamp(0.5rem, 1.35vw, 1rem);
   vertical-align: middle;
   overflow-wrap: anywhere;

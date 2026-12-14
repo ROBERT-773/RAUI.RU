@@ -1,4 +1,8 @@
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
+import {
+  publicPageMeta,
+  PublicPageMarkup,
+} from '../../components/public-page-meta';
 import { preferredCatalogRegion } from '../../lib/region-catalog';
 import type { Metadata } from 'next';
 import { PageBreadcrumbs } from '../../components/breadcrumbs';
@@ -13,9 +17,14 @@ import { searchCategories } from '../../lib/labels';
 import Link from 'next/link';
 import { countrysideHref, readCountryside } from '../../lib/countryside';
 import SearchProduct from '../../components/search';
-export const metadata: Metadata = {
-  alternates: { canonical: site + '/search' },
+const info = {
+  url: site + '/search',
   title: 'Поиск недвижимости — RAUI.RU',
+  description:
+    'Найдите недвижимость для покупки или аренды. Выберите район, цену и характеристики объекта, сравните объявления в списке и на карте.',
+};
+export const metadata: Metadata = {
+  ...publicPageMeta(info),
   robots: { index: false, follow: true },
 };
 export default async function Page({
@@ -97,6 +106,11 @@ export default async function Page({
       : null;
   return (
     <main id="content">
+      <PublicPageMarkup
+        info={info}
+        nonce={(await headers()).get('x-nonce')}
+        type="SearchResultsPage"
+      />
       <PageBreadcrumbs title={rural?.title ?? 'Поиск недвижимости'} />
       <SearchProduct
         {...(rural && {

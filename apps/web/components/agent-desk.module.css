@@ -233,13 +233,14 @@
   padding: 9px 18px;
   box-sizing: border-box;
   border-radius: 9px;
-  background: var(--brand);
+  background: var(--cabinet-accent);
   color: white;
   font-weight: 650;
   text-decoration: none;
 }
-.cta:hover {
-  background: #075448;
+.cta:hover,
+.desk a.cta:hover {
+  background: var(--cabinet-action-hover);
 }
 .steps {
   margin-top: 15px;

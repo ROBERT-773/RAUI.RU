@@ -127,9 +127,8 @@ function EditorGroup({
     <details
       className={deskStyles.editorGroup + ' ' + profileStyles.profileAccordion}
     >
-      <summary>
-        {label} {hint && <DeskHelp label={label} text={hint} />}
-      </summary>
+      <summary>{label}</summary>
+      {hint && <p className={profileStyles.hint}>{hint}</p>}
       {children}
     </details>
   );
@@ -744,7 +743,7 @@ function ProfileEditor({
                   />
                 </label>
               </div>
-              <label>
+              <label className={profileStyles.nameDisplay}>
                 Имя в профиле и объявлениях
                 <select
                   name="publicNameStyle"

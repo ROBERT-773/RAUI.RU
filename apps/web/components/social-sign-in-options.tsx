@@ -227,7 +227,12 @@ export default function SocialSignInOptions({
               <span>
                 <span>{provider.label}</span>
                 {!enabled && !busy && (
-                  <small className={styles.status}>Скоро</small>
+                  <small
+                    className={styles.status}
+                    id={`${heading}-status-${provider.id}`}
+                  >
+                    Скоро
+                  </small>
                 )}
               </span>
             </>
@@ -247,6 +252,9 @@ export default function SocialSignInOptions({
                   type="button"
                   className={styles.button}
                   aria-label={label}
+                  aria-describedby={
+                    busy ? undefined : `${heading}-status-${provider.id}`
+                  }
                   disabled={busy}
                   onClick={() => setNotice({ label: provider.label })}
                 >

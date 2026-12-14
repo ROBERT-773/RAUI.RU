@@ -175,7 +175,9 @@ export function ContactCard({
         <h3 ref={headingRef} tabIndex={-1}>
           {label}
         </h3>
-        <strong className={styles.contact}>{value || 'Номер не указан'}</strong>
+        <strong className={styles.contact}>
+          {value || (email ? 'Почта не указана' : 'Номер не указан')}
+        </strong>
         {pending ? (
           <p>Ожидает подтверждения новый адрес</p>
         ) : stamp ? (

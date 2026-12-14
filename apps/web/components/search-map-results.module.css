@@ -67,6 +67,7 @@
   width: 100%;
   max-width: min(13rem, 52vw);
   min-height: 44px;
+  margin-block-start: 0;
   padding: 0.45rem 0.55rem;
   border: 1px solid var(--raui-line, #d7e1e7);
   border-radius: 0.625rem;
@@ -220,15 +221,23 @@
 
 @media (max-width: 700px) {
   .filterActions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     position: sticky;
-    inset-block-end: 0;
+    inset-block-end: var(--public-mobile-tabs-height, 0px);
     z-index: 5;
     background: var(--raui-surface, #fff);
-    padding-block-end: max(0.5rem, env(safe-area-inset-bottom));
+    padding-block: 0.5rem;
   }
 
   .filterActions > button {
-    flex: 1 1 8rem;
+    padding: 0.375rem;
+    font-size: 0.875rem;
+    line-height: 1.2;
+  }
+
+  .filterActions > :global(button.primary) {
+    grid-column: 1 / -1;
   }
 
   .searchFilters:has(input:not([type='checkbox'], [type='radio']):focus)
@@ -575,6 +584,21 @@
   .saveSearch svg {
     flex: none;
   }
+
+  /* The expanded panel already has its own save action. */
+  .searchFilters:has(> :global(.advanced-filters[open])) > .saveSearch {
+    display: none;
+  }
+
+  .searchFilters > :global(.advanced-filters > summary) {
+    scroll-margin-block-start: 0.75rem;
+  }
+}
+
+@media (max-width: 23rem) {
+  .searchFilters :global(.search-query input)::placeholder {
+    font-size: 0.8125rem;
+  }
 }
 
 .results :global(.cards) {
@@ -656,6 +680,15 @@
 .backToTop:hover,
 .backToTop:focus-visible {
   background: var(--public-raised, #e2f5e9);
+}
+
+@media (max-width: 767px) {
+  .backToTop {
+    position: static;
+    display: flex;
+    width: fit-content;
+    margin: 1rem auto;
+  }
 }
 
 .objectActions,

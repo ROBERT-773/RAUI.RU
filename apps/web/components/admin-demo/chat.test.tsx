@@ -7,13 +7,13 @@ import {
 } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { filterThreads, Inbox, initialFilter } from './chat';
-import { Sidebar } from './common';
+import { Sidebar, StaffMode } from './common';
 import { countUnread, macros, threads } from './inbox';
 import type { Desk, Snapshot } from './model';
 
 afterEach(cleanup);
 
-function inbox(filter = initialFilter, target = '1058') {
+function inbox(filter = initialFilter, target = '1058', staff = false) {
   const view: Snapshot = {
     me: {
       id: 'qa',
@@ -40,10 +40,10 @@ function inbox(filter = initialFilter, target = '1058') {
     unreadChats: countUnread(rows),
   };
   render(
-    <>
+    <StaffMode.Provider value={staff}>
       <Sidebar desk={desk} />
       <Inbox {...desk} rows={rows} filter={filter} onFilter={vi.fn()} />
-    </>,
+    </StaffMode.Provider>,
   );
   return run;
 }
@@ -108,4 +108,32 @@ test('a closed chat can be reopened but cannot send replies', () => {
   ).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Вернуть в работу' }));
   expect(run.mock.calls[0]?.[0]).toEqual({ op: 'reopen', id: '1051' });
+});
+
+test('staff sees a one-response warning and sends the reply only once', async () => {
+  const run = inbox(initialFilter, '1058', true);
+  const field = screen.getByRole('textbox', { name: 'Ответ пользователю' });
+  const send = screen.getByRole('button', { name: 'Ответить и закрыть' });
+  const note = screen.getByText(/Можно отправить только один ответ/);
+  expect(field.getAttribute('aria-describedby')).toBe(note.id);
+  expect(send.getAttribute('aria-describedby')).toBe(note.id);
+  fireEvent.click(screen.getByRole('button', { name: 'Вставить ответ' }));
+  fireEvent.click(send);
+  await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+  expect(run.mock.calls[0]?.[0]).toMatchObject({
+    op: 'reply',
+    id: '1058',
+    text: expect.stringContaining('№42816'),
+  });
+});
+
+test('closed staff tickets hide templates and unavailable actions', () => {
+  inbox(initialFilter, '1051', true);
+  expect(screen.getByText('Обращение закрыто')).toBeTruthy();
+  expect(screen.queryByText('Шаблоны')).toBeNull();
+  expect(screen.queryByText('Быстрые ответы')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Вернуть в работу' })).toBeNull();
+  expect(
+    screen.queryByRole('button', { name: 'Ответить и закрыть' }),
+  ).toBeNull();
 });

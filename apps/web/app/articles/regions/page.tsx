@@ -1,3 +1,8 @@
+import {
+  publicPageMeta,
+  PublicPageMarkup,
+} from '../../../components/public-page-meta';
+import { headers } from 'next/headers';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import Breadcrumbs from '../../../components/breadcrumbs';
@@ -5,16 +10,18 @@ import { districts, regionGuides } from '../../../lib/editorial';
 import { site } from '../../../lib/server';
 import styles from '../editorial.module.css';
 
-export const metadata: Metadata = {
+const info = {
   title: 'Статьи о жилье по регионам России',
   description:
     'Выберите свой регион, чтобы прочитать о местных маршрутах, просмотрах жилья и ценах по данным Росстата.',
-  alternates: { canonical: site + '/articles/regions' },
+  url: site + '/articles/regions',
 };
+export const metadata: Metadata = publicPageMeta(info);
 
-export default function RegionDirectory() {
+export default async function RegionDirectory() {
   return (
     <main id="content" className={styles.section}>
+      <PublicPageMarkup info={info} nonce={(await headers()).get('x-nonce')} />
       <Breadcrumbs
         items={[
           { label: 'Главная', href: '/' },
