@@ -86,6 +86,62 @@ test('short stay fields start with nights, guests and empty local times before p
 });
 
 test.each([
+  ['minimumNights', 'Минимум ночей', 365],
+  ['guestCapacity', 'Максимум гостей', 9999],
+] as const)(
+  'masks %s as a positive integer without silently changing pasted data',
+  (name, label, max) => {
+    const onChange = vi.fn();
+    const props = { deal: 'short_rent', category: 'room', onChange };
+    const terms = { checkInTime: '15:30' };
+    const view = render(<ListingTermsFields {...props} terms={terms} />);
+    const input = screen.getByRole<HTMLInputElement>('textbox', {
+      name: label,
+    });
+    expect(input.inputMode).toBe('numeric');
+    expect(input.getAttribute('aria-required')).toBe('true');
+    expect(input.hasAttribute('aria-invalid')).toBe(false);
+    expect(screen.queryByRole('spinbutton', { name: label })).toBeNull();
+    fireEvent.blur(input);
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByRole('status').id).toBe(
+      input.getAttribute('aria-describedby'),
+    );
+    fireEvent.change(input, { target: { value: '1' } });
+    expect(onChange).toHaveBeenLastCalledWith({ ...terms, [name]: 1 });
+    const updated = { ...terms, [name]: 1 };
+    view.rerender(<ListingTermsFields {...props} terms={updated} />);
+    expect(screen.queryByRole('status')).toBeNull();
+    onChange.mockClear();
+    for (const raw of [
+      '0',
+      '01',
+      '1e2',
+      '1E2',
+      '+2',
+      '-2',
+      '1.5',
+      '1,5',
+      '1 2',
+      ' 2',
+      String(max + 1),
+    ]) {
+      fireEvent.change(input, { target: { value: raw } });
+      expect(input.value).toBe('1');
+      expect(onChange).not.toHaveBeenCalled();
+      expect(screen.getByRole('status').textContent).toContain(
+        'от 1 до ' + max,
+      );
+    }
+    fireEvent.change(input, { target: { value: String(max) } });
+    expect(onChange).toHaveBeenLastCalledWith({ ...terms, [name]: max });
+    expect(input.hasAttribute('aria-invalid')).toBe(false);
+    fireEvent.change(input, { target: { value: '' } });
+    expect(onChange).toHaveBeenLastCalledWith(terms);
+  },
+);
+
+test.each([
   ['checkInTime', 'Время заезда', '15:45'],
   ['checkOutTime', 'Время выезда', '00:00'],
 ] as const)(

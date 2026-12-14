@@ -5712,6 +5712,27 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
               draft.getByText('Цена, ₽ за сутки', { exact: true }),
             ).toBeVisible();
             await expect(condition('longRentDuration')).toHaveCount(0);
+            for (const [key, tooLarge] of [
+              ['minimumNights', '366'],
+              ['guestCapacity', '10000'],
+            ] as const) {
+              const quantity = condition(key);
+              await expect(quantity).toHaveAttribute('type', 'text');
+              await expect(quantity).toHaveAttribute('inputmode', 'numeric');
+              for (const invalid of [
+                '0',
+                '1.5',
+                '-2',
+                '1e2',
+                'нет',
+                tooLarge,
+              ]) {
+                await quantity.fill(invalid);
+                await expect(quantity).toHaveValue('');
+              }
+              await quantity.fill('1');
+              await expect(quantity).toHaveValue('1');
+            }
             for (const [name, value] of Object.entries(nightlyTerms))
               await condition(name).fill(String(value));
           }
@@ -5756,6 +5777,13 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
               }),
             )
             .toBe(true);
+          const presets = draft.getByRole('group', { name: 'Размер залога' });
+          await expect(presets).toBeInViewport({ ratio: 0.99 });
+          const boundary = (await draft
+            .locator('[data-listing-section="preview"]:visible')
+            .boundingBox())!.y;
+          const group = (await presets.boundingBox())!;
+          expect(group.y + group.height).toBeLessThanOrEqual(boundary - 10);
           if (process.env.RAUI_CAPTURE_WIZARD === '1')
             await page.screenshot({
               path: info.outputPath(
@@ -5765,18 +5793,44 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
               scale: 'css',
             });
         }
-        if (mode === 'short_rent') {
-          const lastDate = condition('availableUntil');
-          await lastDate.evaluate((el) =>
-            el.scrollIntoView({ block: 'end', behavior: 'instant' }),
-          );
-          await expect(lastDate).toBeInViewport({ ratio: 0.99 });
-          const bar = draft.locator('[data-listing-section="preview"]:visible');
-          const rect = (await lastDate.boundingBox())!;
-          expect(rect.y + rect.height).toBeLessThanOrEqual(
-            (await bar.boundingBox())!.y,
-          );
-        }
+        const lastControl = draft
+          .locator('[data-listing-section="price"]:visible')
+          .locator('input:visible,select:visible,button:visible')
+          .last();
+        await lastControl.evaluate((el) =>
+          el.scrollIntoView({ block: 'end', behavior: 'instant' }),
+        );
+        await expect(lastControl).toBeInViewport({ ratio: 0.99 });
+        const bar = draft.locator('[data-listing-section="preview"]:visible');
+        const rect = (await lastControl.boundingBox())!;
+        expect(rect.y + rect.height).toBeLessThanOrEqual(
+          (await bar.boundingBox())!.y,
+        );
+        await bar.evaluate((el) => {
+          window.scrollBy({
+            top:
+              el.parentElement!.getBoundingClientRect().bottom -
+              window.innerHeight +
+              20,
+            behavior: 'instant',
+          });
+        });
+        for (const label of ['Назад к описанию', 'Перейти к предпросмотру'])
+          await expect(
+            bar.getByRole('button', { name: label, exact: true }),
+          ).toBeInViewport({ ratio: 0.99 });
+        if (
+          category === 'apartment' &&
+          mode !== 'sale' &&
+          process.env.RAUI_CAPTURE_WIZARD === '1'
+        )
+          await page.screenshot({
+            path: info.outputPath(
+              [category, mode, 'end', fixedWidth].join('-') + '.png',
+            ),
+            animations: 'disabled',
+            scale: 'css',
+          });
         await draft
           .getByRole('button', { name: 'Сохранить изменения', exact: true })
           .click();

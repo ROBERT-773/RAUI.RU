@@ -2829,7 +2829,7 @@ function setupPricedApartmentRental(deal = 'long_rent') {
   });
 }
 
-test('the price step reveals a deposit obscured by the sticky actions on focus', async () => {
+test('the price step reveals the deposit with its presets and prioritizes the input on short screens', async () => {
   setupPricedApartmentRental();
   sessionStorage.setItem('raui:listing-stage:' + listing.id, 'price');
   render(<OwnerListings creationOnly initialListingId={listing.id} />);
@@ -2842,19 +2842,32 @@ test('the price step reveals a deposit obscured by the sticky actions on focus',
     .mockReturnValue(new DOMRect(0, 540, 300, 100));
   const fieldRect = vi
     .spyOn(field, 'getBoundingClientRect')
-    .mockReturnValue(new DOMRect(0, 510, 270, 48));
+    .mockReturnValue(new DOMRect(0, 440, 270, 48));
+  const presetsRect = vi
+    .spyOn(
+      screen.getByRole('group', { name: 'Размер залога' }),
+      'getBoundingClientRect',
+    )
+    .mockReturnValue(new DOMRect(0, 498, 270, 96));
   const scroll = vi
     .spyOn(window, 'scrollBy')
     .mockImplementation(() => undefined);
   try {
     fireEvent.focus(field);
-    expect(scroll).toHaveBeenCalledWith({ top: 30, behavior: 'instant' });
-    fieldRect.mockReturnValue(new DOMRect(0, 440, 270, 48));
+    expect(scroll).toHaveBeenCalledWith({ top: 66, behavior: 'instant' });
+    fieldRect.mockReturnValue(new DOMRect(0, 374, 270, 48));
+    presetsRect.mockReturnValue(new DOMRect(0, 432, 270, 96));
     fireEvent.focus(field);
     expect(scroll).toHaveBeenCalledTimes(1);
+    actionsRect.mockReturnValue(new DOMRect(0, 140, 300, 100));
+    fieldRect.mockReturnValue(new DOMRect(0, 110, 270, 48));
+    presetsRect.mockReturnValue(new DOMRect(0, 168, 270, 96));
+    fireEvent.focus(field);
+    expect(scroll).toHaveBeenLastCalledWith({ top: 30, behavior: 'instant' });
   } finally {
     actionsRect.mockRestore();
     fieldRect.mockRestore();
+    presetsRect.mockRestore();
     scroll.mockRestore();
   }
 });

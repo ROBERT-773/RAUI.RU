@@ -127,6 +127,69 @@ function CommercialRate({
   );
 }
 
+function StayCount({
+  name,
+  label,
+  max,
+  value,
+  issue,
+  onChange,
+}: {
+  name: string;
+  label: string;
+  max: number;
+  value: string;
+  issue: string | undefined;
+  onChange: (value: number | '') => void;
+}) {
+  const hintId = useId();
+  const [rejected, setRejected] = useState(false);
+  const [visited, setVisited] = useState(false);
+  const range = 'Введите целое число от 1 до ' + max + '.';
+  const warning = rejected ? range : issue || (visited && !value ? range : '');
+
+  return (
+    <div>
+      <label>
+        {label}
+        <input
+          name={name}
+          type="text"
+          inputMode="numeric"
+          pattern="[1-9][0-9]*"
+          aria-required="true"
+          aria-invalid={warning ? true : undefined}
+          aria-describedby={warning ? hintId : undefined}
+          value={value}
+          onChange={(event) => {
+            const raw = event.currentTarget.value;
+            // Reject the whole edit: a pasted "1.5" must never become 15.
+            if (
+              raw !== '' &&
+              (!/^[1-9][0-9]*$/.test(raw) || Number(raw) > max)
+            ) {
+              setRejected(true);
+              return;
+            }
+            setRejected(false);
+            setVisited(false);
+            onChange(raw === '' ? '' : Number(raw));
+          }}
+          onBlur={() => {
+            setVisited(true);
+            setRejected(false);
+          }}
+        />
+      </label>
+      {warning && (
+        <small id={hintId} role="status" className={termsStyles.stayWarning}>
+          {warning}
+        </small>
+      )}
+    </div>
+  );
+}
+
 export default function ListingTermsFields({
   deal,
   category,
@@ -659,30 +722,15 @@ export default function ListingTermsFields({
               ['guestCapacity', 'Максимум гостей', 9999],
             ] as const
           ).map(([key, label, max]) => (
-            <div key={key}>
-              <label>
-                {label}
-                <input
-                  {...attributes(key)}
-                  aria-required="true"
-                  inputMode="numeric"
-                  type="number"
-                  min={1}
-                  max={max}
-                  step={1}
-                  value={String(terms[key] ?? '')}
-                  onChange={(event) =>
-                    set(
-                      key,
-                      event.currentTarget.value === ''
-                        ? ''
-                        : event.currentTarget.valueAsNumber,
-                    )
-                  }
-                />
-              </label>
-              {hint(key)}
-            </div>
+            <StayCount
+              key={key}
+              name={key}
+              label={label}
+              max={max}
+              value={String(terms[key] ?? '')}
+              issue={issues[key]}
+              onChange={(value) => set(key, value)}
+            />
           ))}
           {shortRentTimeKeys.filter(visible).map((key) => (
             <div key={key}>

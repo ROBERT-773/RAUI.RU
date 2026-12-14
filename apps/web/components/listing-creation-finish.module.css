@@ -256,13 +256,30 @@
     --price-actions-space: calc(4.5rem + env(safe-area-inset-bottom, 0px));
     scroll-padding-block-end: var(--price-actions-space);
   }
-  /* The sticky row itself reserves the space at the end of the form. */
+  /* The sticky row stays in flow. Leave a separate inset after the form
+     so the final controls can scroll clear of both the row and the home bar. */
+  .stepDetails:has(.stepActions[data-listing-section='preview']) {
+    padding-block-end: calc(1rem + env(safe-area-inset-bottom, 0px));
+  }
+  .stepDetails:has(.stepActions[data-listing-section='preview'])
+    [data-listing-section='price'] {
+    padding-block-end: calc(1rem + env(safe-area-inset-bottom, 0px));
+  }
   :global([data-creation-sapphire])
     .stepDetails
     .stepActions[data-listing-section='preview'] {
     min-block-size: var(--price-actions-space);
     padding-block-end: calc(0.65rem + env(safe-area-inset-bottom, 0px));
     align-items: center;
+  }
+  .stepDetails .stepActions[data-listing-section='preview']::before {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    inset-block-end: 100%;
+    height: 0.625rem;
+    pointer-events: none;
+    background: linear-gradient(transparent, var(--creation-surface));
   }
   .stepDetails:has(.stepActions[data-listing-section='preview'])
     :is(input, select, button, summary, textarea) {
@@ -273,6 +290,7 @@
       .stepDetails .stepActions[data-listing-section='preview']
     ) {
       --price-actions-space: calc(5.5rem + env(safe-area-inset-bottom, 0px));
+      scroll-padding-block-end: calc(var(--price-actions-space) + 1rem);
     }
   }
 }

@@ -392,6 +392,28 @@ function focusOfferField(form: HTMLFormElement | null, name: string) {
   field.focus();
   return true;
 }
+function revealPriceControl(container: HTMLElement, field: Element) {
+  const bar = container
+    .querySelector('[data-listing-section="preview"]')
+    ?.getBoundingClientRect();
+  if (!bar?.height) return;
+  const viewport = window.visualViewport;
+  const top = viewport?.offsetTop ?? 0;
+  const limit =
+    Math.min(bar.top, top + (viewport?.height ?? window.innerHeight)) - 12;
+  const input = field.getBoundingClientRect();
+  let bottom = input.bottom;
+  if (field.matches('input[name="deposit"]')) {
+    const presets = container
+      .querySelector('[role="group"][aria-label="Размер залога"]')
+      ?.getBoundingClientRect();
+    // Keep the input visible even when the presets wrap on a short screen.
+    if (presets && presets.bottom - input.top <= limit - top - 12)
+      bottom = Math.max(bottom, presets.bottom);
+  }
+  if (bottom > limit)
+    window.scrollBy({ top: bottom - limit, behavior: 'instant' });
+}
 interface History {
   event: string;
   after_data: { reason?: string };
@@ -4239,23 +4261,8 @@ function OwnerListingsWorkspace({
                         ).closest<HTMLElement>('[data-listing-section]')
                           ?.dataset.listingSection;
                         if (key) setEditorSection(key);
-                        if (priceStage && key === 'price') {
-                          // A partly visible input may already count as visible
-                          // to the browser despite the sticky actions over it.
-                          const bar = event.currentTarget
-                            .querySelector('[data-listing-section="preview"]')
-                            ?.getBoundingClientRect();
-                          if (bar?.height) {
-                            const bottom =
-                              event.target.getBoundingClientRect().bottom;
-                            const shift = bottom + 12 - bar.top;
-                            if (shift > 0)
-                              window.scrollBy({
-                                top: shift,
-                                behavior: 'instant',
-                              });
-                          }
-                        }
+                        if (priceStage && key === 'price')
+                          revealPriceControl(event.currentTarget, event.target);
                       }}
                     >
                       {inventoryEditPreview && (
