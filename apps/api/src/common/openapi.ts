@@ -6,6 +6,7 @@ import { savedSearchSubscriptionInput } from '../modules/product/saved-search-de
 import { moderationFinding } from '../modules/admin/moderation-findings';
 import { longRentDurationSchema } from './long-rent-duration';
 import { commercialLeaseTypeOpenApi } from './commercial-lease-type';
+import { commercialRentalProperties } from './manual-listing';
 import { roomAttributesOpenApi } from './room-attributes';
 import { publicNewBuildFactsSchema } from './new-build-facts';
 import { aiRequest, flagRequest } from '../modules/ai/contracts';
@@ -140,7 +141,7 @@ import {
   activeEditUploadSchema,
   mediaKindInput,
   photoRotationInput,
-  uploadSchema,
+  listingUploadSchema,
 } from '../modules/media/media';
 import { photoOrderInput } from '../modules/media/photo-order';
 import { photoScenes } from '../modules/media/photo-scene';
@@ -882,7 +883,7 @@ const bodyContracts: Record<string, z.ZodType> = {
       'rented',
     ]),
   }),
-  'post /v1/media': uploadSchema,
+  'post /v1/media': listingUploadSchema,
   'post /v1/media/active-edit/{id}': activeEditUploadSchema,
   'put /v1/media/listing/{id}/photo-order': photoOrderInput,
   'put /v1/media/listing/{id}/photo/{photoId}/rotation': photoRotationInput,
@@ -2024,6 +2025,8 @@ export function enrichOpenApi(document: OpenAPIObject) {
                   properties: {
                     id: { type: 'string', format: 'uuid' },
                     address: { type: 'string' },
+                    category_code: { type: 'string' },
+                    room_area: { type: 'string', nullable: true },
                     area: { type: 'string', nullable: true },
                     floor: { type: 'string', nullable: true },
                     rooms: { type: 'string', nullable: true },
@@ -2529,6 +2532,7 @@ export function enrichOpenApi(document: OpenAPIObject) {
                     type: 'object',
                     additionalProperties: false,
                     properties: {
+                      ...commercialRentalProperties,
                       deposit: {
                         type: 'number',
                         minimum: 0,
@@ -2543,7 +2547,7 @@ export function enrichOpenApi(document: OpenAPIObject) {
                       smokingPolicy: { type: 'string', enum: ['Да', 'Нет'] },
                       longRentDuration: z.toJSONSchema(
                         longRentDurationSchema.describe(
-                          'Included only when specified for a residential long-term rental.',
+                          'Included only when specified for a long-term rental.',
                         ),
                       ) as SchemaObject,
                       prepayment: {

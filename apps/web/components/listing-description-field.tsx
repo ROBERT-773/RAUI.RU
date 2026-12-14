@@ -1,6 +1,11 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Sparkles } from 'lucide-react';
-import { composeCopy, type DescriptionFacts } from '../lib/listing-description';
+import { LISTING_DESCRIPTION_LIMIT } from '@raui/types/product';
+import {
+  composeCopy,
+  generationHint,
+  type DescriptionFacts,
+} from '../lib/listing-description';
 import { api } from '../lib/client';
 import styles from './listing-description-field.module.css';
 
@@ -55,6 +60,7 @@ export default function ListingDescriptionField({
   const textUnchanged = applied && value === applied.after.text;
   const restoreTitle = titleUnchanged && facts.title !== applied.before.title;
   const restoreText = textUnchanged && value !== applied.before.text;
+  const hint = listingId && generationHint(facts);
 
   useLayoutEffect(() => {
     const area = field.current;
@@ -96,7 +102,7 @@ export default function ListingDescriptionField({
   );
 
   async function generate() {
-    if (!listingId || disabled || request.current) return;
+    if (!listingId || disabled || hint || request.current) return;
     setError('');
     let copy: Draft;
     try {
@@ -151,27 +157,13 @@ export default function ListingDescriptionField({
 
   return (
     <div className={styles.field}>
-      <div className={styles.header}>
-        <label htmlFor={id}>Описание</label>
-        {listingId && (
-          <button
-            type="button"
-            className={styles.generate}
-            onClick={() => void generate()}
-            disabled={disabled || generating}
-            aria-busy={generating}
-          >
-            <Sparkles size={16} aria-hidden="true" />
-            {generating ? 'Составляем описание…' : 'Сгенерировать описание'}
-          </button>
-        )}
-      </div>
+      <label htmlFor={id}>Описание</label>
       <textarea
         ref={field}
         id={id}
         name="description"
         rows={1}
-        maxLength={3000}
+        maxLength={LISTING_DESCRIPTION_LIMIT}
         placeholder="Расскажите об объекте и условиях сделки"
         disabled={disabled}
         aria-invalid={issue ? true : undefined}
@@ -205,6 +197,19 @@ export default function ListingDescriptionField({
           </small>
         )}
       <div ref={footer} className={styles.footer}>
+        {listingId && (
+          <button
+            type="button"
+            className={styles.generate}
+            onClick={() => void generate()}
+            disabled={disabled || generating || Boolean(hint)}
+            aria-describedby={hint ? id + '-generation' : undefined}
+            aria-busy={generating}
+          >
+            <Sparkles size={16} aria-hidden="true" />
+            {generating ? 'Составляем описание…' : 'Сгенерировать описание'}
+          </button>
+        )}
         <span
           className={styles.visuallyHidden}
           role="status"
@@ -241,8 +246,13 @@ export default function ListingDescriptionField({
             Символов в описании: {value.trim().length}. Для публикации нужно не
             менее 15.
           </span>
-          {value.length} / 3{'\u00a0'}000
+          {value.length} / {LISTING_DESCRIPTION_LIMIT.toLocaleString('ru-RU')}
         </small>
+        {hint && (
+          <small id={id + '-generation'} className={styles.hint}>
+            {hint}
+          </small>
+        )}
       </div>
     </div>
   );

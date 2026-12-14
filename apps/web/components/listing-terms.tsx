@@ -1,7 +1,7 @@
 import {
-  supportsCommercialLeaseType,
-  supportsHouseOffer,
-  supportsLongRentDuration,
+  isListingScenario,
+  listingTermsIssues,
+  listingTermVisible,
 } from '@raui/types/product';
 import type { FieldIssues } from '../lib/listing-form-validation';
 import {
@@ -14,6 +14,9 @@ import {
   saleTypeOptions,
 } from '../lib/labels';
 import {
+  commercialExpensesLabels,
+  commercialRate,
+  commercialVatLabels,
   longRentDurationLabels,
   prepaymentOptions,
   readLongRentDuration,
@@ -22,7 +25,8 @@ import {
 import styles from './listing-checklist.module.css';
 import termsStyles from './listing-terms.module.css';
 import { Baby, Cigarette, Minus, PawPrint, Plus, Ruler } from 'lucide-react';
-import { useId } from 'react';
+import { useId, useState } from 'react';
+import ListingMeasureInput from './listing-measure-input';
 import { displayPartnerCommission } from '../lib/partner-commission';
 
 export type ListingTerms = Record<string, string | number | boolean>;
@@ -55,18 +59,69 @@ function ListingUnitPrice({ area, price }: { area: unknown; price: number }) {
   );
 }
 
-export function defaultRentalGuestPolicies(
-  deal: string,
-  category?: string,
-): ListingTerms {
-  if (
-    (deal !== 'long_rent' && deal !== 'short_rent') ||
-    !category ||
-    !supportsGuestTerms(category)
-  )
-    return {};
-  return Object.fromEntries(
-    Object.keys(guestPolicies).map((key) => [key, 'Нет']),
+function firstDeparture(from: unknown, nights: unknown) {
+  if (typeof from !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(from)) return;
+  const day = new Date(from + 'T00:00:00Z');
+  if (!Number.isFinite(day.getTime())) return;
+  const count = Number(nights);
+  const stay =
+    Number.isInteger(count) && count >= 1 && count <= 365 ? count : 1;
+  day.setUTCDate(day.getUTCDate() + stay);
+  return day.toISOString().slice(0, 10);
+}
+
+// Keep only the total rent in the draft. Recalculate the rate when the area or
+// total changes, while preserving the operator's decimal input as they type.
+function CommercialRate({
+  price,
+  area,
+  onPriceChange,
+  hintId,
+}: {
+  price: number;
+  area: unknown;
+  onPriceChange: ((value: string) => void) | undefined;
+  hintId: string;
+}) {
+  const [editing, setEditing] = useState<{
+    raw: string;
+    total: number;
+    metres: number;
+  }>();
+  const metres = Number(String(area).replace(',', '.'));
+  const valid = metres > 0 && Number.isFinite(metres);
+  const rate = commercialRate(price, area);
+  return (
+    <div>
+      <label>
+        Ставка, ₽/м² в месяц
+        <ListingMeasureInput
+          kind="price"
+          name="commercialRatePerMetre"
+          aria-describedby={hintId}
+          disabled={!onPriceChange || !valid}
+          value={
+            editing && editing.total === price && editing.metres === metres
+              ? editing.raw
+              : String(rate ?? '')
+          }
+          onBlur={() => setEditing(undefined)}
+          onValueChange={(raw) => {
+            if (!valid || !onPriceChange || !/^\d*(?:\.\d{0,2})?$/.test(raw))
+              return;
+            const total = Math.round(Number(raw || 0) * metres * 100) / 100;
+            if (!Number.isFinite(total) || total > 99_999_999_999_999) return;
+            setEditing({ raw, total, metres });
+            onPriceChange(raw ? String(total) : '');
+          }}
+        />
+      </label>
+      <small id={hintId}>
+        {valid
+          ? 'Измените ставку, чтобы пересчитать цену за месяц.'
+          : 'Укажите площадь для расчёта ставки.'}
+      </small>
+    </div>
   );
 }
 
@@ -77,6 +132,8 @@ export default function ListingTermsFields({
   price = 0,
   sapphire = false,
   area,
+  roomArea,
+  onPriceChange,
   terms,
   issues = {},
   onChange,
@@ -87,11 +144,16 @@ export default function ListingTermsFields({
   price?: number;
   sapphire?: boolean;
   area?: unknown;
+  roomArea?: unknown;
+  onPriceChange?: ((value: string) => void) | undefined;
   terms: ListingTerms;
   issues?: FieldIssues;
   onChange: (terms: ListingTerms) => void;
 }) {
   const hintId = useId();
+  if (!isListingScenario(deal, category ?? 'apartment')) return null;
+  const visible = (key: string) =>
+    listingTermVisible(deal, category ?? 'apartment', key);
   const chip = sapphire ? termsStyles.chip : styles.termChoice;
   const ownerIndex = Math.max(
     0,
@@ -123,14 +185,17 @@ export default function ListingTermsFields({
       ? supportsGuestTerms(category)
         ? 'Выберите дату выезда позже даты заезда.'
         : 'Конец периода должен быть позже начала.'
-      : '';
+      : (listingTermsIssues(deal, category ?? 'apartment', terms, false)
+          .availableUntil ?? '');
   const set = (key: string, value: string | number | boolean) => {
     const next = { ...terms };
     if (value === '') delete next[key];
     else next[key] = value;
+    if (key === 'commercialExpenses' && value !== 'separate')
+      delete next.commercialExpenseAmount;
     onChange(next);
   };
-  const houseOffer = supportsHouseOffer(deal, category) && (
+  const houseOffer = visible('houseOffer') && (
     <label>
       {houseOfferFieldLabel(deal)}
       <select
@@ -148,12 +213,7 @@ export default function ListingTermsFields({
     </label>
   );
 
-  function choices(
-    key: string,
-    label: string,
-    options: readonly string[],
-    allowClear = true,
-  ) {
+  function choices(key: string, label: string, options: readonly string[]) {
     const Icon =
       sapphire && Object.hasOwn(guestIcons, key)
         ? guestIcons[key as keyof typeof guestIcons]
@@ -171,10 +231,7 @@ export default function ListingTermsFields({
               type="button"
               className={chip}
               aria-pressed={terms[key] === option}
-              onClick={() => {
-                if (terms[key] !== option) set(key, option);
-                else if (allowClear) set(key, '');
-              }}
+              onClick={() => set(key, terms[key] === option ? '' : option)}
             >
               {option}
             </button>
@@ -314,78 +371,89 @@ export default function ListingTermsFields({
   if (deal === 'sale') {
     return (
       <>
-        {sapphire && !issues.price && (
-          <ListingUnitPrice price={price} area={area} />
-        )}
-        <label>
-          Тип продажи
-          <select
-            name="saleType"
-            data-awaiting-choice={!saleTypeOption(terms.saleType) || undefined}
-            value={saleTypeOption(terms.saleType)?.value ?? ''}
-            onChange={(event) => set('saleType', event.target.value)}
-          >
-            <option value="">Выберите тип продажи</option>
-            {saleTypeOptions.map(({ value, label }) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        {choices('ownershipPeriod', 'Срок владения', [
-          'Менее 3 лет',
-          'От 3 до 5 лет',
-          'Более 5 лет',
-        ])}
-        {sapphire ? (
-          <div
-            className={termsStyles.owners}
-            role="group"
-            aria-label="Собственников"
-          >
-            Собственников
-            <div>
-              <button
-                type="button"
-                aria-label="Уменьшить количество собственников"
-                disabled={ownerIndex === 0}
-                onClick={() => set('ownerCount', owners[ownerIndex - 1]!)}
-              >
-                <Minus size={20} aria-hidden="true" />
-              </button>
-              <output aria-label="Количество собственников">
-                {owners[ownerIndex] || '—'}
-              </output>
-              <button
-                type="button"
-                aria-label="Увеличить количество собственников"
-                disabled={ownerIndex === owners.length - 1}
-                onClick={() => set('ownerCount', owners[ownerIndex + 1]!)}
-              >
-                <Plus size={20} aria-hidden="true" />
-              </button>
-            </div>
-          </div>
-        ) : (
-          choices('ownerCount', 'Собственников', ['1', '2', '3+'])
-        )}
-        <label className="check-row">
-          <input
-            type="checkbox"
-            checked={terms.minorOwners === true}
-            onChange={(event) => set('minorOwners', event.target.checked)}
+        {!issues.price && (
+          <ListingUnitPrice
+            price={price}
+            area={category === 'room' ? roomArea : area}
           />
-          Есть несовершеннолетние собственники
-        </label>
-        {[
-          'apartment',
-          'room',
-          'house',
-          'townhouse',
-          'secondary',
-          'new_build',
-        ].includes(category ?? '') &&
+        )}
+        {visible('saleType') && (
+          <div>
+            <label>
+              Тип продажи
+              <select
+                {...attributes('saleType')}
+                aria-required="true"
+                data-awaiting-choice={
+                  !saleTypeOption(terms.saleType) || undefined
+                }
+                value={saleTypeOption(terms.saleType)?.value ?? ''}
+                onChange={(event) => set('saleType', event.target.value)}
+              >
+                <option value="">Выберите тип продажи</option>
+                {saleTypeOptions.map(({ value, label }) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {hint('saleType')}
+          </div>
+        )}
+        {visible('ownershipPeriod') &&
+          choices('ownershipPeriod', 'Срок владения', [
+            'Менее 3 лет',
+            'От 3 до 5 лет',
+            'Более 5 лет',
+          ])}
+        {visible('ownerCount') &&
+          (sapphire ? (
+            <div
+              className={termsStyles.owners}
+              role="group"
+              aria-label="Собственников"
+            >
+              Собственников
+              <div>
+                <button
+                  type="button"
+                  aria-label="Уменьшить количество собственников"
+                  disabled={ownerIndex === 0}
+                  onClick={() => set('ownerCount', owners[ownerIndex - 1]!)}
+                >
+                  <Minus size={20} aria-hidden="true" />
+                </button>
+                <output
+                  aria-label="Количество собственников"
+                  data-empty={!owners[ownerIndex] || undefined}
+                >
+                  {owners[ownerIndex] || 'Не указано'}
+                </output>
+                <button
+                  type="button"
+                  aria-label="Увеличить количество собственников"
+                  disabled={ownerIndex === owners.length - 1}
+                  onClick={() => set('ownerCount', owners[ownerIndex + 1]!)}
+                >
+                  <Plus size={20} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          ) : (
+            choices('ownerCount', 'Собственников', ['1', '2', '3+'])
+          ))}
+        {visible('minorOwners') && (
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={terms.minorOwners === true}
+              onChange={(event) => set('minorOwners', event.target.checked)}
+            />
+            Есть несовершеннолетние собственники
+          </label>
+        )}
+        {visible('registeredResidents') &&
           choices('registeredResidents', 'Зарегистрировано жильцов', [
             '0',
             '1',
@@ -481,29 +549,110 @@ export default function ListingTermsFields({
   return (
     <>
       {houseOffer}
-      {supportsCommercialLeaseType(deal, category) && (
-        <label>
-          Вид аренды
-          <select
-            {...attributes('commercialLeaseType')}
-            value={readCommercialLeaseType(terms.commercialLeaseType) ?? ''}
-            onChange={(event) =>
-              set('commercialLeaseType', event.currentTarget.value)
-            }
-          >
-            <option value="">Не указан</option>
-            {Object.entries(commercialLeaseTypeLabels).map(([value, name]) => (
-              <option key={value} value={value}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </label>
+      {visible('commercialLeaseType') && (
+        <div className={termsStyles.commercial}>
+          <div>
+            <label>
+              Вид аренды
+              <select
+                {...attributes('commercialLeaseType')}
+                aria-required="true"
+                value={readCommercialLeaseType(terms.commercialLeaseType) ?? ''}
+                onChange={(event) =>
+                  set('commercialLeaseType', event.currentTarget.value)
+                }
+              >
+                <option value="">Выберите вид аренды</option>
+                {Object.entries(commercialLeaseTypeLabels).map(
+                  ([value, name]) => (
+                    <option key={value} value={value}>
+                      {name}
+                    </option>
+                  ),
+                )}
+              </select>
+            </label>
+            {hint('commercialLeaseType')}
+          </div>
+          <CommercialRate
+            price={price}
+            area={area}
+            onPriceChange={onPriceChange}
+            hintId={hintId + '-rate'}
+          />
+          <div>
+            <label>
+              НДС
+              <select
+                {...attributes('commercialVat')}
+                value={String(terms.commercialVat ?? '')}
+                onChange={(event) =>
+                  set('commercialVat', event.currentTarget.value)
+                }
+              >
+                <option value="">Не указан</option>
+                {Object.entries(commercialVatLabels).map(([value, name]) => (
+                  <option key={value} value={value}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {hint('commercialVat')}
+          </div>
+          <div>
+            <label>
+              Эксплуатационные расходы
+              <select
+                {...attributes('commercialExpenses')}
+                value={String(terms.commercialExpenses ?? '')}
+                onChange={(event) =>
+                  set('commercialExpenses', event.currentTarget.value)
+                }
+              >
+                <option value="">Не указаны</option>
+                {Object.entries(commercialExpensesLabels).map(
+                  ([value, name]) => (
+                    <option key={value} value={value}>
+                      {name}
+                    </option>
+                  ),
+                )}
+              </select>
+            </label>
+            {hint('commercialExpenses')}
+          </div>
+          {terms.commercialExpenses === 'separate' && (
+            <div>
+              <label>
+                Сумма расходов, ₽ в месяц
+                <input
+                  {...attributes('commercialExpenseAmount')}
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  max="99999999999999"
+                  step="0.01"
+                  value={String(terms.commercialExpenseAmount ?? '')}
+                  onChange={(event) =>
+                    set(
+                      'commercialExpenseAmount',
+                      event.target.value === ''
+                        ? ''
+                        : event.target.valueAsNumber,
+                    )
+                  }
+                />
+              </label>
+              {hint('commercialExpenseAmount')}
+            </div>
+          )}
+        </div>
       )}
-      {category && supportsGuestTerms(category) && (
+      {category && visible('childrenPolicy') && (
         <div className={sapphire ? termsStyles.policies : styles.guestPolicies}>
           {Object.entries(guestPolicies).map(([key, label]) => (
-            <div key={key}>{choices(key, label, ['Да', 'Нет'], false)}</div>
+            <div key={key}>{choices(key, label, ['Да', 'Нет'])}</div>
           ))}
         </div>
       )}
@@ -550,7 +699,7 @@ export default function ListingTermsFields({
       </div>
       {deal === 'long_rent' ? (
         <>
-          {supportsLongRentDuration(category) && (
+          {category && visible('longRentDuration') && (
             <label>
               Срок аренды
               <select
@@ -603,13 +752,15 @@ export default function ListingTermsFields({
         </>
       ) : (
         <>
-          {supportsGuestTerms(category) && (
+          {visible('minimumNights') && (
             <>
               <div>
                 <label>
                   Минимум ночей
                   <input
                     {...attributes('minimumNights')}
+                    aria-required="true"
+                    inputMode="numeric"
                     type="number"
                     min={1}
                     max={365}
@@ -631,6 +782,8 @@ export default function ListingTermsFields({
                   Максимум гостей
                   <input
                     {...attributes('guestCapacity')}
+                    aria-required="true"
+                    inputMode="numeric"
                     type="number"
                     min={1}
                     max={9999}
@@ -650,45 +803,52 @@ export default function ListingTermsFields({
               </div>
             </>
           )}
-          <div>
-            <label>
-              Доступно с
-              <input
-                {...attributes('availableFrom')}
-                type="date"
-                required={Boolean(terms.availableUntil)}
-                value={String(terms.availableFrom ?? '')}
-                onChange={(event) => set('availableFrom', event.target.value)}
-              />
-            </label>
-            {hint('availableFrom')}
+          <div className={termsStyles.calendar}>
+            <div>
+              <label>
+                Доступно с
+                <input
+                  {...attributes('availableFrom')}
+                  type="date"
+                  required={Boolean(terms.availableUntil)}
+                  value={String(terms.availableFrom ?? '')}
+                  onChange={(event) => set('availableFrom', event.target.value)}
+                />
+              </label>
+              {hint('availableFrom')}
+            </div>
+            <div>
+              <label>
+                {supportsGuestTerms(category)
+                  ? 'Доступно до (дата выезда)'
+                  : 'Доступно до'}
+                <input
+                  {...attributes('availableUntil')}
+                  type="date"
+                  min={firstDeparture(terms.availableFrom, terms.minimumNights)}
+                  required={Boolean(terms.availableFrom)}
+                  aria-invalid={
+                    dateError || issues.availableUntil ? true : undefined
+                  }
+                  aria-describedby={
+                    dateError || issues.availableUntil ? dateErrorId : undefined
+                  }
+                  ref={(input) => {
+                    input?.setCustomValidity(dateError);
+                  }}
+                  value={String(terms.availableUntil ?? '')}
+                  onChange={(event) =>
+                    set('availableUntil', event.target.value)
+                  }
+                />
+              </label>
+              {(dateError || issues.availableUntil) && (
+                <p className={styles.help} id={dateErrorId}>
+                  {dateError || issues.availableUntil}
+                </p>
+              )}
+            </div>
           </div>
-          <label>
-            {supportsGuestTerms(category)
-              ? 'Доступно до (дата выезда)'
-              : 'Доступно до'}
-            <input
-              {...attributes('availableUntil')}
-              type="date"
-              required={Boolean(terms.availableFrom)}
-              aria-invalid={
-                dateError || issues.availableUntil ? true : undefined
-              }
-              aria-describedby={
-                dateError || issues.availableUntil ? dateErrorId : undefined
-              }
-              ref={(input) => {
-                input?.setCustomValidity(dateError);
-              }}
-              value={String(terms.availableUntil ?? '')}
-              onChange={(event) => set('availableUntil', event.target.value)}
-            />
-          </label>
-          {(dateError || issues.availableUntil) && (
-            <p className={styles.help} id={dateErrorId}>
-              {dateError || issues.availableUntil}
-            </p>
-          )}
         </>
       )}
     </>

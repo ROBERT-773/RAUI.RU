@@ -4,6 +4,48 @@ import ListingOfferFields from './listing-offer-fields';
 
 afterEach(cleanup);
 
+test.each([
+  ['long_rent', 'commercial', 'commercialLeaseType', 'Вид аренды'],
+  ['sale', 'apartment', 'saleType', 'Тип продажи'],
+  ['short_rent', 'room', 'minimumNights', 'Минимум ночей'],
+  ['short_rent', 'house', 'guestCapacity', 'Максимум гостей'],
+] as const)(
+  'new %s %s terms wait for blur before flagging %s',
+  (deal, category, key, label) => {
+    const warning = 'Заполните поле «' + label + '»';
+    render(
+      <ListingOfferFields
+        sapphire
+        section="price"
+        deal={deal}
+        category={category}
+        attributes={{ area: 54 }}
+        price="50000"
+        title="Объявление"
+        description="Описание объекта."
+        terms={{}}
+        issues={{ [key]: warning }}
+        dirty
+        disabled={false}
+        onTitleChange={vi.fn()}
+        onPriceChange={vi.fn()}
+        onDescriptionChange={vi.fn()}
+        onTermsChange={vi.fn()}
+      />,
+    );
+    const field = screen.getByLabelText(label);
+    expect(field.getAttribute('aria-required')).toBe('true');
+    fireEvent.blur(screen.getByLabelText(/^Цена, ₽/));
+    expect(field.hasAttribute('aria-invalid')).toBe(false);
+    expect(screen.queryByText(warning)).toBeNull();
+    fireEvent.blur(field);
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByText(warning).id).toBe(
+      field.getAttribute('aria-describedby'),
+    );
+  },
+);
+
 test('Sapphire uses the live sale price and total area for its unit price', () => {
   const view = (price: string, area: unknown, deal = 'sale') => (
     <ListingOfferFields

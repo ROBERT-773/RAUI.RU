@@ -152,9 +152,14 @@ test.each([
     category: 'commercial',
     deal: 'sale',
     type: commercialLand,
-    expected: ['land_status', 'commercial_has_cafe'],
+    expected: ['land_status', 'land_category', 'land_access', 'land_shape'],
   },
-  { category: 'parking', deal: 'sale', type: 'garage', expected: parking },
+  {
+    category: 'parking',
+    deal: 'sale',
+    type: 'garage',
+    expected: parking.filter((code) => code !== 'parking_facility_type'),
+  },
   {
     category: 'parking',
     deal: 'long_rent',
@@ -341,7 +346,7 @@ test('old catalogs keep their fallback controls and required fields', () => {
   expect(listingAttributeFields('room', fields)).toEqual(fields);
   expect(listingAttributeFields('parking', fields)).toEqual([fields[2]]);
   const required = [{ ...field('floor'), required: true }];
-  expect(listingAttributeFields('house', required)).toEqual(required);
+  expect(listingAttributeFields('house', required)).toEqual([]);
 });
 
 test('a saved house never submits stale apartment accessibility answers', () => {

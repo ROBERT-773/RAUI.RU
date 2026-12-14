@@ -1,5 +1,11 @@
 'use client';
 import { recordStatisticsGoal } from '../lib/metrika';
+import {
+  cleanListingAttributes,
+  cleanListingTerms,
+  listingModes,
+} from '@raui/types/product';
+import { dealLabel } from '../lib/labels';
 import { pendingContactStep } from '../lib/pending-contact-step';
 import {
   clearPublishIntent,
@@ -98,8 +104,10 @@ import {
 import NewListing from './new-listing';
 import listingStepStyles from './new-listing.module.css';
 import {
+  isApartmentCategory,
   ListingCreationMeter,
   ListingCreationProgress,
+  propertyStepTitle,
 } from './listing-creation-progress';
 import creationStyles from './listing-creation-progress.module.css';
 import finishStyles from './listing-creation-finish.module.css';
@@ -414,23 +422,23 @@ type OwnerListingsProps = {
   initialQualityTab?: boolean;
 };
 
-const apartmentStages = {
-  property: { step: 4, title: 'Параметры квартиры' },
+const creationStages = {
+  property: { step: 4 },
   photos: { step: 5, title: 'Фото и видео' },
   description: { step: 6, title: 'Описание' },
   price: { step: 7, title: 'Цена и условия' },
 } as const;
-type ApartmentStage = keyof typeof apartmentStages;
+type CreationStage = keyof typeof creationStages;
 
 function ListingFinishLayout({
   step,
-  apartmentSteps,
+  category,
   onSelect,
   facts,
   children,
 }: {
   step: number | undefined;
-  apartmentSteps: boolean;
+  category?: string | undefined;
   onSelect?: ((key: string) => void) | undefined;
   facts: string[];
   children: ReactNode;
@@ -442,7 +450,7 @@ function ListingFinishLayout({
     <div className={creationStyles.layout}>
       <ListingCreationProgress
         step={step}
-        apartmentSteps={apartmentSteps}
+        category={category}
         {...(onSelect && {
           onStepSelect: (number: number) => {
             if (number <= 3) {
@@ -450,9 +458,7 @@ function ListingFinishLayout({
               summary.current?.showModal();
               return;
             }
-            const targets = apartmentSteps
-              ? ['property', 'photos', 'description', 'price']
-              : ['property', 'price', 'photos'];
+            const targets = ['property', 'photos', 'description', 'price'];
             const target = targets[number - 4];
             if (target) onSelect(target);
           },
@@ -555,8 +561,7 @@ function OwnerListingsWorkspace({
     [media, setMedia] = useState<Media[]>([]),
     [reason, setReason] = useState('');
   const [previewOpen, setPreviewOpen] = useState(false);
-  const [apartmentStage, setApartmentStage] =
-    useState<ApartmentStage>('photos');
+  const [creationStage, setCreationStage] = useState<CreationStage>('photos');
   const [submissionStatusPending, setSubmissionStatusPending] = useState(false);
   const [contacts, setContacts] = useState<ListingContactSettings | null>(null);
   const [publishedEditRejection, setPublishedEditRejection] = useState('');
@@ -675,11 +680,6 @@ function OwnerListingsWorkspace({
   const [propertyDefinitions, setPropertyDefinitions] = useState<
     PropertyField[]
   >([]);
-  const propertyFields = dealAttributeFields(
-    propertyDefinitions,
-    listing?.deal_type ?? 'sale',
-  );
-  const [commercialType, setCommercialType] = useState<unknown>();
   const [propertyEdits, setPropertyEdits] = useState<Record<
     string,
     string
@@ -1021,12 +1021,12 @@ function OwnerListingsWorkspace({
     setPublishedEditTarget(null);
     validation.reset();
     setEditorSection('description');
-    setApartmentStage('photos');
+    setCreationStage('photos');
     if (creationOnly) {
       try {
         const saved = sessionStorage.getItem('raui:listing-stage:' + id);
-        if (saved && Object.hasOwn(apartmentStages, saved))
-          setApartmentStage(saved as ApartmentStage);
+        if (saved && Object.hasOwn(creationStages, saved))
+          setCreationStage(saved as CreationStage);
       } catch {
         // A tab with storage disabled can still resume the saved listing.
       }
@@ -1059,6 +1059,10 @@ function OwnerListingsWorkspace({
       if (request !== epoch.current || !mounted.current) return;
       if (value.id !== id)
         throw new Error('Не удалось проверить данные этого объявления.');
+      if (!listingModes.some((mode) => mode === value.deal_type))
+        throw new Error(
+          'Не удалось определить вид сделки. Проверьте объявление или обратитесь в поддержку.',
+        );
       setInterruptedBatch(listingBatchPending(id));
       if (creationOnly) setCreationListing(id);
       if (edit && value.status === 'published') {
@@ -1123,7 +1127,6 @@ function OwnerListingsWorkspace({
                 item.id === id ? { ...item, ...tableProperty(details) } : item,
               ),
             );
-            setCommercialType(details.attributes.commercial_property_type);
             setPropertyDefinitions(fields);
             if (
               creationOnly &&
@@ -1134,9 +1137,9 @@ function OwnerListingsWorkspace({
                 restoredEdits.title !== undefined ||
                 restoredEdits.description !== undefined
               )
-                setApartmentStage('description');
+                setCreationStage('description');
               else if (restoredEdits.price !== undefined || restoredEdits.terms)
-                setApartmentStage('price');
+                setCreationStage('price');
             }
           }
         } catch {
@@ -1732,7 +1735,6 @@ function OwnerListingsWorkspace({
     setMedia(photos);
     setProperty(data?.details ?? null);
     setPropertyDefinitions(data?.fields ?? []);
-    setCommercialType(data?.details.attributes.commercial_property_type);
 
     if (value.status === 'moderation') {
       // A retry can confirm that the previous submission reached the server.
@@ -1770,10 +1772,12 @@ function OwnerListingsWorkspace({
             dealAttributeFields(data.fields, value.deal_type),
             data.details.attributes.commercial_property_type,
             data.details.attributes,
+            value.deal_type,
           ),
           data.details.attributes,
           data.details.category_code === 'commercial' &&
             data.details.attributes.commercial_property_type === commercialLand,
+          data.details.attributes.building_year,
         ),
       ).length
     )
@@ -2091,11 +2095,29 @@ function OwnerListingsWorkspace({
     listing &&
     (previewOpen || !submissionStatusPending) &&
     ['draft', 'paused', 'rejected'].includes(listing.status);
-  const apartmentSteps = usesApartmentSteps(
+  const hasCreationSteps = usesApartmentSteps(
     listing?.deal_type,
     property?.category_code,
   );
-  const transportFields = apartmentSteps
+  const deal = listing?.deal_type ?? '';
+  const category = property?.category_code ?? '';
+  const propertyInputs = cleanListingAttributes<Record<string, unknown>>(
+    deal,
+    category,
+    {
+      ...property?.attributes,
+      ...propertyEdits,
+    },
+  );
+  const commercialType = propertyInputs.commercial_property_type;
+  const propertyFields = listingAttributeFields(
+    category,
+    dealAttributeFields(propertyDefinitions, deal),
+    commercialType,
+    propertyInputs,
+    deal,
+  );
+  const transportFields = hasCreationSteps
     ? propertyFields.filter(({ code }) => metroAttributeCodes.includes(code))
     : [];
   const propertyAddress = property?.address;
@@ -2104,14 +2126,10 @@ function OwnerListingsWorkspace({
     typeof propertyAddress.longitude === 'number'
       ? { lat: propertyAddress.latitude, lon: propertyAddress.longitude }
       : undefined;
-  const detailsPropertyFields = listingAttributeFields(
-    property?.category_code ?? '',
-    propertyFields,
-    commercialType,
-    property?.attributes,
-  ).filter((field) => !transportFields.includes(field));
-  const apartmentCreation =
-    creationOnly && apartmentSteps && listing?.status === 'draft';
+  const detailsPropertyFields = propertyFields.filter(
+    (field) => !transportFields.includes(field),
+  );
+  const stagedCreation = creationOnly && Boolean(editable);
   const changedLinks = mediaChanges(externalMedia, listing?.externalMedia);
   const linksChanged = Object.keys(changedLinks).length > 0;
   const termsChanged =
@@ -2578,7 +2596,7 @@ function OwnerListingsWorkspace({
   if (textIssue) currentOfferIssues.description = textIssue;
   const validateTerms = (forPublication: boolean) =>
     termsIssues(
-      listing?.deal_type ?? 'sale',
+      deal,
       terms,
       externalMedia,
       forPublication,
@@ -2587,14 +2605,10 @@ function OwnerListingsWorkspace({
   const currentTermIssues = validateTerms(true);
   const currentPropertyIssues = property
     ? attributeIssues(
-        listingAttributeFields(
-          property.category_code,
-          propertyFields,
-          commercialType,
-          property.attributes,
-        ),
-        { ...property.attributes, ...propertyEdits },
+        propertyFields,
+        propertyInputs,
         isCommercialLand,
+        property.attributes.building_year,
       )
     : {};
   const propertyProblem =
@@ -2686,7 +2700,7 @@ function OwnerListingsWorkspace({
       hint: submissionBlocked ? 'Дополните обязательные сведения.' : undefined,
     },
   ];
-  if (apartmentSteps) {
+  if (hasCreationSteps) {
     const photos = editorSections.findIndex(({ key }) => key === 'photos');
     const description = editorSections.findIndex(
       ({ key }) => key === 'description',
@@ -2708,22 +2722,26 @@ function OwnerListingsWorkspace({
     )
       setError('');
   }
+  function changePropertyField(code: string, value: string) {
+    clearFieldError();
+    setPropertyEdits((previous) => ({ ...previous, [code]: value }));
+  }
   function selectEditorSection(key: string) {
     const priceField = currentOfferIssues.price
       ? 'price'
       : Object.keys(currentTermIssues)[0];
-    if (apartmentCreation && key !== 'preview') {
+    if (stagedCreation && key !== 'preview') {
       if (hasUnsavedChanges || uploadPending) return;
       setPreviewOpen(false);
       if (key === 'price' && priceField) {
-        if (apartmentStage === 'price' && !previewOpen)
+        if (creationStage === 'price' && !previewOpen)
           focusOfferField(offerForm.current, priceField);
         else pendingPriceField.current = priceField;
       }
       const target =
         key === 'address' ? 'property' : key === 'contacts' ? 'price' : key;
-      if (Object.hasOwn(apartmentStages, target))
-        showApartmentStage(target as ApartmentStage);
+      if (Object.hasOwn(creationStages, target))
+        showCreationStage(target as CreationStage);
       return;
     }
     if (previewOpen && key === 'preview') {
@@ -2767,17 +2785,13 @@ function OwnerListingsWorkspace({
     <ListingChecklist
       sections={editorSections}
       current={
-        previewOpen
-          ? 'preview'
-          : apartmentCreation
-            ? apartmentStage
-            : editorSection
+        previewOpen ? 'preview' : stagedCreation ? creationStage : editorSection
       }
       disabled={
         busy ||
         creating ||
         loading ||
-        (apartmentCreation && (hasUnsavedChanges || uploadPending))
+        (stagedCreation && (hasUnsavedChanges || uploadPending))
       }
       onSelect={selectEditorSection}
       compact={creationOnly}
@@ -2841,18 +2855,16 @@ function OwnerListingsWorkspace({
     });
   }
   const creationStep = creationOnly && !readOnly && (editable || previewOpen);
-  const editorStep = apartmentCreation
-    ? apartmentStages[apartmentStage].step
-    : 6;
-  const previewStep = apartmentCreation ? 8 : 7;
+  const editorStep = stagedCreation ? creationStages[creationStage].step : 6;
+  const previewStep = 8;
   const finishStep = creationStep
     ? previewOpen
       ? previewStep
       : editorStep
     : undefined;
   const PreviewHeading = creationStep ? 'h1' : 'h2';
-  function showApartmentStage(next: ApartmentStage) {
-    setApartmentStage(next);
+  function showCreationStage(next: CreationStage) {
+    setCreationStage(next);
     setEditorSection(next);
     setError('');
     try {
@@ -2863,23 +2875,22 @@ function OwnerListingsWorkspace({
     }
   }
   useLayoutEffect(() => {
-    if (!apartmentCreation || previewOpen) return;
-    if (apartmentStage === 'price' && pendingPriceField.current) {
+    if (!stagedCreation || previewOpen) return;
+    if (creationStage === 'price' && pendingPriceField.current) {
       const name = pendingPriceField.current;
       pendingPriceField.current = null;
       if (focusOfferField(offerForm.current, name)) return;
     }
     editorHeading.current?.focus();
-  }, [apartmentCreation, apartmentStage, previewOpen]);
-  const apartmentDescription =
-    apartmentCreation && apartmentStage === 'description';
-  const apartmentPrice = apartmentCreation && apartmentStage === 'price';
-  const inlineApartmentDraft =
-    !creationOnly && apartmentSteps && listing?.status === 'draft';
-  async function saveApartmentDescription(next: 'photos' | 'price' | 'exit') {
+  }, [stagedCreation, creationStage, previewOpen]);
+  const descriptionStage = stagedCreation && creationStage === 'description';
+  const priceStage = stagedCreation && creationStage === 'price';
+  const inlineDraft =
+    !creationOnly && hasCreationSteps && listing?.status === 'draft';
+  async function saveStageDescription(next: 'photos' | 'price' | 'exit') {
     if (!listing || textBlocked) return;
-    if (next === 'photos' && !dirty) {
-      showApartmentStage(next);
+    if (next !== 'exit' && !dirty) {
+      showCreationStage(next);
       return;
     }
     await run(async () => {
@@ -2896,12 +2907,12 @@ function OwnerListingsWorkspace({
       if (unsavedPrice !== undefined || Object.keys(unsavedTerms).length) {
         if (unsavedPrice !== undefined) setPrice(unsavedPrice);
         setTerms(restoreDraftTerms(updated.terms ?? {}, unsavedTerms));
-        showApartmentStage('price');
+        showCreationStage('price');
         setNotice(
           'Описание сохранено. Проверьте цену и условия перед выходом.',
         );
       } else if (next === 'exit') await closeSavedDraft(updated);
-      else showApartmentStage(next);
+      else showCreationStage(next);
     }, true);
   }
   if (submissionComplete) {
@@ -2940,22 +2951,11 @@ function OwnerListingsWorkspace({
     property: PropertyDetails,
     listing: Listing,
   ) {
-    const fields = new FormData(form);
-    const attributes = { ...property.attributes };
-    const visibleFields = listingAttributeFields(
-      property.category_code,
-      propertyFields,
-      commercialType,
-      property.attributes,
-    );
-    for (const field of visibleFields) {
-      const value = String(
-        apartmentCreation && field.code === 'kitchen_area'
-          ? (propertyEdits?.kitchen_area ??
-              property.attributes.kitchen_area ??
-              '')
-          : (fields.get(field.code) ?? ''),
-      ).trim();
+    const attributes = { ...propertyInputs };
+    for (const field of propertyFields) {
+      const raw = propertyEdits?.[field.code];
+      if (raw === undefined) continue;
+      const value = raw.trim();
       if (!value) {
         delete attributes[field.code];
       } else {
@@ -2967,7 +2967,12 @@ function OwnerListingsWorkspace({
               : value;
       }
     }
-    const issues = attributeIssues(visibleFields, attributes, isCommercialLand);
+    const issues = attributeIssues(
+      propertyFields,
+      attributes,
+      isCommercialLand,
+      property.attributes.building_year,
+    );
     const first = Object.entries(issues)[0];
     if (first) {
       setError(first[1]);
@@ -2990,7 +2995,6 @@ function OwnerListingsWorkspace({
       if (!mounted.current) return;
       setProperty({ ...property, ...updated });
       setPropertyEdits(null);
-      setCommercialType(updated.attributes.commercial_property_type);
       const current = await api<Listing>(`v1/listings/${listing.id}`);
       if (!mounted.current) return;
       const revised = {
@@ -3037,29 +3041,29 @@ function OwnerListingsWorkspace({
         ).submitter?.getAttribute('value');
         const closeAfterSave = action === 'save-draft';
         const returnToDescription = action === 'back-to-description';
-        const partialApartmentPrice =
-          (apartmentPrice && (closeAfterSave || returnToDescription)) ||
-          (inlineApartmentDraft && (closeAfterSave || inventoryEditPreview));
+        const partialPrice =
+          (priceStage && (closeAfterSave || returnToDescription)) ||
+          (inlineDraft && (closeAfterSave || inventoryEditPreview));
         const listingTitle = title.trim();
         const listingPrice = Number(price);
         const priceEntered = Boolean(price.trim());
         const offerError = offerValidationError(listingTitle, listingPrice);
         const priceControl = event.currentTarget.elements.namedItem('price');
         if (
-          partialApartmentPrice &&
+          partialPrice &&
           priceControl instanceof HTMLInputElement &&
           (priceEntered || priceControl.validity.badInput) &&
           !priceControl.reportValidity()
         )
           return;
-        const errorMessage = apartmentDescription
+        const errorMessage = descriptionStage
           ? closeAfterSave
             ? undefined
             : currentOfferIssues.title ||
               (description.trim().length < 15
                 ? 'Добавьте описание от 15 символов.'
                 : undefined)
-          : (partialApartmentPrice
+          : (partialPrice
               ? priceEntered && currentOfferIssues.price
               : offerError) || Object.values(validateTerms(false))[0];
         if (errorMessage && (!inventoryEditPreview || dirty)) {
@@ -3070,8 +3074,8 @@ function OwnerListingsWorkspace({
             ?.focus();
           return;
         }
-        if (apartmentDescription) {
-          void saveApartmentDescription(closeAfterSave ? 'exit' : 'price');
+        if (descriptionStage) {
+          void saveStageDescription(closeAfterSave ? 'exit' : 'price');
           return;
         }
         const saveProperty =
@@ -3089,7 +3093,7 @@ function OwnerListingsWorkspace({
           inventoryEditPreview &&
           !event.currentTarget.checkValidity() &&
           dirty &&
-          !inlineApartmentDraft
+          !inlineDraft
         ) {
           event.currentTarget.reportValidity();
           return;
@@ -3104,14 +3108,16 @@ function OwnerListingsWorkspace({
             'PATCH',
             {
               version: listing.version,
-              ...((!partialApartmentPrice || inlineApartmentDraft) && {
+              ...((!partialPrice || inlineDraft) && {
                 title: listingTitle,
                 description,
               }),
               ...((priceEntered || listing.price !== null) && {
                 price: priceEntered ? listingPrice : null,
               }),
-              ...(termsChanged ? { terms } : {}),
+              ...(termsChanged
+                ? { terms: cleanListingTerms(deal, category, terms) }
+                : {}),
               ...(linksChanged && { externalMedia: changedLinks }),
             },
           );
@@ -3130,7 +3136,7 @@ function OwnerListingsWorkspace({
           }
           if (closeAfterSave) await closeSavedDraft(updated);
           else if (mounted.current && returnToDescription)
-            showApartmentStage('description');
+            showCreationStage('description');
           else if (mounted.current) setNotice('Изменения сохранены.');
         }, true);
       }}
@@ -3142,7 +3148,7 @@ function OwnerListingsWorkspace({
         listingId={listing.id}
         category={property?.category_code}
         address={property?.address?.formatted ?? listing.address}
-        attributes={{ ...property?.attributes, ...propertyEdits }}
+        attributes={propertyInputs}
         generating={generating}
         onGenerating={setGenerating}
         sellerRole={sellerRole}
@@ -3166,19 +3172,19 @@ function OwnerListingsWorkspace({
         onDescriptionChange={setDescription}
         onTermsChange={setTerms}
         onReset={() => assign(listing)}
-        {...(apartmentCreation && {
-          section: apartmentDescription
+        {...(stagedCreation && {
+          section: descriptionStage
             ? ('description' as const)
             : ('price' as const),
         })}
-        showActions={!apartmentDescription && !inventoryEditPreview}
+        showActions={!descriptionStage && !inventoryEditPreview}
       />
-      {apartmentDescription && (
+      {descriptionStage && (
         <div className={finishStyles.stepActions}>
           <button
             type="button"
             disabled={busy || creating || textBlocked}
-            onClick={() => void saveApartmentDescription('photos')}
+            onClick={() => void saveStageDescription('photos')}
           >
             Назад к фото
           </button>
@@ -3193,7 +3199,7 @@ function OwnerListingsWorkspace({
       )}
     </form>
   );
-  const photoNavigation = listing && apartmentCreation && (
+  const photoNavigation = listing && stagedCreation && (
     <form
       id={formId + '-apartment-media'}
       className={finishStyles.stepActions + ' ' + finishStyles.photoNavigation}
@@ -3219,7 +3225,7 @@ function OwnerListingsWorkspace({
           if (!mounted.current) return;
           if (action === 'save-draft') await closeSavedDraft(current);
           else
-            showApartmentStage(
+            showCreationStage(
               action === 'property' ? 'property' : 'description',
             );
         }, true);
@@ -3316,8 +3322,8 @@ function OwnerListingsWorkspace({
       {editable && (
         <div className={finishStyles.photoHelp}>
           <p>
-            Для публикации нужно от 5 до 21 фото. JPEG, PNG или WebP, до 10 МБ и
-            40 мегапикселей на файл.
+            Для публикации нужно от 5 до 21 фото. JPEG, PNG, WebP или HEIC/HEIF,
+            до 10 МБ и 40 мегапикселей на файл.
           </p>
           {photoCount > 0 && (
             <p>
@@ -3473,7 +3479,7 @@ function OwnerListingsWorkspace({
       )}
       {editable && (
         <ListingExternalMediaFields
-          form={formId + (apartmentCreation ? '-apartment-media' : '-offer')}
+          form={formId + (stagedCreation ? '-apartment-media' : '-offer')}
           value={externalMedia}
           disabled={uploadPending}
           onChange={setExternalMedia}
@@ -3660,13 +3666,9 @@ function OwnerListingsWorkspace({
       ) : (
         <ListingFinishLayout
           step={finishStep}
-          apartmentSteps={apartmentCreation}
+          category={category}
           facts={[
-            listing?.deal_type === 'sale'
-              ? 'Продажа'
-              : listing?.deal_type === 'short_rent'
-                ? 'Посуточная аренда'
-                : 'Долгосрочная аренда',
+            dealLabel(deal) ?? 'Вид сделки не указан',
             listingDraftHeading(
               null,
               property?.category_code,
@@ -4104,20 +4106,19 @@ function OwnerListingsWorkspace({
                 >
                   {creationStep && (
                     <>
-                      <ListingCreationMeter
-                        step={editorStep}
-                        apartmentSteps={apartmentCreation}
-                      />
+                      <ListingCreationMeter step={editorStep} />
                       <h1
                         className={creationStyles.heading}
                         ref={editorHeading}
                         tabIndex={-1}
                       >
-                        {apartmentCreation
-                          ? apartmentStages[apartmentStage].title
+                        {stagedCreation
+                          ? creationStage === 'property'
+                            ? propertyStepTitle(category)
+                            : creationStages[creationStage].title
                           : 'Фотографии и описание'}
                       </h1>
-                      {(listing.title || apartmentStage === 'price') && (
+                      {(listing.title || creationStage === 'price') && (
                         <h2 className={finishStyles.listingTitle}>
                           {listingDraftHeading(
                             listing.title,
@@ -4157,25 +4158,23 @@ function OwnerListingsWorkspace({
                       {listing.status !== 'paused' && refreshAction}
                     </div>
                   )}
-                  {canReview &&
-                    previewBlocked &&
-                    (!apartmentCreation || apartmentStage === 'price') && (
-                      <button
-                        type="button"
-                        disabled={
-                          busy ||
-                          creating ||
-                          loading ||
-                          hasUnsavedChanges ||
-                          uploadPending
-                        }
-                        onClick={() =>
-                          void run(() => reviewListing('draft-preview'))
-                        }
-                      >
-                        Посмотреть черновик
-                      </button>
-                    )}
+                  {canReview && previewBlocked && !stagedCreation && (
+                    <button
+                      type="button"
+                      disabled={
+                        busy ||
+                        creating ||
+                        loading ||
+                        hasUnsavedChanges ||
+                        uploadPending
+                      }
+                      onClick={() =>
+                        void run(() => reviewListing('draft-preview'))
+                      }
+                    >
+                      Посмотреть черновик
+                    </button>
+                  )}
                   <div
                     className={
                       creationStep
@@ -4211,14 +4210,14 @@ function OwnerListingsWorkspace({
                         </>
                       )}
                       {creationStep &&
-                        (!apartmentCreation || apartmentStage === 'photos') &&
+                        (!stagedCreation || creationStage === 'photos') &&
                         listingPhotos}
                       {creationStep &&
-                        (!apartmentCreation ||
-                          apartmentStage === 'description' ||
-                          apartmentStage === 'price') &&
+                        (!stagedCreation ||
+                          creationStage === 'description' ||
+                          creationStage === 'price') &&
                         offerEditor}
-                      {(!apartmentCreation || apartmentStage === 'property') &&
+                      {(!stagedCreation || creationStage === 'property') &&
                         (property?.address?.formatted || listing.address) && (
                           <EditorSection
                             enabled={inventoryEditPreview}
@@ -4245,8 +4244,7 @@ function OwnerListingsWorkspace({
                       {creationStep ? (
                         <div className={finishStyles.draftInfo}>
                           <div>{editorStatus}</div>
-                          {(!apartmentCreation ||
-                            apartmentStage === 'photos') &&
+                          {(!stagedCreation || creationStage === 'photos') &&
                             listing.status !== 'published' &&
                             listing.status !== 'paused' &&
                             refreshAction}
@@ -4306,8 +4304,7 @@ function OwnerListingsWorkspace({
                       {editable &&
                         property &&
                         propertyFields.length > 0 &&
-                        (!apartmentCreation ||
-                          apartmentStage === 'property') && (
+                        (!stagedCreation || creationStage === 'property') && (
                           <EditorSection
                             enabled={inventoryEditPreview}
                             label="Параметры объекта"
@@ -4319,32 +4316,7 @@ function OwnerListingsWorkspace({
                               tabIndex={-1}
                               className={editorStyles.target}
                               id={formId + '-property'}
-                              onChange={(event) => {
-                                clearFieldError();
-                                const field = event.target;
-                                if (apartmentCreation) return;
-                                if (
-                                  (field instanceof HTMLInputElement ||
-                                    field instanceof HTMLSelectElement) &&
-                                  field.name
-                                )
-                                  setPropertyEdits((previous) => ({
-                                    ...previous,
-                                    [field.name]: [
-                                      'area',
-                                      'living_area',
-                                      'kitchen_area',
-                                    ].includes(field.name)
-                                      ? field.value
-                                          .replace(/\s/gu, '')
-                                          .replace(',', '.')
-                                      : field.value,
-                                  }));
-                              }}
                               onReset={() => {
-                                setCommercialType(
-                                  property.attributes.commercial_property_type,
-                                );
                                 setPropertyEdits(null);
                               }}
                               onSubmit={(event) => {
@@ -4412,9 +4384,12 @@ function OwnerListingsWorkspace({
                               {transportFields.length > 0 && !stationPoint && (
                                 <ListingPropertyFields
                                   ownerEditor={!creationOnly}
+                                  sapphire
+                                  deal={deal}
                                   legend="Метро и МЦД"
                                   category={property.category_code}
-                                  attributes={property.attributes}
+                                  attributes={propertyInputs}
+                                  onFieldChange={changePropertyField}
                                   propertyFields={transportFields}
                                   commercialType={commercialType}
                                   issues={displayedPropertyIssues}
@@ -4432,49 +4407,11 @@ function OwnerListingsWorkspace({
                                 ownerEditor={!creationOnly}
                                 category={property.category_code}
                                 deal={listing.deal_type}
-                                apartmentSteps={apartmentSteps}
-                                sapphire={apartmentCreation}
-                                {...(apartmentCreation && {
-                                  onFieldChange: (
-                                    code: string,
-                                    value: string,
-                                  ) => {
-                                    clearFieldError();
-                                    setPropertyEdits((previous) => ({
-                                      ...previous,
-                                      [code]: value,
-                                    }));
-                                  },
-                                })}
-                                attributes={{
-                                  ...property.attributes,
-                                  room_details:
-                                    propertyEdits?.room_details ??
-                                    property.attributes.room_details,
-                                  area:
-                                    property.category_code === 'land' ||
-                                    isCommercialLand
-                                      ? (propertyEdits?.area ??
-                                        property.attributes.area)
-                                      : property.attributes.area,
-                                  land_area:
-                                    propertyEdits?.land_area ??
-                                    property.attributes.land_area,
-                                  ...(apartmentCreation && propertyEdits),
-                                }}
-                                onMetricChange={(code, value) =>
-                                  setPropertyEdits((previous) => ({
-                                    ...previous,
-                                    [code]: value,
-                                  }))
-                                }
+                                apartmentSteps={isApartmentCategory(category)}
+                                sapphire
+                                onFieldChange={changePropertyField}
+                                attributes={propertyInputs}
                                 roomCount={propertyEdits?.rooms}
-                                onRoomDetailsChange={(value) =>
-                                  setPropertyEdits((previous) => ({
-                                    ...previous,
-                                    room_details: value,
-                                  }))
-                                }
                                 propertyFields={detailsPropertyFields}
                                 commercialType={commercialType}
                                 dirty={propertyDirty}
@@ -4486,9 +4423,8 @@ function OwnerListingsWorkspace({
                                   uploadPending ||
                                   mediaRefreshNeeded
                                 }
-                                onCommercialTypeChange={setCommercialType}
                               />
-                              {apartmentCreation && (
+                              {stagedCreation && (
                                 <button
                                   type="submit"
                                   disabled={
@@ -4506,38 +4442,17 @@ function OwnerListingsWorkspace({
                             </form>
                           </EditorSection>
                         )}
-                      {apartmentCreation && apartmentStage === 'property' && (
+                      {stagedCreation && creationStage === 'property' && (
                         <button
                           type="button"
                           className="primary"
                           disabled={busy || hasUnsavedChanges}
-                          onClick={() => showApartmentStage('photos')}
+                          onClick={() => showCreationStage('photos')}
                         >
                           К фото и видео
                         </button>
                       )}
                       {!creationStep && !inventoryEditPreview && listingPhotos}
-                      {apartmentCreation && apartmentStage === 'price' && (
-                        <button
-                          type={dirty ? 'submit' : 'button'}
-                          form={dirty ? formId + '-offer' : undefined}
-                          formNoValidate
-                          value="back-to-description"
-                          disabled={
-                            busy ||
-                            creating ||
-                            propertyDirty ||
-                            mediaRefreshNeeded
-                          }
-                          onClick={
-                            dirty
-                              ? undefined
-                              : () => showApartmentStage('description')
-                          }
-                        >
-                          Назад к описанию
-                        </button>
-                      )}
                       {editable && !inventoryEditPreview && (
                         <button
                           className={
@@ -4549,17 +4464,14 @@ function OwnerListingsWorkspace({
                               ? formId +
                                 (propertyDirty
                                   ? '-property'
-                                  : apartmentCreation &&
-                                      apartmentStage === 'photos'
+                                  : stagedCreation && creationStage === 'photos'
                                     ? '-apartment-media'
                                     : '-offer')
                               : undefined
                           }
                           formNoValidate={
                             !propertyDirty &&
-                            (apartmentDescription ||
-                              apartmentPrice ||
-                              inlineApartmentDraft)
+                            (descriptionStage || priceStage || inlineDraft)
                           }
                           value="save-draft"
                           disabled={
@@ -4581,7 +4493,7 @@ function OwnerListingsWorkspace({
                       )}
                       <div
                         data-listing-section="contacts"
-                        hidden={apartmentCreation && apartmentStage !== 'price'}
+                        hidden={stagedCreation && creationStage !== 'price'}
                         tabIndex={-1}
                         className={editorStyles.target}
                       >
@@ -4689,23 +4601,52 @@ function OwnerListingsWorkspace({
                         )}
                         {contactProblem && <p>{contactProblem}</p>}
                       </div>
+                      {(!stagedCreation || priceStage) &&
+                        canReview &&
+                        !inventoryEditPreview &&
+                        !previewOpen && (
+                          <>
+                            <p>
+                              <strong>Размещение бесплатно.</strong> Срок в
+                              каталоге — 30 дней после одобрения.
+                            </p>
+
+                            <ListingModerationHints
+                              photosReady={ready}
+                              readyPhotos={readyPhotos}
+                              hasUnsavedChanges={hasUnsavedChanges}
+                              offerError={
+                                priceStage
+                                  ? currentOfferIssues.title ||
+                                    (price.trim()
+                                      ? currentOfferIssues.price
+                                      : undefined)
+                                  : savedOfferError
+                              }
+                              descriptionTooShort={
+                                listing.description.trim().length < 15
+                              }
+                              missingFieldNames={missingFields.map((field) =>
+                                listingAttributeName(field, isCommercialLand),
+                              )}
+                            />
+                          </>
+                        )}
                       <div
                         data-listing-section="preview"
-                        hidden={apartmentCreation && apartmentStage !== 'price'}
+                        hidden={stagedCreation && creationStage !== 'price'}
                         tabIndex={-1}
-                        className={editorStyles.target}
+                        className={
+                          priceStage
+                            ? finishStyles.stepActions
+                            : editorStyles.target
+                        }
                       >
                         {inventoryEditPreview && (
                           <EditorSection label="Статус и управление">
                             {editorStatus}
                             {management}
                           </EditorSection>
-                        )}
-                        {!inventoryEditPreview && !previewOpen && canReview && (
-                          <p>
-                            <strong>Размещение бесплатно.</strong> Срок в
-                            каталоге — 30 дней после одобрения.
-                          </p>
                         )}
                         <ListingModerationActions
                           status={listing.status}
@@ -4758,26 +4699,26 @@ function OwnerListingsWorkspace({
                             void run(() => reviewListing('preview'))
                           }
                         >
-                          {!inventoryEditPreview && (
-                            <ListingModerationHints
-                              photosReady={ready}
-                              readyPhotos={readyPhotos}
-                              hasUnsavedChanges={hasUnsavedChanges}
-                              offerError={
-                                apartmentPrice
-                                  ? currentOfferIssues.title ||
-                                    (price.trim()
-                                      ? currentOfferIssues.price
-                                      : undefined)
-                                  : savedOfferError
+                          {priceStage && (
+                            <button
+                              type={dirty ? 'submit' : 'button'}
+                              form={dirty ? formId + '-offer' : undefined}
+                              formNoValidate
+                              value="back-to-description"
+                              disabled={
+                                busy ||
+                                creating ||
+                                propertyDirty ||
+                                mediaRefreshNeeded
                               }
-                              descriptionTooShort={
-                                listing.description.trim().length < 15
+                              onClick={
+                                dirty
+                                  ? undefined
+                                  : () => showCreationStage('description')
                               }
-                              missingFieldNames={missingFields.map((field) =>
-                                listingAttributeName(field, isCommercialLand),
-                              )}
-                            />
+                            >
+                              Назад к описанию
+                            </button>
                           )}
                         </ListingModerationActions>
                       </div>
@@ -4785,6 +4726,7 @@ function OwnerListingsWorkspace({
                     {inventoryEditPreview && (
                       <PublicationLivePreview
                         id={inventoryPreviewId}
+                        category={property?.category_code}
                         coverFile={
                           inventoryCover && inventoryCover.state !== 'ready'
                             ? localMedia[inventoryCover.id]
@@ -4797,10 +4739,7 @@ function OwnerListingsWorkspace({
                         address={
                           property?.address?.formatted ?? listing.address
                         }
-                        attributes={{
-                          ...property?.attributes,
-                          ...propertyEdits,
-                        }}
+                        attributes={propertyInputs}
                         localRotation={inventoryCover?.rotation}
                         cover={
                           inventoryCover?.state === 'ready'
@@ -4838,6 +4777,7 @@ function OwnerListingsWorkspace({
                   </div>
                   {inventoryEditPreview && (
                     <EditorBar
+                      category={property?.category_code}
                       form={formId + '-offer'}
                       previewId={inventoryPreviewId}
                       photos={photoCount}
@@ -4872,12 +4812,7 @@ function OwnerListingsWorkspace({
               }
               aria-labelledby="listing-preview-title"
             >
-              {creationStep && (
-                <ListingCreationMeter
-                  step={previewStep}
-                  apartmentSteps={apartmentCreation}
-                />
-              )}
+              {creationStep && <ListingCreationMeter step={previewStep} />}
               <PreviewHeading
                 id="listing-preview-title"
                 tabIndex={-1}

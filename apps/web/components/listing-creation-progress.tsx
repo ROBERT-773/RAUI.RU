@@ -2,22 +2,29 @@ import { Check } from 'lucide-react';
 import AuthSkyline from './auth-skyline';
 import styles from './listing-creation-progress.module.css';
 
+export function isApartmentCategory(category?: string) {
+  return (
+    category === 'apartment' ||
+    category === 'secondary' ||
+    category === 'new_build'
+  );
+}
+
+export function propertyStepTitle(category?: string) {
+  return isApartmentCategory(category)
+    ? 'Параметры квартиры'
+    : 'Параметры объекта';
+}
+
 const steps = [
   'Сделка',
   'Тип объекта',
   'Адрес',
-  'Характеристики',
-  'Цена и условия',
-  'Фотографии и описание',
-  'Предпросмотр',
-];
-const splitApartmentSteps = [
-  ...steps.slice(0, 3),
-  'Параметры квартиры',
+  'Параметры объекта',
   'Фото и видео',
   'Описание',
-  steps[4]!,
-  steps[6]!,
+  'Цена и условия',
+  'Предпросмотр',
 ];
 
 export function ListingCreationProgress({
@@ -25,36 +32,33 @@ export function ListingCreationProgress({
   onStepSelect,
   deal,
   property,
-  apartmentSteps = false,
-  choosingType = false,
+  category,
+  completedThrough = step - 1,
 }: {
   step: number;
   onStepSelect?: (step: number) => void;
   deal?: string | undefined;
   property?: string | undefined;
-  apartmentSteps?: boolean;
-  choosingType?: boolean;
+  category?: string | undefined;
+  completedThrough?: number;
 }) {
-  const labels = choosingType
-    ? steps.slice(0, 2)
-    : apartmentSteps
-      ? splitApartmentSteps
-      : steps;
   return (
     <aside className={styles.sidebar}>
       <p className={styles.asideHeading}>Новое объявление</p>
       <nav aria-label="Шаги подачи">
         <ol className={styles.steps}>
-          {labels.map((label, index) => {
+          {steps.map((label, index) => {
             const number = index + 1;
             const current = number === step ? 'step' : undefined;
-            const complete = number < step;
+            const complete = number <= completedThrough;
             const content = (
               <>
                 <span className={styles.stepNumber} aria-hidden="true">
                   {complete ? <Check size={16} strokeWidth={2.4} /> : number}
                 </span>
-                <span>{label}</span>
+                <span>
+                  {number === 4 ? propertyStepTitle(category) : label}
+                </span>
               </>
             );
             return (
@@ -93,29 +97,17 @@ export function ListingCreationProgress({
   );
 }
 
-export function ListingCreationMeter({
-  step,
-  apartmentSteps = false,
-  choosingType = false,
-}: {
-  step: number;
-  apartmentSteps?: boolean;
-  choosingType?: boolean;
-}) {
-  const labels = apartmentSteps ? splitApartmentSteps : steps;
+export function ListingCreationMeter({ step }: { step: number }) {
   return (
     <div className={styles.meter}>
       <p className={styles.counter}>
-        Шаг {step}
-        {!choosingType && ` из ${labels.length}`}
+        Шаг {step} из {steps.length}
       </p>
-      {!choosingType && (
-        <div className={styles.track} aria-hidden="true">
-          {labels.map((label, index) => (
-            <span key={label} data-on={index < step || undefined} />
-          ))}
-        </div>
-      )}
+      <div className={styles.track} aria-hidden="true">
+        {steps.map((label, index) => (
+          <span key={label} data-on={index < step || undefined} />
+        ))}
+      </div>
     </div>
   );
 }

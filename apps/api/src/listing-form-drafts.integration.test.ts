@@ -72,13 +72,151 @@ test('seller can search and page private draft summaries, resume and remove an u
       attributes: { area: '55', floor: '3', private_note: 'Служебная метка' },
       price: '12000000',
       title: 'Светлая квартира',
-      terms: { details: 'private' },
+      terms: { contactName: 'private' },
       externalMedia: {
         videoUrl: 'https://',
         virtualTourUrl: 'https://tour.example.com/draft',
       },
     };
     const limitError = { code: 'LISTING_DRAFT_LIMIT_EXCEEDED', limit: 10 };
+    await context.test(
+      'manual publication revalidates the deal, dependent attributes and partial terms on the server',
+      async () => {
+        const owner = await account('+79999061107');
+        const createProperty = async (
+          category: string,
+          attributes: Record<string, unknown>,
+        ) => {
+          const response = await request('/v1/properties', owner, 'POST', {
+            category,
+            attributes,
+            address: {
+              formatted: 'Москва Тверская 17',
+              locality: 'Москва',
+              longitude: 37.6,
+              latitude: 55.7,
+            },
+          });
+          assert.equal(response.status, 201, await response.clone().text());
+          return ((await response.json()) as { id: string }).id;
+        };
+        const submit = (body: object) =>
+          request('/v1/listings', owner, 'POST', {
+            title: 'Объект на Тверской',
+            description: 'Светлое помещение с отдельным входом.',
+            price: 150000,
+            ...body,
+          });
+        const commercial = await createProperty('commercial', {
+          area: 80,
+          commercial_property_type: 'Стрит-ритейл',
+          commercial_building_use: 'street_retail',
+          commercial_showcase: true,
+          commercial_building_class: 'C+',
+        });
+        assert.equal(
+          (await submit({ propertyId: commercial, dealType: 'short_rent' }))
+            .status,
+          400,
+        );
+        assert.equal(
+          (
+            await submit({
+              propertyId: commercial,
+              dealType: 'long_rent',
+              terms: { petsPolicy: 'Да' },
+            })
+          ).status,
+          400,
+        );
+        const monthly = await submit({
+          propertyId: commercial,
+          dealType: 'long_rent',
+          terms: {
+            commercialLeaseType: 'direct',
+            commercialVat: 'exempt',
+            commercialExpenses: 'separate',
+            commercialExpenseAmount: 5000,
+            commercialRatePerMetre: 1875,
+          },
+        });
+        assert.equal(monthly.status, 201, await monthly.clone().text());
+        const item = (await monthly.json()) as { id: string; version: number };
+        const patch = await request('/v1/listings/' + item.id, owner, 'PATCH', {
+          version: item.version,
+          terms: {
+            commercialExpenses: 'included',
+            commercialExpenseAmount: 5000,
+          },
+        });
+        assert.equal(patch.status, 400);
+        const flat = await createProperty('apartment', {
+          area: 55,
+          kitchen_area: 10,
+        });
+        const daily = { propertyId: flat, dealType: 'short_rent' };
+        assert.equal(
+          (
+            await submit({
+              ...daily,
+              terms: {
+                availableFrom: '2028-02-28',
+                availableUntil: '2028-03-01',
+                minimumNights: 3,
+              },
+            })
+          ).status,
+          400,
+        );
+        const checkGate = async (body: object, expected: string) => {
+          const created = await submit(body);
+          assert.equal(created.status, 201, await created.clone().text());
+          const draft = (await created.json()) as {
+            id: string;
+            version: number;
+          };
+          const transition = (version: number, status: string) =>
+            request(
+              '/v1/listings/' + draft.id + '/transitions',
+              owner,
+              'POST',
+              { version, status },
+            );
+          const step = await transition(draft.version, 'processing');
+          assert.equal(step.status, 201, await step.clone().text());
+          const denied = await transition(
+            ((await step.json()) as { version: number }).version,
+            'moderation',
+          );
+          assert.equal(denied.status, 400);
+          const result = (await denied.json()) as {
+            fields: { path: string }[];
+          };
+          assert.ok(
+            result.fields?.some((field) => field.path === expected),
+            JSON.stringify(result),
+          );
+          const cases = await pool.query(
+            'SELECT id FROM moderation_cases WHERE listing_id=$1',
+            [draft.id],
+          );
+          assert.equal(cases.rowCount, 0);
+        };
+        await checkGate(
+          { propertyId: commercial, dealType: 'long_rent' },
+          'terms.commercialLeaseType',
+        );
+        await checkGate(daily, 'terms.guestCapacity');
+        await checkGate(
+          { propertyId: flat, dealType: 'sale' },
+          'terms.saleType',
+        );
+        await checkGate(
+          { propertyId: flat, dealType: 'sale', terms: { saleType: 'direct' } },
+          'attributes.floor',
+        );
+      },
+    );
     await context.test(
       'ten drafts share one limit across routes and existing drafts remain editable',
       async () => {

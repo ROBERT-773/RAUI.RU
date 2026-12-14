@@ -377,14 +377,6 @@ export async function renderListingImage(
   return renderImage(file, type, edit, options);
 }
 
-// The browser's native decoder handles HEIF orientation. Re-encoding via the
-// canvas strips source metadata, including coordinates, before transmission.
-export async function convertListingHeif(file: File): Promise<File> {
-  if (!file.size || file.size > maxBytes)
-    throw new Error('Размер фотографии должен быть не больше 10 МБ.');
-  return renderImage(file, 'image/jpeg', {}, {});
-}
-
 async function renderImage(
   file: File,
   type: ImageMime,

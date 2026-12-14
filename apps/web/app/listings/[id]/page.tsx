@@ -1,4 +1,5 @@
 import ListingMetrics from '../../../components/listing-metrics';
+import { cleanListingTerms } from '@raui/types/product';
 import ListingFavorite from '../../../components/listing-favorite';
 import ListingStation from '../../../components/listing-station';
 import BonusHighlightBadge from '../../../components/bonus-highlight-badge';
@@ -35,7 +36,11 @@ import {
   houseOfferLabels,
   saleTypeOption,
 } from '../../../lib/labels';
-import { rentalFacts, rentalMoveInAmount } from '../../../lib/rental-facts';
+import {
+  commercialRate,
+  rentalFacts,
+  rentalMoveInAmount,
+} from '../../../lib/rental-facts';
 import { displayPartnerCommission } from '../../../lib/partner-commission';
 import {
   catalogTitle,
@@ -121,24 +126,39 @@ export default async function Page({
   const deal = dealLabel(data.dealType);
   const contactCopy = listingContactCopy(data.dealType);
   const facts = rentalFacts(
-    { ...data.rentalTerms, commercialLeaseType: data.commercialLeaseType },
+    {
+      ...data.rentalTerms,
+      commercialLeaseType: data.commercialLeaseType,
+      commercialRatePerMetre:
+        commercialRate(data.price, data.property.attributes.area) ??
+        data.rentalTerms?.commercialRatePerMetre,
+    },
     data.dealType,
     data.property.category_code,
   );
   const moveInAmount =
-    data.dealType === 'long_rent'
+    data.dealType === 'long_rent' &&
+    !['land', 'commercial', 'parking'].includes(data.property.category_code)
       ? rentalMoveInAmount(data.price, data.rentalTerms)
       : null;
   const rentCommission = facts.find(({ label }) => label === 'Комиссия');
   const noCommission =
     rentCommission?.value === 'Без комиссии' ||
     (data.dealType === 'sale' && data.clientCommission?.amount === 0);
+  const sale =
+    data.dealType === 'sale' && data.saleTerms
+      ? cleanListingTerms(
+          data.dealType,
+          data.property.category_code,
+          data.saleTerms,
+        )
+      : undefined;
   const saleFacts = [
-    ['Тип продажи', saleTypeOption(data.saleTerms?.saleType)?.label],
-    ['Срок владения', data.saleTerms?.ownershipPeriod],
-    ['Собственников', data.saleTerms?.ownerCount],
-    ['Зарегистрировано жильцов', data.saleTerms?.registeredResidents],
-    ['Торг', data.saleTerms?.negotiable ? 'Возможен' : undefined],
+    ['Тип продажи', saleTypeOption(sale?.saleType)?.label],
+    ['Срок владения', sale?.ownershipPeriod],
+    ['Собственников', sale?.ownerCount],
+    ['Зарегистрировано жильцов', sale?.registeredResidents],
+    ['Торг', sale?.negotiable ? 'Возможен' : undefined],
   ].filter((entry) => entry[1] !== undefined);
   const documentGuide = guideForListing(
     data.property.category_code,

@@ -5,6 +5,7 @@ import {
   render,
   renderHook,
   screen,
+  waitFor,
 } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api, ListingImageError } from '../lib/client';
@@ -24,7 +25,7 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-test('only people have temporary thumbnails, released on dismissal or reset', () => {
+test('only people have temporary thumbnails, released on dismissal or reset', async () => {
   const dismiss = vi.fn();
   const createObjectURL = vi.fn((file: File) => 'blob:' + file.name);
   const revokeObjectURL = vi.fn();
@@ -37,7 +38,11 @@ test('only people have temporary thumbnails, released on dismissal or reset', ()
   const photos = codes.map((code, index) => (
     <RejectedPhoto
       key={code}
-      file={new File(['test'], code + '.jpg', { type: 'image/jpeg' })}
+      file={
+        new File([Uint8Array.of(0xff, 0xd8, 0xff, 0xe1)], code + '.jpg', {
+          type: 'image/jpeg',
+        })
+      }
       position={index + 1}
       issue={new ListingImageError(false, code)}
       onDismiss={dismiss}
@@ -54,6 +59,7 @@ test('only people have temporary thumbnails, released on dismissal or reset', ()
     'Файл 2 отклонён · PERSON_IN_IMAGE.jpg',
   );
   expect(alerts[2]!.textContent).toContain('Загрузите фото квартиры');
+  await waitFor(() => expect(createObjectURL).toHaveBeenCalledOnce());
   expect(createObjectURL.mock.calls.map(([file]) => file.name)).toEqual([
     'PERSON_IN_IMAGE.jpg',
   ]);

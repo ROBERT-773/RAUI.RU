@@ -1,3 +1,8 @@
+import {
+  isListingScenario,
+  listingMeasurementIssues,
+  listingTermsIssues,
+} from '@raui/types/product';
 import { descriptionError } from '@raui/config/listing-text';
 import {
   isPositiveCountField,
@@ -19,10 +24,7 @@ export function usesApartmentSteps(
   deal: string | null | undefined,
   category: string | null | undefined,
 ): boolean {
-  return (
-    (category === 'apartment' && (deal === 'long_rent' || deal === 'sale')) ||
-    (deal === 'sale' && (category === 'secondary' || category === 'new_build'))
-  );
+  return isListingScenario(deal, category);
 }
 
 type Field = {
@@ -33,10 +35,23 @@ type Field = {
   required: boolean;
 };
 
-export function buildingMetricIssue(code: string, value: string) {
+export function buildingMetricIssue(
+  code: string,
+  value: string,
+  savedBuildingYear?: unknown,
+) {
   if (!value) return;
-  if (code === 'building_year' && !/^[1-9]\d{3}$/.test(value))
-    return 'Укажите год постройки четырьмя цифрами.';
+  if (code === 'building_year') {
+    if (!/^[1-9]\d{3}$/.test(value))
+      return 'Укажите год постройки четырьмя цифрами.';
+    // Let an existing historic property keep its recorded year. The planned
+    // completion of a new build is a separate field with its own API range.
+    if (
+      value !== String(savedBuildingYear) &&
+      (Number(value) < 1800 || Number(value) > 2030)
+    )
+      return 'Укажите год постройки от 1800 до 2030.';
+  }
   if (code === 'ceiling_height') {
     const height = value.replace(',', '.');
     if (
@@ -52,6 +67,7 @@ export function attributeIssues(
   fields: Field[],
   values: Record<string, unknown>,
   commercialLand: boolean,
+  savedBuildingYear?: unknown,
 ) {
   const issues: FieldIssues = {};
   for (const field of fields) {
@@ -67,7 +83,7 @@ export function attributeIssues(
       field.kind === 'number' &&
       (field.code === 'building_year' || field.code === 'ceiling_height')
     ) {
-      const issue = buildingMetricIssue(field.code, value);
+      const issue = buildingMetricIssue(field.code, value, savedBuildingYear);
       if (issue) issues[field.code] = issue;
       continue;
     }
@@ -148,7 +164,12 @@ export function attributeIssues(
     Number(values.floor) > Number(values.floors)
   )
     issues.floor = 'Этаж не может быть больше количества этажей в доме.';
-  return issues;
+  return {
+    ...listingMeasurementIssues(
+      Object.fromEntries(fields.map(({ code }) => [code, values[code]])),
+    ),
+    ...issues,
+  };
 }
 
 export function locationIssues(
@@ -310,5 +331,8 @@ export function termsIssues(
     const error = externalMediaError({ [key]: media[key] });
     if (error) issues[key] = error;
   }
-  return issues;
+  return {
+    ...listingTermsIssues(deal, category ?? '', terms, forPublication),
+    ...issues,
+  };
 }

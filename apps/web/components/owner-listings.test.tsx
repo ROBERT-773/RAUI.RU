@@ -56,7 +56,7 @@ const listing = {
   title: 'Квартира у парка',
   price: '9000000',
   description: 'Реальная квартира',
-  terms: { deposit: 100 },
+  terms: { saleType: 'direct' },
   status: 'draft',
   version: 3,
   deal_type: 'sale',
@@ -68,6 +68,7 @@ beforeAll(async () => {
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  sessionStorage.removeItem('raui:listing-stage:' + listing.id);
   vi.resetAllMocks();
 });
 function setup(
@@ -117,6 +118,17 @@ function setup(
 function showActions(trigger: HTMLElement, name: string) {
   fireEvent.click(trigger);
   return within(screen.getByRole('dialog', { name }));
+}
+
+async function advanceToPrice() {
+  await screen.findByRole('heading', { name: 'Фото и видео' });
+  expect(screen.getByText('Шаг 5 из 8')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'К описанию' }));
+  await screen.findByRole('heading', { name: 'Описание', level: 1 });
+  expect(screen.getByText('Шаг 6 из 8')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'К цене и условиям' }));
+  await screen.findByRole('heading', { name: 'Цена и условия', level: 1 });
+  expect(screen.getByText('Шаг 7 из 8')).toBeTruthy();
 }
 
 async function openRowActions(title = listing.title) {
@@ -1485,7 +1497,7 @@ test('one save sends the edited published offer for review and keeps the origina
   const title = screen.getByRole('textbox', { name: 'Название' });
   const price = screen.getByRole('textbox', { name: 'Цена, ₽' });
   const deal = screen.getByRole('combobox', { name: 'Вид сделки' });
-  const floor = screen.getByRole('spinbutton', { name: 'Этаж' });
+  const floor = screen.getByRole('spinbutton', { name: /^Этаж\s*\*$/ });
   expect(title).toHaveProperty('value', listing.title);
   expect(price).toHaveProperty('value', '9 000 000');
   expect(description).toHaveProperty('value', listing.description);
@@ -1502,12 +1514,16 @@ test('one save sends the edited published offer for review and keeps the origina
       .getByRole('link', { name: 'Открыть опубликованное объявление' })
       .getAttribute('href'),
   ).toBe('/listings/' + listing.id);
+  fireEvent.change(deal, { target: { value: 'long_rent' } });
+  expect(title).toHaveProperty('value', '');
+  expect(price).toHaveProperty('value', '');
+  const rentalDescription = screen.getByRole('textbox', { name: 'Описание' });
+  expect(rentalDescription).toHaveProperty('value', '');
   fireEvent.change(title, { target: { value: 'Квартира рядом с парком' } });
-  fireEvent.change(description, {
+  fireEvent.change(rentalDescription, {
     target: { value: 'Новое описание той же квартиры' },
   });
   fireEvent.change(price, { target: { value: '85000' } });
-  fireEvent.change(deal, { target: { value: 'long_rent' } });
   fireEvent.change(floor, { target: { value: '3' } });
   fireEvent.click(
     screen.getByText('Площади и планировка комнат', { selector: 'summary' }),
@@ -1538,11 +1554,7 @@ test('one save sends the edited published offer for review and keeps the origina
         description: 'Новое описание той же квартиры',
         price: 85000,
         dealType: 'long_rent',
-        terms: {
-          childrenPolicy: 'Нет',
-          petsPolicy: 'Нет',
-          smokingPolicy: 'Нет',
-        },
+        terms: {},
         attributes: {
           floor: 3,
           floors: 12,
@@ -1830,13 +1842,13 @@ test('editing room details in a paused listing tracks unsaved changes and saves 
   );
   expect(firstRoom).toHaveProperty('valueAsNumber', 14);
   fireEvent.change(firstRoom, { target: { value: '16' } });
-  fireEvent.change(screen.getByLabelText('Количество комнат'), {
+  fireEvent.change(screen.getByLabelText(/^Количество комнат\s*\*$/), {
     target: { value: '2' },
   });
   fireEvent.change(await screen.findByLabelText('Площадь комнаты 2, м²'), {
     target: { value: '12' },
   });
-  fireEvent.change(screen.getByLabelText('Количество комнат'), {
+  fireEvent.change(screen.getByLabelText(/^Количество комнат\s*\*$/), {
     target: { value: '1' },
   });
   expect(screen.getByLabelText('Площадь комнаты 2, м²')).toHaveProperty(
@@ -1854,10 +1866,10 @@ test('editing room details in a paused listing tracks unsaved changes and saves 
     'PATCH',
     expect.anything(),
   );
-  fireEvent.change(screen.getByLabelText('Количество комнат'), {
+  fireEvent.change(screen.getByLabelText(/^Количество комнат\s*\*$/), {
     target: { value: '2' },
   });
-  const area = screen.getByLabelText('Общая площадь');
+  const area = screen.getByLabelText(/^Общая площадь\s*\*$/);
   fireEvent.change(area, { target: { value: '20' } });
   fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
   expect(
@@ -1991,7 +2003,7 @@ test('editing a paused listing preserves its address and saves existing content 
   expect(saved.address).toBe(address);
   expect(saved.description).toBe('Новое описание той же квартиры');
 
-  const floor = screen.getByRole('spinbutton', { name: /^Этаж$/ });
+  const floor = screen.getByRole('spinbutton', { name: /^Этаж\s*\*$/ });
   expect(floor).toHaveProperty('valueAsNumber', 2);
   fireEvent.change(floor, { target: { value: '3' } });
   fireEvent.change(screen.getByLabelText('Название'), {
@@ -2336,7 +2348,7 @@ test('an existing apartment draft can save corrected areas without replacing oth
   fireEvent.change(areaInput, {
     target: { value: '46' },
   });
-  fireEvent.change(screen.getByLabelText('Комнаты'), {
+  fireEvent.change(screen.getByLabelText('Комнаты *'), {
     target: { value: '3' },
   });
   expect(screen.queryByLabelText('Адрес')).toBeNull();
@@ -2351,7 +2363,7 @@ test('an existing apartment draft can save corrected areas without replacing oth
     version: 2,
     attributes: { area: 46, kitchen_area: 9, rooms: 3 },
   });
-  fireEvent.change(screen.getByLabelText('Комнаты'), {
+  fireEvent.change(screen.getByLabelText('Комнаты *'), {
     target: { value: '4' },
   });
   expect(submit.disabled).toBe(true);
@@ -2679,7 +2691,7 @@ test('apartment preview hints reflect the typed price but preview still waits fo
         ...listing,
         property_id: 'property-1',
         price: savedPrice,
-        terms: {},
+        terms: { saleType: 'direct' },
       };
     }
     if (path === 'v1/properties/property-1')
@@ -2700,6 +2712,12 @@ test('apartment preview hints reflect the typed price but preview still waits fo
     const preview = screen.getByRole<HTMLButtonElement>('button', {
       name: 'Перейти к предпросмотру',
     });
+    expect(
+      screen.queryByRole('button', { name: 'Посмотреть черновик' }),
+    ).toBeNull();
+    expect(preview.parentElement).toBe(
+      screen.getByRole('button', { name: 'Назад к описанию' }).parentElement,
+    );
     const hint = () =>
       screen.queryByText('Укажите цену больше нуля.', { selector: 'p' });
     expect(hint()).toBeNull();
@@ -3165,6 +3183,7 @@ test('a policy rejection refreshes the version and only a second submission can 
     return respond(url, method, body, options);
   });
   render(<OwnerListings creationOnly initialListingId={listing.id} />);
+  await advanceToPrice();
   fireEvent.click(
     await screen.findByRole('button', { name: 'Перейти к предпросмотру' }),
   );
@@ -3207,6 +3226,7 @@ test.each(['reconnect', 'leave', 'expire'] as const)(
     });
 
     render(<OwnerListings creationOnly initialListingId={listing.id} />);
+    await advanceToPrice();
     fireEvent.click(
       await screen.findByRole('button', { name: 'Перейти к предпросмотру' }),
     );
@@ -3318,8 +3338,7 @@ test.each([
       />,
     );
     if (creationOnly) {
-      await screen.findByRole('heading', { name: 'Фотографии и описание' });
-      expect(screen.getByText('Шаг 6 из 7')).toBeTruthy();
+      await advanceToPrice();
     } else {
       fireEvent.click(
         await screen.findByRole('button', { name: listing.title }),
@@ -3334,9 +3353,9 @@ test.each([
     expect(rules.getAttribute('href')).toBe('/support/placement-rules');
     expect(rules.getAttribute('target')).toBe('_blank');
     if (creationOnly) {
-      expect(screen.getByText('Шаг 7 из 7')).toBeTruthy();
+      expect(screen.getByText('Шаг 8 из 8')).toBeTruthy();
       expect(
-        screen.queryByRole('heading', { name: 'Фотографии и описание' }),
+        screen.queryByRole('heading', { name: 'Цена и условия', level: 1 }),
       ).toBeNull();
     }
     fireEvent.click(

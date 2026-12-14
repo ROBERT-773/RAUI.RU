@@ -96,8 +96,10 @@ export default function ListingFloorFields({
       .join(' ');
 
     function step(direction: number) {
-      if (direction > 0 ? canRaise : canLower)
-        change(field.code, String(current + direction));
+      if (direction > 0 ? canRaise : canLower) {
+        const next = current + direction;
+        change(field.code, String(isLevel ? next : Math.max(1, next)));
+      }
     }
     return (
       <div className={styles.field}>

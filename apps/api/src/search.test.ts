@@ -504,10 +504,18 @@ test('long rental duration applies separately from prepayment in the index and l
       { longRentDuration: choice },
       { longRentDuration: choice, dealType: 'sale' },
       { longRentDuration: choice, dealType: 'short_rent' },
-      { longRentDuration: choice, dealType: 'long_rent', category: 'parking' },
       { longRentDuration: 'month', dealType: 'long_rent' },
     ])
       assert.equal(schema.safeParse(input).success, false);
+    for (const category of ['parking', 'land', 'commercial'])
+      assert.equal(
+        schema.parse({
+          category,
+          longRentDuration: choice,
+          dealType: 'long_rent',
+        }).longRentDuration,
+        choice,
+      );
     assert.equal(
       schema.parse({ longRentDuration: choice, dealType: 'long_rent' })
         .longRentDuration,
@@ -554,6 +562,9 @@ test('long rental duration applies separately from prepayment in the index and l
     'long_rent',
     '1 месяц',
     [
+      'land',
+      'commercial',
+      'parking',
       'apartment',
       'room',
       'aparthotel',
@@ -1205,7 +1216,7 @@ test('commercial office filters keep exact codes, ordered choices and explicit b
     assert.ok(filters && typeof filters === 'object');
     assert.match(
       JSON.stringify(filters.properties?.commercial_building_use),
-      /"enum":\["business_center".*"maxItems":7/,
+      /"enum":\["business_center".*"street_retail".*"maxItems":11/,
     );
     assert.match(
       JSON.stringify(filters.properties?.commercial_access),

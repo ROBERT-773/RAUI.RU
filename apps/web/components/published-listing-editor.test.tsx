@@ -498,7 +498,7 @@ test('reopens the selected address from a draft and can keep the published addre
   expect(onSaved).toHaveBeenCalledWith(applied);
 });
 
-test('changing a new build deal drops its sale contract without touching other property attributes', async () => {
+test('a new building sale cannot be changed into a rental', async () => {
   const result = { state: 'pending', listing, revision: null };
   vi.mocked(api).mockImplementation(async (route, method) => {
     if (route !== path) throw new Error('Unexpected request: ' + route);
@@ -530,21 +530,25 @@ test('changing a new build deal drops its sale contract without touching other p
   expect(
     await screen.findByRole('radio', { name: 'Договор ЖСК' }),
   ).toHaveProperty('checked', true);
-  fireEvent.change(screen.getByLabelText('Вид сделки'), {
-    target: { value: 'long_rent' },
-  });
-  expect(screen.queryByRole('group', { name: 'Вид договора' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
-  await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(result));
-  expect(vi.mocked(api)).toHaveBeenCalledWith(
-    path,
-    'PATCH',
-    expect.objectContaining({
-      dealType: 'long_rent',
-      attributes: { area: 55, building_year: 2020 },
-    }),
-    { idempotencyKey: expect.any(String) },
+  const deal = screen.getByLabelText<HTMLSelectElement>('Вид сделки');
+  expect(Array.from(deal.options, (option) => option.value)).toEqual(['sale']);
+  fireEvent.change(deal, { target: { value: 'long_rent' } });
+  expect(deal.value).toBe('sale');
+  expect(screen.getByRole('radio', { name: 'Договор ЖСК' })).toHaveProperty(
+    'checked',
+    true,
   );
+  expect(onSaved).not.toHaveBeenCalled();
+});
+
+test('an unknown deal never opens an editor with sale defaults', async () => {
+  vi.mocked(api).mockResolvedValue({ revision: null });
+  renderEditor('other_deal');
+  expect((await screen.findByRole('alert')).textContent).toContain(
+    'Не удалось определить вид сделки',
+  );
+  expect(screen.queryByLabelText('Вид сделки')).toBeNull();
+  expect(screen.queryByLabelText('Цена, ₽')).toBeNull();
 });
 
 test('switching a published house from sale to long rental keeps its explicit offer', async () => {
@@ -554,7 +558,13 @@ test('switching a published house from sale to long rental keeps its explicit of
     return method === 'PATCH' ? result : { revision: null };
   });
   const { onSaved } = renderEditor('sale', 'house', undefined, {
-    terms: { houseOffer: 'part' },
+    terms: {
+      houseOffer: 'part',
+      saleType: 'direct',
+      negotiable: true,
+      contactMode: 'calls',
+    },
+    attributes: { area: 55, mortgage: true },
   });
   expect(await screen.findByLabelText('Что продаётся')).toHaveProperty(
     'value',
@@ -564,6 +574,19 @@ test('switching a published house from sale to long rental keeps its explicit of
     target: { value: 'long_rent' },
   });
   expect(screen.getByLabelText('Что сдаётся')).toHaveProperty('value', 'part');
+  const title = screen.getByLabelText('Название');
+  const price = screen.getByLabelText('Цена, ₽ в месяц');
+  const description = screen.getByRole('textbox', { name: 'Описание' });
+  expect(title).toHaveProperty('value', '');
+  expect(price).toHaveProperty('value', '');
+  expect(description).toHaveProperty('value', '');
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
+  expect(onSaved).not.toHaveBeenCalled();
+  fireEvent.change(title, { target: { value: 'Часть дома в аренду' } });
+  fireEvent.change(price, { target: { value: '85000' } });
+  fireEvent.change(description, {
+    target: { value: 'Сдаётся часть дома с отдельным входом.' },
+  });
   fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
   await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(result));
   expect(vi.mocked(api)).toHaveBeenCalledWith(
@@ -571,7 +594,11 @@ test('switching a published house from sale to long rental keeps its explicit of
     'PATCH',
     expect.objectContaining({
       dealType: 'long_rent',
-      terms: expect.objectContaining({ houseOffer: 'part' }),
+      title: 'Часть дома в аренду',
+      description: 'Сдаётся часть дома с отдельным входом.',
+      price: 85000,
+      terms: { houseOffer: 'part', contactMode: 'calls' },
+      attributes: { area: 55 },
     }),
     { idempotencyKey: expect.any(String) },
   );
@@ -633,7 +660,7 @@ test('active room edits preserve the two room counts and the total area independ
   });
   const rented = await screen.findByLabelText('Комнат в аренду');
   expect(rented).toHaveProperty('value', '2');
-  expect(screen.getByLabelText('Комнат в квартире')).toHaveProperty(
+  expect(screen.getByLabelText('Комнат в квартире *')).toHaveProperty(
     'value',
     '3',
   );
@@ -649,7 +676,7 @@ test('active room edits preserve the two room counts and the total area independ
     vi.mocked(api).mock.calls.filter(([, method]) => method === 'PATCH'),
   ).toEqual([]);
   fireEvent.change(rented, { target: { value: '2' } });
-  fireEvent.change(screen.getByLabelText('Площадь комнаты, м²'), {
+  fireEvent.change(screen.getByLabelText('Площадь комнаты, м² *'), {
     target: { value: '15.5' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
@@ -760,6 +787,59 @@ test('moves existing files between photos and plans and retries the same save', 
   expect(writes).toEqual([writes[0], writes[0]]);
 });
 
+test.each(['generated', 'pending'] as const)(
+  'switching a deal clears text and undo even when generation is %s',
+  async (state) => {
+    let resolve!: (answer: { blocked: boolean }) => void;
+    const pending = new Promise((complete) => {
+      resolve = complete;
+    });
+    vi.mocked(api).mockImplementation(async (route) => {
+      if (route === path) return { revision: null };
+      if (route === 'v1/listings/content-check') return pending;
+      throw new Error('Unexpected request: ' + route);
+    });
+    renderEditor('long_rent', 'apartment', undefined, {
+      attributes: {
+        ...property.attributes,
+        rooms: 2,
+        kitchen_area: 10,
+        floor: 4,
+        floors: 12,
+      },
+    });
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Сгенерировать описание' }),
+    );
+    expect(
+      screen.getByRole('status', { name: 'Составляем описание' }),
+    ).toBeTruthy();
+    if (state === 'generated') {
+      await act(async () => resolve({ blocked: false }));
+      await screen.findByRole('button', { name: 'Отменить генерацию' });
+    }
+    fireEvent.change(screen.getByLabelText('Вид сделки'), {
+      target: { value: 'sale' },
+    });
+    if (state === 'pending') await act(async () => resolve({ blocked: false }));
+    expect(screen.getByLabelText('Название')).toHaveProperty('value', '');
+    expect(screen.getByRole('textbox', { name: 'Описание' })).toHaveProperty(
+      'value',
+      '',
+    );
+    expect(screen.getByLabelText('Цена, ₽')).toHaveProperty('value', '');
+    expect(
+      screen.queryByRole('button', { name: 'Отменить генерацию' }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole('status', { name: 'Составляем описание' }),
+    ).toBeNull();
+    expect(
+      vi.mocked(api).mock.calls.filter(([, method]) => method === 'PATCH'),
+    ).toEqual([]);
+  },
+);
+
 test('active edit moderates the generated pair and saves a manually edited description', async () => {
   const result = { state: 'applied', listing, revision: null };
   vi.mocked(api).mockImplementation(async (route, method) => {
@@ -767,7 +847,15 @@ test('active edit moderates the generated pair and saves a manually edited descr
     if (route === path) return method === 'PATCH' ? result : { revision: null };
     throw new Error('Unexpected request: ' + route);
   });
-  const { onSaved } = renderEditor();
+  const { onSaved } = renderEditor('long_rent', 'apartment', undefined, {
+    attributes: {
+      ...property.attributes,
+      rooms: 2,
+      kitchen_area: 10,
+      floor: 4,
+      floors: 12,
+    },
+  });
   const description = await screen.findByRole<HTMLTextAreaElement>('textbox', {
     name: 'Описание',
   });
@@ -787,7 +875,7 @@ test('active edit moderates the generated pair and saves a manually edited descr
   await screen.findByRole('button', { name: 'Отменить генерацию' });
   expect(description.value).toContain('50 м²');
   expect(description.value).toContain(property.address.formatted);
-  const title = 'Квартира 50 м²';
+  const title = 'Двухкомнатная квартира 50 м²';
   expect(api).toHaveBeenCalledWith(
     'v1/listings/content-check',
     'POST',

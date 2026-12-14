@@ -1062,7 +1062,7 @@ test.each([
   ['short_rent', 'Посуточно'],
   ['commercial', undefined],
 ] as const)(
-  'clears rental duration when changing to %s',
+  'retains duration only for long rent when changing to %s',
   async (value, label) => {
     captureSearch();
     render(
@@ -1081,14 +1081,25 @@ test.each([
     if (label) fireEvent.click(screen.getByLabelText(label));
     else
       fireEvent.change(screen.getByLabelText('Объект'), { target: { value } });
-    expect(screen.queryByLabelText('Срок аренды')).toBeNull();
+    if (label) expect(screen.queryByLabelText('Срок аренды')).toBeNull();
+    else
+      expect(screen.getByLabelText('Срок аренды')).toHaveProperty(
+        'value',
+        'year_or_longer',
+      );
     await submitReadySearch();
     expect(routedDefinition().definition).toMatchObject(
       label ? { dealType: value } : { category: value },
     );
-    expect(routedDefinition().definition).not.toHaveProperty(
-      'longRentDuration',
-    );
+    if (label)
+      expect(routedDefinition().definition).not.toHaveProperty(
+        'longRentDuration',
+      );
+    else
+      expect(routedDefinition().definition).toHaveProperty(
+        'longRentDuration',
+        'year_or_longer',
+      );
   },
 );
 

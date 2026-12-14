@@ -27,6 +27,7 @@ const facts = {
   address: 'Москва, ул. Лобачевского, 8',
   attributes: {
     area: 48,
+    kitchen_area: 10,
     rooms: 2,
     floor: 11,
     floors: 17,
@@ -34,7 +35,11 @@ const facts = {
     metro_walk_minutes: 9,
   },
 };
-function Editor({ price = facts.price, listingId = 'listing-1' } = {}) {
+function Editor({
+  price = facts.price,
+  listingId = 'listing-1',
+  deal = facts.deal,
+} = {}) {
   const [value, setValue] = useState(original);
   const [title, setTitle] = useState(facts.title);
   return (
@@ -46,7 +51,7 @@ function Editor({ price = facts.price, listingId = 'listing-1' } = {}) {
       />
       <ListingDescriptionField
         listingId={listingId}
-        facts={{ ...facts, price, title }}
+        facts={{ ...facts, price, title, deal }}
         issue={null}
         value={value}
         disabled={false}
@@ -65,6 +70,56 @@ const field = () =>
   screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Описание' });
 const heading = () =>
   screen.getByRole<HTMLInputElement>('textbox', { name: 'Название' });
+
+test('the action below the field waits for the required facts but never requires a price', () => {
+  const props = {
+    listingId: 'listing-2',
+    value: '',
+    issue: null,
+    disabled: false,
+    warningId: undefined,
+    onChange: vi.fn(),
+    onTitleChange: vi.fn(),
+  };
+  const { rerender } = render(
+    <ListingDescriptionField
+      {...props}
+      facts={{
+        ...facts,
+        attributes: { ...facts.attributes, kitchen_area: '' },
+      }}
+    />,
+  );
+  const button = screen.getByRole<HTMLButtonElement>('button', {
+    name: 'Сгенерировать описание',
+  });
+  expect(
+    field().compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(field().maxLength).toBe(3000);
+  expect(button.disabled).toBe(true);
+  expect(screen.getByText(/Для генерации заполните поле/)).toBeTruthy();
+  fireEvent.click(button);
+  expect(api).not.toHaveBeenCalled();
+  rerender(
+    <ListingDescriptionField
+      {...props}
+      facts={{ ...facts, price: '', address: ' ' }}
+    />,
+  );
+  expect(button.disabled).toBe(true);
+  rerender(
+    <ListingDescriptionField
+      {...props}
+      facts={{
+        ...facts,
+        price: '',
+        attributes: { ...facts.attributes, rooms: 0, kitchen_area: 0 },
+      }}
+    />,
+  );
+  expect(button.disabled).toBe(false);
+});
 
 test('one secondary action checks both new fields before insertion and restores both originals', async () => {
   vi.mocked(api).mockResolvedValue({ blocked: false });
@@ -150,7 +205,27 @@ test('failed or blocked checks cannot change the title or description', async ()
   expect(heading().value).toBe(facts.title);
 });
 
-test.each(['title', 'description', 'facts', 'listing'])(
+test('regenerating after a deal change uses the current mode before setting a price', async () => {
+  vi.mocked(api).mockResolvedValue({ blocked: false });
+  const { rerender } = render(<Editor price="" deal="sale" />);
+  submit();
+  await waitFor(() =>
+    expect(field().value).toMatch(/^Продаётся двухкомнатная квартира /),
+  );
+  rerender(<Editor price="" deal="long_rent" />);
+  submit();
+  await waitFor(() =>
+    expect(field().value).toMatch(/^Сдаётся двухкомнатная квартира /),
+  );
+  rerender(<Editor price="" deal="short_rent" />);
+  submit();
+  await waitFor(() =>
+    expect(field().value).toMatch(/^Сдаётся посуточно двухкомнатная квартира /),
+  );
+  expect(field().value).not.toMatch(/₽|Продаётся/);
+});
+
+test.each(['title', 'description', 'facts', 'listing', 'deal'])(
   'a stale response cannot overwrite changes to %s',
   async (change) => {
     let finish!: () => void;
@@ -168,6 +243,7 @@ test.each(['title', 'description', 'facts', 'listing'])(
         target: { value: 'Свой текст объявления.' },
       });
     if (change === 'facts') rerender(<Editor price="97000" />);
+    if (change === 'deal') rerender(<Editor deal="sale" />);
     if (change === 'listing') rerender(<Editor listingId="listing-2" />);
     await act(async () => finish());
     expect(heading().value).toBe(

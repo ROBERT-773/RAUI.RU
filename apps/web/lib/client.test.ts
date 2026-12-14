@@ -48,6 +48,39 @@ test.each([
   },
 );
 
+test.each([
+  [
+    'v1/media',
+    'HEIC_CONVERSION_FAILED',
+    400,
+    'Не удалось прочитать фото HEIC/HEIF',
+  ],
+  [
+    'v1/media/active-edit/rev',
+    'HEIC_CONVERSION_BUSY',
+    503,
+    'Обработка HEIC временно занята',
+  ],
+] as const)(
+  'shows a safe conversion error for %s',
+  async (path, code, status, text) => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(reply({ csrfToken: 'test' }))
+        .mockResolvedValueOnce(
+          reply({ code, message: 'internal decoder error' }, status),
+        ),
+    );
+    const { api } = await import('./client');
+    await expect(api(path, 'POST', {})).rejects.toMatchObject({
+      status,
+      message: expect.stringContaining(text),
+    });
+  },
+);
+
 test('only a listing submission exposes the moderated refusal and committed version', async () => {
   const request = {
     code: 'PROHIBITED_CONTENT',

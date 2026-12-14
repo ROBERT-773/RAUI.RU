@@ -252,6 +252,13 @@ async function chooseApartment(deal = 'Продать') {
     fireEvent.click(await screen.findByRole('button', { name: 'Квартира' }));
 }
 
+function enterApartmentFloors() {
+  fireEvent.change(screen.getByLabelText('Этаж *'), { target: { value: '5' } });
+  fireEvent.change(screen.getByLabelText('Этажей *'), {
+    target: { value: '12' },
+  });
+}
+
 test('requires a deal and the apartment market type before showing the address action', async () => {
   const drafts = setup();
   const respond = vi.mocked(api).getMockImplementation()!;
@@ -544,6 +551,7 @@ test.each(['saved', 'conflict', 'closed'] as const)(
     await advanceStep(
       screen.getByRole('button', { name: 'К характеристикам' }),
     );
+    enterApartmentFloors();
     fireEvent.change(screen.getByLabelText('Площадь *'), {
       target: { value: '48' },
     });
@@ -602,6 +610,90 @@ test('rental duration stays on the deal step and choosing the same deal keeps th
     screen.getByRole<HTMLButtonElement>('button', { name: 'Указать адрес' })
       .disabled,
   ).toBe(false);
+});
+
+test.each([
+  ['Сдать надолго', true],
+  ['Сдать посуточно', false],
+] as const)(
+  'shows valid property choices in the same eight-step rental flow for %s',
+  async (duration, allowsLand) => {
+    setup();
+    const respond = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation(async (path, ...args) =>
+      path === 'v1/categories'
+        ? [
+            { code: 'apartment', name: 'Квартира' },
+            { code: 'secondary', name: 'Вторичное жильё' },
+            { code: 'new_build', name: 'Новостройка' },
+            { code: 'house', name: 'Дом' },
+            { code: 'aparthotel', name: 'Апартаменты' },
+            { code: 'townhouse', name: 'Таунхаус' },
+            { code: 'room', name: 'Комната' },
+            { code: 'land', name: 'Участок' },
+            { code: 'commercial', name: 'Коммерческая недвижимость' },
+            { code: 'parking', name: 'Гараж' },
+          ]
+        : respond(path, ...args),
+    );
+    render(<NewListing standalone onCreated={vi.fn()} />);
+    expect(screen.getByText('Шаг 1 из 8')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Сдать' }));
+    fireEvent.click(screen.getByRole('button', { name: duration }));
+    expect(screen.getByText('Шаг 2 из 8')).toBeTruthy();
+    const nav = within(screen.getByRole('navigation', { name: 'Шаги подачи' }));
+    expect(
+      nav
+        .getAllByRole('listitem')
+        .map((item) => item.textContent?.replace(/^\d/, '')),
+    ).toEqual([
+      'Сделка',
+      'Тип объекта',
+      'Адрес',
+      'Параметры объекта',
+      'Фото и видео',
+      'Описание',
+      'Цена и условия',
+      'Предпросмотр',
+    ]);
+    await screen.findByRole('button', { name: 'Квартира' });
+    const choices = within(
+      screen.getByRole('group', { name: 'Тип недвижимости' }),
+    );
+    for (const name of ['Дом', 'Комната', 'Апартаменты', 'Таунхаус']) {
+      expect(choices.getByRole('button', { name })).toBeTruthy();
+    }
+    for (const name of ['Коммерческая недвижимость', 'Участок', 'Гараж']) {
+      expect(Boolean(choices.queryByRole('button', { name }))).toBe(allowsLand);
+    }
+    for (const name of ['Вторичное жильё', 'Новостройка']) {
+      expect(choices.queryByRole('button', { name })).toBeNull();
+    }
+  },
+);
+
+test('switching a sale draft to rent keeps the address but clears the former title, price, conditions and attributes', async () => {
+  const drafts = setup();
+  render(<NewListing onCreated={vi.fn()} />);
+  await fill();
+  fireEvent.click(screen.getByLabelText('Возможен торг'));
+  for (let step = 0; step < 3; step++)
+    fireEvent.click(screen.getByRole('button', { name: 'Назад' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Изменить сделку' }));
+  await chooseApartment('Сдать надолго');
+  await screen.findByLabelText('Площадь *');
+  await advanceStep();
+  expect([...drafts.values()][0]?.form).toMatchObject({
+    step: 1,
+    deal: 'long_rent',
+    category: 'apartment',
+    title: '',
+    price: '',
+    terms: {},
+    address: 'Москва, улица 1',
+  });
+  expect([...drafts.values()][0]?.form.terms).toEqual({});
+  expect([...drafts.values()][0]?.form.attributes).toEqual({});
 });
 
 test('restores a locally saved address for the same account and saves it when the connection returns', async () => {
@@ -1408,6 +1500,7 @@ async function fill(
     if (!form) throw new Error('Listing form is missing');
     fireEvent.submit(form);
     expect(screen.getByRole('alert').textContent).toBe('Заполните: Площадь');
+    enterApartmentFloors();
     fireEvent.change(screen.getByLabelText('Площадь *'), {
       target: { value: '0' },
     });
@@ -1420,16 +1513,20 @@ async function fill(
     target: { value: '40' },
   });
   if (checkFloors) {
-    fireEvent.change(screen.getByLabelText('Этаж'), { target: { value: '8' } });
-    fireEvent.change(screen.getByLabelText('Этажей'), {
+    fireEvent.change(screen.getByLabelText('Этаж *'), {
+      target: { value: '8' },
+    });
+    fireEvent.change(screen.getByLabelText('Этажей *'), {
       target: { value: '5' },
     });
     await advanceStep();
     expect(screen.getByRole('alert').textContent).toBe(
       'Этаж не может быть больше количества этажей в доме.',
     );
-    fireEvent.change(screen.getByLabelText('Этаж'), { target: { value: '5' } });
-  }
+    fireEvent.change(screen.getByLabelText('Этаж *'), {
+      target: { value: '5' },
+    });
+  } else enterApartmentFloors();
   await advanceStep();
   for (const [label, value] of [
     ['Заголовок', 'Квартира рядом с парком'],
@@ -1492,7 +1589,7 @@ test('agent can retry their agency lookup from a restored price step', async () 
       address: 'Москва, улица 1',
       longitude: '37.6',
       latitude: '55.7',
-      attributes: { area: '40' },
+      attributes: { area: '40', floor: '5', floors: '12' },
       title,
       price: '11000000',
       terms: {},
@@ -1988,7 +2085,7 @@ test.each([
         address: 'Москва, улица 1',
         longitude: '37.6',
         latitude: '55.7',
-        attributes: { area: '40' },
+        attributes: { area: '40', floor: '5', floors: '12' },
         title,
         price: '11000000',
         terms: {},
@@ -2246,7 +2343,7 @@ test('a standalone address suggestion fills only empty house fields and keeps ma
   expect(houseHint.textContent).toContain('Год постройки — 1980');
   expect(houseHint.textContent).toContain('Тип дома — Кирпичный');
   await advanceStep(screen.getByRole('button', { name: 'К характеристикам' }));
-  const floors = screen.getByLabelText<HTMLInputElement>('Этажей');
+  const floors = screen.getByLabelText<HTMLInputElement>('Этажей *');
   fireEvent.change(floors, { target: { value: '10' } });
   fireEvent.change(floors, { target: { value: '9' } });
   fireEvent.click(screen.getByRole('button', { name: 'Назад' }));
@@ -2747,6 +2844,7 @@ test.each([
 
 test.each([
   ['Сдать надолго', 'long_rent', null],
+  ['Сдать посуточно', 'short_rent', null],
   ['Продать', 'sale', null],
   ['Продать', 'sale', 'Вторичное жильё'],
   ['Продать', 'sale', 'Новостройка'],
@@ -2785,6 +2883,7 @@ test.each([
     fireEvent.change(screen.getByLabelText('Площадь *'), {
       target: { value: '40' },
     });
+    enterApartmentFloors();
     if (dealType === 'sale')
       expect(
         screen.getByRole('heading', { name: 'Параметры квартиры' }),
@@ -2809,7 +2908,9 @@ test.each([
       'POST',
       expect.objectContaining({
         dealType,
-        property: expect.objectContaining({ attributes: { area: 40 } }),
+        property: expect.objectContaining({
+          attributes: { area: 40, floor: 5, floors: 12 },
+        }),
         formDraft: { id: draft!.id, version: draft!.version },
       }),
       { idempotencyKey: `draft-listing-${draft!.id}-${draft!.version}` },
@@ -2853,6 +2954,7 @@ test.each(['long_rent', 'sale'] as const)(
       />,
     );
     await screen.findByRole('heading', { name: 'Цена и условия' });
+    expect(screen.getByText('Шаг 7 из 8')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Назад' }));
     await advanceStep(
       screen.getByRole('button', { name: 'К цене и условиям' }),
@@ -2900,9 +3002,6 @@ test('long rental offers use rent-specific terms when saving a draft', async () 
         longRentDuration: 'several_months',
         deposit: 10000,
         utilitiesIncluded: false,
-        childrenPolicy: 'Нет',
-        petsPolicy: 'Нет',
-        smokingPolicy: 'Нет',
       },
     }),
     expect.any(Object),
@@ -3067,13 +3166,13 @@ test('resuming a room offer restores apartment count, rented count and both area
       onCreated={created}
     />,
   );
-  expect(await screen.findByLabelText('Комнат в квартире')).toHaveProperty(
+  expect(await screen.findByLabelText('Комнат в квартире *')).toHaveProperty(
     'value',
     '3',
   );
   expect(screen.getByLabelText('Комнат в аренду')).toHaveProperty('value', '2');
   expect(screen.getByLabelText(/Общая площадь/)).toHaveProperty('value', '60');
-  expect(screen.getByLabelText('Площадь комнаты, м²')).toHaveProperty(
+  expect(screen.getByLabelText('Площадь комнаты, м² *')).toHaveProperty(
     'value',
     '17.5',
   );
@@ -3195,9 +3294,6 @@ test('short rental drafts save guest capacity and the minimum stay', async () =>
       terms: {
         guestCapacity: 4,
         minimumNights: 2,
-        childrenPolicy: 'Нет',
-        petsPolicy: 'Нет',
-        smokingPolicy: 'Нет',
       },
     }),
     expect.any(Object),
@@ -3231,7 +3327,7 @@ test('creates a draft with explicit region and zero coordinates', async () => {
           longitude: 0,
           latitude: 0,
         }),
-        attributes: { area: 40 },
+        attributes: { area: 40, floor: 5, floors: 12 },
       }),
     }),
     expect.objectContaining({ idempotencyKey: expect.any(String) }),
@@ -3407,11 +3503,14 @@ test.each(['sale', 'short_rent'])(
         : { guestCapacity: 4, minimumNights: 2, availableFrom: '2030-05-02' },
     );
     fireEvent.click(screen.getByRole('button', { name: 'Назад' }));
-    expect(await changeType('Участок')).toEqual(
-      deal === 'sale'
-        ? { negotiable: true }
-        : { availableFrom: '2030-05-02', availableUntil: '2030-05-05' },
-    );
+    if (deal === 'sale') {
+      expect(await changeType('Участок')).toEqual({ negotiable: true });
+    } else {
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Изменить тип недвижимости' }),
+      );
+      expect(screen.queryByRole('button', { name: 'Участок' })).toBeNull();
+    }
   },
 );
 

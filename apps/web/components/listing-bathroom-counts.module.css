@@ -5,6 +5,17 @@
   gap: 0.6rem;
 }
 
+.row[data-metric='commercial_workplaces'] .controls input::placeholder {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--cabinet-muted);
+}
+@media (max-width: 430px) {
+  .row[data-metric='commercial_workplaces'] {
+    grid-column: 1/-1;
+  }
+}
+
 .row {
   display: grid;
   justify-items: start;

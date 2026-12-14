@@ -1,11 +1,15 @@
 import { expect, test } from 'vitest';
-import { composeCopy, type DescriptionFacts } from './listing-description';
+import {
+  composeCopy,
+  generationHint,
+  type DescriptionFacts,
+} from './listing-description';
 import { descriptionError } from '@raui/config/listing-text';
 
 const facts: DescriptionFacts = {
   title: 'Квартира рядом с парком',
   deal: 'long_rent',
-  category: 'secondary',
+  category: 'apartment',
   price: '92000',
   address: 'Москва, ул. Лобачевского, 8',
   attributes: {
@@ -20,6 +24,112 @@ const facts: DescriptionFacts = {
     metro_walk_minutes: 9,
   },
 };
+
+test('description readiness checks dependencies and rejects inconsistent measurements', () => {
+  const ready = (category: string, attributes: Record<string, unknown>) =>
+    generationHint({ ...facts, category, deal: 'sale', attributes });
+  const room = {
+    area: 70,
+    room_area: 14,
+    rooms_in_apartment: 3,
+    floor: 4,
+    floors: 17,
+  };
+  expect(ready('room', room)).toBeUndefined();
+  expect(ready('room', { ...room, room_area: 80 })).toBeTruthy();
+  expect(ready('room', { ...room, room_area: 0 })).toBeTruthy();
+  expect(ready('room', { ...room, floor: 18 })).toBeTruthy();
+  expect(
+    ready('parking', { area: 15, parking_unit_type: 'garage' }),
+  ).toBeUndefined();
+  expect(
+    ready('parking', { area: 15, parking_unit_type: 'parking_space' }),
+  ).toBeTruthy();
+  expect(
+    ready('commercial', { area: 100, commercial_property_type: 'Офис' }),
+  ).toContain('Тип здания');
+  expect(
+    ready('commercial', {
+      area: 100,
+      commercial_property_type: 'Готовый бизнес',
+    }),
+  ).toBeUndefined();
+  expect(
+    ready('commercial', {
+      area: 100,
+      commercial_property_type: 'Коммерческая земля',
+    }),
+  ).toContain('Разрешённое использование');
+});
+
+const flat = { area: 48, rooms: 2, kitchen_area: 9, floor: 3, floors: 12 };
+const house = { area: 110, rooms: 4, floors: 2, land_area: 600 };
+const examples = [
+  ['apartment', 'двухкомнатная квартира', flat],
+  [
+    'room',
+    'комната',
+    { area: 72, room_area: 14, rooms_in_apartment: 3, floor: 3, floors: 12 },
+  ],
+  ['house', 'дом', house],
+  ['townhouse', 'таунхаус', house],
+  ['aparthotel', 'двухкомнатные апартаменты', flat],
+  [
+    'commercial',
+    'офис',
+    {
+      area: 120,
+      commercial_property_type: 'Офис',
+      commercial_building_use: 'business_center',
+    },
+  ],
+  [
+    'land',
+    'земельный участок',
+    { area: 900, land_category: 'settlement', land_status: 'ИЖС' },
+  ],
+  ['parking', 'гараж', { area: 18, parking_unit_type: 'garage' }],
+] as const;
+
+for (const [category, subject, attributes] of examples) {
+  const plural = category === 'aparthotel';
+  const rentAction = plural ? 'Сдаются' : 'Сдаётся';
+  const saleAction = plural ? 'Продаются' : 'Продаётся';
+  const cases = [
+    ['sale', saleAction, 'Цена — 9 200 000 ₽.', '9200000'],
+    ['long_rent', rentAction, 'Аренда — 92 000 ₽ в месяц.', '92000'],
+    [
+      'short_rent',
+      rentAction + ' посуточно',
+      'Аренда — 4 200 ₽ в сутки.',
+      '4200',
+    ],
+  ] as const;
+  for (const [deal, action, closing, price] of cases) {
+    if (
+      deal === 'short_rent' &&
+      ['commercial', 'land', 'parking'].includes(category)
+    )
+      continue;
+    test(`${category} ${deal} starts with «${action} ${subject}» and uses the matching price period`, () => {
+      const input = {
+        ...facts,
+        title: deal === 'sale' ? 'Сдаётся квартира' : 'Продаётся квартира',
+        category,
+        attributes,
+        deal,
+        price,
+      };
+      expect(generationHint(input)).toBeUndefined();
+      const { title, text } = composeCopy(input);
+      expect(text.startsWith(`${action} ${subject} площадью `)).toBe(true);
+      expect(text.split('\n\n').at(-1)).toBe(closing);
+      expect(title.includes('посуточно')).toBe(deal === 'short_rent');
+      expect(text).not.toContain(deal === 'sale' ? rentAction : saleAction);
+      if (category === 'room') expect(text).toContain('комната площадью 14 м²');
+    });
+  }
+}
 
 test('both fields use entered facts, not the old title or sample neighbourhood', () => {
   const { title, text } = composeCopy(facts);

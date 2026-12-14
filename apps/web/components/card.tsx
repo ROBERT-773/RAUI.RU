@@ -215,13 +215,14 @@ export function Card({
     facts.push(newBuild.saleContract);
   const floor = floorLabel(attributes?.floor, attributes?.floors);
   if (floor) facts.push(floor);
+  const pricedArea = room ? roomArea : area;
   const pricePerM2 =
     (listing.deal_type === 'sale' || commercialRate) &&
     price !== null &&
     price > 0 &&
-    area !== null &&
-    area > 0
-      ? price / area
+    pricedArea !== null &&
+    pricedArea > 0
+      ? price / pricedArea
       : null;
 
   const [selection, setSelection] = useState<{

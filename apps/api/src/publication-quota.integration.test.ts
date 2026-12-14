@@ -683,9 +683,14 @@ test(
           const owner = await account();
           await seed(owner, 1);
           const propertyFixture = await offer(owner, 'draft');
+          await pool.query(
+            'UPDATE properties SET attributes=attributes || $2::jsonb WHERE id=$1',
+            [propertyFixture.property, { rooms: 2, floor: 3, floors: 9 }],
+          );
           const response = await call('/listings', owner, 'POST', {
             propertyId: propertyFixture.property,
             dealType: 'sale',
+            terms: { saleType: 'direct' },
             title: 'Draft at full capacity',
             description: 'Publication quota test offer',
             price: 1000000,

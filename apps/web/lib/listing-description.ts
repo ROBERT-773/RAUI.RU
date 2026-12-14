@@ -1,4 +1,16 @@
 import { descriptionError } from '@raui/config/listing-text';
+import {
+  cleanListingAttributes,
+  isListingScenario,
+  listingMeasurementIssues,
+  listingRequiredFields,
+  LISTING_DESCRIPTION_LIMIT,
+} from '@raui/types/product';
+import { attributeLabels } from './labels';
+import {
+  commercialLand,
+  listingAttributeName,
+} from './listing-attribute-fields';
 
 export type DescriptionFacts = {
   title: string;
@@ -8,6 +20,43 @@ export type DescriptionFacts = {
   address: string;
   attributes: Record<string, unknown>;
 };
+
+// Price and photos may be entered after the description. Validate only the
+// address and the characteristics required for this property and deal.
+export function generationHint(facts: DescriptionFacts) {
+  const { address, attributes, category, deal } = facts;
+  if (!isListingScenario(deal, category))
+    return 'Выберите тип недвижимости и сделку.';
+  if (address.trim().length < 3 || address.trim().length > 500)
+    return 'Для генерации укажите адрес объекта.';
+  const required = listingRequiredFields(deal, category, attributes);
+  const missing = required.find((key) => {
+    const raw = attributes[key];
+    if (!String(raw ?? '').trim()) return true;
+    if (['area', 'land_area', 'room_area'].includes(key)) return !positive(raw);
+    if (key !== 'kitchen_area') return false;
+    const size = Number(String(raw).replace(',', '.'));
+    return (
+      !Number.isFinite(size) ||
+      size < 0 ||
+      size > (positive(attributes.area) ?? 0)
+    );
+  });
+  if (missing) {
+    const name = attributeLabels[missing];
+    return name
+      ? 'Для генерации заполните поле «' +
+          listingAttributeName(
+            { code: missing, name },
+            attributes.commercial_property_type === commercialLand,
+            category,
+          ) +
+          '».'
+      : 'Для генерации заполните обязательные характеристики.';
+  }
+  const issues = listingMeasurementIssues(attributes);
+  return required.map((key) => issues[key]).find(Boolean);
+}
 
 function positive(value: unknown) {
   if (typeof value !== 'number' && typeof value !== 'string') return;
@@ -75,7 +124,8 @@ function subjectOf(category: string, a: DescriptionFacts['attributes']) {
 
 // Use the current form, including unsaved edits. Do not infer nearby places from an address.
 export function composeCopy(facts: DescriptionFacts) {
-  const { category, deal, attributes: a } = facts;
+  const { category, deal } = facts;
+  const a = cleanListingAttributes(deal, category, facts.attributes);
   const home = category === 'house' || category === 'townhouse';
   const apartment = [
     'apartment',
@@ -221,7 +271,8 @@ export function composeCopy(facts: DescriptionFacts) {
     const height = positive(a.ceiling_height);
     if (height) details.push('Высота потолков — ' + formatted(height) + ' м.');
     if (yes(a.commercial_has_parking)) amenities.push('парковка');
-    if (yes(a.separate_entrance)) amenities.push('отдельный вход');
+    if (yes(a.commercial_has_separate_entrance) || yes(a.separate_entrance))
+      amenities.push('отдельный вход');
   }
   if (amenities.length) details.push('Есть ' + list.format(amenities) + '.');
   const metro = clean(a.metro);
@@ -258,7 +309,7 @@ export function composeCopy(facts: DescriptionFacts) {
     title.length < 3 ||
     title.length > 200 ||
     text.length < 15 ||
-    text.length > 3000
+    text.length > LISTING_DESCRIPTION_LIMIT
   )
     throw new Error('Уточните данные объекта и попробуйте ещё раз.');
   return { title, text };

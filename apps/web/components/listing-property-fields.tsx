@@ -2,6 +2,7 @@ import { stationNames } from '../lib/nearby-metro';
 import {
   Bath,
   Building2,
+  ChevronDown,
   Check,
   Fence,
   Minus,
@@ -15,6 +16,7 @@ import {
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import {
   commercialInfrastructureLabels,
+  listingFieldRule,
   isCommercialInfrastructureCode,
   supportsAccessibilitySearch,
 } from '@raui/types/product';
@@ -24,6 +26,7 @@ import {
   metroAttributeCodes,
 } from '../lib/listing-metro-fields';
 import bathroomStyles from './listing-bathroom-counts.module.css';
+import groupStyles from './listing-country-sections.module.css';
 import styles from './listing-checklist.module.css';
 import ListingFloorFields from './listing-floor-fields';
 import ListingBuildingInput from './listing-building-input';
@@ -59,7 +62,6 @@ export interface PropertyField {
 import {
   commercialLand,
   isPositiveCountField,
-  listingAttributeFields,
   listingAttributeName,
 } from '../lib/listing-attribute-fields';
 
@@ -206,7 +208,11 @@ function PropertyCount({
           id={id}
           name={field.code}
           type="number"
-          placeholder={sapphire ? '—' : 'Не указано'}
+          placeholder={
+            sapphire && field.code !== 'commercial_workplaces'
+              ? '—'
+              : 'Не указано'
+          }
           readOnly={!editable}
           required={editable && field.required}
           inputMode={editable ? 'numeric' : undefined}
@@ -266,6 +272,28 @@ function PropertyCount({
 }
 
 function suggestedValues(category: string, code: string): string[] {
+  if (
+    code === 'building_type' &&
+    (category === 'commercial' || category === 'parking')
+  ) {
+    if (category === 'commercial')
+      return [
+        'Бизнес-центр',
+        'Склад',
+        'Торговый центр',
+        'Отдельно стоящее здание',
+        'Стрит-ритейл',
+      ];
+    return [
+      'Кирпичный',
+      'Монолитный',
+      'Панельный',
+      'Блочный',
+      'Металлический',
+      'Деревянный',
+      'Другой',
+    ];
+  }
   const house = category === 'house' || category === 'townhouse';
   if (
     !house &&
@@ -351,6 +379,20 @@ export default function ListingPropertyFields({
     'aparthotel',
   ].includes(category);
   const editingApartment = ownerEditor && studioAvailable;
+  const flatLayout = studioAvailable && (sapphire || editingApartment);
+  const scenarioAnswers = {
+    ...savedAttributes,
+    commercial_property_type:
+      commercialType ?? savedAttributes.commercial_property_type,
+  };
+  const ruleFor = (field: PropertyField) =>
+    listingFieldRule(
+      deal ?? '',
+      category,
+      field.code,
+      scenarioAnswers,
+      field.kind,
+    );
   const [studioConfirmation, setStudioConfirmation] = useState<string>();
   const [localMetrics, setLocalMetrics] = useState<Record<string, string>>({});
   const [resetVersion, setResetVersion] = useState(0);
@@ -401,8 +443,7 @@ export default function ListingPropertyFields({
   );
   const country = ['house', 'townhouse', 'land'].includes(category);
   const grouped =
-    sapphire &&
-    !!onFieldChange &&
+    (sapphire || ownerEditor) &&
     (country ||
       ['commercial', 'room', 'parking', 'aparthotel'].includes(category));
   const extraStationButton = !showExtraStation &&
@@ -423,7 +464,7 @@ export default function ListingPropertyFields({
       ? roomMetrics
       : category === 'new_build'
         ? [...apartmentMetrics, ...newBuildAttributeCodes]
-        : apartmentSteps
+        : studioAvailable
           ? apartmentMetrics
           : !sapphire
             ? []
@@ -465,7 +506,7 @@ export default function ListingPropertyFields({
   const hasRoomArea =
     category === 'room' &&
     propertyFields.some(({ code }) => code === 'room_area');
-  const Sections = editingApartment
+  const Sections = flatLayout
     ? ListingEditorAttributes
     : ListingCountrySections;
   const layout = String(attributes.room_details ?? '');
@@ -506,20 +547,21 @@ export default function ListingPropertyFields({
     ? accessibilityFields(propertyFields)
     : [];
   const infrastructureFields =
-    category === 'commercial'
+    category === 'commercial' && !isCommercialLand
       ? propertyFields.flatMap(({ code, kind }) =>
           kind === 'boolean' && isCommercialInfrastructureCode(code)
             ? [code]
             : [],
         )
       : [];
-  const bathroomCounts = apartmentSteps
-    ? propertyFields.filter(
-        ({ code, kind }) =>
-          kind === 'number' &&
-          (code === 'combined_bathrooms' || code === 'separate_bathrooms'),
-      )
-    : [];
+  const bathroomCounts =
+    flatLayout || (apartmentSteps && studioAvailable)
+      ? propertyFields.filter(
+          ({ code, kind }) =>
+            kind === 'number' &&
+            (code === 'combined_bathrooms' || code === 'separate_bathrooms'),
+        )
+      : [];
   const bathroomAnchor = bathroomCounts.length
     ? orderedFields.find(
         (field) => field.code === 'bathroom' || bathroomCounts.includes(field),
@@ -540,8 +582,7 @@ export default function ListingPropertyFields({
           (field) =>
             field.kind === 'number' &&
             (field.code === 'floor' || field.code === 'floors') &&
-            listingAttributeFields(category, [field], commercialType).length >
-              0,
+            ruleFor(field).visible,
         )
       : [];
   return (
@@ -583,6 +624,7 @@ export default function ListingPropertyFields({
           issues={issues}
           extraStation={extraStationButton}
           fields={orderedFields
+            .filter((field) => ruleFor(field).visible)
             .filter(
               ({ code }) =>
                 !metroAttributeCodes.includes(code) &&
@@ -598,8 +640,11 @@ export default function ListingPropertyFields({
               (sapphire || (editingApartment && field.code === 'rooms')) &&
               changeMetric &&
               field.kind === 'number' &&
-              (field.code === 'rooms' || isPositiveCountField(field.code)) &&
-              listingAttributeFields(category, [field], commercialType).length
+              (field.code === 'rooms' ||
+                isPositiveCountField(field.code) ||
+                (field.code.startsWith('commercial_') &&
+                  ruleFor(field).control === 'stepper')) &&
+              ruleFor(field).visible
             ) {
               const offersStudio = studioAvailable && field.code === 'rooms';
               return (
@@ -607,6 +652,7 @@ export default function ListingPropertyFields({
                   <PropertyCount
                     sapphire
                     editable
+                    allowZero={field.code === 'commercial_water_points'}
                     studio={offersStudio}
                     field={field}
                     value={String(attributes[field.code] ?? '')}
@@ -862,9 +908,10 @@ export default function ListingPropertyFields({
               editingApartment && apartmentAreas.includes(field.code);
             const measure =
               editorArea ||
-              (grouped && country) ||
-              field.code === 'kitchen_area' ||
-              field.code === 'highway_distance'
+              (sapphire && apartmentAreas.includes(field.code)) ||
+              (grouped && (country || landArea)) ||
+              field.code === 'highway_distance' ||
+              field.code === 'commercial_power_kw'
                 ? propertyMeasure(field.code, inSotkas)
                 : undefined;
             const siteTag =
@@ -902,9 +949,7 @@ export default function ListingPropertyFields({
               completionYear ||
               completionQuarter ||
               metroAttributeCodes.includes(field.code);
-            const show =
-              listingAttributeFields(category, [field], commercialType).length >
-              0;
+            const show = ruleFor(field).visible;
             const help = issues[field.code];
             if (
               field.kind === 'number' &&
@@ -936,6 +981,9 @@ export default function ListingPropertyFields({
               <div
                 key={field.code}
                 data-compact={field.kind === 'number' || undefined}
+                data-commercial-metric={
+                  category === 'commercial' ? field.code : undefined
+                }
                 data-site-tag={siteTag || undefined}
                 data-land-area={
                   sapphire && landArea && changeArea ? true : undefined
@@ -1005,11 +1053,12 @@ export default function ListingPropertyFields({
                     )}
                   </label>
                 ) : grouped &&
-                  field.code === 'land_category' &&
+                  ruleFor(field).control === 'select' &&
+                  field.kind === 'enum' &&
                   onFieldChange ? (
                   <div className={styles.landClass}>
-                    <label htmlFor={hintId + '-land-category'}>
-                      {field.name}
+                    <label htmlFor={hintId + '-select-' + field.code}>
+                      {listingAttributeName(field, isCommercialLand, category)}
                       {field.required && ' *'}
                     </label>
                     {value === 'industrial' && (
@@ -1017,7 +1066,7 @@ export default function ListingPropertyFields({
                     )}
                     <select
                       {...valid}
-                      id={hintId + '-land-category'}
+                      id={hintId + '-select-' + field.code}
                       name={field.code}
                       required={field.required}
                       value={value}
@@ -1127,7 +1176,9 @@ export default function ListingPropertyFields({
                         <span className={styles.requiredMark}> *</span>
                       )}
                     </span>{' '}
-                    {(sapphire || editorArea) &&
+                    {(sapphire ||
+                      editorArea ||
+                      field.code === 'commercial_power_kw') &&
                     measure &&
                     field.kind === 'number' &&
                     changeMetric ? (
@@ -1260,44 +1311,59 @@ export default function ListingPropertyFields({
         </EditorSection>
       )}
       {infrastructureFields.length > 0 && (
-        <details className={styles.infrastructureFields}>
-          <summary>Инфраструктура</summary>
-          <div className={styles.infrastructureGrid}>
-            {infrastructureFields.map((code) => {
-              const value = String(attributes[code] ?? '');
-              const help = issues[code];
-              const helpId = hintId + code;
-              return (
-                <div key={code}>
-                  <label>
-                    {commercialInfrastructureLabels[code]}
-                    <select
-                      name={code}
-                      aria-invalid={Boolean(help) || undefined}
-                      aria-describedby={help ? helpId : undefined}
-                      {...(onFieldChange
-                        ? {
-                            value,
-                            onChange: (event) =>
-                              onFieldChange(code, event.currentTarget.value),
-                          }
-                        : { defaultValue: value })}
-                    >
-                      <option value="">Не указано</option>
-                      <option value="true">Да</option>
-                      <option value="false">Нет</option>
-                    </select>
-                  </label>
-                  {help && (
-                    <small className={styles.help} id={helpId}>
-                      {help}
-                    </small>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </details>
+        <div className={groupStyles.sections}>
+          <details className={groupStyles.card}>
+            <summary>
+              <Building2 size={17} aria-hidden="true" />
+              Инфраструктура
+              <small>
+                {
+                  infrastructureFields.filter(
+                    (code) =>
+                      attributes[code] != null && attributes[code] !== '',
+                  ).length
+                }{' '}
+                / {infrastructureFields.length}
+              </small>
+              <ChevronDown size={16} aria-hidden="true" />
+            </summary>
+            <div className={styles.infrastructureGrid}>
+              {infrastructureFields.map((code) => {
+                const value = String(attributes[code] ?? '');
+                const help = issues[code];
+                const helpId = hintId + code;
+                return (
+                  <div key={code}>
+                    <label>
+                      {commercialInfrastructureLabels[code]}
+                      <select
+                        name={code}
+                        aria-invalid={Boolean(help) || undefined}
+                        aria-describedby={help ? helpId : undefined}
+                        {...(onFieldChange
+                          ? {
+                              value,
+                              onChange: (event) =>
+                                onFieldChange(code, event.currentTarget.value),
+                            }
+                          : { defaultValue: value })}
+                      >
+                        <option value="">Не указано</option>
+                        <option value="true">Да</option>
+                        <option value="false">Нет</option>
+                      </select>
+                    </label>
+                    {help && (
+                      <small className={styles.help} id={helpId}>
+                        {help}
+                      </small>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </details>
+        </div>
       )}
       {!ownerEditor && !onFieldChange && (
         <button>Сохранить характеристики</button>

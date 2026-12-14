@@ -658,7 +658,7 @@ const categoryGroupIssue = {
 };
 const longRentDurationIssue = {
   path: ['longRentDuration'],
-  message: 'Rental duration requires a residential long-term rental search',
+  message: 'Rental duration requires a long-term rental search',
 };
 const annualCommercialRentIssue = {
   path: ['commercialRentPricePerM2Year'],

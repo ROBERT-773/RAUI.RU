@@ -3,10 +3,21 @@ import { analyticsUtcDay, listingMetrics } from '../analytics/listing-metrics';
 import { listingPhotoOrder } from '../media/photo-order';
 import { bonusHighlightUntil } from '../commerce/bonus-signals';
 import {
-  supportsCommercialLeaseType,
+  LISTING_DESCRIPTION_LIMIT,
+  cleanListingAttributes,
   supportsHouseOffer,
   type ListingMetrics,
 } from '@raui/types/product';
+import {
+  commercialRentalFields,
+  commercialRentalProperties,
+  manualDeal,
+  manualListingVersion,
+  requireManualAttributes,
+  requireManualScenario,
+  requireManualTerms,
+  cleanManualTerms,
+} from '../../common/manual-listing';
 import {
   commercialLeaseTypeOpenApi,
   optionalCommercialLeaseType,
@@ -206,6 +217,12 @@ export const fields = {
     .refine((terms) => !Object.hasOwn(terms, 'externalMedia'), {
       message: 'Use the externalMedia field to update media links',
     })
+    .superRefine((terms, context) => {
+      const validated = commercialRentalFields.safeParse(terms);
+      if (!validated.success)
+        for (const { path, message } of validated.error.issues)
+          context.addIssue({ code: 'custom', path, message });
+    })
     .refine(
       (terms) =>
         terms.contactName === undefined ||
@@ -250,22 +267,27 @@ export const fields = {
     )
     .refine(
       ({ availableFrom, availableUntil }) =>
-        (availableFrom === undefined && availableUntil === undefined) ||
-        (typeof availableFrom === 'string' &&
-          typeof availableUntil === 'string' &&
-          z.iso.date().safeParse(availableFrom).success &&
-          z.iso.date().safeParse(availableUntil).success &&
-          availableFrom < availableUntil),
+        z.iso.date().optional().safeParse(availableFrom).success &&
+        z.iso.date().optional().safeParse(availableUntil).success &&
+        (availableFrom === undefined ||
+          availableUntil === undefined ||
+          String(availableFrom) < String(availableUntil)),
       { path: ['availableUntil'], message: 'Invalid availability period' },
     )
     .meta({
       properties: {
         ...longRentDurationTermsOpenApi.properties,
+        ...commercialRentalProperties,
+        saleType: { type: 'string', enum: ['direct', 'alternative'] },
+        guestCapacity: { type: 'integer', minimum: 1, maximum: 9999 },
+        minimumNights: { type: 'integer', minimum: 1, maximum: 365 },
+        availableFrom: { type: 'string', format: 'date' },
+        availableUntil: { type: 'string', format: 'date' },
         commercialLeaseType: commercialLeaseTypeOpenApi,
       },
     }),
 };
-const manualDescriptionLimit = 3000;
+const manualDescriptionLimit = LISTING_DESCRIPTION_LIMIT;
 export const editableDescription = fields.description.describe(
   'Up to 3000 characters when changed. A longer existing description may be sent unchanged.',
 );
@@ -284,7 +306,7 @@ export const patchListingSchema = z.strictObject({
 });
 const createFields = {
   accountUserId: uuid.optional(),
-  dealType: z.enum(['sale', 'long_rent', 'short_rent']),
+  dealType: manualDeal,
   title: fields.title.default(''),
   price: fields.price.optional(),
   description: fields.description.max(manualDescriptionLimit).default(''),
@@ -307,7 +329,7 @@ export const activeEditFields = z
     title: fields.title.optional(),
     description: editableDescription.optional(),
     price: fields.price.optional(),
-    dealType: z.enum(['sale', 'long_rent', 'short_rent']).optional(),
+    dealType: manualDeal.optional(),
     terms: fields.terms.optional(),
     externalMedia: listingExternalMediaChanges.optional(),
     attributes: propertyAttributesSchema.optional(),
@@ -463,6 +485,13 @@ export class Listings {
           throw new BadRequestException(
             'House offer applies to houses for sale or long-term rent',
           );
+        requireManualScenario(input.dealType, property.category_code);
+        requireManualTerms(input.dealType, property.category_code, input.terms);
+        requireManualAttributes(
+          input.dealType,
+          property.category_code,
+          property.attributes,
+        );
         let kind = 'direct';
         if (property.organization_id)
           kind = (
@@ -478,7 +507,7 @@ export class Listings {
           [
             kind,
             property.organization_id,
-            JSON.stringify({ createdBy: actor.id }),
+            JSON.stringify({ createdBy: actor.id, manualListingVersion }),
           ],
           sql,
         );
@@ -620,6 +649,7 @@ export class Listings {
         listing.deal_type,
         listing.terms,
         property?.category_code,
+        { price: listing.price, area: property.attributes?.area },
       ),
       ...(listing.deal_type === 'sale' && {
         saleTerms: publicSaleTerms(listing.terms, property?.category_code),
@@ -638,7 +668,11 @@ export class Listings {
         attributes: publicNewBuildAttributes(
           publicAccessibilityAttributes(
             publicRoomAttributes(
-              property.attributes,
+              cleanListingAttributes(
+                listing.deal_type,
+                property.category_code,
+                property.attributes,
+              ),
               property.category_code,
               listing.deal_type,
             ),
@@ -670,6 +704,7 @@ export class Listings {
       `SELECT l.*, resolved.status AS status, ${cabinetExpired} AS publication_expired,
               l.status='archived' AND s.kind=ANY($8::text[]) AS can_restore_archive,
               l.version + (resolved.status <> l.status)::int AS version, a.formatted AS address, p.attributes->>'area' AS area, p.attributes->>'floor' AS floor,
+              p.category_code, p.attributes->>'room_area' AS room_area,
               p.attributes->>'rooms' AS rooms, p.attributes->>'floors' AS floors, p.attributes->>'living_area' AS living_area,
               CASE
                 WHEN l.published_at IS NULL OR resolved.status='published' THEN NULL
@@ -972,11 +1007,7 @@ export class Listings {
           seller?.role ?? '',
         );
       }
-      if (
-        input.terms?.houseOffer !== undefined ||
-        input.terms?.longRentDuration !== undefined ||
-        input.terms?.commercialLeaseType !== undefined
-      ) {
+      if (input.terms) {
         const [property] = await this.db.rows<{ category_code: string }>(
           'SELECT category_code FROM properties WHERE id=$1',
           [listing.property_id],
@@ -998,6 +1029,13 @@ export class Listings {
           input.terms.commercialLeaseType,
           listing.deal_type,
           property?.category_code,
+        );
+        requireManualTerms(
+          listing.deal_type,
+          property!.category_code,
+          input.terms,
+          false,
+          listing.terms,
         );
       }
       if (listing.status !== 'draft')
@@ -1119,7 +1157,7 @@ export class Listings {
       dealType,
       property.category_code,
     );
-    const terms =
+    let terms =
       fields.terms || fields.externalMedia
         ? listingTermsForWrite(
             listing.terms,
@@ -1127,17 +1165,8 @@ export class Listings {
             fields.externalMedia,
           )
         : { ...listing.terms };
-    if (
-      dealType !== listing.deal_type &&
-      !hasLongRentDurationScope(dealType, property.category_code)
-    )
-      delete terms.longRentDuration;
-    if (
-      fields.terms?.commercialLeaseType === undefined &&
-      dealType !== listing.deal_type &&
-      !supportsCommercialLeaseType(dealType, property.category_code)
-    )
-      delete terms.commercialLeaseType;
+    if (dealType !== listing.deal_type && !fields.terms)
+      terms = cleanManualTerms(dealType, property.category_code, terms);
     requireCommercialLeaseType(
       terms.commercialLeaseType,
       dealType,
@@ -1190,6 +1219,30 @@ export class Listings {
       property.category_code,
       attributes.new_build_sale_contract,
     );
+    if (dealType !== listing.deal_type) {
+      requireManualScenario(dealType, property.category_code);
+      if (!fields.attributes)
+        attributes = cleanListingAttributes(
+          dealType,
+          property.category_code,
+          attributes,
+        );
+    }
+    if (fields.terms || dealType !== listing.deal_type)
+      requireManualTerms(
+        dealType,
+        property.category_code,
+        terms,
+        false,
+        dealType === listing.deal_type ? listing.terms : undefined,
+      );
+    if (fields.attributes || dealType !== listing.deal_type)
+      requireManualAttributes(
+        dealType,
+        property.category_code,
+        attributes,
+        property.attributes,
+      );
     const proposedProperty = { ...property, attributes };
     const material =
       proposed.title !== listing.title ||
@@ -1200,16 +1253,44 @@ export class Listings {
       !isDeepStrictEqual(proposedProperty.attributes, property.attributes);
     return { proposed, proposedProperty, material };
   }
-  private async activeEditMinimumPhotos(
+  private async sourcePolicy(sql: Sql, listing: Listing) {
+    const {
+      rows: [source],
+    } = await sql.query<{ kind: string; manual_version: string | null }>(
+      "SELECT kind,metadata->>'manualListingVersion' AS manual_version FROM listing_sources WHERE id=$1",
+      [listing.source_id],
+    );
+    return {
+      minimumPhotos: source?.kind === 'feed' ? (1 as const) : (5 as const),
+      strict:
+        source?.kind !== 'feed' &&
+        source?.manual_version === String(manualListingVersion),
+    };
+  }
+  private async completeOffer(
     sql: Sql,
     listing: Listing,
-  ): Promise<1 | 5> {
-    const [source] = await this.db.rows<{ kind: string }>(
-      'SELECT kind FROM listing_sources WHERE id=$1',
-      [listing.source_id],
+    property: Property,
+    strict: boolean,
+  ) {
+    if (strict) {
+      requireManualScenario(listing.deal_type, property.category_code);
+      requireManualTerms(
+        listing.deal_type,
+        property.category_code,
+        listing.terms ?? {},
+        true,
+      );
+      if (listing.description.length > manualDescriptionLimit)
+        throw new BadRequestException(
+          'Описание должно содержать не более 3 000 символов.',
+        );
+    }
+    await this.properties.complete(
+      property,
       sql,
+      strict ? listing.deal_type : undefined,
     );
-    return source?.kind === 'feed' ? 1 : 5;
   }
   private async validateActiveEdit(
     sql: Sql,
@@ -1217,9 +1298,9 @@ export class Listings {
     property: Property,
     revision: ActiveEditRevision,
   ) {
-    const minimumPhotos = await this.activeEditMinimumPhotos(sql, proposed);
+    const { minimumPhotos, strict } = await this.sourcePolicy(sql, proposed);
     this.validateOfferContent(proposed);
-    await this.properties.complete(property, sql);
+    await this.completeOffer(sql, proposed, property, strict);
     this.validateOfferPrice(proposed);
     await requirePublicationContact(sql, proposed);
     if (revision.fields.media)
@@ -1360,7 +1441,7 @@ export class Listings {
               proposedProperty,
               revision!,
             )
-          : await this.activeEditMinimumPhotos(sql, listing);
+          : (await this.sourcePolicy(sql, listing)).minimumPhotos;
         if (!material) {
           const updated = await this.applyActiveEdit(
             sql,
@@ -1721,7 +1802,12 @@ export class Listings {
       listing.deal_type,
       property.category_code,
     );
-    await this.properties.complete(property, sql);
+    await this.completeOffer(
+      sql,
+      listing,
+      property,
+      minimumPhotos !== 1 && (await this.sourcePolicy(sql, listing)).strict,
+    );
     this.validateOfferPrice(listing);
     await requirePublicationContact(sql, listing);
     await this.media.ready(sql, listing.id, minimumPhotos);
@@ -2048,6 +2134,7 @@ export class Listings {
 }
 
 export function publicSaleTerms(terms: Listing['terms'], category?: string) {
+  if (terms && category) terms = cleanManualTerms('sale', category, terms);
   const result: import('@raui/types/product').PublicSaleTerms = {};
   if (terms?.saleType === 'direct' || terms?.saleType === 'alternative')
     result.saleType = terms.saleType;
@@ -2092,6 +2179,7 @@ export function publicRentalTerms(
   deal: Listing['deal_type'],
   terms: Listing['terms'],
   category?: string,
+  offer?: { price: string | null; area: unknown },
 ) {
   if (!terms || (deal !== 'long_rent' && deal !== 'short_rent')) return {};
   const deposit = z.number().min(0).max(999999999).safeParse(terms.deposit);
@@ -2108,6 +2196,31 @@ export function publicRentalTerms(
   }
   if (deposit.success) result.deposit = deposit.data;
   if (deal === 'long_rent') {
+    if (category === 'commercial') {
+      const parsed = commercialRentalFields.safeParse(terms);
+      if (parsed.success) {
+        const { commercialVat, commercialExpenses, commercialExpenseAmount } =
+          parsed.data;
+        if (commercialVat) result.commercialVat = commercialVat;
+        if (commercialExpenses) result.commercialExpenses = commercialExpenses;
+        if (
+          commercialExpenses === 'separate' &&
+          commercialExpenseAmount !== undefined
+        )
+          result.commercialExpenseAmount = commercialExpenseAmount;
+        // A later price or area edit invalidates any originally entered rate.
+        const rate = offer
+          ? Math.round((Number(offer.price) / Number(offer.area)) * 100) / 100
+          : parsed.data.commercialRatePerMetre;
+        if (
+          rate !== undefined &&
+          Number.isFinite(rate) &&
+          rate > 0 &&
+          rate <= 99_999_999_999_999
+        )
+          result.commercialRatePerMetre = rate;
+      }
+    }
     if (hasLongRentDurationScope(deal, category)) {
       const duration = longRentDurationSchema.safeParse(terms.longRentDuration);
       if (duration.success) result.longRentDuration = duration.data;

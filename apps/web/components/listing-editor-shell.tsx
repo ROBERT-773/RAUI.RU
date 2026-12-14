@@ -1,8 +1,8 @@
 import { useState, type FocusEvent, type ReactNode } from 'react';
 import { Check, ChevronDown, Circle, Eye, LogOut, Save } from 'lucide-react';
 import { descriptionError } from '@raui/config/listing-text';
-import type { FieldIssues } from '../lib/listing-form-validation';
-import { saleTypeOption } from '../lib/labels';
+import { termsIssues, type FieldIssues } from '../lib/listing-form-validation';
+import { LISTING_DESCRIPTION_LIMIT } from '@raui/types/product';
 import { contactModes } from '../lib/contact-settings';
 import type { ListingTerms } from './listing-terms';
 import fields from './listing-checklist.module.css';
@@ -135,6 +135,7 @@ export function EditorBar({
   previewId,
   photos,
   deal,
+  category,
   terms,
   title,
   description,
@@ -148,6 +149,7 @@ export function EditorBar({
   previewId: string;
   photos: number;
   deal: string;
+  category?: string | undefined;
   terms: ListingTerms;
   title: string;
   description: string;
@@ -162,12 +164,17 @@ export function EditorBar({
     { label: 'Название', done: !!title.trim() && !issues.title },
     {
       label: 'Описание',
-      done: description.trim().length >= 15 && !descriptionError(description),
+      done:
+        description.trim().length >= 15 &&
+        description.length <= LISTING_DESCRIPTION_LIMIT &&
+        !issues.description &&
+        !descriptionError(description),
     },
     {
       label: 'Цена',
       done:
-        !issues.price && (deal !== 'sale' || !!saleTypeOption(terms.saleType)),
+        !issues.price &&
+        !Object.keys(termsIssues(deal, terms, {}, true, category)).length,
     },
   ];
   return (

@@ -37,6 +37,7 @@ import { Audit } from '../audit/audit';
 import { ListingAccess, ListingAccessModule } from '../listings/access';
 import { activeEditMediaLimits } from '../listings/active-edit-media';
 import { ObjectStorage, StorageModule, MediaDelivery } from './storage';
+import { convertListingHeif } from './listing-heif';
 import { listingPhotoOrder, photoOrderInput } from './photo-order';
 import {
   confirmedImage,
@@ -70,7 +71,22 @@ export const uploadSchema = z
       .regex(/^[A-Za-z0-9+/]+={0,2}$/),
   })
   .strict();
-export const activeEditUploadSchema = uploadSchema.omit({ listingId: true });
+// Profiles and certificates share uploadSchema. HEIF is a listing-only input.
+export const listingUploadSchema = uploadSchema.extend({
+  filename: z
+    .string()
+    .regex(/^[^/\\\p{Cc}]{1,200}\.(jpg|jpeg|png|webp|heic|heif)$/iu),
+  mime: z.enum([
+    'image/jpeg',
+    'image/png',
+    'image/webp',
+    'image/heic',
+    'image/heif',
+  ]),
+});
+export const activeEditUploadSchema = listingUploadSchema.omit({
+  listingId: true,
+});
 export const photoRotationInput = z
   .object({
     version: z.number().int().positive(),
@@ -120,6 +136,29 @@ export async function validateImage(
   } catch {
     throw new BadRequestException('Invalid or unsafe image');
   }
+}
+async function listingImage(input: z.infer<typeof activeEditUploadSchema>) {
+  const raw = Buffer.from(input.base64, 'base64');
+  const heif = input.mime === 'image/heic' || input.mime === 'image/heif';
+  const converted = heif ? await convertListingHeif(raw, input.filename) : null;
+  const bytes = converted?.jpeg ?? raw;
+  const mime = heif ? 'image/jpeg' : input.mime;
+  const filename = heif
+    ? input.filename.replace(/\.hei[cf]$/i, '.jpg')
+    : input.filename;
+  await validateImage(bytes, mime, filename);
+  const fingerprint = hash(raw);
+  const fingerprints = heif ? [fingerprint, hash(bytes)] : [fingerprint];
+  const review = await reviewImageDetails(bytes, input.filename);
+  return {
+    bytes,
+    mime,
+    fingerprint,
+    fingerprints,
+    vehicleConfidence: review.vehicleConfidence,
+    decision:
+      review.violation ?? (converted?.offTopic ? ('off_topic' as const) : null),
+  };
 }
 async function photoSource(bytes: Buffer, mime: string) {
   const optimized = await sharp(bytes, { limitInputPixels: 40_000_000 })
@@ -182,15 +221,16 @@ export class Media {
   ) {}
   async upload(actor: Actor, body: unknown, key: unknown, ip?: string) {
     listingSeller(actor);
-    const input = parse(uploadSchema, body);
-    const bytes = Buffer.from(input.base64, 'base64');
-    await validateImage(bytes, input.mime, input.filename);
-    const fingerprint = hash(bytes);
+    const input = parse(listingUploadSchema, body);
     await this.access.get(actor, input.listingId);
-    const { violation: decision, vehicleConfidence } = await reviewImageDetails(
+    const {
       bytes,
-      input.filename,
-    );
+      mime,
+      fingerprint,
+      fingerprints,
+      decision,
+      vehicleConfidence,
+    } = await listingImage(input);
     let uploaded: string | undefined;
     try {
       const result = await this.idem.run(
@@ -209,7 +249,7 @@ export class Media {
           if (!['draft', 'paused', 'rejected'].includes(listing.status))
             throw new ConflictException('Listing must be editable');
           const violation =
-            (await confirmedImage(sql, [fingerprint])) ?? decision;
+            (await confirmedImage(sql, fingerprints)) ?? decision;
           if (violation)
             return refusePublication(
               sql,
@@ -244,8 +284,8 @@ export class Media {
           }
           const source =
             input.kind === 'photo'
-              ? await photoSource(bytes, input.mime)
-              : { bytes, mime: input.mime };
+              ? await photoSource(bytes, mime)
+              : { bytes, mime };
           const id = randomUUID();
           const objectKey = `originals/${id}.${source.mime.split('/')[1]}`;
           await this.storage.put(objectKey, source.bytes, source.mime);
@@ -335,14 +375,15 @@ export class Media {
     listingSeller(actor);
     const editId = parse(uuid, id);
     const input = parse(activeEditUploadSchema, body);
-    const bytes = Buffer.from(input.base64, 'base64');
-    await validateImage(bytes, input.mime, input.filename);
-    const fingerprint = hash(bytes);
     await this.activeEdit(actor, editId);
-    const { violation: decision, vehicleConfidence } = await reviewImageDetails(
+    const {
       bytes,
-      input.filename,
-    );
+      mime,
+      fingerprint,
+      fingerprints,
+      decision,
+      vehicleConfidence,
+    } = await listingImage(input);
     let uploaded: { id: string; key: string } | undefined;
     try {
       const result = await this.idem.run(
@@ -354,7 +395,7 @@ export class Media {
           await lockSubmitter(sql, actor.id);
           const listing = await this.activeEdit(actor, editId, sql, true);
           const violation =
-            (await confirmedImage(sql, [fingerprint])) ?? decision;
+            (await confirmedImage(sql, fingerprints)) ?? decision;
           if (violation)
             return refusePublication(
               sql,
@@ -392,8 +433,8 @@ export class Media {
             );
           const source =
             input.kind === 'photo'
-              ? await photoSource(bytes, input.mime)
-              : { bytes, mime: input.mime };
+              ? await photoSource(bytes, mime)
+              : { bytes, mime };
           const mediaId = randomUUID();
           const objectKey = `originals/${mediaId}.${source.mime.split('/')[1]}`;
           uploaded = { id: mediaId, key: objectKey };

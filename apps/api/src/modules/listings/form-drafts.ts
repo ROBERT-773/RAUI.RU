@@ -17,6 +17,18 @@ import {
 } from '@nestjs/common';
 import { z } from 'zod';
 import {
+  cleanListingAttributes,
+  listingCategories,
+  isListingScenario,
+  LISTING_DESCRIPTION_LIMIT,
+} from '@raui/types/product';
+import {
+  commercialRentalFields,
+  commercialRentalProperties,
+  manualDeal,
+  manualTermIssues,
+} from '../../common/manual-listing';
+import {
   Actor,
   CurrentActor,
   isApprovedAgent,
@@ -42,8 +54,8 @@ const text = z.string().max(2000);
 const listingFormObject = z
   .object({
     step: z.number().int().min(0).max(3),
-    category: z.string().max(100),
-    deal: z.string().max(50),
+    category: z.union([z.literal(''), z.enum(listingCategories)]),
+    deal: z.union([z.literal(''), manualDeal]),
     region: z.string().max(100),
     organizationId: z.string().max(100),
     locality: text,
@@ -65,7 +77,20 @@ const listingFormObject = z
         z.string().max(150),
       )
       .optional(),
-    attributes: z.record(key, text).refine((v) => Object.keys(v).length <= 100),
+    attributes: z
+      .record(key, z.string().max(LISTING_DESCRIPTION_LIMIT))
+      .refine((v) => Object.keys(v).length <= 100)
+      .refine((v) =>
+        Object.entries(v).every(
+          ([name, value]) => name === 'description' || value.length <= 2000,
+        ),
+      )
+      .meta({
+        properties: {
+          description: { type: 'string', maxLength: LISTING_DESCRIPTION_LIMIT },
+        },
+        additionalProperties: { type: 'string', maxLength: 2000 },
+      }),
     externalMedia: z
       .object({
         videoUrl: text.optional(),
@@ -79,6 +104,10 @@ const listingFormObject = z
       .record(key, z.union([text, z.number(), z.boolean()]))
       .refine((v) => Object.keys(v).length <= 100)
       .refine(
+        (v) => commercialRentalFields.safeParse(v).success,
+        'Проверьте условия коммерческой аренды.',
+      )
+      .refine(
         (terms) =>
           optionalLongRentDuration.safeParse(terms.longRentDuration).success,
         { path: ['longRentDuration'], message: 'Invalid rental duration' },
@@ -86,12 +115,38 @@ const listingFormObject = z
       .meta({
         properties: {
           ...longRentDurationTermsOpenApi.properties,
+          ...commercialRentalProperties,
           commercialLeaseType: commercialLeaseTypeOpenApi,
         },
       }),
   })
   .strict();
 export const listingForm = listingFormObject
+  .superRefine(({ deal, category, terms, attributes }, context) => {
+    // The first step can be autosaved before a category or deal is selected.
+    if (!deal || !category) return;
+    if (!isListingScenario(deal, category)) {
+      context.addIssue({
+        code: 'custom',
+        path: ['deal'],
+        message: 'Тип сделки недоступен для этого объекта.',
+      });
+      return;
+    }
+    const visible = cleanListingAttributes(deal, category, attributes);
+    for (const key of Object.keys(attributes)) {
+      if (key !== 'description' && !Object.hasOwn(visible, key))
+        context.addIssue({
+          code: 'custom',
+          path: ['attributes', key],
+          message: 'Характеристика недоступна для этого объекта.',
+        });
+    }
+    for (const [key, message] of Object.entries(
+      manualTermIssues(deal, category, terms, false),
+    ))
+      context.addIssue({ code: 'custom', path: ['terms', key], message });
+  })
   .refine(
     ({ terms, deal, category }) =>
       terms.commercialLeaseType === undefined ||
@@ -108,7 +163,7 @@ export const listingForm = listingFormObject
       hasLongRentDurationScope(deal, category),
     {
       path: ['terms', 'longRentDuration'],
-      message: 'Rental duration applies to residential long-term rentals',
+      message: 'Rental duration applies to long-term rentals',
     },
   )
   .refine(

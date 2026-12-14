@@ -5,8 +5,8 @@ const extensions = new Map([
   ['image/png', /^.+\.png$/i],
   ['image/webp', /^.+\.webp$/i],
 ]);
-const heif = new Set(['image/heic', 'image/heif']);
-const unsupported = 'Нужен JPEG, PNG или WebP. Выберите другой снимок.';
+const unsupported =
+  'Нужен JPEG, PNG, WebP или HEIC/HEIF. Выберите другой снимок.';
 const unknownType = (file: File) =>
   !file.type || file.type === 'application/octet-stream';
 
@@ -32,9 +32,9 @@ export function listingUploadSelection(files: File[]): UploadFile[] {
   });
 }
 
-// Only trigger a native HEIF decode for a compatible still-image container.
+// Use the container, not the extension, to decide whether to send HEIF.
 // A camera can also return a JPEG with the original .heic filename.
-async function isHeif(file: File) {
+export async function isHeif(file: File) {
   if (file.size < 16) return false;
   const header = new DataView(await file.slice(0, 64).arrayBuffer());
   if (header.byteLength < 16 || header.getUint32(4) !== 0x66747970)
@@ -57,24 +57,17 @@ export async function prepareListingFile(file: File): Promise<File> {
   // transcoding the bytes. Check the container even for a matching pair.
   const heifSource = await isHeif(file);
   if (!heifSource && extensions.get(file.type)?.test(file.name)) return file;
-  const { convertListingHeif, validateListingImage } =
-    await import('./listing-image-edit');
+  // A phone may have no HEVC decoder. Keep the original bytes intact for
+  // the authenticated media endpoint and do not depend on a canvas decode.
   if (heifSource) {
-    try {
-      const source = heif.has(file.type)
-        ? file
-        : new File([file], file.name, {
-            type: 'image/heic',
-            lastModified: file.lastModified,
-          });
-      return await convertListingHeif(source);
-    } catch (cause) {
-      throw new InvalidListingFile(
-        'Не удалось преобразовать HEIC. Сохраните фото в JPEG и выберите его снова.',
-        { cause },
-      );
-    }
+    const stem = file.name.replace(/\.[^.]*$/, '').slice(0, 190) || 'photo';
+    const name = /\.(heic|heif)$/i.test(file.name) ? file.name : stem + '.heic';
+    const type = /\.heif$/i.test(name) ? 'image/heif' : 'image/heic';
+    return name === file.name && type === file.type
+      ? file
+      : new File([file], name, { type, lastModified: file.lastModified });
   }
+  const { validateListingImage } = await import('./listing-image-edit');
   // With missing or stale metadata, infer the type from the file header.
   const source = new File([file], file.name, {
     lastModified: file.lastModified,

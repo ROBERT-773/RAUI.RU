@@ -847,7 +847,15 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
     await t.test(
       'physical objects persist true PostGIS coordinates and protected editable attributes',
       async () => {
-        physical = await property(owner, 'physical-object');
+        physical = await property(owner, 'physical-object', undefined, {
+          attributes: {
+            area: 55,
+            kitchen_area: 10,
+            rooms: 2,
+            floor: 3,
+            floors: 9,
+          },
+        });
         const row = (
           await pool.query(
             'SELECT ST_SRID(point) AS srid,ST_X(point) AS lon,ST_Y(point) AS lat FROM addresses a JOIN properties p ON p.address_id=a.id WHERE p.id=$1',
@@ -1656,6 +1664,7 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
             title: 'Квартира в Москве',
             price: 15000000,
             description: 'Светлая квартира в Москве.',
+            terms: { saleType: 'direct' },
           },
           owner,
         );
@@ -1722,6 +1731,69 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
           'PATCH',
           { version: reopened.version, price: 15000000 },
           owner,
+        );
+      },
+    );
+    await t.test(
+      'HEIC is checked for access and stored as a normal listing photo',
+      async () => {
+        const bytes = await readFile('src/test-helpers/listing-photo.heic');
+        const body = {
+          listingId: listing.id,
+          filename: 'iPhone.heic',
+          mime: 'image/heic',
+          base64: bytes.toString('base64'),
+        };
+        const damaged = {
+          ...body,
+          base64: bytes.subarray(0, 200).toString('base64'),
+        };
+        assert.equal(
+          (await call('/media', 'POST', damaged, other, randomUUID())).status,
+          403,
+        );
+        const invalid = await call(
+          '/media',
+          'POST',
+          damaged,
+          owner,
+          randomUUID(),
+        );
+        assert.equal(invalid.status, 400);
+        assert.equal(
+          (invalid.data as { code: string }).code,
+          'HEIC_CONVERSION_FAILED',
+        );
+        const photo = await ok<{ id: string; state: string }>(
+          '/media',
+          'POST',
+          body,
+          owner,
+          randomUUID(),
+        );
+        assert.equal(photo.state, 'queued');
+        const stored = (
+          await pool.query<{
+            original_key: string;
+            mime: string;
+            content_sha256: string;
+          }>(
+            'SELECT original_key,mime,content_sha256 FROM media WHERE id=$1 AND listing_id=$2',
+            [photo.id, listing.id],
+          )
+        ).rows[0]!;
+        assert.match(stored.mime, /^image\/(?:jpeg|webp)$/);
+        assert.equal(stored.content_sha256, hash(bytes));
+        const metadata = await sharp(
+          await storage.get(stored.original_key),
+        ).metadata();
+        assert.deepEqual(
+          [metadata.width, metadata.height, metadata.format],
+          [480, 320, stored.mime.split('/')[1]],
+        );
+        assert.deepEqual(
+          await ok('/media/' + photo.id, 'DELETE', undefined, owner),
+          { ok: true },
         );
       },
     );

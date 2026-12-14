@@ -1,0 +1,730 @@
+// The catalogue supplies labels, enum options and admin-defined fields. This
+// module owns applicability and dependencies shared by the UI and the API.
+export const LISTING_DESCRIPTION_LIMIT = 3000;
+export const listingModes = ['sale', 'long_rent', 'short_rent'] as const;
+export const listingCategories = [
+  'apartment',
+  'secondary',
+  'new_build',
+  'room',
+  'aparthotel',
+  'house',
+  'townhouse',
+  'land',
+  'commercial',
+  'parking',
+] as const;
+export const commercialListingTypes = [
+  'Офис',
+  'Коворкинг',
+  'Склад',
+  'Торговая площадь',
+  'Помещение свободного назначения',
+  'Здание',
+  'Производство',
+  'Коммерческая земля',
+  'Готовый бизнес',
+  'Общепит',
+  'Гостиница',
+  'Стрит-ритейл',
+  'Помещение в БЦ',
+] as const;
+type Answers = Readonly<Record<string, unknown>>;
+const has = (list: readonly string[], value: string) => list.includes(value);
+const flat = (category: string) =>
+  has(['apartment', 'secondary', 'new_build'], category);
+const house = (category: string) =>
+  category === 'house' || category === 'townhouse';
+const residential = (category: string) =>
+  flat(category) ||
+  house(category) ||
+  category === 'aparthotel' ||
+  category === 'room';
+export function isListingScenario(
+  deal?: string | null,
+  category?: string | null,
+): boolean {
+  if (
+    !deal ||
+    !category ||
+    !has(listingModes, deal) ||
+    !has(listingCategories, category)
+  )
+    return false;
+  if (deal !== 'sale' && has(['secondary', 'new_build'], category))
+    return false;
+  return deal !== 'short_rent' || residential(category);
+}
+export function listingRequiredFields(
+  deal: string,
+  category: string,
+  answers: Answers = {},
+): string[] {
+  if (!isListingScenario(deal, category)) return [];
+  if (flat(category) || category === 'aparthotel')
+    return ['area', 'rooms', 'kitchen_area', 'floor', 'floors'];
+  if (category === 'room')
+    return ['area', 'room_area', 'rooms_in_apartment', 'floor', 'floors'];
+  if (house(category)) return ['area', 'rooms', 'floors', 'land_area'];
+  if (category === 'land') return ['area', 'land_category', 'land_status'];
+  if (category === 'parking')
+    return [
+      'area',
+      'parking_unit_type',
+      ...(has(['parking_space', 'box'], String(answers.parking_unit_type))
+        ? ['parking_facility_type']
+        : []),
+    ];
+  const type = answers.commercial_property_type;
+  return [
+    'area',
+    'commercial_property_type',
+    ...(type === 'Коммерческая земля'
+      ? ['land_status']
+      : type && type !== 'Готовый бизнес'
+        ? ['commercial_building_use']
+        : []),
+  ];
+}
+export const listingFieldGroups = {
+  building: [
+    'country_house_use',
+    'country_house_material',
+    'building_type',
+    'building_year',
+    'floors',
+    'floor',
+    'rooms',
+    'country_bedroom_count',
+    'living_area',
+    'kitchen_area',
+    'room_details',
+    'bathroom_area',
+    'ceiling_height',
+    'bathroom',
+    'country_indoor_bathroom',
+    'renovation',
+    'balcony',
+    'loggia',
+    'window_view',
+    'commercial_wall_material',
+    'commercial_building_class',
+    'commercial_finish',
+    'commercial_center_name',
+    'commercial_room_count',
+    'commercial_hotel_rooms',
+    'commercial_workplaces',
+    'commercial_tenants',
+  ],
+  utilities: [
+    'electricity',
+    'water_supply',
+    'sewerage',
+    'country_gas_source',
+    'gas_supply',
+    'country_heating_type',
+    'heating',
+    'ventilation',
+    'commercial_power_kw',
+    'commercial_ventilation',
+    'commercial_water_points',
+    'commercial_loading',
+    'commercial_equipped',
+  ],
+  access: [
+    'land_access',
+    'highway',
+    'highway_distance',
+    'parking',
+    'commercial_access',
+    'commercial_has_parking',
+    'commercial_has_separate_entrance',
+    'commercial_showcase',
+    'commercial_front_line',
+    'commercial_legal_address',
+    'okrug',
+  ],
+  site: [
+    'garage_on_site',
+    'bathhouse',
+    'swimming_pool',
+    'terrace',
+    'gazebo',
+    'barbecue',
+  ],
+  security: [
+    'fence',
+    'security',
+    'fire_suppression',
+    'access_control',
+    'automatic_gates',
+  ],
+} as const;
+const plot = ['land_category', 'land_status', 'land_access', 'land_shape'];
+const commonLand = [
+  'area',
+  ...plot,
+  'electricity',
+  'gas_supply',
+  'water_supply',
+  'sewerage',
+  'mortgage',
+  'metro',
+  'okrug',
+  'highway',
+  'highway_distance',
+];
+const parkingFields = [
+  'area',
+  'parking_unit_type',
+  'parking_facility_type',
+  'parking_status',
+  'electricity',
+  'water_supply',
+  'heating',
+  'security',
+  'ventilation',
+  'fire_suppression',
+  'building_type',
+  'building_year',
+  'ceiling_height',
+  'floor',
+  'floors',
+  'elevator',
+  'equipment',
+  'highway',
+  'highway_distance',
+  'metro',
+  'mortgage',
+  'okrug',
+  'parking',
+  'renovation',
+  'parking_inspection_pit',
+  'parking_pass',
+];
+const commercialByType: Record<string, readonly string[]> = {
+  automatic_gates: ['Склад', 'Производство'],
+  commercial_center_name: [
+    'Офис',
+    'Коворкинг',
+    'Помещение в БЦ',
+    'Торговая площадь',
+  ],
+  commercial_workplaces: ['Коворкинг', 'Офис', 'Помещение в БЦ'],
+  commercial_legal_address: [
+    'Офис',
+    'Коворкинг',
+    'Помещение в БЦ',
+    'Помещение свободного назначения',
+  ],
+  commercial_showcase: ['Торговая площадь', 'Стрит-ритейл', 'Общепит'],
+  commercial_front_line: [
+    'Торговая площадь',
+    'Стрит-ритейл',
+    'Общепит',
+    'Помещение свободного назначения',
+  ],
+  commercial_loading: ['Производство', 'Склад'],
+  commercial_hotel_rooms: ['Гостиница'],
+  commercial_tenants: ['Здание', 'Готовый бизнес'],
+  commercial_business_kind: ['Готовый бизнес'],
+  commercial_business_assets: ['Готовый бизнес'],
+  commercial_water_points: [
+    'Общепит',
+    'Производство',
+    'Помещение свободного назначения',
+    'Стрит-ритейл',
+    'Торговая площадь',
+  ],
+  commercial_equipped: [
+    'Общепит',
+    'Производство',
+    'Готовый бизнес',
+    'Гостиница',
+    'Коворкинг',
+  ],
+  commercial_ventilation: [
+    'Общепит',
+    'Производство',
+    'Склад',
+    'Помещение свободного назначения',
+    'Гостиница',
+  ],
+  commercial_room_count: [
+    'Офис',
+    'Коворкинг',
+    'Помещение в БЦ',
+    'Помещение свободного назначения',
+    'Здание',
+  ],
+};
+const residentialOnly = [
+  'room_details',
+  'rooms',
+  'bathroom',
+  'bathroom_area',
+  'balcony',
+  'balcony_count',
+  'loggia',
+  'loggia_count',
+  'combined_bathrooms',
+  'separate_bathrooms',
+  'kitchen_furniture',
+  'room_furniture',
+  'dishwasher',
+  'market',
+  'living_area',
+  'kitchen_area',
+  'window_view',
+  'washing_machine',
+  'television',
+  'refrigerator',
+  'concierge',
+  'intercom',
+];
+export function listingDealFieldVisible(deal: string, code: string) {
+  if (code === 'rooms_for_rent') return deal === 'long_rent';
+  if (has(['mortgage', 'market', 'new_build_sale_contract'], code))
+    return deal === 'sale';
+  return true;
+}
+function allowed(
+  deal: string,
+  category: string,
+  code: string,
+  a: Answers,
+): boolean {
+  if (deal && !listingDealFieldVisible(deal, code)) return false;
+  if (/^(accessible_|accessibility_)|_door_width$/.test(code))
+    return flat(category);
+  if (category === 'parking') {
+    if (!parkingFields.includes(code)) return false;
+    if (code === 'parking_facility_type' && a.parking_unit_type === 'garage')
+      return false;
+    if (code === 'parking_status' && deal && deal !== 'sale') return false;
+    if (a.parking_unit_type === 'parking_space') {
+      if (
+        has(
+          [
+            'parking_inspection_pit',
+            'equipment',
+            'renovation',
+            'building_type',
+          ],
+          code,
+        )
+      )
+        return false;
+      if (
+        a.parking_facility_type === 'ground' &&
+        has(
+          [
+            'floor',
+            'floors',
+            'elevator',
+            'ceiling_height',
+            'ventilation',
+            'heating',
+            'water_supply',
+            'building_year',
+          ],
+          code,
+        )
+      )
+        return false;
+    }
+    return true;
+  }
+  if (category === 'land')
+    return (
+      commonLand.includes(code) ||
+      (code !== 'garage_on_site' && has(listingFieldGroups.site, code)) ||
+      has(['fence', 'security', 'country_gas_source'], code)
+    );
+  if (category === 'commercial') {
+    const type = String(a.commercial_property_type ?? '');
+    if (type === 'Коммерческая земля')
+      return code === 'commercial_property_type' || commonLand.includes(code);
+    if (code === 'land_area') return type === 'Здание';
+    if (
+      plot.includes(code) ||
+      code.startsWith('country_') ||
+      code.startsWith('parking_') ||
+      code.startsWith('new_build_') ||
+      has(residentialOnly, code) ||
+      has(
+        [
+          'rooms_in_apartment',
+          'rooms_for_rent',
+          'room_area',
+          'fire_suppression',
+          'ventilation',
+          'fence',
+          'electricity',
+          'water_supply',
+          'sewerage',
+          'gas_supply',
+        ],
+        code,
+      ) ||
+      has(listingFieldGroups.site, code)
+    )
+      return false;
+    if (type === 'Здание' && code === 'floor') return false;
+    if (code === 'commercial_power_kw' && type === 'Гостиница') return false;
+    if (Object.hasOwn(commercialByType, code))
+      return commercialByType[code]!.includes(type);
+    return true;
+  }
+  if (
+    code.startsWith('commercial_') ||
+    code.startsWith('parking_') ||
+    has(['automatic_gates', 'fire_suppression', 'ventilation'], code)
+  )
+    return false;
+  if (has(['rooms_in_apartment', 'rooms_for_rent', 'room_area'], code))
+    return category === 'room';
+  if (code === 'bathroom_area') return category !== 'room';
+  if (code.startsWith('new_build_'))
+    return category === 'new_build' && (!deal || deal === 'sale');
+  if (
+    code.startsWith('country_') ||
+    code === 'land_area' ||
+    has(listingFieldGroups.site, code) ||
+    code === 'fence' ||
+    plot.includes(code)
+  )
+    return (
+      house(category) &&
+      !has(['land_shape', 'land_category', 'land_access'], code)
+    );
+  if (
+    house(category) &&
+    has(
+      [
+        'floor',
+        'elevator',
+        'market',
+        'loggia',
+        'passenger_elevators',
+        'freight_elevators',
+      ],
+      code,
+    )
+  )
+    return false;
+  if (
+    deal &&
+    residential(category) &&
+    !house(category) &&
+    has(
+      [
+        'highway',
+        'highway_distance',
+        'gated_area',
+        'gated_territory',
+        'closed_territory',
+        'market',
+      ],
+      code,
+    )
+  )
+    return false;
+  return true;
+}
+const integerFields = [
+  'rooms',
+  'rooms_in_apartment',
+  'rooms_for_rent',
+  'country_bedroom_count',
+  'combined_bathrooms',
+  'separate_bathrooms',
+  'balcony_count',
+  'loggia_count',
+  'passenger_elevators',
+  'freight_elevators',
+  'commercial_room_count',
+  'commercial_hotel_rooms',
+  'commercial_workplaces',
+  'commercial_water_points',
+  'floor',
+  'floors',
+];
+const mainFields = [
+  'area',
+  'land_area',
+  'land_category',
+  'land_status',
+  'room_area',
+  'rooms_in_apartment',
+  'rooms_for_rent',
+  'parking_unit_type',
+  'parking_facility_type',
+  'parking_status',
+  'commercial_property_type',
+  'commercial_building_use',
+  'commercial_business_kind',
+  'rooms',
+  'floor',
+  'floors',
+  'kitchen_area',
+  'living_area',
+  'country_house_material',
+  'country_bedroom_count',
+  'commercial_hotel_rooms',
+  'commercial_workplaces',
+  'commercial_power_kw',
+];
+export function listingFieldRule(
+  deal: string,
+  category: string,
+  code: string,
+  answers: Answers = {},
+  kind?: string,
+) {
+  const visible = allowed(deal, category, code, answers);
+  const required =
+    visible && listingRequiredFields(deal, category, answers).includes(code);
+  const primary =
+    visible &&
+    (required ||
+      (mainFields.includes(code) &&
+        (!has(['floor', 'floors'], code) || residential(category))) ||
+      code.startsWith('new_build_'));
+  const group = code.includes('metro')
+    ? 'access'
+    : (Object.entries(listingFieldGroups).find(([, fields]) =>
+        has(fields, code),
+      )?.[0] ?? 'other');
+  const control =
+    integerFields.includes(code) || code === 'ceiling_height'
+      ? 'stepper'
+      : kind === 'number' ||
+          [
+            'building_year',
+            'area',
+            'land_area',
+            'room_area',
+            'living_area',
+            'kitchen_area',
+            'bathroom_area',
+            'commercial_power_kw',
+            'highway_distance',
+          ].includes(code)
+        ? 'numeric'
+        : kind === 'boolean'
+          ? 'switch'
+          : has(
+                [
+                  'commercial_property_type',
+                  'commercial_building_use',
+                  'land_category',
+                  'country_heating_type',
+                ],
+                code,
+              )
+            ? 'select'
+            : kind === 'enum' ||
+                ['building_type', 'bathroom', 'renovation'].includes(code)
+              ? 'chips'
+              : 'text';
+  return { visible, required, primary, group, control };
+}
+export function cleanListingAttributes<T extends object>(
+  deal: string,
+  category: string,
+  attributes: T,
+): T {
+  return Object.fromEntries(
+    Object.entries(attributes).filter(([code]) =>
+      allowed(deal, category, code, attributes as Answers),
+    ),
+  ) as T;
+}
+export function listingTermVisible(
+  deal: string,
+  category: string,
+  key: string,
+): boolean {
+  if (key === 'contactName' || key === 'contactMode') return true;
+  if (!has(listingModes, deal)) return false;
+  const housing = residential(category);
+  if (key === 'houseOffer')
+    return category === 'house' && deal !== 'short_rent';
+  if (has(['commissionMode', 'commission', 'commissionFixed'], key))
+    return deal !== 'short_rent';
+  if (deal === 'sale') {
+    if (key === 'saleType') return housing;
+    if (has(['ownerCount', 'ownershipPeriod', 'minorOwners'], key))
+      return housing || category === 'land';
+    if (key === 'registeredResidents')
+      return housing && category !== 'aparthotel' && category !== 'new_build';
+    return has(
+      ['negotiable', 'partnerCommissionType', 'partnerCommissionAmount'],
+      key,
+    );
+  }
+  if (key === 'deposit') return true;
+  if (has(['petsPolicy', 'smokingPolicy', 'childrenPolicy'], key))
+    return housing;
+  if (deal === 'short_rent')
+    return (
+      housing &&
+      has(
+        ['availableFrom', 'availableUntil', 'minimumNights', 'guestCapacity'],
+        key,
+      )
+    );
+  if (key === 'longRentDuration')
+    return (
+      housing ||
+      category === 'land' ||
+      category === 'parking' ||
+      category === 'commercial'
+    );
+  if (key.startsWith('commercial'))
+    return (
+      category === 'commercial' &&
+      has(
+        [
+          'commercialLeaseType',
+          'commercialVat',
+          'commercialExpenses',
+          'commercialExpenseAmount',
+          'commercialRatePerMetre',
+        ],
+        key,
+      )
+    );
+  return has(['prepayment', 'utilitiesIncluded', 'utilitiesByMeter'], key);
+}
+export function cleanListingTerms<T extends object>(
+  deal: string,
+  category: string,
+  terms: T,
+): T {
+  const values = terms as Answers;
+  return Object.fromEntries(
+    Object.entries(terms).filter(([key]) => {
+      if (!listingTermVisible(deal, category, key)) return false;
+      if (key === 'commercialExpenseAmount')
+        return values.commercialExpenses === 'separate';
+      if (key === 'commissionFixed')
+        return !values.commissionMode || values.commissionMode === 'fixed';
+      if (key === 'commission') return values.commissionMode !== 'fixed';
+      if (key === 'partnerCommissionAmount')
+        return (
+          values.partnerCommissionType === 'fixed' ||
+          values.partnerCommissionType === 'percent'
+        );
+      return true;
+    }),
+  ) as T;
+}
+export function listingTermsIssues(
+  deal: string,
+  category: string,
+  terms: object,
+  publish: boolean,
+): Record<string, string> {
+  const issues: Record<string, string> = {};
+  const values = terms as Answers;
+  const missing = (key: string) => values[key] == null || values[key] === '';
+  if (!isListingScenario(deal, category)) return issues;
+  if (
+    publish &&
+    listingTermVisible(deal, category, 'saleType') &&
+    !has(['direct', 'alternative'], String(values.saleType))
+  )
+    issues.saleType = 'Выберите тип продажи.';
+  if (deal === 'short_rent') {
+    if (publish && missing('guestCapacity'))
+      issues.guestCapacity = 'Укажите количество гостей.';
+    if (publish && missing('minimumNights'))
+      issues.minimumNights = 'Укажите минимум ночей.';
+    const days =
+      (Date.parse(String(values.availableUntil)) -
+        Date.parse(String(values.availableFrom))) /
+      86400000;
+    if (days > 0 && days < Number(values.minimumNights))
+      issues.availableUntil =
+        'Период доступности короче минимального срока проживания.';
+  }
+  if (deal === 'long_rent' && category === 'commercial') {
+    if (
+      publish &&
+      !has(['direct', 'sublease'], String(values.commercialLeaseType))
+    )
+      issues.commercialLeaseType = 'Укажите вид аренды.';
+    if (
+      !missing('commercialVat') &&
+      !has(['included', 'excluded', 'exempt'], String(values.commercialVat))
+    )
+      issues.commercialVat = 'Укажите порядок оплаты НДС.';
+    if (
+      !missing('commercialExpenses') &&
+      !has(['included', 'separate'], String(values.commercialExpenses))
+    )
+      issues.commercialExpenses = 'Укажите порядок оплаты расходов.';
+    for (const key of ['commercialRatePerMetre', 'commercialExpenseAmount']) {
+      if (missing(key)) continue;
+      const amount = Number(values[key]);
+      if (
+        !Number.isFinite(amount) ||
+        amount < (key === 'commercialRatePerMetre' ? 0.01 : 0) ||
+        amount > 99_999_999_999_999 ||
+        Math.round(amount * 100) / 100 !== amount
+      )
+        issues[key] = 'Проверьте сумму в рублях с точностью до копейки.';
+    }
+  }
+  return issues;
+}
+export function listingMeasurementIssues(
+  values: Answers,
+): Record<string, string> {
+  const issues: Record<string, string> = {};
+  const entered = (key: string) =>
+    values[key] != null && String(values[key]).trim() !== '';
+  const num = (key: string) => Number(String(values[key]).replace(',', '.'));
+  for (const [key, name] of [
+    ['room_area', 'Площадь комнаты'],
+    ['living_area', 'Жилая площадь'],
+  ] as const) {
+    if (entered(key) && entered('area') && num(key) > num('area'))
+      issues[key] = name + ' не может быть больше общей площади.';
+  }
+  if (entered('floor') && entered('floors') && num('floor') > num('floors'))
+    issues.floor = 'Этаж не может быть больше количества этажей в доме.';
+  for (const key of integerFields) {
+    if (!entered(key)) continue;
+    const min =
+      key === 'floor'
+        ? -Infinity
+        : has(
+              [
+                'rooms',
+                'combined_bathrooms',
+                'separate_bathrooms',
+                'balcony_count',
+                'loggia_count',
+                'passenger_elevators',
+                'freight_elevators',
+                'commercial_water_points',
+              ],
+              key,
+            )
+          ? 0
+          : 1;
+    if (!Number.isSafeInteger(num(key)) || num(key) < min)
+      issues[key] =
+        min === 1
+          ? 'Укажите целое число от 1.'
+          : min === 0
+            ? 'Укажите целое число от 0.'
+            : 'Укажите целый этаж.';
+  }
+  if (entered('commercial_power_kw') && !(num('commercial_power_kw') > 0))
+    issues.commercial_power_kw = 'Укажите мощность больше нуля.';
+  return issues;
+}

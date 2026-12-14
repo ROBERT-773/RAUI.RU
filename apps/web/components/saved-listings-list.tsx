@@ -48,6 +48,8 @@ type Props = {
     can_restore_archive?: boolean;
     address?: string | undefined;
     price?: string | null | undefined;
+    category_code?: string | undefined;
+    room_area?: string | null | undefined;
     area?: string | null | undefined;
     floor?: string | null | undefined;
     floors?: string | null | undefined;
@@ -171,10 +173,13 @@ function listingFees(item: Props['items'][number]) {
     Number(item.price),
   );
   return {
-    fee,
-    partnerFee,
+    fee: item.deal_type === 'short_rent' ? '' : fee,
+    partnerFee: item.deal_type === 'sale' ? partnerFee : '',
     deposit:
-      typeof deposit === 'number' && Number.isFinite(deposit) && deposit >= 0
+      item.deal_type !== 'sale' &&
+      typeof deposit === 'number' &&
+      Number.isFinite(deposit) &&
+      deposit >= 0
         ? deposit === 0
           ? 'Без залога'
           : 'Залог: ' + deposit.toLocaleString('ru-RU') + ' ₽'
@@ -184,7 +189,9 @@ function listingFees(item: Props['items'][number]) {
 
 function pricePerSquareMetre(item: Props['items'][number]) {
   const price = Number(item.price);
-  const area = Number(item.area);
+  const area = Number(
+    item.category_code === 'room' ? item.room_area : item.area,
+  );
   if (
     item.deal_type !== 'sale' ||
     !Number.isFinite(price) ||
@@ -318,7 +325,10 @@ export default function SavedListingsList({
           Number.isFinite(Number(form.price)) && Number(form.price) > 0
             ? form.price
             : null,
-        area: form.attributes.area || null,
+        area:
+          (form.category === 'room'
+            ? form.attributes.room_area
+            : form.attributes.area) || null,
         floor: form.attributes.floor || null,
         floors: form.attributes.floors || null,
         rooms: form.attributes.rooms || null,
@@ -605,6 +615,7 @@ export default function SavedListingsList({
             return {
               ...item,
               name,
+              area: item.category_code === 'room' ? item.room_area : item.area,
               status: item.publication_expired ? 'expired' : item.status,
               dealType: item.deal_type,
               cover: item.photo_ids?.[0] ?? item.cover_photo_id,

@@ -14,6 +14,7 @@ const units = {
   auxiliary: 'м²',
   sotka: 'сот.',
   distance: 'км',
+  power: 'кВт',
 };
 type Measure = keyof typeof units;
 
@@ -22,6 +23,8 @@ export function propertyMeasure(
   inSotkas: boolean,
 ): Measure | undefined {
   switch (code) {
+    case 'commercial_power_kw':
+      return 'power';
     case 'highway_distance':
       return 'distance';
     case 'kitchen_area':
@@ -62,11 +65,13 @@ function unformatted(text: string, kind: Measure) {
   const suffix =
     kind === 'price'
       ? /₽\s*$/
-      : kind === 'distance'
-        ? /км\s*$/i
-        : kind === 'sotka'
-          ? /сот(?:\.|ки|ок|ка)?\s*$/i
-          : /м[²2]\s*$/i;
+      : kind === 'power'
+        ? /кВт\s*$/i
+        : kind === 'distance'
+          ? /км\s*$/i
+          : kind === 'sotka'
+            ? /сот(?:\.|ки|ок|ка)?\s*$/i
+            : /м[²2]\s*$/i;
   return text
     .replace(suffix, '')
     .replace(/[ \u00a0\u202f]/g, '')
@@ -97,6 +102,8 @@ function measureIssue(kind: Measure, value: string) {
   const number = Number(value);
   if (kind === 'price') return offerIssues('', number).price;
   if (!Number.isFinite(number)) return 'Введите число.';
+  if (kind === 'power')
+    return number <= 0 ? 'Укажите мощность больше нуля.' : undefined;
   if (kind === 'distance')
     return number < 0 ? 'Укажите расстояние от нуля.' : undefined;
   if (kind === 'area' || kind === 'sotka')
@@ -157,6 +164,8 @@ export default function ListingMeasureInput({
           let offset = unformatted(field.value.slice(0, cursor), kind).length;
           let raw = unformatted(field.value, kind);
           if (!/^-?\d*(?:\.\d*)?$/.test(raw)) return;
+          if (kind === 'power' && (raw.startsWith('-') || raw.startsWith('.')))
+            return;
           // Deleting just a space would immediately put it back.
           if (
             kind === 'price' &&

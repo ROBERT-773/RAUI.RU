@@ -2,8 +2,10 @@
 
 import { useEffect, useState } from 'react';
 import { descriptionError } from '@raui/config/listing-text';
+import { LISTING_DESCRIPTION_LIMIT } from '@raui/types/product';
 import { dealLabel, formatListingPrice } from '../lib/labels';
 import { ListingInlineEdit } from './listing-inline-edit';
+import { HeicPlaceholder } from './listing-upload-thumbnail';
 import styles from './publication-live-preview.module.css';
 
 type PreviewProps = {
@@ -11,6 +13,7 @@ type PreviewProps = {
   title?: string | undefined;
   property?: string | undefined;
   deal?: string | undefined;
+  category?: string | undefined;
   address?: string | undefined;
   price?: string | number | undefined;
   attributes?: Record<string, unknown> | undefined;
@@ -35,6 +38,7 @@ export default function PublicationLivePreview({
   title,
   property,
   deal,
+  category,
   address,
   price,
   attributes,
@@ -47,8 +51,15 @@ export default function PublicationLivePreview({
   const [localCover, setLocalCover] = useState<{ file: File; url: string }>();
   const [unavailableImage, setUnavailableImage] = useState<string>();
 
+  const waitingForConversion =
+    coverFile?.type === 'image/heic' || coverFile?.type === 'image/heif';
   useEffect(() => {
-    if (!coverFile || typeof URL.createObjectURL !== 'function') return;
+    if (
+      !coverFile ||
+      waitingForConversion ||
+      typeof URL.createObjectURL !== 'function'
+    )
+      return;
     const url = URL.createObjectURL(coverFile);
     let active = true;
     queueMicrotask(() => {
@@ -58,15 +69,16 @@ export default function PublicationLivePreview({
       active = false;
       URL.revokeObjectURL(url);
     };
-  }, [coverFile]);
+  }, [coverFile, waitingForConversion]);
 
   const localUrl = localCover?.file === coverFile ? localCover?.url : undefined;
   const selectedImage = localUrl ?? cover?.url;
   const rotation = (localUrl ? localRotation : cover?.rotation) ?? 0;
   const image = selectedImage === unavailableImage ? undefined : selectedImage;
   const value = Number(price);
-  const area = Number(attributes?.area);
-  const rawRooms = attributes?.rooms;
+  const room = category === 'room';
+  const area = Number(room ? attributes?.room_area : attributes?.area);
+  const rawRooms = room ? attributes?.rooms_in_apartment : attributes?.rooms;
   const rooms = rawRooms === '' || rawRooms == null ? NaN : Number(rawRooms);
   const dealText = deal ? dealLabel(deal) : undefined;
   const priceText =
@@ -74,11 +86,24 @@ export default function PublicationLivePreview({
       ? formatListingPrice(value, deal ?? '', 2)
       : undefined;
   const facts = [
-    Number.isFinite(area) && area > 0 ? `${decimal.format(area)} м²` : '',
-    Number.isInteger(rooms) && rooms >= 0
-      ? rooms === 0
-        ? 'Студия'
-        : `${rooms} комн.`
+    Number.isFinite(area) && area > 0
+      ? `${room ? 'Комната ' : ''}${decimal.format(area)} м²`
+      : '',
+    room &&
+    deal === 'sale' &&
+    area > 0 &&
+    value > 0 &&
+    Number.isFinite(value / area)
+      ? (value / area < 1
+          ? 'Менее 1 ₽'
+          : formatListingPrice(value / area, 'sale')) + '/м²'
+      : '',
+    Number.isInteger(rooms) && rooms >= (room ? 1 : 0)
+      ? room
+        ? `${rooms} комн. в квартире`
+        : rooms === 0
+          ? 'Студия'
+          : `${rooms} комн.`
       : '',
   ].filter(Boolean);
 
@@ -111,7 +136,9 @@ export default function PublicationLivePreview({
       )}
       <div className={styles.card}>
         <div className={styles.image}>
-          {image ? (
+          {waitingForConversion ? (
+            <HeicPlaceholder />
+          ) : image ? (
             <img
               src={image}
               alt="Обложка объявления"
@@ -196,7 +223,10 @@ export default function PublicationLivePreview({
                 editLabel="Редактировать описание"
                 value={description ?? ''}
                 placeholder="Добавьте описание"
-                maxLength={edit.descriptionLimit}
+                maxLength={Math.min(
+                  edit.descriptionLimit,
+                  LISTING_DESCRIPTION_LIMIT,
+                )}
                 disabled={edit.disabled}
                 onChange={edit.description}
                 multiline

@@ -13,6 +13,11 @@
   margin: 0;
   font-variant-numeric: tabular-nums;
 }
+.metric input::placeholder {
+  color: var(--cabinet-muted);
+  font-weight: 400;
+  opacity: 1;
+}
 .step {
   display: flex;
   align-items: center;

@@ -18,6 +18,10 @@ export const commercialOfficeEnumSchemas = {
     'flexible_use',
     'residential_building',
     'mansion',
+    'warehouse',
+    'shopping_center',
+    'standalone',
+    'street_retail',
   ]),
   commercial_access: z.enum(['open', 'passes']),
 };

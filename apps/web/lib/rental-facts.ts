@@ -1,5 +1,6 @@
 import {
   longRentDurations,
+  listingTermVisible,
   supportsCommercialLeaseType,
   supportsHouseOffer,
   supportsLongRentDuration,
@@ -26,6 +27,33 @@ export const longRentDurationLabels = {
   year_or_longer: 'От года',
   several_months: 'На несколько месяцев',
 } satisfies Record<LongRentDuration, string>;
+
+export const commercialVatLabels = {
+  included: 'Включён в ставку',
+  excluded: 'Оплачивается сверху',
+  exempt: 'Без НДС',
+} satisfies Record<NonNullable<PublicRentalTerms['commercialVat']>, string>;
+export const commercialExpensesLabels = {
+  included: 'Включены в ставку',
+  separate: 'Оплачиваются отдельно',
+} satisfies Record<
+  NonNullable<PublicRentalTerms['commercialExpenses']>,
+  string
+>;
+
+export function commercialRate(price: unknown, area: unknown) {
+  const metres = Number(String(area).replace(',', '.'));
+  const value = Number(price);
+  if (!(metres > 0) || !(value > 0)) return;
+  const rate = Math.round((value / metres) * 100) / 100;
+  return Number.isFinite(rate) && rate > 0 ? rate : undefined;
+}
+
+function optionLabel(options: Record<string, string>, value: unknown) {
+  return typeof value === 'string' && Object.hasOwn(options, value)
+    ? options[value]
+    : undefined;
+}
 
 export function readLongRentDuration(
   value: unknown,
@@ -104,6 +132,8 @@ export function rentalFacts(
     'commercialLeaseType' in terms
       ? readCommercialLeaseType(terms.commercialLeaseType)
       : undefined;
+  const commercial = supportsCommercialLeaseType(deal, category);
+  const { commercialRatePerMetre, commercialExpenseAmount } = terms;
   return [
     [
       houseOfferFieldLabel(deal),
@@ -113,6 +143,33 @@ export function rentalFacts(
       'Вид аренды',
       commercialLeaseType
         ? commercialLeaseTypeLabels[commercialLeaseType]
+        : undefined,
+    ],
+    [
+      'Ставка',
+      commercial &&
+      typeof commercialRatePerMetre === 'number' &&
+      Number.isFinite(commercialRatePerMetre) &&
+      commercialRatePerMetre > 0
+        ? commercialRatePerMetre.toLocaleString('ru-RU') + ' ₽/м² в месяц'
+        : undefined,
+    ],
+    [
+      'НДС',
+      commercial
+        ? optionLabel(commercialVatLabels, terms.commercialVat)
+        : undefined,
+    ],
+    [
+      'Эксплуатационные расходы',
+      commercial
+        ? terms.commercialExpenses === 'separate' &&
+          typeof commercialExpenseAmount === 'number' &&
+          Number.isFinite(commercialExpenseAmount) &&
+          commercialExpenseAmount >= 0
+          ? commercialExpenseAmount.toLocaleString('ru-RU') +
+            ' ₽ в месяц отдельно'
+          : optionLabel(commercialExpensesLabels, terms.commercialExpenses)
         : undefined,
     ],
     [
@@ -138,7 +195,9 @@ export function rentalFacts(
     ],
     [
       'Срок аренды',
-      deal === 'long_rent' && supportsLongRentDuration(category) && duration
+      deal &&
+      listingTermVisible(deal, category ?? '', 'longRentDuration') &&
+      duration
         ? longRentDurationLabels[duration]
         : undefined,
     ],
@@ -163,7 +222,9 @@ export function rentalFacts(
       until &&
       Number.isFinite(from.getTime()) &&
       Number.isFinite(until.getTime()) &&
-      from <= until
+      from < until &&
+      (!minimumNights ||
+        (until.getTime() - from.getTime()) / 86400000 >= Number(minimumNights))
         ? new Intl.DateTimeFormat('ru-RU', {
             dateStyle: 'long',
             timeZone: 'UTC',

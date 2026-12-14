@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import type { PropertyField } from './listing-property-fields';
 import type { FieldIssues } from '../lib/listing-form-validation';
-import { metroAttributeCodes } from '../lib/listing-metro-fields';
+import { listingFieldRule } from '@raui/types/product';
 import controls from './listing-checklist.module.css';
 import styles from './listing-country-sections.module.css';
 
@@ -24,104 +24,14 @@ export const siteTags = new Set([
   'fence',
   'security',
 ]);
-const core = new Set([
-  'area',
-  'land_area',
-  'land_category',
-  'land_status',
-  'room_area',
-  'rooms_in_apartment',
-  'rooms_for_rent',
-  'parking_unit_type',
-  'parking_facility_type',
-  'parking_status',
-  'commercial_property_type',
-]);
+const isFloorMetric = (code: string) => code === 'floor' || code === 'floors';
 const sections = [
-  {
-    id: 'building',
-    title: 'Дом и планировка',
-    icon: House,
-    fields: [
-      'country_house_use',
-      'country_house_material',
-      'building_type',
-      'building_year',
-      'floors',
-      'floor',
-      'rooms',
-      'country_bedroom_count',
-      'living_area',
-      'kitchen_area',
-      'room_details',
-      'bathroom_area',
-      'ceiling_height',
-      'bathroom',
-      'country_indoor_bathroom',
-      'renovation',
-      'balcony',
-      'loggia',
-      'window_view',
-    ],
-  },
-  {
-    id: 'utilities',
-    title: 'Коммуникации',
-    icon: Zap,
-    fields: [
-      'electricity',
-      'water_supply',
-      'sewerage',
-      'country_gas_source',
-      'gas_supply',
-      'country_heating_type',
-      'heating',
-      'ventilation',
-    ],
-  },
-  {
-    id: 'access',
-    title: 'Дорога и доступ',
-    icon: Route,
-    fields: [
-      'land_access',
-      'highway',
-      'highway_distance',
-      'parking',
-      ...metroAttributeCodes,
-    ],
-  },
-  {
-    id: 'site',
-    title: 'Постройки на участке',
-    icon: Trees,
-    fields: [
-      'garage_on_site',
-      'bathhouse',
-      'swimming_pool',
-      'terrace',
-      'gazebo',
-      'barbecue',
-    ],
-  },
-  {
-    id: 'security',
-    title: 'Ограждение и безопасность',
-    icon: Fence,
-    fields: [
-      'fence',
-      'security',
-      'fire_suppression',
-      'access_control',
-      'automatic_gates',
-    ],
-  },
-  {
-    id: 'other',
-    title: 'Дополнительно',
-    icon: Armchair,
-    fields: [] as string[],
-  },
+  { id: 'building', title: 'Дом и планировка', icon: House },
+  { id: 'utilities', title: 'Коммуникации', icon: Zap },
+  { id: 'access', title: 'Дорога и доступ', icon: Route },
+  { id: 'site', title: 'Постройки на участке', icon: Trees },
+  { id: 'security', title: 'Ограждение и безопасность', icon: Fence },
+  { id: 'other', title: 'Дополнительно', icon: Armchair },
 ];
 
 function CountrySection({
@@ -216,13 +126,15 @@ export default function ListingCountrySections({
 }) {
   if (!grouped) return <>{fields.map(children)}</>;
   const country = ['land', 'house', 'townhouse'].includes(category);
+  // Both controls share a single row. Keep the row and its section count together.
+  const requiredFloor = fields.some(
+    ({ code, required }) => required && isFloorMetric(code),
+  );
   const primary = fields.filter(
     ({ code, required }) =>
       required ||
-      core.has(code) ||
-      (category === 'aparthotel' && ['rooms', 'kitchen_area'].includes(code)) ||
-      (category === 'commercial' &&
-        ['ceiling_height', 'building_year', 'building_type'].includes(code)),
+      listingFieldRule('', category, code, answers).primary ||
+      (requiredFloor && isFloorMetric(code)),
   );
   const titles: Record<string, string> = country
     ? {}
@@ -238,9 +150,7 @@ export default function ListingCountrySections({
   const groups = new Map<string, PropertyField[]>();
   for (const field of fields) {
     if (primary.includes(field)) continue;
-    const id =
-      sections.find((section) => section.fields.includes(field.code))?.id ??
-      'other';
+    const id = listingFieldRule('', category, field.code, answers).group;
     const items = groups.get(id) ?? [];
     items.push(field);
     groups.set(id, items);

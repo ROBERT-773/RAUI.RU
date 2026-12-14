@@ -124,6 +124,7 @@ test('compact cards show an explicit completion and finish from the listing data
     />,
   );
   expect(screen.getByText('Комната 16,5 м²', { exact: false })).toBeTruthy();
+  expect(screen.getByText(/606\s061\s₽\/м²/)).toBeTruthy();
   expect(screen.getByText('3 комн. в квартире', { exact: false })).toBeTruthy();
   expect(screen.queryByText('2 комн.', { exact: false })).toBeNull();
 });
@@ -396,6 +397,13 @@ test.each([
     expect(container.textContent).not.toMatch(/м²|комн\.|этаж|NaN|Infinity|—/i);
   },
 );
+
+test('does not use the whole flat to price a room with an unknown area', () => {
+  const { container } = render(
+    <Card listing={{ ...listing, category: 'room' }} />,
+  );
+  expect(container.textContent).not.toContain('₽/м²');
+});
 
 test('does not present a zero sale price as a price per square metre', () => {
   const { container } = render(<Card listing={{ ...listing, price: 0 }} />);

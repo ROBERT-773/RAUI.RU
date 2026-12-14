@@ -2,7 +2,7 @@ import { Camera, FolderOpen, Images, Plus } from 'lucide-react';
 import { useState, type ChangeEvent } from 'react';
 import styles from './listing-author-media.module.css';
 
-const formats = 'JPEG, PNG, WebP';
+const formats = 'JPEG, PNG, WebP, HEIC/HEIF';
 
 function PhotoStack() {
   return (

@@ -165,6 +165,10 @@
   justify-content: space-between;
   gap: 0.5rem;
 }
+.editor:has([data-photo-choice]) .bar {
+  display: none;
+}
+
 .bar {
   position: sticky;
   inset-block-end: 0;

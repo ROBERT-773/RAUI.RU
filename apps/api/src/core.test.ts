@@ -30,6 +30,12 @@ import {
   publicSaleTerms,
 } from './modules/listings/listings';
 import { validateAttributes } from './modules/catalog/catalog';
+import {
+  cleanManualTerms,
+  requireManualAttributes,
+  requireManualScenario,
+  requireManualTerms,
+} from './common/manual-listing';
 import { validNewBuildSaleContract } from './common/new-build-facts';
 import {
   publicRoomAttributes,
@@ -43,7 +49,14 @@ import {
   listingWithExternalMedia,
   readListingExternalMedia,
 } from './modules/listings/external-media';
-import { Media, validateImage } from './modules/media/media';
+import {
+  Media,
+  validateImage,
+  uploadSchema,
+  listingUploadSchema,
+  activeEditUploadSchema,
+} from './modules/media/media';
+import { convertListingHeif } from './modules/media/listing-heif';
 import { photoScenes } from './modules/media/photo-scene';
 import { envSchema } from './config';
 import sharp from 'sharp';
@@ -125,6 +138,200 @@ test('new manual listings accept descriptions up to 3000 characters', () => {
       description: description + ' ',
     }).success,
     false,
+  );
+});
+
+test('unfinished forms keep incomplete input but reject unsupported scenarios and hidden terms', () => {
+  const form = {
+    step: 0,
+    category: '',
+    deal: '',
+    region: '',
+    organizationId: '',
+    locality: '',
+    address: '',
+    longitude: '',
+    latitude: '',
+    attributes: { area: '1,', description: 'я'.repeat(3000) },
+    title: '',
+    price: '',
+    terms: {},
+  };
+  const save = (changes: object) =>
+    saveListingForm.safeParse({ version: 0, form: { ...form, ...changes } });
+  assert.equal(save({}).success, true);
+  assert.equal(save({ deal: 'unexpected' }).success, false);
+  assert.equal(save({ category: 'unknown', deal: 'sale' }).success, false);
+  assert.equal(
+    save({ attributes: { description: 'я'.repeat(3001) } }).success,
+    false,
+  );
+  assert.equal(
+    save({ attributes: { other: 'я'.repeat(2001) } }).success,
+    false,
+  );
+  assert.equal(
+    save({
+      deal: 'long_rent',
+      category: 'room',
+      terms: { commercialVat: 'exempt' },
+    }).success,
+    false,
+  );
+  assert.equal(
+    save({ deal: 'short_rent', category: 'commercial' }).success,
+    false,
+  );
+  for (const category of ['secondary', 'new_build']) {
+    assert.throws(
+      () => requireManualScenario('long_rent', category),
+      BadRequestException,
+    );
+    assert.doesNotThrow(() => requireManualScenario('sale', category));
+  }
+  for (const category of ['parking', 'land', 'commercial'])
+    assert.throws(
+      () => requireManualScenario('short_rent', category),
+      BadRequestException,
+    );
+});
+
+test('manual publication requires only applicable fields present in the real catalog', () => {
+  const defs = ['area', 'rooms', 'floor', 'floors', 'kitchen_area'].map(
+    (code) => ({ code }),
+  );
+  const studio = { area: 44, rooms: 0, floor: 0, floors: 14, kitchen_area: 8 };
+  assert.doesNotThrow(() =>
+    requireManualAttributes('sale', 'apartment', studio, undefined, defs),
+  );
+  assert.doesNotThrow(() =>
+    requireManualAttributes('sale', 'apartment', { area: 45 }),
+  );
+  assert.doesNotThrow(() =>
+    requireManualAttributes('sale', 'apartment', { area: 45 }, undefined, [
+      { code: 'area' },
+    ]),
+  );
+  for (const code of Object.keys(studio)) {
+    const incomplete = Object.fromEntries(
+      Object.entries(studio).filter(([key]) => key !== code),
+    );
+    assert.throws(
+      () =>
+        requireManualAttributes(
+          'sale',
+          'apartment',
+          incomplete,
+          undefined,
+          defs,
+        ),
+      BadRequestException,
+    );
+  }
+  for (const invalid of [
+    { floor: 15 },
+    { rooms: 1.5 },
+    { living_area: 50 },
+    { highway: 'Москва' },
+  ])
+    assert.throws(
+      () =>
+        requireManualAttributes('sale', 'apartment', { ...studio, ...invalid }),
+      BadRequestException,
+    );
+  assert.throws(
+    () =>
+      requireManualAttributes('sale', 'commercial', {
+        commercial_property_type: 'Склад',
+        commercial_hotel_rooms: 3,
+      }),
+    BadRequestException,
+  );
+  assert.throws(
+    () => requireManualTerms('sale', 'apartment', {}, true),
+    BadRequestException,
+  );
+  assert.doesNotThrow(() => requireManualTerms('sale', 'land', {}, true));
+});
+
+test('short lets validate both real calendar dates and the minimum stay while drafts may be partial', () => {
+  const terms = {
+    guestCapacity: 1,
+    minimumNights: 2,
+    availableFrom: '2028-02-28',
+    availableUntil: '2028-03-01',
+  };
+  const check = (input: Record<string, unknown>, publish = true) =>
+    requireManualTerms('short_rent', 'apartment', input, publish);
+  check(terms);
+  check({ availableFrom: '2028-02-28' }, false);
+  for (const invalid of [
+    { minimumNights: 2 },
+    { guestCapacity: 1 },
+    { ...terms, guestCapacity: 1.5 },
+    { ...terms, minimumNights: 366 },
+    { ...terms, availableUntil: '2028-02-29' },
+    { ...terms, availableUntil: '2028-02-28' },
+    { ...terms, availableFrom: '2027-02-29' },
+    { guestCapacity: 1, minimumNights: 1, availableUntil: '2028-03-01' },
+  ])
+    assert.throws(() => check(invalid), BadRequestException);
+});
+
+test('commercial rental amounts and public rate follow the current price and area, without leaking data to other deals', () => {
+  const terms = {
+    commercialLeaseType: 'sublease',
+    commercialVat: 'excluded',
+    commercialExpenses: 'separate',
+    commercialExpenseAmount: 0,
+    commercialRatePerMetre: 1234.56,
+  };
+  assert.equal(fields.terms.safeParse(terms).success, true);
+  for (const invalid of [
+    { commercialVat: 'anything' },
+    { commercialExpenses: 'other' },
+    { commercialExpenseAmount: -1 },
+    { commercialRatePerMetre: 0 },
+    { commercialRatePerMetre: 0.001 },
+  ])
+    assert.equal(
+      fields.terms.safeParse({ ...terms, ...invalid }).success,
+      false,
+    );
+  requireManualTerms('long_rent', 'commercial', terms, true);
+  assert.throws(
+    () => requireManualTerms('long_rent', 'commercial', {}, true),
+    BadRequestException,
+  );
+  assert.throws(
+    () =>
+      requireManualTerms('long_rent', 'commercial', {
+        ...terms,
+        commercialExpenses: 'included',
+      }),
+    BadRequestException,
+  );
+  assert.deepEqual(
+    publicRentalTerms('long_rent', terms, 'commercial', {
+      price: '100000',
+      area: 60,
+    }),
+    {
+      commercialVat: 'excluded',
+      commercialExpenses: 'separate',
+      commercialExpenseAmount: 0,
+      commercialRatePerMetre: 1666.67,
+    },
+  );
+  assert.deepEqual(publicRentalTerms('long_rent', terms, 'apartment'), {});
+  assert.deepEqual(publicRentalTerms('short_rent', terms, 'apartment'), {});
+  assert.deepEqual(
+    cleanManualTerms('sale', 'commercial', {
+      ...terms,
+      contactName: 'Иван',
+      externalMedia: {},
+    }),
+    { contactName: 'Иван', externalMedia: {} },
   );
 });
 
@@ -360,7 +567,7 @@ test('public rental terms preserve explicit zero and false without exposing othe
   assert.deepEqual(publicRentalTerms('short_rent', { guestCapacity: '4' }), {});
 });
 
-test('a residential long rental stores and exposes its explicit duration separately from prepayment', () => {
+test('long rentals expose their explicit duration separately from prepayment', () => {
   const longRentDuration = 'several_months';
   const terms = fields.terms.parse({ longRentDuration, prepayment: '1 месяц' });
   assert.equal(
@@ -368,9 +575,8 @@ test('a residential long rental stores and exposes its explicit duration separat
     false,
   );
   assert.deepEqual(publicRentalTerms('long_rent', terms, 'room'), terms);
-  assert.deepEqual(publicRentalTerms('long_rent', terms, 'commercial'), {
-    prepayment: '1 месяц',
-  });
+  for (const category of ['land', 'commercial', 'parking'])
+    assert.deepEqual(publicRentalTerms('long_rent', terms, category), terms);
   assert.deepEqual(publicRentalTerms('short_rent', terms, 'room'), {});
   assert.deepEqual(
     publicRentalTerms('long_rent', { longRentDuration: 'unknown' }, 'room'),
@@ -408,7 +614,7 @@ test('a residential long rental stores and exposes its explicit duration separat
       version: 1,
       form: { ...form, category: 'land' },
     }).success,
-    false,
+    true,
   );
   assert.deepEqual(
     publicRentalTerms(
@@ -1967,7 +2173,7 @@ test('a published rental can stage a duration change without changing its curren
       { ...draft, terms, dealType: 'short_rent' },
       'invalid',
     ),
-    /Rental duration applies to residential long-term rentals/,
+    /Rental duration applies to long-term rentals/,
   );
 });
 
@@ -2045,13 +2251,24 @@ test('a new-build sale can stage a contract without changing public fields, whil
     ),
     /Вид договора можно указать только при продаже новостройки/,
   );
-  const rental = await service.saveActiveEdit(
+  await assert.rejects(
+    service.saveActiveEdit(
+      actor,
+      id,
+      { ...draft, attributes: { area: 48 }, dealType: 'long_rent' },
+      'cleared',
+    ),
+    /Выберите доступный для этого объекта тип сделки/,
+  );
+  // An existing rental entered before the new categorisation remains editable.
+  listing.deal_type = 'long_rent';
+  const legacy = await service.saveActiveEdit(
     actor,
     id,
-    { ...draft, attributes: { area: 48 }, dealType: 'long_rent' },
-    'cleared',
+    { ...draft, attributes: { area: 48 } },
+    'legacy',
   );
-  assert.deepEqual(rental.revision?.fields.attributes, { area: 48 });
+  assert.deepEqual(legacy.revision?.fields.attributes, { area: 48 });
   assert.ok(validNewBuildSaleContract('sale', 'new_build', 'investment'));
   assert.ok(validNewBuildSaleContract('long_rent', 'new_build', undefined));
   assert.equal(
@@ -2265,6 +2482,82 @@ test('photo deletion cancels queued or leased work and fences late writes on edi
   state = 'ready';
   assert.deepEqual(await service.removeImage(actor, id), { ok: true });
   assert.deepEqual(deleted.slice(1), ['original-photo', 'small-photo']);
+});
+// Add an essential 90-degree rotation to the synthetic fixture's four ipco
+// properties and update its item reference and mdat position demarcated by iloc.
+function portraitHeif(source: Buffer) {
+  const b = Buffer.from(source);
+  const im = b.indexOf('ipma'),
+    end = im - 4 + b.readUInt32BE(im - 4);
+  const off = b.indexOf('iloc') + 16;
+  b.writeUInt32BE(b.readUInt32BE(off) + 10, off);
+  for (const key of ['meta', 'iprp', 'ipco', 'ipma']) {
+    const position = b.indexOf(key) - 4;
+    b.writeUInt32BE(
+      b.readUInt32BE(position) + (key === 'ipma' ? 1 : key === 'ipco' ? 9 : 10),
+      position,
+    );
+  }
+  b[im + 14] = 5;
+  return Buffer.concat([
+    b.subarray(0, im - 4),
+    Buffer.from('0000000969726f7401', 'hex'),
+    b.subarray(im - 4, end),
+    Buffer.from([0x85]),
+    b.subarray(end),
+  ]);
+}
+test('HEIC and HEIF are listing-only inputs, converted once with orientation and no metadata', async () => {
+  const image = await readFile('src/test-helpers/listing-photo.heic');
+  const body = {
+    filename: 'iPhone.HEIC',
+    mime: 'image/heic',
+    base64: image.toString('base64'),
+  };
+  const original = {
+    ...body,
+    listingId: 'b038a000-4522-4954-b142-4781100b7ad2',
+  };
+  assert.ok(listingUploadSchema.safeParse(original).success);
+  assert.ok(activeEditUploadSchema.safeParse(body).success);
+  assert.ok(!uploadSchema.safeParse(original).success);
+  for (const [bytes, filename, width, height] of [
+    [image, body.filename, 480, 320],
+    [portraitHeif(image), 'portrait.heif', 320, 480],
+  ] as const) {
+    const { jpeg, offTopic } = await convertListingHeif(bytes, filename);
+    const metadata = await validateImage(jpeg, 'image/jpeg', 'photo.jpg');
+    assert.equal(offTopic, false);
+    assert.deepEqual([metadata.width, metadata.height], [width, height]);
+    assert.equal(metadata.exif, undefined);
+    assert.equal(metadata.orientation, undefined);
+  }
+});
+test('HEIC refuses damaged, oversized and disguised uploads', async () => {
+  const image = await readFile('src/test-helpers/listing-photo.heic');
+  const huge = Buffer.from(image);
+  huge.writeUInt32BE(500000, huge.indexOf('ispe') + 8);
+  const avif = Buffer.from(image);
+  avif.write('avif', 8);
+  for (const bytes of [
+    image.subarray(0, 200),
+    Buffer.from('not an image'),
+    Buffer.alloc(10 * 1024 * 1024 + 1),
+    huge,
+    avif,
+  ]) {
+    await assert.rejects(
+      convertListingHeif(bytes, 'iPhone.heic'),
+      (error: unknown) =>
+        error instanceof BadRequestException &&
+        (error.getResponse() as { code: string }).code ===
+          'HEIC_CONVERSION_FAILED',
+    );
+  }
+  await assert.rejects(
+    convertListingHeif(image, 'bad.jpg'),
+    BadRequestException,
+  );
 });
 test('images require genuine content, matching extensions and bounded input', async () => {
   const image = await sharp({

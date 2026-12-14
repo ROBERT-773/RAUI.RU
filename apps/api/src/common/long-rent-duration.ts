@@ -14,7 +14,7 @@ export const longRentDurationTermsOpenApi = {
       type: 'string',
       enum: [...longRentDurations],
       description:
-        'Optional for residential long-term rent. Omit from replacement terms to clear.',
+        'Optional for long-term rent. Omit from replacement terms to clear.',
     },
   },
 };
@@ -33,6 +33,6 @@ export function requireLongRentDurationScope(
 ) {
   if (duration !== undefined && !hasLongRentDurationScope(deal, category))
     throw new BadRequestException(
-      'Rental duration applies to residential long-term rentals',
+      'Rental duration applies to long-term rentals',
     );
 }

@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { Test } from '@nestjs/testing';
 import { Pool } from 'pg';
@@ -86,7 +87,9 @@ test('active listing keeps its public data until an authorized revision is appro
     ) {
       return fetch(base + path, {
         method,
-        signal: AbortSignal.timeout(10000),
+        signal: AbortSignal.timeout(
+          path.startsWith('/media/') && method === 'POST' ? 45_000 : 10_000,
+        ),
         headers: {
           'Content-Type': 'application/json',
           'Idempotency-Key': key,
@@ -156,6 +159,42 @@ test('active listing keeps its public data until an authorized revision is appro
       request(path, 'PATCH', owner.secret, { ...edit, mode: 'draft' }),
     );
     assert.equal(draft.state, 'draft');
+    const heif = await readFile('src/test-helpers/listing-photo.heic');
+    const photo = {
+      filename: 'iPhone.heif',
+      mime: 'image/heif',
+      base64: heif.toString('base64'),
+    };
+    const upload = '/media/active-edit/' + draft.revision.id;
+    assert.equal(
+      (await request(upload, 'POST', outsider.secret, photo)).status,
+      404,
+    );
+    const staged = await ok<{ id: string; state: string }>(
+      request(upload, 'POST', owner.secret, photo),
+    );
+    assert.equal(staged.state, 'queued');
+    const row = (
+      await pool.query<{
+        content_sha256: string;
+        mime: string;
+        listing_id: string | null;
+      }>(
+        'SELECT mime,content_sha256,listing_id FROM media WHERE id=$1 AND active_edit_id=$2',
+        [staged.id, draft.revision.id],
+      )
+    ).rows[0]!;
+    assert.equal(row.listing_id, null);
+    assert.equal(row.content_sha256, hash(heif));
+    assert.match(row.mime, /^image\/(?:jpeg|webp)$/);
+    assert.equal(
+      (await request('/media/' + staged.id + '/small', 'GET')).status,
+      404,
+    );
+    assert.deepEqual(
+      await ok(request(upload + '/' + staged.id, 'DELETE', owner.secret)),
+      { ok: true },
+    );
     assert.equal((await snapshot()).title, 'Исходный заголовок');
     assert.equal(
       (

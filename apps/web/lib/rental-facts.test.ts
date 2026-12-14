@@ -15,6 +15,37 @@ test('public commercial rental facts label only an explicit lease type', () => {
   ).toEqual([]);
 });
 
+test('commercial rent publishes explicit VAT and expenses only for matching terms', () => {
+  const terms = {
+    commercialVat: 'exempt',
+    commercialRatePerMetre: 2345.67,
+    commercialExpenses: 'separate',
+    commercialExpenseAmount: 7120,
+  };
+  const facts = rentalFacts(terms, 'long_rent', 'commercial');
+  expect(facts).toContainEqual({ label: 'НДС', value: 'Без НДС' });
+  expect(facts).toContainEqual({
+    label: 'Ставка',
+    value: expect.stringMatching(/2\s345,67 ₽\/м² в месяц/),
+  });
+  expect(facts).toContainEqual({
+    label: 'Эксплуатационные расходы',
+    value: expect.stringMatching(/7\s120 ₽ в месяц отдельно/),
+  });
+  expect(
+    rentalFacts(
+      { ...terms, commercialExpenses: 'included' },
+      'long_rent',
+      'commercial',
+    ),
+  ).toContainEqual({
+    label: 'Эксплуатационные расходы',
+    value: 'Включены в ставку',
+  });
+  expect(rentalFacts(terms, 'long_rent', 'apartment')).toEqual([]);
+  expect(rentalFacts(terms, 'sale', 'commercial')).toEqual([]);
+});
+
 test('only an explicitly specified house part is shown in long rent terms', () => {
   expect(rentalFacts({ houseOffer: 'part' }, 'long_rent', 'house')).toEqual([
     { label: 'Что сдаётся', value: 'Часть дома' },
@@ -35,6 +66,7 @@ test('displays a stated long rental duration separately from prepayment', () => 
     { label: 'Предоплата', value: '1 месяц' },
   ]);
   expect(rentalFacts(terms, 'long_rent', 'parking')).toEqual([
+    { label: 'Срок аренды', value: 'На несколько месяцев' },
     { label: 'Предоплата', value: '1 месяц' },
   ]);
   expect(rentalFacts(terms, 'short_rent', 'room')).toEqual([]);

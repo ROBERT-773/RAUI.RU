@@ -4,6 +4,9 @@ import { buildingMetricIssue } from '../lib/listing-form-validation';
 import type { PropertyField } from './listing-property-fields';
 import styles from './listing-building-input.module.css';
 
+const heightExample = '2.7';
+const yearLength = 4;
+
 // Move only the tenths digit, keeping the rest of a saved measurement intact.
 function steppedHeight(value: string, direction: -1 | 1) {
   const [whole, fraction = ''] = value.split('.');
@@ -31,13 +34,16 @@ export default function ListingBuildingInput({
   const input = useRef<HTMLInputElement>(null);
   const height = field.code === 'ceiling_height';
   const initial = height ? value.replace(',', '.') : value;
+  const [originalYear] = useState(initial);
   const [local, setLocal] = useState(initial);
   const [visited, setVisited] = useState(false);
   const current = onChange ? initial : local;
-  const issue = buildingMetricIssue(field.code, current);
+  const issue = buildingMetricIssue(field.code, current, originalYear);
   const error = help || (visited && issue);
-  const down = height && !issue ? steppedHeight(current, -1) : undefined;
-  const up = height && !issue ? steppedHeight(current, 1) : undefined;
+  const down =
+    height && !issue ? steppedHeight(current || heightExample, -1) : undefined;
+  const up =
+    height && !issue ? steppedHeight(current || heightExample, 1) : undefined;
 
   useLayoutEffect(() => {
     input.current?.setCustomValidity(issue ?? '');
@@ -54,7 +60,7 @@ export default function ListingBuildingInput({
     return () => form.removeEventListener('reset', reset);
   }, [initial]);
 
-  function step(next: string | undefined) {
+  function apply(next: string | undefined) {
     if (next === undefined) return;
     if (onChange) return onChange(field.code, next);
     const control = input.current;
@@ -87,7 +93,7 @@ export default function ListingBuildingInput({
             type="button"
             aria-label="Уменьшить высоту потолков на 0,1 м"
             disabled={hidden || !down}
-            onClick={() => step(down)}
+            onClick={() => apply(down)}
           >
             <Minus size={18} aria-hidden="true" />
           </button>
@@ -101,8 +107,8 @@ export default function ListingBuildingInput({
           type="text"
           inputMode={height ? 'decimal' : 'numeric'}
           autoComplete="off"
-          placeholder={height ? '—' : 'ГГГГ'}
-          maxLength={height ? undefined : 4}
+          placeholder={height ? heightExample.replace('.', ',') : 'ГГГГ'}
+          maxLength={height ? undefined : yearLength}
           pattern={height ? undefined : '[1-9][0-9]{3}'}
           role={height ? 'spinbutton' : undefined}
           aria-valuenow={
@@ -113,13 +119,36 @@ export default function ListingBuildingInput({
           {...(onChange ? { value: current } : { defaultValue: initial })}
           onChange={(event) => {
             const control = event.currentTarget;
-            if (height && control.value.includes(',')) {
-              const cursor = control.selectionStart;
-              control.value = control.value.replace(',', '.');
-              if (cursor !== null) control.setSelectionRange(cursor, cursor);
+            const raw = control.value;
+            const next = height
+              ? raw.replace(',', '.')
+              : raw.replace(/\D/g, '').slice(0, yearLength);
+            if (raw !== next) {
+              const end = control.selectionStart ?? raw.length;
+              const cursor = height
+                ? end
+                : raw.slice(0, end).replace(/\D/g, '').length;
+              control.value = next;
+              control.setSelectionRange(cursor, cursor);
             }
             if (onChange) onChange(field.code, control.value);
             else setLocal(control.value);
+          }}
+          onPaste={(event) => {
+            if (height) return;
+            // Strip a copied label before the browser applies maxlength. A date
+            // range or an overlong year must not silently become the first year.
+            const text = event.clipboardData.getData('text/plain');
+            if (!text) return;
+            const control = event.currentTarget;
+            const start = control.selectionStart ?? current.length;
+            const end = control.selectionEnd ?? start;
+            const digits = text.replace(/\D/g, '');
+            const next = current.slice(0, start) + digits + current.slice(end);
+            if (text === digits && next.length <= yearLength) return;
+            event.preventDefault();
+            if (!digits || next.length > yearLength) return;
+            apply(next);
           }}
           onBlur={() => setVisited(true)}
           onInvalid={() => setVisited(true)}
@@ -127,7 +156,7 @@ export default function ListingBuildingInput({
             if (!height || !['ArrowUp', 'ArrowDown'].includes(event.key))
               return;
             event.preventDefault();
-            step(event.key === 'ArrowUp' ? up : down);
+            apply(event.key === 'ArrowUp' ? up : down);
           }}
         />
         {height && (
@@ -135,7 +164,7 @@ export default function ListingBuildingInput({
             type="button"
             aria-label="Увеличить высоту потолков на 0,1 м"
             disabled={hidden || !up}
-            onClick={() => step(up)}
+            onClick={() => apply(up)}
           >
             <Plus size={18} aria-hidden="true" />
           </button>

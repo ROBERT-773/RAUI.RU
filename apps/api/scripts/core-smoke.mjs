@@ -238,7 +238,7 @@ const property = await call(
       longitude: 37.6173,
       latitude: 55.7558,
     },
-    attributes: { area: 50, kitchen_area: 10 },
+    attributes: { area: 50, kitchen_area: 10, rooms: 2, floor: 3, floors: 9 },
   },
   owner.session,
   randomUUID(),
@@ -249,6 +249,7 @@ let listing = await call(
   {
     propertyId: property.id,
     dealType: 'sale',
+    terms: { saleType: 'direct' },
     title: 'Локальная smoke-проверка',
     description: 'Тестовое объявление для проверки публикации.',
     price: 10000000,

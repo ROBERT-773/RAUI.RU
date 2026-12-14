@@ -74,8 +74,12 @@ test.each([false, true])(
     window.history.replaceState(null, '', '/account/listings/new');
     render(<OwnerListings creationOnly />);
     await screen.findByRole('group', { name: 'Что хотите сделать?' });
-    expect(screen.getByText('Шаг 1')).toBeTruthy();
-    expect(screen.queryByText(/^Шаг 1 из/)).toBeNull();
+    expect(screen.getByText('Шаг 1 из 8')).toBeTruthy();
+    expect(
+      within(
+        screen.getByRole('navigation', { name: 'Шаги подачи' }),
+      ).getAllByRole('listitem'),
+    ).toHaveLength(8);
     expect(document.activeElement?.textContent).toBe('Что хотите сделать?');
     expect(screen.queryByRole('table')).toBeNull();
     expect(
@@ -83,7 +87,7 @@ test.each([false, true])(
     ).toBe('/account/listings');
     fireEvent.click(await screen.findByRole('button', { name: 'Продать' }));
     expect(document.activeElement?.textContent).toBe('Тип недвижимости');
-    expect(screen.getByText('Шаг 2')).toBeTruthy();
+    expect(screen.getByText('Шаг 2 из 8')).toBeTruthy();
     fireEvent.click(await screen.findByRole('button', { name: 'Квартира' }));
     await screen.findByText('Шаг 2 из 8');
     const next = async (group: string) => {
@@ -122,6 +126,7 @@ test.each([false, true])(
     ] as const)
       fireEvent.change(screen.getByLabelText(name), { target: { value } });
     await next('Характеристики объекта');
+    expect(screen.getByText('Шаг 4 из 8')).toBeTruthy();
     const creation = screen
       .getByRole('heading', { name: 'Параметры квартиры', level: 1 })
       .closest('form')!;
@@ -161,6 +166,7 @@ test.each([false, true])(
       level: 1,
     });
     await waitFor(() => expect(document.activeElement).toBe(heading));
+    expect(screen.getByText('Шаг 5 из 8')).toBeTruthy();
     expect(window.location.search).toBe(`?listing=${newListing.id}`);
     expect(screen.queryByRole('table')).toBeNull();
     expect(
@@ -179,6 +185,7 @@ test.each([false, true])(
       screen.getByRole('button', { name: 'Создать ещё объявление' }),
     );
     await screen.findByRole('group', { name: 'Что хотите сделать?' });
+    expect(screen.getByText('Шаг 1 из 8')).toBeTruthy();
     expect(window.location.search).toBe('');
   },
   15_000,

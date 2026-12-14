@@ -52,6 +52,113 @@ test.each(['tiles', 'dropzone'] as const)(
   },
 );
 
+test.each(['creation', 'tiles', 'dropzone'] as const)(
+  '%s uploads a batch that exactly fits without asking the user to confirm',
+  (photoLayout) => {
+    const onAddPhotos = vi.fn();
+    render(
+      <ListingMediaGallery
+        photoLayout={photoLayout}
+        media={[]}
+        photoCount={14}
+        refreshNeeded={false}
+        editable
+        removalDisabled={false}
+        onRemove={vi.fn()}
+        onAddPhotos={onAddPhotos}
+      />,
+    );
+    const files = Array.from(
+      { length: 7 },
+      (_, i) => new File(['image'], `${i}.png`, { type: 'image/png' }),
+    );
+    fireEvent.change(screen.getByLabelText('Добавить фотографию'), {
+      target: { files },
+    });
+    expect(onAddPhotos).toHaveBeenCalledExactlyOnceWith(files);
+    expect(screen.queryByRole('checkbox')).toBeNull();
+  },
+);
+
+test.each(['creation', 'tiles', 'dropzone'] as const)(
+  '%s at 14/21 preselects the first seven eligible photos, keeping all alternatives until the user confirms',
+  (photoLayout) => {
+    const onAddPhotos = vi.fn();
+    const { container } = render(
+      <ListingMediaGallery
+        photoLayout={photoLayout}
+        media={[]}
+        photoCount={14}
+        refreshNeeded={false}
+        editable
+        removalDisabled={false}
+        onRemove={vi.fn()}
+        onAddPhotos={onAddPhotos}
+      />,
+    );
+    const files = Array.from(
+      { length: 10 },
+      (_, i) =>
+        new File([i === 3 ? '' : 'image'], `${i}.png`, {
+          type: i === 1 ? 'text/plain' : 'image/png',
+        }),
+    );
+    fireEvent.change(screen.getByLabelText('Добавить фотографию'), {
+      target: { files },
+    });
+    const chooser = screen.getByRole('group', {
+      name: 'Выберите фото для свободных мест',
+    });
+    expect(chooser.hasAttribute('data-photo-choice')).toBe(true);
+    expect(document.activeElement).toBe(chooser);
+    expect(within(chooser).getByText('Выбрано 7 из 10')).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toContain(
+      'Можно добавить ещё 7 фото.',
+    );
+    const cards = within(chooser).getAllByRole<HTMLInputElement>('checkbox');
+    expect(cards).toHaveLength(10);
+    const indices = [0, 2, 4, 5, 6, 7, 8];
+    expect(cards.map((card) => card.checked)).toEqual(
+      files.map((_, i) => indices.includes(i)),
+    );
+    expect(cards[9]!.disabled).toBe(true);
+    expect(onAddPhotos).not.toHaveBeenCalled();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Добавить выбранные (7)' }),
+    );
+    expect(onAddPhotos).toHaveBeenCalledExactlyOnceWith(
+      indices.map((i) => files[i]),
+    );
+    expect(container.querySelector('[data-photo-choice]')).toBeNull();
+  },
+);
+
+test('cancelling an oversized selection leaves all slots available and sends no files', () => {
+  const onAddPhotos = vi.fn();
+  render(
+    <ListingMediaGallery
+      media={[]}
+      photoCount={20}
+      refreshNeeded={false}
+      editable
+      removalDisabled={false}
+      onRemove={vi.fn()}
+      onAddPhotos={onAddPhotos}
+    />,
+  );
+  const files = ['first.png', 'second.png'].map(
+    (name) => new File([name], name, { type: 'image/png' }),
+  );
+  const input = screen.getByLabelText<HTMLInputElement>('Добавить фотографию');
+  fireEvent.change(input, { target: { files } });
+  fireEvent.click(screen.getByRole('button', { name: 'Отмена' }));
+  expect(onAddPhotos).not.toHaveBeenCalled();
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  expect(input.disabled).toBe(false);
+  fireEvent.change(input, { target: { files: [files[1]] } });
+  expect(onAddPhotos).toHaveBeenCalledExactlyOnceWith([files[1]]);
+});
+
 test('chooses a photo for the last available slot without opening the picker again', () => {
   const onAddPhotos = vi.fn();
   render(
@@ -76,7 +183,19 @@ test('chooses a photo for the last available slot without opening the picker aga
   const first = screen.getByRole<HTMLInputElement>('checkbox', {
     name: /first.png/,
   });
-  fireEvent.click(screen.getByRole('checkbox', { name: /second.png/ }));
+  const second = screen.getByRole<HTMLInputElement>('checkbox', {
+    name: /second.png/,
+  });
+  expect(first.checked).toBe(true);
+  expect(second.disabled).toBe(true);
+  fireEvent.click(first);
+  expect(second.disabled).toBe(false);
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Добавить выбранные (0)',
+    }).disabled,
+  ).toBe(true);
+  fireEvent.click(second);
   expect(first.disabled).toBe(true);
   fireEvent.click(
     screen.getByRole('button', { name: 'Добавить выбранные (1)' }),
@@ -113,12 +232,15 @@ test('a large selection only mounts one page and keeps the original file order',
   expect(screen.getByLabelText<HTMLInputElement>(/photo-0.png/).disabled).toBe(
     true,
   );
+  fireEvent.click(screen.getByLabelText(/photo-1.png/));
   fireEvent.click(screen.getByRole('button', { name: 'Следующие фотографии' }));
   fireEvent.click(screen.getByLabelText(/photo-19.png/));
   fireEvent.click(
     screen.getByRole('button', { name: 'Предыдущие фотографии' }),
   );
-  fireEvent.click(screen.getByLabelText(/photo-2.png/));
+  expect(screen.getByLabelText<HTMLInputElement>(/photo-2.png/).checked).toBe(
+    true,
+  );
   fireEvent.click(
     screen.getByRole('button', { name: 'Добавить выбранные (2)' }),
   );

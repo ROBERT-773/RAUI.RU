@@ -1,4 +1,4 @@
-import { EditorSection } from './listing-editor-shell';
+import { EditorSection, useEditorValidation } from './listing-editor-shell';
 import type { FieldIssues } from '../lib/listing-form-validation';
 import styles from './listing-checklist.module.css';
 import { useId, useState, type ReactNode } from 'react';
@@ -88,6 +88,22 @@ export default function ListingOfferFields({
     section === 'price' && !priceVisited && !price.trim()
       ? undefined
       : issues.price;
+  const termValidation = useEditorValidation();
+  const termIssues = { ...issues };
+  if (section === 'price') {
+    for (const key of [
+      'commercialLeaseType',
+      'saleType',
+      'minimumNights',
+      'guestCapacity',
+    ]) {
+      if (
+        !termValidation.show(key) &&
+        (terms[key] == null || terms[key] === '')
+      )
+        delete termIssues[key];
+    }
+  }
   const priceProps = {
     name: 'price',
     'aria-invalid': priceIssue ? (true as const) : undefined,
@@ -172,6 +188,9 @@ export default function ListingOfferFields({
         <section
           aria-labelledby={hintId + '-price-heading'}
           data-listing-section="price"
+          onBlurCapture={
+            section === 'price' ? termValidation.onBlurCapture : undefined
+          }
           tabIndex={-1}
           className={`${styles.target} ${styles.editorSection}`}
         >
@@ -208,12 +227,14 @@ export default function ListingOfferFields({
             <ListingTermsFields
               sapphire={sapphire}
               area={attributes.area}
+              roomArea={attributes.room_area}
               category={category}
               sellerRole={sellerRole}
               price={Number(price)}
+              onPriceChange={onPriceChange}
               deal={deal}
               terms={terms}
-              issues={issues}
+              issues={termIssues}
               onChange={onTermsChange}
             />
           </EditorSection>
@@ -221,7 +242,14 @@ export default function ListingOfferFields({
         </section>
       )}
       {showActions && (
-        <button type="submit" disabled={invalid || generating}>
+        <button
+          type="submit"
+          disabled={invalid || generating}
+          onClick={(event) => {
+            if (section === 'price')
+              termValidation.check(event.currentTarget.form);
+          }}
+        >
           Сохранить изменения
         </button>
       )}

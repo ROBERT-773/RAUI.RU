@@ -14,6 +14,8 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { z } from 'zod';
+import { commercialListingTypes } from '@raui/types/product';
+import { requireManualAttributes } from '../../common/manual-listing';
 import {
   Actor,
   CurrentActor,
@@ -63,6 +65,10 @@ export const propertyAttributesSchema = z
   .meta({
     properties: {
       ...roomAttributesOpenApi.properties,
+      commercial_property_type: {
+        type: 'string',
+        enum: [...commercialListingTypes],
+      },
       ...Object.fromEntries(
         Object.entries({
           ...countryAttributeSchemas,
@@ -140,13 +146,25 @@ export class Properties {
       throw new ForbiddenException();
     return property;
   }
-  async complete(property: Property, sql: Sql) {
+  async complete(property: Property, sql: Sql, manualDeal?: string) {
+    const definitions = await this.catalog.definitions(
+      property.category_code,
+      sql,
+    );
     validateAttributes(
-      await this.catalog.definitions(property.category_code, sql),
+      definitions,
       property.attributes,
       true,
       property.category_code,
     );
+    if (manualDeal)
+      requireManualAttributes(
+        manualDeal,
+        property.category_code,
+        property.attributes,
+        undefined,
+        definitions,
+      );
     const address = await this.geo.read(property.address_id, sql);
     if (!address) throw new BadRequestException('Address required');
   }
@@ -212,6 +230,7 @@ export class Properties {
       input.category,
     );
     validateManualRoomArea(input.category, input.attributes);
+    requireManualAttributes('', input.category, input.attributes);
     const attributes = withBalconyPresence(input.category, input.attributes);
     if (input.buildingId) {
       const [building] = await this.db.rows<{ organization_id: string }>(
@@ -303,6 +322,18 @@ export class Properties {
         property.category_code,
       );
       if (input.attributes) {
+        for (const deal of new Set(
+          listings
+            .filter((item) => !item.deleted_at)
+            .map((item) => item.deal_type),
+        )) {
+          requireManualAttributes(
+            deal,
+            property.category_code,
+            input.attributes,
+            property.attributes,
+          );
+        }
         validateManualRoomArea(
           property.category_code,
           input.attributes,

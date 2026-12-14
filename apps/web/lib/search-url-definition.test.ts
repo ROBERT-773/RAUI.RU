@@ -194,6 +194,11 @@ test.each([
     longRentDuration: 'year_or_longer',
   },
   { dealType: 'long_rent', longRentDuration: 'several_months' },
+  {
+    dealType: 'long_rent',
+    category: 'parking',
+    longRentDuration: 'year_or_longer',
+  },
   { dealType: 'long_rent', category: 'house', prepayment: '1 месяц' },
 ] as const)(
   'round-trips an explicit or absent rental duration in %j',
@@ -211,7 +216,7 @@ test.each([
     longRentDuration: 'year_or_longer',
   },
   {
-    dealType: 'long_rent',
+    dealType: 'short_rent',
     category: 'parking',
     longRentDuration: 'year_or_longer',
   },

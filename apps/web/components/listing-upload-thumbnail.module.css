@@ -1,0 +1,82 @@
+.frame {
+  position: relative;
+  container-type: inline-size;
+  min-width: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.frame > .photo,
+.frame > .placeholder {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.frame > .photo {
+  display: block;
+  object-fit: cover;
+  object-position: center;
+  image-orientation: from-image;
+  image-rendering: auto;
+  opacity: 0;
+}
+
+.frame > .photo[data-ready] {
+  opacity: 1;
+}
+
+.frame > .placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  gap: 4px;
+  padding: 3px 6px;
+  color: var(--cabinet-ink, #17335a);
+  background: color-mix(
+    in srgb,
+    var(--cabinet-link, #2053be) 8%,
+    var(--cabinet-surface, white)
+  );
+  text-align: center;
+  font-size: clamp(11px, 9cqw, 14px);
+  line-height: 1.16;
+  font-weight: 550;
+  text-wrap: balance;
+}
+
+.placeholder > svg {
+  color: var(--cabinet-link, #2053be);
+  width: clamp(16px, 18cqw, 28px);
+  height: auto;
+}
+
+.short {
+  display: none;
+}
+
+/* Keep the caption clear of the selection circle on two-column phones. */
+@container (min-width: 94px) and (max-width: 110px) {
+  .frame > .placeholder {
+    justify-content: flex-end;
+    padding-block-end: 2px;
+    line-height: 1.07;
+  }
+}
+
+@container (width < 94px) {
+  .frame > .placeholder {
+    gap: 1px;
+    padding: 1px;
+  }
+  .caption {
+    display: none;
+  }
+  .short {
+    display: block;
+    font-weight: 650;
+  }
+}

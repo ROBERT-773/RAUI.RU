@@ -440,6 +440,30 @@ test.each([false, true])(
   },
 );
 
+test('room price per metre in the cabinet uses room_area and never the flat area', () => {
+  const room = {
+    id: 'room',
+    title: 'Комната',
+    status: 'published',
+    category_code: 'room',
+    deal_type: 'sale',
+    price: '2400000',
+    area: '63',
+  };
+  const { rerender } = render(
+    <SavedListingsList {...listDefaults} inventory items={[room]} />,
+  );
+  expect(screen.queryByText(/₽\/м²/)).toBeNull();
+  rerender(
+    <SavedListingsList
+      {...listDefaults}
+      inventory
+      items={[{ ...room, room_area: '16' }]}
+    />,
+  );
+  expect(screen.getByText(/150\s000\s₽\/м²/)).toBeTruthy();
+});
+
 test('omits the commission column when no listing has a commission', () => {
   render(
     <SavedListingsList
@@ -547,7 +571,7 @@ test('keeps object, price, commission and status aligned with their headers in a
   expect(cell('Цена').textContent).toMatch(/14\s194\s000\s₽/);
   expect(cell('Комиссия').textContent?.trim()).toBe('25%');
   expect(within(cell('Объект')).getByText('Опубликовано')).toBeTruthy();
-  expect(within(cell('Цена')).getByText(/Залог: 55\s000 ₽/)).toBeTruthy();
+  expect(within(cell('Цена')).queryByText(/Залог: 55\s000 ₽/)).toBeNull();
   expect(
     screen.getAllByRole('list', { name: 'Цена за площадь и условия' }),
   ).toHaveLength(1);

@@ -243,6 +243,20 @@
 .stepDetails [data-listing-section='preview'] button:global(.primary) {
   min-block-size: 3rem;
 }
+.stepDetails .stepActions[data-listing-section='preview'] {
+  justify-content: space-between;
+  margin-block-end: 0;
+}
+.stepDetails .stepActions[data-listing-section='preview'] button {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+@media (min-height: 32rem) {
+  .stepDetails:has(.stepActions[data-listing-section='preview'])
+    :is(input, select, button, summary, textarea) {
+    scroll-margin-block-end: calc(6.5rem + env(safe-area-inset-bottom));
+  }
+}
 @media (max-width: 42rem) {
   .stepDetails .stepActions {
     display: grid;
@@ -266,6 +280,12 @@
   .stepDetails [data-listing-section='preview'] button:global(.primary) {
     inline-size: 100%;
   }
+}
+
+:global([data-creation-sapphire]):has([data-photo-choice])
+  .stepDetails
+  .stepActions {
+  display: none;
 }
 
 @media (min-height: 32rem) {

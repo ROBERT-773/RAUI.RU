@@ -300,6 +300,27 @@ export async function api<T>(
     if ([400, 403, 409, 429, 503].includes(response.status)) {
       const failure: unknown = await response.json().catch(() => null);
       if (
+        /^v1\/media(?:\/active-edit\/[^/]+)?$/.test(path) &&
+        normalizedMethod === 'POST' &&
+        failure &&
+        typeof failure === 'object' &&
+        'code' in failure
+      ) {
+        if (
+          response.status === 400 &&
+          failure.code === 'HEIC_CONVERSION_FAILED'
+        )
+          throw new ApiError(
+            'Не удалось прочитать фото HEIC/HEIF. Выберите другой снимок или сохраните его в JPEG.',
+            400,
+          );
+        if (response.status === 503 && failure.code === 'HEIC_CONVERSION_BUSY')
+          throw new ApiError(
+            'Обработка HEIC временно занята. Повторите загрузку через минуту.',
+            503,
+          );
+      }
+      if (
         response.status === 429 &&
         failure &&
         typeof failure === 'object' &&

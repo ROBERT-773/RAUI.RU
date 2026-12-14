@@ -46,7 +46,8 @@ async function run() {
   let failed = false;
   let cleanupFailed = false;
   const precreated = process.env.RAUI_E2E_PRECREATED_DATABASE;
-  const publicationOnly = process.argv.includes('--publication-only');
+  const matrix = process.argv.includes('--publication-matrix');
+  const publicationOnly = matrix || process.argv.includes('--publication-only');
   const publicationPreflight = process.argv.includes('--publication-preflight');
   const onboardingOnly = process.argv.includes('--onboarding-only');
   const staffTotpOnly = process.argv.includes('--staff-totp-only');
@@ -173,6 +174,11 @@ async function run() {
             'retry-before',
             'retry-after',
             'new_build-sale',
+            'apartment-sale',
+            'aparthotel-sale',
+            'aparthotel-short_rent',
+            'townhouse-short_rent',
+            'room-short_rent',
             'land-sale',
             'land-long_rent',
             'house-sale',
@@ -405,6 +411,28 @@ async function run() {
       'test',
       ...focusedSpecs,
     ];
+    if (matrix) {
+      env.RAUI_E2E_MATRIX = '1';
+      const size = process.argv
+        .find((arg) => arg.startsWith('--viewport='))
+        ?.split('=')[1];
+      if (size) {
+        if (!['320', '390', '1280'].includes(size))
+          throw Error('Unsupported viewport');
+        env.RAUI_E2E_VIEWPORT = size;
+      }
+      const sample = process.argv.includes('--sample');
+      browserArguments.push(
+        '--project=chromium',
+        '--grep',
+        sample
+          ? '^.*matrix (apartment sale|apartment long_rent|commercial long_rent|land sale)$'
+          : 'matrix ',
+        '--workers=2',
+        '--fully-parallel',
+        '--timeout=100000',
+      );
+    }
     if (publicationPreflight)
       browserArguments.push(
         '--project=chromium',

@@ -1,3 +1,5 @@
+export * from '@raui/types/listing-schema';
+
 export interface ListingExternalMedia {
   videoUrl?: string;
   virtualTourUrl?: string;
@@ -92,6 +94,9 @@ export function supportsHouseOffer(
 }
 
 export const longRentDurationCategories = [
+  'land',
+  'commercial',
+  'parking',
   'apartment',
   'room',
   'aparthotel',
@@ -106,6 +111,10 @@ export function supportsLongRentDuration(category?: string | null): boolean {
 }
 
 export interface PublicRentalTerms {
+  commercialVat?: 'included' | 'excluded' | 'exempt';
+  commercialExpenses?: 'included' | 'separate';
+  commercialExpenseAmount?: number;
+  commercialRatePerMetre?: number;
   availableFrom?: string;
   availableUntil?: string;
   deposit?: number;

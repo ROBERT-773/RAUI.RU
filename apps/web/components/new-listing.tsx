@@ -1,6 +1,9 @@
 'use client';
-import { supportsLongRentDuration } from '@raui/types/product';
-import { supportsGuestTerms } from '../lib/rental-facts';
+import {
+  cleanListingAttributes,
+  cleanListingTerms,
+  isListingScenario,
+} from '@raui/types/product';
 import { nearestMetro } from '../lib/nearby-metro';
 import { recordStatisticsGoal } from '../lib/metrika';
 import { ListingPointPicker } from './listing-location-map';
@@ -80,16 +83,15 @@ import ListingMeasureInput from './listing-measure-input';
 import { motion, useReducedMotion } from 'motion/react';
 import ListingStationChoices from './listing-station-choices';
 import {
+  isApartmentCategory,
   ListingCreationMeter,
   ListingCreationProgress,
+  propertyStepTitle,
 } from './listing-creation-progress';
 import creationStyles from './listing-creation-progress.module.css';
 import styles from './listing-checklist.module.css';
 import wizardStyles from './new-listing.module.css';
-import ListingTermsFields, {
-  defaultRentalGuestPolicies,
-  type ListingTerms,
-} from './listing-terms';
+import ListingTermsFields, { type ListingTerms } from './listing-terms';
 import {
   ListingFormDrafts,
   DraftSavedAt,
@@ -384,8 +386,13 @@ export default function NewListing({
   const [choosingCategory, setChoosingCategory] = useState(false);
   const [choosingApartment, setChoosingApartment] = useState(false);
   const selectedDeal = deals.find(({ code }) => code === deal);
-  const selectedCategory = categories.find(({ code }) => code === category);
-  const apartmentOptions = categories.filter(({ code }) =>
+  const eligibleCategories = categories.filter(({ code }) =>
+    isListingScenario(deal, code),
+  );
+  const selectedCategory = eligibleCategories.find(
+    ({ code }) => code === category,
+  );
+  const apartmentOptions = eligibleCategories.filter(({ code }) =>
     apartmentTypes.includes(code),
   );
   const splitApartment =
@@ -393,7 +400,7 @@ export default function NewListing({
   const showDealOptions = !selectedDeal || choosingDeal;
   const showApartmentTypes = splitApartment && choosingApartment;
   const showCategoryOptions = !selectedCategory || choosingCategory;
-  const allowedCategoryChoices = categories.filter(
+  const allowedCategoryChoices = eligibleCategories.filter(
     ({ code }) => !splitApartment || !apartmentTypes.includes(code),
   );
   const categoryChoices = [
@@ -409,21 +416,21 @@ export default function NewListing({
     dealAttributeFields(definitions ?? [], deal),
     attributes.commercial_property_type,
     attributes,
+    deal,
   );
   const commercialTypeField =
     category === 'commercial'
-      ? definitions?.find(
+      ? visibleDefinitions.find(
           (field) =>
             field.code === 'commercial_property_type' && field.kind === 'enum',
         )
       : undefined;
-  const apartmentFlow = usesApartmentSteps(deal, category);
-  const addressTransportFields =
-    standalone && apartmentFlow
-      ? visibleDefinitions.filter(({ code }) =>
-          metroAttributeCodes.includes(code),
-        )
-      : [];
+  const stagedFlow = standalone && usesApartmentSteps(deal, category);
+  const addressTransportFields = stagedFlow
+    ? visibleDefinitions.filter(({ code }) =>
+        metroAttributeCodes.includes(code),
+      )
+    : [];
   const objectFields = visibleDefinitions.filter(
     (field) =>
       field !== commercialTypeField && !addressTransportFields.includes(field),
@@ -460,7 +467,7 @@ export default function NewListing({
   const [sessionExpired, setSessionExpired] = useState(false);
   const [completed, setCompleted] = useState(false);
   const [step, setStep] = useState(0);
-  const [legacyApartmentOffer, setLegacyApartmentOffer] = useState(false);
+  const [recoveringOffer, setRecoveringOffer] = useState(false);
   const selectionTitle = showDealOptions
     ? choosingRentTerm
       ? 'На какой срок сдаёте?'
@@ -471,10 +478,11 @@ export default function NewListing({
   const screenTitle =
     step === 0
       ? selectionTitle
-      : step === 2 && standalone && deal === 'sale' && apartmentFlow
-        ? 'Параметры квартиры'
+      : step === 2 && stagedFlow
+        ? propertyStepTitle(category)
         : steps[step]!;
-  const creationStep = step === 0 && showDealOptions ? 1 : step + 2;
+  const creationStep =
+    step === 0 && showDealOptions ? 1 : step === 3 ? 7 : step + 2;
   const choiceMade =
     step === 0 &&
     !showDealOptions &&
@@ -618,10 +626,10 @@ export default function NewListing({
       addressSource: coordinateSource,
     }),
     ...(Object.keys(houseAutofill).length > 0 && { houseAutofill }),
-    attributes,
+    attributes: cleanListingAttributes(deal, category, attributes),
     title,
     price,
-    terms,
+    terms: cleanListingTerms(deal, category, terms),
     ...(Object.values(externalMedia).some((value) => value.trim()) && {
       externalMedia,
     }),
@@ -1056,7 +1064,7 @@ export default function NewListing({
       latitude !== String(match.latitude);
     if (changed) clearAddressAutofill();
     const hints: Record<string, string> = {};
-    for (const field of definitions ?? []) {
+    for (const field of visibleDefinitions) {
       if (!['building_year', 'building_type', 'floors'].includes(field.code))
         continue;
       const current = attributes[field.code]?.trim();
@@ -1281,17 +1289,6 @@ export default function NewListing({
   ) {
     const request = ++definitionRequest.current;
     setCategory(value);
-    setTerms((current) => {
-      const clearHouseOffer =
-        value !== 'house' && current.houseOffer !== undefined;
-      const clearLeaseType =
-        value !== 'commercial' && current.commercialLeaseType !== undefined;
-      if (!clearHouseOffer && !clearLeaseType) return current;
-      const next = { ...current };
-      if (clearHouseOffer) delete next.houseOffer;
-      if (clearLeaseType) delete next.commercialLeaseType;
-      return next;
-    });
     setAttributes(initialAttributes);
     setDefinitions(null);
     setDefinitionsFailed(false);
@@ -1312,37 +1309,16 @@ export default function NewListing({
     }
   }
   function choosePropertyType(value: string) {
+    if (!isListingScenario(deal, value)) return;
     setChoosingCategory(false);
     setChoosingApartment(false);
     if (value === category) return;
     markFormChanged();
-    setLegacyApartmentOffer(false);
-    const defaults = defaultRentalGuestPolicies(deal, value);
-    setTerms(({ childrenPolicy, petsPolicy, smokingPolicy, ...previous }) => {
-      const next = { ...previous, ...defaults };
-      if (!supportsLongRentDuration(value)) delete next.longRentDuration;
-      if (deal !== 'short_rent' || !supportsGuestTerms(value)) {
-        delete next.minimumNights;
-        delete next.guestCapacity;
-      }
-      if (
-        deal !== 'sale' ||
-        ![
-          'apartment',
-          'room',
-          'house',
-          'townhouse',
-          ...apartmentTypes,
-        ].includes(value)
-      )
-        delete next.registeredResidents;
-      if (defaults.childrenPolicy && childrenPolicy)
-        next.childrenPolicy = childrenPolicy;
-      if (defaults.petsPolicy && petsPolicy) next.petsPolicy = petsPolicy;
-      if (defaults.smokingPolicy && smokingPolicy)
-        next.smokingPolicy = smokingPolicy;
-      return next;
-    });
+    clearHouseAutofill();
+    setRecoveringOffer(false);
+    setPrice('');
+    setTitle('');
+    setTerms((current) => cleanListingTerms(deal, value, current));
     void chooseCategory(value);
   }
   function chooseDeal(value: string) {
@@ -1350,7 +1326,10 @@ export default function NewListing({
     setChoosingRentTerm(false);
     if (value === deal) return;
     markFormChanged();
-    setLegacyApartmentOffer(false);
+    clearHouseAutofill();
+    setRecoveringOffer(false);
+    setPrice('');
+    setTitle('');
     setDeal(value);
     setTerms({});
     setChoosingCategory(false);
@@ -1364,8 +1343,7 @@ export default function NewListing({
   }
   const choiceIssues: FieldIssues = {};
   if (!selectedDeal) choiceIssues.deal = 'Выберите сделку.';
-  if (!categories.some(({ code }) => code === category))
-    choiceIssues.category = 'Выберите тип недвижимости.';
+  if (!selectedCategory) choiceIssues.category = 'Выберите тип недвижимости.';
   else if (!definitions)
     choiceIssues.category = definitionsFailed
       ? 'Повторите загрузку характеристик.'
@@ -1414,15 +1392,16 @@ export default function NewListing({
     false,
     category,
   );
-  const apartmentSteps =
-    standalone &&
-    apartmentFlow &&
+  // Keep the offer screen reachable when repairing a draft saved before the
+  // eight-step flow. A fresh listing always goes straight from details to media.
+  const deferOffer =
+    stagedFlow &&
     step !== 3 &&
-    !legacyApartmentOffer &&
+    !recoveringOffer &&
     !(title && offerFieldIssues.title) &&
     !(price && offerFieldIssues.price) &&
     Object.keys(offerTermsIssues).length === 0;
-  const finalFormStep = apartmentSteps ? 2 : steps.length - 1;
+  const finalFormStep = deferOffer ? 2 : steps.length - 1;
   const stepIssues = [
     choiceIssues,
     addressIssues,
@@ -1463,7 +1442,9 @@ export default function NewListing({
   function changePropertyField(code: string, value: string) {
     // Clicks on a stepper and a paired paste do not dispatch a form change.
     markFormChanged();
-    setAttributes((current) => ({ ...current, [code]: value }));
+    setAttributes((current) =>
+      cleanListingAttributes(deal, category, { ...current, [code]: value }),
+    );
     setHouseAutofill((current) => {
       if (!Object.hasOwn(current, code)) return current;
       const remaining = { ...current };
@@ -1551,19 +1532,21 @@ export default function NewListing({
             longitude: longitudeValue,
             latitude: latitudeValue,
           },
-          attributes: values,
+          attributes: cleanListingAttributes(deal, category, values),
         },
         listing: {
           dealType: deal,
-          ...(!apartmentSteps || listingTitle ? { title: listingTitle } : {}),
-          ...(!apartmentSteps || price ? { price: listingPrice } : {}),
+          ...(!deferOffer || listingTitle ? { title: listingTitle } : {}),
+          ...(!deferOffer || price ? { price: listingPrice } : {}),
           ...(Object.keys(externalMedia).length > 0 && {
             externalMedia: mediaChanges(externalMedia),
           }),
-          ...(Object.keys(terms).length
+          ...(Object.keys(formData.terms).length
             ? {
                 terms: Object.fromEntries(
-                  Object.entries(terms).sort(([a], [b]) => a.localeCompare(b)),
+                  Object.entries(formData.terms).sort(([a], [b]) =>
+                    a.localeCompare(b),
+                  ),
                 ),
               }
             : {}),
@@ -1706,7 +1689,7 @@ export default function NewListing({
     setTouched(false);
     setDraftNotice('');
     setStep(0);
-    setLegacyApartmentOffer(false);
+    setRecoveringOffer(false);
     setError('');
     void chooseCategory('');
     setDeal('');
@@ -1979,8 +1962,15 @@ export default function NewListing({
     setAutoSavePaused(false);
     setTouched(fromBrowser);
     invalidateAddressLookup();
-    void chooseCategory(saved.category, saved.attributes);
-    setDeal(saved.deal);
+    const savedDeal = deals.find(({ code }) => code === saved.deal)?.code ?? '';
+    const supported = isListingScenario(savedDeal, saved.category);
+    void chooseCategory(
+      saved.category,
+      supported
+        ? cleanListingAttributes(savedDeal, saved.category, saved.attributes)
+        : saved.attributes,
+    );
+    setDeal(savedDeal);
     setChoosingDeal(false);
     setChoosingRentTerm(false);
     setChoosingCategory(false);
@@ -2004,13 +1994,16 @@ export default function NewListing({
     setHouseAutofill(saved.houseAutofill ?? {});
     setPrice(saved.price);
     setTitle(saved.title);
-    setTerms(saved.terms);
-    setExternalMedia(saved.externalMedia ?? {});
-    setLegacyApartmentOffer(
-      saved.step === 3 && usesApartmentSteps(saved.deal, saved.category),
+    setTerms(
+      supported
+        ? cleanListingTerms(savedDeal, saved.category, saved.terms)
+        : saved.terms,
     );
-    setStep(saved.step);
-    if (step === saved.step) focusField();
+    setExternalMedia(saved.externalMedia ?? {});
+    setRecoveringOffer(supported && saved.step === 3);
+    const restoredStep = supported ? saved.step : 0;
+    setStep(restoredStep);
+    if (step === restoredStep) focusField();
   }
   const restoreLocalDraft = useEffectEvent(() => {
     if (!accountUserId || readOnly || inspectedLocalDraft.current) return;
@@ -2379,11 +2372,7 @@ export default function NewListing({
           {creationStep === 1 && (
             <AuthSkyline className={creationStyles.introArt} />
           )}
-          <ListingCreationMeter
-            step={creationStep}
-            apartmentSteps={apartmentSteps}
-            choosingType={step === 0 && !choiceMade}
-          />
+          <ListingCreationMeter step={creationStep} />
           <h1
             ref={creationHeading}
             className={creationStyles.heading}
@@ -2706,10 +2695,10 @@ export default function NewListing({
                     required={commercialTypeField.required}
                     value={attributes.commercial_property_type ?? ''}
                     onChange={(event) =>
-                      setAttributes((current) => ({
-                        ...current,
-                        commercial_property_type: event.target.value,
-                      }))
+                      changePropertyField(
+                        'commercial_property_type',
+                        event.target.value,
+                      )
                     }
                   >
                     <option value="">Выберите тип объекта</option>
@@ -3036,7 +3025,7 @@ export default function NewListing({
             autofilledFloors={houseAutofill.floors}
             category={category}
             deal={deal}
-            apartmentSteps={apartmentFlow}
+            apartmentSteps={isApartmentCategory(category)}
             commercialType={attributes.commercial_property_type}
             attributes={attributes}
             propertyFields={objectFields}
@@ -3126,6 +3115,11 @@ export default function NewListing({
             <ListingTermsFields
               sapphire={standalone}
               area={attributes.area}
+              roomArea={attributes.room_area}
+              onPriceChange={(value) => {
+                markFormChanged();
+                setPrice(value);
+              }}
               category={category}
               sellerRole={sellerRole}
               price={Number(price)}
@@ -3232,8 +3226,8 @@ export default function NewListing({
         <>
           <ListingCreationProgress
             step={creationStep}
-            apartmentSteps={apartmentSteps}
-            choosingType={step === 0 && !choiceMade}
+            category={category}
+            {...(step === 3 && { completedThrough: 4 })}
             {...(!busy &&
               !disabled &&
               !locked &&

@@ -1,4 +1,5 @@
 import Image from 'next/image';
+import { listingTermVisible } from '@raui/types/product';
 import { Plus } from 'lucide-react';
 import { type ReactNode, useId } from 'react';
 import ListingExternalMediaLinks from './listing-external-media-links';
@@ -25,7 +26,7 @@ import {
   metroAttributeCodes,
 } from '../lib/listing-metro-fields';
 import { listingStationLabel, stationLines } from '../lib/nearby-metro';
-import { rentalFacts } from '../lib/rental-facts';
+import { commercialRate, rentalFacts } from '../lib/rental-facts';
 import {
   displayNewBuildFacts,
   newBuildAttributeCodes,
@@ -129,6 +130,7 @@ export default function SavedListingPreview({
         dealAttributeFields(propertyFields, listing.deal_type),
         attributes.commercial_property_type,
         attributes,
+        listing.deal_type,
       )
     : [];
   const savedFields = applicableFields.filter(
@@ -144,6 +146,15 @@ export default function SavedListingPreview({
       : undefined,
   );
   const terms = listing.terms ?? {};
+  const saleVisible = (key: string) =>
+    listingTermVisible(
+      listing.deal_type,
+      property?.category_code ?? 'apartment',
+      key,
+    );
+  const saleDetails = saleTermFields.filter(
+    ([code]) => saleVisible(code) && terms[code] != null && terms[code] !== '',
+  );
   const houseOffer =
     property?.category_code === 'house'
       ? readHouseOffer(terms.houseOffer)
@@ -161,7 +172,13 @@ export default function SavedListingPreview({
     listing.deal_type,
   )
     ? rentalFacts(
-        listing.terms ?? {},
+        {
+          ...terms,
+          commercialRatePerMetre: commercialRate(
+            listing.price,
+            attributes.area,
+          ),
+        },
         listing.deal_type,
         property?.category_code,
       )
@@ -344,47 +361,53 @@ export default function SavedListingPreview({
           </ul>
         </section>
       )}
-      {listing.deal_type === 'sale' && (
-        <dl aria-label="Условия продажи">
-          <div>
-            <dt>Тип продажи</dt>
-            <dd>{saleTypeOption(terms.saleType)?.label ?? 'Не указан'}</dd>
-          </div>
-          {saleTermFields.map(([code, label]) => {
-            const value = terms[code];
-            if (value == null || value === '') return null;
-            return (
-              <div key={code}>
-                <dt>{label}</dt>
-                <dd>{attributeValue(value)}</dd>
+      {listing.deal_type === 'sale' &&
+        (saleVisible('saleType') ||
+          saleDetails.length > 0 ||
+          houseOffer ||
+          typeof clientCommission === 'number' ||
+          partnerCommission) && (
+          <dl aria-label="Условия продажи">
+            {saleVisible('saleType') && (
+              <div>
+                <dt>Тип продажи</dt>
+                <dd>{saleTypeOption(terms.saleType)?.label ?? 'Не указан'}</dd>
               </div>
-            );
-          })}
-          {houseOffer && (
-            <div>
-              <dt>{houseOfferFieldLabel(listing.deal_type)}</dt>
-              <dd>{houseOfferLabels[houseOffer]}</dd>
-            </div>
-          )}
-          {typeof clientCommission === 'number' && (
-            <div>
-              <dt>Комиссия агента для клиента</dt>
-              <dd>
-                {clientCommission === 0
-                  ? 'Без комиссии'
-                  : clientCommission.toLocaleString('ru-RU') +
-                    (typeof terms.commissionFixed === 'number' ? ' ₽' : ' %')}
-              </dd>
-            </div>
-          )}
-          {partnerCommission && (
-            <div>
-              <dt>Вознаграждение риелтору-партнёру</dt>
-              <dd>{partnerCommission}</dd>
-            </div>
-          )}
-        </dl>
-      )}
+            )}
+            {saleDetails.map(([code, label]) => {
+              const value = terms[code];
+              return (
+                <div key={code}>
+                  <dt>{label}</dt>
+                  <dd>{attributeValue(value)}</dd>
+                </div>
+              );
+            })}
+            {houseOffer && (
+              <div>
+                <dt>{houseOfferFieldLabel(listing.deal_type)}</dt>
+                <dd>{houseOfferLabels[houseOffer]}</dd>
+              </div>
+            )}
+            {typeof clientCommission === 'number' && (
+              <div>
+                <dt>Комиссия агента для клиента</dt>
+                <dd>
+                  {clientCommission === 0
+                    ? 'Без комиссии'
+                    : clientCommission.toLocaleString('ru-RU') +
+                      (typeof terms.commissionFixed === 'number' ? ' ₽' : ' %')}
+                </dd>
+              </div>
+            )}
+            {partnerCommission && (
+              <div>
+                <dt>Вознаграждение риелтору-партнёру</dt>
+                <dd>{partnerCommission}</dd>
+              </div>
+            )}
+          </dl>
+        )}
       {savedRentalFacts.length > 0 && (
         <dl aria-label="Условия аренды">
           {savedRentalFacts.map(({ label, value }) => (

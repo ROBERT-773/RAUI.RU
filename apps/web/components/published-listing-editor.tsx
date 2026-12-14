@@ -8,7 +8,12 @@ import {
   type FormEvent,
 } from 'react';
 import type { DealType } from '@raui/types/core';
-import { supportsHouseOffer } from '@raui/types/product';
+import {
+  cleanListingAttributes,
+  cleanListingTerms,
+  isListingScenario,
+  listingModes,
+} from '@raui/types/product';
 import {
   api,
   ApiError,
@@ -19,7 +24,8 @@ import {
   ListingContentAlert,
   useListingContentWarning,
 } from './listing-content-alert';
-import { dealLabel, readHouseOffer } from '../lib/labels';
+import { dealLabel } from '../lib/labels';
+import { isApartmentCategory } from './listing-creation-progress';
 import {
   accessibilityFields,
   accessibilityLegend,
@@ -69,10 +75,7 @@ import ListingPropertyFields, {
   type PropertyField,
 } from './listing-property-fields';
 import ListingStationChoices from './listing-station-choices';
-import ListingTermsFields, {
-  defaultRentalGuestPolicies,
-  type ListingTerms,
-} from './listing-terms';
+import ListingTermsFields, { type ListingTerms } from './listing-terms';
 import styles from './listing-checklist.module.css';
 import {
   ContactPreferences,
@@ -176,7 +179,6 @@ type Props<T extends Listing> = {
   onSignInRequired: () => void;
 };
 
-const dealTypes = ['sale', 'long_rent', 'short_rent'] as const;
 const mediaPath = (editId: string) => 'v1/media/active-edit/' + editId;
 
 function mediaIds(files: ListingFile[], kind: string) {
@@ -306,6 +308,21 @@ export default function PublishedListingEditor<T extends Listing>(
             К объявлению
           </button>
         </>
+      ) : !listingModes.some((mode) => mode === listing.deal_type) ||
+        (session.revision?.fields.dealType !== undefined &&
+          !isListingScenario(
+            session.revision.fields.dealType,
+            props.property.category_code,
+          )) ? (
+        <>
+          <p role="alert">
+            Не удалось определить вид сделки. Проверьте объявление или
+            обратитесь в поддержку.
+          </p>
+          <button type="button" onClick={onCancel}>
+            К объявлению
+          </button>
+        </>
       ) : (
         <PublishedListingForm {...props} path={path} session={session} />
       )}
@@ -335,8 +352,11 @@ function PublishedListingForm<T extends Listing>({
 }) {
   const validation = useEditorValidation();
   const [localFiles, setLocalFiles] = useState<Record<string, File>>({});
-  const originalDeal =
-    dealTypes.find((deal) => deal === listing.deal_type) ?? 'sale';
+  const originalDeal = listing.deal_type;
+  const category = property.category_code;
+  const availableDeals = listingModes.filter((mode) =>
+    isListingScenario(mode, category),
+  );
   const originalPhotos = mediaIds(media, 'photo');
   const originalPlans = mediaIds(media, 'floor_plan');
   const initial = session.revision?.fields;
@@ -346,14 +366,19 @@ function PublishedListingForm<T extends Listing>({
   const working = useRef(false);
   const [revision, setRevision] = useState(session.revision);
   const [deal, setDeal] = useState(initial?.dealType ?? originalDeal);
-  const [title, setTitle] = useState(initial?.title ?? listing.title);
+  const dealChanged = originalDeal !== deal;
+  const [title, setTitle] = useState(
+    initial?.title ?? (dealChanged ? '' : listing.title),
+  );
   const [description, setDescription] = useState(
-    initial?.description ?? listing.description,
+    initial?.description ?? (dealChanged ? '' : listing.description),
   );
   const [price, setPrice] = useState(
-    initial?.price?.toString() ?? listing.price ?? '',
+    initial?.price?.toString() ?? (dealChanged ? '' : (listing.price ?? '')),
   );
-  const [terms, setTerms] = useState(initial?.terms ?? listing.terms ?? {});
+  const [terms, setTerms] = useState(() =>
+    cleanListingTerms(deal, category, initial?.terms ?? listing.terms ?? {}),
+  );
   const [attributeEdits, setAttributeEdits] = useState<Record<string, string>>(
     {},
   );
@@ -449,21 +474,20 @@ function PublishedListingForm<T extends Listing>({
                 : undefined);
   const visibleFields = dealAttributeFields(fields, deal);
   const savedAttributes = initial?.attributes ?? property.attributes;
-  const attributeInputs = { ...savedAttributes, ...attributeEdits };
+  const attributeInputs = cleanListingAttributes<Record<string, unknown>>(
+    deal,
+    category,
+    { ...savedAttributes, ...attributeEdits },
+  );
   const commercialType = attributeInputs.commercial_property_type;
   const visibleAttributes = listingAttributeFields(
     property.category_code,
     visibleFields,
     commercialType,
-    savedAttributes,
+    attributeInputs,
+    deal,
   );
-  const attributes = { ...savedAttributes };
-  if (
-    property.category_code === 'new_build' &&
-    deal !== 'sale' &&
-    deal !== originalDeal
-  )
-    delete attributes.new_build_sale_contract;
+  const attributes = { ...attributeInputs };
   for (const field of visibleAttributes) {
     const raw = attributeEdits[field.code];
     if (raw === undefined) continue;
@@ -472,23 +496,23 @@ function PublishedListingForm<T extends Listing>({
     else
       attributes[field.code] =
         field.kind === 'number'
-          ? Number(value)
+          ? Number(value.replace(/\s/gu, '').replace(',', '.'))
           : field.kind === 'boolean'
             ? value === 'true'
             : value;
   }
-  const changedAttributes = recordChanged(attributes, property.attributes);
-  if (
-    changedAttributes &&
-    property.category_code === 'room' &&
-    deal !== 'long_rent'
-  )
-    delete attributes.rooms_for_rent;
+  const changedAttributes = recordChanged(
+    attributes,
+    dealChanged
+      ? property.attributes
+      : cleanListingAttributes(deal, category, property.attributes),
+  );
   const fieldIssues = attributeIssues(
     visibleAttributes,
     attributeInputs,
     property.category_code === 'commercial' &&
       commercialType === commercialLand,
+    savedAttributes.building_year,
   );
   const priceValue = Number(price);
   const offer = offerIssues(title, priceValue);
@@ -497,17 +521,24 @@ function PublishedListingForm<T extends Listing>({
     deal,
     terms,
     externalMedia,
-    false,
+    dealChanged,
     property.category_code,
   );
   const links = mediaChanges(externalMedia, listing.externalMedia);
-  const termsChanged = recordChanged(terms, listing.terms ?? {});
+  const cleanTerms = cleanListingTerms(deal, category, terms);
+  const termsChanged =
+    dealChanged ||
+    recordChanged(
+      cleanTerms,
+      cleanListingTerms(deal, category, listing.terms ?? {}),
+    );
+  const selectedDeal = availableDeals.find((mode) => mode === deal);
   const updates: ActiveFields = {
     ...(title.trim() !== listing.title && { title: title.trim() }),
     ...(description !== listing.description && { description }),
     ...(priceValue !== Number(listing.price) && { price: priceValue }),
-    ...(deal !== originalDeal && { dealType: deal }),
-    ...(termsChanged && { terms }),
+    ...(dealChanged && selectedDeal && { dealType: selectedDeal }),
+    ...(termsChanged && { terms: cleanTerms }),
     ...(Object.keys(links).length > 0 && { externalMedia: links }),
     ...(changedAttributes && { attributes }),
     ...(addressChanged && selectedAddress && { address: selectedAddress }),
@@ -874,6 +905,30 @@ function PublishedListingForm<T extends Listing>({
     setAttributeEdits((previous) => ({ ...previous, [code]: value }));
   }
 
+  function changeDeal(value: string) {
+    const next = availableDeals.find((mode) => mode === value);
+    if (!next || next === deal) return;
+    setError('');
+    setDeal(next);
+    setPrice('');
+    setTitle('');
+    setDescription('');
+    setGenerating(false);
+    // House scope and contacts are facts about the object and the seller.
+    // Commission, dates and rent rules must be chosen for the new offer.
+    setTerms(
+      cleanListingTerms(
+        next,
+        category,
+        Object.fromEntries(
+          Object.entries(terms).filter(([key]) =>
+            ['houseOffer', 'contactMode', 'contactName'].includes(key),
+          ),
+        ),
+      ),
+    );
+  }
+
   function removeFile(item: ListingFile) {
     function detach() {
       (item.kind === 'photo' ? setPhotos : setPlans)((ids) =>
@@ -931,12 +986,12 @@ function PublishedListingForm<T extends Listing>({
     event.preventDefault();
     if (locked || !dirty || addressEdit.needsSelection || textBlocked) return;
     const problem =
-      (updates.title !== undefined && offer.title) ||
-      (updates.price !== undefined && offer.price) ||
+      ((dealChanged || updates.title !== undefined) && offer.title) ||
+      ((dealChanged || updates.price !== undefined) && offer.price) ||
       ((updates.terms || updates.dealType || updates.externalMedia) &&
         Object.values(conditions)[0]) ||
-      (changedAttributes && Object.values(fieldIssues)[0]) ||
-      (updates.description !== undefined &&
+      ((changedAttributes || dealChanged) && Object.values(fieldIssues)[0]) ||
+      ((dealChanged || updates.description !== undefined) &&
         description.trim().length < 15 &&
         'Добавьте описание от 15 символов.') ||
       mediaProblem;
@@ -969,9 +1024,8 @@ function PublishedListingForm<T extends Listing>({
     });
   }
 
-  const apartmentSteps = usesApartmentSteps(deal, property.category_code);
-  const transportFields = apartmentSteps
-    ? visibleFields.filter(({ code }) => metroAttributeCodes.includes(code))
+  const transportFields = usesApartmentSteps(deal, category)
+    ? visibleAttributes.filter(({ code }) => metroAttributeCodes.includes(code))
     : [];
   const editorAddress = selectedAddress ?? currentAddress;
   const coverPhoto = photos[0] ? available.get(photos[0]) : undefined;
@@ -1002,7 +1056,7 @@ function PublishedListingForm<T extends Listing>({
   const previewId = 'published-listing-preview-' + listing.id;
   const headingId = 'published-edit-' + listing.id;
   const warningId = warning ? headingId + '-content-warning' : undefined;
-  const propertyLabel = apartmentSteps
+  const propertyLabel = isApartmentCategory(category)
     ? 'Параметры квартиры'
     : 'Характеристики';
   const photosEditor = (
@@ -1122,6 +1176,7 @@ function PublishedListingForm<T extends Listing>({
                 Описание
               </h3>
               <ListingDescriptionField
+                key={deal}
                 listingId={listing.id}
                 facts={{
                   title,
@@ -1187,7 +1242,11 @@ function PublishedListingForm<T extends Listing>({
               )}
               <EditorSection label="Условия сделки">
                 <ListingTermsFields
+                  sapphire
                   category={property.category_code}
+                  area={attributeInputs.area}
+                  roomArea={attributeInputs.room_area}
+                  onPriceChange={setPrice}
                   sellerRole={sellerRole}
                   price={priceValue}
                   deal={deal}
@@ -1212,41 +1271,23 @@ function PublishedListingForm<T extends Listing>({
                     Вид сделки
                     <select
                       value={deal}
-                      onChange={(event) => {
-                        const next = event.target.value as DealType;
-                        const houseOffer = supportsHouseOffer(
-                          next,
-                          property.category_code,
-                        )
-                          ? readHouseOffer(terms.houseOffer)
-                          : undefined;
-                        setDeal(next);
-                        setTerms(
-                          next === originalDeal
-                            ? (listing.terms ?? {})
-                            : {
-                                ...defaultRentalGuestPolicies(
-                                  next,
-                                  property.category_code,
-                                ),
-                                ...(houseOffer && { houseOffer }),
-                                ...(terms.contactMode !== undefined && {
-                                  contactMode: terms.contactMode,
-                                }),
-                                ...(terms.contactName !== undefined && {
-                                  contactName: terms.contactName,
-                                }),
-                              },
-                        );
-                      }}
+                      onChange={(event) => changeDeal(event.target.value)}
                     >
-                      {dealTypes.map((option) => (
+                      {!selectedDeal && (
+                        <option value={originalDeal} disabled>
+                          {dealLabel(originalDeal)}
+                        </option>
+                      )}
+                      {availableDeals.map((option) => (
                         <option key={option} value={option}>
                           {dealLabel(option)}
                         </option>
                       ))}
                     </select>
                   </label>
+                  {dealChanged && (!price || !title || !description) && (
+                    <p>Укажите заголовок, описание и цену для новой сделки.</p>
+                  )}
                   {session.addressChangeAllowed ? (
                     <PublishedListingAddress
                       currentAddress={
@@ -1290,6 +1331,8 @@ function PublishedListingForm<T extends Listing>({
                   {transportFields.length > 0 && !stationPoint && (
                     <ListingPropertyFields
                       ownerEditor
+                      sapphire
+                      deal={deal}
                       legend="Метро и МЦД"
                       category={property.category_code}
                       attributes={attributeInputs}
@@ -1307,7 +1350,8 @@ function PublishedListingForm<T extends Listing>({
                 <EditorSection label="Параметры объекта">
                   <ListingPropertyFields
                     ownerEditor
-                    apartmentSteps={apartmentSteps}
+                    sapphire
+                    apartmentSteps={isApartmentCategory(category)}
                     category={property.category_code}
                     deal={deal}
                     legend={propertyLabel}
@@ -1399,6 +1443,7 @@ function PublishedListingForm<T extends Listing>({
         </form>
         <PublicationLivePreview
           id={previewId}
+          category={category}
           title={title}
           deal={deal}
           address={editorAddress?.formatted ?? listing.address}
@@ -1434,6 +1479,7 @@ function PublishedListingForm<T extends Listing>({
         />
       </div>
       <EditorBar
+        category={category}
         form={headingId + '-form'}
         previewId={previewId}
         photos={photos.length}

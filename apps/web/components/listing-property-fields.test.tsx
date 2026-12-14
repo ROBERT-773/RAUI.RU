@@ -748,7 +748,7 @@ test('commercial infrastructure keeps independent positive, negative and unspeci
     <form>
       <ListingPropertyFields
         category="commercial"
-        commercialType="Коммерческая земля"
+        commercialType="Офис"
         attributes={{ commercial_has_cafe: true, commercial_has_park: false }}
         propertyFields={[
           { code: 'commercial_has_cafe', name: 'Кафе' },
@@ -1252,17 +1252,19 @@ test('switching to commercial land excludes floor from submission and preserves 
   );
   const { rerender } = render(fields('Склад'));
   const floor = screen.getByLabelText<HTMLInputElement>('Этаж');
+  const form = floor.form!;
   fireEvent.click(screen.getByRole('radio', { name: 'Коммерческая земля' }));
   expect(onCommercialTypeChange).toHaveBeenCalledWith('Коммерческая земля');
   rerender(fields('Коммерческая земля'));
   expect(screen.getByLabelText('Площадь участка, м² *')).toBeTruthy();
-  expect(new FormData(floor.form!).has('floor')).toBe(false);
+  expect(screen.queryByLabelText('Этаж')).toBeNull();
+  expect(new FormData(form).has('floor')).toBe(false);
   rerender(fields('Склад'));
-  expect(new FormData(floor.form!).get('floor')).toBe('2');
+  expect(new FormData(form).get('floor')).toBe('2');
 });
 
 test.each(['apartment', 'secondary', 'new_build'])(
-  'apartment sale groups areas and keeps stored attributes that are no longer shown (%s)',
+  'apartment sale groups areas and excludes stale attributes from submission (%s)',
   (category) => {
     const propertyFields: PropertyField[] = [
       {
@@ -1336,9 +1338,8 @@ test.each(['apartment', 'secondary', 'new_build'])(
     expect(screen.queryByLabelText('Шоссе')).toBeNull();
     expect(screen.queryByLabelText('Рынок')).toBeNull();
     const values = new FormData(container.querySelector('form')!);
-    expect(values.get('highway')).toBe('М4');
-    expect(values.get('highway_distance')).toBe('7.25');
-    expect(values.get('market')).toBe('Вторичное жильё');
+    for (const key of ['highway', 'highway_distance', 'market'])
+      expect(values.has(key)).toBe(false);
     expect(values.get('kitchen_area')).toBe('0');
   },
 );
@@ -1503,7 +1504,7 @@ test.each([false, true])(
 );
 
 test.each(['sale', 'long_rent', 'short_rent'])(
-  'owner apartment editor retains old attributes after editing and reopening a %s draft',
+  'owner apartment editor excludes stale house data after editing and reopening a %s draft',
   (deal) => {
     const { container, rerender } = render(<OwnerAttributes deal={deal} />);
     expect(screen.queryByText('Сохранить характеристики')).toBeNull();
@@ -1546,10 +1547,9 @@ test.each(['sale', 'long_rent', 'short_rent'])(
     fireEvent.click(inc);
     fireEvent.click(screen.getByText('Дом и парковка'));
     const data = Object.fromEntries(new FormData(form));
+    for (const key of ['highway', 'highway_distance', 'gated_territory'])
+      expect(data).not.toHaveProperty(key);
     expect(data).toMatchObject({
-      highway: 'М4',
-      highway_distance: '0',
-      gated_territory: 'false',
       okrug: 'Химки',
       parking: 'Подземная',
       elevator: 'true',

@@ -70,57 +70,28 @@ const heic = () =>
     'flat.HEIC',
     { type: 'image/heic', lastModified: 123 },
   );
-test('HEIC goes through a native decoder, orientation and JPEG encoding, releasing the bitmap', async () => {
-  const source = { width: 1920, height: 1080, close: vi.fn() };
-  const decoder = vi.fn().mockResolvedValue(source);
+test('HEIC/HEIF bytes reach the media endpoint without needing a browser decoder', async () => {
+  const decoder = vi.fn().mockRejectedValue(new Error('no codec'));
   vi.stubGlobal('createImageBitmap', decoder);
-  const drawImage = vi.fn();
-  const context = {
-    canvas: { width: 1920, height: 1080 },
-    drawImage,
-    fillRect: vi.fn(),
-    rotate: vi.fn(),
-    setTransform: vi.fn(),
-    resetTransform: vi.fn(),
-  };
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
-    context as unknown as CanvasRenderingContext2D,
-  );
-  vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(
-    (callback, type) => callback(new Blob(['encoded'], { type: type! })),
-  );
-  const file = heic();
-  const photo = await prepareListingFile(file);
-  expect(decoder).toHaveBeenCalledWith(file, {
-    imageOrientation: 'from-image',
-  });
-  expect(drawImage).toHaveBeenCalledTimes(1);
-  expect([photo.name, photo.type, photo.lastModified]).toEqual([
-    'flat.jpg',
-    'image/jpeg',
-    123,
-  ]);
-  expect(source.close).toHaveBeenCalledTimes(1);
-});
-test('unreadable HEIC gives an actionable per-file message', async () => {
-  vi.stubGlobal(
-    'createImageBitmap',
-    vi.fn().mockRejectedValue(new Error('codec')),
-  );
-  vi.stubGlobal(
-    'Image',
-    class {
-      decode() {
-        return Promise.reject(new Error('no codec'));
-      }
-    },
-  );
-  await expect(prepareListingFile(heic())).rejects.toThrow(/HEIC.*JPEG/);
-  // A share sheet can relabel a HEIF container without transcoding it.
-  for (const type of ['image/jpeg', 'image/x-heic', '']) {
-    const relabelled = new File([heic()], 'flat.jpg', { type });
-    await expect(prepareListingFile(relabelled)).rejects.toThrow(/HEIC.*JPEG/);
+  for (const [name, type, output, mime] of [
+    ['flat.HEIC', 'image/heic', 'flat.HEIC', 'image/heic'],
+    ['flat.heif', 'image/heif', 'flat.heif', 'image/heif'],
+    ['flat.jpg', 'image/jpeg', 'flat.heic', 'image/heic'],
+    ['flat', 'application/octet-stream', 'flat.heic', 'image/heic'],
+    ['flat.jpg', '', 'flat.heic', 'image/heic'],
+  ] as const) {
+    const file = new File([heic()], name, { type, lastModified: 123 });
+    const result = await prepareListingFile(file);
+    expect([result.name, result.type, result.lastModified]).toEqual([
+      output,
+      mime,
+      123,
+    ]);
+    expect(new Uint8Array(await result.arrayBuffer())).toEqual(
+      new Uint8Array(await file.arrayBuffer()),
+    );
   }
+  expect(decoder).not.toHaveBeenCalled();
 });
 test('an unfinished batch is scoped to the current tab and draft', () => {
   listingBatchPending('one', true);

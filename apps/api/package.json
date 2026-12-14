@@ -38,6 +38,7 @@
     "express": "^5",
     "fast-xml-parser": "5.12.1",
     "helmet": "^8.1.0",
+    "libheif-js": "1.23.7",
     "nodemailer": "10.1.4",
     "nsfwjs": "4.4.0",
     "pg": "^8.16.3",

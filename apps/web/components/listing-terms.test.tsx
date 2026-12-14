@@ -6,12 +6,126 @@ import {
   screen,
   within,
 } from '@testing-library/react';
-import ListingTermsFields, {
-  defaultRentalGuestPolicies,
-  type ListingTerms,
-} from './listing-terms';
+import ListingTermsFields, { type ListingTerms } from './listing-terms';
 
 afterEach(cleanup);
+
+test('unit price uses the room area only and stays absent without it', () => {
+  const props = {
+    category: 'room',
+    deal: 'sale',
+    price: 3_300_000,
+    area: 72,
+    terms: {},
+    onChange: vi.fn(),
+  };
+  const { rerender } = render(<ListingTermsFields {...props} />);
+  expect(screen.queryByText(/₽\/м²/)).toBeNull();
+  rerender(<ListingTermsFields {...props} roomArea="16,5" />);
+  expect(screen.getByText(/200\s000 ₽\/м²/)).toBeTruthy();
+  rerender(<ListingTermsFields {...props} roomArea="16.5" deal="long_rent" />);
+  expect(screen.queryByText(/₽\/м²/)).toBeNull();
+});
+
+test.each(['commercial', 'parking', 'land'])(
+  'non-residential %s sales do not ask for a flat sale type or residents',
+  (category) => {
+    render(
+      <ListingTermsFields
+        category={category}
+        deal="sale"
+        terms={{ saleType: 'direct', registeredResidents: '0' }}
+        onChange={vi.fn()}
+      />,
+    );
+    expect(screen.queryByLabelText('Тип продажи')).toBeNull();
+    expect(
+      screen.queryByRole('group', { name: 'Зарегистрировано жильцов' }),
+    ).toBeNull();
+    expect(screen.getByLabelText('Возможен торг')).toBeTruthy();
+    expect(
+      Boolean(screen.queryByLabelText('Есть несовершеннолетние собственники')),
+    ).toBe(category === 'land');
+  },
+);
+
+test('the first permitted check-out respects the minimum stay across a month boundary', () => {
+  const fields = (minimumNights: number) => (
+    <ListingTermsFields
+      deal="short_rent"
+      category="room"
+      onChange={vi.fn()}
+      terms={{
+        availableFrom: '2028-02-28',
+        availableUntil: '2028-03-01',
+        minimumNights,
+        guestCapacity: 2,
+      }}
+    />
+  );
+  const { rerender } = render(fields(3));
+  const until = screen.getByLabelText<HTMLInputElement>(
+    'Доступно до (дата выезда)',
+  );
+  expect(until.min).toBe('2028-03-02');
+  expect(until.checkValidity()).toBe(false);
+  expect(screen.getByText(/короче минимального срока/)).toBeTruthy();
+  rerender(fields(2));
+  expect(until.min).toBe('2028-03-01');
+  expect(until.checkValidity()).toBe(true);
+  expect(screen.queryByText(/короче минимального срока/)).toBeNull();
+});
+
+test('commercial monthly rate updates total rent, follows current area and clears hidden expenses', () => {
+  const onChange = vi.fn();
+  const onPriceChange = vi.fn();
+  const terms = {
+    commercialLeaseType: 'direct',
+    commercialExpenses: 'separate',
+    commercialExpenseAmount: 4100,
+  };
+  const props = {
+    category: 'commercial',
+    deal: 'long_rent',
+    terms,
+    price: 180000,
+    area: 120,
+    onChange,
+    onPriceChange,
+  };
+  const { rerender } = render(<ListingTermsFields {...props} />);
+  const input = screen.getByLabelText<HTMLInputElement>('Ставка, ₽/м² в месяц');
+  expect(input.value).toBe('1 500');
+  fireEvent.change(input, { target: { value: '1250,25' } });
+  expect(onPriceChange).toHaveBeenLastCalledWith('150030');
+  rerender(<ListingTermsFields {...props} price={150030} area={60} />);
+  expect(input.value).toBe('2 500,5');
+  fireEvent.change(screen.getByLabelText('НДС'), {
+    target: { value: 'exempt' },
+  });
+  expect(onChange).toHaveBeenLastCalledWith({
+    ...terms,
+    commercialVat: 'exempt',
+  });
+  expect(screen.getByLabelText('Сумма расходов, ₽ в месяц')).toHaveProperty(
+    'value',
+    '4100',
+  );
+  fireEvent.change(screen.getByLabelText('Эксплуатационные расходы'), {
+    target: { value: 'included' },
+  });
+  const included = {
+    commercialLeaseType: 'direct',
+    commercialExpenses: 'included',
+  };
+  expect(onChange).toHaveBeenLastCalledWith(included);
+  rerender(<ListingTermsFields {...props} terms={included} area={0} />);
+  expect(screen.queryByLabelText('Сумма расходов, ₽ в месяц')).toBeNull();
+  expect(input.disabled).toBe(true);
+  rerender(<ListingTermsFields {...props} category="apartment" />);
+  expect(screen.queryByLabelText('НДС')).toBeNull();
+  expect(screen.queryByLabelText('Ставка, ₽/м² в месяц')).toBeNull();
+});
 
 test('Sapphire owner stepper preserves 3+ and clears an optional count', () => {
   const change = vi.fn();
@@ -89,7 +203,7 @@ test('Sapphire rental shortcuts keep a custom deposit and separate guest policie
   expect(change).toHaveBeenLastCalledWith({ deposit: 5100 });
 });
 
-test('commercial lease type is optional, editable and separate from rental terms', () => {
+test('commercial lease type can be left blank in a draft but is required for publication', () => {
   const change = vi.fn();
   const terms = { prepayment: '1 месяц' };
   const fields = (deal: string, category: string, terms: ListingTerms) => (
@@ -102,6 +216,7 @@ test('commercial lease type is optional, editable and separate from rental terms
   );
   const { rerender } = render(fields('long_rent', 'commercial', terms));
   const lease = screen.getByLabelText('Вид аренды');
+  expect(lease.getAttribute('aria-required')).toBe('true');
   expect(lease).toHaveProperty('value', '');
   fireEvent.change(lease, { target: { value: 'sublease' } });
   const applied = { ...terms, commercialLeaseType: 'sublease' };
@@ -164,37 +279,45 @@ test('sets and clears an optional long rental duration without changing prepayme
   expect(duration).toHaveProperty('value', 'year_or_longer');
   fireEvent.change(duration, { target: { value: '' } });
   expect(change).toHaveBeenLastCalledWith(terms);
-  rerender(fields('long_rent', 'parking', updated));
-  expect(screen.queryByLabelText('Срок аренды')).toBeNull();
+  for (const category of ['parking', 'commercial', 'land']) {
+    rerender(fields('long_rent', category, updated));
+    expect(screen.getByLabelText('Срок аренды')).toHaveProperty(
+      'value',
+      'year_or_longer',
+    );
+  }
   rerender(fields('short_rent', 'apartment', updated));
   expect(screen.queryByLabelText('Срок аренды')).toBeNull();
 });
 
-test('residential rentals start with three separate guest rules set to No', () => {
-  const terms = defaultRentalGuestPolicies('short_rent', 'house');
-  expect(terms).toEqual({
-    childrenPolicy: 'Нет',
-    petsPolicy: 'Нет',
-    smokingPolicy: 'Нет',
-  });
-  expect(defaultRentalGuestPolicies('sale', 'house')).toEqual({});
-  expect(defaultRentalGuestPolicies('long_rent', 'parking')).toEqual({});
+test('guest rules start blank and each explicit decision can be cleared', () => {
   const change = vi.fn();
-  render(
+  const fields = (terms: ListingTerms) => (
     <ListingTermsFields
       deal="short_rent"
       category="house"
       terms={terms}
       onChange={change}
-    />,
+    />
   );
 
+  const { rerender } = render(fields({}));
+  expect(
+    screen.getAllByRole('button', { name: 'Нет', pressed: false }),
+  ).toHaveLength(3);
+  expect(
+    screen.getAllByRole('button', { name: 'Да', pressed: false }),
+  ).toHaveLength(3);
   const smoking = within(screen.getByRole('group', { name: 'Можно курить' }));
+  fireEvent.click(smoking.getByRole('button', { name: 'Нет' }));
+  expect(change).toHaveBeenLastCalledWith({ smokingPolicy: 'Нет' });
+  const terms = { childrenPolicy: 'Да', smokingPolicy: 'Нет' };
+  rerender(fields(terms));
   expect(
     smoking.getByRole('button', { name: 'Нет' }).getAttribute('aria-pressed'),
   ).toBe('true');
   fireEvent.click(smoking.getByRole('button', { name: 'Нет' }));
-  expect(change).not.toHaveBeenCalled();
+  expect(change).toHaveBeenLastCalledWith({ childrenPolicy: 'Да' });
   fireEvent.click(smoking.getByRole('button', { name: 'Да' }));
   expect(change).toHaveBeenCalledWith({ ...terms, smokingPolicy: 'Да' });
 });

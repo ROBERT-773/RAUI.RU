@@ -24,7 +24,10 @@ test('commercial listings retain commercial characteristics and omit optional ho
   expect(listingAttributeFields('commercial', fields)).toEqual(
     fields.slice(0, 3),
   );
-  expect(listingAttributeFields('apartment', fields)).toEqual(fields);
+  expect(listingAttributeFields('apartment', fields)).toEqual([
+    fields[0],
+    ...fields.slice(3),
+  ]);
 });
 
 test('commercial land keeps the subtype and area without building fields', () => {

@@ -686,6 +686,21 @@ test('Populated upgrade from the pinned historical commit through current migrat
     const land = [...houses, 'land'];
     const residential = [...apartments, ...houses];
     const expectedAttributes = attributesAt053.map((row) => {
+      if (row.category_code === 'commercial') {
+        if (row.code === 'commercial_property_type')
+          return {
+            ...row,
+            options: [
+              ...row.options,
+              'Общепит',
+              'Гостиница',
+              'Стрит-ритейл',
+              'Помещение в БЦ',
+            ],
+          };
+        if (row.code === 'commercial_building_class')
+          return { ...row, options: [...row.options, 'C+'] };
+      }
       if (row.code === 'land_status' && land.includes(row.category_code)) {
         return {
           ...row,
@@ -951,6 +966,10 @@ test('Populated upgrade from the pinned historical commit through current migrat
             'flexible_use',
             'residential_building',
             'mansion',
+            'warehouse',
+            'shopping_center',
+            'standalone',
+            'street_retail',
           ],
         ],
         ['commercial_access', 'Доступ', 'enum', ['open', 'passes']],
@@ -1044,6 +1063,75 @@ test('Populated upgrade from the pinned historical commit through current migrat
         ['ventilation', 'Вентиляция', 'boolean'],
       ],
     );
+    addAttributes(
+      ['commercial'],
+      [
+        ['commercial_center_name', 'Название центра', 'string'],
+        [
+          'commercial_wall_material',
+          'Материал стен',
+          'enum',
+          [
+            'Кирпич',
+            'Монолит',
+            'Монолит-кирпич',
+            'Панели',
+            'Блоки',
+            'Металл',
+            'Дерево',
+            'Сэндвич-панели',
+            'Другой',
+          ],
+        ],
+        ['commercial_workplaces', 'Рабочих мест', 'number'],
+        ['commercial_room_count', 'Помещений', 'number'],
+        ['commercial_legal_address', 'Юридический адрес', 'boolean'],
+        ['commercial_power_kw', 'Электрическая мощность, кВт', 'number'],
+        ['commercial_showcase', 'Витринные окна', 'boolean'],
+        ['commercial_front_line', 'Первая линия', 'boolean'],
+        ['commercial_water_points', 'Мокрых точек', 'number'],
+        ['commercial_loading', 'Зона погрузки', 'boolean'],
+        ['commercial_hotel_rooms', 'Номеров в гостинице', 'number'],
+        ['commercial_ventilation', 'Вентиляция и вытяжка', 'boolean'],
+        ['commercial_equipped', 'Оборудование в комплекте', 'boolean'],
+        ['commercial_tenants', 'Есть действующие арендаторы', 'boolean'],
+        ['commercial_business_kind', 'Вид бизнеса', 'string'],
+        ['commercial_business_assets', 'Что входит в сделку', 'string'],
+        ['land_area', 'Площадь участка, м²', 'number'],
+      ],
+    );
+    addAttributes(
+      ['parking'],
+      [
+        ['parking_inspection_pit', 'Смотровая яма', 'boolean'],
+        ['parking_pass', 'Въезд по пропуску', 'boolean'],
+      ],
+    );
+    for (const row of expectedAttributes.filter(
+      (item) =>
+        item.category_code === 'land' &&
+        [
+          'land_category',
+          'land_status',
+          'land_access',
+          'land_shape',
+          'electricity',
+          'water_supply',
+          'sewerage',
+          'gas_supply',
+        ].includes(item.code),
+    ))
+      if (
+        !expectedAttributes.some(
+          (item) =>
+            item.code === row.code && item.category_code === 'commercial',
+        )
+      )
+        expectedAttributes.push({
+          ...row,
+          category_code: 'commercial',
+          required: false,
+        });
     const keyed = (rows: typeof upgradedAttributes) =>
       new Map(rows.map((row) => [row.category_code + '.' + row.code, row]));
     assert.deepEqual(keyed(upgradedAttributes), keyed(expectedAttributes));

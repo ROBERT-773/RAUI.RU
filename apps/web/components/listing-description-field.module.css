@@ -23,7 +23,6 @@
   font-weight: 450;
   line-height: 1.5;
 }
-.header,
 .footer {
   display: flex;
   flex-wrap: wrap;
@@ -31,7 +30,7 @@
   justify-content: space-between;
   gap: 0.45rem;
 }
-.field .header .generate,
+.field .footer .generate,
 .field .footer .undo {
   display: inline-flex;
   align-items: center;
@@ -65,14 +64,15 @@
   background: transparent;
   font-size: 0.8125rem;
 }
-.field .header .generate:disabled {
+.field .footer .generate:disabled {
+  color: var(--muted);
   opacity: 0.78;
   cursor: default;
 }
-.field .header .generate[aria-busy='true'] {
+.field .footer .generate[aria-busy='true'] {
   cursor: progress;
 }
-.field .header .generate:enabled:is(:hover, :focus-visible) {
+.field .footer .generate:enabled:is(:hover, :focus-visible) {
   border-color: color-mix(in srgb, var(--action) 45%, var(--surface));
   background: color-mix(in srgb, var(--action) 11%, var(--surface));
 }
@@ -133,6 +133,10 @@
 .length {
   margin-inline-start: auto;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.hint {
+  flex-basis: 100%;
 }
 .visuallyHidden {
   position: absolute;
@@ -143,7 +147,7 @@
   white-space: nowrap;
 }
 @media (max-width: 30rem) {
-  .field .header .generate {
+  .field .footer .generate {
     font-size: 0.8125rem;
     padding-inline: 0.5rem;
     gap: 0.25rem;
@@ -151,13 +155,13 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .field .header .generate {
+  .field .footer .generate {
     transition:
       background-color 140ms,
       border-color 140ms,
       transform 140ms;
   }
-  .field .header .generate:enabled:active {
+  .field .footer .generate:enabled:active {
     transform: translateY(1px);
   }
   .generate[aria-busy='true'] svg {
