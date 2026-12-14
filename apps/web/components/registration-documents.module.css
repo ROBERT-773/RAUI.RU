@@ -31,15 +31,31 @@
   font-weight: 650;
 }
 
-:global(form.account-form) .mandatory label.choice {
+:global(form.account-form) :is(.mandatory, .optional) label.choice {
   display: grid;
-  padding: 0.35rem 0.55rem;
-  border-radius: 0.5rem;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 0.55rem;
+  align-items: start;
+  padding: 0.55rem 0.65rem;
+  border-radius: 0.625rem;
+  background: var(--raui-canvas);
+}
+
+:global(form.account-form)
+  :is(.mandatory, .optional)
+  label.choice:has(input:checked) {
   background: var(--raui-action-tint, #eaf1f7);
 }
 
-:global(form.account-form) .mandatory label.choice > input[type='checkbox'] {
+:global(form.account-form)
+  :is(.mandatory, .optional)
+  label.choice
+  > input[type='checkbox'] {
   appearance: none;
+  inline-size: 18px;
+  block-size: 18px;
+  margin: 0.1rem 0 0;
+  padding: 0;
   display: grid;
   place-content: center;
   border: 1px solid var(--raui-control-line, #607a91);
@@ -49,7 +65,7 @@
 }
 
 :global(form.account-form)
-  .mandatory
+  :is(.mandatory, .optional)
   label.choice
   > input[type='checkbox']:checked {
   border-color: var(--cabinet-action-hover, #153a5b);
@@ -57,7 +73,7 @@
 }
 
 :global(form.account-form)
-  .mandatory
+  :is(.mandatory, .optional)
   label.choice
   > input[type='checkbox']:checked::after {
   content: '';
@@ -68,11 +84,14 @@
   transform: translateY(-1px) rotate(45deg);
 }
 
-:global(form.account-form) .mandatory label.choice > input:focus-visible {
+:global(form.account-form)
+  :is(.mandatory, .optional)
+  label.choice
+  > input:focus-visible {
   outline-color: var(--raui-focus, #245982);
 }
 
-.mandatory .choice a {
+:is(.mandatory, .optional) .choice a {
   display: inline;
   min-height: 0;
   color: var(--auth-accent-ink, #245982);
@@ -83,20 +102,30 @@
   min-inline-size: 0;
 }
 
+.optional .choice + .choice {
+  margin-block-start: 0.3rem;
+}
+
 @media (forced-colors: active) {
-  :global(form.account-form) .mandatory label.choice > input[type='checkbox'] {
+  :global(form.account-form)
+    :is(.mandatory, .optional)
+    label.choice
+    > input[type='checkbox'] {
     appearance: auto;
     display: revert;
   }
 
   :global(form.account-form)
-    .mandatory
+    :is(.mandatory, .optional)
     label.choice
     > input[type='checkbox']:checked::after {
     content: none;
   }
 
-  :global(form.account-form) .mandatory label.choice > input:focus-visible {
+  :global(form.account-form)
+    :is(.mandatory, .optional)
+    label.choice
+    > input:focus-visible {
     outline-color: Highlight;
   }
 }

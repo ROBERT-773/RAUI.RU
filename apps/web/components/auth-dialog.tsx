@@ -8,6 +8,8 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import BrandLogo from './brand-logo';
+import { X } from 'lucide-react';
+import AuthSkyline from './auth-skyline';
 import SignInHelp from './sign-in-help';
 import SocialSignInOptions from './social-sign-in-options';
 import styles from './auth-dialog.module.css';
@@ -140,26 +142,29 @@ export default function AuthDialog({
       <div className={styles.layout}>
         {wide && (
           <aside className={styles.intro}>
-            <p>Портал недвижимости</p>
-            <strong>Недвижимость без переплат</strong>
-            <span>
-              Находите объекты, сохраняйте подборки и общайтесь с авторами
-              объявлений.
-            </span>
+            <div className={styles.introBody}>
+              <p>Личный кабинет</p>
+              <strong>Мой РАУИ</strong>
+              <span>
+                Сохраняйте подборки, размещайте объявления и общайтесь с
+                клиентами.
+              </span>
+              <AuthSkyline className={styles.skyline} />
+            </div>
           </aside>
         )}
         <div className={styles.content}>
           <div className={styles.brand}>
-            <BrandLogo />
+            <BrandLogo showCaption={false} />
+            <button
+              className={styles.close}
+              type="button"
+              aria-label="Закрыть"
+              onClick={onClose}
+            >
+              <X size={20} aria-hidden />
+            </button>
           </div>
-          <button
-            className={styles.close}
-            type="button"
-            aria-label="Закрыть"
-            onClick={onClose}
-          >
-            ×
-          </button>
           {children}
           {wide && <SocialSignInOptions />}
           <SignInHelp />

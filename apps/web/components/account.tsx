@@ -465,12 +465,6 @@ export default function Account({
             }}
           />
         )}
-        {register && (
-          <p className="registration-expectations">
-            Кабинет откроется сразу. Для подачи объявления подтвердите почту и
-            телефон.
-          </p>
-        )}
         {socialRegistration && (
           <>
             <SocialProfilePreview profile={socialProfile} />
@@ -618,6 +612,8 @@ export default function Account({
           {register ? (
             <RegistrationFields
               busy={passwordSubmitting}
+              fieldsReady={signupFieldsReady}
+              documentsReady={signupDocumentsReady}
               pendingSession={preview}
               onDocumentsReady={setSignupDocumentsReady}
               initialName={

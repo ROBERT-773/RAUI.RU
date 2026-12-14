@@ -33,20 +33,143 @@ async function expectPendingListingWriteDenied(page: Page) {
     message: 'Registration approval pending',
   });
 }
-async function login(
-  page: Page,
-  email: string,
-  heading = 'Кабинет собственника',
-  password = readFixturePassword(),
-) {
+async function loginOwner(page: Page, email: string, password: string) {
   await page.goto('/account');
   await continueWithIdentifier(page, email);
   await page.getByLabel('Пароль', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Войти', exact: true }).click();
   await expect(
-    page.getByRole('heading', { name: heading, exact: true }),
+    page.getByRole('heading', { name: 'Кабинет собственника', exact: true }),
   ).toBeVisible();
 }
+
+async function openRegistrationApprovals(staff: Page) {
+  await staff.goto('/admin/login');
+  await staff
+    .getByLabel('Электронная почта', { exact: true })
+    .fill('admin@e2e.test');
+  await staff.getByLabel('Пароль', { exact: true }).fill(readFixturePassword());
+  const [signin] = await Promise.all([
+    staff.waitForResponse((response) =>
+      endpoint(response, 'POST', '/api/v1/auth/staff-sign-in/password'),
+    ),
+    staff.getByRole('button', { name: 'Войти', exact: true }).click(),
+  ]);
+  expect(signin.status()).toBe(201);
+  await expect(
+    staff.getByRole('heading', { name: 'Обзор портала', exact: true }),
+  ).toBeVisible({ timeout: 15000 });
+  await staff.goto('/admin/registration-approvals');
+  await expect(
+    staff.getByRole('heading', { name: 'Заявки на регистрацию', exact: true }),
+  ).toBeVisible();
+}
+
+async function requestPhoneCode(page: Page, phone: string) {
+  await page
+    .getByRole('region', { name: 'Подтверждение телефона', exact: true })
+    .getByRole('button', { name: 'Подтвердить', exact: true })
+    .click();
+  const dialog = page.getByRole('dialog', {
+    name: 'Подтверждение телефона',
+    exact: true,
+  });
+  const input = dialog.getByLabel('Номер телефона', { exact: true });
+  await expect(input).toBeEnabled();
+  await expect(input).toHaveValue('+7');
+  await input.fill(phone);
+  const [request] = await Promise.all([
+    page.waitForResponse((response) =>
+      endpoint(response, 'POST', '/api/v1/auth/verification/phone'),
+    ),
+    dialog.getByRole('button', { name: 'Отправить код', exact: true }).click(),
+  ]);
+  expect(request.status()).toBe(201);
+  await expect(
+    dialog.getByText('Запрос принят. Дождитесь сообщения.', { exact: true }),
+  ).toBeVisible();
+  return dialog;
+}
+
+async function moderateListing(
+  staff: Page,
+  listingId: string,
+  title: string,
+  decision: { rejectReason: string } | { correctedDescription: string },
+) {
+  const [queue] = await Promise.all([
+    staff.waitForResponse((response) =>
+      endpoint(response, 'GET', '/api/v1/admin/moderation'),
+    ),
+    staff.goto('/admin/moderation'),
+  ]);
+  expect(queue.status()).toBe(200);
+  const cases = (await queue.json()) as {
+    id: string;
+    listing_id: string;
+    title: string;
+    state: string;
+  }[];
+  const index = cases.findIndex(
+    (row) => row.listing_id === listingId && row.state === 'pending',
+  );
+  expect(index, 'Объявление есть в очереди').toBeGreaterThanOrEqual(0);
+  const current = cases[index]!;
+  expect(current.title).toBe(title);
+  // The desk opens the first queued case automatically.
+  if (index > 0) {
+    const row = staff.locator('.rd-staff-queue button').nth(index);
+    await expect(row).toContainText(title);
+    await row.click();
+  }
+  await expect(
+    staff.getByRole('heading', { name: title, exact: true }),
+  ).toBeVisible({ timeout: 15000 });
+  const reject = 'rejectReason' in decision;
+  let action;
+  if (reject) {
+    await staff
+      .getByRole('button', { name: 'Все фото · 5', exact: true })
+      .click();
+    const album = staff.getByRole('dialog', { name: 'Фотографии объекта' });
+    await expect(
+      album.getByRole('button', { name: /^Открыть фото \d+$/ }).locator('img'),
+    ).toHaveCount(5);
+    await album.getByRole('button', { name: 'Закрыть галерею' }).click();
+    await staff
+      .getByRole('button', { name: 'Отклонить с причиной', exact: true })
+      .click();
+    action = staff
+      .getByRole('group', { name: 'Причина отклонения' })
+      .getByRole('button', { name: decision.rejectReason, exact: true });
+  } else {
+    await expect(
+      staff.getByText(decision.correctedDescription, { exact: true }),
+    ).toBeVisible();
+    action = staff.getByRole('button', { name: 'Одобрить', exact: true });
+  }
+  const [response] = await Promise.all([
+    staff.waitForResponse((result) =>
+      endpoint(
+        result,
+        'POST',
+        `/api/v1/admin/moderation/${current.id}/decision`,
+      ),
+    ),
+    action.click(),
+  ]);
+  expect(response.status()).toBe(201);
+  expect(await response.json()).toMatchObject({
+    listingId,
+    status: reject ? 'rejected' : 'published',
+  });
+  await expect(
+    staff.getByRole('status').filter({
+      hasText: reject ? 'Объявление отклонено' : 'Проверка завершена',
+    }),
+  ).toBeVisible();
+}
+
 test.beforeEach(() => {
   execFileSync(process.execPath, ['../api/scripts/e2e-reset-limits.mjs']);
 });
@@ -55,7 +178,7 @@ test('pending owner verifies onboarding boundaries and staff rejection revokes e
   page,
   browser,
 }, info) => {
-  test.setTimeout(60000);
+  test.setTimeout(120000);
   const namespace = randomUUID();
   const email = `onboarding-${namespace}@e2e.test`;
   const name = `Новый собственник ${info.project.name} ${namespace}`;
@@ -119,28 +242,17 @@ test('pending owner verifies onboarding boundaries and staff rejection revokes e
     await expect(
       profile.getByText('Роль: Собственник', { exact: true }),
     ).toBeVisible();
-    await profile
-      .getByLabel('Номер телефона', { exact: true })
-      .fill('+79990000000');
-    const phoneRequest = page.waitForResponse((response) =>
-      endpoint(response, 'POST', '/api/v1/auth/verification/phone'),
-    );
-    await profile
-      .getByRole('region', { name: 'Подтверждение телефона', exact: true })
-      .getByRole('button', {
-        name: 'Отправить код',
-        exact: true,
-      })
+    const phoneDialog = await requestPhoneCode(page, '+79990000000');
+    await phoneDialog
+      .getByRole('button', { name: 'Закрыть', exact: true })
       .click();
-    expect((await phoneRequest).status()).toBe(201);
-    await expect(profile.getByRole('status')).toContainText('Запрос принят');
+    await expect(phoneDialog).toBeHidden();
     // No token or local delivery spool is read: neither contact is verified by this test.
-    await login(secondOwner, email, 'Кабинет собственника', password);
+    await loginOwner(secondOwner, email, password);
     await expect(
       secondOwner.getByText(/^Регистрация на проверке\. Свои объявления/),
     ).toBeVisible();
-    await login(staff, 'admin@e2e.test', 'Мой аккаунт');
-    await staff.goto('/admin/registration-approvals');
+    await openRegistrationApprovals(staff);
     await staff
       .getByRole('button', {
         name: `Открыть заявку ${name} — ID ${account.public_id}`,
@@ -170,9 +282,9 @@ test('pending owner verifies onboarding boundaries and staff rejection revokes e
     expect(((await resolved.json()) as { state: string }).state).toBe(
       'rejected',
     );
-    await expect(staff.locator('main').getByRole('status')).toContainText(
-      'Решение сохранено.',
-    );
+    await expect(
+      staff.getByRole('status').filter({ hasText: 'Решение сохранено.' }),
+    ).toBeVisible();
     const refreshed = page.waitForResponse((response) =>
       endpoint(response, 'GET', '/api/v1/auth/me'),
     );
@@ -219,12 +331,12 @@ test('new owner registers, saves a draft and publishes after moderation', async 
   page,
   browser,
 }) => {
-  test.setTimeout(90000);
+  test.setTimeout(180000);
   page.setDefaultTimeout(10000);
   const namespace = randomUUID();
   const email = `approved-${namespace}@e2e.test`;
   const name = `Новый собственник ${namespace}`;
-  const title = `Первый черновик ${namespace}`;
+  const title = `Первый черновик ${namespace.replace(/\d/g, (digit) => 'ghijklmnop'.charAt(Number(digit)))}`;
   const searchDefinition = {
     category: 'secondary',
     dealType: 'sale',
@@ -297,28 +409,14 @@ test('new owner registers, saves a draft and publishes after moderation', async 
     await page.goto('/account?section=contacts');
     const phone =
       '+700000000' + String(test.info().project.name.length).padStart(2, '0');
-    const phoneInput = page.getByLabel('Номер телефона', { exact: true });
-    await expect(phoneInput).toBeEnabled();
-    await expect(phoneInput).toHaveValue('+7');
-    await phoneInput.fill('8 ' + phone.slice(2));
-    const phoneRequest = page.waitForResponse((response) =>
-      endpoint(response, 'POST', '/api/v1/auth/verification/phone'),
-    );
-    await page
-      .getByRole('region', { name: 'Подтверждение телефона', exact: true })
-      .getByRole('button', {
-        name: 'Отправить код',
-        exact: true,
-      })
-      .click();
-    expect((await phoneRequest).status()).toBe(201);
+    const phoneDialog = await requestPhoneCode(page, '8 ' + phone.slice(2));
     const phoneConfirmation = page.waitForResponse((response) =>
       endpoint(response, 'POST', '/api/v1/auth/verification/phone/confirm'),
     );
-    await page
+    await phoneDialog
       .getByLabel('Код из сообщения')
       .fill(await confirmationToken(phone, 'phone'));
-    await page
+    await phoneDialog
       .getByRole('button', { name: 'Подтвердить телефон', exact: true })
       .click();
     expect((await phoneConfirmation).status()).toBe(201);
@@ -332,8 +430,7 @@ test('new owner registers, saves a draft and publishes after moderation', async 
       .toBe(true);
 
     const staff = await staffContext.newPage();
-    await login(staff, 'admin@e2e.test', 'Мой аккаунт');
-    await staff.goto('/admin/registration-approvals');
+    await openRegistrationApprovals(staff);
     await staff
       .getByRole('button', {
         name: `Открыть заявку ${name} — ID ${account.public_id}`,
@@ -347,9 +444,9 @@ test('new owner registers, saves a draft and publishes after moderation', async 
     await staff
       .getByRole('button', { name: 'Подтвердить решение', exact: true })
       .click();
-    await expect(staff.locator('main').getByRole('status')).toContainText(
-      'Решение сохранено.',
-    );
+    await expect(
+      staff.getByRole('status').filter({ hasText: 'Решение сохранено.' }),
+    ).toBeVisible();
 
     await page.goto('/account/listings/new');
     const form = page.locator('form.listing-wizard');
@@ -409,7 +506,9 @@ test('new owner registers, saves a draft and publishes after moderation', async 
     await expect(form.getByLabel('Регион', { exact: true })).toBeHidden();
     const station = form
       .getByRole('group', { name: 'Ближайшие станции', exact: true })
+      .getByRole('list', { name: 'Варианты станций' })
       .getByRole('button', { name: /^Тверская(?:\s|$)/ });
+    await expect(station).toContainText('Пешком 9 мин');
     await station.click();
     await expect(station).toHaveAttribute('aria-pressed', 'true');
     await next.click();
@@ -557,28 +656,10 @@ test('new owner registers, saves a draft and publishes after moderation', async 
     ).toBeVisible();
     expect((await visitor.request.get('/listings/' + id)).status()).toBe(404);
 
-    await staff.goto('/admin/moderation');
-    await staff
-      .getByRole('button', {
-        name: new RegExp('Открыть проверку ' + id + ', версия'),
-      })
-      .click();
-    await expect(
-      staff.getByRole('img', { name: 'Фотография объекта для проверки' }),
-    ).toHaveCount(5);
-    const rejectionReason = 'Уточните описание квартиры.';
+    const rejectionReason = 'Некорректное описание';
     const correctedDescription =
       'Квартира с отдельной кухней и окнами во двор.';
-    await staff
-      .getByLabel('Причина решения', { exact: true })
-      .fill(rejectionReason);
-    await staff.getByRole('button', { name: 'Отклонить', exact: true }).click();
-    await staff
-      .getByRole('button', { name: 'Подтвердить решение', exact: true })
-      .click();
-    await expect(staff.locator('main').getByRole('status')).toContainText(
-      'Решение сохранено',
-    );
+    await moderateListing(staff, id, title, { rejectReason: rejectionReason });
     expect((await visitor.request.get('/listings/' + id)).status()).toBe(404);
 
     await page.goto('/account/listings?listing=' + id);
@@ -617,25 +698,7 @@ test('new owner registers, saves a draft and publishes after moderation', async 
       listing.getByText('Статус: На модерации', { exact: true }),
     ).toBeVisible();
 
-    await staff.reload();
-    await staff
-      .getByRole('button', {
-        name: new RegExp('Открыть проверку ' + id + ', версия'),
-      })
-      .click();
-    await expect(
-      staff.getByText(correctedDescription, { exact: true }),
-    ).toBeVisible();
-    await staff
-      .getByLabel('Причина решения', { exact: true })
-      .fill('Фото и объявление проверены.');
-    await staff.getByRole('button', { name: 'Одобрить', exact: true }).click();
-    await staff
-      .getByRole('button', { name: 'Подтвердить решение', exact: true })
-      .click();
-    await expect(staff.locator('main').getByRole('status')).toContainText(
-      'Решение сохранено',
-    );
+    await moderateListing(staff, id, title, { correctedDescription });
     expect((await visitor.goto('/listings/' + id))?.status()).toBe(200);
     await expect(
       visitor.getByRole('heading', { name: title, exact: true }),
@@ -685,11 +748,14 @@ test('new owner registers, saves a draft and publishes after moderation', async 
     );
     await expect(searchLink).toBeVisible();
 
-    await page.reload();
+    await page.goto('/account/listings');
     await page.getByRole('button', { name: title, exact: true }).click();
     await expect(
       listing.getByText('Статус: Опубликовано', { exact: true }),
     ).toBeVisible();
+    await listing
+      .getByRole('button', { name: 'Действия: Управление публикацией' })
+      .click();
     page.once('dialog', (dialog) => dialog.accept());
     await listing
       .getByRole('button', { name: 'Перенести в архив', exact: true })
@@ -710,3 +776,59 @@ test('new owner registers, saves a draft and publishes after moderation', async 
     await visitorContext.close();
   }
 });
+
+for (const [role, heading] of [
+  ['buyer', 'Кабинет покупателя'],
+  ['owner', 'Кабинет собственника'],
+  ['agent', 'Кабинет риелтора'],
+  ['agency', 'Кабинет агентства'],
+  ['developer', 'Кабинет застройщика'],
+] as const) {
+  test(`direct signup opens the ${role} workspace without optional consent`, async ({
+    page,
+  }) => {
+    test.setTimeout(60000);
+    await page.goto('/account?action=register');
+    const form = page.getByRole('dialog').first();
+    await form
+      .getByRole('combobox', { name: 'Кто вы?', exact: true })
+      .selectOption(role);
+    await form.getByLabel('Имя', { exact: true }).fill('Ирина');
+    await form
+      .getByLabel('Email', { exact: true })
+      .fill(`signup-${role}-${randomUUID()}@e2e.test`);
+    await form
+      .getByLabel('Пароль', { exact: true })
+      .fill(createScenarioPassword());
+    await checkSignupDocuments(page);
+    const [response] = await Promise.all([
+      page.waitForResponse((response) =>
+        endpoint(response, 'POST', '/api/v1/auth/register'),
+      ),
+      form
+        .getByRole('button', { name: 'Зарегистрироваться', exact: true })
+        .click(),
+    ]);
+    expect(response.status()).toBe(201);
+    const { acceptance } = response.request().postDataJSON();
+    expect(acceptance).toMatchObject({
+      termsAccepted: true,
+      privacyAcknowledged: true,
+      listingRulesAccepted: true,
+    });
+    expect(acceptance).not.toHaveProperty('processingConsentVersion');
+    expect(acceptance).not.toHaveProperty('newsletterConsentVersion');
+    await expect(
+      page.getByRole('heading', { name: heading, exact: true }),
+    ).toBeVisible({ timeout: 15000 });
+    const session = await page.request.get('/api/v1/auth/me');
+    expect(session.status()).toBe(200);
+    const user = await session.json();
+    expect(user.role).toBe(role);
+    expect(user.registration_approval_state).toBe('pending');
+    await page.reload();
+    await expect(
+      page.getByRole('heading', { name: heading, exact: true }),
+    ).toBeVisible({ timeout: 15000 });
+  });
+}

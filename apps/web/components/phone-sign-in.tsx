@@ -904,6 +904,8 @@ export function SignInByCode<T>(
           <RegistrationFields
             key={signupMode}
             busy={busy}
+            fieldsReady={signupFieldsReady}
+            documentsReady={signupDocumentsReady}
             mode={signupMode}
             onDocumentsReady={setSignupDocumentsReady}
           />

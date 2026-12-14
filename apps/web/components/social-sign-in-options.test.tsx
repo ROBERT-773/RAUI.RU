@@ -111,6 +111,8 @@ it('social registration keeps consent and contact required while omitting a redu
   render(
     <RegistrationFields
       busy={false}
+      fieldsReady={false}
+      documentsReady={false}
       email="contact@example.test"
       initialName="Мария"
       initialFamilyName="Тестовая"

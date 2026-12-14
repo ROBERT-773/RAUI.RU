@@ -1,5 +1,18 @@
 import { useId, useState, type FormEvent } from 'react';
 import { Button } from '@raui/ui';
+import {
+  Eye,
+  EyeOff,
+  CircleHelp,
+  ChevronDown,
+  UserRound,
+  Search,
+  House,
+  BriefcaseBusiness,
+  Building2,
+  Building,
+} from 'lucide-react';
+import styles from './auth-dialog.module.css';
 import RegistrationDocuments from './registration-documents';
 
 type Field = 'name' | 'email' | 'password';
@@ -11,6 +24,28 @@ const roles = [
   ['agency', 'Агентство'],
   ['developer', 'Застройщик'],
 ] as const;
+const roleDetails = {
+  buyer: [
+    Search,
+    'Сохраняйте понравившиеся объекты и подписывайтесь на новые объявления.',
+  ],
+  owner: [
+    House,
+    'Размещайте свои объекты после одобрения регистрации и подтверждения почты и телефона.',
+  ],
+  agent: [
+    BriefcaseBusiness,
+    'Ведите объекты и клиентов. Для публикации нужны одобрение регистрации, подтверждённая почта и телефон.',
+  ],
+  agency: [
+    Building2,
+    'Управляйте командой и объявлениями агентства. Публикация доступна после проверки аккаунта и контактов.',
+  ],
+  developer: [
+    Building,
+    'Работайте с проектами и предложениями застройщика. Публикация доступна после проверки аккаунта и контактов.',
+  ],
+} as const;
 const messages: Record<Field, string> = {
   name: 'Введите имя, в котором есть хотя бы две буквы.',
   email: 'Введите адрес почты, например anna@example.ru.',
@@ -52,43 +87,61 @@ export function signupFieldsValid(form: FormData, mode: RegistrationMode) {
 function RegistrationRoleField({ busy }: { busy: boolean }) {
   const id = useId();
   const [invalid, setInvalid] = useState(false);
+  const [selected, setSelected] = useState<keyof typeof roleDetails | ''>('');
+  const [Icon, help] = selected
+    ? roleDetails[selected]
+    : ([UserRound, 'Роль определяет возможности личного кабинета.'] as const);
   return (
-    <>
+    <div className={styles.roleField}>
       <label>
         Кто вы?
-        <select
-          name="role"
-          autoFocus
-          required
-          defaultValue=""
-          disabled={busy}
-          aria-invalid={invalid || undefined}
-          aria-describedby={id + '-help' + (invalid ? ` ${id}-error` : '')}
-          onInvalid={() => setInvalid(true)}
-          onChange={() => setInvalid(false)}
-        >
-          <option value="" disabled>
-            Выберите роль
-          </option>
-          {roles.map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
+        <span className={styles.roleControl}>
+          <Icon size={19} aria-hidden />
+          <select
+            name="role"
+            autoFocus
+            required
+            defaultValue=""
+            disabled={busy}
+            aria-invalid={invalid || undefined}
+            aria-describedby={id + '-help' + (invalid ? ` ${id}-error` : '')}
+            onInvalid={() => setInvalid(true)}
+            onChange={(event) => {
+              setInvalid(false);
+              setSelected(
+                roles.find(([value]) => value === event.target.value)?.[0] ??
+                  '',
+              );
+            }}
+          >
+            <option value="" disabled>
+              Выберите роль
             </option>
-          ))}
-        </select>
+            {roles.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <ChevronDown size={18} aria-hidden />
+        </span>
       </label>
       {invalid && (
         <p className="registration-field-error" id={id + '-error'} role="alert">
           Выберите роль для кабинета.
         </p>
       )}
-      <p id={id + '-help'}>Роль определяет возможности личного кабинета.</p>
-    </>
+      <p id={id + '-help'} aria-live="polite">
+        {help}
+      </p>
+    </div>
   );
 }
 
 export default function RegistrationFields({
   busy,
+  fieldsReady,
+  documentsReady,
   pendingSession = false,
   email = '',
   initialName,
@@ -97,6 +150,8 @@ export default function RegistrationFields({
   onDocumentsReady,
 }: {
   busy: boolean;
+  fieldsReady: boolean;
+  documentsReady: boolean;
   pendingSession?: boolean;
   email?: string;
   initialName?: string | undefined;
@@ -226,7 +281,11 @@ export default function RegistrationFields({
               onPointerDown={(event) => event.preventDefault()}
               onClick={() => setVisible(!visible)}
             >
-              {visible ? 'Скрыть' : 'Показать'}
+              {visible ? (
+                <EyeOff size={19} aria-hidden />
+              ) : (
+                <Eye size={19} aria-hidden />
+              )}
             </Button>
           </div>
           {error('password')}
@@ -238,6 +297,14 @@ export default function RegistrationFields({
         disabled={busy}
         onRequiredChange={onDocumentsReady}
       />
+      {!busy && (!fieldsReady || !documentsReady) && (
+        <p className={styles.signupHint} aria-live="polite">
+          <CircleHelp size={17} aria-hidden />
+          {!fieldsReady
+            ? 'Заполните обязательные поля, чтобы продолжить.'
+            : 'Ознакомьтесь с тремя обязательными документами и отметьте согласия.'}
+        </p>
+      )}
     </>
   );
 }

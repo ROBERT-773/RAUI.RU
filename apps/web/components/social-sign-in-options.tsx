@@ -224,7 +224,12 @@ export default function SocialSignInOptions({
               >
                 {provider.mark ?? <Send size={14} strokeWidth={2} />}
               </span>
-              <span>{provider.label}</span>
+              <span>
+                <span>{provider.label}</span>
+                {!enabled && !busy && (
+                  <small className={styles.status}>Скоро</small>
+                )}
+              </span>
             </>
           );
           return (
