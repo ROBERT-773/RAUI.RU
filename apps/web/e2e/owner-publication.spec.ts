@@ -5910,6 +5910,45 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
               animations: 'disabled',
               scale: 'css',
             });
+          if (process.env.RAUI_TERMS_TABLET_CHECK === '1') {
+            const baseViewport = page.viewportSize()!;
+            const footer = draft.locator(
+              '[data-listing-section="preview"]:visible',
+            );
+            for (const [width, height] of [
+              [fixedWidth, 368],
+              [768, 1024],
+              [1280, 920],
+            ]) {
+              await page.setViewportSize({ width: width!, height: height! });
+              await page.emulateMedia({
+                colorScheme: width === 768 ? 'dark' : 'light',
+              });
+              await depositInput.evaluate((el) => {
+                el.scrollIntoView({ block: 'center', behavior: 'instant' });
+                (el as HTMLInputElement).focus();
+              });
+              await expect(depositInput).toBeInViewport({ ratio: 0.98 });
+              await expect(presets).toBeInViewport({ ratio: 0.98 });
+              await expect(footer).toHaveCSS('position', 'static');
+              expect(
+                await page.evaluate(
+                  () =>
+                    document.documentElement.scrollWidth <=
+                    window.innerWidth + 1,
+                ),
+              ).toBe(true);
+              await page.screenshot({
+                path: info.outputPath(
+                  [category, mode, 'compact', width, height].join('-') + '.png',
+                ),
+                animations: 'disabled',
+                scale: 'css',
+              });
+            }
+            await page.setViewportSize(baseViewport);
+            await page.emulateMedia({ colorScheme: 'light' });
+          }
         }
         const lastControl = draft
           .locator('[data-listing-section="price"]:visible')

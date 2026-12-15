@@ -394,14 +394,17 @@ function focusOfferField(form: HTMLFormElement | null, name: string) {
   return true;
 }
 function revealPriceControl(container: HTMLElement, field: Element) {
-  const bar = container
-    .querySelector('[data-listing-section="preview"]')
-    ?.getBoundingClientRect();
-  if (!bar?.height) return;
+  // WebKit can focus the parent section between pointerdown and click on a
+  // chip. Scrolling that entire section moves the button out from under the tap.
+  if (
+    !field.matches(
+      'input:not([type="checkbox"], [type="radio"]), select, textarea',
+    )
+  )
+    return;
   const viewport = window.visualViewport;
   const top = viewport?.offsetTop ?? 0;
-  const limit =
-    Math.min(bar.top, top + (viewport?.height ?? window.innerHeight)) - 12;
+  const limit = top + (viewport?.height ?? window.innerHeight) - 12;
   const input = field.getBoundingClientRect();
   let bottom = input.bottom;
   if (field.matches('input[name="deposit"]')) {
