@@ -391,6 +391,37 @@ for (const [status, code] of [
   });
 
 test.each([
+  ['sms/confirm', 'phone_otp_locked', 'verification', undefined, 900, 900],
+  ['sms/confirm', 'phone_otp_locked', 'verification', '72', 900, 72],
+  ['sms', 'phone_otp_rate_limited', 'cooldown', '42', undefined, 42],
+  ['sms', 'phone_otp_rate_limited', 'hourly', undefined, 1510, 1510],
+])(
+  'preserves staff SMS limit details for %s / %s / %s / %s',
+  async (route, code, limitReason, header, seconds, expected) => {
+    const result = reply(
+      {
+        code,
+        limitReason: code === 'phone_otp_locked' ? undefined : limitReason,
+        retryAfterSeconds: seconds,
+      },
+      429,
+    );
+    if (header) result.headers.set('Retry-After', header);
+    const fetch = vi.fn(async () => result);
+    vi.stubGlobal('fetch', fetch);
+    const { api } = await import('./client');
+    await expect(
+      api('v1/auth/staff-sign-in/' + route, 'POST', {}),
+    ).rejects.toMatchObject({
+      status: 429,
+      retryAfterSeconds: expected,
+      limitReason,
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  },
+);
+
+test.each([
   ['v1/auth/phone-sign-in', 'phone_otp_rate_limited'],
   ['v1/auth/email-sign-in', 'email_sign_in_rate_limited'],
 ])('uses the retry time from %s without a session', async (path, code) => {

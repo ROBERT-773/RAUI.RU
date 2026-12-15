@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowRight,
   Eye,
@@ -8,20 +8,61 @@ import {
   KeyRound,
   Mail,
   MessageSquare,
-  ShieldCheck,
 } from 'lucide-react';
 import { api, ApiError, setCsrf } from '../lib/client';
 import {
   signInBrowserKey,
   type SmsChallenge,
 } from '../lib/pending-sign-in-sms';
-import { invalidPhoneInput, normalizePhoneInput } from '../lib/phone-input';
+import {
+  invalidSmsPhoneInput,
+  normalizeSmsPhoneInput,
+} from '../lib/phone-input';
 import styles from './staff-sign-in.module.css';
 
 type Step =
   | { method: 'password' | 'phone' }
-  | { method: 'sms'; phone: string; browserKey: string; challengeId: string }
+  | {
+      method: 'sms';
+      phone: string;
+      browserKey: string;
+      challengeId: string;
+      expiresAt: number;
+      resendAfter: number;
+    }
   | { method: 'totp'; ticket: string };
+
+type Pause = {
+  method: Step['method'];
+  until: number;
+  phone?: string;
+  message: string;
+};
+
+function editStaffPhone(value: string) {
+  if (value.startsWith('+')) return value;
+  // Keep the second eight in 8 800. A pasted ten-digit number can itself start with 8.
+  if (/^8[\d ()-]*$/.test(value))
+    return normalizeSmsPhoneInput(value) ?? '+7' + value.slice(1);
+  if (/^9\d*$/.test(value)) return '+7' + value;
+  if (/^7\d{10}$/.test(value)) return '+' + value;
+  return value;
+}
+
+function retryTime(until: number) {
+  const date = new Date(until);
+  const clock = 'в ' + date.toLocaleTimeString('ru-RU');
+  return date.toDateString() === new Date().toDateString()
+    ? clock
+    : date.toLocaleDateString('ru-RU') + ' ' + clock;
+}
+
+const limitMessages = {
+  verification: 'Слишком много попыток ввода кода.',
+  hourly: 'Достигнут часовой лимит SMS.',
+  daily: 'Достигнут суточный лимит SMS.',
+  cooldown: 'Вы недавно запрашивали код.',
+};
 
 type LoginResult =
   | { ticket: string }
@@ -31,6 +72,30 @@ export default function StaffSignIn() {
   const [step, setStep] = useState<Step>({ method: 'password' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [phoneInput, setPhoneInput] = useState('');
+  const [pause, setPause] = useState<Pause>();
+  const waiting =
+    pause?.method === step.method &&
+    (!pause.phone || pause.phone === normalizeSmsPhoneInput(phoneInput));
+  useEffect(() => {
+    if (!pause) return;
+    const timer = setTimeout(
+      () => setPause(undefined),
+      Math.max(0, pause.until - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [pause]);
+  useEffect(() => {
+    if (busy || step.method !== 'sms') return;
+    const timer = setTimeout(
+      () => {
+        setStep({ method: 'phone' });
+        setError('Срок действия кода истёк. Запросите новый код.');
+      },
+      Math.max(0, step.expiresAt - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [busy, step]);
   const smsRequest = useRef<{
     phone: string;
     browserKey: string;
@@ -46,19 +111,25 @@ export default function StaffSignIn() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || waiting) return;
     const form = event.currentTarget;
     const values = new FormData(form);
+    const phone =
+      step.method === 'phone'
+        ? normalizeSmsPhoneInput(String(values.get('phone')))
+        : step.method === 'sms'
+          ? step.phone
+          : null;
     const code = String(values.get('code') ?? '');
     setError('');
     setBusy(true);
     try {
       if (step.method === 'phone') {
-        const phone = normalizePhoneInput(String(values.get('phone')));
         if (!phone) {
-          setError(invalidPhoneInput);
+          setError(invalidSmsPhoneInput);
           return;
         }
+        setPhoneInput(phone);
         if (smsRequest.current?.phone !== phone)
           smsRequest.current = {
             phone,
@@ -66,14 +137,21 @@ export default function StaffSignIn() {
             key: crypto.randomUUID(),
           };
         const { browserKey, key } = smsRequest.current;
-        const { challengeId } = await api<SmsChallenge>(
+        const challenge = await api<SmsChallenge>(
           endpoint + 'sms',
           'POST',
           { phone, browserKey },
           { idempotencyKey: key },
         );
         smsRequest.current = null;
-        changeStep({ method: 'sms', phone, browserKey, challengeId });
+        changeStep({
+          method: 'sms',
+          phone,
+          browserKey,
+          challengeId: challenge.challengeId,
+          expiresAt: Date.parse(challenge.expiresAt),
+          resendAfter: Date.parse(challenge.resendAfter),
+        });
       } else {
         const response =
           step.method === 'totp'
@@ -110,14 +188,34 @@ export default function StaffSignIn() {
       }
       form.reset();
     } catch (failure) {
+      if (failure instanceof ApiError && failure.status === 429) {
+        const until = Date.now() + (failure.retryAfterSeconds ?? 0) * 1000;
+        const locked = failure.limitReason === 'verification';
+        const needNewCode =
+          step.method === 'sms' && (locked || until >= step.expiresAt);
+        const method = needNewCode ? 'phone' : step.method;
+        if (needNewCode) changeStep({ method: 'phone' });
+        const message = failure.limitReason
+          ? limitMessages[failure.limitReason]
+          : 'Слишком много запросов.';
+        if (failure.retryAfterSeconds) {
+          setPause({
+            method,
+            until,
+            message,
+            ...(method === 'phone' && phone ? { phone } : {}),
+          });
+        } else {
+          setError(locked ? failure.message : message + ' Попробуйте позже.');
+        }
+        return;
+      }
       setError(
-        failure instanceof ApiError && failure.status === 429
-          ? 'Слишком много попыток. Попробуйте позже.'
-          : failure instanceof ApiError && failure.status === 503
-            ? 'Служба входа временно недоступна. Попробуйте позже.'
-            : step.method === 'totp' || step.method === 'sms'
-              ? 'Проверьте код. Если срок действия истёк, начните вход заново.'
-              : 'Проверьте данные для входа и повторите попытку.',
+        failure instanceof ApiError && failure.status === 503
+          ? 'Служба входа временно недоступна. Попробуйте позже.'
+          : step.method === 'totp' || step.method === 'sms'
+            ? 'Проверьте код. Если срок действия истёк, начните вход заново.'
+            : 'Проверьте данные для входа и повторите попытку.',
       );
     } finally {
       setBusy(false);
@@ -129,9 +227,13 @@ export default function StaffSignIn() {
   return (
     <main id="content" className={styles.stage}>
       <section className={styles.entry} aria-labelledby="staff-login-heading">
-        <span aria-hidden="true" className={styles.emblem}>
-          <ShieldCheck size={27} strokeWidth={1.8} />
-        </span>
+        <img
+          className={styles.emblem}
+          src="/raui-logo-sapphire-icon.svg"
+          width={56}
+          height={56}
+          alt=""
+        />
         <h1 id="staff-login-heading">
           {primary ? 'Вход для сотрудников' : 'Подтверждение входа'}
         </h1>
@@ -167,7 +269,12 @@ export default function StaffSignIn() {
               : 'Введите одноразовый код из приложения.'}
           </p>
         )}
-        <form key={step.method} onSubmit={submit} aria-busy={busy}>
+        <form
+          key={step.method}
+          onSubmit={submit}
+          aria-busy={busy}
+          onChange={() => setError('')}
+        >
           {step.method === 'password' ? (
             <>
               <div className={styles.field}>
@@ -211,7 +318,42 @@ export default function StaffSignIn() {
                 type="tel"
                 name="phone"
                 autoComplete="tel"
-                minLength={8}
+                pattern={String.raw`(?:\+?[78][\s\(\)\-]*)?(?:[0-9][\s\(\)\-]*){10}`}
+                onInvalid={(event) => {
+                  event.preventDefault();
+                  event.currentTarget.focus();
+                  setError(invalidSmsPhoneInput);
+                }}
+                value={phoneInput}
+                readOnly={busy}
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  setPhoneInput(
+                    value === '+' && phoneInput === '+7'
+                      ? ''
+                      : editStaffPhone(value),
+                  );
+                }}
+                onPaste={(event) => {
+                  const field = event.currentTarget;
+                  if (
+                    field.readOnly ||
+                    field.selectionEnd !== field.value.length ||
+                    !(
+                      field.selectionStart === 0 ||
+                      (field.selectionStart === 2 &&
+                        field.value.startsWith('+7'))
+                    )
+                  )
+                    return;
+                  const pasted = normalizeSmsPhoneInput(
+                    event.clipboardData.getData('text'),
+                  );
+                  if (!pasted) return;
+                  event.preventDefault();
+                  setPhoneInput(pasted);
+                  setError('');
+                }}
                 placeholder="+7 (000) 000-00-00"
                 required
               />
@@ -232,12 +374,26 @@ export default function StaffSignIn() {
               />
             </div>
           )}
-          {error && (
+          {waiting ? (
             <p className={styles.error} role="alert">
-              {error}
+              {pause.message}{' '}
+              {step.method === 'phone'
+                ? 'Новый код можно запросить'
+                : 'Повторите попытку'}{' '}
+              {retryTime(pause.until)}.
             </p>
+          ) : (
+            error && (
+              <p className={styles.error} role="alert">
+                {error}
+              </p>
+            )
           )}
-          <button type="submit" className={styles.submit} disabled={busy}>
+          <button
+            type="submit"
+            className={styles.submit}
+            disabled={busy || waiting}
+          >
             {busy
               ? 'Подождите…'
               : step.method === 'phone'
@@ -250,11 +406,19 @@ export default function StaffSignIn() {
               type="button"
               className={styles.reset}
               disabled={busy}
-              onClick={() =>
+              onClick={() => {
+                if (step.method === 'sms' && step.resendAfter > Date.now()) {
+                  setPause({
+                    method: 'phone',
+                    phone: step.phone,
+                    until: step.resendAfter,
+                    message: limitMessages.cooldown,
+                  });
+                }
                 changeStep({
                   method: step.method === 'sms' ? 'phone' : 'password',
-                })
-              }
+                });
+              }}
             >
               Назад
             </button>
