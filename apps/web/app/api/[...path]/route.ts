@@ -250,6 +250,15 @@ async function proxy(
         isUuid(path[5]) &&
         ['thumb', 'small', 'large', 'avif'].includes(path[6] ?? '') &&
         request.method === 'GET'));
+  const adminPasswordResetRoute =
+    path[0] === 'v1' &&
+    path[1] === 'admin' &&
+    path[2] === 'users' &&
+    path.length === 5 &&
+    isUuid(path[3]) &&
+    path[4] === 'password-reset' &&
+    request.method === 'POST' &&
+    !request.nextUrl.search;
   const staffPermissionsRoute =
     path[1] === 'admin' &&
     path[2] === 'users' &&
@@ -446,6 +455,7 @@ async function proxy(
       !feedbackRoute &&
       !feedTrustRoute &&
       !staffPermissionsRoute &&
+      !adminPasswordResetRoute &&
       !staffSnapshot &&
       !registrationRoute &&
       !developerProjectsRoute &&
