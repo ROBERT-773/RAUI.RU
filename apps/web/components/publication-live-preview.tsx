@@ -21,6 +21,7 @@ type PreviewProps = {
   terms?: Record<string, unknown> | undefined;
   cover?: { id: string; url: string; rotation?: number } | undefined;
   coverFile?: File | undefined;
+  coverStatus?: string | undefined;
   localRotation?: number | undefined;
   description?: string | undefined;
   edit?: {
@@ -35,6 +36,77 @@ type PreviewProps = {
 
 const decimal = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
 
+function CoverImage({
+  src,
+  rotation,
+  local,
+  status,
+}: {
+  src: string | undefined;
+  rotation: number;
+  local: boolean;
+  status: string | undefined;
+}) {
+  const [attempt, setAttempt] = useState(0);
+  const [failed, setFailed] = useState(false);
+  if (src && !failed) {
+    // Retry the same processed variant once, preserving its rotation and access path.
+    const retry = attempt
+      ? (src.includes('?') ? '&' : '?') + 'retry=' + attempt
+      : '';
+    return (
+      <img
+        key={attempt}
+        src={src + retry}
+        alt="Обложка объявления"
+        data-quarter-turn={Math.abs(rotation) % 180 === 90 || undefined}
+        onError={() => {
+          if (!local && attempt === 0) setAttempt(1);
+          else setFailed(true);
+        }}
+        style={rotation ? { transform: `rotate(${rotation}deg)` } : undefined}
+      />
+    );
+  }
+  const canRetry = failed && !local;
+  return (
+    <div className={styles.visualPlaceholder}>
+      {!canRetry && (
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 40 40"
+          width="40"
+          height="40"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+        >
+          <rect x="5" y="7" width="30" height="26" rx="4" />
+          <path d="m6 27 9-9 7 6 4-4 8 8" />
+          <circle cx="25" cy="14" r="2" />
+        </svg>
+      )}
+      <span role={canRetry || status ? 'status' : undefined}>
+        {canRetry
+          ? 'Не удалось загрузить обложку'
+          : status || 'Здесь появится обложка'}
+      </span>
+      {canRetry && (
+        <button
+          type="button"
+          onClick={() => {
+            setAttempt((previous) => previous + 1);
+            setFailed(false);
+          }}
+        >
+          Повторить
+        </button>
+      )}
+    </div>
+  );
+}
+
 export default function PublicationLivePreview({
   id,
   title,
@@ -47,12 +119,12 @@ export default function PublicationLivePreview({
   terms,
   cover,
   coverFile,
+  coverStatus,
   localRotation,
   description,
   edit,
 }: PreviewProps) {
   const [localCover, setLocalCover] = useState<{ file: File; url: string }>();
-  const [unavailableImage, setUnavailableImage] = useState<string>();
 
   const waitingForConversion =
     coverFile?.type === 'image/heic' || coverFile?.type === 'image/heif';
@@ -77,7 +149,6 @@ export default function PublicationLivePreview({
   const localUrl = localCover?.file === coverFile ? localCover?.url : undefined;
   const selectedImage = localUrl ?? cover?.url;
   const rotation = (localUrl ? localRotation : cover?.rotation) ?? 0;
-  const image = selectedImage === unavailableImage ? undefined : selectedImage;
   const value = Number(price);
   const room = category === 'room';
   const area = Number(room ? attributes?.room_area : attributes?.area);
@@ -144,34 +215,17 @@ export default function PublicationLivePreview({
         <div className={styles.image}>
           {waitingForConversion ? (
             <HeicPlaceholder />
-          ) : image ? (
-            <img
-              src={image}
-              alt="Обложка объявления"
-              data-quarter-turn={Math.abs(rotation) % 180 === 90 || undefined}
-              onError={() => setUnavailableImage(image)}
-              style={
-                rotation ? { transform: `rotate(${rotation}deg)` } : undefined
+          ) : (
+            <CoverImage
+              key={selectedImage}
+              src={selectedImage}
+              local={Boolean(localUrl)}
+              rotation={rotation}
+              status={
+                coverStatus ??
+                (coverFile ? 'Обложка появится после обработки' : undefined)
               }
             />
-          ) : (
-            <div className={styles.visualPlaceholder}>
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 40 40"
-                width="40"
-                height="40"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-              >
-                <rect x="5" y="7" width="30" height="26" rx="4" />
-                <path d="m6 27 9-9 7 6 4-4 8 8" />
-                <circle cx="25" cy="14" r="2" />
-              </svg>
-              <span>Здесь появится обложка</span>
-            </div>
           )}
           {dealText && <p className={styles.deal}>{dealText}</p>}
         </div>

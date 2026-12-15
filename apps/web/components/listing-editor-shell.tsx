@@ -1,5 +1,19 @@
-import { useState, type FocusEvent, type ReactNode } from 'react';
-import { Check, ChevronDown, Circle, Eye, LogOut, Save } from 'lucide-react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FocusEvent,
+  type ReactNode,
+} from 'react';
+import {
+  ArrowRight,
+  Check,
+  ChevronDown,
+  Circle,
+  Eye,
+  LogOut,
+  Save,
+} from 'lucide-react';
 import { descriptionError } from '@raui/config/listing-text';
 import { termsIssues, type FieldIssues } from '../lib/listing-form-validation';
 import { LISTING_DESCRIPTION_LIMIT } from '@raui/types/product';
@@ -130,10 +144,58 @@ export function ContactPreferences({
   );
 }
 
+// In-place preview editors focus without scrolling. On a phone the keyboard
+// can then resize just the visual viewport, leaving the field behind the bar.
+function useEditorBarVisibility() {
+  const barRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const bar = barRef.current;
+    const editor = bar?.parentElement;
+    if (!bar || !editor) return;
+    const viewport = window.visualViewport;
+    let frame = 0;
+    const reveal = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const field = document.activeElement;
+        if (
+          !field ||
+          !editor.contains(field) ||
+          !field.matches(
+            'input:not([type="checkbox"], [type="radio"], [type="file"]), textarea, select',
+          )
+        )
+          return;
+        const panel = bar.getBoundingClientRect();
+        if (!panel.height) return;
+        const top = viewport?.offsetTop ?? 0;
+        const bottom = top + (viewport?.height ?? window.innerHeight);
+        const limit = Math.min(bottom, panel.top) - 12;
+        const rect = field.getBoundingClientRect();
+        const shift = Math.min(rect.bottom - limit, rect.top - top - 8);
+        if (shift > 0) window.scrollBy({ top: shift, behavior: 'instant' });
+      });
+    };
+    editor.addEventListener('focusin', reveal);
+    viewport?.addEventListener('resize', reveal);
+    window.addEventListener('resize', reveal);
+    return () => {
+      editor.removeEventListener('focusin', reveal);
+      viewport?.removeEventListener('resize', reveal);
+      window.removeEventListener('resize', reveal);
+      cancelAnimationFrame(frame);
+    };
+  }, []);
+  return barRef;
+}
+
 export function EditorBar({
   form,
   previewId,
   photos,
+  photosReady,
+  next,
+  onSection,
   deal,
   category,
   terms,
@@ -148,6 +210,10 @@ export function EditorBar({
   form: string;
   previewId: string;
   photos: number;
+  photosReady?: boolean;
+  next?: { label: string; hint: string; go: () => void } | undefined;
+  onSection?:
+    ((key: 'photos' | 'title' | 'description' | 'price') => void) | undefined;
   deal: string;
   category?: string | undefined;
   terms: ListingTerms;
@@ -159,10 +225,16 @@ export function EditorBar({
   onExit: () => void;
   children?: ReactNode;
 }) {
+  const barRef = useEditorBarVisibility();
   const checks = [
-    { label: 'Фото ' + photos + '/21', done: photos >= 5 && photos <= 21 },
-    { label: 'Название', done: !!title.trim() && !issues.title },
     {
+      key: 'photos',
+      label: 'Фото ' + photos + '/21',
+      done: photosReady ?? (photos >= 5 && photos <= 21),
+    },
+    { key: 'title', label: 'Название', done: !!title.trim() && !issues.title },
+    {
+      key: 'description',
       label: 'Описание',
       done:
         description.trim().length >= 15 &&
@@ -171,41 +243,75 @@ export function EditorBar({
         !descriptionError(description),
     },
     {
+      key: 'price',
       label: 'Цена',
       done:
         !issues.price &&
         !Object.keys(termsIssues(deal, terms, {}, true, category)).length,
     },
-  ];
+  ] as const;
   return (
-    <div className={styles.bar} data-editor-bar="">
+    <div ref={barRef} className={styles.bar} data-editor-bar="">
       {children}
       <ul className={styles.checks} aria-label="Готовность объявления">
-        {checks.map(({ label, done }) => {
+        {checks.map(({ label, done, key }) => {
           const Icon = done ? Check : Circle;
+          const caption = (
+            <>
+              <Icon aria-hidden="true" size={done ? 14 : 10} />
+              {label}
+            </>
+          );
           return (
             <li
               key={label}
               data-done={done}
               aria-label={label + (done ? ' — готово' : ' — не заполнено')}
             >
-              <Icon aria-hidden="true" size={done ? 14 : 10} />
-              {label}
+              {onSection ? (
+                <button
+                  className={styles.jump}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onSection(key)}
+                >
+                  {caption}
+                </button>
+              ) : (
+                caption
+              )}
             </li>
           );
         })}
       </ul>
+      {next && (
+        <p className={styles.nextHint} id={previewId + '-next'} role="status">
+          {next.hint}
+        </p>
+      )}
       <div className={styles.actions}>
-        <button
-          type="submit"
-          form={form}
-          className={styles.save}
-          disabled={disabled}
-          aria-label="Сохранить изменения"
-        >
-          <Save size={16} aria-hidden="true" />
-          Сохранить
-        </button>
+        {next ? (
+          <button
+            type="button"
+            className={styles.save}
+            aria-describedby={previewId + '-next'}
+            disabled={busy}
+            onClick={next.go}
+          >
+            {next.label} <ArrowRight size={16} aria-hidden="true" />
+          </button>
+        ) : (
+          <button
+            type="submit"
+            form={form}
+            className={styles.save}
+            disabled={disabled}
+            aria-label="Сохранить изменения"
+          >
+            <Save size={16} aria-hidden="true" />
+            Сохранить
+          </button>
+        )}
         <button
           type="button"
           onClick={() => {

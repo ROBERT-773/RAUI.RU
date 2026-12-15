@@ -518,8 +518,8 @@ div.creationFields > fieldset:not([hidden]) {
   line-height: 1.25;
   overflow-wrap: anywhere;
 }
-:global([data-creation-sapphire]) .reviewActions button.advance:enabled {
-  background: var(--raui-action);
+.reviewActions button.advance:enabled {
+  background: var(--raui-action, #145db6);
   color: white;
 }
 :global([data-creation-sapphire])
@@ -711,6 +711,7 @@ div.creationFields > fieldset:not([hidden]) {
   ) {
   scroll-margin-block-end: calc(7rem + env(safe-area-inset-bottom, 0px));
 }
+:global([data-owner-listings]) .navigation.reviewActions,
 :global([data-creation-sapphire]) .navigation.reviewActions,
 .creationFields[data-property-step] > .navigation[data-property-navigation] {
   position: sticky;
@@ -721,6 +722,34 @@ div.creationFields > fieldset:not([hidden]) {
   border-block-start: 1px solid var(--creation-line);
   background: var(--creation-surface);
   box-shadow: 0 -12px 18px -14px rgb(22 51 84 / 20%);
+}
+:global([data-owner-listings]) .navigation.reviewActions {
+  background: var(--cabinet-surface, #fff);
+  border-color: var(--cabinet-line, #dfe8ef);
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+}
+:global([data-owner-listings]) .reviewActions > button {
+  justify-self: stretch;
+  white-space: normal;
+}
+:global([data-owner-listings]) .reviewActions button.advance:enabled {
+  background: #145db6;
+  color: #fff;
+}
+.reviewActions .keepShort {
+  display: none;
+}
+@media (max-width: 24rem) {
+  .reviewActions .keepLong {
+    display: none;
+  }
+  .reviewActions .keepShort {
+    display: inline;
+  }
+  .reviewActions > button {
+    padding-inline: 0.25rem;
+    overflow-wrap: normal;
+  }
 }
 @media (max-width: 26rem), (max-height: 32rem) {
   :global([data-creation-sapphire]) .navigation.reviewActions,

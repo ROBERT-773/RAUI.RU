@@ -1,6 +1,7 @@
 'use client';
 import type { AnalyticsAdapter, AnalyticsEvent } from '@raui/types/product';
 import { fetchApiRead, isReadOnlyPost } from './api-read-scheduler';
+import { listingRequestTimeout, withListingDeadline } from './listing-request';
 import { retryAfterMs } from './retry-after';
 import {
   guestSessionProbeHeader,
@@ -146,46 +147,66 @@ const publicMutations = new Set([
   'v1/auth/password-reset/code/verify',
   'v1/auth/password-reset/code/confirm',
 ]);
-let recovery: Promise<string | undefined> | undefined;
-function recoverCsrf(): Promise<string | undefined> {
-  if (!recovery) {
-    recovery = (async () => {
-      const response = await fetchApiRead('/api/v1/auth/csrf', {
-        cache: 'no-store',
-        headers: { [guestSessionProbeHeader]: '1' },
-      });
-      if (response.status === 204 || response.status === 401) return undefined;
-      if (response.status === 429) throw rateLimitError(response);
-      if (!response.ok)
-        throw new ApiError(
-          'Не удалось выполнить запрос. Попробуйте ещё раз.',
-          response.status,
-        );
-      const value: unknown = await response.json();
-      if (
-        !value ||
-        typeof value !== 'object' ||
-        !('csrfToken' in value) ||
-        typeof value.csrfToken !== 'string' ||
-        !value.csrfToken
-      )
-        throw new Error('Не удалось выполнить запрос. Попробуйте ещё раз.');
-      return value.csrfToken;
-    })().finally(() => {
-      recovery = undefined;
-    });
-  }
-  return recovery;
+async function readCsrf(signal?: AbortSignal): Promise<string | undefined> {
+  const response = await fetchApiRead('/api/v1/auth/csrf', {
+    cache: 'no-store',
+    headers: { [guestSessionProbeHeader]: '1' },
+    ...(signal && { signal }),
+  });
+  if (response.status === 204 || response.status === 401) return undefined;
+  if (response.status === 429) throw rateLimitError(response);
+  if (!response.ok)
+    throw new ApiError(
+      'Не удалось выполнить запрос. Попробуйте ещё раз.',
+      response.status,
+    );
+  const value: unknown = await response.json();
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    !('csrfToken' in value) ||
+    typeof value.csrfToken !== 'string' ||
+    !value.csrfToken
+  )
+    throw new Error('Не удалось выполнить запрос. Попробуйте ещё раз.');
+  return value.csrfToken;
 }
+// A single cancelled upload must not abort recovery for other callers. Keep
+// the bounded pool separate so unrelated sessions retain their existing policy.
+const recovery: Partial<
+  Record<'listing' | 'default', Promise<string | undefined>>
+> = {};
+function recoverCsrf(listing: boolean) {
+  const pool = listing ? 'listing' : 'default';
+  return (recovery[pool] ??= (
+    listing ? withListingDeadline(20_000, undefined, readCsrf) : readCsrf()
+  ).finally(() => {
+    delete recovery[pool];
+  }));
+}
+type ApiOptions = {
+  idempotencyKey?: string;
+  requireSession?: boolean;
+  signal?: AbortSignal;
+};
 export async function api<T>(
   path: string,
   method = 'GET',
   body?: unknown,
-  options?: {
-    idempotencyKey?: string;
-    requireSession?: boolean;
-    signal?: AbortSignal;
-  },
+  options?: ApiOptions,
+): Promise<T> {
+  const timeout = listingRequestTimeout(path, method.toUpperCase(), body);
+  if (!timeout) return requestApi<T>(path, method, body, options, false);
+  return withListingDeadline(timeout, options?.signal, (signal) =>
+    requestApi<T>(path, method, body, { ...options, signal }, true),
+  );
+}
+async function requestApi<T>(
+  path: string,
+  method: string,
+  body: unknown,
+  options: ApiOptions | undefined,
+  listing: boolean,
 ): Promise<T> {
   let token: string | undefined;
   const normalizedMethod = method.toUpperCase();
@@ -196,7 +217,9 @@ export async function api<T>(
     !publicMutations.has(path)
   ) {
     try {
-      token = await recoverCsrf();
+      token = await recoverCsrf(listing);
+      if (listing && options?.signal?.aborted)
+        throw new DOMException('Aborted', 'AbortError');
     } catch (error) {
       // A blocked account can still contact support as a guest.
       if (

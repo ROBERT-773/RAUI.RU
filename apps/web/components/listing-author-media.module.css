@@ -83,6 +83,10 @@
   gap: 0.25rem 0.75rem;
 }
 
+.galleryHeader + .gallery {
+  margin-block-start: 0.625rem;
+}
+
 .galleryHeader .photoCount {
   padding: 0.25rem 0.625rem;
   color: var(--cabinet-link);
@@ -242,6 +246,20 @@
   border-radius: 0;
 }
 
+.openPreview .preview[data-loading] {
+  opacity: 0;
+}
+
+.openPreview .retryLabel {
+  display: inline-block;
+  padding: 0.3rem 0.55rem;
+  border-radius: 0.5rem;
+  background: var(--photo-caption);
+  color: #fff;
+  font-size: 0.8125rem;
+  line-height: 1.25;
+}
+
 .localFrame {
   position: absolute;
   inset: 0;
@@ -336,6 +354,12 @@
 
 .photoPosition[data-scene] :is(.positionField, .photoNumber) {
   max-inline-size: 100%;
+}
+
+/* Leave the top-right action free even when the scene name is long. */
+.photoPosition[data-scene]:has(.coverAction) {
+  flex-direction: column;
+  align-items: flex-start;
 }
 
 .tile
@@ -592,7 +616,10 @@
     min-block-size: 1.75rem;
   }
 
-  .imageBox:not([data-editing]) .positionField svg {
+  .imageBox:not([data-editing])
+    .photoPosition:not([data-current][data-scene])
+    .positionField
+    svg {
     display: none;
   }
 }
@@ -1224,30 +1251,27 @@
   display: none;
 }
 @media (hover: none), (any-pointer: coarse) {
-  :global([data-creation-sapphire])
-    .photoGallery
-    .imageBox:not([data-editing])
-    .photoPosition:not([data-scene]):has(.coverAction),
-  :global([data-creation-sapphire])
-    .photoGallery
-    .imageBox:not([data-editing])
-    .coverAction {
+  .photoGallery .imageBox:not([data-editing]) .photoPosition:has(.coverAction),
+  .photoGallery .imageBox:not([data-editing]) .coverAction {
     visibility: visible;
     opacity: 1;
     pointer-events: auto;
   }
-  :global([data-creation-sapphire])
+  .photoGallery
     .imageBox:not([data-editing])
-    .photoPosition:has(.coverAction)
+    .photoPosition:not([data-scene]):has(.coverAction)
     .positionField {
     display: none;
   }
-  :global([data-creation-sapphire])
-    .tile
-    .imageBox:not([data-editing])
-    .coverAction,
+  .imageBox:not([data-editing]) .photoPosition[data-scene]:has(.coverAction) {
+    flex-direction: row;
+    align-items: center;
+    max-inline-size: calc(100% - 0.5rem);
+  }
+  .photoGallery .tile .imageBox:not([data-editing]) .coverAction,
   .dragHandle {
     display: inline-flex;
+    flex: none;
     align-items: center;
     justify-content: center;
     width: 44px;
@@ -1272,7 +1296,7 @@
     pointer-events: none;
   }
   .dragHandle:active {
-    color: var(--creation-gold);
+    color: var(--creation-gold, #ffd377);
   }
 }
 

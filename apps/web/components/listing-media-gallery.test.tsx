@@ -1,9 +1,11 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import {
+  act,
   cleanup,
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from '@testing-library/react';
 import type { ListingFile } from '../lib/listing-photo-order';
@@ -11,6 +13,8 @@ import ListingMediaGallery from './listing-media-gallery';
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -111,6 +115,8 @@ test.each(['creation', 'tiles', 'dropzone'] as const)(
     });
     expect(chooser.hasAttribute('data-photo-choice')).toBe(true);
     expect(document.activeElement).toBe(chooser);
+    expect(screen.queryByLabelText('Добавить фотографию')).toBeNull();
+    expect(screen.queryByLabelText('Снять фото')).toBeNull();
     expect(within(chooser).getByText('Выбрано 7 из 10')).toBeTruthy();
     expect(screen.getByRole('alert').textContent).toContain(
       'Можно добавить ещё 7 фото.',
@@ -154,8 +160,11 @@ test('cancelling an oversized selection leaves all slots available and sends no 
   fireEvent.click(screen.getByRole('button', { name: 'Отмена' }));
   expect(onAddPhotos).not.toHaveBeenCalled();
   expect(screen.queryByRole('checkbox')).toBeNull();
-  expect(input.disabled).toBe(false);
-  fireEvent.change(input, { target: { files: [files[1]] } });
+  const restored = screen.getByLabelText<HTMLInputElement>(
+    'Добавить фотографию',
+  );
+  expect(restored.disabled).toBe(false);
+  fireEvent.change(restored, { target: { files: [files[1]] } });
   expect(onAddPhotos).toHaveBeenCalledExactlyOnceWith([files[1]]);
 });
 
@@ -296,6 +305,7 @@ test.each(['creation', 'tiles', 'dropzone'] as const)(
       />,
     );
     expect(screen.getByText(/В очереди или обработке: 4/)).toBeTruthy();
+    expect(screen.getByText(/Не хватает фото для модерации: 1\./)).toBeTruthy();
     expect(screen.getAllByRole('button', { name: /Повернуть/ })).toHaveLength(
       8,
     );
@@ -434,6 +444,154 @@ test('local thumbnail uses the absolute rotation and the ready image uses only t
   expect(img.style.transform).toBe('rotate(180deg)');
   rerender(view('ready'));
   expect(img.style.transform).toBe('');
+});
+
+function serverPhoto() {
+  return screen.getByRole<HTMLImageElement>('img', {
+    name: 'Фотография объекта',
+  });
+}
+
+function expectPhotoSource(path: string) {
+  expect(serverPhoto().src).toBe(new URL(path, location.origin).href);
+}
+
+test('a local JPEG stays visible across server processing and a failed thumbnail request until decoding succeeds', async () => {
+  const create = vi.fn(() => 'blob:local-photo');
+  const revoke = vi.fn();
+  vi.stubGlobal(
+    'URL',
+    class extends URL {
+      static override createObjectURL = create;
+      static override revokeObjectURL = revoke;
+    },
+  );
+  const file = new File([Uint8Array.of(0xff, 0xd8, 0xff)], 'room.jpg', {
+    type: 'image/jpeg',
+  });
+  const view = (state: string) => (
+    <ListingMediaGallery
+      photoLayout="creation"
+      media={[
+        {
+          id: 'one',
+          kind: 'photo',
+          state,
+          rotation: 90,
+          variants: { small: {}, thumb: {} },
+        },
+      ]}
+      localFiles={{ one: file }}
+      privatePreviews={{ one: '/api/v1/media/active-edit/revision/one/' }}
+      photoCount={1}
+      editable
+      refreshNeeded={false}
+      removalDisabled={false}
+      onRemove={vi.fn()}
+    />
+  );
+  const { container, rerender } = render(view('processing'));
+  const local = () => container.querySelector('img[src="blob:local-photo"]');
+  await waitFor(() => expect(local()).not.toBeNull());
+  const original = local()!;
+  fireEvent.load(original);
+  rerender(view('ready'));
+  expectPhotoSource('/api/v1/media/active-edit/revision/one/small?rotation=90');
+  expect(local()).toBe(original);
+  expect(original.getAttribute('data-ready')).toBe('true');
+  vi.useFakeTimers();
+  fireEvent.error(serverPhoto());
+  expect(local()).toBe(original);
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  expectPhotoSource('/api/v1/media/active-edit/revision/one/thumb?rotation=90');
+  expect(local()).toBe(original);
+  expect(revoke).not.toHaveBeenCalled();
+  await act(async () => {
+    fireEvent.load(serverPhoto());
+  });
+  expect(local()).toBeNull();
+  expect(serverPhoto().hasAttribute('data-loading')).toBe(false);
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:local-photo');
+});
+
+test('a reopened draft retries a failed thumbnail once and resets on explicit retry, rotation or a change of private source', async () => {
+  vi.useFakeTimers();
+  const view = (rotation = 0, prefix?: string) => (
+    <ListingMediaGallery
+      media={[
+        {
+          id: 'one',
+          kind: 'photo',
+          state: 'ready',
+          rotation,
+          variants: { small: {} },
+        },
+      ]}
+      privatePreviews={prefix ? { one: prefix } : undefined}
+      photoCount={1}
+      editable
+      refreshNeeded={false}
+      removalDisabled={false}
+      onRemove={vi.fn()}
+    />
+  );
+  const { rerender } = render(view());
+  const failTwice = async () => {
+    fireEvent.error(serverPhoto());
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expectPhotoSource('/api/v1/media/one/small?retry=1');
+    fireEvent.error(serverPhoto());
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(
+      screen.queryByRole('img', { name: 'Фотография объекта' }),
+    ).toBeNull();
+  };
+  await failTwice();
+  fireEvent.click(
+    screen.getByRole('button', { name: /Загрузить миниатюру повторно/ }),
+  );
+  expectPhotoSource('/api/v1/media/one/small');
+  await failTwice();
+  rerender(view(90));
+  expectPhotoSource('/api/v1/media/one/small?rotation=90');
+  fireEvent.error(serverPhoto());
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  expectPhotoSource('/api/v1/media/one/small?rotation=90&retry=1');
+  fireEvent.error(serverPhoto());
+  rerender(view(90, '/private/one/'));
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  expectPhotoSource('/private/one/small?rotation=90');
+});
+
+test('HEIC keeps its placeholder until the converted image loads instead of handing raw HEIC to the browser', async () => {
+  const file = new File(
+    [Uint8Array.of(0, 0, 0, 20), 'ftypheic', Uint8Array.of(0, 0, 0, 0), 'mif1'],
+    'room.heic',
+    { type: 'image/heic' },
+  );
+  const { container } = render(
+    <ListingMediaGallery
+      media={[{ id: 'one', kind: 'photo', state: 'ready' }]}
+      localFiles={{ one: file }}
+      photoCount={1}
+      editable
+      refreshNeeded={false}
+      removalDisabled={false}
+      onRemove={vi.fn()}
+    />,
+  );
+  const placeholder = await screen.findByRole('img', {
+    name: 'HEIC, превью после обработки',
+  });
+  expect(container.querySelectorAll('img')).toHaveLength(1);
+  const photo = serverPhoto();
+  expectPhotoSource('/api/v1/media/one/small');
+  await act(async () => {
+    fireEvent.load(photo);
+  });
+  expect(placeholder.isConnected).toBe(false);
+  expect(photo.hasAttribute('data-loading')).toBe(false);
 });
 
 test('reports the pending turn without a local image, then clears the notice once the photo is ready', () => {
@@ -586,17 +744,55 @@ test('counts ready, pending and failed photos independently of plans and names t
       onRemove={onRemove}
     />,
   );
-  expect(screen.getByText('Загружено фотографий: 4 из 21.')).toBeTruthy();
+  expect(screen.getByText('4 из 21')).toBeTruthy();
   expect(screen.getByText('Планировок: 1.')).toBeTruthy();
   const summary = screen.getByText(/Готовые фото: 1/).textContent;
-  expect(summary).toContain('осталось: 4');
+  expect(summary).toContain('Не хватает фото для модерации: 1.');
   expect(summary).toContain('В очереди или обработке: 2');
-  expect(summary).toContain('С ошибкой: 1');
+  expect(summary).toContain('Не обработано фото: 1.');
   fireEvent.click(
     screen.getByRole('button', { name: 'Удалить фото с ошибкой' }),
   );
   expect(onRemove).toHaveBeenCalledExactlyOnceWith(media[2]);
 });
+
+test.each(['creation', 'tiles', 'dropzone'] as const)(
+  '%s distinguishes processing and failed files from missing uploads in a 14-photo draft',
+  (photoLayout) => {
+    const view = (ready: number, state: string) => (
+      <ListingMediaGallery
+        photoLayout={photoLayout}
+        media={Array.from({ length: 14 }, (_, index) => ({
+          id: 'image-' + index,
+          state: index < ready ? 'ready' : state,
+          kind: 'photo',
+        }))}
+        photoCount={14}
+        editable
+        refreshNeeded={false}
+        removalDisabled={false}
+        onRemove={vi.fn()}
+      />
+    );
+    const { rerender } = render(view(0, 'processing'));
+    expect(screen.getByText(/В очереди или обработке: 14\./)).toBeTruthy();
+    expect(screen.queryByText(/Не хватает фото/)).toBeNull();
+    rerender(view(0, 'failed'));
+    expect(screen.getByText(/Не обработано фото: 14\./)).toBeTruthy();
+    expect(screen.queryByText(/Не хватает фото/)).toBeNull();
+    rerender(view(9, 'failed'));
+    const summary = screen.getByText(/Готовые фото: 9\./).textContent;
+    expect(summary).toContain('Не обработано фото: 5.');
+    expect(summary).toContain(
+      'Для отправки на модерацию все фото должны быть готовы.',
+    );
+    expect(summary).not.toMatch(/Не хватает фото|удалите|загрузите/i);
+    rerender(view(14, 'ready'));
+    expect(screen.queryByText(/Готовые фото:/)).toBeNull();
+    expect(screen.getByText('14 из 21')).toBeTruthy();
+    expect(screen.queryByText(/Не обработано фото|Не хватает фото/)).toBeNull();
+  },
+);
 
 test('changes the cover, photo position and rotation before removing the chosen photo', () => {
   const first = { id: 'outside', kind: 'photo', state: 'ready' };
@@ -653,6 +849,42 @@ test('changes the cover, photo position and rotation before removing the chosen 
   expect(onRemove).toHaveBeenCalledExactlyOnceWith(second);
 });
 
+test.each(['creation', 'tiles', 'dropzone'] as const)(
+  '%s lets the owner set a cover without opening the editing menu',
+  (photoLayout) => {
+    const onOrder = vi.fn();
+    const media: ListingFile[] = [
+      { id: 'outside', kind: 'photo', state: 'ready' },
+      { id: 'pending', kind: 'photo', state: 'processing' },
+      { id: 'kitchen', kind: 'photo', state: 'ready' },
+    ];
+    const gallery = (locked: boolean) => (
+      <ListingMediaGallery
+        photoLayout={photoLayout}
+        media={media}
+        photoCount={3}
+        refreshNeeded={false}
+        editable
+        removalDisabled={locked}
+        onOrder={onOrder}
+        onRemove={vi.fn()}
+      />
+    );
+    const { container, rerender } = render(gallery(false));
+    const cover = () =>
+      screen.getByRole('button', { name: 'Сделать обложкой' });
+    expect(container.querySelectorAll('[data-drag-handle]')).toHaveLength(2);
+    expect(cover().closest('li')?.dataset.pos).toBe('1');
+    fireEvent.click(cover());
+    expect(onOrder).toHaveBeenCalledExactlyOnceWith(['kitchen', 'outside']);
+    rerender(gallery(true));
+    expect(container.querySelector('[data-drag-handle]')).toBeNull();
+    expect((cover() as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(cover());
+    expect(onOrder).toHaveBeenCalledTimes(1);
+  },
+);
+
 test('groups recognized scenes and keeps the original publishing order available', () => {
   const media: ListingFile[] = [
     { id: 'outside', kind: 'photo', state: 'ready', scene: 'facade' },
@@ -663,6 +895,7 @@ test('groups recognized scenes and keeps the original publishing order available
   ];
   const onChangeKind = vi.fn();
   const onAddPhotos = vi.fn();
+  const onOrder = vi.fn();
   render(
     <ListingMediaGallery
       media={media}
@@ -670,7 +903,7 @@ test('groups recognized scenes and keeps the original publishing order available
       refreshNeeded={false}
       editable
       removalDisabled={false}
-      onOrder={vi.fn()}
+      onOrder={onOrder}
       onRemove={vi.fn()}
       onChangeKind={onChangeKind}
       onAddPhotos={onAddPhotos}
@@ -687,6 +920,21 @@ test('groups recognized scenes and keeps the original publishing order available
   expect(screen.getByText('Фасад дома').closest('li')?.dataset.cover).toBe(
     'true',
   );
+  expect(
+    tileWith('Фасад дома').queryByRole('button', { name: 'Сделать обложкой' }),
+  ).toBeNull();
+  fireEvent.click(
+    tileWith('Балкон').getByRole('button', { name: 'Сделать обложкой' }),
+  );
+  expect(onOrder).toHaveBeenCalledExactlyOnceWith([
+    'balcony',
+    'outside',
+    'kitchen',
+    'unknown',
+  ]);
+  expect(
+    screen.getByRole('list').querySelector('[data-drag-handle]'),
+  ).toBeNull();
   expect(
     tileWith('Балкон').getByRole('button', { name: /Увеличить/ }),
   ).toBeTruthy();

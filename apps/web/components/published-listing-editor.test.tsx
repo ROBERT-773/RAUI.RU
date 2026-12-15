@@ -979,7 +979,7 @@ test('keeps accepted files, skips invalid ones and retries just the unfinished p
     'two.jpg',
     'three.jpg',
   ]);
-  expect(screen.getByText('Загружено фотографий: 3 из 21.')).toBeTruthy();
+  expect(screen.getByText('3 из 21')).toBeTruthy();
 });
 
 test('a replaced photo stays replaced after a lost response, cancellation and reopening at the 21 photo limit', async () => {
@@ -1018,7 +1018,7 @@ test('a replaced photo stays replaced after a lost response, cancellation and re
     await screen.findByRole('region', { name: 'Файлы объявления' }),
   );
   fireEvent.click(gallery.getAllByRole('button', { name: 'Удалить фото' })[0]!);
-  expect(gallery.getByText('Загружено фотографий: 20 из 21.')).toBeTruthy();
+  expect(gallery.getByText('20 из 21')).toBeTruthy();
   fireEvent.change(gallery.getByLabelText('Добавить фотографию'), {
     target: { files: [new File(['test'], 'new.png', { type: 'image/png' })] },
   });
@@ -1030,7 +1030,7 @@ test('a replaced photo stays replaced after a lost response, cancellation and re
   fireEvent.click(
     queue.getByRole('button', { name: 'Отменить загрузку оставшихся файлов' }),
   );
-  await gallery.findByText('Загружено фотографий: 21 из 21.');
+  await gallery.findByText('21 из 21');
   expect(
     gallery
       .getAllByRole('img', { name: 'Фотография объекта' })
@@ -1042,7 +1042,7 @@ test('a replaced photo stays replaced after a lost response, cancellation and re
   const after = within(
     await screen.findByRole('region', { name: 'Файлы объявления' }),
   );
-  expect(after.getByText('Загружено фотографий: 21 из 21.')).toBeTruthy();
+  expect(after.getByText('21 из 21')).toBeTruthy();
   const pictures = after.getAllByRole('img', { name: 'Фотография объекта' });
   expect(pictures).toHaveLength(21);
   expect(pictures[0]?.getAttribute('src')).toContain('photo-1/');

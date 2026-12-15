@@ -20,6 +20,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as config from './config';
 import { MediaWorker } from './modules/media/worker';
+import { configureMediaWorkerImages } from './modules/media/worker-runtime';
 import { ConfiguredStorage } from './modules/media/storage';
 import { Media, type MediaRow } from './modules/media/media';
 import { storeImageVariants } from './modules/media/image-variants';
@@ -339,6 +340,16 @@ test('S3 checks existence using metadata; only missing or empty objects need rep
 });
 
 test('the upload worker publishes four readable variants with one object per size and format', async (t) => {
+  const { memory, files, items } = sharp.cache();
+  const threads = sharp.concurrency();
+  t.after(() => {
+    sharp.cache({ memory: memory.max, files: files.max, items: items.max });
+    sharp.concurrency(threads);
+  });
+  configureMediaWorkerImages();
+  assert.equal(sharp.concurrency(), 1);
+  for (const limit of Object.values(sharp.cache())) assert.equal(limit.max, 0);
+
   const directory = await mkdtemp(join(tmpdir(), 'raui-media-worker-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const settings = config.envSchema.parse({

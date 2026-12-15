@@ -1,0 +1,6 @@
+# Overlay for the application Compose project (not infra/compose.yaml).
+# Only merge with a base file that already defines the media service.
+services:
+  media:
+    mem_limit: 768m
+    memswap_limit: 768m

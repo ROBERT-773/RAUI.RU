@@ -74,13 +74,15 @@ export default function ListingContacts({
     );
   if (settings.canEdit === false)
     return <PreviewContacts settings={settings} />;
+  const canChooseMode = settings.profileMode === 'both';
   return (
     <section className="listing-contacts" aria-label="Контакты объявления">
       <h3>Контакты объявления</h3>
       <p>
-        {contactModes[settings.mode]}. <ProfileLink />
+        {!canChooseMode && contactModes[settings.mode] + '. '}
+        <ProfileLink />
       </p>
-      {settings.mode === 'messages' && (
+      {!canChooseMode && settings.mode === 'messages' && (
         <p>
           {settings.publicationPhoneRequired
             ? 'Выберите свой номер для подачи объявления. В этом режиме покупатели увидят только возможность написать.'
@@ -90,7 +92,18 @@ export default function ListingContacts({
       {settings.phones.length > 0 ? (
         <fieldset disabled={disabled}>
           <legend>Номера для этого объявления</legend>
-          <p>Можно выбрать до двух. Выбор сохраняется сразу.</p>
+          {canChooseMode &&
+            settings.publicationPhoneRequired &&
+            !settings.selectedPhoneIds.length && (
+              <p>
+                Для подачи выберите свой номер. В режиме «Только сообщения» он
+                скрыт.
+              </p>
+            )}
+          <p>
+            {settings.phones.length > 1 && 'Выберите до двух номеров. '}
+            Выбор сохраняется сразу.
+          </p>
           {settings.phones.map((option) => {
             const index = settings.selectedPhoneIds.indexOf(option.id);
             const checked = index !== -1;
@@ -121,19 +134,22 @@ export default function ListingContacts({
       ) : (
         <p>Сохраните контактный номер в профиле продавца.</p>
       )}
-      <p>
-        <a
-          className={styles.profileLink}
-          href="/account?section=contacts#additional-contact-phone"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Добавить второй номер
-        </a>
-        {
-          ' — сохраните его в профиле, затем обновите контакты и выберите номер для объявления.'
-        }
-      </p>
+      {settings.phones.length < 2 && (
+        <p>
+          <a
+            className={styles.profileLink}
+            href="/account?section=contacts#additional-contact-phone"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {settings.phones.length
+              ? 'Добавить второй номер'
+              : 'Добавить номер'}
+          </a>
+          <br />
+          После добавления обновите контакты и выберите номер.
+        </p>
+      )}
       <button type="button" disabled={disabled} onClick={onRetry}>
         Обновить контакты
       </button>

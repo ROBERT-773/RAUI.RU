@@ -156,7 +156,7 @@ export default function ListingOfferFields({
             Название
             <input
               name="title"
-              placeholder="Тип объекта и его главная особенность"
+              placeholder="Чем выделяется объект?"
               aria-invalid={titleIssue ? true : undefined}
               onBlur={() => setTitleVisited(true)}
               onInvalid={() => setTitleVisited(true)}

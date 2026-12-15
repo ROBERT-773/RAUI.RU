@@ -1,6 +1,6 @@
 import Image from 'next/image';
 import { GripVertical, ImageIcon } from 'lucide-react';
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import LocalThumbnail from './listing-upload-thumbnail';
 import ListingUploadControl from './listing-upload-controls';
 import ListingPhotoChoice from './listing-photo-choice';
@@ -86,113 +86,177 @@ function ActionIcon({
   );
 }
 
-function ReadyThumbnail({
+function GalleryThumbnail({
   item,
   name,
+  localFile,
   privatePreview,
-  previewRotation,
+  currentRotation,
   showZoomIcon,
   scene,
   onTouchEdit,
 }: {
   item: Media;
   name: string;
+  localFile: File | undefined;
   privatePreview?: string | undefined;
-  previewRotation?: number | undefined;
+  currentRotation: number;
   showZoomIcon: boolean;
   scene: string | undefined;
   onTouchEdit?: (() => void) | undefined;
 }) {
-  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState<
+    'initial' | 'waiting' | 'retry' | 'failed'
+  >('initial');
+  const [loaded, setLoaded] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const viewer = useRef<HTMLDialogElement>(null);
+  const ready = hasReadyPreview(item);
+  useEffect(() => {
+    if (!ready || attempt !== 'waiting') return;
+    const timer = window.setTimeout(() => setAttempt('retry'), 800);
+    return () => window.clearTimeout(timer);
+  }, [ready, attempt]);
   const orientation = item.rotation ? '?rotation=' + item.rotation : '';
   const src = privatePreview ?? '/api/v1/media/' + item.id + '/';
-  const rotation =
-    (previewRotation ?? item.rotation ?? 0) - (item.rotation ?? 0);
+  // Keep the same authenticated base for revisions that are not public yet.
+  const thumbnail =
+    attempt !== 'retry'
+      ? src + 'small' + orientation
+      : item.variants?.thumb
+        ? src + 'thumb' + orientation
+        : src + 'small' + orientation + (orientation ? '&' : '?') + 'retry=1';
+  const rotation = currentRotation - (item.rotation ?? 0);
   const quarterTurn = Math.abs(rotation) % 180 === 90;
   const style = rotation ? { transform: `rotate(${rotation}deg)` } : undefined;
-  if (failed)
-    return <span className={styles.status}>Миниатюра недоступна</span>;
+  const failed = attempt === 'failed';
+  // A ready receipt does not mean the phone has decoded the server image.
+  // Keep the existing local preview mounted until the replacement loads.
+  const fallback = localFile ? (
+    <div className={styles.localFrame}>
+      <div
+        role="img"
+        aria-label={'Предпросмотр — ' + name}
+        className={styles.localPreview}
+        data-quarter-turn={currentRotation % 180 === 90 || undefined}
+        style={{ transform: `rotate(${currentRotation}deg)` }}
+      >
+        <LocalThumbnail file={localFile} />
+      </div>
+    </div>
+  ) : (
+    <span className={styles.pendingPreview} aria-live="polite">
+      <ImageIcon size={24} aria-hidden="true" />
+      {item.kind === 'photo' &&
+        isProcessing(item) &&
+        currentRotation !== 0 &&
+        `Поворот принят · ${currentRotation}°`}
+    </span>
+  );
   return (
     <>
-      <button
-        type="button"
-        className={styles.openPreview}
-        aria-label={'Увеличить «' + name + '»'}
-        aria-description={scene}
-        aria-haspopup="dialog"
-        onClick={(event) => {
-          if (
-            onTouchEdit &&
-            event.detail > 0 &&
-            ((event.nativeEvent as PointerEvent).pointerType === 'touch' ||
-              window.matchMedia?.('(hover: none), (pointer: coarse)').matches)
-          ) {
-            onTouchEdit();
-            return;
-          }
-          setExpanded(true);
-          viewer.current?.showModal();
-        }}
-      >
-        <Image
-          unoptimized
-          className={styles.preview}
-          data-quarter-turn={quarterTurn || undefined}
-          src={src + 'small' + orientation}
-          width={96}
-          height={72}
-          style={style}
-          onError={() => setFailed(true)}
-          alt={
-            item.kind === 'floor_plan'
-              ? 'Планировка объекта'
-              : 'Фотография объекта'
-          }
-        />
-        {showZoomIcon && (
-          <span className={styles.previewIcon}>
-            <ActionIcon kind="zoom" />
-          </span>
-        )}
-      </button>
-      <dialog
-        ref={viewer}
-        className={styles.viewer}
-        aria-label={name}
-        onClose={() => setExpanded(false)}
-        onClick={(event) => {
-          if (event.target === event.currentTarget) viewer.current?.close();
-        }}
-      >
-        <div className={styles.viewerBody}>
+      {(!ready || !loaded) && fallback}
+      {ready &&
+        (failed ? (
           <button
             type="button"
-            className={styles.viewerClose}
-            onClick={() => viewer.current?.close()}
+            className={styles.openPreview}
+            aria-label={'Загрузить миниатюру повторно — ' + name}
+            onClick={() => setAttempt('initial')}
           >
-            <ActionIcon kind="close" />
-            Закрыть
+            <span className={styles.retryLabel}>Повторить</span>
           </button>
-          {expanded && (
-            <div className={quarterTurn ? styles.turnedFrame : undefined}>
+        ) : (
+          <button
+            type="button"
+            className={styles.openPreview}
+            aria-label={'Увеличить «' + name + '»'}
+            aria-description={scene}
+            aria-haspopup="dialog"
+            onClick={(event) => {
+              if (
+                onTouchEdit &&
+                event.detail > 0 &&
+                ((event.nativeEvent as PointerEvent).pointerType === 'touch' ||
+                  window.matchMedia?.('(hover: none), (pointer: coarse)')
+                    .matches)
+              ) {
+                onTouchEdit();
+                return;
+              }
+              setExpanded(true);
+              viewer.current?.showModal();
+            }}
+          >
+            {attempt !== 'waiting' && (
               <Image
                 unoptimized
-                width={1200}
-                height={900}
+                className={styles.preview}
+                data-quarter-turn={quarterTurn || undefined}
+                data-loading={!loaded || undefined}
+                src={thumbnail}
+                width={96}
+                height={72}
                 style={style}
-                alt={name}
-                src={
-                  src +
-                  (item.variants && !item.variants.large ? 'small' : 'large') +
-                  orientation
+                onLoad={() => setLoaded(true)}
+                onError={() => {
+                  setLoaded(false);
+                  setAttempt(attempt === 'initial' ? 'waiting' : 'failed');
+                }}
+                alt={
+                  item.kind === 'floor_plan'
+                    ? 'Планировка объекта'
+                    : 'Фотография объекта'
                 }
               />
-            </div>
-          )}
-        </div>
-      </dialog>
+            )}
+            {showZoomIcon && (
+              <span className={styles.previewIcon}>
+                <ActionIcon kind="zoom" />
+              </span>
+            )}
+          </button>
+        ))}
+      {ready && (
+        <dialog
+          ref={viewer}
+          className={styles.viewer}
+          aria-label={name}
+          onClose={() => setExpanded(false)}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) viewer.current?.close();
+          }}
+        >
+          <div className={styles.viewerBody}>
+            <button
+              type="button"
+              className={styles.viewerClose}
+              onClick={() => viewer.current?.close()}
+            >
+              <ActionIcon kind="close" />
+              Закрыть
+            </button>
+            {expanded && (
+              <div className={quarterTurn ? styles.turnedFrame : undefined}>
+                <Image
+                  unoptimized
+                  width={1200}
+                  height={900}
+                  style={style}
+                  alt={name}
+                  src={
+                    src +
+                    (item.variants && !item.variants.large
+                      ? 'small'
+                      : 'large') +
+                    orientation
+                  }
+                />
+              </div>
+            )}
+          </div>
+        </dialog>
+      )}
     </>
   );
 }
@@ -214,7 +278,6 @@ export default function ListingMediaGallery({
   privatePreviews,
   previewRotations,
   photoLayout = 'tiles',
-  navigation,
 }: {
   media: Media[];
   category?: string | undefined;
@@ -233,7 +296,6 @@ export default function ListingMediaGallery({
   privatePreviews?: Record<string, string> | undefined;
   previewRotations?: Record<string, number> | undefined;
   photoLayout?: 'tiles' | 'dropzone' | 'creation';
-  navigation?: ReactNode;
 }) {
   const start = useRef<{
     id: string;
@@ -316,9 +378,13 @@ export default function ListingMediaGallery({
     onOrder?.(ids);
   }
   const failedCount = photographs.filter(
-    (item) => item.state === 'failed',
+    (item) =>
+      item.state === 'failed' ||
+      (item.state === 'ready' && !hasReadyPreview(item)),
   ).length;
   const processingCount = photographs.filter(isProcessing).length;
+  const pending = processingCount > 0 || failedCount > 0;
+  const missing = photoCount < 5 && (!uploadFirst || photoCount > 0);
   return (
     <section
       aria-label="Файлы объявления"
@@ -328,8 +394,9 @@ export default function ListingMediaGallery({
     >
       <div className={styles.galleryHeader}>
         {!cleanGallery && <h3>Фотографии</h3>}
-        <p className={styles.photoCount}>
-          Загружено фотографий: {photoCount} из 21.
+        <p className={styles.photoCount} aria-live="polite">
+          {cleanGallery && 'Фото · '}
+          <span>{photoCount} из 21</span>
         </p>
         {!cleanGallery && photoCount === 0 && (
           <p className={styles.photoTip}>
@@ -339,21 +406,21 @@ export default function ListingMediaGallery({
           </p>
         )}
       </div>
-      {(!uploadFirst || photoCount > 0 || planCount > 0) && (
+      {(pending || missing || planCount > 0 || analysing) && (
         <div className={styles.gallerySummary}>
           <p aria-live="polite">
-            {!uploadFirst && <>Готовые фото: {readyCount}.</>}
-            {readyCount < 5 && (
-              <>
-                {uploadFirst
-                  ? ` Не хватает фото для модерации: ${5 - readyCount}.`
-                  : ` До пяти готовых фото для модерации осталось: ${5 - readyCount}.`}
-              </>
-            )}
+            {pending && <>Готовые фото: {readyCount}.</>}
+            {missing && <> Не хватает фото для модерации: {5 - photoCount}.</>}
             {processingCount > 0 && (
               <> В очереди или обработке: {processingCount}.</>
             )}
-            {failedCount > 0 && <> С ошибкой: {failedCount}.</>}
+            {failedCount > 0 && (
+              <>
+                {' '}
+                Не обработано фото: {failedCount}. Для отправки на модерацию все
+                фото должны быть готовы.
+              </>
+            )}
           </p>
           {planCount > 0 && <p>Планировок: {planCount}.</p>}
           {analysing && <p role="status">Подбираем ракурсы…</p>}
@@ -362,7 +429,6 @@ export default function ListingMediaGallery({
       {refreshNeeded && (
         <p role="status">Список файлов не обновился. Проверяем его повторно.</p>
       )}
-      {navigation}
       {choice && uploadPhotos && (
         <ListingPhotoChoice
           key={choice.id}
@@ -373,7 +439,7 @@ export default function ListingMediaGallery({
           onCancel={() => setChoice(null)}
         />
       )}
-      {uploadFirst && uploadPhotos && (
+      {uploadFirst && uploadPhotos && !choice && (
         <ListingUploadControl
           kind="photo"
           disabled={photoActionsDisabled || photoCount >= 21}
@@ -404,7 +470,7 @@ export default function ListingMediaGallery({
           </button>
         </div>
       )}
-      {(media.length > 0 || (!uploadFirst && uploadPhotos)) && (
+      {(media.length > 0 || (!uploadFirst && uploadPhotos && !choice)) && (
         <ul className={styles.gallery}>
           {visiblePhotos.map(({ item, title }) => {
             const plan = item.kind === 'floor_plan';
@@ -556,42 +622,21 @@ export default function ListingMediaGallery({
                     }
                   }}
                 >
-                  {preview ? (
-                    <ReadyThumbnail
-                      item={item}
-                      name={name}
-                      privatePreview={privatePreviews?.[item.id]}
-                      previewRotation={previewRotations?.[item.id]}
-                      showZoomIcon={!changeKind}
-                      scene={sceneDescription}
-                      onTouchEdit={
-                        canEdit && !editing
-                          ? () => setEditingId(item.id)
-                          : undefined
-                      }
-                    />
-                  ) : localFile ? (
-                    <div className={styles.localFrame}>
-                      <div
-                        role="img"
-                        aria-label={'Предпросмотр — ' + name}
-                        className={styles.localPreview}
-                        data-quarter-turn={
-                          currentRotation % 180 === 90 || undefined
-                        }
-                        style={{ transform: `rotate(${currentRotation}deg)` }}
-                      >
-                        <LocalThumbnail file={localFile} />
-                      </div>
-                    </div>
-                  ) : (
-                    <span className={styles.pendingPreview} aria-live="polite">
-                      <ImageIcon size={24} aria-hidden="true" />
-                      {processingPhoto &&
-                        currentRotation !== 0 &&
-                        `Поворот принят · ${currentRotation}°`}
-                    </span>
-                  )}
+                  <GalleryThumbnail
+                    key={`${privatePreviews?.[item.id] ?? item.id}:${item.kind}:${item.rotation ?? 0}`}
+                    item={item}
+                    name={name}
+                    localFile={localFile}
+                    privatePreview={privatePreviews?.[item.id]}
+                    currentRotation={currentRotation}
+                    showZoomIcon={!changeKind}
+                    scene={sceneDescription}
+                    onTouchEdit={
+                      canEdit && !editing
+                        ? () => setEditingId(item.id)
+                        : undefined
+                    }
+                  />
                   {canEdit && (
                     <button
                       type="button"
@@ -606,8 +651,7 @@ export default function ListingMediaGallery({
                       <ActionIcon kind={editing ? 'close' : 'edit'} />
                     </button>
                   )}
-                  {photoLayout === 'creation' &&
-                    !showScenes &&
+                  {!showScenes &&
                     editable &&
                     onOrder &&
                     position >= 0 &&
@@ -657,11 +701,12 @@ export default function ListingMediaGallery({
                           {positionText}
                         </span>
                       )}
-                      {editable && onOrder && position > 0 && !title && (
+                      {editable && onOrder && position > 0 && (
                         <button
                           type="button"
                           className={styles.coverAction}
                           aria-label="Сделать обложкой"
+                          aria-description={title ? name + ' · ' + title : name}
                           title="Сделать обложкой"
                           disabled={removalDisabled}
                           onClick={() => move(position, 0)}
@@ -731,12 +776,10 @@ export default function ListingMediaGallery({
                     </button>
                   </div>
                 )}
-                {localFile && <small>{name}</small>}
+                {localFile && (!ready || !preview) && <small>{name}</small>}
                 <span
                   className={
-                    ready && preview && !localFile
-                      ? styles.quietStatus
-                      : styles.photoStatus
+                    ready && preview ? styles.quietStatus : styles.photoStatus
                   }
                 >
                   {ready && !preview ? 'Изображение недоступно' : status}
@@ -744,7 +787,7 @@ export default function ListingMediaGallery({
               </li>
             );
           })}
-          {!uploadFirst && uploadPhotos && (
+          {!uploadFirst && uploadPhotos && !choice && (
             <li className={styles.uploadSlot}>
               <ListingUploadControl
                 kind="photo"
@@ -755,7 +798,7 @@ export default function ListingMediaGallery({
           )}
         </ul>
       )}
-      {uploadFloorPlan && (cleanGallery || !needsFloorPlan) && (
+      {!choice && uploadFloorPlan && (cleanGallery || !needsFloorPlan) && (
         <div className={styles.extraPlan}>
           <ListingUploadControl
             kind="floor_plan"
@@ -770,7 +813,8 @@ export default function ListingMediaGallery({
           />
         </div>
       )}
-      {!cleanGallery &&
+      {!choice &&
+        !cleanGallery &&
         ((uploadFloorPlan && needsFloorPlan) ||
           (uploadPhotos && suggested.length > 0)) && (
           <section

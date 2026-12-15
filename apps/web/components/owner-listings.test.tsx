@@ -123,7 +123,7 @@ function showActions(trigger: HTMLElement, name: string) {
 async function advanceToPrice() {
   await screen.findByRole('heading', { name: 'Фото и видео' });
   expect(screen.getByText('Шаг 5 из 8')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'К описанию' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Далее к описанию' }));
   await screen.findByRole('heading', { name: 'Описание', level: 1 });
   expect(screen.getByText('Шаг 6 из 8')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'К цене и условиям' }));
@@ -1736,7 +1736,7 @@ test.each(['save', 'cancel'] as const)(
         .mocked(api)
         .mock.calls.filter(([, method]) => method && method !== 'GET'),
     ).toEqual([]);
-    expect(gallery.getByText('Загружено фотографий: 4 из 21.')).toBeTruthy();
+    expect(gallery.getByText('4 из 21')).toBeTruthy();
     fireEvent.change(
       gallery.getByLabelText('Добавить фотографию', {
         selector: 'input[type="file"]',
@@ -1749,7 +1749,7 @@ test.each(['save', 'cancel'] as const)(
         },
       },
     );
-    await gallery.findByText('Загружено фотографий: 5 из 21.');
+    await gallery.findByText('5 из 21');
     expect(api).toHaveBeenCalledWith(
       privateMedia,
       'POST',
@@ -2613,8 +2613,7 @@ test.each(['photos', 'description', 'price', 'characteristics'])(
             : 'Проверьте обязательные характеристики объекта',
     );
     expect(submit.disabled).toBe(true);
-    if (changed === 'photos')
-      expect(screen.getByText('Загружено фотографий: 4 из 21.')).toBeTruthy();
+    if (changed === 'photos') expect(screen.getByText('4 из 21')).toBeTruthy();
     if (changed === 'description')
       expect(screen.getByLabelText<HTMLTextAreaElement>('Описание').value).toBe(
         'Кратко',
@@ -2678,7 +2677,7 @@ test('one save persists incomplete edits without publishing a draft with no phot
   ).toBe(false);
 });
 
-test('a full apartment photo gallery puts the next action before images and closing tools keeps them intact', async () => {
+test('a full apartment photo gallery keeps Next below the last image and exit, closing tools keeps photos intact', async () => {
   setup('draft', false, 21);
   const fallback = vi.mocked(api).getMockImplementation()!;
   vi.mocked(api).mockImplementation(async (path, ...args) => {
@@ -2706,12 +2705,17 @@ test('a full apartment photo gallery puts the next action before images and clos
   try {
     render(<OwnerListings creationOnly initialListingId={listing.id} />);
     await screen.findByRole('heading', { name: 'Фото и видео' });
-    const next = screen.getByRole('button', { name: 'К описанию' });
+    const next = screen.getByRole('button', { name: 'Далее к описанию' });
     const tools = screen.getByRole('button', {
       name: 'Редактировать — Фотография 21',
     });
     expect(
-      next.compareDocumentPosition(tools) & Node.DOCUMENT_POSITION_FOLLOWING,
+      tools.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole('button', { name: 'Сохранить и выйти' })
+        .compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(
       screen.getByText(/Поворот и удаление доступны под фото/),
@@ -3114,7 +3118,7 @@ test('an apartment rental draft opens photos and preserves partial rental terms 
   await screen.findByRole('heading', { name: 'Фото и видео' });
   expect(screen.queryByRole('textbox', { name: 'Описание' })).toBeNull();
   expect(screen.queryByRole('textbox', { name: 'Цена, ₽ в месяц' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'К описанию' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Далее к описанию' }));
   fireEvent.change(await screen.findByRole('textbox', { name: 'Название' }), {
     target: { value: 'Квартира рядом с парком' },
   });
@@ -3264,7 +3268,7 @@ test.each([true, false])(
     if (creationOnly) {
       await screen.findByRole('heading', { name: 'Фото и видео' });
       expect(screen.queryByRole('textbox', { name: 'Цена, ₽' })).toBeNull();
-      fireEvent.click(screen.getByRole('button', { name: 'К описанию' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Далее к описанию' }));
     }
     expect(
       await screen.findByRole('textbox', { name: 'Описание' }),
@@ -3765,7 +3769,7 @@ test('a batch that exceeds the photo limit leaves the final slot available', asy
   });
   render(<OwnerListings />);
   fireEvent.click(await screen.findByRole('button', { name: listing.title }));
-  await screen.findByText('Загружено фотографий: 20 из 21.');
+  await screen.findByText('20 из 21');
   const input = screen.getByLabelText<HTMLInputElement>('Добавить фотографию');
   const first = new File(['photo'], 'first.png', { type: 'image/png' });
   const second = new File(['photo'], 'second.png', { type: 'image/png' });
@@ -3774,10 +3778,15 @@ test('a batch that exceeds the photo limit leaves the final slot available', asy
     'Можно добавить ещё 1 фото.',
   );
   expect(uploaded).toBe(false);
-  fireEvent.change(input, { target: { files: [first] } });
+  expect(screen.queryByLabelText('Добавить фотографию')).toBeNull();
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Добавить выбранные (1)' }),
+  );
   await waitFor(() => expect(uploaded).toBe(true), { timeout: 3000 });
-  await screen.findByText('Загружено фотографий: 21 из 21.');
-  expect(input.disabled).toBe(true);
+  await screen.findByText('21 из 21');
+  expect(
+    screen.getByLabelText<HTMLInputElement>('Добавить фотографию').disabled,
+  ).toBe(true);
   expect(
     screen.getByLabelText<HTMLInputElement>('Добавить планировку').disabled,
   ).toBe(false);
@@ -3901,7 +3910,7 @@ test('a failed refresh after upload blocks the stale count until polling recover
   try {
     render(<OwnerListings />);
     fireEvent.click(await screen.findByRole('button', { name: listing.title }));
-    await screen.findByText('Загружено фотографий: 20 из 21.');
+    await screen.findByText('20 из 21');
     const upload = screen.getByLabelText<HTMLInputElement>(
       'Добавить фотографию',
     );
@@ -3923,7 +3932,7 @@ test('a failed refresh after upload blocks the stale count until polling recover
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3000);
     });
-    await screen.findByText('Загружено фотографий: 21 из 21.');
+    await screen.findByText('21 из 21');
     expect(upload.disabled).toBe(true);
     expect(submit.disabled).toBe(false);
     fireEvent.change(price, { target: { value: '9100000' } });
@@ -3941,6 +3950,97 @@ test('a failed refresh after upload blocks the stale count until polling recover
     vi.useRealTimers();
   }
 });
+
+test.each(['upload', 'rotate', 'remove', 'concurrent', 'other-photo'])(
+  'a delayed media refresh preserves the dirty draft and only confirms its own revision: %s',
+  async (change) => {
+    setup();
+    const respond = vi.mocked(api).getMockImplementation()!;
+    const url = 'v1/listings/' + listing.id;
+    const gallery = 'v1/media/listing/' + listing.id;
+    const conflict = change === 'concurrent' || change === 'other-photo';
+    const latestVersion = listing.version + (change === 'concurrent' ? 2 : 1);
+    let updated = false;
+    let reads = 0;
+    const title = 'Светлая квартира с лоджией';
+    vi.mocked(api).mockImplementation(async (path, method, body, options) => {
+      if (path === 'v1/media' && method === 'POST') {
+        updated = true;
+        return { id: 'new-photo', state: 'queued' };
+      }
+      if (path === gallery + '/photo/photo-0/rotation' && method === 'PUT') {
+        updated = true;
+        return { version: listing.version + 1 };
+      }
+      if (path === 'v1/media/photo-0' && method === 'DELETE') {
+        updated = true;
+        return { ok: true };
+      }
+      if (updated && path === url) {
+        if (method === 'PATCH') {
+          if ((body as { version: number }).version !== latestVersion)
+            throw new ApiError('Stale listing version', 409);
+          return { ...listing, title, version: latestVersion + 1 };
+        }
+        return { ...listing, version: latestVersion };
+      }
+      const result = await respond(path, method, body, options);
+      if (updated && path === gallery && Array.isArray(result)) {
+        if (++reads === 1) throw new TypeError('Temporary read failure');
+        if (change === 'remove') return result.slice(1);
+        if (change === 'rotate')
+          return [{ ...result[0], rotation: 90 }, ...result.slice(1)];
+        const id = change === 'other-photo' ? 'different-photo' : 'new-photo';
+        return [...result, { id, kind: 'photo', state: 'ready' }];
+      }
+      return result;
+    });
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      render(<OwnerListings />);
+      fireEvent.click(
+        await screen.findByRole('button', { name: listing.title }),
+      );
+      const input = await screen.findByLabelText<HTMLInputElement>('Название');
+      fireEvent.change(input, { target: { value: title } });
+      if (change === 'rotate' || change === 'remove') {
+        const name = change === 'rotate' ? 'Повернуть вправо' : 'Удалить фото';
+        fireEvent.click(screen.getAllByRole('button', { name })[0]!);
+      } else {
+        fireEvent.change(screen.getByLabelText('Добавить фотографию'), {
+          target: {
+            files: [new File(['test-photo'], 'new.png', { type: 'image/png' })],
+          },
+        });
+      }
+      await screen.findByText(
+        'Список файлов не обновился. Проверяем его повторно.',
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      expect(input.value).toBe(title);
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Сохранить изменения' }),
+      );
+      expect(api).toHaveBeenCalledWith(
+        url,
+        'PATCH',
+        expect.objectContaining({
+          version: conflict ? listing.version : latestVersion,
+          title,
+        }),
+      );
+      await screen.findByText(
+        conflict ? /Скопируйте нужные правки/ : 'Изменения сохранены.',
+      );
+      expect(input.value).toBe(title);
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
+  },
+);
 
 test.each(['photos', 'quota'])(
   'photo polling stops when %s detects an expired session',
@@ -4244,9 +4344,87 @@ test.each(['new', 'existing'])(
     expect(
       await within(second).findByText('Ошибка обработки фотографии'),
     ).toBeTruthy();
-    expect(within(first).getByRole('img').getAttribute('src')).toContain(
-      'selected-0/small',
+    const serverImage = within(first).getByRole('img', {
+      name: 'Фотография объекта',
+    });
+    expect(serverImage.getAttribute('src')).toContain('selected-0/small');
+    await act(async () => {
+      fireEvent.load(serverImage);
+    });
+    expect(within(first).getAllByRole('img')).toEqual([serverImage]);
+  },
+);
+
+test.each([
+  { ids: ['existing', 'existing'], added: 0, duplicates: 2, lost: false },
+  {
+    ids: ['one', 'one', 'two', 'existing'],
+    added: 2,
+    duplicates: 2,
+    lost: false,
+  },
+  { ids: ['one', 'two', 'three'], added: 3, duplicates: 0, lost: true },
+  {
+    ids: ['one', 'two', 'two', 'existing', 'three'],
+    added: 3,
+    duplicates: 2,
+    lost: true,
+  },
+])(
+  'photo receipts count unique additions even after a lost reply (case %#)',
+  async ({ ids, added, duplicates, lost }) => {
+    setup('draft', false, 0);
+    const fallback = vi.mocked(api).getMockImplementation()!;
+    const stored = new Set(['existing']);
+    let loseResponse = lost;
+    vi.mocked(api).mockImplementation(async (path, method, body, options) => {
+      if (path.startsWith('v1/media/listing/'))
+        return [...stored].map((id) => ({ id, kind: 'photo', state: 'ready' }));
+      if (path === 'v1/media' && method === 'POST') {
+        const id = ids[parseInt((body as { filename: string }).filename, 10)]!;
+        stored.add(id);
+        if (loseResponse && id === 'two') {
+          loseResponse = false;
+          throw new TypeError('response lost after commit');
+        }
+        return { id, state: 'ready' };
+      }
+      if (path === 'v1/listings/' + listing.id)
+        return { ...listing, version: listing.version + stored.size - 1 };
+      return fallback(path, method, body, options);
+    });
+    render(<OwnerListings />);
+    fireEvent.click(await screen.findByRole('button', { name: listing.title }));
+    const input = await screen.findByLabelText<HTMLInputElement>(
+      'Добавить фотографию',
     );
+    const files = ids.map(
+      (id, i) => new File([id], i + '.png', { type: 'image/png' }),
+    );
+    fireEvent.change(input, { target: { files } });
+    if (lost) {
+      const retry = await screen.findByText(
+        'Повторить отправку «1.png»',
+        {},
+        { timeout: 5000 },
+      );
+      await waitFor(() => expect(retry).toHaveProperty('disabled', false));
+      fireEvent.click(retry);
+    }
+    await waitFor(() => expect(input.disabled).toBe(false), { timeout: 5000 });
+    const status = within(
+      screen.getByRole('region', { name: 'Выбранные файлы' }),
+    ).getByRole('status');
+    expect(status.textContent).toContain(
+      `Принято сервером: ${ids.length} из ${ids.length}.`,
+    );
+    if (duplicates)
+      expect(status.textContent).toContain(
+        `Добавлено фото: ${added}. Пропущено повторов: ${duplicates}.`,
+      );
+    else expect(status.textContent).not.toContain('повторов');
+    expect(screen.getByText(`${1 + added} из 21`)).toBeTruthy();
+    expect(stored).toEqual(new Set(['existing', ...ids]));
   },
 );
 
@@ -4682,6 +4860,56 @@ test('late quota response after unmount never appears in another account', async
     expect(screen.queryByText(/Активных объявлений:/)).toBeNull(),
   );
 });
+test.each(['failed', 'processing'])(
+  'a reopened draft with 14 %s photos does not show a ready gallery or an empty cover',
+  async (state) => {
+    setup();
+    const fallback = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation(async (path, ...args) => {
+      if (path === 'v1/listings/' + listing.id && !args[0])
+        return { ...listing, title: '' };
+      if (path.startsWith('v1/media/listing/'))
+        return Array.from({ length: 14 }, (_, i) => ({
+          id: 'img-' + i,
+          state,
+          kind: 'photo',
+          variants: {},
+        }));
+      return fallback(path, ...args);
+    });
+    render(<OwnerListings />);
+    fireEvent.click(await screen.findByRole('button', { name: listing.title }));
+    const next = await screen.findByRole('button', { name: 'Далее' });
+    expect(screen.queryByRole('button', { name: 'К публикации' })).toBeNull();
+    const cover = screen.getByRole('complementary', {
+      name: 'Живой предпросмотр',
+    });
+    expect(
+      within(cover).getByText(
+        state === 'failed'
+          ? /Не удалось обработать/
+          : /Обрабатываем фотографии/,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText('Здесь появится обложка')).toBeNull();
+    expect(screen.getByLabelText('Фото 14/21 — не заполнено')).toBeTruthy();
+    fireEvent.click(next);
+    const title = screen.getByLabelText('Название');
+    expect(document.activeElement).toBe(title);
+    fireEvent.change(title, { target: { value: 'Квартира с видом на реку' } });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Сохранить изменения' }),
+    );
+    await screen.findByText('Изменения сохранены.');
+    fireEvent.click(screen.getByRole('button', { name: 'Далее' }));
+    expect((document.activeElement as HTMLElement).dataset.listingSection).toBe(
+      'photos',
+    );
+    expect(
+      vi.mocked(api).mock.calls.some(([url]) => url.endsWith('/transitions')),
+    ).toBe(false);
+  },
+);
 test('full quota keeps draft editing, media and moderation submission enabled', async () => {
   quotaSetup(1);
   render(<OwnerListings />);
@@ -4697,12 +4925,15 @@ test('full quota keeps draft editing, media and moderation submission enabled', 
   expect(
     (screen.getByLabelText('Добавить фотографию') as HTMLInputElement).disabled,
   ).toBe(false);
-  const save = screen.getByRole<HTMLButtonElement>('button', {
-    name: 'Сохранить изменения',
-  });
-  expect(save.disabled).toBe(true);
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', { name: 'К публикации' })
+      .disabled,
+  ).toBe(false);
   fireEvent.change(screen.getByLabelText('Название'), {
     target: { value: 'Дом у реки' },
+  });
+  const save = screen.getByRole<HTMLButtonElement>('button', {
+    name: 'Сохранить изменения',
   });
   expect(save.disabled).toBe(false);
 });

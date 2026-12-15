@@ -186,11 +186,77 @@ async function openAgentInventory(page: Page) {
     .getByRole('link', { name: 'Мои объявления', exact: true })
     .click();
 }
+async function expectServerPhotos(images: Locator, count: number) {
+  await expect(images).toHaveCount(count, saveTimeout);
+  // A narrow viewport may leave offscreen images outside the lazy load margin.
+  for (let i = 0; i < count; i++) await images.nth(i).scrollIntoViewIfNeeded();
+  await expect
+    .poll(
+      () =>
+        images.evaluateAll(
+          (elements) =>
+            elements.filter(
+              (img) =>
+                img instanceof HTMLImageElement &&
+                /^\/api\/v1\/media\/[^/]+\/(?:small|thumb)$/.test(
+                  new URL(img.currentSrc || img.src, location.href).pathname,
+                ) &&
+                img.complete &&
+                img.naturalWidth > 0 &&
+                img.naturalHeight > 0 &&
+                img.clientWidth > 0 &&
+                img.clientHeight > 0 &&
+                Number(getComputedStyle(img).opacity) > 0,
+            ).length,
+        ),
+      saveTimeout,
+    )
+    .toBe(count);
+}
+
+async function interiorJpegs(page: Page) {
+  return page.evaluate(
+    async (assets) => {
+      // Encode the project room fixtures as camera-like JPEGs, at the source resolution.
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d')!;
+      const images = await Promise.all(
+        assets.map(async (asset) => {
+          const img = new Image();
+          img.src = 'data:image/webp;base64,' + asset;
+          await img.decode();
+          return img;
+        }),
+      );
+      return Array.from({ length: 21 }, (_, i) => {
+        const src = images[i % images.length]!;
+        canvas.width = src.naturalWidth;
+        canvas.height = Math.round(canvas.width * 0.75);
+        ctx.drawImage(
+          src,
+          0,
+          Math.floor((src.naturalHeight - canvas.height) / 2),
+          canvas.width,
+          canvas.height,
+          0,
+          0,
+          canvas.width,
+          canvas.height,
+        );
+        return canvas.toDataURL('image/jpeg', 0.97 - 0.012 * i).split(',')[1]!;
+      });
+    },
+    ['living', 'kitchen', 'bedroom', 'bathroom', 'facade'].map((n) =>
+      readFileSync('components/admin-demo/assets/' + n + '.webp', 'base64'),
+    ),
+  );
+}
+
 async function uploadDraftPhotos(
   page: Page,
   draft: Locator,
   listingId: string,
-  { withFloorPlan = false, previewAvailableOnStep = true } = {},
+  { withFloorPlan = false, previewAvailableOnStep = true, photoCount = 5 } = {},
 ) {
   const photoInput = draft.getByLabel('Добавить фотографию', { exact: true });
   const sources = draft.getByRole('group', {
@@ -238,7 +304,10 @@ async function uploadDraftPhotos(
     }
   }
   const useInteriors =
-    process.env.RAUI_CAPTURE_WIZARD === '1' && !previewAvailableOnStep;
+    (process.env.RAUI_CAPTURE_WIZARD === '1' ||
+      withFloorPlan ||
+      photoCount > 5) &&
+    !previewAvailableOnStep;
   const photos = useInteriors
     ? ['living', 'kitchen', 'bedroom', 'bathroom', 'facade'].map((name) =>
         readFileSync(
@@ -259,24 +328,30 @@ async function uploadDraftPhotos(
           },
         );
       });
-  for (let index = 0; index < photos.length; index++) {
+  const batchFiles =
+    photoCount > 5 ? (await interiorJpegs(page)).slice(0, photoCount) : photos;
+  expect(new Set(batchFiles).size).toBe(photoCount);
+  const ext = photoCount > 5 ? 'jpg' : useInteriors ? 'webp' : 'png';
+  for (let index = 0; index < batchFiles.length; index++) {
     const number = index + 1;
     await expect(photoInput).toBeEnabled();
     const uploadInput = index === 0 && mobile ? camera : photoInput;
     const batch = index === 1 && !previewAvailableOnStep;
-    const files = photos
-      .slice(index, index + (batch ? 2 : 1))
+    const files = batchFiles
+      .slice(index, index + (batch ? photoCount - 3 : 1))
       .map((photo, offset) => ({
         name:
           offset === 1
             ? 'local-gallery'
-            : `apartment-${number + offset}.${useInteriors ? 'webp' : 'png'}`,
+            : `apartment-${number + offset}.${ext}`,
         mimeType:
           offset === 1
             ? 'application/octet-stream'
-            : useInteriors
-              ? 'image/webp'
-              : 'image/png',
+            : photoCount > 5
+              ? 'image/jpeg'
+              : useInteriors
+                ? 'image/webp'
+                : 'image/png',
         buffer: Buffer.from(photo, 'base64'),
       }));
     const chooser =
@@ -295,10 +370,10 @@ async function uploadDraftPhotos(
     if (chooser) await chooser.setFiles(files);
     else await uploadInput.setInputFiles(files);
     expect((await uploaded).status()).toBe(201);
-    if (batch) index++;
-    await expect(
-      draft.getByText(`Загружено фотографий: ${index + 1} из 21.`),
-    ).toBeVisible();
+    index += files.length - 1;
+    await expect(draft.getByText(`${index + 1} из 21`)).toBeVisible({
+      timeout: photoCount > 5 ? 85000 : 10000,
+    });
     if (index < 4 && previewAvailableOnStep)
       await expect(
         draft.getByRole('button', {
@@ -320,28 +395,72 @@ async function uploadDraftPhotos(
     });
     expect((await uploaded).status()).toBe(201);
   }
+  const expectedItems = photoCount + Number(withFloorPlan);
+  const processingStart = Date.now();
+  const countReady = async () => {
+    const res = await page.request.get(`/api/v1/media/listing/${listingId}`);
+    expect(res.status()).toBe(200);
+    const items = (await res.json()) as { state: string }[];
+    expect(items).toHaveLength(expectedItems);
+    return items.filter((item) => item.state === 'ready').length;
+  };
+  if (photoCount > 5 && mobile && !previewAvailableOnStep) {
+    const next = draft.getByRole('button', {
+      name: 'Далее к описанию',
+      exact: true,
+    });
+    await expect(next).toBeEnabled(saveTimeout);
+    const readyAtTap = await countReady();
+    const tapped = Date.now();
+    await next.tap();
+    await expect(draft.getByLabel('Описание', { exact: true })).toBeVisible(
+      saveTimeout,
+    );
+    console.log(
+      `Photo navigation: ${readyAtTap}/${photoCount} ready at tap, description visible in ${Date.now() - tapped} ms`,
+    );
+    await draft
+      .getByRole('button', { name: 'Назад к фото', exact: true })
+      .tap();
+    await expect(next).toBeVisible(saveTimeout);
+  }
   await expect
-    .poll(
-      async () => {
-        const media = await page.request.get(
-          `/api/v1/media/listing/${listingId}`,
+    .poll(countReady, { timeout: Math.max(30000, expectedItems * 6000) })
+    .toBe(expectedItems);
+  if (photoCount > 5)
+    console.log(
+      `Photo processing: ${photoCount} ready ${Date.now() - processingStart} ms after last upload`,
+    );
+  // The wizard must pick up completed media without a manual refresh.
+  const thumbnails = draft
+    .getByRole('region', { name: 'Файлы объявления' })
+    .getByRole('img', { name: 'Фотография объекта', exact: true });
+  await expectServerPhotos(thumbnails, photoCount);
+  if (mobile && !previewAvailableOnStep) {
+    const last = thumbnails.last();
+    await last.evaluate((img) =>
+      img.scrollIntoView({ block: 'center', behavior: 'instant' }),
+    );
+    const next = draft.getByRole('button', {
+      name: 'Далее к описанию',
+      exact: true,
+    });
+    await expect(next).toBeEnabled(saveTimeout);
+    await expect(last).toBeInViewport({ ratio: 0.99 });
+    await expect(next).toBeInViewport({ ratio: 0.99 });
+    const tile = (await last.boundingBox())!;
+    expect(tile.y + tile.height).toBeLessThanOrEqual(
+      (await next.boundingBox())!.y,
+    );
+    expect(
+      await next.evaluate((button) => {
+        const r = button.getBoundingClientRect();
+        return button.contains(
+          document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2),
         );
-        expect(media.status()).toBe(200);
-        const items = (await media.json()) as { state: string }[];
-        return (
-          items.length === (withFloorPlan ? 6 : 5) &&
-          items.every((item) => item.state === 'ready')
-        );
-      },
-      { timeout: 30000 },
-    )
-    .toBe(true);
-  await draft
-    .getByRole('button', { name: 'Обновить состояние', exact: true })
-    .click();
-  await expect(
-    page.getByText('Состояние обновлено.', { exact: true }),
-  ).toBeVisible();
+      }),
+    ).toBe(true);
+  }
 }
 
 async function openDraftPreview(page: Page, draft: Locator) {
@@ -520,6 +639,7 @@ async function approveListing(
     description: string;
     photoId: string;
   },
+  photoCount = 5,
 ) {
   if (!revision) {
     await staff.goto('/admin/login');
@@ -626,26 +746,29 @@ async function approveListing(
     staff.getByRole('heading', { name: title, exact: true }),
   ).toBeVisible(saveTimeout);
   await staff
-    .getByRole('button', { name: 'Все фото · 5', exact: true })
+    .getByRole('button', { name: 'Все фото · ' + photoCount, exact: true })
     .click(saveTimeout);
   const album = staff.getByRole('dialog', { name: 'Фотографии объекта' });
   const thumbnails = album
     .getByRole('button', { name: /^Открыть фото \d+$/ })
     .locator('img');
-  await expect(thumbnails).toHaveCount(5);
+  await expect(thumbnails).toHaveCount(photoCount);
   await expect
     .poll(() =>
       thumbnails.evaluateAll(
-        (images: HTMLImageElement[], prefix: string) =>
-          images.length === 5 &&
-          new Set(images.map((image) => image.src)).size === 5 &&
+        (images: HTMLImageElement[], { prefix, count }) =>
+          images.length === count &&
+          new Set(images.map((image) => image.src)).size === count &&
           images.every(
             (image) =>
               image.complete &&
               image.naturalWidth > 0 &&
               new URL(image.src).pathname.startsWith(prefix),
           ),
-        `/api/v1/admin/moderation/${caseId}/media/`,
+        {
+          prefix: `/api/v1/admin/moderation/${caseId}/media/`,
+          count: photoCount,
+        },
       ),
     )
     .toBe(true);
@@ -842,7 +965,7 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
     await uploadDraftPhotos(page, draft, listingId, {
       previewAvailableOnStep: false,
     });
-    await action('К описанию').click();
+    await action('Далее к описанию').click();
     await expect(stage('Описание')).toBeFocused(saveTimeout);
     const savedDescription =
       'Тестовое объявление для проверки публикации и поиска.';
@@ -1097,9 +1220,7 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
     });
     await expect(removePhoto).toBeVisible();
     await removePhoto.click();
-    await expect(
-      files.getByText('Загружено фотографий: 4 из 21.'),
-    ).toBeVisible();
+    await expect(files.getByText('4 из 21')).toBeVisible();
     const photoInput = files
       .getByRole('group', { name: 'Загрузка фотографий', exact: true })
       .getByLabel('Добавить фотографию', { exact: true });
@@ -1124,9 +1245,9 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
         await visitor.request.get('/api/v1/media/' + stagedPhotoId + '/small')
       ).status(),
     ).toBe(404);
-    await expect(
-      files.getByText('Загружено фотографий: 5 из 21.', { exact: true }),
-    ).toBeVisible(saveTimeout);
+    await expect(files.getByText('5 из 21', { exact: true })).toBeVisible(
+      saveTimeout,
+    );
     const saveActiveEditor = activeEditor.getByRole('button', {
       name: 'Сохранить изменения',
       exact: true,
@@ -1764,7 +1885,7 @@ async function prepareApartmentSalePreview(
     });
   }
   await captureWizardStage(page, 'step5-loaded');
-  await action('К описанию').click();
+  await action('Далее к описанию').click();
   await expect(stage('Описание')).toBeFocused(saveTimeout);
   await expect(
     editor.getByLabel('Название', { exact: true }),
@@ -1778,7 +1899,7 @@ async function prepareApartmentSalePreview(
     await action('Назад к фото').tap();
     await expect(stage('Фото и видео')).toBeFocused(saveTimeout);
     await expect(sections).toHaveAttribute('aria-expanded', 'false');
-    await action('К описанию').tap();
+    await action('Далее к описанию').tap();
     await expect(stage('Описание')).toBeFocused(saveTimeout);
   }
   if (process.env.RAUI_CAPTURE_WIZARD === '1' && !withFloorPlan) {
@@ -1894,7 +2015,10 @@ test('opens the photo stage before pricing and publishes an apartment in a new b
   });
   expect(body).not.toHaveProperty('price');
   const { id } = (await response.json()) as { id: string };
-  const title = `Квартира в новостройке ${titleLocation()}`;
+  const title =
+    info.project.name === 'ios-webkit'
+      ? 'Светлая квартира на Тверской'
+      : 'Двухкомнатная квартира на Тверской';
   const { editor, preview } = await prepareApartmentSalePreview(
     page,
     id,
@@ -1925,13 +2049,150 @@ test('opens the photo stage before pricing and publishes an apartment in a new b
   await expect(
     editor.getByRole('textbox', { name: 'Цена, ₽', exact: true }),
   ).toHaveValue(/^11 000 000(?:,00)?$/);
-  await openDraftPreview(page, editor);
+  const next = editor
+    .locator('[data-editor-bar]')
+    .getByRole('button', { name: 'К публикации', exact: true });
+  await expect(next).toBeEnabled();
+  const updatedCopy =
+    'Продаётся двухкомнатная квартира в новостройке. Окна выходят во двор.';
+  await editor
+    .getByRole('textbox', { name: 'Описание', exact: true })
+    .fill(updatedCopy);
+  await expect(next).toBeHidden();
+  const [updated] = await Promise.all([
+    page.waitForResponse(
+      (r) => endpoint(r, 'PATCH', '/api/v1/listings/' + id),
+      saveTimeout,
+    ),
+    editor
+      .getByRole('button', { name: 'Сохранить изменения', exact: true })
+      .click(),
+  ]);
+  expect(updated.status()).toBe(200);
+  expect(await updated.json()).toMatchObject({
+    id,
+    status: 'draft',
+    description: updatedCopy,
+  });
+  await expect(next).toBeEnabled();
+  if (info.project.use.hasTouch) {
+    await page.setViewportSize({ width: 390, height: 700 });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expectServerPhotos(
+      editor.getByRole('img', { name: 'Обложка объявления', exact: true }),
+      1,
+    );
+    const contacts = editor.getByRole('region', {
+      name: 'Контакты объявления',
+    });
+    await contacts.evaluate((el) =>
+      el.scrollIntoView({ block: 'start', behavior: 'instant' }),
+    );
+    await expect(contacts.getByRole('checkbox').first()).toHaveCSS(
+      'accent-color',
+      'rgb(20, 93, 182)',
+    );
+    await page.screenshot({
+      path: info.outputPath('draft-contacts.png'),
+      scale: 'css',
+      animations: 'disabled',
+    });
+    await editor
+      .getByRole('complementary', { name: 'Живой предпросмотр' })
+      .evaluate((el) =>
+        el.scrollIntoView({ block: 'start', behavior: 'instant' }),
+      );
+    await expect(next).toBeInViewport({ ratio: 1 });
+    await page.screenshot({
+      path: info.outputPath('draft-ready.png'),
+      scale: 'css',
+      animations: 'disabled',
+    });
+    const live = editor.getByRole('complementary', {
+      name: 'Живой предпросмотр',
+    });
+    await live.getByRole('button', { name: 'Редактировать название' }).tap();
+    const inline = live.getByRole('textbox', {
+      name: 'Название в предпросмотре',
+    });
+    await expect(inline).toBeFocused();
+    // Simulate the smaller space available above a mobile keyboard.
+    await page.setViewportSize({ width: 390, height: 368 });
+    await expect
+      .poll(() =>
+        inline.evaluate((field) => {
+          const bounds = field.getBoundingClientRect();
+          const bar = document
+            .querySelector('[data-editor-bar]')!
+            .getBoundingClientRect();
+          return (
+            bounds.top >= 0 &&
+            bounds.bottom + 8 <= Math.min(innerHeight, bar.top)
+          );
+        }),
+      )
+      .toBe(true);
+    await page.screenshot({
+      path: info.outputPath('draft-inline-short.png'),
+      scale: 'css',
+      animations: 'disabled',
+    });
+    await inline.press('Escape');
+    await page.setViewportSize({ width: 390, height: 700 });
+    await page.evaluate(() =>
+      window.scrollTo({
+        top: document.documentElement.scrollHeight,
+        behavior: 'instant',
+      }),
+    );
+    await expect(next).toBeInViewport({ ratio: 1 });
+    expect(
+      await editor.evaluate(
+        (el) => window.innerHeight - el.getBoundingClientRect().bottom,
+      ),
+    ).toBeLessThan(104);
+    await page.screenshot({
+      path: info.outputPath('draft-bottom.png'),
+      scale: 'css',
+      animations: 'disabled',
+    });
+  }
+  await next.click();
+  await expect(
+    page.getByRole('heading', { name: 'Предпросмотр объявления', exact: true }),
+  ).toBeVisible();
   await expect(
     preview.getByText('11 000 000 ₽', { exact: true }),
   ).toBeVisible();
   await expect(
     preview.getByRole('img', { name: 'Фото в предпросмотре' }),
   ).toHaveCount(5);
+  const submit = page.getByRole('button', {
+    name: 'Отправить на модерацию',
+    exact: true,
+  });
+  await expect(submit).toBeEnabled();
+  if (info.project.use.hasTouch) {
+    await expect(submit).toBeInViewport({ ratio: 1 });
+    await page.screenshot({
+      path: info.outputPath('draft-submit.png'),
+      scale: 'css',
+      animations: 'disabled',
+    });
+    await page.setViewportSize({ width: 320, height: 568 });
+    await expect(submit).toBeInViewport({ ratio: 1 });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+    await page.screenshot({
+      path: info.outputPath('draft-submit-320.png'),
+      scale: 'css',
+      animations: 'disabled',
+    });
+    await page.emulateMedia({ colorScheme: 'light' });
+  }
   const guest = await browser.newContext();
   const staff = await browser.newContext();
   const publicPath = `/listings/${id}`;
@@ -1944,7 +2205,7 @@ test('opens the photo stage before pricing and publishes an apartment in a new b
     await approveListing(await staff.newPage(), id, title);
     expect((await visitor.goto(publicPath))?.status()).toBe(200);
     await expect(
-      visitor.getByRole('heading', { name: title, exact: true }),
+      visitor.getByRole('heading', { name: title, level: 1, exact: true }),
     ).toBeVisible();
     await expect(
       visitor.getByRole('img', { name: /^Планировка объекта .*— .+/ }),
@@ -2380,6 +2641,12 @@ for (const committed of [false, true]) {
       listingId = (await response.json()).id;
     }
     const editor = page.locator('#listing-editor');
+    if (committed) {
+      await editor
+        .locator('summary')
+        .filter({ hasText: 'Статус и управление' })
+        .click();
+    }
     await expect(
       editor.getByText('Статус: Черновик', { exact: true }),
     ).toBeVisible();
@@ -2495,7 +2762,7 @@ test('gallery overflow preselects free slots and sends the HEIC original for con
   await login(page, `agent-${info.project.name}@e2e.test`, 'Кабинет риелтора');
   await openListingCreation(page);
   const form = page.locator('form.listing-wizard');
-  const address = `${apartmentSaleAddress}, тест ${randomUUID()}`;
+  const address = 'Москва, Лесная улица, 24';
   await fillApartmentDetails(form, { address });
   const created = await createListingDraft(page, form);
   const { id } = (await created.json()) as { id: string };
@@ -2515,43 +2782,7 @@ test('gallery overflow preselects free slots and sends the HEIC original for con
     const picker = editor.getByLabel('Добавить фотографию', { exact: true });
     const choice = editor.locator('[data-photo-choice]');
     const bar = editor.locator('[data-editor-bar]');
-    const originals = await page.evaluate(
-      async (assets) => {
-        // Encode the project room fixtures as camera-like JPEGs, at the source resolution.
-        const canvas = document.createElement('canvas');
-        const ctx = canvas.getContext('2d')!;
-        const images = await Promise.all(
-          assets.map(async (asset) => {
-            const img = new Image();
-            img.src = 'data:image/webp;base64,' + asset;
-            await img.decode();
-            return img;
-          }),
-        );
-        return Array.from({ length: 21 }, (_, i) => {
-          const src = images[i % images.length]!;
-          canvas.width = src.naturalWidth;
-          canvas.height = Math.round(canvas.width * 0.75);
-          ctx.drawImage(
-            src,
-            0,
-            Math.floor((src.naturalHeight - canvas.height) / 2),
-            canvas.width,
-            canvas.height,
-            0,
-            0,
-            canvas.width,
-            canvas.height,
-          );
-          return canvas
-            .toDataURL('image/jpeg', 0.97 - 0.012 * i)
-            .split(',')[1]!;
-        });
-      },
-      ['living', 'kitchen', 'bedroom', 'bathroom', 'facade'].map((n) =>
-        readFileSync('components/admin-demo/assets/' + n + '.webp', 'base64'),
-      ),
-    );
+    const originals = await interiorJpegs(page);
     const jpegs = originals.map((b, i) => ({
       name: String(124071 + i) + '.jpg',
       mimeType: 'image/jpeg',
@@ -2561,6 +2792,84 @@ test('gallery overflow preselects free slots and sends the HEIC original for con
     await expect(bar).toContainText('Фото 14/21', { timeout: 85000 });
     await expect(picker).toBeEnabled({ timeout: 15000 });
     await expect(choice).toHaveCount(0);
+    // The upload counter alone cannot prove a cover is usable.
+    const uploadSize = page.viewportSize()!;
+    if (info.project.use.hasTouch) {
+      await page.setViewportSize({ width: 390, height: 700 });
+      await page.emulateMedia({ colorScheme: 'dark' });
+    }
+    await expect(bar.getByLabel('Фото 14/21 — готово')).toBeVisible({
+      timeout: 45000,
+    });
+    const live = editor.getByRole('complementary', {
+      name: 'Живой предпросмотр',
+    });
+    await bar
+      .getByRole('button', { name: 'Предпросмотр', exact: true })
+      .click();
+    await expectServerPhotos(
+      live.getByRole('img', { name: 'Обложка объявления' }),
+      1,
+    );
+    await expect(
+      bar.getByRole('button', { name: 'Далее', exact: true }),
+    ).toBeEnabled();
+    await live.evaluate((el) =>
+      el.scrollIntoView({ block: 'start', behavior: 'instant' }),
+    );
+    await page.screenshot({
+      path: info.outputPath('draft-cover-14.png'),
+      scale: 'css',
+      animations: 'disabled',
+    });
+    await bar.getByRole('button', { name: 'Фото 14/21', exact: true }).click();
+    await expect(
+      editor.locator('[data-listing-section="photos"]'),
+    ).toBeFocused();
+    const firstPhoto = editor
+      .locator('[data-cover=true] img[alt="Фотография объекта"]')
+      .first();
+    await expectServerPhotos(firstPhoto, 1);
+    await firstPhoto.evaluate((el) =>
+      el.scrollIntoView({ block: 'center', behavior: 'instant' }),
+    );
+    await page.screenshot({
+      path: info.outputPath('draft-photos-14.png'),
+      scale: 'css',
+      animations: 'disabled',
+    });
+    const makeCover = editor
+      .getByRole('button', { name: 'Сделать обложкой', exact: true })
+      .first();
+    const secondPhoto = (await photos())[1]!;
+    await expect(makeCover).toBeVisible();
+    if (info.project.use.hasTouch) {
+      const touchTarget = await makeCover.boundingBox();
+      expect(touchTarget?.width).toBeGreaterThanOrEqual(44);
+      expect(touchTarget?.height).toBeGreaterThanOrEqual(44);
+      await makeCover.tap();
+    } else await makeCover.click();
+    await expect.poll(async () => (await photos())[0]?.id).toBe(secondPhoto.id);
+    const savedCover = '/api/v1/media/' + secondPhoto.id + '/small';
+    await expect(firstPhoto).toHaveAttribute('src', savedCover);
+    await expect(
+      live.getByRole('img', { name: 'Обложка объявления' }),
+    ).toHaveAttribute('src', savedCover);
+    await expect(picker).toBeEnabled(saveTimeout);
+    // The upload endpoint can return a successful receipt for an existing photo.
+    // A retry must not add another tile or obscure the saved cover.
+    await picker.setInputFiles([jpegs[7]!]);
+    await expect(
+      editor.getByRole('region', { name: 'Выбранные файлы' }),
+    ).toContainText('Добавлено фото: 0. Пропущено повторов: 1.', saveTimeout);
+    await expect(picker).toBeEnabled(saveTimeout);
+    await expect(bar.getByLabel('Фото 14/21 — готово')).toBeVisible();
+    expect(await photos()).toHaveLength(14);
+    await expectServerPhotos(firstPhoto, 1);
+    if (info.project.use.hasTouch) {
+      await page.setViewportSize(uploadSize);
+      await page.emulateMedia({ colorScheme: 'light' });
+    }
     const heic = readFileSync('../api/src/test-helpers/listing-photo.heic');
     const chosen = [
       { name: '122933.heic', mimeType: 'image/heic', buffer: heic },
@@ -2598,6 +2907,11 @@ test('gallery overflow preselects free slots and sends the HEIC original for con
       ),
     ).toBe(true);
     const add = choice.getByRole('button', { name: 'Добавить выбранные (7)' });
+    await expect(picker).toBeHidden();
+    await expect(editor.getByLabel('Снять фото', { exact: true })).toBeHidden();
+    await expect(add).toBeEnabled();
+    await expect(add).toHaveCSS('color', 'rgb(255, 255, 255)');
+    await expect(add).toHaveCSS('background-color', 'rgb(20, 93, 182)');
     const last = choice.getByText('124077.jpg', { exact: true });
     const first = choice.getByText('122933.heic', { exact: true });
     for (const size of [
@@ -2694,6 +3008,33 @@ test('gallery overflow preselects free slots and sends the HEIC original for con
     );
     await expect(bar).toContainText('Фото 20/21');
     await expect(picker).toBeEnabled();
+
+    // Reopen the same draft without any local file previews or unsaved edits.
+    await page.goto(listingsPath);
+    await filterOwnerListings(page, address, 'sale');
+    await savedDrafts(page)
+      .getByRole('button', { name: `Продолжить: ${address}` })
+      .click();
+    await expect(bar).toContainText('Фото 20/21', saveTimeout);
+    const title = editor.getByLabel('Название', { exact: true });
+    await expect(title).toBeEmpty();
+    await press(bar.getByRole('button', { name: 'Предпросмотр', exact: true }));
+    const cover = editor
+      .getByRole('complementary', { name: 'Живой предпросмотр' })
+      .getByRole('img', { name: 'Обложка объявления' });
+    await expectServerPhotos(cover, 1);
+    await expect(cover).toHaveAttribute('src', savedCover);
+    await expect(cover).toBeInViewport();
+    const next = bar.getByRole('button', { name: 'Далее', exact: true });
+    await expect(next).toBeEnabled();
+    await press(next);
+    await expect(title).toBeFocused();
+    await expect(title).toBeInViewport({ ratio: 0.99 });
+    await page.screenshot({
+      path: info.outputPath('draft-next-title.png'),
+      scale: 'css',
+      animations: 'disabled',
+    });
   } finally {
     const draft = await page.request.get(draftPath);
     if (draft.ok()) {
@@ -2809,11 +3150,11 @@ test('phone photo controls persist turns and replace the deleted cover', async (
     const verifyTurn = async (angle: number) => {
       const source = url + (angle ? '?rotation=' + angle : '');
       for (const image of [cover, thumb]) {
-        await image.scrollIntoViewIfNeeded();
         await expect(image).toHaveJSProperty(
           'src',
           new URL(source, page.url()).href,
         );
+        await image.scrollIntoViewIfNeeded();
         const actual = await pixels(image, 0);
         const difference = (ref: number[]) =>
           actual.reduce((sum, value, i) => sum + Math.abs(value - ref[i]!), 0) /
@@ -4005,9 +4346,9 @@ test('independent agent reopens an apartment sale draft, revises its preview and
     const { id: replacementId } = (await upload.json()) as { id: string };
     const replacementPath = `/api/v1/media/${replacementId}/small`;
     const nextPhotoIds = [...photoIds.slice(0, -1), replacementId];
-    await expect(
-      editorFiles.getByText('Загружено фотографий: 5 из 21.', { exact: true }),
-    ).toBeVisible(saveTimeout);
+    await expect(editorFiles.getByText('5 из 21', { exact: true })).toBeVisible(
+      saveTimeout,
+    );
     const saveActiveEditor = activeEditor.getByRole('button', {
       name: 'Сохранить изменения',
       exact: true,
@@ -4213,7 +4554,7 @@ async function prepareLongRentalPreview(
     previewAvailableOnStep: false,
   });
 
-  await next('К описанию').click();
+  await next('Далее к описанию').click();
   await expect(stage('Описание')).toBeFocused(saveTimeout);
   const description = 'Тестовое объявление для проверки публикации и поиска.';
   const titleField = draft.getByLabel('Название', { exact: true });
@@ -5145,7 +5486,7 @@ for (const [
         });
         const action = (name: string) =>
           editor.getByRole('button', { name, exact: true });
-        await action('К описанию').click();
+        await action('Далее к описанию').click();
         await editor.getByLabel('Название', { exact: true }).fill(title);
         await editor
           .getByLabel('Описание', { exact: true })
@@ -5399,8 +5740,11 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
     for (const mode of Object.keys(matrixDeal) as (keyof typeof matrixDeal)[]) {
       const dwelling = !['land', 'commercial', 'parking'].includes(category);
       if (mode === 'short_rent' && !dwelling) continue;
-      test('matrix ' + category + ' ' + mode, async ({ page }, info) => {
-        test.setTimeout(110000);
+      const testName = 'matrix ' + category + ' ' + mode;
+      test(testName, async ({ page, browser }, info) => {
+        const publish = process.env.RAUI_E2E_PUBLICATION_APPROVAL === '1';
+        const photoCount = publish && mode === 'long_rent' ? 14 : 5;
+        test.setTimeout(publish ? 220000 : 110000);
         const fixedWidth = Number(process.env.RAUI_E2E_VIEWPORT);
         if (fixedWidth)
           await page.setViewportSize({
@@ -5592,9 +5936,22 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
         ).toBeVisible(saveTimeout);
         await uploadDraftPhotos(page, draft, id, {
           previewAvailableOnStep: false,
+          photoCount,
         });
+        if (
+          info.project.use.isMobile &&
+          process.env.RAUI_CAPTURE_WIZARD === '1'
+        )
+          await page.screenshot({
+            path: info.outputPath(
+              [category, mode, 'photos', page.viewportSize()!.width].join('-') +
+                '.png',
+            ),
+            animations: 'disabled',
+            scale: 'css',
+          });
         await draft
-          .getByRole('button', { name: 'К описанию', exact: true })
+          .getByRole('button', { name: 'Далее к описанию', exact: true })
           .click();
         const description = draft.getByLabel('Описание', { exact: true });
         await expect(description).toHaveAttribute('maxlength', '3000');
@@ -5772,7 +6129,10 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
             await included.click();
             if (category === 'apartment') {
               await draft
-                .getByRole('button', { name: 'Платит арендатор', exact: true })
+                .getByRole('button', {
+                  name: 'Платит арендатор',
+                  exact: true,
+                })
                 .click();
               await draft
                 .getByRole('button', { name: '50%', exact: true })
@@ -6115,6 +6475,58 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
           status: 'moderation',
           ...(mode === 'short_rent' ? { terms: nightlyTerms } : {}),
         });
+        if (publish) {
+          await page.screenshot({
+            path: info.outputPath('moderation-' + mode + '.png'),
+            scale: 'css',
+            animations: 'disabled',
+          });
+          const staff = await browser.newContext();
+          const guest = await browser.newContext({
+            viewport: page.viewportSize(),
+          });
+          try {
+            const visitor = await guest.newPage();
+            const path = '/listings/' + id;
+            expect((await visitor.request.get(path)).status()).toBe(404);
+            await approveListing(
+              await staff.newPage(),
+              id,
+              generatedTitle,
+              undefined,
+              photoCount,
+            );
+            expect((await visitor.goto(path))?.status()).toBe(200);
+            await expect(
+              visitor.getByRole('heading', {
+                level: 1,
+                name: generatedTitle,
+                exact: true,
+              }),
+            ).toBeVisible();
+            const pub = await visitor.request.get(
+              '/api/v1/listings/' + id + '/public',
+            );
+            expect(pub.status()).toBe(200);
+            const published = await pub.json();
+            expect(published).toMatchObject({
+              id,
+              title: generatedTitle,
+              dealType: mode,
+              description: generatedDescription,
+            });
+            expect(Number(published.price)).toBe(expectedPrice);
+            expect(published.media).toHaveLength(photoCount);
+            await visitor.screenshot({
+              path: info.outputPath('published-' + mode + '.png'),
+              scale: 'css',
+              animations: 'disabled',
+            });
+          } finally {
+            await guest.close();
+            await staff.close();
+          }
+        }
       });
     }
   }

@@ -18,6 +18,11 @@ export type UploadProgress = {
   total: number;
   files: UploadFile[];
   dismissed?: number;
+  batch?: {
+    knownIds: string[];
+    added: number;
+    version: number | undefined;
+  };
 };
 
 const descriptions = {
@@ -47,12 +52,31 @@ export default function ListingUploadProgress({
   );
   const received =
     progress.total - progress.files.length - (progress.dismissed ?? 0);
+  const duplicates =
+    progress.kind === 'photo' && progress.batch
+      ? received - progress.batch.added
+      : 0;
   const sending = progress.files.find((item) => item.phase === 'sending');
+  // Keep the completion announcement for screen readers. Once the files
+  // are in the gallery, its counter is the single visible receipt.
+  const completed =
+    !progress.files.length && !duplicates && !progress.dismissed;
   return (
-    <section aria-label="Выбранные файлы" className={styles.queue}>
+    <section
+      aria-label="Выбранные файлы"
+      className={completed ? styles.quietStatus : styles.queue}
+    >
       <p role="status">
         Выбрано файлов: {progress.total}. Принято сервером: {received} из{' '}
-        {progress.total}.{sending && <> Отправляем «{sending.file.name}».</>}
+        {progress.total}.
+        {duplicates > 0 && (
+          <>
+            {' '}
+            Добавлено фото: {received - duplicates}. Пропущено повторов:{' '}
+            {duplicates}.
+          </>
+        )}
+        {sending && <> Отправляем «{sending.file.name}».</>}
         {stopped && <> Отправка остановилась на файле «{stopped.file.name}».</>}
       </p>
       {progress.files.length > 0 && (

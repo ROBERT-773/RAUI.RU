@@ -669,8 +669,15 @@
     backdrop-filter: blur(18px);
     font-family: var(--cabinet-font);
   }
-  .desk:has([data-editor-bar]) .mobileTabs {
+  .desk:has([data-editor-bar], [data-review-actions]) .mobileTabs {
     display: none;
+  }
+  /* The editor supplies its own actions, including the bottom safe area. */
+  .desk:has([data-editor-bar], [data-review-actions]) {
+    padding-block-end: 0;
+  }
+  :global(main):has(.desk :is([data-editor-bar], [data-review-actions])) {
+    padding-block-end: env(safe-area-inset-bottom, 0px);
   }
   .mobileTabs > :is(a, button) {
     display: grid;

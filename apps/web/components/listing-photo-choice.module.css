@@ -208,7 +208,7 @@
   background: var(--cabinet-danger-bg);
 }
 
-.actions button {
+.choice[data-photo-choice] .actions button {
   min-block-size: 48px;
   inline-size: 100%;
   scroll-margin-block-end: calc(1.5rem + var(--choice-inset));
@@ -223,8 +223,9 @@
     border-color: var(--cabinet-focus);
     background: var(--cabinet-tint);
   }
-  .choice .actions button:enabled:hover {
+  .choice[data-photo-choice] .actions button:enabled:hover {
     background: var(--cabinet-action-hover);
+    color: #fff;
   }
 }
 

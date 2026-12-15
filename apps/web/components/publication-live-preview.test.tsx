@@ -2,7 +2,86 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import PublicationLivePreview from './publication-live-preview';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+test('a reopened draft distinguishes empty, processing, failed and ready covers', () => {
+  const { rerender } = render(<PublicationLivePreview />);
+  expect(screen.getByText('Здесь появится обложка')).toBeTruthy();
+  for (const status of ['Фото обрабатываются', 'Не удалось обработать фото']) {
+    rerender(<PublicationLivePreview coverStatus={status} />);
+    expect(screen.getByRole('status').textContent).toBe(status);
+    expect(screen.queryByText('Здесь появится обложка')).toBeNull();
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Повторить' })).toBeNull();
+  }
+  const cover = { id: 'one', url: '/api/v1/media/one/small' };
+  rerender(<PublicationLivePreview cover={cover} />);
+  expect(screen.queryByRole('status')).toBeNull();
+  expect(screen.getByRole('img').getAttribute('src')).toBe(cover.url);
+  rerender(<PublicationLivePreview />);
+  expect(screen.getByText('Здесь появится обложка')).toBeTruthy();
+});
+
+test.each([
+  ['/api/v1/media/one/small', '?'],
+  ['/api/v1/media/edit/revision-preview/one/small?rotation=90', '&'],
+])(
+  'retries the same cover once and allows a manual retry for %s',
+  (url, separator) => {
+    const cover = { id: 'one', url, rotation: -90 };
+    const { rerender } = render(<PublicationLivePreview cover={cover} />);
+    const image = () => screen.getByRole('img', { name: 'Обложка объявления' });
+    fireEvent.error(image());
+    expect(image().getAttribute('src')).toBe(url + separator + 'retry=1');
+    fireEvent.error(image());
+    expect(screen.getByRole('status').textContent).toBe(
+      'Не удалось загрузить обложку',
+    );
+    expect(screen.queryByText('Здесь появится обложка')).toBeNull();
+    expect(screen.queryByRole('img')).toBeNull();
+    const retry = screen.getByRole('button', { name: 'Повторить' });
+    expect(retry.getAttribute('type')).toBe('button');
+    fireEvent.click(retry);
+    expect(image().getAttribute('src')).toBe(url + separator + 'retry=2');
+    expect(image().style.transform).toBe('rotate(-90deg)');
+    expect(image().getAttribute('data-quarter-turn')).toBe('true');
+    expect(screen.queryByRole('status')).toBeNull();
+    fireEvent.error(image());
+    const next = { id: 'two', url: '/api/v1/media/two/small' };
+    rerender(<PublicationLivePreview cover={next} />);
+    expect(image().getAttribute('src')).toBe(next.url);
+    expect(image().style.transform).toBe('');
+    rerender(<PublicationLivePreview cover={cover} />);
+    expect(image().getAttribute('src')).toBe(url);
+  },
+);
+
+test('local previews keep rotation, release object URLs and never retry a blob or HEIC file', async () => {
+  const createObjectURL = vi.fn(() => 'blob:local-cover');
+  const revokeObjectURL = vi.fn();
+  vi.stubGlobal('URL', { createObjectURL, revokeObjectURL });
+  const jpeg = new File(['photo'], 'photo.jpg', { type: 'image/jpeg' });
+  const { rerender } = render(
+    <PublicationLivePreview coverFile={jpeg} localRotation={90} />,
+  );
+  const image = await screen.findByRole('img', { name: 'Обложка объявления' });
+  expect(image.getAttribute('src')).toBe('blob:local-cover');
+  expect(image.style.transform).toBe('rotate(90deg)');
+  fireEvent.error(image);
+  expect(screen.getByText('Обложка появится после обработки')).toBeTruthy();
+  expect(screen.queryByRole('img')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Повторить' })).toBeNull();
+  const heic = new File(['photo'], 'photo.heic', { type: 'image/heic' });
+  rerender(<PublicationLivePreview coverFile={heic} />);
+  expect(revokeObjectURL).toHaveBeenCalledWith('blob:local-cover');
+  expect(createObjectURL).toHaveBeenCalledTimes(1);
+  expect(
+    screen.getByRole('img', { name: 'HEIC, превью после обработки' }),
+  ).toBeTruthy();
+});
 
 test('live preview shows only the short stay times entered by the owner', () => {
   const props = { category: 'room', deal: 'short_rent' };

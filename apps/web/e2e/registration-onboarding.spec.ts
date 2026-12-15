@@ -596,9 +596,7 @@ test('new owner registers, saves a draft and publishes after moderation', async 
         }),
       ]);
       expect(upload.status()).toBe(201);
-      await expect(
-        listing.getByText(`Загружено фотографий: ${number} из 21.`),
-      ).toBeVisible();
+      await expect(listing.getByText(`${number} из 21`)).toBeVisible();
     }
     await expect
       .poll(

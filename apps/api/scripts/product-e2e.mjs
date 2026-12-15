@@ -423,6 +423,8 @@ async function run() {
       }
       const sample = process.argv.includes('--sample');
       const mobileTerms = process.argv.includes('--step7-mobile');
+      if (mobileTerms && process.argv.includes('--through-publication'))
+        env.RAUI_E2E_PUBLICATION_APPROVAL = '1';
       if (mobileTerms) env.RAUI_E2E_ALL_PROJECTS = 'true';
       browserArguments.push(
         ...(mobileTerms
@@ -434,7 +436,11 @@ async function run() {
           : sample
             ? '^.*matrix (apartment sale|apartment long_rent|commercial long_rent|land sale)$'
             : 'matrix ',
-        '--workers=2',
+        // The seller, reviewer and guest share one loopback address. Run one
+        // complete publication at a time with the normal request limits.
+        env.RAUI_E2E_PUBLICATION_APPROVAL === '1'
+          ? '--workers=1'
+          : '--workers=2',
         '--fully-parallel',
         '--timeout=100000',
       );
@@ -445,6 +451,18 @@ async function run() {
         '--grep',
         'owner saves a draft|recovers the first address|owner keeps ten saved drafts',
       );
+    if (process.argv.includes('--photo-journey')) {
+      if (!publicationOnly || matrix)
+        throw new Error('Use --photo-journey with --publication-only');
+      env.RAUI_E2E_ALL_PROJECTS = 'true';
+      browserArguments.push(
+        '--project=android-chromium',
+        '--project=ios-webkit',
+        '--grep',
+        'gallery overflow|phone photo controls|seller resumes one draft|returning to inventory keeps|checks the same submission|opens the photo stage',
+        '--workers=2',
+      );
+    }
     if (
       publicationOnly &&
       precreated &&

@@ -293,7 +293,7 @@
   place-content: center;
   justify-items: center;
   gap: 0.4rem;
-  padding: 1rem;
+  padding: 2.75rem 0.75rem 0.75rem;
   background: linear-gradient(
     135deg,
     var(--cabinet-raised, #f5f8fb),
@@ -302,10 +302,23 @@
   color: var(--cabinet-muted, #526279);
   font-size: 0.81rem;
   text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .visualPlaceholder svg {
   color: var(--cabinet-link, #245982);
+}
+
+.image .visualPlaceholder button {
+  min-block-size: 44px;
+  padding: 0.5rem 1rem;
+  margin: 0;
+  border: 1px solid var(--cabinet-line, #dfe8ef);
+  border-radius: 0.75rem;
+  background: var(--cabinet-surface, #fff);
+  color: var(--cabinet-link, #245982);
+  font-size: 0.875rem;
+  font-weight: 600;
 }
 
 .deal {
