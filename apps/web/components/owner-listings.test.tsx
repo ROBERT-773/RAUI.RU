@@ -4116,19 +4116,173 @@ test('a failed refresh after upload blocks the stale count until polling recover
   }
 });
 
-test.each(['upload', 'rotate', 'remove', 'concurrent', 'other-photo'])(
+test('a saved cover and the unsaved title reopen together on the same draft', async () => {
+  setup();
+  const respond = vi.mocked(api).getMockImplementation()!;
+  const gallery = 'v1/media/listing/' + listing.id;
+  const title = 'Квартира с видом на озеро';
+  let version = listing.version;
+  vi.mocked(api).mockImplementation(async (path, method, ...args) => {
+    if (path === gallery + '/photo-order') return { version: ++version };
+    if (path === 'v1/listings/' + listing.id) return { ...listing, version };
+    const result = await respond(path, method, ...args);
+    if (path === 'v1/auth/me')
+      return { ...(result as object), id: 'draft-owner' };
+    if (path === gallery && version > listing.version && Array.isArray(result))
+      return [result[1], result[0], ...result.slice(2)];
+    return result;
+  });
+  const view = render(<OwnerListings />);
+  fireEvent.click(await screen.findByRole('button', { name: listing.title }));
+  fireEvent.change(await screen.findByLabelText('Название'), {
+    target: { value: title },
+  });
+  fireEvent.click(
+    screen.getAllByRole('button', { name: 'Сделать обложкой' })[0]!,
+  );
+  await screen.findByText('Обложка и порядок фотографий сохранены.');
+  view.unmount();
+  render(<OwnerListings />);
+  fireEvent.click(await screen.findByRole('button', { name: listing.title }));
+  expect(await screen.findByLabelText('Название')).toHaveProperty(
+    'value',
+    title,
+  );
+  expect(
+    screen.getByText(/Правки из этого браузера восстановлены/),
+  ).toBeTruthy();
+  const photos = within(
+    screen.getByRole('region', { name: 'Файлы объявления' }),
+  ).getAllByRole('img', { name: 'Фотография объекта' });
+  expect(photos).toHaveLength(5);
+  expect(photos[0]?.getAttribute('src')).toContain('/photo-1/');
+  expect(
+    vi
+      .mocked(api)
+      .mock.calls.filter(([, method]) => method && method !== 'GET'),
+  ).toHaveLength(1);
+});
+
+test.each(['before', 'during'])(
+  'choosing a ready cover preserves a video link typed %s the request and waits for explicit save',
+  async (when) => {
+    setup();
+    const respond = vi.mocked(api).getMockImplementation()!;
+    const url = 'v1/listings/' + listing.id;
+    const gallery = 'v1/media/listing/' + listing.id;
+    const first = { id: 'outside', kind: 'photo', state: 'ready' };
+    const second = { id: 'kitchen', kind: 'photo', state: 'ready' };
+    const pending = { id: 'room', kind: 'photo', state: 'processing' };
+    const tour = 'https://rutube.ru/video/example/';
+    let version = listing.version;
+    let finish!: () => void;
+    const response = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    vi.mocked(api).mockImplementation(async (path, method, body, options) => {
+      if (path === gallery + '/photo-order') {
+        await response;
+        return { version: ++version };
+      }
+      if (path === gallery)
+        return version === listing.version
+          ? [first, pending, second]
+          : [second, first, { ...pending, state: 'ready' }];
+      if (path === url)
+        return { ...listing, version, property_id: 'property-1' };
+      if (path === 'v1/properties/property-1')
+        return {
+          id: 'property-1',
+          version: 1,
+          category_code: 'apartment',
+          attributes: { area: 40 },
+        };
+      if (path === 'v1/categories/apartment/attributes') return [];
+      return respond(path, method, body, options);
+    });
+    render(<OwnerListings creationOnly initialListingId={listing.id} />);
+    const input =
+      await screen.findByLabelText<HTMLInputElement>('Ссылка на видео');
+    const edit = () => fireEvent.change(input, { target: { value: tour } });
+    if (when === 'before') {
+      edit();
+      expect(screen.getAllByLabelText(/Позиция —/)[0]).toHaveProperty(
+        'disabled',
+        true,
+      );
+      expect(
+        screen.getAllByLabelText('Отметить как планировку')[0],
+      ).toHaveProperty('disabled', true);
+    }
+    expect(screen.getByText(/звёзды появятся после обработки/)).toBeTruthy();
+    const star = screen.getByRole('button', { name: 'Сделать обложкой' });
+    expect(star).toHaveProperty('disabled', false);
+    fireEvent.click(star);
+    expect(star).toHaveProperty('disabled', true);
+    fireEvent.click(star);
+    if (when === 'during') edit();
+    finish();
+    await screen.findByText('Обложка и порядок фотографий сохранены.');
+    expect(input.value).toBe(tour);
+    expect(
+      vi
+        .mocked(api)
+        .mock.calls.filter(([, method]) => method && method !== 'GET'),
+    ).toEqual([
+      [
+        gallery + '/photo-order',
+        'PUT',
+        {
+          version: listing.version,
+          photoIds: ['kitchen', 'outside'],
+        },
+      ],
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: 'Далее к описанию' }));
+    await screen.findByRole('textbox', { name: 'Описание' });
+    expect(api).toHaveBeenCalledWith(url, 'PATCH', {
+      version: listing.version + 1,
+      externalMedia: { videoUrl: tour },
+    });
+  },
+);
+
+test.each([
+  'upload',
+  'rotate',
+  'remove',
+  'concurrent',
+  'other-photo',
+  'cover',
+  'cover-lost',
+  'cover-conflict',
+  'cover-mismatch',
+])(
   'a delayed media refresh preserves the dirty draft and only confirms its own revision: %s',
   async (change) => {
     setup();
     const respond = vi.mocked(api).getMockImplementation()!;
     const url = 'v1/listings/' + listing.id;
     const gallery = 'v1/media/listing/' + listing.id;
-    const conflict = change === 'concurrent' || change === 'other-photo';
+    const conflict = [
+      'concurrent',
+      'other-photo',
+      'cover-conflict',
+      'cover-mismatch',
+    ].includes(change);
     const latestVersion = listing.version + (change === 'concurrent' ? 2 : 1);
     let updated = false;
     let reads = 0;
     const title = 'Светлая квартира с лоджией';
     vi.mocked(api).mockImplementation(async (path, method, body, options) => {
+      if (path === gallery + '/photo-order' && method === 'PUT') {
+        updated = true;
+        if (change === 'cover-lost' || change === 'cover-mismatch')
+          throw new TypeError('Lost response');
+        if (change === 'cover-conflict')
+          throw new ApiError('Stale listing version', 409);
+        return { version: latestVersion };
+      }
       if (path === 'v1/media' && method === 'POST') {
         updated = true;
         return { id: 'new-photo', state: 'queued' };
@@ -4152,6 +4306,9 @@ test.each(['upload', 'rotate', 'remove', 'concurrent', 'other-photo'])(
       const result = await respond(path, method, body, options);
       if (updated && path === gallery && Array.isArray(result)) {
         if (++reads === 1) throw new TypeError('Temporary read failure');
+        if (change === 'cover-mismatch') return result;
+        if (change.startsWith('cover'))
+          return [result[1], result[0], ...result.slice(2)];
         if (change === 'remove') return result.slice(1);
         if (change === 'rotate')
           return [{ ...result[0], rotation: 90 }, ...result.slice(1)];
@@ -4168,7 +4325,11 @@ test.each(['upload', 'rotate', 'remove', 'concurrent', 'other-photo'])(
       );
       const input = await screen.findByLabelText<HTMLInputElement>('Название');
       fireEvent.change(input, { target: { value: title } });
-      if (change === 'rotate' || change === 'remove') {
+      if (change.startsWith('cover')) {
+        fireEvent.click(
+          screen.getAllByRole('button', { name: 'Сделать обложкой' })[0]!,
+        );
+      } else if (change === 'rotate' || change === 'remove') {
         const name = change === 'rotate' ? 'Повернуть вправо' : 'Удалить фото';
         fireEvent.click(screen.getAllByRole('button', { name })[0]!);
       } else {
@@ -4185,6 +4346,26 @@ test.each(['upload', 'rotate', 'remove', 'concurrent', 'other-photo'])(
         await vi.advanceTimersByTimeAsync(3000);
       });
       expect(input.value).toBe(title);
+      if (change.startsWith('cover')) {
+        expect(
+          screen.queryByText(/Не удалось проверить порядок фотографий/),
+        ).toBeNull();
+        expect(
+          screen.getByText(
+            conflict
+              ? /Список готовых фотографий изменился/
+              : 'Обложка и порядок фотографий сохранены.',
+          ),
+        ).toBeTruthy();
+        expect(
+          vi
+            .mocked(api)
+            .mock.calls.filter(([path]) => path.endsWith('/photo-order')),
+        ).toHaveLength(1);
+        expect(
+          vi.mocked(api).mock.calls.some(([, method]) => method === 'PATCH'),
+        ).toBe(false);
+      }
       fireEvent.click(
         screen.getByRole('button', { name: 'Сохранить изменения' }),
       );

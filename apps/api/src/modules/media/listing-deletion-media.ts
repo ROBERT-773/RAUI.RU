@@ -19,7 +19,10 @@ export async function scheduleListingMediaRetirement(
   );
 }
 
-function objectKeys(asset: ListingAsset) {
+export function listingMediaObjectKeys(
+  asset: ListingAsset,
+  scope: 'possible' | 'recorded' = 'possible',
+) {
   const { id } = asset;
   const variants = asset.variants;
   const known =
@@ -36,16 +39,18 @@ function objectKeys(asset: ListingAsset) {
           return [];
         })
       : [];
-  return [
-    ...new Set([
-      asset.original_key,
-      ...known,
-      ...variantKeys(id, false),
-      ...variantKeys(id, true),
-      ...variantKeys(id, false, true),
-      ...variantKeys(id, true, true),
-    ]),
-  ].filter(
+  const keys = new Set([asset.original_key, ...known]);
+  // A failed attempt can leave objects before the variant map is committed.
+  // A successful type change can also hide the previous renditions.
+  if (
+    scope === 'possible' ||
+    known.some((key) => key.includes('/reclassified/'))
+  ) {
+    for (const reclassified of [false, true])
+      for (const stamped of [false, true])
+        for (const key of variantKeys(id, stamped, reclassified)) keys.add(key);
+  }
+  return [...keys].filter(
     (key) =>
       key.startsWith(`originals/${id}.`) || key.startsWith(`processed/${id}/`),
   );
@@ -86,7 +91,7 @@ export async function retireDeletedListingMedia(sql: Sql) {
     await sql.query(
       `INSERT INTO professional_photo_cleanup(media_id,object_keys,available_at)
        VALUES($1,$2,clock_timestamp()+interval '15 minutes')`,
-      [asset.id, objectKeys(asset)],
+      [asset.id, listingMediaObjectKeys(asset)],
     );
   }
   const ids = media.rows.map(({ id }) => id);
@@ -105,7 +110,7 @@ export async function retireDeletedListingMedia(sql: Sql) {
              ),
              available_at=greatest(available_at,clock_timestamp()+interval '15 minutes')
          WHERE media_id=$1`,
-        [asset.id, objectKeys(asset)],
+        [asset.id, listingMediaObjectKeys(asset)],
       );
     }
   }

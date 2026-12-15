@@ -2,6 +2,8 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { listingBatchPending } from './listing-upload-attempt';
 import {
   prepareListingFile,
+  prepareNextPhoto,
+  readListingFile,
   InvalidListingFile,
   listingUploadSelection,
 } from './listing-upload-files';
@@ -93,6 +95,27 @@ test('HEIC/HEIF bytes reach the media endpoint without needing a browser decoder
   }
   expect(decoder).not.toHaveBeenCalled();
 });
+test('one prefetched photo has the same bytes and cannot survive cancellation or an invalid file', async () => {
+  const first = new File([png], 'first.png', { type: 'image/png' });
+  const next = new File([png], 'next.png', { type: 'image/png' });
+  const pending = prepareNextPhoto(first, next, () => true)!;
+  expect(pending.source).toBe(next);
+  const ready = await pending.result;
+  expect(ready?.file).toBe(next);
+  expect(ready?.base64).toBe(await readListingFile(next));
+  expect(
+    await prepareNextPhoto(first, next, () => false)!.result,
+  ).toBeUndefined();
+  expect(
+    await prepareNextPhoto(first, new File(['bad'], 'bad.png'), () => true)!
+      .result,
+  ).toBeUndefined();
+  expect(prepareNextPhoto(first, undefined, () => true)).toBeUndefined();
+  const large = new File(['a'], 'large.png', { type: 'image/png' });
+  Object.defineProperty(large, 'size', { value: 5 * 1024 * 1024 });
+  expect(prepareNextPhoto(first, large, () => true)).toBeUndefined();
+});
+
 test('an unfinished batch is scoped to the current tab and draft', () => {
   listingBatchPending('one', true);
   expect(listingBatchPending('two')).toBe(false);

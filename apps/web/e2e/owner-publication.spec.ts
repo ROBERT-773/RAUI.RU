@@ -2843,7 +2843,17 @@ test('gallery overflow preselects free slots and sends the HEIC original for con
       .getByRole('button', { name: 'Сделать обложкой', exact: true })
       .first();
     const secondPhoto = (await photos())[1]!;
+    // Choosing a cover must also work after editing a field on the same step.
+    const unsavedTour = editor.locator('input[name="virtualTourUrl"]');
+    const beforeTour = await unsavedTour.inputValue();
+    const tour = 'https://example.org/tour/unsaved';
+    await unsavedTour.fill(tour);
+    await unsavedTour.blur();
+    await makeCover.evaluate((el) =>
+      el.scrollIntoView({ block: 'center', behavior: 'instant' }),
+    );
     await expect(makeCover).toBeVisible();
+    await expect(makeCover).toBeEnabled();
     if (info.project.use.hasTouch) {
       const touchTarget = await makeCover.boundingBox();
       expect(touchTarget?.width).toBeGreaterThanOrEqual(44);
@@ -2856,6 +2866,8 @@ test('gallery overflow preselects free slots and sends the HEIC original for con
       page.url(),
     ).href;
     await expect(firstPhoto).toHaveJSProperty('src', savedCover);
+    await expect(unsavedTour).toHaveValue(tour);
+    await unsavedTour.fill(beforeTour);
     await expect(
       live.getByRole('img', { name: 'Обложка объявления' }),
     ).toHaveJSProperty('src', savedCover);

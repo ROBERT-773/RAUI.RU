@@ -2872,8 +2872,7 @@ test('photo deletion cancels queued or leased work and fences late writes on edi
             listing_id: id,
             feed_photo_position: null,
             original_key: 'original-photo',
-            variants:
-              state === 'ready' ? { thumb: { key: 'small-photo' } } : {},
+            variants: {},
           },
         ];
       },
@@ -2881,7 +2880,10 @@ test('photo deletion cancels queued or leased work and fences late writes on edi
         operation({
           query: async (query: string, params: unknown[]) => {
             if (query.startsWith('DELETE FROM media_jobs')) {
-              assert.equal(query, 'DELETE FROM media_jobs WHERE media_id=$1');
+              assert.equal(
+                query,
+                'DELETE FROM media_jobs WHERE media_id=$1 RETURNING attempts',
+              );
               assert.deepEqual(params, [id]);
               calls.push('cancel');
             } else if (
@@ -2917,12 +2919,6 @@ test('photo deletion cancels queued or leased work and fences late writes on edi
     );
     assert.deepEqual(deleted, []);
   }
-  state = 'failed';
-  assert.deepEqual(await service.removeImage(actor, id), { ok: true });
-  assert.deepEqual(deleted, ['original-photo']);
-  state = 'ready';
-  assert.deepEqual(await service.removeImage(actor, id), { ok: true });
-  assert.deepEqual(deleted.slice(1), ['original-photo', 'small-photo']);
 });
 // Add an essential 90-degree rotation to the synthetic fixture's four ipco
 // properties and update its item reference and mdat position demarcated by iloc.
@@ -3044,8 +3040,31 @@ test('listing uploads store a smaller oriented source and reuse the exact same f
     .toBuffer();
   const stored: { key: string; bytes: Buffer; mime: string }[] = [];
   let photo: { id: string; state: string; fingerprint: unknown } | undefined;
+  const reservations = new Map<string, string[]>();
+  const releases: string[] = [];
+  const deletes: string[] = [];
+  let inTransaction = false;
+  let loseCommitResponse = false;
   const service = new Media(
     {
+      pool: {
+        async query(query: string, values: [string, string[]]) {
+          assert.equal(inTransaction, false);
+          const [id, keys] = values;
+          if (query.startsWith('INSERT INTO professional_photo_cleanup')) {
+            assert.deepEqual(keys, [
+              `originals/${id}.jpeg`,
+              `originals/${id}.webp`,
+            ]);
+            reservations.set(id, keys);
+            return { rows: [{ deadline: 'lease' }] };
+          }
+          assert.match(query, /^DELETE FROM professional_photo_cleanup/);
+          releases.push(id);
+          reservations.delete(id);
+          return { rowCount: 1 };
+        },
+      },
       rows: async (query: string, values: unknown[]) => {
         if (query.startsWith('SELECT count(*)'))
           return [{ count: photo ? '21' : '0' }];
@@ -3069,6 +3088,7 @@ test('listing uploads store a smaller oriented source and reuse the exact same f
       put: async (key: string, bytes: Buffer, mime: string) => {
         stored.push({ key, bytes, mime });
       },
+      delete: async (key: string) => deletes.push(key),
     } as never,
     {} as never,
     { history: async () => {} } as never,
@@ -3079,12 +3099,28 @@ test('listing uploads store a smaller oriented source and reuse the exact same f
         _key: unknown,
         _body: unknown,
         work: (sql: object) => unknown,
-      ) =>
-        work({
-          query: async (query: string) => ({
-            rows: query.includes('FROM users') ? [{ id: actor.id }] : [],
-          }),
-        }),
+      ) => {
+        inTransaction = true;
+        try {
+          const result = await work({
+            async query(query: string, values: string[]) {
+              if (query.startsWith('DELETE FROM professional_photo_cleanup')) {
+                const [id, deadline, key] = values;
+                assert.equal(deadline, 'lease');
+                assert.ok(reservations.get(id!)?.includes(key!));
+                return { rowCount: Number(reservations.delete(id!)) };
+              }
+              return {
+                rows: query.includes('FROM users') ? [{ id: actor.id }] : [],
+              };
+            },
+          });
+          if (loseCommitResponse) throw new Error('commit response lost');
+          return result;
+        } finally {
+          inTransaction = false;
+        }
+      },
     } as never,
   );
   const input = {
@@ -3113,6 +3149,27 @@ test('listing uploads store a smaller oriented source and reuse the exact same f
   assert.equal(second.id, first.id);
   assert.equal(second.state, first.state);
   assert.equal(stored.length, 1);
+  assert.equal(releases.length, 1);
+  assert.notEqual(releases[0], first.id);
+  assert.equal(reservations.size, 0);
+
+  // A committed upload may report a connection error. Replaying it must
+  // never remove its original or write a second copy.
+  photo = undefined;
+  loseCommitResponse = true;
+  await assert.rejects(
+    service.upload(actor, input, 'ambiguous-upload'),
+    /commit response lost/,
+  );
+  loseCommitResponse = false;
+  assert.equal(stored.length, 2);
+  assert.equal(reservations.size, 0);
+  assert.deepEqual(deletes, []);
+  const replay = await service.upload(actor, input, 'ambiguous-upload');
+  assert.equal(stored[1]!.key, `originals/${replay.id}.webp`);
+  assert.equal(stored.length, 2);
+  assert.equal(reservations.size, 0);
+  assert.deepEqual(deletes, []);
 });
 test('production refuses local verification/storage fallback', () => {
   assert.equal(

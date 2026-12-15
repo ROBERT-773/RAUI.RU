@@ -18,6 +18,10 @@ import { reviewImageDetails } from '../trust/image-review';
 import { recordVehicleHint } from '../trust/photo-observation';
 import { ObjectStorage } from '../media/storage';
 import {
+  cleanPhotoObjects,
+  type PhotoCleanupClaim,
+} from '../media/photo-cleanup';
+import {
   storeImageVariants,
   storedVariantKeys,
   variantKeys,
@@ -302,64 +306,17 @@ export class FeedPhotos {
   }
   async cleanup(): Promise<void> {
     // Commit the claim before touching storage. All object deletes may safely run again after a crash.
-    const results = await this.db.pool.query<{
-      media_id: string;
-      object_keys: string[];
-    }>(
+    const results = await this.db.pool.query<PhotoCleanupClaim>(
       `WITH due AS (SELECT media_id FROM professional_photo_cleanup WHERE available_at<=clock_timestamp() ORDER BY available_at LIMIT 48 FOR UPDATE SKIP LOCKED)
        UPDATE professional_photo_cleanup q SET cleaning=true,available_at=clock_timestamp()+interval '15 minutes'
-       FROM due WHERE q.media_id=due.media_id RETURNING q.media_id,q.object_keys`,
+       FROM due WHERE q.media_id=due.media_id
+       RETURNING q.media_id,q.object_keys,q.available_at::text AS lease`,
     );
     for (let i = 0; i < results.rows.length; i += 6) {
       await Promise.all(
-        results.rows.slice(i, i + 6).map(async (row) => {
-          try {
-            const keys = [
-              ...new Set(
-                row.object_keys.filter((key) => typeof key === 'string'),
-              ),
-            ];
-            // Legacy or imported records can point at the same bytes. An
-            // archived listing is not proof that its object key is unowned.
-            const unowned = await this.db.pool.query<{ key: string }>(
-              `SELECT candidate.key FROM unnest($1::text[]) AS candidate(key)
-               WHERE NOT EXISTS (
-                 SELECT 1 FROM media m WHERE m.original_key=candidate.key OR EXISTS (
-                   SELECT 1 FROM jsonb_each(
-                     CASE WHEN jsonb_typeof(m.variants)='object' THEN m.variants ELSE '{}'::jsonb END
-                   ) AS variant(name,value)
-                   WHERE variant.value->>'key'=candidate.key OR
-                     (jsonb_typeof(variant.value)='string' AND variant.value #>> '{}' = candidate.key)
-                 )
-               )`,
-              [keys],
-            );
-            const removable = new Set(unowned.rows.map(({ key }) => key));
-            const deletions = await Promise.allSettled(
-              [...removable].map((key) => this.storage.delete(key)),
-            );
-            if (deletions.some((result) => result.status === 'rejected')) {
-              console.error('feed_photo_cleanup_deferred');
-              return;
-            }
-            const retained = keys.filter((key) => !removable.has(key));
-            if (retained.length) {
-              await this.db.pool.query(
-                `UPDATE professional_photo_cleanup
-                 SET object_keys=$2, cleaning=false, available_at=clock_timestamp()+interval '1 day'
-                 WHERE media_id=$1 AND cleaning`,
-                [row.media_id, retained],
-              );
-            } else {
-              await this.db.pool.query(
-                'DELETE FROM professional_photo_cleanup WHERE media_id=$1 AND cleaning',
-                [row.media_id],
-              );
-            }
-          } catch {
-            console.error('feed_photo_cleanup_deferred');
-          }
-        }),
+        results.rows
+          .slice(i, i + 6)
+          .map((row) => cleanPhotoObjects(this.db.pool, this.storage, row)),
       );
     }
   }

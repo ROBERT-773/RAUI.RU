@@ -38,6 +38,7 @@ import { ListingAccess, ListingAccessModule } from '../listings/access';
 import { activeEditMediaLimits } from '../listings/active-edit-media';
 import { ObjectStorage, StorageModule, MediaDelivery } from './storage';
 import { convertListingHeif } from './listing-heif';
+import { reserveOriginalUpload } from './original-upload';
 import { listingPhotoOrder, photoOrderInput } from './photo-order';
 import {
   confirmedImage,
@@ -48,11 +49,9 @@ import {
 import { reviewImageDetails } from '../trust/image-review';
 import { recordVehicleHint } from '../trust/photo-observation';
 import { photoScenes, type PhotoScene } from './photo-scene';
-import {
-  listingVariantKeys,
-  storeImageVariants,
-  variantKeys,
-} from './image-variants';
+import { storeImageVariants, variantKeys } from './image-variants';
+import { listingMediaObjectKeys } from './listing-deletion-media';
+import { cleanPhotoObjects, type PhotoCleanupClaim } from './photo-cleanup';
 import {
   brandLegacyRendition,
   isStampedKey,
@@ -231,7 +230,13 @@ export class Media {
       decision,
       vehicleConfidence,
     } = await listingImage(input);
-    let uploaded: string | undefined;
+    const id = randomUUID();
+    const original = await reserveOriginalUpload(
+      this.db.pool,
+      id,
+      input.kind,
+      mime,
+    );
     try {
       const result = await this.idem.run(
         actor,
@@ -286,10 +291,7 @@ export class Media {
             input.kind === 'photo'
               ? await photoSource(bytes, mime)
               : { bytes, mime };
-          const id = randomUUID();
-          const objectKey = `originals/${id}.${source.mime.split('/')[1]}`;
-          await this.storage.put(objectKey, source.bytes, source.mime);
-          uploaded = objectKey;
+          const objectKey = await original.write(sql, this.storage, source);
           const [row] = await this.db.rows<MediaRow>(
             'INSERT INTO media(id,listing_id,uploaded_by,kind,original_key,mime,content_sha256) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *',
             [
@@ -322,12 +324,8 @@ export class Media {
         (sql) => this.access.get(actor, input.listingId, sql),
       );
       return publicationResult(result);
-    } catch (error) {
-      if (uploaded)
-        await this.storage
-          .delete(uploaded)
-          .catch(() => console.error('media_orphan_cleanup_failed'));
-      throw error;
+    } finally {
+      await original.releaseUnused();
     }
   }
   async list(actor: Actor, listingId: string) {
@@ -384,7 +382,13 @@ export class Media {
       decision,
       vehicleConfidence,
     } = await listingImage(input);
-    let uploaded: { id: string; key: string } | undefined;
+    const mediaId = randomUUID();
+    const original = await reserveOriginalUpload(
+      this.db.pool,
+      mediaId,
+      input.kind,
+      mime,
+    );
     try {
       const result = await this.idem.run(
         actor,
@@ -435,10 +439,7 @@ export class Media {
             input.kind === 'photo'
               ? await photoSource(bytes, mime)
               : { bytes, mime };
-          const mediaId = randomUUID();
-          const objectKey = `originals/${mediaId}.${source.mime.split('/')[1]}`;
-          uploaded = { id: mediaId, key: objectKey };
-          await this.storage.put(objectKey, source.bytes, source.mime);
+          const objectKey = await original.write(sql, this.storage, source);
           const [row] = await this.db.rows<
             Pick<MediaRow, 'id' | 'state' | 'kind'>
           >(
@@ -472,18 +473,8 @@ export class Media {
         (sql) => this.activeEdit(actor, editId, sql),
       );
       return publicationResult(result);
-    } catch (error) {
-      if (uploaded) {
-        await this.db.pool
-          .query(
-            `INSERT INTO professional_photo_cleanup(media_id,object_keys,available_at)
-             SELECT $1,$2,clock_timestamp() WHERE NOT EXISTS(SELECT 1 FROM media WHERE id=$1)
-             ON CONFLICT(media_id) DO NOTHING`,
-            [uploaded.id, [uploaded.key]],
-          )
-          .catch(() => console.error('media_orphan_cleanup_failed'));
-      }
-      throw error;
+    } finally {
+      await original.releaseUnused();
     }
   }
   async listActiveEdit(actor: Actor, id: string) {
@@ -751,7 +742,7 @@ export class Media {
   async removeImage(actor: Actor, mediaId: string) {
     listingSeller(actor);
     const id = parse(uuid, mediaId);
-    const keys = await this.db.transaction(async (sql) => {
+    const cleanup = await this.db.transaction(async (sql) => {
       const [owner] = await this.db.rows<Pick<MediaRow, 'listing_id'>>(
         'SELECT listing_id FROM media WHERE id=$1',
         [id],
@@ -763,7 +754,10 @@ export class Media {
         throw new ConflictException('Listing must be editable');
       // Same lock order as the worker: job, then media. Removing the lease
       // fences off late heartbeats, completion and retries in the same commit.
-      await sql.query('DELETE FROM media_jobs WHERE media_id=$1', [id]);
+      const { rows: jobs } = await sql.query<{ attempts: number }>(
+        'DELETE FROM media_jobs WHERE media_id=$1 RETURNING attempts',
+        [id],
+      );
       const [media] = await this.db.rows<
         MediaRow & { feed_photo_position: number | null }
       >(
@@ -786,7 +780,7 @@ export class Media {
       );
       // The feed trigger already enqueues its own cleanup. For an unfinished
       // upload a PUT may still be in flight, with no keys in variants yet.
-      if (media.feed_photo_position != null) return new Set<string>();
+      if (media.feed_photo_position != null) return;
       if (media.state === 'queued' || media.state === 'processing') {
         const pending = new Set([
           media.original_key,
@@ -798,20 +792,26 @@ export class Media {
            VALUES($1,$2,clock_timestamp()+interval '15 minutes')`,
           [id, [...pending]],
         );
-        return new Set<string>();
+        return;
       }
-      return new Set([
-        media.original_key,
-        ...listingVariantKeys(media.id, media.variants),
-      ]);
+      const keys = listingMediaObjectKeys(
+        media,
+        media.state === 'failed' || (jobs[0]?.attempts ?? 0) > 1
+          ? 'possible'
+          : 'recorded',
+      );
+      if (!keys.length) return;
+      // Reserve immediate cleanup in the deletion transaction. The worker
+      // retries after the deadline if storage or this process fails.
+      const { rows } = await sql.query<PhotoCleanupClaim>(
+        `INSERT INTO professional_photo_cleanup(media_id,object_keys,cleaning,available_at)
+         VALUES($1,$2,true,clock_timestamp()+interval '15 minutes')
+         RETURNING media_id,object_keys,available_at::text AS lease`,
+        [id, keys],
+      );
+      return rows[0];
     });
-    await Promise.all(
-      [...keys].map((key) =>
-        this.storage
-          .delete(key)
-          .catch(() => console.error('media_orphan_cleanup_failed')),
-      ),
-    );
+    if (cleanup) await cleanPhotoObjects(this.db.pool, this.storage, cleanup);
     return { ok: true };
   }
   async publicAssets(sql: Sql, listingId: string) {

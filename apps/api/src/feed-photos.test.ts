@@ -23,7 +23,12 @@ import { MediaWorker } from './modules/media/worker';
 import { configureMediaWorkerImages } from './modules/media/worker-runtime';
 import { ConfiguredStorage } from './modules/media/storage';
 import { Media, type MediaRow } from './modules/media/media';
-import { storeImageVariants } from './modules/media/image-variants';
+import {
+  storeImageVariants,
+  storedVariantKeys,
+  variantKeys,
+  listingVariantKeys,
+} from './modules/media/image-variants';
 import {
   brandLegacyRendition,
   markOverlay,
@@ -187,20 +192,15 @@ test('real derivatives are reserved before writes; partial storage failures are 
   const input = { url: 'https://cdn.example/a.png', kind: 'photo' as const };
   const prepared = await photos.prepare([input]);
   const { variants } = prepared[0]!;
-  assert.deepEqual(Object.keys(variants).sort(), [
-    'avif',
-    'large',
-    'small',
-    'thumb',
-  ]);
-  assert.equal(objects.size, 3);
+  assert.deepEqual(Object.keys(variants).sort(), ['large', 'small', 'thumb']);
+  assert.equal(objects.size, 2);
   assert.equal(variants.small!.key, variants.thumb!.key);
   assert.equal(variants.large!.key, variants.thumb!.key);
   for (const v of Object.values(variants)) {
     const meta = await sharp(objects.get(v.key)).metadata();
     assert.equal(meta.width, 7);
     assert.equal(meta.height, 4);
-    assert.equal(meta.format, v.mime === 'image/avif' ? 'heif' : 'webp');
+    assert.equal(meta.format, 'webp');
   }
   failedDelete = prepared[0]!.originalKey;
   const errorLog = t.mock.method(console, 'error', () => {});
@@ -212,7 +212,7 @@ test('real derivatives are reserved before writes; partial storage failures are 
   await photos.cleanup();
   assert.equal(objects.size, 0);
   assert.equal(reservations.size, 0);
-  failAt = 'avif.avif';
+  failAt = 'small.webp';
   await assert.rejects(photos.prepare([input]), /storage unavailable/);
   assert.equal(objects.size, 0);
   assert.equal(reservations.size, 0);
@@ -254,7 +254,7 @@ test('real derivatives are reserved before writes; partial storage failures are 
   assert.equal(writes[0]![0], media.id);
   assert.equal(reservations.size, 0);
   await photos.release(committed);
-  assert.equal(objects.size, 3);
+  assert.equal(objects.size, 2);
   assert.deepEqual(objects.get(media.originalKey), bytes);
 
   existing.push({
@@ -278,9 +278,8 @@ test('real derivatives are reserved before writes; partial storage failures are 
   assert.deepEqual(existenceChecks, [
     media.originalKey,
     media.variants.thumb!.key,
-    media.variants.avif!.key,
   ]);
-  assert.equal(objects.size, 3);
+  assert.equal(objects.size, 2);
   assert.equal(reservations.size, 0);
 
   // The SQL deletion trigger queues the key from every logical variant.
@@ -339,7 +338,7 @@ test('S3 checks existence using metadata; only missing or empty objects need rep
   await assert.rejects(storage.exists(key), /S3 403/);
 });
 
-test('the upload worker publishes four readable variants with one object per size and format', async (t) => {
+test('the upload worker stores one readable rendition for a small photo and keeps the thumbnail URL', async (t) => {
   const { memory, files, items } = sharp.cache();
   const threads = sharp.concurrency();
   t.after(() => {
@@ -401,6 +400,14 @@ test('the upload worker publishes four readable variants with one object per siz
   );
   assert.ok(heartbeat);
   assert.ok(heartbeat.statement.includes('l.deleted_at IS NULL'));
+  assert.match(heartbeat.statement, /interval '1 minute'/);
+  assert.ok(
+    writes.some(({ statement }) =>
+      statement.includes(
+        "attempts=attempts+1,lease_until=clock_timestamp()+interval '1 minute'",
+      ),
+    ),
+  );
   assert.deepEqual(heartbeat.args, ['job', 1]);
   const done = writes.find((w) => w.statement.includes("SET state='done'"));
   assert.deepEqual(done?.args, ['job', 1]);
@@ -408,20 +415,14 @@ test('the upload worker publishes four readable variants with one object per siz
   assert.equal(result.args[0], id);
   assert.equal(result.args[2], createHash('sha256').update(data).digest('hex'));
   const variants: MediaRow['variants'] = JSON.parse(result.args[1] as string);
-  assert.deepEqual(Object.keys(variants).sort(), [
-    'avif',
-    'large',
-    'small',
-    'thumb',
-  ]);
+  assert.deepEqual(Object.keys(variants).sort(), ['large', 'small', 'thumb']);
   assert.equal(variants.small!.key, variants.large!.key);
-  assert.notEqual(variants.small!.key, variants.thumb!.key);
-  assert.notEqual(variants.small!.key, variants.avif!.key);
-  for (const [name, variant] of Object.entries(variants)) {
+  assert.deepEqual(variants.small, variants.thumb);
+  for (const variant of Object.values(variants)) {
     const info = await sharp(await storage.get(variant.key)).metadata();
-    assert.equal(info.format, name === 'avif' ? 'heif' : 'webp');
-    assert.equal(info.width, name === 'thumb' ? 240 : 249);
-    assert.equal(info.height, name === 'thumb' ? 80 : 83);
+    assert.equal(info.format, 'webp');
+    assert.equal(info.width, 249);
+    assert.equal(info.height, 83);
   }
   assert.deepEqual(await storage.get(originalKey), data);
 
@@ -431,6 +432,71 @@ test('the upload worker publishes four readable variants with one object per siz
   assert.equal(await worker.once(), true);
   assert.equal(put.mock.callCount(), 0);
   assert.deepEqual(events, ['media.retry']);
+});
+
+test('new uploads store at most two display files, maintain original quality settings and preserve old cleanup keys', async () => {
+  const id = randomUUID();
+  const input = await sharp({
+    create: { width: 1920, height: 1080, channels: 3, background: '#59759d' },
+  })
+    .jpeg()
+    .toBuffer();
+  const storage = new Map<string, Buffer>();
+  const variants = await storeImageVariants(
+    {
+      async put(key: string, bytes: Buffer) {
+        assert.equal(storage.has(key), false);
+        storage.set(key, bytes);
+      },
+    } as never,
+    id,
+    input,
+    'photo',
+  );
+  assert.equal(storage.size, 2);
+  assert.deepEqual(variants.thumb, variants.small);
+  assert.equal(variants.avif, undefined);
+  assert.deepEqual(storedVariantKeys(id, 'photo', variants), [
+    ...storage.keys(),
+  ]);
+  assert.deepEqual(listingVariantKeys(id, variants), [...storage.keys()]);
+  assert.equal(
+    storedVariantKeys(id, 'photo', {
+      ...variants,
+      thumb: { ...variants.thumb!, width: 1 },
+    }),
+    undefined,
+  );
+  for (const [name, width] of [
+    ['small', 800],
+    ['large', 1600],
+  ] as const) {
+    const height = (width * 9) / 16;
+    const originalPipeline = await sharp(input)
+      .rotate()
+      .resize({ width, withoutEnlargement: true })
+      .composite([markOverlay(width, height)])
+      .webp({ quality: 80 })
+      .toBuffer();
+    assert.deepEqual(storage.get(variants[name]!.key), originalPipeline);
+  }
+  const keys = variantKeys(id, true);
+  const legacy = {
+    thumb: { key: keys[0]!, width: 240, height: 135, mime: 'image/webp' },
+    small: variants.small!,
+    large: variants.large!,
+    avif: { key: keys[3]!, width: 1600, height: 900, mime: 'image/avif' },
+  };
+  assert.deepEqual(storedVariantKeys(id, 'photo', legacy), keys);
+  assert.deepEqual(listingVariantKeys(id, legacy), keys);
+  assert.equal(storedVariantKeys(randomUUID(), 'photo', legacy), undefined);
+  assert.equal(
+    storedVariantKeys(id, 'photo', {
+      ...legacy,
+      small: { ...legacy.small, key: 'wrong' },
+    }),
+    undefined,
+  );
 });
 
 test('listing derivatives have a single lower-right raui.ru mark after orientation at every published size', async () => {
@@ -464,10 +530,10 @@ test('listing derivatives have a single lower-right raui.ru mark after orientati
   const once = new Map(objects);
   await storeImageVariants(storage as never, id, original, 'photo');
   assert.equal(hash(), originalHash);
-  for (const name of ['thumb', 'small', 'large', 'avif']) {
+  for (const name of ['thumb', 'small', 'large']) {
     const photo = photos[name]!,
       plan = plans[name]!;
-    assert.equal(photo.width, name === 'thumb' ? 240 : 450);
+    assert.equal(photo.width, 450);
     assert.ok(photo.height > photo.width);
     assert.ok(photo.key.includes('/raui-v1/'));
     assert.ok(!plan.key.includes('/raui-v1/'));

@@ -272,6 +272,7 @@ export default function ListingMediaGallery({
   onAddPhotos,
   onAddFloorPlan,
   onOrder,
+  onCover,
   onRotate,
   onChangeKind,
   localFiles = {},
@@ -291,6 +292,7 @@ export default function ListingMediaGallery({
   onAddFloorPlan?: (files: File[]) => void;
   onRemove: (item: Media) => void;
   onOrder?: (ids: string[]) => void;
+  onCover?: (ids: string[]) => void;
   onRotate?: (item: Media, rotation: number) => void;
   onChangeKind?: (item: Media, kind: 'photo' | 'floor_plan') => void;
   privatePreviews?: Record<string, string> | undefined;
@@ -370,12 +372,12 @@ export default function ListingMediaGallery({
         ...plans.map((item) => ({ item, title: undefined })),
       ]
     : media.map((item) => ({ item, title: undefined }));
-  function move(from: number, to: number) {
+  function move(from: number, to: number, save = onOrder) {
     const ids = [...photoIds];
     const [moved] = ids.splice(from, 1);
     if (!moved || to < 0 || to > ids.length || from === to) return;
     ids.splice(to, 0, moved);
-    onOrder?.(ids);
+    save?.(ids);
   }
   const failedCount = photographs.filter(
     (item) =>
@@ -708,8 +710,10 @@ export default function ListingMediaGallery({
                           aria-label="Сделать обложкой"
                           aria-description={title ? name + ' · ' + title : name}
                           title="Сделать обложкой"
-                          disabled={removalDisabled}
-                          onClick={() => move(position, 0)}
+                          disabled={
+                            onCover ? photoActionsDisabled : removalDisabled
+                          }
+                          onClick={() => move(position, 0, onCover)}
                         >
                           <ActionIcon kind="cover" />
                         </button>

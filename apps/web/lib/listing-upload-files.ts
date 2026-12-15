@@ -93,3 +93,27 @@ export function readListingFile(file: File) {
     reader.readAsDataURL(file);
   });
 }
+
+// Overlap a single read with the preceding request. Keep the network writes
+// serial so that retries, moderation decisions and gallery order stay intact.
+export function prepareNextPhoto(
+  current: File,
+  next: File | undefined,
+  active: () => boolean,
+) {
+  if (
+    !next ||
+    next.size > 4 * 1024 * 1024 ||
+    current.size + next.size > 8 * 1024 * 1024
+  )
+    return;
+  const result = prepareListingFile(next)
+    .then(async (file) => {
+      if (!active()) return;
+      const base64 = await readListingFile(file);
+      return active() ? { file, base64 } : undefined;
+    })
+    // Let the regular read surface a persistent failure in its own queue slot.
+    .catch(() => undefined);
+  return { source: next, result };
+}

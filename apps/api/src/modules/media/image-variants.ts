@@ -9,9 +9,13 @@ import {
 } from './listing-watermark';
 
 const renditions = [
-  ['thumb', 240, 'webp'],
   ['small', 800, 'webp'],
   ['large', 1600, 'webp'],
+] as const;
+// Previously issued links and interrupted uploads can still own these keys.
+const legacyRenditions = [
+  ['thumb', 240, 'webp'],
+  ...renditions,
   ['avif', 1600, 'avif'],
 ] as const;
 type MediaKind = 'photo' | 'floor_plan';
@@ -38,21 +42,22 @@ export function variantKeys(
   stamped: boolean,
   reclassified = false,
 ) {
-  return renditions.map(([name, , format]) =>
+  return legacyRenditions.map(([name, , format]) =>
     objectKey(id, name, format, stamped, reclassified),
   );
 }
 
 export function listingVariantKeys(id: string, variants: MediaRow['variants']) {
   const keys = Object.values(variants).map(({ key }) => key);
-  if (!keys.some((key) => key.includes('/reclassified/'))) return keys;
-  for (const [name, , format] of renditions) {
+  if (!keys.some((key) => key.includes('/reclassified/')))
+    return [...new Set(keys)];
+  for (const [name, , format] of legacyRenditions) {
     for (const stamped of [false, true]) {
       keys.push(objectKey(id, name, format, stamped));
       keys.push(objectKey(id, name, format, stamped, true));
     }
   }
-  return keys;
+  return [...new Set(keys)];
 }
 
 // Old feed renditions are branded on public delivery. Replay should keep their ID and original hash.
@@ -64,7 +69,22 @@ export function storedVariantKeys(
   const stamped =
     kind === 'photo' && isStampedKey(id, variants.small?.key ?? '');
   const stored = new Map<string, MediaRow['variants'][string]>();
-  for (const [name, , format] of renditions) {
+  const legacy = Boolean(variants.avif);
+  if (!legacy) {
+    // The existing thumb URL stays usable without a separate stored file.
+    const thumb = variants.thumb;
+    const small = variants.small;
+    if (
+      !small ||
+      !thumb ||
+      thumb.key !== small.key ||
+      thumb.mime !== small.mime ||
+      thumb.width !== small.width ||
+      thumb.height !== small.height
+    )
+      return undefined;
+  }
+  for (const [name, , format] of legacy ? legacyRenditions : renditions) {
     const variant = variants[name];
     if (!variant || variant.mime !== 'image/' + format) return undefined;
     if (variant.key === objectKey(id, name, format, stamped)) {
@@ -73,7 +93,7 @@ export function storedVariantKeys(
     }
     const shared = stored.get(variant.key);
     if (
-      !stamped ||
+      (legacy && !stamped) ||
       shared?.mime !== variant.mime ||
       shared.width !== variant.width ||
       shared.height !== variant.height
@@ -118,7 +138,7 @@ export async function storeImageVariants(
       image.composite([markOverlay(outWidth, outHeight)]);
     }
     const { data, info } = await image
-      .toFormat(format, { quality: format === 'avif' ? 55 : 80 })
+      .toFormat(format, { quality: 80 })
       .toBuffer({ resolveWithObject: true })
       .catch(() => {
         throw new BadRequestException(
@@ -130,7 +150,9 @@ export async function storeImageVariants(
     await heartbeat?.();
     await storage.put(key, data, mime);
     variants[name] = { key, width: info.width, height: info.height, mime };
-    if (stamped) stored.set(rendition, variants[name]);
+    stored.set(rendition, variants[name]);
   }
+  // Only metadata is shared. Keep the old URL contract for feeds and clients.
+  variants.thumb = { ...variants.small! };
   return variants;
 }

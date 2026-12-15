@@ -1797,6 +1797,93 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
         );
       },
     );
+    await t.test(
+      'deleting a ready photo survives a storage outage and retires the source and both display sizes',
+      async (ctx) => {
+        const image = await sharp({
+          create: {
+            width: 1680,
+            height: 945,
+            channels: 3,
+            background: '#747881',
+          },
+        })
+          .jpeg()
+          .toBuffer();
+        const { id } = await ok<{ id: string }>(
+          '/media',
+          'POST',
+          {
+            listingId: listing.id,
+            filename: 'retry-delete.jpg',
+            mime: 'image/jpeg',
+            base64: image.toString('base64'),
+          },
+          owner,
+          randomUUID(),
+        );
+        assert.ok(await worker.once());
+        const {
+          rows: [asset],
+        } = await pool.query<{
+          original_key: string;
+          variants: Record<string, { key: string }>;
+        }>(
+          "SELECT original_key, variants FROM media WHERE id=$1 AND state='ready'",
+          [id],
+        );
+        assert.ok(asset);
+        const keys = new Set([
+          asset.original_key,
+          ...Object.values(asset.variants).map((v) => v.key),
+        ]);
+        assert.equal(keys.size, 3);
+        for (const key of keys) assert.ok(await storage.exists(key));
+        const originalDelete = storage.delete.bind(storage);
+        let failed = false;
+        const interruption = ctx.mock.method(
+          storage,
+          'delete',
+          async (key: string) => {
+            if (key === asset.original_key && !failed) {
+              failed = true;
+              throw new Error('test storage interruption');
+            }
+            await originalDelete(key);
+          },
+        );
+        try {
+          assert.deepEqual(
+            await ok('/media/' + id, 'DELETE', undefined, owner),
+            { ok: true },
+          );
+          assert.ok(failed);
+        } finally {
+          interruption.mock.restore();
+        }
+        assert.equal(
+          (await pool.query('SELECT 1 FROM media WHERE id=$1', [id])).rowCount,
+          0,
+        );
+        assert.ok(await storage.exists(asset.original_key));
+        const pending = await pool.query<{ object_keys: string[] }>(
+          'UPDATE professional_photo_cleanup SET available_at=clock_timestamp() WHERE media_id=$1 AND cleaning RETURNING object_keys',
+          [id],
+        );
+        assert.deepEqual(new Set(pending.rows[0]?.object_keys), keys);
+        await app.get(FeedPhotos).cleanup();
+        assert.equal(
+          (
+            await pool.query(
+              'SELECT 1 FROM professional_photo_cleanup WHERE media_id=$1',
+              [id],
+            )
+          ).rowCount,
+          0,
+        );
+        for (const key of keys) assert.equal(await storage.exists(key), false);
+      },
+    );
     for (const state of ['queued', 'processing'] as const) {
       await t.test(
         `deleting a ${state} photo cancels its job and cleans up late writes`,
@@ -2022,11 +2109,12 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
         assert.equal(row.rotation, 90);
         assert.equal(row.content_sha256, hash(image));
         assert.deepEqual(Object.keys(row.variants).sort(), [
-          'avif',
           'large',
           'small',
           'thumb',
         ]);
+        assert.deepEqual(row.variants.thumb, row.variants.small);
+        assert.equal(row.variants.large.key, row.variants.small.key);
         const processed = await storage.get(row.variants.large.key);
         const metadata = await sharp(processed).metadata();
         assert.equal(metadata.format, 'webp');

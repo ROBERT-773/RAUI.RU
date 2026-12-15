@@ -34,9 +34,13 @@ const seller: Actor = {
 function fixture(
   stagedCount = 0,
   existing?: { id: string; state: string; kind: 'photo' | 'floor_plan' },
+  fault?: 'put' | 'expired' | 'replay',
 ) {
   const writes: string[] = [];
   const operations: string[] = [];
+  const reservations = new Map<string, string[]>();
+  const releases: string[] = [];
+  let consumed: string | undefined;
   const headers = new Map<string, string>();
   const response = {
     setHeader: (name: string, value: string) => headers.set(name, value),
@@ -63,14 +67,38 @@ function fixture(
     },
   };
   const sql = {
-    query: async (query: string) => {
+    query: async (query: string, args: string[]) => {
       if (query.includes('FROM users')) return { rows: [{ id: seller.id }] };
       if (query.includes('FROM prohibited_listing_images')) return { rows: [] };
+      if (query.startsWith('DELETE FROM professional_photo_cleanup')) {
+        assert.match(query, /NOT cleaning/);
+        assert.match(query, /available_at>clock_timestamp/);
+        assert.match(query, /\$3=ANY\(object_keys\)/);
+        const [id, deadline, key] = args;
+        assert.equal(deadline, 'lease');
+        assert.ok(reservations.get(id!)?.includes(key!));
+        if (fault === 'expired') return { rowCount: 0 };
+        consumed = id;
+        return { rowCount: 1 };
+      }
       return operations.push(query);
     },
   } as unknown as Sql;
   const service = new Media(
     {
+      pool: {
+        async query(query: string, args: [string, string[]]) {
+          const [id, keys] = args;
+          if (query.startsWith('INSERT INTO professional_photo_cleanup')) {
+            reservations.set(id, keys);
+            return { rows: [{ deadline: 'lease' }] };
+          }
+          assert.match(query, /^DELETE FROM professional_photo_cleanup/);
+          releases.push(id);
+          reservations.delete(id);
+          return { rowCount: 1 };
+        },
+      },
       transaction: async (run: (transaction: Sql) => unknown) => run(sql),
       rows: async (query: string, values: unknown[]) => {
         if (query.includes('FROM listing_active_edits')) return [revision];
@@ -105,7 +133,11 @@ function fixture(
         ),
     } as never,
     {
-      put: async (key: string) => writes.push(key),
+      put: async (key: string) => {
+        assert.ok(consumed && reservations.get(consumed)?.includes(key));
+        writes.push(key);
+        if (fault === 'put') throw new Error('lost storage response');
+      },
       get: async () => Buffer.from('rendition'),
     } as never,
     {} as never,
@@ -120,11 +152,24 @@ function fixture(
         authorize: (sql: Sql) => unknown,
       ) => {
         await authorize(sql);
-        return work(sql);
+        if (fault === 'replay')
+          return { id: mediaId, state: 'queued', kind: 'floor_plan' };
+        const result = await work(sql);
+        if (consumed) reservations.delete(consumed);
+        return result;
       },
     } as never,
   );
-  return { service, response, headers, writes, operations, revision };
+  return {
+    service,
+    response,
+    headers,
+    writes,
+    operations,
+    revision,
+    reservations,
+    releases,
+  };
 }
 
 test('a staged image UUID alone is invisible through the public media endpoint', async () => {
@@ -140,7 +185,7 @@ test('a staged image UUID alone is invisible through the public media endpoint',
 });
 
 test('a staged floor plan uploads without mutating the published listing', async () => {
-  const { service, writes, operations } = fixture();
+  const { service, writes, operations, reservations, releases } = fixture();
   const png = await sharp({
     create: { width: 16, height: 16, channels: 3, background: '#155642' },
   })
@@ -159,6 +204,8 @@ test('a staged floor plan uploads without mutating the published listing', async
   );
   assert.equal(result.state, 'queued');
   assert.deepEqual(writes, [`originals/${result.id}.png`]);
+  assert.equal(reservations.size, 0);
+  assert.deepEqual(releases, []);
   assert.ok(
     operations.some((operation) =>
       operation.includes('INSERT INTO media_jobs'),
@@ -167,6 +214,38 @@ test('a staged floor plan uploads without mutating the published listing', async
   assert.ok(
     operations.every((operation) => !operation.includes('UPDATE listings ')),
   );
+});
+
+test('a lost storage response leaves the original queued; a replay or expired reservation never writes', async () => {
+  const png = await sharp({
+    create: { width: 16, height: 16, channels: 3, background: '#155642' },
+  })
+    .png()
+    .toBuffer();
+  const upload = (f: ReturnType<typeof fixture>) =>
+    f.service.uploadActiveEdit(
+      seller,
+      editId,
+      {
+        kind: 'floor_plan',
+        filename: 'plan.png',
+        mime: 'image/png',
+        base64: png.toString('base64'),
+      },
+      'stage-upload',
+    );
+  const failed = fixture(0, undefined, 'put');
+  await assert.rejects(upload(failed), /lost storage response/);
+  assert.equal(failed.writes.length, 1);
+  assert.deepEqual([...failed.reservations.values()], [failed.writes]);
+  assert.deepEqual(failed.releases, []);
+  const replay = fixture(0, undefined, 'replay');
+  assert.equal((await upload(replay)).id, mediaId);
+  assert.deepEqual(replay.writes, []);
+  assert.equal(replay.reservations.size, 0);
+  const expired = fixture(0, undefined, 'expired');
+  await assert.rejects(upload(expired), ConflictException);
+  assert.deepEqual(expired.writes, []);
 });
 
 test('a private edit lists variant metadata without returning its storage key', async () => {
@@ -178,7 +257,7 @@ test('a private edit lists variant metadata without returning its storage key', 
 });
 
 test('staged floor plans are capped before writing a file to storage', async () => {
-  const { service, writes } = fixture(100);
+  const { service, writes, reservations } = fixture(100);
   const png = await sharp({
     create: { width: 16, height: 16, channels: 3, background: '#155642' },
   })
@@ -199,11 +278,12 @@ test('staged floor plans are capped before writing a file to storage', async () 
     ConflictException,
   );
   assert.deepEqual(writes, []);
+  assert.equal(reservations.size, 0);
 });
 
 test('retrying a photo upload returns the ready staged plan and writes no duplicate', async () => {
   const plan = { id: mediaId, state: 'ready', kind: 'floor_plan' as const };
-  const { service, writes } = fixture(0, plan);
+  const { service, writes, reservations } = fixture(0, plan);
   const png = await sharp({
     create: { width: 16, height: 16, channels: 3, background: '#456b56' },
   })
@@ -224,6 +304,7 @@ test('retrying a photo upload returns the ready staged plan and writes no duplic
     plan,
   );
   assert.deepEqual(writes, []);
+  assert.equal(reservations.size, 0);
 });
 
 test('private edit preview checks ownership and terminates access when the edit is cancelled', async () => {
@@ -436,7 +517,8 @@ test('draft file type changes keep the same asset and prepare fresh variants in 
   destinationCount = 20;
   assert.deepEqual(await setKind('photo'), { version: 5 });
   assert.equal(photo.kind, 'photo');
-  assert(objects.has(`processed/${mediaId}/raui-v1/reclassified/thumb.webp`));
+  assert(objects.has(`processed/${mediaId}/raui-v1/reclassified/small.webp`));
+  assert(!objects.has(`processed/${mediaId}/raui-v1/reclassified/avif.avif`));
   assert(
     operations.some((statement) => statement.includes('ORDER BY (m.id=$2)')),
   );

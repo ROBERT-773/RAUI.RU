@@ -34,6 +34,7 @@ import {
   InvalidListingFile,
   listingUploadSelection,
   prepareListingFile,
+  prepareNextPhoto,
   readListingFile,
 } from '../lib/listing-upload-files';
 import { useBeforeUnload } from '../lib/use-before-unload';
@@ -195,8 +196,9 @@ interface Listing {
 type PhotoRevision = {
   listingId: string;
   baseVersion: number;
-  version: number;
+  version: number | null;
   mediaIds: string[];
+  photoOrder?: string[];
 };
 type InventoryOrigin = { listingId: string; top: number };
 const inventoryEntrySelector = '[data-listing-row], tr';
@@ -390,6 +392,17 @@ function mediaReadyForModeration(media: Media[]) {
   const count = media.filter(({ kind }) => kind === 'photo').length;
   return count >= 5 && count <= 21 && media.every(hasReadyPreview);
 }
+// A photo that finishes processing after the order was saved can follow
+// the manually ranked photos without invalidating the selected cover.
+function matchesPhotoOrder(media: Media[], ids: string[]) {
+  const ready = readyListingPhotos(media);
+  return ids.every((id, index) => ready[index]?.id === id);
+}
+const checkingOrder =
+  'Не удалось проверить порядок фотографий. Обновляем список файлов.';
+const savedOrder = 'Обложка и порядок фотографий сохранены.';
+const changedOrder =
+  'Список готовых фотографий изменился. Проверьте обновлённый список и повторите действие.';
 function offerValidationError(title: string, price: number) {
   return Object.values(offerIssues(title, price))[0];
 }
@@ -733,6 +746,7 @@ function OwnerListingsWorkspace({
     boolean | PhotoRevision
   >(false);
   const mediaRefreshNeeded = Boolean(mediaRefresh);
+  const unsavedAtRefresh = useRef(false);
   const [title, setTitle] = useState(''),
     [price, setPrice] = useState(''),
     [description, setDescription] = useState('');
@@ -1031,7 +1045,7 @@ function OwnerListingsWorkspace({
       preserveEdits: boolean,
       expected: PhotoRevision | boolean,
     ) => {
-      if (!preserveEdits) {
+      if (!preserveEdits && !unsavedAtRefresh.current) {
         assign(value);
         return;
       }
@@ -1045,6 +1059,12 @@ function OwnerListingsWorkspace({
           value.version !== expected.version ||
           photos.length !== expected.mediaIds.length ||
           !photos.every(({ id }) => expected.mediaIds.includes(id)) ||
+          (expected.photoOrder &&
+            (!matchesPhotoOrder(photos, expected.photoOrder) ||
+              previous.status !== value.status ||
+              Object.keys(
+                mediaChanges(value.externalMedia ?? {}, previous.externalMedia),
+              ).length > 0)) ||
           previous.title !== value.title ||
           previous.description !== value.description ||
           previous.price !== value.price ||
@@ -1969,54 +1989,64 @@ function OwnerListingsWorkspace({
     }
     confirmSubmission();
   }
-  async function savePhotoOrder(photoIds: string[]) {
+  async function savePhotoOrder(photoIds: string[], action: 'cover' | 'order') {
     if (
       !listing ||
       !editable ||
-      hasUnsavedChanges ||
+      (hasUnsavedChanges && action !== 'cover') ||
       uploadPending ||
       mediaRefreshNeeded
     )
       return;
     const request = epoch.current;
+    const expected: PhotoRevision = {
+      listingId: listing.id,
+      baseVersion: listing.version,
+      version: null,
+      mediaIds: media.map(({ id }) => id),
+      photoOrder: photoIds,
+    };
     let failure: unknown;
     try {
-      await api(`v1/media/listing/${listing.id}/photo-order`, 'PUT', {
-        version: listing.version,
-        photoIds,
-      });
+      const result = await api<{ version: number }>(
+        `v1/media/listing/${listing.id}/photo-order`,
+        'PUT',
+        {
+          version: listing.version,
+          photoIds,
+        },
+      );
+      if (result.version === listing.version + 1)
+        expected.version = result.version;
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) throw error;
+      // If the response was lost, verify both the new revision and its order
+      // on readback. A rejected request never advances a dirty edit baseline.
+      if (error instanceof TypeError) expected.version = listing.version + 1;
       failure = error;
     }
     if (!mounted.current || request !== epoch.current) return;
     try {
       const fresh = await refresh(listing.id);
       if (!mounted.current || request !== epoch.current) return;
-      assign(fresh.value);
+      syncPhotoChange(fresh, hasUnsavedChanges, expected);
       setMedia(fresh.photos);
       setMediaRefreshNeeded(false);
-      const actual = readyListingPhotos(fresh.photos).map((photo) => photo.id);
       if (
-        actual.length === photoIds.length &&
-        actual.every((id, i) => id === photoIds[i])
+        expected.version !== null &&
+        matchesPhotoOrder(fresh.photos, photoIds)
       ) {
-        setNotice('Обложка и порядок фотографий сохранены.');
+        setNotice(savedOrder);
         return;
       }
     } catch (error) {
       if (!mounted.current || request !== epoch.current) return;
       if (error instanceof ApiError && error.status === 401) throw error;
-      setMediaRefreshNeeded(true);
-      throw new Error(
-        'Не удалось проверить порядок фотографий. Обновляем список файлов.',
-        { cause: error },
-      );
+      setMediaRefreshNeeded(expected);
+      throw new Error(checkingOrder, { cause: error });
     }
     if (failure instanceof ApiError && failure.status !== 409) throw failure;
-    throw new Error(
-      'Порядок фотографий изменился. Проверьте обновлённый список и повторите действие.',
-    );
+    throw new Error(changedOrder);
   }
   async function saveMediaKind(item: Media, kind: 'photo' | 'floor_plan') {
     if (
@@ -2208,6 +2238,10 @@ function OwnerListingsWorkspace({
       linksChanged);
   const hasUnsavedChanges =
     Boolean(dirty) || propertyDirty || publishedEditDirty;
+  // Links can still be edited while a media request is in flight.
+  useLayoutEffect(() => {
+    unsavedAtRefresh.current = hasUnsavedChanges;
+  }, [hasUnsavedChanges]);
   useLayoutEffect(() => {
     if (!accountUserId || readOnly || listing?.status !== 'draft') return;
     const key = draftOfferKey(accountUserId, listing.id);
@@ -2621,8 +2655,22 @@ function OwnerListingsWorkspace({
           updated?.photos ??
           (await api<Media[]>(`v1/media/listing/${listingId}`));
         if (active && !acting.current) {
-          if (updated)
+          if (updated) {
             syncPhotoChange(updated, hasUnsavedChanges, mediaRefresh);
+            if (typeof mediaRefresh === 'object' && mediaRefresh.photoOrder) {
+              const confirmed =
+                mediaRefresh.version !== null &&
+                matchesPhotoOrder(images, mediaRefresh.photoOrder);
+              setError((message) =>
+                message === checkingOrder
+                  ? confirmed
+                    ? ''
+                    : changedOrder
+                  : message,
+              );
+              if (confirmed) setNotice(savedOrder);
+            }
+          }
           setMedia(images);
           setMediaRefreshNeeded(false);
         }
@@ -3551,21 +3599,29 @@ function OwnerListingsWorkspace({
               и 40 мегапикселей на файл.
             </p>
           )}
-          {photoCount >= 21 ? (
+          {photoCount >= 21 && (
             <p>
               Достигнут лимит. Чтобы добавить новый снимок, сначала удалите один
               из загруженных. Поворот и удаление доступны под фото.
             </p>
+          )}
+          {uploadPending && uploadProgress?.kind === 'photo' ? (
+            <p>Выбрать обложку можно после загрузки фотографий.</p>
+          ) : photoCount > 1 && readyPhotos + failedPhotos < photoCount ? (
+            <p>
+              {readyPhotos < 2
+                ? 'Звёзды для выбора обложки появятся, когда будут готовы хотя бы два фото.'
+                : 'Нажмите звезду на готовом фото, чтобы выбрать обложку. На остальных снимках звёзды появятся после обработки.'}
+            </p>
           ) : (
-            readyPhotos > 1 &&
-            !hasUnsavedChanges && (
+            readyPhotos > 1 && (
               <p>Нажмите звезду на фото, чтобы сделать его обложкой.</p>
             )
           )}
         </div>
       )}
       {editable && hasUnsavedChanges && (
-        <p>Сохраните правки, чтобы изменить порядок фото или тип файла.</p>
+        <p>Для перестановки фото и смены типа файла сохраните правки.</p>
       )}
       {interruptedBatch && editable && (
         <p role="status">
@@ -3616,7 +3672,8 @@ function OwnerListingsWorkspace({
           onAddFloorPlan={(files) =>
             queueImages(listing.id, 'floor_plan', files)
           }
-          onOrder={(ids) => void run(() => savePhotoOrder(ids))}
+          onOrder={(ids) => void run(() => savePhotoOrder(ids, 'order'))}
+          onCover={(ids) => void run(() => savePhotoOrder(ids, 'cover'))}
           onChangeKind={(item, kind) =>
             void run(() => saveMediaKind(item, kind))
           }
@@ -5325,6 +5382,7 @@ function OwnerListingsWorkspace({
     let batch = initial;
     let sent = 0;
     let refreshFailed = false;
+    let prepared: ReturnType<typeof prepareNextPhoto>;
     try {
       while (current() && upload.current.length) {
         const pending = upload.current[0]!;
@@ -5334,9 +5392,17 @@ function OwnerListingsWorkspace({
           Awaited<ReturnType<typeof listingUploadAttempt>> | undefined;
         try {
           if (!pending.base64) {
-            pending.file = await prepareListingFile(pending.file);
+            const ready =
+              prepared?.source === pending.file
+                ? await prepared.result
+                : undefined;
+            prepared = undefined;
             if (!current()) return;
-            pending.base64 = await readListingFile(pending.file);
+            pending.file =
+              ready?.file ?? (await prepareListingFile(pending.file));
+            if (!current()) return;
+            pending.base64 =
+              ready?.base64 ?? (await readListingFile(pending.file));
           }
           if (!current()) return;
           attempt = await listingUploadAttempt(
@@ -5348,6 +5414,14 @@ function OwnerListingsWorkspace({
           );
           if (!current()) return;
           markUpload(pending.key, 'sending');
+          const next = upload.current[1];
+          if (next && next.kind === 'photo' && !next.base64) {
+            prepared = prepareNextPhoto(
+              pending.file,
+              next.file,
+              () => current() && upload.current.includes(next),
+            );
+          }
           posted = true;
           const receipt = await api<{ id: string; state?: string }>(
             'v1/media',

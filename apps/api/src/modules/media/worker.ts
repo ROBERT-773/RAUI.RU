@@ -71,7 +71,7 @@ export class MediaWorker {
         return null;
       }
       await sql.query(
-        "UPDATE media_jobs SET state='running',attempts=attempts+1,lease_until=now()+interval '5 minutes' WHERE id=$1",
+        "UPDATE media_jobs SET state='running',attempts=attempts+1,lease_until=clock_timestamp()+interval '1 minute' WHERE id=$1",
         [claimed.id],
       );
       await sql.query(
@@ -102,7 +102,7 @@ export class MediaWorker {
         : null;
       const heartbeat = async () => {
         const renewed = await this.db.pool.query(
-          `UPDATE media_jobs SET lease_until=clock_timestamp()+interval '5 minutes'
+          `UPDATE media_jobs SET lease_until=clock_timestamp()+interval '1 minute'
            WHERE id=$1 AND state='running' AND attempts=$2 AND lease_until>clock_timestamp()
              AND EXISTS (SELECT 1 FROM media m
                LEFT JOIN listing_active_edits e ON e.id=m.active_edit_id
