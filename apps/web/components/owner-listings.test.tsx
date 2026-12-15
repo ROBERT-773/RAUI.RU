@@ -2844,12 +2844,12 @@ test('the price step reveals the deposit with its presets and prioritizes the in
   sessionStorage.setItem('raui:listing-stage:' + listing.id, 'price');
   render(<OwnerListings creationOnly initialListingId={listing.id} />);
   const field = await screen.findByLabelText('Залог, ₽');
-  const bar = screen.getByRole('button', {
-    name: 'Назад к описанию',
-  }).parentElement!;
-  const actionsRect = vi
-    .spyOn(bar, 'getBoundingClientRect')
-    .mockReturnValue(new DOMRect(0, 540, 300, 100));
+  const section = field.closest<HTMLElement>('[data-listing-section="price"]')!;
+  const sectionRect = vi
+    .spyOn(section, 'getBoundingClientRect')
+    .mockReturnValue(new DOMRect(0, 360, 300, 1100));
+  const viewport = { offsetTop: 0, height: 540 };
+  vi.stubGlobal('visualViewport', viewport);
   const fieldRect = vi
     .spyOn(field, 'getBoundingClientRect')
     .mockReturnValue(new DOMRect(0, 440, 270, 48));
@@ -2863,19 +2863,23 @@ test('the price step reveals the deposit with its presets and prioritizes the in
     .spyOn(window, 'scrollBy')
     .mockImplementation(() => undefined);
   try {
+    // WebKit can focus the enclosing section before a chip receives click.
+    fireEvent.focus(section);
+    expect(scroll).not.toHaveBeenCalled();
     fireEvent.focus(field);
     expect(scroll).toHaveBeenCalledWith({ top: 66, behavior: 'instant' });
     fieldRect.mockReturnValue(new DOMRect(0, 374, 270, 48));
     presetsRect.mockReturnValue(new DOMRect(0, 432, 270, 96));
     fireEvent.focus(field);
     expect(scroll).toHaveBeenCalledTimes(1);
-    actionsRect.mockReturnValue(new DOMRect(0, 140, 300, 100));
+    viewport.height = 140;
     fieldRect.mockReturnValue(new DOMRect(0, 110, 270, 48));
     presetsRect.mockReturnValue(new DOMRect(0, 168, 270, 96));
     fireEvent.focus(field);
     expect(scroll).toHaveBeenLastCalledWith({ top: 30, behavior: 'instant' });
   } finally {
-    actionsRect.mockRestore();
+    vi.unstubAllGlobals();
+    sectionRect.mockRestore();
     fieldRect.mockRestore();
     presetsRect.mockRestore();
     scroll.mockRestore();
