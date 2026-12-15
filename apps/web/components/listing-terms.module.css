@@ -195,6 +195,11 @@
 .commercial small {
   line-height: 1.4;
 }
+:global(#listing-editor[data-price-step]) .policies {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  margin-block-start: 1rem;
+}
 .policies > div {
   min-inline-size: 0;
 }
@@ -207,7 +212,8 @@
   padding: 0;
   border: 0;
 }
-.policies .options {
+.policies .options,
+:global([data-creation-sapphire]) .policies fieldset.options:not([hidden]) {
   margin: 0;
 }
 .options legend svg {
@@ -241,6 +247,13 @@
 .options > .triple,
 .triple {
   grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+:global(#listing-editor[data-price-step])
+  .options
+  > div:has(> button:nth-child(4):last-child) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(46%, 9rem), 1fr));
+  gap: 8px;
 }
 .policies .options button.chip,
 .binary button.chip,
