@@ -5,13 +5,44 @@
   margin-block-start: 0.45rem;
 }
 
-:global([data-creation-sapphire]) .measure > input[inputmode='decimal'] {
+:global([data-creation-sapphire]) .measure > input[inputmode],
+.measure[data-measure='price'] > input[inputmode='numeric'] {
   display: block;
+  box-sizing: border-box;
   min-inline-size: 0;
   inline-size: 100%;
   margin: 0;
   padding-inline-end: var(--measure-padding, 2.85rem);
   font-variant-numeric: tabular-nums;
+}
+
+:global(#listing-editor[data-price-step])
+  .measure[data-measure='price']
+  > input {
+  block-size: 48px;
+  min-block-size: 48px;
+  padding-inline: 0.875rem var(--measure-padding, 2.85rem);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: normal;
+  border: 1px solid var(--creation-line, #cbd5e1);
+  border-radius: 0.875rem;
+}
+
+:global(#listing-editor[data-price-step])
+  .measure[data-measure='price']
+  > input:focus {
+  border-color: var(--creation-action, #175fc1);
+  outline: 2px solid transparent;
+  box-shadow: 0 0 0 3px
+    color-mix(in srgb, var(--creation-action, #175fc1) 18%, transparent);
+}
+
+:global(#listing-editor[data-price-step])
+  .measure[data-measure='price']
+  > input[aria-invalid='true'] {
+  border-color: var(--cabinet-danger-ink, #aa334a);
 }
 
 .measure[data-measure='sotka'] {

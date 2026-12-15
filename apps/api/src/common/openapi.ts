@@ -8,6 +8,7 @@ import { longRentDurationSchema } from './long-rent-duration';
 import { commercialLeaseTypeOpenApi } from './commercial-lease-type';
 import {
   commercialRentalProperties,
+  rentalPaymentProperties,
   shortRentTimeProperties,
 } from './manual-listing';
 import { roomAttributesOpenApi } from './room-attributes';
@@ -2542,10 +2543,7 @@ export function enrichOpenApi(document: OpenAPIObject) {
                         minimum: 0,
                         maximum: 999999999,
                       },
-                      commission: { type: 'number', minimum: 0, maximum: 100 },
-                      utilitiesIncluded: { type: 'boolean' },
-                      utilitiesByMeter: { type: 'boolean' },
-                      commissionFixed: { type: 'number' },
+                      ...rentalPaymentProperties,
                       childrenPolicy: { type: 'string', enum: ['Да', 'Нет'] },
                       petsPolicy: { type: 'string', enum: ['Да', 'Нет'] },
                       smokingPolicy: { type: 'string', enum: ['Да', 'Нет'] },

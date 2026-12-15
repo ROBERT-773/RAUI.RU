@@ -139,6 +139,61 @@ test('omits a move-in amount if one of its components is unknown', () => {
   ).toBeNull();
 });
 
+test('only the tenant commission is part of the tenant move-in amount', () => {
+  const prepaid = { prepayment: '1 месяц', deposit: 30_000 } as const;
+  for (const fee of [{ commission: 50 }, { commissionFixed: 25_000 }]) {
+    const owner = { ...prepaid, ...fee, commissionPayer: 'owner' } as const;
+    const tenant = { ...prepaid, ...fee, commissionPayer: 'tenant' } as const;
+    expect(rentalMoveInAmount('50000', owner)).toBe(80_000);
+    expect(rentalMoveInAmount('50000', tenant)).toBe(105_000);
+    expect(rentalFacts(owner, 'long_rent', 'house')).toContainEqual({
+      label: 'Комиссия',
+      value: expect.stringMatching(/^Платит собственник · (50 %|25\s000 ₽)$/),
+    });
+    expect(rentalFacts(tenant, 'long_rent', 'apartment')).toContainEqual({
+      label: 'Комиссия',
+      value: expect.stringMatching(/^Платит арендатор · (50 %|25\s000 ₽)$/),
+    });
+  }
+});
+
+test('short lets omit monthly charges and preserve an explicit deposit', () => {
+  expect(
+    rentalFacts(
+      {
+        deposit: 500,
+        utilitiesIncluded: true,
+        utilitiesByMeter: true,
+        commissionPayer: 'tenant',
+        commission: 50,
+        prepayment: '1 месяц',
+        longRentDuration: 'year_or_longer',
+      },
+      'short_rent',
+      'apartment',
+    ),
+  ).toEqual([{ label: 'Залог', value: '500 ₽' }]);
+});
+
+test('legacy metering wins over old utility flags and commercial rent does not expose a housing payer', () => {
+  expect(
+    rentalFacts(
+      { utilitiesByMeter: true, utilitiesIncluded: false },
+      'long_rent',
+      'room',
+    ),
+  ).toEqual([
+    { label: 'Коммунальные платежи', value: 'Отдельно по счётчикам' },
+  ]);
+  expect(
+    rentalFacts(
+      { commission: 30, commissionPayer: 'owner' },
+      'long_rent',
+      'commercial',
+    ),
+  ).toEqual([{ label: 'Комиссия', value: '30 %' }]);
+});
+
 test.each([{ commission: 0 }, { commissionFixed: 0 }])(
   'labels a confirmed zero rental commission as no commission ($#)',
   (terms) => {

@@ -1573,6 +1573,10 @@ test('one save sends the edited published offer for review and keeps the origina
     target: { value: 'Новое описание той же квартиры' },
   });
   fireEvent.change(price, { target: { value: '85000' } });
+  fireEvent.click(screen.getByText('Условия сделки', { selector: 'summary' }));
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Оплачиваются отдельно' }),
+  );
   fireEvent.change(floor, { target: { value: '3' } });
   fireEvent.click(
     screen.getByText('Площади и планировка комнат', { selector: 'summary' }),
@@ -1603,7 +1607,7 @@ test('one save sends the edited published offer for review and keeps the origina
         description: 'Новое описание той же квартиры',
         price: 85000,
         dealType: 'long_rent',
-        terms: {},
+        terms: { utilitiesIncluded: false },
         attributes: {
           floor: 3,
           floors: 12,
@@ -2727,7 +2731,7 @@ test('a full apartment photo gallery puts the next action before images and clos
   }
 });
 
-test('apartment preview hints reflect the typed price but preview still waits for the save', async () => {
+test('both apartment preview actions validate the price and save a valid change before displaying the preview', async () => {
   setup();
   const fallback = vi.mocked(api).getMockImplementation()!;
   const pathToDraft = `v1/listings/${listing.id}`;
@@ -2767,34 +2771,39 @@ test('apartment preview hints reflect the typed price but preview still waits fo
     expect(preview.parentElement).toBe(
       screen.getByRole('button', { name: 'Назад к описанию' }).parentElement,
     );
-    const hint = () =>
-      screen.queryByText('Укажите цену больше нуля.', { selector: 'p' });
-    expect(hint()).toBeNull();
-    expect(preview.disabled).toBe(true);
-    fireEvent.change(price, { target: { value: '0' } });
-    expect(hint()).toBeTruthy();
+    const headerPreview = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Предпросмотр',
+    });
+    expect(price.hasAttribute('aria-invalid')).toBe(false);
+    expect(preview.disabled).toBe(false);
+    fireEvent.click(headerPreview);
+    expect(document.activeElement).toBe(price);
     expect(price.getAttribute('aria-invalid')).toBe('true');
-    expect(preview.disabled).toBe(true);
+    fireEvent.change(price, { target: { value: '0' } });
+    fireEvent.click(preview);
+    expect(document.activeElement).toBe(price);
+    expect(price.getAttribute('aria-invalid')).toBe('true');
+    expect(savedPrice).toBeNull();
     fireEvent.change(price, { target: { value: '12800000' } });
     expect(price).toHaveProperty('value', '12 800 000');
-    expect(hint()).toBeNull();
-    expect(
-      screen.getByText('Сохраните изменения перед отправкой.'),
-    ).toBeTruthy();
-    expect(preview.disabled).toBe(true);
+    expect(price.hasAttribute('aria-invalid')).toBe(false);
     expect(savedPrice).toBeNull();
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Сохранить изменения' }),
-    );
-    await waitFor(() => expect(preview.disabled).toBe(false));
+    fireEvent.click(headerPreview);
+    await screen.findByRole('heading', { name: 'Предпросмотр объявления' });
     expect(savedPrice).toBe('12800000');
-    expect(hint()).toBeNull();
+    expect(
+      vi
+        .mocked(api)
+        .mock.calls.filter(
+          ([url, method]) => url === pathToDraft && method === 'PATCH',
+        ),
+    ).toHaveLength(1);
   } finally {
     sessionStorage.removeItem(stageKey);
   }
 });
 
-function setupPricedApartmentRental(deal = 'long_rent') {
+function setupPricedApartmentRental(deal = 'long_rent', fixed = false) {
   setup();
   const fallback = vi.mocked(api).getMockImplementation()!;
   let rental = {
@@ -2804,6 +2813,7 @@ function setupPricedApartmentRental(deal = 'long_rent') {
     price: '92000.00' as string | null,
     terms: {
       deposit: 46000,
+      ...(fixed && { commissionMode: 'fixed', commissionFixed: 35000 }),
       ...(deal === 'short_rent' && { minimumNights: 2, guestCapacity: 3 }),
     },
   };
@@ -2876,10 +2886,13 @@ test('the price step saves daily check-in and check-out times with the other ren
   setupPricedApartmentRental('short_rent');
   sessionStorage.setItem('raui:listing-stage:' + listing.id, 'price');
   render(<OwnerListings creationOnly initialListingId={listing.id} />);
-  fireEvent.change(await screen.findByLabelText('Время заезда'), {
-    target: { value: '14:30' },
-  });
-  fireEvent.change(screen.getByLabelText('Время выезда'), {
+  fireEvent.change(
+    await screen.findByRole('combobox', { name: 'Время заезда' }),
+    {
+      target: { value: '14:30' },
+    },
+  );
+  fireEvent.change(screen.getByRole('combobox', { name: 'Время выезда' }), {
     target: { value: '11:00' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
@@ -2959,14 +2972,21 @@ test.each([
       localStorage.clear();
       sessionStorage.setItem(stageKey, 'price');
       open();
-      expect((await rent()).value).toBe('');
+      const restored = await rent();
+      expect(restored.value).toBe('');
       expect(screen.getByLabelText('Залог, ₽')).toHaveProperty(
         'value',
-        '46000',
+        '46 000',
       );
-      expect(
-        screen.getByRole('button', { name: 'Перейти к предпросмотру' }),
-      ).toHaveProperty('disabled', true);
+      const preview = screen.getByRole('button', {
+        name: 'Перейти к предпросмотру',
+      });
+      expect(preview).toHaveProperty('disabled', !creationOnly);
+      if (creationOnly) {
+        fireEvent.click(preview);
+        expect(document.activeElement).toBe(restored);
+        expect(restored.getAttribute('aria-invalid')).toBe('true');
+      }
     } finally {
       sessionStorage.removeItem(stageKey);
     }
@@ -2974,17 +2994,32 @@ test.each([
 );
 
 test.each([
-  ['Процент', 'Комиссия, %', 'commission', 'percent'],
-  ['Фиксированная', 'Комиссия, ₽', 'commissionFixed', 'fixed'],
-])(
+  ['Платит арендатор', 'Комиссия, %', 'commission', 'percent', 'tenant', '50'],
+  [
+    'Платит собственник',
+    'Комиссия, ₽',
+    'commissionFixed',
+    'fixed',
+    'owner',
+    '15000',
+  ],
+] as const)(
   'a draft can save %s without an amount but points to the incomplete commission before preview',
-  async (mode, label, name, value) => {
-    setupPricedApartmentRental();
+  async (mode, label, name, value, payer, amount) => {
+    setupPricedApartmentRental('long_rent', value === 'fixed');
     const stageKey = 'raui:listing-stage:' + listing.id;
     sessionStorage.setItem(stageKey, 'price');
     try {
       render(<OwnerListings creationOnly initialListingId={listing.id} />);
       fireEvent.click(await screen.findByRole('button', { name: mode }));
+      const field = screen.getByRole('textbox', { name: label });
+      if (value === 'fixed') {
+        expect(field).toHaveProperty('value', '35 000');
+        fireEvent.change(field, { target: { value: '' } });
+      }
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Включены в стоимость' }),
+      );
       fireEvent.click(
         screen.getByRole('button', { name: 'Сохранить изменения' }),
       );
@@ -2993,29 +3028,43 @@ test.each([
         `v1/listings/${listing.id}`,
         'PATCH',
         expect.objectContaining({
-          terms: expect.objectContaining({ commissionMode: value }),
+          terms: {
+            deposit: 46000,
+            commissionMode: value,
+            commissionPayer: payer,
+            utilitiesIncluded: true,
+          },
         }),
       );
-      const checklistPrice = () =>
-        screen.getByRole('button', { name: /Цена и условия.*комиссии/ });
-      expect(checklistPrice().getAttribute('data-ready')).toBe('false');
       expect(
-        screen.getByRole('button', { name: 'Перейти к предпросмотру' }),
-      ).toHaveProperty('disabled', true);
-      fireEvent.click(screen.getByRole('button', { name: 'Назад к описанию' }));
-      await screen.findByRole('textbox', { name: 'Описание' });
-      fireEvent.click(checklistPrice());
-      const field = await screen.findByRole('spinbutton', { name: label });
+        screen.queryByRole('button', { name: /Цена и условия.*комиссии/ }),
+      ).toBeNull();
+      const preview = screen.getByRole('button', {
+        name: 'Перейти к предпросмотру',
+      });
+      fireEvent.click(preview);
       expect(field.getAttribute('name')).toBe(name);
       expect(document.activeElement).toBe(field);
-      fireEvent.change(field, { target: { value: '50' } });
-      fireEvent.click(
-        screen.getByRole('button', { name: 'Сохранить изменения' }),
-      );
-      await waitFor(() =>
-        expect(
-          screen.getByRole('button', { name: 'Перейти к предпросмотру' }),
-        ).toHaveProperty('disabled', false),
+      expect(field.getAttribute('aria-invalid')).toBe('true');
+      expect(
+        screen.queryByRole('heading', { name: 'Предпросмотр объявления' }),
+      ).toBeNull();
+      fireEvent.change(field, { target: { value: amount } });
+      fireEvent.click(preview);
+      await screen.findByRole('heading', { name: 'Предпросмотр объявления' });
+      expect(api).toHaveBeenCalledWith(
+        `v1/listings/${listing.id}`,
+        'PATCH',
+        expect.objectContaining({
+          version: 4,
+          terms: {
+            deposit: 46000,
+            commissionMode: value,
+            commissionPayer: payer,
+            utilitiesIncluded: true,
+            [name]: Number(amount),
+          },
+        }),
       );
     } finally {
       sessionStorage.removeItem(stageKey);
@@ -3103,7 +3152,7 @@ test('an apartment rental draft opens photos and preserves partial rental terms 
   fireEvent.blur(price);
   expect(price.getAttribute('aria-invalid')).toBe('true');
   const depositField = () =>
-    screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Залог, ₽' });
+    screen.getByRole<HTMLInputElement>('textbox', { name: 'Залог, ₽' });
   function submitWithoutFullValidation(name: string) {
     const button = screen.getByRole<HTMLButtonElement>('button', { name });
     expect(button.formNoValidate).toBe(true);
@@ -3143,7 +3192,7 @@ test('an apartment rental draft opens photos and preserves partial rental terms 
     name: 'Цена, ₽ в месяц',
   });
   expect(restoredPrice.value).toBe('');
-  expect(depositField().value).toBe('20000');
+  expect(depositField().value).toBe('20 000');
   fireEvent.change(depositField(), { target: { value: '22000' } });
   submitWithoutFullValidation('Назад к описанию');
   expect(

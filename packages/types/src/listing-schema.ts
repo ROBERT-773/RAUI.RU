@@ -542,6 +542,20 @@ export function cleanListingAttributes<T extends object>(
   ) as T;
 }
 export const shortRentTimeKeys = ['checkInTime', 'checkOutTime'] as const;
+export const rentalCommissionPayers = ['owner', 'tenant'] as const;
+export type RentalCommissionPayer = (typeof rentalCommissionPayers)[number];
+export function isRentalCommissionPayer(
+  value: unknown,
+): value is RentalCommissionPayer {
+  return value === 'owner' || value === 'tenant';
+}
+export function isLongRentHousing(deal: string, category: string) {
+  return (
+    deal === 'long_rent' &&
+    residential(category) &&
+    isListingScenario(deal, category)
+  );
+}
 export const shortRentTimePattern = /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/;
 export function isShortRentTime(value: unknown): value is string {
   return typeof value === 'string' && shortRentTimePattern.test(value);
@@ -556,6 +570,7 @@ export function listingTermVisible(
   if (!has(listingModes, deal)) return false;
   if (has(shortRentTimeKeys, key))
     return deal === 'short_rent' && isListingScenario(deal, category);
+  if (key === 'commissionPayer') return isLongRentHousing(deal, category);
   const housing = residential(category);
   if (key === 'houseOffer')
     return category === 'house' && deal !== 'short_rent';
@@ -617,6 +632,8 @@ export function cleanListingTerms<T extends object>(
       if (!listingTermVisible(deal, category, key)) return false;
       if (key === 'commercialExpenseAmount')
         return values.commercialExpenses === 'separate';
+      if (key === 'commissionPayer')
+        return values.commissionMode !== 'none' && values.commission !== 0;
       if (key === 'commissionFixed')
         return !values.commissionMode || values.commissionMode === 'fixed';
       if (key === 'commission') return values.commissionMode !== 'fixed';
@@ -660,6 +677,44 @@ export function listingTermsIssues(
     if (days > 0 && days < Number(values.minimumNights))
       issues.availableUntil =
         'Период доступности короче минимального срока проживания.';
+  }
+  if (isLongRentHousing(deal, category)) {
+    if (
+      (publish &&
+        values.utilitiesByMeter !== true &&
+        missing('utilitiesIncluded')) ||
+      (values.utilitiesIncluded !== undefined &&
+        typeof values.utilitiesIncluded !== 'boolean') ||
+      (values.utilitiesByMeter !== undefined &&
+        typeof values.utilitiesByMeter !== 'boolean')
+    )
+      issues.utilitiesIncluded =
+        'Укажите, как оплачиваются коммунальные платежи.';
+    // Older offers store a commission without saying who pays it.
+    if (values.commissionPayer !== undefined) {
+      if (
+        !isRentalCommissionPayer(values.commissionPayer) ||
+        values.commissionMode === 'none'
+      )
+        issues.commissionPayer = 'Выберите, кто платит комиссию.';
+      const fixed =
+        values.commissionMode === 'fixed' ||
+        values.commissionFixed !== undefined;
+      const key = fixed ? 'commissionFixed' : 'commission';
+      const amount = values[key];
+      if (
+        (publish && amount === undefined) ||
+        (amount !== undefined &&
+          (typeof amount !== 'number' ||
+            !Number.isFinite(amount) ||
+            amount <= 0 ||
+            amount > (fixed ? 999999999 : 100) ||
+            Math.round(amount * 100) / 100 !== amount))
+      )
+        issues[key] = fixed
+          ? 'Укажите сумму комиссии в рублях или выберите «Без комиссии».'
+          : 'Укажите комиссию от 0,01 до 100% или выберите «Без комиссии».';
+    }
   }
   if (deal === 'long_rent' && category === 'commercial') {
     if (

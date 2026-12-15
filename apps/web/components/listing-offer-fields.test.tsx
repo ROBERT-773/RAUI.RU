@@ -1,8 +1,82 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import ListingOfferFields from './listing-offer-fields';
+import { termsIssues } from '../lib/listing-form-validation';
 
 afterEach(cleanup);
+
+test('long-rent housing requires a utility choice for preview but not an unfinished draft', () => {
+  const validation = (terms: Record<string, unknown>, publish = true) =>
+    termsIssues('long_rent', terms, {}, publish, 'apartment');
+  expect(validation({}, false).utilitiesIncluded).toBeUndefined();
+  for (const terms of [
+    { utilitiesIncluded: false },
+    { utilitiesIncluded: true },
+    { utilitiesByMeter: true },
+  ])
+    expect(validation(terms).utilitiesIncluded).toBeUndefined();
+  const issues = validation({});
+  expect(issues.utilitiesIncluded).toBeTruthy();
+  const { container } = render(
+    <ListingOfferFields
+      sapphire
+      section="price"
+      category="apartment"
+      deal="long_rent"
+      price="125000"
+      title=""
+      description=""
+      terms={{}}
+      issues={issues}
+      dirty={false}
+      disabled={false}
+      onTitleChange={vi.fn()}
+      onPriceChange={vi.fn()}
+      onDescriptionChange={vi.fn()}
+      onTermsChange={vi.fn()}
+    />,
+  );
+  const message = issues.utilitiesIncluded!;
+  expect(screen.queryByText(message)).toBeNull();
+  fireEvent.blur(container.querySelector('[name="utilitiesIncluded"]')!);
+  expect(screen.getByText(message)).toBeTruthy();
+});
+
+test.each([
+  ['sale', 'Цена, ₽', 'Цена'],
+  ['long_rent', 'Цена, ₽ в месяц', 'Цена в месяц'],
+  ['short_rent', 'Цена, ₽ за сутки', 'Цена за сутки'],
+] as const)(
+  'a %s offer shows a single unit while keeping the full price name',
+  (deal, name, label) => {
+    render(
+      <ListingOfferFields
+        sapphire
+        section="price"
+        category="apartment"
+        deal={deal}
+        price="125000"
+        title=""
+        description=""
+        terms={{}}
+        dirty={false}
+        disabled={false}
+        onTitleChange={vi.fn()}
+        onPriceChange={vi.fn()}
+        onDescriptionChange={vi.fn()}
+        onTermsChange={vi.fn()}
+      />,
+    );
+    const field = screen.getByRole<HTMLInputElement>('textbox', { name });
+    expect(field).toBe(screen.getByLabelText(name));
+    expect(field.inputMode).toBe('numeric');
+    expect(field.value).toBe('125 000');
+    expect(field.closest('label')?.textContent).toBe(label);
+    expect(
+      field.closest('label')?.querySelectorAll('[data-unit="₽"]'),
+    ).toHaveLength(1);
+  },
+);
 
 test.each([
   ['long_rent', 'commercial', 'commercialLeaseType', 'Вид аренды'],

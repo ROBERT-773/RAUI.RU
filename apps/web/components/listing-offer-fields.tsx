@@ -33,6 +33,7 @@ export default function ListingOfferFields({
   onTermsChange,
   onReset,
   showActions = true,
+  attempted = false,
   ownerEditor = false,
   sapphire = false,
   section = 'both',
@@ -60,6 +61,7 @@ export default function ListingOfferFields({
   onTermsChange: (value: ListingTerms) => void;
   onReset?: () => void;
   showActions?: boolean;
+  attempted?: boolean;
   ownerEditor?: boolean;
   sapphire?: boolean;
   section?: 'both' | 'description' | 'price';
@@ -85,12 +87,12 @@ export default function ListingOfferFields({
       : issues.title;
   const [priceVisited, setPriceVisited] = useState(false);
   const priceIssue =
-    section === 'price' && !priceVisited && !price.trim()
+    section === 'price' && !attempted && !priceVisited && !price.trim()
       ? undefined
       : issues.price;
   const termValidation = useEditorValidation();
   const termIssues = { ...issues };
-  if (section === 'price') {
+  if (section === 'price' && !attempted) {
     for (const key of [
       'commercialLeaseType',
       'saleType',
@@ -98,6 +100,9 @@ export default function ListingOfferFields({
       'guestCapacity',
       'checkInTime',
       'checkOutTime',
+      'utilitiesIncluded',
+      'commission',
+      'commissionFixed',
     ]) {
       if (
         !termValidation.show(key) &&
@@ -106,6 +111,13 @@ export default function ListingOfferFields({
         delete termIssues[key];
     }
   }
+  const pricePeriod =
+    deal === 'long_rent'
+      ? ' в месяц'
+      : deal === 'short_rent'
+        ? ' за сутки'
+        : '';
+  const priceName = 'Цена, ₽' + pricePeriod;
   const priceProps = {
     name: 'price',
     'aria-invalid': priceIssue ? (true as const) : undefined,
@@ -198,14 +210,11 @@ export default function ListingOfferFields({
         >
           <h3 id={hintId + '-price-heading'}>Цена и условия</h3>
           <label>
-            {deal === 'long_rent'
-              ? 'Цена, ₽ в месяц'
-              : deal === 'short_rent'
-                ? 'Цена, ₽ за сутки'
-                : 'Цена, ₽'}
+            {sapphire || ownerEditor ? 'Цена' + pricePeriod : priceName}
             {sapphire || ownerEditor ? (
               <ListingMeasureInput
                 {...priceProps}
+                aria-label={priceName}
                 kind="price"
                 onValueChange={onPriceChange}
               />

@@ -1,4 +1,6 @@
 import {
+  isLongRentHousing,
+  isRentalCommissionPayer,
   isShortRentTime,
   shortRentTimeKeys,
   longRentDurations,
@@ -8,6 +10,7 @@ import {
   supportsLongRentDuration,
   type LongRentDuration,
   type PublicRentalTerms,
+  type RentalCommissionPayer,
 } from '@raui/types/product';
 import {
   attributeValue,
@@ -29,6 +32,11 @@ export const longRentDurationLabels = {
   year_or_longer: 'От года',
   several_months: 'На несколько месяцев',
 } satisfies Record<LongRentDuration, string>;
+
+export const rentalCommissionPayerLabels = {
+  owner: 'Платит собственник',
+  tenant: 'Платит арендатор',
+} satisfies Record<RentalCommissionPayer, string>;
 
 export const shortRentTimeLabels = {
   checkInTime: 'Время заезда',
@@ -114,11 +122,15 @@ export function rentalMoveInAmount(
   if (!Number.isFinite(rent) || rent <= 0 || deposit === undefined) return null;
 
   const fee =
-    commissionFixed ??
-    (commission === undefined ? undefined : (rent * commission) / 100);
+    terms.commissionPayer === 'owner'
+      ? 0
+      : (commissionFixed ??
+        (commission === undefined
+          ? undefined
+          : Math.round(rent * commission) / 100));
   if (fee === undefined) return null;
 
-  return rent * months + deposit + fee;
+  return Math.round((rent * months + deposit + fee) * 100) / 100;
 }
 
 export function rentalFacts(
@@ -144,6 +156,11 @@ export function rentalFacts(
   const commissionAmount =
     typeof commissionFixed === 'number' ? commissionFixed : commission;
   const commissionUnit = typeof commissionFixed === 'number' ? '₽' : '%';
+  const payer =
+    isLongRentHousing(deal ?? '', category ?? 'apartment') &&
+    isRentalCommissionPayer(terms.commissionPayer)
+      ? rentalCommissionPayerLabels[terms.commissionPayer]
+      : undefined;
   const duration = readLongRentDuration(terms.longRentDuration);
   const houseOffer =
     supportsHouseOffer(deal, category) && 'houseOffer' in terms
@@ -284,12 +301,19 @@ export function rentalFacts(
       deal !== 'short_rent' && typeof commissionAmount === 'number'
         ? commissionAmount === 0
           ? 'Без комиссии'
-          : commissionAmount.toLocaleString('ru-RU') + ' ' + commissionUnit
+          : [
+              payer,
+              commissionAmount.toLocaleString('ru-RU') + ' ' + commissionUnit,
+            ]
+              .filter(Boolean)
+              .join(' · ')
         : undefined,
     ],
     [
       'Коммунальные платежи включены',
-      deal !== 'short_rent' && typeof utilitiesIncluded === 'boolean'
+      deal !== 'short_rent' &&
+      terms.utilitiesByMeter !== true &&
+      typeof utilitiesIncluded === 'boolean'
         ? attributeValue(utilitiesIncluded)
         : undefined,
     ],

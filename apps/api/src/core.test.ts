@@ -369,6 +369,139 @@ test('arrival and departure are independent local times for short residential st
   }
 });
 
+test('new long-term housing publications require a utility choice while drafts and old agreements remain valid', () => {
+  for (const category of [
+    'apartment',
+    'room',
+    'aparthotel',
+    'house',
+    'townhouse',
+  ]) {
+    const publish = (terms: Record<string, unknown>) =>
+      requireManualTerms('long_rent', category, terms, true);
+    requireManualTerms('long_rent', category, {});
+    assert.throws(() => publish({}), BadRequestException);
+    assert.throws(
+      () => publish({ utilitiesByMeter: false }),
+      BadRequestException,
+    );
+    assert.throws(
+      () => publish({ utilitiesIncluded: 'false' }),
+      BadRequestException,
+    );
+    for (const terms of [
+      { utilitiesIncluded: true },
+      { utilitiesIncluded: false },
+      { utilitiesByMeter: true },
+    ]) {
+      publish(terms);
+      assert.deepEqual(publicRentalTerms('long_rent', terms, category), terms);
+    }
+    requireManualTerms(
+      'long_rent',
+      category,
+      { commission: 35 },
+      true,
+      undefined,
+      false,
+    );
+  }
+  for (const category of ['land', 'parking'])
+    requireManualTerms('long_rent', category, {}, true);
+  requireManualTerms(
+    'long_rent',
+    'commercial',
+    { commercialLeaseType: 'direct' },
+    true,
+  );
+});
+
+test('rental commission payer is optional for historical prices and cannot carry over into daily rentals', () => {
+  const check = (terms: Record<string, unknown>, publish = true) =>
+    requireManualTerms(
+      'long_rent',
+      'apartment',
+      { utilitiesIncluded: false, ...terms },
+      publish,
+    );
+  for (const commissionPayer of ['owner', 'tenant']) {
+    for (const amount of [
+      { commission: 0.01 },
+      { commission: 50 },
+      { commission: 100 },
+      { commissionFixed: 19999.5 },
+    ]) {
+      const terms = { commissionPayer, ...amount };
+      check(terms);
+      assert.deepEqual(publicRentalTerms('long_rent', terms, 'room'), terms);
+      assert.deepEqual(
+        publicRentalTerms('long_rent', terms, 'commercial'),
+        amount,
+      );
+      assert.deepEqual(publicRentalTerms('short_rent', terms, 'apartment'), {});
+      assert.deepEqual(
+        cleanManualTerms('short_rent', 'apartment', {
+          ...terms,
+          commissionMode: 'percent',
+          utilitiesIncluded: true,
+          utilitiesByMeter: false,
+          prepayment: '1 месяц',
+          longRentDuration: 'year_or_longer',
+        }),
+        {},
+      );
+    }
+    for (const commissionMode of ['percent', 'fixed']) {
+      check({ commissionPayer, commissionMode }, false);
+      assert.throws(
+        () => check({ commissionPayer, commissionMode }),
+        BadRequestException,
+      );
+    }
+    for (const amount of [
+      { commission: 0 },
+      { commission: 101 },
+      { commission: 0.001 },
+      { commissionFixed: -1 },
+      { commissionFixed: 1.999 },
+      { commission: '50' },
+    ])
+      assert.throws(
+        () => check({ commissionPayer, ...amount }, false),
+        BadRequestException,
+      );
+  }
+  check({ commission: 0 });
+  check({ commission: 30 });
+  assert.throws(
+    () => check({ commission: 50, commissionPayer: 'agent' }),
+    BadRequestException,
+  );
+  assert.deepEqual(
+    publicRentalTerms(
+      'long_rent',
+      { commission: 0, commissionPayer: 'tenant' },
+      'apartment',
+    ),
+    { commission: 0 },
+  );
+  for (const [deal, category] of [
+    ['short_rent', 'apartment'],
+    ['sale', 'house'],
+    ['long_rent', 'land'],
+    ['long_rent', 'parking'],
+    ['long_rent', 'commercial'],
+  ] as const)
+    assert.throws(
+      () =>
+        requireManualTerms(deal, category, {
+          commission: 50,
+          commissionPayer: 'owner',
+        }),
+      BadRequestException,
+    );
+});
+
 test('commercial rental amounts and public rate follow the current price and area, without leaking data to other deals', () => {
   const terms = {
     commercialLeaseType: 'sublease',
@@ -794,6 +927,17 @@ function publicListingSchema() {
   assert.ok(schema && 'properties' in schema);
   return schema;
 }
+
+test('rental OpenAPI includes payer and metered charges without assuming a default', () => {
+  const terms = publicListingSchema().properties?.rentalTerms;
+  assert.ok(terms && 'properties' in terms);
+  const payer = terms.properties?.commissionPayer;
+  assert.ok(payer && 'enum' in payer);
+  assert.deepEqual(payer.enum, ['owner', 'tenant']);
+  assert.equal(payer.default, undefined);
+  assert.ok(terms.properties?.utilitiesByMeter);
+  assert.ok(terms.properties?.utilitiesIncluded);
+});
 
 test('public listing OpenAPI describes optional local check-in and check-out times', () => {
   const rental = publicListingSchema().properties?.rentalTerms;

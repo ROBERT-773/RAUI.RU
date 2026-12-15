@@ -7,6 +7,7 @@ import {
   listingMeasurementIssues,
   listingRequiredFields,
   listingTermsIssues,
+  rentalCommissionPayers,
   shortRentTimePattern,
 } from '@raui/types/product';
 import { z } from 'zod';
@@ -37,6 +38,28 @@ const shortRentTime = {
 export const shortRentTimeProperties = {
   checkInTime: { ...shortRentTime, example: '14:00' },
   checkOutTime: { ...shortRentTime, example: '12:00' },
+};
+
+export const rentalPaymentProperties = {
+  commissionPayer: {
+    type: 'string',
+    enum: [...rentalCommissionPayers],
+    description:
+      'Payer of a positive long-term housing rental commission. Omit for a zero fee.',
+  },
+  commission: { type: 'number', minimum: 0, maximum: 100 },
+  commissionFixed: {
+    type: 'number',
+    minimum: 0.01,
+    maximum: 999999999,
+    multipleOf: 0.01,
+  },
+  utilitiesIncluded: {
+    type: 'boolean',
+    description:
+      'Required to publish a new long-term housing rental unless utilitiesByMeter is true.',
+  },
+  utilitiesByMeter: { type: 'boolean' },
 };
 
 type Answers = Record<string, unknown>;
@@ -145,11 +168,17 @@ export function requireManualTerms(
   terms: Answers,
   publish = false,
   previous?: Answers,
+  requireUtilities = true,
 ) {
-  requireValidAnswers(
-    'terms',
-    manualTermIssues(deal, category, terms, publish, previous),
-  );
+  const issues = manualTermIssues(deal, category, terms, publish, previous);
+  // An older manual listing can renew without inventing a utility agreement.
+  if (
+    !requireUtilities &&
+    terms.utilitiesIncluded === undefined &&
+    terms.utilitiesByMeter !== true
+  )
+    delete issues.utilitiesIncluded;
+  requireValidAnswers('terms', issues);
 }
 
 export function requireManualAttributes(

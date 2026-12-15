@@ -5,6 +5,8 @@ import { bonusHighlightUntil } from '../commerce/bonus-signals';
 import {
   LISTING_DESCRIPTION_LIMIT,
   cleanListingAttributes,
+  isLongRentHousing,
+  isRentalCommissionPayer,
   isShortRentTime,
   listingTermVisible,
   shortRentTimeKeys,
@@ -14,6 +16,7 @@ import {
 import {
   commercialRentalFields,
   commercialRentalProperties,
+  rentalPaymentProperties,
   shortRentTimeProperties,
   manualDeal,
   manualListingVersion,
@@ -222,6 +225,15 @@ export const fields = {
       message: 'Use the externalMedia field to update media links',
     })
     .superRefine((terms, context) => {
+      if (
+        terms.commissionPayer !== undefined &&
+        !isRentalCommissionPayer(terms.commissionPayer)
+      )
+        context.addIssue({
+          code: 'custom',
+          path: ['commissionPayer'],
+          message: 'Выберите, кто платит комиссию.',
+        });
       for (const key of shortRentTimeKeys)
         if (terms[key] !== undefined && !isShortRentTime(terms[key]))
           context.addIssue({
@@ -289,6 +301,7 @@ export const fields = {
       properties: {
         ...longRentDurationTermsOpenApi.properties,
         ...commercialRentalProperties,
+        ...rentalPaymentProperties,
         ...shortRentTimeProperties,
         saleType: { type: 'string', enum: ['direct', 'alternative'] },
         guestCapacity: { type: 'integer', minimum: 1, maximum: 9999 },
@@ -519,7 +532,11 @@ export class Listings {
           [
             kind,
             property.organization_id,
-            JSON.stringify({ createdBy: actor.id, manualListingVersion }),
+            JSON.stringify({
+              createdBy: actor.id,
+              manualListingVersion,
+              requiresRentalUtilities: true,
+            }),
           ],
           sql,
         );
@@ -1268,12 +1285,19 @@ export class Listings {
   private async sourcePolicy(sql: Sql, listing: Listing) {
     const {
       rows: [source],
-    } = await sql.query<{ kind: string; manual_version: string | null }>(
-      "SELECT kind,metadata->>'manualListingVersion' AS manual_version FROM listing_sources WHERE id=$1",
+    } = await sql.query<{
+      kind: string;
+      manual_version: string | null;
+      requires_utilities: boolean;
+    }>(
+      `SELECT kind,metadata->>'manualListingVersion' AS manual_version,
+              metadata @> '{"requiresRentalUtilities":true}'::jsonb AS requires_utilities
+       FROM listing_sources WHERE id=$1`,
       [listing.source_id],
     );
     return {
       minimumPhotos: source?.kind === 'feed' ? (1 as const) : (5 as const),
+      requireUtilities: source?.requires_utilities === true,
       strict:
         source?.kind !== 'feed' &&
         source?.manual_version === String(manualListingVersion),
@@ -1283,15 +1307,17 @@ export class Listings {
     sql: Sql,
     listing: Listing,
     property: Property,
-    strict: boolean,
+    policy?: { strict: boolean; requireUtilities: boolean },
   ) {
-    if (strict) {
+    if (policy?.strict) {
       requireManualScenario(listing.deal_type, property.category_code);
       requireManualTerms(
         listing.deal_type,
         property.category_code,
         listing.terms ?? {},
         true,
+        undefined,
+        policy.requireUtilities,
       );
       if (listing.description.length > manualDescriptionLimit)
         throw new BadRequestException(
@@ -1301,7 +1327,7 @@ export class Listings {
     await this.properties.complete(
       property,
       sql,
-      strict ? listing.deal_type : undefined,
+      policy?.strict ? listing.deal_type : undefined,
     );
   }
   private async validateActiveEdit(
@@ -1310,9 +1336,10 @@ export class Listings {
     property: Property,
     revision: ActiveEditRevision,
   ) {
-    const { minimumPhotos, strict } = await this.sourcePolicy(sql, proposed);
+    const policy = await this.sourcePolicy(sql, proposed);
+    const { minimumPhotos } = policy;
     this.validateOfferContent(proposed);
-    await this.completeOffer(sql, proposed, property, strict);
+    await this.completeOffer(sql, proposed, property, policy);
     this.validateOfferPrice(proposed);
     await requirePublicationContact(sql, proposed);
     if (revision.fields.media)
@@ -1775,9 +1802,13 @@ export class Listings {
       );
     if (listing.deal_type === 'sale' || listing.deal_type === 'long_rent') {
       const mode = listing.terms?.commissionMode;
+      const commission = readClientCommission(listing.terms);
       if (
-        (mode === 'fixed' || mode === 'percent') &&
-        readClientCommission(listing.terms)?.type !== mode
+        ((mode === 'fixed' || mode === 'percent') &&
+          commission?.type !== mode) ||
+        (listing.deal_type === 'long_rent' &&
+          isRentalCommissionPayer(listing.terms?.commissionPayer) &&
+          !commission?.amount)
       )
         throw new BadRequestException(
           'Укажите размер комиссии или выберите «Без комиссии».',
@@ -1818,7 +1849,7 @@ export class Listings {
       sql,
       listing,
       property,
-      minimumPhotos !== 1 && (await this.sourcePolicy(sql, listing)).strict,
+      minimumPhotos !== 1 ? await this.sourcePolicy(sql, listing) : undefined,
     );
     this.validateOfferPrice(listing);
     await requirePublicationContact(sql, listing);
@@ -2246,6 +2277,13 @@ export function publicRentalTerms(
       .safeParse(terms.commissionFixed);
     if (fixed.success) result.commissionFixed = fixed.data;
     else if (commission.success) result.commission = commission.data;
+    if (
+      category &&
+      isLongRentHousing(deal, category) &&
+      isRentalCommissionPayer(terms.commissionPayer) &&
+      (result.commissionFixed ?? result.commission ?? 0) > 0
+    )
+      result.commissionPayer = terms.commissionPayer;
     const prepayment = z
       .enum(['Без предоплаты', '1 месяц', '2 месяца', '3 месяца и более'])
       .safeParse(terms.prepayment);

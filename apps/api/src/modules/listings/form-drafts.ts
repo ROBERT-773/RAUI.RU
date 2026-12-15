@@ -26,6 +26,7 @@ import {
 import {
   commercialRentalFields,
   commercialRentalProperties,
+  rentalPaymentProperties,
   shortRentTimeProperties,
   manualDeal,
   manualTermIssues,
@@ -118,6 +119,7 @@ const listingFormObject = z
         properties: {
           ...longRentDurationTermsOpenApi.properties,
           ...commercialRentalProperties,
+          ...rentalPaymentProperties,
           ...shortRentTimeProperties,
           commercialLeaseType: commercialLeaseTypeOpenApi,
         },
@@ -128,6 +130,12 @@ export const listingForm = listingFormObject
   .superRefine(({ deal, category, terms, attributes }, context) => {
     // The first step can be autosaved before a category or deal is selected.
     if (!deal || !category) {
+      if (terms.commissionPayer !== undefined)
+        context.addIssue({
+          code: 'custom',
+          path: ['terms', 'commissionPayer'],
+          message: 'Выберите долгосрочную аренду жилья.',
+        });
       for (const key of shortRentTimeKeys)
         if (terms[key] !== undefined)
           context.addIssue({

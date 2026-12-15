@@ -42,6 +42,7 @@ const dealTermFields = [
   'commission',
   'commissionFixed',
   'commissionMode',
+  'commissionPayer',
   'deposit',
   'guestCapacity',
   'houseOffer',

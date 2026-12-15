@@ -2980,15 +2980,18 @@ test('long rental offers use rent-specific terms when saving a draft', async () 
   fireEvent.change(screen.getByLabelText('Залог, ₽'), {
     target: { value: '10000' },
   });
+  expect(screen.getByRole('textbox', { name: 'Залог, ₽' })).toHaveProperty(
+    'value',
+    '10 000',
+  );
   fireEvent.change(screen.getByLabelText('Срок аренды'), {
     target: { value: 'several_months' },
   });
-  fireEvent.change(
-    screen.getByRole('combobox', { name: 'Коммунальные платежи' }),
-    {
-      target: { value: 'false' },
-    },
-  );
+  const separate = screen.getByRole('button', {
+    name: 'Оплачиваются отдельно',
+  });
+  fireEvent.click(separate);
+  expect(separate.getAttribute('aria-pressed')).toBe('true');
   fireEvent.click(
     screen.getByRole('button', { name: 'Перейти к фотографиям' }),
   );

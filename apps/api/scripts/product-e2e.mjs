@@ -422,12 +422,18 @@ async function run() {
         env.RAUI_E2E_VIEWPORT = size;
       }
       const sample = process.argv.includes('--sample');
+      const mobileTerms = process.argv.includes('--step7-mobile');
+      if (mobileTerms) env.RAUI_E2E_ALL_PROJECTS = 'true';
       browserArguments.push(
-        '--project=chromium',
+        ...(mobileTerms
+          ? ['--project=ios-webkit', '--project=android-chromium']
+          : ['--project=chromium']),
         '--grep',
-        sample
-          ? '^.*matrix (apartment sale|apartment long_rent|commercial long_rent|land sale)$'
-          : 'matrix ',
+        mobileTerms
+          ? 'matrix apartment (sale|long_rent|short_rent)$'
+          : sample
+            ? '^.*matrix (apartment sale|apartment long_rent|commercial long_rent|land sale)$'
+            : 'matrix ',
         '--workers=2',
         '--fully-parallel',
         '--timeout=100000',

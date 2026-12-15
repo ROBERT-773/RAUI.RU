@@ -6,6 +6,7 @@ import { privatePhotoHint } from '../trust/photo-observation';
 import { AdminDirectorySearch } from './directory-search';
 import { hasLongRentDurationScope } from '../../common/long-rent-duration';
 import {
+  isRentalCommissionPayer,
   isShortRentTime,
   listingTermVisible,
   shortRentTimeKeys,
@@ -481,6 +482,29 @@ export class Administration {
         )
       : (currentTerms ?? {});
     const { externalMedia, ...dealTerms } = terms;
+    for (const key of [
+      'commission',
+      'commissionFixed',
+      'commissionPayer',
+      'commissionMode',
+      'utilitiesIncluded',
+      'utilitiesByMeter',
+      'prepayment',
+    ]) {
+      if (
+        !listingTermVisible(
+          row.listing.deal_type,
+          row.property.category_code,
+          key,
+        )
+      )
+        delete dealTerms[key];
+    }
+    if (
+      !isRentalCommissionPayer(dealTerms.commissionPayer) ||
+      Number(dealTerms.commissionFixed ?? dealTerms.commission ?? 0) <= 0
+    )
+      delete dealTerms.commissionPayer;
     for (const key of shortRentTimeKeys) {
       if (
         !listingTermVisible(

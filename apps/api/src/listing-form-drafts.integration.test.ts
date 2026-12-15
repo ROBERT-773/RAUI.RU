@@ -196,7 +196,11 @@ test('seller can search and page private draft summaries, resume and remove an u
           ).status,
           400,
         );
-        const checkGate = async (body: object, expected: string) => {
+        const checkGate = async (
+          body: object,
+          expected: string,
+          previousPolicy = false,
+        ) => {
           const created = await submit(body);
           assert.equal(created.status, 201, await created.clone().text());
           const draft = (await created.json()) as {
@@ -209,6 +213,11 @@ test('seller can search and page private draft summaries, resume and remove an u
               owner,
               'POST',
               { version, status },
+            );
+          if (previousPolicy)
+            await pool.query(
+              `UPDATE listing_sources s SET metadata = s.metadata - 'requiresRentalUtilities' FROM listings l WHERE l.id=$1 AND s.id=l.source_id`,
+              [draft.id],
             );
           const step = await transition(draft.version, 'processing');
           assert.equal(step.status, 201, await step.clone().text());
@@ -235,6 +244,24 @@ test('seller can search and page private draft summaries, resume and remove an u
           'terms.commercialLeaseType',
         );
         await checkGate(daily, 'terms.guestCapacity');
+        const monthlyHome = { propertyId: flat, dealType: 'long_rent' };
+        await checkGate(monthlyHome, 'terms.utilitiesIncluded');
+        await checkGate(
+          {
+            ...monthlyHome,
+            terms: {
+              commissionPayer: 'owner',
+              commission: 50,
+              utilitiesIncluded: false,
+            },
+          },
+          'attributes.floor',
+        );
+        await checkGate(
+          { ...monthlyHome, terms: { commission: 50 } },
+          'attributes.floor',
+          true,
+        );
         await checkGate(
           { propertyId: flat, dealType: 'sale' },
           'terms.saleType',

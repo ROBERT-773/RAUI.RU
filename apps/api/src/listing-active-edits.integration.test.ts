@@ -348,6 +348,34 @@ test('active listing keeps its public data until an authorized revision is appro
       listing_version: 2,
     });
 
+    const monthlyTerms = {
+      contactMode: 'messages',
+      commissionPayer: 'owner',
+      commission: 30,
+      utilitiesIncluded: false,
+    };
+    const monthly = await ok<{ state: string; revision: Revision }>(
+      request(path, 'PATCH', owner.secret, {
+        ...newBase,
+        dealType: 'long_rent',
+        terms: monthlyTerms,
+      }),
+    );
+    assert.equal(monthly.state, 'pending');
+    const monthlyReview =
+      '/admin/moderation/' + monthly.revision.moderationCaseId;
+    const monthlyMaterials = await ok<{ listing: { terms: object } }>(
+      request(monthlyReview + '/materials', 'GET', reviewer.secret),
+    );
+    assert.deepEqual(monthlyMaterials.listing.terms, monthlyTerms);
+    assert.deepEqual((await snapshot()).rentalTerms, hours);
+    await ok(
+      request(monthlyReview + '/decision', 'POST', reviewer.secret, {
+        decision: 'reject',
+        reason: 'Условия требуют уточнения.',
+      }),
+    );
+
     const mediaDraft = await ok<{ revision: Revision }>(
       request(path, 'PATCH', owner.secret, { ...newBase, mode: 'draft' }),
     );

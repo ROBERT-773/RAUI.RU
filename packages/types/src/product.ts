@@ -1,3 +1,4 @@
+import type { RentalCommissionPayer } from '@raui/types/listing-schema';
 export * from '@raui/types/listing-schema';
 
 export interface ListingExternalMedia {
@@ -122,6 +123,7 @@ export interface PublicRentalTerms {
   deposit?: number;
   commission?: number;
   commissionFixed?: number;
+  commissionPayer?: RentalCommissionPayer;
   utilitiesIncluded?: boolean;
   utilitiesByMeter?: boolean;
   childrenPolicy?: 'Да' | 'Нет';

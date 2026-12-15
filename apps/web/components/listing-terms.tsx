@@ -1,5 +1,6 @@
 import {
   isListingScenario,
+  isShortRentTime,
   listingTermsIssues,
   listingTermVisible,
   shortRentTimeKeys,
@@ -26,7 +27,15 @@ import {
 } from '../lib/rental-facts';
 import styles from './listing-checklist.module.css';
 import termsStyles from './listing-terms.module.css';
-import { Baby, Cigarette, Minus, PawPrint, Plus, Ruler } from 'lucide-react';
+import {
+  Baby,
+  ChevronDown,
+  Cigarette,
+  Minus,
+  PawPrint,
+  Plus,
+  Ruler,
+} from 'lucide-react';
 import { useId, useState } from 'react';
 import ListingMeasureInput from './listing-measure-input';
 import { displayPartnerCommission } from '../lib/partner-commission';
@@ -45,6 +54,19 @@ const guestIcons = {
 };
 const owners = ['', '1', '2', '3+'];
 const rubles = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 });
+const halfHours = Array.from(
+  { length: 48 },
+  (_, index) =>
+    String(Math.floor(index / 2)).padStart(2, '0') +
+    (index % 2 ? ':30' : ':00'),
+);
+
+function timeOptions(current: unknown) {
+  // Keep the exact minute on listings saved before the half-hour picker.
+  return isShortRentTime(current) && !halfHours.includes(current)
+    ? [...halfHours, current].sort()
+    : halfHours;
+}
 
 function ListingUnitPrice({ area, price }: { area: unknown; price: number }) {
   const metres =
@@ -96,9 +118,11 @@ function CommercialRate({
   return (
     <div>
       <label>
-        Ставка, ₽/м² в месяц
+        Ставка за м² в месяц
         <ListingMeasureInput
           kind="price"
+          unit="₽"
+          aria-label="Ставка, ₽/м² в месяц"
           name="commercialRatePerMetre"
           aria-describedby={hintId}
           disabled={!onPriceChange || !valid}
@@ -147,12 +171,29 @@ function StayCount({
   const [visited, setVisited] = useState(false);
   const range = 'Введите целое число от 1 до ' + max + '.';
   const warning = rejected ? range : issue || (visited && !value ? range : '');
+  const quantity =
+    name === 'minimumNights' ? 'количество ночей' : 'количество гостей';
+  const count = Number(value);
+  function update(next: number | '') {
+    setRejected(false);
+    setVisited(false);
+    onChange(next);
+  }
 
   return (
     <div>
-      <label>
-        {label}
+      <label htmlFor={hintId + '-input'}>{label}</label>
+      <div className={termsStyles.stepper}>
+        <button
+          type="button"
+          aria-label={'Уменьшить ' + quantity}
+          disabled={count <= 1}
+          onClick={() => update(count - 1)}
+        >
+          <Minus size={18} aria-hidden="true" />
+        </button>
         <input
+          id={hintId + '-input'}
           name={name}
           type="text"
           inputMode="numeric"
@@ -171,16 +212,22 @@ function StayCount({
               setRejected(true);
               return;
             }
-            setRejected(false);
-            setVisited(false);
-            onChange(raw === '' ? '' : Number(raw));
+            update(raw === '' ? '' : Number(raw));
           }}
           onBlur={() => {
             setVisited(true);
             setRejected(false);
           }}
         />
-      </label>
+        <button
+          type="button"
+          aria-label={'Увеличить ' + quantity}
+          disabled={count >= max}
+          onClick={() => update(count + 1)}
+        >
+          <Plus size={18} aria-hidden="true" />
+        </button>
+      </div>
       {warning && (
         <small id={hintId} role="status" className={termsStyles.stayWarning}>
           {warning}
@@ -219,7 +266,8 @@ export default function ListingTermsFields({
   if (!isListingScenario(deal, category ?? 'apartment')) return null;
   const visible = (key: string) =>
     listingTermVisible(deal, category ?? 'apartment', key);
-  const chip = sapphire ? termsStyles.chip : styles.termChoice;
+  const chip =
+    sapphire || deal !== 'sale' ? termsStyles.chip : styles.termChoice;
   const ownerIndex = Math.max(
     0,
     owners.indexOf(String(terms.ownerCount ?? '')),
@@ -284,7 +332,11 @@ export default function ListingTermsFields({
         ? guestIcons[key as keyof typeof guestIcons]
         : undefined;
     return (
-      <fieldset className={sapphire ? termsStyles.options : styles.choices}>
+      <fieldset
+        className={
+          sapphire || deal !== 'sale' ? termsStyles.options : styles.choices
+        }
+      >
         <legend>
           {Icon && <Icon aria-hidden="true" size={17} />}
           {label}
@@ -306,13 +358,46 @@ export default function ListingTermsFields({
     );
   }
 
+  function amountField(
+    key: string,
+    label: string,
+    unit: '₽' | '%',
+    min: number,
+    max: number,
+    accessibleName = label + ', ' + unit,
+  ) {
+    return (
+      <>
+        <label>
+          {label}
+          <ListingMeasureInput
+            {...attributes(key)}
+            kind="price"
+            unit={unit}
+            min={min}
+            max={max}
+            aria-label={accessibleName}
+            value={String(terms[key] ?? '')}
+            onValueChange={(raw) => {
+              const amount = Number(raw);
+              if (!raw || (min > 0 && amount === 0)) set(key, '');
+              else if (Number.isFinite(amount)) set(key, amount);
+            }}
+          />
+        </label>
+        {hint(key)}
+      </>
+    );
+  }
+
+  const housingRent = visible('commissionPayer');
   const selectedCommission =
     terms.commissionMode ??
     (terms.commissionFixed !== undefined
       ? 'fixed'
       : terms.commission === 0
         ? 'none'
-        : terms.commission !== undefined
+        : terms.commission !== undefined || terms.commissionPayer
           ? 'percent'
           : '');
 
@@ -324,113 +409,162 @@ export default function ListingTermsFields({
     const next: ListingTerms = { ...terms, commissionMode: mode };
     delete next.commission;
     delete next.commissionFixed;
-    if (mode === 'none') next.commission = 0;
+    if (mode === 'none') {
+      delete next.commissionPayer;
+      next.commission = 0;
+    }
     if (percent !== undefined) next.commission = percent;
+    onChange(next);
+  }
+
+  function changePayer(payer: 'owner' | 'tenant') {
+    // Changing who pays must not clear an existing fixed or percentage amount.
+    const next: ListingTerms = {
+      ...terms,
+      commissionPayer: payer,
+      commissionMode: selectedCommission === 'fixed' ? 'fixed' : 'percent',
+    };
+    if (next.commission === 0) delete next.commission;
     onChange(next);
   }
 
   const agentCommission = (
     <>
-      <fieldset className={sapphire ? termsStyles.options : styles.choices}>
-        <legend>
-          {deal === 'sale' ? 'Комиссия агента для клиента' : 'Комиссия агента'}
-        </legend>
-        <div>
-          {(['percent', 'fixed', 'none'] as const).map((mode) => (
+      {housingRent ? (
+        <fieldset className={termsStyles.options}>
+          <legend>Комиссия</legend>
+          <div className={termsStyles.triple}>
             <button
               type="button"
-              key={mode}
               className={chip}
-              aria-pressed={selectedCommission === mode}
-              onClick={() => changeCommission(mode)}
+              aria-pressed={selectedCommission === 'none'}
+              onClick={() => changeCommission('none')}
             >
-              {
-                {
-                  percent: 'Процент',
-                  fixed: 'Фиксированная',
-                  none: 'Без комиссии',
-                }[mode]
-              }
+              Без комиссии
             </button>
-          ))}
-          {sapphire &&
-            deal === 'long_rent' &&
-            [50, 100].map((rate) => (
+            {(['owner', 'tenant'] as const).map((payer) => (
               <button
+                key={payer}
                 type="button"
                 className={chip}
-                key={rate}
+                name="commissionPayer"
                 aria-pressed={
-                  selectedCommission === 'percent' && terms.commission === rate
+                  terms.commissionPayer === payer &&
+                  selectedCommission !== 'none'
                 }
-                onClick={() => changeCommission('percent', rate)}
+                onClick={() => changePayer(payer)}
               >
-                {rate}%
+                {payer === 'owner' ? 'Платит собственник' : 'Платит арендатор'}
               </button>
             ))}
-        </div>
-      </fieldset>
-      {terms.commissionMode === 'fixed' ||
-      terms.commissionFixed !== undefined ? (
-        <label>
-          Комиссия, ₽
-          <input
-            {...attributes('commissionFixed')}
-            aria-label="Комиссия, ₽"
-            type="number"
-            min="0.01"
-            step="0.01"
-            max="999999999"
-            value={String(terms.commissionFixed ?? '')}
-            onChange={(e) =>
-              set(
-                'commissionFixed',
-                e.target.value === '' ? '' : e.target.valueAsNumber,
-              )
-            }
-          />
-          {hint('commissionFixed')}
-        </label>
+          </div>
+          {hint('commissionPayer')}
+        </fieldset>
       ) : (
-        terms.commissionMode !== 'none' &&
-        (terms.commissionMode === 'percent' ||
-          (terms.commission !== undefined && terms.commission !== 0)) && (
-          <label>
-            Комиссия, %
-            <input
-              {...attributes('commission')}
-              aria-label="Комиссия, %"
-              type="number"
-              min="0"
-              step="0.01"
-              max="100"
-              value={String(terms.commission ?? '')}
-              onChange={(e) =>
-                set(
-                  'commission',
-                  e.target.value === '' ? '' : e.target.valueAsNumber,
-                )
-              }
-            />
-            {hint('commission')}
-            {price > 0 &&
-              Number.isFinite(price) &&
-              typeof terms.commission === 'number' &&
-              terms.commission >= 0 &&
-              terms.commission <= 100 && (
-                <small>
-                  В рублях —{' '}
-                  {((price * terms.commission) / 100).toLocaleString('ru-RU', {
-                    style: 'currency',
-                    currency: 'RUB',
-                    maximumFractionDigits: 2,
-                    minimumFractionDigits: 0,
-                  })}
-                </small>
-              )}
-          </label>
-        )
-      )}{' '}
+        <fieldset className={sapphire ? termsStyles.options : styles.choices}>
+          <legend>
+            {deal === 'sale'
+              ? 'Комиссия агента для клиента'
+              : 'Комиссия агента'}
+          </legend>
+          <div>
+            {(['percent', 'fixed', 'none'] as const).map((mode) => (
+              <button
+                type="button"
+                key={mode}
+                className={chip}
+                aria-pressed={selectedCommission === mode}
+                onClick={() => changeCommission(mode)}
+              >
+                {
+                  {
+                    percent: 'Процент',
+                    fixed: 'Фиксированная',
+                    none: 'Без комиссии',
+                  }[mode]
+                }
+              </button>
+            ))}
+            {sapphire &&
+              deal === 'long_rent' &&
+              [50, 100].map((rate) => (
+                <button
+                  type="button"
+                  className={chip}
+                  key={rate}
+                  aria-pressed={
+                    selectedCommission === 'percent' &&
+                    terms.commission === rate
+                  }
+                  onClick={() => changeCommission('percent', rate)}
+                >
+                  {rate}%
+                </button>
+              ))}
+          </div>
+        </fieldset>
+      )}
+      {selectedCommission === 'fixed' && (
+        <div>
+          {amountField('commissionFixed', 'Комиссия', '₽', 0.01, 999999999)}
+          {housingRent && (
+            <button
+              type="button"
+              className={chip}
+              onClick={() => changeCommission('percent')}
+            >
+              Указать в процентах
+            </button>
+          )}
+        </div>
+      )}
+      {selectedCommission === 'percent' && (
+        <div className={termsStyles.commission}>
+          {amountField(
+            'commission',
+            housingRent ? 'Размер комиссии' : 'Комиссия',
+            '%',
+            housingRent ? 0.01 : 0,
+            100,
+            'Комиссия, %',
+          )}
+          {housingRent && (
+            <div
+              className={termsStyles.triple}
+              role="group"
+              aria-label="Быстрый выбор комиссии"
+            >
+              {[30, 50, 100].map((rate) => (
+                <button
+                  type="button"
+                  className={chip}
+                  key={rate}
+                  aria-pressed={terms.commission === rate}
+                  onClick={() => changeCommission('percent', rate)}
+                >
+                  {rate}%
+                </button>
+              ))}
+            </div>
+          )}
+          {price > 0 &&
+            Number.isFinite(price) &&
+            !issues.price &&
+            typeof terms.commission === 'number' &&
+            terms.commission >= 0 &&
+            terms.commission <= 100 && (
+              <small aria-live="polite">
+                В рублях —{' '}
+                {((price * terms.commission) / 100).toLocaleString('ru-RU', {
+                  style: 'currency',
+                  currency: 'RUB',
+                  maximumFractionDigits: 2,
+                  minimumFractionDigits: 0,
+                })}
+              </small>
+            )}
+        </div>
+      )}
     </>
   );
   if (deal === 'sale') {
@@ -562,32 +696,21 @@ export default function ListingTermsFields({
             {(terms.partnerCommissionType === 'percent' ||
               terms.partnerCommissionType === 'fixed') && (
               <>
-                <label>
-                  {terms.partnerCommissionType === 'percent'
-                    ? 'Доля от цены, %'
-                    : 'Сумма, ₽'}
-                  <input
-                    {...attributes('partnerCommissionAmount')}
-                    type="number"
-                    min="0.01"
-                    step="0.01"
-                    max={
-                      terms.partnerCommissionType === 'percent'
-                        ? 100
-                        : 99_999_999_999_999
-                    }
-                    value={String(terms.partnerCommissionAmount ?? '')}
-                    onChange={(event) =>
-                      set(
-                        'partnerCommissionAmount',
-                        event.target.value === ''
-                          ? ''
-                          : event.target.valueAsNumber,
-                      )
-                    }
-                  />
-                </label>
-                {hint('partnerCommissionAmount')}
+                {terms.partnerCommissionType === 'percent'
+                  ? amountField(
+                      'partnerCommissionAmount',
+                      'Доля от цены',
+                      '%',
+                      0.01,
+                      100,
+                    )
+                  : amountField(
+                      'partnerCommissionAmount',
+                      'Сумма',
+                      '₽',
+                      0.01,
+                      99_999_999_999_999,
+                    )}
                 <output>
                   {displayPartnerCommission(
                     terms.partnerCommissionType,
@@ -602,14 +725,34 @@ export default function ListingTermsFields({
       </>
     );
   }
-  const depositPresets: [string, number][] = [['Без залога', 0]];
-  if (sapphire && price > 0 && price <= 999999999 && !issues.price) {
-    if (deal === 'long_rent' && price >= 0.02)
-      depositPresets.push(['½ месяца', Math.round(price * 50) / 100]);
-    depositPresets.push([
-      deal === 'long_rent' ? 'За месяц' : 'За сутки',
-      price,
-    ]);
+  const daily = deal === 'short_rent';
+  const base = !issues.price && price > 0 && Number.isFinite(price) ? price : 0;
+  const half = Math.round(base * 50) / 100;
+  const depositPresets = [
+    ['Без залога', 0],
+    [
+      daily ? '50% от суток' : '50% месяца',
+      half > 0 && half <= 999999999 ? half : undefined,
+    ],
+    [
+      daily ? 'За сутки' : 'За месяц',
+      base > 0 && base <= 999999999 ? base : undefined,
+    ],
+  ] as const;
+
+  const utilities =
+    terms.utilitiesByMeter === true
+      ? 'meter'
+      : typeof terms.utilitiesIncluded === 'boolean'
+        ? String(terms.utilitiesIncluded)
+        : '';
+  function changeUtilities(value: string) {
+    const next = { ...terms };
+    delete next.utilitiesIncluded;
+    delete next.utilitiesByMeter;
+    if (value === 'meter') next.utilitiesByMeter = true;
+    else if (value !== '') next.utilitiesIncluded = value === 'true';
+    onChange(next);
   }
   return (
     <>
@@ -689,27 +832,14 @@ export default function ListingTermsFields({
           </div>
           {terms.commercialExpenses === 'separate' && (
             <div>
-              <label>
-                Сумма расходов, ₽ в месяц
-                <input
-                  {...attributes('commercialExpenseAmount')}
-                  type="number"
-                  inputMode="decimal"
-                  min="0"
-                  max="99999999999999"
-                  step="0.01"
-                  value={String(terms.commercialExpenseAmount ?? '')}
-                  onChange={(event) =>
-                    set(
-                      'commercialExpenseAmount',
-                      event.target.value === ''
-                        ? ''
-                        : event.target.valueAsNumber,
-                    )
-                  }
-                />
-              </label>
-              {hint('commercialExpenseAmount')}
+              {amountField(
+                'commercialExpenseAmount',
+                'Сумма расходов в месяц',
+                '₽',
+                0,
+                99_999_999_999_999,
+                'Сумма расходов, ₽ в месяц',
+              )}
             </div>
           )}
         </div>
@@ -736,13 +866,21 @@ export default function ListingTermsFields({
             <div key={key}>
               <label>
                 {shortRentTimeLabels[key]}
-                <input
-                  {...attributes(key)}
-                  type="time"
-                  step={60}
-                  value={String(terms[key] ?? '')}
-                  onChange={(event) => set(key, event.currentTarget.value)}
-                />
+                <span className={termsStyles.clock}>
+                  <select
+                    {...attributes(key)}
+                    value={String(terms[key] ?? '')}
+                    onChange={(event) => set(key, event.currentTarget.value)}
+                  >
+                    <option value="">Не указано</option>
+                    {timeOptions(terms[key]).map((time) => (
+                      <option key={time} value={time}>
+                        {time}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown aria-hidden="true" size={18} />
+                </span>
               </label>
               {hint(key)}
             </div>
@@ -750,52 +888,35 @@ export default function ListingTermsFields({
         </div>
       )}
       {category && visible('childrenPolicy') && (
-        <div className={sapphire ? termsStyles.policies : styles.guestPolicies}>
+        <div className={termsStyles.policies}>
           {Object.entries(guestPolicies).map(([key, label]) => (
             <div key={key}>{choices(key, label, ['Да', 'Нет'])}</div>
           ))}
         </div>
       )}
-      <div>
-        <label>
-          Залог, ₽
-          <input
-            {...attributes('deposit')}
-            type="number"
-            step="0.01"
-            min={0}
-            max={999999999}
-            value={String(terms.deposit ?? '')}
-            onChange={(event) =>
-              set(
-                'deposit',
-                event.target.value === '' ? '' : event.target.valueAsNumber,
-              )
-            }
-          />
-        </label>
-        {hint('deposit')}
-        {sapphire && (
-          <div
-            role="group"
-            aria-label="Размер залога"
-            className={termsStyles.presets}
-          >
-            {depositPresets.map(([label, amount]) => (
-              <button
-                key={label}
-                type="button"
-                className={chip}
-                aria-pressed={terms.deposit === amount}
-                onClick={() =>
-                  set('deposit', terms.deposit === amount ? '' : amount)
-                }
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        )}
+      <div className={termsStyles.deposit}>
+        {amountField('deposit', 'Залог', '₽', 0, 999999999)}
+        <div
+          role="group"
+          aria-label="Размер залога"
+          className={termsStyles.triple}
+        >
+          {depositPresets.map(([label, amount]) => (
+            <button
+              key={label}
+              type="button"
+              className={chip}
+              disabled={amount === undefined}
+              aria-pressed={amount !== undefined && terms.deposit === amount}
+              onClick={() => {
+                if (amount !== undefined)
+                  set('deposit', terms.deposit === amount ? '' : amount);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
       {deal === 'long_rent' ? (
         <>
@@ -821,34 +942,68 @@ export default function ListingTermsFields({
             </label>
           )}
           {choices('prepayment', 'Предоплата', prepaymentOptions)}
+          {housingRent ? (
+            <fieldset className={termsStyles.options}>
+              <legend>
+                Коммунальные платежи <span aria-hidden="true">*</span>
+              </legend>
+              <div className={termsStyles.binary}>
+                {(['true', 'false'] as const).map((value) => (
+                  <button
+                    key={value}
+                    name="utilitiesIncluded"
+                    type="button"
+                    className={chip}
+                    aria-pressed={
+                      utilities === value ||
+                      (value === 'false' && utilities === 'meter')
+                    }
+                    aria-invalid={issues.utilitiesIncluded ? true : undefined}
+                    aria-describedby={
+                      attributes('utilitiesIncluded')['aria-describedby']
+                    }
+                    onClick={() => {
+                      if (utilities === 'meter' && value === 'false') return;
+                      changeUtilities(value);
+                    }}
+                  >
+                    {value === 'true'
+                      ? 'Включены в стоимость'
+                      : 'Оплачиваются отдельно'}
+                  </button>
+                ))}
+              </div>
+              {hint('utilitiesIncluded')}
+              {(utilities === 'meter' || utilities === 'false') && (
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={utilities === 'meter'}
+                    onChange={(event) =>
+                      changeUtilities(
+                        event.currentTarget.checked ? 'meter' : 'false',
+                      )
+                    }
+                  />
+                  По счётчикам
+                </label>
+              )}
+            </fieldset>
+          ) : (
+            <label>
+              Коммунальные платежи
+              <select
+                value={utilities}
+                onChange={(event) => changeUtilities(event.currentTarget.value)}
+              >
+                <option value="">Не указано</option>
+                <option value="true">Включены</option>
+                <option value="false">Оплачиваются отдельно</option>
+                <option value="meter">Отдельно по счётчикам</option>
+              </select>
+            </label>
+          )}
           {agentCommission}
-          <label>
-            Коммунальные платежи
-            <select
-              value={
-                terms.utilitiesByMeter === true
-                  ? 'meter'
-                  : typeof terms.utilitiesIncluded === 'boolean'
-                    ? String(terms.utilitiesIncluded)
-                    : ''
-              }
-              onChange={(event) => {
-                const value = event.target.value;
-                const next = { ...terms };
-                delete next.utilitiesIncluded;
-                delete next.utilitiesByMeter;
-                if (value === 'meter') next.utilitiesByMeter = true;
-                else if (value !== '')
-                  next.utilitiesIncluded = value === 'true';
-                onChange(next);
-              }}
-            >
-              <option value="">Не указано</option>
-              <option value="true">Включены</option>
-              <option value="false">Оплачиваются отдельно</option>
-              <option value="meter">Отдельно по счётчикам</option>
-            </select>
-          </label>
         </>
       ) : (
         <div className={termsStyles.calendar}>

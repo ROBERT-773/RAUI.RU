@@ -61,7 +61,7 @@ test('short stay fields start with nights, guests and empty local times before p
   );
   expect(
     Array.from(
-      container.querySelectorAll('input,legend'),
+      container.querySelectorAll('input,select,legend'),
       (node) => node.getAttribute('name') ?? node.textContent,
     ),
   ).toEqual([
@@ -77,13 +77,57 @@ test('short stay fields start with nights, guests and empty local times before p
     'availableUntil',
   ]);
   for (const label of ['Время заезда', 'Время выезда']) {
-    const input = screen.getByLabelText<HTMLInputElement>(label);
-    expect(input.type).toBe('time');
-    expect(input.step).toBe('60');
+    const input = screen.getByRole<HTMLSelectElement>('combobox', {
+      name: label,
+    });
+    expect(input.options).toHaveLength(49);
+    expect(input.options[1]?.value).toBe('00:00');
+    expect(input.options[2]?.value).toBe('00:30');
+    expect(input.options[48]?.value).toBe('23:30');
     expect(input.value).toBe('');
     expect(input.required).toBe(false);
   }
 });
+
+test.each([
+  ['minimumNights', 'ночей', 365],
+  ['guestCapacity', 'гостей', 9999],
+] as const)(
+  'steps %s within the permitted range without changing other terms',
+  (key, noun, maximum) => {
+    const onChange = vi.fn();
+    const fields = (terms: ListingTerms) => (
+      <ListingTermsFields
+        deal="short_rent"
+        category="house"
+        terms={terms}
+        onChange={onChange}
+      />
+    );
+    const existing = { checkInTime: '15:45' };
+    const { rerender } = render(fields(existing));
+    const control = (action: string) =>
+      screen.getByRole<HTMLButtonElement>('button', {
+        name: action + ' количество ' + noun,
+      });
+    const plus = control('Увеличить');
+    const minus = control('Уменьшить');
+    expect(minus.disabled).toBe(true);
+    fireEvent.click(plus);
+    expect(onChange).toHaveBeenLastCalledWith({ ...existing, [key]: 1 });
+    rerender(fields({ ...existing, [key]: 1 }));
+    expect(minus.disabled).toBe(true);
+    fireEvent.click(plus);
+    expect(onChange).toHaveBeenLastCalledWith({ ...existing, [key]: 2 });
+    rerender(fields({ ...existing, [key]: maximum }));
+    expect(plus.disabled).toBe(true);
+    fireEvent.click(minus);
+    expect(onChange).toHaveBeenLastCalledWith({
+      ...existing,
+      [key]: maximum - 1,
+    });
+  },
+);
 
 test.each([
   ['minimumNights', 'Минимум ночей', 365],
@@ -142,7 +186,7 @@ test.each([
 );
 
 test.each([
-  ['checkInTime', 'Время заезда', '15:45'],
+  ['checkInTime', 'Время заезда', '15:30'],
   ['checkOutTime', 'Время выезда', '00:00'],
 ] as const)(
   'sets and clears %s independently while retaining availability',
@@ -159,7 +203,7 @@ test.each([
     const updated = { ...terms, [key]: value };
     expect(onChange).toHaveBeenLastCalledWith(updated);
     view.rerender(<ListingTermsFields {...props} terms={updated} />);
-    const input = screen.getByLabelText<HTMLInputElement>(label);
+    const input = screen.getByLabelText<HTMLSelectElement>(label);
     expect(input.value).toBe(value);
     fireEvent.change(input, { target: { value: '' } });
     expect(onChange).toHaveBeenLastCalledWith(terms);
@@ -171,6 +215,31 @@ test.each([
     }
   },
 );
+
+test('preserves a previously saved minute outside the half-hour grid until the owner changes it', () => {
+  const onChange = vi.fn();
+  const terms = { checkInTime: '14:45', checkOutTime: '11:05' };
+  render(
+    <ListingTermsFields
+      deal="short_rent"
+      category="house"
+      terms={terms}
+      onChange={onChange}
+    />,
+  );
+  const arrival = screen.getByRole<HTMLSelectElement>('combobox', {
+    name: 'Время заезда',
+  });
+  expect(arrival.value).toBe('14:45');
+  expect(arrival.options).toHaveLength(50);
+  expect(screen.getByLabelText('Время выезда')).toHaveProperty(
+    'value',
+    '11:05',
+  );
+  expect(onChange).not.toHaveBeenCalled();
+  fireEvent.change(arrival, { target: { value: '15:00' } });
+  expect(onChange).toHaveBeenLastCalledWith({ ...terms, checkInTime: '15:00' });
+});
 
 test('the first permitted check-out respects the minimum stay across a month boundary', () => {
   const fields = (minimumNights: number) => (
@@ -232,7 +301,7 @@ test('commercial monthly rate updates total rent, follows current area and clear
   });
   expect(screen.getByLabelText('Сумма расходов, ₽ в месяц')).toHaveProperty(
     'value',
-    '4100',
+    '4 100',
   );
   fireEvent.change(screen.getByLabelText('Эксплуатационные расходы'), {
     target: { value: 'included' },
@@ -295,15 +364,20 @@ test('Sapphire rental shortcuts keep a custom deposit and separate guest policie
       onChange={change}
     />,
   );
-  expect(screen.getByLabelText('Залог, ₽')).toHaveProperty('value', '17100');
-  fireEvent.click(screen.getByRole('button', { name: '½ месяца' }));
+  expect(screen.getByLabelText('Залог, ₽')).toHaveProperty('value', '17 100');
+  fireEvent.click(screen.getByRole('button', { name: '50% месяца' }));
   expect(change).toHaveBeenLastCalledWith({ ...terms, deposit: 46000 });
   fireEvent.click(screen.getByRole('button', { name: 'Без залога' }));
   expect(change).toHaveBeenLastCalledWith({ ...terms, deposit: 0 });
-  fireEvent.click(screen.getByRole('button', { name: '50%' }));
+  expect(screen.getByLabelText('Комиссия, ₽')).toHaveProperty('value', '7 000');
+  fireEvent.click(screen.getByRole('button', { name: 'Платит арендатор' }));
+  expect(change).toHaveBeenLastCalledWith({
+    ...terms,
+    commissionPayer: 'tenant',
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Указать в процентах' }));
   expect(change).toHaveBeenLastCalledWith({
     commissionMode: 'percent',
-    commission: 50,
     deposit: 17100,
     petsPolicy: 'Нет',
     childrenPolicy: 'Да',
@@ -322,6 +396,13 @@ test('Sapphire rental shortcuts keep a custom deposit and separate guest policie
     />,
   );
   expect(screen.queryByRole('button', { name: '50%' })).toBeNull();
+  expect(screen.queryByRole('group', { name: 'Комиссия' })).toBeNull();
+  expect(screen.queryByLabelText('Срок аренды')).toBeNull();
+  expect(
+    screen.queryByRole('group', { name: 'Коммунальные платежи' }),
+  ).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '50% от суток' }));
+  expect(change).toHaveBeenLastCalledWith({ deposit: 2550 });
   fireEvent.click(screen.getByRole('button', { name: 'За сутки' }));
   expect(change).toHaveBeenLastCalledWith({ deposit: 5100 });
 });
@@ -445,10 +526,157 @@ test('guest rules start blank and each explicit decision can be cleared', () => 
   expect(change).toHaveBeenCalledWith({ ...terms, smokingPolicy: 'Да' });
 });
 
-test('long rentals distinguish missing, included and separately paid utilities', () => {
+test('long housing rent asks who pays and recalculates the fee as the price changes', () => {
+  const onChange = vi.fn();
+  const fields = (terms: ListingTerms, price = 92000) => (
+    <ListingTermsFields
+      sapphire
+      category="room"
+      deal="long_rent"
+      price={price}
+      terms={terms}
+      onChange={onChange}
+    />
+  );
+  const { rerender } = render(fields({}));
+  const commission = within(screen.getByRole('group', { name: 'Комиссия' }));
+  expect(commission.getAllByRole('button', { pressed: false })).toHaveLength(3);
+  expect(screen.queryByLabelText('Комиссия, %')).toBeNull();
+  fireEvent.click(commission.getByRole('button', { name: 'Платит арендатор' }));
+  const selected = { commissionMode: 'percent', commissionPayer: 'tenant' };
+  expect(onChange).toHaveBeenLastCalledWith(selected);
+  rerender(fields(selected));
+  const input = screen.getByRole<HTMLInputElement>('textbox', {
+    name: 'Комиссия, %',
+  });
+  expect(input.inputMode).toBe('numeric');
+  for (const commission of [30, 50, 100]) {
+    fireEvent.click(screen.getByRole('button', { name: commission + '%' }));
+    expect(onChange).toHaveBeenLastCalledWith({ ...selected, commission });
+  }
+  fireEvent.change(input, { target: { value: '12,5' } });
+  const custom = { ...selected, commission: 12.5 };
+  expect(onChange).toHaveBeenLastCalledWith(custom);
+  rerender(fields(custom));
+  expect(screen.getByText(/11\s500\s₽/)).toBeTruthy();
+  rerender(fields(custom, 160000));
+  expect(screen.getByText(/20\s000\s₽/)).toBeTruthy();
+  fireEvent.click(
+    commission.getByRole('button', { name: 'Платит собственник' }),
+  );
+  expect(onChange).toHaveBeenLastCalledWith({
+    ...custom,
+    commissionPayer: 'owner',
+  });
+  fireEvent.change(input, { target: { value: '' } });
+  expect(onChange).toHaveBeenLastCalledWith(selected);
+  fireEvent.click(commission.getByRole('button', { name: 'Без комиссии' }));
+  expect(onChange).toHaveBeenLastCalledWith({
+    commissionMode: 'none',
+    commission: 0,
+  });
+  rerender(fields({ commissionMode: 'none', commission: 0 }));
+  expect(screen.queryByLabelText('Комиссия, %')).toBeNull();
+  fireEvent.click(commission.getByRole('button', { name: 'Платит арендатор' }));
+  expect(onChange).toHaveBeenLastCalledWith(selected);
+});
+
+test('deposit presets wait for a valid price and preserve the original numeric entry', () => {
+  const onChange = vi.fn();
+  const props = {
+    category: 'apartment',
+    deal: 'long_rent',
+    terms: { deposit: 0 },
+    onChange,
+  };
+  const { rerender } = render(<ListingTermsFields {...props} />);
+  const group = within(screen.getByRole('group', { name: 'Размер залога' }));
+  expect(group.getAllByRole('button')).toHaveLength(3);
+  expect(group.getByRole('button', { name: 'За месяц' })).toHaveProperty(
+    'disabled',
+    true,
+  );
+  expect(group.getByRole('button', { name: '50% месяца' })).toHaveProperty(
+    'disabled',
+    true,
+  );
+  const field = screen.getByLabelText<HTMLInputElement>('Залог, ₽');
+  expect(field.inputMode).toBe('numeric');
+  expect(field.checkValidity()).toBe(true);
+  fireEvent.click(
+    group.getByRole('button', { name: 'Без залога', pressed: true }),
+  );
+  expect(onChange).toHaveBeenLastCalledWith({});
+  fireEvent.change(field, { target: { value: '12 500,5' } });
+  expect(onChange).toHaveBeenLastCalledWith({ deposit: 12500.5 });
+  rerender(
+    <ListingTermsFields
+      {...props}
+      price={10001}
+      terms={{ deposit: 12500.5 }}
+    />,
+  );
+  expect(field.value).toBe('12 500,5');
+  fireEvent.click(group.getByRole('button', { name: '50% месяца' }));
+  expect(onChange).toHaveBeenLastCalledWith({ deposit: 5000.5 });
+  fireEvent.click(group.getByRole('button', { name: 'За месяц' }));
+  expect(onChange).toHaveBeenLastCalledWith({ deposit: 10001 });
+});
+
+test('housing utilities start blank and preserve the separate by-meter mode', () => {
+  const onChange = vi.fn();
+  const fields = (terms: ListingTerms, issues = {}) => (
+    <ListingTermsFields
+      deal="long_rent"
+      category="house"
+      terms={terms}
+      issues={issues}
+      onChange={onChange}
+    />
+  );
+  const { rerender } = render(fields({}));
+  const controls = within(
+    screen.getByRole('group', { name: 'Коммунальные платежи' }),
+  );
+  const included = controls.getByRole('button', {
+    name: 'Включены в стоимость',
+  });
+  const separate = controls.getByRole('button', {
+    name: 'Оплачиваются отдельно',
+  });
+  expect(controls.getAllByRole('button', { pressed: false })).toHaveLength(2);
+  expect(included.hasAttribute('aria-invalid')).toBe(false);
+  rerender(fields({}, { utilitiesIncluded: 'Укажите условия' }));
+  expect(included.getAttribute('aria-invalid')).toBe('true');
+  expect(screen.getByText('Укажите условия').id).toBe(
+    included.getAttribute('aria-describedby'),
+  );
+  fireEvent.click(separate);
+  expect(onChange).toHaveBeenLastCalledWith({ utilitiesIncluded: false });
+  rerender(fields({ utilitiesIncluded: false }));
+  fireEvent.click(controls.getByLabelText('По счётчикам'));
+  expect(onChange).toHaveBeenLastCalledWith({ utilitiesByMeter: true });
+  rerender(fields({ utilitiesByMeter: true }));
+  expect(controls.getByLabelText('По счётчикам')).toHaveProperty(
+    'checked',
+    true,
+  );
+  expect(separate.getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(included);
+  expect(onChange).toHaveBeenLastCalledWith({ utilitiesIncluded: true });
+  rerender(fields({ utilitiesIncluded: true }));
+  expect(controls.queryByLabelText('По счётчикам')).toBeNull();
+});
+
+test('a commercial rental keeps the utility selector and supports clearing its value', () => {
   const change = vi.fn();
   const fields = (terms: ListingTerms) => (
-    <ListingTermsFields deal="long_rent" terms={terms} onChange={change} />
+    <ListingTermsFields
+      deal="long_rent"
+      category="commercial"
+      terms={terms}
+      onChange={change}
+    />
   );
   const { rerender } = render(fields({ deposit: 0 }));
   const select = screen.getByRole<HTMLSelectElement>('combobox', {

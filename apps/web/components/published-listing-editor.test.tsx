@@ -588,6 +588,12 @@ test('switching a published house from sale to long rental keeps its explicit of
     target: { value: 'Сдаётся часть дома с отдельным входом.' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
+  expect(onSaved).not.toHaveBeenCalled();
+  const utilities = screen.getByText('Включены в стоимость');
+  if (!utilities.closest('details')?.open)
+    fireEvent.click(screen.getByText('Условия сделки'));
+  fireEvent.click(screen.getByRole('button', { name: 'Включены в стоимость' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
   await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(result));
   expect(vi.mocked(api)).toHaveBeenCalledWith(
     path,
@@ -597,7 +603,11 @@ test('switching a published house from sale to long rental keeps its explicit of
       title: 'Часть дома в аренду',
       description: 'Сдаётся часть дома с отдельным входом.',
       price: 85000,
-      terms: { houseOffer: 'part', contactMode: 'calls' },
+      terms: {
+        houseOffer: 'part',
+        contactMode: 'calls',
+        utilitiesIncluded: true,
+      },
       attributes: { area: 55 },
     }),
     { idempotencyKey: expect.any(String) },

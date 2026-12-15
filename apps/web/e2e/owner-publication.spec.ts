@@ -882,7 +882,7 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
     await draft
       .getByRole('combobox', { name: 'Коммунальные платежи', exact: true })
       .selectOption({ label: 'Оплачиваются отдельно' });
-    await expect(action('Перейти к предпросмотру')).toBeDisabled();
+    await expect(action('Перейти к предпросмотру')).toBeEnabled();
     const [priceSaved] = await Promise.all([
       page.waitForResponse(
         (value) => endpoint(value, 'PATCH', path),
@@ -1836,7 +1836,7 @@ async function prepareApartmentSalePreview(
   await editor
     .getByRole('combobox', { name: 'Тип продажи', exact: true })
     .selectOption(saleType, saveTimeout);
-  await expect(action('Перейти к предпросмотру')).toBeDisabled();
+  await expect(action('Перейти к предпросмотру')).toBeEnabled();
   await expect(
     editor.getByRole('heading', { level: 2, name: title, exact: true }),
   ).toBeVisible();
@@ -4266,7 +4266,7 @@ async function prepareLongRentalPreview(
     .click();
   await expect(page).toHaveURL(sameListing, saveTimeout);
   await expect(stage('Цена и условия')).toBeVisible(saveTimeout);
-  await expect(depositField).toHaveValue('25000');
+  await expect(depositField).toHaveValue('25 000');
   await expect(priceField).toBeEmpty();
   await priceField.pressSequentially(price);
   await priceField.press('Tab');
@@ -4274,17 +4274,16 @@ async function prepareLongRentalPreview(
     price.replace(/\B(?=(\d{3})+(?!\d))/g, ' '),
   );
   await draft
-    .getByRole('group', { name: 'Комиссия агента', exact: true })
-    .getByRole('button', { name: 'Процент', exact: true })
+    .getByRole('button', { name: 'Платит арендатор', exact: true })
     .click();
   for (const [label, value] of apartmentRentals.long_rent.fields) {
     await draft.getByLabel(label, { exact: true }).fill(value);
   }
-  const utilities = draft.getByRole('combobox', {
-    name: 'Коммунальные платежи',
+  const utilities = draft.getByRole('button', {
+    name: 'Оплачиваются отдельно',
     exact: true,
   });
-  await utilities.selectOption({ label: 'Оплачиваются отдельно' });
+  await utilities.click();
   const [priceSaved] = await Promise.all([
     page.waitForResponse(
       (response) => endpoint(response, 'PATCH', listingPath),
@@ -4308,11 +4307,11 @@ async function prepareLongRentalPreview(
     ),
   ).toBe(Number(price));
   for (const [label, value] of apartmentRentals.long_rent.fields) {
-    await expect(draft.getByLabel(label, { exact: true })).toHaveValue(value);
+    await expect(draft.getByLabel(label, { exact: true })).toHaveValue(
+      label === 'Залог, ₽' ? '25 000' : value,
+    );
   }
-  await expect(utilities.locator('option:checked')).toHaveText(
-    'Оплачиваются отдельно',
-  );
+  await expect(utilities).toHaveAttribute('aria-pressed', 'true');
   const restored = await page.request.get(listingPath);
   expect(restored.status(), await restored.text()).toBe(200);
   expect(await restored.json()).toMatchObject({
@@ -5165,6 +5164,13 @@ for (const [
           for (const [label, value] of apartmentRentals.short_rent.fields)
             await editor.getByLabel(label, { exact: true }).fill(value);
         }
+        if (
+          dealType === 'long_rent' &&
+          !['commercial', 'parking', 'land'].includes(category)
+        )
+          await editor
+            .getByRole('button', { name: 'Включены в стоимость', exact: true })
+            .click();
         if (rentDuration)
           await editor
             .locator('select[name=longRentDuration]')
@@ -5629,6 +5635,25 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
           .click();
         const price = draft.getByLabel(/^Цена, ₽/).first();
         await expect(price).toBeEditable(saveTimeout);
+        await expect(price).toHaveAttribute('inputmode', 'numeric');
+        await expect(
+          page.getByRole('button', { name: 'Предпросмотр', exact: true }),
+        ).toBeVisible();
+        await expect(
+          draft.getByRole('button', { name: 'Создать ещё объявление' }),
+        ).toHaveCount(0);
+        await expect(
+          draft.locator('[data-listing-section="preview"]:visible'),
+        ).toHaveCSS('position', 'static');
+        await expect(
+          draft
+            .locator('input:visible,select:visible,textarea:visible')
+            .evaluateAll((nodes) =>
+              nodes
+                .filter((el) => getComputedStyle(el).fontSize !== '16px')
+                .map((el) => el.getAttribute('name')),
+            ),
+        ).resolves.toEqual([]);
         await price.fill(
           mode === 'sale'
             ? '12300000'
@@ -5669,6 +5694,30 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
         };
         const condition = (name: string) =>
           draft.locator('[name="' + name + '"]');
+        const mobileTerms =
+          info.project.name === 'ios-webkit' ||
+          info.project.name === 'android-chromium';
+        if (mobileTerms && mode !== 'sale') {
+          const policy = draft.getByRole('group', { name: 'Можно с детьми' });
+          const yes = policy.getByRole('button', { name: 'Да', exact: true });
+          const no = policy.getByRole('button', { name: 'Нет', exact: true });
+          for (const option of [yes, no]) {
+            await option.tap();
+            await expect(option).toHaveAttribute('aria-pressed', 'true');
+            await expect(option).toHaveCSS('color', 'rgb(255, 255, 255)');
+            await expect(option).toHaveCSS(
+              'background-color',
+              'rgb(22, 91, 216)',
+            );
+            await expect(option).toHaveCSS('height', '44px');
+          }
+          await expect(yes).toHaveAttribute('aria-pressed', 'false');
+          await expect(condition('deposit')).toHaveCSS('height', '48px');
+          await expect(price).toHaveAttribute('inputmode', 'numeric');
+          await expect(
+            draft.locator('[data-listing-section="preview"]:visible'),
+          ).toHaveCSS('gap', '12px');
+        }
         if (mode !== 'short_rent')
           await expect(
             draft.locator(
@@ -5707,10 +5756,50 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
               .locator('input[name=commercialExpenseAmount]')
               .fill('6500');
           }
+          if (mode === 'long_rent' && dwelling) {
+            const included = draft.getByRole('button', {
+              name: 'Включены в стоимость',
+              exact: true,
+            });
+            await expect(included).toHaveAttribute('aria-pressed', 'false');
+            if (mobileTerms) {
+              await page
+                .getByRole('button', { name: 'Предпросмотр', exact: true })
+                .tap();
+              await expect(included).toBeFocused();
+              await expect(included).toHaveAttribute('aria-invalid', 'true');
+            }
+            await included.click();
+            if (category === 'apartment') {
+              await draft
+                .getByRole('button', { name: 'Платит арендатор', exact: true })
+                .click();
+              await draft
+                .getByRole('button', { name: '50%', exact: true })
+                .click();
+              await expect(condition('commission')).toHaveValue('50');
+              await expect(draft.getByText(/В рублях.*46\s000/)).toBeVisible();
+              if (process.env.RAUI_CAPTURE_WIZARD === '1') {
+                await condition('commission').evaluate((node) =>
+                  node.scrollIntoView({ block: 'center' }),
+                );
+                await page.screenshot({
+                  animations: 'disabled',
+                  scale: 'css',
+                  path: info.outputPath(
+                    [category, mode, 'commission', fixedWidth].join('-') +
+                      '.png',
+                  ),
+                });
+              }
+            }
+          }
           if (mode === 'short_rent') {
             await expect(
-              draft.getByText('Цена, ₽ за сутки', { exact: true }),
+              draft.getByLabel('Цена, ₽ за сутки', { exact: true }),
             ).toBeVisible();
+            await expect(condition('commissionPayer')).toHaveCount(0);
+            await expect(condition('utilitiesIncluded')).toHaveCount(0);
             await expect(condition('longRentDuration')).toHaveCount(0);
             for (const [key, tooLarge] of [
               ['minimumNights', '366'],
@@ -5733,8 +5822,35 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
               await quantity.fill('1');
               await expect(quantity).toHaveValue('1');
             }
-            for (const [name, value] of Object.entries(nightlyTerms))
-              await condition(name).fill(String(value));
+            for (const [name, value] of Object.entries(nightlyTerms)) {
+              if (name === 'checkInTime' || name === 'checkOutTime') {
+                await expect(condition(name).locator('option')).toHaveCount(49);
+                await condition(name).selectOption(String(value));
+              } else await condition(name).fill(String(value));
+            }
+            if (mobileTerms) {
+              for (const [label, name] of [
+                ['ночей', 'minimumNights'],
+                ['гостей', 'guestCapacity'],
+              ] as const) {
+                const next = draft.getByRole('button', {
+                  name: 'Увеличить количество ' + label,
+                });
+                await expect(next).toHaveCSS('height', '44px');
+                await next.tap();
+                await expect(condition(name)).toHaveValue(
+                  String(nightlyTerms[name] + 1),
+                );
+                await draft
+                  .getByRole('button', {
+                    name: 'Уменьшить количество ' + label,
+                  })
+                  .tap();
+                await expect(condition(name)).toHaveValue(
+                  String(nightlyTerms[name]),
+                );
+              }
+            }
           }
         }
         const ownership = 'От 3 до 5 лет';
@@ -5744,7 +5860,13 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
             await draft
               .getByRole('button', { name: ownership, exact: true })
               .click();
-          else await condition('deposit').fill(String(deposit));
+          else {
+            await condition('deposit').fill(String(deposit));
+            await expect(condition('deposit')).toHaveAttribute(
+              'inputmode',
+              'numeric',
+            );
+          }
         }
         if (category === 'apartment' && mode === 'sale')
           await expect(
@@ -5755,12 +5877,8 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
           const depositInput = condition('deposit');
           await depositInput.evaluate((el) => {
             (el as HTMLInputElement).blur();
-            const bar = document.querySelector(
-              '[data-listing-section="preview"]:not([hidden])',
-            )!;
-            const top = bar.getBoundingClientRect().top;
             window.scrollBy({
-              top: el.getBoundingClientRect().top - top + 16,
+              top: el.getBoundingClientRect().top - window.innerHeight + 16,
               behavior: 'instant',
             });
           });
@@ -5831,10 +5949,21 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
             animations: 'disabled',
             scale: 'css',
           });
-        await draft
-          .getByRole('button', { name: 'Сохранить изменения', exact: true })
-          .click();
-        const preview = await openDraftPreview(page, draft);
+        let preview: Locator;
+        if (category === 'apartment') {
+          const button =
+            mode === 'short_rent' ? 'Предпросмотр' : 'Перейти к предпросмотру';
+          await page.getByRole('button', { name: button, exact: true }).click();
+          preview = page.getByRole('region', {
+            name: 'Сохранённые данные объявления',
+            exact: true,
+          });
+        } else {
+          await draft
+            .getByRole('button', { name: 'Сохранить изменения', exact: true })
+            .click();
+          preview = await openDraftPreview(page, draft);
+        }
         await expect(preview).toBeVisible();
         await expect(
           page.getByText('Шаг 8 из 8', { exact: true }),
@@ -5924,7 +6053,12 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
             ).toHaveAttribute('aria-pressed', 'true');
           } else {
             expect(
-              Number(await editor.locator('[name=deposit]').inputValue()),
+              Number(
+                (await editor.locator('[name=deposit]').inputValue()).replace(
+                  /\s/g,
+                  '',
+                ),
+              ),
             ).toBe(deposit);
             if (mode === 'short_rent')
               for (const [key, value] of Object.entries(nightlyTerms))

@@ -45,10 +45,15 @@ type MeasureProps = Pick<
   | 'disabled'
   | 'onBlur'
   | 'onInvalid'
+  | 'aria-label'
+  | 'aria-required'
   | 'aria-invalid'
   | 'aria-describedby'
 > & {
   kind: Measure;
+  unit?: string;
+  min?: number;
+  max?: number;
   value: string;
   onValueChange: (value: string) => void;
 };
@@ -61,10 +66,12 @@ function formatted(kind: Measure, raw: string) {
   );
 }
 
-function unformatted(text: string, kind: Measure) {
+function unformatted(text: string, kind: Measure, unit: string) {
+  if (kind === 'price' && unit && text.trimEnd().endsWith(unit))
+    text = text.trimEnd().slice(0, -unit.length);
   const suffix =
     kind === 'price'
-      ? /₽\s*$/
+      ? /\s+$/
       : kind === 'power'
         ? /кВт\s*$/i
         : kind === 'distance'
@@ -97,11 +104,26 @@ function convertPlotArea(raw: string, unit: 'm2' | 'sotka') {
   );
 }
 
-function measureIssue(kind: Measure, value: string) {
+function measureIssue(
+  kind: Measure,
+  value: string,
+  min?: number,
+  max?: number,
+) {
   if (!value) return;
   const number = Number(value);
-  if (kind === 'price') return offerIssues('', number).price;
+  if (kind === 'price' && min === undefined && max === undefined)
+    return offerIssues('', number).price;
   if (!Number.isFinite(number)) return 'Введите число.';
+  if (kind === 'price') {
+    if (min !== undefined && number < min)
+      return 'Минимальное значение — ' + min.toLocaleString('ru-RU') + '.';
+    if (max !== undefined && number > max)
+      return 'Максимальное значение — ' + max.toLocaleString('ru-RU') + '.';
+    if (Math.round(number * 100) / 100 !== number)
+      return 'Укажите не больше двух знаков после запятой.';
+    return;
+  }
   if (kind === 'power')
     return number <= 0 ? 'Укажите мощность больше нуля.' : undefined;
   if (kind === 'distance')
@@ -128,23 +150,35 @@ export default function ListingMeasureInput({
   value,
   onValueChange,
   kind,
+  unit = units[kind],
+  min,
+  max,
   ...props
 }: MeasureProps) {
   const input = useRef<HTMLInputElement>(null);
-  // When entering "7,05", both "7," and "7,0" still mean 700 m².
-  const [editing, setEditing] = useState<{ raw: string; m2: string }>();
+  const numericTerm =
+    kind === 'price' && (min !== undefined || max !== undefined);
+  // The parent stores a number for terms and square metres for plots.
+  // Keep the comma and trailing zero while typing "0,05" or "7,05".
+  const [editing, setEditing] = useState<{
+    kind: Measure;
+    raw: string;
+    stored: string;
+  }>();
+  const pendingZero = numericTerm && (min ?? 0) > 0 && value === '';
   const current =
-    kind !== 'sotka'
-      ? value
-      : editing?.m2 === value
-        ? editing.raw
-        : convertPlotArea(value, 'sotka');
+    editing?.kind === kind &&
+    (editing.stored === value || (pendingZero && editing.stored === '0'))
+      ? editing.raw
+      : kind === 'sotka'
+        ? convertPlotArea(value, 'sotka')
+        : value;
   const display = formatted(kind, current);
 
   // The draft editor also calls reportValidity() when saving a partial draft.
   useLayoutEffect(() => {
-    input.current?.setCustomValidity(measureIssue(kind, value) ?? '');
-  }, [kind, value]);
+    input.current?.setCustomValidity(measureIssue(kind, value, min, max) ?? '');
+  }, [kind, value, min, max]);
 
   return (
     <span className={styles.measure} data-measure={kind}>
@@ -152,24 +186,29 @@ export default function ListingMeasureInput({
         {...props}
         ref={input}
         type="text"
-        inputMode="decimal"
+        inputMode={kind === 'price' ? 'numeric' : 'decimal'}
         value={display}
         onBlur={(event) => {
-          if (kind === 'sotka') setEditing(undefined);
+          if (kind === 'sotka' || numericTerm) setEditing(undefined);
           props.onBlur?.(event);
         }}
         onChange={(event) => {
           const field = event.currentTarget;
           const cursor = field.selectionStart ?? field.value.length;
-          let offset = unformatted(field.value.slice(0, cursor), kind).length;
-          let raw = unformatted(field.value, kind);
+          let offset = unformatted(
+            field.value.slice(0, cursor),
+            kind,
+            unit,
+          ).length;
+          let raw = unformatted(field.value, kind, unit);
           if (!/^-?\d*(?:\.\d*)?$/.test(raw)) return;
+          if (numericTerm && raw && !Number.isFinite(Number(raw))) return;
           if (kind === 'power' && (raw.startsWith('-') || raw.startsWith('.')))
             return;
           // Deleting just a space would immediately put it back.
           if (
             kind === 'price' &&
-            raw === value &&
+            raw === current &&
             field.value.length === display.length - 1
           ) {
             const action = (event.nativeEvent as InputEvent).inputType;
@@ -185,16 +224,16 @@ export default function ListingMeasureInput({
           field.setSelectionRange(next, next);
           if (kind === 'sotka') {
             const m2 = convertPlotArea(raw, 'm2');
-            setEditing({ raw, m2 });
+            setEditing({ kind, raw, stored: m2 });
             onValueChange(m2);
-          } else onValueChange(raw);
+          } else {
+            if (numericTerm)
+              setEditing({ kind, raw, stored: raw ? String(Number(raw)) : '' });
+            onValueChange(raw);
+          }
         }}
       />
-      <span
-        aria-hidden="true"
-        className={styles.unit}
-        data-unit={units[kind]}
-      />
+      <span aria-hidden="true" className={styles.unit} data-unit={unit} />
     </span>
   );
 }

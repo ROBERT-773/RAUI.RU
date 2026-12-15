@@ -251,48 +251,172 @@
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
-@media (min-height: 32rem) {
-  :global(html):has(.stepDetails .stepActions[data-listing-section='preview']) {
-    --price-actions-space: calc(4.5rem + env(safe-area-inset-bottom, 0px));
-    scroll-padding-block-end: var(--price-actions-space);
+.priceHeader {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(6rem, 20rem) minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  margin-block-end: 14px;
+}
+.priceHeader > a {
+  justify-self: start;
+}
+.priceHeader > div {
+  margin: 0;
+  min-inline-size: 0;
+}
+.priceHeader > button {
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-block-size: 44px;
+  min-inline-size: 44px;
+  padding-inline: 14px;
+  border-radius: 14px;
+  font-weight: 600;
+  color: var(--cabinet-link);
+  border: 1px solid var(--creation-line);
+  background: var(--creation-surface);
+}
+@media (max-width: 46rem) {
+  .priceHeader {
+    grid-template-columns: minmax(0, 1fr) minmax(82px, 1fr) minmax(0, 1fr);
+    gap: 6px;
   }
-  /* The sticky row stays in flow. Leave a separate inset after the form
-     so the final controls can scroll clear of both the row and the home bar. */
-  .stepDetails:has(.stepActions[data-listing-section='preview']) {
-    padding-block-end: calc(1rem + env(safe-area-inset-bottom, 0px));
+  .priceHeader > a {
+    font-size: 13px;
+    gap: 4px;
+    line-height: 1.15;
   }
-  .stepDetails:has(.stepActions[data-listing-section='preview'])
-    [data-listing-section='price'] {
-    padding-block-end: calc(1rem + env(safe-area-inset-bottom, 0px));
+  .priceHeader > a svg {
+    flex-shrink: 0;
   }
-  :global([data-creation-sapphire])
-    .stepDetails
-    .stepActions[data-listing-section='preview'] {
-    min-block-size: var(--price-actions-space);
-    padding-block-end: calc(0.65rem + env(safe-area-inset-bottom, 0px));
-    align-items: center;
+  .priceHeader > button {
+    padding: 0;
   }
-  .stepDetails .stepActions[data-listing-section='preview']::before {
-    content: '';
-    position: absolute;
-    inset-inline: 0;
-    inset-block-end: 100%;
-    height: 0.625rem;
-    pointer-events: none;
-    background: linear-gradient(transparent, var(--creation-surface));
+  .priceHeader > button span {
+    display: none;
   }
-  .stepDetails:has(.stepActions[data-listing-section='preview'])
-    :is(input, select, button, summary, textarea) {
-    scroll-margin-block-end: 0.875rem;
+  .priceHeader > div {
+    display: grid;
+    gap: 5px;
   }
-  @media (max-width: 42rem) {
-    :global(html):has(
-      .stepDetails .stepActions[data-listing-section='preview']
-    ) {
-      --price-actions-space: calc(5.5rem + env(safe-area-inset-bottom, 0px));
-      scroll-padding-block-end: calc(var(--price-actions-space) + 1rem);
-    }
+  .priceHeader > div > p {
+    padding: 2px 0;
+    background: transparent;
+    font-size: 12px;
+    text-align: center;
   }
+  .priceHeader > div > div {
+    gap: 3px;
+  }
+}
+:global(#listing-editor[data-price-step]) .draftBar {
+  display: block;
+}
+:global(#listing-editor[data-price-step]) .stepDetails {
+  min-inline-size: 0;
+  padding-block-end: calc(12px + env(safe-area-inset-bottom, 0px));
+}
+:global(#listing-editor[data-price-step])
+  .stepDetails
+  [data-listing-section='price']
+  ~ button {
+  display: block;
+  margin-block-start: 10px;
+  width: 100%;
+  min-block-size: 44px;
+  padding: 8px;
+  font-size: 14px;
+}
+:global(#listing-editor[data-price-step])
+  .stepDetails
+  [data-listing-section='price']
+  ~ button[type='button'] {
+  border-color: transparent;
+  color: var(--cabinet-link);
+  background: transparent;
+}
+:global(#listing-editor[data-price-step])
+  .stepDetails
+  :is(input, select, textarea) {
+  font-size: 16px;
+  scroll-margin-block: 12px;
+}
+:global(#listing-editor[data-price-step])
+  .stepDetails
+  :is(
+    input:not([type='checkbox'], [type='radio'], [type='hidden']),
+    select,
+    textarea
+  ) {
+  box-sizing: border-box;
+  min-inline-size: 0;
+  min-block-size: 48px;
+  border: 1px solid var(--raui-control-line, #cbd5e1);
+  border-radius: 12px;
+}
+:global(#listing-editor[data-price-step])
+  .stepDetails
+  :is(input:not([type='checkbox'], [type='radio'], [type='hidden']), select) {
+  block-size: 48px;
+}
+:global(#listing-editor[data-price-step])
+  .stepDetails
+  :is(input, select, textarea):focus {
+  outline: 2px solid transparent;
+  border-color: #2164d7;
+  box-shadow: 0 0 0 3px rgb(33 100 215 / 16%);
+}
+:global(#listing-editor[data-price-step])
+  .stepDetails
+  [aria-invalid='true']:is(input, select, textarea) {
+  border-color: var(--cabinet-danger-ink, #b42342);
+}
+:global(#listing-editor[data-price-step])
+  .stepDetails
+  button[aria-pressed='true'] {
+  border-color: #165bd8;
+  background: #165bd8;
+  color: #fff;
+  box-shadow: none;
+}
+:global(#listing-editor[data-price-step])
+  .stepActions[data-listing-section='preview'] {
+  position: static;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  gap: 12px;
+  margin: 16px 0 0;
+  padding-block: 16px env(safe-area-inset-bottom, 0px);
+  border-top: 1px solid var(--creation-line);
+}
+:global(#listing-editor[data-price-step])
+  .stepActions[data-listing-section='preview']
+  button {
+  border: 1px solid var(--creation-line);
+  border-radius: 14px;
+  color: var(--creation-ink);
+  background: var(--creation-surface);
+  font-weight: 600;
+  line-height: 1.3;
+  min-block-size: 48px;
+  min-inline-size: 0;
+  padding: 10px 6px;
+}
+:global(#listing-editor[data-price-step])
+  .stepActions[data-listing-section='preview']
+  button:global(.primary) {
+  color: #fff;
+  border-color: transparent;
+  background: #165bd8;
+}
+:global(#listing-editor[data-price-step])
+  .stepActions[data-listing-section='preview']
+  button:global(.primary):enabled:hover {
+  background: #114bb4;
 }
 @media (max-width: 42rem) {
   .stepDetails .stepActions {

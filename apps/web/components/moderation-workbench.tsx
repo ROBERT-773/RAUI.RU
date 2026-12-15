@@ -58,6 +58,7 @@ const termLabels: Record<string, string> = {
   prepayment: 'Предоплата',
   commission: 'Комиссия',
   commissionMode: 'Формат комиссии',
+  commissionPayer: 'Кто платит комиссию',
   commissionFixed: 'Фиксированная комиссия',
   commissionPercent: 'Комиссия, %',
   partnerCommission: 'Партнёрская комиссия',
@@ -500,7 +501,14 @@ export default function ModerationWorkbench() {
                       )
                         return null;
                       const label = termLabels[key];
-                      const description = termValue(value);
+                      const description =
+                        key === 'commissionPayer'
+                          ? value === 'owner'
+                            ? 'Собственник'
+                            : value === 'tenant'
+                              ? 'Арендатор'
+                              : ''
+                          : termValue(value);
                       return label && description ? (
                         <div key={key}>
                           <dt>{label}</dt>

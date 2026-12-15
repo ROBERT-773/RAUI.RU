@@ -40,7 +40,7 @@ import { useBeforeUnload } from '../lib/use-before-unload';
 import ListingPublicationActions from './listing-publication-actions';
 import { ListingContentAlert } from './listing-content-alert';
 import { descriptionError } from '@raui/config/listing-text';
-import { ArrowLeft, CloudCheck, Plus, RefreshCw } from 'lucide-react';
+import { ArrowLeft, CloudCheck, Eye, Plus, RefreshCw } from 'lucide-react';
 import BrandLogo from './brand-logo';
 import { CardActivity, listingCounters } from './cabinet-inventory-grid';
 import ListingActivity from './listing-activity';
@@ -387,7 +387,8 @@ function offerValidationError(title: string, price: number) {
   return Object.values(offerIssues(title, price))[0];
 }
 function focusOfferField(form: HTMLFormElement | null, name: string) {
-  const field = form?.elements.namedItem(name);
+  const control = form?.elements.namedItem(name);
+  const field = control instanceof Element ? control : control?.item(0);
   if (!(field instanceof HTMLElement)) return false;
   field.focus();
   return true;
@@ -686,6 +687,8 @@ function OwnerListingsWorkspace({
   const [editorSection, setEditorSection] = useState('description');
   const returnToField = useRef<HTMLElement | null>(null);
   const offerForm = useRef<HTMLFormElement>(null);
+  const previewSubmit = useRef<HTMLButtonElement>(null);
+  const [priceAttempted, setPriceAttempted] = useState(false);
   const pendingPriceField = useRef<string | null>(null);
   const editorHeading = useRef<HTMLHeadingElement>(null);
   const focusPublishedDetails = useRef(false);
@@ -2903,6 +2906,7 @@ function OwnerListingsWorkspace({
     : undefined;
   const PreviewHeading = creationStep ? 'h1' : 'h2';
   function showCreationStage(next: CreationStage) {
+    setPriceAttempted(false);
     setCreationStage(next);
     setEditorSection(next);
     setError('');
@@ -2924,6 +2928,36 @@ function OwnerListingsWorkspace({
   }, [stagedCreation, creationStage, previewOpen]);
   const descriptionStage = stagedCreation && creationStage === 'description';
   const priceStage = stagedCreation && creationStage === 'price';
+  const priceScreen = priceStage && !previewOpen;
+  const pricePending =
+    busy ||
+    creating ||
+    loading ||
+    propertyDirty ||
+    uploadPending ||
+    mediaRefreshNeeded ||
+    submissionStatusPending ||
+    textBlocked;
+  function previewPrice() {
+    if (!priceScreen || pricePending || !listing) return;
+    setPriceAttempted(true);
+    const problem =
+      priceProblem || descriptionProblem || propertyProblem || photoProblem;
+    if (problem) {
+      setError(problem);
+      const field = currentOfferIssues.price
+        ? 'price'
+        : Object.keys(currentTermIssues)[0];
+      if (field) focusOfferField(offerForm.current, field);
+      return;
+    }
+    if (dirty) {
+      if (previewSubmit.current)
+        offerForm.current?.requestSubmit(previewSubmit.current);
+      return;
+    }
+    void run(() => reviewListing('preview'));
+  }
   const inlineDraft =
     !creationOnly && hasCreationSteps && listing?.status === 'draft';
   async function saveStageDescription(next: 'photos' | 'price' | 'exit') {
@@ -3079,6 +3113,7 @@ function OwnerListingsWorkspace({
           event.nativeEvent as SubmitEvent
         ).submitter?.getAttribute('value');
         const closeAfterSave = action === 'save-draft';
+        const previewAfterSave = priceStage && action === 'preview-after-save';
         const returnToDescription = action === 'back-to-description';
         const partialPrice =
           (priceStage && (closeAfterSave || returnToDescription)) ||
@@ -3173,7 +3208,9 @@ function OwnerListingsWorkspace({
             }
             return;
           }
-          if (closeAfterSave) await closeSavedDraft(updated);
+          if (previewAfterSave && mounted.current)
+            await reviewListing('preview');
+          else if (closeAfterSave) await closeSavedDraft(updated);
           else if (mounted.current && returnToDescription)
             showCreationStage('description');
           else if (mounted.current) setNotice('Изменения сохранены.');
@@ -3182,6 +3219,7 @@ function OwnerListingsWorkspace({
     >
       <ListingOfferFields
         key={listing.id}
+        attempted={priceStage && priceAttempted}
         ownerEditor={inventoryEditPreview}
         sapphire={creationOnly}
         listingId={listing.id}
@@ -3218,6 +3256,16 @@ function OwnerListingsWorkspace({
         })}
         showActions={!descriptionStage && !inventoryEditPreview}
       />
+      {priceStage && (
+        <button
+          type="submit"
+          ref={previewSubmit}
+          hidden
+          disabled={pricePending || !!priceProblem}
+          value="preview-after-save"
+          tabIndex={-1}
+        />
+      )}
       {descriptionStage && (
         <div className={finishStyles.stepActions}>
           <button
@@ -3619,6 +3667,27 @@ function OwnerListingsWorkspace({
         )}
       {needsSignIn ? (
         <Link href="/account?action=publish">Войти или зарегистрироваться</Link>
+      ) : priceScreen ? (
+        <div className={finishStyles.priceHeader}>
+          <Link
+            className={creationStyles.backLink}
+            href={`/account/listings${draftToReopen ? '?status=draft' : ''}`}
+          >
+            <ArrowLeft size={17} aria-hidden="true" />
+            Мои объявления
+          </Link>
+          <ListingCreationMeter step={editorStep} />
+          <button
+            type="button"
+            aria-label="Предпросмотр"
+            title="Предпросмотр"
+            disabled={pricePending}
+            onClick={previewPrice}
+          >
+            <Eye size={20} aria-hidden="true" />
+            <span>Предпросмотр</span>
+          </button>
+        </div>
       ) : creationOnly ? (
         <div className={creationStyles.topbar}>
           <Link href="/" className={creationStyles.brand}>
@@ -4165,10 +4234,13 @@ function OwnerListingsWorkspace({
                     revealField(event.target as HTMLElement)
                   }
                   id="listing-editor"
+                  data-price-step={priceScreen || undefined}
                 >
                   {creationStep && (
                     <>
-                      <ListingCreationMeter step={editorStep} />
+                      {!priceStage && (
+                        <ListingCreationMeter step={editorStep} />
+                      )}
                       <h1
                         className={creationStyles.heading}
                         ref={editorHeading}
@@ -4198,8 +4270,8 @@ function OwnerListingsWorkspace({
                             <DraftSavedAt value={listing.updated_at} />
                           </div>
                         )}
-                        {!inventoryEditPreview && checklist}
-                        {returnAction}
+                        {!priceStage && !inventoryEditPreview && checklist}
+                        {!priceStage && returnAction}
                       </div>
                     </>
                   )}
@@ -4678,7 +4750,9 @@ function OwnerListingsWorkspace({
                             <ListingModerationHints
                               photosReady={ready}
                               readyPhotos={readyPhotos}
-                              hasUnsavedChanges={hasUnsavedChanges}
+                              hasUnsavedChanges={
+                                !priceStage && hasUnsavedChanges
+                              }
                               offerError={
                                 priceStage
                                   ? currentOfferIssues.title ||
@@ -4721,12 +4795,14 @@ function OwnerListingsWorkspace({
                             submissionStatusPending
                           }
                           previewDisabled={
-                            textBlocked ||
-                            busy ||
-                            creating ||
-                            loading ||
-                            previewBlocked ||
-                            submissionStatusPending
+                            priceStage
+                              ? pricePending
+                              : textBlocked ||
+                                busy ||
+                                creating ||
+                                loading ||
+                                previewBlocked ||
+                                submissionStatusPending
                           }
                           onWithdraw={() =>
                             void run(async () => {
@@ -4759,8 +4835,10 @@ function OwnerListingsWorkspace({
                               setNotice('Объявление возвращено в черновик.');
                             })
                           }
-                          onPreview={() =>
-                            void run(() => reviewListing('preview'))
+                          onPreview={
+                            priceStage
+                              ? previewPrice
+                              : () => void run(() => reviewListing('preview'))
                           }
                         >
                           {priceStage && (
