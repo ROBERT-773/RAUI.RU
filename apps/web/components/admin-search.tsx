@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../lib/client';
 import { feedbackIdentityEvent } from '../lib/feedback-draft';
 import CabinetListingsTable from './cabinet-listings-table';
+import AdminPasswordReset from './admin-password-reset';
 import styles from './admin-search.module.css';
 
 type Kind = 'users' | 'listings';
@@ -15,6 +16,7 @@ type UserMatch = {
   email: string;
   role: string;
   active: boolean;
+  canResetPassword: boolean;
   matchedPhone: string | null;
 };
 type ListingMatch = {
@@ -321,24 +323,30 @@ function SearchWorkspace({
         {result && result.items.length > 0 && (
           <>
             <p role="status" className={styles.count}>
-              Показано результатов: {result.items.length}.
+              Показано результатов · {result.items.length}
             </p>
             {users ? (
               <ul className={styles.results}>
                 {result.items
                   .filter((item): item is UserMatch => 'publicId' in item)
                   .map((item) => (
-                    <li className="panel" key={item.id}>
-                      <h3>{item.name}</h3>
+                    <li className={styles.userCard} key={item.id}>
+                      <div className={styles.userHeader}>
+                        <h3>{item.name}</h3>
+                        <span
+                          className={styles.badge}
+                          data-active={item.active}
+                        >
+                          {item.active ? 'Активен' : 'Отключён'}
+                        </span>
+                      </div>
                       <dl className={styles.facts}>
                         <dt>ID пользователя</dt>
                         <dd>{item.publicId}</dd>
-                        <dt>Email</dt>
-                        <dd>{item.email}</dd>
                         <dt>Роль</dt>
                         <dd>{roles[item.role] ?? item.role}</dd>
-                        <dt>Аккаунт</dt>
-                        <dd>{item.active ? 'Активен' : 'Отключён'}</dd>
+                        <dt>Почта</dt>
+                        <dd>{item.email || 'Не указана'}</dd>
                         {item.matchedPhone && (
                           <>
                             <dt>Найденный телефон</dt>
@@ -346,17 +354,25 @@ function SearchWorkspace({
                           </>
                         )}
                       </dl>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setKind('listings');
-                          setQuery('');
-                          setSellerId(item.publicId);
-                          void search(undefined, item.publicId);
-                        }}
-                      >
-                        Объявления пользователя
-                      </button>
+                      <div className={styles.userActions}>
+                        <button
+                          type="button"
+                          aria-label="Объявления пользователя"
+                          onClick={() => {
+                            setKind('listings');
+                            setQuery('');
+                            setSellerId(item.publicId);
+                            void search(undefined, item.publicId);
+                          }}
+                        >
+                          Объявления
+                        </button>
+                        <AdminPasswordReset
+                          account={item}
+                          actorId={actorId}
+                          onDenied={() => onIdentity(null)}
+                        />
+                      </div>
                     </li>
                   ))}
               </ul>

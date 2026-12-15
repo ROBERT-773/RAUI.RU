@@ -1320,6 +1320,12 @@ import {
   registerSchema,
 } from './modules/auth/auth';
 import { VerificationDelivery } from './modules/auth/delivery';
+import {
+  AdminPasswordResetController,
+  AdminPasswordResetService,
+  adminPasswordResetInput,
+} from './modules/auth/admin-password-reset';
+import { storeVerificationChallenge } from './modules/auth/verification-challenge';
 import { PhoneOtpService } from './modules/auth/phone-otp';
 import { PhoneSignInService } from './modules/auth/phone-sign-in';
 import { EmailSignInService } from './modules/auth/email-sign-in';
@@ -1874,6 +1880,56 @@ test('password reset HTTP acceptance is identical for known and unknown accounts
   } finally {
     await app.close();
   }
+});
+
+test('admin password reset accepts only card preconditions and rejects a switched admin before any work', async () => {
+  assert.equal(
+    Reflect.getMetadata('admin', AdminPasswordResetController),
+    true,
+  );
+  const expectedActorId = '11111111-1111-4111-8111-111111111111';
+  const input = { expectedActorId, expectedEmail: 'example@example.test' };
+  assert.deepEqual(adminPasswordResetInput.parse(input), input);
+  for (const extra of ['email', 'destination', 'token', 'password', 'role']) {
+    assert.equal(
+      adminPasswordResetInput.safeParse({ ...input, [extra]: 'unexpected' })
+        .success,
+      false,
+    );
+  }
+  for (const invalid of [
+    {},
+    { expectedActorId },
+    { ...input, expectedEmail: 'invalid' },
+  ])
+    assert.equal(adminPasswordResetInput.safeParse(invalid).success, false);
+  const service = new AdminPasswordResetService({} as Database, {} as Audit, {
+    send: async () => assert.fail('Unexpected delivery'),
+  });
+  await assert.rejects(
+    service.request(
+      { id: '22222222-2222-4222-8222-222222222222' } as Actor,
+      '33333333-3333-4333-8333-333333333333',
+      input,
+    ),
+    ConflictException,
+  );
+});
+
+test('reset challenge persists only a digest with a 15-minute lifetime', async () => {
+  const calls: unknown[][] = [];
+  const sql = {
+    query: async (_query: string, values: unknown[]) => {
+      calls.push(values);
+    },
+  } as unknown as import('./modules/database/database').Sql;
+  const secret = 'fixture-link-secret';
+  const email = 'recipient@example.test';
+  await storeVerificationChallenge(sql, 'recipient', 'reset', email, secret);
+  assert.deepEqual(calls, [
+    ['recipient', 'reset'],
+    ['recipient', 'reset', hash(secret), email, '15 minutes'],
+  ]);
 });
 
 test('reset failures emit only a fixed sanitized event and successful or unknown requests retain acceptance', async (t) => {

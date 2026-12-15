@@ -3314,6 +3314,45 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
         );
         assert.equal(search.post.responses['201'], undefined);
       }
+      const { post: adminReset } = schema.paths[
+        '/v1/admin/users/{id}/password-reset'
+      ] as {
+        post: {
+          requestBody: {
+            content: {
+              'application/json': {
+                schema: { required: string[]; additionalProperties: boolean };
+              };
+            };
+          };
+          responses: Record<
+            string,
+            {
+              content?: {
+                'application/json': {
+                  schema: { required: string[]; additionalProperties: boolean };
+                };
+              };
+              headers?: Record<string, unknown>;
+            }
+          >;
+        };
+      };
+      const resetInput =
+        adminReset.requestBody.content['application/json'].schema;
+      assert.deepEqual(resetInput.required.sort(), [
+        'expectedActorId',
+        'expectedEmail',
+      ]);
+      assert.equal(resetInput.additionalProperties, false);
+      assert.equal(adminReset.responses['201'], undefined);
+      const receipt =
+        adminReset.responses['200']?.content?.['application/json'].schema;
+      assert.deepEqual(receipt?.required, ['accepted']);
+      assert.equal(receipt?.additionalProperties, false);
+      assert.ok(adminReset.responses['429']?.headers?.['Retry-After']);
+      for (const status of [400, 401, 403, 404, 409, 503])
+        assert.ok(adminReset.responses[status]);
       const summaryContract = schema.paths['/v1/listings/summary'] as {
         get: {
           responses: {

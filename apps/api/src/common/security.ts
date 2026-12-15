@@ -382,31 +382,36 @@ export class SessionGuard implements CanActivate {
         actor.grantedStaffPermissions = grants.map((grant) => grant.permission);
       }
     }
-    if (adminOnly || permissions) {
-      if (loadConfig().STAFF_TOTP_REQUIRED !== 'true') {
-        if (!actor.staffSession)
-          throw new ForbiddenException('Staff session required');
-      } else {
-        const [assurance] = await this.db.rows<{ assured: boolean }>(
-          `SELECT true AS assured
-           FROM sessions s
-           JOIN staff_totp_factors f
-             ON f.user_id=s.user_id AND f.id=s.staff_totp_factor_id
-          WHERE s.id=$1 AND s.user_id=$2 AND s.revoked_at IS NULL
-            AND s.expires_at>clock_timestamp()
-            AND s.staff_assured_until>clock_timestamp()
-            AND f.activated_at IS NOT NULL`,
-          [actor.session_id, actor.id],
-        );
-        if (!assurance)
-          throw new ForbiddenException('Staff second factor required');
-      }
-    }
+    if (adminOnly || permissions) await requireStaffSession(this.db, actor);
     // An optional session on a public route cannot disclose private data before acceptance.
     if (actor.documentsAccepted || !isPublic || submitSupport)
       req.actor = actor;
     return true;
   }
+}
+export async function requireStaffSession(
+  db: Database,
+  actor: Actor,
+  sql?: Sql,
+) {
+  if (loadConfig().STAFF_TOTP_REQUIRED !== 'true') {
+    if (!actor.staffSession)
+      throw new ForbiddenException('Staff session required');
+    return;
+  }
+  const [assurance] = await db.rows<{ assured: boolean }>(
+    `SELECT true AS assured
+     FROM sessions s
+     JOIN staff_totp_factors f
+       ON f.user_id=s.user_id AND f.id=s.staff_totp_factor_id
+    WHERE s.id=$1 AND s.user_id=$2 AND s.revoked_at IS NULL
+      AND s.expires_at>clock_timestamp()
+      AND s.staff_assured_until>clock_timestamp()
+      AND f.activated_at IS NOT NULL`,
+    [actor.session_id, actor.id],
+    sql,
+  );
+  if (!assurance) throw new ForbiddenException('Staff second factor required');
 }
 const documentGateRoutes = new Set([
   'GET /v1/auth/me',

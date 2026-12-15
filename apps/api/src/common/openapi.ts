@@ -218,6 +218,7 @@ import {
   adminListingSearchResultSchema,
   adminUserSearchResultSchema,
 } from '../modules/admin/directory-search';
+import { adminPasswordResetInput } from '../modules/auth/admin-password-reset';
 import {
   staffTotpCodeInput,
   staffTotpEnrollmentInput,
@@ -639,6 +640,7 @@ const contactResponses: Record<string, z.ZodType> = {
 const bodyContracts: Record<string, z.ZodType> = {
   'post /v1/listings/content-check': contentCheckSchema,
   'post /v1/admin/search/users': adminDirectorySearchSchema,
+  'post /v1/admin/users/{id}/password-reset': adminPasswordResetInput,
   'post /v1/admin/search/listings': adminListingDirectorySearchSchema,
   'put /v1/search/professional-profile/image': professionalImageInput,
   'put /v1/search/professional-profile/agency/{id}/image':
@@ -3466,6 +3468,41 @@ export function enrichOpenApi(document: OpenAPIObject) {
               schema: z.toJSONSchema(moderationMaterials) as SchemaObject,
             },
           },
+        };
+      }
+      if (operationId === 'post /v1/admin/users/{id}/password-reset') {
+        operation.description =
+          'Administrator only. Send a single-use 15-minute link to the active user’s verified email. Both expected fields are preconditions. Only the email on file is used. The existing password and sessions remain valid until confirmation. Requests are audited and throttled per recipient.';
+        delete operation.responses['201'];
+        operation.responses['200'] = {
+          description: 'Mail provider accepted the reset request.',
+          headers: {
+            'Cache-Control': {
+              schema: { type: 'string', example: 'no-store' },
+            },
+          },
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(
+                z.strictObject({ accepted: z.literal(true) }),
+              ) as SchemaObject,
+            },
+          },
+        };
+        operation.responses['404'] = { description: 'User not found' };
+        operation.responses['409'] = {
+          description:
+            'Administrator identity or recipient details changed, or email is not eligible',
+        };
+        operation.responses['429'] = {
+          description:
+            'Rate limit. Allow one minute between links and at most five requests per hour per recipient.',
+          headers: {
+            'Retry-After': { schema: { type: 'integer', minimum: 1 } },
+          },
+        };
+        operation.responses['503'] = {
+          description: 'Verification delivery unavailable',
         };
       }
       if (operationId === 'get /v1/admin/users') {

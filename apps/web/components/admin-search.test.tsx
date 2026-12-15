@@ -29,6 +29,7 @@ const person = {
   publicId: '442',
   name: 'Марина Иванова',
   email: 'seller@example.test',
+  canResetPassword: true,
   role: 'agent',
   active: true,
   matchedPhone: '+74950000000',
@@ -228,4 +229,117 @@ test('rechecks the identity when returning to the page; another administrator st
   );
   await screen.findByText(denied);
   expect(screen.queryByText(person.email)).toBeNull();
+});
+
+test('sends a reset link only after confirmation and only for the selected account', async () => {
+  const receipt = deferred<unknown>();
+  const other = {
+    ...person,
+    id: 'other-user',
+    publicId: '545',
+    email: 'other@example.test',
+    name: 'Другая запись',
+  };
+  const sent = vi.fn(() => receipt.promise);
+  setup((path) =>
+    path.endsWith('/password-reset')
+      ? sent()
+      : { items: [other, person], nextCursor: null },
+  );
+  await find(person.name);
+  const card = within(
+    (await screen.findByRole('heading', { name: person.name })).closest('li')!,
+  );
+  const trigger = card.getByRole('button', { name: 'Сменить пароль' });
+  fireEvent.click(trigger);
+  expect(card.getByText('Отправить ссылку для смены пароля?')).toBeTruthy();
+  expect(card.queryByText(other.email)).toBeNull();
+  fireEvent.keyDown(card.getByRole('button', { name: 'Отмена' }), {
+    key: 'Escape',
+  });
+  expect(document.activeElement).toBe(trigger);
+  expect(sent).not.toHaveBeenCalled();
+  fireEvent.click(trigger);
+  const send = card.getByRole('button', { name: 'Отправить ссылку' });
+  fireEvent.click(send);
+  fireEvent.click(send);
+  expect(sent).toHaveBeenCalledTimes(1);
+  expect(api).toHaveBeenLastCalledWith(
+    'v1/admin/users/private-user/password-reset',
+    'POST',
+    {
+      expectedActorId: admin.id,
+      expectedEmail: person.email,
+    },
+    { requireSession: true },
+  );
+  await act(async () => receipt.resolve({ accepted: true }));
+  expect(card.getByRole('status').textContent).toContain(person.email);
+  expect(card.queryByRole('textbox')).toBeNull();
+  fireEvent.click(card.getByRole('button', { name: 'Закрыть' }));
+  expect(document.activeElement).toBe(trigger);
+});
+
+test('disabled and unverified accounts cannot request a reset', async () => {
+  setup(() => ({
+    items: [
+      { ...person, active: false },
+      { ...person, id: 'two', canResetPassword: false },
+    ],
+    nextCursor: null,
+  }));
+  await find('Иванова');
+  await screen.findByText(/отключённого аккаунта/);
+  expect(screen.getByText(/подтверждённая почта/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Сменить пароль' })).toBeNull();
+});
+
+test.each([
+  [404, /Найдите пользователя заново/],
+  [409, /Найдите пользователя заново/],
+  [429, /через 25 сек/],
+  [503, /Почтовый сервис недоступен/],
+  [500, /Не удалось подтвердить отправку/],
+  [401, /доступ администратора/],
+  [403, /доступ администратора/],
+] as const)(
+  'handles reset failure %s without claiming delivery',
+  async (code, message) => {
+    setup((path) => {
+      if (path.endsWith('/password-reset'))
+        throw new ApiError('internal-only', code, 25);
+      return { items: [person], nextCursor: null };
+    });
+    await find('Иванова');
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Сменить пароль' }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить ссылку' }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(message);
+    expect(screen.queryByText(/Ссылка отправлена|internal-only/)).toBeNull();
+    if (code === 401 || code === 403)
+      expect(screen.queryByText(person.email)).toBeNull();
+  },
+);
+
+test('a change of administrator closes a pending confirmation', async () => {
+  let actor = admin;
+  setup(
+    () => ({ items: [person], nextCursor: null }),
+    () => actor,
+  );
+  await find('Иванова');
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Сменить пароль' }),
+  );
+  actor = { ...admin, id: 'staff-two' };
+  fireEvent.focus(window);
+  await screen.findByDisplayValue('');
+  expect(screen.queryByText(person.email)).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Отправить ссылку' })).toBeNull();
+  expect(
+    vi
+      .mocked(api)
+      .mock.calls.some(([path]) => path.endsWith('/password-reset')),
+  ).toBe(false);
 });

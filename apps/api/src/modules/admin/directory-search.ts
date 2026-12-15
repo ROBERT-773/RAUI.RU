@@ -37,6 +37,7 @@ const userRow = z.object({
   email: z.string(),
   role: z.enum(['buyer', 'owner', 'agent', 'agency', 'developer', 'admin']),
   active: z.boolean(),
+  canResetPassword: z.boolean(),
   matchedPhone: z.string().nullable(),
 });
 const listingRow = z.object({
@@ -107,7 +108,8 @@ export class AdminDirectorySearch {
     // row, even when the user's login number also appears in slot zero.
     const rows = await this.db.rows<z.infer<typeof userRow>>(
       `SELECT u.id, u.public_id::text AS "publicId", u.display_name AS name, u.email,
-              u.role, u.active, CASE WHEN login.matched OR cp.id IS NOT NULL THEN $3 END AS "matchedPhone"
+              u.role, u.active, (u.active AND u.email_verified_at IS NOT NULL) AS "canResetPassword",
+              CASE WHEN login.matched OR cp.id IS NOT NULL THEN $3 END AS "matchedPhone"
        FROM users u
        CROSS JOIN LATERAL (
          SELECT CASE WHEN $3::text IS NOT NULL THEN

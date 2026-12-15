@@ -79,6 +79,11 @@ import {
   emailSignInAvailable,
 } from './email-sign-in-delivery';
 import { StaffTotpController } from './staff-totp-controller';
+import {
+  AdminPasswordResetController,
+  AdminPasswordResetService,
+} from './admin-password-reset';
+import { storeVerificationChallenge } from './verification-challenge';
 import { SessionLoginCleanup, sessionLoginDetails } from './session-login';
 import {
   beginStaffSignIn,
@@ -292,19 +297,12 @@ export class AuthService {
         await reservePhoneOtpSend(sql, user.id, destination, clientIp);
         await invalidatePhoneChallenges(sql, user.id);
       }
-      await sql.query(
-        'UPDATE auth_challenges SET used_at=now() WHERE user_id=$1 AND purpose=$2 AND used_at IS NULL',
-        [user.id, purpose],
-      );
-      await sql.query(
-        'INSERT INTO auth_challenges(user_id,purpose,token_hash,destination,expires_at) VALUES($1,$2,$3,$4,now()+$5::interval)',
-        [
-          user.id,
-          purpose,
-          hash(secret),
-          destination,
-          purpose === 'email' ? '24 hours' : '15 minutes',
-        ],
+      await storeVerificationChallenge(
+        sql,
+        user.id,
+        purpose,
+        destination,
+        secret,
       );
       await this.audit.record(
         sql,
@@ -1377,6 +1375,7 @@ export class AuthController {
 @Module({
   controllers: [
     AuthController,
+    AdminPasswordResetController,
     EmailVerificationController,
     StaffTotpController,
     ContactSettingsController,
@@ -1384,6 +1383,7 @@ export class AuthController {
   ],
   providers: [
     AuthService,
+    AdminPasswordResetService,
     SessionLoginCleanup,
     ContactSettingsService,
     PhoneOtpService,
