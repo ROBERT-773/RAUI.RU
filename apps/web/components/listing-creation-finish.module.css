@@ -283,8 +283,8 @@
 }
 @media (max-width: 46rem) {
   .priceHeader {
-    grid-template-columns: minmax(0, 1fr) minmax(82px, 1fr) minmax(0, 1fr);
-    gap: 6px;
+    grid-template-columns: minmax(0, 1fr) clamp(82px, 26vw, 8rem) minmax(0, 1fr);
+    gap: 10px;
   }
   .priceHeader > a {
     font-size: 13px;
