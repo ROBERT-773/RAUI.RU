@@ -6,6 +6,9 @@ import RegionalCatalogPage, { catalogMetadata } from './region-catalog-page';
 import { BackendRateLimitError } from '../lib/backend';
 
 const { searchCatalog } = vi.hoisted(() => ({ searchCatalog: vi.fn() }));
+vi.mock('next/headers', () => ({
+  headers: async () => new Headers({ 'x-nonce': 'region-test' }),
+}));
 vi.mock('../lib/server', () => ({ site: 'https://raui.ru', searchCatalog }));
 vi.mock('./search', () => ({
   default: function Search({
@@ -34,11 +37,53 @@ test('shows a temporary retry state when the regional catalog is rate limited', 
   const markup = renderToStaticMarkup(await RegionalCatalogPage(props));
   expect(markup).toContain('Сервис временно занят. Повторите через 37 сек.');
   expect(markup).toContain('Повторить загрузку');
+  expect(markup).not.toContain('application/ld+json');
   expect((await catalogMetadata(props.slug, props.intent)).robots).toEqual({
     index: false,
     follow: true,
   });
 });
+
+test.each([
+  ['moskva', 'all', '/region/moskva'],
+  [null, 'sale', '/kupit'],
+  [null, 'long_rent', '/snyat'],
+  ['dolgoprudny', 'sale', '/kupit-kvartiru/dolgoprudny'],
+] as const)(
+  'keeps the catalog canonical URL, Open Graph and structured data aligned for %s %s',
+  async (slug, intent, path) => {
+    searchCatalog.mockResolvedValue({ items: [{}] });
+    const meta = await catalogMetadata(slug, intent);
+    const url = 'https://raui.ru' + path;
+    expect(meta.alternates?.canonical).toBe(url);
+    expect(meta.robots).toEqual({ index: true, follow: true });
+    expect(meta.openGraph).toMatchObject({
+      type: 'website',
+      title: meta.title,
+      description: meta.description,
+      url,
+      locale: 'ru_RU',
+      siteName: 'РАУИ',
+      images: [{ url: 'https://raui.ru/raui-logo-sapphire.png', alt: 'РАУИ' }],
+    });
+    const markup = renderToStaticMarkup(
+      await RegionalCatalogPage({ slug, intent }),
+    );
+    const ld = markup.match(
+      /<script type="application\/ld\+json" nonce="region-test">([^<]+)<\/script>/,
+    );
+    if (!ld?.[1]) throw new Error('В каталоге отсутствует разметка JSON-LD');
+    expect(JSON.parse(ld[1])).toMatchObject({
+      '@context': 'https://schema.org',
+      '@type': 'CollectionPage',
+      '@id': url,
+      name: meta.title,
+      description: meta.description,
+      url,
+      isPartOf: { '@id': 'https://raui.ru/#website' },
+    });
+  },
+);
 
 describe('Dolgoprudny apartments for sale', () => {
   beforeEach(() => {

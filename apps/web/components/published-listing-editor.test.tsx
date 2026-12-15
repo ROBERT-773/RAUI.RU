@@ -7,6 +7,7 @@ import {
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { apartmentRentalAmenities } from '@raui/types/product';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api, ApiError, ListingImageError } from '../lib/client';
 import type { ListingFile } from '../lib/listing-photo-order';
@@ -50,6 +51,7 @@ function renderEditor(
     { id: 'existing-plan', state: 'ready', kind: 'floor_plan' },
   ],
   options: {
+    sellerRole?: string;
     initialSection?: PublishedListingSection;
     initialField?: PublishedListingField;
     fields?: PropertyField[];
@@ -91,6 +93,7 @@ function renderEditor(
       }
       media={media}
       initialSection={options.initialSection}
+      sellerRole={options.sellerRole}
       initialField={options.initialField}
       onCancel={vi.fn()}
       onDirtyChange={vi.fn()}
@@ -612,6 +615,235 @@ test('switching a published house from sale to long rental keeps its explicit of
     }),
     { idempotencyKey: expect.any(String) },
   );
+});
+
+test('active long apartment edit saves optional amenities as booleans and preserves the room plan', async () => {
+  const attributes = {
+    rooms: 2,
+    room_details: '[{"area":14,"layout":"isolated"}]',
+    accessible_building_entrance: false,
+    parking: 'За шлагбаумом',
+    ...property.attributes,
+  };
+  const fields: PropertyField[] = Object.entries(apartmentRentalAmenities).map(
+    ([code, name]) => ({
+      code,
+      name,
+      kind: 'boolean',
+      required: false,
+      options: [],
+    }),
+  );
+  const result = { state: 'pending', listing, revision: null };
+  vi.mocked(api).mockImplementation(async (route, method) => {
+    if (route !== path) throw new Error('Unexpected request: ' + route);
+    return method === 'PATCH' ? result : { revision: null };
+  });
+  const { onSaved } = renderEditor('long_rent', 'apartment', undefined, {
+    fields,
+    attributes,
+  });
+  await screen.findByText('Дом и парковка');
+  for (const name of [
+    'Дом и парковка',
+    'Планировка и отделка',
+    'Мебель и техника',
+  ])
+    fireEvent.click(screen.getByText(name));
+  for (const { name } of fields)
+    fireEvent.click(screen.getByRole('checkbox', { name }));
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
+  await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(result));
+  expect(vi.mocked(api)).toHaveBeenCalledWith(
+    path,
+    'PATCH',
+    expect.objectContaining({
+      attributes: {
+        ...attributes,
+        ...Object.fromEntries(fields.map(({ code }) => [code, true])),
+      },
+    }),
+    { idempotencyKey: expect.any(String) },
+  );
+});
+
+test('switching a published apartment to long rent reveals required controls once and folds optional details', async () => {
+  vi.mocked(api).mockResolvedValue({ revision: null });
+  const { container } = renderEditor('sale');
+  const deal = await screen.findByLabelText('Вид сделки');
+  const fold = deal.closest('details')!;
+  fireEvent.click(fold.querySelector('summary')!);
+  fireEvent.change(deal, { target: { value: 'long_rent' } });
+  const form = container.querySelector('form')!;
+  const controls = within(form);
+  for (const name of [
+    'Вид сделки',
+    'Цена, ₽ в месяц',
+    'Площадь *',
+    'Описание',
+  ]) {
+    const field =
+      name === 'Описание'
+        ? controls.getByRole('textbox', { name })
+        : controls.getByLabelText(name);
+    expect(field.closest('details')).toBeNull();
+    expect(field.closest('[data-required-card]')).toBeTruthy();
+  }
+  expect(controls.queryByLabelText('Тип продажи')).toBeNull();
+  expect(controls.queryByText('Условия сделки')).toBeNull();
+  expect(controls.queryByText('Параметры объекта')).toBeNull();
+  expect(
+    controls
+      .getByRole('button', { name: 'Включены в стоимость' })
+      .closest('details'),
+  ).toBeNull();
+  expect(controls.getByLabelText('Срок аренды').closest('details')?.open).toBe(
+    false,
+  );
+  expect(controls.getByLabelText('Метро').closest('details')?.open).toBe(false);
+  expect(
+    screen.getAllByRole('button', { name: 'Сохранить изменения' }),
+  ).toHaveLength(1);
+  expect(controls.queryByText('Сохранить характеристики')).toBeNull();
+});
+
+test('reopened agent revision keeps monthly terms and private bonus through a single save', async () => {
+  const terms = {
+    utilitiesIncluded: false,
+    utilitiesByMeter: true,
+    longRentDuration: 'year_or_longer',
+    vacantFrom: '2027-03-01',
+    commissionMode: 'percent',
+    commissionPayer: 'tenant',
+    commission: 50,
+    rentalPartnerBonusPercent: 12,
+    prepayment: '4 месяца и более',
+  };
+  const revision = {
+    id: 'existing-draft',
+    status: 'draft',
+    version: 5,
+    listingVersion: listing.version,
+    propertyVersion: property.version,
+    fields: {
+      dealType: 'long_rent',
+      price: 92000,
+      terms,
+      description: 'Сдаётся квартира около сквера.',
+    },
+  };
+  const result = { state: 'pending', listing, revision: null };
+  vi.mocked(api).mockImplementation(async (route, method) => {
+    if (route === 'v1/media/active-edit/existing-draft') return [];
+    if (route !== path) throw new Error('Unexpected request: ' + route);
+    return method === 'PATCH' ? result : { revision };
+  });
+  const { container, onSaved } = renderEditor('sale', 'apartment', undefined, {
+    sellerRole: 'agent',
+  });
+  const price = await screen.findByLabelText('Цена, ₽ в месяц');
+  expect(price).toHaveProperty('value', '92 000');
+  const form = within(container.querySelector('form')!);
+  expect(
+    form
+      .getByRole('button', { name: 'Арендатор платит по счётчикам' })
+      .getAttribute('aria-pressed'),
+  ).toBe('true');
+  for (const title of ['Срок и заселение', 'Комиссия и бонус']) {
+    const toggle = form.getByText(title);
+    expect(toggle.closest('details')?.open).toBe(false);
+    fireEvent.click(toggle);
+  }
+  expect(form.getByLabelText('Дата освобождения')).toHaveProperty(
+    'value',
+    '01.03.2027',
+  );
+  expect(form.getByLabelText('Срок аренды')).toHaveProperty(
+    'value',
+    terms.longRentDuration,
+  );
+  expect(form.getByLabelText('Бонус посреднику, %')).toHaveProperty(
+    'value',
+    '12',
+  );
+  expect(form.getByLabelText('Комиссия, %')).toHaveProperty('value', '50');
+  expect(form.queryByRole('button', { name: 'Платит собственник' })).toBeNull();
+  fireEvent.change(price, { target: { value: '93 000' } });
+  const save = screen.getByRole('button', { name: 'Сохранить изменения' });
+  fireEvent.click(save);
+  await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(result));
+  const submitted = vi
+    .mocked(api)
+    .mock.calls.filter(([, method]) => method === 'PATCH');
+  expect(submitted).toHaveLength(1);
+  expect(submitted[0]?.[2]).toMatchObject({
+    mode: 'submit',
+    revision: { id: revision.id, version: revision.version },
+    dealType: 'long_rent',
+    price: 93000,
+    terms,
+  });
+});
+
+test('a missing room count focuses the first chip and an exact count is submitted once', async () => {
+  const result = { state: 'pending', listing, revision: null };
+  vi.mocked(api).mockImplementation(async (route, method) => {
+    if (route !== path) throw new Error('Unexpected request: ' + route);
+    return method === 'PATCH' ? result : { revision: null };
+  });
+  const { container, onSaved } = renderEditor(
+    'long_rent',
+    'apartment',
+    undefined,
+    {
+      fields: [
+        {
+          code: 'rooms',
+          name: 'Комнаты',
+          kind: 'number',
+          required: true,
+          options: [],
+        },
+        {
+          code: 'area',
+          name: 'Площадь',
+          kind: 'number',
+          required: true,
+          options: [],
+        },
+      ],
+    },
+  );
+  const area = await screen.findByLabelText('Площадь *');
+  fireEvent.change(area, { target: { value: '51' } });
+  const chips = within(
+    screen.getByRole('group', { name: 'Быстрый выбор количества комнат' }),
+  );
+  const studio = chips.getByRole('button', { name: 'Студия' });
+  const save = screen.getByRole('button', { name: 'Сохранить изменения' });
+  expect(studio.hasAttribute('aria-invalid')).toBe(false);
+  expect(chips.queryByRole('spinbutton')).toBeNull();
+  fireEvent.click(save);
+  await vi.waitFor(() => expect(document.activeElement).toBe(studio));
+  expect(studio.getAttribute('aria-invalid')).toBe('true');
+  expect(
+    vi.mocked(api).mock.calls.filter(([, method]) => method === 'PATCH'),
+  ).toHaveLength(0);
+  fireEvent.click(chips.getByRole('button', { name: '6+' }));
+  fireEvent.change(
+    chips.getByRole('spinbutton', { name: 'Точное количество комнат' }),
+    { target: { value: '7' } },
+  );
+  expect(container.querySelectorAll('input[name=rooms]')).toHaveLength(1);
+  fireEvent.click(save);
+  await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(result));
+  const submitted = vi
+    .mocked(api)
+    .mock.calls.filter(([, method]) => method === 'PATCH');
+  expect(submitted).toHaveLength(1);
+  expect(submitted[0]?.[2]).toMatchObject({
+    attributes: { rooms: 7, area: 51 },
+  });
 });
 
 test('active room edits preserve the two room counts and the total area independently', async () => {

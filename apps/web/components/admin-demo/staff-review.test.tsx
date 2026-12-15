@@ -42,6 +42,9 @@ test('photo review and enlarged gallery keep the actual API keys private and nev
   const open = await screen.findByRole('button', {
     name: 'Посмотреть полный кадр',
   });
+  expect(
+    screen.getByText('10.12.2026, 12:05 МСК').getAttribute('datetime'),
+  ).toBe(row.created_at);
   expect(api).toHaveBeenCalledWith(
     'v1/admin/moderation/' + row.id + '/materials',
   );

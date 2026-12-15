@@ -159,7 +159,7 @@ function ListingListView({ label, rows }: { label: string; rows: Row[] }) {
                   </div>
                 </td>
                 <td className={list.deal}>
-                  {facts.deal || '—'}
+                  {facts.deal || 'Не указана'}
                   {row.representation &&
                     (row.status === 'draft' ||
                       row.representation !== 'От своего имени') && (
@@ -167,7 +167,7 @@ function ListingListView({ label, rows }: { label: string; rows: Row[] }) {
                     )}
                 </td>
                 <td className={list.area}>
-                  {facts.total || '—'}
+                  {facts.total || 'Не указана'}
                   {facts.living && <small>Жилая {facts.living}</small>}
                 </td>
                 <td
@@ -176,14 +176,14 @@ function ListingListView({ label, rows }: { label: string; rows: Row[] }) {
                     (facts.rooms && facts.rooms !== 'Студия') || undefined
                   }
                 >
-                  {facts.rooms || '—'}
+                  {facts.rooms || 'Нет данных'}
                 </td>
-                <td className={list.floor}>{facts.floor || '—'}</td>
+                <td className={list.floor}>{facts.floor || 'Нет данных'}</td>
                 <td className={list.price}>
                   <strong>
                     {row.price == null
-                      ? '—'
-                      : formatListingPrice(row.price, row.dealType ?? '')}
+                      ? 'Цена не указана'
+                      : formatListingPrice(row.price, row.dealType ?? '', 2)}
                   </strong>
                   {row.priceDetails}
                   {row.priceEditor}
@@ -193,7 +193,7 @@ function ListingListView({ label, rows }: { label: string; rows: Row[] }) {
                     className={list.fee}
                     data-empty={!row.commission || undefined}
                   >
-                    {row.commission || '—'}
+                    {row.commission || 'Не указана'}
                   </td>
                 )}
                 <td className={list.actions}>
@@ -259,7 +259,8 @@ export default function CabinetListingsTable({
         </thead>
         <tbody>
           {rows.map((row) => {
-            const deal = dealLabel(row.dealType ?? '') ?? '—';
+            const deal = dealLabel(row.dealType ?? '') ?? 'Сделка не указана';
+            const area = listingFacts(row).total;
             const hasControls = row.cover || row.onSelect;
             return (
               <tr
@@ -284,17 +285,17 @@ export default function CabinetListingsTable({
                   <details className={styles.mobile}>
                     <summary>Параметры</summary>
                     <span>{deal}</span>
-                    <span>Площадь: {row.area ? row.area + ' м²' : '—'}</span>
-                    <span>Этаж: {row.floor ?? '—'}</span>
+                    {area && <span>Площадь: {area}</span>}
+                    {row.floor && <span>Этаж: {row.floor}</span>}
                   </details>
                 </td>
                 <td className={styles.detail}>{deal}</td>
-                <td className={styles.detail}>{row.area ?? '—'}</td>
-                <td className={styles.detail}>{row.floor ?? '—'}</td>
+                <td className={styles.detail}>{area || 'Не указана'}</td>
+                <td className={styles.detail}>{row.floor || 'Нет данных'}</td>
                 <td className={styles.priceColumn}>
                   {row.price == null
-                    ? '—'
-                    : formatListingPrice(row.price, row.dealType ?? '')}
+                    ? 'Цена не указана'
+                    : formatListingPrice(row.price, row.dealType ?? '', 2)}
                   {row.priceEditor}
                   <span className={styles.compactStatus}>
                     <span className={styles.badge} data-status={row.status}>

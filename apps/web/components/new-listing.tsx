@@ -1,5 +1,7 @@
 'use client';
 import { listingInputTarget, revealField } from './listing-editor-shell';
+import { RequiredCard } from './listing-field-card';
+import cardStyles from './listing-field-card.module.css';
 import {
   cleanListingAttributes,
   cleanListingTerms,
@@ -32,6 +34,7 @@ import {
   CalendarDays,
   CarFront,
   Check,
+  ChevronDown,
   CloudCheck,
   DoorOpen,
   Fence,
@@ -39,6 +42,7 @@ import {
   House,
   KeyRound,
   LandPlot,
+  MapPin,
   MoonStar,
   PencilLine,
   Store,
@@ -202,14 +206,16 @@ function ListingChoices({
   options,
   value,
   onChoose,
+  cardTitle,
 }: {
   name: string;
   options: Category[];
   value: string;
   onChoose: (value: string) => void;
+  cardTitle?: string | undefined;
 }) {
   const reduced = useReducedMotion();
-  return (
+  const choices = (
     <div
       className={wizardStyles.choices}
       data-pair={options.length === 2 || undefined}
@@ -245,6 +251,13 @@ function ListingChoices({
         );
       })}
     </div>
+  );
+  return cardTitle ? (
+    <RequiredCard title={cardTitle} icon={name === 'category' ? House : Tag}>
+      {choices}
+    </RequiredCard>
+  ) : (
+    choices
   );
 }
 const defaultRegions = [
@@ -2247,6 +2260,31 @@ export default function NewListing({
       </>
     ) : null;
   const useCreationLayout = standalone && !completed;
+  const apartmentRental =
+    useCreationLayout && category === 'apartment' && deal === 'long_rent';
+  const showDistrict =
+    useCreationLayout && Boolean(district || address.trim().length >= 3);
+  const districtField = showDistrict && (
+    <label className={wizardStyles.district}>
+      Район
+      <input
+        name="district"
+        autoComplete="off"
+        maxLength={100}
+        placeholder="Уточните при необходимости"
+        value={district}
+        onChange={(event) => setDistrict(event.target.value)}
+      />
+    </label>
+  );
+  const manualAnswers = [
+    region,
+    locality,
+    longitude,
+    latitude,
+    ...(showDistrict ? [district] : []),
+  ];
+  const filledManual = manualAnswers.filter((value) => value.trim()).length;
   const locationFields = (
     <>
       <div>
@@ -2609,6 +2647,13 @@ export default function NewListing({
               <>
                 <ListingChoices
                   name="deal"
+                  cardTitle={
+                    useCreationLayout
+                      ? choosingRentTerm
+                        ? 'Срок аренды'
+                        : 'Вид сделки'
+                      : undefined
+                  }
                   options={choosingRentTerm ? deals.slice(1) : dealKinds}
                   value={
                     !choosingRentTerm && deal.endsWith('_rent') ? 'rent' : deal
@@ -2631,7 +2676,11 @@ export default function NewListing({
                 )}
               </>
             ) : (
-              <>
+              <RequiredCard
+                enabled={apartmentRental && choiceMade}
+                title="Сделка и объект"
+                icon={House}
+              >
                 <div className={wizardStyles.selectionSummary}>
                   <strong>
                     <ChoiceIcon code={deal} />
@@ -2666,6 +2715,11 @@ export default function NewListing({
                 ) : showCategoryOptions ? (
                   <ListingChoices
                     name="category"
+                    cardTitle={
+                      useCreationLayout && deal === 'long_rent'
+                        ? 'Объект аренды'
+                        : undefined
+                    }
                     options={categoryChoices}
                     value={category}
                     onChoose={(value) => {
@@ -2691,7 +2745,7 @@ export default function NewListing({
                     </button>
                   </div>
                 )}
-              </>
+              </RequiredCard>
             )}
             {choiceMade && definitionsFailed && (
               <button
@@ -2760,202 +2814,217 @@ export default function NewListing({
               />
             )}
             {!useCreationLayout && locationFields}
-            <div
-              className={
-                useCreationLayout ? wizardStyles.addressField : undefined
-              }
+            <RequiredCard
+              enabled={apartmentRental}
+              title="Адрес дома"
+              icon={MapPin}
             >
-              <div className={wizardStyles.addressSearch}>
-                <label>
-                  Адрес
-                  <input
-                    required
-                    minLength={3}
-                    maxLength={500}
-                    {...fieldAttrs('address')}
-                    value={address}
-                    onChange={(event) => {
-                      invalidateAddressLookup();
-                      setAddress(event.target.value);
-                    }}
-                    onKeyDown={(event) => {
-                      if (
-                        standalone &&
-                        event.key === 'Enter' &&
-                        !event.nativeEvent.isComposing
-                      ) {
-                        event.preventDefault();
-                        void lookupAddress(true);
+              <div
+                className={
+                  useCreationLayout ? wizardStyles.addressField : undefined
+                }
+              >
+                <div className={wizardStyles.addressSearch}>
+                  <label>
+                    <span
+                      className={
+                        apartmentRental ? wizardStyles.fieldLabel : undefined
                       }
-                    }}
-                  />
-                </label>
-                <button
-                  type="button"
-                  className={wizardStyles.addressSearchButton}
-                  disabled={
-                    address.trim().length < 3 ||
-                    addressQuery.length > 300 ||
-                    currentLookup?.pending
-                  }
-                  onClick={() => void lookupAddress(true)}
-                >
-                  {currentLookup?.pending ? 'Ищем адрес…' : 'Найти адрес'}
-                </button>
-              </div>
-              {fieldHint('address')}
-              {standalone && (
-                <small className={wizardStyles.addressProviderHint}>
-                  Для поиска передаётся только адрес дома в OpenStreetMap.
-                </small>
-              )}
-              {currentLookup?.message && (
-                <p role="status">{currentLookup.message}</p>
-              )}
-              {!!currentLookup?.suggestions?.length && (
-                <ul
-                  aria-label="Найденные адреса"
-                  className={
-                    standalone ? wizardStyles.addressSuggestions : undefined
-                  }
-                >
-                  {currentLookup.suggestions.map((match, index) => (
-                    <li key={index}>
-                      <button
-                        type="button"
-                        aria-describedby={
-                          hasOsmAddressCredit(match)
-                            ? hintId + '-address-credit'
-                            : undefined
+                    >
+                      Адрес
+                    </span>
+                    <input
+                      required
+                      minLength={3}
+                      maxLength={500}
+                      {...fieldAttrs('address')}
+                      value={address}
+                      onChange={(event) => {
+                        invalidateAddressLookup();
+                        setAddress(event.target.value);
+                      }}
+                      onKeyDown={(event) => {
+                        if (
+                          standalone &&
+                          event.key === 'Enter' &&
+                          !event.nativeEvent.isComposing
+                        ) {
+                          event.preventDefault();
+                          void lookupAddress(true);
                         }
-                        onClick={(event) => {
-                          setLocationRevision((previous) => previous + 1);
-                          setSelectedAddress(match);
-                          const suggested: Record<string, string> = {};
-                          for (const field of definitions ?? []) {
-                            const value = match.houseHints?.[field.code];
-                            if (
-                              value == null ||
-                              attributes[field.code]?.trim() ||
-                              ![
-                                'building_year',
-                                'building_type',
-                                'floors',
-                                ...(!addressTransportFields.length
-                                  ? ['metro', 'metro_walk_minutes']
-                                  : []),
-                              ].includes(field.code)
-                            )
-                              continue;
-                            const text = String(value).trim();
-                            if (
-                              !text ||
-                              text.length > 150 ||
-                              (field.kind === 'number' &&
-                                !Number.isFinite(Number(text))) ||
-                              (field.kind === 'enum' &&
-                                !field.options.includes(text))
-                            )
-                              continue;
-                            if (
-                              field.code === 'metro_walk_minutes' &&
-                              (!match.houseHints?.metro ||
-                                (attributes.metro?.trim() &&
-                                  attributes.metro.trim() !==
-                                    String(match.houseHints.metro).trim()))
-                            )
-                              continue;
-                            suggested[field.code] = text;
-                          }
-                          if (
-                            !addressTransportFields.length &&
-                            !attributes.metro?.trim() &&
-                            !suggested.metro &&
-                            definitions?.some((field) => field.code === 'metro')
-                          ) {
-                            const nearby = nearestMetro(
-                              match.latitude,
-                              match.longitude,
-                            );
-                            if (nearby) suggested.metro = nearby.name;
-                          }
-                          const routeRequest = ++latestMetroRoute.current;
-                          const station = !addressTransportFields.length
-                            ? nearestMetro(match.latitude, match.longitude)
-                            : undefined;
-                          if (
-                            station &&
-                            suggested.metro === station.name &&
-                            !suggested.metro_walk_minutes &&
-                            !attributes.metro_walk_minutes
-                          ) {
-                            void api<{ minutes: number }>(
-                              'v1/geo/travel-time/walk-to-station',
-                              'POST',
-                              {
-                                from: {
-                                  lat: match.latitude,
-                                  lon: match.longitude,
-                                },
-                                to: { lat: station.lat, lon: station.lng },
-                              },
-                            )
-                              .then(({ minutes }) => {
-                                if (
-                                  !mounted.current ||
-                                  routeRequest !== latestMetroRoute.current ||
-                                  routeAttributes.current.metro !==
-                                    station.name ||
-                                  routeAttributes.current.metro_walk_minutes ||
-                                  !Number.isSafeInteger(minutes) ||
-                                  minutes < 1
-                                )
-                                  return;
-                                setAttributes((previous) => ({
-                                  ...previous,
-                                  metro_walk_minutes: String(minutes),
-                                }));
-                                setHouseAutofill((previous) => ({
-                                  ...previous,
-                                  metro_walk_minutes: String(minutes),
-                                }));
-                              })
-                              .catch(() => {});
-                          }
-                          setHouseAutofill(suggested);
-                          setAttributes((previous) => ({
-                            ...previous,
-                            ...suggested,
-                          }));
-                          markFormChanged();
-                          if (event.detail === 0) focusField('address');
-                        }}
-                      >
-                        {match.formatted}
-                      </button>
-                      {match.source === 'catalogue' && (
-                        <small> Из опубликованных объявлений РАУИ</small>
-                      )}
-                      {mixedAddressSources && hasOsmAddressCredit(match) && (
-                        <small> OpenStreetMap</small>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {addressCredit && (
-                <p>
-                  <a
-                    id={hintId + '-address-credit'}
-                    href={addressCredit.attributionUrl}
-                    target="_blank"
-                    rel="noreferrer"
+                      }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className={wizardStyles.addressSearchButton}
+                    disabled={
+                      address.trim().length < 3 ||
+                      addressQuery.length > 300 ||
+                      currentLookup?.pending
+                    }
+                    onClick={() => void lookupAddress(true)}
                   >
-                    {addressCredit.attribution}
-                  </a>
-                </p>
-              )}
-            </div>
+                    {currentLookup?.pending ? 'Ищем адрес…' : 'Найти адрес'}
+                  </button>
+                </div>
+                {fieldHint('address')}
+                {standalone && (
+                  <small className={wizardStyles.addressProviderHint}>
+                    Для поиска передаётся только адрес дома в OpenStreetMap.
+                  </small>
+                )}
+                {currentLookup?.message && (
+                  <p role="status">{currentLookup.message}</p>
+                )}
+                {!!currentLookup?.suggestions?.length && (
+                  <ul
+                    aria-label="Найденные адреса"
+                    className={
+                      standalone ? wizardStyles.addressSuggestions : undefined
+                    }
+                  >
+                    {currentLookup.suggestions.map((match, index) => (
+                      <li key={index}>
+                        <button
+                          type="button"
+                          aria-describedby={
+                            hasOsmAddressCredit(match)
+                              ? hintId + '-address-credit'
+                              : undefined
+                          }
+                          onClick={(event) => {
+                            setLocationRevision((previous) => previous + 1);
+                            setSelectedAddress(match);
+                            const suggested: Record<string, string> = {};
+                            for (const field of definitions ?? []) {
+                              const value = match.houseHints?.[field.code];
+                              if (
+                                value == null ||
+                                attributes[field.code]?.trim() ||
+                                ![
+                                  'building_year',
+                                  'building_type',
+                                  'floors',
+                                  ...(!addressTransportFields.length
+                                    ? ['metro', 'metro_walk_minutes']
+                                    : []),
+                                ].includes(field.code)
+                              )
+                                continue;
+                              const text = String(value).trim();
+                              if (
+                                !text ||
+                                text.length > 150 ||
+                                (field.kind === 'number' &&
+                                  !Number.isFinite(Number(text))) ||
+                                (field.kind === 'enum' &&
+                                  !field.options.includes(text))
+                              )
+                                continue;
+                              if (
+                                field.code === 'metro_walk_minutes' &&
+                                (!match.houseHints?.metro ||
+                                  (attributes.metro?.trim() &&
+                                    attributes.metro.trim() !==
+                                      String(match.houseHints.metro).trim()))
+                              )
+                                continue;
+                              suggested[field.code] = text;
+                            }
+                            if (
+                              !addressTransportFields.length &&
+                              !attributes.metro?.trim() &&
+                              !suggested.metro &&
+                              definitions?.some(
+                                (field) => field.code === 'metro',
+                              )
+                            ) {
+                              const nearby = nearestMetro(
+                                match.latitude,
+                                match.longitude,
+                              );
+                              if (nearby) suggested.metro = nearby.name;
+                            }
+                            const routeRequest = ++latestMetroRoute.current;
+                            const station = !addressTransportFields.length
+                              ? nearestMetro(match.latitude, match.longitude)
+                              : undefined;
+                            if (
+                              station &&
+                              suggested.metro === station.name &&
+                              !suggested.metro_walk_minutes &&
+                              !attributes.metro_walk_minutes
+                            ) {
+                              void api<{ minutes: number }>(
+                                'v1/geo/travel-time/walk-to-station',
+                                'POST',
+                                {
+                                  from: {
+                                    lat: match.latitude,
+                                    lon: match.longitude,
+                                  },
+                                  to: { lat: station.lat, lon: station.lng },
+                                },
+                              )
+                                .then(({ minutes }) => {
+                                  if (
+                                    !mounted.current ||
+                                    routeRequest !== latestMetroRoute.current ||
+                                    routeAttributes.current.metro !==
+                                      station.name ||
+                                    routeAttributes.current
+                                      .metro_walk_minutes ||
+                                    !Number.isSafeInteger(minutes) ||
+                                    minutes < 1
+                                  )
+                                    return;
+                                  setAttributes((previous) => ({
+                                    ...previous,
+                                    metro_walk_minutes: String(minutes),
+                                  }));
+                                  setHouseAutofill((previous) => ({
+                                    ...previous,
+                                    metro_walk_minutes: String(minutes),
+                                  }));
+                                })
+                                .catch(() => {});
+                            }
+                            setHouseAutofill(suggested);
+                            setAttributes((previous) => ({
+                              ...previous,
+                              ...suggested,
+                            }));
+                            markFormChanged();
+                            if (event.detail === 0) focusField('address');
+                          }}
+                        >
+                          {match.formatted}
+                        </button>
+                        {match.source === 'catalogue' && (
+                          <small> Из опубликованных объявлений РАУИ</small>
+                        )}
+                        {mixedAddressSources && hasOsmAddressCredit(match) && (
+                          <small> OpenStreetMap</small>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {addressCredit && (
+                  <p>
+                    <a
+                      id={hintId + '-address-credit'}
+                      href={addressCredit.attributionUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {addressCredit.attribution}
+                    </a>
+                  </p>
+                )}
+              </div>
+            </RequiredCard>
             {step === 1 && !completed && (
               <ListingPointPicker
                 region={region}
@@ -2974,6 +3043,10 @@ export default function NewListing({
             )}
             {step === 1 && addressTransportFields.length > 0 && (
               <ListingStationChoices
+                collapsible={
+                  apartmentRental &&
+                  !addressTransportFields.some((field) => field.required)
+                }
                 point={
                   listingPoint &&
                   address.trim() &&
@@ -2994,19 +3067,7 @@ export default function NewListing({
                 }}
               />
             )}
-            {useCreationLayout && (district || address.trim().length >= 3) && (
-              <label className={wizardStyles.district}>
-                Район
-                <input
-                  name="district"
-                  autoComplete="off"
-                  maxLength={100}
-                  placeholder="Уточните при необходимости"
-                  value={district}
-                  onChange={(event) => setDistrict(event.target.value)}
-                />
-              </label>
-            )}
+            {!apartmentRental && districtField}
             {Object.keys(houseAutofill).length > 0 && (
               <p role="status">
                 Из адресной подсказки заполнены характеристики (
@@ -3024,12 +3085,36 @@ export default function NewListing({
             {useCreationLayout ? (
               <details
                 ref={manualLocation}
-                className={wizardStyles.coordinates}
+                className={
+                  apartmentRental ? cardStyles.extra : wizardStyles.coordinates
+                }
               >
-                <summary>Уточнить адрес вручную</summary>
-                <div>
+                <summary>
+                  {apartmentRental ? (
+                    <>
+                      <PencilLine size={18} aria-hidden="true" />
+                      <span>Уточнить адрес вручную</span>
+                      <small
+                        aria-label={
+                          'Заполнено ' +
+                          filledManual +
+                          ' из ' +
+                          manualAnswers.length
+                        }
+                        data-filled={filledManual > 0}
+                      >
+                        {filledManual}/{manualAnswers.length}
+                      </small>
+                      <ChevronDown size={16} aria-hidden="true" />
+                    </>
+                  ) : (
+                    'Уточнить адрес вручную'
+                  )}
+                </summary>
+                <div className={apartmentRental ? cardStyles.body : undefined}>
                   {locationFields}
                   {coordinateInputs}
+                  {apartmentRental && districtField}
                 </div>
               </details>
             ) : (

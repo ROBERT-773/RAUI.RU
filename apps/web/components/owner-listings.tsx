@@ -5,7 +5,7 @@ import {
   cleanListingTerms,
   listingModes,
 } from '@raui/types/product';
-import { dealLabel } from '../lib/labels';
+import { dealLabel, formatListingPrice } from '../lib/labels';
 import { pendingContactStep } from '../lib/pending-contact-step';
 import {
   clearPublishIntent,
@@ -41,7 +41,15 @@ import { useBeforeUnload } from '../lib/use-before-unload';
 import ListingPublicationActions from './listing-publication-actions';
 import { ListingContentAlert } from './listing-content-alert';
 import { descriptionError } from '@raui/config/listing-text';
-import { ArrowLeft, CloudCheck, Eye, Plus, RefreshCw } from 'lucide-react';
+import {
+  ArrowLeft,
+  CloudCheck,
+  Eye,
+  Plus,
+  RefreshCw,
+  Video,
+} from 'lucide-react';
+import { ExtraCard } from './listing-field-card';
 import BrandLogo from './brand-logo';
 import { CardActivity, listingCounters } from './cabinet-inventory-grid';
 import ListingActivity from './listing-activity';
@@ -410,6 +418,7 @@ function focusOfferField(form: HTMLFormElement | null, name: string) {
   const control = form?.elements.namedItem(name);
   const field = control instanceof Element ? control : control?.item(0);
   if (!(field instanceof HTMLElement)) return false;
+  revealField(field);
   field.focus();
   return true;
 }
@@ -424,7 +433,14 @@ function revealPriceControl(container: HTMLElement, field: Element) {
     return;
   const viewport = window.visualViewport;
   const top = viewport?.offsetTop ?? 0;
-  const limit = top + (viewport?.height ?? window.innerHeight) - 12;
+  const bar = container
+    .querySelector<HTMLElement>('[data-price-actions]')
+    ?.getBoundingClientRect();
+  const limit =
+    Math.min(
+      top + (viewport?.height ?? window.innerHeight),
+      bar?.height ? bar.top : Infinity,
+    ) - 12;
   const input = field.getBoundingClientRect();
   let bottom = input.bottom;
   if (field.matches('input[name="deposit"]')) {
@@ -3038,6 +3054,8 @@ function OwnerListingsWorkspace({
   }, [stagedCreation, creationStage, previewOpen]);
   const descriptionStage = stagedCreation && creationStage === 'description';
   const priceStage = stagedCreation && creationStage === 'price';
+  const rentalCards =
+    priceStage && category === 'apartment' && deal === 'long_rent';
   const priceScreen = priceStage && !previewOpen;
   const pricePending =
     busy ||
@@ -3054,7 +3072,7 @@ function OwnerListingsWorkspace({
     const problem =
       priceProblem || descriptionProblem || propertyProblem || photoProblem;
     if (problem) {
-      setError(problem);
+      setError(rentalCards && priceProblem ? '' : problem);
       const field = currentOfferIssues.price
         ? 'price'
         : Object.keys(currentTermIssues)[0];
@@ -3294,7 +3312,10 @@ function OwnerListingsWorkspace({
         const previewAfterSave = priceStage && action === 'preview-after-save';
         const returnToDescription = action === 'back-to-description';
         const partialPrice =
-          (priceStage && (closeAfterSave || returnToDescription)) ||
+          (priceStage &&
+            (closeAfterSave ||
+              returnToDescription ||
+              action === 'save-step')) ||
           (inlineDraft && (closeAfterSave || inventoryEditPreview));
         const listingTitle = title.trim();
         const listingPrice = Number(price);
@@ -3321,7 +3342,15 @@ function OwnerListingsWorkspace({
                 (priceEntered && currentOfferIssues.price)
               : offerError) || Object.values(validateTerms(false))[0];
         if (errorMessage && (!inventoryEditPreview || dirty)) {
-          setError(errorMessage);
+          if (rentalCards) setPriceAttempted(true);
+          setError(rentalCards ? '' : errorMessage);
+          if (rentalCards)
+            focusOfferField(
+              event.currentTarget,
+              currentOfferIssues.price && priceEntered
+                ? 'price'
+                : (Object.keys(validateTerms(false))[0] ?? 'price'),
+            );
           if (inventoryEditPreview) validation.check(event.currentTarget);
           event.currentTarget
             .querySelector<HTMLElement>('[aria-invalid="true"]')
@@ -3432,14 +3461,18 @@ function OwnerListingsWorkspace({
         onTitleChange={setTitle}
         onPriceChange={setPrice}
         onDescriptionChange={setDescription}
-        onTermsChange={setTerms}
+        onTermsChange={(next) => {
+          // Choice buttons update state without firing the form's change event.
+          clearFieldError();
+          setTerms(next);
+        }}
         onReset={() => assign(listing)}
         {...(stagedCreation && {
           section: descriptionStage
             ? ('description' as const)
             : ('price' as const),
         })}
-        showActions={!descriptionStage && !inventoryEditPreview}
+        showActions={!descriptionStage && !inventoryEditPreview && !rentalCards}
       />
       {priceStage && (
         <button
@@ -3769,12 +3802,20 @@ function OwnerListingsWorkspace({
         />
       )}
       {editable && (
-        <ListingExternalMediaFields
-          form={formId + (stagedCreation ? '-apartment-media' : '-offer')}
-          value={externalMedia}
-          disabled={uploadPending}
-          onChange={setExternalMedia}
-        />
+        <ExtraCard
+          title="Видео и 3D-тур"
+          icon={Video}
+          enabled={category === 'apartment' && deal === 'long_rent'}
+          answers={[externalMedia.videoUrl, externalMedia.virtualTourUrl]}
+          error={Boolean(externalMediaError(externalMedia))}
+        >
+          <ListingExternalMediaFields
+            form={formId + (stagedCreation ? '-apartment-media' : '-offer')}
+            value={externalMedia}
+            disabled={uploadPending}
+            onChange={setExternalMedia}
+          />
+        </ExtraCard>
       )}
       {!creationStep &&
         !inventoryEditPreview &&
@@ -3877,16 +3918,34 @@ function OwnerListingsWorkspace({
             Мои объявления
           </Link>
           <ListingCreationMeter step={editorStep} />
-          <button
-            type="button"
-            aria-label="Предпросмотр"
-            title="Предпросмотр"
-            disabled={pricePending}
-            onClick={previewPrice}
-          >
-            <Eye size={20} aria-hidden="true" />
-            <span>Предпросмотр</span>
-          </button>
+          {rentalCards ? (
+            <button
+              type={dirty ? 'submit' : 'button'}
+              form={dirty ? formId + '-offer' : undefined}
+              formNoValidate
+              value="back-to-description"
+              disabled={pricePending}
+              aria-label="Назад к описанию"
+              title="Назад к описанию"
+              onClick={
+                dirty ? undefined : () => showCreationStage('description')
+              }
+            >
+              <ArrowLeft size={18} aria-hidden="true" />
+              <span>К описанию</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              aria-label="Предпросмотр"
+              title="Предпросмотр"
+              disabled={pricePending}
+              onClick={previewPrice}
+            >
+              <Eye size={20} aria-hidden="true" />
+              <span>Предпросмотр</span>
+            </button>
+          )}
         </div>
       ) : creationOnly ? (
         <div className={creationStyles.topbar}>
@@ -4095,7 +4154,16 @@ function OwnerListingsWorkspace({
                   <p>Описание — {unverifiedOffer.description}</p>
                 )}
                 {unverifiedOffer.price && (
-                  <p>Цена — {unverifiedOffer.price} ₽</p>
+                  <p>
+                    Цена —{' '}
+                    {/^[0-9]{1,14}(?:[.,]\d{1,2})?$/.test(unverifiedOffer.price)
+                      ? formatListingPrice(
+                          unverifiedOffer.price.replace(',', '.'),
+                          '',
+                          2,
+                        )
+                      : unverifiedOffer.price + ' ₽'}
+                  </p>
                 )}
               </details>
             )}
@@ -4792,7 +4860,7 @@ function OwnerListingsWorkspace({
                         </button>
                       )}
                       {!creationStep && !inventoryEditPreview && listingPhotos}
-                      {editable && !inventoryEditPreview && (
+                      {editable && !inventoryEditPreview && !rentalCards && (
                         <button
                           className={
                             creationStep ? finishStyles.exit : undefined
@@ -4975,6 +5043,7 @@ function OwnerListingsWorkspace({
                         )}
                       <div
                         data-listing-section="preview"
+                        data-price-actions={rentalCards || undefined}
                         data-draft-controls={
                           (inventoryEditPreview &&
                             listing.status === 'draft') ||
@@ -4996,6 +5065,7 @@ function OwnerListingsWorkspace({
                         )}
                         <ListingModerationActions
                           status={listing.status}
+                          compact={rentalCards}
                           withdrawDisabled={
                             busy ||
                             creating ||
@@ -5049,26 +5119,38 @@ function OwnerListingsWorkspace({
                               : () => void run(() => reviewListing('preview'))
                           }
                         >
-                          {priceStage && (
+                          {rentalCards ? (
                             <button
-                              type={dirty ? 'submit' : 'button'}
-                              form={dirty ? formId + '-offer' : undefined}
+                              type="submit"
+                              form={formId + '-offer'}
                               formNoValidate
-                              value="back-to-description"
-                              disabled={
-                                busy ||
-                                creating ||
-                                propertyDirty ||
-                                mediaRefreshNeeded
-                              }
-                              onClick={
-                                dirty
-                                  ? undefined
-                                  : () => showCreationStage('description')
-                              }
+                              value="save-step"
+                              disabled={!dirty || pricePending}
                             >
-                              Назад к описанию
+                              Сохранить
                             </button>
+                          ) : (
+                            priceStage && (
+                              <button
+                                type={dirty ? 'submit' : 'button'}
+                                form={dirty ? formId + '-offer' : undefined}
+                                formNoValidate
+                                value="back-to-description"
+                                disabled={
+                                  busy ||
+                                  creating ||
+                                  propertyDirty ||
+                                  mediaRefreshNeeded
+                                }
+                                onClick={
+                                  dirty
+                                    ? undefined
+                                    : () => showCreationStage('description')
+                                }
+                              >
+                                Назад к описанию
+                              </button>
+                            )
                           )}
                         </ListingModerationActions>
                       </div>

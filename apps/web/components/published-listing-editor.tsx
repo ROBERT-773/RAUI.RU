@@ -1,5 +1,13 @@
 import Link from 'next/link';
 import {
+  Accessibility,
+  FileText,
+  MapPin,
+  RussianRuble,
+  TrainFront,
+} from 'lucide-react';
+import { ExtraCard, RequiredCard } from './listing-field-card';
+import {
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -366,6 +374,7 @@ function PublishedListingForm<T extends Listing>({
   const working = useRef(false);
   const [revision, setRevision] = useState(session.revision);
   const [deal, setDeal] = useState(initial?.dealType ?? originalDeal);
+  const apartmentRent = category === 'apartment' && deal === 'long_rent';
   const dealChanged = originalDeal !== deal;
   const [title, setTitle] = useState(
     initial?.title ?? (dealChanged ? '' : listing.title),
@@ -1027,6 +1036,8 @@ function PublishedListingForm<T extends Listing>({
   const transportFields = usesApartmentSteps(deal, category)
     ? visibleAttributes.filter(({ code }) => metroAttributeCodes.includes(code))
     : [];
+  const foldTransport =
+    apartmentRent && !transportFields.some((field) => field.required);
   const editorAddress = selectedAddress ?? currentAddress;
   const coverPhoto = photos[0] ? available.get(photos[0]) : undefined;
   const cover =
@@ -1175,34 +1186,40 @@ function PublishedListingForm<T extends Listing>({
               >
                 Описание
               </h3>
-              <ListingDescriptionField
-                key={deal}
-                listingId={listing.id}
-                facts={{
-                  title,
-                  deal,
-                  price,
-                  category: property.category_code,
-                  address: editorAddress?.formatted ?? listing.address ?? '',
-                  attributes: attributeInputs,
-                }}
-                value={description}
-                issue={
-                  validation.show('description')
-                    ? textIssue ||
-                      (description.trim().length < 15
-                        ? 'Добавьте описание от 15 символов.'
-                        : null)
-                    : null
-                }
-                warningId={warningId}
-                disabled={locked}
-                onChange={(value) => {
-                  clearContentError();
-                  setDescription(value);
-                }}
-                onGenerating={setGenerating}
-              />
+              <RequiredCard
+                title="Об объекте"
+                icon={FileText}
+                enabled={apartmentRent}
+              >
+                <ListingDescriptionField
+                  key={deal}
+                  listingId={listing.id}
+                  facts={{
+                    title,
+                    deal,
+                    price,
+                    category: property.category_code,
+                    address: editorAddress?.formatted ?? listing.address ?? '',
+                    attributes: attributeInputs,
+                  }}
+                  value={description}
+                  issue={
+                    validation.show('description')
+                      ? textIssue ||
+                        (description.trim().length < 15
+                          ? 'Добавьте описание от 15 символов.'
+                          : null)
+                      : null
+                  }
+                  warningId={warningId}
+                  disabled={locked}
+                  onChange={(value) => {
+                    clearContentError();
+                    setDescription(value);
+                  }}
+                  onGenerating={setGenerating}
+                />
+              </RequiredCard>
               {warning && (
                 <ListingContentAlert id={warningId} issue={warning} />
               )}
@@ -1213,30 +1230,41 @@ function PublishedListingForm<T extends Listing>({
               className={previewStyles.editorBlock}
             >
               <h3 id={headingId + '-price'}>Цена и условия</h3>
-              <label>
-                {deal === 'long_rent'
-                  ? 'Цена, ₽ в месяц'
-                  : deal === 'short_rent'
-                    ? 'Цена, ₽ за сутки'
-                    : 'Цена, ₽'}
-                <ListingMeasureInput
-                  kind="price"
-                  name="price"
-                  required
-                  value={price}
-                  aria-invalid={shownOffer.price ? true : undefined}
-                  aria-describedby={
-                    shownOffer.price ? headingId + '-price-error' : undefined
-                  }
-                  onValueChange={setPrice}
-                />
-              </label>
-              {shownOffer.price && (
-                <small id={headingId + '-price-error'} className={styles.help}>
-                  {shownOffer.price}
-                </small>
-              )}
-              <EditorSection label="Условия сделки">
+              <RequiredCard
+                title="Цена в месяц"
+                icon={RussianRuble}
+                enabled={apartmentRent}
+              >
+                <label>
+                  {!apartmentRent &&
+                    (deal === 'long_rent'
+                      ? 'Цена, ₽ в месяц'
+                      : deal === 'short_rent'
+                        ? 'Цена, ₽ за сутки'
+                        : 'Цена, ₽')}
+                  <ListingMeasureInput
+                    kind="price"
+                    name="price"
+                    aria-label={apartmentRent ? 'Цена, ₽ в месяц' : undefined}
+                    required
+                    value={price}
+                    aria-invalid={shownOffer.price ? true : undefined}
+                    aria-describedby={
+                      shownOffer.price ? headingId + '-price-error' : undefined
+                    }
+                    onValueChange={setPrice}
+                  />
+                </label>
+                {shownOffer.price && (
+                  <small
+                    id={headingId + '-price-error'}
+                    className={styles.help}
+                  >
+                    {shownOffer.price}
+                  </small>
+                )}
+              </RequiredCard>
+              <EditorSection enabled={!apartmentRent} label="Условия сделки">
                 <ListingTermsFields
                   sapphire
                   category={property.category_code}
@@ -1261,47 +1289,53 @@ function PublishedListingForm<T extends Listing>({
               <h3 data-editor-heading tabIndex={-1}>
                 Характеристики
               </h3>
-              <EditorSection label="Адрес и транспорт">
+              <EditorSection enabled={!apartmentRent} label="Адрес и транспорт">
                 <section data-listing-section="deal" className={styles.target}>
-                  <label>
-                    Вид сделки
-                    <select
-                      value={deal}
-                      onChange={(event) => changeDeal(event.target.value)}
-                    >
-                      {!selectedDeal && (
-                        <option value={originalDeal} disabled>
-                          {dealLabel(originalDeal)}
-                        </option>
-                      )}
-                      {availableDeals.map((option) => (
-                        <option key={option} value={option}>
-                          {dealLabel(option)}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  {dealChanged && (!price || !description) && (
-                    <p>Укажите описание и цену для новой сделки.</p>
-                  )}
-                  {session.addressChangeAllowed ? (
-                    <PublishedListingAddress
-                      currentAddress={
-                        currentAddress?.formatted ?? listing.address
-                      }
-                      value={addressEdit}
-                      onChange={setAddressEdit}
-                      onSignInRequired={onSignInRequired}
-                    />
-                  ) : (
-                    <>
-                      <p>
-                        Адрес объекта:{' '}
-                        {currentAddress?.formatted ?? listing.address}
-                      </p>
-                      <p>Адрес сохранённого объявления изменить нельзя.</p>
-                    </>
-                  )}
+                  <RequiredCard
+                    enabled={apartmentRent}
+                    title="Сделка и адрес"
+                    icon={MapPin}
+                  >
+                    <label>
+                      Вид сделки
+                      <select
+                        value={deal}
+                        onChange={(event) => changeDeal(event.target.value)}
+                      >
+                        {!selectedDeal && (
+                          <option value={originalDeal} disabled>
+                            {dealLabel(originalDeal)}
+                          </option>
+                        )}
+                        {availableDeals.map((option) => (
+                          <option key={option} value={option}>
+                            {dealLabel(option)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {dealChanged && (!price || !description) && (
+                      <p>Укажите описание и цену для новой сделки.</p>
+                    )}
+                    {session.addressChangeAllowed ? (
+                      <PublishedListingAddress
+                        currentAddress={
+                          currentAddress?.formatted ?? listing.address
+                        }
+                        value={addressEdit}
+                        onChange={setAddressEdit}
+                        onSignInRequired={onSignInRequired}
+                      />
+                    ) : (
+                      <>
+                        <p>
+                          Адрес объекта:{' '}
+                          {currentAddress?.formatted ?? listing.address}
+                        </p>
+                        <p>Адрес сохранённого объявления изменить нельзя.</p>
+                      </>
+                    )}
+                  </RequiredCard>
                   {transportFields.length > 0 && stationPoint && (
                     <>
                       {addressChanged && (
@@ -1311,6 +1345,7 @@ function PublishedListingForm<T extends Listing>({
                         </p>
                       )}
                       <ListingStationChoices
+                        collapsible={foldTransport}
                         point={stationPoint}
                         regionCode={editorAddress?.regionCode}
                         attributes={attributeInputs}
@@ -1325,25 +1360,41 @@ function PublishedListingForm<T extends Listing>({
                     </>
                   )}
                   {transportFields.length > 0 && !stationPoint && (
-                    <ListingPropertyFields
-                      ownerEditor
-                      sapphire
-                      deal={deal}
-                      legend="Метро и МЦД"
-                      category={property.category_code}
-                      attributes={attributeInputs}
-                      propertyFields={transportFields}
-                      commercialType={commercialType}
-                      issues={validation.filter(fieldIssues)}
-                      disabled={busy}
-                      dirty={false}
-                      onFieldChange={changeAttribute}
-                    />
+                    <ExtraCard
+                      title="Метро и МЦД"
+                      icon={TrainFront}
+                      enabled={foldTransport}
+                      answers={transportFields.map(
+                        ({ code }) => attributeInputs[code],
+                      )}
+                      error={transportFields.some(
+                        ({ code }) =>
+                          !!fieldIssues[code] && validation.show(code),
+                      )}
+                    >
+                      <ListingPropertyFields
+                        ownerEditor
+                        sapphire
+                        deal={deal}
+                        legend="Метро и МЦД"
+                        category={property.category_code}
+                        attributes={attributeInputs}
+                        propertyFields={transportFields}
+                        commercialType={commercialType}
+                        issues={validation.filter(fieldIssues)}
+                        disabled={busy}
+                        dirty={false}
+                        onFieldChange={changeAttribute}
+                      />
+                    </ExtraCard>
                   )}
                 </section>
               </EditorSection>
               {detailsFields.length > 0 && (
-                <EditorSection label="Параметры объекта">
+                <EditorSection
+                  enabled={!apartmentRent}
+                  label="Параметры объекта"
+                >
                   <ListingPropertyFields
                     ownerEditor
                     sapphire
@@ -1362,21 +1413,37 @@ function PublishedListingForm<T extends Listing>({
                 </EditorSection>
               )}
               {accessible.length > 0 && (
-                <EditorSection label="Доступная среда">
-                  <section
-                    data-listing-section="accessibility"
-                    className={styles.target}
+                <EditorSection enabled={!apartmentRent} label="Доступная среда">
+                  <ExtraCard
+                    title={accessibilityLegend}
+                    icon={Accessibility}
+                    enabled={
+                      apartmentRent &&
+                      !accessible.some((field) => field.required)
+                    }
+                    answers={accessible.map(
+                      ({ code }) => attributeInputs[code],
+                    )}
+                    error={accessible.some(
+                      ({ code }) =>
+                        !!fieldIssues[code] && validation.show(code),
+                    )}
                   >
-                    <h4 data-editor-heading tabIndex={-1}>
-                      {accessibilityLegend}
-                    </h4>
-                    <ListingAccessibilityFields
-                      fields={accessible}
-                      attributes={attributeInputs}
-                      issues={validation.filter(fieldIssues)}
-                      onFieldChange={changeAttribute}
-                    />
-                  </section>
+                    <section
+                      data-listing-section="accessibility"
+                      className={styles.target}
+                    >
+                      <h4 data-editor-heading tabIndex={-1}>
+                        {accessibilityLegend}
+                      </h4>
+                      <ListingAccessibilityFields
+                        fields={accessible}
+                        attributes={attributeInputs}
+                        issues={validation.filter(fieldIssues)}
+                        onFieldChange={changeAttribute}
+                      />
+                    </section>
+                  </ExtraCard>
                 </EditorSection>
               )}
             </section>

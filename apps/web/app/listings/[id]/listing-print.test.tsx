@@ -116,6 +116,20 @@ test.each(['owner', 'manager'] as const)(
   },
 );
 
+test('public apartment details display the vacancy date and never the broker bonus', async () => {
+  const rentalTerms = {
+    vacantFrom: '2028-02-29',
+    rentalPartnerBonusPercent: 37.25,
+    commission: 50,
+    commissionPayer: 'tenant',
+  } as const;
+  const { container } = await show(null, { ...listing, rentalTerms });
+  expect(container.textContent).toContain('29.02.2028');
+  expect(container.innerHTML).not.toMatch(
+    /rentalPartnerBonusPercent|37[.,]25|бонус посреднику/i,
+  );
+});
+
 test('a guest has no management print action or dedicated print markup', async () => {
   const { container } = await show(null);
   expect(screen.queryByRole('button', { name: 'Печать' })).toBeNull();

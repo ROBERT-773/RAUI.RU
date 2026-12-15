@@ -1,3 +1,37 @@
+.bills {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.375rem;
+}
+.bills button.chip {
+  width: 100%;
+  margin: 0;
+  gap: 0.625rem;
+  justify-content: flex-start;
+  text-align: start;
+  min-width: 0;
+  font-weight: 550;
+  padding: 0.5rem 0.65rem;
+}
+.bills button.chip span {
+  width: 1rem;
+  height: 1rem;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+}
+.bills button.chip[aria-pressed='true'] span::after {
+  content: '';
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+.bills button.chip[aria-invalid='true'] {
+  border-color: var(--cabinet-danger-ink);
+}
 .unitPrice {
   display: flex;
   align-items: center;
@@ -250,10 +284,21 @@
 }
 :global(#listing-editor[data-price-step])
   .options
-  > div:has(> button:nth-child(4):last-child) {
+  > div:not(.months):has(> button:nth-child(4):last-child) {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(46%, 9rem), 1fr));
   gap: 8px;
+}
+.options > .months {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.375rem;
+}
+.months button.chip {
+  min-inline-size: 0;
+  margin: 0;
+  padding-inline: 0.25rem;
+  font-variant-numeric: tabular-nums;
 }
 .policies .options button.chip,
 .binary button.chip,

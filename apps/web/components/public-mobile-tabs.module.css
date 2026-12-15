@@ -5,11 +5,11 @@
 @media screen and (max-width: 767px) {
   :global(html):has(.nav) {
     --public-mobile-tabs-height: calc(4rem + env(safe-area-inset-bottom, 0px));
-    scroll-padding-block-end: var(--public-mobile-tabs-height);
+    scroll-padding-block-end: calc(var(--public-mobile-tabs-height) + 0.75rem);
   }
 
   :global(body):has(.nav) {
-    padding-block-end: var(--public-mobile-tabs-height);
+    padding-block-end: calc(var(--public-mobile-tabs-height) + 0.75rem);
   }
 
   .nav {

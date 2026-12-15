@@ -1,5 +1,6 @@
 import { cache } from 'react';
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import Breadcrumbs from './breadcrumbs';
@@ -19,6 +20,7 @@ import {
 } from '../lib/region-catalog';
 import { searchCatalog, site } from '../lib/server';
 import { BackendRateLimitError } from '../lib/backend';
+import { publicPageMeta, PublicPageMarkup } from './public-page-meta';
 import PublicRateLimit from './public-rate-limit';
 
 export type RegionParams = { params: Promise<{ region: string }> };
@@ -71,15 +73,12 @@ export async function catalogMetadata(
 ): Promise<Metadata> {
   const { title, description, path, result } = await readCatalog(slug, intent);
   return {
-    title,
-    description,
-    alternates: { canonical: site + path },
+    ...publicPageMeta({ title, description, url: site + path }),
     robots: {
       index:
         !(result instanceof BackendRateLimitError) && result.items.length > 0,
       follow: true,
     },
-    openGraph: { title, description, url: site + path },
   };
 }
 export default async function RegionalCatalogPage({
@@ -89,7 +88,7 @@ export default async function RegionalCatalogPage({
   slug: string | null;
   intent: RegionIntent;
 }) {
-  const { region, locality, definition, result, title, path } =
+  const { region, locality, definition, result, title, path, description } =
     await readCatalog(slug, intent);
   if (result instanceof BackendRateLimitError)
     return (
@@ -109,6 +108,10 @@ export default async function RegionalCatalogPage({
   crumbs.push({ label: title, href: path });
   return (
     <main id="content">
+      <PublicPageMarkup
+        info={{ title, description, url: site + path }}
+        nonce={(await headers()).get('x-nonce')}
+      />
       <Breadcrumbs items={crumbs} />
       <SearchProduct
         title={title}

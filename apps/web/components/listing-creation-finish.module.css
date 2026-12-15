@@ -497,6 +497,41 @@
   }
 }
 
+:global(#listing-editor[data-price-step])
+  .stepDetails
+  .stepActions[data-price-actions] {
+  position: sticky;
+  z-index: 6;
+  bottom: 0;
+  align-self: end;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.24fr);
+  gap: 0.5rem;
+  padding: 0.65rem 0 max(0.65rem, env(safe-area-inset-bottom, 0px));
+  margin: 0.25rem 0 0;
+  background: var(--creation-surface, var(--cabinet-surface));
+  box-shadow: 0 -8px 14px -10px rgb(22 57 112 / 18%);
+}
+:global(#listing-editor[data-price-step])
+  .stepDetails
+  .stepActions[data-price-actions]
+  button {
+  font-size: clamp(0.8125rem, 3.8vw, 0.94rem);
+  padding-inline: 0.2rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+:global(#listing-editor[data-price-step])
+  .stepDetails:has([data-price-actions])
+  :is(input, textarea, select, summary, button) {
+  scroll-margin-block: 4.5rem calc(6rem + env(safe-area-inset-bottom, 0px));
+}
+@media (max-height: 27rem) {
+  :global(#listing-editor[data-price-step])
+    .stepDetails
+    .stepActions[data-price-actions] {
+    position: static;
+  }
+}
 .summary {
   inline-size: min(24rem, calc(100% - 2rem));
   border: 1px solid var(--creation-line);

@@ -589,6 +589,43 @@ test.each(['saved', 'conflict', 'closed'] as const)(
   },
 );
 
+test('long apartment cards keep both choices after changing the deal and leave address details optional', async () => {
+  setup();
+  render(<NewListing standalone onCreated={vi.fn()} />);
+  const button = (name: string) => screen.getByRole('button', { name });
+  const card = (name: string) => button(name).closest('[data-required-card]');
+  expect(card('Сдать')).toBeTruthy();
+  fireEvent.click(button('Сдать'));
+  expect(card('Сдать надолго')).toBeTruthy();
+  fireEvent.click(button('Сдать надолго'));
+  await screen.findByRole('button', { name: 'Квартира' });
+  expect(card('Квартира')).toBeTruthy();
+  fireEvent.click(button('Квартира'));
+  await screen.findByLabelText('Площадь *');
+  fireEvent.click(button('Изменить сделку'));
+  fireEvent.click(button('Сдать'));
+  fireEvent.click(button('Сдать надолго'));
+  const summary = card('Изменить тип недвижимости');
+  expect(summary).toBeTruthy();
+  expect(summary).toBe(card('Изменить сделку'));
+  expect(summary?.textContent).toContain('Квартира');
+  await advanceStep(button('Указать адрес'));
+  const address = screen.getByLabelText('Адрес');
+  expect(address.closest('[data-required-card]')).toBeTruthy();
+  const manual = screen.getByText('Уточнить адрес вручную').closest('details')!;
+  expect(manual.open).toBe(false);
+  fireEvent.click(manual.querySelector('summary')!);
+  expect(manual.open).toBe(true);
+  fireEvent.change(address, { target: { value: 'Москва' } });
+  expect(screen.getByLabelText('Район').closest('details')).toBe(manual);
+  fireEvent.change(screen.getByLabelText('Район'), {
+    target: { value: 'Центральный' },
+  });
+  fireEvent.click(manual.querySelector('summary')!);
+  expect(manual.open).toBe(false);
+  expect(screen.getByLabelText('Район')).toHaveProperty('value', 'Центральный');
+});
+
 test('rental duration stays on the deal step and choosing the same deal keeps the selected property type', async () => {
   setup();
   render(<NewListing onCreated={vi.fn()} />);
@@ -694,6 +731,149 @@ test('switching a sale draft to rent keeps the address but clears the former tit
   });
   expect([...drafts.values()][0]?.form.terms).toEqual({});
   expect([...drafts.values()][0]?.form.attributes).toEqual({});
+});
+
+test('changing an apartment sale to long rent reopens the same draft without the old offer', async () => {
+  const drafts = setup();
+  const created = vi.fn();
+  const owner = 'owner-deal';
+  const id = '11111111-1111-4111-8111-111111111111';
+  const respond = vi.mocked(api).getMockImplementation()!;
+  vi.mocked(api).mockImplementation(async (path, method, body, options) => {
+    if (path === 'v1/listings' && method === 'POST') return { id };
+    return respond(path, method, body, options);
+  });
+  const first = render(
+    <NewListing accountUserId={owner} onCreated={created} />,
+  );
+  await fill('sale');
+  fireEvent.click(screen.getByLabelText('Возможен торг'));
+  await advanceStep(
+    screen.getByRole('button', { name: 'Сохранить в черновики' }),
+  );
+  const [sale] = [...drafts.values()];
+  expect(sale!.form).toMatchObject({
+    title: 'Квартира рядом с парком',
+    price: '5000000',
+    deal: 'sale',
+    terms: { negotiable: true },
+  });
+  for (let step = 0; step < 3; step++)
+    fireEvent.click(screen.getByRole('button', { name: 'Назад' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Изменить сделку' }));
+  await chooseApartment('Сдать надолго');
+  await screen.findByLabelText('Площадь *');
+  await advanceStep();
+  await advanceStep();
+  fireEvent.change(screen.getByLabelText('Площадь *'), {
+    target: { value: '40' },
+  });
+  enterApartmentFloors();
+  await advanceStep(
+    screen.getByRole('button', { name: 'Сохранить в черновики' }),
+  );
+  const saved = drafts.get(sale!.id)!;
+  expect(drafts.size).toBe(1);
+  expect(saved.version).toBeGreaterThan(sale!.version);
+  expect(saved.form).toMatchObject({
+    step: 2,
+    category: 'apartment',
+    deal: 'long_rent',
+    address: sale!.form.address,
+    title: '',
+    price: '',
+  });
+  expect(saved.form.terms).toEqual({});
+  expect(saved.form).not.toHaveProperty('description');
+  first.unmount();
+  localStorage.clear();
+  const resumed = render(
+    <NewListing
+      standalone
+      initialDraftId={saved.id}
+      accountUserId={owner}
+      onCreated={created}
+    />,
+  );
+  await screen.findByRole('heading', { name: 'Параметры квартиры' });
+  await screen.findByLabelText('Площадь *');
+  await advanceStep(
+    screen.getByRole('button', { name: 'Перейти к фотографиям' }),
+  );
+  await waitFor(() => expect(created).toHaveBeenCalledExactlyOnceWith(id));
+  const post = vi
+    .mocked(api)
+    .mock.calls.find(
+      ([path, method]) => path === 'v1/listings' && method === 'POST',
+    )![2] as {
+    dealType: string;
+    title?: string;
+    price?: number;
+    description?: string;
+    property: { category: string; attributes: Record<string, unknown> };
+  };
+  expect(post).toMatchObject({
+    dealType: 'long_rent',
+    formDraft: { id: saved.id, version: drafts.get(saved.id)!.version },
+    property: { category: 'apartment' },
+  });
+  for (const field of ['title', 'price', 'description', 'terms'])
+    expect(post).not.toHaveProperty(field);
+  resumed.unmount();
+
+  // The editor only sees the submitted fields. A browser copy from another
+  // deal must not fill a newly empty title, description or price.
+  const row = {
+    id,
+    property_id: 'property-deal',
+    status: 'draft',
+    version: 1,
+    deal_type: post.dealType,
+    title: post.title ?? '',
+    description: post.description ?? '',
+    price: post.price ?? null,
+    terms: {},
+  };
+  vi.mocked(api).mockImplementation(async (path, ...args) => {
+    if (path === 'v1/auth/me')
+      return {
+        id: owner,
+        role: 'owner',
+        email_verified_at: 'now',
+        phone_verified_at: 'now',
+      };
+    if (path === 'v1/listings?limit=20') return [row];
+    if (path === 'v1/listings/' + id) return row;
+    if (path === 'v1/properties/' + row.property_id)
+      return {
+        id: row.property_id,
+        version: 1,
+        category_code: post.property.category,
+        attributes: post.property.attributes,
+      };
+    if (path === 'v1/media/listing/' + id || path.endsWith('/history'))
+      return [];
+    return respond(path, ...args);
+  });
+  const key = 'raui:listing-offer:' + owner + ':' + id;
+  const previous = JSON.stringify({
+    version: row.version,
+    dealType: sale!.form.deal,
+    edits: {
+      title: sale!.form.title,
+      price: sale!.form.price,
+      description: 'Продаётся квартира рядом с парком.',
+    },
+  });
+  localStorage.setItem(key, previous);
+  render(<OwnerListings initialListingId={id} />);
+  await screen.findByText(/Проверьте локальные правки/);
+  for (const name of ['Название', 'Описание', 'Цена, ₽ в месяц'])
+    expect(screen.getByRole('textbox', { name })).toHaveProperty('value', '');
+  expect(localStorage.getItem(key)).toBe(previous);
+  expect(
+    vi.mocked(api).mock.calls.filter(([, method]) => method === 'PATCH'),
+  ).toEqual([]);
 });
 
 test('restores a locally saved address for the same account and saves it when the connection returns', async () => {
@@ -2761,6 +2941,11 @@ test.each([
     fireEvent.click(
       await address.findByRole('button', { name: 'Москва, улица 1' }),
     );
+    if (dealLabel === 'Сдать надолго') {
+      const metro = await address.findByText('Метро и МЦД');
+      expect(metro.closest('details')?.open).toBe(false);
+      fireEvent.click(metro);
+    }
     const transport = within(
       await address.findByRole('group', { name: 'Ближайшие станции' }),
     );
@@ -2804,6 +2989,11 @@ test.each([
         onCreated={created}
       />,
     );
+    if (dealLabel === 'Сдать надолго') {
+      const metro = await screen.findByText('Метро и МЦД');
+      expect(metro.closest('details')?.open).toBe(false);
+      fireEvent.click(metro);
+    }
     const restored = within(
       await screen.findByRole('group', { name: 'Ближайшие станции' }),
     );
@@ -2988,7 +3178,7 @@ test('long rental offers use rent-specific terms when saving a draft', async () 
     target: { value: 'several_months' },
   });
   const separate = screen.getByRole('button', {
-    name: 'Оплачиваются отдельно',
+    name: 'Арендатор оплачивает всю квитанцию',
   });
   fireEvent.click(separate);
   expect(separate.getAttribute('aria-pressed')).toBe('true');
@@ -3005,6 +3195,7 @@ test('long rental offers use rent-specific terms when saving a draft', async () 
         longRentDuration: 'several_months',
         deposit: 10000,
         utilitiesIncluded: false,
+        utilitiesFullBill: true,
       },
     }),
     expect.any(Object),
@@ -3234,7 +3425,7 @@ test('resuming a long rental draft restores its duration and prepayment independ
   );
   const duration = await screen.findByLabelText('Срок аренды');
   expect(duration).toHaveProperty('value', 'year_or_longer');
-  const prepayment = screen.getByRole('group', { name: 'Предоплата' });
+  const prepayment = screen.getByRole('group', { name: 'Предоплата, мес.' });
   expect(
     within(prepayment).getByRole('button', { name: '1 месяц' }),
   ).toHaveProperty('ariaPressed', 'true');
@@ -3336,6 +3527,97 @@ test('creates a draft with explicit region and zero coordinates', async () => {
     expect.objectContaining({ idempotencyKey: expect.any(String) }),
   );
 });
+test.each([
+  ['0,01', 19],
+  ['48,125', -1],
+] as const)(
+  'long apartment reopens saved area %s and floor %s before posting numeric values',
+  async (area, floor) => {
+    const drafts = setup();
+    const created = vi.fn();
+    const open = (id = '') =>
+      render(
+        <NewListing
+          standalone
+          accountUserId="owner-boundaries"
+          initialDraftId={id}
+          onCreated={created}
+        />,
+      );
+    const first = open();
+    await chooseApartment('Сдать надолго');
+    await screen.findByLabelText('Площадь *');
+    await advanceStep();
+    for (const [label, value] of [
+      ['Адрес', 'Москва, Тверская улица, 19'],
+      ['Населённый пункт', 'Москва'],
+      ['Долгота', '37.62'],
+      ['Широта', '55.76'],
+    ] as const)
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    await advanceStep(
+      screen.getByRole('button', { name: 'К характеристикам' }),
+    );
+    for (const [label, value] of [
+      ['Площадь *', area],
+      ['Этажей *', '19'],
+      ['Этаж *', String(floor)],
+    ] as const)
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    await advanceStep(
+      screen.getByRole('button', { name: 'Сохранить в черновики' }),
+    );
+    const [saved] = [...drafts.values()];
+    const numericArea = Number(area.replace(',', '.'));
+    expect(saved!.form).toMatchObject({
+      step: 2,
+      deal: 'long_rent',
+      category: 'apartment',
+      attributes: {
+        area: String(numericArea),
+        floor: String(floor),
+        floors: '19',
+      },
+    });
+    first.unmount();
+    localStorage.clear();
+    open(saved!.id);
+    await screen.findByRole('heading', { name: 'Параметры квартиры' });
+    expect(await screen.findByLabelText('Площадь *')).toHaveProperty(
+      'value',
+      area,
+    );
+    expect(screen.getByLabelText('Этаж *')).toHaveProperty(
+      'value',
+      String(floor),
+    );
+    expect(screen.getByLabelText('Этажей *')).toHaveProperty('value', '19');
+    await advanceStep(
+      screen.getByRole('button', { name: 'Перейти к фотографиям' }),
+    );
+    await waitFor(() =>
+      expect(created).toHaveBeenCalledExactlyOnceWith('listing-1'),
+    );
+    expect(api).toHaveBeenCalledWith(
+      'v1/listings',
+      'POST',
+      expect.objectContaining({
+        dealType: 'long_rent',
+        formDraft: { id: saved!.id, version: drafts.get(saved!.id)!.version },
+        property: expect.objectContaining({
+          category: 'apartment',
+          attributes: expect.objectContaining({
+            area: numericArea,
+            floor,
+            floors: 19,
+          }),
+        }),
+      }),
+      expect.any(Object),
+    );
+  },
+);
+
 test('an invalid floor keeps the user on the characteristics step until corrected', async () => {
   setup();
   render(<NewListing onCreated={vi.fn()} />);

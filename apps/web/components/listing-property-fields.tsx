@@ -16,8 +16,16 @@ import {
   Wind,
   type LucideIcon,
 } from 'lucide-react';
-import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import {
+  Fragment,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
+import {
+  apartmentRentalAmenities,
   commercialInfrastructureLabels,
   listingFieldRule,
   isCommercialInfrastructureCode,
@@ -36,6 +44,7 @@ import ListingBuildingInput from './listing-building-input';
 import ListingMeasureInput, { propertyMeasure } from './listing-measure-input';
 import ListingCountrySections, { siteTags } from './listing-country-sections';
 import ListingEditorAttributes, {
+  CollapsedAccessibility,
   EditorSelect,
 } from './listing-editor-attributes';
 import editorStyles from './listing-editor-attributes.module.css';
@@ -69,6 +78,7 @@ import {
 } from '../lib/listing-attribute-fields';
 
 const amenityCodes = new Set([
+  ...Object.keys(apartmentRentalAmenities),
   'kitchen_furniture',
   'room_furniture',
   'air_conditioning',
@@ -96,6 +106,7 @@ const apartmentMetrics = [
   'area',
   'living_area',
   'kitchen_area',
+  'apartment_layout',
   'room_details',
   'floor',
   'floors',
@@ -129,6 +140,8 @@ function PropertyCount({
   editable = false,
   studio = false,
   allowZero = false,
+  roomChips = false,
+  showEmptyLabel = false,
 }: {
   field: PropertyField;
   value: string;
@@ -139,9 +152,13 @@ function PropertyCount({
   editable?: boolean;
   studio?: boolean;
   allowZero?: boolean;
+  roomChips?: boolean;
+  showEmptyLabel?: boolean;
 }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
+  const [editingExactCount, setEditingExactCount] = useState(false);
+  const focusExactCount = useRef(false);
   const [local, setLocal] = useState(value);
   const current = onChange ? value : local;
   const existing = Number(current);
@@ -150,6 +167,15 @@ function PropertyCount({
   const count = Number.isFinite(existing)
     ? Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Math.floor(existing)))
     : 0;
+  // Keep the input mounted while typing a multi-digit count such as 12.
+  const showExactCount = roomChips && (count >= 6 || editingExactCount);
+  useLayoutEffect(() => {
+    if (showExactCount && focusExactCount.current) {
+      focusExactCount.current = false;
+      input.current?.focus();
+      input.current?.select();
+    }
+  }, [showExactCount]);
 
   useEffect(() => {
     if (onChange) return;
@@ -176,9 +202,105 @@ function PropertyCount({
     setLocal(next);
   }
 
+  function editCount(event: React.ChangeEvent<HTMLInputElement>) {
+    const next = event.currentTarget.value;
+    if (!onChange) {
+      setLocal(next);
+      return;
+    }
+    if (
+      next === '' ||
+      (/^\d+$/.test(next) && Number.isSafeInteger(Number(next)))
+    )
+      change(next === '' ? '' : String(Number(next)));
+  }
+
+  if (roomChips && onChange) {
+    return (
+      <div
+        role="group"
+        data-metric="rooms"
+        className={bathroomStyles.roomChips}
+        aria-label="Быстрый выбор количества комнат"
+        aria-describedby={help ? id + '-help' : undefined}
+      >
+        <span className={bathroomStyles.caption}>
+          {field.name}
+          {field.required && <ListingRequiredMark />}
+        </span>
+        <div>
+          {['Студия', '1', '2', '3', '4', '5', '6+'].map((label, index) => {
+            const active =
+              current !== '' && (index === 6 ? count >= 6 : count === index);
+            return (
+              <button
+                type="button"
+                key={label}
+                data-metric-focus={
+                  !showExactCount && index === 0 ? true : undefined
+                }
+                aria-invalid={
+                  help && !showExactCount && index === 0 ? true : undefined
+                }
+                aria-describedby={
+                  help && !showExactCount && index === 0
+                    ? id + '-help'
+                    : undefined
+                }
+                aria-pressed={active}
+                onClick={() => {
+                  if (index === 6) {
+                    if (showExactCount) {
+                      input.current?.focus();
+                      input.current?.select();
+                    } else focusExactCount.current = true;
+                    if (!active) change('6');
+                    return;
+                  }
+                  setEditingExactCount(false);
+                  change(active ? '' : String(index));
+                }}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+        {showExactCount ? (
+          <label>
+            Точное количество комнат
+            <input
+              ref={input}
+              name={field.code}
+              value={current}
+              type="number"
+              min={6}
+              inputMode="numeric"
+              placeholder="Не указано"
+              required={field.required}
+              aria-invalid={help ? true : undefined}
+              aria-describedby={help ? id + '-help' : undefined}
+              onFocus={() => setEditingExactCount(true)}
+              onBlur={() => setEditingExactCount(false)}
+              onChange={editCount}
+            />
+          </label>
+        ) : (
+          <input name={field.code} value={current} type="hidden" />
+        )}
+        {help && (
+          <small className={styles.help} id={id + '-help'}>
+            {help}
+          </small>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div
       className={bathroomStyles.row}
+      data-empty-label={showEmptyLabel || undefined}
       data-sapphire={sapphire || undefined}
       data-compact={editable || undefined}
       data-metric={editable ? field.code : undefined}
@@ -212,7 +334,9 @@ function PropertyCount({
           name={field.code}
           type="number"
           placeholder={
-            sapphire && field.code !== 'commercial_workplaces'
+            sapphire &&
+            !showEmptyLabel &&
+            field.code !== 'commercial_workplaces'
               ? '—'
               : 'Не указано'
           }
@@ -225,20 +349,7 @@ function PropertyCount({
           aria-invalid={help ? true : undefined}
           aria-describedby={help ? `${id}-help` : undefined}
           {...(onChange ? { value } : { defaultValue: value })}
-          {...(editable && {
-            onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
-              const next = event.target.value;
-              if (!onChange) {
-                setLocal(next);
-                return;
-              }
-              if (
-                !next ||
-                (/^\d+$/.test(next) && Number.isSafeInteger(Number(next)))
-              )
-                change(next === '' ? '' : String(Number(next)));
-            },
-          })}
+          {...(editable && { onChange: editCount })}
         />
         <button
           type="button"
@@ -382,9 +493,18 @@ export default function ListingPropertyFields({
     'aparthotel',
   ].includes(category);
   const editingApartment = ownerEditor && studioAvailable;
+  const rentalApartment = category === 'apartment' && deal === 'long_rent';
   const flatLayout = studioAvailable && (sapphire || editingApartment);
+  const [studioConfirmation, setStudioConfirmation] = useState<string>();
+  const [localMetrics, setLocalMetrics] = useState<Record<string, string>>({});
+  const [resetVersion, setResetVersion] = useState(0);
+  const panel = useRef<HTMLFieldSetElement>(null);
+  const attributes =
+    editingApartment && !onFieldChange
+      ? { ...savedAttributes, ...localMetrics }
+      : savedAttributes;
   const scenarioAnswers = {
-    ...savedAttributes,
+    ...attributes,
     commercial_property_type:
       commercialType ?? savedAttributes.commercial_property_type,
   };
@@ -396,14 +516,6 @@ export default function ListingPropertyFields({
       scenarioAnswers,
       field.kind,
     );
-  const [studioConfirmation, setStudioConfirmation] = useState<string>();
-  const [localMetrics, setLocalMetrics] = useState<Record<string, string>>({});
-  const [resetVersion, setResetVersion] = useState(0);
-  const panel = useRef<HTMLFieldSetElement>(null);
-  const attributes =
-    editingApartment && !onFieldChange
-      ? { ...savedAttributes, ...localMetrics }
-      : savedAttributes;
   const changeMetric =
     onFieldChange ??
     (editingApartment
@@ -521,7 +633,15 @@ export default function ListingPropertyFields({
     (deal !== 'short_rent' || hasBreakdown) &&
     propertyFields.some((f) => f.code === 'room_details');
   const multipleRooms = separateRooms && hasBreakdown;
-  const filledLayout = layout !== '' && layout !== '[]';
+  const overallLayout =
+    rentalApartment &&
+    propertyFields.some(
+      (field) => field.code === 'apartment_layout' && ruleFor(field).visible,
+    )
+      ? String(attributes.apartment_layout ?? '')
+      : '';
+  const filledLayout = (layout !== '' && layout !== '[]') || !!overallLayout;
+  const layoutSnapshot = JSON.stringify([layout, overallLayout]);
   const studio =
     (sapphire || editingApartment) &&
     studioAvailable &&
@@ -596,6 +716,14 @@ export default function ListingPropertyFields({
             ruleFor(field).visible,
         )
       : [];
+  const accessPanel = accessible.length > 0 && (
+    <ListingAccessibilityFields
+      fields={accessible}
+      attributes={attributes}
+      issues={issues}
+      onFieldChange={onFieldChange}
+    />
+  );
   return (
     <fieldset disabled={disabled} hidden={hidden} ref={panel}>
       <legend>
@@ -633,6 +761,8 @@ export default function ListingPropertyFields({
         <Sections
           grouped={grouped}
           category={category}
+          rentalApartment={rentalApartment}
+          bathroomInPlan={!!bathroomInPlan}
           answers={attributes}
           issues={issues}
           extraStation={extraStationButton}
@@ -641,6 +771,7 @@ export default function ListingPropertyFields({
             .filter(
               ({ code }) =>
                 !metroAttributeCodes.includes(code) &&
+                !(studio && code === 'room_details') &&
                 !(bathroomInPlan && code === 'bathroom_area') &&
                 !isAccessibilityField(code) &&
                 !isCommercialInfrastructureCode(code),
@@ -648,7 +779,6 @@ export default function ListingPropertyFields({
             .concat(metroFields)}
         >
           {(field) => {
-            if (studio && field.code === 'room_details') return null;
             if (
               multipleRooms &&
               (field.code === 'room_area' || field.code === 'rooms_for_rent')
@@ -672,7 +802,8 @@ export default function ListingPropertyFields({
             }
             if (
               (sapphire ||
-                (editingApartment && field.code === 'rooms') ||
+                ((editingApartment || rentalApartment) &&
+                  field.code === 'rooms') ||
                 (ownerEditor &&
                   category === 'room' &&
                   isPositiveCountField(field.code))) &&
@@ -692,6 +823,9 @@ export default function ListingPropertyFields({
                     editable
                     allowZero={field.code === 'commercial_water_points'}
                     studio={offersStudio}
+                    roomChips={
+                      offersStudio && ruleFor(field).control === 'chips'
+                    }
                     field={field}
                     value={String(attributes[field.code] ?? '')}
                     help={issues[field.code]}
@@ -702,7 +836,7 @@ export default function ListingPropertyFields({
                         Number(next) === 0 &&
                         filledLayout
                       ) {
-                        setStudioConfirmation(layout);
+                        setStudioConfirmation(layoutSnapshot);
                         return;
                       }
                       setStudioConfirmation(undefined);
@@ -744,16 +878,19 @@ export default function ListingPropertyFields({
                       changeMetric(code, next);
                     }}
                   />
-                  {offersStudio && studioConfirmation === layout && (
+                  {offersStudio && studioConfirmation === layoutSnapshot && (
                     <div className={bathroomStyles.confirm}>
                       <p role="status">
-                        При выборе студии удалятся площади и планировка
-                        отдельных комнат.
+                        {overallLayout
+                          ? 'При выборе студии удалятся планировка квартиры и сведения об отдельных комнатах.'
+                          : 'При выборе студии удалятся площади и планировка отдельных комнат.'}
                       </p>
                       <button
                         type="button"
                         onClick={() => {
-                          changeMetric('room_details', '');
+                          if (overallLayout)
+                            changeMetric('apartment_layout', '');
+                          if (layout) changeMetric('room_details', '');
                           changeMetric('rooms', '0');
                           setStudioConfirmation(undefined);
                         }}
@@ -776,6 +913,7 @@ export default function ListingPropertyFields({
               return (
                 <ListingFloorFields
                   key={'floor-fields-' + resetVersion}
+                  showEmptyLabel={rentalApartment}
                   fields={floorFields}
                   attributes={attributes}
                   autofilledFloors={autofilledFloors}
@@ -801,7 +939,7 @@ export default function ListingPropertyFields({
               );
             }
             if (
-              editingApartment &&
+              (editingApartment || (rentalApartment && sapphire)) &&
               elevatorCounts.includes(field) &&
               field.kind === 'number'
             ) {
@@ -812,6 +950,7 @@ export default function ListingPropertyFields({
                   sapphire
                   editable
                   allowZero
+                  showEmptyLabel={rentalApartment}
                   value={String(attributes[field.code] ?? '')}
                   help={issues[field.code]}
                   onChange={onFieldChange}
@@ -869,6 +1008,7 @@ export default function ListingPropertyFields({
                           />
                         )}
                         <PropertyCount
+                          showEmptyLabel={rentalApartment}
                           sapphire={sapphire}
                           field={countField}
                           value={String(attributes[countField.code] ?? '')}
@@ -911,6 +1051,7 @@ export default function ListingPropertyFields({
                   )}
                   {bathroomCounts.map((countField) => (
                     <PropertyCount
+                      showEmptyLabel={rentalApartment}
                       sapphire={sapphire}
                       key={countField.code}
                       field={countField}
@@ -939,6 +1080,7 @@ export default function ListingPropertyFields({
                   key={field.code}
                   value={value}
                   hideArea={hasRoomArea}
+                  overallLayout={overallLayout}
                   {...(sapphire &&
                     onFieldChange &&
                     category !== 'room' && {
@@ -1371,16 +1513,20 @@ export default function ListingPropertyFields({
           }}
         </Sections>
       </div>
-      {accessible.length > 0 && (
-        <EditorSection label="Доступная среда" enabled={ownerEditor}>
-          <ListingAccessibilityFields
+      {accessPanel &&
+        (rentalApartment && !accessible.some((field) => field.required) ? (
+          <CollapsedAccessibility
             fields={accessible}
-            attributes={attributes}
+            answers={attributes}
             issues={issues}
-            onFieldChange={onFieldChange}
-          />
-        </EditorSection>
-      )}
+          >
+            {accessPanel}
+          </CollapsedAccessibility>
+        ) : (
+          <EditorSection label="Доступная среда" enabled={ownerEditor}>
+            {accessPanel}
+          </EditorSection>
+        ))}
       {infrastructureFields.length > 0 && (
         <div className={groupStyles.sections}>
           <details className={groupStyles.card}>

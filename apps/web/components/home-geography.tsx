@@ -8,6 +8,7 @@ import { catalogHref } from '../lib/catalog-links';
 import geography from '../lib/archived-geography.json';
 import districts from '../lib/moscow-districts.json';
 import styles from './home-geography.module.css';
+import { SelectedGeography } from './selected-geography';
 
 function Collection({
   title,
@@ -49,8 +50,10 @@ function Collection({
 
 export function HomeGeography({
   regions,
+  preferred = '',
 }: {
   regions: { code: string; name: string }[];
+  preferred?: string;
 }) {
   const namesByCode = new Map(
     [...catalogRegions, ...regions].map(({ code, name }) => [code, name]),
@@ -66,6 +69,10 @@ export function HomeGeography({
     >
       <div className={styles.heading}>
         <h2 id="home-geography-title">Недвижимость по городам и регионам</h2>
+        <SelectedGeography
+          regions={sortedRegions.map(([code, name]) => ({ code, name }))}
+          preferred={preferred}
+        />
         <a href="#raui-footer">
           Помощь и контакты <span aria-hidden="true">↓</span>
         </a>

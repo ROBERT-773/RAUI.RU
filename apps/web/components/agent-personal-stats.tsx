@@ -121,7 +121,8 @@ function DailyActivity({ points }: { points: ActivityPoint[] }) {
                     <td>{leads.toLocaleString('ru-RU')}</td>
                     {hasInventory && (
                       <td>
-                        {publishedListings?.toLocaleString('ru-RU') ?? '—'}
+                        {publishedListings?.toLocaleString('ru-RU') ??
+                          'Нет данных'}
                       </td>
                     )}
                   </tr>

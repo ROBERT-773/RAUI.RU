@@ -271,7 +271,7 @@ function SearchWorkspace({
           <p id="admin-search-hint">
             {users
               ? 'Введите ID, email, имя или полный номер телефона.'
-              : 'Введите UUID объявления, заголовок или адрес.'}
+              : 'Введите идентификатор объявления, заголовок или адрес.'}
           </p>
           <div className={styles.controls}>
             <input
@@ -380,7 +380,7 @@ function SearchWorkspace({
                           <dl className={styles.facts}>
                             <dt>ID автора</dt>
                             <dd>{item.sellerPublicId}</dd>
-                            <dt>UUID объявления</dt>
+                            <dt>Идентификатор объявления</dt>
                             <dd>{item.id}</dd>
                           </dl>
                         </details>

@@ -1,4 +1,5 @@
 import {
+  apartmentRentalAmenities,
   commercialLeaseTypes,
   houseOffers,
   type CommercialLeaseType,
@@ -141,6 +142,7 @@ export const attributeLabels: Record<string, string> = {
   kitchen_furniture: 'Мебель на кухне',
   room_furniture: 'Мебель в комнатах',
   dishwasher: 'Посудомоечная машина',
+  ...apartmentRentalAmenities,
   equipment: 'Техника',
   mortgage: 'Ипотека',
   market: 'Рынок',
@@ -150,6 +152,7 @@ export const attributeLabels: Record<string, string> = {
   kitchen_area: 'Площадь кухни, м²',
   living_area: 'Жилая площадь, м²',
   room_details: 'Площади и планировка комнат',
+  apartment_layout: 'Планировка квартиры',
   passenger_elevators: 'Пассажирские лифты',
   freight_elevators: 'Грузовые лифты',
   separate_bathrooms: 'Раздельные санузлы',

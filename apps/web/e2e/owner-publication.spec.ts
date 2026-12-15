@@ -256,7 +256,12 @@ async function uploadDraftPhotos(
   page: Page,
   draft: Locator,
   listingId: string,
-  { withFloorPlan = false, previewAvailableOnStep = true, photoCount = 5 } = {},
+  {
+    withFloorPlan = false,
+    previewAvailableOnStep = true,
+    photoCount = 5,
+    singleBatch = false,
+  } = {},
 ) {
   const photoInput = draft.getByLabel('Добавить фотографию', { exact: true });
   const sources = draft.getByRole('group', {
@@ -335,10 +340,14 @@ async function uploadDraftPhotos(
   for (let index = 0; index < batchFiles.length; index++) {
     const number = index + 1;
     await expect(photoInput).toBeEnabled();
-    const uploadInput = index === 0 && mobile ? camera : photoInput;
+    const uploadInput =
+      index === 0 && mobile && !singleBatch ? camera : photoInput;
     const batch = index === 1 && !previewAvailableOnStep;
     const files = batchFiles
-      .slice(index, index + (batch ? photoCount - 3 : 1))
+      .slice(
+        index,
+        singleBatch ? photoCount : index + (batch ? photoCount - 3 : 1),
+      )
       .map((photo, offset) => ({
         name:
           offset === 1
@@ -363,7 +372,7 @@ async function uploadDraftPhotos(
             ])
           )[0]
         : null;
-    if (chooser) expect(chooser.isMultiple()).toBe(index === 1);
+    if (chooser) expect(chooser.isMultiple()).toBe(singleBatch || index === 1);
     const uploaded = page.waitForResponse((value) =>
       endpoint(value, 'POST', '/api/v1/media'),
     );
@@ -465,7 +474,9 @@ async function uploadDraftPhotos(
 
 async function openDraftPreview(page: Page, draft: Locator) {
   const openPreview = draft.getByRole('button', {
-    name: 'Перейти к предпросмотру',
+    name: (await draft.locator('[data-price-actions]').count())
+      ? 'Предпросмотр'
+      : 'Перейти к предпросмотру',
     exact: true,
   });
   await expect(
@@ -2845,6 +2856,10 @@ test('gallery overflow preselects free slots and sends the HEIC original for con
     const secondPhoto = (await photos())[1]!;
     // Choosing a cover must also work after editing a field on the same step.
     const unsavedTour = editor.locator('input[name="virtualTourUrl"]');
+    const closedMedia = editor.locator(
+      '[data-card="Видео и 3D-тур"]:not([open]) > summary',
+    );
+    if (await closedMedia.count()) await closedMedia.click();
     const beforeTour = await unsavedTour.inputValue();
     const tour = 'https://example.org/tour/unsaved';
     await unsavedTour.fill(tour);
@@ -4518,7 +4533,7 @@ const apartmentRentals = {
     facts: [
       ['Залог', '25 000 ₽'],
       ['Комиссия', '35 %'],
-      ['Коммунальные платежи включены', 'Нет'],
+      ['Коммунальные платежи', 'Арендатор оплачивает всю квитанцию'],
     ],
   },
   short_rent: {
@@ -4668,13 +4683,20 @@ async function prepareLongRentalPreview(
   const priceField = draft.getByLabel(priceLabel, { exact: true });
   await expect(priceField).toBeEmpty();
   const depositField = draft.getByLabel('Залог, ₽', { exact: true });
+  const revealRentCard = async (label: string) => {
+    const closed = draft.locator(
+      '[data-card="' + label + '"]:not([open]) > summary',
+    );
+    if (await closed.count()) await closed.click();
+  };
+  await revealRentCard('Залог и предоплата');
   await depositField.fill('25000');
   const [partialPriceSaved] = await Promise.all([
     page.waitForResponse(
       (response) => endpoint(response, 'PATCH', listingPath),
       saveTimeout,
     ),
-    next('Сохранить и выйти').click(saveTimeout),
+    next('Сохранить').click(saveTimeout),
   ]);
   expect(partialPriceSaved.status(), await partialPriceSaved.text()).toBe(200);
   expect(partialPriceSaved.request().postDataJSON()).toMatchObject({
@@ -4684,11 +4706,12 @@ async function prepareLongRentalPreview(
     'price',
   );
   expect(await partialPriceSaved.json()).toMatchObject({ id: listingId });
-  await page
-    .getByRole('button', { name: 'Открыть сохранённый черновик' })
-    .click();
+  await page.reload();
   await expect(page).toHaveURL(sameListing, saveTimeout);
   await expect(stage('Цена и условия')).toBeVisible(saveTimeout);
+  await revealRentCard('Залог и предоплата');
+  await revealRentCard('Комиссия и бонус');
+  await revealRentCard('Комиссия');
   await expect(depositField).toHaveValue('25 000');
   await expect(priceField).toBeEmpty();
   await priceField.pressSequentially(price);
@@ -4702,22 +4725,27 @@ async function prepareLongRentalPreview(
   for (const [label, value] of apartmentRentals.long_rent.fields) {
     await draft.getByLabel(label, { exact: true }).fill(value);
   }
-  const utilities = draft.getByRole('button', {
-    name: 'Оплачиваются отдельно',
+  const fullBill = draft.getByRole('button', {
+    name: 'Арендатор оплачивает всю квитанцию',
     exact: true,
   });
-  await utilities.click();
+  await fullBill.click();
   const [priceSaved] = await Promise.all([
     page.waitForResponse(
       (response) => endpoint(response, 'PATCH', listingPath),
       saveTimeout,
     ),
-    next('Сохранить изменения').click(saveTimeout),
+    next('Сохранить').click(saveTimeout),
   ]);
   expect(priceSaved.status(), await priceSaved.text()).toBe(200);
   expect(priceSaved.request().postDataJSON()).toMatchObject({
     price: Number(price),
-    terms: { deposit: 25000, commission: 35, utilitiesIncluded: false },
+    terms: {
+      deposit: 25000,
+      commission: 35,
+      utilitiesIncluded: false,
+      utilitiesFullBill: true,
+    },
   });
   await expect(page).toHaveURL(sameListing, saveTimeout);
   await page.reload();
@@ -4734,7 +4762,7 @@ async function prepareLongRentalPreview(
       label === 'Залог, ₽' ? '25 000' : value,
     );
   }
-  await expect(utilities).toHaveAttribute('aria-pressed', 'true');
+  await expect(fullBill).toHaveAttribute('aria-pressed', 'true');
   const restored = await page.request.get(listingPath);
   expect(restored.status(), await restored.text()).toBe(200);
   expect(await restored.json()).toMatchObject({
@@ -4972,6 +5000,7 @@ for (const [
       await form.getByLabel(label, { exact: true }).fill(value);
     }
     if (apartmentLongRental) {
+      await form.locator('details[data-card="Метро и МЦД"] > summary').click();
       await selectTverskaya(form);
     } else if (dealType === 'sale') {
       await expect(
@@ -4987,6 +5016,8 @@ for (const [
     await area.pressSequentially(size);
     await area.press('Tab');
     await expect(area).toHaveValue(size);
+    if (apartmentLongRental)
+      await form.locator('details[data-section="areas"] > summary').click();
     if (category === 'apartment' || category === 'aparthotel')
       await form.getByLabel(/Площадь кухни, м²/).fill('9');
 
@@ -4996,7 +5027,14 @@ for (const [
       await input('floor').fill('5');
       await input('floors').fill('12');
     }
-    if (['house', 'townhouse', 'apartment', 'aparthotel'].includes(category))
+    if (apartmentLongRental)
+      await form
+        .getByRole('group', { name: 'Быстрый выбор количества комнат' })
+        .getByRole('button', { name: '2', exact: true })
+        .click();
+    else if (
+      ['house', 'townhouse', 'apartment', 'aparthotel'].includes(category)
+    )
       await input('rooms').fill('2');
     if (category === 'house' || category === 'townhouse') {
       await input('land_area').fill('750');
@@ -5833,7 +5871,17 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
       const testName = 'matrix ' + category + ' ' + mode;
       test(testName, async ({ page, browser }, info) => {
         const publish = process.env.RAUI_E2E_PUBLICATION_APPROVAL === '1';
-        const photoCount = publish && mode === 'long_rent' ? 14 : 5;
+        const longApartment = category === 'apartment' && mode === 'long_rent';
+        const photoCount =
+          longApartment && publish
+            ? process.env.RAUI_E2E_VIEWPORT === '390'
+              ? 21
+              : process.env.RAUI_E2E_VIEWPORT === '320'
+                ? 5
+                : 14
+            : publish && mode === 'long_rent'
+              ? 14
+              : 5;
         test.setTimeout(publish ? 220000 : 110000);
         const fixedWidth = Number(process.env.RAUI_E2E_VIEWPORT);
         if (fixedWidth)
@@ -5921,11 +5969,113 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
             } as Record<string, string>
           )[category] ?? '48',
         );
-        if (dwelling && category !== 'room')
+        if (longApartment) {
+          const rooms = form.getByRole('group', {
+            name: 'Быстрый выбор количества комнат',
+          });
+          const roomValue = rooms.locator('input[name=rooms]');
+          const exactCount = rooms.getByRole('spinbutton', {
+            name: 'Точное количество комнат',
+          });
+          const pick = (name: string) =>
+            rooms.getByRole('button', { name, exact: true });
+          await expect(exactCount).toHaveCount(0);
+          await expect(rooms.locator('button[aria-pressed=true]')).toHaveCount(
+            0,
+          );
+          await field('floor').fill('5');
+          await field('floors').fill('12');
+          let previousId: string | undefined;
+          for (const [label, value, file] of [
+            ['Студия', '0', 'studio'],
+            ['6+', '7', 'six-plus'],
+            ['2', '2', 'normal'],
+          ] as const) {
+            await pick(label).click();
+            if (label === '6+') {
+              await expect(exactCount).toHaveValue('6');
+              await exactCount.fill(value);
+              await exactCount.blur();
+            }
+            await expect(roomValue).toHaveValue(value);
+            if (label === 'Студия')
+              await expect(
+                form.locator('[name=apartment_layout]:enabled'),
+              ).toHaveCount(0);
+            const draftId = await savePublicationForm(page, form, {
+              step: 2,
+              title: '',
+              price: '',
+              area: '48',
+              attributes: { rooms: value, floor: '5', floors: '12' },
+            });
+            if (previousId) expect(draftId).toBe(previousId);
+            previousId = draftId;
+            await page.goto(creationPath + '?draft=' + draftId);
+            await expect(field('area')).toHaveValue('48', saveTimeout);
+            await expect(roomValue).toHaveCount(1);
+            await expect(roomValue).toHaveValue(value);
+            await expect(pick(label)).toHaveAttribute('aria-pressed', 'true');
+            await expect(
+              rooms.locator('button[aria-pressed=true]'),
+            ).toHaveCount(1);
+            await expect(rooms.locator('input:visible')).toHaveCount(
+              label === '6+' ? 1 : 0,
+            );
+            await expect(
+              form.locator('[aria-invalid=true]:visible'),
+            ).toHaveCount(0);
+            if (label === '6+') await expect(exactCount).toHaveValue('7');
+            await rooms.evaluate((el) =>
+              window.scrollBy({
+                top: el.getBoundingClientRect().top - 98,
+                behavior: 'instant',
+              }),
+            );
+            await expect(rooms).toBeInViewport({ ratio: 0.99 });
+            expect(
+              await page.evaluate(
+                () => document.documentElement.scrollWidth - window.innerWidth,
+              ),
+            ).toBeLessThanOrEqual(1);
+            if (process.env.RAUI_CAPTURE_WIZARD === '1')
+              await page.screenshot({
+                path: info.outputPath(
+                  'rooms-' + file + '-' + fixedWidth + '.png',
+                ),
+                animations: 'disabled',
+                scale: 'css',
+              });
+          }
+          for (const key of [
+            'apartment_layout',
+            'ramp',
+            'garbage_chute',
+            'barrier',
+            'car_free_yard',
+            'bathtub',
+            'shower',
+            'landline',
+          ]) {
+            const target = form.locator('[name="' + key + '"]').first();
+            const closed = target.locator(
+              'xpath=ancestor::details[not(@open)][1]',
+            );
+            if (await closed.count())
+              await closed.locator('summary').first().click();
+            await choose(
+              key,
+              key === 'apartment_layout' ? 'Изолированная' : 'true',
+            );
+          }
+        } else if (dwelling && category !== 'room')
           await field('rooms').fill(house ? '4' : '2');
         if (dwelling && !house) await field('floor').fill('5');
         if (dwelling) await field('floors').fill(house ? '2' : '12');
-        if (category === 'apartment' || category === 'aparthotel')
+        if (
+          !longApartment &&
+          (category === 'apartment' || category === 'aparthotel')
+        )
           await field('kitchen_area').fill('9');
         if (house) await field('land_area').fill('600');
         if (category === 'room') {
@@ -6008,6 +6158,22 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
         expect(payload).not.toHaveProperty('price');
         expect(payload).not.toHaveProperty('title');
         expect(payload.dealType).toBe(mode);
+        if (longApartment) {
+          expect(payload.property.attributes).toMatchObject({
+            rooms: 2,
+            apartment_layout: 'Изолированная',
+            ramp: true,
+            garbage_chute: true,
+            barrier: true,
+            car_free_yard: true,
+            bathtub: true,
+            shower: true,
+            landline: true,
+          });
+          expect(payload.property.attributes).not.toHaveProperty(
+            'kitchen_area',
+          );
+        }
         if (category === 'commercial')
           expect(payload.property.attributes).toMatchObject({
             commercial_building_use: 'business_center',
@@ -6024,9 +6190,15 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
             level: 1,
           }),
         ).toBeVisible(saveTimeout);
+        await expect(
+          draft
+            .getByRole('region', { name: 'Планировка объекта' })
+            .locator('input[type=file][data-media-kind=floor_plan]'),
+        ).toHaveCount(1);
         await uploadDraftPhotos(page, draft, id, {
           previewAvailableOnStep: false,
           photoCount,
+          singleBatch: longApartment,
         });
         if (
           info.project.use.isMobile &&
@@ -6057,14 +6229,12 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
         await generate.click();
         await expect(description).not.toHaveValue('', saveTimeout);
         await expect(draft.getByLabel('Название', { exact: true })).toBeEmpty();
-        const plural = category === 'aparthotel';
         const opening =
           mode === 'sale'
-            ? plural
-              ? 'Продаются'
-              : 'Продаётся'
-            : (plural ? 'Сдаются' : 'Сдаётся') +
-              (mode === 'short_rent' ? ' посуточно' : '');
+            ? 'Продаётся'
+            : mode === 'short_rent'
+              ? 'Сдаётся посуточно'
+              : 'Сдаётся';
         const generatedDescription = await description.inputValue();
         {
           const v = generatedDescription;
@@ -6078,6 +6248,7 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
           .click();
         const price = draft.getByLabel(/^Цена, ₽/).first();
         await expect(price).toBeEditable(saveTimeout);
+        await expect(price).not.toHaveAttribute('aria-invalid', 'true');
         await expect(price).toHaveAttribute('inputmode', 'numeric');
         await expect(
           page.getByRole('button', { name: 'Предпросмотр', exact: true }),
@@ -6087,7 +6258,7 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
         ).toHaveCount(0);
         await expect(
           draft.locator('[data-listing-section="preview"]:visible'),
-        ).toHaveCSS('position', 'static');
+        ).toHaveCSS('position', longApartment ? 'sticky' : 'static');
         await expect(
           draft
             .locator('input:visible,select:visible,textarea:visible')
@@ -6137,6 +6308,38 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
         };
         const condition = (name: string) =>
           draft.locator('[name="' + name + '"]');
+        const cards = draft.locator('[data-card]');
+        const section = (name: string) =>
+          draft.locator('[data-card="' + name + '"]');
+        const openSection = async (name: string) => {
+          const elem = section(name);
+          if (!(await elem.evaluate((el) => (el as HTMLDetailsElement).open)))
+            await elem.locator('summary').click();
+        };
+        if (longApartment) {
+          await expect(draft.locator('[data-price-actions]')).toHaveCSS(
+            'position',
+            'sticky',
+          );
+          await expect(
+            draft.locator('[data-price-actions] button'),
+          ).toHaveCount(2);
+          await expect(
+            draft.getByRole('button', {
+              name: /^Сохранить( изменения| и выйти)?$/,
+            }),
+          ).toHaveCount(1);
+          await expect(draft.locator('[data-card][open]')).toHaveCount(0);
+          await expect(draft.locator('[data-card]')).toHaveCount(4);
+          await expect(
+            draft.locator('[name=utilitiesIncluded][aria-invalid=true]'),
+          ).toHaveCount(0);
+          await expect(draft.locator('[name=utilitiesIncluded]')).toHaveCount(
+            3,
+          );
+          await openSection('Правила проживания');
+          await openSection('Залог и предоплата');
+        }
         const mobileTerms =
           info.project.name === 'ios-webkit' ||
           info.project.name === 'android-chromium';
@@ -6159,7 +6362,7 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
           await expect(price).toHaveAttribute('inputmode', 'numeric');
           await expect(
             draft.locator('[data-listing-section="preview"]:visible'),
-          ).toHaveCSS('gap', '12px');
+          ).toHaveCSS('gap', longApartment ? '8px' : '12px');
         }
         if (mode !== 'short_rent')
           await expect(
@@ -6211,9 +6414,67 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
                 .tap();
               await expect(included).toBeFocused();
               await expect(included).toHaveAttribute('aria-invalid', 'true');
+              if (longApartment) {
+                const help = page.getByText(
+                  'Укажите, как оплачиваются коммунальные платежи.',
+                  { exact: true },
+                );
+                await expect(help).toHaveCount(1);
+                await expect(
+                  draft.locator(
+                    '[data-required-card]:has([name=utilitiesIncluded])',
+                  ),
+                ).toContainText(
+                  'Укажите, как оплачиваются коммунальные платежи.',
+                );
+              }
             }
             await included.click();
+            await expect(
+              page.getByText(
+                'Укажите, как оплачиваются коммунальные платежи.',
+                { exact: true },
+              ),
+            ).toHaveCount(0);
             if (category === 'apartment') {
+              const meters = draft.getByRole('button', {
+                name: 'Арендатор платит по счётчикам',
+                exact: true,
+              });
+              const full = draft.getByRole('button', {
+                name: 'Арендатор оплачивает всю квитанцию',
+                exact: true,
+              });
+              for (const choice of [full, included, meters]) {
+                await choice.click();
+                await expect(choice).toHaveAttribute('aria-pressed', 'true');
+                await expect(
+                  draft.locator('[name=utilitiesIncluded][aria-pressed=true]'),
+                ).toHaveCount(1);
+              }
+              await openSection('Срок и заселение');
+              await condition('longRentDuration').selectOption(
+                'year_or_longer',
+              );
+              const vacancy = condition('vacantFrom');
+              await expect(vacancy).toHaveAttribute(
+                'placeholder',
+                'Свободна сейчас',
+              );
+              await vacancy.pressSequentially('29022028');
+              await expect(vacancy).toHaveValue('29.02.2028');
+              await vacancy.clear();
+              await expect(vacancy).toBeEmpty();
+              await vacancy.pressSequentially('01032027');
+              await expect(vacancy).toHaveValue('01.03.2027');
+              await openSection('Комиссия и бонус');
+              await expect(
+                draft.getByRole('button', { name: 'Платит собственник' }),
+              ).toHaveCount(0);
+              await draft
+                .getByRole('button', { name: '4 месяца и более' })
+                .click();
+              await condition('rentalPartnerBonusPercent').fill('12');
               await draft
                 .getByRole('button', {
                   name: 'Платит арендатор',
@@ -6318,6 +6579,80 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
           await expect(
             draft.locator('output[aria-label="Количество собственников"]'),
           ).toHaveText('Не указано');
+        if (longApartment) {
+          await expect(
+            section('Срок и заселение').locator('small').first(),
+          ).toHaveText('2/2');
+          await expect(
+            section('Залог и предоплата').locator('summary small'),
+          ).toHaveText('2/2');
+          for (const row of await cards.all())
+            if (await row.evaluate((el) => (el as HTMLDetailsElement).open))
+              await row.locator('summary').click();
+          await price.evaluate((el) =>
+            el.scrollIntoView({ block: 'center', behavior: 'instant' }),
+          );
+          const take = async (name: string) => {
+            await expect
+              .poll(() =>
+                page.evaluate(
+                  () =>
+                    document.documentElement.scrollWidth - window.innerWidth,
+                ),
+              )
+              .toBeLessThanOrEqual(1);
+            if (process.env.RAUI_CAPTURE_WIZARD === '1')
+              await page.screenshot({
+                path: info.outputPath(name + '-' + fixedWidth + '.png'),
+                animations: 'disabled',
+                scale: 'css',
+              });
+          };
+          const focusRow = async (target: Locator, gap: number) => {
+            await target.evaluate(
+              (el, gap) =>
+                window.scrollBy({
+                  top: el.getBoundingClientRect().top - gap,
+                  behavior: 'instant',
+                }),
+              gap,
+            );
+          };
+          await focusRow(
+            draft.locator('[data-required-card]:has([name=price])'),
+            18,
+          );
+          await take('rent-cards');
+          await openSection('Залог и предоплата');
+          await openSection('Срок и заселение');
+          await focusRow(section('Залог и предоплата'), 18);
+          await take('rent-dates');
+          for (const name of ['deposit', 'longRentDuration', 'vacantFrom']) {
+            const input = condition(name);
+            const footer = draft.locator('[data-price-actions]');
+            await input.evaluate((el) =>
+              el.scrollIntoView({ block: 'center', behavior: 'instant' }),
+            );
+            await input.focus();
+            const r = (await input.boundingBox())!;
+            expect(r.y).toBeGreaterThanOrEqual(0);
+            expect(r.y + r.height).toBeLessThanOrEqual(
+              (await footer.boundingBox())!.y,
+            );
+            expect(
+              await input.evaluate((el) => {
+                const r = el.getBoundingClientRect();
+                return [r.top + 3, r.bottom - 3].every(
+                  (y) =>
+                    document.elementFromPoint(r.left + r.width / 2, y) === el,
+                );
+              }),
+            ).toBe(true);
+          }
+          await openSection('Комиссия и бонус');
+          await focusRow(section('Комиссия и бонус'), 18);
+          await take('rent-commission');
+        }
         await capture('terms');
         if (category === 'apartment' && mode !== 'sale') {
           const depositInput = condition('deposit');
@@ -6418,7 +6753,9 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
             behavior: 'instant',
           });
         });
-        for (const label of ['Назад к описанию', 'Перейти к предпросмотру'])
+        for (const label of longApartment
+          ? ['Сохранить', 'Предпросмотр']
+          : ['Назад к описанию', 'Перейти к предпросмотру'])
           await expect(
             bar.getByRole('button', { name: label, exact: true }),
           ).toBeInViewport({ ratio: 0.99 });
@@ -6437,7 +6774,7 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
         let preview: Locator;
         if (category === 'apartment') {
           const button =
-            mode === 'short_rent' ? 'Предпросмотр' : 'Перейти к предпросмотру';
+            mode !== 'sale' ? 'Предпросмотр' : 'Перейти к предпросмотру';
           await page.getByRole('button', { name: button, exact: true }).click();
           preview = page.getByRole('region', {
             name: 'Сохранённые данные объявления',
@@ -6507,6 +6844,17 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
               : { deposit },
           );
           // Resume the same ID from inventory without replacing the wizard's step 8.
+          if (longApartment) {
+            expect(saved.terms).toMatchObject({
+              longRentDuration: 'year_or_longer',
+              vacantFrom: '2027-03-01',
+              prepayment: '4 месяца и более',
+              utilitiesByMeter: true,
+              commission: 50,
+              rentalPartnerBonusPercent: 12,
+            });
+            expect(saved.terms.utilitiesFullBill).not.toBe(true);
+          }
           const inventory = await page.context().newPage();
           if (fixedWidth) await inventory.setViewportSize(page.viewportSize()!);
           await inventory.goto(listingsPath);
@@ -6525,6 +6873,7 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
           ).toBeEmpty();
           const reopened = editor.getByLabel(/^Цена, ₽/).first();
           await expect(reopened).toHaveValue(/\d/, saveTimeout);
+          if (longApartment) await expect(reopened).toHaveValue('92 000');
           expect(
             Number(
               (await reopened.inputValue())
@@ -6536,6 +6885,20 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
             .locator('details:not([open]) > summary')
             .filter({ hasText: 'Условия сделки' });
           if (await details.count()) await details.click();
+          if (longApartment) {
+            await expect(editor.locator('[name=vacantFrom]')).toHaveValue(
+              '01.03.2027',
+            );
+            await expect(
+              editor.getByRole('button', {
+                name: 'Арендатор платит по счётчикам',
+              }),
+            ).toHaveAttribute('aria-pressed', 'true');
+            await expect(
+              editor.locator('[name=rentalPartnerBonusPercent]'),
+            ).toHaveValue('12');
+            await expect(editor.locator('[name=commission]')).toHaveValue('50');
+          }
           if (mode === 'sale') {
             await expect(editor.locator('[name=saleType]')).toHaveValue(
               'direct',
@@ -6611,6 +6974,12 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
             });
             expect(Number(published.price)).toBe(expectedPrice);
             expect(published.media).toHaveLength(photoCount);
+            if (longApartment) {
+              expect(JSON.stringify(published)).not.toContain(
+                'rentalPartnerBonusPercent',
+              );
+              expect(JSON.stringify(published)).toContain('2027-03-01');
+            }
             await visitor.screenshot({
               path: info.outputPath('published-' + mode + '.png'),
               scale: 'css',

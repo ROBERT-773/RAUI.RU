@@ -3048,7 +3048,8 @@ test('Empty filtered notification page retains its advancing cursor', async () =
   );
 });
 for (const [priceMinor, expected] of [
-  [9900, 'Цена снизилась до 99,00 ₽'],
+  [9900, 'Цена снизилась до 99 ₽'],
+  [9905, 'Цена снизилась до 99,05 ₽'],
   [9007199254740987, 'Цена снизилась до 90 071 992 547 409,87 ₽'],
 ] as const) {
   test(`Price-drop inbox preserves exact minor units ${priceMinor}`, async () => {

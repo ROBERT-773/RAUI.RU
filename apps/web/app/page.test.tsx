@@ -64,7 +64,11 @@ test('the WebSite SearchAction reaches the visible query field and the listings 
   );
   expect(website.url).toBe('https://raui.ru/');
   expect(metadata.alternates?.canonical).toBe(website.url);
-  expect(metadata.openGraph?.url).toBe(website.url);
+  expect(metadata.openGraph).toMatchObject({
+    url: website.url,
+    locale: 'ru_RU',
+    siteName: 'РАУИ',
+  });
   const action = website.potentialAction;
   expect(action).toMatchObject({
     '@type': 'SearchAction',

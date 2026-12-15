@@ -65,6 +65,18 @@ async function prepare() {
   });
   fireEvent.click(screen.getByRole('button', { name: 'Одобрить' }));
 }
+test('registration queue shows a Moscow date and keeps the original timestamp for machines', async () => {
+  const requested_at = '2026-10-08T22:35:00Z';
+  vi.mocked(api).mockResolvedValue({
+    items: [{ ...item, requested_at }],
+    cursor: null,
+  });
+  render(<RegistrationApprovals />);
+  const time = await screen.findByText('09.10.2026, 01:35 МСК');
+  expect(time.getAttribute('datetime')).toBe(requested_at);
+  expect(screen.queryByText(/2026-10-08T/)).toBeNull();
+});
+
 test('decision requires contact verification, reason and explicit confirmation', async () => {
   setup();
   await open();

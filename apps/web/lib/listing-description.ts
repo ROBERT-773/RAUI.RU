@@ -165,19 +165,20 @@ export function composeCopy(facts: DescriptionFacts) {
       'Укажите адрес или площадь объекта, чтобы составить описание.',
     );
   const subject = subjectOf(category, a);
-  const plural =
-    subject.endsWith('апартаменты') ||
-    (category === 'room' &&
-      readRoomDetails(a.room_details).length > 1 &&
-      !subject.endsWith('комната'));
+  const object =
+    category === 'aparthotel' && subject.endsWith('апартаменты')
+      ? 'объект — ' + subject
+      : category === 'room' && readRoomDetails(a.room_details).length > 1
+        ? 'часть квартиры — ' + subject
+        : subject;
   const daily = deal === 'short_rent';
   const rent = daily || deal === 'long_rent';
   const actions: Record<string, string> = {
-    sale: plural ? 'Продаются' : 'Продаётся',
-    long_rent: plural ? 'Сдаются' : 'Сдаётся',
-    short_rent: plural ? 'Сдаются посуточно' : 'Сдаётся посуточно',
+    sale: 'Продаётся',
+    long_rent: 'Сдаётся',
+    short_rent: 'Сдаётся посуточно',
   };
-  const opening = actions[deal] + ' ' + subject;
+  const opening = actions[deal] + ' ' + object;
   const size = area ? formatted(area) + ' м²' : '';
   const floor = count(a.floor);
   const floors = count(a.floors);

@@ -30,6 +30,34 @@
   text-underline-offset: 0.2em;
 }
 
+.heroContent :is(input, select, button, a) {
+  scroll-margin-block-end: calc(
+    var(--public-mobile-tabs-height, 0px) + 0.75rem
+  );
+}
+@media (max-width: 35rem) {
+  .hero {
+    margin-bottom: 0.875rem;
+  }
+  .heroContent {
+    padding-block: 0.875rem 0.25rem;
+  }
+  .heroContent h1 {
+    font-size: 1.625rem;
+    margin-bottom: 0;
+  }
+}
+@media (max-width: 35rem) and (max-height: 37rem) {
+  .heroContent {
+    padding-block-start: 0.5rem;
+  }
+  .heroContent h1 {
+    font-size: 1.125rem;
+  }
+  .geographyJump {
+    margin-block-start: 0;
+  }
+}
 .developments {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);

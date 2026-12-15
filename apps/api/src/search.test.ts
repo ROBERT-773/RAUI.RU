@@ -1836,6 +1836,15 @@ test('public index projection excludes identities and arbitrary private attribut
     seller_id: 'secret',
   } as PublicRow;
   const doc = documentOf(listing);
+  const privateOffer = {
+    ...listing,
+    deal_type: 'long_rent',
+    terms: { rentalPartnerBonusPercent: 37.25 },
+  };
+  assert.doesNotMatch(
+    JSON.stringify(documentOf(privateOffer)),
+    /rentalPartnerBonusPercent|37\.25/,
+  );
   const pair = documentOf({
     ...listing,
     category: 'room',

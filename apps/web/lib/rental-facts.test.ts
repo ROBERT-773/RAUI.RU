@@ -1,6 +1,25 @@
 import { expect, test } from 'vitest';
 import { rentalFacts, rentalMoveInAmount } from './rental-facts';
 
+test('apartment vacancy is a calendar date, distinct from short-stay availability', () => {
+  const date = { vacantFrom: '2028-02-29' };
+  expect(rentalFacts(date, 'long_rent', 'apartment')).toEqual([
+    {
+      label: 'Дата освобождения',
+      value: '29.02.2028',
+    },
+  ]);
+  expect(
+    rentalFacts({ vacantFrom: '2027-02-29' }, 'long_rent', 'apartment'),
+  ).toEqual([]);
+  expect(
+    rentalFacts({ availableFrom: '2028-02-29' }, 'long_rent', 'apartment'),
+  ).toEqual([]);
+  expect(rentalFacts(date, 'short_rent', 'apartment')).toEqual([]);
+  expect(rentalFacts(date, 'sale', 'apartment')).toEqual([]);
+  expect(rentalFacts(date, 'long_rent', 'room')).toEqual([]);
+});
+
 test('short stays publish the supplied local times only on compatible offers', () => {
   const times = { checkInTime: '23:59', checkOutTime: '00:00' };
   expect(
@@ -106,6 +125,38 @@ test('displays a stated long rental duration separately from prepayment', () => 
   ]);
   expect(rentalFacts(terms, 'short_rent', 'room')).toEqual([]);
   expect(rentalFacts({}, 'long_rent', 'room')).toEqual([]);
+});
+
+test('apartment rental uses only exact months and tenant payments for move-in amounts', () => {
+  const terms = {
+    commission: 50,
+    commissionPayer: 'tenant',
+    deposit: 10_000,
+    rentalPartnerBonusPercent: 75,
+  } as const;
+  expect(
+    rentalMoveInAmount('50000', { ...terms, prepayment: '3 месяца' }),
+  ).toBe(185_000);
+  expect(
+    rentalMoveInAmount('50000', { ...terms, prepayment: '4 месяца и более' }),
+  ).toBeNull();
+  for (const [utilities, expected] of [
+    [{ utilitiesIncluded: false }, 'Оплачиваются отдельно'],
+    [{ utilitiesIncluded: true }, 'Включены в стоимость'],
+    [{ utilitiesByMeter: true }, 'Арендатор оплачивает только по счётчикам'],
+    [
+      { utilitiesIncluded: false, utilitiesFullBill: true },
+      'Арендатор оплачивает всю квитанцию',
+    ],
+  ] as const) {
+    expect(
+      rentalFacts(
+        { ...utilities, rentalPartnerBonusPercent: 75 },
+        'long_rent',
+        'apartment',
+      ),
+    ).toEqual([{ label: 'Коммунальные платежи', value: expected }]);
+  }
 });
 
 test('calculates the move-in amount from explicit rent, deposit and commission', () => {

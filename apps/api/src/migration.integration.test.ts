@@ -1132,6 +1132,24 @@ test('Populated upgrade from the pinned historical commit through current migrat
           category_code: 'commercial',
           required: false,
         });
+    addAttributes(
+      ['apartment'],
+      [
+        ['ramp', 'Пандус', 'boolean'],
+        ['garbage_chute', 'Мусоропровод', 'boolean'],
+        ['barrier', 'Шлагбаум', 'boolean'],
+        ['car_free_yard', 'Двор без машин', 'boolean'],
+        ['bathtub', 'Ванна', 'boolean'],
+        ['shower', 'Душевая кабина', 'boolean'],
+        ['landline', 'Стационарный телефон', 'boolean'],
+        [
+          'apartment_layout',
+          'Планировка квартиры',
+          'enum',
+          ['Изолированная', 'Смежная', 'Смешанная', 'Свободная'],
+        ],
+      ],
+    );
     const keyed = (rows: typeof upgradedAttributes) =>
       new Map(rows.map((row) => [row.category_code + '.' + row.code, row]));
     assert.deepEqual(keyed(upgradedAttributes), keyed(expectedAttributes));

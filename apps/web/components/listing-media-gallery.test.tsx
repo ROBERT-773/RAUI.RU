@@ -999,7 +999,12 @@ test('accepts twenty files together and clears only suggestions supplied by the 
   rerender(gallery([outside]));
   const suggestions = () =>
     within(screen.getByRole('region', { name: 'Что ещё показать' }));
-  expect(suggestions().getByLabelText('Добавить планировку')).toBeTruthy();
+  const planSection = within(
+    screen.getByRole('region', { name: 'Планировка объекта' }),
+  );
+  expect(planSection.getByLabelText('Добавить планировку')).toBeTruthy();
+  expect(planSection.queryByLabelText('Добавить фотографию')).toBeNull();
+  expect(suggestions().queryByLabelText('Добавить планировку')).toBeNull();
   expect(suggestions().getByLabelText('Добавить фото кухни')).toBeTruthy();
   expect(suggestions().getByLabelText('Добавить фото подъезда')).toBeTruthy();
   expect(suggestions().getByLabelText('Добавить фото лифта')).toBeTruthy();

@@ -672,6 +672,11 @@
   .desk:has([data-editor-bar], [data-review-actions]) .mobileTabs {
     display: none;
   }
+  :global(html):has(.mobilePost):not(
+      :has([data-editor-bar], [data-review-actions])
+    ) {
+    scroll-padding-bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
+  }
   /* The editor supplies its own actions, including the bottom safe area. */
   .desk:has([data-editor-bar], [data-review-actions]) {
     padding-block-end: 0;
@@ -700,7 +705,7 @@
     text-align: center;
     text-decoration: none;
   }
-  .mobileTabs > :is(a[aria-current='page'], button[aria-expanded='true']) {
+  .mobileTabs > :is([aria-current='page'], button[aria-expanded='true']) {
     background: var(--cabinet-tint);
     color: var(--cabinet-navy);
   }
@@ -709,8 +714,50 @@
     height: 21px;
   }
   .mobileTabs .sectionGlyph[data-cabinet-tone] {
-    padding: 0.1rem 0.375rem;
-    border-radius: 0.4rem;
+    color: inherit;
+    padding: 0;
+    background: transparent;
+  }
+  .mobileTabs:has(.mobilePost) {
+    grid-template-columns:
+      repeat(2, minmax(0, 1fr)) minmax(4.875rem, 1.24fr)
+      repeat(2, minmax(0, 1fr));
+  }
+  .mobileTabs:has(.mobilePost) > :is(a, button) {
+    padding-inline: 0;
+    font-size: clamp(0.65rem, 3vw, 0.75rem);
+    white-space: nowrap;
+  }
+  .mobileTabs > a.mobilePost {
+    color: var(--raui-sapphire, #204f83);
+  }
+  @media (prefers-color-scheme: dark) {
+    .mobileTabs > a.mobilePost {
+      color: var(--cabinet-link);
+    }
+  }
+  .mobileTabs > :is(a, button):active {
+    background: var(--cabinet-tint);
+    color: var(--cabinet-navy);
+  }
+  @media (hover: hover) {
+    .mobileTabs > :is(a, button):hover {
+      background: var(--cabinet-tint);
+      color: var(--cabinet-navy);
+    }
+  }
+  .desk:has(.mobilePost)
+    [data-cabinet-dashboard]
+    a[href='/account/listings/new'] {
+    display: none;
+  }
+  @media (max-width: 360px) {
+    .dashboardDesk .pageHeader:has(.mobileProfile) h1 {
+      font-size: 1.2rem;
+    }
+    .dashboardDesk .pageHeader:has(.mobileProfile) {
+      margin-block-end: 0.625rem;
+    }
   }
   .mobileTabs > :is(a, button):focus-visible {
     outline: 2px solid var(--cabinet-focus);

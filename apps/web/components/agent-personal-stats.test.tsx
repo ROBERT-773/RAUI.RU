@@ -54,7 +54,7 @@ test('shows actual daily activity and keeps zero days visible', async () => {
         .map((cell) => cell.textContent),
     ),
   ).toEqual([
-    ['0', '0', '0', '—'],
+    ['0', '0', '0', 'Нет данных'],
     ['7', '2', '1', '3'],
   ]);
 });

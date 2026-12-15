@@ -1,12 +1,30 @@
 'use client';
 import Link from 'next/link';
-import { isShortRentTime, listingTermVisible } from '@raui/types/product';
-import { shortRentTimeLabels } from '../lib/rental-facts';
+import {
+  apartmentRentalTerms,
+  isShortRentTime,
+  listingTermVisible,
+} from '@raui/types/product';
+import {
+  formatVacantFrom,
+  longRentDurationLabels,
+  readLongRentDuration,
+  shortRentTimeLabels,
+} from '../lib/rental-facts';
 import ListingExternalMediaLinks from './listing-external-media-links';
 import type { ListingExternalMedia } from '../lib/listing-external-media';
 import { useEffect, useRef, useState } from 'react';
-import { api, ApiError, money } from '../lib/client';
-import { attributeLabels, attributeValue, dealLabel } from '../lib/labels';
+import { api, ApiError } from '../lib/client';
+import {
+  attributeLabels,
+  attributeValue,
+  dealLabel,
+  formatListingPrice,
+  houseOfferLabels,
+  listingAttributeValue,
+  readHouseOffer,
+  saleTypeOption,
+} from '../lib/labels';
 import { readRoomDetails, roomLayoutLabels } from '../lib/listing-room-details';
 type Case = {
   id: string;
@@ -56,6 +74,7 @@ const termLabels: Record<string, string> = {
   minorResidents: 'Несовершеннолетние жильцы',
   deposit: 'Залог',
   prepayment: 'Предоплата',
+  longRentDuration: 'Срок аренды',
   commission: 'Комиссия',
   commissionMode: 'Формат комиссии',
   commissionPayer: 'Кто платит комиссию',
@@ -64,6 +83,9 @@ const termLabels: Record<string, string> = {
   partnerCommission: 'Партнёрская комиссия',
   partnerCommissionType: 'Формат партнёрской комиссии',
   partnerCommissionAmount: 'Размер партнёрской комиссии',
+  rentalPartnerBonusPercent: 'Бонус посреднику, %',
+  vacantFrom: 'Дата освобождения',
+  utilitiesFullBill: 'Арендатор оплачивает всю квитанцию',
   utilitiesIncluded: 'Коммунальные платежи включены',
   utilitiesByMeter: 'Счётчики оплачиваются отдельно',
   childrenPolicy: 'Можно с детьми',
@@ -91,6 +113,47 @@ function termValue(value: unknown): string {
       return `${amount.toLocaleString('ru-RU')} ${type === 'percent' ? '%' : '₽'}`;
   }
   return '';
+}
+function reviewedTerm(key: string, value: unknown) {
+  if (
+    key === 'vacantFrom' ||
+    key === 'availableFrom' ||
+    key === 'availableUntil'
+  )
+    return formatVacantFrom(value);
+  if (key === 'saleType') return saleTypeOption(value)?.label;
+  if (key === 'longRentDuration') {
+    const duration = readLongRentDuration(value);
+    return duration && longRentDurationLabels[duration];
+  }
+  if (key === 'houseOffer') {
+    const offer = readHouseOffer(value);
+    return offer && houseOfferLabels[offer];
+  }
+  if (key === 'commissionMode' || key === 'partnerCommissionType') {
+    if (value === 'percent') return 'Процент от цены';
+    if (value === 'fixed') return 'Фиксированная сумма';
+    if (value === 'none') return 'Без комиссии';
+    return '';
+  }
+  if (key === 'deposit' || key === 'commissionFixed')
+    return typeof value === 'number' && Number.isFinite(value)
+      ? formatListingPrice(value, '', 2)
+      : '';
+  if (key === 'commission')
+    return typeof value === 'number' && Number.isFinite(value)
+      ? value.toLocaleString('ru-RU') + ' %'
+      : '';
+  if (key === 'rentalPartnerBonusPercent')
+    return typeof value === 'number' && value >= 0 && value <= 100
+      ? value.toLocaleString('ru-RU')
+      : '';
+  if (key === 'commissionPayer') {
+    if (value === 'owner') return 'Собственник';
+    if (value === 'tenant') return 'Арендатор';
+    return '';
+  }
+  return termValue(value);
 }
 type Action = {
   caseId: string;
@@ -410,7 +473,7 @@ export default function ModerationWorkbench() {
         Обновить очередь
       </button>
       <ul>
-        {queue.slice(0, pageSize).map((item) => (
+        {queue.slice(0, pageSize).map((item, index) => (
           <li id={'moderation-case-' + item.id} key={item.id}>
             {item.title && <strong>{item.title}</strong>}
             {item.state === 'pending_edit' && (
@@ -429,8 +492,12 @@ export default function ModerationWorkbench() {
                 </time>
               </p>
             )}
-            <button disabled={busy} onClick={() => void open(item)}>
-              Открыть проверку {item.listing_id}, версия {item.listing_version}
+            <button
+              aria-label={`Открыть проверку: ${item.address || item.title || 'объявление № ' + ((cursors.length - 1) * pageSize + index + 1)}, версия ${item.listing_version}`}
+              disabled={busy}
+              onClick={() => void open(item)}
+            >
+              Открыть проверку
             </button>
           </li>
         ))}
@@ -481,7 +548,15 @@ export default function ModerationWorkbench() {
           <h2>{materials.listing.title || 'Без названия'}</h2>
           <p>Версия {materials.listingVersion}</p>
           <p>{materials.property.address}</p>
-          <p>{money(Number(materials.listing.price))}</p>
+          {Number(materials.listing.price) > 0 && (
+            <p>
+              {formatListingPrice(
+                materials.listing.price,
+                materials.listing.deal_type,
+                2,
+              )}
+            </p>
+          )}
           {materials.activeEdit && (
             <section>
               <h3>Тип сделки и условия</h3>
@@ -490,6 +565,15 @@ export default function ModerationWorkbench() {
                 <dl>
                   {Object.entries(materials.listing.terms).map(
                     ([key, value]) => {
+                      if (
+                        apartmentRentalTerms.some((name) => name === key) &&
+                        !listingTermVisible(
+                          materials.listing.deal_type,
+                          materials.property.category_code,
+                          key,
+                        )
+                      )
+                        return null;
                       if (
                         Object.hasOwn(shortRentTimeLabels, key) &&
                         (!isShortRentTime(value) ||
@@ -501,14 +585,7 @@ export default function ModerationWorkbench() {
                       )
                         return null;
                       const label = termLabels[key];
-                      const description =
-                        key === 'commissionPayer'
-                          ? value === 'owner'
-                            ? 'Собственник'
-                            : value === 'tenant'
-                              ? 'Арендатор'
-                              : ''
-                          : termValue(value);
+                      const description = reviewedTerm(key, value);
                       return label && description ? (
                         <div key={key}>
                           <dt>{label}</dt>
@@ -538,7 +615,7 @@ export default function ModerationWorkbench() {
               .map(([key, value]) => (
                 <div key={key}>
                   <dt>{attributeLabels[key]}</dt>
-                  <dd>{attributeValue(value)}</dd>
+                  <dd>{listingAttributeValue(key, value)}</dd>
                 </div>
               ))}
             {readRoomDetails(materials.property.attributes.room_details).map(

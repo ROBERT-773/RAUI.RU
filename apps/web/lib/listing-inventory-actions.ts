@@ -1,6 +1,7 @@
 import {
   cleanListingTerms,
   isShortRentTime,
+  isVacantFrom,
   shortRentTimeKeys,
 } from '@raui/types/product';
 import type {
@@ -54,9 +55,11 @@ const dealTermFields = [
   'partnerCommissionType',
   'petsPolicy',
   'prepayment',
+  'rentalPartnerBonusPercent',
   'saleType',
   'smokingPolicy',
   'utilitiesByMeter',
+  'utilitiesFullBill',
   'utilitiesIncluded',
 ] as const;
 
@@ -77,6 +80,8 @@ function makeDraftForm(
     if (isFormValue(value)) attributes[field] = String(value);
   }
   const terms: ListingForm['terms'] = {};
+  if (isVacantFrom(listing.terms?.vacantFrom))
+    terms.vacantFrom = listing.terms.vacantFrom;
   for (const field of dealTermFields) {
     const value = listing.terms?.[field];
     if (isFormValue(value)) terms[field] = value;

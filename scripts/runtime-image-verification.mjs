@@ -144,6 +144,7 @@ export const migrationNames = [
   '134_listing_bathroom_area.sql',
   '135_land_and_parking_attributes.sql',
   '136_listing_scenarios.sql',
+  '137_manual_listing_details.sql',
 ];
 export async function verifyMigrationPackage(root) {
   const directory = resolve(root, 'apps/api/migrations');

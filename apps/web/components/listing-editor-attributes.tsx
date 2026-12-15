@@ -5,7 +5,15 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { Armchair, Building2, ChevronDown, PaintRoller } from 'lucide-react';
+import {
+  Accessibility,
+  Armchair,
+  Building2,
+  ChevronDown,
+  House,
+  PanelsTopLeft,
+  PaintRoller,
+} from 'lucide-react';
 import type { FieldIssues } from '../lib/listing-form-validation';
 import type { PropertyField } from './listing-property-fields';
 import controls from './listing-checklist.module.css';
@@ -25,6 +33,10 @@ const groups = [
       'elevator',
       'passenger_elevators',
       'freight_elevators',
+      'ramp',
+      'garbage_chute',
+      'barrier',
+      'car_free_yard',
       'intercom',
       'concierge',
       'security',
@@ -45,6 +57,8 @@ const groups = [
       'bathroom',
       'combined_bathrooms',
       'separate_bathrooms',
+      'bathtub',
+      'shower',
       'bathroom_area',
     ],
   },
@@ -63,13 +77,49 @@ const groups = [
       'dishwasher',
       'television',
       'internet',
+      'landline',
     ],
   },
 ];
 
+const areas = {
+  id: 'areas',
+  title: 'Площади и планировка',
+  icon: PanelsTopLeft,
+  codes: ['living_area', 'kitchen_area', 'apartment_layout', 'room_details'],
+};
+
+const access = {
+  id: 'accessibility',
+  title: 'Доступная среда',
+  icon: Accessibility,
+  codes: [],
+};
+
+// Presence flags and the legacy bathroom type are hidden when counts are available.
+// Count answers to the visible controls once, including explicit zero and "Нет".
+function fieldProgress(codes: string[], answers: Record<string, unknown>) {
+  const visible = codes.filter((code) => {
+    if (code === 'bathroom')
+      return (
+        !codes.includes('combined_bathrooms') &&
+        !codes.includes('separate_bathrooms')
+      );
+    return !codes.includes(code + '_count');
+  });
+  const filled = visible.filter((code) => {
+    const value = String(answers[code] ?? '').trim();
+    return value !== '' && value !== '[]';
+  }).length;
+  return { filled, total: visible.length };
+}
+
 type AttributeProps = {
   fields: PropertyField[];
   issues: FieldIssues;
+  answers: Record<string, unknown>;
+  rentalApartment?: boolean;
+  bathroomInPlan?: boolean;
   children: (field: PropertyField) => ReactNode;
 };
 
@@ -78,12 +128,19 @@ function EditorSection({
   fields,
   children,
   issues,
-}: AttributeProps & { group: (typeof groups)[number] }) {
+  answers,
+  rentalApartment,
+  bathroomInPlan,
+}: Omit<AttributeProps, 'children'> & {
+  group: (typeof groups)[number];
+  children: ReactNode;
+}) {
   const ref = useRef<HTMLDetailsElement>(null);
-  const errors = fields
-    .filter(({ code }) => issues[code])
-    .map(({ code }) => code)
-    .join(',');
+  const codes = fields.map(({ code }) => code);
+  if (bathroomInPlan && codes.includes('room_details'))
+    codes.push('bathroom_area');
+  const errors = codes.filter((code) => issues[code]).join(',');
+  const { filled, total } = fieldProgress(codes, answers);
   function reveal(panel: HTMLDetailsElement) {
     for (
       let node: HTMLDetailsElement | null = panel;
@@ -108,10 +165,21 @@ function EditorSection({
       <summary>
         <Icon size={18} aria-hidden="true" />
         <span>{group.title}</span>
-        {errors && <small>Ошибка</small>}
+        {errors ? (
+          <small>Ошибка</small>
+        ) : (
+          rentalApartment && (
+            <small
+              data-filled={filled > 0}
+              aria-label={'Заполнено ' + filled + ' из ' + total}
+            >
+              {filled}/{total}
+            </small>
+          )
+        )}
         <ChevronDown size={16} aria-hidden="true" />
       </summary>
-      <div className={controls.propertyGrid}>{fields.map(children)}</div>
+      <div className={controls.propertyGrid}>{children}</div>
     </details>
   );
 }
@@ -120,8 +188,11 @@ export default function ListingEditorAttributes({
   fields,
   issues,
   children,
+  answers,
+  rentalApartment = false,
+  bathroomInPlan = false,
 }: AttributeProps) {
-  const secondary = groups
+  const secondary = (rentalApartment ? [areas, ...groups] : groups)
     .map((group) => ({
       group,
       fields: group.codes.flatMap((code) =>
@@ -129,13 +200,31 @@ export default function ListingEditorAttributes({
       ),
     }))
     .filter((section) => section.fields.length);
+  const primary = fields.filter(
+    (field) => !secondary.some((section) => section.fields.includes(field)),
+  );
+  const core = primary.filter(
+    (field) =>
+      field.required ||
+      ['rooms', 'area', 'floor', 'floors'].includes(field.code),
+  );
   return (
     <>
-      {fields
-        .filter(
-          (field) =>
-            !secondary.some((section) => section.fields.includes(field)),
-        )
+      {rentalApartment && core.length > 0 && (
+        <section
+          className={styles.mainCard}
+          data-required-card="characteristics"
+          aria-label="Основные характеристики"
+        >
+          <h4>
+            <House size={18} aria-hidden="true" />
+            Основные характеристики
+          </h4>
+          <div className={controls.propertyGrid}>{core.map(children)}</div>
+        </section>
+      )}
+      {primary
+        .filter((field) => !rentalApartment || !core.includes(field))
         .map(children)}
       {secondary.length > 0 && (
         <div className={cards.sections + ' ' + styles.sections}>
@@ -145,13 +234,37 @@ export default function ListingEditorAttributes({
               group={group}
               fields={fields}
               issues={issues}
+              answers={answers}
+              rentalApartment={rentalApartment}
+              bathroomInPlan={bathroomInPlan}
             >
-              {children}
+              {fields.map(children)}
             </EditorSection>
           ))}
         </div>
       )}
     </>
+  );
+}
+
+export function CollapsedAccessibility({
+  fields,
+  answers,
+  issues,
+  children,
+}: Omit<AttributeProps, 'children'> & { children: ReactNode }) {
+  return (
+    <div className={cards.sections + ' ' + styles.sections}>
+      <EditorSection
+        group={access}
+        fields={fields}
+        issues={issues}
+        answers={answers}
+        rentalApartment
+      >
+        {children}
+      </EditorSection>
+    </div>
   );
 }
 

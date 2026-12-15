@@ -5,6 +5,34 @@ import { offerIssues, termsIssues } from '../lib/listing-form-validation';
 
 afterEach(cleanup);
 
+test('long apartment rent calculates the monthly rate and clears it without area', () => {
+  const view = (area: string) => (
+    <ListingOfferFields
+      sapphire
+      section="price"
+      category="apartment"
+      deal="long_rent"
+      price="92000"
+      attributes={{ area }}
+      title=""
+      description=""
+      terms={{}}
+      dirty={false}
+      disabled={false}
+      onTitleChange={vi.fn()}
+      onPriceChange={vi.fn()}
+      onDescriptionChange={vi.fn()}
+      onTermsChange={vi.fn()}
+    />
+  );
+  const { rerender } = render(view('48'));
+  expect(screen.getByText(/1\s917 ₽\/м²/)).toBeTruthy();
+  for (const area of ['', '0']) {
+    rerender(view(area));
+    expect(screen.queryByText(/₽\/м²/)).toBeNull();
+  }
+});
+
 test('long-rent housing requires a utility choice for preview but not an unfinished draft', () => {
   const validation = (terms: Record<string, unknown>, publish = true) =>
     termsIssues('long_rent', terms, {}, publish, 'apartment');
@@ -71,7 +99,12 @@ test.each([
     expect(field).toBe(screen.getByLabelText(name));
     expect(field.inputMode).toBe('numeric');
     expect(field.value).toBe('125 000');
-    expect(field.closest('label')?.textContent).toBe(label);
+    if (deal === 'long_rent') {
+      expect(
+        field.closest('[data-required-card]')?.querySelector('strong')
+          ?.textContent,
+      ).toBe(label);
+    } else expect(field.closest('label')?.textContent).toBe(label);
     expect(
       field.closest('label')?.querySelectorAll('[data-unit="₽"]'),
     ).toHaveLength(1);
@@ -147,7 +180,7 @@ test('Sapphire uses the live sale price and total area for its unit price', () =
   rerender(view('4850000', 0));
   expect(screen.queryByText(/₽\/м²/)).toBeNull();
   rerender(view('50000', 48.5, 'long_rent'));
-  expect(screen.queryByText(/₽\/м²/)).toBeNull();
+  expect(screen.getByText('1 031 ₽/м²')).toBeTruthy();
 });
 
 test('short rental fields show daily pricing and delegate changes and reset', () => {

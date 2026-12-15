@@ -21,7 +21,7 @@ test('uses the deal and skips missing or already supplied area', () => {
       propertyType: 'room',
       area: 14,
     }),
-  ).toContain('Посуточно сдаётся комната.\n\nПлощадь: 14 м².');
+  ).toContain('Сдаётся посуточно комната.\n\nПлощадь: 14 м².');
   expect(
     suggestListingDescription({
       facts: 'отдельный вход\n2026. Дом сдан',

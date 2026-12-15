@@ -10,7 +10,7 @@ const propertyNames = {
 const dealPhrases = {
   sale: 'Продаётся',
   long_rent: 'Сдаётся',
-  short_rent: 'Посуточно сдаётся',
+  short_rent: 'Сдаётся посуточно',
 } as const;
 
 type SuggestionInput = {

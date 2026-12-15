@@ -8,3 +8,4 @@ pnpm-lock.yaml
 **/*.tsbuildinfo
 .env
 .venv
+apps/web/public/data/cities.json

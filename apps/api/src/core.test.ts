@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { requireValidPartnerCommission } from './modules/listings/partner-commission';
 import {
   cleanListingAttributes,
   listingCardTitle,
@@ -445,6 +446,144 @@ test('arrival and departure are independent local times for short residential st
       assert.deepEqual(publicRentalTerms('short_rent', terms, 'house'), {});
     }
   }
+});
+
+test('vacantFrom is an optional calendar date for long apartment rentals only', () => {
+  const date = { vacantFrom: '2028-02-29' };
+  requireManualTerms(
+    'long_rent',
+    'apartment',
+    { utilitiesIncluded: true },
+    true,
+  );
+  requireManualTerms(
+    'long_rent',
+    'apartment',
+    { ...date, utilitiesIncluded: true },
+    true,
+  );
+  assert.deepEqual(publicRentalTerms('long_rent', date, 'apartment'), date);
+  for (const [mode, category] of [
+    ['sale', 'apartment'],
+    ['short_rent', 'apartment'],
+    ['long_rent', 'room'],
+    ['long_rent', 'aparthotel'],
+    ['long_rent', 'house'],
+    ['long_rent', 'commercial'],
+  ] as const) {
+    assert.throws(
+      () => requireManualTerms(mode, category, date),
+      BadRequestException,
+    );
+    assert.deepEqual(publicRentalTerms(mode, date, category), {});
+    assert.deepEqual(cleanManualTerms(mode, category, date), {});
+  }
+  for (const vacantFrom of [
+    '',
+    '0000-01-01',
+    '2027-02-29',
+    '2028-13-01',
+    '2028-01-00',
+    '01.01.2028',
+    '2028-01-01T00:00:00Z',
+    1,
+    null,
+  ]) {
+    const terms = { vacantFrom };
+    assert.equal(fields.terms.safeParse(terms).success, false);
+    assert.equal(activeEditFields.safeParse({ terms }).success, false);
+    assert.throws(
+      () => requireManualTerms('long_rent', 'apartment', terms),
+      BadRequestException,
+    );
+    assert.deepEqual(publicRentalTerms('long_rent', terms, 'apartment'), {});
+  }
+  assert.throws(
+    () =>
+      requireManualTerms('long_rent', 'apartment', {
+        availableFrom: date.vacantFrom,
+      }),
+    BadRequestException,
+  );
+  const schema = publicListingSchema().properties?.rentalTerms;
+  assert.ok(schema && 'properties' in schema);
+  const openDate = schema.properties?.vacantFrom;
+  assert.ok(openDate && 'format' in openDate && openDate.format === 'date');
+  assert.ok(!schema.required?.includes('vacantFrom'));
+});
+
+test('long-term apartment broker bonus is private and distinct from renter charges', () => {
+  const tenant = {
+    commissionPayer: 'tenant',
+    commission: 35,
+    utilitiesIncluded: false,
+    utilitiesFullBill: true,
+    prepayment: '3 месяца',
+  };
+  const terms = { ...tenant, rentalPartnerBonusPercent: 12.5 };
+  for (const role of ['agent', 'agency'])
+    requireValidPartnerCommission(terms, 'long_rent', role);
+  for (const role of ['owner', 'buyer', 'developer'])
+    assert.throws(
+      () => requireValidPartnerCommission(terms, 'long_rent', role),
+      BadRequestException,
+    );
+  requireManualTerms('long_rent', 'apartment', terms, true);
+  assert.deepEqual(publicRentalTerms('long_rent', terms, 'apartment'), tenant);
+  for (const value of [
+    '1 месяц',
+    '2 месяца',
+    '3 месяца',
+    '4 месяца и более',
+    '3 месяца и более',
+    'Без предоплаты',
+  ]) {
+    assert.equal(
+      publicRentalTerms('long_rent', { prepayment: value }, 'apartment')
+        .prepayment,
+      value,
+    );
+  }
+  for (const input of [
+    { utilitiesIncluded: true, utilitiesFullBill: true },
+    {
+      utilitiesByMeter: true,
+      utilitiesFullBill: true,
+      utilitiesIncluded: false,
+    },
+    { utilitiesFullBill: true },
+    { rentalPartnerBonusPercent: 100.01 },
+    { rentalPartnerBonusPercent: -1 },
+    { rentalPartnerBonusPercent: '0' },
+  ])
+    assert.throws(
+      () => requireManualTerms('long_rent', 'apartment', input),
+      BadRequestException,
+    );
+  const specific = {
+    rentalPartnerBonusPercent: 0,
+    utilitiesFullBill: true,
+    utilitiesIncluded: false,
+  };
+  for (const mode of ['sale', 'short_rent']) {
+    assert.deepEqual(cleanManualTerms(mode, 'apartment', specific), {});
+    assert.throws(
+      () => requireManualTerms(mode, 'apartment', specific),
+      BadRequestException,
+    );
+  }
+  assert.throws(
+    () => requireManualTerms('long_rent', 'room', specific),
+    BadRequestException,
+  );
+  assert.deepEqual(
+    cleanManualTerms('long_rent', 'apartment', specific),
+    specific,
+  );
+  const schema = publicListingSchema().properties?.rentalTerms;
+  assert.ok(schema && 'properties' in schema);
+  assert.equal(schema.properties?.rentalPartnerBonusPercent, undefined);
+  assert.ok(schema.properties?.utilitiesFullBill);
 });
 
 test('new long-term housing publications require a utility choice while drafts and old agreements remain valid', () => {

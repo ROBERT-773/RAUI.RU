@@ -120,7 +120,7 @@ test('opens the exact revision in the queue and displays proposed rental terms a
   ).toBeTruthy();
   fireEvent.click(
     await screen.findByRole('button', {
-      name: 'Открыть проверку listing-1, версия 7',
+      name: 'Открыть проверку: объявление № 1, версия 7',
     }),
   );
 
@@ -131,6 +131,96 @@ test('opens the exact revision in the queue and displays proposed rental terms a
     screen.getAllByRole('img', { name: 'Фотография объекта для проверки' }),
   ).toHaveLength(5);
   expect(screen.getByRole('button', { name: 'Одобрить правки' })).toBeTruthy();
+});
+
+test.each(['long_rent', 'short_rent', 'sale'])(
+  'moderation scopes private rental terms to the correct offer in %s',
+  async (deal) => {
+    vi.mocked(api).mockImplementation(async (path) => {
+      if (path.endsWith('/materials'))
+        return {
+          ...material,
+          activeEdit: true,
+          property: { ...material.property, category_code: 'apartment' },
+          listing: {
+            ...material.listing,
+            deal_type: deal,
+            terms: {
+              vacantFrom: '2028-02-29',
+              rentalPartnerBonusPercent: 12.5,
+              utilitiesFullBill: true,
+              utilitiesIncluded: false,
+            },
+          },
+        };
+      return [
+        {
+          id: 'case-1',
+          listing_id: 'listing-1',
+          listing_version: 2,
+          state: 'pending_edit',
+        },
+      ];
+    });
+    render(<ModerationWorkbench />);
+    await select();
+    for (const text of [
+      'Дата освобождения',
+      '29.02.2028',
+      'Бонус посреднику, %',
+      '12,5',
+      'Арендатор оплачивает всю квитанцию',
+    ]) {
+      expect(Boolean(screen.queryByText(text))).toBe(deal === 'long_rent');
+    }
+  },
+);
+
+test('moderation queue uses the address, preserves case routing and formats nightly terms', async () => {
+  const listingId = 'c0f66fb1-5bc5-4465-967e-e39bb6fec757';
+  const address = 'Химки, Совхозная улица, 17';
+  vi.mocked(api).mockImplementation(async (path) =>
+    path.endsWith('/materials')
+      ? {
+          ...material,
+          activeEdit: true,
+          property: { ...material.property, category_code: 'apartment' },
+          listing: {
+            ...material.listing,
+            id: listingId,
+            deal_type: 'short_rent',
+            price: 3500,
+            terms: {
+              availableFrom: '2028-02-29',
+              availableUntil: '2028-03-02',
+              deposit: 4500.05,
+              minimumNights: 2,
+            },
+          },
+        }
+      : [
+          {
+            id: 'case-1',
+            listing_id: listingId,
+            listing_version: 2,
+            address,
+            state: 'pending_edit',
+          },
+        ],
+  );
+  render(<ModerationWorkbench />);
+  const open = await screen.findByRole('button', {
+    name: 'Открыть проверку: ' + address + ', версия 2',
+  });
+  expect(open.textContent).toBe('Открыть проверку');
+  fireEvent.click(open);
+  await screen.findByText('29.02.2028');
+  expect(api).toHaveBeenCalledWith('v1/admin/moderation/case-1/materials');
+  expect(screen.getByText('02.03.2028')).toBeTruthy();
+  expect(screen.getByText('3 500 ₽ / сутки')).toBeTruthy();
+  expect(screen.getByText('4 500,05 ₽')).toBeTruthy();
+  expect(document.body.textContent).not.toContain(listingId);
+  expect(document.body.textContent).not.toContain('2028-');
 });
 
 test('moderation counts only ready photos toward the approval requirement', async () => {
@@ -273,12 +363,18 @@ test.each([
 );
 test('a saved decision leaves other cases visible if queue refresh fails', async () => {
   const first = {
+    address: 'Новая улица, 1',
     id: 'case-1',
     listing_id: 'listing-1',
     listing_version: 2,
     state: 'pending',
   };
-  const remaining = { ...first, id: 'case-2', listing_id: 'listing-2' };
+  const remaining = {
+    ...first,
+    address: 'Новая улица, 2',
+    id: 'case-2',
+    listing_id: 'listing-2',
+  };
   let queueReads = 0;
   vi.mocked(api).mockImplementation(async (path, method) => {
     if (method === 'POST') return { status: 'published' };
@@ -289,7 +385,9 @@ test('a saved decision leaves other cases visible if queue refresh fails', async
   });
   render(<ModerationWorkbench />);
   fireEvent.click(
-    await screen.findByRole('button', { name: /Открыть проверку listing-1/ }),
+    await screen.findByRole('button', {
+      name: /Открыть проверку: Новая улица, 1/,
+    }),
   );
   await screen.findByText('Квартира');
   fireEvent.change(screen.getByLabelText('Причина решения'), {
@@ -300,10 +398,10 @@ test('a saved decision leaves other cases visible if queue refresh fails', async
   await screen.findByText(/Очередь не обновилась/);
   expect(screen.getByText('Решение сохранено.')).toBeTruthy();
   expect(
-    screen.queryByRole('button', { name: /Открыть проверку listing-1/ }),
+    screen.queryByRole('button', { name: /Открыть проверку: Новая улица, 1/ }),
   ).toBeNull();
   expect(
-    screen.getByRole('button', { name: /Открыть проверку listing-2/ }),
+    screen.getByRole('button', { name: /Открыть проверку: Новая улица, 2/ }),
   ).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Обновить очередь' }));
   await waitFor(() => expect(queueReads).toBe(3));
@@ -410,10 +508,12 @@ test('late materials from earlier selection cannot replace current case', async 
   });
   render(<ModerationWorkbench />);
   fireEvent.click(
-    await screen.findByRole('button', { name: /Открыть проверку first/ }),
+    await screen.findByRole('button', {
+      name: /Открыть проверку: объявление № 1/,
+    }),
   );
   fireEvent.click(
-    screen.getByRole('button', { name: /Открыть проверку second/ }),
+    screen.getByRole('button', { name: /Открыть проверку: объявление № 2/ }),
   );
   await screen.findByText('Текущий объект');
   resolveFirst(material);
@@ -572,12 +672,16 @@ test.each([503, 403])(
       ];
     });
     render(<ModerationWorkbench />);
-    await screen.findByRole('button', { name: /Открыть проверку listing-1/ });
+    await screen.findByRole('button', {
+      name: /Открыть проверку: объявление № 1/,
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Обновить очередь' }));
     await screen.findByRole('alert');
     expect(
       Boolean(
-        screen.queryByRole('button', { name: /Открыть проверку listing-1/ }),
+        screen.queryByRole('button', {
+          name: /Открыть проверку: объявление № 1/,
+        }),
       ),
     ).toBe(status === 503);
   },

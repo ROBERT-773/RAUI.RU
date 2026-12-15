@@ -132,7 +132,7 @@ export function CardActivity({
           </dt>
           <dd>
             {value == null ? (
-              <abbr title="Нет данных">—</abbr>
+              <abbr title="Нет данных">н/д</abbr>
             ) : (
               metricFormatter.format(value)
             )}
@@ -238,7 +238,7 @@ export default function CabinetInventoryGrid({
                 <div className={styles.cardDetails}>
                   <strong className={styles.price}>
                     {row.price != null
-                      ? formatListingPrice(row.price, row.dealType ?? '')
+                      ? formatListingPrice(row.price, row.dealType ?? '', 2)
                       : 'Цена не указана'}
                   </strong>
                   {row.priceEditor}

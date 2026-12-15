@@ -78,6 +78,117 @@ test('seller can search and page private draft summaries, resume and remove an u
         virtualTourUrl: 'https://tour.example.com/draft',
       },
     };
+    await context.test(
+      'agent apartment terms survive private draft, listing creation and a later change of utility arrangement',
+      async () => {
+        const agent = await account('+79999061108');
+        const draftId = randomUUID();
+        const terms = {
+          commission: 35,
+          commissionPayer: 'tenant',
+          commissionMode: 'percent',
+          rentalPartnerBonusPercent: 12.5,
+          vacantFrom: '2028-02-29',
+          prepayment: '4 месяца и более',
+          utilitiesIncluded: false,
+          utilitiesFullBill: true,
+        };
+        const draftPath = route + '/' + draftId;
+        const invalidDate = await request(draftPath, agent, 'PUT', {
+          version: 0,
+          form: {
+            ...form,
+            deal: 'long_rent',
+            terms: { vacantFrom: '2027-02-29' },
+          },
+        });
+        assert.equal(invalidDate.status, 400);
+        const response = await request(draftPath, agent, 'PUT', {
+          version: 0,
+          form: { ...form, deal: 'long_rent', terms },
+        });
+        assert.equal(response.status, 200, await response.clone().text());
+        const restored = await request(draftPath, agent);
+        assert.equal(restored.status, 200);
+        const saved = (await restored.json()) as {
+          version: number;
+          form: { terms: object };
+        };
+        assert.deepEqual(saved.form.terms, terms);
+        const address = {
+          formatted: 'Москва Тверская 17',
+          locality: 'Москва',
+          longitude: 37.6,
+          latitude: 55.7,
+        };
+        const created = await request('/v1/listings', agent, 'POST', {
+          property: {
+            category: 'apartment',
+            attributes: { area: 55, kitchen_area: 10 },
+            address,
+          },
+          formDraft: { id: draftId, version: saved.version },
+          dealType: 'long_rent',
+          title: 'Квартира',
+          description: 'Светлая квартира с кухней.',
+          price: 35000,
+          terms: saved.form.terms,
+        });
+        assert.equal(created.status, 201, await created.clone().text());
+        const listing = (await created.json()) as {
+          id: string;
+          version: number;
+          terms: object;
+        };
+        assert.deepEqual(listing.terms, terms);
+        const changed = {
+          commission: 35,
+          commissionPayer: 'tenant',
+          commissionMode: 'percent',
+          rentalPartnerBonusPercent: 8.25,
+          vacantFrom: '2028-03-01',
+          prepayment: '3 месяца',
+          utilitiesByMeter: true,
+        };
+        const edited = await request(
+          '/v1/listings/' + listing.id,
+          agent,
+          'PATCH',
+          { version: listing.version, terms: changed },
+        );
+        assert.equal(edited.status, 200, await edited.clone().text());
+        const result = await pool.query(
+          'SELECT terms FROM listings WHERE id=$1',
+          [listing.id],
+        );
+        assert.deepEqual(result.rows[0]!.terms, changed);
+        // The isolated test database models a reviewed listing here, as below.
+        await pool.query(
+          "UPDATE listings SET status='published',published_at=now(),version=version+1 WHERE id=$1",
+          [listing.id],
+        );
+        const publicResponse = await fetch(
+          origin + '/v1/listings/' + listing.id + '/public',
+        );
+        assert.equal(
+          publicResponse.status,
+          200,
+          await publicResponse.clone().text(),
+        );
+        const detail = (await publicResponse.json()) as { rentalTerms: object };
+        assert.deepEqual(detail.rentalTerms, {
+          commission: 35,
+          commissionPayer: 'tenant',
+          prepayment: '3 месяца',
+          vacantFrom: '2028-03-01',
+          utilitiesByMeter: true,
+        });
+        assert.doesNotMatch(
+          JSON.stringify(detail),
+          /rentalPartnerBonusPercent|partnerCommission/,
+        );
+      },
+    );
     const limitError = { code: 'LISTING_DRAFT_LIMIT_EXCEEDED', limit: 10 };
     await context.test(
       'manual publication revalidates the deal, dependent attributes and partial terms on the server',

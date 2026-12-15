@@ -8,8 +8,10 @@ import {
   isLongRentHousing,
   isRentalCommissionPayer,
   isShortRentTime,
+  isVacantFrom,
   listingCardTitle,
   listingTermVisible,
+  rentalPrepayments,
   shortRentTimeKeys,
   supportsHouseOffer,
   type ListingMetrics,
@@ -18,6 +20,7 @@ import {
   commercialRentalFields,
   commercialRentalProperties,
   rentalPaymentProperties,
+  rentalPartnerProperties,
   shortRentTimeProperties,
   manualDeal,
   manualListingVersion,
@@ -226,6 +229,12 @@ export const fields = {
       message: 'Use the externalMedia field to update media links',
     })
     .superRefine((terms, context) => {
+      if (terms.vacantFrom !== undefined && !isVacantFrom(terms.vacantFrom))
+        context.addIssue({
+          code: 'custom',
+          path: ['vacantFrom'],
+          message: 'Укажите корректную дату освобождения квартиры.',
+        });
       if (
         terms.commissionPayer !== undefined &&
         !isRentalCommissionPayer(terms.commissionPayer)
@@ -303,6 +312,7 @@ export const fields = {
         ...longRentDurationTermsOpenApi.properties,
         ...commercialRentalProperties,
         ...rentalPaymentProperties,
+        ...rentalPartnerProperties,
         ...shortRentTimeProperties,
         saleType: { type: 'string', enum: ['direct', 'alternative'] },
         guestCapacity: { type: 'integer', minimum: 1, maximum: 9999 },
@@ -2311,13 +2321,20 @@ export function publicRentalTerms(
       (result.commissionFixed ?? result.commission ?? 0) > 0
     )
       result.commissionPayer = terms.commissionPayer;
-    const prepayment = z
-      .enum(['Без предоплаты', '1 месяц', '2 месяца', '3 месяца и более'])
-      .safeParse(terms.prepayment);
+    if (category === 'apartment' && isVacantFrom(terms.vacantFrom))
+      result.vacantFrom = terms.vacantFrom;
+    const prepayment = z.enum(rentalPrepayments).safeParse(terms.prepayment);
     if (prepayment.success) result.prepayment = prepayment.data;
     if (terms.utilitiesByMeter === true) result.utilitiesByMeter = true;
-    else if (typeof terms.utilitiesIncluded === 'boolean')
+    else if (typeof terms.utilitiesIncluded === 'boolean') {
       result.utilitiesIncluded = terms.utilitiesIncluded;
+      if (
+        category === 'apartment' &&
+        !terms.utilitiesIncluded &&
+        terms.utilitiesFullBill === true
+      )
+        result.utilitiesFullBill = true;
+    }
   } else {
     const guests = z
       .number()

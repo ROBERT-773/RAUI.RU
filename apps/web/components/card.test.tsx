@@ -30,6 +30,20 @@ const listing = {
   media: [{ id: 'photo', url: '/v1/media/photo/small' }],
 };
 
+test('the public result card does not render private brokerage terms', () => {
+  const offer = {
+    ...listing,
+    category: 'apartment',
+    deal_type: 'long_rent',
+    terms: { rentalPartnerBonusPercent: 37.25 },
+  };
+  const { container } = render(<Card listing={offer} />);
+  expect(container.textContent).toContain(offer.title);
+  expect(container.innerHTML).not.toMatch(
+    /rentalPartnerBonusPercent|37[.,]25|бонус посреднику/i,
+  );
+});
+
 test('commercial rent cards show monthly and annual rates only for a known non-coworking subtype', () => {
   const rent = {
     ...listing,

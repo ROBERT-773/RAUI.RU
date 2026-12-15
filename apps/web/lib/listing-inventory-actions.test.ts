@@ -113,6 +113,35 @@ test.each([
   },
 );
 
+test.each([
+  [
+    'long_rent',
+    '2028-02-29',
+    { vacantFrom: '2028-02-29', rentalPartnerBonusPercent: 0 },
+  ],
+  ['long_rent', '2027-02-29', { rentalPartnerBonusPercent: 0 }],
+  ['short_rent', '2028-02-29', {}],
+  ['sale', '2028-02-29', {}],
+] as const)(
+  'copies scoped apartment terms for %s on %s',
+  async (deal, vacantFrom, expected) => {
+    request
+      .mockResolvedValueOnce({
+        ...listing,
+        deal_type: deal,
+        terms: { vacantFrom, rentalPartnerBonusPercent: 0 },
+      })
+      .mockResolvedValueOnce(property)
+      .mockResolvedValueOnce({ id: identity.draftId, version: 1 });
+    await duplicateListingDraft(identity);
+    expect(request.mock.calls[2]?.[2]).toEqual(
+      expect.objectContaining({
+        form: expect.objectContaining({ terms: expected }),
+      }),
+    );
+  },
+);
+
 test('does not read the property or write a draft for another seller', async () => {
   request.mockResolvedValueOnce({ ...listing, seller_id: 'another-seller' });
 

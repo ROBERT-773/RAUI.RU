@@ -80,8 +80,9 @@ export default function ListingUploadControl({
       data-dragging={dropzone && dragging && !disabled ? true : undefined}
       role="group"
       aria-label={
-        suggestion?.title ??
-        (photos ? 'Загрузка фотографий' : 'Загрузка планировки')
+        photos
+          ? (suggestion?.title ?? 'Загрузка фотографий')
+          : 'Загрузка планировки'
       }
       onDragOver={(event) => {
         if (!event.dataTransfer.types.includes('Files')) return;

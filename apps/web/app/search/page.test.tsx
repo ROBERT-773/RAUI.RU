@@ -45,6 +45,68 @@ test.each([
     { dealType: 'short_rent', locality: 'Москва' },
   ],
   [
+    {
+      region: 'moscow_oblast',
+      locality: ' Химки ',
+      deal: 'long_rent',
+      budget: '65000',
+    },
+    {
+      regionCode: 'moscow_oblast',
+      locality: 'Химки',
+      dealType: 'long_rent',
+      price: { max: 65000 },
+    },
+  ],
+  [
+    { region: 'tatarstan', locality: 'Казань', city: 'moscow' },
+    { regionCode: 'tatarstan', locality: 'Казань' },
+  ],
+  [
+    { region: 'tatarstan', locality: 'Казань', metro: 'Кремлёвская' },
+    {
+      regionCode: 'tatarstan',
+      locality: 'Казань',
+      attributes: { metro: 'Кремлёвская' },
+    },
+  ],
+  [{ region: 'all' }, {}],
+  [{ region: 'all', mode: 'map' }, {}],
+  [{ region: 'all', city: 'moscow', locality: 'Москва' }, {}],
+  [{ region: 'all', metro: 'Арбатская' }, {}],
+  [{ region: 'all', metro: ['Арбатская', 'Фили'] }, {}],
+  [{ mode: 'map' }, { regionCode: 'moscow' }],
+  [
+    {
+      mode: 'map',
+      definition: JSON.stringify({ limit: 20, dealType: 'sale' }),
+    },
+    { dealType: 'sale' },
+  ],
+  [
+    {
+      definition: JSON.stringify({
+        limit: 20,
+        regionCode: 'moscow_oblast',
+        locality: 'Химки',
+        district: 'Левобережный',
+      }),
+    },
+    {
+      regionCode: 'moscow_oblast',
+      locality: 'Химки',
+      district: 'Левобережный',
+    },
+  ],
+  [
+    { region: 'moscow_oblast', locality: 'а'.repeat(151) },
+    { regionCode: 'moscow_oblast' },
+  ],
+  [
+    { region: 'moscow_oblast', locality: 'Химки\nулица' },
+    { regionCode: 'moscow_oblast' },
+  ],
+  [
     { deal: 'sale', region: 'tatarstan', q: ' Казань ' },
     { dealType: 'sale', regionCode: 'tatarstan', q: 'Казань' },
   ],
@@ -111,6 +173,50 @@ test.each([
       expect(JSON.parse(screen.getByRole('status').textContent ?? '')).toEqual({
         limit: 20,
         ...expected,
+      });
+    } finally {
+      unmount();
+    }
+  },
+);
+
+test.each([
+  [
+    { region: 'moscow_oblast', locality: 'Химки' },
+    { regionCode: 'moscow_oblast', locality: 'Химки' },
+  ],
+  [{ region: 'tatarstan', mode: 'map' }, { regionCode: 'tatarstan' }],
+  [{ region: 'all' }, {}],
+  [{ region: 'all', mode: 'map' }, {}],
+] as const)(
+  'explicit geography overrides an older encoded search on reload %j',
+  async (params, geography) => {
+    const filters: SearchDefinition = {
+      dealType: 'long_rent',
+      category: 'apartment',
+      longRentDuration: 'year_or_longer',
+      price: { max: 75000 },
+      q: 'с мебелью',
+      attributes: { rooms: { min: 2 } },
+      sort: 'newest',
+      limit: 25,
+    };
+    const definition = JSON.stringify({
+      ...filters,
+      regionCode: 'moscow',
+      locality: 'Москва',
+      district: 'Арбат',
+      attributes: { ...filters.attributes, metro: 'Арбатская' },
+      bounds: [37, 55, 38, 56],
+      cursor: 'previous-results',
+    });
+    const { unmount } = render(
+      await Page({ searchParams: Promise.resolve({ definition, ...params }) }),
+    );
+    try {
+      expect(JSON.parse(screen.getByRole('status').textContent!)).toEqual({
+        ...filters,
+        ...geography,
       });
     } finally {
       unmount();

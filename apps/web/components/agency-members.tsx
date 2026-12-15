@@ -579,7 +579,9 @@ function Directory({
                               {member.work_email}
                             </a>
                           )}
-                          {!member.work_phone && !member.work_email && '—'}
+                          {!member.work_phone &&
+                            !member.work_email &&
+                            'Контакты не указаны'}
                         </td>
                         <td role="cell" data-label="Офис">
                           {office ? (
@@ -590,7 +592,7 @@ function Directory({
                           ) : member.office_id ? (
                             'Офис назначен'
                           ) : (
-                            '—'
+                            'Не назначен'
                           )}
                         </td>
                         <td role="cell" data-label="Действия">
@@ -680,7 +682,9 @@ function Directory({
                                 )}
                               </>
                             )}
-                            {!canManageMember && !(own && member.active) && '—'}
+                            {!canManageMember &&
+                              !(own && member.active) &&
+                              'Нет доступных действий'}
                           </div>
                         </td>
                       </tr>

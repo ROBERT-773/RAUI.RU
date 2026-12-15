@@ -25,7 +25,8 @@ export function containsPartnerCommission(
   return (
     terms &&
     (Object.hasOwn(terms, 'partnerCommissionType') ||
-      Object.hasOwn(terms, 'partnerCommissionAmount'))
+      Object.hasOwn(terms, 'partnerCommissionAmount') ||
+      Object.hasOwn(terms, 'rentalPartnerBonusPercent'))
   );
 }
 
@@ -35,11 +36,14 @@ export function requireValidPartnerCommission(
   sellerRole: string,
 ) {
   if (!containsPartnerCommission(terms)) return;
-  if (
-    deal !== 'sale' ||
-    !['agent', 'agency'].includes(sellerRole) ||
-    !readPartnerCommission(terms)
-  ) {
+  const rental = Object.hasOwn(terms, 'rentalPartnerBonusPercent');
+  // Category and amount are checked by the shared manual terms validator.
+  const valid = rental
+    ? deal === 'long_rent' &&
+      !Object.hasOwn(terms, 'partnerCommissionType') &&
+      !Object.hasOwn(terms, 'partnerCommissionAmount')
+    : deal === 'sale' && readPartnerCommission(terms);
+  if (!['agent', 'agency'].includes(sellerRole) || !valid) {
     throw new BadRequestException(
       'Проверьте условия вознаграждения риелтору-партнёру.',
     );

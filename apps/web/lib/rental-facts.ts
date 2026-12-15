@@ -2,8 +2,10 @@ import {
   isLongRentHousing,
   isRentalCommissionPayer,
   isShortRentTime,
+  isVacantFrom,
   shortRentTimeKeys,
   longRentDurations,
+  rentalPrepayments,
   listingTermVisible,
   supportsCommercialLeaseType,
   supportsHouseOffer,
@@ -21,12 +23,7 @@ import {
   readHouseOffer,
 } from './labels';
 
-export const prepaymentOptions = [
-  'Без предоплаты',
-  '1 месяц',
-  '2 месяца',
-  '3 месяца и более',
-] as const satisfies readonly NonNullable<PublicRentalTerms['prepayment']>[];
+export const prepaymentOptions = rentalPrepayments;
 
 export const longRentDurationLabels = {
   year_or_longer: 'От года',
@@ -114,7 +111,9 @@ export function rentalMoveInAmount(
       ? 1
       : terms?.prepayment === '2 месяца'
         ? 2
-        : 0;
+        : terms?.prepayment === '3 месяца'
+          ? 3
+          : 0;
   if (months === 0 || !terms) return null;
 
   const rent = Number(monthlyRent);
@@ -131,6 +130,11 @@ export function rentalMoveInAmount(
   if (fee === undefined) return null;
 
   return Math.round((rent * months + deposit + fee) * 100) / 100;
+}
+
+export function formatVacantFrom(value: unknown) {
+  if (!isVacantFrom(value)) return;
+  return value.split('-').reverse().join('.');
 }
 
 export function rentalFacts(
@@ -172,6 +176,7 @@ export function rentalFacts(
       ? readCommercialLeaseType(terms.commercialLeaseType)
       : undefined;
   const commercial = supportsCommercialLeaseType(deal, category);
+  const apartment = deal === 'long_rent' && category === 'apartment';
   const { commercialRatePerMetre, commercialExpenseAmount } = terms;
   return [
     [
@@ -253,6 +258,10 @@ export function rentalFacts(
         : undefined,
     ],
     [
+      'Дата освобождения',
+      apartment ? formatVacantFrom(terms.vacantFrom) : undefined,
+    ],
+    [
       'Срок аренды',
       deal &&
       listingTermVisible(deal, category ?? '', 'longRentDuration') &&
@@ -269,8 +278,16 @@ export function rentalFacts(
     [
       'Коммунальные платежи',
       deal !== 'short_rent' && terms.utilitiesByMeter === true
-        ? 'Отдельно по счётчикам'
-        : undefined,
+        ? apartment
+          ? 'Арендатор оплачивает только по счётчикам'
+          : 'Отдельно по счётчикам'
+        : apartment && typeof utilitiesIncluded === 'boolean'
+          ? utilitiesIncluded
+            ? 'Включены в стоимость'
+            : terms.utilitiesFullBill === true
+              ? 'Арендатор оплачивает всю квитанцию'
+              : 'Оплачиваются отдельно'
+          : undefined,
     ],
     [
       supportsGuestTerms(category)
@@ -311,6 +328,7 @@ export function rentalFacts(
     ],
     [
       'Коммунальные платежи включены',
+      !apartment &&
       deal !== 'short_rent' &&
       terms.utilitiesByMeter !== true &&
       typeof utilitiesIncluded === 'boolean'

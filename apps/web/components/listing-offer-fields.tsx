@@ -1,4 +1,6 @@
 import { EditorSection, useEditorValidation } from './listing-editor-shell';
+import { RussianRuble, FileText } from 'lucide-react';
+import { RequiredCard } from './listing-field-card';
 import type { FieldIssues } from '../lib/listing-form-validation';
 import styles from './listing-checklist.module.css';
 import { useId, useState, type ReactNode } from 'react';
@@ -9,7 +11,10 @@ import {
   ListingContentAlert,
   useListingContentWarning,
 } from './listing-content-alert';
-import ListingTermsFields, { type ListingTerms } from './listing-terms';
+import ListingTermsFields, {
+  ListingUnitPrice,
+  type ListingTerms,
+} from './listing-terms';
 
 export default function ListingOfferFields({
   listingId,
@@ -67,6 +72,7 @@ export default function ListingOfferFields({
   section?: 'both' | 'description' | 'price';
 }) {
   const hintId = useId();
+  const groupedRent = category === 'apartment' && deal === 'long_rent';
   const textIssue = descriptionError(description);
   const invalid = Boolean(textIssue || descriptionError(title));
   const warning = useListingContentWarning(
@@ -169,23 +175,29 @@ export default function ListingOfferFields({
           >
             {titleIssue || 'Необязательно'}
           </small>
-          <ListingDescriptionField
-            listingId={listingId}
-            facts={{
-              title,
-              deal,
-              price,
-              category: category ?? '',
-              address,
-              attributes,
-            }}
-            value={description}
-            issue={issues.description ?? (ownerEditor ? null : textIssue)}
-            warningId={warningId}
-            disabled={disabled}
-            onChange={onDescriptionChange}
-            onGenerating={onGenerating}
-          />
+          <RequiredCard
+            icon={FileText}
+            title="Об объекте"
+            enabled={groupedRent}
+          >
+            <ListingDescriptionField
+              listingId={listingId}
+              facts={{
+                title,
+                deal,
+                price,
+                category: category ?? '',
+                address,
+                attributes,
+              }}
+              value={description}
+              issue={issues.description ?? (ownerEditor ? null : textIssue)}
+              warningId={warningId}
+              disabled={disabled}
+              onChange={onDescriptionChange}
+              onGenerating={onGenerating}
+            />
+          </RequiredCard>
           {warning && <ListingContentAlert id={warningId} issue={warning} />}
         </section>
       )}
@@ -200,32 +212,45 @@ export default function ListingOfferFields({
           className={`${styles.target} ${styles.editorSection}`}
         >
           <h3 id={hintId + '-price-heading'}>Цена и условия</h3>
-          <label>
-            {sapphire || ownerEditor ? 'Цена' + pricePeriod : priceName}
-            {sapphire || ownerEditor ? (
-              <ListingMeasureInput
-                {...priceProps}
-                aria-label={priceName}
-                kind="price"
-                onValueChange={onPriceChange}
-              />
-            ) : (
-              <input
-                {...priceProps}
-                type="number"
-                min="0.01"
-                max="99999999999999"
-                step="0.01"
-                onChange={(e) => onPriceChange(e.target.value)}
-              />
+          <RequiredCard
+            title={'Цена' + pricePeriod}
+            icon={RussianRuble}
+            enabled={groupedRent}
+          >
+            <label>
+              {!groupedRent &&
+                (sapphire || ownerEditor ? 'Цена' + pricePeriod : priceName)}
+              {sapphire || ownerEditor || groupedRent ? (
+                <ListingMeasureInput
+                  {...priceProps}
+                  aria-label={priceName}
+                  kind="price"
+                  onValueChange={onPriceChange}
+                />
+              ) : (
+                <input
+                  {...priceProps}
+                  type="number"
+                  min="0.01"
+                  max="99999999999999"
+                  step="0.01"
+                  onChange={(e) => onPriceChange(e.target.value)}
+                />
+              )}
+            </label>
+            {priceIssue && (
+              <small id={hintId + '-price'} className={styles.help}>
+                {priceIssue}
+              </small>
             )}
-          </label>
-          {priceIssue && (
-            <small id={hintId + '-price'} className={styles.help}>
-              {priceIssue}
-            </small>
-          )}
-          <EditorSection enabled={ownerEditor} label="Условия сделки">
+            {groupedRent && !priceIssue && (
+              <ListingUnitPrice price={Number(price)} area={attributes.area} />
+            )}
+          </RequiredCard>
+          <EditorSection
+            enabled={ownerEditor && !groupedRent}
+            label="Условия сделки"
+          >
             <ListingTermsFields
               sapphire={sapphire}
               area={attributes.area}
@@ -255,11 +280,15 @@ export default function ListingOfferFields({
           Сохранить изменения
         </button>
       )}
-      {(showActions || ownerEditor) && dirty && onReset && (
-        <button type="button" onClick={onReset}>
-          Отменить несохранённые изменения
-        </button>
-      )}
+      {(showActions || ownerEditor || section === 'price') &&
+        dirty &&
+        onReset && (
+          <button type="button" onClick={onReset}>
+            {groupedRent
+              ? 'Отменить изменения'
+              : 'Отменить несохранённые изменения'}
+          </button>
+        )}
     </fieldset>
   );
 }

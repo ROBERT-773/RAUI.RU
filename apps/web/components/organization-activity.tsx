@@ -517,7 +517,7 @@ export default function OrganizationActivity({
                           <td key={metric.key}>
                             {metricValue(point, metric)?.toLocaleString(
                               'ru-RU',
-                            ) ?? '—'}
+                            ) ?? 'Нет данных'}
                           </td>
                         ))}
                       </tr>

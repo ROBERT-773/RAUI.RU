@@ -97,7 +97,9 @@ export default function ListingSummary({
           const content = (
             <>
               <span>{title}</span>
-              <strong>{count == null ? '—' : number.format(count)}</strong>
+              <strong>
+                {count == null ? 'Нет данных' : number.format(count)}
+              </strong>
             </>
           );
           return onFilter ? (

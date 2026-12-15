@@ -1,4 +1,5 @@
 'use client';
+import { cabinetDate } from '../lib/cabinet-format';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../lib/client';
@@ -264,7 +265,12 @@ export default function RegistrationApprovals() {
             <button disabled={busy} onClick={() => void open(item)}>
               Открыть заявку {item.display_name} — ID {item.public_id}
             </button>
-            <p>Дата заявки: {item.requested_at}</p>
+            <p>
+              Дата заявки:{' '}
+              <time dateTime={item.requested_at}>
+                {cabinetDate(item.requested_at)}
+              </time>
+            </p>
           </li>
         ))}
       </ul>

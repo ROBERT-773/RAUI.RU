@@ -1,6 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
+import {
+  readLocalityPreference,
+  subscribeRegion,
+  readRegionPreference,
+} from '../lib/region-preference';
+import { isListingScenario } from '@raui/types/product';
 import { searchCategories } from '../lib/labels';
 import { apartmentSaleGroup } from '../lib/search-category';
 import styles from './home-property-search.module.css';
@@ -20,6 +26,14 @@ export default function HomePropertySearch({
 }) {
   const [deal, setDeal] = useState<(typeof dealOptions)[number][0]>('sale');
   const [category, setCategory] = useState<string>(apartmentSaleGroup);
+  const locality = useSyncExternalStore(
+    subscribeRegion,
+    readLocalityPreference,
+    () => '',
+  );
+  const selectedRegion =
+    useSyncExternalStore(subscribeRegion, readRegionPreference, () => null) ??
+    regionCode;
   return (
     <form
       id={formId}
@@ -29,7 +43,12 @@ export default function HomePropertySearch({
       role="search"
       aria-label="Поиск недвижимости"
     >
-      {regionCode && <input name="region" type="hidden" value={regionCode} />}
+      {selectedRegion && (
+        <input name="region" type="hidden" value={selectedRegion} />
+      )}
+      {selectedRegion && locality && (
+        <input name="locality" type="hidden" value={locality} />
+      )}
       <fieldset className={styles.deals}>
         <legend className={styles.hidden}>Тип сделки</legend>
         {dealOptions.map(([value, label]) => (
@@ -42,8 +61,19 @@ export default function HomePropertySearch({
               checked={value === deal}
               onChange={() => {
                 setDeal(value);
-                if (value !== 'sale' && category === apartmentSaleGroup)
+                if (
+                  value !== 'sale' &&
+                  (category === apartmentSaleGroup ||
+                    category === 'secondary' ||
+                    category === 'new_build')
+                )
                   setCategory('apartment');
+                else if (
+                  category &&
+                  category !== apartmentSaleGroup &&
+                  !isListingScenario(value, category)
+                )
+                  setCategory('');
               }}
             />
             <span>{label}</span>
@@ -62,11 +92,13 @@ export default function HomePropertySearch({
           {deal === 'sale' && (
             <option value={apartmentSaleGroup}>Все квартиры</option>
           )}
-          {searchCategories.map(({ code, label }) => (
-            <option value={code} key={code}>
-              {label}
-            </option>
-          ))}
+          {searchCategories
+            .filter(({ code }) => isListingScenario(deal, code))
+            .map(({ code, label }) => (
+              <option value={code} key={code}>
+                {label}
+              </option>
+            ))}
         </select>
         <div className={styles.query}>
           <input

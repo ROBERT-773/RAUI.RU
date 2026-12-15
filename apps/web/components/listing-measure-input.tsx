@@ -168,12 +168,15 @@ export default function ListingMeasureInput({
     stored: string;
   }>();
   const pendingZero = numericTerm && (min ?? 0) > 0 && value === '';
-  const current =
+  const active =
     editing?.kind === kind &&
-    (editing.stored === value || (pendingZero && editing.stored === '0'))
-      ? editing.raw
-      : kind === 'sotka'
-        ? convertPlotArea(value, 'sotka')
+    (editing.stored === value || (pendingZero && editing.stored === '0'));
+  const current = active
+    ? editing.raw
+    : kind === 'sotka'
+      ? convertPlotArea(value, 'sotka')
+      : kind === 'price' && unit === '₽'
+        ? value.replace(/(\d)[.,]0{1,2}$/, '$1')
         : value;
   const display = formatted(kind, current);
 
@@ -191,7 +194,7 @@ export default function ListingMeasureInput({
         inputMode={kind === 'price' ? 'numeric' : 'decimal'}
         value={display}
         onBlur={(event) => {
-          if (kind === 'sotka' || numericTerm) setEditing(undefined);
+          setEditing(undefined);
           props.onBlur?.(event);
         }}
         onChange={(event) => {
@@ -231,6 +234,7 @@ export default function ListingMeasureInput({
           } else {
             if (numericTerm)
               setEditing({ kind, raw, stored: raw ? String(Number(raw)) : '' });
+            else if (kind === 'price') setEditing({ kind, raw, stored: raw });
             onValueChange(raw);
           }
         }}

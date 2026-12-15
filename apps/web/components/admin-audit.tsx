@@ -88,7 +88,7 @@ export default function AdminAudit() {
             }}
           >
             <label>
-              UUID объекта
+              Идентификатор объекта
               <input
                 name="entityId"
                 value={filter}
@@ -117,7 +117,7 @@ export default function AdminAudit() {
                   <strong>
                     {Object.hasOwn(actions, row.action)
                       ? actions[row.action]
-                      : row.action}
+                      : actions.other}
                   </strong>
                   {' · '}
                   <time dateTime={row.createdAt}>
@@ -126,19 +126,21 @@ export default function AdminAudit() {
                   <p>
                     {Object.hasOwn(entities, row.entityType)
                       ? entities[row.entityType]
-                      : row.entityType}
-                    {row.entityId && (
-                      <>
-                        {' '}
-                        · <code>{row.entityId}</code>
-                      </>
-                    )}
+                      : entities.other}
                     {' · '}
                     {row.system
                       ? 'Системное действие'
                       : 'Действие пользователя'}{' '}
                     · № {row.id}
                   </p>
+                  {row.entityId && (
+                    <details>
+                      <summary>Идентификатор объекта</summary>
+                      <code style={{ overflowWrap: 'anywhere' }}>
+                        {row.entityId}
+                      </code>
+                    </details>
+                  )}
                 </li>
               ))}
             </ol>

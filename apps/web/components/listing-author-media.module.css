@@ -86,6 +86,28 @@
 .galleryHeader + .gallery {
   margin-block-start: 0.625rem;
 }
+.galleryHeader[data-photos-required] {
+  border: 1px solid var(--cabinet-line);
+  border-radius: 1rem;
+  padding: 0.8rem;
+  background: color-mix(
+    in srgb,
+    var(--cabinet-link) 5%,
+    var(--cabinet-surface)
+  );
+}
+.galleryHeader[data-photos-required] h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  font-size: 0.965rem;
+}
+.galleryHeader[data-photos-required] h3 svg {
+  color: var(--cabinet-link);
+}
+.galleryHeader[data-photos-required] h3 span {
+  color: var(--cabinet-danger-ink, #c32643);
+}
 
 .galleryHeader .photoCount {
   padding: 0.25rem 0.625rem;
@@ -968,7 +990,27 @@
 
 .extraPlan {
   display: flex;
-  margin-block-start: 0.375rem;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.625rem 1rem;
+  margin-block-start: 1rem;
+  padding-block-start: 0.875rem;
+  border-block-start: 1px solid var(--cabinet-line);
+}
+
+.extraPlan > div:first-child {
+  flex: 1 1 16rem;
+}
+
+.extraPlan h4 {
+  margin: 0;
+  font-size: 0.9375rem;
+}
+
+.extraPlan p {
+  margin: 0.25rem 0 0;
+  line-height: 1.4;
+  font-size: 0.8125rem;
 }
 
 .extraPlan > div {

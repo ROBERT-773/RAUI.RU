@@ -1,4 +1,5 @@
 import { requireFreeListingDraftSlot } from './draft-limit';
+import { requireValidPartnerCommission } from './partner-commission';
 import { requireListingText } from '../trust/listing-text';
 import { cabinetSearchClause } from './cabinet-search';
 import {
@@ -18,6 +19,7 @@ import {
 import { z } from 'zod';
 import {
   cleanListingAttributes,
+  apartmentRentalTerms,
   listingCategories,
   isListingScenario,
   shortRentTimeKeys,
@@ -27,6 +29,7 @@ import {
   commercialRentalFields,
   commercialRentalProperties,
   rentalPaymentProperties,
+  rentalPartnerProperties,
   shortRentTimeProperties,
   manualDeal,
   manualTermIssues,
@@ -120,6 +123,7 @@ const listingFormObject = z
           ...longRentDurationTermsOpenApi.properties,
           ...commercialRentalProperties,
           ...rentalPaymentProperties,
+          ...rentalPartnerProperties,
           ...shortRentTimeProperties,
           commercialLeaseType: commercialLeaseTypeOpenApi,
         },
@@ -130,6 +134,13 @@ export const listingForm = listingFormObject
   .superRefine(({ deal, category, terms, attributes }, context) => {
     // The first step can be autosaved before a category or deal is selected.
     if (!deal || !category) {
+      for (const key of apartmentRentalTerms)
+        if (terms[key] !== undefined)
+          context.addIssue({
+            code: 'custom',
+            path: ['terms', key],
+            message: 'Выберите долгосрочную аренду квартиры.',
+          });
       if (terms.commissionPayer !== undefined)
         context.addIssue({
           code: 'custom',
@@ -386,6 +397,8 @@ export class ListingFormDrafts {
       throw new ForbiddenException(
         'Учётная запись изменилась. Откройте кабинет заново.',
       );
+    if (form.terms.rentalPartnerBonusPercent !== undefined)
+      requireValidPartnerCommission(form.terms, form.deal, actor.role);
     requireListingText({
       title: form.title,
       description: form.attributes.description,

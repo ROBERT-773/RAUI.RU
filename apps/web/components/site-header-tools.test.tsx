@@ -19,6 +19,7 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh }),
   useSelectedLayoutSegment: selectedSegment,
   usePathname: () => '/account/listings/new',
+  useSearchParams: () => new URLSearchParams(),
 }));
 const regions = [
   { code: 'moscow', name: 'Москва' },
@@ -28,9 +29,22 @@ beforeEach(() => {
   localStorage.clear();
   document.cookie = 'raui_search_region=; Path=/; Max-Age=0';
 });
+const dialogMethods = Object.getOwnPropertyDescriptors(
+  HTMLDialogElement.prototype,
+);
 afterEach(() => {
+  for (const name of ['showModal', 'close'] as const) {
+    if (dialogMethods[name])
+      Object.defineProperty(
+        HTMLDialogElement.prototype,
+        name,
+        dialogMethods[name],
+      );
+    else Reflect.deleteProperty(HTMLDialogElement.prototype, name);
+  }
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   refresh.mockClear();
 });
 
@@ -77,23 +91,27 @@ test('region selection and search use the public catalog, remember the selection
     <SiteHeaderTools signedIn={false} regions={regions} preferred="moscow" />,
   );
   const nativeDialog = container.querySelector('dialog')!;
-  Object.assign(nativeDialog, {
-    showModal: () => {
-      nativeDialog.open = true;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue({ ok: true, json: async () => ({ cities: {} }) }),
+  );
+  Object.assign(HTMLDialogElement.prototype, {
+    showModal(this: HTMLDialogElement) {
+      this.open = true;
     },
-    close: () => {
-      nativeDialog.open = false;
+    close(this: HTMLDialogElement) {
+      this.open = false;
     },
   });
   fireEvent.click(
     screen.getByRole('button', { name: 'Выбрать регион: Москва' }),
   );
   const dialog = screen.getByRole('dialog', { name: 'Выбрать регион' });
-  const region = within(dialog).getByRole('combobox', { name: 'Регион' });
-  expect(document.activeElement).toBe(region);
-  fireEvent.change(region, { target: { value: 'kazan' } });
-  expect(within(dialog).queryByRole('searchbox')).toBeNull();
-  fireEvent.submit(region.closest('form')!);
+  expect(within(dialog).queryByRole('combobox')).toBeNull();
+  expect(within(dialog).getByRole('searchbox')).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Татарстан' }));
+  expect(document.cookie).not.toContain('raui_search_region=kazan');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Применить' }));
   expect(document.cookie).toContain('raui_search_region=kazan');
   expect(refresh).toHaveBeenCalled();
   expect(localStorage.getItem('raui-search-region')).toBe('kazan');
@@ -101,7 +119,10 @@ test('region selection and search use the public catalog, remember the selection
     screen.getByRole('button', { name: 'Выбрать регион: Татарстан' }),
   ).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Поиск недвижимости' }));
-  const query = within(dialog).getByRole('searchbox', { name: 'Что ищете?' });
+  const region = within(nativeDialog).getByRole('combobox', { name: 'Регион' });
+  const query = within(nativeDialog).getByRole('searchbox', {
+    name: 'Что ищете?',
+  });
   expect(document.activeElement).toBe(query);
   fireEvent.change(query, { target: { value: 'парк' } });
   expect(Object.fromEntries(new FormData(query.closest('form')!))).toEqual({
@@ -112,7 +133,7 @@ test('region selection and search use the public catalog, remember the selection
   fireEvent.submit(query.closest('form')!);
   expect(document.cookie).toContain('raui_search_region=all');
   expect(
-    screen.getByRole('button', { name: 'Выбрать регион: Все регионы' }),
+    screen.getByRole('button', { name: 'Выбрать регион: Вся Россия' }),
   ).toBeTruthy();
 });
 

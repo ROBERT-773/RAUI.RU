@@ -295,7 +295,21 @@ const residentialOnly = [
   'concierge',
   'intercom',
 ];
+export const apartmentRentalAmenities = {
+  ramp: 'Пандус',
+  garbage_chute: 'Мусоропровод',
+  barrier: 'Шлагбаум',
+  car_free_yard: 'Двор без машин',
+  bathtub: 'Ванна',
+  shower: 'Душевая кабина',
+  landline: 'Стационарный телефон',
+} as const;
 export function listingDealFieldVisible(deal: string, code: string) {
+  if (
+    code === 'apartment_layout' ||
+    Object.hasOwn(apartmentRentalAmenities, code)
+  )
+    return deal === 'long_rent';
   if (code === 'rooms_for_rent') return deal === 'long_rent';
   if (has(['mortgage', 'market', 'new_build_sale_contract'], code))
     return deal === 'sale';
@@ -308,6 +322,21 @@ function allowed(
   a: Answers,
 ): boolean {
   if (deal && !listingDealFieldVisible(deal, code)) return false;
+  // The property is validated again before it is linked to a deal.
+  // The deal-specific check above already excludes sales and nightly rentals.
+  if (Object.hasOwn(apartmentRentalAmenities, code))
+    return category === 'apartment';
+  // Keep the existing per-room answers authoritative. Areas alone are
+  // compatible with either a shared layout or a detailed room breakdown.
+  if (code === 'apartment_layout')
+    return (
+      category === 'apartment' &&
+      String(a.rooms) !== '0' &&
+      !offeredRoomRows(a.room_details)?.some(
+        (row) =>
+          row && typeof row === 'object' && 'layout' in row && row.layout,
+      )
+    );
   if (/^(accessible_|accessibility_)|_door_width$/.test(code))
     return flat(category);
   if (category === 'parking') {
@@ -514,37 +543,39 @@ export function listingFieldRule(
         has(fields, code),
       )?.[0] ?? 'other');
   const control =
-    integerFields.includes(code) || code === 'ceiling_height'
-      ? 'stepper'
-      : kind === 'number' ||
-          [
-            'building_year',
-            'area',
-            'land_area',
-            'room_area',
-            'living_area',
-            'kitchen_area',
-            'bathroom_area',
-            'commercial_power_kw',
-            'highway_distance',
-          ].includes(code)
-        ? 'numeric'
-        : kind === 'boolean'
-          ? 'switch'
-          : has(
-                [
-                  'commercial_property_type',
-                  'commercial_building_use',
-                  'land_category',
-                  'country_heating_type',
-                ],
-                code,
-              )
-            ? 'select'
-            : kind === 'enum' ||
-                ['building_type', 'bathroom', 'renovation'].includes(code)
-              ? 'chips'
-              : 'text';
+    code === 'rooms' && category === 'apartment' && deal === 'long_rent'
+      ? 'chips'
+      : integerFields.includes(code) || code === 'ceiling_height'
+        ? 'stepper'
+        : kind === 'number' ||
+            [
+              'building_year',
+              'area',
+              'land_area',
+              'room_area',
+              'living_area',
+              'kitchen_area',
+              'bathroom_area',
+              'commercial_power_kw',
+              'highway_distance',
+            ].includes(code)
+          ? 'numeric'
+          : kind === 'boolean'
+            ? 'switch'
+            : has(
+                  [
+                    'commercial_property_type',
+                    'commercial_building_use',
+                    'land_category',
+                    'country_heating_type',
+                  ],
+                  code,
+                )
+              ? 'select'
+              : kind === 'enum' ||
+                  ['building_type', 'bathroom', 'renovation'].includes(code)
+                ? 'chips'
+                : 'text';
   return { visible, required, primary, group, control };
 }
 export function cleanListingAttributes<T extends object>(
@@ -586,9 +617,43 @@ export function isLongRentHousing(deal: string, category: string) {
     isListingScenario(deal, category)
   );
 }
+export const legacyPrepayments = [
+  'Без предоплаты',
+  '1 месяц',
+  '2 месяца',
+  '3 месяца и более',
+] as const;
+export const apartmentPrepayments = [
+  '1 месяц',
+  '2 месяца',
+  '3 месяца',
+  '4 месяца и более',
+] as const;
+// Preserve the old lower bound. Three or more months is not exactly three.
+export const rentalPrepayments = [
+  ...legacyPrepayments,
+  '3 месяца',
+  '4 месяца и более',
+] as const;
 export const shortRentTimePattern = /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/;
 export function isShortRentTime(value: unknown): value is string {
   return typeof value === 'string' && shortRentTimePattern.test(value);
+}
+
+export const apartmentRentalTerms = [
+  'rentalPartnerBonusPercent',
+  'utilitiesFullBill',
+  'vacantFrom',
+] as const;
+
+// A calendar date, with no local time or offset. Reject dates that JS normalizes.
+export function isVacantFrom(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(value))
+    return false;
+  const date = new Date(value + 'T00:00:00Z');
+  return (
+    Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
+  );
 }
 
 export function listingTermVisible(
@@ -601,6 +666,8 @@ export function listingTermVisible(
   if (has(shortRentTimeKeys, key))
     return deal === 'short_rent' && isListingScenario(deal, category);
   if (key === 'commissionPayer') return isLongRentHousing(deal, category);
+  if (has(apartmentRentalTerms, key))
+    return deal === 'long_rent' && category === 'apartment';
   const housing = residential(category);
   if (key === 'houseOffer')
     return category === 'house' && deal !== 'short_rent';
@@ -716,6 +783,29 @@ export function listingTermsIssues(
         'Период доступности короче минимального срока проживания.';
   }
   if (isLongRentHousing(deal, category)) {
+    if (category === 'apartment') {
+      if (values.vacantFrom !== undefined && !isVacantFrom(values.vacantFrom))
+        issues.vacantFrom = 'Укажите корректную дату освобождения квартиры.';
+      const bonus = values.rentalPartnerBonusPercent;
+      if (
+        bonus !== undefined &&
+        (typeof bonus !== 'number' ||
+          !Number.isFinite(bonus) ||
+          bonus < 0 ||
+          bonus > 100 ||
+          Math.round(bonus * 100) / 100 !== bonus)
+      )
+        issues.rentalPartnerBonusPercent =
+          'Укажите бонус от 0 до 100% с точностью до сотых.';
+      if (
+        values.utilitiesFullBill !== undefined &&
+        (values.utilitiesFullBill !== true ||
+          values.utilitiesIncluded !== false ||
+          values.utilitiesByMeter === true)
+      )
+        issues.utilitiesIncluded =
+          'Выберите один вариант оплаты коммунальных услуг.';
+    }
     if (
       (publish &&
         values.utilitiesByMeter !== true &&

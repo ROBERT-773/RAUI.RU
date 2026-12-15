@@ -1,4 +1,7 @@
-import type { RentalCommissionPayer } from '@raui/types/listing-schema';
+import type {
+  RentalCommissionPayer,
+  rentalPrepayments,
+} from '@raui/types/listing-schema';
 export * from '@raui/types/listing-schema';
 
 export interface ListingExternalMedia {
@@ -118,6 +121,7 @@ export interface PublicRentalTerms {
   commercialRatePerMetre?: number;
   availableFrom?: string;
   availableUntil?: string;
+  vacantFrom?: string;
   checkInTime?: string;
   checkOutTime?: string;
   deposit?: number;
@@ -126,10 +130,11 @@ export interface PublicRentalTerms {
   commissionPayer?: RentalCommissionPayer;
   utilitiesIncluded?: boolean;
   utilitiesByMeter?: boolean;
+  utilitiesFullBill?: true;
   childrenPolicy?: 'Да' | 'Нет';
   petsPolicy?: 'Да' | 'Нет';
   smokingPolicy?: 'Да' | 'Нет';
-  prepayment?: 'Без предоплаты' | '1 месяц' | '2 месяца' | '3 месяца и более';
+  prepayment?: (typeof rentalPrepayments)[number];
   longRentDuration?: LongRentDuration;
   guestCapacity?: number;
   minimumNights?: number;

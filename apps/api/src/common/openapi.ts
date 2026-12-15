@@ -2552,15 +2552,6 @@ export function enrichOpenApi(document: OpenAPIObject) {
                           'Included only when specified for a long-term rental.',
                         ),
                       ) as SchemaObject,
-                      prepayment: {
-                        type: 'string',
-                        enum: [
-                          'Без предоплаты',
-                          '1 месяц',
-                          '2 месяца',
-                          '3 месяца и более',
-                        ],
-                      },
                       availableFrom: { type: 'string', format: 'date' },
                       availableUntil: { type: 'string', format: 'date' },
                       guestCapacity: {

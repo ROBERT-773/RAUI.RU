@@ -5,6 +5,31 @@ import ListingMeasureInput from './listing-measure-input';
 
 afterEach(cleanup);
 
+test('roubles hide zero kopecks on restore and blur without rounding edits', () => {
+  function Price() {
+    const [value, setValue] = useState('35000.00');
+    return (
+      <ListingMeasureInput
+        kind="price"
+        value={value}
+        onValueChange={setValue}
+      />
+    );
+  }
+  render(<Price />);
+  const field = screen.getByRole<HTMLInputElement>('textbox');
+  expect(field.value).toBe('35 000');
+  fireEvent.change(field, { target: { value: '42 000,00 ₽' } });
+  expect(field.value).toBe('42 000,00');
+  fireEvent.blur(field);
+  expect(field.value).toBe('42 000');
+  fireEvent.change(field, { target: { value: '42 000,05' } });
+  fireEvent.blur(field);
+  expect(field.value).toBe('42 000,05');
+  fireEvent.change(field, { target: { value: '' } });
+  expect(field.value).toBe('');
+});
+
 test('a deposit groups thousands, permits zero and validates the limit without clamping', () => {
   const onChange = vi.fn();
   function Deposit() {

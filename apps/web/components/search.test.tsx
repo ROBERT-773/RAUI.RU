@@ -96,6 +96,34 @@ async function submitReadySearch() {
   fireEvent.click(submit);
 }
 
+test('home search clears incompatible categories and keeps valid choices on deal changes', () => {
+  render(<HomePropertySearch formId="home-search-categories" />);
+  const form = screen.getByRole<HTMLFormElement>('search', {
+    name: 'Поиск недвижимости',
+  });
+  const select = within(form).getByLabelText('Тип недвижимости');
+  const selectDeal = (name: string) =>
+    fireEvent.click(within(form).getByLabelText(name));
+  fireEvent.change(select, { target: { value: 'new_build' } });
+  selectDeal('Снять');
+  expect(new FormData(form).get('category')).toBe('apartment');
+  expect(within(form).queryByText('Новостройки')).toBeNull();
+  fireEvent.change(select, { target: { value: 'land' } });
+  selectDeal('Посуточно');
+  expect(new FormData(form).get('category')).toBe('');
+  for (const label of [
+    'Участки',
+    'Паркинг',
+    'Коммерческая недвижимость',
+    'Вторичное жильё',
+  ])
+    expect(within(form).queryByText(label)).toBeNull();
+  fireEvent.change(select, { target: { value: 'house' } });
+  selectDeal('Купить');
+  expect(new FormData(form).get('category')).toBe('house');
+  expect(within(form).getByText('Новостройки')).toBeTruthy();
+});
+
 test('apartment type on the home page sends a group for sale and an exact category for rent', () => {
   render(<HomePropertySearch formId="home-search-test" />);
   const form = screen.getByRole<HTMLFormElement>('search', {

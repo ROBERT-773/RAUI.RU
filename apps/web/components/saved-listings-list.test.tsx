@@ -133,7 +133,7 @@ test('keeps recent counts until recorded activity arrives, including zero, and h
       .getAllByRole('definition')
       .map((item) => item.textContent);
   };
-  expect(counts()).toEqual(['12', '1', '—']);
+  expect(counts()).toEqual(['12', '1', 'н/д']);
   expect(screen.getByTitle('Просмотры · За 14 дней')).toBeTruthy();
   expect(screen.getByTitle('Открытия телефона · За 14 дней')).toBeTruthy();
   rerender(
@@ -142,7 +142,7 @@ test('keeps recent counts until recorded activity arrives, including zero, and h
       items={[{ ...item, lifetime_inquiries: 0 }]}
     />,
   );
-  expect(counts()).toEqual(['12', '1', '—']);
+  expect(counts()).toEqual(['12', '1', 'н/д']);
   rerender(
     <SavedListingsList
       {...listDefaults}
@@ -161,7 +161,7 @@ test('keeps recent counts until recorded activity arrives, including zero, and h
   expect(screen.getByTitle('Сейчас в избранном · Сейчас')).toBeTruthy();
   expect(screen.queryByTitle('Открытия телефона · За 14 дней')).toBeNull();
   rerender(<SavedListingsList {...listDefaults} items={[item]} />);
-  expect(counts()).toEqual(['12', '1', '—']);
+  expect(counts()).toEqual(['12', '1', 'н/д']);
   expect(screen.getByTitle('Открытия телефона · За 14 дней')).toBeTruthy();
 });
 
@@ -194,7 +194,7 @@ test.each(['grid', 'table'] as const)(
       within(stats)
         .getAllByRole('definition')
         .map((item) => item.textContent),
-    ).toEqual(['0', '4', '—']);
+    ).toEqual(['0', '4', 'н/д']);
     expect(
       within(stats).getByTitle('Открытия телефона · За 14 дней'),
     ).toBeTruthy();

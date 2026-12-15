@@ -8,7 +8,9 @@ import {
   within,
 } from '@testing-library/react';
 import { useState } from 'react';
+import { apartmentRentalAmenities } from '@raui/types/product';
 import { attributeIssues } from '../lib/listing-form-validation';
+import { listingInputTarget } from './listing-editor-shell';
 import ListingPropertyFields, {
   type PropertyField,
 } from './listing-property-fields';
@@ -177,9 +179,11 @@ test.each(['land', 'commercial', 'house'])(
 function RoomCounters({
   initial = {},
   category = 'apartment',
+  deal,
 }: {
   initial?: Record<string, string>;
   category?: string;
+  deal?: string;
 }) {
   const [values, setValues] = useState(initial);
   const fields: PropertyField[] = [
@@ -225,6 +229,7 @@ function RoomCounters({
         sapphire
         category={category}
         apartmentSteps={category === 'apartment'}
+        {...(deal && { deal })}
         attributes={values}
         propertyFields={fields}
         commercialType={undefined}
@@ -237,6 +242,297 @@ function RoomCounters({
     </form>
   );
 }
+
+test('long apartment room chips expose only one submitted value and show numeric entry on 6+ only', () => {
+  const { container } = render(<RoomCounters deal="long_rent" />);
+  const group = within(
+    screen.getByRole('group', { name: 'Быстрый выбор количества комнат' }),
+  );
+  const chip = (name: string) => group.getByRole('button', { name });
+  const values = () =>
+    new FormData(container.querySelector('form')!).getAll('rooms');
+  const exact = () =>
+    group.queryByRole('spinbutton', { name: 'Точное количество комнат' });
+  expect(exact()).toBeNull();
+  expect(values()).toEqual(['']);
+  fireEvent.click(chip('Студия'));
+  expect(values()).toEqual(['0']);
+  expect(exact()).toBeNull();
+  for (const n of ['1', '2', '3', '4', '5']) {
+    fireEvent.click(chip(n));
+    expect(values()).toEqual([n]);
+    expect(exact()).toBeNull();
+  }
+  fireEvent.click(chip('6+'));
+  expect(values()).toEqual(['6']);
+  expect(document.activeElement).toBe(exact());
+  fireEvent.change(exact()!, { target: { value: '7' } });
+  expect(values()).toEqual(['7']);
+  fireEvent.change(exact()!, { target: { value: '' } });
+  expect(values()).toEqual(['']);
+  fireEvent.blur(exact()!);
+  expect(exact()).toBeNull();
+  expect(chip('6+').getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(chip('2'));
+  expect(values()).toEqual(['2']);
+  expect(exact()).toBeNull();
+});
+
+test('long apartment rent keeps exact room counts, reversible studio and blank counters', () => {
+  const plan = '[{"area":14,"layout":"isolated"}]';
+  render(
+    <RoomCounters
+      deal="long_rent"
+      initial={{ rooms: '7', room_details: plan }}
+    />,
+  );
+  const input = screen.getByRole<HTMLInputElement>('spinbutton', {
+    name: 'Точное количество комнат',
+  });
+  const form = input.form!;
+  const data = () => Object.fromEntries(new FormData(form));
+  const option = (name: string) => screen.getByRole('button', { name });
+  expect(data()).toMatchObject({
+    rooms: '7',
+    room_details: plan,
+    combined_bathrooms: '',
+    balcony_count: '',
+  });
+  expect(screen.getByLabelText('Совмещённые санузлы')).toHaveProperty(
+    'placeholder',
+    'Не указано',
+  );
+  expect(screen.getByLabelText('Балконы')).toHaveProperty(
+    'placeholder',
+    'Не указано',
+  );
+  expect(option('6+').getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(option('6+'));
+  expect(data().rooms).toBe('7');
+  for (const n of ['1', '2', '3', '4', '5', '6+']) {
+    fireEvent.click(option(n));
+    expect(data().rooms).toBe(n === '6+' ? '6' : n);
+    expect(data().room_details).toBe(plan);
+  }
+  const exact = screen.getByRole('spinbutton', {
+    name: 'Точное количество комнат',
+  });
+  expect(document.activeElement).toBe(exact);
+  fireEvent.change(exact, { target: { value: '1' } });
+  fireEvent.change(exact, { target: { value: '12' } });
+  expect(data().rooms).toBe('12');
+  fireEvent.click(option('Студия'));
+  expect(data()).toMatchObject({ rooms: '12', room_details: plan });
+  fireEvent.click(option('Оставить комнаты'));
+  expect(data().room_details).toBe(plan);
+  fireEvent.click(option('Студия'));
+  fireEvent.click(option('Выбрать студию'));
+  expect(data().rooms).toBe('0');
+  expect(data()).not.toHaveProperty('room_details');
+  fireEvent.click(option('Студия'));
+  expect(data().rooms).toBe('');
+});
+
+test.each([true, false])(
+  'long apartment primary fields stay visible and optional sections count only visible answers (owner %s)',
+  (ownerEditor) => {
+    const fields: PropertyField[] = [
+      {
+        code: 'rooms',
+        name: 'Комнаты',
+        kind: 'number',
+        required: true,
+        options: [],
+      },
+      {
+        code: 'area',
+        name: 'Площадь',
+        kind: 'number',
+        required: true,
+        options: [],
+      },
+      {
+        code: 'floor',
+        name: 'Этаж',
+        kind: 'number',
+        required: true,
+        options: [],
+      },
+      {
+        code: 'floors',
+        name: 'Этажей',
+        kind: 'number',
+        required: true,
+        options: [],
+      },
+      {
+        code: 'apartment_layout',
+        name: 'Планировка квартиры',
+        kind: 'enum',
+        required: false,
+        options: ['Изолированная', 'Смежная', 'Смешанная', 'Свободная'],
+      },
+      {
+        code: 'room_details',
+        name: 'Площади комнат',
+        kind: 'string',
+        required: false,
+        options: [],
+      },
+      {
+        code: 'balcony',
+        name: 'Балкон',
+        kind: 'boolean',
+        required: false,
+        options: [],
+      },
+      {
+        code: 'balcony_count',
+        name: 'Балконы',
+        kind: 'number',
+        required: false,
+        options: [],
+      },
+      {
+        code: 'accessible_building_entrance',
+        name: 'Вход',
+        kind: 'boolean',
+        required: false,
+        options: [],
+      },
+    ];
+    function Form() {
+      const [values, setValues] = useState<Record<string, string>>({
+        rooms: '2',
+        balcony_count: '0',
+        accessible_building_entrance: 'false',
+      });
+      return (
+        <form>
+          <ListingPropertyFields
+            ownerEditor={ownerEditor}
+            sapphire
+            apartmentSteps
+            category="apartment"
+            deal="long_rent"
+            propertyFields={fields}
+            attributes={values}
+            commercialType={undefined}
+            disabled={false}
+            dirty={false}
+            onFieldChange={(code, next) =>
+              setValues((prev) => ({ ...prev, [code]: next }))
+            }
+          />
+        </form>
+      );
+    }
+    const { container } = render(<Form />);
+    const card = container.querySelector(
+      '[data-required-card="characteristics"]',
+    )!;
+    expect(card.querySelectorAll('[data-required-mark]')).toHaveLength(4);
+    for (const name of ['area', 'rooms', 'floor', 'floors']) {
+      const input = card.querySelector<HTMLInputElement>(
+        '[name="' + name + '"]',
+      )!;
+      expect(input.closest('details')).toBeNull();
+      if (name === 'rooms') {
+        expect(input.type).toBe('hidden');
+        expect(listingInputTarget(input)).toBe(
+          screen.getByRole('button', { name: 'Студия' }),
+        );
+      } else expect(input.required).toBe(true);
+    }
+    const section = (id: string) =>
+      container.querySelector<HTMLDetailsElement>(
+        'details[data-section="' + id + '"]',
+      )!;
+    const badge = (id: string) =>
+      section(id).querySelector('summary small')?.textContent;
+    expect(section('areas').open).toBe(false);
+    expect(badge('areas')).toBe('0/2');
+    expect(badge('layout')).toBe('1/1');
+    expect(badge('accessibility')).toBe('1/1');
+    fireEvent.click(section('areas').querySelector('summary')!);
+    fireEvent.click(screen.getByLabelText('Смешанная'));
+    expect(badge('areas')).toBe('1/2');
+    expect(screen.queryByLabelText('Планировка комнаты 1')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Студия' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Оставить комнаты' }));
+    expect(screen.getByLabelText('Смешанная')).toHaveProperty('checked', true);
+    fireEvent.click(screen.getByRole('button', { name: 'Студия' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Выбрать студию' }));
+    expect(section('areas')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '2' }));
+    expect(screen.getByLabelText('Смешанная')).toHaveProperty('checked', false);
+    fireEvent.change(screen.getByLabelText('Планировка комнаты 1'), {
+      target: { value: 'isolated' },
+    });
+    expect(screen.queryByLabelText('Смешанная')).toBeNull();
+    expect(badge('areas')).toBe('1/1');
+  },
+);
+
+test('long apartment amenities retain their own values when sections collapse and reload', () => {
+  const fields: PropertyField[] = Object.entries(apartmentRentalAmenities).map(
+    ([code, name]) => ({
+      code,
+      name,
+      kind: 'boolean',
+      required: false,
+      options: [],
+    }),
+  );
+  const sections = {
+    building: ['ramp', 'garbage_chute', 'barrier', 'car_free_yard'],
+    layout: ['bathtub', 'shower'],
+    amenities: ['landline'],
+  };
+  const values = Object.fromEntries(fields.map(({ code }) => [code, true]));
+  const renderFields = (deal: string, attributes: Record<string, boolean>) => (
+    <form key={deal}>
+      <ListingPropertyFields
+        ownerEditor
+        sapphire
+        category="apartment"
+        deal={deal}
+        attributes={attributes}
+        propertyFields={fields}
+        commercialType={undefined}
+        disabled={false}
+        dirty={false}
+      />
+    </form>
+  );
+  const { container, rerender } = render(renderFields('long_rent', {}));
+  const saved = () => new FormData(container.querySelector('form')!);
+  for (const [section, codes] of Object.entries(sections)) {
+    const panel = container.querySelector<HTMLDetailsElement>(
+      'details[data-section="' + section + '"]',
+    )!;
+    fireEvent.click(panel.querySelector('summary')!);
+    for (const code of codes) {
+      const field = fields.find((f) => f.code === code)!;
+      const checkbox = within(panel).getByRole('checkbox', {
+        name: field.name,
+      });
+      expect(saved().get(code)).toBe('');
+      fireEvent.click(checkbox);
+    }
+    fireEvent.click(panel.querySelector('summary')!);
+  }
+  for (const { code } of fields) expect(saved().get(code)).toBe('true');
+  for (const deal of ['sale', 'short_rent']) {
+    rerender(renderFields(deal, values));
+    for (const { code } of fields) expect(saved().has(code)).toBe(false);
+  }
+  rerender(renderFields('long_rent', values));
+  for (const { code, name } of fields) {
+    expect(screen.getByLabelText(name)).toHaveProperty('checked', true);
+    expect(saved().get(code)).toBe('true');
+  }
+});
 
 test('a studio is zero rooms, distinct from an empty count and reversible without losing the bathroom', () => {
   render(<RoomCounters initial={{ bathroom_area: '4.5' }} />);

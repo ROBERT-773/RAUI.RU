@@ -2,6 +2,7 @@ import { ArrowDownToLine, ArrowUpToLine, Minus, Plus } from 'lucide-react';
 import { useId, useState, type ClipboardEvent } from 'react';
 import type { FieldIssues } from '../lib/listing-form-validation';
 import type { PropertyField } from './listing-property-fields';
+import ListingRequiredMark from './listing-required-mark';
 import styles from './listing-floor-fields.module.css';
 
 type FloorPair = { floor: string; floors: string };
@@ -10,12 +11,14 @@ export default function ListingFloorFields({
   fields,
   attributes,
   autofilledFloors,
+  showEmptyLabel = false,
   issues,
   onChange,
 }: {
   fields: PropertyField[];
   attributes: Record<string, unknown>;
   autofilledFloors?: string | undefined;
+  showEmptyLabel?: boolean;
   issues: FieldIssues;
   onChange: (code: string, value: string) => void;
 }) {
@@ -105,7 +108,7 @@ export default function ListingFloorFields({
       <div className={styles.field}>
         <label htmlFor={inputId}>
           {field.name}
-          {field.required && <span> *</span>}
+          {field.required && <ListingRequiredMark />}
         </label>
         <div className={styles.step}>
           <button
@@ -126,7 +129,7 @@ export default function ListingFloorFields({
             min={isLevel ? undefined : 1}
             max={isLevel && knownCount ? Number(count) : undefined}
             required={field.required}
-            placeholder="—"
+            placeholder={showEmptyLabel ? 'Не указано' : '—'}
             value={value}
             aria-invalid={error ? true : undefined}
             aria-describedby={describedBy || undefined}
@@ -154,7 +157,10 @@ export default function ListingFloorFields({
   }
 
   return (
-    <div className={styles.group}>
+    <div
+      className={styles.group}
+      data-empty-label={showEmptyLabel || undefined}
+    >
       <div className={styles.pair}>
         {floor && control(floor, level, levelIssue)}
         {floors && control(floors, count, countIssue)}

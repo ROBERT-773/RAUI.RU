@@ -26,7 +26,9 @@ test('filters by UUID, handles empty results and restores the full journal', asy
     .mockResolvedValueOnce([event]);
   render(<AdminAudit />);
   await screen.findByText('Решение по объявлению');
-  fireEvent.change(screen.getByLabelText('UUID объекта'), {
+  const identifier = screen.getByText(entityId);
+  expect(identifier.closest('details')?.open).toBe(false);
+  fireEvent.change(screen.getByLabelText('Идентификатор объекта'), {
     target: { value: entityId },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Найти действия' }));

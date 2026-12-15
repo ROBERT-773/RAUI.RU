@@ -5,6 +5,44 @@ import CabinetListingsTable from './cabinet-listings-table';
 
 afterEach(cleanup);
 
+test.each([true, false])(
+  'cabinet table shows missing facts and exact amounts (inventory %s)',
+  (inventory) => {
+    render(
+      <CabinetListingsTable
+        label="Объявления"
+        inventory={inventory}
+        rows={[
+          { id: 'one', object: 'Черновик', status: 'draft', price: null },
+          {
+            id: 'two',
+            object: 'Квартира',
+            status: 'published',
+            dealType: 'long_rent',
+            price: '35000.00',
+            area: '40.5',
+            floor: '0',
+          },
+          {
+            id: 'three',
+            object: 'Студия',
+            status: 'published',
+            dealType: 'sale',
+            price: '35000.05',
+          },
+        ]}
+      />,
+    );
+    const table = screen.getByRole('table');
+    expect(table.textContent).not.toContain('—');
+    expect(table.textContent).toContain('Цена не указана');
+    expect(table.textContent).toContain('40,5 м²');
+    expect(table.textContent).toMatch(/35\s000\s₽ \/ мес\./);
+    expect(table.textContent).toMatch(/35\s000,05\s₽/);
+    expect(table.textContent).not.toContain(',00');
+  },
+);
+
 test('only loads the cover until interaction, keeps the listing closed and handles a single remaining photo', async () => {
   const user = userEvent.setup();
   const openCover = vi.fn();

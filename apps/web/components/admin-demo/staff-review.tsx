@@ -16,6 +16,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { api, ApiError } from '../../lib/client';
+import { cabinetDate } from '../../lib/cabinet-format';
 import { Button } from '../ui/button';
 import { Gallery } from './review';
 import { Empty } from './common';
@@ -224,12 +225,19 @@ export function StaffReview({
                   window.scrollTo(0, 0);
                 }}
               >
-                <span>{i + 1}</span>
+                <span>№ {i + 1}</span>
                 <b>
                   {reviewTitle(entry.reviewScope, entry.title, entry.address)}
                 </b>
                 <span className="rd-spacer" />
-                <small>{time.format(new Date(entry.created_at))}</small>
+                <small>
+                  <time
+                    dateTime={entry.created_at}
+                    title={cabinetDate(entry.created_at)}
+                  >
+                    {time.format(new Date(entry.created_at))} МСК
+                  </time>
+                </small>
                 <ChevronRight size={16} />
               </button>
             ))}
@@ -435,7 +443,9 @@ function Material({
             <span className="rd-badge rd-blue">{scope}</span>
             <div className="rd-row rd-muted">
               <Clock3 size={15} />
-              {time.format(new Date(row.created_at))}
+              <time dateTime={row.created_at}>
+                {cabinetDate(row.created_at)}
+              </time>
             </div>
           </div>
           {reviewScope !== 'text' && (

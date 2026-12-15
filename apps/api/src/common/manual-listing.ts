@@ -8,6 +8,7 @@ import {
   listingRequiredFields,
   listingTermsIssues,
   rentalCommissionPayers,
+  rentalPrepayments,
   shortRentTimePattern,
 } from '@raui/types/product';
 import { z } from 'zod';
@@ -41,6 +42,13 @@ export const shortRentTimeProperties = {
 };
 
 export const rentalPaymentProperties = {
+  vacantFrom: {
+    type: 'string',
+    format: 'date',
+    example: '2028-02-29',
+    description:
+      'Optional calendar date when a long-term rental apartment becomes vacant.',
+  },
   commissionPayer: {
     type: 'string',
     enum: [...rentalCommissionPayers],
@@ -60,6 +68,25 @@ export const rentalPaymentProperties = {
       'Required to publish a new long-term housing rental unless utilitiesByMeter is true.',
   },
   utilitiesByMeter: { type: 'boolean' },
+  utilitiesFullBill: {
+    type: 'boolean',
+    enum: [true],
+    description:
+      'Tenant pays the full bill. Only for long-term apartment rentals with utilitiesIncluded=false.',
+  },
+  prepayment: { type: 'string', enum: [...rentalPrepayments] },
+};
+
+// Internal to the seller and moderation. Do not spread into public rentalTerms.
+export const rentalPartnerProperties = {
+  rentalPartnerBonusPercent: {
+    type: 'number',
+    minimum: 0,
+    maximum: 100,
+    multipleOf: 0.01,
+    description:
+      'Optional broker bonus for long-term apartment rentals by agents and agencies.',
+  },
 };
 
 type Answers = Record<string, unknown>;

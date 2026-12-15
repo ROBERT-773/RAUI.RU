@@ -25,6 +25,11 @@ const facts: DescriptionFacts = {
   },
 };
 
+test('a private broker bonus does not affect the generated rental copy', () => {
+  const withBonus = { ...facts, terms: { rentalPartnerBonusPercent: 37.25 } };
+  expect(composeCopy(withBonus)).toEqual(composeCopy(facts));
+});
+
 test('description accepts a studio with no kitchen area and checks supplied values', () => {
   const attributes = { area: 35, rooms: 0, floor: 2, floors: 5 };
   const studio = { ...facts, category: 'aparthotel', attributes };
@@ -94,7 +99,7 @@ const examples = [
   ],
   ['house', 'дом', house],
   ['townhouse', 'таунхаус', house],
-  ['aparthotel', 'двухкомнатные апартаменты', flat],
+  ['aparthotel', 'объект — двухкомнатные апартаменты', flat],
   [
     'commercial',
     'офис',
@@ -113,9 +118,8 @@ const examples = [
 ] as const;
 
 for (const [category, subject, attributes] of examples) {
-  const plural = category === 'aparthotel';
-  const rentAction = plural ? 'Сдаются' : 'Сдаётся';
-  const saleAction = plural ? 'Продаются' : 'Продаётся';
+  const rentAction = 'Сдаётся';
+  const saleAction = 'Продаётся';
   const cases = [
     ['sale', saleAction, 'Цена — 9 200 000 ₽.', '9200000'],
     ['long_rent', rentAction, 'Аренда — 92 000 ₽ в месяц.', '92000'],

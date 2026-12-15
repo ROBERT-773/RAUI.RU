@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { TrainFront } from 'lucide-react';
+import { ExtraCard } from './listing-field-card';
 import { api } from '../lib/client';
 import {
   listingMetroSlots,
@@ -63,12 +65,14 @@ export default function ListingStationChoices({
   regionCode,
   attributes,
   disabled = false,
+  collapsible = false,
   onChange,
 }: {
   point?: Point | undefined;
   regionCode?: string | undefined;
   attributes: Readonly<Record<string, unknown>>;
   disabled?: boolean | undefined;
+  collapsible?: boolean;
   onChange: (patch: Record<string, string>) => void;
 }) {
   const [active, setActive] = useState<{
@@ -194,7 +198,7 @@ export default function ListingStationChoices({
     if (currentIndex >= 2 && !following.length) activate(currentIndex - 1);
   }
 
-  return (
+  const stationFields = (
     <fieldset className={styles.root} disabled={disabled}>
       <legend>Ближайшие станции</legend>
       {(options.length > 0 || hasSelection) && (
@@ -261,5 +265,21 @@ export default function ListingStationChoices({
         </button>
       )}
     </fieldset>
+  );
+  if (!collapsible || (loading && !hasSelection)) return stationFields;
+  const choices = new Set([
+    ...byName.keys(),
+    ...options.map(({ name }) => stationNameKey(name)),
+  ]);
+  return (
+    <ExtraCard
+      title="Метро и МЦД"
+      icon={TrainFront}
+      answers={slots
+        .slice(0, Math.min(limit, choices.size))
+        .map(({ selection }) => selection.name)}
+    >
+      {stationFields}
+    </ExtraCard>
   );
 }

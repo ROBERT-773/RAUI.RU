@@ -10,6 +10,7 @@ import {
 import { useEffect, useId, useState } from 'react';
 import { api, ApiError } from '../lib/client';
 import { searchCategories } from '../lib/labels';
+import { formatMinorRubles as amount } from '../lib/cabinet-format';
 import regionNames from '../content/region-catalog-names.json';
 import s from './account-wallet.module.css';
 import { AccountPromotionBalance } from './listing-promotion';
@@ -54,20 +55,6 @@ type Wallet = {
   packages: WalletPackage[];
 };
 
-const rubles = new Intl.NumberFormat('ru-RU');
-function amount(minor: string) {
-  if (!/^-?\d+$/.test(minor)) return 'Сумма недоступна';
-  const value = BigInt(minor);
-  const absolute = value < 0n ? -value : value;
-  const cents = (absolute % 100n).toString().padStart(2, '0');
-  return (
-    (value < 0n ? '−' : '') +
-    rubles.format(absolute / 100n) +
-    ',' +
-    cents +
-    ' ₽'
-  );
-}
 const calendar = new Intl.DateTimeFormat('ru-RU', {
   day: 'numeric',
   month: 'short',

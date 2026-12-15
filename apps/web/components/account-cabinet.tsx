@@ -71,10 +71,7 @@ import {
   announceFeedbackIdentityChange,
   clearFeedbackDraft,
 } from '../lib/feedback-draft';
-const inboxPrice = (minor: number) => {
-  const value = BigInt(minor);
-  return `${(value / 100n).toLocaleString('ru-RU')},${(value % 100n).toString().padStart(2, '0')} ₽`;
-};
+import { formatMinorRubles as inboxPrice } from '../lib/cabinet-format';
 const approved = (user: AccountUser) =>
   !user.registration_approval_state ||
   user.registration_approval_state === 'approved';
@@ -732,7 +729,10 @@ export default function AccountCabinet({
                     <tr key={key}>
                       <th scope="row">{attributeLabels[key] ?? key}</th>
                       {items.map((i) => (
-                        <td key={i.id}>{String(i.attributes[key] ?? '—')}</td>
+                        <td key={i.id}>
+                          {String(i.attributes[key] ?? '').trim() ||
+                            'Не указано'}
+                        </td>
                       ))}
                     </tr>
                   ))}

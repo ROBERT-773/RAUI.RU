@@ -1,4 +1,4 @@
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, render, within } from '@testing-library/react';
 import { afterEach, expect, test } from 'vitest';
 import { attributeLabels } from '../lib/labels';
 import {
@@ -194,7 +194,32 @@ test.each([
     const controls = Array.from(
       container.querySelectorAll<HTMLInputElement | HTMLSelectElement>(visible),
     ).filter((control) => !control.closest('[hidden]'));
-    expect(new Set(controls.map((control) => control.name))).toEqual(
+    const roomChoices = { name: 'Быстрый выбор количества комнат' };
+    if (category === 'apartment' && deal === 'long_rent') {
+      const group = within(container).getByRole('group', roomChoices);
+      const options = within(group).getAllByRole('button');
+      expect(options.map((option) => option.textContent)).toEqual([
+        'Студия',
+        '1',
+        '2',
+        '3',
+        '4',
+        '5',
+        '6+',
+      ]);
+      for (const option of options)
+        expect(option.getAttribute('aria-pressed')).toBe('false');
+      expect(controls.some((control) => control.name === 'rooms')).toBe(false);
+      const submitted = group.querySelectorAll<HTMLInputElement>(
+        'input[type="hidden"][name="rooms"]:enabled',
+      );
+      expect(submitted).toHaveLength(1);
+      controls.push(...submitted);
+    } else {
+      expect(within(container).queryByRole('group', roomChoices)).toBeNull();
+    }
+    const names = new Set(controls.map((control) => control.name));
+    expect(names).toEqual(
       new Set(['area', ...expected, ...(deal === 'sale' ? ['mortgage'] : [])]),
     );
     for (const group of container.querySelectorAll('fieldset, details')) {

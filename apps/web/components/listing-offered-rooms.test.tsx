@@ -447,7 +447,9 @@ for (const editor of [false, true]) {
       price: '',
       title: '',
     });
-    expect(result.text).toContain('Сдаются 2 комнаты площадью 28 м²');
+    expect(result.text).toContain(
+      'Сдаётся часть квартиры — 2 комнаты площадью 28 м²',
+    );
     expect(screen.queryByRole('alert')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Готово' }));
     expect(document.activeElement).toBe(

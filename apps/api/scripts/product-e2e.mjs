@@ -423,7 +423,15 @@ async function run() {
       }
       const sample = process.argv.includes('--sample');
       const mobileTerms = process.argv.includes('--step7-mobile');
-      if (mobileTerms && process.argv.includes('--through-publication'))
+      const scenario = process.argv
+        .find((arg) => arg.startsWith('--scenario='))
+        ?.slice('--scenario='.length);
+      if (
+        scenario !== undefined &&
+        !/^[a-z_]+:(sale|long_rent|short_rent)$/.test(scenario)
+      )
+        throw Error('Expected --scenario=category:mode');
+      if (process.argv.includes('--through-publication'))
         env.RAUI_E2E_PUBLICATION_APPROVAL = '1';
       if (mobileTerms) env.RAUI_E2E_ALL_PROJECTS = 'true';
       browserArguments.push(
@@ -431,11 +439,13 @@ async function run() {
           ? ['--project=ios-webkit', '--project=android-chromium']
           : ['--project=chromium']),
         '--grep',
-        mobileTerms
-          ? 'matrix apartment (sale|long_rent|short_rent)$'
-          : sample
-            ? '^.*matrix (apartment sale|apartment long_rent|commercial long_rent|land sale)$'
-            : 'matrix ',
+        scenario
+          ? 'matrix ' + scenario.replace(':', ' ') + '$'
+          : mobileTerms
+            ? 'matrix apartment (sale|long_rent|short_rent)$'
+            : sample
+              ? '^.*matrix (apartment sale|apartment long_rent|commercial long_rent|land sale)$'
+              : 'matrix ',
         // The seller, reviewer and guest share one loopback address. Run one
         // complete publication at a time with the normal request limits.
         env.RAUI_E2E_PUBLICATION_APPROVAL === '1'

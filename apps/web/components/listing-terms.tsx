@@ -1,5 +1,7 @@
 import {
   isListingScenario,
+  apartmentPrepayments,
+  legacyPrepayments,
   isShortRentTime,
   listingSaleTypeRequired,
   listingTermsIssues,
@@ -20,8 +22,8 @@ import {
   commercialExpensesLabels,
   commercialRate,
   commercialVatLabels,
+  formatVacantFrom,
   longRentDurationLabels,
-  prepaymentOptions,
   readLongRentDuration,
   shortRentTimeLabels,
   supportsGuestTerms,
@@ -30,6 +32,10 @@ import styles from './listing-checklist.module.css';
 import termsStyles from './listing-terms.module.css';
 import {
   Baby,
+  CalendarDays,
+  ReceiptText,
+  UsersRound,
+  Percent,
   ChevronDown,
   Cigarette,
   Minus,
@@ -39,10 +45,24 @@ import {
   WalletCards,
 } from 'lucide-react';
 import { useId, useState } from 'react';
+import { ExtraCard, RequiredCard } from './listing-field-card';
 import ListingMeasureInput from './listing-measure-input';
 import { displayPartnerCommission } from '../lib/partner-commission';
 
 export type ListingTerms = Record<string, string | number | boolean>;
+
+// Keep partial input visible while typing. The shared validator rejects
+// incomplete or impossible dates before saving a draft.
+function vacancyInput(raw: string) {
+  const copied = formatVacantFrom(raw.trim());
+  if (copied) return copied;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw))
+    return raw.split('-').reverse().join('.');
+  const digits = raw.replace(/\D/g, '').slice(0, 8);
+  return [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4)]
+    .filter(Boolean)
+    .join('.');
+}
 
 const guestPolicies = {
   childrenPolicy: 'Можно с детьми',
@@ -70,7 +90,13 @@ function timeOptions(current: unknown) {
     : halfHours;
 }
 
-function ListingUnitPrice({ area, price }: { area: unknown; price: number }) {
+export function ListingUnitPrice({
+  area,
+  price,
+}: {
+  area: unknown;
+  price: number;
+}) {
   const metres =
     typeof area === 'number' || typeof area === 'string'
       ? Number(String(area).replace(',', '.'))
@@ -397,6 +423,13 @@ export default function ListingTermsFields({
   }
 
   const housingRent = visible('commissionPayer');
+  const apartmentRent = category === 'apartment' && deal === 'long_rent';
+  const rentalAgent =
+    apartmentRent && ['agent', 'agency'].includes(sellerRole ?? '');
+  const tenantOnly = apartmentRent && terms.commissionPayer !== 'owner';
+  const payers = tenantOnly
+    ? (['tenant'] as const)
+    : (['owner', 'tenant'] as const);
   const selectedCommission =
     terms.commissionMode ??
     (terms.commissionFixed !== undefined
@@ -438,8 +471,8 @@ export default function ListingTermsFields({
     <>
       {housingRent ? (
         <fieldset className={termsStyles.options}>
-          <legend>Комиссия</legend>
-          <div className={termsStyles.triple}>
+          <legend>{tenantOnly ? 'Комиссия с арендатора' : 'Комиссия'}</legend>
+          <div className={tenantOnly ? termsStyles.binary : termsStyles.triple}>
             <button
               type="button"
               className={chip}
@@ -448,7 +481,7 @@ export default function ListingTermsFields({
             >
               Без комиссии
             </button>
-            {(['owner', 'tenant'] as const).map((payer) => (
+            {payers.map((payer) => (
               <button
                 key={payer}
                 type="button"
@@ -752,15 +785,23 @@ export default function ListingTermsFields({
   const utilities =
     terms.utilitiesByMeter === true
       ? 'meter'
-      : typeof terms.utilitiesIncluded === 'boolean'
-        ? String(terms.utilitiesIncluded)
-        : '';
+      : apartmentRent &&
+          terms.utilitiesFullBill === true &&
+          terms.utilitiesIncluded === false
+        ? 'full'
+        : typeof terms.utilitiesIncluded === 'boolean'
+          ? String(terms.utilitiesIncluded)
+          : '';
   function changeUtilities(value: string) {
     const next = { ...terms };
     delete next.utilitiesIncluded;
     delete next.utilitiesByMeter;
+    delete next.utilitiesFullBill;
     if (value === 'meter') next.utilitiesByMeter = true;
-    else if (value !== '') next.utilitiesIncluded = value === 'true';
+    else if (value === 'full') {
+      next.utilitiesIncluded = false;
+      next.utilitiesFullBill = true;
+    } else if (value !== '') next.utilitiesIncluded = value === 'true';
     onChange(next);
   }
   return (
@@ -902,123 +943,319 @@ export default function ListingTermsFields({
           ))}
         </div>
       )}
-      {category && visible('childrenPolicy') && (
-        <div className={termsStyles.policies}>
-          {Object.entries(guestPolicies).map(([key, label]) => (
-            <div key={key}>{choices(key, label, ['Да', 'Нет'])}</div>
-          ))}
-        </div>
+      {apartmentRent && (
+        <RequiredCard title="Коммунальные платежи" icon={ReceiptText}>
+          <div
+            className={termsStyles.bills}
+            role="group"
+            aria-label="Коммунальные платежи"
+          >
+            {(
+              [
+                ['true', 'Включены в стоимость'],
+                ['meter', 'Арендатор платит по счётчикам'],
+                ['full', 'Арендатор оплачивает всю квитанцию'],
+                ...(utilities === 'false'
+                  ? [['false', 'Отдельно · без уточнения'] as const]
+                  : []),
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                type="button"
+                className={chip}
+                key={value}
+                {...attributes('utilitiesIncluded')}
+                aria-pressed={utilities === value}
+                onClick={() => changeUtilities(value)}
+              >
+                <span aria-hidden="true" />
+                {label}
+              </button>
+            ))}
+          </div>
+          {hint('utilitiesIncluded')}
+        </RequiredCard>
       )}
-      <div className={termsStyles.deposit}>
-        {amountField('deposit', 'Залог', '₽', 0, 999999999)}
-        <div
-          role="group"
-          aria-label="Размер залога"
-          className={termsStyles.triple}
-        >
-          {depositPresets.map(([label, amount]) => (
-            <button
-              key={label}
-              type="button"
-              className={chip}
-              disabled={amount === undefined}
-              aria-pressed={amount !== undefined && terms.deposit === amount}
-              onClick={() => {
-                if (amount !== undefined)
-                  set('deposit', terms.deposit === amount ? '' : amount);
-              }}
-            >
-              {label}
-            </button>
-          ))}
+      <ExtraCard
+        enabled={apartmentRent}
+        title="Правила проживания"
+        icon={UsersRound}
+        answers={[terms.childrenPolicy, terms.petsPolicy, terms.smokingPolicy]}
+      >
+        {category && visible('childrenPolicy') && (
+          <div className={termsStyles.policies}>
+            {Object.entries(guestPolicies).map(([key, label]) => (
+              <div key={key}>{choices(key, label, ['Да', 'Нет'])}</div>
+            ))}
+          </div>
+        )}
+      </ExtraCard>
+      <ExtraCard
+        enabled={apartmentRent}
+        title="Залог и предоплата"
+        icon={WalletCards}
+        answers={[terms.deposit, terms.prepayment]}
+        error={!!(issues.deposit || issues.prepayment)}
+      >
+        <div className={termsStyles.deposit}>
+          {amountField('deposit', 'Залог', '₽', 0, 999999999)}
+          <div
+            role="group"
+            aria-label="Размер залога"
+            className={termsStyles.triple}
+          >
+            {depositPresets.map(([label, amount]) => (
+              <button
+                key={label}
+                type="button"
+                className={chip}
+                disabled={amount === undefined}
+                aria-pressed={amount !== undefined && terms.deposit === amount}
+                onClick={() => {
+                  if (amount !== undefined)
+                    set('deposit', terms.deposit === amount ? '' : amount);
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+        {deal === 'long_rent' && (
+          <>
+            {apartmentRent ? (
+              <fieldset className={termsStyles.options}>
+                <legend>Предоплата, мес.</legend>
+                <div className={termsStyles.months}>
+                  {apartmentPrepayments.map((value, index) => (
+                    <button
+                      type="button"
+                      key={value}
+                      className={chip}
+                      aria-label={value}
+                      aria-pressed={terms.prepayment === value}
+                      onClick={() =>
+                        set(
+                          'prepayment',
+                          terms.prepayment === value ? '' : value,
+                        )
+                      }
+                    >
+                      {index === 3 ? '4+' : index + 1}
+                    </button>
+                  ))}
+                </div>
+                {typeof terms.prepayment === 'string' &&
+                  !apartmentPrepayments.some(
+                    (value) => value === terms.prepayment,
+                  ) && (
+                    <div>
+                      <button
+                        type="button"
+                        className={chip}
+                        aria-pressed="true"
+                        onClick={() => set('prepayment', '')}
+                      >
+                        {terms.prepayment}
+                      </button>
+                    </div>
+                  )}
+              </fieldset>
+            ) : (
+              choices('prepayment', 'Предоплата', legacyPrepayments)
+            )}
+          </>
+        )}
+      </ExtraCard>
       {deal === 'long_rent' ? (
         <>
-          {category && visible('longRentDuration') && (
-            <label>
-              Срок аренды
-              <select
-                {...attributes('longRentDuration')}
-                value={readLongRentDuration(terms.longRentDuration) ?? ''}
-                onChange={(event) =>
-                  set('longRentDuration', event.currentTarget.value)
-                }
-              >
-                <option value="">Не указан</option>
-                {Object.entries(longRentDurationLabels).map(
-                  ([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ),
-                )}
-              </select>
-            </label>
-          )}
-          {choices('prepayment', 'Предоплата', prepaymentOptions)}
-          {housingRent ? (
-            <fieldset className={termsStyles.options}>
-              <legend>
-                Коммунальные платежи <span aria-hidden="true">*</span>
-              </legend>
-              <div className={termsStyles.binary}>
-                {(['true', 'false'] as const).map((value) => (
-                  <button
-                    key={value}
-                    name="utilitiesIncluded"
-                    type="button"
-                    className={chip}
-                    aria-pressed={
-                      utilities === value ||
-                      (value === 'false' && utilities === 'meter')
-                    }
-                    aria-invalid={issues.utilitiesIncluded ? true : undefined}
-                    aria-describedby={
-                      attributes('utilitiesIncluded')['aria-describedby']
-                    }
-                    onClick={() => {
-                      if (utilities === 'meter' && value === 'false') return;
-                      changeUtilities(value);
-                    }}
-                  >
-                    {value === 'true'
-                      ? 'Включены в стоимость'
-                      : 'Оплачиваются отдельно'}
-                  </button>
-                ))}
-              </div>
-              {hint('utilitiesIncluded')}
-              {(utilities === 'meter' || utilities === 'false') && (
-                <label className="check-row">
+          <ExtraCard
+            enabled={apartmentRent}
+            title="Срок и заселение"
+            icon={CalendarDays}
+            answers={[terms.longRentDuration, terms.vacantFrom]}
+            error={!!(issues.longRentDuration || issues.vacantFrom)}
+          >
+            {category && visible('longRentDuration') && (
+              <label>
+                Срок аренды
+                <select
+                  {...attributes('longRentDuration')}
+                  value={readLongRentDuration(terms.longRentDuration) ?? ''}
+                  onChange={(event) =>
+                    set('longRentDuration', event.currentTarget.value)
+                  }
+                >
+                  <option value="">
+                    {apartmentRent
+                      ? 'Надолго · уточнить по желанию'
+                      : 'Не указан'}
+                  </option>
+                  {Object.entries(longRentDurationLabels).map(
+                    ([value, label]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ),
+                  )}
+                </select>
+              </label>
+            )}
+            {apartmentRent && (
+              <div>
+                <label>
+                  Дата освобождения
                   <input
-                    type="checkbox"
-                    checked={utilities === 'meter'}
-                    onChange={(event) =>
-                      changeUtilities(
-                        event.currentTarget.checked ? 'meter' : 'false',
-                      )
+                    {...attributes('vacantFrom')}
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    placeholder="Свободна сейчас"
+                    aria-describedby={
+                      hintId +
+                      '-vacancy-format' +
+                      (issues.vacantFrom ? ' ' + hintId + '-vacantFrom' : '')
                     }
+                    value={vacancyInput(String(terms.vacantFrom ?? ''))}
+                    onChange={(event) => {
+                      const input = event.currentTarget;
+                      const raw = input.value;
+                      const formatted = vacancyInput(raw);
+                      const cursor = input.selectionStart ?? raw.length;
+                      const iso = formatted.split('.').reverse().join('-');
+                      const next = formatVacantFrom(iso) ? iso : formatted;
+                      set('vacantFrom', next);
+                      if (cursor < raw.length) {
+                        const position = vacancyInput(
+                          raw.slice(0, cursor),
+                        ).length;
+                        requestAnimationFrame(() => {
+                          if (
+                            document.activeElement === input &&
+                            input.value === formatted
+                          )
+                            input.setSelectionRange(position, position);
+                        });
+                      }
+                    }}
                   />
-                  По счётчикам
+                </label>
+                {hint('vacantFrom')}
+                <small id={hintId + '-vacancy-format'}>
+                  Формат даты — дд.мм.гггг
+                </small>
+              </div>
+            )}
+          </ExtraCard>
+          {!apartmentRent && (
+            <>
+              {housingRent ? (
+                <fieldset className={termsStyles.options}>
+                  <legend>
+                    Коммунальные платежи <span aria-hidden="true">*</span>
+                  </legend>
+                  <div className={termsStyles.binary}>
+                    {(['true', 'false'] as const).map((value) => (
+                      <button
+                        key={value}
+                        name="utilitiesIncluded"
+                        type="button"
+                        className={chip}
+                        aria-pressed={
+                          utilities === value ||
+                          (value === 'false' && utilities === 'meter')
+                        }
+                        aria-invalid={
+                          issues.utilitiesIncluded ? true : undefined
+                        }
+                        aria-describedby={
+                          attributes('utilitiesIncluded')['aria-describedby']
+                        }
+                        onClick={() => {
+                          if (
+                            (utilities === 'meter' || utilities === 'full') &&
+                            value === 'false'
+                          )
+                            return;
+                          changeUtilities(value);
+                        }}
+                      >
+                        {value === 'true'
+                          ? 'Включены в стоимость'
+                          : 'Оплачиваются отдельно'}
+                      </button>
+                    ))}
+                  </div>
+                  {hint('utilitiesIncluded')}
+                  {(utilities === 'meter' || utilities === 'false') && (
+                    <label className="check-row">
+                      <input
+                        type="checkbox"
+                        checked={utilities === 'meter'}
+                        onChange={(event) =>
+                          changeUtilities(
+                            event.currentTarget.checked ? 'meter' : 'false',
+                          )
+                        }
+                      />
+                      По счётчикам
+                    </label>
+                  )}
+                </fieldset>
+              ) : (
+                <label>
+                  Коммунальные платежи
+                  <select
+                    value={utilities}
+                    onChange={(event) =>
+                      changeUtilities(event.currentTarget.value)
+                    }
+                  >
+                    <option value="">Не указано</option>
+                    <option value="true">Включены</option>
+                    <option value="false">Оплачиваются отдельно</option>
+                    <option value="meter">Отдельно по счётчикам</option>
+                  </select>
                 </label>
               )}
-            </fieldset>
-          ) : (
-            <label>
-              Коммунальные платежи
-              <select
-                value={utilities}
-                onChange={(event) => changeUtilities(event.currentTarget.value)}
-              >
-                <option value="">Не указано</option>
-                <option value="true">Включены</option>
-                <option value="false">Оплачиваются отдельно</option>
-                <option value="meter">Отдельно по счётчикам</option>
-              </select>
-            </label>
+            </>
           )}
-          {agentCommission}
+          <ExtraCard
+            enabled={apartmentRent}
+            title={rentalAgent ? 'Комиссия и бонус' : 'Комиссия'}
+            icon={Percent}
+            error={
+              !!(
+                issues.commission ||
+                issues.commissionFixed ||
+                issues.commissionPayer ||
+                issues.rentalPartnerBonusPercent
+              )
+            }
+            answers={[
+              terms.commissionFixed ??
+                terms.commission ??
+                (selectedCommission === 'none' ? 0 : undefined),
+              ...(rentalAgent ? [terms.rentalPartnerBonusPercent] : []),
+            ]}
+          >
+            {agentCommission}
+            {rentalAgent && (
+              <div className={termsStyles.commission}>
+                {amountField(
+                  'rentalPartnerBonusPercent',
+                  'Бонус посреднику',
+                  '%',
+                  0,
+                  100,
+                )}
+                <small>
+                  Процент от месячной платы агенту, который найдёт арендатора. В
+                  расходы арендатора не входит.
+                </small>
+              </div>
+            )}
+          </ExtraCard>
         </>
       ) : (
         <div className={termsStyles.calendar}>

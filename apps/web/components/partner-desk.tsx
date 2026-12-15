@@ -10,7 +10,7 @@ import {
   List,
   Search,
   UsersRound,
-  Wallet,
+  SquarePlus,
 } from 'lucide-react';
 import {
   useState,
@@ -31,7 +31,7 @@ import {
   announceFeedbackIdentityChange,
   clearFeedbackDraft,
 } from '../lib/feedback-draft';
-import { clearPublishIntent } from '../lib/publish-intent';
+import { clearPublishIntent, listingCreationPath } from '../lib/publish-intent';
 import {
   readRegionPreference,
   saveRegionPreference,
@@ -170,8 +170,8 @@ const roleLinks = {
   ],
 } as const;
 const mobilePages = {
-  agency: ['home', 'listings', 'clients', 'wallet'],
-  agent: ['home', 'listings', 'clients', 'wallet'],
+  agency: ['home', 'listings', 'publish', 'clients'],
+  agent: ['home', 'listings', 'publish', 'clients'],
   buyer: ['home', 'search', 'favorite'],
   owner: ['home', 'listings', 'analytics'],
   developer: ['home', 'projects', 'listings', 'company'],
@@ -180,7 +180,6 @@ const mobilePageInfo = {
   home: ['Главная', House],
   listings: ['Объекты', List],
   clients: ['Клиенты', UsersRound],
-  wallet: ['Кошелёк', Wallet],
   search: ['Поиск', Search],
   favorite: ['Избранное', null],
   analytics: ['Аналитика', null],
@@ -314,9 +313,21 @@ export default function PartnerDesk({
   const currentPage = (key: DeskPage) =>
     page === key ||
     (key === 'favorite' && page === 'activity' && activeTab === 'favorite');
-  const primaryPages = mobilePages[role].filter(
-    (key) => links.some((item) => item === key) && !lockedPage(key),
+  const publishHref =
+    fullAccess && canPost ? listingCreationPath : '/account?action=publish';
+  const primaryPages = mobilePages[role].filter((key) =>
+    key === 'publish'
+      ? fullAccess && canPost
+      : links.some((item) => item === key) && !lockedPage(key),
   );
+  const showPublish = primaryPages.includes('publish');
+  const moreActive = !primaryPages.some(
+    (key) => key !== 'publish' && currentPage(key),
+  );
+  const menuLinks = links.filter((key) => !lockedPage(key));
+  // Put the wallet within thumb reach even on the shortest screens.
+  if (role === 'agency' || role === 'agent')
+    menuLinks.sort((a, b) => Number(b === 'wallet') - Number(a === 'wallet'));
   useEffect(() => {
     if (!drawerOpen || pane !== 'search') return;
     let live = true;
@@ -479,14 +490,7 @@ export default function PartnerDesk({
         {access !== 'rejected' && (
           <div className={s.actions}>
             {role !== 'buyer' && (
-              <Link
-                className={s.post}
-                href={
-                  fullAccess && canPost
-                    ? '/account/listings/new'
-                    : '/account?action=publish'
-                }
-              >
+              <Link className={s.post} href={publishHref}>
                 <Icon name="plus" />{' '}
                 {fullAccess && canPost
                   ? 'Разместить объявление'
@@ -614,6 +618,19 @@ export default function PartnerDesk({
       {mobileViewport && (
         <nav className={s.mobileTabs} aria-label="Быстрая навигация кабинета">
           {primaryPages.map((key) => {
+            if (key === 'publish')
+              return (
+                <Link
+                  key={key}
+                  href={publishHref}
+                  className={s.mobilePost}
+                  aria-label="Разместить объявление"
+                  prefetch={false}
+                >
+                  <SquarePlus aria-hidden="true" size={22} />
+                  <span>Разместить</span>
+                </Link>
+              );
             const [label, Glyph] = mobilePageInfo[key];
             return (
               <Link
@@ -637,6 +654,7 @@ export default function PartnerDesk({
           })}
           <button
             ref={menuTrigger}
+            aria-current={moreActive ? 'page' : undefined}
             type="button"
             aria-haspopup="dialog"
             aria-expanded={drawerOpen && launcher === 'menu'}
@@ -664,14 +682,10 @@ export default function PartnerDesk({
         <div className={s.drawerContent}>
           {pane === 'menu' && (
             <div className={s.deskMenuSheet}>
-              {access !== 'rejected' && role !== 'buyer' && (
+              {!showPublish && access !== 'rejected' && role !== 'buyer' && (
                 <Link
                   className={s.post}
-                  href={
-                    fullAccess && canPost
-                      ? '/account/listings/new'
-                      : '/account?action=publish'
-                  }
+                  href={publishHref}
                   onClick={closeMenuOnLink}
                 >
                   <Icon name="plus" />
@@ -680,28 +694,43 @@ export default function PartnerDesk({
                     : 'Подготовиться к размещению'}
                 </Link>
               )}
-              {links
-                .filter((key) => !lockedPage(key))
-                .map((key) => (
-                  <Link
-                    key={key}
-                    href={deskHref(key)}
-                    aria-current={currentPage(key) ? 'page' : undefined}
-                    onClick={closeMenuOnLink}
-                  >
-                    <Icon name={key} />
-                    {deskPageLabel(key, role)}
-                    <ChevronRight
-                      className={s.sheetArrow}
-                      size={17}
-                      aria-hidden="true"
-                    />
-                  </Link>
-                ))}
+              {menuLinks.map((key) => (
+                <Link
+                  key={key}
+                  href={deskHref(key)}
+                  aria-current={currentPage(key) ? 'page' : undefined}
+                  onClick={closeMenuOnLink}
+                >
+                  <Icon name={key} />
+                  {deskPageLabel(key, role)}
+                  <ChevronRight
+                    className={s.sheetArrow}
+                    size={17}
+                    aria-hidden="true"
+                  />
+                </Link>
+              ))}
               {!links.some((item) => item === 'contact') && (
-                <Link href={deskHref('contact')} onClick={closeMenuOnLink}>
+                <Link
+                  href={deskHref('contact')}
+                  onClick={closeMenuOnLink}
+                  aria-current={currentPage('contact') ? 'page' : undefined}
+                >
                   <CircleUserRound size={20} aria-hidden="true" /> Профиль и
                   контакты
+                </Link>
+              )}
+              {role === 'agency' && fullAccess && canPost && (
+                <Link
+                  href="/account/listings?tab=feed"
+                  onClick={closeMenuOnLink}
+                >
+                  <Icon name="feeds" /> {deskPages.feeds}
+                  <ChevronRight
+                    className={s.sheetArrow}
+                    size={17}
+                    aria-hidden="true"
+                  />
                 </Link>
               )}
               {fullAccess && (
@@ -720,6 +749,11 @@ export default function PartnerDesk({
                   <Link
                     key={key}
                     href={'/account?tab=' + key}
+                    aria-current={
+                      page === 'activity' && activeTab === key
+                        ? 'page'
+                        : undefined
+                    }
                     onClick={closeMenuOnLink}
                   >
                     {label}

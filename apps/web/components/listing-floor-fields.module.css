@@ -123,9 +123,18 @@
   line-height: 1.45;
 }
 .group small[role='alert'],
-.step input[aria-invalid='true'],
-.field label span {
+.step input[aria-invalid='true'] {
   color: var(--cabinet-danger-ink);
+}
+.group[data-empty-label] .step input::placeholder {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--cabinet-muted);
+}
+@container (max-width: 24rem) {
+  .group[data-empty-label] .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .confirm {
   padding: 0.75rem;

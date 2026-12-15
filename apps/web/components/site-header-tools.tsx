@@ -2,13 +2,15 @@
 
 import {
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useSearchParams, useRouter } from 'next/navigation';
+import RegionChooser from './region-chooser';
+import { regionHref, type RegionChoice } from '../lib/region-route';
+import { decodeSearchDefinition } from '../lib/search-url-definition';
 import Link from 'next/link';
 import { api } from '../lib/client';
 import { listingCreationPath } from '../lib/publish-intent';
@@ -21,6 +23,7 @@ import { AccountEntryLink } from './account-entry-link';
 import { feedbackIdentityEvent } from '../lib/feedback-draft';
 import {
   readRegionPreference,
+  readLocalityPreference,
   subscribeRegion,
   saveRegionPreference,
   regionStorageKey,
@@ -109,7 +112,8 @@ export function SiteHeaderTools({
   const search = useRef<HTMLDialogElement>(null);
   const publishChoice = useRef<HTMLDialogElement>(null);
   const publishTrigger = useRef<HTMLButtonElement>(null);
-  const picker = useRef<HTMLSelectElement>(null);
+  const pathname = usePathname();
+  const params = useSearchParams();
   const query = useRef<HTMLInputElement>(null);
   const accountMenu = useRef<HTMLDetailsElement>(null);
   const stored = useSyncExternalStore(
@@ -117,7 +121,34 @@ export function SiteHeaderTools({
     readRegionPreference,
     () => null,
   );
-  const region = regions.find((item) => item.code === (stored ?? preferred));
+  const savedCity = useSyncExternalStore(
+    subscribeRegion,
+    readLocalityPreference,
+    () => '',
+  );
+  const explicit = pathname === '/search' ? params.get('region') : null;
+  const definition =
+    pathname === '/search' && explicit === null && params.get('definition')
+      ? decodeSearchDefinition(params.get('definition')!)
+      : undefined;
+  const activeCode =
+    explicit ??
+    (definition ? (definition.regionCode ?? '') : (stored ?? preferred));
+  const region = regions.find((item) => item.code === activeCode);
+  const activeCity =
+    explicit !== null
+      ? params.get('locality')
+      : definition
+        ? definition.locality
+        : savedCity;
+  const locality =
+    region &&
+    typeof activeCity === 'string' &&
+    activeCity.length <= 150 &&
+    !/\p{Cc}/u.test(activeCity)
+      ? activeCity.trim()
+      : '';
+  const placeName = locality || region?.name || 'Вся Россия';
   const [menuOpen, setMenuOpen] = useState(false);
   const [profile, setProfile] = useState<{
     role: string;
@@ -143,7 +174,7 @@ export function SiteHeaderTools({
   const approved = profile?.registration_approval_state === 'approved';
   const publisher = profile && mayPublishListing(profile.role);
   const [draftRegion, setDraftRegion] = useState(region?.code ?? '');
-  const [regionOnly, setRegionOnly] = useState(false);
+  const [choosing, setChoosing] = useState(false);
   useEffect(() => {
     if (
       document.cookie
@@ -156,7 +187,7 @@ export function SiteHeaderTools({
       legacy !== null &&
       (!legacy || regions.some((item) => item.code === legacy))
     ) {
-      saveRegionPreference(legacy);
+      saveRegionPreference(legacy, readLocalityPreference());
       if (legacy !== preferred) router.refresh();
     }
   }, [preferred, regions, router]);
@@ -186,27 +217,43 @@ export function SiteHeaderTools({
       document.removeEventListener('focusin', closeMenu);
     };
   }, [router]);
-  useLayoutEffect(() => {
-    if (search.current?.open)
-      (regionOnly ? picker.current : query.current)?.focus();
-  }, [regionOnly]);
-  function openSearch(focusRegion: boolean) {
-    setRegionOnly(focusRegion);
+  function applyPlace(choice: RegionChoice) {
+    saveRegionPreference(choice.code, choice.locality);
+    setChoosing(false);
+    if (
+      pathname === '/' ||
+      pathname === '/search' ||
+      /^\/(?:moskva\/)?(kupit|snyat|region)(?:-|\/|$)/.test(pathname)
+    ) {
+      router.push(regionHref(choice, pathname, window.location.search));
+    } else router.refresh();
+  }
+  function openSearch() {
     setDraftRegion(region?.code ?? '');
     search.current?.showModal();
-    (focusRegion ? picker.current : query.current)?.focus();
+    query.current?.focus();
   }
   return (
     <div className="site-default-tools">
+      {choosing && (
+        <RegionChooser
+          regions={regions}
+          current={{ code: region?.code ?? '', ...(locality && { locality }) }}
+          onApply={applyPlace}
+          onDismiss={() => setChoosing(false)}
+        />
+      )}
       <button
         type="button"
         className="site-region-trigger"
         title="Выбрать регион"
-        aria-label={'Выбрать регион: ' + (region?.name ?? 'Все регионы')}
-        onClick={() => openSearch(true)}
+        aria-label={'Выбрать регион: ' + placeName}
+        aria-expanded={choosing}
+        aria-haspopup="dialog"
+        onClick={() => setChoosing(true)}
       >
         <Icon name="pin" />
-        <span>{region?.name ?? 'Все регионы'}</span>
+        <span>{placeName}</span>
         <Icon name="down" />
       </button>
       <div className="site-tool-links">
@@ -214,7 +261,7 @@ export function SiteHeaderTools({
           type="button"
           aria-label="Поиск недвижимости"
           title="Поиск недвижимости"
-          onClick={() => openSearch(false)}
+          onClick={openSearch}
         >
           <Icon name="search" />
         </button>
@@ -356,10 +403,10 @@ export function SiteHeaderTools({
       <dialog
         className="site-search-dialog"
         ref={search}
-        aria-label={regionOnly ? 'Выбрать регион' : 'Найти недвижимость'}
+        aria-label="Найти недвижимость"
       >
         <div className="site-dialog-title">
-          <h2>{regionOnly ? 'Выбрать регион' : 'Найти недвижимость'}</h2>
+          <h2>Найти недвижимость</h2>
           <button
             type="button"
             aria-label="Закрыть поиск"
@@ -371,18 +418,18 @@ export function SiteHeaderTools({
         <form
           method="get"
           action="/search"
-          onSubmit={(event) => {
-            if (regionOnly) event.preventDefault();
-            saveRegionPreference(draftRegion);
+          onSubmit={() => {
+            saveRegionPreference(
+              draftRegion,
+              draftRegion === region?.code ? locality : '',
+            );
             search.current?.close();
-            if (regionOnly) router.refresh();
           }}
         >
           <label>
             Регион
             <select
               name="region"
-              ref={picker}
               value={draftRegion}
               onChange={(e) => setDraftRegion(e.target.value)}
             >
@@ -394,19 +441,21 @@ export function SiteHeaderTools({
               ))}
             </select>
           </label>
-          <label hidden={regionOnly}>
+          {locality && draftRegion === region?.code && (
+            <input type="hidden" name="locality" value={locality} />
+          )}
+          <label>
             Что ищете?
             <input
               type="search"
               name="q"
               ref={query}
-              disabled={regionOnly}
               maxLength={200}
               placeholder="Город, улица или жилой комплекс"
             />
           </label>
           <button type="submit" className="site-search-submit">
-            {regionOnly ? 'Применить' : 'Показать объявления'}
+            Показать объявления
           </button>
         </form>
       </dialog>

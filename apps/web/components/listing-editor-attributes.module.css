@@ -1,3 +1,39 @@
+.mainCard {
+  display: grid;
+  grid-column: 1 / -1;
+  min-inline-size: 0;
+  gap: 0.875rem;
+  padding: clamp(0.625rem, 3vw, 1rem);
+  border: 1px solid color-mix(in srgb, var(--cabinet-link) 20%, transparent);
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--cabinet-link) 5%, var(--cabinet-raised));
+}
+.mainCard > h4 {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0;
+  color: var(--cabinet-ink);
+  font-size: 0.9375rem;
+  line-height: 1.35;
+}
+.mainCard > h4 svg {
+  flex: none;
+  color: var(--cabinet-link);
+}
+.mainCard > div {
+  min-inline-size: 0;
+}
+.mainCard > div > [data-metric='area'] {
+  grid-column: 1/-1;
+}
+.sections details[data-section='accessibility'] {
+  margin-block-start: 0.55rem;
+}
+.sections details[data-section='accessibility'] > div > fieldset {
+  min-inline-size: 0;
+  grid-column: 1/-1;
+}
 .metrics {
   --creation-ink: var(--cabinet-ink);
   --creation-tint: var(--cabinet-tint);

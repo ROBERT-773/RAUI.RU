@@ -14,7 +14,9 @@ export default function VisitorStatisticsChoice({
     h(
       'p',
       null,
-      'Разрешить сбор статистики через Яндекс Метрику? ',
+      'Разрешить ',
+      h('span', { className: 'statistics-purpose' }, 'сбор статистики через '),
+      'Яндекс Метрику? ',
       h('a', { href: '/privacy#statistics' }, 'Подробнее'),
     ),
     h(

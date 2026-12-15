@@ -10,6 +10,141 @@ import ListingTermsFields, { type ListingTerms } from './listing-terms';
 
 afterEach(cleanup);
 
+test('apartment rental keeps broker bonus, tenant fees and prepayment independent', () => {
+  const onChange = vi.fn();
+  const view = (
+    terms: ListingTerms,
+    sellerRole = 'agent',
+    deal = 'long_rent',
+  ) => (
+    <ListingTermsFields
+      category="apartment"
+      deal={deal}
+      sellerRole={sellerRole}
+      terms={terms}
+      onChange={onChange}
+    />
+  );
+  const { rerender } = render(view({}));
+  fireEvent.click(screen.getByText('Комиссия и бонус'));
+  expect(screen.queryByText('Платит собственник')).toBeNull();
+  expect(
+    screen.getByRole('group', { name: 'Комиссия с арендатора' }),
+  ).toBeTruthy();
+  const bonus = screen.getByLabelText<HTMLInputElement>('Бонус посреднику, %');
+  expect(bonus.value).toBe('');
+  fireEvent.change(bonus, { target: { value: '12,5' } });
+  const terms = { rentalPartnerBonusPercent: 12.5 };
+  expect(onChange).toHaveBeenLastCalledWith(terms);
+  rerender(view(terms));
+  fireEvent.click(screen.getByRole('button', { name: 'Без комиссии' }));
+  expect(onChange).toHaveBeenLastCalledWith({
+    ...terms,
+    commissionMode: 'none',
+    commission: 0,
+  });
+  rerender(
+    view({ ...terms, commission: 50, commissionPayer: 'tenant' }, 'agency'),
+  );
+  fireEvent.change(bonus, { target: { value: '0' } });
+  expect(onChange).toHaveBeenLastCalledWith({
+    rentalPartnerBonusPercent: 0,
+    commission: 50,
+    commissionPayer: 'tenant',
+  });
+  fireEvent.change(bonus, { target: { value: '' } });
+  expect(onChange).toHaveBeenLastCalledWith({
+    commission: 50,
+    commissionPayer: 'tenant',
+  });
+  for (const [role, deal] of [
+    ['owner', 'long_rent'],
+    ['agent', 'short_rent'],
+    ['agent', 'sale'],
+  ]) {
+    rerender(view(terms, role, deal));
+    expect(screen.queryByLabelText('Бонус посреднику, %')).toBeNull();
+  }
+});
+
+test('apartment rent preserves a previous explicit owner payment and the old prepayment interval', () => {
+  const onChange = vi.fn();
+  const previous = {
+    commission: 25,
+    commissionPayer: 'owner',
+    prepayment: '3 месяца и более',
+  };
+  const fields = (terms: ListingTerms) => (
+    <ListingTermsFields
+      category="apartment"
+      deal="long_rent"
+      terms={terms}
+      onChange={onChange}
+    />
+  );
+  const { rerender } = render(fields(previous));
+  fireEvent.click(screen.getByText('Комиссия', { selector: 'summary span' }));
+  fireEvent.click(screen.getByText('Залог и предоплата'));
+  expect(
+    screen.getByRole('button', { name: 'Платит собственник', pressed: true }),
+  ).toBeTruthy();
+  expect(
+    screen.getByRole('button', { name: '3 месяца и более', pressed: true }),
+  ).toBeTruthy();
+  expect(onChange).not.toHaveBeenCalled();
+  for (const value of ['1 месяц', '2 месяца', '3 месяца', '4 месяца и более']) {
+    fireEvent.click(screen.getByRole('button', { name: value }));
+    expect(onChange).toHaveBeenLastCalledWith({
+      ...previous,
+      prepayment: value,
+    });
+  }
+  rerender(fields({ ...previous, prepayment: '4 месяца и более' }));
+  expect(screen.queryByText('3 месяца и более')).toBeNull();
+  expect(
+    screen.getByRole('button', { name: '4 месяца и более', pressed: true })
+      .textContent,
+  ).toBe('4+');
+});
+
+test('apartment rent distinguishes full invoice from an unspecified separate payment', () => {
+  const onChange = vi.fn();
+  const fields = (terms: ListingTerms) => (
+    <ListingTermsFields
+      category="apartment"
+      deal="long_rent"
+      terms={terms}
+      onChange={onChange}
+    />
+  );
+  const { rerender } = render(fields({}));
+  const button = (name: string) => screen.getByRole('button', { name });
+  const bills = within(
+    screen.getByRole('group', { name: 'Коммунальные платежи' }),
+  );
+  expect(bills.getAllByRole('button')).toHaveLength(3);
+  expect(bills.queryByRole('button', { pressed: true })).toBeNull();
+  rerender(fields({ utilitiesIncluded: false }));
+  expect(bills.getByRole('button', { pressed: true }).textContent).toBe(
+    'Отдельно · без уточнения',
+  );
+  fireEvent.click(button('Арендатор оплачивает всю квитанцию'));
+  const full = { utilitiesIncluded: false, utilitiesFullBill: true };
+  expect(onChange).toHaveBeenLastCalledWith(full);
+  rerender(fields(full));
+  expect(bills.getByRole('button', { pressed: true })).toBe(
+    button('Арендатор оплачивает всю квитанцию'),
+  );
+  fireEvent.click(button('Арендатор платит по счётчикам'));
+  expect(onChange).toHaveBeenLastCalledWith({ utilitiesByMeter: true });
+  rerender(fields({ utilitiesByMeter: true }));
+  expect(bills.getByRole('button', { pressed: true })).toBe(
+    button('Арендатор платит по счётчикам'),
+  );
+  fireEvent.click(button('Включены в стоимость'));
+  expect(onChange).toHaveBeenLastCalledWith({ utilitiesIncluded: true });
+});
+
 test('unit price uses the room area only and stays absent without it', () => {
   const props = {
     category: 'room',
@@ -364,6 +499,8 @@ test('Sapphire rental shortcuts keep a custom deposit and separate guest policie
       onChange={change}
     />,
   );
+  for (const label of ['Правила проживания', 'Залог и предоплата', 'Комиссия'])
+    fireEvent.click(screen.getByText(label, { selector: 'summary span' }));
   expect(screen.getByLabelText('Залог, ₽')).toHaveProperty('value', '17 100');
   fireEvent.click(screen.getByRole('button', { name: '50% месяца' }));
   expect(change).toHaveBeenLastCalledWith({ ...terms, deposit: 46000 });

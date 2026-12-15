@@ -4,6 +4,7 @@ import {
   PublicPageMarkup,
 } from '../../components/public-page-meta';
 import { preferredCatalogRegion } from '../../lib/region-catalog';
+import { replaceRegion } from '../../lib/region-route';
 import type { Metadata } from 'next';
 import { PageBreadcrumbs } from '../../components/breadcrumbs';
 import { site } from '../../lib/server';
@@ -41,6 +42,7 @@ export default async function Page({
     categoryGroup?: string;
     longRentDuration?: string;
     city?: string;
+    locality?: string;
     region?: string;
     budget?: string;
   }>;
@@ -56,6 +58,7 @@ export default async function Page({
     categoryGroup,
     longRentDuration,
     city,
+    locality,
     region,
     budget,
   } = await searchParams;
@@ -68,11 +71,28 @@ export default async function Page({
     initial.categoryGroup = categoryGroup;
   const duration = readLongRentDuration(longRentDuration);
   if (duration) initial.longRentDuration = duration;
-  if (typeof region === 'string' && /^[a-z][a-z0-9_]{0,49}$/.test(region))
+  if (
+    typeof region === 'string' &&
+    region !== 'all' &&
+    /^[a-z][a-z0-9_]{0,49}$/.test(region)
+  )
     initial.regionCode = region;
-  if (typeof metro === 'string' && metro.trim() && metro.trim().length <= 100)
+  if (
+    initial.regionCode &&
+    typeof locality === 'string' &&
+    locality.trim() &&
+    locality.length <= 150 &&
+    !/\p{Cc}/u.test(locality)
+  )
+    initial.locality = locality.trim();
+  if (
+    region !== 'all' &&
+    typeof metro === 'string' &&
+    metro.trim() &&
+    metro.trim().length <= 100
+  )
     initial.attributes = { metro: metro.trim() };
-  if (Array.isArray(metro) && metro.length <= 300) {
+  if (region !== 'all' && Array.isArray(metro) && metro.length <= 300) {
     const names = [
       ...new Set(
         metro
@@ -82,15 +102,26 @@ export default async function Page({
     ];
     if (names.length) initial.metroStations = names;
   }
-  if (city === 'moscow') initial.locality = 'Москва';
+  if (city === 'moscow' && region === undefined) initial.locality = 'Москва';
   if (typeof q === 'string' && q.trim()) initial.q = q.trim().slice(0, 200);
   if (typeof budget === 'string' && /^[1-9][0-9]{0,13}$/.test(budget))
     initial.price = { max: Number(budget) };
-  if (typeof definition === 'string')
-    initial = decodeSearchDefinition(definition) ?? initial;
+  if (typeof definition === 'string') {
+    const decoded = decodeSearchDefinition(definition);
+    if (decoded)
+      initial =
+        region === 'all' || region === '' || initial.regionCode
+          ? replaceRegion(decoded, {
+              code: initial.regionCode ?? '',
+              ...(initial.locality && { locality: initial.locality }),
+            })
+          : decoded;
+  }
   initial = normalizeSearchDefinition(initial);
   if (
     mode === 'map' &&
+    region !== 'all' &&
+    region !== '' &&
     !definition &&
     !initial.regionCode &&
     !initial.locality &&

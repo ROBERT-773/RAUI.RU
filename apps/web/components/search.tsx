@@ -1281,7 +1281,7 @@ function SearchView({
                     });
                   }}
                 >
-                  <option value="">Все регионы</option>
+                  <option value="">Вся Россия</option>
                   {definition.regionCode &&
                     !regions.some(
                       (region) => region.code === definition.regionCode,

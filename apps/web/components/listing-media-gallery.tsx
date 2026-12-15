@@ -394,8 +394,19 @@ export default function ListingMediaGallery({
       data-editor-gallery={cleanGallery || undefined}
       data-creation-gallery={photoLayout === 'creation' || undefined}
     >
-      <div className={styles.galleryHeader}>
-        {!cleanGallery && <h3>Фотографии</h3>}
+      <div
+        className={styles.galleryHeader}
+        data-photos-required={(editable && !!uploadPhotos) || undefined}
+      >
+        {!cleanGallery && (
+          <h3>
+            {editable && uploadPhotos && (
+              <ImageIcon size={18} aria-hidden="true" />
+            )}
+            Фотографии
+            {editable && uploadPhotos && <span aria-hidden="true"> *</span>}
+          </h3>
+        )}
         <p className={styles.photoCount} aria-live="polite">
           {cleanGallery && 'Фото · '}
           <span>{photoCount} из 21</span>
@@ -802,8 +813,12 @@ export default function ListingMediaGallery({
           )}
         </ul>
       )}
-      {!choice && uploadFloorPlan && (cleanGallery || !needsFloorPlan) && (
-        <div className={styles.extraPlan}>
+      {!choice && uploadFloorPlan && (
+        <section className={styles.extraPlan} aria-label="Планировка объекта">
+          <div>
+            <h4>Планировка</h4>
+            <p>Необязательно. Схема объекта не входит в число фотографий.</p>
+          </div>
           <ListingUploadControl
             kind="floor_plan"
             suggestion={{
@@ -815,42 +830,27 @@ export default function ListingMediaGallery({
             disabled={photoActionsDisabled || planCount >= 100}
             onFiles={uploadFloorPlan}
           />
-        </div>
+        </section>
       )}
-      {!choice &&
-        !cleanGallery &&
-        ((uploadFloorPlan && needsFloorPlan) ||
-          (uploadPhotos && suggested.length > 0)) && (
-          <section
-            className={styles.photoSuggestions}
-            aria-label="Что ещё показать"
-          >
-            <h4>Что ещё показать</h4>
-            <div className={styles.suggestionGrid}>
-              {uploadFloorPlan && needsFloorPlan && (
-                <ListingUploadControl
-                  kind="floor_plan"
-                  suggestion={{
-                    title: 'Планировка',
-                    inputLabel: 'Добавить планировку',
-                  }}
-                  disabled={photoActionsDisabled || planCount >= 100}
-                  onFiles={uploadFloorPlan}
-                />
-              )}
-              {uploadPhotos &&
-                suggested.map(([scene, title, inputLabel]) => (
-                  <ListingUploadControl
-                    key={scene}
-                    kind="photo"
-                    suggestion={{ title, inputLabel }}
-                    disabled={photoActionsDisabled || photoCount >= 21}
-                    onFiles={uploadPhotos}
-                  />
-                ))}
-            </div>
-          </section>
-        )}
+      {!choice && !cleanGallery && uploadPhotos && suggested.length > 0 && (
+        <section
+          className={styles.photoSuggestions}
+          aria-label="Что ещё показать"
+        >
+          <h4>Что ещё показать</h4>
+          <div className={styles.suggestionGrid}>
+            {suggested.map(([scene, title, inputLabel]) => (
+              <ListingUploadControl
+                key={scene}
+                kind="photo"
+                suggestion={{ title, inputLabel }}
+                disabled={photoActionsDisabled || photoCount >= 21}
+                onFiles={uploadPhotos}
+              />
+            ))}
+          </div>
+        </section>
+      )}
     </section>
   );
 }

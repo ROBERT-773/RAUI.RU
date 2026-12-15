@@ -31,6 +31,8 @@ export const metadata: Metadata = {
   alternates: { canonical: site + '/' },
   openGraph: {
     type: 'website',
+    locale: 'ru_RU',
+    siteName: 'РАУИ',
     title,
     description,
     url: site + '/',
@@ -258,11 +260,11 @@ export default async function Home({
         nonce={incoming.get('x-nonce') ?? undefined}
         dangerouslySetInnerHTML={{ __html: homeMarkup }}
       />
+      <div id="home-statistics-choice-slot" />
       <section className={styles.hero} aria-labelledby="home-title">
         <div className={styles.heroContent}>
           <h1 id="home-title">Найдите идеальную недвижимость</h1>
           <HomePropertySearch formId={searchFormId} regionCode={regionCode} />
-          <div id="home-statistics-choice-slot" />
           <a className={styles.geographyJump} href="#home-geography-title">
             Города и регионы <span aria-hidden="true">↓</span>
           </a>
@@ -566,7 +568,7 @@ export default async function Home({
           </Link>
         </div>
       </nav>
-      <HomeGeography regions={regions} />
+      <HomeGeography regions={regions} preferred={regionCode ?? ''} />
     </main>
   );
 }

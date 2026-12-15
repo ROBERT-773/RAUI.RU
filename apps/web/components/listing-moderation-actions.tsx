@@ -6,6 +6,7 @@ type Props = {
   previewDisabled: boolean;
   onWithdraw: () => void;
   onPreview: () => void;
+  compact?: boolean;
   children: ReactNode;
 };
 
@@ -15,6 +16,7 @@ export default function ListingModerationActions({
   previewDisabled,
   onWithdraw,
   onPreview,
+  compact,
   children,
 }: Props) {
   return (
@@ -35,7 +37,7 @@ export default function ListingModerationActions({
             disabled={previewDisabled}
             onClick={onPreview}
           >
-            Перейти к предпросмотру
+            {compact ? 'Предпросмотр' : 'Перейти к предпросмотру'}
           </button>
         </>
       )}

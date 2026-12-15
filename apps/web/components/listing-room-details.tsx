@@ -114,6 +114,7 @@ export default function ListingRoomDetails({
   value,
   count,
   hideArea,
+  overallLayout,
   areas,
   onChange,
   help,
@@ -121,6 +122,7 @@ export default function ListingRoomDetails({
   value: string;
   count: unknown;
   hideArea?: boolean;
+  overallLayout?: string;
   areas?: Areas;
   onChange?: (value: string) => void;
   help?: string;
@@ -169,10 +171,20 @@ export default function ListingRoomDetails({
     >
       <summary>
         {areas && <PanelsTopLeft size={18} aria-hidden="true" />}
-        {hideArea ? 'Планировка комнаты' : 'Площади и планировка комнат'}
+        {hideArea
+          ? 'Планировка комнаты'
+          : overallLayout
+            ? 'Площади комнат'
+            : 'Площади и планировка комнат'}
         {areas && <ChevronDown size={18} aria-hidden="true" />}
       </summary>
       <input ref={hidden} type="hidden" name="room_details" value={current} />
+      {overallLayout && (
+        <p className={roomStyles.note}>
+          Чтобы задать планировку каждой комнаты, выберите «Не указано» в поле
+          «Планировка квартиры».
+        </p>
+      )}
       {visible === 0 && <p>Укажите количество комнат в характеристиках.</p>}
       {Array.from({ length: visible }, (_, index) => {
         const detail = details[index] ?? {};
@@ -205,27 +217,31 @@ export default function ListingRoomDetails({
                   />
                 </label>
               )}
-              <label>
-                Планировка
-                <select
-                  aria-label={`Планировка комнаты ${index + 1}`}
-                  value={detail.layout ?? ''}
-                  onChange={(event) => {
-                    const { area } = detail;
-                    const layout = event.currentTarget.value;
-                    update(index, {
-                      ...(area !== undefined && { area }),
-                      ...((layout === 'isolated' || layout === 'passage') && {
-                        layout,
-                      }),
-                    });
-                  }}
-                >
-                  <option value="">Не указано</option>
-                  <option value="isolated">{roomLayoutLabels.isolated}</option>
-                  <option value="passage">{roomLayoutLabels.passage}</option>
-                </select>
-              </label>
+              {!overallLayout && (
+                <label>
+                  Планировка
+                  <select
+                    aria-label={`Планировка комнаты ${index + 1}`}
+                    value={detail.layout ?? ''}
+                    onChange={(event) => {
+                      const { area } = detail;
+                      const layout = event.currentTarget.value;
+                      update(index, {
+                        ...(area !== undefined && { area }),
+                        ...((layout === 'isolated' || layout === 'passage') && {
+                          layout,
+                        }),
+                      });
+                    }}
+                  >
+                    <option value="">Не указано</option>
+                    <option value="isolated">
+                      {roomLayoutLabels.isolated}
+                    </option>
+                    <option value="passage">{roomLayoutLabels.passage}</option>
+                  </select>
+                </label>
+              )}
             </div>
           </fieldset>
         );

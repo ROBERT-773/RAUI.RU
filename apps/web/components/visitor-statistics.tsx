@@ -125,6 +125,14 @@ export default function VisitorStatistics() {
     serverOrigin,
   );
   const [editing, setEditing] = useState(false);
+  const preferencePanel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!editing) return;
+    preferencePanel.current?.scrollIntoView?.({ block: 'center' });
+    preferencePanel.current
+      ?.querySelector('button')
+      ?.focus({ preventScroll: true });
+  }, [editing]);
   const page = statisticsPage(path, query);
   if (!officialSite || (!page && path !== '/privacy')) return null;
   function save(value: Choice) {
@@ -151,7 +159,7 @@ export default function VisitorStatistics() {
       ) : headerSlot ? (
         createPortal(choicePanel, headerSlot)
       ) : (
-        choicePanel
+        <div ref={preferencePanel}>{choicePanel}</div>
       )}
     </>
   );

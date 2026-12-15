@@ -42,6 +42,7 @@ import {
   apartmentAccessibilityCategories,
   houseOffers,
   longRentDurationCategories,
+  rentalPrepayments,
   roomAttributeCodes,
   supportsAccessibilitySearch,
   supportsCommercialLeaseType,
@@ -345,12 +346,7 @@ const attributes = z
       ]),
     ),
   });
-const prepayment = z.enum([
-  'Без предоплаты',
-  '1 месяц',
-  '2 месяца',
-  '3 месяца и более',
-]);
+const prepayment = z.enum(rentalPrepayments);
 export const apartmentsForSaleCategories = [
   'apartment',
   'new_build',
