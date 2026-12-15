@@ -158,7 +158,7 @@ export default function ListingCountrySections({
   return (
     <>
       {primary.map(children)}
-      <div className={styles.sections}>
+      <div className={styles.sections} data-category={category}>
         {sections.map((section) => {
           const items = groups.get(section.id);
           if (!items?.length) return null;

@@ -3177,7 +3177,7 @@ test('resuming a room offer restores apartment count, rented count and both area
   expect(screen.getByLabelText(/Общая площадь/)).toHaveProperty('value', '60');
   expect(screen.getByLabelText('Площадь комнаты, м² *')).toHaveProperty(
     'value',
-    '17.5',
+    '17,5',
   );
   expect(screen.queryByLabelText('Площадь комнаты 1, м²')).toBeNull();
   await advanceStep();

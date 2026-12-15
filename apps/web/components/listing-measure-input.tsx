@@ -25,6 +25,8 @@ export function propertyMeasure(
   switch (code) {
     case 'commercial_power_kw':
       return 'power';
+    case 'room_area':
+      return 'area';
     case 'highway_distance':
       return 'distance';
     case 'kitchen_area':

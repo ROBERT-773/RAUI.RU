@@ -96,3 +96,47 @@
     transition: none;
   }
 }
+.sections[data-category='room'] .card {
+  --paper: #405671;
+  position: relative;
+  border: 0;
+}
+.sections[data-category='room'] .card[data-section='building'] {
+  --paper: #106865;
+}
+.sections[data-category='room'] .card[data-section='access'] {
+  --paper: #27537c;
+}
+.sections[data-category='room'] .card[data-section='security'] {
+  --paper: #75522e;
+}
+.sections[data-category='room'] .card:not([open]):not(:last-child) {
+  background: var(--paper);
+  margin-bottom: calc(-1rem - 0.55rem);
+  padding-bottom: 1rem;
+}
+.sections[data-category='room'] .card[open] {
+  box-shadow: inset 0 0 0 1px var(--paper);
+}
+.sections[data-category='room'] .card > summary {
+  background: var(--paper);
+  color: white;
+}
+.sections[data-category='room'] .card[open] > summary {
+  border-radius: 1rem 1rem 0 0;
+}
+.sections[data-category='room'] .card > summary svg {
+  color: inherit;
+}
+.sections[data-category='room'] .card > summary small {
+  color: white;
+  background: #ffffff1a;
+}
+.sections[data-category='room'] .card[data-error] > summary small {
+  color: #981839;
+  background: #fff1f4;
+}
+.sections[data-category='room'] .card > summary:focus-visible {
+  outline: 2px solid white;
+  outline-offset: -4px;
+}

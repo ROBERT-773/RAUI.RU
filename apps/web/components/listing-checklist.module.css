@@ -656,6 +656,14 @@
   align-self: end;
   min-width: 0;
 }
+:global([data-creation-sapphire])
+  .propertyGrid
+  > [data-compact]:is(
+    [data-metric='rooms_in_apartment'],
+    [data-metric='rooms_for_rent']
+  ) {
+  align-self: start;
+}
 @media (min-width: 761px) and (max-width: 1199px) {
   :global([data-creation-sapphire]) .apartmentGrid:has([data-metric='rooms']) {
     grid-template-columns: repeat(2, minmax(0, 1fr));

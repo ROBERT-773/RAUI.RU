@@ -127,6 +127,23 @@ test('compact cards show an explicit completion and finish from the listing data
   expect(screen.getByText(/606\s061\s₽\/м²/)).toBeTruthy();
   expect(screen.getByText('3 комн. в квартире', { exact: false })).toBeTruthy();
   expect(screen.queryByText('2 комн.', { exact: false })).toBeNull();
+  rerender(
+    <Card
+      listing={{
+        ...listing,
+        category: 'room',
+        attributes: {
+          ...listing.attributes,
+          room_area: 31,
+          rooms_in_apartment: 3,
+          room_details:
+            '[{"area":17,"layout":"isolated"},{"area":14,"layout":"passage"}]',
+        },
+      }}
+    />,
+  );
+  expect(screen.getByText('2 комнаты, 31 м²', { exact: false })).toBeTruthy();
+  expect(screen.queryByText('Комната 31 м²', { exact: false })).toBeNull();
 });
 
 test('a home preview shows walking time and complex name with compact facts', () => {

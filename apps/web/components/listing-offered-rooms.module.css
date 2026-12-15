@@ -1,0 +1,368 @@
+.rooms {
+  container-type: inline-size;
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  color: var(--cabinet-ink);
+  scroll-margin-block: 110px;
+}
+
+.heading,
+.actions,
+.total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.heading {
+  padding-top: 16px;
+  border-top: 1px solid var(--cabinet-line);
+  font-size: 18px;
+  line-height: 1.35;
+  letter-spacing: -0.02em;
+}
+
+.heading span,
+.total span {
+  color: var(--cabinet-muted);
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: normal;
+}
+
+.room {
+  min-width: 0;
+  border: 1px solid var(--cabinet-line);
+  border-radius: 16px;
+  background: var(--cabinet-surface);
+}
+
+.room[data-open='true'] {
+  border-color: color-mix(
+    in srgb,
+    var(--cabinet-focus) 60%,
+    var(--cabinet-line)
+  );
+}
+
+.title,
+.caption strong {
+  display: block;
+  font-size: 16px;
+  font-weight: 650;
+  scroll-margin-block: 100px;
+}
+
+.title {
+  padding: 14px 12px 0;
+}
+
+.fields {
+  padding: 0 12px 12px;
+}
+
+.previousArea {
+  margin: 6px 0;
+  color: var(--cabinet-muted);
+  font-size: 14px;
+}
+
+.actions {
+  margin-top: 12px;
+}
+
+.rooms button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  max-width: 100%;
+  margin: 0;
+  padding: 6px;
+  border: 0;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 1.4;
+  cursor: pointer;
+  color: var(--cabinet-link);
+  background: transparent;
+  white-space: normal;
+}
+
+.rooms .toggle {
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  padding: 12px;
+  gap: 10px;
+  text-align: left;
+  color: var(--cabinet-ink);
+  border-radius: inherit;
+  scroll-margin-block: 112px;
+}
+
+.caption {
+  min-width: 0;
+}
+
+.caption > span {
+  display: block;
+  margin-top: 2px;
+  font-weight: 450;
+  color: var(--cabinet-muted);
+}
+
+.action,
+.icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  color: var(--cabinet-link);
+}
+
+.action {
+  margin-inline-start: auto;
+}
+
+.icon {
+  display: none;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  background: var(--cabinet-tint);
+}
+
+.toggle[aria-expanded='true'] .action svg {
+  transform: rotate(180deg);
+}
+
+.rooms .toggle[aria-expanded='false']:is(:hover, :active) {
+  background: var(--cabinet-raised);
+}
+
+.rooms .done {
+  padding-inline: 16px;
+  color: white;
+  background: var(--creation-action, #165bc6);
+  font-weight: 600;
+}
+
+.rooms .done:is(:hover, :active) {
+  background: #124da8;
+}
+
+.rooms .remove {
+  color: var(--cabinet-muted);
+}
+
+.rooms .remove:is(:hover, :focus-visible, :active) {
+  color: var(--cabinet-danger-ink);
+}
+
+.rooms .add {
+  width: 100%;
+  min-height: 48px;
+  border: 1px solid
+    color-mix(in srgb, var(--cabinet-link) 55%, var(--cabinet-line));
+  background: var(--cabinet-surface);
+  border-radius: 13px;
+  font-weight: 600;
+}
+
+.rooms .add:is(:hover, :active) {
+  background: var(--cabinet-tint);
+  border-color: var(--cabinet-link);
+}
+
+.rooms :is(button, input, select):focus-visible {
+  outline: 2px solid var(--cabinet-focus);
+  outline-offset: 2px;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: end;
+  gap: 12px;
+}
+
+.rooms label {
+  display: block;
+  min-inline-size: 0;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  font-weight: 550;
+}
+
+.select {
+  display: block;
+  position: relative;
+  margin-block-start: 0.45rem;
+}
+
+.select svg {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  transform: translateY(-50%);
+  color: var(--cabinet-muted);
+  pointer-events: none;
+}
+
+.rooms .room :is(select, input[inputmode]) {
+  box-sizing: border-box;
+  display: block;
+  min-width: 0;
+  width: 100%;
+  height: 48px;
+  margin: 0;
+  font-size: 16px;
+  padding-inline: 10px 32px;
+  scroll-margin-block: 140px;
+}
+
+.rooms .room input[inputmode] {
+  padding-inline-end: 40px;
+}
+
+.rooms .room select {
+  appearance: none;
+}
+
+.rooms .room [aria-invalid='true'] {
+  border-color: var(--cabinet-danger-ink);
+}
+
+.rooms small[role='alert'] {
+  display: block;
+  margin-top: 8px;
+  font-size: 14px;
+  color: var(--cabinet-danger-ink);
+}
+
+.total {
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--cabinet-raised);
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+
+.total strong {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.rooms[data-stacked] .room {
+  --paper: #10366a;
+  position: relative;
+  border: 0;
+  border-radius: 18px;
+  background: var(--paper);
+  box-shadow:
+    0 -1px 0 #ffffff35,
+    0 -4px 12px #06245914,
+    0 3px 7px #042c6814;
+}
+
+.rooms[data-stacked] .room:nth-of-type(3n + 2) {
+  --paper: #1b59ad;
+}
+
+.rooms[data-stacked] .room:nth-of-type(3n + 3) {
+  --paper: #126080;
+}
+
+/* Only the empty bottom edge goes under the following card. */
+.rooms[data-stacked] .room[data-open='false']:not(:last-of-type) {
+  margin-bottom: -31px;
+  padding-bottom: 19px;
+}
+
+.rooms[data-stacked] .room[data-open='true'] {
+  border: 1px solid var(--paper);
+  background: var(--cabinet-surface);
+}
+
+.rooms[data-stacked] .room > .toggle {
+  color: white;
+  background: var(--paper);
+  border-radius: 17px;
+}
+
+.rooms[data-stacked] .room[data-open='true'] > .toggle {
+  border-radius: 16px 16px 0 0;
+  margin-bottom: 14px;
+}
+
+.rooms[data-stacked] .action,
+.rooms[data-stacked] .icon {
+  color: white;
+}
+
+.rooms[data-stacked] .icon {
+  background: #ffffff1a;
+  border: 1px solid #ffffff30;
+}
+
+.rooms[data-stacked] .caption > span {
+  color: #f0f7ff;
+}
+
+.rooms[data-stacked] .toggle:focus-visible {
+  outline: 2px solid white;
+  outline-offset: -4px;
+}
+
+.rooms[data-stacked] .room .toggle:is(:hover, :active) {
+  background: color-mix(in srgb, var(--paper) 93%, black);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .rooms[data-stacked] .fields:not([hidden]) {
+    animation: unfold 180ms ease-out;
+  }
+}
+
+@keyframes unfold {
+  from {
+    opacity: 0.5;
+    transform: translateY(-5px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@container (min-width: 20rem) {
+  .icon {
+    display: inline-flex;
+  }
+
+  .row {
+    grid-template-columns: minmax(7rem, 1fr) minmax(10.5rem, 1.65fr);
+  }
+}
+
+@container (max-width: 18rem) {
+  .rooms .toggle {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .action {
+    font-size: 13px;
+  }
+}

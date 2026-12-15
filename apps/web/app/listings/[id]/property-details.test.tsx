@@ -99,6 +99,30 @@ test('a room card shows the three explicit facts and keeps the total area separa
   expect(screen.queryByText('16 м²', { exact: false })).toBeNull();
 });
 
+test('a pair of rooms displays both areas and layouts alongside the total', () => {
+  render(
+    <PropertyFacts
+      room
+      expanded
+      items={[
+        ['rooms_in_apartment', 3],
+        ['area', 72],
+        ['room_area', 31],
+        [
+          'room_details',
+          '[{"area":17,"layout":"isolated"},{"area":14,"layout":"passage"}]',
+        ],
+      ]}
+    />,
+  );
+  expect(
+    screen.getByText('Площадь комнат, м²').nextElementSibling?.textContent,
+  ).toBe('31');
+  expect(screen.getByText('Площади и планировка комнат')).toBeTruthy();
+  expect(screen.getByText('17 м² · Изолированная')).toBeTruthy();
+  expect(screen.getByText('14 м² · Проходная')).toBeTruthy();
+});
+
 test('legacy room counts and layout areas never create an explicit room fact', () => {
   render(
     <PropertyFacts

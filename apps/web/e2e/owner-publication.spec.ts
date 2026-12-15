@@ -5057,6 +5057,8 @@ for (const [
         await expect(form.getByRole('alert')).toHaveText(
           'Сдаваемых комнат не может быть больше, чем комнат в квартире.',
         );
+        await expect(offered).toBeFocused();
+        await expect(form.locator('[data-room-fields]:visible')).toHaveCount(1);
         await offered.fill('1');
       }
       if (category === 'room' && dealType === 'sale')
@@ -5497,7 +5499,11 @@ for (const [
         await expect(area).toHaveValue(size, saveTimeout);
         await setPanels(true);
         for (const [code, , value] of roomFields)
-          await expect(input(code)).toHaveValue(String(value));
+          await expect(input(code)).toHaveValue(
+            code === 'room_area'
+              ? String(value).replace('.', ',')
+              : String(value),
+          );
         for (const [code, , value] of parkingFields)
           await expect(
             form.locator('input[name="' + code + '"][value="' + value + '"]'),
@@ -5613,8 +5619,10 @@ for (const [
           ...(termsToVerify && { terms: termsToVerify }),
         });
         await page.reload();
+        // The API can return the saved price with two fractional digits.
+        const rubles = price.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
         await expect(priceInput).toHaveValue(
-          price.replace(/\B(?=(\d{3})+(?!\d))/g, ' '),
+          new RegExp('^' + rubles + '(?:,00)?$'),
           saveTimeout,
         );
         if (rentDuration)

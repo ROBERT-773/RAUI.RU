@@ -346,3 +346,29 @@ button.chip[aria-pressed='true'] {
     transform: scale(0.96);
   }
 }
+.roomRentTitle {
+  display: flex;
+  gap: 0.55rem;
+  align-items: center;
+  grid-column: 1 / -1;
+  padding: 0.8rem 0.9rem;
+  color: white;
+  background: #6545a4;
+  border-radius: 1rem;
+  font-weight: 620;
+  font-size: 1rem;
+}
+
+details > div > .roomRentTitle {
+  display: none;
+}
+
+details:has(> div > .roomRentTitle) > summary {
+  background: #6545a4;
+  border-radius: inherit;
+}
+
+:global(#listing-editor) details:has(> div > .roomRentTitle) > summary,
+:global(#listing-editor) details:has(> div > .roomRentTitle) > summary svg {
+  color: white;
+}

@@ -90,10 +90,10 @@ export function PropertyFacts({
 }) {
   const { completion, finish, saleContract } = displayNewBuildFacts(newBuild);
   const byKey = new Map(items);
-  const rooms = readRoomDetails(byKey.get('room_details')).map((detail) =>
-    room && byKey.has('room_area')
-      ? { layout: detail.layout, area: undefined }
-      : detail,
+  const details = readRoomDetails(byKey.get('room_details'));
+  const singleRoom = room && details.length <= 1 && byKey.has('room_area');
+  const rooms = details.map((detail) =>
+    singleRoom ? { layout: detail.layout, area: undefined } : detail,
   );
   const metrics = room ? roomPrimaryKeys : primaryKeys;
   const exactCount = (code: string) => {
@@ -109,7 +109,12 @@ export function PropertyFacts({
   ordered.push(
     ...metrics
       .filter((key) => byKey.has(key))
-      .map((key): [string, unknown] => [key, byKey.get(key)]),
+      .map((key): [string, unknown] => [
+        room && details.length > 1 && key === 'room_area'
+          ? 'Площадь комнат, м²'
+          : key,
+        byKey.get(key),
+      ]),
     ...items.filter(
       ([key]) =>
         key !== 'room_details' &&
@@ -122,10 +127,9 @@ export function PropertyFacts({
     ),
   );
   const hasRoomDetails = rooms.some(({ area, layout }) => area || layout);
-  const roomLabel =
-    room && byKey.has('room_area')
-      ? 'Планировка комнаты'
-      : 'Площади и планировка комнат';
+  const roomLabel = singleRoom
+    ? 'Планировка комнаты'
+    : 'Площади и планировка комнат';
   const roomFacts = hasRoomDetails && (
     <dl className={`${styles.facts} ${styles.propertyFacts}`}>
       {rooms.map(({ area, layout }, index) =>

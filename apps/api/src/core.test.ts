@@ -1,4 +1,9 @@
 import { test } from 'node:test';
+import {
+  cleanListingAttributes,
+  listingCardTitle,
+  listingFieldRule,
+} from '@raui/types/product';
 import { Geo, addressSchema } from './modules/geo/geo';
 import assert from 'node:assert/strict';
 import { RequestMethod } from '@nestjs/common';
@@ -965,6 +970,95 @@ test('explicit room facts have independent numbers and leave ambiguous legacy fi
   });
   const legacy = { rooms: 2, area: 18, room_details: '[{"area":12}]' };
   assert.deepEqual(publicRoomAttributes(legacy, 'room', 'long_rent'), legacy);
+});
+
+test('offered rooms survive publication and edits with their own layouts and total', () => {
+  const rows = [
+    { area: 17, layout: 'isolated' },
+    { area: 14, layout: 'passage' },
+  ];
+  const sale = {
+    area: 72,
+    room_area: 31,
+    rooms_in_apartment: 3,
+    room_details: JSON.stringify(rows),
+  };
+  const rent = { ...sale, rooms_for_rent: 2 };
+  const defs = Object.entries(rent).map(([code, value]) => ({
+    code,
+    kind: typeof value === 'number' ? ('number' as const) : ('string' as const),
+    options: [],
+    required: false,
+  }));
+  for (const [deal, values] of [
+    ['sale', sale],
+    ['long_rent', rent],
+  ] as const) {
+    validateAttributes(defs, values, true, 'room');
+    requireManualAttributes(deal, 'room', values, undefined, defs);
+    assert.deepEqual(publicRoomAttributes(values, 'room', deal), values);
+    assert.equal(listingCardTitle('room', values), '2 комнаты, 31 м²');
+    assert.equal(listingFieldRule(deal, 'room', 'room_details').primary, true);
+
+    const edited = {
+      ...values,
+      room_area: 31.25,
+      room_details: JSON.stringify([{ ...rows[0], area: 17.25 }, rows[1]]),
+    };
+    validateAttributes(defs, edited, true, 'room');
+    requireManualAttributes(deal, 'room', edited, values, defs);
+    assert.deepEqual(publicRoomAttributes(edited, 'room', deal), edited);
+    assert.equal(listingCardTitle('room', edited), '2 комнаты, 31,25 м²');
+    assert.throws(
+      () =>
+        requireManualAttributes(
+          deal,
+          'room',
+          { ...edited, room_area: 31 },
+          edited,
+          defs,
+        ),
+      BadRequestException,
+    );
+  }
+  for (const invalid of [
+    { room_area: 14 },
+    { rooms_for_rent: 1 },
+    { rooms_in_apartment: 1 },
+    { area: 30 },
+    { room_details: JSON.stringify([rows[0], { area: 14 }]) },
+    { room_details: JSON.stringify([rows[0], { layout: 'passage' }]) },
+  ]) {
+    const values = { ...rent, ...invalid };
+    assert.throws(
+      () => validateAttributes(defs, values, true, 'room'),
+      BadRequestException,
+    );
+    assert.throws(
+      () =>
+        requireManualAttributes('long_rent', 'room', values, undefined, defs),
+      BadRequestException,
+    );
+  }
+  const daily = cleanListingAttributes('short_rent', 'room', rent);
+  assert.deepEqual(daily, sale);
+  requireManualAttributes('short_rent', 'room', daily, rent, defs);
+  assert.deepEqual(cleanListingAttributes('long_rent', 'room', sale), rent);
+  assert.deepEqual(cleanListingAttributes('long_rent', 'room', daily), rent);
+  const single = {
+    ...sale,
+    room_area: 17,
+    room_details: '[{"layout":"isolated"}]',
+  };
+  for (const deal of ['sale', 'long_rent', 'short_rent']) {
+    validateAttributes(defs, single, true, 'room');
+    requireManualAttributes(deal, 'room', single, undefined, defs);
+    assert.equal(listingCardTitle('room', single), 'Комната, 17 м²');
+  }
+  // Older rental offers could specify a count without a breakdown.
+  const legacy = { ...rent, room_details: '' };
+  validateAttributes(defs, legacy, true, 'room');
+  requireManualAttributes('long_rent', 'room', legacy, legacy, defs);
 });
 
 test('public sale terms expose only a recognized sale type and preserve older terms', () => {
@@ -2119,6 +2213,31 @@ test('individual room details validate area and layout without requiring them in
     },
   ];
   const flat = { area: 48, rooms: 2 };
+  for (const category of [
+    'apartment',
+    'secondary',
+    'house',
+    'townhouse',
+    'aparthotel',
+    'new_build',
+  ]) {
+    const values = {
+      ...flat,
+      room_details: '[{"area":18},{"layout":"passage"}]',
+    };
+    validateAttributes(definitions, values, true, category);
+    requireManualAttributes('sale', category, values);
+    assert.throws(
+      () =>
+        validateAttributes(
+          definitions,
+          { ...values, rooms: 1 },
+          true,
+          category,
+        ),
+      /Invalid attribute: room_details/,
+    );
+  }
   validateAttributes(definitions, flat, true, 'apartment');
   validateAttributes(
     definitions,

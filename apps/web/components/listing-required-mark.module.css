@@ -1,0 +1,27 @@
+/* Keep the star on the label baseline without changing a row's line height. */
+.mark[data-required-mark] {
+  display: inline;
+  white-space: pre;
+  font-size: 1.25rem;
+  font-weight: 800;
+  line-height: 0;
+  vertical-align: -0.17em;
+  color: #d51540;
+}
+@media (prefers-color-scheme: dark) {
+  .mark[data-required-mark] {
+    color: #ff8798;
+  }
+}
+:global([data-theme='dark']) .mark[data-required-mark] {
+  color: #ff8798;
+}
+:global([data-theme='light']) .mark[data-required-mark] {
+  color: #d51540;
+}
+@media (forced-colors: active) {
+  :global([data-theme]) .mark[data-required-mark],
+  .mark[data-required-mark] {
+    color: CanvasText;
+  }
+}

@@ -1,3 +1,6 @@
+import { readRoomDetails } from '../lib/listing-room-details';
+import ListingOfferedRooms from './listing-offered-rooms';
+import ListingRequiredMark from './listing-required-mark';
 import { stationNames } from '../lib/nearby-metro';
 import {
   Bath,
@@ -182,7 +185,7 @@ function PropertyCount({
     >
       <label htmlFor={id}>
         {field.name}
-        {field.required && <span className={styles.requiredMark}> *</span>}
+        {field.required && <ListingRequiredMark />}
       </label>
       {studio && (
         <button
@@ -510,6 +513,14 @@ export default function ListingPropertyFields({
     ? ListingEditorAttributes
     : ListingCountrySections;
   const layout = String(attributes.room_details ?? '');
+  const hasBreakdown = hasRoomArea && readRoomDetails(layout).length > 1;
+  const separateRooms =
+    hasRoomArea &&
+    onFieldChange &&
+    (ownerEditor || sapphire) &&
+    (deal !== 'short_rent' || hasBreakdown) &&
+    propertyFields.some((f) => f.code === 'room_details');
+  const multipleRooms = separateRooms && hasBreakdown;
   const filledLayout = layout !== '' && layout !== '[]';
   const studio =
     (sapphire || editingApartment) &&
@@ -598,7 +609,9 @@ export default function ListingPropertyFields({
         </datalist>
       )}
       {propertyFields.some((field) => field.required) && (
-        <p>Поля со звёздочкой обязательны.</p>
+        <p>
+          <ListingRequiredMark /> Обязательные поля
+        </p>
       )}
       <div
         className={`${styles.propertyGrid}${apartmentSteps ? ' ' + styles.apartmentGrid : ''}${editingApartment ? ' ' + editorStyles.metrics : ''}`}
@@ -637,7 +650,32 @@ export default function ListingPropertyFields({
           {(field) => {
             if (studio && field.code === 'room_details') return null;
             if (
-              (sapphire || (editingApartment && field.code === 'rooms')) &&
+              multipleRooms &&
+              (field.code === 'room_area' || field.code === 'rooms_for_rent')
+            )
+              return null;
+            if (separateRooms && field.code === 'room_details') {
+              return (
+                <ListingOfferedRooms
+                  key={field.code}
+                  values={attributes}
+                  deal={deal ?? 'sale'}
+                  change={onFieldChange}
+                  help={
+                    issues.room_details ??
+                    (multipleRooms
+                      ? (issues.rooms_for_rent ?? issues.room_area)
+                      : undefined)
+                  }
+                />
+              );
+            }
+            if (
+              (sapphire ||
+                (editingApartment && field.code === 'rooms') ||
+                (ownerEditor &&
+                  category === 'room' &&
+                  isPositiveCountField(field.code))) &&
               changeMetric &&
               field.kind === 'number' &&
               (field.code === 'rooms' ||
@@ -668,6 +706,41 @@ export default function ListingPropertyFields({
                         return;
                       }
                       setStudioConfirmation(undefined);
+                      // Leave an invalid count editable. Converting it to cards
+                      // would hide the counter before the user can correct it.
+                      if (
+                        separateRooms &&
+                        !multipleRooms &&
+                        deal === 'long_rent' &&
+                        (code === 'rooms_for_rent' ||
+                          code === 'rooms_in_apartment')
+                      ) {
+                        const offered = Number(
+                          code === 'rooms_for_rent'
+                            ? next
+                            : attributes.rooms_for_rent,
+                        );
+                        const total = Number(
+                          code === 'rooms_in_apartment'
+                            ? next
+                            : attributes.rooms_in_apartment,
+                        );
+                        if (
+                          Number.isInteger(offered) &&
+                          offered > 1 &&
+                          offered <= 40 &&
+                          offered <= total
+                        ) {
+                          const rows = readRoomDetails(layout);
+                          if (Number(attributes.room_area) > 0)
+                            rows[0] = {
+                              ...rows[0],
+                              area: Number(attributes.room_area),
+                            };
+                          while (rows.length < offered) rows.push({});
+                          changeMetric('room_details', JSON.stringify(rows));
+                        }
+                      }
                       changeMetric(code, next);
                     }}
                   />
@@ -907,6 +980,7 @@ export default function ListingPropertyFields({
             const editorArea =
               editingApartment && apartmentAreas.includes(field.code);
             const measure =
+              field.code === 'room_area' ||
               editorArea ||
               (sapphire && apartmentAreas.includes(field.code)) ||
               (grouped && (country || landArea)) ||
@@ -1112,9 +1186,7 @@ export default function ListingPropertyFields({
                         />
                       )}
                       {listingAttributeName(field, isCommercialLand, category)}
-                      {field.required && (
-                        <span className={styles.requiredMark}> *</span>
-                      )}
+                      {field.required && <ListingRequiredMark />}
                     </legend>
                     <div>
                       {[
@@ -1172,12 +1244,11 @@ export default function ListingPropertyFields({
                             isCommercialLand,
                             category,
                           )}
-                      {field.required && (
-                        <span className={styles.requiredMark}> *</span>
-                      )}
+                      {field.required && <ListingRequiredMark />}
                     </span>{' '}
                     {(sapphire ||
                       editorArea ||
+                      field.code === 'room_area' ||
                       field.code === 'commercial_power_kw') &&
                     measure &&
                     field.kind === 'number' &&

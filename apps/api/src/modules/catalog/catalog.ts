@@ -9,6 +9,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { z } from 'zod';
+import { offeredRoomsIssue } from '@raui/types/product';
 import {
   AdminOnly,
   Actor,
@@ -144,11 +145,12 @@ export function validateAttributes(
   if (
     typeof values.room_details === 'string' &&
     values.room_details !== '' &&
-    !roomDetailsValid(
+    (!roomDetailsValid(
       values.room_details,
       area,
-      category === 'room' ? 1 : values.rooms,
-    )
+      category === 'room' ? (values.rooms_in_apartment ?? 1) : values.rooms,
+    ) ||
+      (category === 'room' && offeredRoomsIssue(values)))
   )
     throw new BadRequestException('Invalid attribute: room_details');
   if (

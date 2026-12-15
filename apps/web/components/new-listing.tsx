@@ -1,4 +1,5 @@
 'use client';
+import { listingInputTarget, revealField } from './listing-editor-shell';
 import {
   cleanListingAttributes,
   cleanListingTerms,
@@ -526,10 +527,12 @@ export default function NewListing({
         HTMLElement & { name: string; disabled: boolean }
       >('input,select,textarea,button[name]') ?? [],
     ).find((item) => item.name === name && !item.disabled);
+    const target = listingInputTarget(field);
+    revealField(target);
     // Firefox does not focus a legend directly, even with a tabindex.
     (
       agencyField ??
-      field ??
+      target ??
       creationHeading.current ??
       group?.querySelector<HTMLElement>(':scope > legend > [tabindex="-1"]')
     )?.focus();

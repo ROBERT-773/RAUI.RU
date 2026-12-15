@@ -254,7 +254,8 @@ function streetSortKey(address: string, locality: string) {
 
 function roomLayoutOf(row: Pick<PublicRow, 'attributes' | 'category'>) {
   const details = readRoomDetails(row.attributes.room_details);
-  const roomCount = row.category === 'room' ? 1 : row.attributes.rooms;
+  const roomCount =
+    row.category === 'room' ? details?.length : row.attributes.rooms;
   if (details?.some((room) => room.layout === 'passage'))
     return 'Есть проходные';
   if (

@@ -501,6 +501,10 @@ export function listingFieldRule(
   const primary =
     visible &&
     (required ||
+      (category === 'room' &&
+        code === 'room_details' &&
+        (deal !== 'short_rent' ||
+          (offeredRoomRows(answers.room_details)?.length ?? 0) > 1)) ||
       (mainFields.includes(code) &&
         (!has(['floor', 'floors'], code) || residential(category))) ||
       code.startsWith('new_build_'));
@@ -548,11 +552,24 @@ export function cleanListingAttributes<T extends object>(
   category: string,
   attributes: T,
 ): T {
-  return Object.fromEntries(
+  const cleaned = Object.fromEntries(
     Object.entries(attributes).filter(([code]) =>
       allowed(deal, category, code, attributes as Answers),
     ),
-  ) as T;
+  );
+  // A sale converted to a rental has no rental counter yet. Keep the
+  // per-room breakdown and derive only a missing count, never override input.
+  if (
+    category === 'room' &&
+    deal === 'long_rent' &&
+    (cleaned.rooms_for_rent == null || cleaned.rooms_for_rent === '')
+  ) {
+    const count = offeredRoomRows(cleaned.room_details)?.length;
+    if (count && count > 1)
+      cleaned.rooms_for_rent =
+        typeof cleaned.rooms_in_apartment === 'string' ? String(count) : count;
+  }
+  return cleaned as T;
 }
 export const shortRentTimeKeys = ['checkInTime', 'checkOutTime'] as const;
 export const rentalCommissionPayers = ['owner', 'tenant'] as const;
@@ -766,6 +783,52 @@ export function listingTermsIssues(
   }
   return issues;
 }
+function offeredRoomRows(raw: unknown): unknown[] | undefined {
+  if (typeof raw !== 'string' || raw.length > 2000) return;
+  try {
+    const rows: unknown = JSON.parse(raw);
+    if (Array.isArray(rows) && rows.length <= 40) return rows;
+  } catch {
+    return;
+  }
+}
+
+// Old single-room offers can store just the layout. With multiple rooms,
+// room_area represents their sum and area still describes the whole flat.
+export function offeredRoomsIssue(values: Answers) {
+  if (!values.room_details) return;
+  const rows = offeredRoomRows(values.room_details);
+  if (!rows) return 'Проверьте параметры комнат.';
+  if (rows.length <= 1) return;
+  if (
+    rows.length > Number(values.rooms_in_apartment) ||
+    (values.rooms_for_rent && Number(values.rooms_for_rent) !== rows.length)
+  )
+    return 'Проверьте количество предлагаемых комнат.';
+  let total = 0;
+  for (const [i, row] of rows.entries()) {
+    if (
+      !row ||
+      typeof row !== 'object' ||
+      !('area' in row) ||
+      typeof row.area !== 'number' ||
+      !(row.area > 0 && row.area <= 1000)
+    )
+      return 'Укажите площадь комнаты ' + (i + 1) + '.';
+    if (
+      !('layout' in row) ||
+      (row.layout !== 'isolated' && row.layout !== 'passage')
+    )
+      return 'Выберите планировку комнаты ' + (i + 1) + '.';
+    total += row.area;
+  }
+  if (total > Number(values.area) + 0.001)
+    return 'Сумма площадей комнат не может превышать площадь квартиры.';
+  const offered = Number(values.room_area);
+  if (!Number.isFinite(offered) || Math.abs(total - offered) > 0.001)
+    return 'Сумма площадей комнат не совпадает с указанной площадью.';
+}
+
 export function listingMeasurementIssues(
   values: Answers,
 ): Record<string, string> {
@@ -773,6 +836,13 @@ export function listingMeasurementIssues(
   const entered = (key: string) =>
     values[key] != null && String(values[key]).trim() !== '';
   const num = (key: string) => Number(String(values[key]).replace(',', '.'));
+  if (
+    entered('room_details') &&
+    (entered('room_area') || entered('rooms_in_apartment'))
+  ) {
+    const issue = offeredRoomsIssue(values);
+    if (issue) issues.room_details = issue;
+  }
   for (const [key, name] of [
     ['room_area', 'Площадь комнаты'],
     ['living_area', 'Жилая площадь'],
@@ -857,6 +927,16 @@ export function listingCardTitle(category?: string, attributes: Answers = {}) {
     } else {
       label = studio ? 'Студия' : prefix ? prefix + 'ая квартира' : 'Квартира';
       if (category === 'new_build') label += ' в новостройке';
+    }
+  }
+  if (category === 'room') {
+    const count = offeredRoomRows(attributes.room_details)?.length;
+    if (count && count > 1) {
+      const form = new Intl.PluralRules('ru').select(count);
+      label =
+        count +
+        ' ' +
+        (form === 'one' ? 'комната' : form === 'few' ? 'комнаты' : 'комнат');
     }
   }
   const raw = category === 'room' ? attributes.room_area : attributes.area;

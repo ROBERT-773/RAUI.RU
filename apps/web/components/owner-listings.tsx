@@ -122,6 +122,7 @@ import {
   EditorBar,
   EditorSection,
   revealField,
+  listingInputTarget,
   useEditorValidation,
 } from './listing-editor-shell';
 import shell from './listing-editor-shell.module.css';
@@ -2862,7 +2863,9 @@ function OwnerListingsWorkspace({
     };
     const target =
       (key === 'photos' ? section : null) ??
-      fields.find((field) => field.name === (fieldName ?? names[key])) ??
+      listingInputTarget(
+        fields.find((field) => field.name === (fieldName ?? names[key])),
+      ) ??
       section?.querySelector<HTMLElement>(
         '[aria-invalid="true"]:not([disabled])',
       ) ??
@@ -3158,8 +3161,9 @@ function OwnerListingsWorkspace({
       setError(first[1]);
       const control = form.elements.namedItem(first[0]);
       if (control instanceof HTMLElement) {
-        revealField(control);
-        control.focus();
+        const answer = listingInputTarget(control);
+        revealField(answer);
+        answer?.focus();
       }
       return;
     }

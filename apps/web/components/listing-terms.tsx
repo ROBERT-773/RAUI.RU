@@ -36,6 +36,7 @@ import {
   PawPrint,
   Plus,
   Ruler,
+  WalletCards,
 } from 'lucide-react';
 import { useId, useState } from 'react';
 import ListingMeasureInput from './listing-measure-input';
@@ -764,6 +765,12 @@ export default function ListingTermsFields({
   }
   return (
     <>
+      {sapphire && category === 'room' && deal === 'long_rent' && (
+        <div className={termsStyles.roomRentTitle}>
+          <WalletCards size={19} aria-hidden="true" />
+          Условия аренды
+        </div>
+      )}
       {houseOffer}
       {visible('commercialLeaseType') && (
         <div className={termsStyles.commercial}>

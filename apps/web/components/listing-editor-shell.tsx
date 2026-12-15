@@ -28,6 +28,34 @@ export function revealField(field: HTMLElement | null | undefined) {
     parent.open = true;
     parent = parent.parentElement?.closest('details') ?? null;
   }
+  // The navigation target may belong to a room the user put aside. Its
+  // toggle restores focus to the missing field after React reveals the panel.
+  field
+    ?.closest('[data-room-fields][hidden]')
+    ?.parentElement?.querySelector<HTMLButtonElement>(
+      ':scope > button[aria-expanded="false"]',
+    )
+    ?.click();
+}
+
+// A compound field stores its answer in a hidden input. Focus the missing
+// answer inside the visible field, not the serialized form value.
+export function listingInputTarget<T extends HTMLElement>(
+  field: T | null | undefined,
+) {
+  if (!(field instanceof HTMLInputElement) || field.type !== 'hidden')
+    return field;
+  const group = field.closest('[data-metric]');
+  return (
+    group?.querySelector<HTMLElement>('[data-metric-focus]') ??
+    group?.querySelector<HTMLElement>(
+      'input:not([type="hidden"])[aria-invalid="true"],select[aria-invalid="true"]',
+    ) ??
+    group?.querySelector<HTMLElement>(
+      'input:not([type="hidden"]),select,textarea',
+    ) ??
+    field
+  );
 }
 
 export function useEditorValidation() {

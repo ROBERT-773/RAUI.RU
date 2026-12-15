@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { useRef, useState, type TouchEvent } from 'react';
 import Image from 'next/image';
-import type { ListingCard } from '@raui/types/product';
+import { listingCardTitle, type ListingCard } from '@raui/types/product';
+import { readRoomDetails } from '../lib/listing-room-details';
 import { money, track } from '../lib/client';
 import {
   commercialLeaseTypeLabels,
@@ -191,7 +192,11 @@ export function Card({
   if (listing.commercialLeaseType)
     facts.push(commercialLeaseTypeLabels[listing.commercialLeaseType]);
   if (roomArea !== null && roomArea > 0)
-    facts.push(`Комната ${roomArea.toLocaleString('ru-RU')} м²`);
+    facts.push(
+      readRoomDetails(attributes?.room_details).length > 1
+        ? listingCardTitle('room', attributes)
+        : `Комната ${roomArea.toLocaleString('ru-RU')} м²`,
+    );
   if (area !== null && area > 0)
     facts.push(`${area.toLocaleString('ru-RU')} м²${room ? ' всего' : ''}`);
   if (rooms !== null && Number.isSafeInteger(rooms) && rooms >= (room ? 1 : 0))

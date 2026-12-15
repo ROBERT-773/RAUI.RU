@@ -1648,6 +1648,18 @@ test('live list and map room layout filters use the same property details as the
       layouts: ['isolated'],
     },
     { id: 'single', category: 'room', rooms: undefined, layouts: ['isolated'] },
+    {
+      id: 'pair',
+      category: 'room',
+      rooms: undefined,
+      layouts: ['isolated', 'isolated'],
+    },
+    {
+      id: 'mixedPair',
+      category: 'room',
+      rooms: undefined,
+      layouts: ['passage', 'isolated'],
+    },
   ].map(({ id, category, rooms, layouts }) => ({
     ...marker,
     id,
@@ -1675,8 +1687,8 @@ test('live list and map room layout filters use the same property details as the
   );
   const ids = candidates.map(({ id }) => id);
   for (const [layout, expected] of [
-    ['Есть проходные', ['mixed']],
-    ['Все изолированные', ['isolated', 'single']],
+    ['Есть проходные', ['mixed', 'mixedPair']],
+    ['Все изолированные', ['isolated', 'single', 'pair']],
   ] as const) {
     const input = searchSchema.parse({ attributes: { room_layout: layout } });
     assert.deepEqual(
@@ -1824,6 +1836,22 @@ test('public index projection excludes identities and arbitrary private attribut
     seller_id: 'secret',
   } as PublicRow;
   const doc = documentOf(listing);
+  const pair = documentOf({
+    ...listing,
+    category: 'room',
+    attributes: {
+      rooms_in_apartment: 3,
+      room_area: 31,
+      room_details:
+        '[{"area":17,"layout":"isolated"},{"area":14,"layout":"isolated"}]',
+    },
+  });
+  assert.ok(
+    pair.attributes.some(
+      (a) => a.code === 'room_layout' && a.keyword === 'Все изолированные',
+    ),
+  );
+  assert.doesNotMatch(JSON.stringify(pair), /room_details/);
   assert.doesNotMatch(
     JSON.stringify(doc),
     /secret|seller_id|private_note|room_details|online_viewing/,

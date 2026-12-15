@@ -1,3 +1,4 @@
+import { readRoomDetails } from './listing-room-details';
 import { descriptionError } from '@raui/config/listing-text';
 import {
   cleanListingAttributes,
@@ -60,6 +61,7 @@ export function generationHint(facts: DescriptionFacts) {
       : 'Для генерации заполните обязательные характеристики.';
   }
   const issues = listingMeasurementIssues(attributes);
+  if (category === 'room' && issues.room_details) return issues.room_details;
   return fields.map((key) => issues[key]).find(Boolean);
 }
 
@@ -101,6 +103,18 @@ const propertyNames: Record<string, string> = {
 const list = new Intl.ListFormat('ru', { type: 'conjunction' });
 
 function subjectOf(category: string, a: DescriptionFacts['attributes']) {
+  if (category === 'room') {
+    const n = readRoomDetails(a.room_details).length;
+    if (n > 1)
+      return (
+        n +
+        ' ' +
+        { one: 'комната', few: 'комнаты', many: 'комнат' }[
+          new Intl.PluralRules('ru').select(n) as 'one' | 'few' | 'many'
+        ]
+      );
+  }
+
   if (category === 'commercial')
     return (
       clean(a.commercial_property_type).toLowerCase() ||
@@ -151,7 +165,11 @@ export function composeCopy(facts: DescriptionFacts) {
       'Укажите адрес или площадь объекта, чтобы составить описание.',
     );
   const subject = subjectOf(category, a);
-  const plural = subject.endsWith('апартаменты');
+  const plural =
+    subject.endsWith('апартаменты') ||
+    (category === 'room' &&
+      readRoomDetails(a.room_details).length > 1 &&
+      !subject.endsWith('комната'));
   const daily = deal === 'short_rent';
   const rent = daily || deal === 'long_rent';
   const actions: Record<string, string> = {
