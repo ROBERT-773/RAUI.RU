@@ -51,28 +51,39 @@ export class ListingImageError extends ApiError {
     super(listingImageMessages[code], 422);
   }
 }
-function rateLimitError(response: Response) {
+function retrySeconds(response: Response) {
   const delay = retryAfterMs(response.headers.get('Retry-After'));
   const seconds = delay === undefined ? undefined : Math.ceil(delay / 1000);
+  return seconds !== undefined && seconds > 0 && seconds <= 86_400
+    ? seconds
+    : undefined;
+}
+function rateLimitError(response: Response) {
+  const seconds = retrySeconds(response);
   return new ApiError(
     seconds && seconds <= 3600
       ? `Слишком много запросов. Повторите через ${seconds} сек.`
       : 'Слишком много запросов. Попробуйте позже.',
     429,
-    seconds !== undefined && seconds > 0 && seconds <= 86_400
-      ? seconds
-      : undefined,
+    seconds,
   );
 }
-function smsRateLimitError(failure: Record<string, unknown>) {
+function smsRateLimitError(
+  failure: Record<string, unknown>,
+  response: Response,
+) {
+  const locked = failure.code === 'phone_otp_locked';
   const reason = failure.limitReason;
-  const limitReason =
-    reason === 'cooldown' || reason === 'hourly' || reason === 'daily'
+  const limitReason = locked
+    ? 'verification'
+    : reason === 'cooldown' || reason === 'hourly' || reason === 'daily'
       ? reason
       : undefined;
-  const seconds = failure.retryAfterSeconds;
+  const seconds = retrySeconds(response) ?? failure.retryAfterSeconds;
   return new ApiError(
-    'Слишком много запросов SMS. Повторите запрос позже.',
+    locked
+      ? 'Слишком много попыток. Новый код можно запросить через 15 минут после блокировки.'
+      : 'Слишком много запросов SMS. Повторите запрос позже.',
     429,
     typeof seconds === 'number' &&
       Number.isInteger(seconds) &&
@@ -372,13 +383,7 @@ async function requestApi<T>(
         'code' in failure &&
         failure.code === 'phone_otp_locked'
       ) {
-        const delay = retryAfterMs(response.headers.get('Retry-After'));
-        throw new ApiError(
-          'Слишком много попыток. Новый код можно запросить через 15 минут после блокировки.',
-          429,
-          delay === undefined ? undefined : Math.ceil(delay / 1000),
-          'verification',
-        );
+        throw smsRateLimitError(failure, response);
       }
       if (
         path === 'v1/auth/password-reset/code' ||
@@ -426,7 +431,7 @@ async function requestApi<T>(
         'code' in failure &&
         failure.code === 'phone_otp_rate_limited'
       ) {
-        throw smsRateLimitError(failure);
+        throw smsRateLimitError(failure, response);
       }
       if (
         failure &&

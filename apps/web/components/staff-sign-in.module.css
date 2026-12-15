@@ -28,15 +28,11 @@
   color: #11274c;
 }
 .emblem {
-  display: grid;
-  place-items: center;
-  width: 54px;
-  height: 54px;
-  margin: 0 auto 17px;
-  border-radius: 17px;
-  color: #1554cd;
-  background: linear-gradient(140deg, #eff6ff, #e2edff);
-  border: 1px solid #d6e5ff;
+  display: block;
+  width: 56px;
+  height: 56px;
+  margin: 0 auto 12px;
+  object-fit: contain;
 }
 .stage .entry h1 {
   font: inherit;
@@ -51,6 +47,7 @@
 .entry form,
 .field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
 }
 .entry form {
@@ -179,11 +176,13 @@
 }
 /* Use browser validity so password managers can fill the fields silently.
    The native required/type/pattern constraints still prevent submission. */
-.stage .entry form:invalid .submit:enabled {
+.stage .entry form:invalid .submit:enabled,
+.stage .entry .submit:disabled {
   color: #50647e;
   background: #e8eef6;
   box-shadow: none;
   transform: none;
+  opacity: 1;
 }
 .stage .caption {
   display: flex;
@@ -239,11 +238,6 @@
     box-shadow: 0 24px 70px -24px #020914a8;
     color: #eef4fa;
   }
-  .emblem {
-    background: #223f64;
-    color: #a4caff;
-    border-color: #37577f;
-  }
   .stage .entry h1,
   .stage .field label {
     color: #eef4fa;
@@ -282,7 +276,8 @@
   .stage .entry button:focus-visible {
     outline-color: #8ec0ff;
   }
-  .stage .entry form:invalid .submit:enabled {
+  .stage .entry form:invalid .submit:enabled,
+  .stage .entry .submit:disabled {
     background: #273b55;
     color: #b9cade;
   }
@@ -293,8 +288,7 @@
 }
 @media (max-width: 480px) {
   .stage {
-    justify-content: flex-start;
-    padding: clamp(24px, 7vh, 74px) 14px max(28px, env(safe-area-inset-bottom));
+    padding: 24px 14px max(24px, env(safe-area-inset-bottom));
   }
   .stage .entry {
     border-radius: 22px;
@@ -306,6 +300,49 @@
   .stage .methods button {
     gap: 6px;
     padding: 0 5px;
+  }
+}
+@media (max-height: 740px) {
+  :global(.rd-staff-wrap):has(.stage) > :global(.rd-staff-entry) {
+    padding-block: 6px;
+  }
+  .stage {
+    min-height: calc(100dvh - 61px);
+    padding-block: 12px max(12px, env(safe-area-inset-bottom));
+  }
+  .stage .entry {
+    padding-block: 16px;
+  }
+  .emblem {
+    width: 40px;
+    height: 40px;
+    margin-bottom: 6px;
+  }
+  .methods,
+  .hint {
+    margin-block: 12px;
+  }
+  .entry form {
+    gap: 12px;
+  }
+  .field {
+    gap: 5px;
+  }
+  .stage .field input,
+  .stage .entry .submit {
+    height: 46px;
+  }
+  .stage .secret button {
+    top: 1px;
+  }
+  .stage .entry .submit {
+    margin-top: 2px;
+  }
+  .stage .caption {
+    margin-top: 12px;
+  }
+  .stage .error {
+    padding: 9px 12px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
