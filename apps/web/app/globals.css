@@ -785,13 +785,20 @@ dd {
   position: relative;
   min-width: 0;
 }
-.account-form .auth-password-control input[name='password'] {
+.account-form
+  .auth-password-control
+  input:is([name='password'], [name='confirmation']) {
   display: block;
   box-sizing: border-box;
   width: 100%;
   min-height: 48px;
   margin: 0;
   padding-inline-end: 6.6rem;
+}
+.account-form
+  .auth-password-control:has(svg)
+  input[autocomplete='new-password'] {
+  padding-inline-end: max(52px, 3.25rem);
 }
 .account-form .auth-password-control input::-ms-reveal {
   display: none;
@@ -811,6 +818,17 @@ dd {
   font-size: 0.875rem;
   font-weight: 600;
   cursor: pointer;
+}
+.account-form .auth-password-control button[type='button']:has(svg) {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  padding: 0;
+  color: var(--cabinet-focus);
+}
+.account-form .auth-password-control button[type='button']:focus-visible {
+  outline: 2px solid var(--cabinet-focus);
+  outline-offset: -3px;
 }
 .account-form .auth-password-control button[type='button']:hover:enabled {
   background: var(--auth-tint, #edf4f7);

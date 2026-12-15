@@ -81,6 +81,9 @@ function RecoveryForm({
       ) : (
         <form
           className="account-form"
+          onChange={() => {
+            if (confirm && error) setError('');
+          }}
           onSubmit={async (event) => {
             event.preventDefault();
             if (submitting.current) return;

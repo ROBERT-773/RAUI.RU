@@ -118,6 +118,73 @@ test('Consumes a fragment token, checks password confirmation and returns to log
   ]);
 });
 
+test('Reveals each new password independently without submitting or changing the value', () => {
+  window.history.replaceState(
+    null,
+    '',
+    '/account/reset-password#token=' + 'a'.repeat(43),
+  );
+  const fetch = vi.fn();
+  vi.stubGlobal('fetch', fetch);
+  render(<PasswordRecovery confirm />);
+  const password = screen.getByLabelText<HTMLInputElement>('Новый пароль');
+  const repeat = screen.getByLabelText<HTMLInputElement>('Повторите пароль');
+  const show = screen.getByRole('button', { name: 'Показать новый пароль' });
+  const showRepeat = screen.getByRole('button', {
+    name: 'Показать повтор пароля',
+  });
+  const save = screen.getByRole<HTMLButtonElement>('button', {
+    name: 'Сохранить пароль',
+  });
+  expect([password.type, repeat.type]).toEqual(['password', 'password']);
+  expect(show.getAttribute('aria-controls')).toBe(password.id);
+  expect(showRepeat.getAttribute('aria-controls')).toBe(repeat.id);
+  fireEvent.change(password, { target: { value: 'x'.repeat(128) } });
+  fireEvent.change(repeat, { target: { value: 'x'.repeat(127) } });
+  fireEvent.click(show);
+  expect([password.type, repeat.type]).toEqual(['text', 'password']);
+  expect(save.disabled).toBe(true);
+  fireEvent.click(showRepeat);
+  expect([password.type, repeat.type]).toEqual(['text', 'text']);
+  fireEvent.change(repeat, { target: { value: 'x'.repeat(128) } });
+  fireEvent.click(screen.getByRole('button', { name: 'Скрыть новый пароль' }));
+  expect([password.type, repeat.type]).toEqual(['password', 'text']);
+  fireEvent.click(screen.getByRole('button', { name: 'Скрыть повтор пароля' }));
+  for (const field of [password, repeat]) {
+    expect(field.type).toBe('password');
+    expect(field.autocomplete).toBe('new-password');
+    expect(field.value).toBe('x'.repeat(128));
+  }
+  expect(save.disabled).toBe(false);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+test('Hides revealed passwords when leaving the page or switching tabs', () => {
+  window.history.replaceState(
+    null,
+    '',
+    '/account/reset-password#token=' + 'a'.repeat(43),
+  );
+  render(<PasswordRecovery confirm />);
+  for (const event of ['pagehide', 'visibilitychange']) {
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Показать новый пароль' }),
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Показать повтор пароля' }),
+    );
+    if (event === 'pagehide') fireEvent(window, new Event(event));
+    else {
+      vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+      fireEvent(document, new Event(event));
+    }
+    for (const label of ['Новый пароль', 'Повторите пароль'])
+      expect(screen.getByLabelText<HTMLInputElement>(label).type).toBe(
+        'password',
+      );
+  }
+});
+
 test('opens a replacement recovery link in the same tab and clears the old form', async () => {
   window.history.replaceState(
     null,
@@ -131,13 +198,64 @@ test('opens a replacement recovery link in the same tab and clears the old form'
     await screen.findByLabelText<HTMLInputElement>('Новый пароль');
   expect(window.location.hash).toBe('');
   fireEvent.change(password, { target: { value: 'unfinished-password' } });
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Показать новый пароль' }),
+  );
   window.location.hash = 'token=' + 'f'.repeat(43);
   await waitFor(() =>
     expect(screen.getByLabelText<HTMLInputElement>('Новый пароль').value).toBe(
       '',
     ),
   );
+  expect(screen.getByLabelText<HTMLInputElement>('Новый пароль').type).toBe(
+    'password',
+  );
   expect(window.location.hash).toBe('');
+});
+
+test('A staff password warning clears on edit and the same link supports a corrected retry', async () => {
+  const token = 's'.repeat(43);
+  window.history.replaceState(
+    null,
+    '',
+    '/account/reset-password#token=' + token,
+  );
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(new Response('{}', { status: 422 }))
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ ok: true }) });
+  vi.stubGlobal('fetch', fetch);
+  render(<PasswordRecovery confirm />);
+  const save = screen.getByRole<HTMLButtonElement>('button', {
+    name: 'Сохранить пароль',
+  });
+  const first = screen.getByLabelText<HTMLInputElement>('Новый пароль');
+  const second = screen.getByLabelText<HTMLInputElement>('Повторите пароль');
+  for (const field of [first, second])
+    fireEvent.change(field, { target: { value: 'x'.repeat(8) } });
+  fireEvent.click(save);
+  expect((await screen.findByRole('alert')).textContent).toContain(
+    'от 12 символов',
+  );
+  expect(first.minLength).toBe(12);
+  expect(second.minLength).toBe(12);
+  expect(save.disabled).toBe(true);
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Показать новый пароль' }),
+  );
+  expect(screen.getByRole('alert')).toBeTruthy();
+  fireEvent.change(first, { target: { value: 'x'.repeat(12) } });
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(save.disabled).toBe(true);
+  fireEvent.change(second, { target: { value: 'x'.repeat(12) } });
+  expect(save.disabled).toBe(false);
+  fireEvent.click(save);
+  await screen.findByText('Пароль изменён. Войдите с новым паролем.');
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(fetch.mock.calls[1]?.[1].body ?? '{}')).toEqual({
+    token,
+    password: 'x'.repeat(12),
+  });
 });
 
 test('Rejects a missing token without showing a password form', () => {
@@ -212,8 +330,19 @@ test('Shows an actionable invalid or expired link error without exposing respons
     fireEvent.change(screen.getByLabelText(label), {
       target: { value: 'x'.repeat(8) },
     });
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Показать новый пароль' }),
+  );
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Показать повтор пароля' }),
+  );
   fireEvent.click(screen.getByRole('button', { name: 'Сохранить пароль' }));
   expect((await screen.findByRole('alert')).textContent).toContain(
     'Запросите новую ссылку',
   );
+  for (const label of ['Новый пароль', 'Повторите пароль']) {
+    const field = screen.getByLabelText<HTMLInputElement>(label);
+    expect(field.type).toBe('password');
+    expect(field.value).toBe('x'.repeat(8));
+  }
 });

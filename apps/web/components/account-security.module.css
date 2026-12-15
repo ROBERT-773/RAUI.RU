@@ -44,7 +44,9 @@
   gap: 8px;
   max-width: 100%;
 }
-.profile :is(.password, :global(#contact-settings)) button {
+.profile
+  :is(.password, :global(#contact-settings))
+  button:not(:global(.auth-password-control) > button) {
   min-height: 44px;
   border-radius: 12px;
   padding: 10px 16px;
