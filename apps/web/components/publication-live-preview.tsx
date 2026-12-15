@@ -2,7 +2,10 @@
 
 import { useEffect, useState } from 'react';
 import { descriptionError } from '@raui/config/listing-text';
-import { LISTING_DESCRIPTION_LIMIT } from '@raui/types/product';
+import {
+  LISTING_DESCRIPTION_LIMIT,
+  listingCardTitle,
+} from '@raui/types/product';
 import { dealLabel, formatListingPrice } from '../lib/labels';
 import { shortRentTimeFacts } from '../lib/rental-facts';
 import { ListingInlineEdit } from './listing-inline-edit';
@@ -256,13 +259,20 @@ export default function PublicationLivePreview({
                 error={descriptionError(title ?? '')}
                 editLabel="Редактировать название"
                 value={title ?? ''}
-                placeholder={property ?? 'Добавьте название'}
+                placeholder={
+                  category
+                    ? listingCardTitle(category, attributes)
+                    : (property ?? 'Название по желанию')
+                }
                 maxLength={edit.titleLimit}
                 disabled={edit.disabled}
                 onChange={edit.title}
               />
             ) : (
-              title?.trim() || property || 'Ваше объявление'
+              title?.trim() ||
+              (category
+                ? listingCardTitle(category, attributes)
+                : property || 'Ваше объявление')
             )}
           </div>
           {facts.length > 0 && (

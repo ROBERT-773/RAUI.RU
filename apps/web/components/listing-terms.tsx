@@ -1,6 +1,7 @@
 import {
   isListingScenario,
   isShortRentTime,
+  listingSaleTypeRequired,
   listingTermsIssues,
   listingTermVisible,
   shortRentTimeKeys,
@@ -266,6 +267,10 @@ export default function ListingTermsFields({
   if (!isListingScenario(deal, category ?? 'apartment')) return null;
   const visible = (key: string) =>
     listingTermVisible(deal, category ?? 'apartment', key);
+  const saleTypeRequired = listingSaleTypeRequired(
+    deal,
+    category ?? 'apartment',
+  );
   const chip =
     sapphire || deal !== 'sale' ? termsStyles.chip : styles.termChoice;
   const ownerIndex = Math.max(
@@ -582,14 +587,17 @@ export default function ListingTermsFields({
               Тип продажи
               <select
                 {...attributes('saleType')}
-                aria-required="true"
+                aria-required={saleTypeRequired}
                 data-awaiting-choice={
-                  !saleTypeOption(terms.saleType) || undefined
+                  (saleTypeRequired && !saleTypeOption(terms.saleType)) ||
+                  undefined
                 }
                 value={saleTypeOption(terms.saleType)?.value ?? ''}
                 onChange={(event) => set('saleType', event.target.value)}
               >
-                <option value="">Выберите тип продажи</option>
+                <option value="">
+                  {saleTypeRequired ? 'Выберите тип продажи' : 'Не указано'}
+                </option>
                 {saleTypeOptions.map(({ value, label }) => (
                   <option key={value} value={value}>
                     {label}

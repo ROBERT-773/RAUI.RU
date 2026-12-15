@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import ListingOfferFields from './listing-offer-fields';
-import { termsIssues } from '../lib/listing-form-validation';
+import { offerIssues, termsIssues } from '../lib/listing-form-validation';
 
 afterEach(cleanup);
 
@@ -185,16 +185,21 @@ test('short rental fields show daily pricing and delegate changes and reset', ()
   expect(onReset).toHaveBeenCalledOnce();
 });
 
-test('a new title field waits for interaction before showing a required error', () => {
+test('a blank title never blocks the description step or its generation action', () => {
+  const missing = 'Добавьте описание от 15 символов.';
   render(
     <ListingOfferFields
+      listingId="draft"
+      category="apartment"
+      address="Москва, улица 1"
+      attributes={{ area: 48, kitchen_area: 10, rooms: 2, floor: 2, floors: 5 }}
       deal="sale"
       title=""
       price=""
       description=""
       terms={{}}
       section="description"
-      issues={{ title: 'Введите название' }}
+      issues={{ ...offerIssues('', 0), description: missing }}
       dirty={false}
       disabled={false}
       onTitleChange={vi.fn()}
@@ -203,12 +208,19 @@ test('a new title field waits for interaction before showing a required error', 
       onTermsChange={vi.fn()}
     />,
   );
-  const field = screen.getByLabelText('Название');
+  const field = screen.getByLabelText<HTMLInputElement>('Название');
+  expect(field.required).toBe(false);
   expect(field.hasAttribute('aria-invalid')).toBe(false);
-  expect(screen.queryByText('Введите название')).toBeNull();
   fireEvent.blur(field);
-  expect(field.getAttribute('aria-invalid')).toBe('true');
-  expect(screen.getByText('Введите название').id).toBe(
+  expect(field.hasAttribute('aria-invalid')).toBe(false);
+  expect(screen.getByText('Необязательно').id).toBe(
     field.getAttribute('aria-describedby'),
   );
+  expect(screen.getByRole('alert').textContent).toBe(missing);
+  expect(
+    screen.getByRole('button', { name: 'Сгенерировать описание' }),
+  ).toHaveProperty('disabled', false);
+  expect(offerIssues('  ', 120000)).toEqual({});
+  expect(offerIssues('К', 120000).title).toBeTruthy();
+  expect(offerIssues('а'.repeat(201), 120000).title).toBeTruthy();
 });

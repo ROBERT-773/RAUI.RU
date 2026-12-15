@@ -1278,7 +1278,7 @@ test.each(['apartment', 'secondary', 'new_build'])(
         code: 'kitchen_area',
         name: 'Площадь кухни',
         kind: 'number',
-        required: true,
+        required: false,
         options: [],
       },
       {
@@ -1333,8 +1333,11 @@ test.each(['apartment', 'secondary', 'new_build'])(
     expect(screen.getAllByRole('spinbutton')).toEqual([
       screen.getByLabelText('Общая площадь *'),
       screen.getByLabelText('Жилая площадь'),
-      screen.getByLabelText('Площадь кухни *'),
+      screen.getByLabelText('Площадь кухни'),
     ]);
+    expect(
+      screen.getByLabelText<HTMLInputElement>('Площадь кухни').required,
+    ).toBe(false);
     expect(screen.queryByLabelText('Шоссе')).toBeNull();
     expect(screen.queryByLabelText('Рынок')).toBeNull();
     const values = new FormData(container.querySelector('form')!);

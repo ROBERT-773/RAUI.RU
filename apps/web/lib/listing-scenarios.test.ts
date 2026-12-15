@@ -31,6 +31,67 @@ const categories = [
   'commercial',
   'parking',
 ];
+test.each(['apartment', 'aparthotel', 'secondary', 'new_build'])(
+  '%s: kitchen area is optional, validated when supplied and never fabricated',
+  (category) => {
+    const catalog = ['area', 'rooms', 'floor', 'floors', 'kitchen_area'].map(
+      (code) => ({
+        code,
+        name: code,
+        kind: 'number',
+        required: true,
+        options: [],
+      }),
+    );
+    const studio = { area: 35, rooms: 0, floor: 2, floors: 5 };
+    for (const deal of listingModes) {
+      if (!isListingScenario(deal, category)) continue;
+      const fields = listingAttributeFields(
+        category,
+        catalog,
+        undefined,
+        studio,
+        deal,
+      );
+      expect(fields.find((f) => f.code === 'kitchen_area')?.required).toBe(
+        false,
+      );
+      expect(fields.filter((f) => f.required).map((f) => f.code)).toEqual([
+        'area',
+        'rooms',
+        'floor',
+        'floors',
+      ]);
+      expect(attributeIssues(fields, studio, false)).toEqual({});
+      expect(cleanListingAttributes(deal, category, studio)).toEqual(studio);
+      for (const kitchen_area of [0, 7.5, 35]) {
+        const values = { ...studio, kitchen_area };
+        expect(attributeIssues(fields, values, false)).toEqual({});
+        expect(cleanListingAttributes(deal, category, values)).toEqual(values);
+      }
+      for (const kitchen_area of [-1, 36]) {
+        expect(
+          attributeIssues(fields, { ...studio, kitchen_area }, false),
+        ).toHaveProperty('kitchen_area');
+      }
+    }
+    expect(catalog.every((f) => f.required)).toBe(true);
+  },
+);
+test('a new build can omit the secondary sale classification and retain an old one', () => {
+  expect(termsIssues('sale', {}, {}, true, 'new_build')).toEqual({});
+  expect(termsIssues('sale', {}, {}, true, 'secondary')).toHaveProperty(
+    'saleType',
+  );
+  for (const saleType of ['direct', 'alternative']) {
+    const terms = { saleType };
+    expect(termsIssues('sale', terms, {}, true, 'new_build')).toEqual({});
+    expect(cleanListingTerms('sale', 'new_build', terms)).toEqual(terms);
+  }
+  expect(
+    termsIssues('sale', { saleType: 'unknown' }, {}, true, 'new_build'),
+  ).toHaveProperty('saleType');
+});
 for (const category of categories)
   for (const mode of listingModes) {
     test('publication contract ' + category + ' ' + mode, () => {

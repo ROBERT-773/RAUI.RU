@@ -72,20 +72,28 @@ test('an active commercial lease change goes to moderation and preserves current
   const listing = {
     id,
     version: 3,
+    title: 'Офис в центре',
     deal_type: 'long_rent',
     seller_id: id,
     status: 'published',
     terms: { commercialLeaseType: 'direct', contactMode: 'messages' },
   };
-  const property = { version: 1, category_code: 'commercial', attributes: {} };
+  const property = {
+    version: 1,
+    category_code: 'commercial',
+    attributes: { commercial_property_type: 'Офис', area: 40 },
+  };
   const revisionId = '22222222-2222-4222-8222-222222222222';
   const caseId = '33333333-3333-4333-8333-333333333333';
   let proposedTerms: unknown;
+  let proposedTitle: string | undefined;
+  let submittedFields: { title?: string } | undefined;
   const service = Object.assign(Object.create(Listings.prototype) as object, {
     activeEditListing: async () => ({ listing, property }),
     openActiveEdit: async () => undefined,
     validateActiveEdit: async (_sql: object, proposed: typeof listing) => {
       proposedTerms = proposed.terms;
+      proposedTitle = proposed.title;
       return 1;
     },
     idem: {
@@ -98,7 +106,11 @@ test('an active commercial lease change goes to moderation and preserves current
       ) =>
         operation({
           query: async (sql: string) => ({
-            rows: sql.includes('FROM users') ? [{ id }] : [],
+            rows: sql.includes('FROM users')
+              ? [{ id }]
+              : sql.includes('FROM listing_sources')
+                ? [{ kind: 'direct' }]
+                : [],
           }),
         }),
     },
@@ -111,7 +123,7 @@ test('an active commercial lease change goes to moderation and preserves current
               id: revisionId,
               state: 'draft',
               version: 1,
-              fields: JSON.parse(String(params[4])),
+              fields: (submittedFields = JSON.parse(String(params[4]))),
             },
           ];
         if (statement.includes('INSERT INTO moderation_cases'))
@@ -125,6 +137,17 @@ test('an active commercial lease change goes to moderation and preserves current
   const result = await service.saveActiveEdit(actor, id, edit, 'sublease');
   assert.equal(result.state, 'pending');
   assert.deepEqual(proposedTerms, terms);
+  assert.equal(proposedTitle, listing.title);
+  const cleared = await service.saveActiveEdit(
+    actor,
+    id,
+    { ...edit, title: '  ' },
+    'clear-title',
+  );
+  assert.equal(cleared.state, 'pending');
+  assert.equal(proposedTitle, 'Офис, 40 м²');
+  assert.equal(submittedFields?.title, proposedTitle);
+  assert.equal(listing.title, 'Офис в центре');
   assert.equal(listing.terms.commercialLeaseType, 'direct');
   await assert.rejects(
     service.saveActiveEdit(actor, id, { ...edit, dealType: 'sale' }, 'sale'),

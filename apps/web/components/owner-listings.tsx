@@ -2847,8 +2847,13 @@ function OwnerListingsWorkspace({
       ?.querySelector<HTMLElement>('[data-listing-section="' + key + '"]');
     const fields = Array.from(
       section?.querySelectorAll<
-        HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
-      >('input:enabled, select:enabled, textarea:enabled') ?? [],
+        | HTMLInputElement
+        | HTMLSelectElement
+        | HTMLTextAreaElement
+        | HTMLButtonElement
+      >(
+        'input:enabled, select:enabled, textarea:enabled, button[name]:enabled',
+      ) ?? [],
     );
     const names: Record<string, string | undefined> = {
       property: Object.keys(currentPropertyIssues)[0],
@@ -3012,8 +3017,56 @@ function OwnerListingsWorkspace({
     }
     void run(() => reviewListing('preview'));
   }
-  const inlineDraft =
-    !creationOnly && hasCreationSteps && listing?.status === 'draft';
+  const inlineDraft = !creationOnly && listing?.status === 'draft';
+  const inventoryEditPreview = Boolean(
+    listing && editable && !readOnly && !creationStep && !publishedEditing,
+  );
+  // Use the same target after saving and on an explicit "Далее". A successful
+  // save may reveal the publication button, but must never trigger it.
+  const nextMissing = [
+    {
+      section: 'description',
+      hint: descriptionProblem,
+      field: currentOfferIssues.title ? 'title' : 'description',
+    },
+    {
+      section: 'price',
+      hint: priceProblem,
+      field: currentOfferIssues.price
+        ? 'price'
+        : Object.keys(currentTermIssues)[0],
+    },
+    {
+      section: 'property',
+      hint: propertyProblem,
+      field: Object.keys(currentPropertyIssues)[0],
+    },
+    { section: 'photos', hint: photoProblem },
+    { section: 'contacts', hint: contactProblem },
+  ].find((item) => item.hint);
+  function focusMissingDraftField() {
+    if (!nextMissing) return;
+    if (nextMissing.field) validation.touch(nextMissing.field);
+    selectEditorSection(nextMissing.section, nextMissing.field);
+  }
+  const followSavedDraft = useRef<string | null>(null);
+  const focusAfterSave = useEffectEvent(() => {
+    const savedId = followSavedDraft.current;
+    followSavedDraft.current = null;
+    if (
+      savedId === listing?.id &&
+      inventoryEditPreview &&
+      inlineDraft &&
+      !hasUnsavedChanges &&
+      !previewOpen
+    )
+      focusMissingDraftField();
+  });
+  useEffect(() => {
+    if (busy || !followSavedDraft.current) return;
+    const frame = requestAnimationFrame(focusAfterSave);
+    return () => cancelAnimationFrame(frame);
+  }, [busy, listing]);
   async function saveStageDescription(next: 'photos' | 'price' | 'exit') {
     if (!listing || textBlocked) return;
     if (next !== 'exit' && !dirty) {
@@ -3133,9 +3186,6 @@ function OwnerListingsWorkspace({
       else setNotice('Характеристики сохранены.');
     };
   }
-  const inventoryEditPreview = Boolean(
-    listing && editable && !readOnly && !creationStep && !publishedEditing,
-  );
   function nextDraftAction() {
     if (
       listing?.status !== 'draft' ||
@@ -3143,17 +3193,12 @@ function OwnerListingsWorkspace({
       hasUnsavedChanges
     )
       return;
-    // Let the author finish the copy while the server is processing photos.
-    for (const [section, hint] of [
-      ['description', !title.trim() ? 'Добавьте название' : descriptionProblem],
-      ['price', priceProblem],
-      ['property', propertyProblem],
-      ['photos', photoProblem],
-      ['contacts', contactProblem],
-    ] as const) {
-      if (hint)
-        return { label: 'Далее', hint, go: () => selectEditorSection(section) };
-    }
+    if (nextMissing?.hint)
+      return {
+        label: 'Далее',
+        hint: nextMissing.hint,
+        go: focusMissingDraftField,
+      };
     if (submissionBlocked || submissionStatusPending || accountBlocked) return;
     return {
       label: 'К публикации',
@@ -3165,6 +3210,8 @@ function OwnerListingsWorkspace({
     ? validation.filter(currentPropertyIssues)
     : currentPropertyIssues;
   const offerErrors = { ...currentOfferIssues, ...currentTermIssues };
+  if (inventoryEditPreview && !textIssue && description.trim().length < 15)
+    offerErrors.description = 'Добавьте описание от 15 символов.';
 
   const offerEditor = listing && editable && (
     <form
@@ -3204,6 +3251,7 @@ function OwnerListingsWorkspace({
         const priceControl = event.currentTarget.elements.namedItem('price');
         if (
           partialPrice &&
+          !inventoryEditPreview &&
           priceControl instanceof HTMLInputElement &&
           (priceEntered || priceControl.validity.badInput) &&
           !priceControl.reportValidity()
@@ -3217,7 +3265,8 @@ function OwnerListingsWorkspace({
                 ? 'Добавьте описание от 15 символов.'
                 : undefined)
           : (partialPrice
-              ? priceEntered && currentOfferIssues.price
+              ? (inlineDraft && currentOfferIssues.title) ||
+                (priceEntered && currentOfferIssues.price)
               : offerError) || Object.values(validateTerms(false))[0];
         if (errorMessage && (!inventoryEditPreview || dirty)) {
           setError(errorMessage);
@@ -3254,6 +3303,7 @@ function OwnerListingsWorkspace({
         void run(async () => {
           if (saveProperty && !dirty) {
             await saveProperty(false);
+            if (inlineDraft) followSavedDraft.current = listing.id;
             return;
           }
           const updated = await api<Listing>(
@@ -3292,7 +3342,11 @@ function OwnerListingsWorkspace({
           else if (closeAfterSave) await closeSavedDraft(updated);
           else if (mounted.current && returnToDescription)
             showCreationStage('description');
-          else if (mounted.current) setNotice('Изменения сохранены.');
+          else if (mounted.current) {
+            setNotice('Изменения сохранены.');
+            if (inventoryEditPreview && inlineDraft)
+              followSavedDraft.current = listing.id;
+          }
         }, true);
       }}
     >
@@ -5017,18 +5071,13 @@ function OwnerListingsWorkspace({
                     <EditorBar
                       next={nextDraftAction()}
                       photosReady={ready}
-                      onSection={(key) => {
-                        if (key === 'title' || key === 'description')
-                          selectEditorSection('description', key);
-                        else selectEditorSection(key);
-                      }}
+                      onSection={(key) => selectEditorSection(key)}
                       category={property?.category_code}
                       form={formId + '-offer'}
                       previewId={inventoryPreviewId}
                       photos={photoCount}
                       deal={listing.deal_type}
                       terms={terms}
-                      title={title}
                       description={description}
                       issues={currentOfferIssues}
                       disabled={

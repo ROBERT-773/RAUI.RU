@@ -61,7 +61,7 @@ export function useEditorValidation() {
     setVisited(new Set());
     setSubmitted(false);
   }
-  return { onBlurCapture, show, check, filter, reset };
+  return { onBlurCapture, show, touch, check, filter, reset };
 }
 
 export function EditorSection({
@@ -199,7 +199,6 @@ export function EditorBar({
   deal,
   category,
   terms,
-  title,
   description,
   issues,
   disabled,
@@ -212,12 +211,10 @@ export function EditorBar({
   photos: number;
   photosReady?: boolean;
   next?: { label: string; hint: string; go: () => void } | undefined;
-  onSection?:
-    ((key: 'photos' | 'title' | 'description' | 'price') => void) | undefined;
+  onSection?: ((key: 'photos' | 'description' | 'price') => void) | undefined;
   deal: string;
   category?: string | undefined;
   terms: ListingTerms;
-  title: string;
   description: string;
   issues: FieldIssues;
   disabled: boolean;
@@ -232,7 +229,6 @@ export function EditorBar({
       label: 'Фото ' + photos + '/21',
       done: photosReady ?? (photos >= 5 && photos <= 21),
     },
-    { key: 'title', label: 'Название', done: !!title.trim() && !issues.title },
     {
       key: 'description',
       label: 'Описание',

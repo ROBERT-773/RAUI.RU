@@ -850,7 +850,46 @@ test.each(['generated', 'pending'] as const)(
   },
 );
 
-test('active edit moderates the generated pair and saves a manually edited description', async () => {
+test('active edit does not restore a cleared title while generating or undoing a description', async () => {
+  const result = { state: 'pending', listing, revision: null };
+  vi.mocked(api).mockImplementation(async (route, method) => {
+    if (route === 'v1/listings/content-check') return { blocked: false };
+    if (route === path) return method === 'PATCH' ? result : { revision: null };
+    throw new Error('Unexpected request: ' + route);
+  });
+  const { onSaved } = renderEditor('long_rent', 'apartment', undefined, {
+    attributes: {
+      ...property.attributes,
+      rooms: 2,
+      floor: 4,
+      floors: 12,
+    },
+  });
+  const title = await screen.findByRole<HTMLInputElement>('textbox', {
+    name: 'Название',
+  });
+  fireEvent.change(title, { target: { value: '' } });
+  fireEvent.blur(title);
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Сгенерировать описание' }),
+  );
+  const undo = await screen.findByRole('button', {
+    name: 'Отменить генерацию',
+  });
+  expect(title.value).toBe('');
+  fireEvent.click(undo);
+  expect(title.value).toBe('');
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
+  await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(result));
+  expect(api).toHaveBeenCalledWith(
+    path,
+    'PATCH',
+    expect.objectContaining({ mode: 'submit', title: '' }),
+    expect.anything(),
+  );
+});
+
+test('active edit keeps the seller title when generating or editing the description', async () => {
   const result = { state: 'applied', listing, revision: null };
   vi.mocked(api).mockImplementation(async (route, method) => {
     if (route === 'v1/listings/content-check') return { blocked: false };
@@ -885,7 +924,7 @@ test('active edit moderates the generated pair and saves a manually edited descr
   await screen.findByRole('button', { name: 'Отменить генерацию' });
   expect(description.value).toContain('50 м²');
   expect(description.value).toContain(property.address.formatted);
-  const title = 'Сдаётся двухкомнатная квартира 50 м²';
+  const title = listing.title;
   expect(description.value).toMatch(/^Сдаётся двухкомнатная квартира /);
   expect(api).toHaveBeenCalledWith(
     'v1/listings/content-check',
@@ -918,9 +957,13 @@ test('active edit moderates the generated pair and saves a manually edited descr
   expect(api).toHaveBeenCalledWith(
     path,
     'PATCH',
-    expect.objectContaining({ mode: 'submit', title, description: text }),
+    expect.objectContaining({ mode: 'submit', description: text }),
     expect.anything(),
   );
+  const change = vi
+    .mocked(api)
+    .mock.calls.find(([, method]) => method === 'PATCH');
+  expect(change?.[2]).not.toHaveProperty('title');
 });
 
 test('keeps accepted files, skips invalid ones and retries just the unfinished part with the same key', async () => {
@@ -1359,6 +1402,13 @@ test('shows one live snapshot, counts photos separately from readiness and waits
   fireEvent.change(title, { target: { value: '' } });
   expect(title.hasAttribute('aria-invalid')).toBe(false);
   fireEvent.blur(title);
+  expect(title.hasAttribute('required')).toBe(false);
+  expect(title.hasAttribute('aria-invalid')).toBe(false);
+  expect(
+    document.getElementById(title.getAttribute('aria-describedby')!)
+      ?.textContent,
+  ).toBe('Необязательно');
+  fireEvent.change(title, { target: { value: 'Я' } });
   expect(title.getAttribute('aria-invalid')).toBe('true');
   const heading = 'Светлая квартира с лоджией';
   const description =

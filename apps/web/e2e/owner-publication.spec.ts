@@ -1895,7 +1895,8 @@ async function prepareApartmentSalePreview(
     const name = editor.getByLabel('Название', { exact: true });
     await name.tap();
     await name.blur();
-    await expect(name).toHaveAttribute('aria-invalid', 'true');
+    await expect(name).not.toHaveAttribute('aria-invalid', 'true');
+    await expect(name).not.toHaveAttribute('required', '');
     await action('Назад к фото').tap();
     await expect(stage('Фото и видео')).toBeFocused(saveTimeout);
     await expect(sections).toHaveAttribute('aria-expanded', 'false');
@@ -1922,7 +1923,7 @@ async function prepareApartmentSalePreview(
     ]);
     expect(review.ok()).toBe(true);
     const generated = review.request().postDataJSON();
-    expect(generated.title.length).toBeGreaterThan(3);
+    expect(generated.title).toBe('');
     expect(generated.description).toMatch(/48/);
     await expect(editor.getByLabel('Название', { exact: true })).toHaveValue(
       generated.title,
@@ -2850,11 +2851,14 @@ test('gallery overflow preselects free slots and sends the HEIC original for con
       await makeCover.tap();
     } else await makeCover.click();
     await expect.poll(async () => (await photos())[0]?.id).toBe(secondPhoto.id);
-    const savedCover = '/api/v1/media/' + secondPhoto.id + '/small';
-    await expect(firstPhoto).toHaveAttribute('src', savedCover);
+    const savedCover = new URL(
+      '/api/v1/media/' + secondPhoto.id + '/small',
+      page.url(),
+    ).href;
+    await expect(firstPhoto).toHaveJSProperty('src', savedCover);
     await expect(
       live.getByRole('img', { name: 'Обложка объявления' }),
-    ).toHaveAttribute('src', savedCover);
+    ).toHaveJSProperty('src', savedCover);
     await expect(picker).toBeEnabled(saveTimeout);
     // The upload endpoint can return a successful receipt for an existing photo.
     // A retry must not add another tile or obscure the saved cover.
@@ -3023,17 +3027,83 @@ test('gallery overflow preselects free slots and sends the HEIC original for con
       .getByRole('complementary', { name: 'Живой предпросмотр' })
       .getByRole('img', { name: 'Обложка объявления' });
     await expectServerPhotos(cover, 1);
-    await expect(cover).toHaveAttribute('src', savedCover);
+    await expect(cover).toHaveJSProperty('src', savedCover);
     await expect(cover).toBeInViewport();
     const next = bar.getByRole('button', { name: 'Далее', exact: true });
     await expect(next).toBeEnabled();
     await press(next);
-    await expect(title).toBeFocused();
-    await expect(title).toBeInViewport({ ratio: 0.99 });
+    const description = editor.getByRole('textbox', {
+      name: 'Описание',
+      exact: true,
+    });
+    await expect(description).toBeFocused();
+    await expect(description).toBeInViewport();
+    await expect(title).not.toHaveAttribute('required', '');
     await page.screenshot({
-      path: info.outputPath('draft-next-title.png'),
+      path: info.outputPath('draft-next-description.png'),
       scale: 'css',
       animations: 'disabled',
+    });
+    await description.fill(
+      'Двухкомнатная квартира с видом во двор. Рядом школа и парк.',
+    );
+    const save = bar.getByRole('button', {
+      name: 'Сохранить изменения',
+      exact: true,
+    });
+    const saveDraft = async () => {
+      const [response] = await Promise.all([
+        page.waitForResponse(
+          (r) => endpoint(r, 'PATCH', draftPath),
+          saveTimeout,
+        ),
+        press(save),
+      ]);
+      expect(response.status()).toBe(200);
+      expect(await response.json()).toMatchObject({
+        id,
+        title: '',
+        status: 'draft',
+      });
+    };
+    await saveDraft();
+    const price = editor.getByRole('textbox', { name: 'Цена, ₽', exact: true });
+    await expect(price).toBeFocused(saveTimeout);
+    await expect(price).toBeInViewport();
+    await expect(bar).not.toContainText('Название');
+    await page.screenshot({
+      path: info.outputPath('draft-missing-price.png'),
+      scale: 'css',
+      animations: 'disabled',
+    });
+    await price.fill('11200000');
+    const saleType = editor.getByRole('combobox', {
+      name: 'Тип продажи',
+      exact: true,
+    });
+    await saveDraft();
+    await expect(saleType).toBeFocused(saveTimeout);
+    await saleType.selectOption('direct');
+    await saveDraft();
+    const publish = bar.getByRole('button', {
+      name: 'К публикации',
+      exact: true,
+    });
+    await expect(publish).toBeEnabled(saveTimeout);
+    await expect(title).toBeEmpty();
+    await press(publish);
+    const caption = page
+      .getByRole('heading', {
+        name: /^2-комнатная квартира( в новостройке)?, 48 м²$/,
+      })
+      .first();
+    await expect(caption).toBeVisible(saveTimeout);
+    const shown = await caption.innerText();
+    await submitReviewedDraft(page, editor, id);
+    expect(await (await page.request.get(draftPath)).json()).toMatchObject({
+      id,
+      status: 'moderation',
+      title: shown,
     });
   } finally {
     const draft = await page.request.get(draftPath);
@@ -5966,9 +6036,7 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
         ).toBeLessThanOrEqual((await generate.boundingBox())!.y + 1);
         await generate.click();
         await expect(description).not.toHaveValue('', saveTimeout);
-        await expect(
-          draft.getByLabel('Название', { exact: true }),
-        ).not.toHaveValue('');
+        await expect(draft.getByLabel('Название', { exact: true })).toBeEmpty();
         const plural = category === 'aparthotel';
         const opening =
           mode === 'sale'
@@ -5977,11 +6045,9 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
               : 'Продаётся'
             : (plural ? 'Сдаются' : 'Сдаётся') +
               (mode === 'short_rent' ? ' посуточно' : '');
-        const generatedTitle = await draft
-          .getByLabel('Название', { exact: true })
-          .inputValue();
         const generatedDescription = await description.inputValue();
-        for (const v of [generatedTitle, generatedDescription]) {
+        {
+          const v = generatedDescription;
           expect(v.startsWith(opening + ' ')).toBe(true);
           if (mode !== 'short_rent') expect(v).not.toContain('посуточно');
           expect(v).not.toMatch(mode === 'sale' ? /сда[ёю]/iu : /прода[ёю]/iu);
@@ -6375,6 +6441,13 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
         await toModeration.scrollIntoViewIfNeeded();
         await expect(toModeration).toBeInViewport({ ratio: 0.99 });
         await capture('preview');
+        const generatedTitle = await preview
+          .getByRole('heading', { level: 3 })
+          .first()
+          .innerText();
+        expect(generatedTitle.trim()).not.toMatch(
+          /^$|Черновик|Добавьте название/,
+        );
         if (mode === 'short_rent') {
           const facts = preview.locator('dl[aria-label="Условия аренды"]');
           for (const [label, value] of [
@@ -6393,7 +6466,7 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
         expect(saved).toMatchObject({
           id,
           deal_type: mode,
-          title: generatedTitle,
+          title: '',
           description: generatedDescription,
           status: 'draft',
           ...(mode === 'short_rent' ? { terms: nightlyTerms } : {}),
@@ -6419,7 +6492,7 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
           await inventory.goto(listingsPath);
           await inventory
             .getByRole('button', {
-              name: 'Продолжить: ' + generatedTitle,
+              name: 'Продолжить: ' + apartmentSaleAddress,
               exact: true,
             })
             .click(saveTimeout);
@@ -6429,7 +6502,7 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
           ).toHaveValue(generatedDescription, saveTimeout);
           await expect(
             editor.getByLabel('Название', { exact: true }),
-          ).toHaveValue(generatedTitle);
+          ).toBeEmpty();
           const reopened = editor.getByLabel(/^Цена, ₽/).first();
           await expect(reopened).toHaveValue(/\d/, saveTimeout);
           expect(
@@ -6473,6 +6546,7 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
         ).toMatchObject({
           id,
           status: 'moderation',
+          title: generatedTitle,
           ...(mode === 'short_rent' ? { terms: nightlyTerms } : {}),
         });
         if (publish) {

@@ -80,11 +80,7 @@ export default function ListingOfferFields({
       !generating,
   );
   const warningId = warning ? hintId + '-content-warning' : undefined;
-  const [titleVisited, setTitleVisited] = useState(false);
-  const titleIssue =
-    section === 'description' && !titleVisited && !title
-      ? undefined
-      : issues.title;
+  const titleIssue = title.trim() ? issues.title : undefined;
   const [priceVisited, setPriceVisited] = useState(false);
   const priceIssue =
     section === 'price' && !attempted && !priceVisited && !price.trim()
@@ -158,25 +154,21 @@ export default function ListingOfferFields({
               name="title"
               placeholder="Чем выделяется объект?"
               aria-invalid={titleIssue ? true : undefined}
-              onBlur={() => setTitleVisited(true)}
-              onInvalid={() => setTitleVisited(true)}
-              aria-describedby={
-                [titleIssue && hintId + '-title', warningId]
-                  .filter(Boolean)
-                  .join(' ') || undefined
-              }
-              required
-              minLength={3}
+              aria-describedby={[hintId + '-title', warningId]
+                .filter(Boolean)
+                .join(' ')}
+              minLength={title.trim() ? 3 : undefined}
               maxLength={200}
               value={title}
               onChange={(e) => onTitleChange(e.target.value)}
             />
           </label>
-          {titleIssue && (
-            <small id={hintId + '-title'} className={styles.help}>
-              {titleIssue}
-            </small>
-          )}
+          <small
+            id={hintId + '-title'}
+            className={titleIssue ? styles.help : undefined}
+          >
+            {titleIssue || 'Необязательно'}
+          </small>
           <ListingDescriptionField
             listingId={listingId}
             facts={{
@@ -188,11 +180,10 @@ export default function ListingOfferFields({
               attributes,
             }}
             value={description}
-            issue={ownerEditor ? (issues.description ?? null) : textIssue}
+            issue={issues.description ?? (ownerEditor ? null : textIssue)}
             warningId={warningId}
             disabled={disabled}
             onChange={onDescriptionChange}
-            onTitleChange={onTitleChange}
             onGenerating={onGenerating}
           />
           {warning && <ListingContentAlert id={warningId} issue={warning} />}

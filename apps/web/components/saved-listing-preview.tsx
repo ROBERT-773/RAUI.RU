@@ -1,5 +1,5 @@
 import Image from 'next/image';
-import { listingTermVisible } from '@raui/types/product';
+import { listingCardTitle, listingTermVisible } from '@raui/types/product';
 import { Plus } from 'lucide-react';
 import { type ReactNode, useId } from 'react';
 import ListingExternalMediaLinks from './listing-external-media-links';
@@ -281,7 +281,8 @@ export default function SavedListingPreview({
       <ListingExternalMediaLinks media={listing.externalMedia} />
       <div className={styles.summary}>
         <h3 className={styles.title}>
-          {listing.title || 'Черновик объявления'}
+          {listing.title.trim() ||
+            listingCardTitle(property?.category_code, property?.attributes)}
         </h3>
         <p>{dealLabel(listing.deal_type)}</p>
         {listing.price && (

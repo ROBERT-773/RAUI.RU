@@ -1144,24 +1144,24 @@ function PublishedListingForm<T extends Listing>({
                 Название
                 <input
                   name="title"
-                  required
-                  minLength={3}
+                  minLength={title.trim() ? 3 : undefined}
                   maxLength={200}
                   value={title}
                   aria-invalid={shownOffer.title ? true : undefined}
                   aria-describedby={
-                    [shownOffer.title && headingId + '-title-error', warningId]
+                    [headingId + '-title-note', warningId]
                       .filter(Boolean)
                       .join(' ') || undefined
                   }
                   onChange={(event) => setTitle(event.target.value)}
                 />
               </label>
-              {shownOffer.title && (
-                <small id={headingId + '-title-error'} className={styles.help}>
-                  {shownOffer.title}
-                </small>
-              )}
+              <small
+                id={headingId + '-title-note'}
+                className={shownOffer.title ? styles.help : undefined}
+              >
+                {shownOffer.title || 'Необязательно'}
+              </small>
             </section>
             <section
               aria-labelledby={headingId + '-description'}
@@ -1200,10 +1200,6 @@ function PublishedListingForm<T extends Listing>({
                 onChange={(value) => {
                   clearContentError();
                   setDescription(value);
-                }}
-                onTitleChange={(value) => {
-                  clearContentError();
-                  setTitle(value);
                 }}
                 onGenerating={setGenerating}
               />
@@ -1285,8 +1281,8 @@ function PublishedListingForm<T extends Listing>({
                       ))}
                     </select>
                   </label>
-                  {dealChanged && (!price || !title || !description) && (
-                    <p>Укажите заголовок, описание и цену для новой сделки.</p>
+                  {dealChanged && (!price || !description) && (
+                    <p>Укажите описание и цену для новой сделки.</p>
                   )}
                   {session.addressChangeAllowed ? (
                     <PublishedListingAddress
@@ -1486,7 +1482,6 @@ function PublishedListingForm<T extends Listing>({
         photos={photos.length}
         deal={deal}
         terms={terms}
-        title={title}
         description={description}
         issues={offer}
         busy={busy}

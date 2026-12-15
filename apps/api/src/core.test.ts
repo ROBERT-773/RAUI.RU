@@ -220,7 +220,7 @@ test('manual publication requires only applicable fields present in the real cat
   const defs = ['area', 'rooms', 'floor', 'floors', 'kitchen_area'].map(
     (code) => ({ code }),
   );
-  const studio = { area: 44, rooms: 0, floor: 0, floors: 14, kitchen_area: 8 };
+  const studio = { area: 44, rooms: 0, floor: 0, floors: 14 };
   assert.doesNotThrow(() =>
     requireManualAttributes('sale', 'apartment', studio, undefined, defs),
   );
@@ -272,6 +272,79 @@ test('manual publication requires only applicable fields present in the real cat
     BadRequestException,
   );
   assert.doesNotThrow(() => requireManualTerms('sale', 'land', {}, true));
+});
+
+test('new builds can retain or omit a sale type, secondary sales still require it', () => {
+  requireManualTerms('sale', 'new_build', {}, true);
+  for (const saleType of ['direct', 'alternative']) {
+    const terms = { saleType };
+    requireManualTerms('sale', 'new_build', terms, true);
+    assert.deepEqual(cleanManualTerms('sale', 'new_build', terms), terms);
+  }
+  assert.throws(
+    () =>
+      requireManualTerms('sale', 'new_build', { saleType: 'unknown' }, true),
+    BadRequestException,
+  );
+  assert.throws(
+    () => requireManualTerms('sale', 'secondary', {}, true),
+    BadRequestException,
+  );
+});
+
+test('only manual flat publication can omit a catalog-required kitchen area', async () => {
+  const definitions = ['area', 'rooms', 'floor', 'floors', 'kitchen_area'].map(
+    (code) => ({ code, kind: 'number', required: true, options: [] }),
+  );
+  const service = Object.assign(Object.create(Properties.prototype) as object, {
+    catalog: { definitions: async () => definitions },
+    geo: { read: async () => ({ id: 'address' }) },
+  }) as unknown as Properties;
+  const sql = {} as Parameters<Properties['complete']>[1];
+  const flat = { area: 44, rooms: 0, floor: 0, floors: 14 };
+  const check = (category: string, deal?: string, attributes = flat) =>
+    service.complete(
+      {
+        id: 'flat',
+        created_by: 'owner',
+        organization_id: null,
+        category_code: category,
+        address_id: 'address',
+        building_id: null,
+        floor_id: null,
+        version: 1,
+        attributes,
+      },
+      sql,
+      deal,
+    );
+  for (const category of [
+    'apartment',
+    'aparthotel',
+    'secondary',
+    'new_build',
+  ]) {
+    for (const deal of category === 'secondary' || category === 'new_build'
+      ? ['sale']
+      : ['sale', 'long_rent', 'short_rent']) {
+      await check(category, deal);
+      for (const kitchen_area of [0, 8.5, 44]) {
+        const values = { ...flat, kitchen_area };
+        await check(category, deal, values);
+      }
+      for (const kitchen_area of [-1, 45, '8']) {
+        const values = { ...flat, kitchen_area };
+        await assert.rejects(check(category, deal, values), /kitchen_area/);
+      }
+    }
+    await assert.rejects(check(category), /Required attribute: kitchen_area/);
+  }
+  await assert.rejects(
+    check('house', 'sale'),
+    /Required attribute: kitchen_area/,
+  );
+  assert.equal(Object.hasOwn(flat, 'kitchen_area'), false);
+  assert.ok(definitions.every((field) => field.required));
 });
 
 test('short lets validate both real calendar dates and the minimum stay while drafts may be partial', () => {

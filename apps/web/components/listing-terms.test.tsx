@@ -748,6 +748,34 @@ test.each([undefined, false, true])(
   },
 );
 
+test('new build sales allow a blank classification without losing an earlier selection', () => {
+  const onChange = vi.fn();
+  const fields = (category: string, terms: ListingTerms) => (
+    <ListingTermsFields
+      deal="sale"
+      category={category}
+      terms={terms}
+      onChange={onChange}
+    />
+  );
+  const { rerender } = render(fields('new_build', {}));
+  const select = screen.getByRole<HTMLSelectElement>('combobox', {
+    name: 'Тип продажи',
+  });
+  expect(select.getAttribute('aria-required')).toBe('false');
+  expect(select.hasAttribute('data-awaiting-choice')).toBe(false);
+  expect(select.selectedOptions[0]?.text).toBe('Не указано');
+  rerender(fields('new_build', { saleType: 'alternative' }));
+  expect(select.value).toBe('alternative');
+  expect(onChange).not.toHaveBeenCalled();
+  fireEvent.change(select, { target: { value: '' } });
+  expect(onChange).toHaveBeenLastCalledWith({});
+  rerender(fields('secondary', {}));
+  expect(select.getAttribute('aria-required')).toBe('true');
+  expect(select.getAttribute('data-awaiting-choice')).toBe('true');
+  expect(select.selectedOptions[0]?.text).toBe('Выберите тип продажи');
+});
+
 test('выбор типа продажи сохраняет остальные условия и оставляет старые объявления без догадок', () => {
   const change = vi.fn();
   const existingTerms = { negotiable: true, ownershipPeriod: 'Более 5 лет' };

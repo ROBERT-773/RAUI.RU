@@ -55,14 +55,27 @@ export function isListingScenario(
     return false;
   return deal !== 'short_rent' || residential(category);
 }
+export const usesFlatMeasurements = (category: string) =>
+  flat(category) || category === 'aparthotel';
+// Catalog migration 030 also governs XML imports. Relax only the manual form,
+// without mutating the shared definition or creating an artificial zero.
+export function manualListingDefinition<
+  T extends { code: string; required: boolean },
+>(category: string, field: T): T {
+  return field.required &&
+    field.code === 'kitchen_area' &&
+    usesFlatMeasurements(category)
+    ? { ...field, required: false }
+    : field;
+}
 export function listingRequiredFields(
   deal: string,
   category: string,
   answers: Answers = {},
 ): string[] {
   if (!isListingScenario(deal, category)) return [];
-  if (flat(category) || category === 'aparthotel')
-    return ['area', 'rooms', 'kitchen_area', 'floor', 'floors'];
+  if (usesFlatMeasurements(category))
+    return ['area', 'rooms', 'floor', 'floors'];
   if (category === 'room')
     return ['area', 'room_area', 'rooms_in_apartment', 'floor', 'floors'];
   if (house(category)) return ['area', 'rooms', 'floors', 'land_area'];
@@ -646,6 +659,11 @@ export function cleanListingTerms<T extends object>(
     }),
   ) as T;
 }
+export function listingSaleTypeRequired(deal: string, category: string) {
+  return (
+    category !== 'new_build' && listingTermVisible(deal, category, 'saleType')
+  );
+}
 export function listingTermsIssues(
   deal: string,
   category: string,
@@ -658,7 +676,9 @@ export function listingTermsIssues(
   if (!isListingScenario(deal, category)) return issues;
   if (
     publish &&
-    listingTermVisible(deal, category, 'saleType') &&
+    (listingSaleTypeRequired(deal, category) ||
+      (!missing('saleType') &&
+        listingTermVisible(deal, category, 'saleType'))) &&
     !has(['direct', 'alternative'], String(values.saleType))
   )
     issues.saleType = 'Выберите тип продажи.';
@@ -793,4 +813,65 @@ export function listingMeasurementIssues(
   if (entered('commercial_power_kw') && !(num('commercial_power_kw') > 0))
     issues.commercial_power_kw = 'Укажите мощность больше нуля.';
   return issues;
+}
+
+// Used only for display and the public record. The draft's editable title may
+// remain empty. Never copy addresses, descriptions or arbitrary text into it.
+export function listingCardTitle(category?: string, attributes: Answers = {}) {
+  const {
+    rooms,
+    parking_unit_type: unit,
+    commercial_property_type: usage,
+  } = attributes;
+  const labels: Record<string, string> = {
+    room: 'Комната',
+    house: 'Дом',
+    land: 'Земельный участок',
+    townhouse: 'Таунхаус',
+    parking:
+      unit === 'parking_space'
+        ? 'Машино-место'
+        : unit === 'box'
+          ? 'Гаражный бокс'
+          : unit === 'garage'
+            ? 'Гараж'
+            : 'Гараж или машино-место',
+    commercial:
+      typeof usage === 'string' && has(commercialListingTypes, usage)
+        ? usage
+        : 'Коммерческая недвижимость',
+  };
+  let label =
+    category && Object.hasOwn(labels, category) ? labels[category]! : '';
+  if (flat(category ?? '') || category === 'aparthotel') {
+    const count = String(rooms ?? '').trim();
+    const prefix = /^[1-9]\d?$/.test(count) ? count + '-комнатн' : '';
+    const studio =
+      count === '0' || count === 'studio' || attributes.studio === true;
+    if (category === 'aparthotel') {
+      label = studio
+        ? 'Апартаменты-студия'
+        : prefix
+          ? prefix + 'ые апартаменты'
+          : 'Апартаменты';
+    } else {
+      label = studio ? 'Студия' : prefix ? prefix + 'ая квартира' : 'Квартира';
+      if (category === 'new_build') label += ' в новостройке';
+    }
+  }
+  const raw = category === 'room' ? attributes.room_area : attributes.area;
+  const area = Number(
+    String(raw ?? '')
+      .trim()
+      .replace(',', '.'),
+  );
+  if (!label) return 'Объект недвижимости';
+  return Number.isFinite(area) && area > 0
+    ? label +
+        ', ' +
+        area
+          .toLocaleString('ru-RU', { maximumFractionDigits: 3 })
+          .replace(/\s/g, ' ') +
+        ' м²'
+    : label;
 }

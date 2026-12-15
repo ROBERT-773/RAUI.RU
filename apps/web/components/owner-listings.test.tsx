@@ -1028,6 +1028,95 @@ test.each([
     });
   },
 );
+test('a complete draft can be saved without a manual title and never submits automatically', async () => {
+  setup();
+  render(<OwnerListings />);
+  fireEvent.click(await screen.findByRole('button', { name: listing.title }));
+  const title = await screen.findByLabelText<HTMLInputElement>('Название');
+  expect(title.required).toBe(false);
+  expect(
+    document.getElementById(title.getAttribute('aria-describedby')!)
+      ?.textContent,
+  ).toBe('Необязательно');
+  fireEvent.change(title, { target: { value: '  ' } });
+  fireEvent.blur(title);
+  expect(title.hasAttribute('aria-invalid')).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
+  await screen.findByText('Изменения сохранены.');
+  expect(api).toHaveBeenCalledWith(
+    `v1/listings/${listing.id}`,
+    'PATCH',
+    expect.objectContaining({ title: '' }),
+  );
+  expect(title.value).toBe('');
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', { name: 'К публикации' })
+      .disabled,
+  ).toBe(false);
+  expect(
+    screen.queryByRole('heading', { name: 'Предпросмотр объявления' }),
+  ).toBeNull();
+  expect(
+    vi.mocked(api).mock.calls.some(([url]) => url.endsWith('/transitions')),
+  ).toBe(false);
+});
+
+test('saving a draft moves focus from missing description to price and then to a hidden required term', async () => {
+  setupPricedApartmentRental();
+  render(<OwnerListings />);
+  fireEvent.click(await screen.findByRole('button', { name: listing.title }));
+  const title = await screen.findByLabelText<HTMLInputElement>('Название');
+  const description = screen.getByRole('textbox', { name: 'Описание' });
+  const price = screen.getByRole('textbox', { name: 'Цена, ₽ в месяц' });
+  const save = () =>
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Сохранить изменения' }),
+    );
+  const focused = async (control: HTMLElement) => {
+    await waitFor(() => expect(document.activeElement === control).toBe(true));
+    expect(control.getAttribute('aria-invalid')).toBe('true');
+    expect(
+      control
+        .getAttribute('aria-describedby')
+        ?.split(' ')
+        .some(
+          (id) =>
+            document.getElementById(id)?.getAttribute('role') === 'alert' ||
+            Boolean(document.getElementById(id)?.textContent?.trim()),
+        ),
+    ).toBe(true);
+  };
+  fireEvent.change(title, { target: { value: '' } });
+  fireEvent.change(description, { target: { value: '' } });
+  fireEvent.change(price, { target: { value: '' } });
+  save();
+  await focused(description);
+  expect(api).toHaveBeenCalledWith(
+    `v1/listings/${listing.id}`,
+    'PATCH',
+    expect.objectContaining({ title: '', description: '', price: null }),
+  );
+  fireEvent.change(description, {
+    target: { value: 'Двухкомнатная квартира с лоджией.' },
+  });
+  save();
+  await focused(price);
+  const utility = document.querySelector<HTMLElement>(
+    'button[name="utilitiesIncluded"]',
+  )!;
+  expect(utility.closest('details')?.open).toBe(false);
+  fireEvent.change(price, { target: { value: '85000' } });
+  save();
+  await focused(utility);
+  expect(utility.closest('details')?.open).toBe(true);
+  fireEvent.click(utility);
+  save();
+  await screen.findByRole('button', { name: 'К публикации' });
+  expect(
+    vi.mocked(api).mock.calls.some(([url]) => url.endsWith('/transitions')),
+  ).toBe(false);
+});
+
 test('the draft editor identifies invalid title and price before sending a patch', async () => {
   setup();
   render(<OwnerListings />);
@@ -1035,7 +1124,7 @@ test('the draft editor identifies invalid title and price before sending a patch
   const title = await screen.findByLabelText('Название');
   const form = title.closest('form');
   if (!form) throw new Error('Listing editor form is missing');
-  fireEvent.change(title, { target: { value: '   ' } });
+  fireEvent.change(title, { target: { value: 'Я' } });
   fireEvent.submit(form);
   expect(screen.getByRole('alert').textContent).toContain(
     'Введите заголовок длиной не менее трёх символов.',
@@ -2321,14 +2410,14 @@ test('verified owner awaiting registration approval can read listings without ed
   expect(screen.queryByRole('button', { name: /^Далее/ })).toBeNull();
 });
 
-test('an existing apartment draft can save corrected areas without replacing other attributes', async () => {
+test('an existing apartment draft requires rooms but not the kitchen and preserves other attributes', async () => {
   setup();
   const fallback = vi.mocked(api).getMockImplementation()!;
   const property = {
     id: 'property',
     version: 2,
     category_code: 'apartment',
-    attributes: { area: 45, rooms: 2 },
+    attributes: { area: 45, floor: 2, floors: 5 },
     address: { formatted: 'Москва, улица 1' },
   };
   vi.mocked(api).mockImplementation(async (path, method, body, options) => {
@@ -2347,6 +2436,7 @@ test('an existing apartment draft can save corrected areas without replacing oth
           code: 'kitchen_area',
           name: 'Площадь кухни, м²',
           kind: 'number',
+          // Legacy catalog metadata must not require this in a manual listing.
           required: true,
           options: [],
         },
@@ -2363,7 +2453,7 @@ test('an existing apartment draft can save corrected areas without replacing oth
         ? {
             ...property,
             version: 3,
-            attributes: { area: 46, kitchen_area: 9, rooms: 3 },
+            attributes: { area: 46, rooms: 3, floor: 2, floors: 5 },
           }
         : property;
     return fallback(path, method, body, options);
@@ -2371,14 +2461,11 @@ test('an existing apartment draft can save corrected areas without replacing oth
   render(<OwnerListings />);
   fireEvent.click(await screen.findByRole('button', { name: listing.title }));
   await screen.findByLabelText('Общая площадь, м² *');
-  expect(
-    screen.queryByText(
-      'Заполните обязательные характеристики: Площадь кухни, м².',
-    ),
-  ).toBeNull();
-  expect(
-    screen.getByLabelText(/Площадь кухни, м²/).getAttribute('aria-invalid'),
-  ).toBeNull();
+  const rooms = screen.getByLabelText('Комнаты *');
+  expect(rooms.getAttribute('aria-invalid')).toBeNull();
+  const kitchen = screen.getByLabelText<HTMLInputElement>('Площадь кухни, м²');
+  expect(kitchen.required).toBe(false);
+  expect(kitchen.value).toBe('');
   const submit = screen.getByRole<HTMLButtonElement>('button', {
     name: 'Перейти к предпросмотру',
   });
@@ -2388,21 +2475,15 @@ test('an existing apartment draft can save corrected areas without replacing oth
   const characteristicsForm = areaInput.closest('form');
   if (!characteristicsForm) throw new Error('Characteristics form is missing');
   fireEvent.submit(characteristicsForm);
-  expect(screen.getByRole('alert').textContent).toContain(
-    'Заполните: Площадь кухни, м²',
-  );
-  fireEvent.change(screen.getByLabelText(/Площадь кухни, м²/), {
-    target: { value: '9' },
-  });
+  expect(screen.getByRole('alert').textContent).toContain('Заполните: Комнаты');
+  expect(kitchen.hasAttribute('aria-invalid')).toBe(false);
+  fireEvent.change(rooms, { target: { value: '3' } });
   fireEvent.submit(characteristicsForm);
   expect(screen.getByRole('alert').textContent).toContain(
     'Укажите значение больше нуля в поле «Общая площадь, м²».',
   );
   fireEvent.change(areaInput, {
     target: { value: '46' },
-  });
-  fireEvent.change(screen.getByLabelText('Комнаты *'), {
-    target: { value: '3' },
   });
   expect(screen.queryByLabelText('Адрес')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
@@ -2414,7 +2495,7 @@ test('an existing apartment draft can save corrected areas without replacing oth
   ).toBeTruthy();
   expect(api).toHaveBeenCalledWith('v1/properties/property', 'PATCH', {
     version: 2,
-    attributes: { area: 46, kitchen_area: 9, rooms: 3 },
+    attributes: { area: 46, rooms: 3, floor: 2, floors: 5 },
   });
   fireEvent.change(screen.getByLabelText('Комнаты *'), {
     target: { value: '4' },
@@ -2842,6 +2923,90 @@ function setupPricedApartmentRental(deal = 'long_rent', fixed = false) {
     return fallback(path, method, body, options);
   });
 }
+
+test.each([
+  { wizard: true, title: '' },
+  { wizard: true, title: 'Два окна в тихий двор' },
+  { wizard: false, title: '' },
+  { wizard: false, title: 'Два окна в тихий двор' },
+])(
+  'generating the description keeps the manual title "$title" (wizard: $wizard)',
+  async ({ wizard, title }) => {
+    setupPricedApartmentRental();
+    const fallback = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation(async (path, method, body, options) => {
+      if (path === 'v1/listings/content-check') return { blocked: false };
+      if (path === 'v1/properties/property-1')
+        return {
+          id: 'property-1',
+          version: 1,
+          category_code: 'apartment',
+          address: { formatted: 'Москва, Тестовая улица, 4' },
+          attributes: {
+            area: 48,
+            rooms: 2,
+            floor: 4,
+            floors: 12,
+          },
+        };
+      return fallback(path, method, body, options);
+    });
+    if (wizard) {
+      sessionStorage.setItem('raui:listing-stage:' + listing.id, 'photos');
+      render(<OwnerListings creationOnly initialListingId={listing.id} />);
+      await screen.findByRole('heading', { name: 'Фото и видео' });
+      fireEvent.click(screen.getByRole('button', { name: 'Далее к описанию' }));
+    } else {
+      render(<OwnerListings />);
+      fireEvent.click(
+        await screen.findByRole('button', { name: listing.title }),
+      );
+    }
+    const field = await screen.findByRole<HTMLInputElement>('textbox', {
+      name: 'Название',
+    });
+    fireEvent.change(field, { target: { value: title } });
+    const description = screen.getByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Описание',
+    });
+    const generate = async () => {
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Сгенерировать описание' }),
+      );
+      const undo = await screen.findByRole('button', {
+        name: 'Отменить генерацию',
+      });
+      expect(field.value).toBe(title);
+      expect(description.value).toMatch(/^Сдаётся /);
+      expect(description.value).not.toMatch(/кухн/iu);
+      return undo;
+    };
+    fireEvent.click(await generate());
+    expect(field.value).toBe(title);
+    expect(description.value).toBe(listing.description);
+    await generate();
+    const text = description.value;
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: wizard ? 'К цене и условиям' : 'Сохранить изменения',
+      }),
+    );
+    if (wizard) {
+      await screen.findByRole('heading', { name: 'Цена и условия', level: 1 });
+    } else {
+      await screen.findByText('Изменения сохранены.');
+      expect(field.value).toBe(title);
+    }
+    expect(api).toHaveBeenCalledWith(
+      `v1/listings/${listing.id}`,
+      'PATCH',
+      expect.objectContaining({ title, description: text }),
+    );
+    expect(
+      vi.mocked(api).mock.calls.some(([url]) => url.endsWith('/transitions')),
+    ).toBe(false);
+  },
+);
 
 test('the price step reveals the deposit with its presets and prioritizes the input on short screens', async () => {
   setupPricedApartmentRental();
@@ -4895,13 +5060,19 @@ test.each(['failed', 'processing'])(
     expect(screen.getByLabelText('Фото 14/21 — не заполнено')).toBeTruthy();
     fireEvent.click(next);
     const title = screen.getByLabelText('Название');
-    expect(document.activeElement).toBe(title);
+    expect((document.activeElement as HTMLElement).dataset.listingSection).toBe(
+      'photos',
+    );
     fireEvent.change(title, { target: { value: 'Квартира с видом на реку' } });
     fireEvent.click(
       screen.getByRole('button', { name: 'Сохранить изменения' }),
     );
     await screen.findByText('Изменения сохранены.');
-    fireEvent.click(screen.getByRole('button', { name: 'Далее' }));
+    await waitFor(() =>
+      expect(
+        (document.activeElement as HTMLElement).dataset.listingSection,
+      ).toBe('photos'),
+    );
     expect((document.activeElement as HTMLElement).dataset.listingSection).toBe(
       'photos',
     );

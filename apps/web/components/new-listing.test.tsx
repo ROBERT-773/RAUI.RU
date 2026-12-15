@@ -3381,6 +3381,59 @@ test.each([undefined, 'agency-1'])(
     expect(listingCalls[0]).toEqual(listingCalls[1]);
   },
 );
+test('saving an incomplete offer keeps the draft and focuses the missing price', async () => {
+  const drafts = setup();
+  render(<NewListing onCreated={vi.fn()} />);
+  await fill();
+  const price = screen.getByLabelText('Цена, ₽');
+  fireEvent.change(screen.getByLabelText('Заголовок'), {
+    target: { value: '' },
+  });
+  fireEvent.change(price, { target: { value: '' } });
+  await advanceStep(
+    screen.getByRole('button', { name: 'Сохранить в черновики' }),
+  );
+  expect([...drafts.values()][0]!.form).toMatchObject({ title: '', price: '' });
+  expect(document.activeElement).toBe(price);
+  expect(screen.getByRole('alert').textContent).toBe(
+    'Укажите цену больше нуля.',
+  );
+});
+
+test('an untitled offer reopens empty and can advance without a made-up title', async () => {
+  const drafts = setup();
+  const created = vi.fn();
+  const first = render(<NewListing onCreated={created} />);
+  await fill('long_rent');
+  const title = screen.getByLabelText<HTMLInputElement>('Заголовок');
+  expect(title.required).toBe(false);
+  fireEvent.change(title, { target: { value: '' } });
+  await advanceStep(
+    screen.getByRole('button', { name: 'Сохранить в черновики' }),
+  );
+  const [saved] = [...drafts.values()];
+  expect(saved!.form).toMatchObject({ step: 3, title: '', price: '50000' });
+  first.unmount();
+  render(
+    <NewListing
+      standalone
+      accountUserId="owner-a"
+      initialDraftId={saved!.id}
+      onCreated={created}
+    />,
+  );
+  await screen.findByRole('heading', { name: 'Цена и условия' });
+  const restored = screen.getByLabelText<HTMLInputElement>('Заголовок');
+  expect(restored.value).toBe('');
+  fireEvent.change(restored, { target: { value: ' ' } });
+  fireEvent.submit(restored.closest('form')!);
+  await waitFor(() => expect(created).toHaveBeenCalledWith('listing-1'));
+  const call = vi
+    .mocked(api)
+    .mock.calls.find(([path]) => path === 'v1/listings');
+  expect(call?.[2]).not.toHaveProperty('title');
+});
+
 test('the final step identifies an invalid title and price', async () => {
   setup();
   render(<NewListing onCreated={vi.fn()} />);
@@ -3389,7 +3442,7 @@ test('the final step identifies an invalid title and price', async () => {
   const title = screen.getByLabelText('Заголовок');
   const form = title.closest('form');
   if (!form) throw new Error('Listing form is missing');
-  fireEvent.change(title, { target: { value: '   ' } });
+  fireEvent.change(title, { target: { value: ' К ' } });
   fireEvent.submit(form);
   expect(screen.getByRole('alert').textContent).toBe(
     'Введите заголовок длиной не менее трёх символов.',

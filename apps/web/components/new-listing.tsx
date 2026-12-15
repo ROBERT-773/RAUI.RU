@@ -537,11 +537,15 @@ export default function NewListing({
   const previousScreen = useRef(screenKey);
   // Focus the new step before its inputs can receive the first keystroke.
   useLayoutEffect(() => {
-    if (previousScreen.current === screenKey) return;
+    if (
+      busy ||
+      (previousScreen.current === screenKey && !focusAfterStep.current)
+    )
+      return;
     previousScreen.current = screenKey;
     focusField(focusAfterStep.current);
     focusAfterStep.current = undefined;
-  }, [screenKey]);
+  }, [screenKey, busy]);
   useLayoutEffect(() => {
     if (standalone && !draftOpening) focusField();
   }, [standalone, draftOpening]);
@@ -948,6 +952,7 @@ export default function NewListing({
     let draft = { ...formData, step: nextStep };
     if (!background && !navigator.onLine && rememberForm(draft)) {
       setStep(nextStep);
+      if (!advancing && Object.keys(stepIssues[step]!).length) visitStep(step);
       return;
     }
     if (advancing) stepAdvancePending.current = true;
@@ -984,10 +989,18 @@ export default function NewListing({
         setAutoSavePaused(false);
         void reloadDrafts();
         if (nextStep !== step) setStep(nextStep);
-        else
+        else {
+          // A manual save never blocks an incomplete draft. Wait for the
+          // fieldset to be enabled again before focusing its first gap.
+          const field = Object.keys(stepIssues[step]!)[0];
+          if (field) {
+            setAttemptedStep(step);
+            focusAfterStep.current = field;
+          }
           setDraftNotice(
             'Черновик сохранён в кабинете. Можно продолжить сейчас или вернуться позже.',
           );
+        }
       }
     } catch (failure) {
       if (mounted.current) {
@@ -1536,7 +1549,7 @@ export default function NewListing({
         },
         listing: {
           dealType: deal,
-          ...(!deferOffer || listingTitle ? { title: listingTitle } : {}),
+          ...(listingTitle ? { title: listingTitle } : {}),
           ...(!deferOffer || price ? { price: listingPrice } : {}),
           ...(Object.keys(externalMedia).length > 0 && {
             externalMedia: mediaChanges(externalMedia),
@@ -3056,7 +3069,6 @@ export default function NewListing({
             <legend>
               <span tabIndex={-1}>Цена и условия</span>
             </legend>
-            <p>Заголовок и цена обязательны.</p>
             {regionName && <p>Регион: {regionName}</p>}
             <p>Адрес объекта: {address.trim()}</p>
             <button
@@ -3072,15 +3084,17 @@ export default function NewListing({
               <label>
                 Заголовок
                 <input
-                  required
-                  minLength={3}
+                  minLength={title.trim() ? 3 : undefined}
                   maxLength={200}
                   {...fieldAttrs('title')}
+                  aria-describedby={hintId + '-title'}
                   value={title}
                   onChange={(event) => setTitle(event.target.value)}
                 />
               </label>
-              {fieldHint('title')}
+              {fieldHint('title') || (
+                <small id={hintId + '-title'}>Необязательно</small>
+              )}
             </div>
             <div>
               <label>

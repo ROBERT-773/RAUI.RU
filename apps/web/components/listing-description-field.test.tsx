@@ -56,7 +56,6 @@ function Editor({
         value={value}
         disabled={false}
         onChange={setValue}
-        onTitleChange={setTitle}
         warningId={undefined}
       />
     </>
@@ -71,7 +70,7 @@ const field = () =>
 const heading = () =>
   screen.getByRole<HTMLInputElement>('textbox', { name: 'Название' });
 
-test('the action below the field waits for the required facts but never requires a price', () => {
+test('the action below the field requires rooms but allows missing kitchen area, title and price', () => {
   const props = {
     listingId: 'listing-2',
     value: '',
@@ -79,14 +78,13 @@ test('the action below the field waits for the required facts but never requires
     disabled: false,
     warningId: undefined,
     onChange: vi.fn(),
-    onTitleChange: vi.fn(),
   };
   const { rerender } = render(
     <ListingDescriptionField
       {...props}
       facts={{
         ...facts,
-        attributes: { ...facts.attributes, kitchen_area: '' },
+        attributes: { ...facts.attributes, rooms: '' },
       }}
     />,
   );
@@ -113,6 +111,28 @@ test('the action below the field waits for the required facts but never requires
       {...props}
       facts={{
         ...facts,
+        title: '',
+        price: '',
+        attributes: { ...facts.attributes, kitchen_area: '' },
+      }}
+    />,
+  );
+  expect(button.disabled).toBe(false);
+  rerender(
+    <ListingDescriptionField
+      {...props}
+      facts={{
+        ...facts,
+        attributes: { ...facts.attributes, kitchen_area: 49 },
+      }}
+    />,
+  );
+  expect(button.disabled).toBe(true);
+  rerender(
+    <ListingDescriptionField
+      {...props}
+      facts={{
+        ...facts,
         price: '',
         attributes: { ...facts.attributes, rooms: 0, kitchen_area: 0 },
       }}
@@ -121,7 +141,7 @@ test('the action below the field waits for the required facts but never requires
   expect(button.disabled).toBe(false);
 });
 
-test('one secondary action checks both new fields before insertion and restores both originals', async () => {
+test('generation checks the current title and changes only the description', async () => {
   vi.mocked(api).mockResolvedValue({ blocked: false });
   render(<Editor />);
   expect(screen.getAllByRole('button')).toHaveLength(1);
@@ -133,7 +153,7 @@ test('one secondary action checks both new fields before insertion and restores 
   const undo = await screen.findByRole('button', {
     name: 'Отменить генерацию',
   });
-  expect(heading().value).toBe('Сдаётся двухкомнатная квартира 48 м²');
+  expect(heading().value).toBe(facts.title);
   expect(field().value).toContain('Лобачевского');
   expect(field().value).not.toMatch(/школ|парк/iu);
   expect(api).toHaveBeenCalledExactlyOnceWith(
@@ -145,6 +165,28 @@ test('one secondary action checks both new fields before insertion and restores 
   fireEvent.click(undo);
   expect(field().value).toBe(original);
   expect(heading().value).toBe(facts.title);
+});
+
+test('an optional title stays empty when generating and undo never changes a later title', async () => {
+  vi.mocked(api).mockResolvedValue({ blocked: false });
+  render(<Editor />);
+  fireEvent.change(heading(), { target: { value: '' } });
+  submit();
+  const undo = await screen.findByRole('button', {
+    name: 'Отменить генерацию',
+  });
+  expect(heading().value).toBe('');
+  expect(field().value).toContain('Лобачевского');
+  expect(api).toHaveBeenCalledExactlyOnceWith(
+    'v1/listings/content-check',
+    'POST',
+    { title: '', description: field().value },
+    expect.objectContaining({ requireSession: true }),
+  );
+  fireEvent.change(heading(), { target: { value: 'Своё название' } });
+  fireEvent.click(undo);
+  expect(heading().value).toBe('Своё название');
+  expect(field().value).toBe(original);
 });
 
 test('older mobile browsers resize to content and reveal the footer only after generation', async () => {
@@ -181,7 +223,7 @@ test('regeneration updates changed facts and undo preserves subsequent manual ed
   await waitFor(() => expect(field().value).toContain('97 000 ₽'));
   expect(screen.queryByText(/Данные объекта изменились/)).toBeNull();
   fireEvent.change(heading(), { target: { value: 'Своё название' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Вернуть описание' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Отменить генерацию' }));
   expect(field().value).toBe(original);
   expect(heading().value).toBe('Своё название');
 });

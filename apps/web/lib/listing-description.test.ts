@@ -25,6 +25,27 @@ const facts: DescriptionFacts = {
   },
 };
 
+test('description accepts a studio with no kitchen area and checks supplied values', () => {
+  const attributes = { area: 35, rooms: 0, floor: 2, floors: 5 };
+  const studio = { ...facts, category: 'aparthotel', attributes };
+  expect(generationHint(studio)).toBeUndefined();
+  expect(composeCopy(studio).text).not.toMatch(/кухн/iu);
+  for (const kitchen_area of [0, '7,5', 35])
+    expect(
+      generationHint({
+        ...studio,
+        attributes: { ...attributes, kitchen_area },
+      }),
+    ).toBeUndefined();
+  for (const kitchen_area of [-1, 36, 'abc'])
+    expect(
+      generationHint({
+        ...studio,
+        attributes: { ...attributes, kitchen_area },
+      }),
+    ).toMatch(/кухн/iu);
+});
+
 test('description readiness checks dependencies and rejects inconsistent measurements', () => {
   const ready = (category: string, attributes: Record<string, unknown>) =>
     generationHint({ ...facts, category, deal: 'sale', attributes });

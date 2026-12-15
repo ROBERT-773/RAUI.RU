@@ -366,13 +366,6 @@
   }
 }
 @container editor (max-width: 19rem) {
-  .editor .checks {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-  }
-  .editor .checks li {
-    justify-content: center;
-  }
   .editor .actions button {
     font-size: 0.75rem;
   }

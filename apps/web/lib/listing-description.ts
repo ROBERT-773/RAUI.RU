@@ -5,6 +5,7 @@ import {
   listingMeasurementIssues,
   listingRequiredFields,
   LISTING_DESCRIPTION_LIMIT,
+  usesFlatMeasurements,
 } from '@raui/types/product';
 import { attributeLabels } from './labels';
 import {
@@ -21,16 +22,20 @@ export type DescriptionFacts = {
   attributes: Record<string, unknown>;
 };
 
-// Price and photos may be entered after the description. Validate only the
-// address and the characteristics required for this property and deal.
+// Price and photos may be entered later. Validate the kitchen only if entered.
 export function generationHint(facts: DescriptionFacts) {
   const { address, attributes, category, deal } = facts;
   if (!isListingScenario(deal, category))
     return 'Выберите тип недвижимости и сделку.';
   if (address.trim().length < 3 || address.trim().length > 500)
     return 'Для генерации укажите адрес объекта.';
-  const required = listingRequiredFields(deal, category, attributes);
-  const missing = required.find((key) => {
+  const fields = listingRequiredFields(deal, category, attributes);
+  if (
+    usesFlatMeasurements(category) &&
+    String(attributes.kitchen_area ?? '').trim()
+  )
+    fields.push('kitchen_area');
+  const missing = fields.find((key) => {
     const raw = attributes[key];
     if (!String(raw ?? '').trim()) return true;
     if (['area', 'land_area', 'room_area'].includes(key)) return !positive(raw);
@@ -55,7 +60,7 @@ export function generationHint(facts: DescriptionFacts) {
       : 'Для генерации заполните обязательные характеристики.';
   }
   const issues = listingMeasurementIssues(attributes);
-  return required.map((key) => issues[key]).find(Boolean);
+  return fields.map((key) => issues[key]).find(Boolean);
 }
 
 function positive(value: unknown) {

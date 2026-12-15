@@ -8,6 +8,7 @@ import {
   isLongRentHousing,
   isRentalCommissionPayer,
   isShortRentTime,
+  listingCardTitle,
   listingTermVisible,
   shortRentTimeKeys,
   supportsHouseOffer,
@@ -1296,6 +1297,7 @@ export class Listings {
       [listing.source_id],
     );
     return {
+      usePropertyCaption: Boolean(source && source.kind !== 'feed'),
       minimumPhotos: source?.kind === 'feed' ? (1 as const) : (5 as const),
       requireUtilities: source?.requires_utilities === true,
       strict:
@@ -1432,6 +1434,16 @@ export class Listings {
             proposedFields,
           );
         if (input.mode === 'submit') {
+          if (
+            !proposed.title.trim() &&
+            (await this.sourcePolicy(sql, listing)).usePropertyCaption
+          ) {
+            proposed.title = listingCardTitle(
+              proposedProperty.category_code,
+              proposedProperty.attributes,
+            );
+            proposedFields.title = proposed.title;
+          }
           const violation = await listingViolation(sql, proposed, {
             id: current?.id,
             selection: proposedFields.media,
@@ -2083,7 +2095,12 @@ export class Listings {
           await lockContactSeller(sql, id);
         }
         const before = await this.access.get(actor, id, sql);
-        await this.properties.access(actor, before.property_id, sql, true);
+        const property = await this.properties.access(
+          actor,
+          before.property_id,
+          sql,
+          true,
+        );
         const listing = await this.currentForEditor(actor, id, sql);
         if (listing.version !== input.version)
           throw new ConflictException('Stale listing version');
@@ -2102,6 +2119,16 @@ export class Listings {
         if (input.status === 'draft' && listing.status !== 'draft')
           await requireFreeListingDraftSlot(sql, listing.seller_id);
         if (input.status === 'moderation') {
+          // Resolve the public caption under the same row locks and in the same
+          // transaction as submission. No second PATCH or version race.
+          if (
+            !listing.title.trim() &&
+            (await this.sourcePolicy(sql, listing)).usePropertyCaption
+          )
+            listing.title = listingCardTitle(
+              property.category_code,
+              property.attributes,
+            );
           const violation = await listingViolation(sql, listing);
           if (violation)
             return refusePublication(
@@ -2129,8 +2156,8 @@ export class Listings {
             ? await this.access.visible(id, sql)
             : null;
         const [updated] = await this.db.rows<Listing>(
-          'UPDATE listings SET status=$2,version=version+1,updated_at=now() WHERE id=$1 RETURNING *',
-          [id, input.status],
+          'UPDATE listings SET status=$2,title=$3,version=version+1,updated_at=now() WHERE id=$1 RETURNING *',
+          [id, input.status, listing.title],
           sql,
         );
         if (publicBefore) {

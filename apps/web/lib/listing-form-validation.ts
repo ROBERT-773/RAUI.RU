@@ -202,7 +202,7 @@ export function offerIssues(title: string, price: number) {
   const issues: FieldIssues = {};
   const problem = descriptionError(title);
   if (problem) issues.title = problem;
-  else if (title.trim().length < 3)
+  else if (title.trim() && title.trim().length < 3)
     issues.title = 'Введите заголовок длиной не менее трёх символов.';
   else if (title.trim().length > 200)
     issues.title = 'Сократите заголовок до 200 символов.';

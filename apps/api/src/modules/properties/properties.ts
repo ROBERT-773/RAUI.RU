@@ -14,7 +14,10 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { z } from 'zod';
-import { commercialListingTypes } from '@raui/types/product';
+import {
+  commercialListingTypes,
+  manualListingDefinition,
+} from '@raui/types/product';
 import { requireManualAttributes } from '../../common/manual-listing';
 import {
   Actor,
@@ -147,10 +150,12 @@ export class Properties {
     return property;
   }
   async complete(property: Property, sql: Sql, manualDeal?: string) {
-    const definitions = await this.catalog.definitions(
-      property.category_code,
-      sql,
-    );
+    const catalog = await this.catalog.definitions(property.category_code, sql);
+    const definitions = manualDeal
+      ? catalog.map((field) =>
+          manualListingDefinition(property.category_code, field),
+        )
+      : catalog;
     validateAttributes(
       definitions,
       property.attributes,

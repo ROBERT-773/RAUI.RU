@@ -12,14 +12,14 @@ test('shows actionable blockers and clears them when the draft is ready', () => 
       hasUnsavedChanges
       offerError="Укажите цену больше нуля."
       descriptionTooShort
-      missingFieldNames={['Площадь кухни', 'Этаж']}
+      missingFieldNames={['Комнаты', 'Этаж']}
     />,
   );
   expect(screen.getByText(/Сейчас готово: 4/)).toBeTruthy();
   expect(screen.getByText('Сохраните изменения перед отправкой.')).toBeTruthy();
   expect(screen.getByText('Укажите цену больше нуля.')).toBeTruthy();
   expect(screen.getByText(/не менее 15 символов/)).toBeTruthy();
-  expect(screen.getByText(/Площадь кухни; Этаж/)).toBeTruthy();
+  expect(screen.getByText(/Комнаты; Этаж/)).toBeTruthy();
   rerender(
     <ListingModerationHints
       photosReady

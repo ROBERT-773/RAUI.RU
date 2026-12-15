@@ -2,6 +2,7 @@ import {
   isCommercialInfrastructureCode,
   listingFieldRule,
   listingDealFieldVisible,
+  manualListingDefinition,
 } from '@raui/types/product';
 
 export const commercialLand = 'Коммерческая земля';
@@ -97,7 +98,8 @@ export function listingAttributeFields<
     commercial_property_type:
       commercialType ?? answers.commercial_property_type,
   };
-  return fields.flatMap((field) => {
+  return fields.flatMap((definition) => {
+    const field = manualListingDefinition(category, definition);
     const { code, required } = field;
     const rule = listingFieldRule(deal, category, code, values);
     if (!rule.visible) return [];

@@ -29,7 +29,6 @@ test('the editor reveals a covered input on visual viewport resize without movin
           form="offer"
           previewId="preview"
           photos={5}
-          title="Объявление"
           description="Подробное описание."
           deal="sale"
           terms={{}}
@@ -107,7 +106,6 @@ test('editor checks only relevant sale, long rent and daily conditions', () => {
       form="offer"
       previewId="preview"
       photos={5}
-      title="Объявление"
       description="Подробное описание."
       deal={deal}
       category={category}
@@ -119,6 +117,8 @@ test('editor checks only relevant sale, long rent and daily conditions', () => {
     />
   );
   const { rerender } = render(bar('sale', 'room'));
+  expect(screen.queryByText('Название')).toBeNull();
+  expect(screen.getAllByRole('listitem')).toHaveLength(3);
   const ready = () => Boolean(screen.queryByLabelText('Цена — готово'));
   expect(ready()).toBe(false);
   rerender(bar('sale', 'room', { saleType: 'direct' }));

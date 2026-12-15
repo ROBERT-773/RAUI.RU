@@ -7,6 +7,53 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+test('a blank heading shows only public property facts and never overwrites a custom title', () => {
+  const { rerender } = render(
+    <PublicationLivePreview
+      category="apartment"
+      attributes={{ rooms: 2, area: '50,5' }}
+      title=" "
+    />,
+  );
+  expect(screen.getByText('2-комнатная квартира, 50,5 м²')).toBeTruthy();
+  for (const [category, attributes, caption] of [
+    ['new_build', { rooms: 0, area: 24 }, 'Студия в новостройке, 24 м²'],
+    ['room', { room_area: 15, area: 90 }, 'Комната, 15 м²'],
+    ['aparthotel', { rooms: 1, area: 40 }, '1-комнатные апартаменты, 40 м²'],
+    ['house', { area: 98, land_area: 700 }, 'Дом, 98 м²'],
+    ['townhouse', { area: 115 }, 'Таунхаус, 115 м²'],
+    ['land', { area: 900 }, 'Земельный участок, 900 м²'],
+    [
+      'commercial',
+      { area: 90, commercial_property_type: 'Офис' },
+      'Офис, 90 м²',
+    ],
+    [
+      'commercial',
+      { commercial_property_type: 'Неизвестный ввод' },
+      'Коммерческая недвижимость',
+    ],
+    [
+      'parking',
+      { area: 14, parking_unit_type: 'parking_space' },
+      'Машино-место, 14 м²',
+    ],
+  ] as const) {
+    rerender(
+      <PublicationLivePreview category={category} attributes={attributes} />,
+    );
+    expect(screen.getByText(caption)).toBeTruthy();
+    rerender(
+      <PublicationLivePreview
+        category={category}
+        attributes={attributes}
+        title="С видом на реку"
+      />,
+    );
+    expect(screen.getByText('С видом на реку')).toBeTruthy();
+  }
+});
+
 test('a reopened draft distinguishes empty, processing, failed and ready covers', () => {
   const { rerender } = render(<PublicationLivePreview />);
   expect(screen.getByText('Здесь появится обложка')).toBeTruthy();
