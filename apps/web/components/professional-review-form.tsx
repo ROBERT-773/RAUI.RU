@@ -136,6 +136,9 @@ export function ProfessionalReviewForm({
           className={styles.form}
           hidden={!open}
           method="post"
+          onChange={() => {
+            if (notice !== ratingPrompt) setNotice('');
+          }}
           onSubmit={(event) => {
             event.preventDefault();
             if (!interactive || !submit.current || busy) return;

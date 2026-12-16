@@ -7,6 +7,7 @@
   background: var(--raui-surface);
 }
 .site-utility-band {
+  container: site-tools / inline-size;
   background: var(--raui-canvas);
   border-bottom: 1px solid var(--raui-line);
 }
@@ -256,6 +257,7 @@
   outline-offset: 2px;
 }
 .raui-footer {
+  container: site-footer / inline-size;
   display: block;
   margin-top: 2.5rem;
   padding: 0;
@@ -273,6 +275,8 @@
 }
 .raui-footer-grid nav {
   display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
   justify-items: start;
   gap: 0.38rem;
 }
@@ -519,7 +523,20 @@
     grid-column: 1 / -1;
   }
 }
-@media (max-width: 38rem) {
+@container site-footer (max-width: 35rem) {
+  .raui-footer-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .raui-footer-grid nav:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+@container site-footer (max-width: 18rem) {
+  .raui-footer-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container site-tools (max-width: 38rem) {
   .site-default-tools .site-region-trigger {
     gap: 4px;
     padding-inline: 5px;
@@ -547,7 +564,7 @@
     max-width: min(23vw, 8rem);
   }
 }
-@media (max-width: 23rem) {
+@container site-tools (max-width: 23rem) {
   .site-default-tools {
     gap: 1px;
   }

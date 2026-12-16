@@ -70,6 +70,27 @@ test('collapsing a review keeps its fields until a successful submission', async
   expect(values()).toEqual(['', '', '']);
 });
 
+test.each(['Отзыв (необязательно)', 'Подпись (необязательно)'])(
+  'editing %s clears a previous confirmation but keeps the missing score hint',
+  async (label) => {
+    writeReview();
+    send.mockResolvedValueOnce({ state: 'pending' });
+    const submit = screen.getByRole('button', { name: 'Отправить оценку' });
+    fireEvent.click(submit);
+    const confirmation = 'Отзыв отправлен на модерацию.';
+    await screen.findByText(confirmation);
+    const field = screen.getByLabelText(label);
+    fireEvent.change(field, { target: { value: 'А' } });
+    expect(screen.queryByText(confirmation)).toBeNull();
+    fireEvent.click(submit);
+    fireEvent.change(field, { target: { value: 'Анна' } });
+    expect(screen.getByRole('alert').textContent).toBe(
+      'Выберите оценку от 1 до 5.',
+    );
+    expect(send).toHaveBeenCalledTimes(1);
+  },
+);
+
 test('filters preserve a draft in the same profile only, clearing it on a session change', () => {
   function tab(profileId: string, filter: string) {
     return (

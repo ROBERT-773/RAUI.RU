@@ -30,6 +30,20 @@ const listing = {
   media: [{ id: 'photo', url: '/v1/media/photo/small' }],
 };
 
+test('area stays with its unit without rewriting the listing name or accessible label', () => {
+  const title = '2-комнатная квартира, 50,5 м²';
+  const { container } = render(
+    <Card listing={{ ...listing, title }} professionalFrom="profile=example" />,
+  );
+  const link = screen.getByRole('link', { name: title });
+  expect(within(link).getByTitle(title).textContent).toBe(
+    '2-комнатная квартира, 50,5\u00a0м²',
+  );
+  expect(container.querySelector('.card-body')?.textContent).toContain(
+    '50,5\u00a0м²',
+  );
+});
+
 test('the public result card does not render private brokerage terms', () => {
   const offer = {
     ...listing,

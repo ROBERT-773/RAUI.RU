@@ -42,13 +42,20 @@
     min-height: 3rem;
     border-radius: var(--cabinet-radius-control, 0.75rem);
     color: var(--cabinet-muted, #526279);
-    font: 600 0.6875rem / 1.25 var(--cabinet-font, system-ui, sans-serif);
+    font: 600 min(0.6875rem, 3.5vw) / 1.25
+      var(--cabinet-font, system-ui, sans-serif);
+    text-align: center;
     text-decoration: none;
     -webkit-tap-highlight-color: transparent;
     transition:
       background-color 140ms ease,
       color 140ms ease,
       transform 160ms ease;
+  }
+
+  .tab span {
+    max-width: 100%;
+    overflow-wrap: anywhere;
   }
 
   .tab[aria-current='page'] {

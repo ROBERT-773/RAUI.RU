@@ -1,10 +1,10 @@
 import { Star } from 'lucide-react';
-import Image from 'next/image';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import type { ProfessionalSummary, SellerType } from '../lib/server';
 import { professionalExperienceLabel } from '../lib/professional-directory';
 import { avatarAppearance } from '../lib/avatar';
+import { ProfessionalIdentityImage } from './professional-identity-image';
 import styles from './professional-identity.module.css';
 
 export const sellerRoles: Record<SellerType, string> = {
@@ -75,6 +75,9 @@ export function ProfessionalIdentity({
   showRole?: boolean;
 }) {
   const href = '/professionals/' + encodeURIComponent(profile.id);
+  const src = profile.imageId
+    ? '/api/v1/search' + href + '/image/' + encodeURIComponent(profile.imageId)
+    : null;
   const experience =
     profile.kind === 'agent'
       ? professionalExperienceLabel(profile.experienceYears)
@@ -90,21 +93,15 @@ export function ProfessionalIdentity({
         className ? styles.identity + ' ' + className : styles.identity
       }
     >
-      {profile.imageId ? (
-        <Image
-          className={profile.kind === 'agency' ? styles.logo : styles.portrait}
-          src={
-            '/api/v1/search' +
-            href +
-            '/image/' +
-            encodeURIComponent(profile.imageId)
-          }
-          data-agency={heading && profile.kind === 'agency' ? '' : undefined}
-          width={heading ? 152 : 80}
-          height={heading ? 152 : 80}
-          alt={profile.kind === 'agency' ? 'Логотип агентства' : 'Фото агента'}
-          unoptimized
-        />
+      {src ? (
+        <ProfessionalIdentityImage
+          key={src}
+          src={src}
+          agency={profile.kind === 'agency'}
+          heading={heading}
+        >
+          <InitialAvatar name={profile.name} />
+        </ProfessionalIdentityImage>
       ) : profile.kind === 'agent' || (heading && profile.kind === 'agency') ? (
         <InitialAvatar name={profile.name} />
       ) : null}

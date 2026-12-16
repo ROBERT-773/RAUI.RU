@@ -32,6 +32,10 @@ import ListingComplaintLink from './listing-complaint-link';
 import { profileListingAnchorPrefix } from '../lib/professional-listing-return';
 import { listingImageAlt } from '../lib/listing-image-alt';
 
+function keepAreaTogether(text: string) {
+  return text.replace(/(\d) +м²/gu, '$1\u00a0м²');
+}
+
 function numericValue(value: unknown) {
   const number =
     typeof value === 'string' && /^-?\d+(?:\.\d+)?$/.test(value.trim())
@@ -381,7 +385,7 @@ export function Card({
               </span>
             )}
             <span className={styles.title} title={listing.title}>
-              {listing.title}
+              {keepAreaTogether(listing.title)}
             </span>
           </Link>
         </Heading>
@@ -487,7 +491,9 @@ export function Card({
             </div>
           )}
           {facts.length > 0 && (
-            <p className={styles.facts}>{facts.join(' · ')}</p>
+            <p className={styles.facts}>
+              {keepAreaTogether(facts.join(' · '))}
+            </p>
           )}
           {visibleMetroRows.length > 0 && (
             <ul className={styles.metro} role="list" aria-label="Метро и МЦД">

@@ -215,7 +215,8 @@ function CoverRating({
       (form === 'one' ? 'оценка' : form === 'few' ? 'оценки' : 'оценок')
     : 'из 5';
   return (
-    <a
+    <Link
+      prefetch={false}
       className={styles.profileRating}
       href="#professional-reviews"
       aria-label={'Рейтинг ' + label + ' из 5' + (count ? ', ' + votes : '')}
@@ -225,7 +226,7 @@ function CoverRating({
         <ProfileStars className={styles.coverStars} score={score} />
         <span>{votes}</span>
       </span>
-    </a>
+    </Link>
   );
 }
 
@@ -338,6 +339,17 @@ export default async function Page({ params, searchParams }: Props) {
   if (currentPage > Math.max(1, profile.listingPageCount))
     redirect(pageHref(Math.max(1, profile.listingPageCount)));
 
+  function listingsHref(
+    page: number,
+    regionCode = selected?.code,
+    listingDeal = selectedDeal,
+  ) {
+    return (
+      pageHref(page, regionCode, reviewPage, listingDeal) +
+      '#professional-listings'
+    );
+  }
+
   const dealFilters = { '': 'Все', sale: 'Продажа', rent: 'Аренда' } as const;
   const certificates = professionalCertificates(profile).filter(
     ({ published }) => published,
@@ -402,18 +414,18 @@ export default async function Page({ params, searchParams }: Props) {
         </div>
         <nav className={styles.profileLinks} aria-label="Разделы профиля">
           {agency && (
-            <a href="#agency-team">
+            <Link prefetch={false} href="#agency-team">
               <UsersRound aria-hidden="true" size={21} />
               <span>
                 Команда
                 {team ? ' (' + team.total.toLocaleString('ru-RU') + ')' : ''}
               </span>
               <ArrowDownRight aria-hidden="true" size={18} />
-            </a>
+            </Link>
           )}
           <Link
             aria-label={'Активные объявления (' + portfolioCount + ')'}
-            href={pageHref(1, '', reviewPage, '') + '#professional-listings'}
+            href={listingsHref(1, '', '')}
           >
             <House aria-hidden="true" size={21} />
             <span className={styles.listingLabel}>
@@ -422,7 +434,7 @@ export default async function Page({ params, searchParams }: Props) {
             </span>
             <ArrowDownRight aria-hidden="true" size={18} />
           </Link>
-          <a href="#professional-reviews">
+          <Link prefetch={false} href="#professional-reviews">
             <MessageSquareText aria-hidden="true" size={21} />
             <span>
               Отзывы
@@ -431,7 +443,7 @@ export default async function Page({ params, searchParams }: Props) {
                 : ''}
             </span>
             <ArrowDownRight aria-hidden="true" size={18} />
-          </a>
+          </Link>
         </nav>
       </header>
       <div className={styles.profileDetails}>
@@ -713,10 +725,7 @@ export default async function Page({ params, searchParams }: Props) {
               (option) => (
                 <Link
                   key={option}
-                  href={
-                    pageHref(1, selected?.code, reviewPage, option) +
-                    '#professional-listings'
-                  }
+                  href={listingsHref(1, selected?.code, option)}
                   aria-current={selectedDeal === option ? 'page' : undefined}
                 >
                   {dealFilters[option]}
@@ -731,7 +740,7 @@ export default async function Page({ params, searchParams }: Props) {
             aria-label="Фильтр объявлений по региону"
           >
             <Link
-              href={pageHref(1, '')}
+              href={listingsHref(1, '')}
               aria-current={!selected ? 'page' : undefined}
             >
               Все регионы ({profile.listingCount.toLocaleString('ru-RU')})
@@ -739,7 +748,7 @@ export default async function Page({ params, searchParams }: Props) {
             {workRegions.map(({ code, name }) => (
               <Link
                 key={code}
-                href={pageHref(1, code)}
+                href={listingsHref(1, code)}
                 aria-current={selected?.code === code ? 'page' : undefined}
               >
                 {name} (
@@ -773,13 +782,13 @@ export default async function Page({ params, searchParams }: Props) {
         {profile.listingPageCount > 1 && (
           <nav className="toolbar" aria-label="Страницы объявлений">
             {currentPage > 1 && (
-              <Link href={pageHref(currentPage - 1)}>Предыдущая</Link>
+              <Link href={listingsHref(currentPage - 1)}>Предыдущая</Link>
             )}
             <span>
               Страница {currentPage} из {profile.listingPageCount}
             </span>
             {currentPage < profile.listingPageCount && (
-              <Link href={pageHref(currentPage + 1)}>Следующая</Link>
+              <Link href={listingsHref(currentPage + 1)}>Следующая</Link>
             )}
           </nav>
         )}

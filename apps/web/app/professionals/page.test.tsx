@@ -1397,6 +1397,15 @@ test('listing type, region and pagination keep each other and the originating di
     deal: 'rent',
     from,
   });
+  for (const label of [
+    'Все регионы (28)',
+    'Татарстан (1)',
+    'Продажа',
+    'Предыдущая',
+    'Следующая',
+  ]) {
+    expect(href(label).hash).toBe('#professional-listings');
+  }
   expect(Object.fromEntries(href('Следующая').searchParams)).toEqual({
     ...location,
     page: '3',

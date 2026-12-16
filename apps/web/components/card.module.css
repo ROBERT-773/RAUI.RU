@@ -311,6 +311,14 @@
   position: relative;
 }
 
+.standalone:not(.homeCompact) {
+  container: listing-card / inline-size;
+}
+
+.standalone:not(.homeCompact) :global(.price) {
+  font-size: min(1.4rem, 10.5cqi);
+}
+
 .standalone:not(.homeCompact) .title {
   padding: 0.75rem 0.875rem 0;
   line-height: 1.3;
