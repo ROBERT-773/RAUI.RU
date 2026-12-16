@@ -53,7 +53,10 @@ import ListingExternalMediaLinks from '../../../components/listing-external-medi
 import PublicPhotoGallery from '../../../components/public-photo-gallery';
 import ListingSecondaryActions from './listing-secondary-actions';
 import ListingPrintButton from './listing-print-button';
-import { ListingAuthors } from '../../../components/professional-identity';
+import {
+  ListingAuthors,
+  ListingAuthorSummary,
+} from '../../../components/listing-authors';
 import RecentlyViewedListings from '../../../components/recently-viewed-listings';
 import { catalogHref } from '../../../lib/catalog-links';
 import Breadcrumbs from '../../../components/breadcrumbs';
@@ -362,6 +365,7 @@ export default async function Page({
               canComplain={management !== 'owner'}
             />
           </div>
+          <ListingAuthorSummary profiles={data.professionals} />
           {(callsAllowed || messagesAllowed) && (
             <a
               className={`${styles.action} ${styles.contactShortcut}`}
@@ -590,6 +594,9 @@ export default async function Page({
       <ListingAuthors
         profiles={data.professionals}
         sellerType={data.sellerType}
+        messagesAllowed={messagesAllowed}
+        callsAllowed={callsAllowed}
+        managed={Boolean(management)}
       />
       {(locality || region_code) && (
         <Suspense fallback={null}>

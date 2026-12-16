@@ -10,6 +10,17 @@ export const visibleProfessionals = `
             OR (o.active AND o.kind = 'agency'))
 `;
 
+// The same portfolio underlies a profile, the directory and listing author cards.
+export function professionalListingOwner(profile: 'p' | 'profile') {
+  return `((${profile}.agent_id IS NOT NULL AND l.seller_id = ${profile}.agent_id)
+        OR (${profile}.agency_id IS NOT NULL AND l.organization_id = ${profile}.agency_id))`;
+}
+
+export const publicProfessionalListingCount = `(
+  SELECT count(*)::int FROM listings l JOIN public_search_listings v ON v.id=l.id
+  WHERE ${professionalListingOwner('p')}
+)`;
+
 export function publicAffiliatedAgencies(
   agentId: 'i.agent_id' | 'profile.agent_id',
 ) {

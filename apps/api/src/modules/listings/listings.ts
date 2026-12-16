@@ -102,7 +102,10 @@ import { Database, Sql } from '../database/database';
 import {
   visibleProfessionals,
   profileRegistrationMonth,
+  publicProfessionalListingCount,
 } from '../professional/public-profile-visibility';
+import { publicProfessionalRating } from '../professional/reviews';
+import type { ProfessionalCard } from '../professional/directory';
 import { Audit } from '../audit/audit';
 import {
   Listing,
@@ -643,19 +646,31 @@ export class Listings {
       ),
       publicListingContact(this.db.pool, id),
       this.media.publicAssets(this.db.pool, id),
-      this.db.rows<{
-        id: string;
-        name: string;
-        kind: 'agent' | 'agency';
-        imageId: string | null;
-        registeredMonth: string | null;
-      }>(
-        `SELECT DISTINCT p.id, p.display_name AS name, p.image_id AS "imageId",
-                ${profileRegistrationMonth} AS "registeredMonth",
-                CASE WHEN p.agent_id IS NULL THEN 'agency' ELSE 'agent' END AS kind
-         ${visibleProfessionals}
-         AND (p.agent_id = $1 OR p.agency_id = $2)
-         ORDER BY kind, p.id`,
+      this.db.rows<
+        Pick<
+          ProfessionalCard,
+          'imageId' | 'rating' | 'reviewCount' | 'writtenReviewCount'
+        > & {
+          id: string;
+          name: string;
+          kind: 'agent' | 'agency';
+          registeredMonth: string | null;
+          showRating: boolean;
+          activeListings: number;
+        }
+      >(
+        `WITH authors AS (
+           SELECT DISTINCT p.id, p.display_name AS name, p.image_id, p.show_rating,
+                  p.agent_id, p.agency_id, ${profileRegistrationMonth} AS "registeredMonth",
+                  CASE WHEN p.agent_id IS NULL THEN 'agency' ELSE 'agent' END AS kind
+           ${visibleProfessionals}
+           AND (p.agent_id = $1 OR p.agency_id = $2)
+         )
+         SELECT p.id, p.name, p.kind, p.image_id AS "imageId", p."registeredMonth",
+                p.show_rating AS "showRating", scores.*,
+                ${publicProfessionalListingCount} AS "activeListings"
+         FROM authors p CROSS JOIN LATERAL (${publicProfessionalRating('p')}) scores
+         ORDER BY p.kind, p.id`,
         [listing.seller_id, listing.organization_id],
       ),
     ]);

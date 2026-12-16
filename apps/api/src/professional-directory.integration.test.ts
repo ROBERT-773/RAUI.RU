@@ -58,6 +58,36 @@ test('public directory uses the services, specializations, districts and agency 
       body: JSON.stringify(body),
     });
   }
+  async function listingAuthors(id: string) {
+    const response = await fetch(base + '../listings/' + id + '/public');
+    assert.equal(response.status, 200);
+    const { professionals } = (await response.json()) as {
+      professionals: {
+        id: string;
+        kind: 'agent' | 'agency';
+        rating: number | null;
+        showRating: boolean;
+        reviewCount: number;
+        writtenReviewCount: number;
+        activeListings: number;
+      }[];
+    };
+    for (const author of professionals) {
+      assert.deepEqual(Object.keys(author).sort(), [
+        'activeListings',
+        'id',
+        'imageId',
+        'kind',
+        'name',
+        'rating',
+        'registeredMonth',
+        'reviewCount',
+        'showRating',
+        'writtenReviewCount',
+      ]);
+    }
+    return professionals;
+  }
   async function find(query: Record<string, string>) {
     const response = await fetch(
       base +
@@ -911,6 +941,47 @@ test('public directory uses the services, specializations, districts and agency 
         assert.equal(all.listingPortfolioCount, 29);
         assert.equal(all.listingPageCount, 3);
         assert.deepEqual(all.listingDeals, ['sale', 'rent']);
+      }
+      // A member's own listing does not advertise their agency. Conversely,
+      // an agency listing must not pick an arbitrary member as its agent.
+      assert.deepEqual(
+        (await listingAuthors(idByTitle.get('Personal portfolio')!)).map(
+          (a) => a.id,
+        ),
+        [agentProfile],
+      );
+      assert.deepEqual(
+        (await listingAuthors(idByTitle.get('Agency portfolio')!)).map(
+          (a) => a.id,
+        ),
+        [agencyId],
+      );
+      assert.deepEqual(
+        await listingAuthors(idByTitle.get('Other portfolio')!),
+        [],
+      );
+      // Distinct totals expose any mixing of the two portfolios. Neither
+      // paused nor expired offers count, and multiple regions do not duplicate authors.
+      await db.query(
+        `INSERT INTO listings(property_id,source_id,seller_id,deal_type,price,title,status,published_at)
+         VALUES($1,$2,$3,'sale',100,'Extra personal listing','published',now())`,
+        [property, direct, agent.id],
+      );
+      const authors = await listingAuthors(offers.rows[0]!.id);
+      assert.deepEqual(
+        authors.map(({ id, kind, activeListings }) => [
+          id,
+          kind,
+          activeListings,
+        ]),
+        [
+          [agencyId, 'agency', 29],
+          [agentProfile, 'agent', 30],
+        ],
+      );
+      for (const author of authors) {
+        const profile = await listings(author.id);
+        assert.equal(author.activeListings, profile.listingPortfolioCount);
       }
       assert.equal(
         (
@@ -1896,6 +1967,10 @@ test('public directory uses the services, specializations, districts and agency 
   await t.test(
     'changing rating visibility masks all public totals but keeps written reviews and owner views',
     async () => {
+      // Start the independent privacy scenario with its own local HTTP request window.
+      await db.query(
+        "UPDATE rate_limits SET reset_at=now()-interval '1 second' WHERE key='api:127.0.0.1'",
+      );
       const personalOwner = await account('agent');
       const agencyOwner = await account('agency');
       const reviewer = await account('buyer');
@@ -1967,6 +2042,32 @@ test('public directory uses the services, specializations, districts and agency 
         assert.equal(value.rating, rating);
         assert.equal(value.reviewCount, reviewCount);
         assert.equal(value.writtenReviewCount, writtenReviewCount);
+      }
+      const listingId = randomUUID();
+      await db.query(
+        `WITH address AS (
+           INSERT INTO addresses(formatted,locality,region_code,point)
+           VALUES('Fixture','Москва','moscow',ST_SetSRID(ST_MakePoint(37,55),4326)) RETURNING id
+         ), property AS (
+           INSERT INTO properties(created_by,category_code,address_id)
+           SELECT $1,'apartment',id FROM address RETURNING id
+         ), source AS (
+           INSERT INTO listing_sources(kind,organization_id) VALUES('agency',$2) RETURNING id
+         )
+         INSERT INTO listings(id,property_id,source_id,seller_id,organization_id,deal_type,price,title,status,published_at)
+         SELECT $3,property.id,source.id,$1,$2,'sale',100,'Public author fixture','published',now()
+         FROM property CROSS JOIN source`,
+        [personalOwner.id, organization, listingId],
+      );
+      const emptyAuthors = await listingAuthors(listingId);
+      assert.equal(emptyAuthors.length, 2);
+      for (const author of emptyAuthors) {
+        assert.equal(author.showRating, true);
+        assertScores(author, {
+          rating: null,
+          reviewCount: 0,
+          writtenReviewCount: 0,
+        });
       }
       const teamPath = base + 'professionals/' + agencyProfile.id + '/team';
       async function checkTeam(scores: Scores) {
@@ -2047,6 +2148,12 @@ test('public directory uses the services, specializations, districts and agency 
               ).then((response) => read<ReviewPage>(response)),
             ]);
           assertScores(publicDetail, scores);
+          const author = (await listingAuthors(listingId)).find(
+            ({ id }) => id === profile.id,
+          );
+          assert.ok(author);
+          assert.equal(author.showRating, visible);
+          assertScores(author, publicDetail);
           assertScores(reviews, scores);
           assertScores(signedInPublic, scores);
           const directory = (await find({ kind, q: profile.name })).items[0];
@@ -2153,7 +2260,13 @@ test('public directory uses the services, specializations, districts and agency 
       const schema = (path: string) =>
         docs.paths[path]!.get.responses['200']!.content['application/json']
           .schema;
+      const authorSchema = schema('/v1/listings/{id}/public').properties
+        .professionals!.items!;
+      assert.ok(authorSchema.properties.showRating);
+      assert.ok(authorSchema.properties.activeListings);
+      assert.ok(authorSchema.properties.writtenReviewCount);
       for (const item of [
+        authorSchema,
         schema('/v1/search/professionals'),
         schema('/v1/search/professionals/{id}'),
         schema('/v1/search/professionals/{id}/team'),

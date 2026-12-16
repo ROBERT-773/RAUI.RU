@@ -58,6 +58,11 @@ export type ProfessionalSummary = {
   experienceYears?: number | null;
   reviewExcerpt?: string | null;
 };
+export type ListingProfessional = ProfessionalSummary &
+  Pick<
+    ProfessionalFields,
+    'showRating' | 'rating' | 'reviewCount' | 'writtenReviewCount'
+  > & { activeListings?: number };
 export type ProfessionalDirectoryEntry = ProfessionalSummary &
   ProfessionalFields & {
     agencies?: PublicAgency[];
@@ -302,7 +307,7 @@ export interface Detail {
   commercialLeaseType?: CommercialLeaseType;
   newBuild?: PublicNewBuildFacts;
   rentalTerms?: PublicRentalTerms;
-  professionals?: ProfessionalSummary[];
+  professionals?: ListingProfessional[];
   sellerType?: SellerType;
   property: {
     category_code: string;

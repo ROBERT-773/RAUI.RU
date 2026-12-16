@@ -3,8 +3,18 @@
 }
 
 .contactHeading:focus-visible {
-  outline: 2px solid #07537b;
+  outline: 2px solid transparent;
   outline-offset: 0.25rem;
+  position: relative;
+}
+.contactHeading:focus-visible::before {
+  content: '';
+  position: absolute;
+  inset-block: 0.16em;
+  inset-inline-start: -0.55rem;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--public-accent, #1657bf);
 }
 
 .phones {

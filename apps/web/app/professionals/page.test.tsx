@@ -460,7 +460,7 @@ test('switching list and tiles preserves the same page, filters and profile retu
     }),
   );
   const back = href('Агенты и агентства');
-  expect(screen.queryByRole('combobox', { name: 'Оценка' })).toBeNull();
+  expect(screen.queryByRole('group', { name: 'Оцените агента' })).toBeNull();
   expect(Object.fromEntries(back.searchParams)).toEqual(tiles);
   expect(back.hash).toBe('#professional-result-' + first.id);
   profileView.unmount();
@@ -482,7 +482,7 @@ test('switching list and tiles preserves the same page, filters and profile retu
       searchParams: Promise.resolve(Object.fromEntries(compose.searchParams)),
     }),
   );
-  expect(screen.getByRole('combobox', { name: 'Оценка' })).toBeTruthy();
+  expect(screen.getByRole('group', { name: 'Оцените агента' })).toBeTruthy();
   const composeBack = href('Агенты и агентства');
   expect(Object.fromEntries(composeBack.searchParams)).toEqual(tiles);
   expect(composeBack.hash).toBe('#professional-result-compose-' + first.id);
@@ -1420,3 +1420,36 @@ test.each([true, false])(
     expect(href('Команда (0)').hash).toBe('#agency-team');
   },
 );
+test('an agency review deep link opens the correct rating group without choosing a score', async () => {
+  backend.mockImplementation(async (path) => {
+    if (path === '/v1/regions') return Response.json({ items: regions });
+    if (path.includes('/reviews?') || path.includes('/team?'))
+      return Response.json({
+        rating: null,
+        reviewCount: 0,
+        writtenReviewCount: 0,
+        items: [],
+        matched: 0,
+        total: 0,
+      });
+    return Response.json({
+      ...profile,
+      listings: [],
+      listingPageCount: 1,
+      listingCountsByRegion: {},
+    });
+  });
+  render(
+    await ProfilePage({
+      params: Promise.resolve({ id: profile.id }),
+      searchParams: Promise.resolve({ review: '1' }),
+    }),
+  );
+  const form = screen.getByRole('group', { name: 'Оцените агентство' });
+  expect(within(form).getAllByRole('radio')).toHaveLength(5);
+  expect(within(form).queryByRole('radio', { checked: true })).toBeNull();
+  expect(
+    screen.getByLabelText('Отзыв (необязательно)').hasAttribute('placeholder'),
+  ).toBe(false);
+  expect(screen.queryByText('Оцените агента')).toBeNull();
+});

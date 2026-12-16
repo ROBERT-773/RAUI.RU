@@ -7,7 +7,7 @@ import { professionalExperienceLabel } from '../lib/professional-directory';
 import { avatarAppearance } from '../lib/avatar';
 import styles from './professional-identity.module.css';
 
-const roles: Record<SellerType, string> = {
+export const sellerRoles: Record<SellerType, string> = {
   owner: 'Собственник',
   agent: 'Агент по недвижимости',
   agency: 'Агентство недвижимости',
@@ -109,7 +109,7 @@ export function ProfessionalIdentity({
         <InitialAvatar name={profile.name} />
       ) : null}
       <div className={styles.caption}>
-        {heading && showRole && <p>{roles[profile.kind]}</p>}
+        {heading && showRole && <p>{sellerRoles[profile.kind]}</p>}
         {heading ? (
           <h1>{profile.name}</h1>
         ) : (
@@ -117,7 +117,7 @@ export function ProfessionalIdentity({
             {profile.name}
           </Link>
         )}
-        {!heading && showRole && <p>{roles[profile.kind]}</p>}
+        {!heading && showRole && <p>{sellerRoles[profile.kind]}</p>}
         {experience && <p>{experience}</p>}
         {registration && (
           <p>
@@ -137,29 +137,5 @@ export function ProfessionalIdentity({
         {children}
       </div>
     </div>
-  );
-}
-export function ListingAuthors({
-  profiles = [],
-  sellerType = 'other',
-}: {
-  profiles?: ProfessionalSummary[] | undefined;
-  sellerType?: SellerType | undefined;
-}) {
-  return (
-    <section className="panel" aria-labelledby="listing-professionals">
-      <h2 id="listing-professionals">Кто разместил объявление</h2>
-      {profiles.length > 0 ? (
-        <ul className={styles.authors}>
-          {profiles.map((profile) => (
-            <li key={profile.id}>
-              <ProfessionalIdentity profile={profile} />
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p>{roles[sellerType]}</p>
-      )}
-    </section>
   );
 }

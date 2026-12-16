@@ -2468,11 +2468,34 @@ export function enrichOpenApi(document: OpenAPIObject) {
                     maxItems: 2,
                     items: {
                       type: 'object',
-                      required: ['id', 'name', 'kind', 'imageId'],
+                      required: [
+                        'id',
+                        'name',
+                        'kind',
+                        'imageId',
+                        'showRating',
+                        'activeListings',
+                        ...Object.keys(publicReputation),
+                      ],
                       properties: {
                         id: { type: 'string', format: 'uuid' },
                         name: { type: 'string' },
                         kind: { type: 'string', enum: ['agent', 'agency'] },
+                        showRating: { type: 'boolean' },
+                        activeListings: {
+                          type: 'integer',
+                          minimum: 0,
+                          description:
+                            'Active public listings in this profile across all regions and deals.',
+                        },
+                        ...Object.fromEntries(
+                          Object.entries(publicReputation).map(
+                            ([key, value]) => [
+                              key,
+                              z.toJSONSchema(value) as SchemaObject,
+                            ],
+                          ),
+                        ),
                         registeredMonth: {
                           type: 'string',
                           pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$',

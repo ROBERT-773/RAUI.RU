@@ -1,0 +1,128 @@
+.form {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.score {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.score legend {
+  margin-bottom: 0.45rem;
+  padding: 0;
+  color: var(--raui-ink);
+  font-weight: 680;
+  font-size: 1.125rem;
+  letter-spacing: -0.02em;
+}
+
+.score .recipient {
+  max-width: 100%;
+  margin: 0 0 0.4rem;
+  color: var(--card-accent, var(--raui-focus));
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.stars {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(44px, 1fr));
+  max-width: 16rem;
+  color: #647791;
+  --gold: #a45b08;
+  --gold-fill: #ffc455;
+}
+
+.stars .star {
+  position: relative;
+  min-height: 44px;
+}
+
+.stars .star input[type='radio'] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+  opacity: 0;
+  scroll-margin-block: 6rem;
+}
+
+.star span {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  border-radius: 0.75rem;
+  pointer-events: none;
+}
+
+.star:has(input:checked) svg,
+.star:has(~ .star input:checked) svg {
+  color: var(--gold);
+  fill: var(--gold-fill);
+}
+
+.star input:focus-visible + span {
+  outline: 2px solid var(--card-accent);
+  outline-offset: -2px;
+}
+
+.star input:checked + span,
+.star input:enabled:hover + span {
+  background: var(--card-tint);
+}
+
+.form input::placeholder {
+  color: var(--raui-muted);
+  opacity: 1;
+}
+
+.form .prompt,
+.form .notice {
+  margin: 0;
+  font-size: 0.925rem;
+  color: var(--raui-ink);
+}
+
+.form .prompt {
+  margin-top: 0.4rem;
+  color: #a02031;
+}
+
+.form .notice:empty {
+  position: absolute;
+  margin: 0;
+  height: 0;
+}
+
+@media (prefers-color-scheme: dark) {
+  .stars {
+    color: #99aec9;
+    --gold: #ffda84;
+    --gold-fill: #ffce65;
+  }
+
+  .form .prompt {
+    color: #ffb4be;
+  }
+}
+
+@media (forced-colors: active) {
+  .star span {
+    display: none;
+  }
+
+  .stars .star input[type='radio'] {
+    position: static;
+    opacity: 1;
+    appearance: auto;
+  }
+}

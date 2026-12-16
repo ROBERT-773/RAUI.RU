@@ -55,13 +55,6 @@
 .caption p {
   color: #465c6b;
 }
-.authors {
-  padding: 0;
-  list-style: none;
-}
-.authors li + li {
-  border-top: 1px solid #d7e1e7;
-}
 .imageEditor {
   display: grid;
   justify-items: start;

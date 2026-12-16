@@ -20,6 +20,17 @@
   overflow-wrap: anywhere;
 }
 
+.summary > button[data-tip]:not(:hover, :focus-visible, [aria-pressed='true']),
+.related
+  button[data-tip='Избранное']:not(
+    :hover,
+    :focus-visible,
+    [aria-pressed='true']
+  ) {
+  color: var(--public-accent, #1657bf);
+  background: var(--raui-surface, #fff);
+  border-color: var(--raui-line, #ccd9ec);
+}
 .summary h1 {
   margin: 0.45rem 0 0.6rem;
   font-size: clamp(1.35rem, 2.7vw, 2.15rem);
@@ -29,7 +40,7 @@
 
 .deal {
   margin: 0;
-  color: var(--raui-action, #155642);
+  color: var(--raui-action, #1657bf);
   font-size: 0.875rem;
   font-weight: 650;
 }
@@ -78,6 +89,7 @@
 .secondaryToggle,
 .shareButton,
 .secondaryMap,
+.secondaryControls [data-listing-note] button[data-tip],
 .secondaryControls [data-listing-action='compare'],
 .secondaryComplaint > a {
   box-sizing: border-box;
@@ -89,10 +101,10 @@
   align-items: center;
   justify-content: center;
   gap: 0.375rem;
-  border: 1px solid #c9d8d1;
+  border: 1px solid var(--raui-line, #ccd9ec);
   border-radius: 0.625rem;
   background: var(--raui-surface, #fff);
-  color: var(--raui-action, #155642);
+  color: var(--raui-action, #1657bf);
   font: inherit;
   font-size: 0.875rem;
   font-weight: 600;
@@ -102,6 +114,7 @@
 
 .shareButton,
 .secondaryMap,
+.secondaryControls [data-listing-note] button[data-tip],
 .secondaryControls [data-listing-action='compare'],
 .secondaryComplaint > a {
   display: inline-flex;
@@ -110,14 +123,16 @@
 .secondaryToggle:is(:hover, [aria-expanded='true']),
 .shareButton:is(:hover, [aria-expanded='true']),
 .secondaryMap:is(:hover, [aria-expanded='true']),
+.secondaryControls [data-listing-note] button[data-tip]:hover,
 .secondaryControls [data-listing-action='compare']:hover,
 .secondaryComplaint > a:hover {
-  background: var(--public-raised, #e6f4eb);
+  background: var(--public-raised, #eef5ff);
 }
 
 .secondaryToggle:focus-visible,
 .shareButton:focus-visible,
 .secondaryMap:focus-visible,
+.secondaryControls [data-listing-note] button[data-tip]:focus-visible,
 .secondaryControls [data-listing-action='compare']:focus-visible,
 .secondaryComplaint > a:focus-visible,
 .mapSlot > section:focus-visible {
@@ -248,8 +263,8 @@
   }
 
   .secondaryMap,
-  .secondaryControls [data-listing-action='compare'],
   .secondaryControls [data-listing-note] button[data-tip],
+  .secondaryControls [data-listing-action='compare'],
   .secondaryComplaint > a {
     display: inline-flex;
     justify-content: flex-start;
@@ -295,14 +310,14 @@
   padding: 0.6rem 1rem;
   border-radius: 0.625rem;
   color: #fff;
-  background: var(--public-button, var(--raui-action, #155642));
+  background: var(--public-button, var(--raui-action, #1657bf));
   text-align: center;
   text-decoration: none;
   font-weight: 650;
 }
 
 .action:hover {
-  background: var(--public-button-hover, #0e4535);
+  background: var(--public-button-hover, #0b419d);
 }
 
 .action:focus-visible {
@@ -437,7 +452,7 @@
 
 .confirmedTerm {
   margin: 0;
-  color: var(--raui-action, #155642);
+  color: var(--raui-action, #1657bf);
   font-weight: 650;
 }
 
@@ -532,7 +547,7 @@
   width: fit-content;
   min-height: 44px;
   padding-block: 0.75rem;
-  color: var(--raui-action, #155642);
+  color: var(--raui-action, #1657bf);
   cursor: pointer;
   font-weight: 600;
 }

@@ -8,6 +8,7 @@ import {
   useState,
   type FormEvent,
 } from 'react';
+import { MessageCircle, Phone } from 'lucide-react';
 import { api, ApiError, track } from '../lib/client';
 import { formatListingPrice, listingContactCopy } from '../lib/labels';
 import { reportListingEvent } from '../lib/listing-event';
@@ -218,6 +219,7 @@ export default function SellerContact({
             void reveal();
           }}
         >
+          <Phone size={18} aria-hidden="true" />
           {revealing ? 'Загрузка…' : 'Показать телефон'}
         </button>
       )}
@@ -263,6 +265,7 @@ export default function SellerContact({
           disabled={checking}
           onClick={() => void openMessage()}
         >
+          <MessageCircle size={18} aria-hidden="true" />
           {checking ? 'Проверяем вход…' : 'Написать автору'}
         </button>
       )}

@@ -259,7 +259,7 @@ export default async function Page({ params, searchParams }: Props) {
       headers(),
     ]);
   const teamPageNumber = pageNumber(teamPage);
-  const openReview = review === '1' && profile.kind === 'agent';
+  const openReview = review === '1';
   const nameSearch = teamSearch(teamQ);
   const team =
     profile.kind === 'agency'
@@ -687,8 +687,10 @@ export default async function Page({ params, searchParams }: Props) {
           <p>Не удалось загрузить отзывы.</p>
         )}
         <ProfessionalReviewForm
-          key={id + ':' + openReview}
+          key={id}
           profileId={id}
+          kind={profile.kind}
+          profileName={profile.name}
           initiallyOpen={openReview}
         />
       </section>

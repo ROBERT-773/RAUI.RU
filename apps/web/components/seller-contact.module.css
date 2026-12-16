@@ -1,43 +1,54 @@
 .stack {
   display: grid;
   align-content: start;
-  justify-items: start;
+  justify-items: stretch;
   gap: 0.45rem;
 }
 .action {
   min-height: 2.75rem;
-  min-width: 9rem;
+  display: inline-flex;
+  gap: 0.55rem;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  min-width: 0;
   padding: 0.5rem 1rem;
-  border: 1px solid #287052;
+  border: 1px solid #1556c7;
   border-radius: 0.65rem;
-  background: #edf7f0;
-  color: #174e38;
+  background: #1556c7;
+  color: white;
   font: inherit;
   font-weight: 650;
   cursor: pointer;
 }
+.action[aria-haspopup='dialog'] {
+  color: var(--public-accent, #1657bf);
+  background: var(--public-raised, #eef5ff);
+  border-color: var(--raui-line);
+}
 .action:is(:hover, :focus-visible) {
-  background: #19593f;
+  background: #0b419d;
   color: white;
 }
 .stack :is(button, a, textarea):focus-visible {
-  outline: 3px solid #257d61;
+  outline: 3px solid var(--raui-focus, #1657bf);
   outline-offset: 2px;
 }
 .numbers {
   display: grid;
-  justify-items: start;
+  justify-items: stretch;
   gap: 0.25rem;
 }
 .numbers a {
+  justify-content: center;
   display: inline-flex;
   align-items: center;
   min-height: 2.75rem;
   padding-inline: 0.6rem;
-  border: 1px solid #aeccbc;
+  border: 1px solid var(--raui-line, #ccd9ec);
   border-radius: 0.65rem;
-  color: #174e38;
-  background: #edf7f0;
+  color: var(--public-accent, #1657bf);
+  background: var(--public-raised, #eef5ff);
   font-weight: 650;
   white-space: nowrap;
   text-underline-offset: 0.16em;
@@ -49,14 +60,14 @@
   overflow: auto;
   margin: auto;
   padding: 1.15rem;
-  color: #183229;
-  background: white;
-  border: 1px solid #c9dcd2;
+  color: var(--raui-ink, #0b2145);
+  background: var(--raui-surface, #fff);
+  border: 1px solid var(--raui-line, #ccd9ec);
   border-radius: 1rem;
-  box-shadow: 0 12px 48px #132b233b;
+  box-shadow: 0 12px 48px #0b21453b;
 }
 .popup::backdrop {
-  background: #13382a55;
+  background: #07183288;
 }
 .header {
   display: flex;
@@ -66,6 +77,7 @@
   font-size: 1.125rem;
 }
 .header button {
+  color: inherit;
   min-width: 2.75rem;
   min-height: 2.75rem;
   background: transparent;
@@ -79,7 +91,7 @@
   margin-block: 0.65rem 1rem;
   padding: 0.65rem 0.8rem;
   border-radius: 0.5rem;
-  background: #f0f6f2;
+  background: var(--public-raised, #eef5ff);
   overflow-wrap: anywhere;
 }
 .popup form,
@@ -88,6 +100,11 @@
   gap: 0.6rem;
 }
 .popup textarea {
+  color: inherit;
+  border-radius: 0.65rem;
+  border: 1px solid var(--raui-control-line, #6783b2);
+  background: var(--raui-surface, #fff);
+  padding: 0.6rem;
   width: 100%;
   box-sizing: border-box;
   resize: vertical;
@@ -106,12 +123,12 @@
 .questions button {
   min-height: 2.75rem;
   padding: 0.35rem 0.65rem;
-  border: 1px solid #aeccbc;
+  border: 1px solid var(--raui-line, #ccd9ec);
   border-radius: 1rem;
-  background: white;
-  color: #235d42;
+  background: var(--raui-surface, #fff);
+  color: var(--public-accent, #1657bf);
   cursor: pointer;
 }
 .questions button:hover {
-  background: #edf7f0;
+  background: var(--public-raised, #eef5ff);
 }

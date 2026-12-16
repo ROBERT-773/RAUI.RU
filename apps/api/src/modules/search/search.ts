@@ -109,6 +109,8 @@ import {
   visibleProfessionals,
   profileRegistrationMonth,
   publicAffiliatedAgencies,
+  professionalListingOwner,
+  publicProfessionalListingCount,
 } from '../professional/public-profile-visibility';
 import {
   ProfessionalProfileImageController,
@@ -654,9 +656,7 @@ export class Search {
               FROM page_items i JOIN public_professional_profiles p ON p.id=i.id
               CROSS JOIN LATERAL (SELECT p.image_id AS "imageId",${professionalDetails()},rating.*,
                 CASE WHEN $2::text IS NOT NULL THEN ${recentProfessionalReviewExcerpt} END AS "reviewExcerpt",
-                (SELECT count(*)::int FROM listings l JOIN public_search_listings v ON v.id=l.id
-                  WHERE (p.agent_id IS NOT NULL AND l.seller_id=p.agent_id)
-                     OR (p.agency_id IS NOT NULL AND l.organization_id=p.agency_id)) AS "listingCount"
+                ${publicProfessionalListingCount} AS "listingCount"
                 FROM (${publicProfessionalRating('p')}) rating) details) AS items,
              jsonb_build_object(
                'agent', count(*) FILTER (WHERE kind = 'agent'),
@@ -798,8 +798,7 @@ export class Search {
                 v.attributes, v.published_at, v.region_code,
                 CASE WHEN v.deal_type='sale' THEN 'sale' ELSE 'rent' END AS deal_group
          FROM profile
-         JOIN listings l ON (profile.agent_id IS NOT NULL AND l.seller_id = profile.agent_id)
-                          OR (profile.agency_id IS NOT NULL AND l.organization_id = profile.agency_id)
+         JOIN listings l ON ${professionalListingOwner('profile')}
          JOIN public_search_listings v ON v.id = l.id
        ), inventory AS (
          SELECT count(*)::int AS "listingPortfolioCount",
