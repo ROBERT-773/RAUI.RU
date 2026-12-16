@@ -1,6 +1,16 @@
 .directory {
+  --raui-directory-contrast: 1;
+  --directory-star: #945813;
+  --directory-star-empty: #738399;
   --raui-action: var(--raui-brand-focus);
   --raui-focus: var(--raui-brand-focus);
+}
+
+@media (prefers-color-scheme: dark) {
+  .directory {
+    --directory-star: #ffce65;
+    --directory-star-empty: #778ca5;
+  }
 }
 
 .directory h1 {
@@ -16,7 +26,7 @@
 }
 .tabs {
   gap: 0.35rem;
-  border-bottom: 1px solid #ccd8e1;
+  border-bottom: 1px solid var(--raui-line);
   margin-bottom: 1.3rem;
 }
 .tabs a {
@@ -41,8 +51,9 @@
 }
 .filters,
 .resultCard {
-  border: 1px solid #d5dfe5;
-  background: white;
+  border: 1px solid var(--raui-line);
+  background: var(--raui-surface);
+  color: var(--raui-ink);
   border-radius: 1rem;
   padding: 1.25rem;
 }
@@ -61,6 +72,16 @@
 .filters :is(input[type='search'], select) {
   width: 100%;
   min-block-size: 44px;
+  block-size: 2.85rem;
+  padding: 0.4rem 0.6rem;
+  line-height: 1.35;
+  color: var(--raui-ink);
+  background-color: var(--raui-surface);
+  border-color: var(--raui-control-line);
+}
+.filters input::placeholder {
+  color: var(--raui-muted);
+  opacity: 1;
 }
 .agencyField {
   display: grid;
@@ -104,7 +125,8 @@
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  background: #fff;
+  min-block-size: max(44px, 2.85rem);
+  border-color: var(--raui-control-line);
   font-size: 1rem;
 }
 .agencyTrigger::after {
@@ -196,10 +218,15 @@
   border-color: var(--raui-action);
   background: var(--raui-brand-tint);
 }
-.layoutSwitch a[aria-current='page'] {
-  border-color: var(--raui-action);
-  background: var(--raui-action);
+.layoutSwitch a[aria-current='page'],
+.actions button[type='submit'] {
+  border-color: #1556c7;
+  background: #1556c7;
   color: #fff;
+}
+.actions button[type='submit']:hover {
+  background: #0b419d;
+  border-color: #0b419d;
 }
 .results {
   display: grid;
@@ -224,6 +251,12 @@
   position: relative;
   margin: 0;
   gap: 0.7rem;
+}
+.resultCard .resultIdentity p {
+  color: var(--raui-muted);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  text-wrap: balance;
 }
 .resultIdentity a {
   text-decoration-thickness: 1px;
@@ -263,7 +296,7 @@
   align-items: center;
   gap: 0 0.5rem;
   margin: 0;
-  color: #536977;
+  color: var(--raui-muted);
   font-size: 0.875rem;
 }
 .resultRating strong {
@@ -288,16 +321,20 @@
   quotes: '«' '»' '„' '“';
 }
 .resultStars {
-  color: #cbd6db;
+  color: var(--directory-star-empty);
   letter-spacing: 0.06em;
   white-space: nowrap;
 }
 .resultStarFull {
-  color: #945813;
+  color: var(--directory-star);
 }
 .resultStarHalf {
   color: transparent;
-  background: linear-gradient(90deg, #945813 50%, #cbd6db 50%);
+  background: linear-gradient(
+    90deg,
+    var(--directory-star) 50%,
+    var(--directory-star-empty) 50%
+  );
   background-clip: text;
 }
 .resultRating a,
@@ -342,6 +379,11 @@
   min-height: 44px;
   align-content: center;
 }
+.resultTiles .resultRating strong {
+  min-inline-size: 4em;
+  font-variant-numeric: tabular-nums;
+}
+
 .resultTiles .resultCard dl {
   gap: 0.45rem;
 }
@@ -385,6 +427,9 @@
     flex-direction: column;
     gap: 0.35rem;
   }
+  .resultTiles .resultIdentity p {
+    font-size: 0.8125rem;
+  }
   .resultTiles .resultCard:only-child .resultIdentity {
     flex-direction: row;
     gap: 0.65rem;
@@ -403,7 +448,7 @@
 }
 .results dt,
 .profile dt {
-  color: #536977;
+  color: var(--raui-muted);
   font-size: 0.85rem;
 }
 .results dd,
@@ -424,9 +469,6 @@
     grid-template-columns: 1fr;
     gap: 0.65rem;
     padding: 0.75rem;
-  }
-  .filters :is(input[type='search'], select) {
-    padding: 0.4rem 0.6rem;
   }
   .resultRows .resultCard {
     padding: 1rem;
