@@ -241,17 +241,22 @@ export default function MapAreaTool({
       </div>
       <div className={styles.editControls}>
         <p id="map-draw-instructions">
-          {measuring
-            ? 'Отметьте точки по порядку. '
-            : 'Обведите зону или задайте 3 точки. '}
-          Стрелки — курсор, Enter — точка.
+          {error ? (
+            <span role="alert">{error}</span>
+          ) : (
+            <>
+              {measuring
+                ? 'Отметьте точки по порядку. '
+                : 'Обведите зону или задайте 3 точки. '}
+              Стрелки — курсор, Enter — точка.
+            </>
+          )}
         </p>
         {measuring && (
           <output aria-live="polite">
             Общая длина: {length} · Точек: {locations.length}
           </output>
         )}
-        {error && <p role="alert">{error}</p>}
         <div>
           {measuring ? (
             <>

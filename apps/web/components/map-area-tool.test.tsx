@@ -43,10 +43,17 @@ test.each(['ruler', 'area'] as const)(
       expect(screen.getByRole('alert').textContent).toContain(
         'за границей карты',
       );
+      const instruction = document.getElementById(
+        surface.getAttribute('aria-describedby')!,
+      );
+      expect(instruction?.textContent).toBe(
+        screen.getByRole('alert').textContent,
+      );
       count(0);
       for (let i = 0; i < 4; i++) key('ArrowDown');
       key('Enter');
       expect(screen.queryByRole('alert')).toBeNull();
+      expect(instruction?.textContent).toContain('Enter — точка');
       count(1);
       expect(onApply).not.toHaveBeenCalled();
     } finally {
