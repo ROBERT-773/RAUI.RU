@@ -35,7 +35,7 @@ export function PublicPageMarkup({
 }: {
   info: PageInfo;
   nonce: string | null;
-  type?: 'SearchResultsPage' | 'CollectionPage' | 'ContactPage';
+  type?: 'SearchResultsPage' | 'CollectionPage' | 'ContactPage' | 'WebPage';
 }) {
   return (
     <script

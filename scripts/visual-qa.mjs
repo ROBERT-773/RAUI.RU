@@ -31,6 +31,7 @@ const pages = {
   region: '/region/moskva',
   professionals: '/professionals',
   services: '/services',
+  prices: '/services/apartment-prices',
   articles: '/articles',
   support: '/support',
   ticket: '/support/status',
