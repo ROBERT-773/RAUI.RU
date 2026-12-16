@@ -1,3 +1,8 @@
+.wallet {
+  container: wallet / inline-size;
+  overflow-wrap: anywhere;
+}
+
 .wallet,
 .balances {
   display: grid;
@@ -58,24 +63,11 @@
   overflow-wrap: anywhere;
 }
 
-.payment {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.35rem 0.75rem;
-}
-
-.payment small {
+.primaryBalance .payment {
+  margin: 0;
   color: #d3e2ef;
-}
-
-.primaryBalance .payment button:disabled {
-  min-height: 44px;
-  border: 1px solid rgb(184 214 238 / 18%);
-  border-radius: var(--cabinet-radius-control);
-  background: rgb(235 248 255 / 10%);
-  color: #e2edf7;
-  opacity: 1;
+  font-size: 0.9375rem;
+  line-height: 1.4;
 }
 
 .bonus {
@@ -244,6 +236,41 @@
   height: 0.55rem;
   border-radius: 1rem;
   background: var(--cabinet-tint);
+}
+
+@container wallet (max-width: 22rem) {
+  .operation {
+    grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+    gap: 0.375rem;
+  }
+
+  .operationIcon {
+    display: none;
+  }
+}
+
+@container wallet (max-width: 18rem) {
+  .card {
+    padding: 0.75rem;
+  }
+
+  .operation {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .operationAmount {
+    justify-items: start;
+    text-align: start;
+  }
+
+  .heading svg {
+    display: none;
+  }
+
+  .card .heading h2,
+  .card.bonus h2 {
+    font-size: 1rem;
+  }
 }
 
 @media (min-width: 850px) {

@@ -162,14 +162,7 @@ export default function AccountWallet() {
             <h2 id={id + '-balance'}>Баланс</h2>
           </div>
           <p className={s.balance}>{amount(wallet.balanceMinor)}</p>
-          <div className={s.payment}>
-            <button type="button" disabled aria-describedby={id + '-payment'}>
-              Пополнить
-            </button>
-            <small id={id + '-payment'}>
-              Приём платежей пока не подключён.
-            </small>
-          </div>
+          <p className={s.payment}>Пополнение пока недоступно.</p>
         </section>
         <AccountPromotionBalance className={`${s.card} ${s.bonus}`} />
       </div>
