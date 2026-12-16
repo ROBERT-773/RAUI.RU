@@ -1,4 +1,4 @@
-import { useContext, useState } from 'react';
+import { useContext, useEffect, useId, useRef, useState } from 'react';
 import {
   Ban,
   CheckCheck,
@@ -142,6 +142,12 @@ export function ReportDetails({
   const [confirm, ask] = useState<'withdraw' | 'ban'>();
   const staff = useContext(StaffMode);
   const [reply, setReply] = useState('');
+  const [failure, setFailure] = useState('');
+  const hint = useId();
+  const submit = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (failure) submit.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [failure]);
   const report = view.complaints.find((c) => c.id === id);
   if (!report) return <Empty>Жалоба недоступна</Empty>;
   const admin = Boolean(view.owner);
@@ -185,10 +191,12 @@ export function ReportDetails({
             <b>{report.title}</b>
             <strong>{report.price}</strong>
           </div>
-          <span>
-            <MapPin size={14} aria-hidden />
-            {report.address}
-          </span>
+          {report.address && (
+            <span>
+              <MapPin size={14} aria-hidden />
+              {report.address}
+            </span>
+          )}
           <div className="rd-line">
             <small>Автор объявления</small>
             <b>{report.author}</b>
@@ -200,44 +208,74 @@ export function ReportDetails({
           className="rd-staff-answer"
           onSubmit={async (e) => {
             e.preventDefault();
-            if (
-              reply.trim() &&
-              (await run(
-                { op: 'reply', id, text: reply.trim() },
-                'Ответ отправлен',
-              ))
-            )
-              hide();
+            const text = reply.trim();
+            if (!text || busy) return;
+            setFailure('');
+            const result = await run(
+              { op: 'reply', id, text },
+              'Ответ сохранён. Жалоба закрыта.',
+            );
+            if (result && !result.error) hide();
+            else
+              setFailure(
+                result?.error ||
+                  'Не удалось отправить ответ. Попробуйте ещё раз.',
+              );
           }}
         >
           <label>
-            Ответ заявителю
+            <span>
+              Ответ заявителю{' '}
+              <span className="rd-required" aria-hidden="true">
+                *
+              </span>
+            </span>
             <textarea
               value={reply}
               placeholder="Объясните решение по жалобе"
-              onChange={(e) => setReply(e.target.value)}
+              aria-describedby={hint}
+              onChange={(e) => {
+                setReply(e.target.value);
+                setFailure('');
+              }}
               maxLength={2000}
+              readOnly={busy}
               required
             />
           </label>
+          <p id={hint}>
+            После отправки жалоба закроется. Объявление останется без изменений.
+          </p>
+          {failure && <p role="alert">{failure}</p>}
           <button
+            ref={submit}
             type="submit"
             className="rd-primary"
             disabled={busy || !reply.trim()}
+            aria-busy={busy}
           >
-            Ответить и закрыть жалобу
+            {busy ? 'Отправляем…' : 'Ответить и закрыть жалобу'}
           </button>
         </form>
       ) : done ? (
-        <div className="rd-report-outcome">
-          <CircleCheck size={18} />
-          {
-            success[
-              report.resolution ??
-                (report.status === 'dismissed' ? 'dismissed' : 'resolved')
-            ]
-          }
-        </div>
+        <>
+          {staff && report.reply && (
+            <div className="rd-report-quote">
+              {failure && <p role="alert">{failure}</p>}
+              <b>Ответ заявителю</b>
+              <p>{report.reply}</p>
+            </div>
+          )}
+          <div className="rd-report-outcome">
+            <CircleCheck size={18} />
+            {
+              success[
+                report.resolution ??
+                  (report.status === 'dismissed' ? 'dismissed' : 'resolved')
+              ]
+            }
+          </div>
+        </>
       ) : admin && confirm ? (
         <div
           className="rd-stack rd-confirm-report"

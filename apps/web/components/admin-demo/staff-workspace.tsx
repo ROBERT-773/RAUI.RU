@@ -395,6 +395,7 @@ function Workspace({ children }: { children: ReactNode }) {
   );
   const open: Open = useCallback((panel, id = '') => {
     focus.current = document.activeElement as HTMLElement;
+    if (panel === 'report') setNotice('');
     setPanel({ panel, id });
   }, []);
   useEffect(() => {
@@ -490,7 +491,12 @@ function Workspace({ children }: { children: ReactNode }) {
     } catch (error) {
       if (error instanceof ApiError && [401, 403].includes(error.status))
         restricted();
-      else setNotice('Не удалось отправить ответ. Обновите обращение.');
+      else if (view.complaints.some((item) => item.id === cmd.id)) {
+        if (error instanceof ApiError && error.status === 409) {
+          await refresh();
+          return { error: 'На жалобу уже ответили. Ваш вариант не отправлен.' };
+        }
+      } else setNotice('Не удалось отправить ответ. Обновите обращение.');
     } finally {
       working(false);
     }
@@ -684,7 +690,16 @@ function Workspace({ children }: { children: ReactNode }) {
                     ))}
                 </div>
               ) : panel.panel === 'report' ? (
-                <ReportDetails {...desk} id={panel.id} hide={hide} />
+                <ReportDetails
+                  key={panel.id}
+                  {...desk}
+                  id={panel.id}
+                  hide={() =>
+                    setPanel((current) =>
+                      current === panel ? undefined : current,
+                    )
+                  }
+                />
               ) : null}
             </div>
           )}

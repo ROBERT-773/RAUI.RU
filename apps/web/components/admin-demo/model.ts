@@ -85,6 +85,7 @@ export const reasons = [
   'Дублирование объявления',
 ];
 export type Complaint = {
+  reply?: string;
   id: string;
   category: string;
   object: string;

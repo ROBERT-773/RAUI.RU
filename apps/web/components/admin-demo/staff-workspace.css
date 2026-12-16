@@ -235,6 +235,37 @@
   display: grid;
   gap: 12px;
 }
+.rd-sheet[data-admin-panel='report'] .rd-report-quote p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.rd .rd-staff-answer label {
+  display: grid;
+  font-weight: 600;
+}
+.rd .rd-staff-answer p {
+  margin: 0;
+  color: #435b78;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.rd-sheet[data-admin-panel='report'] .rd-report-quote p[role='alert'] {
+  margin: 0 0 10px;
+  color: #982439;
+}
+.rd .rd-staff-answer .rd-required,
+.rd .rd-staff-answer [role='alert'] {
+  color: #982439;
+}
+.rd .rd-staff-answer .rd-primary {
+  min-height: 44px;
+  scroll-margin-bottom: 16px;
+}
+.rd .rd-staff-answer .rd-primary:disabled {
+  background: #e7eefb;
+  color: #465e81;
+  opacity: 1;
+}
 .rd .rd-staff-answer textarea {
   width: 100%;
   margin-top: 8px;
@@ -244,6 +275,14 @@
   border-radius: 12px;
   resize: vertical;
   font: inherit;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: #172f51;
+}
+.rd .rd-staff-answer textarea::placeholder {
+  color: #566d89;
+  opacity: 1;
 }
 .rd-staff .rd-staff-heading .rd-row {
   min-width: 0;

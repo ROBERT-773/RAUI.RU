@@ -69,6 +69,7 @@ function toComplaint(ticket: StaffTicket): Complaint {
       supportUuid.test(listing.photoId) && {
         photo: '/api/v1/media/' + listing.photoId + '/small',
       }),
+    ...(ticket.reply !== null && { reply: ticket.reply }),
     status: ticket.reply === null ? 'open' : 'resolved',
   };
 }
