@@ -521,9 +521,11 @@ test('opens the requested messages tab for a signed-in visitor', async () => {
   render(<Account initialTab="messages" />);
   const tab = await screen.findByRole('link', { name: 'Сообщения' });
   expect(tab.getAttribute('aria-current')).toBe('page');
-  expect(
-    fetch.mock.calls.some(([url]) => url.endsWith('/account/threads')),
-  ).toBe(true);
+  await waitFor(() => {
+    expect(
+      fetch.mock.calls.some(([url]) => url.endsWith('/account/threads')),
+    ).toBe(true);
+  });
 });
 
 test('submits a user ID as the password login identifier', async () => {
