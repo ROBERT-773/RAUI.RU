@@ -1,4 +1,8 @@
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
+import {
+  publicPageMeta,
+  PublicPageMarkup,
+} from '../../components/public-page-meta';
 import type { Metadata } from 'next';
 import { PageBreadcrumbs } from '../../components/breadcrumbs';
 import { site } from '../../lib/server';
@@ -12,12 +16,13 @@ import {
 } from '../../lib/site-operator';
 import { isSupportTopic, supportUuid } from '../../lib/support';
 
-export const metadata: Metadata = {
-  alternates: { canonical: site + '/support' },
-  title: 'Служба поддержки — RAUI.RU',
+const info = {
+  url: site + '/support',
+  title: 'Служба поддержки — РАУИ',
   description:
-    'Помощь со входом в кабинет и размещением объявлений на RAUI.RU.',
+    'Как войти в кабинет, восстановить доступ и разместить объявление. Найдите ответ в справке или напишите в службу поддержки РАУИ.',
 };
+export const metadata: Metadata = publicPageMeta(info);
 
 type Question = {
   title: string;
@@ -30,8 +35,8 @@ const commonQuestions: Question[] = [
   {
     title: 'Как войти в нужный аккаунт?',
     answer:
-      'Укажите почту, с которой регистрировались, или ID из своего кабинета. Введите пароль. Если в форме входа доступен код, запросите его на почту или телефон, привязанные к этому аккаунту.',
-    keywords: 'кабинет логин вход регистрация профиль email',
+      'Введите телефон, почту или ID нужного аккаунта и нажмите «Продолжить». Если вводите ID и видите кнопку «Войти по ID» с вашими цифрами, нажмите её. Следуйте подсказкам на экране.',
+    keywords: 'кабинет логин вход регистрация профиль email телефон',
     action: { label: 'Войти в кабинет', href: '/account' },
   },
   {
@@ -164,16 +169,25 @@ export default async function SupportPage({
   const query =
     typeof params.q === 'string' ? params.q.trim().slice(0, 160) : '';
   const showAll = params.all === '1';
-  const words = normalize(query).split(/\s+/);
+  const words = normalize(query)
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
   const questions =
     query || showAll ? [...commonQuestions, ...moreQuestions] : commonQuestions;
   const matches = questions.filter(({ title, answer, keywords }) => {
     const text = normalize(`${title} ${answer} ${keywords}`);
-    return words.every((word) => text.includes(word));
+    return (
+      !query || (words.length > 0 && words.every((word) => text.includes(word)))
+    );
   });
 
   return (
     <main id="content" className={styles.page}>
+      <PublicPageMarkup
+        info={info}
+        type="ContactPage"
+        nonce={(await headers()).get('x-nonce')}
+      />
       <PageBreadcrumbs title="Служба поддержки" />
       <h1>Служба поддержки</h1>
       <ul className={styles.contacts} aria-label="Контакты службы поддержки">
@@ -194,14 +208,14 @@ export default async function SupportPage({
           />
         </section>
       ) : (
-        <p>
-          <Link href="/support?write=1">Напишите нам</Link>
-        </p>
+        <Link className={styles.write} href="/support?write=1">
+          Напишите нам
+        </Link>
       )}
       <form
         className={styles.search}
         role="search"
-        action="/support"
+        action="/support#questions-title"
         method="get"
       >
         <label htmlFor="support-query">Поиск по справке</label>
@@ -212,7 +226,7 @@ export default async function SupportPage({
             type="search"
             defaultValue={query}
             maxLength={160}
-            placeholder="Например, не приходит код"
+            placeholder="Не приходит код"
           />
           <button className="primary" type="submit">
             Найти
@@ -220,13 +234,16 @@ export default async function SupportPage({
         </div>
       </form>
       <section className={styles.questions} aria-labelledby="questions-title">
-        <h2 id="questions-title">
-          {query
-            ? 'Результаты поиска'
-            : showAll
-              ? 'Все вопросы'
-              : 'Частые вопросы'}
-        </h2>
+        <div className={styles.questionsHeading}>
+          <h2 id="questions-title" tabIndex={-1}>
+            {query
+              ? 'Результаты поиска'
+              : showAll
+                ? 'Все вопросы'
+                : 'Частые вопросы'}
+          </h2>
+          {!query && !showAll && <Link href="/support?all=1">Все вопросы</Link>}
+        </div>
         {matches.map(({ title, answer, action }) => (
           <details key={title}>
             <summary>{title}</summary>
@@ -240,7 +257,7 @@ export default async function SupportPage({
             откройте все вопросы.
           </p>
         )}
-        {(!showAll || query) && <Link href="/support?all=1">Все вопросы</Link>}
+        {query && <Link href="/support?all=1">Все вопросы</Link>}
       </section>
       <section
         id={companyDetailsId}

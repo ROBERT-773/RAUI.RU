@@ -1,10 +1,65 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
+import { site } from '../../lib/server';
 import SiteFooter from '../../components/site-footer';
 import TermsPage from '../terms/page';
-import SupportPage from './page';
+import SupportPage, { metadata } from './page';
+
+vi.mock('next/headers', () => ({
+  headers: async () => new Headers({ 'x-nonce': 'support-test' }),
+  cookies: async () => ({ has: () => false }),
+}));
 
 afterEach(cleanup);
+
+test('Справка сохраняет адрес, превью ссылки и разметку', async () => {
+  const { container } = render(
+    await SupportPage({
+      searchParams: Promise.resolve({ q: 'ТЕСТОВЫЙ_ВОПРОС' }),
+    }),
+  );
+  const url = site + '/support';
+  expect(metadata.title).toBeTruthy();
+  expect(metadata.description).toContain('восстановить доступ');
+  expect(metadata.alternates?.canonical).toBe(url);
+  expect(metadata.openGraph).toMatchObject({
+    type: 'website',
+    title: metadata.title,
+    description: metadata.description,
+    url,
+    locale: 'ru_RU',
+    images: [{ url: site + '/raui-logo-sapphire.png', alt: 'РАУИ' }],
+  });
+  const ld = container.querySelectorAll('script[type="application/ld+json"]');
+  expect(ld).toHaveLength(1);
+  expect(ld[0]?.getAttribute('nonce')).toBe('support-test');
+  expect(JSON.parse(ld[0]?.textContent ?? '{}')).toMatchObject({
+    '@type': 'ContactPage',
+    name: metadata.title,
+    description: metadata.description,
+    url,
+  });
+  expect(ld[0]?.textContent).not.toContain('ТЕСТОВЫЙ_ВОПРОС');
+});
+
+test('поиск по вопросу со знаками препинания переводит к ответам', async () => {
+  render(
+    await SupportPage({
+      searchParams: Promise.resolve({ q: '  НЕ приходит код?!' }),
+    }),
+  );
+  expect(screen.getByText('Не приходит код')).toBeTruthy();
+  expect(screen.getByRole('search').getAttribute('action')).toBe(
+    '/support#questions-title',
+  );
+  expect(screen.getByText('Результаты поиска').tabIndex).toBe(-1);
+});
+
+test('только знаки препинания не раскрывают все статьи', async () => {
+  render(await SupportPage({ searchParams: Promise.resolve({ q: '???' }) }));
+  expect(screen.getByText(/ничего не найдено/)).toBeTruthy();
+  expect(screen.queryByText('Не приходит код')).toBeNull();
+});
 
 test('links the public support contacts and company details from the footer and terms', async () => {
   render(

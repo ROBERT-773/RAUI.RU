@@ -4,6 +4,7 @@ import PlacementRulesPage from './page';
 import SupportPage from '../page';
 
 vi.mock('next/headers', () => ({
+  headers: async () => new Headers(),
   cookies: async () => ({ has: () => false }),
 }));
 
