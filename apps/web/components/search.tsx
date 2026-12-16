@@ -8,12 +8,12 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   useTransition,
   type ReactNode,
 } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { AccountEntryLink } from './account-entry-link';
 import { useAccountAction } from './use-account-action';
 import { useRouter } from 'next/navigation';
 import type {
@@ -47,7 +47,9 @@ import DistrictSearch from './district-search';
 import { ListingRowNote } from './listing-note';
 import { Card } from './card';
 import LocationInput from './location-input';
-import AppliedSearchFilters from './applied-search-filters';
+import AppliedSearchFilters, {
+  appliedFilterButtons,
+} from './applied-search-filters';
 import SearchGeoAreas from './search-geo-areas';
 import { readSearchGeoAreas } from '../lib/search-geo-definition';
 import {
@@ -103,6 +105,14 @@ async function fetchSearchPage(
 const listingNumber = new Intl.NumberFormat('ru-RU');
 const listingPlural = new Intl.PluralRules('ru-RU');
 const mobileFilterViewport = '(max-width: 719px)';
+function listenForFilterLayout(onChange: () => void) {
+  const media = window.matchMedia?.(mobileFilterViewport);
+  media?.addEventListener?.('change', onChange);
+  return () => media?.removeEventListener?.('change', onChange);
+}
+function mobileFilterLayout() {
+  return window.matchMedia?.(mobileFilterViewport).matches ?? false;
+}
 const mobileFilterMotion = `${mobileFilterViewport} and (prefers-reduced-motion: no-preference)`;
 const sortOptions = {
   relevance: 'По умолчанию',
@@ -126,7 +136,7 @@ function resultCount(page: SearchPage) {
         ? 'объявления'
         : 'объявлений';
   return (
-    (page.totalIsEstimate === false ? '' : 'Примерно ') +
+    (page.total === 0 || page.totalIsEstimate === false ? '' : 'Примерно ') +
     listingNumber.format(page.total) +
     ' ' +
     noun
@@ -445,6 +455,11 @@ function SearchView({
   const filterPanel = useRef<HTMLDetailsElement>(null);
   const filterTrigger = useRef<HTMLElement>(null);
   const filterForm = useRef<HTMLFormElement>(null);
+  const mobileFilters = useSyncExternalStore(
+    listenForFilterLayout,
+    mobileFilterLayout,
+    () => false,
+  );
   const [filtersOpen, setFiltersOpen] = useState(initialFiltersOpen);
   const [filterContent, animateFilterContent] = useAnimate<HTMLDivElement>();
   const [showBackToTop, setShowBackToTop] = useState(false);
@@ -871,7 +886,9 @@ function SearchView({
       ? page
       : undefined;
   const approximateFilterCount =
-    filterCount && filterCount.totalIsEstimate !== false;
+    filterCount &&
+    filterCount.total > 0 &&
+    filterCount.totalIsEstimate !== false;
   const broaderSearch: SearchDefinition = {
     regionCode: definition.regionCode,
     geoAreas: definition.geoAreas,
@@ -918,14 +935,17 @@ function SearchView({
       setRangeError(null);
     }
   }
+  const filterButtons = appliedFilterButtons(
+    definition,
+    regions.find((region) => region.code === definition.regionCode)?.name,
+    rural,
+    regions,
+  );
   const appliedFilters = (
     <AppliedSearchFilters
       definition={definition}
-      catalogue={rural}
-      regionName={
-        regions.find((region) => region.code === definition.regionCode)?.name
-      }
-      regions={regions}
+      buttons={filterButtons}
+      allowClear={!rural}
       onChange={update}
       focusIndexRef={filterFocus}
       queryInput={queryInput}
@@ -943,6 +963,100 @@ function SearchView({
     else delete next.geoAreas;
     update(next);
   }
+  const geography = (
+    <div className={resultStyles.geography}>
+      {!geoAreas && (
+        <label className={resultStyles.quickSelect}>
+          <span className={resultStyles.visuallyHidden}>Регион</span>
+          <select
+            name="regionCode"
+            value={definition.regionCode ?? ''}
+            disabled={regionStatus !== 'ready' || regions.length === 0}
+            onChange={(event) => {
+              const attributes = { ...definition.attributes };
+              for (const code of [
+                'metro',
+                'metro_walk_minutes',
+                'metro_transit_minutes',
+                'okrug',
+                'highway',
+                'highway_distance',
+              ])
+                delete attributes[code];
+              const next = { ...definition };
+              delete next.bounds;
+              delete next.polygon;
+              delete next.metroStations;
+              delete next.developerId;
+              delete next.complexId;
+              update({
+                ...next,
+                ruralPath: undefined,
+                regionCode: event.target.value || undefined,
+                locality: undefined,
+                district: undefined,
+                districts: undefined,
+                attributes,
+              });
+            }}
+          >
+            <option value="">Вся Россия</option>
+            {definition.regionCode &&
+              !regions.some(
+                (region) => region.code === definition.regionCode,
+              ) && (
+                <option value={definition.regionCode}>
+                  Выбранный регион ({definition.regionCode})
+                </option>
+              )}
+            {regions.map((region) => (
+              <option key={region.code} value={region.code}>
+                {region.name}
+                {regionalCounts[region.code] !== undefined &&
+                  ` (${regionalCounts[region.code]!.toLocaleString('ru-RU')})`}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {!rural && !geoAreas && (
+        <DistrictSearch
+          definition={definition}
+          onApply={update}
+          fallback={
+            <details
+              className={resultStyles.quickOption}
+              name="quick-search-filter"
+            >
+              <summary>Район</summary>
+              <div className={resultStyles.quickPanel}>
+                <label>
+                  Название района
+                  <input name="district" defaultValue={definition.district} />
+                </label>
+                <Button type="submit" className="primary">
+                  Применить
+                </Button>
+              </div>
+            </details>
+          }
+        />
+      )}
+      {!rural && regions.length > 0 && (
+        <SearchGeoAreas
+          regions={regions}
+          geoAreas={geoAreas}
+          onApply={applyGeoAreas}
+          restoreFocusRef={geographyFocus}
+        />
+      )}
+      <HomeMetroSearch
+        regionCode={definition.regionCode}
+        definition={definition}
+        onApply={update}
+      />
+    </div>
+  );
   return (
     <>
       {dialog}
@@ -1245,101 +1359,7 @@ function SearchView({
               onChange={changeAnnualRent}
             />
           )}
-          <div className={resultStyles.geography}>
-            {!geoAreas && (
-              <label className={resultStyles.quickSelect}>
-                <span className={resultStyles.visuallyHidden}>Регион</span>
-                <select
-                  name="regionCode"
-                  value={definition.regionCode ?? ''}
-                  disabled={regionStatus !== 'ready' || regions.length === 0}
-                  onChange={(event) => {
-                    const attributes = { ...definition.attributes };
-                    for (const code of [
-                      'metro',
-                      'metro_walk_minutes',
-                      'metro_transit_minutes',
-                      'okrug',
-                      'highway',
-                      'highway_distance',
-                    ])
-                      delete attributes[code];
-                    const next = { ...definition };
-                    delete next.bounds;
-                    delete next.polygon;
-                    delete next.metroStations;
-                    delete next.developerId;
-                    delete next.complexId;
-                    update({
-                      ...next,
-                      ruralPath: undefined,
-                      regionCode: event.target.value || undefined,
-                      locality: undefined,
-                      district: undefined,
-                      districts: undefined,
-                      attributes,
-                    });
-                  }}
-                >
-                  <option value="">Вся Россия</option>
-                  {definition.regionCode &&
-                    !regions.some(
-                      (region) => region.code === definition.regionCode,
-                    ) && (
-                      <option value={definition.regionCode}>
-                        Выбранный регион ({definition.regionCode})
-                      </option>
-                    )}
-                  {regions.map((region) => (
-                    <option key={region.code} value={region.code}>
-                      {region.name}
-                      {regionalCounts[region.code] !== undefined &&
-                        ` (${regionalCounts[region.code]!.toLocaleString('ru-RU')})`}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {!rural && !geoAreas && (
-              <DistrictSearch
-                definition={definition}
-                onApply={update}
-                fallback={
-                  <details
-                    className={resultStyles.quickOption}
-                    name="quick-search-filter"
-                  >
-                    <summary>Район</summary>
-                    <div className={resultStyles.quickPanel}>
-                      <label>
-                        Название района
-                        <input
-                          name="district"
-                          defaultValue={definition.district}
-                        />
-                      </label>
-                      <Button type="submit" className="primary">
-                        Применить
-                      </Button>
-                    </div>
-                  </details>
-                }
-              />
-            )}
-            {!rural && regions.length > 0 && (
-              <SearchGeoAreas
-                regions={regions}
-                geoAreas={geoAreas}
-                onApply={applyGeoAreas}
-                restoreFocusRef={geographyFocus}
-              />
-            )}
-            <HomeMetroSearch
-              regionCode={definition.regionCode}
-              definition={definition}
-              onApply={update}
-            />
-          </div>
+          {!mobileFilters && geography}
         </div>
         <details
           className="advanced-filters"
@@ -1389,8 +1409,21 @@ function SearchView({
             }}
           >
             Ещё фильтры
+            {filterButtons.length > 0 && (
+              <span aria-label={`Применено фильтров: ${filterButtons.length}`}>
+                {' '}
+                ({filterButtons.length})
+              </span>
+            )}
           </summary>
           <div className="filters" ref={filterContent}>
+            {mobileFilters && (
+              <div
+                className={`${resultStyles.quickFilters} ${resultStyles.advancedLocation}`}
+              >
+                {geography}
+              </div>
+            )}
             <label className="check-row">
               <input
                 type="checkbox"
@@ -1581,7 +1614,11 @@ function SearchView({
         appliedFilters
       )}
       {mode === 'list' && (
-        <div className={`toolbar ${resultStyles.listToolbar}`}>
+        <div
+          className={`toolbar ${resultStyles.listToolbar}`}
+          role="group"
+          aria-label="Вид выдачи"
+        >
           <Button
             aria-pressed={mode === 'list'}
             onClick={() => {
@@ -1601,16 +1638,6 @@ function SearchView({
           >
             Карта
           </Button>
-          <div
-            className={resultStyles.accountActions}
-            role="group"
-            aria-label="Личные разделы"
-          >
-            <AccountEntryLink href="/account?tab=favorite">
-              Избранное
-            </AccountEntryLink>
-            <AccountEntryLink href="/account">Аккаунт</AccountEntryLink>
-          </div>
         </div>
       )}
       {notice && <p role="status">{notice}</p>}

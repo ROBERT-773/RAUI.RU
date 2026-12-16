@@ -6,10 +6,10 @@
   min-width: 44px;
   min-height: 44px;
   padding: 0;
-  border: 1px solid #c9d8d1;
+  border: 1px solid var(--raui-line);
   border-radius: 10px;
-  background: white;
-  color: #235540;
+  background: var(--raui-surface);
+  color: var(--raui-action);
   cursor: pointer;
   position: relative;
 }
@@ -20,17 +20,17 @@
   border-radius: 50%;
 }
 .heart:is(:hover, :focus-visible, [aria-pressed='true']) {
-  color: #a51f45;
-  background: #fff3f6;
+  color: var(--public-error, #a51f45);
+  background: var(--public-raised, #fff3f6);
 }
 .heart[aria-pressed='true'] svg {
   fill: currentColor;
 }
 .action:is(:hover, :focus-visible) {
-  background: #e6f4eb;
+  background: var(--raui-action-tint);
 }
 :is(.heart, .action):focus-visible {
-  outline: 3px solid #196a48;
+  outline: 3px solid var(--raui-focus);
   outline-offset: -2px;
 }
 :is(.heart, .action):is(:hover, :focus-visible)::after {
@@ -47,7 +47,7 @@
     500 13px/1.35 system-ui,
     sans-serif;
   color: white;
-  background: #193a2d;
+  background: #153a63;
 }
 .heart:is(:hover, :focus-visible)::after {
   inset: calc(100% + 2px) 0 auto auto;
@@ -65,10 +65,10 @@
   min-height: 44px;
   padding: 0.35rem 0.7rem;
   box-sizing: border-box;
-  border: 1px solid #a9c5b7;
+  border: 1px solid var(--raui-line);
   border-radius: 0.6rem;
-  background: #fff;
-  color: #205740;
+  background: var(--raui-surface);
+  color: var(--raui-action);
   font: inherit;
   font-weight: 600;
   text-decoration: none;
@@ -78,12 +78,13 @@
   flex: 0 0 20px;
 }
 .mapAction:is(:hover, :focus-visible) {
-  background: #e6f4eb;
+  background: var(--raui-action-tint);
 }
 .mapAction:focus-visible {
-  outline: 3px solid #196a48;
+  outline: 3px solid var(--raui-focus);
   outline-offset: -2px;
 }
 .mapAction:active {
-  background: #cbe8d6;
+  background: var(--raui-action-tint);
+  color: var(--raui-action-hover);
 }

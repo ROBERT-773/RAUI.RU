@@ -484,10 +484,12 @@
     border-bottom: 1px solid var(--raui-line);
   }
 }
-@media (max-width: 46.25rem) {
+@media screen and (max-width: 767px) {
   .site-personal-tools {
     display: none;
   }
+}
+@media (max-width: 46.25rem) {
   .site-region-trigger {
     max-width: 40vw;
   }

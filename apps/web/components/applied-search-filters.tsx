@@ -15,7 +15,7 @@ import {
 type FilterButton = { key: string; label: string; part: SearchFilterPart };
 type Catalogue = Pick<RuralCatalogPage, 'category' | 'areaName' | 'cityName'>;
 
-function buttonsFor(
+export function appliedFilterButtons(
   definition: SearchDefinition,
   regionName?: string,
   catalogue?: Catalogue,
@@ -173,23 +173,20 @@ function removeFilter(definition: SearchDefinition, part: SearchFilterPart) {
 
 export default function AppliedSearchFilters({
   definition,
-  regionName,
-  regions,
-  catalogue,
+  buttons,
+  allowClear,
   onChange,
   focusIndexRef,
   queryInput,
 }: {
   definition: SearchDefinition;
-  regionName: string | undefined;
-  regions?: ReadonlyArray<{ code: string; name: string }>;
-  catalogue: Catalogue | undefined;
+  buttons: FilterButton[];
+  allowClear: boolean;
   onChange: (definition: SearchDefinition) => void;
   focusIndexRef: RefObject<number | null>;
   queryInput: RefObject<HTMLInputElement | null>;
 }) {
   const group = useRef<HTMLDivElement>(null);
-  const buttons = buttonsFor(definition, regionName, catalogue, regions);
   useEffect(() => {
     const index = focusIndexRef.current;
     if (index === null) return;
@@ -227,7 +224,7 @@ export default function AppliedSearchFilters({
           <span aria-hidden="true">×</span>
         </button>
       ))}
-      {!catalogue && (
+      {allowClear && (
         <button type="button" onClick={() => onChange({})}>
           Очистить
         </button>

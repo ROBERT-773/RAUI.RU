@@ -128,6 +128,12 @@
   .geography {
     grid-column: 1 / -1;
   }
+  .searchFilters > .quickFilters > .geography {
+    display: none;
+  }
+  .advancedLocation {
+    grid-row: auto;
+  }
   .quickFilters .quickOption summary,
   .quickFilters .geography button,
   .quickFilters .quickSelect select {
@@ -187,6 +193,34 @@
 .searchFilters :global(.advanced-filters[open] > summary) {
   border-color: var(--raui-action, #155642);
   color: var(--raui-action, #155642);
+}
+
+.searchFilters:global(.search-filters) :global(.search-filter-section) {
+  color: var(--raui-ink);
+  border-color: var(--raui-line);
+  background: var(--raui-surface);
+}
+.searchFilters:global(.search-filters)
+  :global(.advanced-filters .search-filter-section > summary) {
+  color: var(--raui-ink);
+  background: var(--raui-canvas);
+}
+
+@media (max-width: 24rem) and (max-height: 40rem) {
+  /* Keep the action row visible while the consent banner is in the page flow. */
+  :global(body:has(.visitor-statistics-choice)) main:has(> .searchFilters) {
+    padding-block-start: 0.25rem;
+  }
+  :global(body:has(.visitor-statistics-choice))
+    main:has(> .searchFilters)
+    > nav[aria-label='Хлебные крошки'] {
+    display: none;
+  }
+  :global(body:has(.visitor-statistics-choice))
+    main:has(> .searchFilters)
+    > h1 {
+    margin-block: 0 0.5rem;
+  }
 }
 
 .searchFilters :global(.search-deal-choices input:checked + span) {
@@ -308,40 +342,6 @@
   font: inherit;
   font-size: 0.875rem;
 }
-.accountActions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-inline-start: auto;
-}
-.accountActions a {
-  display: inline-flex;
-  min-height: 44px;
-  align-items: center;
-  justify-content: center;
-  padding: 0.4rem 0.8rem;
-  border: 1px solid var(--raui-line, #d7e1e7);
-  border-radius: 0.625rem;
-  background: var(--raui-surface, #fff);
-  color: var(--raui-ink, #152b3a);
-  font-size: 0.875rem;
-  font-weight: 650;
-  text-decoration: none;
-}
-.accountActions a:hover {
-  border-color: var(--raui-action, #155642);
-  color: var(--raui-action, #155642);
-}
-.accountActions a:focus-visible {
-  outline: 2px solid var(--raui-focus, #07537b);
-  outline-offset: 3px;
-}
-@media (max-width: 39rem) {
-  .accountActions {
-    margin-inline-start: 0;
-  }
-}
-
 @media (min-width: 1000px) {
   .layout {
     --result-map-height: clamp(520px, 82dvh, 980px);
@@ -502,6 +502,11 @@
   border-radius: 10px;
   cursor: pointer;
 }
+/* The expanded panel already has its own save action. */
+.searchFilters:has(> :global(.advanced-filters[open])) > .saveSearch {
+  display: none;
+}
+
 .saveSearch:is(:hover, :focus-visible, [aria-pressed='true']) svg {
   color: var(--public-error, #b42c47);
   fill: currentColor;
@@ -583,11 +588,6 @@
 
   .saveSearch svg {
     flex: none;
-  }
-
-  /* The expanded panel already has its own save action. */
-  .searchFilters:has(> :global(.advanced-filters[open])) > .saveSearch {
-    display: none;
   }
 
   .searchFilters > :global(.advanced-filters > summary) {

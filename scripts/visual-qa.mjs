@@ -423,7 +423,16 @@ async function examine(screen, width, height, theme) {
   const page = await ctx.newPage();
   page.setDefaultTimeout(7500);
   let shuttingDown = false;
-  await ctx.routeWebSocket('**/*', (ws) => ws.close());
+  await ctx.routeWebSocket('**/*', (ws) => {
+    const url = new URL(ws.url());
+    if (
+      stage === 'local' &&
+      url.host === new URL(web).host &&
+      ['/_next/hmr', '/_next/webpack-hmr'].includes(url.pathname)
+    )
+      ws.connectToServer();
+    else ws.close();
+  });
   await ctx.route('**/*', async (r) => {
     const q = r.request(),
       url = new URL(q.url()),
@@ -450,7 +459,8 @@ async function examine(screen, width, height, theme) {
       )
     )
       return r.abort();
-    if (options.live) return r.continue();
+    if (options.live || (site === web && !p.startsWith('/api/v1/')))
+      return r.continue();
     const address =
       (api && p.startsWith('/api/v1/') ? api + p.slice(4) : web + p) +
       url.search;
@@ -712,8 +722,13 @@ async function examine(screen, width, height, theme) {
                 rect(e).bottom > navTop + 1,
             )
             .map(label);
+        // A row entirely below the usable viewport is checked after scrolling.
+        // Only a partially visible row is clipped on the initial screen.
         const blocked = top
-          .filter(([, part]) => part)
+          .filter(
+            ([el, part]) =>
+              part && (part !== 'нижняя панель' || rect(el).top < navTop),
+          )
           .map(([e, part]) => [label(e), part]);
         const oldScroll = dialog?.scrollTop || 0;
         for (const [el, part] of top.slice(0, 16)) {
@@ -819,6 +834,11 @@ async function examine(screen, width, height, theme) {
         .first()
         .waitFor({ timeout: 8000 })
         .catch(() => problem(row, 1, 'Карта не появилась'));
+    if (['search', 'sale', 'rent', 'region'].includes(screen))
+      await page
+        .getByRole('status', { name: 'Количество объявлений' })
+        .waitFor({ timeout: 15000 })
+        .catch(() => problem(row, 1, 'Нужна проверка загрузки выдачи'));
     await page.waitForTimeout(screen === 'map' ? 1400 : 520);
     if (screen === 'location') {
       await page.locator('.site-region-trigger').click();

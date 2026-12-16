@@ -7,10 +7,10 @@
   max-width: 100%;
   min-height: 44px;
   padding: 0.4rem 0.55rem;
-  border: 1px solid #c8d3d8;
+  border: 1px solid var(--raui-line);
   border-radius: 0.55rem;
-  background: white;
-  color: #384f5c;
+  background: var(--raui-surface);
+  color: var(--raui-muted);
   font-size: 0.875rem;
   font-weight: 600;
   line-height: 1.2;
@@ -23,9 +23,10 @@
 }
 .link:hover,
 .link:focus-visible {
-  background: #edf2f4;
+  background: var(--raui-action-tint);
+  color: var(--raui-action-hover);
 }
 .link:focus-visible {
-  outline: 2px solid #07537b;
+  outline: 2px solid var(--raui-focus);
   outline-offset: 2px;
 }

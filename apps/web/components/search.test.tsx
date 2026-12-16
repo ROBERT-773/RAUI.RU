@@ -8,6 +8,7 @@ import {
   within,
 } from '@testing-library/react';
 import SearchProduct from './search';
+import PublicMobileTabs from './public-mobile-tabs';
 import { AccountEntryLink } from './account-entry-link';
 import HomePropertySearch from './home-property-search';
 import type { SearchDefinition } from '@raui/types/product';
@@ -224,15 +225,27 @@ test('the restored group appears in filters and survives saving and entering the
   );
   expect(routedDefinition().definition).toEqual({ price: definition.price });
 });
-test('favorites and account are separate actions in search', () => {
+test('list toolbar only switches views, keeping personal links in the navigation', () => {
   captureSearch();
-  render(<SearchProduct />);
+  render(
+    <>
+      <SearchProduct />
+      <PublicMobileTabs signedIn={false} active="/search" />
+    </>,
+  );
+  const views = within(screen.getByRole('group', { name: 'Вид выдачи' }));
+  expect(views.getAllByRole('button').map((b) => b.textContent)).toEqual([
+    'Список',
+    'Карта',
+  ]);
+  expect(views.queryByRole('link')).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Аккаунт' })).toBeNull();
 
   expect(
     screen.getByRole('link', { name: 'Избранное' }).getAttribute('href'),
   ).toBe('/account?tab=favorite');
   expect(
-    screen.getByRole('link', { name: 'Аккаунт' }).getAttribute('href'),
+    screen.getByRole('link', { name: 'Профиль' }).getAttribute('href'),
   ).toBe('/account');
 });
 
@@ -1150,6 +1163,34 @@ test.each(['list', 'map'] as const)(
   },
 );
 
+test('mobile search groups location controls once and counts only applied filters', () => {
+  captureSearch();
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === '(max-width: 719px)',
+  }));
+  render(
+    <SearchProduct
+      initialDefinition={{
+        dealType: 'sale',
+        price: { min: 2000000 },
+        sort: 'price_asc',
+      }}
+    />,
+  );
+  const trigger = screen.getByText('Ещё фильтры', { selector: 'summary' });
+  const chips = within(
+    screen.getByRole('group', { name: 'Применённые фильтры' }),
+  );
+  expect(chips.getAllByRole('button', { name: /Снять фильтр/ })).toHaveLength(
+    2,
+  );
+  expect(trigger.textContent).toContain('(2)');
+  fireEvent.click(trigger);
+  const region = screen.getByLabelText('Регион');
+  expect(trigger.closest('details')?.contains(region)).toBe(true);
+  expect(screen.getAllByRole('button', { name: 'По метро' })).toHaveLength(1);
+});
+
 test('opening advanced filters on mobile brings the panel above the bottom navigation only on open', () => {
   captureSearch();
   vi.stubGlobal('matchMedia', (query: string) => ({
@@ -1331,23 +1372,31 @@ test('uses the archived search heading and preserves the title for a regional ca
   );
 });
 
-test('keeps unsaved search filters and returns focus when a guest closes favorites', async () => {
-  captureSearch();
-  window.history.replaceState({}, '', '/search?mode=list');
-  render(<SearchProduct />);
-  const price = screen.getByLabelText('Цена от') as HTMLInputElement;
-  fireEvent.change(price, { target: { value: '2500000' } });
-  const link = screen.getByRole('link', { name: 'Избранное' });
-  fireEvent.click(link);
-  expect(
-    screen.getByRole('dialog', { name: 'Вход или регистрация' }),
-  ).toBeTruthy();
-  expect(window.location.search).toBe('?mode=list');
-  fireEvent.click(screen.getByRole('button', { name: 'Закрыть' }));
-  await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(document.activeElement).toBe(link);
-  expect(price.value).toBe('2500000');
-});
+test.each(['Избранное', 'Профиль'])(
+  'keeps unsaved filters and returns focus when a guest closes %s',
+  async (name) => {
+    captureSearch();
+    window.history.replaceState({}, '', '/search?mode=list');
+    render(
+      <>
+        <SearchProduct />
+        <PublicMobileTabs signedIn={false} active="/search" />
+      </>,
+    );
+    const price = screen.getByLabelText('Цена от') as HTMLInputElement;
+    fireEvent.change(price, { target: { value: '2500000' } });
+    const link = screen.getByRole('link', { name });
+    fireEvent.click(link);
+    expect(
+      screen.getByRole('dialog', { name: 'Вход или регистрация' }),
+    ).toBeTruthy();
+    expect(window.location.search).toBe('?mode=list');
+    fireEvent.click(screen.getByRole('button', { name: 'Закрыть' }));
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(link);
+    expect(price.value).toBe('2500000');
+  },
+);
 
 test('selecting a metro station preserves region and price when switching to the map', async () => {
   stubFetch('fetch', async (url) => ({
@@ -2520,6 +2569,7 @@ test('catalogue constraints stay fixed while the visitor can remove the applied 
 
 test.each([
   [0, false, '0 объявлений'],
+  [0, true, '0 объявлений'],
   [1, false, '1 объявление'],
   [2, false, '2 объявления'],
   [11, false, '11 объявлений'],

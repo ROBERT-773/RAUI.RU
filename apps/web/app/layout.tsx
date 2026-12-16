@@ -63,6 +63,7 @@ export default async function Layout({ children }: { children: ReactNode }) {
           К содержимому
         </a>
         <SiteFrame
+          signedIn={signedIn}
           footer={<SiteFooter />}
           homeFooter={<SiteFooter variant="home" />}
           header={

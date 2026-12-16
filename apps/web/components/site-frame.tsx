@@ -44,11 +44,13 @@ function WorkspaceBreadcrumbs() {
 }
 
 export default function SiteFrame({
+  signedIn = false,
   header,
   footer,
   homeFooter,
   children,
 }: {
+  signedIn?: boolean;
   header: ReactNode;
   footer: ReactNode;
   homeFooter?: ReactNode;
@@ -88,6 +90,7 @@ export default function SiteFrame({
       {children}
       {segment === null ? (homeFooter ?? footer) : footer}
       <PublicMobileTabs
+        signedIn={signedIn}
         active={
           segment === null ? '/' : segment === 'search' ? '/search' : undefined
         }
