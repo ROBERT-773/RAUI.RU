@@ -1475,8 +1475,8 @@ test('Account displays its permanent ID without rounding large numeric identifie
           : { items: [], cursor: null },
     })),
   );
-  render(<Account />);
-  expect(await screen.findByText('ID: 9007199254740993')).toBeTruthy();
+  render(<Account deskPage="contact" />);
+  expect(await screen.findByText('ID аккаунта: 9007199254740993')).toBeTruthy();
   expect(screen.queryByRole('link', { name: 'Мои объявления' })).toBeNull();
   expect(screen.queryByRole('region', { name: 'Мои объявления' })).toBeNull();
 });
@@ -1820,7 +1820,7 @@ test('switching cabinet tabs updates its bookmark while preserving unrelated que
     fireEvent.click(
       await screen.findByRole('button', { name: 'Сохранённые поиски' }),
     );
-    await screen.findByText('Сохраните поиск на странице недвижимости.');
+    await screen.findByText(/нажмите «Найти», затем «Сохранить поиск»/);
     const target = new URL(window.location.href);
     expect(target.searchParams.get('tab')).toBe('saved');
     expect(target.searchParams.get('action')).toBe('publish');

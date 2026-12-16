@@ -1,0 +1,80 @@
+.empty,
+.card:global(.panel) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 12px;
+  overflow-wrap: anywhere;
+  container: saved-search / inline-size;
+}
+.empty > :is(h2, p),
+.card:global(.panel) > :is(h2, p, form) {
+  margin: 0;
+}
+.empty h2 {
+  font-size: 1.125rem;
+  line-height: 1.3;
+}
+.empty .action {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 44px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: var(--cabinet-accent);
+  color: white;
+  font-weight: 600;
+  text-decoration: none;
+  line-height: 1.35;
+}
+.empty .action svg {
+  flex: none;
+}
+.empty .action:hover {
+  background: var(--cabinet-action-hover);
+  color: white;
+}
+.card > div p > a {
+  display: flex;
+  width: fit-content;
+  align-items: center;
+  min-block-size: 44px;
+}
+@media (max-width: 24rem) {
+  .card:global(.panel) {
+    row-gap: 8px;
+  }
+}
+.card > a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+}
+.card > form {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  width: min(100%, 28rem);
+}
+.card > form label {
+  width: 100%;
+  min-width: 0;
+}
+.card:global(.panel) > button:last-child {
+  color: var(--cabinet-danger-ink);
+  background: var(--cabinet-danger-bg);
+}
+.card:global(.panel) > button:last-child:hover:enabled {
+  text-decoration: underline;
+}
+@container saved-search (width < 16rem) {
+  .card:global(.panel) button {
+    font-size: min(1rem, 11cqi);
+    padding-inline: 6px;
+  }
+  .empty .action {
+    padding-inline: 10px;
+  }
+}

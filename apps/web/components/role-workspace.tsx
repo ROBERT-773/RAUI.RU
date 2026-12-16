@@ -217,7 +217,12 @@ export default function RoleWorkspace({
             ) : (
               !rejected && <p>{unavailable}</p>
             ))}
-          {page === 'contact' && <section>{profile}</section>}
+          {page === 'contact' && (
+            <section>
+              {user.public_id && <p>ID аккаунта: {user.public_id}</p>}
+              {profile}
+            </section>
+          )}
           {access === 'pending' &&
             !home &&
             !developerView &&
@@ -229,7 +234,6 @@ export default function RoleWorkspace({
               'team',
               'organizations',
             ].includes(page) && <p>{unavailable}</p>}
-          {user.public_id && <p>ID: {user.public_id}</p>}
         </>
       )}
       {staff}

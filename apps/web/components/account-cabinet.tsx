@@ -60,6 +60,8 @@ import AccountProfile from './account-profile';
 import AccountSubscriptions from './account-subscriptions';
 import { MessageReport } from './message-report';
 import { useMobileCabinetViewport } from './ui/drawer';
+import { Search } from 'lucide-react';
+import savedStyles from './account-saved.module.css';
 import messageStyles from './account-messages.module.css';
 import ListingSummary from './listing-summary';
 import StaffNavigation from './staff-navigation';
@@ -745,17 +747,21 @@ export default function AccountCabinet({
       {tab === 'saved' && (
         <>
           {collectionLoad === 'ready' && saved.length === 0 && (
-            <>
-              <p>
-                {approved(user)
-                  ? 'Сохраните поиск на странице недвижимости.'
-                  : 'Сохранённых поисков пока нет.'}
-              </p>
-              <Link href="/search">Перейти к поиску объявлений</Link>
-            </>
+            <div className={savedStyles.empty}>
+              <h2>Пока нет сохранённых поисков</h2>
+              {approved(user) && (
+                <p>
+                  Задайте условия, нажмите «Найти», затем «Сохранить поиск».
+                </p>
+              )}
+              <Link className={savedStyles.action} href="/search">
+                <Search size={18} aria-hidden="true" />
+                Перейти к поиску объявлений
+              </Link>
+            </div>
           )}
           {saved.map((s) => (
-            <article className="panel" key={s.id}>
+            <article className={`panel ${savedStyles.card}`} key={s.id}>
               <h2>{s.name}</h2>
               <p style={{ overflowWrap: 'anywhere' }}>
                 {savedSearchSummary(s.definition)}
