@@ -36,7 +36,8 @@
 }
 .notice h2 {
   margin: 0;
-  font-size: 1.125rem;
+  font-size: clamp(1rem, 5vw, 1.125rem);
+  text-wrap: balance;
   line-height: 1.3;
 }
 .notice p {
