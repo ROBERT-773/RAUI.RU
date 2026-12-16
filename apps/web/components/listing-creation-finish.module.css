@@ -571,4 +571,16 @@
   width: 100%;
   margin-top: 1.2rem;
   min-height: 44px;
+  background: var(--creation-action);
+  color: var(--raui-ds-paper);
+  border-color: transparent;
+}
+@media (hover: hover) and (pointer: fine) {
+  .summary button:hover {
+    background: var(--cabinet-action-hover);
+  }
+}
+.summary button:focus-visible {
+  outline: 3px solid var(--cabinet-focus);
+  outline-offset: 3px;
 }
