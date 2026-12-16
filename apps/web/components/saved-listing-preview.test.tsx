@@ -10,6 +10,66 @@ import SavedListingPreview from './saved-listing-preview';
 
 afterEach(cleanup);
 
+test('предпросмотр студии сохраняет дробную площадь и копейки в месячной ставке', () => {
+  const listing = {
+    title: 'Студия, 32,5 м²',
+    description: 'Сдаётся студия.\n\nАренда — 59 000,5 ₽ в месяц.',
+    price: '59000.50',
+    deal_type: 'long_rent',
+  };
+  const props = {
+    property: {
+      category_code: 'apartment',
+      attributes: { rooms: 0, area: 32.5 },
+    },
+    propertyFields: [
+      { code: 'area', name: 'Площадь, м²', required: true },
+      { code: 'rooms', name: 'Комнаты', required: true },
+    ],
+    media: [],
+  };
+  const { rerender } = render(
+    <SavedListingPreview listing={listing} {...props} />,
+  );
+  const heading = screen.getByRole('heading');
+  expect(heading.textContent).toBe(listing.title);
+  expect(heading.querySelector('span')?.textContent).toBe('32,5 м²');
+  expect(screen.getByText('Площадь, м²').textContent).toBe('Площадь,\u00a0м²');
+  expect(screen.getByText('Студия').tagName).toBe('DD');
+  expect(screen.getByText('32,5').tagName).toBe('DD');
+  expect(screen.getByText('59 000,5 ₽ / мес.')).toBeTruthy();
+  expect(screen.getByText(/1\s815 ₽\/м²/)).toBeTruthy();
+  expect(screen.queryByText(/другая стоимость аренды/)).toBeNull();
+  rerender(
+    <SavedListingPreview
+      {...props}
+      listing={{ ...listing, price: '92000.00' }}
+    />,
+  );
+  expect(screen.getByText('92 000 ₽ / мес.')).toBeTruthy();
+  expect(screen.getByText(/другая стоимость аренды/)).toBeTruthy();
+  expect(screen.getByText(/Аренда — 59 000,5 ₽ в месяц/)).toBeTruthy();
+  rerender(
+    <SavedListingPreview
+      {...props}
+      listing={{
+        ...listing,
+        description: 'Текст автора. Ранее аренда — 55 000 ₽ в месяц.',
+      }}
+    />,
+  );
+  expect(screen.queryByText(/другая стоимость аренды/)).toBeNull();
+  for (const gap of [' ', '\u00a0', '\u202f']) {
+    const area = `1${gap}050,12${gap}м²`;
+    const title = 'Квартира ' + area;
+    rerender(
+      <SavedListingPreview listing={{ ...listing, title }} {...props} />,
+    );
+    expect(heading.textContent).toBe(title);
+    expect(heading.querySelector('span')?.textContent).toBe(area);
+  }
+});
+
 test('room measurements in the preview are readable and keep their original numbers', () => {
   render(
     <SavedListingPreview

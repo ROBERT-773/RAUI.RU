@@ -728,7 +728,8 @@ function OwnerListingsWorkspace({
   const offerForm = useRef<HTMLFormElement>(null);
   const previewSubmit = useRef<HTMLButtonElement>(null);
   const [priceAttempted, setPriceAttempted] = useState(false);
-  const pendingPriceField = useRef<string | null>(null);
+  const pendingPriceTarget = useRef<string | null>(null);
+  const contactsSection = useRef<HTMLDivElement>(null);
   const editorHeading = useRef<HTMLHeadingElement>(null);
   const focusPublishedDetails = useRef(false);
   useLayoutEffect(() => {
@@ -2879,6 +2880,15 @@ function OwnerListingsWorkspace({
     clearFieldError();
     setPropertyEdits((previous) => ({ ...previous, [code]: value }));
   }
+  function focusPriceTarget(target: string) {
+    if (target !== 'contacts')
+      return focusOfferField(offerForm.current, target);
+    const section = contactsSection.current;
+    if (!section) return false;
+    section.focus({ preventScroll: true });
+    section.scrollIntoView?.({ block: 'start' });
+    return true;
+  }
   function selectEditorSection(key: string, fieldName?: string) {
     const priceField = currentOfferIssues.price
       ? 'price'
@@ -2886,10 +2896,11 @@ function OwnerListingsWorkspace({
     if (stagedCreation && key !== 'preview') {
       if (hasUnsavedChanges || uploadPending) return;
       setPreviewOpen(false);
-      if (key === 'price' && priceField) {
+      const priceTarget = key === 'contacts' ? key : priceField;
+      if ((key === 'price' || key === 'contacts') && priceTarget) {
         if (creationStage === 'price' && !previewOpen)
-          focusOfferField(offerForm.current, priceField);
-        else pendingPriceField.current = priceField;
+          focusPriceTarget(priceTarget);
+        else pendingPriceTarget.current = priceTarget;
       }
       const target =
         key === 'address' ? 'property' : key === 'contacts' ? 'price' : key;
@@ -3045,10 +3056,10 @@ function OwnerListingsWorkspace({
   }
   useLayoutEffect(() => {
     if (!stagedCreation || previewOpen) return;
-    if (creationStage === 'price' && pendingPriceField.current) {
-      const name = pendingPriceField.current;
-      pendingPriceField.current = null;
-      if (focusOfferField(offerForm.current, name)) return;
+    if (creationStage === 'price' && pendingPriceTarget.current) {
+      const target = pendingPriceTarget.current;
+      pendingPriceTarget.current = null;
+      if (focusPriceTarget(target)) return;
     }
     editorHeading.current?.focus();
   }, [stagedCreation, creationStage, previewOpen]);
@@ -4899,7 +4910,10 @@ function OwnerListingsWorkspace({
                         </button>
                       )}
                       <div
+                        ref={contactsSection}
                         data-listing-section="contacts"
+                        role="group"
+                        aria-label="Контакты"
                         hidden={stagedCreation && creationStage !== 'price'}
                         tabIndex={-1}
                         className={editorStyles.target}
@@ -5296,9 +5310,23 @@ function OwnerListingsWorkspace({
                   </p>
                   <p>
                     <Link
+                      className={finishStyles.placementRules}
                       href="/support/placement-rules"
                       target="_blank"
                       rel="noopener noreferrer"
+                      onFocus={(event) => {
+                        const link = event.currentTarget;
+                        if (!link.matches(':focus-visible')) return;
+                        const bar = link
+                          .closest('article')
+                          ?.querySelector('[data-review-actions]');
+                        if (
+                          bar &&
+                          link.getBoundingClientRect().bottom + 6 >
+                            bar.getBoundingClientRect().top
+                        )
+                          link.scrollIntoView?.({ block: 'center' });
+                      }}
                     >
                       Правила размещения объявлений (в новой вкладке)
                     </Link>

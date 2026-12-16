@@ -33,7 +33,7 @@ import {
   newBuildFactsFromAttributes,
 } from '../lib/new-build-facts';
 import { displayPartnerCommission } from '../lib/partner-commission';
-import type { ListingTerms } from './listing-terms';
+import { ListingUnitPrice, type ListingTerms } from './listing-terms';
 import styles from './saved-listing-preview.module.css';
 import { PreviewContacts } from './listing-contacts';
 import type { ListingContactSettings } from '../lib/contact-settings';
@@ -43,6 +43,18 @@ import type {
   PublishedListingField,
   PublishedListingSection,
 } from './published-listing-editor';
+
+function previewAttribute(code: string, value: unknown) {
+  if (code === 'rooms' && (value === 0 || value === '0')) return 'Студия';
+  if (
+    (code === 'area' || code.endsWith('_area')) &&
+    (typeof value === 'number' ||
+      (typeof value === 'string' && /^\d+(\.\d+)?$/.test(value)))
+  ) {
+    return Number(value).toLocaleString('ru-RU', { maximumFractionDigits: 10 });
+  }
+  return listingAttributeValue(code, value);
+}
 
 const saleTermFields = [
   ['ownershipPeriod', 'Срок владения'],
@@ -95,6 +107,20 @@ export default function SavedListingPreview({
   ) => void;
 }) {
   const attributes = property?.attributes ?? {};
+  const monthlyApartment =
+    property?.category_code === 'apartment' &&
+    listing.deal_type === 'long_rent';
+  // Only compare the standard ending produced by the description generator.
+  const quotedRent = monthlyApartment
+    ? listing.description.match(
+        /(?:^|\n)Аренда — ([\d \u00a0]+(?:,\d{1,2})?) ₽ в месяц\.\s*$/u,
+      )?.[1]
+    : undefined;
+  const priceMismatch =
+    quotedRent &&
+    listing.price &&
+    Number(quotedRent.replace(/\s/g, '').replace(',', '.')) !==
+      Number(listing.price);
   const completionId = useId();
   const address = property?.address;
   const category = searchCategories.find(
@@ -281,17 +307,45 @@ export default function SavedListingPreview({
       <ListingExternalMediaLinks media={listing.externalMedia} />
       <div className={styles.summary}>
         <h3 className={styles.title}>
-          {listing.title.trim() ||
-            listingCardTitle(property?.category_code, property?.attributes)}
+          {(
+            listing.title.trim() ||
+            listingCardTitle(property?.category_code, property?.attributes)
+          )
+            .split(
+              /(\b\d+(?:[ \u00a0\u202f]\d{3})*(?:[.,]\d+)?[ \u00a0\u202f]+м²)/gu,
+            )
+            .map((part, index) =>
+              index % 2 ? <span key={index}>{part}</span> : part,
+            )}
         </h3>
-        <p>{dealLabel(listing.deal_type)}</p>
         {listing.price && (
-          <p className={styles.price}>
-            {formatListingPrice(listing.price, listing.deal_type)}
+          <p
+            className={styles.price}
+            data-long={Number(listing.price) >= 1e9 || undefined}
+          >
+            {formatListingPrice(listing.price, listing.deal_type, 2).replace(
+              ' / ',
+              ' /\u00a0',
+            )}
           </p>
         )}
-        {address?.formatted && <p>{address.formatted}</p>}
+        <p>{dealLabel(listing.deal_type)}</p>
+        {monthlyApartment && listing.price && (
+          <ListingUnitPrice
+            price={Number(listing.price)}
+            area={attributes.area}
+          />
+        )}
+        {address?.formatted && (
+          <p className={styles.address}>{address.formatted}</p>
+        )}
       </div>
+      {priceMismatch && (
+        <p className={styles.mismatch} role="status">
+          В описании указана другая стоимость аренды. Перед отправкой сверьте
+          описание с ценой за месяц.
+        </p>
+      )}
       {management}
       {onComplete && (
         <section className={styles.completion} aria-labelledby={completionId}>
@@ -452,11 +506,9 @@ export default function SavedListingPreview({
                   field,
                   isCommercialLand,
                   property?.category_code,
-                )}
+                ).replace(/, м²$/u, ',\u00a0м²')}
               </dt>
-              <dd>
-                {listingAttributeValue(field.code, attributes[field.code])}
-              </dd>
+              <dd>{previewAttribute(field.code, attributes[field.code])}</dd>
             </div>
           ))}
         </dl>

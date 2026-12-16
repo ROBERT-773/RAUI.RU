@@ -506,6 +506,7 @@ div.creationFields > fieldset:not([hidden]) {
 }
 
 .reviewActions {
+  container: preview-actions / inline-size;
   margin-block: 1rem 0;
 }
 
@@ -762,7 +763,22 @@ div.creationFields > fieldset:not([hidden]) {
   }
   .reviewActions > button {
     padding-inline: 0.25rem;
-    overflow-wrap: normal;
+    overflow-wrap: anywhere;
+  }
+}
+@container preview-actions (max-width: 16rem) {
+  .navigation.reviewActions > button {
+    grid-column: 1 / -1;
+    padding: 0.25rem;
+    justify-self: stretch;
+    white-space: normal;
+    font-size: min(0.875rem, 9cqi);
+  }
+  .reviewActions .keepLong {
+    display: none;
+  }
+  .reviewActions .keepShort {
+    display: inline;
   }
 }
 @media (max-width: 26rem), (max-height: 32rem) {

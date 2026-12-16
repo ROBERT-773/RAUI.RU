@@ -2942,6 +2942,31 @@ function setupPricedApartmentRental(deal = 'long_rent', fixed = false) {
   });
 }
 
+test('contacts in the rental preview focus the contact section inside the price step', async () => {
+  setupPricedApartmentRental();
+  const stageKey = 'raui:listing-stage:' + listing.id;
+  sessionStorage.setItem(stageKey, 'price');
+  try {
+    render(<OwnerListings creationOnly initialListingId={listing.id} />);
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Включены в стоимость' }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Предпросмотр' }));
+    await screen.findByRole('heading', { name: 'Предпросмотр объявления' });
+    const sections = within(
+      screen.getByRole('navigation', { name: 'Разделы объявления' }),
+    );
+    fireEvent.click(sections.getByRole('button', { name: 'Разделы' }));
+    fireEvent.click(sections.getByRole('button', { name: /^Контакты/ }));
+    expect(document.activeElement).toBe(
+      screen.getByRole('group', { name: 'Контакты' }),
+    );
+    expect(sessionStorage.getItem(stageKey)).toBe('price');
+  } finally {
+    sessionStorage.removeItem(stageKey);
+  }
+});
+
 test.each([
   { wizard: true, title: '' },
   { wizard: true, title: 'Два окна в тихий двор' },

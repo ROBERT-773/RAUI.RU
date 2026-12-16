@@ -228,6 +228,15 @@
     background: var(--cabinet-tint);
   }
 }
+.placementRules {
+  display: inline-block;
+  max-inline-size: 100%;
+}
+.placementRules:focus-visible,
+.stepDetails [data-listing-section='contacts']:focus-visible {
+  outline: 2px solid var(--cabinet-focus);
+  outline-offset: 3px;
+}
 .stepDetails [data-listing-section='contacts'] > div,
 .stepDetails [data-listing-section='contacts'] > div > fieldset,
 .stepDetails [data-listing-section='preview'] {

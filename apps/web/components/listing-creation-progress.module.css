@@ -392,6 +392,45 @@
     color-scheme: dark;
   }
 }
+.workspace:has([data-review-actions]) {
+  container: saved-preview / inline-size;
+}
+@container saved-preview (max-width: 18rem) {
+  .topbar {
+    flex-wrap: wrap;
+    row-gap: 0.25rem;
+  }
+  .topbar .brand > span {
+    width: min(6rem, 42cqi);
+  }
+  .topbar .backLink,
+  .workspace .layout .panel:global(.panel) > button {
+    font-size: min(0.875rem, 6.5cqi);
+    padding-inline: 0.25rem;
+  }
+}
+@container saved-preview (max-width: 42rem) {
+  .layout {
+    display: block;
+  }
+  .sidebar {
+    display: none;
+  }
+  .layout .panel:global(.panel) {
+    padding: clamp(14px, 4.35vw, 1.35rem);
+  }
+  .panel > .heading {
+    font-size: min(1.55rem, 10.5cqi);
+  }
+  .panel > button {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    max-inline-size: 100%;
+  }
+  .meter {
+    flex-wrap: wrap;
+  }
+}
 @media (max-width: 760px) {
   .layout {
     display: block;
