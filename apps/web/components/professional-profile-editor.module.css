@@ -244,10 +244,16 @@ form .actions button {
   background: #005672;
 }
 
-.actions button.hide {
+.editor .actions button.hide {
   border-color: #b88d55;
   background: #fff8eb;
   color: #76501d;
+}
+
+.editor .actions button.hide:is(:hover, :focus-visible, :active):enabled {
+  background: #ffedc9;
+  color: #623e12;
+  border-color: #9c723a;
 }
 
 .certificateSection {
