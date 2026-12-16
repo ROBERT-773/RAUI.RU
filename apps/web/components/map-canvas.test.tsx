@@ -86,6 +86,18 @@ test.each(['observer', 'window'] as const)(
       });
       expect(onBounds).toHaveBeenCalledOnce();
       act(() => instance.setView([55.77, 37.65], 10, { animate: false }));
+      const center = instance.getCenter();
+      for (const size of [1100, 360]) {
+        width = size;
+        act(() => {
+          signalResize();
+          vi.advanceTimersByTime(250);
+        });
+        expect(instance.getBounds().contains(center)).toBe(true);
+        const point = instance.latLngToContainerPoint(center);
+        expect(Math.abs(point.x - size / 2)).toBeLessThanOrEqual(1);
+        expect(Math.abs(point.y - 250)).toBeLessThanOrEqual(1);
+      }
 
       fireEvent.click(screen.getByRole('button', { name: 'Выделить область' }));
       const area = screen.getByRole('group', { name: 'Рисование области' });

@@ -181,6 +181,27 @@ test('Enter picks the highlighted address once, with the selected value in the f
   expect(lookup).toHaveBeenCalledTimes(1);
 });
 
+test('replacing a selected address with the previous term starts a fresh lookup', async () => {
+  lookup.mockResolvedValue([address(first), address(second)]);
+  const { input, type, key, onSelect } = setup();
+  type('Лес');
+  await advance();
+  key('ArrowDown');
+  key('Enter');
+  expect(input.value).toBe(first);
+  expect(input.selectionStart).toBe(first.length);
+  expect(input.selectionEnd).toBe(first.length);
+  input.select();
+  fireEvent.input(input, {
+    inputType: 'insertFromPaste',
+    target: { value: 'Лес' },
+  });
+  await advance();
+  expect(lookup).toHaveBeenCalledTimes(2);
+  expect(screen.getAllByRole('option')).toHaveLength(2);
+  expect(onSelect).toHaveBeenCalledOnce();
+});
+
 test('click selects a suggestion without submitting twice or scheduling another lookup', async () => {
   lookup.mockResolvedValueOnce([address(first)]);
   const { input, type, onSelect, onSubmit } = setup();

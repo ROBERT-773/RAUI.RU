@@ -1289,9 +1289,7 @@ function SearchView({
             >
               {rural ? (
                 <>
-                  {!rural.category && (
-                    <option value="">Все загородные объекты</option>
-                  )}
+                  {!rural.category && <option value="">Все объекты</option>}
                   {Object.entries({
                     house: 'Дома',
                     townhouse: 'Таунхаусы',

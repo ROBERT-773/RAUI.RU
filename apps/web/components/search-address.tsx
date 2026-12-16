@@ -57,7 +57,10 @@ export default function SearchAddress({
   function select(address: string) {
     const input = queryInput.current;
     if (!input) return;
-    input.setRangeText(address, 0, input.value.length, 'end');
+    // Update React's input value tracker too, so pasting the previous term
+    // over the selected address triggers a fresh lookup.
+    input.value = address;
+    input.setSelectionRange(address.length, address.length);
     input.focus({ preventScroll: true });
     reset();
     onSelect();

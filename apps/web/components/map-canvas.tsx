@@ -319,7 +319,9 @@ export default function MapCanvas({
       // after the tool closes and treat this resize as a new search area.
       applyingBounds.current = true;
       try {
-        readyMap.invalidateSize({ pan: false });
+        // Keep the geographic center when the layout changes between columns
+        // and a full-width map. Without pan Leaflet anchors the top-left pixel.
+        readyMap.invalidateSize({ pan: true, animate: false });
       } finally {
         applyingBounds.current = false;
       }
