@@ -27,9 +27,22 @@ function renderSearch(city?: string) {
     />,
   );
   return screen.getByRole<HTMLInputElement>('combobox', {
-    name: 'Город, отель или адрес',
+    name: city ? 'Отель или адрес' : 'Город, отель или адрес',
   });
 }
+
+test('поиск внутри города предлагает отели без перехода на ту же страницу', () => {
+  const input = renderSearch('kazan');
+  fireEvent.change(input, { target: { value: 'Казань' } });
+  expect(screen.queryByRole('group', { name: 'Города' })).toBeNull();
+  expect(screen.getAllByRole('option')).toHaveLength(3);
+  fireEvent.keyDown(input, { key: 'ArrowDown' });
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(push).toHaveBeenCalledTimes(1);
+  expect(searchHotels('', 'kazan').map((h) => h.path)).toContain(
+    push.mock.calls[0]?.[0],
+  );
+});
 
 test('city suggestions support keyboard navigation and Escape keeps the query', () => {
   const input = renderSearch();
@@ -98,6 +111,7 @@ test('an address uses the existing city GET search and unselected text can submi
   );
   const selected = new URL(push.mock.calls[0]![0], 'https://raui.example');
   expect(selected.pathname).toBe('/hotels/cities/kazan');
+  expect(selected.hash).toBe('#hotel-results');
   const query = selected.searchParams.get('q');
   expect(query).toBe('г. Казань, Односторонка Гривки, 1');
   expect(searchHotels(query!, 'kazan').map(({ slug }) => slug)).toContain(

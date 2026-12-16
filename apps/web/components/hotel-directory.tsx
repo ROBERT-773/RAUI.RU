@@ -85,7 +85,7 @@ export function HotelDirectory({
   return (
     <main id="content" className={styles.directory}>
       <Breadcrumbs items={crumbs} />
-      <h1>{city ? 'Где остановиться · ' + city.name : 'Отели России'}</h1>
+      <h1>{city ? 'Отели · ' + city.name : 'Отели России'}</h1>
       <HotelSearch
         key={path + ':' + q}
         action={path}

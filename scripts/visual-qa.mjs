@@ -33,6 +33,7 @@ const pages = {
   services: '/services',
   prices: '/services/apartment-prices',
   hotels: '/hotels',
+  hotelCity: '/hotels/cities/kazan',
   articles: '/articles',
   support: '/support',
   ticket: '/support/status',

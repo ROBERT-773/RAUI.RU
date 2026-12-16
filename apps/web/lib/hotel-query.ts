@@ -119,7 +119,7 @@ export function suggestHotels(
   const seenCities = new Set<string>();
   const seenAddresses = new Set<string>();
   for (const { entry, cityWords, addressWords, hotelWords } of index) {
-    if (!seenCities.has(entry.citySlug)) {
+    if (searchPath === '/hotels' && !seenCities.has(entry.citySlug)) {
       seenCities.add(entry.citySlug);
       const score = scoreHotelTerms(terms, cityWords);
       if (score !== null)
@@ -157,7 +157,11 @@ export function suggestHotels(
     ]);
     if (addressScore === null) continue;
     const fullQuery = addressQuery(entry);
-    const href = searchPath + '?' + new URLSearchParams({ q: fullQuery });
+    const href =
+      searchPath +
+      '?' +
+      new URLSearchParams({ q: fullQuery }) +
+      '#hotel-results';
     if (seenAddresses.has(href)) continue;
     seenAddresses.add(href);
     suggestions.push({

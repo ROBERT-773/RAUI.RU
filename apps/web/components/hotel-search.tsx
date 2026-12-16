@@ -97,7 +97,9 @@ export default function HotelSearch({
       aria-label="Поиск отелей"
       className={styles.search}
     >
-      <label htmlFor={inputId}>Город, отель или адрес</label>
+      <label htmlFor={inputId}>
+        {action === '/hotels' ? 'Город, отель или адрес' : 'Отель или адрес'}
+      </label>
       <div className={styles.searchRow}>
         <div className={styles.searchField}>
           <input
