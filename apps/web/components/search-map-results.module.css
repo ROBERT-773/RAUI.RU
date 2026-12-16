@@ -69,6 +69,22 @@
     calc(0.5rem + var(--public-mobile-tabs-height, 0px));
 }
 
+.regionNotice {
+  display: flex;
+  flex: 1 1 100%;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.9375rem;
+}
+
+.quickFilters .regionNotice button {
+  white-space: normal;
+  height: auto;
+  min-height: 44px;
+}
+
 .quickFilters,
 .geography {
   display: flex;

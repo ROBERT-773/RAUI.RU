@@ -5,6 +5,7 @@ import {
   catalogRegionByCode,
   catalogRegionBySlug,
   catalogRegions,
+  selectedCatalogRegions,
   catalogTitle,
   dolgoprudnyCatalog,
   dolgoprudnyCatalogDefinition,
@@ -16,6 +17,25 @@ import { regionGuides } from './editorial';
 import { regionCatalogSitemap, sitemapIndex } from './sitemap';
 
 describe('canonical regional catalog', () => {
+  test('only supplies labels for regions selected in the request', () => {
+    expect(selectedCatalogRegions({})).toEqual([]);
+    expect(selectedCatalogRegions({ regionCode: 'not-in-directory' })).toEqual(
+      [],
+    );
+    expect(selectedCatalogRegions({ regionCode: 'moscow' })).toEqual([
+      { code: 'moscow', name: 'Москва' },
+    ]);
+    expect(
+      selectedCatalogRegions({
+        geoAreas: [{ regionCode: 'moscow' }, { regionCode: 'moscow_oblast' }],
+      }),
+    ).toEqual(
+      expect.arrayContaining([
+        { code: 'moscow', name: 'Москва' },
+        { code: 'moscow_oblast', name: 'Московская область' },
+      ]),
+    );
+  });
   test('Dolgoprudny has a dedicated purchase catalog and enters the sitemap only with inventory', () => {
     expect(dolgoprudnyCatalogDefinition()).toEqual({
       regionCode: 'moscow_oblast',

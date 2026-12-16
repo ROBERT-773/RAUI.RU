@@ -1,6 +1,10 @@
 import { api } from './client';
 
-function cachedLookup<T>(load: () => Promise<T>, maxAgeMs: number) {
+function cachedLookup<T>(
+  load: () => Promise<T>,
+  maxAgeMs: number,
+  shouldCache: (value: T) => boolean = () => true,
+) {
   let pending: Promise<T> | undefined;
   let saved: { value: T; validUntil: number } | undefined;
   return () => {
@@ -9,7 +13,8 @@ function cachedLookup<T>(load: () => Promise<T>, maxAgeMs: number) {
     if (!pending) {
       pending = load()
         .then((value) => {
-          saved = { value, validUntil: Date.now() + maxAgeMs };
+          if (shouldCache(value))
+            saved = { value, validUntil: Date.now() + maxAgeMs };
           return value;
         })
         .finally(() => {
@@ -27,6 +32,7 @@ export function createRegionDirectory() {
     regions: cachedLookup(
       () => api<{ items: { code: string; name: string }[] }>('v1/regions'),
       15 * 60_000,
+      ({ items }) => items.length > 0,
     ),
     counts: cachedLookup(
       () =>

@@ -3,7 +3,10 @@ import {
   publicPageMeta,
   PublicPageMarkup,
 } from '../../components/public-page-meta';
-import { preferredCatalogRegion } from '../../lib/region-catalog';
+import {
+  preferredCatalogRegion,
+  selectedCatalogRegions,
+} from '../../lib/region-catalog';
 import { replaceRegion } from '../../lib/region-route';
 import type { Metadata } from 'next';
 import { PageBreadcrumbs } from '../../components/breadcrumbs';
@@ -153,6 +156,7 @@ export default async function Page({
           },
         })}
         initialDefinition={initial}
+        selectedRegions={selectedCatalogRegions(initial)}
         initialMode={mode === 'map' ? 'map' : 'list'}
         initialFiltersOpen={filters === '1'}
       >

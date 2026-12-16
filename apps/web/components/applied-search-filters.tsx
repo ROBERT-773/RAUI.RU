@@ -69,7 +69,7 @@ export function appliedFilterButtons(
       ]);
       const name =
         regions.find((region) => region.code === regionCode)?.name ??
-        regionCode;
+        'название недоступно';
       const value = district ? `${part.value} (${name})` : name;
       buttons.set(key, { key, label: `${part.label}: ${value}`, part });
       continue;
@@ -91,7 +91,7 @@ export function appliedFilterButtons(
                   ? `commercialInfrastructure:${part.commercialInfrastructure}`
                   : field;
     const value =
-      field === 'regionCode' ? regionName || part.value : part.value;
+      field === 'regionCode' ? regionName || 'название недоступно' : part.value;
     const label = field === 'hasPhotos' ? value : part.label + ': ' + value;
     buttons.set(key, { key, label, part });
   }

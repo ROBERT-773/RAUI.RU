@@ -9,6 +9,7 @@ import { countrysideHref } from '../lib/countryside';
 import styles from './region-catalog-page.module.css';
 import {
   catalogRegionByCode,
+  selectedCatalogRegions,
   catalogRegionBySlug,
   catalogTitle,
   catalogDefinition,
@@ -137,7 +138,11 @@ export default async function RegionalCatalogPage({
       label: 'Купить квартиру в Долгопрудном',
     });
   return (
-    <main id="content" className={styles.catalog}>
+    <main
+      id="content"
+      className={styles.catalog}
+      data-region-root={intent === 'all' || undefined}
+    >
       <PublicPageMarkup
         info={{ title, description, url: site + path }}
         nonce={(await headers()).get('x-nonce')}
@@ -146,6 +151,7 @@ export default async function RegionalCatalogPage({
       <SearchProduct
         title={title}
         initialDefinition={definition}
+        selectedRegions={selectedCatalogRegions(definition)}
         initialPage={result}
       />
       <nav className={styles.related} aria-label="Разделы каталога">

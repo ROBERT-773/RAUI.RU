@@ -361,6 +361,7 @@ function readFilterDraft(
 
 export default function SearchProduct({
   initialDefinition = { limit: 20 },
+  selectedRegions = [],
   initialMode = 'list',
   initialFiltersOpen = false,
   initialPage = null,
@@ -369,6 +370,7 @@ export default function SearchProduct({
   rural,
 }: {
   initialDefinition?: SearchDefinition;
+  selectedRegions?: { code: string; name: string }[];
   initialMode?: 'list' | 'map';
   initialFiltersOpen?: boolean;
   initialPage?: SearchPage | null;
@@ -396,6 +398,7 @@ export default function SearchProduct({
       ])}
       initialFiltersOpen={initialFiltersOpen}
       regionDirectory={regionDirectory}
+      selectedRegions={selectedRegions}
       scrollToMapRequested={scrollToMapRequested}
       filterFocus={filterFocus}
       geographyFocus={geographyFocus}
@@ -429,6 +432,7 @@ function SearchView({
   geographyFocus,
   scrollToMapRequested,
   regionDirectory,
+  selectedRegions,
   definition: routeDefinition,
   mode,
   initialPage,
@@ -441,6 +445,7 @@ function SearchView({
   filterFocus: React.RefObject<number | null>;
   geographyFocus: React.RefObject<boolean>;
   regionDirectory: ReturnType<typeof createRegionDirectory>;
+  selectedRegions: { code: string; name: string }[];
   definition: SearchDefinition;
   mode: 'list' | 'map';
   initialPage: SearchPage | null;
@@ -968,11 +973,15 @@ function SearchView({
       setRangeError(null);
     }
   }
+  const regionLabels = [...regions, ...selectedRegions];
+  const selectedRegionName = regionLabels.find(
+    (region) => region.code === definition.regionCode,
+  )?.name;
   const filterButtons = appliedFilterButtons(
     definition,
-    regions.find((region) => region.code === definition.regionCode)?.name,
+    selectedRegionName,
     rural,
-    regions,
+    regionLabels,
   );
   const appliedFilters = (
     <AppliedSearchFilters
@@ -1097,7 +1106,7 @@ function SearchView({
                 (region) => region.code === definition.regionCode,
               ) && (
                 <option value={definition.regionCode}>
-                  Выбранный регион ({definition.regionCode})
+                  {selectedRegionName || 'Выбранный регион'}
                 </option>
               )}
             {regions.map((region) => (
@@ -1146,6 +1155,33 @@ function SearchView({
         definition={definition}
         onApply={update}
       />
+      {(regionStatus === 'error' ||
+        (regionStatus === 'ready' && !regions.length)) && (
+        <div
+          className={resultStyles.regionNotice}
+          role={regionStatus === 'error' ? 'alert' : 'status'}
+        >
+          <span>
+            {regionStatus === 'error'
+              ? 'Не удалось загрузить регионы.'
+              : 'В справочнике пока нет регионов.'}
+          </span>
+          <Button
+            type="button"
+            onClick={() => {
+              setRegionStatus('loading');
+              setRegionAttempt((attempt) => attempt + 1);
+            }}
+          >
+            Повторить загрузку регионов
+          </Button>
+        </div>
+      )}
+      {regionAttempt > 0 && regionStatus === 'loading' && (
+        <span className={resultStyles.regionNotice} role="status">
+          Загрузка регионов…
+        </span>
+      )}
     </div>
   );
   return (
@@ -1557,26 +1593,6 @@ function SearchView({
                       />
                     )}
                   </label>
-                  {regionStatus === 'error' && (
-                    <div role="alert">
-                      <p>Не удалось загрузить регионы.</p>
-                      <Button
-                        type="button"
-                        onClick={() => {
-                          setRegionStatus('loading');
-                          setRegionAttempt((attempt) => attempt + 1);
-                        }}
-                      >
-                        Повторить загрузку регионов
-                      </Button>
-                    </div>
-                  )}
-                  {regionAttempt > 0 && regionStatus === 'loading' && (
-                    <p role="status">Загрузка регионов…</p>
-                  )}
-                  {regionStatus === 'ready' && regions.length === 0 && (
-                    <p role="status">В справочнике пока нет регионов.</p>
-                  )}
                 </div>
               </details>
             )}

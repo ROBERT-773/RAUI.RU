@@ -4,6 +4,7 @@ import names from '../content/region-catalog-names.json';
 import { regionGuides } from './editorial';
 import { moscowDefinition, moscowPath } from './moscow-search';
 import { apartmentSaleGroup } from './search-category';
+import { readSearchGeoAreas } from './search-geo-definition';
 
 export type RegionIntent = 'all' | 'sale' | 'long_rent';
 export const dolgoprudnyCatalog = {
@@ -28,6 +29,17 @@ export const catalogRegions = regionGuides.map((guide) => {
 export type CatalogRegion = (typeof catalogRegions)[number];
 export function catalogRegionByCode(code: string | null | undefined) {
   return catalogRegions.find((region) => region.code === code);
+}
+// Keep the full editorial guide server-side. Only names already selected in
+// the URL are needed while the browser is fetching the region directory.
+export function selectedCatalogRegions(definition: SearchDefinition) {
+  const selected = new Set(
+    readSearchGeoAreas(definition.geoAreas)?.map((area) => area.regionCode),
+  );
+  if (definition.regionCode) selected.add(definition.regionCode);
+  return catalogRegions
+    .filter(({ code }) => selected.has(code))
+    .map(({ code, name }) => ({ code, name }));
 }
 export function preferredCatalogRegion(cookies: {
   get(name: string): { value: string } | undefined;

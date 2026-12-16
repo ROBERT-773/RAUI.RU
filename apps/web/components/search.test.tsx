@@ -3084,6 +3084,15 @@ test('catalogue region change clears geographic criteria and survives submit and
   expect(saved.attributes.rooms.min).toBe(2);
 });
 
+test('a region missing from both directories does not expose a technical code', async () => {
+  captureSearch();
+  render(<SearchProduct initialDefinition={{ regionCode: 'test_region' }} />);
+  expect(await screen.findByText('Регион: название недоступно')).toBeDefined();
+  expect(document.body.textContent).not.toContain('test_region');
+  fireEvent.click(screen.getByRole('button', { name: /Снять фильтр «Регион/ }));
+  expect(routedDefinition().definition.regionCode).toBeUndefined();
+});
+
 test('retries the region directory in place and keeps the chosen region and unsubmitted price', async () => {
   let regionRequests = 0;
   const calls: string[] = [];
@@ -3107,15 +3116,23 @@ test('retries the region directory in place and keeps the chosen region and unsu
           : { items: [], total: 0, cursor: null, facets: {} },
     };
   });
-  render(<SearchProduct initialDefinition={{ regionCode: 'moscow' }} />);
+  render(
+    <SearchProduct
+      initialDefinition={{ regionCode: 'moscow' }}
+      selectedRegions={[{ code: 'moscow', name: 'Москва' }]}
+    />,
+  );
   const region = screen.getByRole('combobox', { name: 'Регион' });
   const price = screen.getByLabelText('Цена до');
+  expect(screen.getByText('Регион: Москва')).toBeDefined();
   fireEvent.change(price, { target: { value: '5400000' } });
   const retry = await screen.findByRole('button', {
     name: 'Повторить загрузку регионов',
   });
   expect(region).toHaveProperty('disabled', true);
   expect(region).toHaveProperty('value', 'moscow');
+  expect(region.textContent).toContain('Москва');
+  expect(document.body.textContent).not.toContain('moscow');
   fireEvent.click(retry);
   await vi.waitFor(() => expect(region).toHaveProperty('disabled', false));
   expect(region).toHaveProperty('value', 'moscow');
@@ -3143,6 +3160,13 @@ test('an empty region directory after retry finishes loading', async () => {
     await screen.findByText('В справочнике пока нет регионов.'),
   ).toBeTruthy();
   expect(screen.queryByText('Загрузка регионов…')).toBeNull();
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Повторить загрузку регионов' }),
+  );
+  await vi.waitFor(() => expect(reads).toBe(3));
+  expect(
+    await screen.findByText('В справочнике пока нет регионов.'),
+  ).toBeTruthy();
 });
 
 test('catalogue failure is explicit and offers no invented regions', async () => {
