@@ -706,14 +706,13 @@
 }
 
 .results :global(.cards) {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
   gap: 8px;
   align-content: start;
   align-items: stretch;
 }
-@media (min-width: 1000px) {
-  .results :global(.cards) {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+.results :global(.card-body) > :has(> :global(.price)) {
+  max-width: 100%;
 }
 
 :is(.results, .listCards) :global(.card-body) {
@@ -725,6 +724,11 @@
   min-height: 32px;
   display: flex;
   align-items: center;
+}
+.results :global(.card-body .price) {
+  padding-inline-end: 48px;
+  min-height: 44px;
+  overflow-wrap: anywhere;
 }
 :is(.results, .listCards) :global(.card-body):not(:has(:global(.price))) {
   padding-inline-end: 44px;

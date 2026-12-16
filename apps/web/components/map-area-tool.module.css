@@ -385,7 +385,7 @@
 }
 .priceMarker:global(.leaflet-marker-icon) {
   --price-outline: var(--raui-surface, #fff);
-  --price-face: var(--raui-action, #155642);
+  --price-face: var(--public-button, var(--raui-action, #204f82));
   display: grid;
   place-items: center;
   font-variant-numeric: tabular-nums;
@@ -437,7 +437,7 @@
 }
 
 .priceMarker:is(:hover, :focus-visible) {
-  --price-face: var(--raui-focus, #07537b);
+  --price-face: var(--public-button-hover, var(--raui-focus, #07537b));
 }
 
 .priceMarker:global(.leaflet-marker-icon):focus-visible {

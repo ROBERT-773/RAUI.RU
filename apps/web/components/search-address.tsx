@@ -3,6 +3,14 @@ import { type RefObject, useEffect, useId, useState } from 'react';
 import { api } from '../lib/client';
 import styles from './search-map-results.module.css';
 
+function applyAddress(input: HTMLInputElement, address: string) {
+  // Update React's input value tracker too, so pasting the previous term
+  // over the selected address triggers a fresh lookup.
+  input.value = address;
+  input.setSelectionRange(address.length, address.length);
+  input.focus({ preventScroll: true });
+}
+
 export default function SearchAddress({
   queryInput,
   definition: { q, regionCode, locality },
@@ -57,11 +65,7 @@ export default function SearchAddress({
   function select(address: string) {
     const input = queryInput.current;
     if (!input) return;
-    // Update React's input value tracker too, so pasting the previous term
-    // over the selected address triggers a fresh lookup.
-    input.value = address;
-    input.setSelectionRange(address.length, address.length);
-    input.focus({ preventScroll: true });
+    applyAddress(input, address);
     reset();
     onSelect();
   }

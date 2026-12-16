@@ -21,6 +21,15 @@ import {
 import { usePublicYandexTiles } from './public-yandex-tiles';
 import { addYandexMapAttribution } from './yandex-map-attribution';
 
+// Draw behind the price icons so a highlighted result keeps its full label.
+const listingHalo = {
+  radius: priceMarkerWidth / 2 + 3,
+  color: '#155eab',
+  weight: 4,
+  fillOpacity: 0.12,
+  pane: 'overlayPane',
+  interactive: false,
+};
 const compactPrice = new Intl.NumberFormat('ru-RU', {
   style: 'currency',
   currency: 'RUB',
@@ -298,15 +307,10 @@ export default function MapCanvas({
       !Number.isFinite(highlighted.longitude)
     )
       return;
-    const pin = L.circleMarker([highlighted.latitude, highlighted.longitude], {
-      radius: 11,
-      color: 'white',
-      weight: 3,
-      fillColor: '#073d32',
-      fillOpacity: 1,
-      pane: 'tooltipPane',
-      interactive: false,
-    }).addTo(readyMap);
+    const pin = L.circleMarker(
+      [highlighted.latitude, highlighted.longitude],
+      listingHalo,
+    ).addTo(readyMap);
     return () => {
       pin.remove();
     };
@@ -382,19 +386,11 @@ export default function MapCanvas({
     ];
     const label = document.createElement('span');
     label.textContent = focusedListing.title;
-    const pin = L.circleMarker(position, {
-      radius: 11,
-      color: '#fff',
-      weight: 3,
-      fillColor: '#073d32',
-      fillOpacity: 1,
-      pane: 'tooltipPane',
-      interactive: false,
-    }).addTo(readyMap);
+    const pin = L.circleMarker(position, listingHalo).addTo(readyMap);
     pin.bindTooltip(label, {
       permanent: true,
       direction: 'top',
-      offset: [0, -12],
+      offset: [0, -listingHalo.radius - 3],
     });
     // This click inspects a sidebar result within its original search.
     applyingBounds.current = true;

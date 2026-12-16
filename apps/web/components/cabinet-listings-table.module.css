@@ -147,6 +147,7 @@
   color: #6b4811;
 }
 .filters fieldset {
+  align-items: flex-end;
   border: 0;
   padding: 0;
   margin: 0 0 1rem;

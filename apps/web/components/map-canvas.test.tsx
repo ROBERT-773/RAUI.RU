@@ -11,7 +11,7 @@ import { useState } from 'react';
 import L from 'leaflet';
 import MapCanvas from './map-canvas';
 import { money } from '../lib/client';
-import { constrainViewport } from '../lib/map-bounds';
+import { constrainViewport, priceMarkerWidth } from '../lib/map-bounds';
 import { PublicYandexTiles } from './public-yandex-tiles';
 
 afterEach(() => {
@@ -240,6 +240,57 @@ const devicePosition: GeolocationPosition = {
   timestamp: 0,
   toJSON: () => ({}),
 };
+
+test('sidebar hover and focus leave the price readable and only focus recenters', () => {
+  const fit = vi.spyOn(L.Map.prototype, 'fitBounds');
+  const hasSvg = L.Browser.svg;
+  Reflect.set(L.Browser, 'svg', true);
+  try {
+    const listing = { latitude: 55.751, longitude: 37.612, title: 'Квартира' };
+    const onBounds = vi.fn();
+    const props = {
+      ...locationMapProps,
+      onBounds,
+      markers: [
+        {
+          ...listing,
+          id: 'flat',
+          count: 1,
+          minPrice: 10000000,
+          listingIds: ['flat'],
+        },
+      ],
+    };
+    const { rerender } = render(<MapCanvas {...props} />);
+    const map = fit.mock.contexts[0] as L.Map;
+    const center = map.getCenter();
+    const price = screen.getByRole('button', { name: money(10000000) });
+    const checkHalo = () => {
+      const halos: L.CircleMarker[] = [];
+      map.eachLayer((layer) => {
+        if (layer instanceof L.CircleMarker) halos.push(layer);
+      });
+      expect(halos).toHaveLength(1);
+      expect(halos[0]?.getRadius()).toBeGreaterThan(priceMarkerWidth / 2);
+      expect(halos[0]?.getPane()).toBe(map.getPanes().overlayPane);
+      expect(halos[0]?.options.interactive).toBe(false);
+      expect(map.getPanes().markerPane.contains(price)).toBe(true);
+    };
+    rerender(<MapCanvas {...props} highlighted={listing} />);
+    checkHalo();
+    expect(map.getCenter().equals(center)).toBe(true);
+    rerender(<MapCanvas {...props} focusedListing={listing} />);
+    checkHalo();
+    expect(map.getCenter().equals([listing.latitude, listing.longitude])).toBe(
+      true,
+    );
+    expect(map.getZoom()).toBeGreaterThanOrEqual(15);
+    expect(onBounds).not.toHaveBeenCalled();
+  } finally {
+    fit.mockRestore();
+    Reflect.set(L.Browser, 'svg', hasSvg);
+  }
+});
 
 test('a late device position keeps a newer listing focus and an explicit retry can recenter', () => {
   const locate = mockLocation();

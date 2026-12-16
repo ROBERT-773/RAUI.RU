@@ -286,8 +286,10 @@ export default function PartnerDesk({
       : roleLinks[role].filter(
           (link) => role !== 'buyer' || fullAccess || link !== 'organizations',
         );
-  const personalPages = accountTabs.filter(([key]) =>
-    canReadAccountTab(role, access, key),
+  const personalPages = accountTabs.filter(
+    ([key]) =>
+      canReadAccountTab(role, access, key) &&
+      (key !== 'favorite' || !links.some((item) => item === 'favorite')),
   );
   const lockedPage = (key: DeskPage) =>
     access === 'pending' &&
