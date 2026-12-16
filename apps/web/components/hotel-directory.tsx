@@ -13,6 +13,13 @@ import styles from '../app/hotels/hotels.module.css';
 
 export type HotelParams = { q?: string | string[]; page?: string | string[] };
 const pageSize = 12;
+
+function cardAddress({ city, address }: Hotel) {
+  const prefix = [city + ', ', 'г. ' + city + ', '].find((item) =>
+    address.startsWith(item),
+  );
+  return prefix ? address.slice(prefix.length).trim() || address : address;
+}
 export function HotelPhoto({
   hotel,
   hero = false,
@@ -104,7 +111,7 @@ export function HotelDirectory({
       )}
       {results.length ? (
         <>
-          <p className={styles.total}>
+          <p id="hotel-results" tabIndex={-1} className={styles.total}>
             Найдено объектов · {results.length}
             {q && (
               <>
@@ -115,7 +122,11 @@ export function HotelDirectory({
           </p>
           <ul className={styles.results}>
             {results.slice((page - 1) * pageSize, page * pageSize).map((h) => (
-              <li key={h.slug} className={styles.card}>
+              <li
+                key={h.slug}
+                className={styles.card}
+                data-photo={h.photo ? 'yes' : 'no'}
+              >
                 {h.photo && <HotelPhoto hotel={h} />}
                 <div className={styles.cardBody}>
                   <span className={styles.locality}>{h.city}</span>
@@ -124,7 +135,7 @@ export function HotelDirectory({
                       {h.name}
                     </Link>
                   </h2>
-                  <p>{h.address}</p>
+                  <p>{cardAddress(h)}</p>
                 </div>
               </li>
             ))}
@@ -148,7 +159,7 @@ export function HotelDirectory({
           )}
         </>
       ) : (
-        <section className={styles.empty}>
+        <section id="hotel-results" tabIndex={-1} className={styles.empty}>
           <h2>По запросу ничего не найдено</h2>
           <p>Попробуйте название города, улицу или часть названия отеля.</p>
           <Link href={path}>Сбросить поиск</Link>

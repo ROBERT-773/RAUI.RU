@@ -1,9 +1,22 @@
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
+import {
+  publicPageMeta,
+  PublicPageMarkup,
+} from '../../components/public-page-meta';
 import {
   HotelDirectory,
   type HotelParams,
 } from '../../components/hotel-directory';
 import { site } from '../../lib/server';
+
+const info = {
+  title: 'Отели России — адреса и контакты',
+  description:
+    'Найдите гостиницу, санаторий или апарт-отель по городу, названию или адресу. Посмотрите фотографии, контакты и объявления о жилье поблизости.',
+  url: site + '/hotels',
+};
+
 export async function generateMetadata({
   searchParams,
 }: {
@@ -11,10 +24,7 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const params = await searchParams;
   return {
-    title: 'Отели России — адреса и контакты',
-    description:
-      'Гостиницы, санатории и апарт-отели. Адреса, фотографии, контакты и объявления о жилье поблизости.',
-    alternates: { canonical: site + '/hotels' },
+    ...publicPageMeta(info),
     robots: { index: !params.q && !params.page, follow: true },
   };
 }
@@ -23,5 +33,10 @@ export default async function Hotels({
 }: {
   searchParams: Promise<HotelParams>;
 }) {
-  return <HotelDirectory params={await searchParams} />;
+  return (
+    <>
+      <PublicPageMarkup info={info} nonce={(await headers()).get('x-nonce')} />
+      <HotelDirectory params={await searchParams} />
+    </>
+  );
 }

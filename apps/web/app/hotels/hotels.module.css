@@ -19,6 +19,11 @@
 .directory a {
   text-underline-offset: 0.18em;
 }
+.directory :is(summary, a, button, input),
+.suggestions,
+.suggestionsEmpty {
+  scroll-margin-block-end: calc(4.75rem + env(safe-area-inset-bottom));
+}
 .search {
   display: block;
   max-width: 53rem;
@@ -157,6 +162,29 @@
   margin: 1.4rem 0 0.7rem;
   font-size: 0.95rem;
 }
+.total,
+.empty {
+  scroll-margin-block-start: 1.25rem;
+}
+.total a,
+.empty a,
+.directory > a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  color: var(--raui-focus);
+}
+.empty a {
+  padding-inline: 1rem;
+  border: 1px solid var(--raui-line);
+  border-radius: 0.6rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.empty a:hover {
+  border-color: currentColor;
+  background: var(--raui-action-tint);
+}
 .results {
   list-style: none;
   margin: 0;
@@ -164,7 +192,7 @@
   display: grid;
   gap: 1rem;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
-  align-items: start;
+  align-items: stretch;
 }
 .card,
 .contact,
@@ -179,6 +207,28 @@
 }
 .cardBody {
   padding: 1rem 1.1rem 1.15rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cardBody p {
+  text-wrap: pretty;
+}
+.results:has([data-photo='no']):has([data-photo='yes']) {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 28rem), 1fr));
+}
+@media (min-width: 40rem) {
+  .results:has([data-photo='no']) .card[data-photo='yes'] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    align-items: center;
+  }
+  .results:has([data-photo='no']) .cardPhoto {
+    padding: 0.75rem 0 0.75rem 0.75rem;
+  }
+  .results:has([data-photo='no']) .cardPhoto img {
+    border-radius: 0.6rem;
+    aspect-ratio: 1.75;
+  }
 }
 .card h2 {
   font-size: 1.22rem;
@@ -285,7 +335,29 @@
   .search {
     padding: 0.85rem;
   }
+  .searchRow {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .searchField {
+    display: contents;
+  }
+  .search input {
+    min-width: 0;
+  }
+  .suggestions,
+  .suggestionsEmpty {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    position: static;
+    box-shadow: none;
+  }
+  .suggestions {
+    max-height: min(20rem, 42dvh);
+  }
   .search button {
+    grid-column: 2;
+    grid-row: 1;
     padding: 0.5rem 0.8rem;
   }
 }

@@ -519,7 +519,7 @@
     grid-column: 1 / -1;
   }
 }
-@media (max-width: 30rem) {
+@media (max-width: 38rem) {
   .site-default-tools .site-region-trigger {
     gap: 4px;
     padding-inline: 5px;
@@ -547,7 +547,7 @@
     max-width: min(23vw, 8rem);
   }
 }
-@media (max-width: 21rem) {
+@media (max-width: 23rem) {
   .site-default-tools {
     gap: 1px;
   }

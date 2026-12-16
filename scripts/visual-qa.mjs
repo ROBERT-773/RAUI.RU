@@ -32,6 +32,7 @@ const pages = {
   professionals: '/professionals',
   services: '/services',
   prices: '/services/apartment-prices',
+  hotels: '/hotels',
   articles: '/articles',
   support: '/support',
   ticket: '/support/status',

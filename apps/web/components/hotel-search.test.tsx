@@ -109,7 +109,9 @@ test('an address uses the existing city GET search and unselected text can submi
   const search = screen.getByRole<HTMLFormElement>('search', {
     name: 'Поиск отелей',
   });
-  expect(search.getAttribute('action')).toBe('/hotels/cities/kazan');
+  expect(search.getAttribute('action')).toBe(
+    '/hotels/cities/kazan#hotel-results',
+  );
   expect(search.getAttribute('method')).toBe('get');
   expect(new FormData(search).get('q')).toBe('Бауман');
   expect(push).not.toHaveBeenCalled();

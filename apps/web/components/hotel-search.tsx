@@ -43,6 +43,12 @@ export default function HotelSearch({
   const activeId = expanded && active >= 0 ? listId + '-' + active : undefined;
 
   useEffect(() => {
+    if (showResults) {
+      document.getElementById(listId)?.scrollIntoView?.({ block: 'nearest' });
+    }
+  }, [showResults, expanded, listId]);
+
+  useEffect(() => {
     if (activeId)
       document.getElementById(activeId)?.scrollIntoView?.({ block: 'nearest' });
   }, [activeId]);
@@ -85,7 +91,7 @@ export default function HotelSearch({
 
   return (
     <form
-      action={action}
+      action={action + '#hotel-results'}
       method="get"
       role="search"
       aria-label="Поиск отелей"
@@ -106,7 +112,9 @@ export default function HotelSearch({
             autoComplete="off"
             maxLength={hotelQueryLimit}
             value={query}
-            placeholder="Например, Казань или Невский проспект"
+            placeholder={
+              action === '/hotels' ? 'Например, Сочи' : 'Название отеля'
+            }
             onFocus={() => setOpen(true)}
             onBlur={close}
             onKeyDown={onKeyDown}
@@ -162,7 +170,7 @@ export default function HotelSearch({
             </div>
           )}
           {showResults && !expanded && (
-            <p role="status" className={styles.suggestionsEmpty}>
+            <p id={listId} role="status" className={styles.suggestionsEmpty}>
               Подсказок нет. Попробуйте другое название или адрес.
             </p>
           )}
