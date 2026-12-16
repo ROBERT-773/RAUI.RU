@@ -30,7 +30,8 @@ export const invalidSmsPhoneInput =
 // Keep the literal identifier separately so an ID or email starting with 8 or 9
 // still reaches the password form exactly as entered.
 export function displayLoginIdentifier(raw: string) {
-  if (!raw) return '+7';
+  // Keep the mixed field neutral until the first digit. Longer IDs are literal.
+  if (/^(?:8\d{11,}|9\d{10,})$/.test(raw)) return raw;
   if (/^8[\d ()-]*$/.test(raw)) return '+7' + raw.slice(1);
   if (/^9[\d ()-]*$/.test(raw)) return '+7' + raw;
   return raw;
@@ -38,10 +39,9 @@ export function displayLoginIdentifier(raw: string) {
 
 export function editLoginIdentifier(previous: string, next: string) {
   if (displayLoginIdentifier(previous) === previous) return next;
-  if (next === '+' && !previous) return '';
+  if (next === '+' && previous === '8') return '';
   if (!next.startsWith('+7')) return next;
   const tail = next.slice(2);
   if (!tail || tail.startsWith('+')) return tail;
-  if (!previous && /^\+7\d{10}$/.test(next) && !/^[89]/.test(tail)) return next;
   return previous.startsWith('8') ? '8' + tail : tail;
 }

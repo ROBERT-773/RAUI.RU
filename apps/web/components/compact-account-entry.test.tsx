@@ -6,6 +6,7 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api, ApiError } from '../lib/client';
 import Account from './account';
@@ -43,7 +44,7 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
-test('the default phone prefix is not an identifier, but username autofill enables the next step', async () => {
+test('focuses an empty username field and enables Continue on autofill', async () => {
   guest();
   render(<Account compactEntry />);
   const field = await screen.findByLabelText<HTMLInputElement>(identifier);
@@ -51,7 +52,8 @@ test('the default phone prefix is not an identifier, but username autofill enabl
     name: 'Продолжить',
   });
   expect(field.autocomplete).toBe('username');
-  expect(field.value).toBe('+7');
+  expect(document.activeElement).toBe(field);
+  expect(field.value).toBe('');
   expect(next.disabled).toBe(true);
   fireEvent.input(field, { target: { value: 'user@example.test' } });
   expect(next.disabled).toBe(false);
@@ -61,6 +63,151 @@ test('the default phone prefix is not an identifier, but username autofill enabl
   fireEvent.click(next);
   expect(screen.getByLabelText('Пароль')).toBeTruthy();
   expect(api).toHaveBeenCalledTimes(1);
+});
+
+const continueButton = () =>
+  screen.getByRole<HTMLButtonElement>('button', { name: 'Продолжить' });
+
+const idButton = (digits: string) =>
+  screen.getByRole('button', { name: 'Войти по ID ' + digits });
+
+async function finishPasswordLogin(identity: {
+  phone?: string;
+  publicId?: string;
+  email?: string;
+}) {
+  expect(screen.getByRole('heading', { name: 'Введите пароль' })).toBeTruthy();
+  expect(api).toHaveBeenCalledTimes(1);
+  enter('Пароль', 'test-password');
+  await act(async () => click('Войти'));
+  await waitFor(() =>
+    expect(api).toHaveBeenLastCalledWith('v1/auth/login', 'POST', {
+      ...identity,
+      password: 'test-password',
+      transport: 'cookie',
+    }),
+  );
+  expect(api).toHaveBeenCalledTimes(2);
+}
+
+test('the first eight has an explicit ID choice and Backspace clears the prefix', async () => {
+  const user = userEvent.setup();
+  guest();
+  render(<Account compactEntry />);
+  const field = await screen.findByLabelText<HTMLInputElement>(identifier);
+  await user.keyboard('8');
+  expect(field.value).toBe('+7');
+  expect(continueButton().disabled).toBe(true);
+  expect(idButton('8')).toBeTruthy();
+  expect(
+    screen.getByText('Для входа по телефону введите 10 цифр после +7.'),
+  ).toBeTruthy();
+  await user.keyboard('{Backspace}');
+  expect(field.value).toBe('');
+  expect(continueButton().disabled).toBe(true);
+  expect(screen.queryByRole('button', { name: /Войти по ID/ })).toBeNull();
+  expect(
+    screen.queryByText('Для входа по телефону введите 10 цифр после +7.'),
+  ).toBeNull();
+  expect(api).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+  ['8', false],
+  ['8912', false],
+  ['9123', false],
+  ['89120000000', true],
+  ['9120000000', true],
+] as const)(
+  'uses the literal digits of %s as a public ID only on explicit selection',
+  async (digits, completePhone) => {
+    const user = userEvent.setup();
+    guest().mockResolvedValueOnce(session);
+    render(
+      <Account
+        compactEntry
+        emailAvailable
+        smsAvailable
+        onAuthenticated={vi.fn()}
+      />,
+    );
+    const field = await screen.findByLabelText<HTMLInputElement>(identifier);
+    await user.type(field, digits);
+    expect(continueButton().disabled).toBe(!completePhone);
+    if (!completePhone) {
+      // A keyboard submit must not reinterpret a partial phone as an ID.
+      await user.keyboard('{Enter}');
+      expect(screen.queryByLabelText('Пароль')).toBeNull();
+      expect(api).toHaveBeenCalledTimes(1);
+    }
+    await user.click(idButton(digits));
+    await finishPasswordLogin({ publicId: digits });
+  },
+);
+
+test.each(['89120000000', '9120000000', '+79120000000'])(
+  'continues with the full Russian phone %s without requesting a code',
+  async (digits) => {
+    const user = userEvent.setup();
+    guest().mockResolvedValueOnce(session);
+    render(
+      <Account
+        compactEntry
+        emailAvailable
+        smsAvailable
+        onAuthenticated={vi.fn()}
+      />,
+    );
+    const field = await screen.findByLabelText<HTMLInputElement>(identifier);
+    await user.type(field, digits);
+    expect(field.value).toBe('+79120000000');
+    expect(continueButton().disabled).toBe(false);
+    if (digits.startsWith('+')) {
+      expect(screen.queryByRole('button', { name: /Войти по ID/ })).toBeNull();
+    } else {
+      expect(idButton(digits)).toBeTruthy();
+    }
+    await user.click(continueButton());
+    await finishPasswordLogin({ phone: '+79120000000' });
+  },
+);
+
+test.each(['+7912', '+442079460958', '9223372036854775808'])(
+  'does not route or send an invalid identifier %s',
+  async (value) => {
+    guest();
+    render(
+      <Account
+        compactEntry
+        emailAvailable
+        smsAvailable
+        onAuthenticated={vi.fn()}
+      />,
+    );
+    const field = await screen.findByLabelText<HTMLInputElement>(identifier);
+    enter(identifier, value);
+    expect(screen.queryByRole('button', { name: /Войти по ID/ })).toBeNull();
+    fireEvent.click(continueButton());
+    expect(screen.queryByLabelText('Пароль')).toBeNull();
+    fireEvent.submit(field.form!);
+    expect(screen.queryByLabelText('Пароль')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(api).toHaveBeenCalledTimes(1);
+  },
+);
+
+test('typing an email starting with eight restores the literal username', async () => {
+  const user = userEvent.setup();
+  guest().mockResolvedValueOnce(session);
+  render(<Account compactEntry emailAvailable onAuthenticated={vi.fn()} />);
+  const field = await screen.findByLabelText<HTMLInputElement>(identifier);
+  const email = '8912@example.test';
+  await user.type(field, email);
+  expect(field.value).toBe(email);
+  expect(screen.queryByRole('button', { name: /Войти по ID/ })).toBeNull();
+  expect(continueButton().disabled).toBe(false);
+  await user.click(continueButton());
+  await finishPasswordLogin({ email });
 });
 
 test('offers password entry first and keeps switching to and from SMS accessible', async () => {
@@ -84,15 +231,20 @@ test('offers password entry first and keeps switching to and from SMS accessible
       name: 'Войдите, чтобы разместить объявление',
     }),
   ).toBeTruthy();
-  expect(screen.getByLabelText('Телефон')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Получить код' })).toBeTruthy();
+  const phone = screen.getByLabelText<HTMLInputElement>('Телефон');
+  expect(phone.value).toBe('+7');
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', { name: 'Получить код' })
+      .disabled,
+  ).toBe(true);
   click('Войти с паролем');
-  expect(screen.getByLabelText(identifier)).toBeTruthy();
+  expect(screen.getByLabelText<HTMLInputElement>(identifier).value).toBe('');
   expect(api).toHaveBeenCalledTimes(1);
 });
 
 test.each([
   ['303', 'publicId', true],
+  ['9223372036854775807', 'publicId', true],
   ['anna@example.test', 'email', false],
 ] as const)(
   'continues from %s to a password without sending a code',

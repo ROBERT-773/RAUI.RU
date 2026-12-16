@@ -10,7 +10,6 @@ import {
   editLoginIdentifier,
   editPhoneInput,
   invalidSmsPhoneInput,
-  normalizePhoneInput,
   normalizeSmsPhoneInput,
 } from '../lib/phone-input';
 import { phoneCodeHint } from '../lib/phone-code-hint';
@@ -142,8 +141,18 @@ export function SignInByCode<T>(
     ? displayLoginIdentifier(destination)
     : destination;
   const passwordPhone = identifier
-    ? normalizePhoneInput(visibleDestination.trim())
+    ? normalizeSmsPhoneInput(visibleDestination.trim())
     : null;
+  const isId =
+    normalized !== null &&
+    /^[1-9][0-9]{0,18}$/.test(normalized) &&
+    (normalized.length < 19 || normalized <= '9223372036854775807');
+  const partialPhone = Boolean(
+    identifier &&
+    !passwordPhone &&
+    /^\+7\d{0,9}$/.test(visibleDestination.replace(/[\s()-]/g, '')),
+  );
+  const offerId = isId && (partialPhone || Boolean(passwordPhone));
   const [challenge, setChallenge] = useState<Challenge | null>(
     initialSms?.challenge ?? null,
   );
@@ -169,10 +178,10 @@ export function SignInByCode<T>(
   const phoneHintId = useId();
   const showPhoneHint =
     props.compactEntry &&
-    !email &&
+    (!email || partialPhone) &&
     !challenge &&
     !signupToken &&
-    destination.startsWith('+7') &&
+    visibleDestination.startsWith('+7') &&
     !props.enrollmentPhone &&
     !('fixedDestination' in props && props.fixedDestination);
   const focusPhone = useRef(false);
@@ -634,14 +643,15 @@ export function SignInByCode<T>(
 
   function continueWithIdentifier(usePassword = passwordChosen) {
     if (!identifier || busy) return;
+    if (partialPhone) {
+      destinationField.current?.focus();
+      return;
+    }
     if (!normalized) {
       setError('Введите email, ID пользователя или основной телефон.');
       destinationField.current?.focus();
       return;
     }
-    const isId =
-      /^[1-9][0-9]{0,18}$/.test(normalized) &&
-      (normalized.length < 19 || normalized <= '9223372036854775807');
     if (passwordPhone) {
       identifier.onPassword(passwordPhone);
       return;
@@ -754,19 +764,6 @@ export function SignInByCode<T>(
             maxLength={identifier ? 254 : undefined}
             autoFocus={props.compactEntry}
             value={visibleDestination}
-            onFocus={(event) => {
-              if (prefixIdentifier && !destination)
-                event.currentTarget.setSelectionRange(2, 2);
-            }}
-            onClick={(event) => {
-              if (
-                prefixIdentifier &&
-                !destination &&
-                event.currentTarget.selectionStart ===
-                  event.currentTarget.selectionEnd
-              )
-                event.currentTarget.setSelectionRange(2, 2);
-            }}
             readOnly={
               'fixedDestination' in props && Boolean(props.fixedDestination)
             }
@@ -847,7 +844,11 @@ export function SignInByCode<T>(
           />
         </label>
         {showPhoneHint && (
-          <small id={phoneHintId}>Введите 10 цифр после +7.</small>
+          <small id={phoneHintId}>
+            {identifier
+              ? 'Для входа по телефону введите 10 цифр после +7.'
+              : 'Введите 10 цифр после +7.'}
+          </small>
         )}
         {identifierError && (
           <p
@@ -859,20 +860,6 @@ export function SignInByCode<T>(
             {error}
           </p>
         )}
-        {identifier &&
-          !challenge &&
-          !signupToken &&
-          passwordPhone &&
-          /^[1-9]\d+$/.test(destination.trim()) && (
-            <Button
-              type="button"
-              className="auth-secondary"
-              disabled={busy}
-              onClick={() => identifier.onPassword(destination.trim())}
-            >
-              Использовать эти цифры как ID
-            </Button>
-          )}
         {challenge && props.onEnrolled && (
           <label>
             Код из SMS
@@ -940,7 +927,7 @@ export function SignInByCode<T>(
                 !challenge &&
                 !signupToken &&
                 !emailSignupCode &&
-                (!normalized || normalized === '+7')) ||
+                (!normalized || partialPhone)) ||
               (Boolean(signupToken || emailSignupCode) &&
                 (!signupDocumentsReady || !signupFieldsReady)) ||
               (!email &&
@@ -972,6 +959,20 @@ export function SignInByCode<T>(
                     : 'Получить код'}
           </Button>
         )}
+        {identifier &&
+          !challenge &&
+          !signupToken &&
+          !emailSignupCode &&
+          offerId && (
+            <Button
+              type="button"
+              className="auth-secondary"
+              disabled={busy}
+              onClick={() => identifier.onPassword(normalized)}
+            >
+              Войти по ID {normalized}
+            </Button>
+          )}
         {!codeDialog && !emailSignupCode && recoveryLink}
         {(signupToken ||
           emailSignupCode ||
