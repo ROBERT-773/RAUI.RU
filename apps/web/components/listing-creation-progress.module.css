@@ -384,6 +384,18 @@
 .track [data-on]:not(:has(+ [data-on])) {
   background: #d5a659;
 }
+@media (min-width: 761px) {
+  .intro .track {
+    align-items: center;
+  }
+  .intro .track span:not([data-on]) {
+    background: #7e8da1;
+  }
+  .intro .track [data-on]:not(:has(+ [data-on])) {
+    block-size: 7px;
+    background: var(--cabinet-link);
+  }
+}
 .introArt {
   display: none;
 }
