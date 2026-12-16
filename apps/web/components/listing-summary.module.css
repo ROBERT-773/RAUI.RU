@@ -17,9 +17,10 @@
   border: 1px solid var(--raui-line, #d7e1e7);
 }
 .inList .groups [aria-pressed='true'] {
-  background: var(--raui-selection-tint, #e8f1eb);
-  border-color: var(--raui-selection-line, #a4c4b1);
-  color: var(--raui-action, #155642);
+  background: var(--cabinet-tint-listings);
+  border-color: var(--cabinet-focus);
+  color: var(--cabinet-tone-listings);
+  box-shadow: inset 0 0 0 1px var(--cabinet-focus);
 }
 .inList .groups strong {
   font-size: 0.9rem;

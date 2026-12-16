@@ -100,6 +100,7 @@ export default async function Page({
           {...((social === 'profile-ready' || social === 'failed') && {
             socialStatus: social,
           })}
+          openInventory={action === 'listings'}
           continueListing={action === 'publish'}
           continueFeedback={action === 'feedback'}
         />

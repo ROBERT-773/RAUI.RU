@@ -5,22 +5,15 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { api } from '../lib/client';
 import styles from './listing-summary.module.css';
+import { groups, cabinetStatusFilter } from '../lib/listings-entry';
 
 const labels = { total: 'Всего', sale: 'Продажа', rent: 'Аренда' } as const;
 type Metric = keyof typeof labels;
 type Counts = Record<Metric, number>;
 const metrics: Metric[] = ['total', 'sale', 'rent'];
 const number = new Intl.NumberFormat('ru-RU');
-const groups = [
-  { key: 'active', status: 'published', title: 'Активные' },
-  { key: 'needsAction', status: 'needs_action', title: 'Ждут действий' },
-  { key: 'drafts', status: 'draft', title: 'Черновики' },
-  { key: 'removed', status: 'paused', title: 'Снятые' },
-  { key: 'archived', status: 'archived', title: 'Архив' },
-] as const;
+
 type Summary = Counts & Record<(typeof groups)[number]['key'], number>;
-export const cabinetStatusFilter = (status: unknown) =>
-  groups.some((group) => group.status === status) ? 'status=' + status : '';
 
 export default function ListingSummary({
   filters = '',

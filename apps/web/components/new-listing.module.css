@@ -6,6 +6,15 @@
 }
 
 @media (prefers-color-scheme: dark) {
+  :global(body):has(.publication[data-owner-listings]) {
+    color-scheme: dark;
+    --raui-canvas: var(--cabinet-canvas);
+    --raui-surface: var(--cabinet-surface);
+    --raui-ink: var(--cabinet-ink);
+    --raui-muted: var(--cabinet-muted);
+    --raui-line: var(--cabinet-line);
+    --raui-focus: var(--cabinet-focus);
+  }
   .publication[data-owner-listings] {
     --raui-selection-surface: var(--cabinet-tint);
     --raui-selection-line: var(--cabinet-focus);
@@ -14,6 +23,32 @@
     background: var(--cabinet-surface);
     color: var(--cabinet-ink);
   }
+}
+.publication[data-owner-listings] > a:not(.signIn),
+.publication[data-owner-listings] > p > a:only-child {
+  color: var(--cabinet-focus);
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+}
+.publication .signIn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 14px;
+  max-width: 100%;
+  min-block-size: 44px;
+  border-radius: 12px;
+  text-align: center;
+  text-decoration: none;
+  font-weight: 600;
+  color: #fff;
+  background: var(--cabinet-accent);
+  overflow-wrap: anywhere;
+}
+.publication .signIn:hover {
+  color: #fff;
+  background: var(--cabinet-action-hover);
 }
 .progress {
   margin: 0 0 0.75rem;

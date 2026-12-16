@@ -17,8 +17,8 @@
   text-decoration: none;
 }
 .nav a[aria-current='page'] {
-  border-bottom: 3px solid #07537b;
-  color: #183947;
+  border-bottom: 3px solid var(--cabinet-focus);
+  color: var(--cabinet-tone-listings);
   font-weight: 700;
 }
 .panel {

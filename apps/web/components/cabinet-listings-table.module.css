@@ -162,8 +162,23 @@
   display: grid;
   gap: 0.25rem;
 }
-.filters :is(input, select) {
+.filters[aria-label] label :is(input[name], select[name]) {
   max-width: 100%;
+  min-block-size: 44px;
+}
+.filters input::placeholder {
+  color: var(--cabinet-muted);
+  opacity: 1;
+}
+@media (max-width: 30rem) {
+  .filters fieldset > label {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .filters fieldset > label :is(input, select) {
+    width: 100%;
+    min-width: 0;
+  }
 }
 @media (min-width: 1051px) {
   .actionTable thead th {

@@ -101,7 +101,13 @@ import {
 import InventoryFeeds, { type FeedIdentity } from './inventory-feeds';
 import ListingQuality from './listing-quality';
 import feedStyles from './inventory-feeds.module.css';
-import ListingSummary, { cabinetStatusFilter } from './listing-summary';
+import ListingSummary from './listing-summary';
+import {
+  cabinetStatusFilter,
+  inventoryHref,
+  isListingId,
+  isCorrectionSection,
+} from '../lib/listings-entry';
 import PublicationDeadline, {
   publicationDeadline,
 } from './publication-deadline';
@@ -612,7 +618,8 @@ function OwnerListingsWorkspace({
     [checking, setChecking] = useState(true);
   const [identityAttempt, setIdentityAttempt] = useState(0);
   const [identityUnavailable, setIdentityUnavailable] = useState(false);
-  const [needsSignIn, setNeedsSignIn] = useState(false);
+  const [signInHref, setSignInHref] = useState('');
+  const needsSignIn = Boolean(signInHref);
   const [readOnly, setReadOnly] = useState(false);
   const [needsListingContact, setNeedsListingContact] = useState(false);
   const [needsEmail, setNeedsEmail] = useState(false);
@@ -683,15 +690,12 @@ function OwnerListingsWorkspace({
     if (!allowed || readOnly) return;
     const params = new URLSearchParams(window.location.search);
     const id = initialListingId || params.get('listing');
-    if (id && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) {
+    if (id && isListingId(id)) {
       explicitOpen.current = id;
       if (creationOnly) createdDraftToFocus.current = id;
       const section = params.get('section');
       correctionTarget.current =
-        section &&
-        ['photos', 'price', 'contacts', 'description', 'property'].includes(
-          section,
-        )
+        section && isCorrectionSection(section)
           ? { listingId: id, section }
           : null;
       openFromProfile(id, params.get('edit') === '1');
@@ -819,7 +823,7 @@ function OwnerListingsWorkspace({
     quotaGeneration.current++;
     setAllowed(false);
     setSubmissionStatusPending(false);
-    setNeedsSignIn(true);
+    setSignInHref(inventoryHref(window.location.search, true));
     setOwner(false);
     setSellerRole('');
     setAccountUserId(undefined);
@@ -3964,7 +3968,12 @@ function OwnerListingsWorkspace({
           <h1>{creationOnly ? 'Новое объявление' : 'Мои объявления'}</h1>
         )}
       {needsSignIn ? (
-        <Link href="/account?action=publish">Войти или зарегистрироваться</Link>
+        <Link
+          className={listingStepStyles.signIn}
+          href={creationOnly ? '/account?action=publish' : signInHref}
+        >
+          Войти или зарегистрироваться
+        </Link>
       ) : priceScreen ? (
         <div className={finishStyles.priceHeader}>
           <Link

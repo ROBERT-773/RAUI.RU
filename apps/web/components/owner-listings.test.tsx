@@ -2406,8 +2406,19 @@ test('failed access exposes no draft controls', async () => {
     screen
       .getByRole('link', { name: 'Войти или зарегистрироваться' })
       .getAttribute('href'),
-  ).toBe('/account?action=publish');
+  ).toBe('/account?action=listings');
   expect(screen.queryByLabelText('Цена, ₽')).toBeNull();
+});
+test('only the creation screen carries the publication request through sign-in', async () => {
+  vi.mocked(api).mockRejectedValue(
+    new ApiError('Войдите в аккаунт, чтобы продолжить.', 401),
+  );
+  render(<OwnerListings creationOnly />);
+  expect(
+    (
+      await screen.findByRole('link', { name: 'Войти или зарегистрироваться' })
+    ).getAttribute('href'),
+  ).toBe('/account?action=publish');
 });
 test('unverified phone does not expose creation or publication controls', async () => {
   setup();
