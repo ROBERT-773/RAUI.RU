@@ -160,7 +160,11 @@
 .stage .entry .submit {
   width: 100%;
   margin-top: 6px;
-  height: 52px;
+  min-height: 52px;
+  height: auto;
+  padding-block: 8px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
   border-radius: 14px;
   font-size: 16px;
   background: linear-gradient(108deg, #1855d4, #1d64ea);
@@ -328,14 +332,14 @@
   .field {
     gap: 5px;
   }
-  .stage .field input,
-  .stage .entry .submit {
+  .stage .field input {
     height: 46px;
   }
   .stage .secret button {
     top: 1px;
   }
   .stage .entry .submit {
+    min-height: 46px;
     margin-top: 2px;
   }
   .stage .caption {

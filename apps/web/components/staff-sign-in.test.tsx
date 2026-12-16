@@ -175,6 +175,18 @@ test('generic throttling keeps a valid challenge without auto-submitting', async
   });
   expect(screen.queryByLabelText('Код из SMS')).toBeNull();
   expect(screen.getByRole('alert').textContent).toContain('истёк');
+  const resend = () =>
+    screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Получить новый код',
+    });
+  expect(resend().disabled).toBe(false);
+  const number = screen.getByLabelText('Номер телефона');
+  fireEvent.change(number, { target: { value: '89990000001' } });
+  expect(request().disabled).toBe(false);
+  fireEvent.change(number, { target: { value: '89990000000' } });
+  expect(resend().disabled).toBe(false);
+  fireEvent.click(screen.getByText('По почте'));
+  fireEvent.click(screen.getByText('По SMS'));
   expect(request().disabled).toBe(false);
 });
 

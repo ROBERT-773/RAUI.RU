@@ -21,7 +21,8 @@ import {
 import styles from './staff-sign-in.module.css';
 
 type Step =
-  | { method: 'password' | 'phone' }
+  | { method: 'password' }
+  | { method: 'phone'; expiredFor?: string }
   | {
       method: 'sms';
       phone: string;
@@ -89,7 +90,7 @@ export default function StaffSignIn() {
     if (busy || step.method !== 'sms') return;
     const timer = setTimeout(
       () => {
-        setStep({ method: 'phone' });
+        setStep({ method: 'phone', expiredFor: step.phone });
         setError('Срок действия кода истёк. Запросите новый код.');
       },
       Math.max(0, step.expiresAt - Date.now()),
@@ -397,7 +398,9 @@ export default function StaffSignIn() {
             {busy
               ? 'Подождите…'
               : step.method === 'phone'
-                ? 'Получить код'
+                ? step.expiredFor === normalizeSmsPhoneInput(phoneInput)
+                  ? 'Получить новый код'
+                  : 'Получить код'
                 : 'Войти'}
             <ArrowRight size={19} aria-hidden="true" />
           </button>
