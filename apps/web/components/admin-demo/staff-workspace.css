@@ -208,6 +208,29 @@
 .rd-staff-profile a {
   color: #245bdf;
 }
+.rd .rd-staff-profile > button:not(.rd-outline) {
+  text-align: center;
+  font-weight: 600;
+}
+.rd-staff-logout-note {
+  box-sizing: border-box;
+  min-block-size: calc(2lh + 18px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: #50647e;
+  font-size: 14px;
+  line-height: 1.45;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+}
+.rd-staff-logout-note[role='alert'] {
+  color: #91263c;
+  border-color: #efb8c2;
+  background: #fff1f4;
+}
 .rd .rd-staff-answer {
   display: grid;
   gap: 12px;

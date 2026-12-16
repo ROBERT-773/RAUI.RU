@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { api, ApiError, setCsrf } from '../lib/client';
 import {
   announceFeedbackIdentityChange,
@@ -46,7 +46,21 @@ export function SessionLogout({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
+  const staff = destination === '/admin/login';
+  const notice = useId();
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (
+      staff &&
+      error &&
+      (document.activeElement === document.body ||
+        document.activeElement === button.current)
+    ) {
+      button.current?.focus({ preventScroll: true });
+    }
+  }, [staff, error]);
   async function logout() {
+    if (busy) return;
     setBusy(true);
     setError(false);
     try {
@@ -69,10 +83,36 @@ export function SessionLogout({
   }
   return (
     <>
-      <button type="button" disabled={busy} onClick={logout}>
-        Выйти
+      <button
+        ref={button}
+        type="button"
+        disabled={busy}
+        onClick={logout}
+        aria-busy={staff ? busy : undefined}
+        aria-describedby={staff ? notice : undefined}
+      >
+        {staff && busy
+          ? 'Выходим…'
+          : staff && error
+            ? 'Повторить выход'
+            : 'Выйти'}
       </button>
-      {error && <span role="alert">Не удалось выйти. Повторите попытку.</span>}
+      {staff ? (
+        <span
+          id={notice}
+          className="rd-staff-logout-note"
+          role={error ? 'alert' : 'status'}
+          aria-atomic="true"
+        >
+          {error
+            ? 'Не удалось выйти. Повторите попытку.'
+            : busy
+              ? 'Завершаем сеанс…'
+              : 'Вы выйдете только из этого браузера.'}
+        </span>
+      ) : (
+        error && <span role="alert">Не удалось выйти. Повторите попытку.</span>
+      )}
     </>
   );
 }
