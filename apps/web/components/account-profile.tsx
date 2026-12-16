@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { api } from '../lib/client';
 import { invalidPhoneInput, normalizePhoneInput } from '../lib/phone-input';
-import { BadgeCheck, TrendingUp } from 'lucide-react';
+import { BadgeCheck } from 'lucide-react';
 import {
   AccountSecurity,
   ContactCard,
@@ -42,6 +42,23 @@ interface Profile {
   registration_approval_state: 'pending' | 'approved' | 'rejected';
   registration_approval_reason: string | null;
 }
+// A timestamp alone cannot identify a contact. Use the same rule after every refresh.
+async function readProfile(): Promise<Profile> {
+  const value = await api<Profile>('v1/auth/me');
+  const email = value.email?.trim() || '';
+  const phone = value.phone?.trim() || null;
+  return {
+    ...value,
+    email,
+    phone,
+    email_verified_at: email ? value.email_verified_at : null,
+    phone_verified_at: phone ? value.phone_verified_at : null,
+    phone_sign_in_enrolled_at: phone
+      ? (value.phone_sign_in_enrolled_at ?? null)
+      : null,
+  };
+}
+
 const roles: Record<string, string> = {
   buyer: 'Ищу недвижимость',
   owner: 'Собственник',
@@ -196,7 +213,7 @@ export default function AccountProfile({
   useEffect(() => {
     const epoch = generation;
     const current = ++epoch.current;
-    api<Profile>('v1/auth/me')
+    readProfile()
       .then((value) => {
         if (current !== generation.current) return;
         const expected = expectedAtMount.current;
@@ -257,7 +274,7 @@ export default function AccountProfile({
       if (checking || document.visibilityState === 'hidden') return;
       checking = true;
       try {
-        const value = await api<Profile>('v1/auth/me');
+        const value = await readProfile();
         if (!active) return;
         if (value.id !== profileId) {
           expireSession();
@@ -339,7 +356,7 @@ export default function AccountProfile({
       if (path) await api(path, 'POST', body);
       if (current !== generation.current) return;
       if (!path || confirm || path === 'v1/auth/role') {
-        const value = await api<Profile>('v1/auth/me');
+        const value = await readProfile();
         if (current !== generation.current) return;
         if (profile && value.id !== profile.id) {
           expireSession();
@@ -431,6 +448,7 @@ export default function AccountProfile({
     </>
   );
   const emailLink = profile &&
+    !!profile.email &&
     !profile.email_verified_at &&
     !profile.pendingEmailChange && (
       <>
@@ -553,11 +571,13 @@ export default function AccountProfile({
               {Number(Boolean(profile.email_verified_at)) +
                 Number(Boolean(profile.phone_verified_at))}{' '}
               из 2 контактов подтверждено.{' '}
-              {!profile.email_verified_at
-                ? 'Сначала подтвердите почту по ссылке из письма.'
-                : !profile.phone_verified_at
-                  ? 'Теперь подтвердите телефон по СМС.'
-                  : 'Оба контакта подтверждены.'}
+              {!profile.email && !profile.pendingEmailChange
+                ? 'Укажите адрес почты для подтверждения.'
+                : !profile.email_verified_at
+                  ? 'Сначала подтвердите почту по ссылке из письма.'
+                  : !profile.phone_verified_at
+                    ? 'Теперь подтвердите телефон по СМС.'
+                    : 'Оба контакта подтверждены.'}
             </p>
           )}
 
@@ -580,7 +600,8 @@ export default function AccountProfile({
             >
               {contactsOnly
                 ? emailLink
-                : !profile.email_verified_at &&
+                : !!profile.email &&
+                  !profile.email_verified_at &&
                   !profile.pendingEmailChange && (
                     <AccountEmailOtp
                       id={profile.id}
@@ -593,6 +614,7 @@ export default function AccountProfile({
                     />
                   )}
               {contactsOnly &&
+                !!profile.email &&
                 !profile.email_verified_at &&
                 !profile.pendingEmailChange &&
                 !openCodes.email && (
@@ -612,7 +634,7 @@ export default function AccountProfile({
                     key={profile.id}
                     autoEdit={
                       !contactsOnly &&
-                      !!profile.email_verified_at &&
+                      (!!profile.email_verified_at || !profile.email) &&
                       !profile.pendingEmailChange
                     }
                     userId={profile.id}
@@ -771,14 +793,6 @@ export default function AccountProfile({
               {feedbackChannel === 'phone' && feedback}
             </ContactCard>
           </div>
-          {!contactsOnly &&
-            (!profile.email_verified_at || !profile.phone_verified_at) && (
-              <p className={security.tip}>
-                <TrendingUp size={19} aria-hidden />
-                Подтвержденные аккаунты получают на 30% больше звонков от
-                клиентов.
-              </p>
-            )}
           {confirmed && (
             <VerificationSuccess
               channel={confirmed}

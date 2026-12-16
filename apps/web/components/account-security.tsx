@@ -28,8 +28,8 @@ function date(value: string, time = false) {
   return (
     <time dateTime={value}>
       {new Intl.DateTimeFormat('ru-RU', {
-        day: 'numeric',
-        month: 'long',
+        day: '2-digit',
+        month: '2-digit',
         year: 'numeric',
         ...(time ? { hour: '2-digit', minute: '2-digit' } : {}),
       }).format(new Date(value))}
@@ -96,7 +96,7 @@ export function ContactCard({
   inline,
   channel,
   value,
-  verified,
+  verified: verificationDate,
   children,
   secondary,
   canEdit = true,
@@ -120,6 +120,10 @@ export function ContactCard({
   const [open, setOpen] = useState(false);
   const email = channel === 'email';
   const Icon = email ? Mail : Phone;
+  const missing = !value?.trim();
+  const verified = missing ? null : verificationDate;
+  const add = email ? 'Добавить почту' : 'Добавить номер';
+  const needsSupport = missing && email && !canEdit && !pending;
   const Status = verified ? CheckCircle2 : CircleAlert;
   const label = email ? 'Email' : 'Телефон';
   const edit = email ? 'Изменить почту' : 'Изменить номер';
@@ -147,7 +151,8 @@ export function ContactCard({
             {verified ? 'Подтверждён' : 'Не подтверждён'}
           </span>
         </div>
-        {(email || verified) && (
+        {needsSupport && <a href="/support">Написать в поддержку</a>}
+        {((email && !missing) || verified) && (
           <div className="contact-action-row">
             <span className="contact-address">{value}</span>
           </div>
@@ -176,7 +181,7 @@ export function ContactCard({
           {label}
         </h3>
         <strong className={styles.contact}>
-          {value || (email ? 'Почта не указана' : 'Номер не указан')}
+          {missing ? (email ? 'Почта не указана' : 'Номер не указан') : value}
         </strong>
         {pending ? (
           <p>Ожидает подтверждения новый адрес</p>
@@ -185,30 +190,38 @@ export function ContactCard({
         ) : (
           !verified && (
             <p>
-              {email
-                ? 'Для восстановления доступа к аккаунту'
-                : 'Для связи с клиентами по объявлениям'}
+              {needsSupport
+                ? 'Обратитесь в поддержку, чтобы добавить почту.'
+                : email
+                  ? 'Для восстановления доступа к аккаунту'
+                  : 'Для связи с клиентами по объявлениям'}
             </p>
           )
         )}
       </div>
       <div className={styles.footer}>
-        {(!verified || canEdit || pending) && (
-          <button
-            className={verified ? styles.secondary : styles.primary}
-            type="button"
-            aria-haspopup="dialog"
-            disabled={busy}
-            onClick={() => show(Boolean(verified))}
-          >
-            {pending
-              ? 'Проверить смену почты'
-              : verified
-                ? edit
-                : 'Подтвердить'}
-          </button>
+        {needsSupport ? (
+          <a href="/support">Написать в поддержку</a>
+        ) : (
+          (!verified || canEdit || pending) && (
+            <button
+              className={verified ? styles.secondary : styles.primary}
+              type="button"
+              aria-haspopup="dialog"
+              disabled={busy}
+              onClick={() => show(Boolean(verified))}
+            >
+              {pending
+                ? 'Проверить смену почты'
+                : missing
+                  ? add
+                  : verified
+                    ? edit
+                    : 'Подтвердить'}
+            </button>
+          )
         )}
-        {!email && !verified && (
+        {!email && !missing && !verified && (
           <button
             className={styles.secondary}
             type="button"
@@ -229,11 +242,13 @@ export function ContactCard({
           title={
             pending
               ? 'Смена почты'
-              : verified || changing
-                ? edit
-                : email
-                  ? 'Подтверждение Email'
-                  : 'Подтверждение телефона'
+              : missing
+                ? add
+                : verified || changing
+                  ? edit
+                  : email
+                    ? 'Подтверждение Email'
+                    : 'Подтверждение телефона'
           }
         >
           {children}

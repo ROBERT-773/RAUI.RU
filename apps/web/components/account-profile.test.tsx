@@ -17,9 +17,85 @@ const emailRow = () =>
   within(screen.getByRole('region', { name: 'Подтверждение email' }));
 const phoneRow = () =>
   within(screen.getByRole('region', { name: 'Подтверждение телефона' }));
+test.each([null, '', '  '])(
+  'missing contacts with stale dates cannot receive password links (%j)',
+  async (missing) => {
+    const stamp = '2026-12-01T10:00:00Z';
+    vi.mocked(api).mockImplementation(async (path) =>
+      path === 'v1/auth/me'
+        ? {
+            ...user,
+            email: missing,
+            phone: missing,
+            email_verified_at: stamp,
+            phone_verified_at: stamp,
+            phone_sign_in_enrolled_at: stamp,
+            passwordChangeMode: 'recovery-link',
+          }
+        : {},
+    );
+    render(<AccountProfile resetLinkAvailable emailAvailable smsAvailable />);
+    await screen.findByText('Почта не указана');
+    expect(screen.getByText('Номер не указан')).toBeTruthy();
+    expect(screen.queryByText('Подтверждён')).toBeNull();
+    expect(
+      screen.queryByText(
+        /Дата подтверждения|по SMS подключён|Установить или сменить пароль/,
+      ),
+    ).toBeNull();
+    expect(
+      emailRow()
+        .getByRole('link', { name: 'Написать в поддержку' })
+        .getAttribute('href'),
+    ).toBe('/support');
+    expect(phoneRow().getAllByRole('button')).toHaveLength(1);
+    expect(
+      phoneRow().getByRole('button', { name: 'Добавить номер' }),
+    ).toBeTruthy();
+  },
+);
+test('first email opens an empty form without suggesting delivery to an absent address', async () => {
+  vi.mocked(api).mockImplementation(async (path) =>
+    path === 'v1/auth/me'
+      ? {
+          ...user,
+          email: null,
+          email_verified_at: 'now',
+          passwordChangeMode: 'recent-code',
+        }
+      : {},
+  );
+  render(<AccountProfile />);
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Добавить почту' }),
+  );
+  const dialog = within(screen.getByRole('dialog', { name: 'Добавить почту' }));
+  expect(dialog.getByLabelText('Новый адрес почты')).toBeTruthy();
+  expect(dialog.queryByText(/Отправим ссылку для подтверждения на/)).toBeNull();
+});
+test('inline counter ignores stale verification dates without contacts', async () => {
+  vi.mocked(api).mockImplementation(async (path) =>
+    path === 'v1/auth/me'
+      ? {
+          ...user,
+          email: '  ',
+          phone: null,
+          email_verified_at: 'now',
+          phone_verified_at: 'now',
+        }
+      : {},
+  );
+  render(<AccountProfile contactsOnly />);
+  await screen.findByText(/0 из 2 контактов подтверждено/);
+  expect(
+    screen.queryByText(/последнее письмо|Отправить ссылку повторно/),
+  ).toBeNull();
+});
 async function openPhone() {
   await screen.findByRole('region', { name: 'Подтверждение телефона' });
-  fireEvent.click(phoneRow().getByRole('button', { name: 'Подтвердить' }));
+  fireEvent.click(
+    phoneRow().getByRole('button', { name: /^(Подтвердить|Добавить номер)$/ }),
+  );
 }
 async function requestLink() {
   fireEvent.click(emailRow().getByRole('button', { name: 'Подтвердить' }));
@@ -237,6 +313,7 @@ test.each([
       ...user,
       id: 'test-seller',
       email_verified_at: email,
+      phone: phone ? '+79990000001' : null,
       phone_verified_at: phone,
     });
     render(<AccountProfile focusContacts />);
@@ -254,6 +331,7 @@ test('tells an applicant with both contacts verified to wait for a decision', as
   vi.mocked(api).mockResolvedValue({
     ...user,
     email_verified_at: 'now',
+    phone: '+79990000001',
     phone_verified_at: 'now',
   });
   render(<AccountProfile />);
@@ -609,6 +687,7 @@ test.each([
         id: 'test-seller',
         registration_approval_state: approval,
         email_verified_at: verified,
+        phone: verified ? '+79990000001' : null,
         phone_verified_at: verified,
       }),
     );

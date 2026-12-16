@@ -21,7 +21,12 @@ afterEach(() => {
 });
 
 test('empty contact cards identify the missing address or phone correctly', () => {
-  const empty = { inline: false, value: null, verified: null, busy: false };
+  const empty = {
+    inline: false,
+    value: null,
+    verified: '2026-12-01T10:00:00Z',
+    busy: false,
+  };
   render(
     <>
       <ContactCard {...empty} channel="email">
@@ -34,6 +39,8 @@ test('empty contact cards identify the missing address or phone correctly', () =
   );
   expect(screen.getByText('Почта не указана')).toBeTruthy();
   expect(screen.getByText('Номер не указан')).toBeTruthy();
+  expect(screen.queryByText('Подтверждён')).toBeNull();
+  expect(screen.queryByText(/Дата подтверждения/)).toBeNull();
 });
 
 test('email challenge is sent only on request, retries wait, and an invalid code never marks the email verified', async () => {
@@ -113,7 +120,7 @@ test('existing contact keeps its real date and the editor opens inside the setti
     <ContactCard
       inline={false}
       channel="email"
-      verified="2026-11-20T10:00:00Z"
+      verified="2026-11-02T10:00:00Z"
       value="agent@example.test"
       busy={false}
     >
@@ -122,7 +129,8 @@ test('existing contact keeps its real date and the editor opens inside the setti
   );
   const region = screen.getByRole('region', { name: 'Подтверждение email' });
   expect(within(region).getByText('Подтверждён')).toBeTruthy();
-  expect(region.querySelector('time')?.dateTime).toBe('2026-11-20T10:00:00Z');
+  expect(region.querySelector('time')?.textContent).toBe('02.11.2026');
+  expect(region.querySelector('time')?.dateTime).toBe('2026-11-02T10:00:00Z');
   fireEvent.click(screen.getByText('Изменить почту'));
   expect(screen.getByRole('dialog').textContent).toContain('Смена почты');
   fireEvent.click(screen.getByLabelText('Закрыть'));

@@ -211,6 +211,12 @@
 .footer {
   align-self: end;
 }
+.footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--cabinet-link);
+}
 .profile :is(.card, .security) button,
 .profile > button,
 .profile > form button {
@@ -258,15 +264,6 @@
 .profile .dialog form button[type='submit']:hover {
   background: #134a96;
 }
-.profile.profile .tip {
-  margin: 18px 0 0;
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  font-size: 14px;
-  color: var(--cabinet-ink);
-}
-.tip svg,
 .heading svg {
   color: var(--gold);
   flex-shrink: 0;
@@ -442,9 +439,6 @@
   .login .signOut,
   .footer button {
     flex: 1 1 100%;
-  }
-  .profile.profile .tip {
-    align-items: flex-start;
   }
   .card.card,
   .security.security {

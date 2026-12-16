@@ -213,8 +213,8 @@ export default function AccountEmailChange({
         <>
           <p>
             Откройте последнее письмо РАУИ на{' '}
-            <strong>{livePending.email}</strong>. Ссылка действует 24 часа. До
-            подтверждения для входа действует прежняя почта.
+            <strong>{livePending.email}</strong>. Ссылка действует 24 часа.
+            {email && ' До подтверждения для входа действует прежняя почта.'}
           </p>
           <div className="actions">
             <Button
@@ -222,7 +222,8 @@ export default function AccountEmailChange({
               disabled={busy || wait > 0}
               onClick={() => void run('resend')}
             >
-              Отправить письмо повторно{wait > 0 ? ' (' + wait + ' с)' : ''}
+              Отправить письмо повторно
+              {wait > 0 ? ' (' + wait + '\u00a0с)' : ''}
             </Button>
             <Button
               type="button"
@@ -322,9 +323,11 @@ export default function AccountEmailChange({
         >
           {pending && !livePending
             ? 'Запросить новую ссылку'
-            : correcting || livePending
-              ? 'Исправить адрес почты'
-              : 'Изменить почту'}
+            : !email && !livePending
+              ? 'Добавить почту'
+              : correcting || livePending
+                ? 'Исправить адрес почты'
+                : 'Изменить почту'}
         </Button>
       )}
       {notice && <p role="status">{notice}</p>}
