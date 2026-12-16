@@ -129,7 +129,6 @@ function EditorSection({
   children,
   issues,
   answers,
-  rentalApartment,
   bathroomInPlan,
 }: Omit<AttributeProps, 'children'> & {
   group: (typeof groups)[number];
@@ -168,19 +167,34 @@ function EditorSection({
         {errors ? (
           <small>Ошибка</small>
         ) : (
-          rentalApartment && (
-            <small
-              data-filled={filled > 0}
-              aria-label={'Заполнено ' + filled + ' из ' + total}
-            >
-              {filled}/{total}
-            </small>
-          )
+          <small
+            data-filled={filled > 0}
+            aria-label={'Заполнено ' + filled + ' из ' + total}
+          >
+            {filled}/{total}
+          </small>
         )}
         <ChevronDown size={16} aria-hidden="true" />
       </summary>
       <div className={controls.propertyGrid}>{children}</div>
     </details>
+  );
+}
+
+export function MainAttributes({ children }: { children: ReactNode }) {
+  return (
+    <section
+      className={styles.mainCard}
+      data-required-card="characteristics"
+      aria-label="Основные характеристики"
+    >
+      <h4>
+        <House size={18} aria-hidden="true" />
+        Основные характеристики
+        <span aria-label="Обязательно">*</span>
+      </h4>
+      <div className={controls.propertyGrid}>{children}</div>
+    </section>
   );
 }
 
@@ -210,22 +224,8 @@ export default function ListingEditorAttributes({
   );
   return (
     <>
-      {rentalApartment && core.length > 0 && (
-        <section
-          className={styles.mainCard}
-          data-required-card="characteristics"
-          aria-label="Основные характеристики"
-        >
-          <h4>
-            <House size={18} aria-hidden="true" />
-            Основные характеристики
-          </h4>
-          <div className={controls.propertyGrid}>{core.map(children)}</div>
-        </section>
-      )}
-      {primary
-        .filter((field) => !rentalApartment || !core.includes(field))
-        .map(children)}
+      {core.length > 0 && <MainAttributes>{core.map(children)}</MainAttributes>}
+      {primary.filter((field) => !core.includes(field)).map(children)}
       {secondary.length > 0 && (
         <div className={cards.sections + ' ' + styles.sections}>
           {secondary.map(({ group, fields }) => (
@@ -235,7 +235,6 @@ export default function ListingEditorAttributes({
               fields={fields}
               issues={issues}
               answers={answers}
-              rentalApartment={rentalApartment}
               bathroomInPlan={bathroomInPlan}
             >
               {fields.map(children)}
@@ -260,7 +259,6 @@ export function CollapsedAccessibility({
         fields={fields}
         issues={issues}
         answers={answers}
-        rentalApartment
       >
         {children}
       </EditorSection>

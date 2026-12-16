@@ -11,7 +11,6 @@ import { Button } from '../ui/button';
 import { Drawer } from '../ui/drawer';
 import {
   sections,
-  endpoint,
   type Snapshot,
   type Run,
   type Command,
@@ -21,7 +20,8 @@ import {
   type Panel,
   type Desk,
 } from './model';
-import { Sidebar, Topbar } from './common';
+import { Sidebar, StaffMedia, Topbar } from './common';
+import { endpoint, previewMedia } from './preview-media';
 import { Overview } from './overview';
 import { Moderation } from './review';
 import { Inbox, filterThreads, initialFilter } from './chat';
@@ -43,6 +43,14 @@ async function request(command?: Command) {
   return { res, data };
 }
 export default function AdminDemo() {
+  return (
+    <StaffMedia.Provider value={previewMedia}>
+      <Workspace />
+    </StaffMedia.Provider>
+  );
+}
+
+function Workspace() {
   const [view, setView] = useState<Snapshot>(),
     [busy, setBusy] = useState(false),
     [loading, setLoading] = useState(true),

@@ -34,6 +34,7 @@ import {
 import type { StaffOverviewDto } from '@raui/types/core';
 import { api, ApiError } from '../../lib/client';
 import StaffTwoFactor from '../staff-two-factor';
+import AdminPrism from '../admin-prism';
 import { SessionLogout } from '../staff-logout';
 import { Drawer } from '../ui/drawer';
 import { Topbar, menu, roleName, StaffMode, SearchBox, Empty } from './common';
@@ -131,7 +132,11 @@ type Context = {
   change: (f: typeof initialFilter) => void;
 };
 const WorkspaceContext = createContext<Context | null>(null);
-function Dashboard({ data, select }: Pick<Context, 'data' | 'select'>) {
+function Dashboard({
+  data,
+  select,
+  restricted,
+}: Pick<Context, 'data' | 'select' | 'restricted'>) {
   const { queue, view, metrics } = data;
   const items = [
     {
@@ -253,6 +258,7 @@ function Dashboard({ data, select }: Pick<Context, 'data' | 'select'>) {
           {!view.threads.length && <Empty>Пока нет обращений</Empty>}
         </section>
       </div>
+      {data.account.admin && <AdminPrism onDenied={restricted} />}
     </>
   );
 }

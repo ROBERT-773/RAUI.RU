@@ -145,6 +145,7 @@ export const migrationNames = [
   '135_land_and_parking_attributes.sql',
   '136_listing_scenarios.sql',
   '137_manual_listing_details.sql',
+  '138_prism.sql',
 ];
 export async function verifyMigrationPackage(root) {
   const directory = resolve(root, 'apps/api/migrations');

@@ -68,10 +68,10 @@ async function openRegistrationApprovals(staff: Page) {
 async function requestPhoneCode(page: Page, phone: string) {
   await page
     .getByRole('region', { name: 'Подтверждение телефона', exact: true })
-    .getByRole('button', { name: 'Подтвердить', exact: true })
+    .getByRole('button', { name: 'Добавить номер', exact: true })
     .click();
   const dialog = page.getByRole('dialog', {
-    name: 'Подтверждение телефона',
+    name: 'Добавить номер',
     exact: true,
   });
   const input = dialog.getByLabel('Номер телефона', { exact: true });
@@ -216,9 +216,6 @@ test('pending owner verifies onboarding boundaries and staff rejection revokes e
       page.getByRole('heading', { name: 'Кабинет собственника', exact: true }),
     ).toBeVisible();
     await expect(
-      page.getByText(`ID: ${account.public_id}`, { exact: true }),
-    ).toBeVisible();
-    await expect(
       page.getByText(/^Регистрация на проверке\. Свои объявления/),
     ).toBeVisible();
     await expect(
@@ -233,6 +230,9 @@ test('pending owner verifies onboarding boundaries and staff rejection revokes e
       (await page.request.get('/api/v1/account/collections/favorite')).status(),
     ).toBe(403);
     await page.goto('/account?section=contacts');
+    await expect(
+      page.getByText(`ID аккаунта: ${account.public_id}`, { exact: true }),
+    ).toBeVisible();
     const profile = page.getByRole('region', {
       name: 'Профиль и подтверждение контактов',
     });
@@ -504,6 +504,9 @@ test('new owner registers, saves a draft and publishes after moderation', async 
     await form.getByRole('button', { name: address, exact: true }).click();
     await expect(draftAddress).toHaveValue(address);
     await expect(form.getByLabel('Регион', { exact: true })).toBeHidden();
+    const metro = form.locator('details[data-card="Метро и МЦД"]');
+    await expect(metro).toBeVisible();
+    await metro.locator('summary').click();
     const station = form
       .getByRole('group', { name: 'Ближайшие станции', exact: true })
       .getByRole('list', { name: 'Варианты станций' })
@@ -514,6 +517,12 @@ test('new owner registers, saves a draft and publishes after moderation', async 
     await next.click();
     await form.getByLabel('Площадь, м² *', { exact: true }).fill('48');
     await form.getByLabel(/Площадь кухни, м²/).fill('9');
+    await form
+      .getByRole('group', { name: 'Быстрый выбор количества комнат' })
+      .getByRole('button', { name: '2', exact: true })
+      .click();
+    await form.locator('input[name="floor"]').fill('5');
+    await form.locator('input[name="floors"]').fill('12');
     const price = '11000000';
     await expect(
       form.getByRole('heading', { name: 'Параметры квартиры' }),
@@ -556,8 +565,11 @@ test('new owner registers, saves a draft and publishes after moderation', async 
     ).toBeVisible();
     await page.goto('/account/listings?listing=' + id);
     await expect(
-      page.getByText('Статус: Черновик', { exact: true }),
+      page.getByRole('heading', { name: 'Черновик объявления', exact: true }),
     ).toBeVisible();
+    const reopened = await page.request.get('/api/v1/listings/' + id);
+    expect(reopened.status()).toBe(200);
+    expect(await reopened.json()).toMatchObject({ id, status: 'draft' });
     expect(
       (await page.request.get('/api/v1/listings/' + id + '/public')).status(),
     ).toBe(404);
@@ -620,8 +632,11 @@ test('new owner registers, saves a draft and publishes after moderation', async 
       .getByRole('textbox', { name: 'Название', exact: true })
       .fill(title);
     await listing
-      .getByRole('spinbutton', { name: 'Цена, ₽', exact: true })
+      .getByRole('textbox', { name: 'Цена, ₽', exact: true })
       .fill(price);
+    await listing
+      .getByRole('combobox', { name: 'Тип продажи', exact: true })
+      .selectOption('direct');
     const descriptionSaved = page.waitForResponse((response) =>
       endpoint(response, 'PATCH', '/api/v1/listings/' + id),
     );
@@ -634,12 +649,14 @@ test('new owner registers, saves a draft and publishes after moderation', async 
       title,
       price: Number(price),
     });
-    await listing
-      .getByRole('button', { name: 'Обновить состояние', exact: true })
-      .click();
-    await listing
-      .getByRole('button', { name: 'Перейти к предпросмотру', exact: true })
-      .click();
+    // On narrow screens the draft bar replaces the editor's review button.
+    // The separate "Предпросмотр" button only scrolls to the live preview.
+    const review = page
+      .getByRole('button', {
+        name: /^(К публикации|Перейти к предпросмотру)$/,
+      })
+      .first();
+    await review.click();
     await expect(
       page.getByRole('heading', {
         name: 'Предпросмотр объявления',
@@ -650,7 +667,12 @@ test('new owner registers, saves a draft and publishes after moderation', async 
       .getByRole('button', { name: 'Отправить на модерацию', exact: true })
       .click();
     await expect(
-      listing.getByText('Статус: На модерации', { exact: true }),
+      page
+        .getByText(
+          'Объявление отправлено на модерацию. Оно появится после одобрения.',
+          { exact: true },
+        )
+        .first(),
     ).toBeVisible();
     expect((await visitor.request.get('/listings/' + id)).status()).toBe(404);
 
@@ -661,6 +683,10 @@ test('new owner registers, saves a draft and publishes after moderation', async 
     expect((await visitor.request.get('/listings/' + id)).status()).toBe(404);
 
     await page.goto('/account/listings?listing=' + id);
+    await listing
+      .locator('summary')
+      .filter({ hasText: 'Статус и управление' })
+      .click();
     await expect(
       listing.getByText('Статус: Отклонено', { exact: true }),
     ).toBeVisible();
@@ -679,9 +705,7 @@ test('new owner registers, saves a draft and publishes after moderation', async 
       .getByRole('button', { name: 'Сохранить изменения', exact: true })
       .click();
     expect((await update).status()).toBe(200);
-    await listing
-      .getByRole('button', { name: 'Перейти к предпросмотру', exact: true })
-      .click();
+    await review.click();
     const correctedPreview = page.getByRole('region', {
       name: 'Сохранённые данные объявления',
       exact: true,
@@ -693,7 +717,12 @@ test('new owner registers, saves a draft and publishes after moderation', async 
       .getByRole('button', { name: 'Отправить на модерацию', exact: true })
       .click();
     await expect(
-      listing.getByText('Статус: На модерации', { exact: true }),
+      page
+        .getByText(
+          'Объявление отправлено на модерацию. Оно появится после одобрения.',
+          { exact: true },
+        )
+        .first(),
     ).toBeVisible();
 
     await moderateListing(staff, id, title, { correctedDescription });

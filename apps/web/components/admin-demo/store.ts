@@ -4,8 +4,8 @@ import {
   timingSafeEqual,
   createHash,
 } from 'node:crypto';
-import { checks, complaints, office, owner } from './fixtures';
-import { threads, macros, answer, type Thread } from './inbox';
+import { checks, complaints, office, owner, threads } from './fixtures';
+import { macros, answer, type Thread } from './inbox';
 import {
   rights,
   grants,

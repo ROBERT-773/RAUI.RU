@@ -16,39 +16,12 @@ import {
   statisticsPage,
 } from '../lib/metrika';
 
-type Choice = 'yes' | 'no';
-const preference = 'raui_visitor_statistics_v3';
-let inMemory: Choice | null = null;
-function readChoice() {
-  if (inMemory !== null) return inMemory;
-  try {
-    const value = localStorage.getItem(preference);
-    if (value === 'yes' || value === 'no') return value;
-    return localStorage.getItem('raui_visitor_statistics_v2') === 'no' ||
-      localStorage.getItem('raui_visitor_statistics') === 'no'
-      ? 'no'
-      : null;
-  } catch {
-    return inMemory;
-  }
-}
-function subscribe(notify: () => void) {
-  window.addEventListener('storage', notify);
-  window.addEventListener(preference, notify);
-  return () => {
-    window.removeEventListener('storage', notify);
-    window.removeEventListener(preference, notify);
-  };
-}
-function choose(value: Choice) {
-  try {
-    localStorage.setItem(preference, value);
-    inMemory = null;
-  } catch {
-    inMemory = value;
-  }
-  window.dispatchEvent(new Event(preference));
-}
+import {
+  readChoice,
+  subscribe,
+  choose,
+  type Choice,
+} from '../lib/statistics-choice';
 const serverChoice = () => null;
 const officialOrigin = () =>
   statisticsDeployment('production', window.location.origin);

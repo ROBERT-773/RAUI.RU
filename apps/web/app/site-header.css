@@ -20,6 +20,30 @@
   margin-inline: auto;
   padding-inline: clamp(0.8rem, 3vw, 2.6rem);
 }
+body:has(.home-page) .site-utility-inner {
+  container: home-tools / inline-size;
+}
+@container home-tools (max-width: 35em) {
+  .site-account-menu summary span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  .site-default-tools .site-post-action span {
+    display: none;
+  }
+  .site-default-tools .site-post-action::after {
+    content: 'Разместить';
+    font-size: 0.82rem;
+  }
+}
+@container home-tools (max-width: 19em) {
+  .site-default-tools .site-post-action::after {
+    display: none;
+  }
+}
 .site-default-tools {
   display: flex;
   justify-content: space-between;

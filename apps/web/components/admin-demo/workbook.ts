@@ -1,15 +1,5 @@
-export type MortgageRow = {
-  id: string;
-  name: string;
-  phone: string;
-  city: string;
-  amount: number;
-  rate: number;
-  term: number;
-  date: string;
-  status: string;
-};
-
+import type { MortgageRow } from './model';
+export type { MortgageRow } from './model';
 const columns = [
   ['ID заявки', 17],
   ['Дата', 21],

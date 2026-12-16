@@ -2056,15 +2056,14 @@ test('editing room details in a paused listing tracks unsaved changes and saves 
   );
   expect(firstRoom).toHaveProperty('valueAsNumber', 14);
   fireEvent.change(firstRoom, { target: { value: '16' } });
-  fireEvent.change(screen.getByLabelText(/^Количество комнат\s*\*$/), {
-    target: { value: '2' },
+  const rooms = screen.getByRole('group', {
+    name: 'Быстрый выбор количества комнат',
   });
+  fireEvent.click(within(rooms).getByRole('button', { name: '2' }));
   fireEvent.change(await screen.findByLabelText('Площадь комнаты 2, м²'), {
     target: { value: '12' },
   });
-  fireEvent.change(screen.getByLabelText(/^Количество комнат\s*\*$/), {
-    target: { value: '1' },
-  });
+  fireEvent.click(within(rooms).getByRole('button', { name: '1' }));
   expect(screen.getByLabelText('Площадь комнаты 2, м²')).toHaveProperty(
     'valueAsNumber',
     12,
@@ -2080,9 +2079,7 @@ test('editing room details in a paused listing tracks unsaved changes and saves 
     'PATCH',
     expect.anything(),
   );
-  fireEvent.change(screen.getByLabelText(/^Количество комнат\s*\*$/), {
-    target: { value: '2' },
-  });
+  fireEvent.click(within(rooms).getByRole('button', { name: '2' }));
   const area = screen.getByLabelText(/^Общая площадь\s*\*$/);
   fireEvent.change(area, { target: { value: '20' } });
   fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
@@ -2544,8 +2541,10 @@ test('an existing apartment draft requires rooms but not the kitchen and preserv
   render(<OwnerListings />);
   fireEvent.click(await screen.findByRole('button', { name: listing.title }));
   await screen.findByLabelText('Общая площадь, м² *');
-  const rooms = screen.getByLabelText('Комнаты *');
-  expect(rooms.getAttribute('aria-invalid')).toBeNull();
+  const rooms = screen.getByRole('group', {
+    name: 'Быстрый выбор количества комнат',
+  });
+  expect(rooms.querySelector('[aria-invalid="true"]')).toBeNull();
   const kitchen = screen.getByLabelText<HTMLInputElement>('Площадь кухни, м²');
   expect(kitchen.required).toBe(false);
   expect(kitchen.value).toBe('');
@@ -2560,7 +2559,7 @@ test('an existing apartment draft requires rooms but not the kitchen and preserv
   fireEvent.submit(characteristicsForm);
   expect(screen.getByRole('alert').textContent).toContain('Заполните: Комнаты');
   expect(kitchen.hasAttribute('aria-invalid')).toBe(false);
-  fireEvent.change(rooms, { target: { value: '3' } });
+  fireEvent.click(within(rooms).getByRole('button', { name: '3' }));
   fireEvent.submit(characteristicsForm);
   expect(screen.getByRole('alert').textContent).toContain(
     'Укажите значение больше нуля в поле «Общая площадь, м²».',
@@ -2580,9 +2579,10 @@ test('an existing apartment draft requires rooms but not the kitchen and preserv
     version: 2,
     attributes: { area: 46, rooms: 3, floor: 2, floors: 5 },
   });
-  fireEvent.change(screen.getByLabelText('Комнаты *'), {
-    target: { value: '4' },
+  const savedRooms = screen.getByRole('group', {
+    name: 'Быстрый выбор количества комнат',
   });
+  fireEvent.click(within(savedRooms).getByRole('button', { name: '4' }));
   expect(submit.disabled).toBe(true);
   const refresh = screen.getByRole<HTMLButtonElement>('button', {
     name: 'Обновить состояние',
@@ -2899,7 +2899,7 @@ test('a full apartment photo gallery keeps Next below the last image and exit, c
   }
 });
 
-test('both apartment preview actions validate the price and save a valid change before displaying the preview', async () => {
+test('one price bar validates a sale and saves a valid change once before preview', async () => {
   setup();
   const fallback = vi.mocked(api).getMockImplementation()!;
   const pathToDraft = `v1/listings/${listing.id}`;
@@ -2931,20 +2931,28 @@ test('both apartment preview actions validate the price and save a valid change 
     render(<OwnerListings creationOnly initialListingId={listing.id} />);
     const price = await screen.findByRole('textbox', { name: 'Цена, ₽' });
     const preview = screen.getByRole<HTMLButtonElement>('button', {
-      name: 'Перейти к предпросмотру',
+      name: 'Предпросмотр',
     });
     expect(
       screen.queryByRole('button', { name: 'Посмотреть черновик' }),
     ).toBeNull();
-    expect(preview.parentElement).toBe(
-      screen.getByRole('button', { name: 'Назад к описанию' }).parentElement,
-    );
-    const headerPreview = screen.getByRole<HTMLButtonElement>('button', {
-      name: 'Предпросмотр',
+    const save = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Сохранить',
     });
+    expect(preview.parentElement).toBe(save.parentElement);
+    expect(save.parentElement?.hasAttribute('data-price-actions')).toBe(true);
+    expect(save.disabled).toBe(true);
+    expect(
+      screen.getByRole('button', { name: 'Назад к описанию' }).parentElement,
+    ).not.toBe(preview.parentElement);
+    expect(
+      screen.queryByRole('button', {
+        name: /Сохранить изменения|Сохранить и выйти|Перейти к предпросмотру/,
+      }),
+    ).toBeNull();
     expect(price.hasAttribute('aria-invalid')).toBe(false);
     expect(preview.disabled).toBe(false);
-    fireEvent.click(headerPreview);
+    fireEvent.click(preview);
     expect(document.activeElement).toBe(price);
     expect(price.getAttribute('aria-invalid')).toBe('true');
     fireEvent.change(price, { target: { value: '0' } });
@@ -2956,7 +2964,8 @@ test('both apartment preview actions validate the price and save a valid change 
     expect(price).toHaveProperty('value', '12 800 000');
     expect(price.hasAttribute('aria-invalid')).toBe(false);
     expect(savedPrice).toBeNull();
-    fireEvent.click(headerPreview);
+    expect(save.disabled).toBe(false);
+    fireEvent.click(preview);
     await screen.findByRole('heading', { name: 'Предпросмотр объявления' });
     expect(savedPrice).toBe('12800000');
     expect(
@@ -3199,9 +3208,7 @@ test.each([
       expect(input.value).toBe(String(value));
       expect(input.hasAttribute('aria-invalid')).toBe(false);
     }
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Сохранить изменения' }),
-    );
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
     await screen.findByText('Изменения сохранены.');
     const path = 'v1/listings/' + listing.id;
     const writes = vi
@@ -3242,7 +3249,7 @@ test('the price step saves daily check-in and check-out times with the other ren
   fireEvent.change(screen.getByRole('combobox', { name: 'Время выезда' }), {
     target: { value: '11:00' },
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
   await screen.findByText('Изменения сохранены.');
   expect(api).toHaveBeenCalledWith(
     `v1/listings/${listing.id}`,
@@ -3667,21 +3674,19 @@ test.each([true, false])(
     const type = screen.getByLabelText('Тип продажи');
     expect(type).toHaveProperty('value', 'alternative');
     fireEvent.change(type, { target: { value: 'direct' } });
-    const exit = screen.getByRole<HTMLButtonElement>('button', {
-      name: creationOnly ? 'Сохранить и выйти' : 'Сохранить изменения',
+    const save = screen.getByRole<HTMLButtonElement>('button', {
+      name: creationOnly ? 'Сохранить' : 'Сохранить изменения',
     });
-    expect(exit.formNoValidate || exit.form?.noValidate).toBe(true);
+    expect(save.formNoValidate || save.form?.noValidate).toBe(true);
     fireEvent(
-      exit.form!,
+      save.form!,
       new SubmitEvent('submit', {
         bubbles: true,
         cancelable: true,
-        submitter: exit,
+        submitter: save,
       }),
     );
-    if (creationOnly)
-      await screen.findByText(/Черновик сохранён\. Продолжить заполнение/);
-    else await screen.findByText('Изменения сохранены.');
+    await screen.findByText('Изменения сохранены.');
     expect(api).toHaveBeenCalledWith(
       `v1/listings/${listing.id}`,
       'PATCH',
@@ -3755,9 +3760,7 @@ test('a policy rejection refreshes the version and only a second submission can 
   });
   render(<OwnerListings creationOnly initialListingId={listing.id} />);
   await advanceToPrice();
-  fireEvent.click(
-    await screen.findByRole('button', { name: 'Перейти к предпросмотру' }),
-  );
+  fireEvent.click(await screen.findByRole('button', { name: 'Предпросмотр' }));
   const submit = await screen.findByRole<HTMLButtonElement>('button', {
     name: 'Отправить на модерацию',
   });
@@ -3799,7 +3802,7 @@ test.each(['reconnect', 'leave', 'expire'] as const)(
     render(<OwnerListings creationOnly initialListingId={listing.id} />);
     await advanceToPrice();
     fireEvent.click(
-      await screen.findByRole('button', { name: 'Перейти к предпросмотру' }),
+      await screen.findByRole('button', { name: 'Предпросмотр' }),
     );
     fireEvent.click(
       await screen.findByRole('button', { name: 'Отправить на модерацию' }),
@@ -3916,7 +3919,9 @@ test.each([
       );
     }
     fireEvent.click(
-      await screen.findByRole('button', { name: 'Перейти к предпросмотру' }),
+      await screen.findByRole('button', {
+        name: creationOnly ? 'Предпросмотр' : 'Перейти к предпросмотру',
+      }),
     );
     const rules = await screen.findByRole('link', {
       name: 'Правила размещения объявлений (в новой вкладке)',

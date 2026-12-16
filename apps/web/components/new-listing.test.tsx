@@ -3204,11 +3204,9 @@ test.each([
     fireEvent.click(
       await address.findByRole('button', { name: 'Москва, улица 1' }),
     );
-    if (dealLabel === 'Сдать надолго') {
-      const metro = await address.findByText('Метро и МЦД');
-      expect(metro.closest('details')?.open).toBe(false);
-      fireEvent.click(metro);
-    }
+    const metro = await address.findByText('Метро и МЦД');
+    expect(metro.closest('details')?.open).toBe(false);
+    fireEvent.click(metro);
     const transport = within(
       await address.findByRole('group', { name: 'Ближайшие станции' }),
     );
@@ -3252,11 +3250,9 @@ test.each([
         onCreated={created}
       />,
     );
-    if (dealLabel === 'Сдать надолго') {
-      const metro = await screen.findByText('Метро и МЦД');
-      expect(metro.closest('details')?.open).toBe(false);
-      fireEvent.click(metro);
-    }
+    const restoredMetro = await screen.findByText('Метро и МЦД');
+    expect(restoredMetro.closest('details')?.open).toBe(false);
+    fireEvent.click(restoredMetro);
     const restored = within(
       await screen.findByRole('group', { name: 'Ближайшие станции' }),
     );

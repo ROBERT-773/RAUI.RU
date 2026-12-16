@@ -8,7 +8,8 @@ import {
 import { afterEach, expect, test, vi } from 'vitest';
 import { filterThreads, Inbox, initialFilter } from './chat';
 import { Sidebar, StaffMode } from './common';
-import { countUnread, macros, threads } from './inbox';
+import { threads } from './fixtures';
+import { countUnread, macros } from './inbox';
 import type { Desk, Snapshot } from './model';
 
 afterEach(cleanup);

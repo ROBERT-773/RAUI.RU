@@ -99,15 +99,10 @@ test.each([
     expect(field).toBe(screen.getByLabelText(name));
     expect(field.inputMode).toBe('numeric');
     expect(field.value).toBe('125 000');
-    if (deal === 'long_rent') {
-      expect(
-        field.closest('[data-required-card]')?.querySelector('strong')
-          ?.textContent,
-      ).toBe(label);
-    } else expect(field.closest('label')?.textContent).toBe(label);
-    expect(
-      field.closest('label')?.querySelectorAll('[data-unit="₽"]'),
-    ).toHaveLength(1);
+    const card = field.closest('[data-required-card]');
+    expect(card?.querySelector('strong')?.textContent).toBe(label);
+    expect(card?.querySelectorAll('[data-unit="₽"]')).toHaveLength(1);
+    expect(field.closest('label')?.textContent).not.toContain('₽');
   },
 );
 

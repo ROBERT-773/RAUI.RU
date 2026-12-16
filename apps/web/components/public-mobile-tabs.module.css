@@ -32,6 +32,26 @@
     box-shadow: 0 -8px 26px rgb(21 58 91 / 8%);
   }
 
+  :global(body:has(.home-page)) .nav {
+    container: home-tabs / inline-size;
+  }
+
+  @container home-tabs (max-width: 12.5em) {
+    :global(body:has(.home-page)) .tab {
+      grid-column: span 2;
+      flex-direction: row;
+      min-height: 1.5rem;
+      gap: 4px;
+      font-size: min(0.6875rem, 5.8vw);
+    }
+  }
+
+  :global(body:has(.home-page)) .tab {
+    overflow-wrap: anywhere;
+    text-align: center;
+    hyphens: auto;
+  }
+
   .tab {
     display: flex;
     flex-direction: column;
@@ -74,6 +94,24 @@
 
   .tab:active {
     transform: scale(0.97);
+  }
+
+  @media (min-width: 30rem) and (max-height: 28rem) {
+    :global(html:has(.home-page)):has(.nav) {
+      --public-mobile-tabs-height: calc(
+        65px + env(safe-area-inset-bottom, 0px)
+      );
+    }
+
+    :global(body:has(.home-page)) .nav {
+      padding-block: 4px calc(4px + env(safe-area-inset-bottom, 0px));
+    }
+
+    :global(body:has(.home-page)) .tab {
+      min-height: 56px;
+      gap: 2px;
+      font-size: min(0.6875rem, 3.8vw);
+    }
   }
 
   @media (hover: hover) {

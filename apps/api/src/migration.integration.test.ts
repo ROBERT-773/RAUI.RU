@@ -170,6 +170,8 @@ test('Populated upgrade from the pinned historical commit through current migrat
       'phone_otp_send_events',
       'phone_sign_in_challenges',
       'portal_feedback',
+      'prism_events',
+      'prism_feedback',
       'professional_certificates',
       'professional_feed_link_drafts',
       'professional_photo_cleanup',
@@ -197,6 +199,7 @@ test('Populated upgrade from the pinned historical commit through current migrat
               ...emptyAdditiveTables,
               'attribute_definitions',
               'bonus_promotion_balances',
+              'prism_settings',
               'listing_activity_totals',
               'professional_reviews',
               'public_professional_profiles',
@@ -586,6 +589,10 @@ test('Populated upgrade from the pinned historical commit through current migrat
         )
       ).rows,
       [{ last_value: '1', is_called: false }],
+    );
+    assert.deepEqual(
+      (await pool.query('SELECT singleton,enabled FROM prism_settings')).rows,
+      [{ singleton: true, enabled: true }],
     );
     for (const table of emptyAdditiveTables) {
       assert.equal(

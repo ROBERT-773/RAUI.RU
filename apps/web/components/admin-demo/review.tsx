@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useContext } from 'react';
 import {
   Check,
   ChevronLeft,
@@ -18,22 +18,19 @@ import {
 } from 'lucide-react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Button } from '../ui/button';
-import {
-  photoUrl,
-  allowedReasons,
-  type Check as Listing,
-  type Desk,
-} from './model';
-import { Avatar, Empty } from './common';
+import { allowedReasons, type Check as Listing, type Desk } from './model';
+import { Avatar, Empty, StaffMedia } from './common';
 
 export function Gallery({
   listing,
-  url = photoUrl,
+  url: resolvePhoto,
 }: {
   listing: Pick<Listing, 'title' | 'photos'> & { id?: string };
   url?: (id: string) => string;
 }) {
   const { photos } = listing;
+  const media = useContext(StaffMedia);
+  const url = resolvePhoto ?? media.photoUrl;
   const [current, select] = useState(0),
     [mode, show] = useState<'grid' | 'full'>();
   const move = (d: number) =>

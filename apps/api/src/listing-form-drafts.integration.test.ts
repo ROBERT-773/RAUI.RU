@@ -10,6 +10,12 @@ import { configure } from './bootstrap';
 import { hash, token } from './common/security';
 import { migrate } from './modules/database/migrate';
 import { Administration } from './modules/admin/admin';
+import {
+  listingCategories,
+  listingModes,
+  isListingScenario,
+  commercialListingTypes,
+} from '@raui/types/product';
 
 test('seller can search and page private draft summaries, resume and remove an unchanged unfinished form', async (context) => {
   assert.ok(process.env.TEST_DATABASE_URL?.includes('/raui_test_'));
@@ -78,6 +84,108 @@ test('seller can search and page private draft summaries, resume and remove an u
         virtualTourUrl: 'https://tour.example.com/draft',
       },
     };
+    // Every case has a private seller in the temporary database. The separate
+    // ownership and deletion tests below exercise those endpoints once.
+    await context.test(
+      'each supported property and deal restores both versions of its private form',
+      async (checks) => {
+        let count = 0;
+        for (const category of listingCategories) {
+          const types =
+            category === 'commercial'
+              ? commercialListingTypes
+              : category === 'parking'
+                ? ['garage', 'box', 'parking_space']
+                : [''];
+          for (const subtype of types) {
+            for (const deal of listingModes) {
+              if (!isListingScenario(deal, category)) continue;
+              const key = 'F' + String(++count).padStart(2, '0');
+              await checks.test(
+                [key, category, subtype, deal].filter(Boolean).join(' '),
+                async () => {
+                  const seller = await account(
+                    '+7999922' + String(count).padStart(4, '0'),
+                  );
+                  const url = route + '/' + randomUUID();
+                  const attributes: Record<string, string> = { area: '52.5' };
+                  if (category === 'commercial')
+                    attributes.commercial_property_type = subtype;
+                  if (category === 'parking')
+                    attributes.parking_unit_type = subtype;
+                  if (
+                    [
+                      'apartment',
+                      'secondary',
+                      'new_build',
+                      'aparthotel',
+                      'house',
+                      'townhouse',
+                    ].includes(category)
+                  )
+                    attributes.rooms = '7';
+                  if (
+                    [
+                      'apartment',
+                      'secondary',
+                      'new_build',
+                      'aparthotel',
+                      'room',
+                    ].includes(category)
+                  ) {
+                    attributes.floor = '5';
+                    attributes.floors = '12';
+                  }
+                  const next = {
+                    ...form,
+                    step: 3,
+                    category,
+                    deal,
+                    attributes,
+                    title: 'Объект ' + key,
+                    terms: {},
+                    price:
+                      deal === 'sale'
+                        ? '12250000'
+                        : deal === 'long_rent'
+                          ? '56000'
+                          : '4800',
+                  };
+                  const saved = await request(url, seller, 'PUT', {
+                    version: 0,
+                    form: next,
+                  });
+                  assert.equal(saved.status, 200, await saved.clone().text());
+                  const read = async (version: number, body: typeof next) => {
+                    const restored = await request(url, seller);
+                    assert.equal(restored.status, 200);
+                    const result = (await restored.json()) as {
+                      version: number;
+                      form: unknown;
+                    };
+                    assert.equal(result.version, version);
+                    assert.deepEqual(result.form, body);
+                  };
+                  await read(1, next);
+                  const edited = {
+                    ...next,
+                    attributes: { ...attributes, area: '63.75' },
+                    price: String(Number(next.price) + 200),
+                  };
+                  const update = await request(url, seller, 'PUT', {
+                    version: 1,
+                    form: edited,
+                  });
+                  assert.equal(update.status, 200, await update.clone().text());
+                  await read(2, edited);
+                },
+              );
+            }
+          }
+        }
+        assert.equal(count, 51);
+      },
+    );
     await context.test(
       'agent apartment terms survive private draft, listing creation and a later change of utility arrangement',
       async () => {

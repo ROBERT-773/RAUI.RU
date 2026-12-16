@@ -2309,8 +2309,6 @@ export default function NewListing({
       </>
     ) : null;
   const useCreationLayout = standalone && !completed;
-  const apartmentRental =
-    useCreationLayout && category === 'apartment' && deal === 'long_rent';
   const showDistrict =
     Boolean(district) || (useCreationLayout && address.trim().length >= 3);
   const districtField = showDistrict && (
@@ -2734,7 +2732,12 @@ export default function NewListing({
               </>
             ) : (
               <RequiredCard
-                enabled={apartmentRental && choiceMade}
+                enabled={
+                  useCreationLayout &&
+                  choiceMade &&
+                  !showApartmentTypes &&
+                  !showCategoryOptions
+                }
                 title="Сделка и объект"
                 icon={House}
               >
@@ -2752,6 +2755,7 @@ export default function NewListing({
                   <>
                     <ListingChoices
                       name="category"
+                      cardTitle={useCreationLayout ? 'Рынок жилья' : undefined}
                       options={apartmentOptions}
                       value={category}
                       onChoose={choosePropertyType}
@@ -2773,8 +2777,10 @@ export default function NewListing({
                   <ListingChoices
                     name="category"
                     cardTitle={
-                      useCreationLayout && deal === 'long_rent'
-                        ? 'Объект аренды'
+                      useCreationLayout
+                        ? deal === 'sale'
+                          ? 'Объект продажи'
+                          : 'Объект аренды'
                         : undefined
                     }
                     options={categoryChoices}
@@ -2813,10 +2819,16 @@ export default function NewListing({
               </button>
             )}
             {choiceMade && commercialTypeField && (
-              <div>
+              <RequiredCard
+                enabled={useCreationLayout && commercialTypeField.required}
+                title="Коммерческая недвижимость"
+                icon={House}
+              >
                 <label>
                   {commercialTypeField.name}
-                  {commercialTypeField.required ? ' *' : ''}
+                  {commercialTypeField.required && !useCreationLayout
+                    ? ' *'
+                    : ''}
                   <select
                     {...fieldAttrs('commercial_property_type')}
                     required={commercialTypeField.required}
@@ -2837,7 +2849,7 @@ export default function NewListing({
                   </select>
                 </label>
                 {fieldHint('commercial_property_type')}
-              </div>
+              </RequiredCard>
             )}
           </fieldset>
           <fieldset
@@ -2872,8 +2884,12 @@ export default function NewListing({
             )}
             {!useCreationLayout && locationFields}
             <RequiredCard
-              enabled={apartmentRental}
-              title="Адрес дома"
+              enabled={useCreationLayout}
+              title={
+                ['land', 'commercial', 'parking'].includes(category)
+                  ? 'Адрес объекта'
+                  : 'Адрес дома'
+              }
               icon={MapPin}
             >
               <div
@@ -2885,7 +2901,7 @@ export default function NewListing({
                   <label>
                     <span
                       className={
-                        apartmentRental ? wizardStyles.fieldLabel : undefined
+                        useCreationLayout ? wizardStyles.fieldLabel : undefined
                       }
                     >
                       Адрес
@@ -3105,7 +3121,7 @@ export default function NewListing({
             {step === 1 && addressTransportFields.length > 0 && (
               <ListingStationChoices
                 collapsible={
-                  apartmentRental &&
+                  useCreationLayout &&
                   !addressTransportFields.some((field) => field.required)
                 }
                 point={
@@ -3128,7 +3144,7 @@ export default function NewListing({
                 }}
               />
             )}
-            {!apartmentRental && districtField}
+            {!useCreationLayout && districtField}
             {Object.keys(houseAutofill).length > 0 && (
               <p role="status">
                 Из адресной подсказки заполнены характеристики (
@@ -3144,38 +3160,27 @@ export default function NewListing({
               </p>
             )}
             {useCreationLayout ? (
-              <details
-                ref={manualLocation}
-                className={
-                  apartmentRental ? cardStyles.extra : wizardStyles.coordinates
-                }
-              >
+              <details ref={manualLocation} className={cardStyles.extra}>
                 <summary>
-                  {apartmentRental ? (
-                    <>
-                      <PencilLine size={18} aria-hidden="true" />
-                      <span>Уточнить адрес вручную</span>
-                      <small
-                        aria-label={
-                          'Заполнено ' +
-                          filledManual +
-                          ' из ' +
-                          manualAnswers.length
-                        }
-                        data-filled={filledManual > 0}
-                      >
-                        {filledManual}/{manualAnswers.length}
-                      </small>
-                      <ChevronDown size={16} aria-hidden="true" />
-                    </>
-                  ) : (
-                    'Уточнить адрес вручную'
-                  )}
+                  <PencilLine size={18} aria-hidden="true" />
+                  <span>Уточнить адрес вручную</span>
+                  <small
+                    aria-label={
+                      'Заполнено ' +
+                      filledManual +
+                      ' из ' +
+                      manualAnswers.length
+                    }
+                    data-filled={filledManual > 0}
+                  >
+                    {filledManual}/{manualAnswers.length}
+                  </small>
+                  <ChevronDown size={16} aria-hidden="true" />
                 </summary>
-                <div className={apartmentRental ? cardStyles.body : undefined}>
+                <div className={cardStyles.body}>
                   {locationFields}
                   {coordinateInputs}
-                  {apartmentRental && districtField}
+                  {districtField}
                 </div>
               </details>
             ) : (

@@ -1058,10 +1058,7 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
       saveTimeout,
     );
     await expect(price).toHaveValue(/^50 000(?:,00)?$/);
-    await draft
-      .locator('summary')
-      .filter({ hasText: 'Условия сделки' })
-      .click();
+    await expect(lease).toBeVisible();
     await expect(lease).toHaveValue('direct');
     await expect(vat).toHaveValue('exempt');
     const contactSettings = draft.getByRole('region', {
@@ -3495,7 +3492,10 @@ test('checks the same submission after losing the final response', async ({
       response.request().postDataJSON().form?.attributes?.floor === '11',
     saveTimeout,
   );
-  await form.locator('input[name="rooms"]').fill('2');
+  await form
+    .getByRole('group', { name: 'Быстрый выбор количества комнат' })
+    .getByRole('button', { name: '2', exact: true })
+    .click();
   await form.locator('input[name="living_area"]').fill('28');
   await form.getByLabel(/Площадь кухни, м²/).fill('9,5');
   const layout = form
@@ -5042,7 +5042,10 @@ for (const [
     else if (
       ['house', 'townhouse', 'apartment', 'aparthotel'].includes(category)
     )
-      await input('rooms').fill('2');
+      await form
+        .getByRole('group', { name: 'Быстрый выбор количества комнат' })
+        .getByRole('button', { name: '2', exact: true })
+        .click();
     if (category === 'house' || category === 'townhouse') {
       await input('land_area').fill('750');
       await input('floors').fill('2');
@@ -6076,7 +6079,10 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
             );
           }
         } else if (dwelling && category !== 'room')
-          await field('rooms').fill(house ? '4' : '2');
+          await form
+            .getByRole('group', { name: 'Быстрый выбор количества комнат' })
+            .getByRole('button', { name: house ? '4' : '2', exact: true })
+            .click();
         if (dwelling && !house) await field('floor').fill('5');
         if (dwelling) await field('floors').fill(house ? '2' : '12');
         if (
@@ -6760,9 +6766,7 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
             behavior: 'instant',
           });
         });
-        for (const label of longApartment
-          ? ['Сохранить', 'Предпросмотр']
-          : ['Назад к описанию', 'Перейти к предпросмотру'])
+        for (const label of ['Сохранить', 'Предпросмотр'])
           await expect(
             bar.getByRole('button', { name: label, exact: true }),
           ).toBeInViewport({ ratio: 0.99 });
@@ -6780,8 +6784,7 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
           });
         let preview: Locator;
         if (category === 'apartment') {
-          const button =
-            mode !== 'sale' ? 'Предпросмотр' : 'Перейти к предпросмотру';
+          const button = 'Предпросмотр';
           await page.getByRole('button', { name: button, exact: true }).click();
           preview = page.getByRole('region', {
             name: 'Сохранённые данные объявления',
@@ -6789,7 +6792,7 @@ if (process.env.RAUI_E2E_MATRIX === '1') {
           });
         } else {
           await draft
-            .getByRole('button', { name: 'Сохранить изменения', exact: true })
+            .getByRole('button', { name: 'Сохранить', exact: true })
             .click();
           preview = await openDraftPreview(page, draft);
         }

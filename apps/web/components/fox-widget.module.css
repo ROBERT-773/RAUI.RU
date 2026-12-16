@@ -1,0 +1,623 @@
+.root {
+  --fox-ink: #172e47;
+  --fox-accent: #164e9c;
+  --fox-blue: #1656b2;
+  --fox-muted: #50647d;
+  --fox-bg: #f1f6fc;
+  --fox-paper: #fff;
+  --fox-edge: #cedff4;
+  --fox-hover: #e3efff;
+  margin-inline-start: auto;
+  color: var(--fox-ink);
+  line-height: 1.35;
+}
+@media (prefers-color-scheme: dark) {
+  .root {
+    --fox-ink: #edf5ff;
+    --fox-accent: #a8d1ff;
+    --fox-muted: #bacbe0;
+    --fox-bg: #101c2b;
+    --fox-paper: #1a2c41;
+    --fox-edge: #375371;
+    --fox-hover: #294462;
+  }
+}
+.root :is(a, button, input) {
+  font: inherit;
+  color: inherit;
+  margin: 0;
+  background: none;
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.root :is(a, button) {
+  min-height: 44px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  text-decoration: none;
+  font-weight: 600;
+}
+.root :is(a, button):focus-visible,
+.thread:focus-visible {
+  outline: 2px solid var(--fox-accent);
+  outline-offset: 2px;
+}
+.prism {
+  display: block;
+  filter: drop-shadow(0 1px 1px rgb(6 76 171 / 18%));
+}
+.glint {
+  opacity: 0;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dialog[open] .glint {
+    animation: prism-glint 820ms cubic-bezier(0.33, 0, 0.28, 1) 1;
+  }
+}
+@keyframes prism-glint {
+  from {
+    opacity: 0;
+    transform: translateX(-44px);
+  }
+  24%,
+  64% {
+    opacity: 0.87;
+  }
+  to {
+    opacity: 0;
+    transform: translateX(164px);
+  }
+}
+.root svg {
+  flex: none;
+}
+.badge {
+  display: flex;
+  align-items: center;
+  border-radius: 1rem;
+  background: var(--fox-paper);
+  box-shadow: inset 0 0 0 1px var(--fox-edge);
+  color: var(--fox-accent);
+}
+.root .open {
+  text-align: left;
+  font-size: 0.875rem;
+  gap: 0.375rem;
+  padding: 0 0.75rem 0 0.25rem;
+  border-radius: inherit;
+}
+.badge[data-fox-greeting] .open {
+  padding-right: 0;
+}
+@media (max-width: 767px) {
+  /* WebKit ignores a negative scroll margin on tap. Reserve the actual tab
+     bar height for focus on this page, retaining the body's full padding. */
+  :global(html):has(.root .badge) {
+    scroll-padding-block-end: calc(
+      3.75rem + 1px + env(safe-area-inset-bottom, 0px)
+    );
+  }
+  /* The search area adds a second tab bar margin to all its buttons. */
+  .root .badge button {
+    scroll-margin-block-end: 0;
+  }
+  .root .badge button:focus-visible {
+    outline-offset: -2px;
+  }
+}
+@media (max-width: 38rem) {
+  /* Preserve the consent row behind the modal so the page stays still. */
+  :global(body):has(.dialog[open])
+    :global(#home-statistics-choice-slot .visitor-statistics-choice) {
+    display: grid;
+    visibility: hidden;
+  }
+}
+.open svg {
+  width: 36px;
+  height: 36px;
+}
+.open strong {
+  display: block;
+  line-height: 1.15;
+}
+.sub {
+  display: block;
+  color: var(--fox-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+.root .dismiss,
+.root .icon {
+  justify-content: center;
+  width: 44px;
+  border-radius: 0.875rem;
+  color: var(--fox-muted);
+}
+.root button:focus:not(:focus-visible),
+.header div[tabindex='-1']:focus {
+  outline: none;
+}
+@media (hover: hover) {
+  .root :is(.icon, .open, .dismiss):hover {
+    background: var(--fox-hover);
+  }
+}
+@media (max-width: 28rem) {
+  .root .open {
+    font-size: 0.8125rem;
+    gap: 0.2rem;
+  }
+}
+@media (max-width: 22rem) {
+  .open svg {
+    width: 30px;
+    height: 30px;
+  }
+}
+.root[data-in-header] {
+  margin-inline: auto;
+  min-width: 44px;
+  flex: 1;
+  container-type: inline-size;
+}
+.root[data-in-header] .badge {
+  width: fit-content;
+  margin-inline: auto;
+}
+:global(.site-catalog-inner):has(.root[data-in-header])
+  :global(.compact-navigation summary) {
+  font-size: min(1rem, 5vw);
+}
+.root[data-in-header] .open {
+  padding-inline: 0.125rem 0.25rem;
+  font-size: 0.75rem;
+}
+.root[data-in-header] .open svg {
+  width: 24px;
+  height: 24px;
+}
+:global(.site-catalog-inner):has(.root[data-in-header])
+  :global(.compact-navigation) {
+  order: 1;
+}
+@container (max-width: 5.5em) {
+  .root[data-in-header] .open span {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .root[data-in-header] .open {
+    width: 44px;
+    justify-content: center;
+  }
+}
+:global(body):has(dialog[open]:not([data-fox-chat])) .badge,
+:global(body):has(input:focus:not([data-fox-chat] input), textarea:focus)
+  .badge[data-fox-greeting] {
+  visibility: hidden;
+}
+:global(html):has(.dialog[open]) {
+  overflow: hidden;
+}
+.dialog {
+  container-name: prism;
+  container-type: inline-size;
+  --gap: 1.25rem;
+  --space: var(--public-mobile-tabs-height, env(safe-area-inset-bottom, 0px));
+  --limit: calc(
+    var(--fox-height, 100dvh) - var(--space) - var(--gap) * 2 -
+      env(safe-area-inset-top, 0px)
+  );
+  position: fixed;
+  inset: auto var(--gap)
+    calc(var(--fox-bottom, 0px) + var(--gap) + var(--space)) auto;
+  width: min(25rem, 100vw - var(--gap) * 2);
+  margin: 0;
+  padding: 0;
+  max-width: none;
+  max-height: var(--limit);
+  border: none;
+  border-radius: 1.4rem;
+  color: var(--fox-ink);
+  background: var(--fox-paper);
+  box-shadow: 0 12px 54px #041e4c33;
+  font-size: 1rem;
+  line-height: 1.4;
+  overflow: hidden;
+}
+.dialog::backdrop {
+  background: rgb(8 28 54 / 38%);
+}
+.shell {
+  display: flex;
+  flex-direction: column;
+  height: min(35.5rem, var(--limit));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem 0.75rem 0.75rem 1rem;
+  border-bottom: 1px solid var(--fox-edge);
+}
+.header div {
+  margin-right: auto;
+}
+.header strong {
+  font-size: 1.0625rem;
+  line-height: 1.2;
+}
+.header span,
+.footer small {
+  display: block;
+  color: var(--fox-muted);
+  font-size: 0.8125rem;
+}
+.thread {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  flex: 1;
+  background: var(--fox-bg);
+  padding: 1rem;
+  scrollbar-width: thin;
+}
+.thread:focus-visible {
+  outline-offset: -3px;
+}
+.log,
+.turn {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.thread p {
+  max-width: 94%;
+  margin: 0;
+  padding: 0.75rem 0.875rem;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.reply {
+  background: var(--fox-paper);
+  color: var(--fox-ink);
+  justify-self: start;
+  border-radius: 0.25rem 1rem 1rem;
+}
+.reply .clientsLink {
+  width: fit-content;
+  max-width: 100%;
+  gap: 0.375rem;
+  color: var(--fox-accent);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  border-radius: 0.375rem;
+}
+.reply .clientsLink:hover {
+  background: var(--fox-hover);
+}
+.question {
+  background: var(--fox-blue);
+  color: white;
+  justify-self: end;
+  border-radius: 1rem 0.25rem 1rem 1rem;
+}
+.options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+.options:empty {
+  display: none;
+}
+.options :is(button, a) {
+  background: var(--fox-paper);
+  color: var(--fox-accent);
+  border: 1px solid var(--fox-edge);
+  border-radius: 0.875rem;
+  min-height: 48px;
+  text-align: left;
+  padding: 0.625rem 0.75rem;
+  gap: 0.625rem;
+  font-size: 0.9375rem;
+}
+.options svg:last-child {
+  margin-left: auto;
+}
+.options :is(a, button):hover {
+  background: var(--fox-hover);
+}
+.options .action,
+.composer button {
+  background: var(--fox-blue);
+  color: white;
+  border-color: transparent;
+}
+.options .action:hover,
+.composer button:enabled:hover {
+  background: #0d438e;
+}
+.footer {
+  flex: none;
+  border-top: 1px solid var(--fox-edge);
+  padding: 0.75rem 1rem 0.625rem;
+  text-align: center;
+}
+.footer small {
+  margin-top: 0.375rem;
+}
+.composer {
+  border-radius: 1rem;
+  border: 1px solid var(--fox-edge);
+  display: flex;
+  align-items: center;
+  padding: 0.1875rem;
+}
+.composer:focus-within {
+  outline: 2px solid var(--fox-accent);
+}
+.composer input {
+  flex: 1;
+  outline: none;
+  padding-left: 0.625rem;
+  height: 44px;
+  font-size: 16px;
+}
+.composer input::placeholder {
+  color: var(--fox-muted);
+  opacity: 1;
+}
+.composer button {
+  width: 44px;
+  border-radius: 0.8rem;
+  justify-content: center;
+}
+.composer button:disabled {
+  background: var(--fox-bg);
+  color: var(--fox-muted);
+  cursor: default;
+}
+@media (max-width: 34rem) {
+  .dialog {
+    --gap: 0.5rem;
+    inset-inline: var(--gap);
+    margin-inline: auto;
+  }
+}
+@media (max-width: 22rem), (max-height: 40rem) {
+  .header {
+    padding: 0.375rem 0.5rem;
+    gap: 0.25rem;
+  }
+  .thread {
+    padding: 0.625rem;
+  }
+  .thread p {
+    font-size: 0.875rem;
+    padding: 0.625rem;
+    max-width: 100%;
+  }
+  .options {
+    gap: 0.375rem;
+    margin-top: 0.625rem;
+  }
+  .options :is(button, a) {
+    min-height: 44px;
+    padding: 0.5rem;
+    gap: 0.375rem;
+    font-size: 0.875rem;
+  }
+  .footer {
+    padding: 0.5rem 0.625rem;
+  }
+  .footer small {
+    font-size: 0.75rem;
+    margin-top: 0.25rem;
+  }
+}
+.dialog[data-keyboard] {
+  --space: 0px;
+}
+.dialog[data-compact] {
+  --gap: 6px;
+  border-radius: 18px;
+}
+.dialog[data-compact] .thread {
+  min-height: 68px;
+}
+.dialog[data-compact] .header span {
+  display: none;
+}
+.dialog[data-compact] .footer small {
+  font-size: 0.75rem;
+  margin-top: 0.125rem;
+}
+.dialog[data-compact] .thread p {
+  font-size: 0.875rem;
+  max-width: 100%;
+  padding: 0.375rem 0.625rem;
+}
+.dialog[data-compact] :is(.header, .footer) {
+  padding-block: 0.125rem;
+}
+.dialog[data-compact] .thread {
+  padding-block: 4px;
+}
+.dialog[data-compact] .composer {
+  padding: 2px;
+}
+.dialog[data-compact] .footer small {
+  line-height: 1.2;
+}
+.dialog[data-compact] .options :is(button, a) {
+  padding-block: 6px;
+  line-height: 1.25;
+}
+@container prism (max-width: 15em) {
+  .header span,
+  .options svg:first-child,
+  .options svg:last-child {
+    display: none;
+  }
+  .header,
+  .footer {
+    padding: 4px 8px;
+  }
+  .thread {
+    padding: 6px 8px;
+  }
+  .thread p {
+    padding: 6px 8px;
+    max-width: 100%;
+    line-height: 1.25;
+  }
+  .options :is(button, a) {
+    padding: 6px 8px;
+    line-height: 1.25;
+  }
+  .footer small {
+    margin-top: 4px;
+    line-height: 1.2;
+  }
+  .composer {
+    padding: 2px;
+  }
+  .composer input {
+    padding-inline-start: 8px;
+  }
+}
+@media (max-height: 24rem) {
+  .header span {
+    display: none;
+  }
+  .header,
+  .footer {
+    padding-block: 0.125rem;
+  }
+}
+
+.feedback {
+  min-width: 0;
+  display: grid;
+  gap: 0.375rem;
+  color: var(--fox-muted);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.votes {
+  display: flex;
+  gap: 0.375rem;
+  flex-wrap: wrap;
+}
+.feedback .votes button,
+.feedback .commentToggle,
+.feedback .note button {
+  justify-content: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--fox-accent);
+  font-weight: 600;
+  line-height: 1.25;
+  border-radius: 0.875rem;
+  padding: 0.5rem 0.625rem;
+}
+.feedback .votes button {
+  border: 1px solid var(--fox-edge);
+  background: var(--fox-paper);
+  flex: 1 1 max-content;
+}
+.feedback .votes svg,
+.ack svg {
+  flex-shrink: 0;
+}
+.feedback .votes button:hover,
+.feedback .commentToggle:hover {
+  background: var(--fox-hover);
+}
+.feedback .commentToggle {
+  justify-self: start;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.ack {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--fox-accent);
+}
+.note {
+  min-width: 0;
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+}
+.feedback .note label {
+  display: block;
+  color: var(--fox-ink);
+  font-weight: 600;
+}
+.note label span {
+  font-weight: 400;
+  color: var(--fox-muted);
+}
+.note textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0.375rem 0 0;
+  border: 1px solid var(--fox-edge);
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 400;
+  color: var(--fox-ink);
+  background: var(--fox-paper);
+  padding: 0.625rem;
+  border-radius: 0.875rem;
+  resize: vertical;
+  scroll-margin-block: 0.75rem;
+}
+.note textarea:focus {
+  outline: 2px solid var(--fox-accent);
+  outline-offset: 1px;
+}
+.feedback small {
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+.note > div {
+  display: flex;
+  gap: 0.375rem;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.feedback .note button {
+  color: #fff;
+  background: var(--fox-blue);
+}
+.feedback button:disabled {
+  opacity: 0.68;
+  cursor: default;
+}
+.feedback [role='alert'] {
+  color: var(--fox-ink);
+  font-weight: 600;
+}
+@container prism (max-width: 21rem) {
+  .feedback .votes button {
+    padding-inline: 0.4rem;
+    font-size: 0.8125rem;
+  }
+}

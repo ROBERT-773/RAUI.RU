@@ -213,6 +213,12 @@ export class Analytics {
   async prune() {
     await this.db.transaction(async (sql) => {
       await sql.query(
+        "DELETE FROM prism_events WHERE occurred_at < now() - interval '30 days'",
+      );
+      await sql.query(
+        "DELETE FROM prism_feedback WHERE received_at < now() - interval '30 days'",
+      );
+      await sql.query(
         "DELETE FROM admin_visitor_first_seen WHERE first_seen_at < now() - interval '90 days'",
       );
       await sql.query(

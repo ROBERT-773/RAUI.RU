@@ -35,19 +35,10 @@ export const menu: Record<Tab, [string, LucideIcon]> = {
 export const roleName = (owner: boolean) =>
   owner ? 'Администратор' : 'Модератор';
 export const StaffMode = createContext(false);
-const faces: Record<string, number> = {
-  Роберт: 1,
-  'Мария Соколова': 5,
-  'Дмитрий Волков': 6,
-  'Ирина Белова': 2,
-  'Анна Крылова': 8,
-  'Михаил Лебедев': 4,
-  'Ольга Морозова': 7,
-  'Алексей Орлов': 11,
-  'Павел Власов': 9,
-  'Елена Кузнецова': 0,
-  'Алина Миронова': 10,
-};
+export const StaffMedia = createContext<{
+  photoUrl: (id: string) => string;
+  portrait?: (name: string) => React.CSSProperties | undefined;
+}>({ photoUrl: (id) => id });
 export function Avatar({
   name,
   size = 38,
@@ -57,7 +48,8 @@ export function Avatar({
   size?: number;
   company?: boolean;
 }) {
-  const n = useContext(StaffMode) ? undefined : faces[name];
+  const { portrait } = useContext(StaffMedia);
+  const image = useContext(StaffMode) ? undefined : portrait?.(name);
   return (
     <span
       aria-hidden
@@ -65,18 +57,12 @@ export function Avatar({
       style={{
         width: size,
         height: size,
-        ...(n !== undefined
-          ? {
-              backgroundImage: 'url(/admin-demo-portraits.webp)',
-              backgroundPosition:
-                ((n % 4) * 100) / 3 + '% ' + Math.floor(n / 4) * 50 + '%',
-            }
-          : {}),
+        ...image,
       }}
     >
       {company ? (
         <Building2 size={20} />
-      ) : n === undefined ? (
+      ) : image === undefined ? (
         name
           .split(' ')
           .map((s) => s[0])

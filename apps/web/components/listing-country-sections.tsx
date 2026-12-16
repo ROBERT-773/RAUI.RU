@@ -11,6 +11,7 @@ import {
 import type { PropertyField } from './listing-property-fields';
 import type { FieldIssues } from '../lib/listing-form-validation';
 import { listingFieldRule } from '@raui/types/product';
+import { MainAttributes } from './listing-editor-attributes';
 import controls from './listing-checklist.module.css';
 import styles from './listing-country-sections.module.css';
 
@@ -157,7 +158,11 @@ export default function ListingCountrySections({
   }
   return (
     <>
-      {primary.map(children)}
+      {primary.some((field) => field.required) ? (
+        <MainAttributes>{primary.map(children)}</MainAttributes>
+      ) : (
+        primary.map(children)
+      )}
       <div className={styles.sections} data-category={category}>
         {sections.map((section) => {
           const items = groups.get(section.id);

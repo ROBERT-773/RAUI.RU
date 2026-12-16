@@ -21,7 +21,8 @@ import {
   CartesianGrid,
   ResponsiveContainer,
 } from 'recharts';
-import { photoUrl, currency, type Desk } from './model';
+import { photoUrl } from './preview-media';
+import { currency, type Desk } from './model';
 import { Avatar, Empty } from './common';
 
 const priorityReasons = new Set(['Человек на фото', 'Контакты в описании']);

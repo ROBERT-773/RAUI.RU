@@ -6,9 +6,9 @@ import {
   isUnread,
   macros,
   suggestMacro,
-  threads,
   type Thread,
 } from './inbox';
+import { threads } from './fixtures';
 
 const incoming = (text: string): Thread => ({
   ...threads[0]!,

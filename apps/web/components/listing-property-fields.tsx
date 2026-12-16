@@ -216,11 +216,13 @@ function PropertyCount({
   }
 
   if (roomChips && onChange) {
+    const firstOption = studio ? 0 : 1;
     return (
       <div
         role="group"
         data-metric="rooms"
         className={bathroomStyles.roomChips}
+        data-studio={studio}
         aria-label="Быстрый выбор количества комнат"
         aria-describedby={help ? id + '-help' : undefined}
       >
@@ -230,6 +232,7 @@ function PropertyCount({
         </span>
         <div>
           {['Студия', '1', '2', '3', '4', '5', '6+'].map((label, index) => {
+            if (index < firstOption) return null;
             const active =
               current !== '' && (index === 6 ? count >= 6 : count === index);
             return (
@@ -237,13 +240,15 @@ function PropertyCount({
                 type="button"
                 key={label}
                 data-metric-focus={
-                  !showExactCount && index === 0 ? true : undefined
+                  !showExactCount && index === firstOption ? true : undefined
                 }
                 aria-invalid={
-                  help && !showExactCount && index === 0 ? true : undefined
+                  help && !showExactCount && index === firstOption
+                    ? true
+                    : undefined
                 }
                 aria-describedby={
-                  help && !showExactCount && index === 0
+                  help && !showExactCount && index === firstOption
                     ? id + '-help'
                     : undefined
                 }
@@ -824,7 +829,8 @@ export default function ListingPropertyFields({
                     allowZero={field.code === 'commercial_water_points'}
                     studio={offersStudio}
                     roomChips={
-                      offersStudio && ruleFor(field).control === 'chips'
+                      field.code === 'rooms' &&
+                      ruleFor(field).control === 'chips'
                     }
                     field={field}
                     value={String(attributes[field.code] ?? '')}

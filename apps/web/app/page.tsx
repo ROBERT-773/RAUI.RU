@@ -6,6 +6,7 @@ import Image from 'next/image';
 import type { Metadata } from 'next';
 import { HomeGeography } from '../components/home-geography';
 import HomePropertySearch from '../components/home-property-search';
+import HomeFox from '../components/home-fox';
 import { apartmentSaleGroup } from '../lib/search-category';
 import HomeHoliday from '../components/home-holiday';
 import BetaInvitation from '../components/beta-invitation';
@@ -265,9 +266,15 @@ export default async function Home({
         <div className={styles.heroContent}>
           <h1 id="home-title">Найдите идеальную недвижимость</h1>
           <HomePropertySearch formId={searchFormId} regionCode={regionCode} />
-          <a className={styles.geographyJump} href="#home-geography-title">
-            Города и регионы <span aria-hidden="true">↓</span>
-          </a>
+          <div className={styles.homeActions} data-home-actions="">
+            <a className={styles.geographyJump} href="#home-geography-title">
+              Города и регионы <span aria-hidden="true">↓</span>
+            </a>
+            <HomeFox
+              signedIn={Boolean(preferences.get('raui_session')?.value)}
+              formId={searchFormId}
+            />
+          </div>
         </div>
       </section>
       <HomeHoliday initial={seasonalHomepageState()} />

@@ -543,7 +543,7 @@ export function listingFieldRule(
         has(fields, code),
       )?.[0] ?? 'other');
   const control =
-    code === 'rooms' && category === 'apartment' && deal === 'long_rent'
+    code === 'rooms'
       ? 'chips'
       : integerFields.includes(code) || code === 'ceiling_height'
         ? 'stepper'

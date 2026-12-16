@@ -209,6 +209,7 @@ dialog.codeDialog {
 
 .codeCells > span {
   display: grid;
+  width: 100%;
   aspect-ratio: 1;
   min-height: 2.5rem;
   min-width: 0;

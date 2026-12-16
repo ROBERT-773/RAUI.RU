@@ -1,5 +1,16 @@
 import type { Macro, Thread } from './inbox';
-import type { MortgageRow } from './workbook';
+export type MortgageRow = {
+  id: string;
+  name: string;
+  phone: string;
+  city: string;
+  amount: number;
+  rate: number;
+  term: number;
+  date: string;
+  status: string;
+};
+
 export const grants = {
   photo: 'Проверка фото',
   text: 'Проверка текста',
@@ -129,14 +140,11 @@ export type Snapshot = {
   macros: Macro[];
 };
 export const currency = (n: number) => n.toLocaleString('ru-RU') + ' ₽';
-export const photoUrl = (name: string) =>
-  '/api/admin-preview?photo=' + encodeURIComponent(name);
 export const offerLabel = (title: string, listingId: string) =>
   title + ' · № ' + listingId;
 export function visibleOffers(account: Account) {
   return account.banned ? [] : account.offers;
 }
-export const endpoint = '/api/admin-preview';
 export type Command =
   | { op: 'invite'; email: string; rights: Grant[] }
   | { op: 'rights'; id: string; rights: Grant[] }

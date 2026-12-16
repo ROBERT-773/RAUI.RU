@@ -43,6 +43,15 @@ async function proxy(
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
       value ?? '',
     );
+  const prismPublic =
+    !request.nextUrl.search &&
+    ((endpoint === 'v1/prism/config' && request.method === 'GET') ||
+      (['v1/prism/events', 'v1/prism/feedback'].includes(endpoint) &&
+        request.method === 'POST'));
+  const prismAdmin =
+    endpoint === 'v1/admin/prism' &&
+    !request.nextUrl.search &&
+    ['GET', 'PUT'].includes(request.method);
   const publicListingEvent =
     request.method === 'POST' && endpoint === 'v1/analytics/public-events';
   const authenticatedListingEvent =
@@ -418,6 +427,7 @@ async function proxy(
     (emailInvitationAuth && !publicEmailInvitationRoute) ||
     (socialAuth && !socialRoute) ||
     (request.method === 'PUT' &&
+      !prismAdmin &&
       !formDraftItem &&
       !personalDraftRoute &&
       !listingContactsRoute &&
@@ -439,7 +449,9 @@ async function proxy(
       )) ||
     (personalFeeds && !ownFeedsRoute && !personalDraftRoute) ||
     (feedback && !feedbackRoute) ||
-    (!publicListingEvent &&
+    (!prismPublic &&
+      !prismAdmin &&
+      !publicListingEvent &&
       !authenticatedListingEvent &&
       !firstVisit &&
       !publicApartmentPrices &&
@@ -515,6 +527,7 @@ async function proxy(
     launchInterest ||
     publicEmailInvitationRoute ||
     (publicSupport && !signedSupportSubmission) ||
+    prismPublic ||
     publicListingEvent ||
     firstVisit ||
     publicApartmentPrices
@@ -543,6 +556,7 @@ async function proxy(
         publicSupport ||
         reviewAppealRoute ||
         publicListingEvent ||
+        prismPublic ||
         authenticatedListingEvent ||
         firstVisit ||
         publicApartmentPrices) &&
@@ -618,8 +632,9 @@ async function proxy(
         }),
       },
     });
-    for (const cookie of response.headers.getSetCookie())
-      output.headers.append('Set-Cookie', cookie);
+    if (!prismPublic)
+      for (const cookie of response.headers.getSetCookie())
+        output.headers.append('Set-Cookie', cookie);
     return output;
   } catch {
     return NextResponse.json(

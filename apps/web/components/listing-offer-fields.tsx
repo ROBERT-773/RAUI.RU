@@ -1,4 +1,4 @@
-import { EditorSection, useEditorValidation } from './listing-editor-shell';
+import { useEditorValidation } from './listing-editor-shell';
 import { RussianRuble, FileText } from 'lucide-react';
 import { RequiredCard } from './listing-field-card';
 import type { FieldIssues } from '../lib/listing-form-validation';
@@ -73,6 +73,7 @@ export default function ListingOfferFields({
 }) {
   const hintId = useId();
   const groupedRent = category === 'apartment' && deal === 'long_rent';
+  const showCards = sapphire || ownerEditor || groupedRent;
   const textIssue = descriptionError(description);
   const invalid = Boolean(textIssue || descriptionError(title));
   const warning = useListingContentWarning(
@@ -175,11 +176,7 @@ export default function ListingOfferFields({
           >
             {titleIssue || 'Необязательно'}
           </small>
-          <RequiredCard
-            icon={FileText}
-            title="Об объекте"
-            enabled={groupedRent}
-          >
+          <RequiredCard icon={FileText} title="Об объекте" enabled={showCards}>
             <ListingDescriptionField
               listingId={listingId}
               facts={{
@@ -215,12 +212,11 @@ export default function ListingOfferFields({
           <RequiredCard
             title={'Цена' + pricePeriod}
             icon={RussianRuble}
-            enabled={groupedRent}
+            enabled={showCards}
           >
             <label>
-              {!groupedRent &&
-                (sapphire || ownerEditor ? 'Цена' + pricePeriod : priceName)}
-              {sapphire || ownerEditor || groupedRent ? (
+              {!showCards && priceName}
+              {showCards ? (
                 <ListingMeasureInput
                   {...priceProps}
                   aria-label={priceName}
@@ -247,24 +243,19 @@ export default function ListingOfferFields({
               <ListingUnitPrice price={Number(price)} area={attributes.area} />
             )}
           </RequiredCard>
-          <EditorSection
-            enabled={ownerEditor && !groupedRent}
-            label="Условия сделки"
-          >
-            <ListingTermsFields
-              sapphire={sapphire}
-              area={attributes.area}
-              roomArea={attributes.room_area}
-              category={category}
-              sellerRole={sellerRole}
-              price={Number(price)}
-              onPriceChange={onPriceChange}
-              deal={deal}
-              terms={terms}
-              issues={termIssues}
-              onChange={onTermsChange}
-            />
-          </EditorSection>
+          <ListingTermsFields
+            sapphire={sapphire}
+            area={attributes.area}
+            roomArea={attributes.room_area}
+            category={category}
+            sellerRole={sellerRole}
+            price={Number(price)}
+            onPriceChange={onPriceChange}
+            deal={deal}
+            terms={terms}
+            issues={termIssues}
+            onChange={onTermsChange}
+          />
           {children}
         </section>
       )}

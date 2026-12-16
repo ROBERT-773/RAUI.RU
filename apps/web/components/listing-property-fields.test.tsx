@@ -535,30 +535,32 @@ test('long apartment amenities retain their own values when sections collapse an
 });
 
 test('a studio is zero rooms, distinct from an empty count and reversible without losing the bathroom', () => {
-  render(<RoomCounters initial={{ bathroom_area: '4.5' }} />);
-  const input = screen.getByLabelText<HTMLInputElement>('Комнаты');
-  const data = () => new FormData(input.form!);
-  const studio = screen.getByRole('button', { name: 'Студия' });
-  const down = screen.getByRole<HTMLButtonElement>('button', {
-    name: 'Уменьшить — Комнаты',
-  });
+  const { container } = render(
+    <RoomCounters initial={{ bathroom_area: '4.5' }} />,
+  );
+  const data = () => new FormData(container.querySelector('form')!);
+  const group = within(
+    screen.getByRole('group', { name: 'Быстрый выбор количества комнат' }),
+  );
+  const pick = (name: string) => group.getByRole('button', { name });
+  const studio = pick('Студия');
   expect(data().get('rooms')).toBe('');
   expect(studio.getAttribute('aria-pressed')).toBe('false');
   fireEvent.click(studio);
   expect(data().get('rooms')).toBe('0');
   expect(data().getAll('bathroom_area')).toEqual(['4.5']);
   expect(studio.getAttribute('aria-pressed')).toBe('true');
-  expect(down.disabled).toBe(true);
+  expect(group.queryByRole('spinbutton')).toBeNull();
   expect(screen.queryByText('Площади и планировка комнат')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Увеличить — Комнаты' }));
+  fireEvent.click(pick('1'));
   expect(data().get('rooms')).toBe('1');
   expect(screen.getByLabelText('Площадь комнаты 1, м²')).toBeTruthy();
-  fireEvent.change(input, { target: { value: '2' } });
+  fireEvent.click(pick('2'));
   expect(screen.getByLabelText('Площадь комнаты 2, м²')).toBeTruthy();
-  fireEvent.change(input, { target: { value: '' } });
+  fireEvent.click(pick('2'));
   expect(data().get('rooms')).toBe('');
   expect(data().getAll('bathroom_area')).toEqual(['4.5']);
-  fireEvent.click(down);
+  fireEvent.click(studio);
   expect(data().get('rooms')).toBe('0');
   fireEvent.click(studio);
   expect(data().get('rooms')).toBe('');
@@ -566,17 +568,23 @@ test('a studio is zero rooms, distinct from an empty count and reversible withou
 
 test('choosing a studio protects any saved room layout until the author confirms', () => {
   const layout = '[{"area":14,"layout":"isolated"}]';
-  render(<RoomCounters initial={{ rooms: '1', room_details: layout }} />);
-  const input = screen.getByLabelText<HTMLInputElement>('Комнаты');
-  const data = () => Object.fromEntries(new FormData(input.form!));
+  const { container } = render(
+    <RoomCounters initial={{ rooms: '1', room_details: layout }} />,
+  );
+  const data = () =>
+    Object.fromEntries(new FormData(container.querySelector('form')!));
   fireEvent.click(screen.getByRole('button', { name: 'Студия' }));
   fireEvent.click(screen.getByRole('button', { name: 'Оставить комнаты' }));
   expect(data()).toMatchObject({ rooms: '1', room_details: layout });
-  fireEvent.change(input, { target: { value: '0' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Студия' }));
   fireEvent.click(screen.getByRole('button', { name: 'Выбрать студию' }));
   expect(data().rooms).toBe('0');
   expect(data().room_details).toBeUndefined();
-  fireEvent.click(screen.getByRole('button', { name: 'Увеличить — Комнаты' }));
+  fireEvent.click(
+    within(
+      screen.getByRole('group', { name: 'Быстрый выбор количества комнат' }),
+    ).getByRole('button', { name: '1' }),
+  );
   expect(data().room_details).toBe('');
 });
 
@@ -605,19 +613,40 @@ test.each([
   },
 );
 
-test('house room count has no studio option and can be empty', () => {
-  render(<RoomCounters category="house" />);
-  expect(screen.queryByRole('button', { name: 'Студия' })).toBeNull();
-  const rooms = screen.getByLabelText<HTMLInputElement>('Комнаты');
-  expect(rooms.value).toBe('');
-  fireEvent.click(screen.getByRole('button', { name: 'Увеличить — Комнаты' }));
-  expect(rooms.value).toBe('1');
-  expect(
-    screen.getByRole<HTMLButtonElement>('button', {
-      name: 'Уменьшить — Комнаты',
-    }).disabled,
-  ).toBe(true);
-});
+test.each([
+  'house',
+  'townhouse',
+  'apartment',
+  'secondary',
+  'new_build',
+  'aparthotel',
+])(
+  'room choices for %s have a single submitted value and support a saved exact count',
+  (category) => {
+    const { container } = render(
+      <RoomCounters category={category} initial={{ rooms: '12' }} />,
+    );
+    const group = within(
+      screen.getByRole('group', { name: 'Быстрый выбор количества комнат' }),
+    );
+    const data = () =>
+      new FormData(container.querySelector('form')!).getAll('rooms');
+    const studio = group.queryByRole('button', { name: 'Студия' });
+    expect(Boolean(studio)).toBe(!['house', 'townhouse'].includes(category));
+    expect(data()).toEqual(['12']);
+    expect(group.getByRole<HTMLInputElement>('spinbutton').value).toBe('12');
+    for (const name of ['1', '2', '3', '4', '5']) {
+      fireEvent.click(group.getByRole('button', { name }));
+      expect(data()).toEqual([name]);
+      expect(group.queryByRole('spinbutton')).toBeNull();
+    }
+    fireEvent.click(group.getByRole('button', { name: '5' }));
+    expect(data()).toEqual(['']);
+    fireEvent.click(group.getByRole('button', { name: '6+' }));
+    expect(data()).toEqual(['6']);
+    expect(group.getByRole<HTMLInputElement>('spinbutton').min).toBe('6');
+  },
+);
 
 const metricFields: PropertyField[] = [
   { code: 'floor', name: 'Этаж', kind: 'number', required: false, options: [] },
@@ -1743,7 +1772,7 @@ test.each([false, true])(
     );
     const { floor, floors, paste } = floorInputs();
     const form = floor.form!;
-    const rooms = screen.getByLabelText<HTMLInputElement>('Комнаты');
+    const rooms = () => new FormData(form).get('rooms');
     const area = screen.getByLabelText<HTMLInputElement>('Общая площадь *');
     const kitchen = screen.getByLabelText<HTMLInputElement>('Площадь кухни');
     const living = screen.getByLabelText<HTMLInputElement>('Жилая площадь');
@@ -1758,11 +1787,13 @@ test.each([false, true])(
     );
     expect(floors.value).toBe('18');
     fireEvent.click(
-      screen.getByRole('button', { name: 'Увеличить — Комнаты' }),
+      within(
+        screen.getByRole('group', { name: 'Быстрый выбор количества комнат' }),
+      ).getByRole('button', { name: '3' }),
     );
-    expect(rooms.value).toBe('3');
+    expect(rooms()).toBe('3');
     fireEvent.click(screen.getByRole('button', { name: 'Студия' }));
-    expect(rooms.value).toBe('0');
+    expect(rooms()).toBe('0');
     fireEvent.change(area, { target: { value: '0' } });
     expect(area.checkValidity()).toBe(false);
     fireEvent.change(area, { target: { value: '48,125 м²' } });
@@ -1795,7 +1826,7 @@ test.each([false, true])(
       expect(area.value).toBe('48');
       expect(living.value).toBe('31,25');
       expect(kitchen.value).toBe('0');
-      expect(rooms.value).toBe('2');
+      expect(rooms()).toBe('2');
       expect(floorInputs().floor.value).toBe('-1');
       expect(floorInputs().floors.value).toBe('17');
     }

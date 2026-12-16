@@ -195,11 +195,11 @@ test.each([
       container.querySelectorAll<HTMLInputElement | HTMLSelectElement>(visible),
     ).filter((control) => !control.closest('[hidden]'));
     const roomChoices = { name: 'Быстрый выбор количества комнат' };
-    if (category === 'apartment' && deal === 'long_rent') {
+    if (expected.includes('rooms')) {
       const group = within(container).getByRole('group', roomChoices);
       const options = within(group).getAllByRole('button');
       expect(options.map((option) => option.textContent)).toEqual([
-        'Студия',
+        ...(['house', 'townhouse'].includes(category) ? [] : ['Студия']),
         '1',
         '2',
         '3',

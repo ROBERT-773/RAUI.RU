@@ -10,6 +10,7 @@
 }
 .mainCard > h4 {
   display: flex;
+  overflow-wrap: anywhere;
   gap: 0.5rem;
   align-items: center;
   margin: 0;
@@ -20,6 +21,11 @@
 .mainCard > h4 svg {
   flex: none;
   color: var(--cabinet-link);
+}
+.mainCard > h4 span {
+  color: var(--cabinet-danger-ink, #cf2041);
+  font-size: 1.15rem;
+  margin-inline-start: -0.25rem;
 }
 .mainCard > div {
   min-inline-size: 0;

@@ -42,14 +42,7 @@ import { useBeforeUnload } from '../lib/use-before-unload';
 import ListingPublicationActions from './listing-publication-actions';
 import { ListingContentAlert } from './listing-content-alert';
 import { descriptionError } from '@raui/config/listing-text';
-import {
-  ArrowLeft,
-  CloudCheck,
-  Eye,
-  Plus,
-  RefreshCw,
-  Video,
-} from 'lucide-react';
+import { ArrowLeft, CloudCheck, Plus, RefreshCw, Video } from 'lucide-react';
 import { ExtraCard } from './listing-field-card';
 import BrandLogo from './brand-logo';
 import { CardActivity, listingCounters } from './cabinet-inventory-grid';
@@ -3403,9 +3396,9 @@ function OwnerListingsWorkspace({
                 (priceEntered && currentOfferIssues.price)
               : offerError) || Object.values(validateTerms(false))[0];
         if (errorMessage && (!inventoryEditPreview || dirty)) {
-          if (rentalCards) setPriceAttempted(true);
+          if (priceStage) setPriceAttempted(true);
           setError(rentalCards ? '' : errorMessage);
-          if (rentalCards)
+          if (priceStage)
             focusOfferField(
               event.currentTarget,
               currentOfferIssues.price && priceEntered
@@ -3533,7 +3526,7 @@ function OwnerListingsWorkspace({
             ? ('description' as const)
             : ('price' as const),
         })}
-        showActions={!descriptionStage && !inventoryEditPreview && !rentalCards}
+        showActions={!descriptionStage && !inventoryEditPreview && !priceStage}
       />
       {priceStage && (
         <button
@@ -3984,34 +3977,19 @@ function OwnerListingsWorkspace({
             Мои объявления
           </Link>
           <ListingCreationMeter step={editorStep} />
-          {rentalCards ? (
-            <button
-              type={dirty ? 'submit' : 'button'}
-              form={dirty ? formId + '-offer' : undefined}
-              formNoValidate
-              value="back-to-description"
-              disabled={pricePending}
-              aria-label="Назад к описанию"
-              title="Назад к описанию"
-              onClick={
-                dirty ? undefined : () => showCreationStage('description')
-              }
-            >
-              <ArrowLeft size={18} aria-hidden="true" />
-              <span>К описанию</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              aria-label="Предпросмотр"
-              title="Предпросмотр"
-              disabled={pricePending}
-              onClick={previewPrice}
-            >
-              <Eye size={20} aria-hidden="true" />
-              <span>Предпросмотр</span>
-            </button>
-          )}
+          <button
+            type={dirty ? 'submit' : 'button'}
+            form={dirty ? formId + '-offer' : undefined}
+            formNoValidate
+            value="back-to-description"
+            disabled={pricePending}
+            aria-label="Назад к описанию"
+            title="Назад к описанию"
+            onClick={dirty ? undefined : () => showCreationStage('description')}
+          >
+            <ArrowLeft size={18} aria-hidden="true" />
+            <span>К описанию</span>
+          </button>
         </div>
       ) : creationOnly ? (
         <div className={creationStyles.topbar}>
@@ -4928,7 +4906,7 @@ function OwnerListingsWorkspace({
                         </button>
                       )}
                       {!creationStep && !inventoryEditPreview && listingPhotos}
-                      {editable && !inventoryEditPreview && !rentalCards && (
+                      {editable && !inventoryEditPreview && !priceStage && (
                         <button
                           className={
                             creationStep ? finishStyles.exit : undefined
@@ -5114,7 +5092,7 @@ function OwnerListingsWorkspace({
                         )}
                       <div
                         data-listing-section="preview"
-                        data-price-actions={rentalCards || undefined}
+                        data-price-actions={priceStage || undefined}
                         data-draft-controls={
                           (inventoryEditPreview &&
                             listing.status === 'draft') ||
@@ -5136,7 +5114,7 @@ function OwnerListingsWorkspace({
                         )}
                         <ListingModerationActions
                           status={listing.status}
-                          compact={rentalCards}
+                          compact={priceStage}
                           withdrawDisabled={
                             busy ||
                             creating ||
@@ -5190,7 +5168,7 @@ function OwnerListingsWorkspace({
                               : () => void run(() => reviewListing('preview'))
                           }
                         >
-                          {rentalCards ? (
+                          {priceStage && (
                             <button
                               type="submit"
                               form={formId + '-offer'}
@@ -5200,28 +5178,6 @@ function OwnerListingsWorkspace({
                             >
                               Сохранить
                             </button>
-                          ) : (
-                            priceStage && (
-                              <button
-                                type={dirty ? 'submit' : 'button'}
-                                form={dirty ? formId + '-offer' : undefined}
-                                formNoValidate
-                                value="back-to-description"
-                                disabled={
-                                  busy ||
-                                  creating ||
-                                  propertyDirty ||
-                                  mediaRefreshNeeded
-                                }
-                                onClick={
-                                  dirty
-                                    ? undefined
-                                    : () => showCreationStage('description')
-                                }
-                              >
-                                Назад к описанию
-                              </button>
-                            )
                           )}
                         </ListingModerationActions>
                       </div>

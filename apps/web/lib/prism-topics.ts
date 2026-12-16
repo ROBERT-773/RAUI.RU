@@ -1,0 +1,15 @@
+export const prismLabels: Record<string, string> = {
+  search: 'Поиск недвижимости',
+  publish: 'Размещение объявления',
+  account: 'Личный кабинет',
+  listings: 'Мои объявления',
+  register: 'Регистрация',
+  support: 'Связь с поддержкой',
+  filters: 'Фильтры',
+  clients: 'Клиенты',
+  greeting: 'Знакомство с Призмой',
+  thanks: 'Благодарность и завершение',
+  clarify: 'Уточнение запроса',
+  unknown: 'Вопрос без ответа',
+  browse: 'Просто осмотреться',
+};

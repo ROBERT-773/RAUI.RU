@@ -908,9 +908,13 @@ test('new build sales allow a blank classification without losing an earlier sel
   fireEvent.change(select, { target: { value: '' } });
   expect(onChange).toHaveBeenLastCalledWith({});
   rerender(fields('secondary', {}));
-  expect(select.getAttribute('aria-required')).toBe('true');
-  expect(select.getAttribute('data-awaiting-choice')).toBe('true');
-  expect(select.selectedOptions[0]?.text).toBe('Выберите тип продажи');
+  const required = screen.getByRole<HTMLSelectElement>('combobox', {
+    name: 'Тип продажи',
+  });
+  expect(required.getAttribute('aria-required')).toBe('true');
+  expect(required.getAttribute('data-awaiting-choice')).toBe('true');
+  expect(required.selectedOptions[0]?.text).toBe('Выберите тип продажи');
+  expect(required.closest('[data-required-card]')).toBeTruthy();
 });
 
 test('выбор типа продажи сохраняет остальные условия и оставляет старые объявления без догадок', () => {

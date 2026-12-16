@@ -10,8 +10,8 @@ import {
   MapPin,
   X,
 } from 'lucide-react';
-import { Empty, StaffMode } from './common';
-import { photoUrl, type Complaint, type Desk } from './model';
+import { Empty, StaffMedia, StaffMode } from './common';
+import type { Complaint, Desk } from './model';
 
 const filters = ['Все', 'Новые', 'Рассмотренные'] as const;
 type Filter = (typeof filters)[number];
@@ -34,13 +34,9 @@ function Status({ report }: { report: Complaint }) {
 }
 
 function Preview({ report }: { report: Complaint }) {
-  const staff = useContext(StaffMode);
+  const { photoUrl } = useContext(StaffMedia);
   return report.photo ? (
-    <img
-      className="rd-report-image"
-      src={staff ? report.photo : photoUrl(report.photo)}
-      alt=""
-    />
+    <img className="rd-report-image" src={photoUrl(report.photo)} alt="" />
   ) : (
     <span className="rd-report-image rd-noimage" aria-label="Фото недоступно">
       <ImageIcon size={20} aria-hidden />

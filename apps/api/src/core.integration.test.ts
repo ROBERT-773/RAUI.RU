@@ -3480,6 +3480,9 @@ get /v1/listings/{id}/public/contact
 get /v1/commerce/bonus-tariffs
 get /v1/media/{id}/{variant}
 post /v1/launch-interest
+get /v1/prism/config
+post /v1/prism/events
+post /v1/prism/feedback
 post /v1/support/tickets/status
 get /v1/search/sitemap
 get /v1/search/sitemap/partitions

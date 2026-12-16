@@ -32,6 +32,7 @@ import styles from './listing-checklist.module.css';
 import termsStyles from './listing-terms.module.css';
 import {
   Baby,
+  Building2,
   CalendarDays,
   ReceiptText,
   UsersRound,
@@ -42,6 +43,7 @@ import {
   PawPrint,
   Plus,
   Ruler,
+  Tag,
   WalletCards,
 } from 'lucide-react';
 import { useId, useState } from 'react';
@@ -616,7 +618,11 @@ export default function ListingTermsFields({
           />
         )}
         {visible('saleType') && (
-          <div>
+          <RequiredCard
+            title="Условия продажи"
+            icon={Tag}
+            enabled={saleTypeRequired}
+          >
             <label>
               Тип продажи
               <select
@@ -640,7 +646,7 @@ export default function ListingTermsFields({
               </select>
             </label>
             {hint('saleType')}
-          </div>
+          </RequiredCard>
         )}
         {visible('ownershipPeriod') &&
           choices('ownershipPeriod', 'Срок владения', [
@@ -814,134 +820,140 @@ export default function ListingTermsFields({
       )}
       {houseOffer}
       {visible('commercialLeaseType') && (
-        <div className={termsStyles.commercial}>
-          <div>
-            <label>
-              Вид аренды
-              <select
-                {...attributes('commercialLeaseType')}
-                aria-required="true"
-                value={readCommercialLeaseType(terms.commercialLeaseType) ?? ''}
-                onChange={(event) =>
-                  set('commercialLeaseType', event.currentTarget.value)
-                }
-              >
-                <option value="">Выберите вид аренды</option>
-                {Object.entries(commercialLeaseTypeLabels).map(
-                  ([value, name]) => (
-                    <option key={value} value={value}>
-                      {name}
-                    </option>
-                  ),
-                )}
-              </select>
-            </label>
-            {hint('commercialLeaseType')}
-          </div>
-          <CommercialRate
-            price={price}
-            area={area}
-            onPriceChange={onPriceChange}
-            hintId={hintId + '-rate'}
-          />
-          <div>
-            <label>
-              НДС
-              <select
-                {...attributes('commercialVat')}
-                value={String(terms.commercialVat ?? '')}
-                onChange={(event) =>
-                  set('commercialVat', event.currentTarget.value)
-                }
-              >
-                <option value="">Не указан</option>
-                {Object.entries(commercialVatLabels).map(([value, name]) => (
-                  <option key={value} value={value}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {hint('commercialVat')}
-          </div>
-          <div>
-            <label>
-              Эксплуатационные расходы
-              <select
-                {...attributes('commercialExpenses')}
-                value={String(terms.commercialExpenses ?? '')}
-                onChange={(event) =>
-                  set('commercialExpenses', event.currentTarget.value)
-                }
-              >
-                <option value="">Не указаны</option>
-                {Object.entries(commercialExpensesLabels).map(
-                  ([value, name]) => (
-                    <option key={value} value={value}>
-                      {name}
-                    </option>
-                  ),
-                )}
-              </select>
-            </label>
-            {hint('commercialExpenses')}
-          </div>
-          {terms.commercialExpenses === 'separate' && (
+        <RequiredCard title="Условия аренды" icon={Building2}>
+          <div className={termsStyles.commercial}>
             <div>
-              {amountField(
-                'commercialExpenseAmount',
-                'Сумма расходов в месяц',
-                '₽',
-                0,
-                99_999_999_999_999,
-                'Сумма расходов, ₽ в месяц',
-              )}
+              <label>
+                Вид аренды
+                <select
+                  {...attributes('commercialLeaseType')}
+                  aria-required="true"
+                  value={
+                    readCommercialLeaseType(terms.commercialLeaseType) ?? ''
+                  }
+                  onChange={(event) =>
+                    set('commercialLeaseType', event.currentTarget.value)
+                  }
+                >
+                  <option value="">Выберите вид аренды</option>
+                  {Object.entries(commercialLeaseTypeLabels).map(
+                    ([value, name]) => (
+                      <option key={value} value={value}>
+                        {name}
+                      </option>
+                    ),
+                  )}
+                </select>
+              </label>
+              {hint('commercialLeaseType')}
             </div>
-          )}
-        </div>
+            <CommercialRate
+              price={price}
+              area={area}
+              onPriceChange={onPriceChange}
+              hintId={hintId + '-rate'}
+            />
+            <div>
+              <label>
+                НДС
+                <select
+                  {...attributes('commercialVat')}
+                  value={String(terms.commercialVat ?? '')}
+                  onChange={(event) =>
+                    set('commercialVat', event.currentTarget.value)
+                  }
+                >
+                  <option value="">Не указан</option>
+                  {Object.entries(commercialVatLabels).map(([value, name]) => (
+                    <option key={value} value={value}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {hint('commercialVat')}
+            </div>
+            <div>
+              <label>
+                Эксплуатационные расходы
+                <select
+                  {...attributes('commercialExpenses')}
+                  value={String(terms.commercialExpenses ?? '')}
+                  onChange={(event) =>
+                    set('commercialExpenses', event.currentTarget.value)
+                  }
+                >
+                  <option value="">Не указаны</option>
+                  {Object.entries(commercialExpensesLabels).map(
+                    ([value, name]) => (
+                      <option key={value} value={value}>
+                        {name}
+                      </option>
+                    ),
+                  )}
+                </select>
+              </label>
+              {hint('commercialExpenses')}
+            </div>
+            {terms.commercialExpenses === 'separate' && (
+              <div>
+                {amountField(
+                  'commercialExpenseAmount',
+                  'Сумма расходов в месяц',
+                  '₽',
+                  0,
+                  99_999_999_999_999,
+                  'Сумма расходов, ₽ в месяц',
+                )}
+              </div>
+            )}
+          </div>
+        </RequiredCard>
       )}
       {visible('minimumNights') && (
-        <div className={termsStyles.stay}>
-          {(
-            [
-              ['minimumNights', 'Минимум ночей', 365],
-              ['guestCapacity', 'Максимум гостей', 9999],
-            ] as const
-          ).map(([key, label, max]) => (
-            <StayCount
-              key={key}
-              name={key}
-              label={label}
-              max={max}
-              value={String(terms[key] ?? '')}
-              issue={issues[key]}
-              onChange={(value) => set(key, value)}
-            />
-          ))}
-          {shortRentTimeKeys.filter(visible).map((key) => (
-            <div key={key}>
-              <label>
-                {shortRentTimeLabels[key]}
-                <span className={termsStyles.clock}>
-                  <select
-                    {...attributes(key)}
-                    value={String(terms[key] ?? '')}
-                    onChange={(event) => set(key, event.currentTarget.value)}
-                  >
-                    <option value="">Не указано</option>
-                    {timeOptions(terms[key]).map((time) => (
-                      <option key={time} value={time}>
-                        {time}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown aria-hidden="true" size={18} />
-                </span>
-              </label>
-              {hint(key)}
-            </div>
-          ))}
-        </div>
+        <RequiredCard title="Ночи и гости" icon={UsersRound}>
+          <div className={termsStyles.stay}>
+            {(
+              [
+                ['minimumNights', 'Минимум ночей', 365],
+                ['guestCapacity', 'Максимум гостей', 9999],
+              ] as const
+            ).map(([key, label, max]) => (
+              <StayCount
+                key={key}
+                name={key}
+                label={label}
+                max={max}
+                value={String(terms[key] ?? '')}
+                issue={issues[key]}
+                onChange={(value) => set(key, value)}
+              />
+            ))}
+            {shortRentTimeKeys.filter(visible).map((key) => (
+              <div key={key}>
+                <label>
+                  {shortRentTimeLabels[key]}
+                  <span className={termsStyles.clock}>
+                    <select
+                      {...attributes(key)}
+                      value={String(terms[key] ?? '')}
+                      onChange={(event) => set(key, event.currentTarget.value)}
+                    >
+                      <option value="">Не указано</option>
+                      {timeOptions(terms[key]).map((time) => (
+                        <option key={time} value={time}>
+                          {time}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown aria-hidden="true" size={18} />
+                  </span>
+                </label>
+                {hint(key)}
+              </div>
+            ))}
+          </div>
+        </RequiredCard>
       )}
       {apartmentRent && (
         <RequiredCard title="Коммунальные платежи" icon={ReceiptText}>
@@ -1150,58 +1162,60 @@ export default function ListingTermsFields({
           {!apartmentRent && (
             <>
               {housingRent ? (
-                <fieldset className={termsStyles.options}>
-                  <legend>
-                    Коммунальные платежи <span aria-hidden="true">*</span>
-                  </legend>
-                  <div className={termsStyles.binary}>
-                    {(['true', 'false'] as const).map((value) => (
-                      <button
-                        key={value}
-                        name="utilitiesIncluded"
-                        type="button"
-                        className={chip}
-                        aria-pressed={
-                          utilities === value ||
-                          (value === 'false' && utilities === 'meter')
-                        }
-                        aria-invalid={
-                          issues.utilitiesIncluded ? true : undefined
-                        }
-                        aria-describedby={
-                          attributes('utilitiesIncluded')['aria-describedby']
-                        }
-                        onClick={() => {
-                          if (
-                            (utilities === 'meter' || utilities === 'full') &&
-                            value === 'false'
-                          )
-                            return;
-                          changeUtilities(value);
-                        }}
-                      >
-                        {value === 'true'
-                          ? 'Включены в стоимость'
-                          : 'Оплачиваются отдельно'}
-                      </button>
-                    ))}
-                  </div>
-                  {hint('utilitiesIncluded')}
-                  {(utilities === 'meter' || utilities === 'false') && (
-                    <label className="check-row">
-                      <input
-                        type="checkbox"
-                        checked={utilities === 'meter'}
-                        onChange={(event) =>
-                          changeUtilities(
-                            event.currentTarget.checked ? 'meter' : 'false',
-                          )
-                        }
-                      />
-                      По счётчикам
-                    </label>
-                  )}
-                </fieldset>
+                <RequiredCard title="Коммунальные платежи" icon={ReceiptText}>
+                  <fieldset
+                    className={termsStyles.options}
+                    aria-label="Коммунальные платежи"
+                  >
+                    <div className={termsStyles.binary}>
+                      {(['true', 'false'] as const).map((value) => (
+                        <button
+                          key={value}
+                          name="utilitiesIncluded"
+                          type="button"
+                          className={chip}
+                          aria-pressed={
+                            utilities === value ||
+                            (value === 'false' && utilities === 'meter')
+                          }
+                          aria-invalid={
+                            issues.utilitiesIncluded ? true : undefined
+                          }
+                          aria-describedby={
+                            attributes('utilitiesIncluded')['aria-describedby']
+                          }
+                          onClick={() => {
+                            if (
+                              (utilities === 'meter' || utilities === 'full') &&
+                              value === 'false'
+                            )
+                              return;
+                            changeUtilities(value);
+                          }}
+                        >
+                          {value === 'true'
+                            ? 'Включены в стоимость'
+                            : 'Оплачиваются отдельно'}
+                        </button>
+                      ))}
+                    </div>
+                    {hint('utilitiesIncluded')}
+                    {(utilities === 'meter' || utilities === 'false') && (
+                      <label className="check-row">
+                        <input
+                          type="checkbox"
+                          checked={utilities === 'meter'}
+                          onChange={(event) =>
+                            changeUtilities(
+                              event.currentTarget.checked ? 'meter' : 'false',
+                            )
+                          }
+                        />
+                        По счётчикам
+                      </label>
+                    )}
+                  </fieldset>
+                </RequiredCard>
               ) : (
                 <label>
                   Коммунальные платежи
