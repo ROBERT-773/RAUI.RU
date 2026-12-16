@@ -145,15 +145,47 @@ test.each(partnerRoles)(
     }
     expect(hrefs).not.toContain(listingCreationPath);
     expect(new Set(hrefs).size).toBe(hrefs.length);
-    expect(
-      menu.getByRole('button', { name: 'Поиск недвижимости' }),
-    ).toBeTruthy();
+    expect(menu.getByRole('button', { name: 'Поиск по региону' })).toBeTruthy();
     expect(menu.getByRole('button', { name: 'Чат' })).toBeTruthy();
     await user.click(wallet);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(more.getAttribute('aria-current')).toBe('page');
   },
 );
+
+test('buyer distinguishes the direct catalog link and region search by their visible and accessible names', async () => {
+  const user = userEvent.setup();
+  render(
+    <PartnerDesk name="РАУИ" page="home" heading="Кабинет" role="buyer">
+      <p>Покупатель</p>
+    </PartnerDesk>,
+  );
+  await user.click(mobileMenuButton());
+  const menu = within(mobileMenu());
+  const catalog = menu.getByRole('link', {
+    name: 'Открыть каталог недвижимости',
+  });
+  const regional = menu.getByRole('button', { name: 'Поиск по региону' });
+  expect(catalog.textContent?.trim()).toBe('Открыть каталог');
+  expect(catalog.getAttribute('href')).toBe('/search');
+  expect(regional.textContent?.trim()).toBe('Поиск по региону');
+  await user.click(regional);
+  const search = within(
+    await screen.findByRole('dialog', { name: 'Поиск по региону' }),
+  );
+  expect(
+    search.getByRole('combobox', { name: 'Регион' }).getAttribute('name'),
+  ).toBe('region');
+  expect(
+    search.getByRole('searchbox', { name: 'Что ищете?' }).getAttribute('name'),
+  ).toBe('q');
+  expect(
+    search
+      .getByRole('button', { name: 'Найти недвижимость' })
+      .closest('form')
+      ?.getAttribute('action'),
+  ).toBe('/search');
+});
 
 test.each(
   partnerRoles.flatMap(

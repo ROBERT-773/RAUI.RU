@@ -7,7 +7,7 @@
 .rd .rd-period svg {
   position: absolute;
   pointer-events: none;
-  color: #60718b;
+  color: var(--rd-muted, #60718b);
   left: 13px;
 }
 .rd .rd-period svg:last-child {
@@ -18,7 +18,7 @@
   padding: 9px 35px 9px 39px;
   min-height: 39px;
   appearance: none;
-  border-color: #dde4ee;
+  border-color: var(--rd-control, #dde4ee);
   font-weight: 510;
   cursor: pointer;
 }
@@ -36,7 +36,7 @@
   font-size: 13.5px;
   font-weight: 550;
   letter-spacing: -0.012em;
-  color: #43536c;
+  color: var(--rd-ink, #43536c);
   container-type: inline-size;
 }
 .rd .rd-stat .rd-row {
@@ -76,7 +76,7 @@
   color: var(--tone);
 }
 .rd .rd-stat.rd-gold :is(.rd-spark, .rd-square) {
-  color: #cb8b14;
+  color: var(--rd-warning, #cb8b14);
 }
 @container (max-width:202px) {
   .rd .rd-statbottom > span {
@@ -149,7 +149,7 @@
 .rd .rd-recent .rd-item img {
   object-fit: cover;
   border-radius: 10px;
-  background: #edf2f9;
+  background: var(--rd-raised, #edf2f9);
 }
 .rd .rd-recent .rd-link {
   display: inline-flex;
@@ -183,12 +183,12 @@
   font-weight: 600;
 }
 .rd .rd-queue .rd-reason.rd-red {
-  --tone: #a51d35;
-  --tint: #ffe8ec;
+  --tone: var(--rd-danger, #a51d35);
+  --tint: var(--rd-danger-bg, #ffe8ec);
 }
 .rd .rd-queue .rd-reason.rd-gold {
-  --tone: #805009;
-  --tint: #fff1bd;
+  --tone: var(--rd-warning, #805009);
+  --tint: var(--rd-warning-bg, #fff1bd);
 }
 .rd .rd-recent .rd-item > b {
   font-size: 14px;
@@ -203,8 +203,8 @@
   margin-right: 7px;
 }
 .rd .rd-pager .rd-icon {
-  background: white;
-  border: 1px solid #dfe5ef;
+  background: var(--rd-surface, #fff);
+  border: 1px solid var(--rd-line, #dfe5ef);
 }
 .rd .rd-review {
   display: grid;
@@ -240,7 +240,7 @@
   overflow: hidden;
   border-radius: 14px;
   isolation: isolate;
-  background: #edf1f7;
+  background: var(--rd-raised, #edf1f7);
 }
 .rd .rd-hero .rd-open-photo {
   display: block;
@@ -292,7 +292,7 @@
 .rd .rd-photo-nav button:hover {
   pointer-events: all;
   color: var(--ink);
-  background: #fffffff0;
+  background: var(--rd-surface, #fffffff0);
   border-radius: 50%;
   border: 1px solid #cdd7e555;
   display: grid;
@@ -319,7 +319,7 @@
   position: relative;
   display: block;
   min-width: 0;
-  background: #f0f3f9;
+  background: var(--rd-raised, #f0f3f9);
   padding: 0;
   border: none;
 }
@@ -344,7 +344,7 @@
   flex-direction: column;
   font-size: 12px;
   font-weight: 560;
-  color: #3258a7;
+  color: var(--rd-link, #3258a7);
 }
 .rd-cover {
   position: fixed;
@@ -362,7 +362,7 @@
   border: 1px solid var(--line);
   border-radius: 22px;
   z-index: 1310;
-  background: #fff;
+  background: var(--rd-surface, #fff);
   padding: 22px;
   display: flex;
   flex-direction: column;
@@ -423,9 +423,9 @@
 }
 .rd .rd-caution {
   padding: 15px 16px;
-  border: 1px solid #fae3b1;
-  background: #fffaee;
-  color: #895609;
+  border: 1px solid var(--rd-warning, #fae3b1);
+  background: var(--rd-warning-bg, #fffaee);
+  color: var(--rd-warning, #895609);
   border-radius: 12px;
 }
 .rd .rd-caution .rd-row {
@@ -433,7 +433,7 @@
 }
 .rd .rd-caution p {
   margin: 7px 0 0;
-  color: #6b5636;
+  color: var(--rd-warning, #6b5636);
   font-size: 13px;
   line-height: 1.57;
 }
@@ -442,10 +442,10 @@
   border-radius: 10px;
   height: 6px;
   margin: -6px 0 4px;
-  background: #edf1f7;
+  background: var(--rd-raised, #edf1f7);
 }
 .rd .rd-meter div {
-  background: #e4a834;
+  background: var(--rd-warning, #e4a834);
   height: 100%;
   border-radius: inherit;
 }
@@ -459,23 +459,23 @@
 }
 .rd .rd-verdict .rd-link {
   margin-top: -4px;
-  color: #51688c;
+  color: var(--rd-muted, #51688c);
   font-weight: 520;
 }
 .rd .rd-reasons {
   display: grid;
-  background: #f7f9fc;
+  background: var(--rd-raised, #f7f9fc);
   padding: 5px;
-  border: 1px solid #dfe5ef;
+  border: 1px solid var(--rd-line, #dfe5ef);
   border-radius: 12px;
 }
 .rd .rd-reasons button {
   font-size: 13px;
   padding: 10px;
-  color: #762838;
+  color: var(--rd-danger, #762838);
 }
 .rd .rd-reasons button:hover {
-  background: #ffe9ed;
+  background: var(--rd-danger-bg, #ffe9ed);
 }
 .rd .rd-verdicts .rd-icon {
   margin-left: auto;

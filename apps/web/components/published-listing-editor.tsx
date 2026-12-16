@@ -223,6 +223,15 @@ function different(left: unknown, right: unknown) {
   return JSON.stringify(left) !== JSON.stringify(right);
 }
 
+// Only facts about the object and seller survive a change of deal.
+function retainedTerms(terms: ListingTerms): ListingTerms {
+  return Object.fromEntries(
+    Object.entries(terms).filter(([key]) =>
+      ['houseOffer', 'contactMode', 'contactName'].includes(key),
+    ),
+  );
+}
+
 function recordChanged(
   left: Record<string, unknown>,
   right: Record<string, unknown>,
@@ -385,9 +394,14 @@ function PublishedListingForm<T extends Listing>({
   const [price, setPrice] = useState(
     initial?.price?.toString() ?? (dealChanged ? '' : (listing.price ?? '')),
   );
-  const [terms, setTerms] = useState(() =>
-    cleanListingTerms(deal, category, initial?.terms ?? listing.terms ?? {}),
-  );
+  const [terms, setTerms] = useState(() => {
+    const original = listing.terms ?? {};
+    return cleanListingTerms(
+      deal,
+      category,
+      initial?.terms ?? (dealChanged ? retainedTerms(original) : original),
+    );
+  });
   const [attributeEdits, setAttributeEdits] = useState<Record<string, string>>(
     {},
   );
@@ -543,9 +557,16 @@ function PublishedListingForm<T extends Listing>({
     );
   const selectedDeal = availableDeals.find((mode) => mode === deal);
   const updates: ActiveFields = {
-    ...(title.trim() !== listing.title && { title: title.trim() }),
-    ...(description !== listing.description && { description }),
-    ...(priceValue !== Number(listing.price) && { price: priceValue }),
+    // A changed deal has no implicit title, description or price on reopen.
+    ...((dealChanged || title.trim() !== listing.title) && {
+      title: title.trim(),
+    }),
+    ...((dealChanged || description !== listing.description) && {
+      description,
+    }),
+    ...((dealChanged || priceValue !== Number(listing.price)) && {
+      price: priceValue,
+    }),
     ...(dealChanged && selectedDeal && { dealType: selectedDeal }),
     ...(termsChanged && { terms: cleanTerms }),
     ...(Object.keys(links).length > 0 && { externalMedia: links }),
@@ -918,24 +939,13 @@ function PublishedListingForm<T extends Listing>({
     const next = availableDeals.find((mode) => mode === value);
     if (!next || next === deal) return;
     setError('');
+    validation.reset();
     setDeal(next);
     setPrice('');
     setTitle('');
     setDescription('');
     setGenerating(false);
-    // House scope and contacts are facts about the object and the seller.
-    // Commission, dates and rent rules must be chosen for the new offer.
-    setTerms(
-      cleanListingTerms(
-        next,
-        category,
-        Object.fromEntries(
-          Object.entries(terms).filter(([key]) =>
-            ['houseOffer', 'contactMode', 'contactName'].includes(key),
-          ),
-        ),
-      ),
-    );
+    setTerms(cleanListingTerms(next, category, retainedTerms(terms)));
   }
 
   function removeFile(item: ListingFile) {

@@ -554,6 +554,165 @@ test('an unknown deal never opens an editor with sale defaults', async () => {
   expect(screen.queryByLabelText('Цена, ₽')).toBeNull();
 });
 
+const transitions = [
+  ['sale', 'long_rent'],
+  ['sale', 'short_rent'],
+  ['long_rent', 'sale'],
+  ['long_rent', 'short_rent'],
+  ['short_rent', 'sale'],
+  ['short_rent', 'long_rent'],
+] as const;
+
+test.each(transitions)(
+  'switching %s to %s clears all three edited fields before submit',
+  async (from, to) => {
+    vi.mocked(api).mockResolvedValue({ revision: null });
+    const { container, onSaved } = renderEditor(from);
+    const deal = await screen.findByLabelText('Вид сделки');
+    const input = (name: string) =>
+      container.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+        'form [name="' + name + '"]',
+      )!;
+    const values = {
+      title: 'Прежний заголовок',
+      description: 'Авторское описание до смены сделки.',
+      price: '92000',
+    };
+    for (const [name, value] of Object.entries(values)) {
+      fireEvent.change(input(name), { target: { value } });
+      fireEvent.blur(input(name));
+      expect(input(name).value.replace(/\s/g, '')).toBe(
+        value.replace(/\s/g, ''),
+      );
+    }
+    fireEvent.change(deal, { target: { value: to } });
+    expect(screen.getByLabelText('Вид сделки')).toHaveProperty('value', to);
+    for (const name of Object.keys(values)) {
+      expect(input(name).value).toBe('');
+      expect(input(name).getAttribute('aria-invalid')).not.toBe('true');
+    }
+    const preview = screen.getByRole('complementary', {
+      name: 'Живой предпросмотр',
+    });
+    expect(preview.textContent).not.toContain(values.title);
+    expect(preview.textContent).not.toContain(values.description);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Сохранить изменения' }),
+    );
+    expect(input('price').getAttribute('aria-invalid')).toBe('true');
+    expect(input('description').getAttribute('aria-invalid')).toBe('true');
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(
+      vi.mocked(api).mock.calls.some(([, method]) => method === 'PATCH'),
+    ).toBe(false);
+  },
+);
+
+test.each(transitions)(
+  '%s to %s sends intentionally re-entered values and keeps unrelated edits',
+  async (from, to) => {
+    const result = { state: 'pending', listing, revision: null };
+    vi.mocked(api).mockImplementation(async (route, method) => {
+      if (route !== path) throw new Error('Unexpected request: ' + route);
+      return method === 'PATCH' ? result : { revision: null };
+    });
+    const { onSaved } = renderEditor(from, 'apartment', undefined, {
+      terms: {
+        ...(from === 'short_rent' && { minimumNights: 5, guestCapacity: 6 }),
+        ...(from === 'long_rent' && { utilitiesIncluded: false }),
+        ...(from !== 'sale' && { deposit: 18000 }),
+        contactMode: 'messages',
+      },
+    });
+    fireEvent.change(await screen.findByLabelText('Площадь *'), {
+      target: { value: '62' },
+    });
+    fireEvent.change(screen.getByLabelText('Вид сделки'), {
+      target: { value: to },
+    });
+    fireEvent.change(screen.getByLabelText('Название'), {
+      target: { value: listing.title },
+    });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Описание' }), {
+      target: { value: listing.description },
+    });
+    const price =
+      to === 'sale'
+        ? 'Цена, ₽'
+        : to === 'long_rent'
+          ? 'Цена, ₽ в месяц'
+          : 'Цена, ₽ за сутки';
+    fireEvent.change(screen.getByLabelText(price), {
+      target: { value: listing.price },
+    });
+    if (to === 'long_rent') {
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Включены в стоимость' }),
+      );
+    } else if (to === 'short_rent') {
+      fireEvent.change(screen.getByLabelText('Минимум ночей'), {
+        target: { value: '2' },
+      });
+      fireEvent.change(screen.getByLabelText('Максимум гостей'), {
+        target: { value: '3' },
+      });
+    } else {
+      fireEvent.change(screen.getByLabelText('Тип продажи'), {
+        target: { value: 'direct' },
+      });
+    }
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Сохранить изменения' }),
+    );
+    await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(result));
+    expect(vi.mocked(api)).toHaveBeenCalledWith(
+      path,
+      'PATCH',
+      expect.objectContaining({
+        mode: 'submit',
+        dealType: to,
+        title: listing.title,
+        description: listing.description,
+        price: Number(listing.price),
+        attributes: { ...property.attributes, area: 62 },
+        terms: {
+          contactMode: 'messages',
+          ...(to === 'long_rent' && { utilitiesIncluded: true }),
+          ...(to === 'short_rent' && { minimumNights: 2, guestCapacity: 3 }),
+          ...(to === 'sale' && { saleType: 'direct' }),
+        },
+      }),
+      { idempotencyKey: expect.any(String) },
+    );
+  },
+);
+
+test('a reopened draft for a different deal never borrows the old text, price or deposit', async () => {
+  const revision = {
+    id: 'different-deal',
+    status: 'draft',
+    version: 1,
+    listingVersion: listing.version,
+    propertyVersion: property.version,
+    fields: { dealType: 'long_rent' },
+  };
+  vi.mocked(api).mockImplementation(async (route) => {
+    if (route === path) return { revision };
+    if (route === 'v1/media/active-edit/' + revision.id) return [];
+    throw new Error('Unexpected request: ' + route);
+  });
+  const { container } = renderEditor('short_rent', 'apartment', undefined, {
+    terms: { guestCapacity: 3, minimumNights: 2, deposit: 18000 },
+  });
+  await screen.findByLabelText('Цена, ₽ в месяц');
+  for (const name of ['title', 'description', 'price', 'deposit']) {
+    const field = container.querySelector<
+      HTMLInputElement | HTMLTextAreaElement
+    >('form [name="' + name + '"]');
+    expect(field).toHaveProperty('value', '');
+  }
+});
+
 test('switching a published house from sale to long rental keeps its explicit offer', async () => {
   const result = { state: 'pending', listing, revision: null };
   vi.mocked(api).mockImplementation(async (route, method) => {

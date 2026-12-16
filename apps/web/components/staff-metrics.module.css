@@ -66,10 +66,10 @@
   font-size: 0.875rem;
 }
 .up {
-  color: #166448;
+  color: var(--rd-success, #166448);
 }
 .down {
-  color: #8b3e1d;
+  color: var(--rd-warning, #8b3e1d);
 }
 .details {
   margin-block: 1rem;

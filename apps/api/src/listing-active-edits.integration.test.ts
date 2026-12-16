@@ -229,6 +229,61 @@ test('active listing keeps its public data until an authorized revision is appro
       addressChangeAllowed: true,
     });
 
+    // Visit each directed deal transition on a single private revision.
+    const publicBefore = await snapshot();
+    let ref: Pick<Revision, 'id' | 'version'> | undefined;
+    for (const [i, dealType] of [
+      'short_rent',
+      'long_rent',
+      'sale',
+      'long_rent',
+      'short_rent',
+      'sale',
+    ].entries()) {
+      const replacementFields = {
+        dealType,
+        title: 'Новый заголовок ' + (i + 1),
+        description: 'Новое описание квартиры после смены сделки ' + (i + 1),
+        price: 55000 + i,
+        terms: {
+          contactMode: 'messages',
+          ...(dealType === 'sale' && { saleType: 'direct' }),
+          ...(dealType === 'short_rent' && {
+            minimumNights: 2,
+            guestCapacity: 3,
+          }),
+          ...(dealType === 'long_rent' && { utilitiesIncluded: true }),
+        },
+      };
+      const saved = await ok<{ state: string; revision: Revision }>(
+        request(path, 'PATCH', owner.secret, {
+          version: 1,
+          propertyVersion: 1,
+          mode: 'draft',
+          revision: ref,
+          ...replacementFields,
+        }),
+      );
+      assert.equal(saved.state, 'draft');
+      if (ref) assert.equal(saved.revision.id, ref.id);
+      ref = { id: saved.revision.id, version: saved.revision.version };
+      const reopened = await ok<{ revision: Revision & { fields: object } }>(
+        request(path, 'GET', owner.secret),
+      );
+      assert.equal(reopened.revision.id, ref.id);
+      assert.equal(reopened.revision.version, ref.version);
+      assert.deepEqual(reopened.revision.fields, replacementFields);
+    }
+    assert.ok(ref);
+    assert.equal(
+      (await request(path, 'DELETE', owner.secret, ref)).status,
+      204,
+    );
+    const publicAfter = await snapshot();
+    assert.equal(publicAfter.title, publicBefore.title);
+    assert.equal(publicAfter.description, publicBefore.description);
+    assert.equal(publicAfter.price, publicBefore.price);
+
     const key = randomUUID();
     const pending = await ok<{ state: string; revision: Revision }>(
       request(path, 'PATCH', owner.secret, edit, key),

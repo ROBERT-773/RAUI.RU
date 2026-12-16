@@ -11,6 +11,7 @@ import {
   hotelDataDate,
   hotelSearchBounds,
   phoneText,
+  type Hotel,
 } from '../../../lib/hotels';
 import { catalogHref } from '../../../lib/catalog-links';
 import { jsonLd } from '../../../lib/security';
@@ -18,14 +19,40 @@ import { site } from '../../../lib/server';
 import styles from '../hotels.module.css';
 
 type Props = { params: Promise<{ hotel: string }> };
+
+function hotelDescription(hotel: Hotel) {
+  const address = hotel.address.replace(/\.+$/, '');
+  let details: string;
+  if (
+    hotel.slug ===
+      'azimut-saint-petersburg-a-hotel-fontanka-saint-petersburg' &&
+    hotel.point
+  ) {
+    details = 'Посмотрите отель на карте и найдите посуточные квартиры рядом.';
+  } else if (
+    hotel.slug === 'azimut-saint-petersburg-azimut-hotel-saint-petersburg' &&
+    hotel.register &&
+    new URL(hotel.register).hostname === 'tourism.fsa.gov.ru'
+  ) {
+    details = 'Телефон, официальный сайт и запись в реестре Росаккредитации.';
+  } else {
+    return address + '. Телефон, расположение и жильё поблизости.';
+  }
+
+  const prefix = hotel.city + ', ';
+  const location =
+    hotel.name.endsWith(hotel.city) && address.startsWith(prefix)
+      ? address.slice(prefix.length)
+      : address;
+  return `${hotel.name} — ${location}. ${details}`;
+}
+
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const hotel = findHotel((await params).hotel);
   if (!hotel) notFound();
   const meta = publicPageMeta({
     title: hotel.name + ' — ' + hotel.city,
-    description:
-      hotel.address.replace(/\.+$/, '') +
-      '. Телефон, расположение и жильё поблизости.',
+    description: hotelDescription(hotel),
     url: site + hotel.path,
   });
   if (!hotel.photo) return meta;

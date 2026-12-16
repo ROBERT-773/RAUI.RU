@@ -46,6 +46,9 @@ import DeskHelp from './desk-help';
 import { Drawer, useMobileCabinetViewport } from './ui/drawer';
 import s from './partner-desk.module.css';
 
+const regionSearchLabel = 'Поиск по региону';
+const catalogLabel = 'Открыть каталог недвижимости';
+
 export const deskPages = {
   home: 'Главная',
   clients: 'Мои клиенты',
@@ -59,7 +62,7 @@ export const deskPages = {
   card: 'Моя карточка',
   organizations: 'Мои организации',
   feeds: 'XML-выгрузки',
-  search: 'Поиск недвижимости',
+  search: 'Открыть каталог',
   favorite: 'Избранное',
   projects: 'Проекты застройщика',
 } as const;
@@ -306,6 +309,7 @@ export default function PartnerDesk({
       ? fullAccess && canPost
       : links.some((item) => item === key) && !lockedPage(key),
   );
+  const selectedRegion = regions.find((r) => r.code === region)?.name;
   const showPublish = primaryPages.includes('publish');
   const moreActive = !primaryPages.some(
     (key) => key !== 'publish' && currentPage(key),
@@ -429,6 +433,7 @@ export default function PartnerDesk({
                   ) : (
                     <Link
                       href={deskHref(k)}
+                      aria-label={k === 'search' ? catalogLabel : undefined}
                       aria-current={currentPage(k) ? 'page' : undefined}
                     >
                       <Icon name={k} />
@@ -479,10 +484,11 @@ export default function PartnerDesk({
                 <button
                   ref={searchTrigger}
                   type="button"
-                  aria-label="Поиск недвижимости"
+                  aria-label={regionSearchLabel}
                   title={
-                    regions.find((r) => r.code === region)?.name ??
-                    'Поиск по всем регионам'
+                    selectedRegion
+                      ? regionSearchLabel + ' · ' + selectedRegion
+                      : regionSearchLabel
                   }
                   onClick={() => openPane('search')}
                 >
@@ -652,7 +658,7 @@ export default function PartnerDesk({
         title={
           {
             menu: 'Разделы кабинета',
-            search: 'Поиск недвижимости',
+            search: regionSearchLabel,
             chat: 'Чат',
             support: 'Служба поддержки',
           }[pane]
@@ -677,6 +683,7 @@ export default function PartnerDesk({
                 <Link
                   key={key}
                   href={deskHref(key)}
+                  aria-label={key === 'search' ? catalogLabel : undefined}
                   aria-current={currentPage(key) ? 'page' : undefined}
                   onClick={closeMenuOnLink}
                 >
@@ -714,8 +721,12 @@ export default function PartnerDesk({
               )}
               {fullAccess && (
                 <>
-                  <button type="button" onClick={() => setPane('search')}>
-                    <Icon name="search" /> Поиск недвижимости
+                  <button
+                    type="button"
+                    aria-label={regionSearchLabel}
+                    onClick={() => setPane('search')}
+                  >
+                    <Icon name="pin" /> {regionSearchLabel}
                   </button>
                   <button type="button" onClick={() => setPane('chat')}>
                     <Icon name="chat" /> Чат

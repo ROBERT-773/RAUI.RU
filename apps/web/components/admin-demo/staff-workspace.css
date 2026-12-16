@@ -1,8 +1,53 @@
+/* The workspace and sheets rendered by the portal share the Sapphire palette.
+   The separate /admin/preview keeps the fallback values in the shared styles. */
+.rd-staff-wrap,
+.rd[data-admin-panel] {
+  --rd-scheme: light dark;
+  --rd-ink: var(--cabinet-ink);
+  --rd-muted: var(--cabinet-muted);
+  --rd-link: var(--cabinet-link);
+  --rd-hover: var(--cabinet-navy);
+  --rd-solid: var(--cabinet-accent);
+  --rd-solid-hover: var(--cabinet-action-hover);
+  --rd-line: var(--cabinet-line);
+  --rd-control: color-mix(in srgb, var(--rd-ink) 57%, var(--rd-surface));
+  --rd-canvas: var(--cabinet-canvas);
+  --rd-surface: var(--cabinet-surface);
+  --rd-raised: var(--cabinet-raised);
+  --rd-tint: var(--cabinet-tint);
+  --rd-focus: var(--cabinet-focus);
+  --rd-danger: var(--cabinet-danger-ink);
+  --rd-danger-bg: var(--cabinet-danger-bg);
+  --rd-danger-solid: #a42640;
+  --rd-danger-hover: #851933;
+  --rd-warning: var(--cabinet-warning-ink);
+  --rd-warning-bg: var(--cabinet-warning-bg);
+  --rd-success: var(--cabinet-success-ink);
+  --rd-success-bg: var(--cabinet-success-bg);
+  --rd-accent: var(--cabinet-tone-messages);
+  --rd-accent-bg: var(--cabinet-tint-messages);
+  --raui-surface: var(--rd-surface);
+  --raui-canvas: var(--rd-canvas);
+  --raui-ink: var(--rd-ink);
+  --raui-muted: var(--rd-muted);
+  --raui-focus: var(--rd-focus);
+  --raui-control-line: var(--rd-control);
+  --raui-line: var(--rd-line);
+  --raui-action: var(--rd-link);
+  --raui-action-tint: var(--rd-tint);
+  color-scheme: var(--rd-scheme);
+}
+
+@media (prefers-color-scheme: dark) {
+  .rd-staff :is(.rd-smalllogo, .rd-mark img),
+  .rd-staff-wrap > .rd-staff-entry img {
+    content: url('/raui-logo-sapphire-dark.svg');
+  }
+}
 .rd-staff-wrap {
-  background: #f6f8fc;
+  background: var(--rd-canvas);
   min-height: 100dvh;
-  color: #192941;
-  color-scheme: light;
+  color: var(--rd-ink);
 }
 .rd-staff-wrap:has(.rd-layout) > .rd-staff-entry {
   display: none;
@@ -12,8 +57,8 @@
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  background: #fff;
-  border-bottom: 1px solid #e4e9f1;
+  background: var(--rd-surface);
+  border-bottom: 1px solid var(--rd-line);
   padding: 12px clamp(16px, 5vw, 86px);
 }
 .rd-staff-entry a,
@@ -21,7 +66,7 @@
   display: flex;
   gap: 7px;
   align-items: center;
-  color: #245bdf;
+  color: var(--rd-link);
   text-decoration: none;
 }
 .rd-staff-entry img {
@@ -37,22 +82,22 @@
 }
 .rd-staff-entry > a:last-child {
   padding: 0 15px;
-  border: 1px solid #d6e2f5;
+  border: 1px solid var(--rd-control);
   border-radius: 12px;
-  color: #184da8;
+  color: var(--rd-link);
 }
 .rd-staff-entry > a:last-child:hover {
-  background: #f0f5ff;
+  background: var(--rd-tint);
 }
 .rd-staff-wrap > section,
 .rd-staff-loading {
   width: min(450px, calc(100% - 32px));
   margin: clamp(32px, 8vh, 110px) auto;
   padding: clamp(22px, 3vw, 34px);
-  background: #fff;
-  box-shadow: 0 12px 40px #1a3e740d;
+  background: var(--rd-surface);
+  box-shadow: var(--cabinet-shadow);
   border-radius: 20px;
-  border: 1px solid #e4e9f1;
+  border: 1px solid var(--rd-line);
 }
 .rd-staff-loading {
   display: grid;
@@ -60,17 +105,17 @@
   justify-items: center;
 }
 .rd-staff-loading svg {
-  color: #245bdf;
+  color: var(--rd-link);
 }
 /* Keep the logout hit area stable across the shared .rd hover and press rules. */
 .rd-staff-loading button,
 .rd .rd-staff-profile > button:not(.rd-outline) {
   padding: 10px 18px;
   font: inherit;
-  border: 1px solid #d8e3f7;
+  border: 1px solid var(--rd-control);
   border-radius: 10px;
-  background: #fff;
-  color: #245bdf;
+  background: var(--rd-surface);
+  color: var(--rd-link);
   cursor: pointer;
 }
 .rd .rd-staff-profile > button:not(.rd-outline) {
@@ -78,8 +123,8 @@
   transform: none;
 }
 .rd .rd-staff-profile > button:not(.rd-outline):enabled:hover {
-  background: #f0f5ff;
-  border-color: #b7cdf5;
+  background: var(--rd-tint);
+  border-color: var(--rd-control);
 }
 .rd-staff .rd-stamp,
 .rd-staff .rd-mark a {
@@ -144,7 +189,7 @@
 }
 .rd-staff .rd-list-check {
   gap: 9px;
-  color: #51627a;
+  color: var(--rd-muted);
   justify-content: flex-start;
 }
 .rd-staff .rd-list-check b {
@@ -152,7 +197,7 @@
   color: var(--ink);
 }
 .rd-staff .rd-list-check svg {
-  color: #6982a1;
+  color: var(--rd-muted);
 }
 .rd-staff .rd-staff-queue {
   margin-top: 22px;
@@ -171,8 +216,8 @@
   overflow-wrap: anywhere;
 }
 .rd-staff .rd-staff-queue .rd-item[aria-current] {
-  background: #edf4ff;
-  color: #2156c9;
+  background: var(--rd-tint);
+  color: var(--rd-link);
 }
 .rd-staff .rd-staff-queue .rd-item > span:first-child {
   width: 24px;
@@ -206,7 +251,7 @@
   gap: 6px;
 }
 .rd-staff-profile a {
-  color: #245bdf;
+  color: var(--rd-link);
 }
 .rd .rd-staff-profile > button:not(.rd-outline) {
   text-align: center;
@@ -219,7 +264,7 @@
   align-items: center;
   justify-content: center;
   text-align: center;
-  color: #50647e;
+  color: var(--rd-muted);
   font-size: 14px;
   line-height: 1.45;
   padding: 8px 12px;
@@ -227,9 +272,9 @@
   border-radius: 10px;
 }
 .rd-staff-logout-note[role='alert'] {
-  color: #91263c;
-  border-color: #efb8c2;
-  background: #fff1f4;
+  color: var(--rd-danger);
+  border-color: var(--rd-danger);
+  background: var(--rd-danger-bg);
 }
 .rd .rd-staff-answer {
   display: grid;
@@ -245,25 +290,25 @@
 }
 .rd .rd-staff-answer p {
   margin: 0;
-  color: #435b78;
+  color: var(--rd-muted);
   font-size: 13px;
   line-height: 1.45;
 }
 .rd-sheet[data-admin-panel='report'] .rd-report-quote p[role='alert'] {
   margin: 0 0 10px;
-  color: #982439;
+  color: var(--rd-danger);
 }
 .rd .rd-staff-answer .rd-required,
 .rd .rd-staff-answer [role='alert'] {
-  color: #982439;
+  color: var(--rd-danger);
 }
 .rd .rd-staff-answer .rd-primary {
   min-height: 44px;
   scroll-margin-bottom: 16px;
 }
 .rd .rd-staff-answer .rd-primary:disabled {
-  background: #e7eefb;
-  color: #465e81;
+  background: var(--rd-tint);
+  color: var(--rd-muted);
   opacity: 1;
 }
 .rd .rd-staff-answer textarea {
@@ -271,17 +316,17 @@
   margin-top: 8px;
   padding: 12px;
   min-height: 100px;
-  border: 1px solid #cddbf1;
+  border: 1px solid var(--rd-control);
   border-radius: 12px;
   resize: vertical;
   font: inherit;
   font-size: 16px;
   font-weight: 400;
   line-height: 1.4;
-  color: #172f51;
+  color: var(--rd-ink);
 }
 .rd .rd-staff-answer textarea::placeholder {
-  color: #566d89;
+  color: var(--rd-muted);
   opacity: 1;
 }
 .rd-staff .rd-staff-heading .rd-row {
@@ -322,4 +367,95 @@
   .rd-staff .rd-staff-queue .rd-item > span:first-child {
     display: none;
   }
+}
+
+/* Keep the current position visible on hover, including the menu sheet. */
+:is(.rd-staff, .rd[data-admin-panel]) .rd-nav.rd-current {
+  box-shadow: inset 3px 0 var(--rd-link);
+}
+:is(.rd-staff, .rd[data-admin-panel]) .rd-nav:hover {
+  color: var(--rd-link);
+  background: var(--rd-tint);
+}
+:is(.rd-staff, .rd[data-admin-panel]) .rd-nav:hover svg {
+  color: inherit;
+}
+:is(.rd-staff, .rd[data-admin-panel]) .rd-tabs button:enabled:hover {
+  background: var(--rd-tint);
+  color: var(--rd-link);
+}
+.rd-staff :is(.rd-profile, .rd-finder):hover {
+  color: var(--rd-link);
+  background: var(--rd-tint);
+}
+.rd-staff .rd-stat:enabled:hover {
+  background: var(--rd-raised);
+  border-color: var(--rd-link);
+}
+:is(.rd-staff, .rd[data-admin-panel]) .rd-tabs button span {
+  opacity: 1;
+}
+:is(.rd-staff, .rd[data-admin-panel]) :is(input, textarea)::placeholder {
+  color: var(--rd-muted);
+  opacity: 1;
+}
+:is(.rd-staff, .rd[data-admin-panel]) :is(input, textarea, select):focus {
+  border-color: var(--rd-focus);
+}
+:is(.rd-staff, .rd[data-admin-panel])
+  :is(button, input:not([type='checkbox']), select, textarea):disabled {
+  color: var(--rd-muted);
+  background-color: var(--rd-raised);
+  border-color: var(--rd-line);
+  cursor: not-allowed;
+  opacity: 1;
+}
+:is(.rd-staff, .rd[data-admin-panel]) button[aria-busy='true'] {
+  cursor: wait;
+}
+.rd-staff-wrap > section :is(input, select, textarea),
+.rd-staff-wrap > section button:not(.primary) {
+  color: var(--rd-ink);
+  background-color: var(--rd-surface);
+  border-color: var(--rd-control);
+}
+.rd-staff-wrap > section [role='alert'] {
+  color: var(--rd-danger);
+}
+.rd-staff-wrap > section code {
+  overflow-wrap: anywhere;
+}
+.rd-staff .panel {
+  color: var(--rd-ink);
+  background: var(--rd-surface);
+  border: 1px solid var(--rd-line);
+}
+.rd-staff .rd-staff-section > main:not(.rd-main) :is(td, th, fieldset) {
+  border-color: var(--rd-line);
+}
+.rd-staff .rd-staff-section > main:not(.rd-main) p[role='alert'] {
+  color: var(--rd-danger);
+}
+.rd-staff .rd-staff-section > main:not(.rd-main) button.primary:enabled {
+  color: white;
+  background: var(--rd-solid);
+}
+.rd-staff .rd-staff-section > main:not(.rd-main) button.primary:enabled:hover {
+  background: var(--rd-solid-hover);
+}
+
+:is(.rd-staff, .rd[data-admin-panel]) .rd-toggle input:checked {
+  outline: 1px solid var(--rd-focus);
+  outline-offset: 0;
+}
+:is(.rd-staff, .rd[data-admin-panel]) .rd-toggle input:focus-visible {
+  outline: 3px solid var(--rd-focus);
+  outline-offset: 3px;
+}
+:is(.rd-staff, .rd[data-admin-panel]) .rd-toggle input:disabled {
+  cursor: not-allowed;
+}
+:is(.rd-staff, .rd[data-admin-panel])
+  .rd-primary:not(.rd-confirm-revoke):enabled:active {
+  background: var(--rd-solid-hover);
 }

@@ -1,14 +1,11 @@
-:global(.rd-staff):has(.workspace) :global(.rd-finder) {
-  color: #536580;
-}
 .workspace {
   max-width: 52rem;
   color: var(--cabinet-ink);
   --line-color: var(--cabinet-line);
-  --accent-ink: #174cae;
-  --accent-bg: #eaf1ff;
-  --primary: #2058cd;
-  --secondary: #536780;
+  --accent-ink: var(--rd-link);
+  --accent-bg: var(--rd-tint);
+  --primary: var(--rd-solid);
+  --secondary: var(--rd-muted);
 }
 .mode,
 .controls,
@@ -33,7 +30,7 @@
   font-weight: 600;
   line-height: 1.35;
   border-radius: 0.75rem;
-  border: 1px solid var(--line-color);
+  border: 1px solid var(--rd-control);
   background: var(--cabinet-surface);
   color: var(--cabinet-ink);
 }
@@ -53,7 +50,7 @@
 .workspace
   :is(.controls, .mode, .resetActions)
   button:is([aria-pressed='true'], [type='submit'], .send):hover:enabled {
-  background: #1447ad;
+  background: var(--rd-solid-hover);
   color: white;
 }
 .workspace .search,
@@ -92,7 +89,7 @@
   font-size: 1rem;
   color: var(--cabinet-ink);
   background: var(--cabinet-surface);
-  border-color: #7e94ac;
+  border-color: var(--rd-control);
 }
 .workspace .controls button {
   flex: 0 0 auto;
@@ -238,50 +235,5 @@
   }
   .facts {
     grid-template-columns: 5.25rem minmax(0, 1fr);
-  }
-}
-@media (prefers-color-scheme: dark) {
-  .workspace {
-    color-scheme: dark;
-    --accent-ink: #b2d2ff;
-    --accent-bg: #233f66;
-    --secondary: #b4c6df;
-  }
-  :global(.rd-staff):has(.workspace) {
-    --ink: var(--cabinet-ink);
-    --muted: var(--cabinet-muted);
-    --line: var(--cabinet-line);
-    --canvas: var(--cabinet-canvas);
-    background: var(--cabinet-canvas);
-    color: var(--cabinet-ink);
-    color-scheme: dark;
-  }
-  :global(.rd-staff):has(.workspace)
-    :is(aside, :global(.rd-top), :global(.rd-finder) kbd) {
-    background: var(--cabinet-surface);
-  }
-  :global(.rd-staff):has(.workspace)
-    :is(:global(.rd-nav), :global(.rd-icon), :global(.rd-nav) svg) {
-    color: var(--cabinet-muted);
-  }
-  :global(.rd-staff):has(.workspace)
-    :is(
-      :global(.rd-nav):hover,
-      :global(.rd-icon):hover,
-      :global(.rd-current),
-      :global(.rd-finder),
-      :global(.rd-stamp),
-      :global(.rd-profile) small
-    ) {
-    background: var(--cabinet-tint);
-    color: var(--cabinet-link);
-    border-color: var(--cabinet-line);
-  }
-  :global(.rd-staff):has(.workspace)
-    :is(:global(.rd-smalllogo), :global(.rd-mark) img) {
-    content: url('/raui-logo-sapphire-dark.svg');
-  }
-  :global(.rd-staff-section):has(.workspace) > main > a {
-    color: var(--cabinet-link);
   }
 }

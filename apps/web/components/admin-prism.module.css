@@ -1,12 +1,12 @@
 .panel {
-  --p-ink: #142b4c;
-  --p-muted: #526782;
-  --p-paper: #fff;
-  --p-tint: #f0f5ff;
-  --p-line: #dce5f2;
-  --p-blue: #1d51c1;
-  --p-success: #087156;
-  --p-danger: #ad3544;
+  --p-ink: var(--rd-ink);
+  --p-muted: var(--rd-muted);
+  --p-paper: var(--rd-surface);
+  --p-tint: var(--rd-tint);
+  --p-line: var(--rd-line);
+  --p-blue: var(--rd-link);
+  --p-success: var(--rd-success);
+  --p-danger: var(--rd-danger);
   --p-gap: clamp(14px, 2vw, 23px);
   display: grid;
   min-width: 0;
@@ -69,7 +69,7 @@
   background: transparent;
   color: var(--p-ink);
 }
-.panel .toggle[aria-disabled='true'] {
+.panel .toggle[aria-disabled='true']:not(:disabled) {
   cursor: wait;
 }
 .toggle span {
@@ -77,7 +77,7 @@
   width: 38px;
   padding: 3px;
   border-radius: 15px;
-  background: #61728b;
+  background: var(--rd-control);
   box-sizing: border-box;
 }
 .toggle span::before {
@@ -88,14 +88,24 @@
   background: white;
 }
 .toggle[aria-checked='true'] span {
-  background: #215ee3;
+  background: var(--rd-solid);
+  outline: 1px solid var(--rd-focus);
 }
 .toggle[aria-checked='true'] span::before {
   margin-left: auto;
 }
 .panel .actions button.disable {
-  background: #ae3045;
+  background: var(--rd-danger-solid);
   color: white;
+}
+.panel .actions button.disable:enabled:hover {
+  background: var(--rd-danger-hover);
+}
+.panel .actions button:disabled {
+  color: var(--p-muted);
+  background: var(--rd-raised);
+  opacity: 1;
+  cursor: not-allowed;
 }
 .panel .status:empty {
   display: none;
@@ -174,7 +184,7 @@
 .bars li > div > div {
   min-height: 6px;
   border-radius: inherit;
-  background: linear-gradient(90deg, #1d56db, #60a3ff);
+  background: var(--cabinet-graph);
 }
 .panel .empty {
   padding: 18px 0 4px;
@@ -186,7 +196,7 @@
 }
 .comments:focus-visible,
 .events summary:focus-visible {
-  outline: 3px solid #6590fd;
+  outline: 3px solid var(--rd-focus);
   outline-offset: 3px;
 }
 .comments li {
@@ -275,24 +285,5 @@
   .panel .actions button:hover {
     padding: 0 8px;
     gap: 6px;
-  }
-}
-@media (prefers-color-scheme: dark) {
-  .panel {
-    --p-ink: #eef5ff;
-    --p-muted: #b8cbe2;
-    --p-paper: #18283d;
-    --p-line: #3c536c;
-    --p-tint: #233c5d;
-    --p-blue: #a6cdff;
-    --p-success: #78dfbf;
-    --p-danger: #ff9faf;
-    color-scheme: dark;
-  }
-  .toggle[aria-checked='true'] span {
-    background: #3876ee;
-  }
-  .bars li > div > div {
-    background: linear-gradient(90deg, #5899ff, #90c6ff);
   }
 }
