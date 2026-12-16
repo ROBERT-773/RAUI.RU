@@ -163,6 +163,7 @@
   min-height: 52px;
   height: auto;
   padding-block: 8px;
+  text-wrap: balance;
   line-height: 1.25;
   overflow-wrap: anywhere;
   border-radius: 14px;
@@ -170,6 +171,9 @@
   background: linear-gradient(108deg, #1855d4, #1d64ea);
   color: #fff;
   box-shadow: 0 7px 17px -6px #1351cd66;
+}
+.stage .entry .submit svg {
+  flex: none;
 }
 .stage .entry .submit:hover:enabled {
   background: #144ec8;
@@ -205,6 +209,7 @@
   color: #405776;
 }
 .stage .error {
+  text-wrap: pretty;
   color: #a52538;
   background: #fff2f3;
   border-radius: 12px;
