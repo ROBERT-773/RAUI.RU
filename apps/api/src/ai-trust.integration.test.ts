@@ -19,6 +19,7 @@ import { AiService } from './modules/ai/ai';
 import { AiProvider } from './modules/ai/provider';
 import { Trust } from './modules/trust/trust';
 import { Analytics } from './modules/analytics/analytics';
+import { analyticsUtcDay } from './modules/analytics/listing-metrics';
 import { TrustWorker } from './modules/trust/worker';
 
 class TestProvider extends AiProvider {
@@ -1305,23 +1306,32 @@ test('Phase 4C real PostgreSQL/PostGIS HTTP acceptance', async (t) => {
     await t.test(
       'Analytics retention removes expired events and matching pseudonym keys without touching current events',
       async () => {
+        // Use one UTC date for the fixture and assertions, independent of the session timezone.
+        const today = (
+          await pool.query<{ day: string }>(
+            `SELECT (${analyticsUtcDay})::text AS day`,
+          )
+        ).rows[0]!.day;
         await pool.query(
-          'INSERT INTO analytics_daily_keys(day) VALUES(CURRENT_DATE-91)',
+          'INSERT INTO analytics_daily_keys(day) VALUES($1::date-91)',
+          [today],
         );
         await pool.query(
-          "INSERT INTO analytics_events(schema_version,event_key,listing_id,day,actor_hash,kind,promoted) VALUES(1,$1,$2,CURRENT_DATE-91,repeat('a',64),'view',false)",
-          [randomUUID(), first],
+          "INSERT INTO analytics_events(schema_version,event_key,listing_id,day,actor_hash,kind,promoted) VALUES(1,$1,$2,$3::date-91,repeat('a',64),'view',false)",
+          [randomUUID(), first, today],
         );
         const before = (
           await pool.query(
-            'SELECT count(*) FROM analytics_events WHERE day=CURRENT_DATE',
+            'SELECT count(*) FROM analytics_events WHERE day=$1::date',
+            [today],
           )
         ).rows[0].count;
         await app.get(Analytics).prune();
         assert.equal(
           (
             await pool.query(
-              'SELECT count(*) FROM analytics_events WHERE day<CURRENT_DATE-90',
+              'SELECT count(*) FROM analytics_events WHERE day<$1::date-90',
+              [today],
             )
           ).rows[0].count,
           '0',
@@ -1329,7 +1339,8 @@ test('Phase 4C real PostgreSQL/PostGIS HTTP acceptance', async (t) => {
         assert.equal(
           (
             await pool.query(
-              'SELECT count(*) FROM analytics_daily_keys WHERE day<CURRENT_DATE-90',
+              'SELECT count(*) FROM analytics_daily_keys WHERE day<$1::date-90',
+              [today],
             )
           ).rows[0].count,
           '0',
@@ -1337,7 +1348,8 @@ test('Phase 4C real PostgreSQL/PostGIS HTTP acceptance', async (t) => {
         assert.equal(
           (
             await pool.query(
-              'SELECT count(*) FROM analytics_events WHERE day=CURRENT_DATE',
+              'SELECT count(*) FROM analytics_events WHERE day=$1::date',
+              [today],
             )
           ).rows[0].count,
           before,

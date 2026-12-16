@@ -66,6 +66,10 @@ test('displays 30-day feedback rates, distinct support sessions, popular topics 
   screen.getByText(/^75\s*%$/);
   screen.getByText(/^15\s*%$/);
   screen.getByText('6 из 8 оценок');
+  expect(
+    screen.getAllByText('Повторные открытия')[0]?.parentElement?.textContent,
+  ).toContain('9');
+  expect(screen.getByText('В том же сеансе').closest('details')).toBeNull();
   screen.getByText('3 из 20 сеансов');
   expect(
     screen.getByRole('list', { name: 'Популярные темы' }).firstElementChild
@@ -75,6 +79,13 @@ test('displays 30-day feedback rates, distinct support sessions, popular topics 
   screen.getByText('Другое');
   expect(document.querySelector('script')).toBeNull();
   fireEvent.click(screen.getByText('Все действия в чате'));
+  expect(
+    screen.getByText('Помогло', { selector: 'dt' }).parentElement?.textContent,
+  ).toBe('Помогло6');
+  expect(
+    screen.getByText('Не помогло', { selector: 'dt' }).parentElement
+      ?.textContent,
+  ).toBe('Не помогло2');
   expect(
     screen.getByText('Быстрые ответы').parentElement?.textContent,
   ).toContain('18');

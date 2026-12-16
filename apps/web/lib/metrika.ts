@@ -113,6 +113,11 @@ export const statisticsGoals = [
   'listing_created',
   'listing_submitted',
   'message_sent',
+  'assistant_open',
+  'assistant_question',
+  'assistant_helpful',
+  'assistant_not_helpful',
+  'assistant_to_support',
 ] as const;
 export type StatisticsGoal = (typeof statisticsGoals)[number];
 export const goalEvent = 'raui-statistics-goal';

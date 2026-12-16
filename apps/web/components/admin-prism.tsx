@@ -76,6 +76,11 @@ function Summary({ data }: { data: Stats }) {
               : 'Нет сеансов'}
           </dd>
         </div>
+        <div>
+          <dt>Повторные открытия</dt>
+          <dd>{count.format(data.events.reopen)}</dd>
+          <dd>В том же сеансе</dd>
+        </div>
       </dl>
       <div className={styles.columns}>
         <div>
@@ -139,6 +144,14 @@ function Summary({ data }: { data: Stats }) {
               </div>
             ),
           )}
+          <div>
+            <dt>Помогло</dt>
+            <dd>{count.format(helpful)}</dd>
+          </div>
+          <div>
+            <dt>Не помогло</dt>
+            <dd>{count.format(unhelpful)}</dd>
+          </div>
         </dl>
       </details>
     </>

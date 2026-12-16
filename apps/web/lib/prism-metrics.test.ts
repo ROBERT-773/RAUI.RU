@@ -7,6 +7,60 @@ import {
   resetPrismSession,
 } from './prism-metrics';
 import { choose } from './statistics-choice';
+import { goalEvent, statisticsGoals } from './metrika';
+
+test('only five constant assistant goals, no user payload or double count on comment and reload', async () => {
+  const values: unknown[] = [];
+  const onGoal = (e: Event) => values.push((e as CustomEvent).detail);
+  window.addEventListener(goalEvent, onGoal);
+  const post = vi
+    .fn<typeof fetch>()
+    .mockImplementation(async () =>
+      Response.json({ accepted: true }, { status: 202 }),
+    );
+  vi.stubGlobal('fetch', post);
+  try {
+    const id = crypto.randomUUID();
+    choose('no');
+    trackPrism('open');
+    await sendPrismFeedback(id, 'unknown', true);
+    expect(values).toEqual([]);
+    choose('yes');
+    trackPrism('open');
+    trackPrism('quick', 'publish');
+    trackPrism('question', 'unknown');
+    trackPrism('close');
+    trackPrism('open');
+    trackPrism('support');
+    await sendPrismFeedback(id, 'unknown', true);
+    await sendPrismFeedback(
+      id,
+      'unknown',
+      true,
+      'Комментарий для администратора',
+    );
+    await sendPrismFeedback(crypto.randomUUID(), 'publish', false);
+    post.mockResolvedValueOnce(Response.json({ accepted: false }));
+    expect(await sendPrismFeedback(id, 'unknown', false)).toBe('disabled');
+    const pending = sendPrismFeedback(id, 'unknown', true);
+    choose('no');
+    await pending;
+    trackPrism('question', 'register');
+    expect(values).toEqual([
+      'assistant_open',
+      'assistant_question',
+      'assistant_open',
+      'assistant_to_support',
+      'assistant_helpful',
+      'assistant_not_helpful',
+    ]);
+    expect([...new Set(values)].sort()).toEqual(
+      statisticsGoals.filter((k) => k.startsWith('assistant_')).sort(),
+    );
+  } finally {
+    window.removeEventListener(goalEvent, onGoal);
+  }
+});
 
 afterEach(() => {
   vi.useRealTimers();

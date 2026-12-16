@@ -1,3 +1,4 @@
+import { recordStatisticsGoal } from './metrika';
 import { readChoice } from './statistics-choice';
 import type { PrismTopic } from './fox-answers';
 import { prismLabels } from './prism-topics';
@@ -81,6 +82,11 @@ export function trackPrism(action: Action, topic?: PrismTopic) {
     };
     if (!previous && action !== 'open') emit('open');
     emit(action === 'open' && previous ? 'reopen' : action, topic);
+    // Goals only reflect explicit actions. The synthetic session start above
+    // and topic, session, event and answer identifiers stay on the portal.
+    if (action === 'open') recordStatisticsGoal('assistant_open');
+    if (action === 'question') recordStatisticsGoal('assistant_question');
+    if (action === 'support') recordStatisticsGoal('assistant_to_support');
   } catch {
     /* Chat still works when browser APIs are unavailable. */
   }
@@ -92,10 +98,22 @@ export async function sendPrismFeedback(
   helpful: boolean,
   comment?: string,
 ) {
+  const measureVote = comment === undefined && readChoice() === 'yes';
   const res = await post('feedback', { answerId, topic, helpful, comment });
   if (res.status === 400) return 'invalid';
   if (!res.ok) return 'error';
-  return (await res.json()).accepted === true ? 'saved' : 'disabled';
+  if ((await res.json()).accepted !== true) return 'disabled';
+  // The optional comment updates the original vote without counting it again.
+  if (measureVote && readChoice() === 'yes') {
+    try {
+      recordStatisticsGoal(
+        helpful ? 'assistant_helpful' : 'assistant_not_helpful',
+      );
+    } catch {
+      /* A statistics failure cannot undo an accepted vote. */
+    }
+  }
+  return 'saved';
 }
 
 export async function prismEnabled(signal: AbortSignal) {
