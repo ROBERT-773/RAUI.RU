@@ -1,17 +1,27 @@
 import Link from 'next/link';
+import { headers } from 'next/headers';
+import {
+  publicPageMeta,
+  PublicPageMarkup,
+} from '../../components/public-page-meta';
 import type { Metadata } from 'next';
 import { PageBreadcrumbs } from '../../components/breadcrumbs';
 import { site } from '../../lib/server';
 import styles from './services.module.css';
 
-export const metadata: Metadata = {
-  title: 'Сервисы — RAUI.RU',
-  alternates: { canonical: site + '/services' },
+const info = {
+  title: 'Сервисы для поиска недвижимости и сделок — РАУИ',
+  description:
+    'Найдите недвижимость на карте, сравните цены на квартиры и скачайте документы для сделки. Здесь же можно выбрать отель или открыть свои объявления.',
+  url: site + '/services',
 };
+export const metadata: Metadata = publicPageMeta(info);
 
-export default function Services() {
+export default async function Services() {
+  const nonce = (await headers()).get('x-nonce');
   return (
     <main id="content" className={styles.page}>
+      <PublicPageMarkup info={info} nonce={nonce} />
       <PageBreadcrumbs title="Сервисы" />
       <h1>Сервисы</h1>
       <div className={styles.services}>
@@ -27,8 +37,11 @@ export default function Services() {
           </div>
         </section>
         <section className={styles.card}>
-          <h2>Поиск и избранное</h2>
-          <p>Подбирайте объекты на карте и сохраняйте подходящие варианты.</p>
+          <h2>Поиск и цены</h2>
+          <p>
+            Найдите объекты на карте и сравните цены на похожие квартиры
+            поблизости.
+          </p>
           <div className={styles.links}>
             <Link href="/search?mode=map">Карта недвижимости</Link>
             <Link href="/services/apartment-prices">
@@ -38,10 +51,9 @@ export default function Services() {
           </div>
         </section>
         <section className={styles.card}>
-          <h2>
-            <Link href="/hotels">Отели России</Link>
-          </h2>
+          <h2>Отели России</h2>
           <p>Адреса и контакты гостиниц, фотографии и жильё поблизости.</p>
+          <Link href="/hotels">Посмотреть отели</Link>
         </section>
         <section className={styles.card} id="mobile">
           <h2>Мобильная версия</h2>

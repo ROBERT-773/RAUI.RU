@@ -10,6 +10,7 @@
 }
 
 .card {
+  scroll-margin-block: 1rem calc(5rem + env(safe-area-inset-bottom));
   padding: clamp(1rem, 3vw, 1.5rem);
   border: 1px solid var(--raui-line);
   border-radius: 0.9rem;
@@ -27,6 +28,7 @@
 }
 
 .card a {
+  scroll-margin-block-end: calc(5rem + env(safe-area-inset-bottom));
   display: inline-flex;
   align-items: center;
   min-height: 44px;
