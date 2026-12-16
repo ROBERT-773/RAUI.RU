@@ -226,9 +226,18 @@ export default function AppliedSearchFilters({
     </button>
   ));
   const areaFilter = area ? filters.pop() : null;
-  const clear = allowClear && (
-    <button type="button" onClick={() => onChange({})}>
-      Очистить
+  const onlyDeal =
+    buttons.length === 1 && buttons[0]?.part.field === 'dealType';
+  const clear = allowClear && !onlyDeal && (
+    <button
+      type="button"
+      onClick={(event) => {
+        if (document.activeElement === event.currentTarget)
+          focusIndexRef.current = 0;
+        onChange({});
+      }}
+    >
+      {buttons.length > 1 ? 'Очистить всё' : 'Очистить'}
     </button>
   );
   return (

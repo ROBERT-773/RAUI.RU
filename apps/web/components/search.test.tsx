@@ -1748,6 +1748,45 @@ test('resets from the filter panel without leaving the selected region or map', 
   expect(url.searchParams.get('filters')).toBe('1');
   expect(definition).toEqual({ regionCode: '77' });
 });
+test.each(['sale', 'long_rent', 'short_rent'] as const)(
+  'reset in the filter panel keeps the applied deal and region but clears the price for %s',
+  (dealType) => {
+    captureSearch();
+    render(
+      <SearchProduct
+        initialFiltersOpen
+        initialDefinition={{
+          dealType,
+          regionCode: 'moscow',
+          price: { min: 35000, max: 88000 },
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Сбросить фильтры' }));
+    expect(routedDefinition().definition).toEqual({
+      dealType,
+      regionCode: 'moscow',
+    });
+  },
+);
+
+test('explicit clear all removes the deal and the price, a single deal has only its own removal button', () => {
+  captureSearch();
+  const view = render(
+    <SearchProduct
+      initialDefinition={{ dealType: 'long_rent', price: { max: 88000 } }}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Очистить всё' }));
+  expect(routedDefinition().definition).toEqual({});
+  view.rerender(
+    <SearchProduct initialDefinition={{ dealType: 'long_rent' }} />,
+  );
+  expect(screen.queryByRole('button', { name: /^Очистить/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /Снять фильтр «Сделка/ }));
+  expect(routedDefinition().definition).toEqual({});
+});
+
 test('applies the pending price and photo requirement when sorting, keeping zero', async () => {
   captureSearch();
   render(<SearchProduct initialFiltersOpen />);

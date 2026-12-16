@@ -1612,6 +1612,9 @@ function SearchView({
                 type="button"
                 onClick={() =>
                   resetFilters({
+                    ...(definition.dealType && {
+                      dealType: definition.dealType,
+                    }),
                     ...(definition.regionCode && {
                       regionCode: definition.regionCode,
                     }),
