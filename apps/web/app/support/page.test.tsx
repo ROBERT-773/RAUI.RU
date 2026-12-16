@@ -66,7 +66,7 @@ test('links the public support contacts and company details from the footer and 
     <>
       <SiteFooter />
       {await SupportPage({ searchParams: Promise.resolve({}) })}
-      <TermsPage />
+      {await TermsPage()}
     </>,
   );
   const footer = within(screen.getByRole('contentinfo'));

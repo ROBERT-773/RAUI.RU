@@ -152,6 +152,64 @@ test(
     const summary = async () =>
       prismSummary.parse(await (await call(settings, undefined, admin)).json());
     await t.test(
+      'server rollout lock overrides a persisted on switch and ignores votes and events',
+      async () => {
+        const previous = process.env.PRISM_ROLLOUT_ENABLED;
+        process.env.PRISM_ROLLOUT_ENABLED = 'false';
+        const locked = await Test.createTestingModule({
+          imports: [AppModule],
+        }).compile();
+        const other = locked.createNestApplication({
+          logger: false,
+          bodyParser: false,
+        });
+        try {
+          configure(other);
+          await other.listen(0, '127.0.0.1');
+          const lockedUrl = (await other.getUrl()) + '/v1/';
+          const request = (path: string, method: string, body?: unknown) =>
+            fetch(lockedUrl + path, {
+              method,
+              headers: {
+                'content-type': 'application/json',
+                ...(path === settings ? admin : {}),
+              },
+              ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+            });
+          assert.deepEqual(await (await request(config, 'GET')).json(), {
+            enabled: false,
+          });
+          const previousSummary = await summary();
+          assert.equal(previousSummary.enabled, true);
+          const disabled = prismSummary.parse(
+            await (await request(settings, 'GET')).json(),
+          );
+          assert.deepEqual(disabled, {
+            ...previousSummary,
+            enabled: false,
+            rolloutLocked: true,
+          });
+          assert.equal(
+            (await request(settings, 'PUT', { enabled: true })).status,
+            409,
+          );
+          for (const [path, body] of [
+            [events, ask('open')],
+            [feedback, { ...vote, answerId: randomUUID() }],
+          ] as const) {
+            const response = await request(path, 'POST', body);
+            assert.equal(response.status, 202);
+            assert.deepEqual(await response.json(), { accepted: false });
+          }
+          assert.deepEqual(await summary(), previousSummary);
+        } finally {
+          if (previous === undefined) delete process.env.PRISM_ROLLOUT_ENABLED;
+          else process.env.PRISM_ROLLOUT_ENABLED = previous;
+          await other.close();
+        }
+      },
+    );
+    await t.test(
       'only staff administrator can read or change, same-site CSRF required for cookie writes',
       async () => {
         for (const body of [undefined, { enabled: false }]) {

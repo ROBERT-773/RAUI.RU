@@ -1,5 +1,10 @@
 import { cache } from 'react';
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
+import {
+  publicPageMeta,
+  PublicPageMarkup,
+} from '../../../../components/public-page-meta';
 import Link from 'next/link';
 import Breadcrumbs from '../../../../components/breadcrumbs';
 import SearchProduct from '../../../../components/search';
@@ -22,31 +27,32 @@ const load = cache(async (key: string) => {
   const definition = countrysideDefinition(node);
   const results = await searchCatalog(definition);
   if (!results) throw Error('Countryside listings unavailable');
-  return { node, definition, results };
+  const info = {
+    title: node.title,
+    url: site + countrysideHref(node.key),
+    description:
+      node.title +
+      '. Объявления о продаже с ценами, адресами и расположением на карте.',
+  };
+  return { node, definition, results, info };
 });
 async function pathFor(params: Props['params']) {
   return '/' + ((await params).segments ?? []).join('/');
 }
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const { node, results } = await load(await pathFor(params));
-  const url = site + countrysideHref(node.key);
-  const description =
-    node.title +
-    '. Объявления о продаже с ценами, адресами и расположением на карте.';
+  const { info, results } = await load(await pathFor(params));
   return {
-    title: node.title,
-    description,
-    alternates: { canonical: url },
+    ...publicPageMeta(info),
     robots: { index: results.items.length > 0, follow: true },
-    openGraph: { title: node.title, description, url },
   };
 }
 export default async function Page({ params }: Props) {
-  const { node, definition, results } = await load(await pathFor(params));
+  const { node, definition, results, info } = await load(await pathFor(params));
   const region = catalogRegionByCode(node.regionCode);
   const parent = node.breadcrumbs.at(-2);
   return (
     <main id="content">
+      <PublicPageMarkup info={info} nonce={(await headers()).get('x-nonce')} />
       <Breadcrumbs
         items={[
           { label: 'Главная', href: '/' },

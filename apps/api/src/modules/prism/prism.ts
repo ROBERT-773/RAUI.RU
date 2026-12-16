@@ -23,6 +23,7 @@ import {
 } from '../../common/security';
 import { Audit } from '../audit/audit';
 import { Database, Sql } from '../database/database';
+import { isProduction, loadConfig } from '../../config';
 import {
   prismConfig,
   prismEvent,
@@ -36,14 +37,25 @@ function digest(use: 'answer' | 'event' | 'session', id: string) {
     .digest();
 }
 
+// A new production service must opt in explicitly, even on a migrated database.
+// Once allowed, the existing database switch still works without a restart.
+function rolloutLocked() {
+  const config = loadConfig();
+  return config.PRISM_ROLLOUT_ENABLED === undefined
+    ? isProduction(config)
+    : config.PRISM_ROLLOUT_ENABLED !== 'true';
+}
+
 @Injectable()
 class PrismService {
+  private readonly locked = rolloutLocked();
   constructor(
     private readonly db: Database,
     private readonly audit: Audit,
   ) {}
 
   async config() {
+    if (this.locked) return { enabled: false };
     const [setting] = await this.db.rows<{ enabled: boolean }>(
       'SELECT enabled FROM prism_settings WHERE singleton',
     );
@@ -51,6 +63,7 @@ class PrismService {
   }
 
   private record(write: (sql: Sql) => Promise<void>) {
+    if (this.locked) return Promise.resolve({ accepted: false });
     return this.db.transaction(async (sql) => {
       // Serialize disabling collection with in-flight writes, including retries.
       const [settings] = await this.db.rows<{ enabled: boolean }>(
@@ -141,10 +154,15 @@ class PrismService {
      FROM prism_settings WHERE singleton`,
     );
     if (!result) throw new ServiceUnavailableException();
-    return result;
+    return this.locked
+      ? { ...result, enabled: false, rolloutLocked: true as const }
+      : result;
   }
 
   change(actor: Actor, enabled: boolean) {
+    if (this.locked && enabled) {
+      throw new ConflictException('Включение Призмы заблокировано на сервере.');
+    }
     return this.db.transaction(async (sql) => {
       const [current] = await this.db.rows<{ enabled: boolean }>(
         'SELECT enabled FROM prism_settings WHERE singleton FOR UPDATE',

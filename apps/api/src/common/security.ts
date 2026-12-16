@@ -230,6 +230,8 @@ export class SessionGuard implements CanActivate {
       isPublic &&
       (req.url.startsWith('/v1/auth/') ||
         req.url.split('?')[0] === '/v1/commerce/webhook' ||
+        req.route?.path === '/health' ||
+        req.route?.path === '/health/ready' ||
         req.route?.path === '/v1/launch-interest' ||
         isPrismRoute(req.route?.path) ||
         (publicSupportRequest(req) && !submitSupport))

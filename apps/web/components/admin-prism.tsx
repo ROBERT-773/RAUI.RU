@@ -17,6 +17,7 @@ const eventNames = {
 };
 type Stats = {
   enabled: boolean;
+  rolloutLocked?: true;
   sessions: number;
   helpful: number;
   unhelpful: number;
@@ -178,6 +179,8 @@ export default function AdminPrism({ onDenied }: { onDenied: () => void }) {
           const next = await api<Stats>(endpoint, 'GET', undefined, { signal });
           if (
             typeof next?.enabled !== 'boolean' ||
+            (next.rolloutLocked !== undefined &&
+              (next.rolloutLocked !== true || next.enabled)) ||
             ![
               next.sessions,
               next.helpful,
@@ -274,7 +277,9 @@ export default function AdminPrism({ onDenied }: { onDenied: () => void }) {
       ? 'Загружаем статистику…'
       : pending === 'write'
         ? 'Сохраняем…'
-        : notice;
+        : data?.rolloutLocked
+          ? 'Включение Призмы заблокировано на сервере.'
+          : notice;
 
   return (
     <section className={styles.panel} aria-labelledby="prism-title">
@@ -299,10 +304,11 @@ export default function AdminPrism({ onDenied }: { onDenied: () => void }) {
               role="switch"
               aria-label="Показывать Призму на сайте"
               aria-checked={data.enabled}
-              aria-disabled={!!pending}
+              disabled={data.rolloutLocked}
+              aria-disabled={!!pending || !!data.rolloutLocked}
               className={styles.toggle}
               onClick={() => {
-                if (pending) return;
+                if (pending || data.rolloutLocked) return;
                 if (confirm) cancel();
                 else if (data.enabled) {
                   setNotice('');

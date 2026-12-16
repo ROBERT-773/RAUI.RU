@@ -1,17 +1,30 @@
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
+import {
+  publicPageMeta,
+  PublicPageMarkup,
+} from '../../components/public-page-meta';
 import { PageBreadcrumbs } from '../../components/breadcrumbs';
 import { site } from '../../lib/server';
 import Link from 'next/link';
 import styles from '../legal.module.css';
 
-export const metadata: Metadata = {
-  alternates: { canonical: site + '/privacy' },
+const info = {
+  url: site + '/privacy',
   title: 'Политика конфиденциальности — РАУИ',
+  description:
+    'Какие данные обрабатывает РАУИ, для чего они нужны и как направить запрос об их изменении или удалении.',
 };
+export const metadata: Metadata = publicPageMeta(info);
 
-export default function PrivacyPage() {
+export default async function PrivacyPage() {
   return (
     <main id="content" className={styles.document}>
+      <PublicPageMarkup
+        info={info}
+        type="WebPage"
+        nonce={(await headers()).get('x-nonce')}
+      />
       <PageBreadcrumbs title="Политика конфиденциальности" />
       <h1>Политика конфиденциальности</h1>
       <p className={styles.date}>

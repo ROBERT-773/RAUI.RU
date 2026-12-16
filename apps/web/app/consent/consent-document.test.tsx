@@ -1,8 +1,11 @@
 import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import NewsletterConsentPage from './newsletter/page';
 import RegistrationConsentPage from './registration/page';
 
+vi.mock('next/headers', () => ({
+  headers: async () => new Headers({ 'x-nonce': 'consent-test' }),
+}));
 afterEach(cleanup);
 
 test.each([
@@ -18,8 +21,8 @@ test.each([
   ],
 ] as const)(
   'renders a separate consent document for %s',
-  (Page, title, account) => {
-    render(<Page />);
+  async (Page, title, account) => {
+    render(await Page());
 
     expect(screen.getByRole('heading', { name: title, level: 1 })).toBeTruthy();
     expect(screen.getByText('8 декабря 2026 г.').getAttribute('datetime')).toBe(

@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { portalPreviewImage } from '../../../components/public-page-meta';
 import { dealLabel, formatListingPrice } from '../../../lib/labels';
 import { commercialLand } from '../../../lib/listing-attribute-fields';
 import { listingImageAlt } from '../../../lib/listing-image-alt';
@@ -196,17 +197,16 @@ export function listingPresentation(data: Detail) {
       url: canonical,
       title,
       description,
-      ...(cover &&
-        image && {
-          images: [
-            {
+      images: [
+        cover && image
+          ? {
               url: image,
               width: cover.width,
               height: cover.height,
               alt: cover.alt,
-            },
-          ],
-        }),
+            }
+          : portalPreviewImage(),
+      ],
     },
     twitter: {
       card: image ? 'summary_large_image' : 'summary',

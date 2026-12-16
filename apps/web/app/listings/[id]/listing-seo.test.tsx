@@ -212,7 +212,9 @@ test.each([
       floorSize: { value: 16 },
     });
     expect(structured.offers.itemOffered.numberOfRooms).toBeUndefined();
-    expect(metadata.openGraph?.images).toBeUndefined();
+    expect(metadata.openGraph?.images).toEqual([
+      { url: 'https://raui.example/raui-logo-sapphire.png', alt: 'РАУИ' },
+    ]);
     expect(structured.image).toBeUndefined();
   },
 );

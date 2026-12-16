@@ -1,19 +1,30 @@
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
+import {
+  publicPageMeta,
+  PublicPageMarkup,
+} from '../../../components/public-page-meta';
 import { PageBreadcrumbs } from '../../../components/breadcrumbs';
 import { site } from '../../../lib/server';
 import Link from 'next/link';
 import styles from '../support.module.css';
 
-export const metadata: Metadata = {
-  alternates: { canonical: site + '/support/xml' },
+const info = {
+  url: site + '/support/xml',
   title: 'Как подключить фид объявлений — РАУИ',
   description:
     'Где взять ссылку на XML-фид и как проверить объявления в кабинете РАУИ.',
 };
+export const metadata: Metadata = publicPageMeta(info);
 
-export default function FeedGuide() {
+export default async function FeedGuide() {
   return (
     <main id="content" className={styles.page}>
+      <PublicPageMarkup
+        info={info}
+        type="WebPage"
+        nonce={(await headers()).get('x-nonce')}
+      />
       <PageBreadcrumbs
         title="Как подключить фид объявлений"
         parents={[{ label: 'Служба поддержки', href: '/support' }]}

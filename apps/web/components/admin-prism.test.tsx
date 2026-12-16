@@ -51,6 +51,17 @@ afterEach(() => {
 const trigger = () =>
   screen.findByRole('switch', { name: 'Показывать Призму на сайте' });
 
+test('a rollout lock prevents enabling the guide from the dashboard', async () => {
+  mock.mockResolvedValue({ ...sample, enabled: false, rolloutLocked: true });
+  render(<AdminPrism onDenied={vi.fn()} />);
+  const button = await trigger();
+  expect(button.getAttribute('aria-checked')).toBe('false');
+  expect(button.hasAttribute('disabled')).toBe(true);
+  screen.getByText('Включение Призмы заблокировано на сервере.');
+  fireEvent.click(button);
+  expect(mock).toHaveBeenCalledTimes(1);
+});
+
 test('displays 30-day feedback rates, distinct support sessions, popular topics and safe plain text', async () => {
   mock.mockResolvedValue(sample);
   render(<AdminPrism onDenied={vi.fn()} />);

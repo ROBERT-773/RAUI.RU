@@ -64,6 +64,7 @@ export const prismFeedback = z.strictObject({
 export const prismConfig = z.strictObject({ enabled: z.boolean() });
 const count = z.int().nonnegative();
 export const prismSummary = z.strictObject({
+  rolloutLocked: z.literal(true).optional(),
   enabled: z.boolean(),
   sessions: count,
   helpful: count,

@@ -1,4 +1,9 @@
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
+import {
+  publicPageMeta,
+  PublicPageMarkup,
+} from '../../../components/public-page-meta';
 import Link from 'next/link';
 import { site } from '../../../lib/server';
 import processingConsent from '@raui/config/registration-processing-consent.json';
@@ -6,14 +11,22 @@ import ConsentDocument from '../consent-document';
 
 const title = 'Согласие на обработку персональных данных при регистрации';
 
-export const metadata: Metadata = {
+const info = {
+  url: site + '/consent/registration',
   title: `${title} — РАУИ`,
-  alternates: { canonical: site + '/consent/registration' },
+  description:
+    'Какие данные нужны РАУИ для помощи при регистрации и настройке кабинета, как действует согласие и где его отозвать.',
 };
+export const metadata: Metadata = publicPageMeta(info);
 
-export default function RegistrationConsentPage() {
+export default async function RegistrationConsentPage() {
   return (
     <ConsentDocument title={title} version={processingConsent.version}>
+      <PublicPageMarkup
+        info={info}
+        type="WebPage"
+        nonce={(await headers()).get('x-nonce')}
+      />
       <h2>Цель согласия</h2>
       <p>
         Я добровольно даю ООО «РАУИ» согласие на обработку моих персональных

@@ -159,7 +159,9 @@ test.each([
     expect(metadata.alternates?.canonical).toBe(canonical);
     expect(metadata.openGraph?.url).toBe(canonical);
     expect(metadata.openGraph?.images).toEqual(
-      pictured ? [{ url: image, alt: entry.name }] : undefined,
+      pictured
+        ? [{ url: image, alt: entry.name }]
+        : [{ url: site + '/raui-logo-sapphire.png', alt: 'РАУИ' }],
     );
     expect(JSON.stringify(metadata)).not.toMatch(
       /private@|79999999999|hidden|secret-query/,

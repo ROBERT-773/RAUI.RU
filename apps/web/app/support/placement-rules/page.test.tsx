@@ -10,8 +10,8 @@ vi.mock('next/headers', () => ({
 
 afterEach(cleanup);
 
-test('readers can report a listing or appeal a decision from the public guide', () => {
-  render(<PlacementRulesPage />);
+test('readers can report a listing or appeal a decision from the public guide', async () => {
+  render(await PlacementRulesPage());
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
     'Правила размещения объявлений',
   );
@@ -33,7 +33,7 @@ test.each([
 ])(
   'opens the support form for %s with its topic selected',
   async (name, topic) => {
-    const guide = render(<PlacementRulesPage />);
+    const guide = render(await PlacementRulesPage());
     const link = screen.getByRole('link', { name }) as HTMLAnchorElement;
     const target = new URL(link.href);
     expect(target.pathname).toBe('/support');

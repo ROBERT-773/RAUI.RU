@@ -1796,6 +1796,12 @@ export function enrichOpenApi(document: OpenAPIObject) {
           description: 'Benefits registry temporarily unavailable',
         };
       }
+      if (operationId === 'put /v1/admin/prism') {
+        operation.responses['409'] = {
+          description:
+            'Enabling the guide is blocked by the rollout configuration.',
+        };
+      }
       if (path === '/v1/admin/prism' || path.startsWith('/v1/prism/')) {
         const submission = method === 'post';
         const summary = operationId === 'get /v1/admin/prism';

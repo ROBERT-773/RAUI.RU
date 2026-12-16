@@ -8,6 +8,10 @@ type PageInfo = {
   url: string;
 };
 
+export function portalPreviewImage() {
+  return { url: site + '/raui-logo-sapphire.png', alt: 'РАУИ' };
+}
+
 export function publicPageMeta(
   { title, description, url }: PageInfo,
   type: 'website' | 'article' = 'website',
@@ -23,7 +27,7 @@ export function publicPageMeta(
       url,
       siteName: 'РАУИ',
       locale: 'ru_RU',
-      images: [{ url: site + '/raui-logo-sapphire.png', alt: 'РАУИ' }],
+      images: [portalPreviewImage()],
     },
   } satisfies Metadata;
 }

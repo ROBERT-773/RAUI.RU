@@ -3,6 +3,9 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { publicPromotionTariffs } from '../../../lib/server';
 import PromotionTariffsPage from './page';
 
+vi.mock('next/headers', () => ({
+  headers: async () => new Headers({ 'x-nonce': 'promotion-test' }),
+}));
 vi.mock('../../../lib/server', () => ({
   publicPromotionTariffs: vi.fn(),
   site: 'https://portal.example',

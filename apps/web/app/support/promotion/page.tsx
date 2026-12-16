@@ -1,4 +1,9 @@
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
+import {
+  publicPageMeta,
+  PublicPageMarkup,
+} from '../../../components/public-page-meta';
 import { PageBreadcrumbs } from '../../../components/breadcrumbs';
 import Link from 'next/link';
 import {
@@ -9,18 +14,24 @@ import {
 import { publicPromotionTariffs, site } from '../../../lib/server';
 import styles from '../support.module.css';
 
-export const metadata: Metadata = {
-  alternates: { canonical: site + '/support/promotion' },
+const info = {
+  url: site + '/support/promotion',
   title: 'Тарифы и продвижение объявлений — RAUI.RU',
   description:
     'Что дают поднятие, выделение и витрина и когда списываются бонусы.',
 };
+export const metadata: Metadata = publicPageMeta(info);
 
 export default async function PromotionTariffsPage() {
   const tariffs = await publicPromotionTariffs();
   const offers = tariffs?.offers ?? [];
   return (
     <main id="content" className={styles.page}>
+      <PublicPageMarkup
+        info={info}
+        type="WebPage"
+        nonce={(await headers()).get('x-nonce')}
+      />
       <PageBreadcrumbs
         title="Тарифы и продвижение"
         parents={[{ label: 'Служба поддержки', href: '/support' }]}

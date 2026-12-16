@@ -1,10 +1,11 @@
 import { Global, Injectable, Module, OnModuleDestroy } from '@nestjs/common';
-import { Pool, PoolClient, QueryResultRow } from 'pg';
+import { PoolClient, QueryResultRow } from 'pg';
 import { loadConfig } from '../../config';
+import { ApplicationPool } from './application-pool';
 export type Sql = Pick<PoolClient, 'query'>;
 @Injectable()
 export class Database implements OnModuleDestroy {
-  readonly pool = new Pool({
+  readonly pool = new ApplicationPool({
     connectionString: loadConfig().DATABASE_URL,
     max: 10,
     connectionTimeoutMillis: 3000,

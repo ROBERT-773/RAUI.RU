@@ -1,4 +1,9 @@
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
+import {
+  publicPageMeta,
+  PublicPageMarkup,
+} from '../../../components/public-page-meta';
 import Link from 'next/link';
 import { site } from '../../../lib/server';
 import newsletterConsent from '@raui/config/newsletter-consent.json';
@@ -6,14 +11,22 @@ import ConsentDocument from '../consent-document';
 
 const title = 'Согласие на получение новостей и рекламных предложений';
 
-export const metadata: Metadata = {
+const info = {
+  url: site + '/consent/newsletter',
   title: `${title} — РАУИ`,
-  alternates: { canonical: site + '/consent/newsletter' },
+  description:
+    'Какие письма отправляет РАУИ с согласия пользователя и как отключить новости и рекламные предложения в личном кабинете.',
 };
+export const metadata: Metadata = publicPageMeta(info);
 
-export default function NewsletterConsentPage() {
+export default async function NewsletterConsentPage() {
   return (
     <ConsentDocument title={title} version={newsletterConsent.version}>
+      <PublicPageMarkup
+        info={info}
+        type="WebPage"
+        nonce={(await headers()).get('x-nonce')}
+      />
       <h2>На что я соглашаюсь</h2>
       <p>{newsletterConsent.text}</p>
       <p>

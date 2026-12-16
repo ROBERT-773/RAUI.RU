@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
+import { portalPreviewImage } from '../../../components/public-page-meta';
 import Link from 'next/link';
 import { cache } from 'react';
 import { jsonLd } from '../../../lib/security';
@@ -142,7 +143,9 @@ export async function generateMetadata({
       title,
       description,
       url: canonical,
-      ...(image && { images: [{ url: image, alt: profile.name }] }),
+      images: [
+        image ? { url: image, alt: profile.name } : portalPreviewImage(),
+      ],
     },
   };
 }

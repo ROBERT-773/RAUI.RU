@@ -1,18 +1,31 @@
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
+import {
+  publicPageMeta,
+  PublicPageMarkup,
+} from '../../components/public-page-meta';
 import { PageBreadcrumbs } from '../../components/breadcrumbs';
 import { site } from '../../lib/server';
 import Link from 'next/link';
 import { companyDetailsHref, portalOperator } from '../../lib/site-operator';
 import styles from '../legal.module.css';
 
-export const metadata: Metadata = {
-  alternates: { canonical: site + '/terms' },
+const info = {
+  url: site + '/terms',
   title: 'Пользовательское соглашение — РАУИ',
+  description:
+    'Правила использования РАУИ, условия размещения объявлений и обязанности пользователей портала недвижимости.',
 };
+export const metadata: Metadata = publicPageMeta(info);
 
-export default function TermsPage() {
+export default async function TermsPage() {
   return (
     <main id="content" className={styles.document}>
+      <PublicPageMarkup
+        info={info}
+        type="WebPage"
+        nonce={(await headers()).get('x-nonce')}
+      />
       <PageBreadcrumbs title="Пользовательское соглашение" />
       <h1>Пользовательское соглашение</h1>
       <p className={styles.date}>Редакция от 29 ноября 2026 года</p>

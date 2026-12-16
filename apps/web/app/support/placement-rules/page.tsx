@@ -1,20 +1,31 @@
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
+import {
+  publicPageMeta,
+  PublicPageMarkup,
+} from '../../../components/public-page-meta';
 import { PageBreadcrumbs } from '../../../components/breadcrumbs';
 import { site } from '../../../lib/server';
 import Link from 'next/link';
 import listingRules from '@raui/config/registration-listing-rules.json';
 import styles from '../support.module.css';
 
-export const metadata: Metadata = {
-  alternates: { canonical: site + '/support/placement-rules' },
+const info = {
+  url: site + '/support/placement-rules',
   title: 'Правила размещения объявлений — RAUI.RU',
   description:
     'Что проверить в объявлении перед отправкой на модерацию и куда обратиться после проверки.',
 };
+export const metadata: Metadata = publicPageMeta(info);
 
-export default function PlacementRulesPage() {
+export default async function PlacementRulesPage() {
   return (
     <main id="content" className={styles.page}>
+      <PublicPageMarkup
+        info={info}
+        type="WebPage"
+        nonce={(await headers()).get('x-nonce')}
+      />
       <PageBreadcrumbs
         title="Правила размещения объявлений"
         parents={[{ label: 'Служба поддержки', href: '/support' }]}
