@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import Breadcrumbs from '../../../components/breadcrumbs';
+import { publicPageMeta } from '../../../components/public-page-meta';
 import { HotelPhoto } from '../../../components/hotel-directory';
 import ListingLocationMap from '../../../components/listing-location-map';
 import {
@@ -20,14 +21,19 @@ type Props = { params: Promise<{ hotel: string }> };
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const hotel = findHotel((await params).hotel);
   if (!hotel) notFound();
-  return {
+  const meta = publicPageMeta({
     title: hotel.name + ' — ' + hotel.city,
-    description: hotel.address + '. Телефон, расположение и жильё поблизости.',
-    alternates: { canonical: site + hotel.path },
+    description:
+      hotel.address.replace(/\.+$/, '') +
+      '. Телефон, расположение и жильё поблизости.',
+    url: site + hotel.path,
+  });
+  if (!hotel.photo) return meta;
+  return {
+    ...meta,
     openGraph: {
-      title: hotel.name,
-      description: hotel.address,
-      ...(hotel.photo ? { images: [site + hotel.photo.file] } : {}),
+      ...meta.openGraph,
+      images: [{ url: site + hotel.photo.file, alt: hotel.name }],
     },
   };
 }
@@ -90,7 +96,9 @@ export default async function HotelPage({ params }: Props) {
               {phoneText(h.phone)}
             </a>
             <a href={h.website}>Официальный сайт отеля</a>
-            {h.gallery && <a href={h.gallery}>Фотографии на сайте отеля</a>}
+            {h.gallery && h.gallery !== h.website && (
+              <a href={h.gallery}>Фотографии на сайте отеля</a>
+            )}
             {h.register && (
               <a href={h.register}>
                 {new URL(h.register).hostname === 'tourism.fsa.gov.ru'
@@ -99,8 +107,14 @@ export default async function HotelPage({ params }: Props) {
               </a>
             )}
             <p className={styles.meta}>
-              Сведения с <a href={h.source}>сайта оператора</a> сверены{' '}
-              <time dateTime={hotelDataDate}>{date}</time>.
+              {h.source === h.website ? (
+                'Сведения проверены'
+              ) : (
+                <>
+                  Сведения с <a href={h.source}>сайта оператора</a> проверены
+                </>
+              )}{' '}
+              <time dateTime={hotelDataDate}>{date}</time>
             </p>
           </section>
         </div>
@@ -127,7 +141,11 @@ export default async function HotelPage({ params }: Props) {
             </a>
           </div>
           {point && (
-            <ListingLocationMap latitude={point[0]} longitude={point[1]} />
+            <ListingLocationMap
+              revealOnOpen
+              latitude={point[0]}
+              longitude={point[1]}
+            />
           )}
         </section>
       </article>

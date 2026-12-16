@@ -34,6 +34,7 @@ const pages = {
   prices: '/services/apartment-prices',
   hotels: '/hotels',
   hotelCity: '/hotels/cities/kazan',
+  hotelDetail: '/hotels/cosmos-arbat',
   articles: '/articles',
   support: '/support',
   ticket: '/support/status',

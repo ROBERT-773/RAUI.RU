@@ -312,10 +312,19 @@ function LocationView({ latitude, longitude }: Point) {
 
 export default function ListingLocationMap({
   initiallyOpen = false,
+  revealOnOpen = false,
   ...point
-}: Point & { initiallyOpen?: boolean }) {
+}: Point & { initiallyOpen?: boolean; revealOnOpen?: boolean }) {
   const [open, setOpen] = useState(initiallyOpen);
   const id = useId();
+  useEffect(() => {
+    if (open && revealOnOpen) {
+      document
+        .getElementById(id)
+        ?.querySelector('[role="group"]')
+        ?.scrollIntoView?.({ block: 'nearest' });
+    }
+  }, [open, revealOnOpen, id]);
   return (
     <>
       <Button
