@@ -296,7 +296,7 @@ export default function AccountEmailChange({
           )}
           <div className="actions">
             <Button type="submit" disabled={busy || wait > 0}>
-              Отправить ссылку на новый адрес
+              {email ? 'Отправить ссылку на новый адрес' : 'Отправить ссылку'}
             </Button>
             <Button
               type="button"

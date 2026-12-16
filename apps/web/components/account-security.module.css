@@ -379,7 +379,7 @@
   box-sizing: border-box;
   min-height: 50px;
   border-radius: 12px;
-  border: 1px solid var(--cabinet-line);
+  border: 1px solid var(--cabinet-muted);
   background: var(--cabinet-raised);
   color: var(--cabinet-ink);
   font: 500 17px/1.4 var(--cabinet-font);
