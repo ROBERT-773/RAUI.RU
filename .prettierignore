@@ -3,6 +3,7 @@ node_modules
 .cache
 pnpm-lock.yaml
 **/.next
+**/.vitest
 **/dist
 **/next-env.d.ts
 **/*.tsbuildinfo
