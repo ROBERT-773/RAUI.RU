@@ -392,7 +392,11 @@
     color-scheme: dark;
   }
 }
-.workspace:has([data-review-actions], [data-address-step]) {
+.workspace:has(
+  [data-review-actions],
+  [data-address-step],
+  [data-selection-step]
+) {
   container: saved-preview / inline-size;
 }
 @container saved-preview (max-width: 18rem) {
@@ -467,6 +471,12 @@
     background: var(--creation-gold);
     color: #142f4b;
   }
+  .intro .track span:not([data-on]) {
+    background: #95b5d4;
+  }
+  .intro .track [data-on] {
+    background: var(--creation-gold);
+  }
   .intro .heading {
     margin: 0;
     color: white;
@@ -513,6 +523,29 @@
     font-size: 1rem;
   }
 }
+@container saved-preview (max-width: 18rem) {
+  .panel:has([data-selection-step]) .heading {
+    font-size: min(1.45rem, 8.5cqi);
+    max-width: none;
+  }
+  .panel:has([data-selection-step]) .intro .heading {
+    font-size: min(1.3rem, 12cqi);
+  }
+  .intro {
+    padding: 0.65rem;
+  }
+  .introArt {
+    display: none;
+  }
+  .panel:has([data-selection-step]) .meter {
+    gap: 10px;
+  }
+  .panel:has([data-selection-step]) .track {
+    gap: 4px;
+    min-inline-size: 4rem;
+  }
+}
+
 @media (forced-colors: active) {
   .step[aria-current='step'],
   .track span,

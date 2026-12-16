@@ -339,6 +339,42 @@ div.creationFields > fieldset:not([hidden]) {
   flex: none;
 }
 
+@container property-selection (width < 17rem) {
+  .selection .choices .choice {
+    grid-template-areas:
+      'icon mark'
+      'label label';
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.375rem;
+    padding: 0.45rem;
+    font-size: min(1rem, 10cqi);
+  }
+
+  .selection .choices[data-pair] .choice {
+    font-size: min(1.0625rem, 10cqi);
+  }
+
+  .choiceText small {
+    font-size: min(0.875rem, 9.5cqi);
+  }
+
+  .selectionSummary:has(strong) {
+    padding-inline: 0.25rem;
+  }
+
+  .selectionSummary strong,
+  .selection .selectionSummary button {
+    gap: 0.25rem;
+    padding-inline: 0;
+    font-size: min(0.9375rem, 8.5cqi);
+  }
+
+  .selectionSummary .choiceIcon {
+    inline-size: 36px;
+    block-size: 36px;
+  }
+}
+
 @container property-selection (min-width: 19rem) {
   .choices:not([data-pair]) {
     grid-template-columns: repeat(2, minmax(0, 1fr));

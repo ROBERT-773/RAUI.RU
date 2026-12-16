@@ -2681,6 +2681,7 @@ export default function NewListing({
               : styles.fields
           }
           ref={wizardFields}
+          data-selection-step={(useCreationLayout && step === 0) || undefined}
           data-address-step={(useCreationLayout && step === 1) || undefined}
           data-property-step={propertyStep || undefined}
         >
