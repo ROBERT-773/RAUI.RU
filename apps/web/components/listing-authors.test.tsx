@@ -43,6 +43,23 @@ test('agency and agent have independent ratings, portfolios and photo links, wit
   for (const [index, p] of [agency, agent].entries()) {
     const row = within(entries[index]!);
     const target = '/professionals/' + p.id;
+    const reviewLink = row.getByRole('link', {
+      name: index
+        ? /Отзывы об агенте «Анна Котова»/
+        : /Отзывы об агентстве «Агентство Восток»/,
+    });
+    expect(reviewLink.getAttribute('href')).toBe(
+      target + '#professional-reviews',
+    );
+    expect(
+      row
+        .getByRole('link', {
+          name: index
+            ? '1 объект агента «Анна Котова»'
+            : '24 объекта агентства «Агентство Восток»',
+        })
+        .getAttribute('href'),
+    ).toBe(target + '#professional-listings');
     expect(row.getByRole('link', { name: p.name }).getAttribute('href')).toBe(
       target,
     );

@@ -40,12 +40,18 @@
 }
 .summary:hover strong,
 .identity:hover strong,
-.reputation:hover .reviews:not(:only-child) {
-  margin-left: auto;
-}
-.reviews {
+.reputation:hover .reviews {
   text-decoration: underline;
+  text-decoration-color: currentColor;
   text-underline-offset: 0.2em;
+}
+.linkSubject {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .picture {
   flex: none;
@@ -229,7 +235,7 @@
   inset: 0;
   color: #ffce65;
 }
-.reviews:not(:only-child) {
+.reputation > span:not(.linkSubject) ~ .reviews {
   margin-left: auto;
 }
 .reviews {

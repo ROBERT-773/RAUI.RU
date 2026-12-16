@@ -367,12 +367,13 @@ export default async function Page({
           </div>
           <ListingAuthorSummary profiles={data.professionals} />
           {(callsAllowed || messagesAllowed) && (
-            <a
+            <Link
+              prefetch={false}
               className={`${styles.action} ${styles.contactShortcut}`}
               href="#seller-contact"
             >
               {contactCopy.action}
-            </a>
+            </Link>
           )}
           {management && (
             <>

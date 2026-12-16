@@ -31,14 +31,18 @@ export function ListingAuthorSummary({ profiles = [] }: Authors) {
   const first = agent ?? agency;
   if (!first) return null;
   return (
-    <a className={styles.summary} href="#listing-professionals">
+    <Link
+      prefetch={false}
+      className={styles.summary}
+      href="#listing-professionals"
+    >
       <AuthorPicture profile={first} compact />
       <span>
         <strong>{first.name}</strong>
         <span>{agent && agency ? agency.name : sellerRoles[first.kind]}</span>
       </span>
       <ArrowDown size={18} aria-hidden="true" />
-    </a>
+    </Link>
   );
 }
 
@@ -65,6 +69,10 @@ function Reputation({
       prefetch={false}
       href={href + '#professional-reviews'}
     >
+      <span className={styles.linkSubject}>
+        {profile.kind === 'agency' ? 'Отзывы об агентстве' : 'Отзывы об агенте'}{' '}
+        «{profile.name}».
+      </span>
       {scored && (
         <>
           <strong>
@@ -108,7 +116,11 @@ export function ListingAuthors({
       <div className={styles.heading}>
         <h2 id="listing-professionals">Автор объявления</h2>
         {(callsAllowed || messagesAllowed) && (
-          <a className={styles.contact} href="#seller-contact">
+          <Link
+            prefetch={false}
+            className={styles.contact}
+            href="#seller-contact"
+          >
             {callsAllowed ? (
               <Phone size={17} aria-hidden="true" />
             ) : (
@@ -120,7 +132,7 @@ export function ListingAuthors({
                 : 'Телефон'
               : 'Чат с автором'}
             <ChevronRight size={17} aria-hidden="true" />
-          </a>
+          </Link>
         )}
       </div>
       {profiles.length > 0 ? (
@@ -130,6 +142,10 @@ export function ListingAuthors({
             const agency = profile.kind === 'agency';
             const listings = profile.activeListings;
             const subject = agency ? 'агентства' : 'агента';
+            const portfolioLabel =
+              typeof listings === 'number'
+                ? count(listings, 'объект', 'объекта', 'объектов')
+                : 'Все объекты';
             return (
               <li key={profile.id} className={styles.card}>
                 <div className={styles.cover}>
@@ -153,19 +169,11 @@ export function ListingAuthors({
                     prefetch={false}
                     href={href + '#professional-listings'}
                     aria-label={
-                      'Объекты ' +
-                      subject +
-                      ' · ' +
-                      profile.name +
-                      (typeof listings === 'number'
-                        ? ' (' + listings + ')'
-                        : '')
+                      portfolioLabel + ' ' + subject + ' «' + profile.name + '»'
                     }
                   >
                     <House size={17} aria-hidden="true" />
-                    {typeof listings === 'number'
-                      ? count(listings, 'объект', 'объекта', 'объектов')
-                      : 'Все объекты'}
+                    {portfolioLabel}
                   </Link>
                   {!managed && (
                     <Link
