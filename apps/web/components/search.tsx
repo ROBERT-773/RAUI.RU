@@ -978,6 +978,7 @@ function SearchView({
     <AppliedSearchFilters
       definition={definition}
       buttons={filterButtons}
+      mapMode={mode === 'map'}
       allowClear={!rural}
       onChange={update}
       focusIndexRef={filterFocus}

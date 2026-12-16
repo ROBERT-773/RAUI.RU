@@ -175,6 +175,7 @@ function removeFilter(definition: SearchDefinition, part: SearchFilterPart) {
 export default function AppliedSearchFilters({
   definition,
   buttons,
+  mapMode,
   allowClear,
   onChange,
   focusIndexRef,
@@ -182,6 +183,7 @@ export default function AppliedSearchFilters({
 }: {
   definition: SearchDefinition;
   buttons: FilterButton[];
+  mapMode: boolean;
   allowClear: boolean;
   onChange: (definition: SearchDefinition) => void;
   focusIndexRef: RefObject<number | null>;
@@ -199,6 +201,36 @@ export default function AppliedSearchFilters({
     next?.focus({ preventScroll: true });
   }, [definition, focusIndexRef, queryInput]);
   if (!buttons.length) return null;
+  const area = mapMode ? buttons.find(({ key }) => key === 'map') : undefined;
+  // Match keyboard focus order to the visual order, including after a removal.
+  const ordered = area
+    ? [...buttons.filter((button) => button !== area), area]
+    : buttons;
+  const filters = ordered.map(({ key, label, part }, index) => (
+    <button
+      type="button"
+      key={key}
+      aria-label={'Снять фильтр «' + label + '»'}
+      onClick={(event) => {
+        if (document.activeElement === event.currentTarget)
+          focusIndexRef.current = index;
+        onChange(removeFilter(definition, part));
+      }}
+    >
+      <span>
+        {part.field === 'category' || part.field === 'categoryGroup'
+          ? part.value
+          : label}
+      </span>
+      <span aria-hidden="true">×</span>
+    </button>
+  ));
+  const areaFilter = area ? filters.pop() : null;
+  const clear = allowClear && (
+    <button type="button" onClick={() => onChange({})}>
+      Очистить
+    </button>
+  );
   return (
     <div
       className={styles.filters}
@@ -206,29 +238,15 @@ export default function AppliedSearchFilters({
       aria-label="Применённые фильтры"
       ref={group}
     >
-      {buttons.map(({ key, label, part }, index) => (
-        <button
-          type="button"
-          key={key}
-          aria-label={'Снять фильтр «' + label + '»'}
-          onClick={(event) => {
-            if (document.activeElement === event.currentTarget)
-              focusIndexRef.current = index;
-            onChange(removeFilter(definition, part));
-          }}
-        >
-          <span>
-            {part.field === 'category' || part.field === 'categoryGroup'
-              ? part.value
-              : label}
-          </span>
-          <span aria-hidden="true">×</span>
-        </button>
-      ))}
-      {allowClear && (
-        <button type="button" onClick={() => onChange({})}>
-          Очистить
-        </button>
+      {filters}
+      {mapMode ? (
+        /* Reserve room for the area filter so the first pan doesn't move the map. */
+        <div className={styles.mapActions}>
+          {areaFilter}
+          {clear}
+        </div>
+      ) : (
+        clear
       )}
     </div>
   );

@@ -85,6 +85,31 @@ test.each([
   },
 );
 
+test.each([
+  [null, 'sale', '/kupit', '/snyat'],
+  [null, 'long_rent', '/snyat', '/kupit'],
+  ['moskva', 'all', '/region/moskva', '/moskva/kupit-kvartiru'],
+] as const)(
+  'переходы по каталогу %s %s не дублируют карту и текущую страницу',
+  async (slug, intent, current, other) => {
+    searchCatalog.mockResolvedValue({ items: [] });
+    const markup = renderToStaticMarkup(
+      await RegionalCatalogPage({ slug, intent }),
+    );
+    const nav = markup.match(
+      /<nav[^>]*aria-label="Разделы каталога"[^>]*>(.*?)<\/nav>/s,
+    )?.[1];
+    expect(nav).toContain('Другие разделы');
+    expect(nav).toContain('href="' + other + '"');
+    expect(nav).not.toContain('href="' + current + '"');
+    expect(nav).not.toContain('mode=map');
+    expect(nav).not.toContain('На карте');
+    expect(markup.indexOf('<h1>')).toBeLessThan(
+      markup.indexOf('Другие разделы'),
+    );
+  },
+);
+
 describe('Dolgoprudny apartments for sale', () => {
   beforeEach(() => {
     searchCatalog.mockReset();

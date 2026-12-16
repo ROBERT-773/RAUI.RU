@@ -6,7 +6,7 @@ import { notFound } from 'next/navigation';
 import Breadcrumbs from './breadcrumbs';
 import SearchProduct from './search';
 import { countrysideHref } from '../lib/countryside';
-import { catalogHref } from '../lib/catalog-links';
+import styles from './region-catalog-page.module.css';
 import {
   catalogRegionByCode,
   catalogRegionBySlug,
@@ -106,8 +106,38 @@ export default async function RegionalCatalogPage({
       href: regionalCatalogPath(region, 'sale'),
     });
   crumbs.push({ label: title, href: path });
+  const related = region
+    ? [
+        { href: regionalCatalogPath(region), label: 'Все объекты региона' },
+        {
+          href: regionalCatalogPath(region, 'sale'),
+          label: locality ? 'Квартиры по всей области' : 'Купить квартиру',
+        },
+        {
+          href: regionalCatalogPath(region, 'long_rent'),
+          label: 'Снять надолго',
+        },
+      ]
+    : [
+        { href: nationalCatalogPath('sale'), label: 'Купить недвижимость' },
+        { href: nationalCatalogPath('long_rent'), label: 'Снять надолго' },
+      ];
+  if (intent !== 'long_rent')
+    related.push({
+      href: countrysideHref(region ? '/' + region.slug : '/'),
+      label: 'Купить дом или участок',
+    });
+  if (
+    !locality &&
+    intent === 'sale' &&
+    region?.code === dolgoprudnyCatalog.regionCode
+  )
+    related.push({
+      href: dolgoprudnyCatalog.path,
+      label: 'Купить квартиру в Долгопрудном',
+    });
   return (
-    <main id="content">
+    <main id="content" className={styles.catalog}>
       <PublicPageMarkup
         info={{ title, description, url: site + path }}
         nonce={(await headers()).get('x-nonce')}
@@ -117,62 +147,17 @@ export default async function RegionalCatalogPage({
         title={title}
         initialDefinition={definition}
         initialPage={result}
-      >
-        <nav className="catalog-navigation" aria-label="Разделы каталога">
-          {region ? (
-            <>
-              <Link
-                href={regionalCatalogPath(region)}
-                aria-current={intent === 'all' ? 'page' : undefined}
-              >
-                Все объекты региона
-              </Link>
-              <Link
-                href={regionalCatalogPath(region, 'sale')}
-                aria-current={
-                  intent === 'sale' && !locality ? 'page' : undefined
-                }
-              >
-                {locality ? 'Квартиры по всей области' : 'Купить квартиру'}
-              </Link>
-              <Link
-                href={regionalCatalogPath(region, 'long_rent')}
-                aria-current={intent === 'long_rent' ? 'page' : undefined}
-              >
-                Снять надолго
-              </Link>
-            </>
-          ) : (
-            <>
-              <Link
-                href={nationalCatalogPath('sale')}
-                aria-current={intent === 'sale' ? 'page' : undefined}
-              >
-                Продажа
-              </Link>
-              <Link
-                href={nationalCatalogPath('long_rent')}
-                aria-current={intent === 'long_rent' ? 'page' : undefined}
-              >
-                Долгосрочная аренда
-              </Link>
-            </>
-          )}
-          {intent !== 'long_rent' && (
-            <Link href={countrysideHref(region ? '/' + region.slug : '/')}>
-              Купить дом или участок
+      />
+      <nav className={styles.related} aria-label="Разделы каталога">
+        <h2>Другие разделы</h2>
+        {related
+          .filter((link) => link.href !== path)
+          .map(({ href, label }) => (
+            <Link key={href} href={href}>
+              {label}
             </Link>
-          )}
-          {!locality &&
-            intent === 'sale' &&
-            region?.code === dolgoprudnyCatalog.regionCode && (
-              <Link href={dolgoprudnyCatalog.path}>
-                Купить квартиру в Долгопрудном
-              </Link>
-            )}
-          <Link href={catalogHref(definition) + '&mode=map'}>На карте</Link>
-        </nav>
-      </SearchProduct>
+          ))}
+      </nav>
       {region && (
         <p>
           <Link href={region.guidePath}>

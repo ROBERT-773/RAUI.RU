@@ -33,7 +33,26 @@
   outline-offset: 2px;
 }
 
+.mapActions {
+  display: flex;
+  flex: 0 0 min(100%, 19rem);
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  min-height: 44px;
+}
+
+.mapActions button {
+  padding-inline: 0.625rem;
+  font-size: 0.875rem;
+}
+
+.mapActions button:not([aria-label]) {
+  flex: none;
+}
+
 .filters button span:first-child {
+  text-wrap: balance;
   min-width: 0;
   overflow-wrap: anywhere;
 }

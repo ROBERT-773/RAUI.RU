@@ -1,0 +1,51 @@
+@media (max-width: 24rem) {
+  /* Keep the parent links without repeating the current page heading. */
+  .catalog > nav[aria-label='Хлебные крошки'] {
+    margin-block-end: 0.75rem;
+  }
+
+  .catalog > nav[aria-label='Хлебные крошки'] li:last-child {
+    display: none;
+  }
+}
+
+.related {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block: 1.75rem 1rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--raui-line);
+}
+.related h2 {
+  flex: 0 0 100%;
+  margin: 0 0 0.25rem;
+  font-size: 1.1rem;
+}
+.related a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0.55rem 0.85rem;
+  border: 1px solid var(--raui-control-line);
+  border-radius: 0.65rem;
+  color: var(--raui-link, var(--raui-focus));
+  background: var(--raui-surface);
+  overflow-wrap: anywhere;
+  text-decoration: none;
+  scroll-margin-block-end: calc(4.75rem + env(safe-area-inset-bottom));
+}
+.related a:hover,
+.related a:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+@media (max-width: 32rem) {
+  .related a {
+    flex: 1 1 100%;
+    justify-content: center;
+    text-align: center;
+  }
+}
