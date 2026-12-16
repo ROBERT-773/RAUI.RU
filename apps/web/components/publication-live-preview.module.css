@@ -217,6 +217,7 @@
 }
 
 .preview {
+  container: live-listing / inline-size;
   min-inline-size: 0;
   padding: 0;
   color: var(--cabinet-ink, #18213d);
@@ -338,6 +339,7 @@
 }
 
 .cardContent {
+  --editable-inset: 0.75rem;
   display: grid;
   gap: 0.35rem;
   min-inline-size: 0;
@@ -387,7 +389,12 @@
   font: inherit;
 }
 
+.cardContent:has(.descriptionEditor) :is(.address, .facts) {
+  padding-inline-start: calc(var(--editable-inset) + 1px);
+}
+
 .preview .cardContent :is(.price, .listingTitle, .descriptionEditor) > button {
+  padding-inline: var(--editable-inset);
   border: 1px solid transparent;
   background: transparent;
   color: inherit;
@@ -488,5 +495,49 @@
   }
   .editorHeader .editorHeading {
     font-size: 1.125rem;
+  }
+}
+
+.preview .cardContent .price,
+.preview .cardContent .price > button > span {
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+@container live-listing (max-width: 20rem) {
+  .previewHeading {
+    gap: min(0.5rem, 3cqi);
+  }
+
+  .preview .previewHeading h2 {
+    font-size: min(1.19rem, 11cqi);
+    line-height: 1.2;
+  }
+
+  .preview .deal {
+    inset: min(0.7rem, 4cqi) auto auto min(0.7rem, 4cqi);
+    max-inline-size: calc(100% - min(1.4rem, 8cqi));
+    padding-inline: min(0.58rem, 3cqi);
+    font-size: min(0.75rem, 9cqi);
+  }
+
+  .cardContent {
+    --editable-inset: min(0.4rem, 2cqi);
+    padding: min(0.75rem, 4cqi);
+  }
+
+  .preview .cardContent .price {
+    font-size: min(1.15rem, 12cqi);
+  }
+
+  .preview .cardContent .listingTitle {
+    font-size: min(1rem, 10.5cqi);
+  }
+
+  .preview
+    .cardContent
+    :is(.price, .listingTitle, .descriptionEditor)
+    > button {
+    gap: min(0.375rem, 2cqi);
   }
 }

@@ -37,7 +37,22 @@ type PreviewProps = {
   };
 };
 
-const decimal = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
+const decimal = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 3 });
+
+function displayAreaUnits(text: string) {
+  return text.replace(
+    /\b\d+(?:[ \u00a0\u202f]\d{3})*(?:[.,]\d+)?[ \u00a0\u202f]+м²/giu,
+    (size) => size.replace(/[ \u202f]/gu, '\u00a0'),
+  );
+}
+
+function areaNumber(raw: unknown) {
+  return Number(
+    String(raw ?? '')
+      .replace(/\s/gu, '')
+      .replace(',', '.'),
+  );
+}
 
 function CoverImage({
   src,
@@ -154,17 +169,49 @@ export default function PublicationLivePreview({
   const rotation = (localUrl ? localRotation : cover?.rotation) ?? 0;
   const value = Number(price);
   const room = category === 'room';
-  const area = Number(room ? attributes?.room_area : attributes?.area);
-  const rawRooms = room ? attributes?.rooms_in_apartment : attributes?.rooms;
-  const rooms = rawRooms === '' || rawRooms == null ? NaN : Number(rawRooms);
+  const area = areaNumber(room ? attributes?.room_area : attributes?.area);
+  const apartment = [
+    'apartment',
+    'secondary',
+    'new_build',
+    'aparthotel',
+  ].includes(category ?? '');
+  const rawRooms = String(
+    (room ? attributes?.rooms_in_apartment : attributes?.rooms) ?? '',
+  ).trim();
+  const rooms =
+    apartment && (rawRooms === 'studio' || attributes?.studio === true)
+      ? 0
+      : rawRooms
+        ? Number(rawRooms)
+        : NaN;
+  const fallbackTitle = category
+    ? listingCardTitle(category, attributes)
+    : property;
+  const caption = displayAreaUnits(title?.trim() || fallbackTitle || '');
+  // A room's area and number of rooms in its apartment have separate meanings.
+  const heading = apartment ? caption.toLowerCase() : '';
+  const showsArea = Array.from(
+    heading.matchAll(/(?:^|[\s,(])(\d+(?:\s\d{3})*(?:[.,]\d+)?)\s*м²/gu),
+  ).some(([, size]) => areaNumber(size) === area);
+  const showsRooms =
+    rooms === 0
+      ? /(?:^|[\s,(\u2010\u2011-])студия(?![\p{L}\d])/u.test(heading)
+      : Array.from(
+          heading.matchAll(
+            /(?:^|[\s,(])(\d+)(?:[-\u2010\u2011]комнатн(?:ая|ые)|\s+комн\.)(?!\p{L})/gu,
+          ),
+        ).some(([, count]) => Number(count) === rooms);
   const dealText = deal ? dealLabel(deal) : undefined;
   const priceText =
     Number.isFinite(value) && value > 0
       ? formatListingPrice(value, deal ?? '', 2)
+          .replace(/(\d)\s(?=\d)/gu, '$1 ')
+          .replace(' / ', ' /\u00a0')
       : undefined;
   const facts = [
-    Number.isFinite(area) && area > 0
-      ? `${room ? 'Комната ' : ''}${decimal.format(area)} м²`
+    !showsArea && Number.isFinite(area) && area > 0
+      ? `${room ? 'Комната ' : ''}${decimal.format(area)}\u00a0м²`
       : '',
     room &&
     deal === 'sale' &&
@@ -175,12 +222,12 @@ export default function PublicationLivePreview({
           ? 'Менее 1 ₽'
           : formatListingPrice(value / area, 'sale')) + '/м²'
       : '',
-    Number.isInteger(rooms) && rooms >= (room ? 1 : 0)
+    !showsRooms && Number.isInteger(rooms) && rooms >= (room ? 1 : 0)
       ? room
-        ? `${rooms} комн. в квартире`
+        ? `${rooms}\u00a0комн. в квартире`
         : rooms === 0
           ? 'Студия'
-          : `${rooms} комн.`
+          : `${rooms}\u00a0комн.`
       : '',
     ...shortRentTimeFacts(terms, deal, category).map(
       ({ label, value }) => `${label} ${value}`,
@@ -259,20 +306,14 @@ export default function PublicationLivePreview({
                 error={descriptionError(title ?? '')}
                 editLabel="Редактировать название"
                 value={title ?? ''}
-                placeholder={
-                  category
-                    ? listingCardTitle(category, attributes)
-                    : (property ?? 'Название по желанию')
-                }
+                displayValue={caption}
+                placeholder={caption || 'Название по желанию'}
                 maxLength={edit.titleLimit}
                 disabled={edit.disabled}
                 onChange={edit.title}
               />
             ) : (
-              title?.trim() ||
-              (category
-                ? listingCardTitle(category, attributes)
-                : property || 'Ваше объявление')
+              caption || 'Ваше объявление'
             )}
           </div>
           {facts.length > 0 && (

@@ -1091,6 +1091,14 @@ test('saving a draft moves focus from missing description to price and then to t
   fireEvent.change(price, { target: { value: '' } });
   save();
   await focused(description);
+  expect(screen.getAllByText('Добавьте описание от 15 символов.')).toHaveLength(
+    1,
+  );
+  const toDescription = screen.getByRole('button', { name: 'К описанию' });
+  expect(toDescription.hasAttribute('aria-describedby')).toBe(false);
+  expect(screen.queryByRole('button', { name: 'Описание' })).toBeNull();
+  fireEvent.click(toDescription);
+  await focused(description);
   expect(api).toHaveBeenCalledWith(
     `v1/listings/${listing.id}`,
     'PATCH',
@@ -1101,6 +1109,10 @@ test('saving a draft moves focus from missing description to price and then to t
   });
   save();
   await focused(price);
+  expect(screen.queryByText('Добавьте описание от 15 символов.')).toBeNull();
+  expect(screen.getAllByText('Укажите цену больше нуля.')).toHaveLength(1);
+  expect(screen.getByRole('button', { name: 'К цене' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Цена' })).toBeNull();
   const bills = screen.getByRole('group', { name: 'Коммунальные платежи' });
   const utility = within(bills).getByRole('button', {
     name: 'Включены в стоимость',
@@ -1187,6 +1199,52 @@ test('a stale draft keeps the edits and can be saved after reopening', async () 
     'PATCH',
     expect.objectContaining({ version: 4, price: 9100000 }),
   );
+});
+
+test('a same-deal rental warns on both reopens until restored edits are saved', async () => {
+  setupPricedApartmentRental();
+  const respond = vi.mocked(api).getMockImplementation()!;
+  vi.mocked(api).mockImplementation(async (path, ...args) =>
+    path === 'v1/auth/me'
+      ? { ...((await respond(path, ...args)) as object), id: 'draft-owner' }
+      : respond(path, ...args),
+  );
+  const key = `raui:listing-offer:draft-owner:${listing.id}`;
+  const version = listing.version - 1;
+  const description = 'Сдаётся на год.\n\nОкна выходят во двор.';
+  const edits = { description };
+  const copy = { version, dealType: 'long_rent', edits };
+  localStorage.setItem(key, JSON.stringify(copy));
+  const warning = /Черновик на сервере изменился/;
+  async function reopen(expected: string) {
+    const view = render(<OwnerListings />);
+    fireEvent.click(await screen.findByRole('button', { name: listing.title }));
+    const field = await screen.findByRole('textbox', { name: 'Описание' });
+    expect(field).toHaveProperty('value', expected);
+    expect(screen.getByText(warning).closest('#listing-editor')).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual({
+      ...copy,
+      edits: { description: expected },
+    });
+    return { view, field };
+  }
+  const first = await reopen(description);
+  const revised = description + ' Просмотр вечером.';
+  fireEvent.change(first.field, { target: { value: revised } });
+  first.view.unmount();
+  await reopen(revised);
+  expect(
+    vi.mocked(api).mock.calls.some(([, method]) => method === 'PATCH'),
+  ).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
+  await screen.findByText('Изменения сохранены.');
+  expect(api).toHaveBeenCalledWith(
+    'v1/listings/' + listing.id,
+    'PATCH',
+    expect.objectContaining({ version: listing.version, description: revised }),
+  );
+  expect(screen.queryByText(warning)).toBeNull();
+  expect(localStorage.getItem(key)).toBeNull();
 });
 
 test.each([

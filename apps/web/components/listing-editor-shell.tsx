@@ -200,7 +200,20 @@ function useEditorBarVisibility() {
         const bottom = top + (viewport?.height ?? window.innerHeight);
         const limit = Math.min(bottom, panel.top) - 12;
         const rect = field.getBoundingClientRect();
-        const shift = Math.min(rect.bottom - limit, rect.top - top - 8);
+        let bottomEdge = rect.bottom;
+        if (field.getAttribute('aria-invalid') === 'true') {
+          for (const id of field
+            .getAttribute('aria-describedby')
+            ?.split(/\s+/) ?? []) {
+            const hint = document.getElementById(id);
+            if (hint && editor.contains(hint) && hint.tagName === 'SMALL')
+              bottomEdge = Math.max(
+                bottomEdge,
+                hint.getBoundingClientRect().bottom,
+              );
+          }
+        }
+        const shift = Math.min(bottomEdge - limit, rect.top - top - 8);
         if (shift > 0) window.scrollBy({ top: shift, behavior: 'instant' });
       });
     };
@@ -238,7 +251,14 @@ export function EditorBar({
   previewId: string;
   photos: number;
   photosReady?: boolean;
-  next?: { label: string; hint: string; go: () => void } | undefined;
+  next?:
+    | {
+        label: string;
+        hint?: string;
+        target?: 'description' | 'price';
+        go: () => void;
+      }
+    | undefined;
   onSection?: ((key: 'photos' | 'description' | 'price') => void) | undefined;
   deal: string;
   category?: string | undefined;
@@ -292,7 +312,7 @@ export function EditorBar({
               data-done={done}
               aria-label={label + (done ? ' — готово' : ' — не заполнено')}
             >
-              {onSection ? (
+              {onSection && next?.target !== key ? (
                 <button
                   className={styles.jump}
                   type="button"
@@ -308,7 +328,7 @@ export function EditorBar({
           );
         })}
       </ul>
-      {next && (
+      {next?.hint && (
         <p className={styles.nextHint} id={previewId + '-next'} role="status">
           {next.hint}
         </p>
@@ -318,7 +338,7 @@ export function EditorBar({
           <button
             type="button"
             className={styles.save}
-            aria-describedby={previewId + '-next'}
+            aria-describedby={next.hint ? previewId + '-next' : undefined}
             disabled={busy}
             onClick={next.go}
           >

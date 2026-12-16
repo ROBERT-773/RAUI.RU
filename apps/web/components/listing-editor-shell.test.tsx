@@ -53,6 +53,16 @@ test('the editor reveals a covered input on visual viewport resize without movin
     viewport.height = 300;
     viewport.dispatchEvent(new Event('resize'));
     expect(scroll).toHaveBeenCalledWith({ top: 76, behavior: 'instant' });
+    const error = document.createElement('small');
+    error.id = 'price-error';
+    field.after(error);
+    field.setAttribute('aria-invalid', 'true');
+    field.setAttribute('aria-describedby', 'price-error');
+    vi.spyOn(error, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(0, 390, 240, 36),
+    );
+    viewport.dispatchEvent(new Event('resize'));
+    expect(scroll).toHaveBeenLastCalledWith({ top: 118, behavior: 'instant' });
     unmount();
     frame.mockClear();
     viewport.dispatchEvent(new Event('resize'));

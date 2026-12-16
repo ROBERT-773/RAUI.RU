@@ -2824,7 +2824,7 @@ test('gallery overflow preselects free slots and sends the HEIC original for con
       1,
     );
     await expect(
-      bar.getByRole('button', { name: 'Далее', exact: true }),
+      bar.getByRole('button', { name: 'К описанию', exact: true }),
     ).toBeEnabled();
     await live.evaluate((el) =>
       el.scrollIntoView({ block: 'start', behavior: 'instant' }),
@@ -3056,7 +3056,8 @@ test('gallery overflow preselects free slots and sends the HEIC original for con
     await expectServerPhotos(cover, 1);
     await expect(cover).toHaveJSProperty('src', savedCover);
     await expect(cover).toBeInViewport();
-    const next = bar.getByRole('button', { name: 'Далее', exact: true });
+    const next = bar.getByRole('button', { name: 'К описанию', exact: true });
+    await expect(bar).not.toContainText('Добавьте описание от 15 символов.');
     await expect(next).toBeEnabled();
     await press(next);
     const description = editor.getByRole('textbox', {
@@ -3098,6 +3099,12 @@ test('gallery overflow preselects free slots and sends the HEIC original for con
     await expect(price).toBeFocused(saveTimeout);
     await expect(price).toBeInViewport();
     await expect(bar).not.toContainText('Название');
+    await expect(
+      bar.getByRole('button', { name: 'К цене', exact: true }),
+    ).toBeVisible();
+    await expect(
+      editor.getByText('Укажите цену больше нуля.', { exact: true }),
+    ).toHaveCount(1);
     await page.screenshot({
       path: info.outputPath('draft-missing-price.png'),
       scale: 'css',

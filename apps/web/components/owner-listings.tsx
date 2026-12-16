@@ -26,6 +26,7 @@ import {
   type ReactNode,
 } from 'react';
 import Link from 'next/link';
+import { flushSync } from 'react-dom';
 import {
   listingUploadAttempt,
   listingBatchPending,
@@ -846,6 +847,9 @@ function OwnerListingsWorkspace({
     acting = useRef(false);
   const transitionKeys = useRef(new Map<string, string>());
   const draftOffer = useRef<DraftOfferCheckpoint | null>(null);
+  const [staleDraftVersion, setStaleDraftVersion] = useState<number | null>(
+    null,
+  );
   const [unverifiedOffer, setUnverifiedOffer] =
     useState<DraftOfferEdits | null>(null);
   const upload = useRef<
@@ -1140,6 +1144,7 @@ function OwnerListingsWorkspace({
     setReason('');
     setPublishedEditRejection('');
     draftOffer.current = null;
+    setStaleDraftVersion(null);
     setUnverifiedOffer(null);
     setError('');
     setNotice('');
@@ -1195,11 +1200,12 @@ function OwnerListingsWorkspace({
           if (edits.terms)
             setTerms(restoreDraftTerms(value.terms ?? {}, edits.terms));
           if (Object.keys(edits).length) {
-            setNotice(
-              checkpoint.version === value.version
-                ? 'Правки из этого браузера восстановлены. Сохраните изменения в кабинете.'
-                : 'Черновик на сервере изменился. Проверьте восстановленные правки перед сохранением.',
-            );
+            if (checkpoint.version !== value.version)
+              setStaleDraftVersion(checkpoint.version);
+            else
+              setNotice(
+                'Правки из этого браузера восстановлены. Сохраните изменения в кабинете.',
+              );
           }
         }
       }
@@ -2246,15 +2252,24 @@ function OwnerListingsWorkspace({
   const linksChanged = Object.keys(changedLinks).length > 0;
   const termsChanged =
     JSON.stringify(terms) !== JSON.stringify(listing?.terms ?? {});
-  const dirty =
+  const offerDirty =
     listing &&
     (title !== listing.title ||
       price !== String(listing.price ?? '') ||
       description !== listing.description ||
-      termsChanged ||
-      linksChanged);
+      termsChanged);
+  const dirty = listing && (offerDirty || linksChanged);
+  if (staleDraftVersion !== null && !offerDirty) setStaleDraftVersion(null);
   const hasUnsavedChanges =
     Boolean(dirty) || propertyDirty || publishedEditDirty;
+  const draftWarning = listing?.status === 'draft' &&
+    staleDraftVersion !== null &&
+    dirty && (
+      <p role="alert">
+        <strong>Черновик на сервере изменился.</strong> Проверьте
+        восстановленные правки перед сохранением.
+      </p>
+    );
   // Links can still be edited while a media request is in flight.
   useLayoutEffect(() => {
     unsavedAtRefresh.current = hasUnsavedChanges;
@@ -2276,7 +2291,8 @@ function OwnerListingsWorkspace({
       draftOffer.current = null;
       return;
     }
-    const version = listing.version;
+    // Reopening older local edits is not a successful save against the new version.
+    const version = staleDraftVersion ?? listing.version;
     const dealType = listing.deal_type;
     const stored = JSON.stringify({ version, dealType, edits });
     if (stored === previous?.stored) return;
@@ -2286,7 +2302,16 @@ function OwnerListingsWorkspace({
     } catch {
       draftOffer.current = null;
     }
-  }, [accountUserId, description, listing, price, readOnly, terms, title]);
+  }, [
+    accountUserId,
+    description,
+    listing,
+    price,
+    readOnly,
+    staleDraftVersion,
+    terms,
+    title,
+  ]);
   function returnToInventory() {
     if (busy || creating || loading || uploadPending) return;
     const checkpoint = draftOffer.current;
@@ -3126,8 +3151,12 @@ function OwnerListingsWorkspace({
   ].find((item) => item.hint);
   function focusMissingDraftField() {
     if (!nextMissing) return;
-    if (nextMissing.field) validation.touch(nextMissing.field);
-    selectEditorSection(nextMissing.section, nextMissing.field);
+    const { field, section } = nextMissing;
+    // The error text must be linked before the field receives focus, including
+    // when the user opens a clean draft and navigates to a missing value.
+    if (field && !validation.show(field))
+      flushSync(() => validation.touch(field));
+    selectEditorSection(section, field);
   }
   const followSavedDraft = useRef<string | null>(null);
   const focusAfterSave = useEffectEvent(() => {
@@ -3274,12 +3303,29 @@ function OwnerListingsWorkspace({
       hasUnsavedChanges
     )
       return;
-    if (nextMissing?.hint)
+    if (nextMissing?.hint) {
+      // Keep field validation next to the input. File and contact problems
+      // still need an explanation when there is no corresponding input.
+      if (nextMissing.section === 'description')
+        return {
+          label: nextMissing.field === 'title' ? 'К названию' : 'К описанию',
+          target: 'description' as const,
+          go: focusMissingDraftField,
+        };
+      if (nextMissing.section === 'price' && nextMissing.field)
+        return {
+          label: nextMissing.field === 'price' ? 'К цене' : 'К условиям',
+          target: 'price' as const,
+          go: focusMissingDraftField,
+        };
+      if (nextMissing.section === 'property' && nextMissing.field)
+        return { label: 'К параметрам', go: focusMissingDraftField };
       return {
         label: 'Далее',
         hint: nextMissing.hint,
         go: focusMissingDraftField,
       };
+    }
     if (submissionBlocked || submissionStatusPending || accountBlocked) return;
     return {
       label: 'К публикации',
@@ -4497,7 +4543,7 @@ function OwnerListingsWorkspace({
                   )}
                 </article>
               )}
-              {!readOnly && listing && !publishedEditing && (
+              {!readOnly && listing && !publishedEditing && !loading && (
                 <article
                   className={
                     creationStep
@@ -4531,6 +4577,7 @@ function OwnerListingsWorkspace({
                             : creationStages[creationStage].title
                           : 'Фотографии и описание'}
                       </h1>
+                      {draftWarning}
                       {(listing.title || creationStage === 'price') && (
                         <h2 className={finishStyles.listingTitle}>
                           {listingDraftHeading(
@@ -4565,6 +4612,7 @@ function OwnerListingsWorkspace({
                         {listing.title || 'Черновик объявления'}
                       </h2>
                     ))}
+                  {!creationStep && draftWarning}
                   {!creationStep && editable && (
                     <div className={shell.meta}>
                       <DraftSavedAt value={listing.updated_at} />
