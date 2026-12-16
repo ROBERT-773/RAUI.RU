@@ -60,7 +60,7 @@ export default function BetaInvitation({
   return (
     <section
       id="beta-feedback"
-      aria-label="Бесплатное размещение объявлений"
+      aria-label="Обратная связь о работе РАУИ"
       className={dismissed ? styles.compact : styles.invitation}
     >
       {!dismissed && (
@@ -80,10 +80,10 @@ export default function BetaInvitation({
             ×
           </button>
           <div className={styles.copy}>
-            <h2>Бесплатное размещение объявлений</h2>
+            <h2>Как вам РАУИ?</h2>
             <p>
-              Мы развиваем портал недвижимости. Разместите базовое объявление
-              бесплатно и расскажите, что стоит улучшить.
+              Что было удобно при поиске или размещении объявления? Что стоит
+              улучшить?
             </p>
             <details>
               <summary>Условия размещения</summary>
@@ -95,16 +95,14 @@ export default function BetaInvitation({
                 объявление и до трёх публикаций за календарный месяц. Платное
                 продвижение — отдельная услуга.
               </p>
+              <AccountEntryLink href="/account?action=publish" intent="publish">
+                Разместить объявление
+              </AccountEntryLink>
             </details>
           </div>
         </>
       )}
       <div className={styles.actions}>
-        {!dismissed && (
-          <AccountEntryLink href="/account?action=publish" intent="publish">
-            Разместить объявление
-          </AccountEntryLink>
-        )}
         <button
           type="button"
           ref={trigger}

@@ -9,7 +9,9 @@ test('shows the festive offer and usable registration across desktop and mobile 
   const now = new Date();
   await page.clock.install({ time: now });
   await page.goto('/');
-  const offer = page.getByRole('region', { name: 'Присоединяйтесь к РАУИ' });
+  const offer = page.getByRole('region', {
+    name: 'Разместите объявление бесплатно',
+  });
   const timer = page.getByRole('timer', { name: 'До Нового года осталось' });
   const artworks = page.locator(
     'img[src="/raui-ded-moroz-hug.webp"], img[src="/raui-snegurochka-sitting.webp"]',

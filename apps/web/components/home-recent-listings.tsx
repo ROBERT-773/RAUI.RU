@@ -68,6 +68,7 @@ export default function HomeRecentListings({
         ? result.feed
         : undefined;
   const groups = new Map<string, Item[]>();
+  const empty = feed?.items.length === 0;
   for (const item of feed?.items ?? []) {
     const label = groupLabel(item);
     const group = groups.get(label);
@@ -95,29 +96,31 @@ export default function HomeRecentListings({
       <section className="home-preview" aria-labelledby="home-preview-heading">
         <div className="home-preview-heading">
           <h2 id="home-preview-heading">Свежие объявления</h2>
-          <Link
-            href={{
-              pathname: '/search',
-              query: {
-                definition: JSON.stringify(
-                  region ? { regionCode: region } : {},
-                ),
-              },
-            }}
-          >
-            Все объявления
-          </Link>
+          {!empty && (
+            <Link
+              href={{
+                pathname: '/search',
+                query: {
+                  definition: JSON.stringify(
+                    region ? { regionCode: region } : {},
+                  ),
+                },
+              }}
+            >
+              Все объявления
+            </Link>
+          )}
         </div>
         {feed === undefined ? (
           <p role="status">Загружаем объявления…</p>
         ) : feed === null ? (
           <p role="status">Не удалось загрузить свежие объявления.</p>
         ) : (
-          groups.size === 0 && (
+          empty && (
             <div className={styles.empty}>
-              <p>Станьте первым в этой подборке</p>
-              <Link href="/account?action=publish" prefetch={false}>
-                Разместить объявление
+              <p>Свежих объявлений пока нет.</p>
+              <Link href="/search?region=all" prefetch={false}>
+                Посмотреть все объявления
               </Link>
             </div>
           )

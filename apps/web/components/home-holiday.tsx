@@ -11,7 +11,17 @@ export type HomeHolidayState = {
   seconds: number;
 };
 
-const timeLabels = ['дни', 'часы', 'минуты', 'секунды'];
+const plural = new Intl.PluralRules('ru-RU');
+
+function timeUnit(
+  value: number,
+  short: string,
+  [one, few, many]: [string, string, string],
+) {
+  const form = plural.select(value);
+  const word = form === 'one' ? one : form === 'few' ? few : many;
+  return { value, short, spoken: `${value} ${word}` };
+}
 
 export default function HomeHoliday({
   initial,
@@ -67,10 +77,14 @@ export default function HomeHoliday({
   const seconds = holiday.seconds;
   const showCountdown = seconds > 0;
   const time = [
-    Math.floor(seconds / 86400),
-    Math.floor(seconds / 3600) % 24,
-    Math.floor(seconds / 60) % 60,
-    seconds % 60,
+    timeUnit(Math.floor(seconds / 86400), 'дн.', ['день', 'дня', 'дней']),
+    timeUnit(Math.floor(seconds / 3600) % 24, 'ч', ['час', 'часа', 'часов']),
+    timeUnit(Math.floor(seconds / 60) % 60, 'мин', [
+      'минута',
+      'минуты',
+      'минут',
+    ]),
+    timeUnit(seconds % 60, 'с', ['секунда', 'секунды', 'секунд']),
   ];
   const paused = reducedMotion || !motionEnabled;
 
@@ -119,12 +133,12 @@ export default function HomeHoliday({
             <div
               className={styles.timer}
               role="timer"
-              aria-labelledby="home-holiday-clock"
+              aria-label={`До Нового года осталось ${time.map((unit) => unit.spoken).join(', ')}`}
             >
-              {time.map((value, index) => (
-                <span className={styles.unit} key={timeLabels[index]}>
+              {time.map(({ value, short }) => (
+                <span className={styles.unit} key={short} aria-hidden="true">
                   <strong>{String(value).padStart(2, '0')}</strong>
-                  <small>{timeLabels[index]}</small>
+                  <small>{short}</small>
                 </span>
               ))}
             </div>

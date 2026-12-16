@@ -67,6 +67,10 @@ afterEach(() => {
 test('dismissal persists, feedback stays available and closing with Escape restores keyboard focus', async () => {
   call.mockRejectedValue(new ApiError('guest', 401));
   const initial = render(<BetaInvitation />);
+  const conditions = screen.getByText('Условия размещения');
+  expect(conditions.closest('details')?.open).toBe(false);
+  fireEvent.click(conditions);
+  expect(conditions.closest('details')?.open).toBe(true);
   expect(
     screen
       .getByRole('link', { name: 'Разместить объявление' })

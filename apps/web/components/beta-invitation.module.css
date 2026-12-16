@@ -27,6 +27,9 @@
   margin: 0.35rem 0;
 }
 .copy summary {
+  box-sizing: border-box;
+  min-height: 44px;
+  align-content: center;
   cursor: pointer;
   color: var(--public-accent, #07537b);
   text-decoration: underline;
@@ -38,13 +41,13 @@
   flex-wrap: wrap;
   gap: 0.5rem 1rem;
 }
-.actions a,
+.copy details a,
 .actions button {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
 }
-.actions a {
+.copy details a {
   font-weight: 650;
   color: var(--public-accent, #07537b);
 }

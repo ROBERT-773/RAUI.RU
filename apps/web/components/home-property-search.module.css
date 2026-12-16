@@ -125,35 +125,35 @@
 }
 
 .submit {
-  display: grid;
-  flex: 0 0 2.75rem;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  flex: none;
+  min-width: 46px;
   min-height: 44px;
-  padding: 0;
+  padding-inline: 0.8rem;
   border: 0;
   border-radius: 0.5rem;
-  background: var(--home-accent-light);
-  color: var(--public-search-ink, #234b60);
+  background: var(--home-accent);
+  color: #fff;
+  font: inherit;
+  font-weight: 650;
   cursor: pointer;
 }
-
-.submit span {
-  position: relative;
-  width: 0.875rem;
-  height: 0.875rem;
-  margin: -0.15rem 0.15rem 0 0;
-  border: 2px solid currentColor;
-  border-radius: 50%;
+.submit:hover {
+  background: color-mix(in srgb, var(--home-accent) 90%, black);
 }
-
-.submit span::after {
-  position: absolute;
-  inset: auto -0.35rem -0.17rem auto;
-  width: 0.5rem;
-  height: 2px;
-  background: currentColor;
-  transform: rotate(45deg);
-  content: '';
+.submit:active {
+  background: color-mix(in srgb, var(--home-accent) 80%, black);
+}
+@media (max-width: 23rem), (min-width: 45.01rem) and (max-width: 47.99rem) {
+  .submit {
+    padding-inline: 0.5rem;
+  }
+  .submit svg {
+    display: none;
+  }
 }
 
 .controls :is(.map, .filters):hover {
@@ -168,7 +168,7 @@
     gap: 0.375rem;
   }
 }
-@media (max-width: 42rem) {
+@media (max-width: 45rem) {
   .form {
     gap: clamp(0.375rem, 1vh, 0.5rem);
     margin-block-start: clamp(0.375rem, 1.2vh, 0.625rem);

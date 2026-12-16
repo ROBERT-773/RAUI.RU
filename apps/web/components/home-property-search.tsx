@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useSyncExternalStore } from 'react';
+import { Search } from 'lucide-react';
 import {
   readLocalityPreference,
   subscribeRegion,
@@ -108,8 +109,14 @@ export default function HomePropertySearch({
             placeholder="Адрес, метро или ЖК"
             maxLength={200}
           />
-          <button type="submit" className={styles.submit} aria-label="Найти">
-            <span aria-hidden="true" />
+          <button
+            type="submit"
+            className={styles.submit}
+            aria-label="Найти недвижимость"
+            title="Найти недвижимость"
+          >
+            <Search size={20} aria-hidden="true" />
+            <span>Найти</span>
           </button>
         </div>
         <button

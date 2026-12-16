@@ -113,7 +113,7 @@ test('homepage exposes the public sections and live service destinations', async
   const titles = headings.map((heading) => heading.textContent);
   expect(titles).toEqual([
     'Свежие объявления',
-    'Бесплатное размещение объявлений',
+    'Как вам РАУИ?',
     'Жилые комплексы от застройщиков',
     'Полезное о недвижимости',
     'Журнал РАУИ',
@@ -122,14 +122,18 @@ test('homepage exposes the public sections and live service destinations', async
     'Недвижимость по городам и регионам',
   ]);
   const recent = screen.getByRole('region', { name: 'Свежие объявления' });
-  expect(
-    within(recent).getByText('Станьте первым в этой подборке'),
-  ).toBeTruthy();
+  expect(within(recent).getByText('Свежих объявлений пока нет.')).toBeTruthy();
+  expect(within(recent).getAllByRole('link')).toHaveLength(1);
   expect(
     within(recent)
-      .getByRole('link', { name: 'Разместить объявление' })
+      .getByRole('link', { name: 'Посмотреть все объявления' })
       .getAttribute('href'),
-  ).toBe('/account?action=publish');
+  ).toBe('/search?region=all');
+  expect(
+    within(screen.getByRole('search'))
+      .getByRole('button', { name: 'Найти недвижимость' })
+      .getAttribute('type'),
+  ).toBe('submit');
   expect(
     screen.getAllByText('В этом регионе пока нет опубликованных профилей.'),
   ).toHaveLength(2);
