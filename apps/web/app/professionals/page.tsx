@@ -6,7 +6,9 @@ import type { Metadata } from 'next';
 import { cookies, headers } from 'next/headers';
 import { cache } from 'react';
 import { regionPreferenceCookie } from '../../lib/region-preference';
+import { catalogRegions } from '../../lib/region-catalog';
 import Link from 'next/link';
+import { ArrowRight, Building2, SearchX, UsersRound } from 'lucide-react';
 import { publicProfessionals, publicRegions, site } from '../../lib/server';
 import Breadcrumbs from '../../components/breadcrumbs';
 import { directoryCrumbs } from './public-profile';
@@ -56,12 +58,15 @@ export async function generateMetadata({
 }
 
 export default async function Page({ searchParams }: Props) {
-  const [query, regions, preferences, incoming] = await Promise.all([
+  const [query, liveRegions, preferences, incoming] = await Promise.all([
     searchParams,
     publicRegions(),
     cookies(),
     headers(),
   ]);
+  const regions = liveRegions.length
+    ? liveRegions
+    : catalogRegions.map(({ code, name }) => ({ code, name }));
   const preferred =
     preferences.get(regionPreferenceCookie)?.value ??
     preferences.get('raui_region')?.value;
@@ -80,6 +85,103 @@ export default async function Page({ searchParams }: Props) {
   const href = (tab: ProfessionalKind, targetPage = 1) =>
     '/professionals?' +
     directoryParams(region, tab, filters, targetPage, layout);
+  const filtered = Boolean(region || Object.keys(filters).length);
+  const noMatches = results?.items.length === 0 && page === 1;
+  const emptyDirectory = noMatches && !filtered;
+  const resetHref =
+    '/professionals?' + directoryParams(undefined, kind, {}, 1, layout);
+  const EmptyIcon = filtered
+    ? SearchX
+    : kind === 'agency'
+      ? Building2
+      : UsersRound;
+  const form = (
+    <form
+      key={directoryParams(region, kind, filters, page)}
+      action="/professionals#professional-results"
+      method="get"
+      className={styles.filters}
+      aria-label="Найти специалиста"
+    >
+      <input name="kind" type="hidden" value={kind} />
+      {layout === 'tiles' && (
+        <input name="layout" type="hidden" value={layout} />
+      )}
+      <label>
+        {kind === 'agent' ? 'ФИО агента' : 'Название или ИНН агентства'}
+        <input
+          type="search"
+          name="q"
+          defaultValue={filters.q}
+          maxLength={120}
+          placeholder={
+            kind === 'agent' ? 'Фамилия, имя, отчество' : 'Название или ИНН'
+          }
+        />
+      </label>
+      <label>
+        Услуга
+        <select name="service" defaultValue={filters.service ?? ''}>
+          <option value="">Все услуги</option>
+          {Object.entries(serviceLabels).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Специализация
+        <select
+          name="specialization"
+          defaultValue={filters.specialization ?? ''}
+        >
+          <option value="">Все специализации</option>
+          {Object.entries(specializationLabels).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Регион
+        <select name="region" defaultValue={region ?? 'all'}>
+          <option value="all">Все регионы</option>
+          {regions.map((item) => (
+            <option key={item.code} value={item.code}>
+              {item.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Район
+        <input
+          name="district"
+          type="search"
+          defaultValue={filters.district}
+          maxLength={100}
+          placeholder="Название района"
+        />
+      </label>
+      {kind === 'agent' && (
+        <DirectoryAgencyFilter
+          appliedId={filters.agency}
+          appliedAgency={results?.agencyFilter}
+        />
+      )}
+      <div className={styles.actions}>
+        <button className="primary" type="submit">
+          Найти
+        </button>
+        {filtered && !noMatches && (
+          <Link href={resetHref}>Сбросить фильтры</Link>
+        )}
+      </div>
+    </form>
+  );
+
   return (
     <main id="content" className={styles.directory}>
       {results?.items.length === 0 && (
@@ -101,94 +203,7 @@ export default async function Page({ searchParams }: Props) {
           </Link>
         ))}
       </nav>
-      <form
-        key={directoryParams(region, kind, filters, page)}
-        action="/professionals"
-        method="get"
-        className={styles.filters}
-        aria-label="Найти специалиста"
-      >
-        <input name="kind" type="hidden" value={kind} />
-        {layout === 'tiles' && (
-          <input name="layout" type="hidden" value={layout} />
-        )}
-        <label>
-          {kind === 'agent' ? 'ФИО агента' : 'Название или ИНН агентства'}
-          <input
-            type="search"
-            name="q"
-            defaultValue={filters.q}
-            maxLength={120}
-            placeholder={
-              kind === 'agent' ? 'Фамилия, имя, отчество' : 'Название или ИНН'
-            }
-          />
-        </label>
-        <label>
-          Услуга
-          <select name="service" defaultValue={filters.service ?? ''}>
-            <option value="">Все услуги</option>
-            {Object.entries(serviceLabels).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Специализация
-          <select
-            name="specialization"
-            defaultValue={filters.specialization ?? ''}
-          >
-            <option value="">Все специализации</option>
-            {Object.entries(specializationLabels).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Регион
-          <select name="region" defaultValue={region ?? 'all'}>
-            <option value="all">Все регионы</option>
-            {regions.map((item) => (
-              <option key={item.code} value={item.code}>
-                {item.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Район
-          <input
-            name="district"
-            type="search"
-            defaultValue={filters.district}
-            maxLength={100}
-            placeholder="Название района"
-          />
-        </label>
-        {kind === 'agent' && (
-          <DirectoryAgencyFilter
-            appliedId={filters.agency}
-            appliedAgency={results?.agencyFilter}
-          />
-        )}
-        <div className={styles.actions}>
-          <button className="primary" type="submit">
-            Найти
-          </button>
-          <Link
-            href={
-              '/professionals?' + directoryParams(region, kind, {}, 1, layout)
-            }
-          >
-            Сбросить фильтры
-          </Link>
-        </div>
-      </form>
+      {!emptyDirectory && form}
       <section
         id="professional-results"
         aria-label="Результаты каталога"
@@ -199,33 +214,56 @@ export default async function Page({ searchParams }: Props) {
           sectionId="professional-results"
           scope={current}
         />
-        <nav className={styles.layoutSwitch} aria-label="Вид каталога">
-          {(['list', 'tiles'] as const).map((view) => (
-            <Link
-              key={view}
-              href={
-                '/professionals?' +
-                directoryParams(region, kind, filters, page, view)
-              }
-              scroll={false}
-              aria-current={view === layout ? 'page' : undefined}
-            >
-              {view === 'list' ? 'Список' : 'Плитки'}
-            </Link>
-          ))}
-        </nav>
+        {Boolean(results?.items.length) && (
+          <nav className={styles.layoutSwitch} aria-label="Вид каталога">
+            {(['list', 'tiles'] as const).map((view) => (
+              <Link
+                key={view}
+                href={
+                  '/professionals?' +
+                  directoryParams(region, kind, filters, page, view)
+                }
+                scroll={false}
+                aria-current={view === layout ? 'page' : undefined}
+              >
+                {view === 'list' ? 'Список' : 'Плитки'}
+              </Link>
+            ))}
+          </nav>
+        )}
         {!results ? (
-          <p>Каталог специалистов временно недоступен.</p>
+          <div className={styles.notice}>
+            <p>Каталог специалистов временно недоступен.</p>
+            <a href={href(kind, page)}>Повторить запрос</a>
+          </div>
+        ) : noMatches ? (
+          <div className={styles.notice}>
+            <EmptyIcon size={28} aria-hidden="true" />
+            <div>
+              <h2>
+                {filtered
+                  ? 'По этим условиям никого не нашли'
+                  : kind === 'agency'
+                    ? 'Профилей агентств пока нет'
+                    : 'Профилей агентов пока нет'}
+              </h2>
+              <p>
+                {filtered
+                  ? 'Измените параметры поиска или посмотрите все регионы.'
+                  : 'Можно искать недвижимость по адресу, району или цене.'}
+              </p>
+            </div>
+            {filtered ? (
+              <Link href={resetHref}>Сбросить фильтры</Link>
+            ) : (
+              <Link href="/search?region=all">
+                Перейти к объявлениям{' '}
+                <ArrowRight size={17} aria-hidden="true" />
+              </Link>
+            )}
+          </div>
         ) : results.items.length === 0 ? (
-          <p>
-            {page > 1
-              ? 'На этой странице нет профилей.'
-              : Object.keys(filters).length
-                ? 'По этому запросу ничего не найдено.'
-                : region
-                  ? 'В этом регионе пока нет опубликованных профилей.'
-                  : 'Пока нет опубликованных профилей.'}
-          </p>
+          <p>На этой странице нет профилей.</p>
         ) : (
           <DirectoryResults
             items={results.items}
@@ -250,6 +288,12 @@ export default async function Page({ searchParams }: Props) {
           </nav>
         )}
       </section>
+      {emptyDirectory && (
+        <details key={kind} className={styles.searchOptions}>
+          <summary>Параметры поиска</summary>
+          {form}
+        </details>
+      )}
     </main>
   );
 }

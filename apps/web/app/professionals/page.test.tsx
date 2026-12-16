@@ -626,7 +626,7 @@ test('filtering, pagination, tabs, profile navigation and reset retain the inten
   });
   expect(Object.fromEntries(href('Сбросить фильтры').searchParams)).toEqual({
     kind: 'agency',
-    region: 'moscow',
+    region: 'all',
   });
   const listingLink = href('Активные объявления (14)');
   expect(listingLink.hash).toBe('#professional-listings');
@@ -737,6 +737,111 @@ test('filtering listings inside a profile keeps an explicit all-regions director
   expect(href('Татарстан (0)').searchParams.get('from')).toBe(from);
 });
 
+test.each(['agent', 'agency'])(
+  'empty %s directory keeps the filters available and links to listings',
+  async (kind) => {
+    backend.mockImplementation(async (path) =>
+      Response.json(
+        path === '/v1/regions'
+          ? { items: regions }
+          : { items: [], hasMore: false, counts: { agent: 0, agency: 0 } },
+      ),
+    );
+    render(
+      await DirectoryPage({
+        searchParams: Promise.resolve({ kind, layout: 'tiles' }),
+      }),
+    );
+    expect(
+      screen.getByText(
+        kind === 'agent'
+          ? 'Профилей агентов пока нет'
+          : 'Профилей агентств пока нет',
+      ),
+    ).toBeTruthy();
+    const listings = href('Перейти к объявлениям');
+    expect(listings.pathname + listings.search).toBe('/search?region=all');
+    expect(screen.getByText('Параметры поиска').closest('details')?.open).toBe(
+      false,
+    );
+    expect(screen.queryByText('Сбросить фильтры')).toBeNull();
+    expect(screen.queryByText('Плитки')).toBeNull();
+  },
+);
+
+test.each(['agent', 'agency'])(
+  'empty regional %s directory clears region and keeps the selected view',
+  async (kind) => {
+    backend.mockImplementation(async (path) =>
+      Response.json(
+        path === '/v1/regions'
+          ? { items: regions }
+          : { items: [], hasMore: false, counts: { agent: 0, agency: 0 } },
+      ),
+    );
+    render(
+      await DirectoryPage({
+        searchParams: Promise.resolve({
+          kind,
+          region: 'moscow',
+          layout: 'tiles',
+        }),
+      }),
+    );
+    expect(screen.getByText('По этим условиям никого не нашли')).toBeTruthy();
+    expect(Object.fromEntries(href('Сбросить фильтры').searchParams)).toEqual({
+      kind,
+      region: 'all',
+      layout: 'tiles',
+    });
+    expect(screen.queryByText('Перейти к объявлениям')).toBeNull();
+  },
+);
+
+test('empty out-of-range page goes back to the first result page without losing filters', async () => {
+  backend.mockImplementation(async (path) =>
+    Response.json(
+      path === '/v1/regions'
+        ? { items: regions }
+        : { items: [], hasMore: false, counts: { agent: 0, agency: 0 } },
+    ),
+  );
+  render(
+    await DirectoryPage({
+      searchParams: Promise.resolve({
+        kind: 'agent',
+        district: 'Арбат',
+        page: '9',
+      }),
+    }),
+  );
+  expect(screen.getByText('На этой странице нет профилей.')).toBeTruthy();
+  expect(Object.fromEntries(href('На первую страницу').searchParams)).toEqual({
+    kind: 'agent',
+    region: 'all',
+    district: 'Арбат',
+  });
+  expect(screen.queryByText('Перейти к объявлениям')).toBeNull();
+});
+
+test('retry keeps the selected region, page and query if both APIs are down', async () => {
+  backend.mockImplementation(async () => new Response(null, { status: 503 }));
+  const query = {
+    region: 'moscow',
+    kind: 'agency',
+    layout: 'tiles',
+    page: '2',
+    q: 'Восток',
+  };
+  render(await DirectoryPage({ searchParams: Promise.resolve(query) }));
+  expect(Object.fromEntries(href('Повторить запрос').searchParams)).toEqual(
+    query,
+  );
+  expect(
+    screen.getByRole<HTMLSelectElement>('combobox', { name: 'Регион' }).value,
+  ).toBe(query.region);
+});
+
 test('agent lookup ignores invalid options and distinguishes zero matches from a failed directory read', async () => {
   let offline = false;
   backend.mockImplementation(async (path) => {
@@ -763,10 +868,19 @@ test('agent lookup ignores invalid options and distinguishes zero matches from a
   });
   const view = render(await DirectoryPage({ searchParams }));
   expect(screen.getByRole('searchbox', { name: 'ФИО агента' })).toBeTruthy();
-  expect(screen.getByText('По этому запросу ничего не найдено.')).toBeTruthy();
+  expect(screen.getByText('По этим условиям никого не нашли')).toBeTruthy();
+  expect(href('Сбросить фильтры').searchParams.has('q')).toBe(false);
+  expect(
+    screen
+      .getByRole('form', { name: 'Найти специалиста' })
+      .getAttribute('action'),
+  ).toBe('/professionals#professional-results');
+  expect(document.getElementById('professional-results')?.tabIndex).toBe(-1);
   view.unmount();
   offline = true;
   render(await DirectoryPage({ searchParams }));
+  expect(href('Повторить запрос').searchParams.get('q')).toBe('Анна');
+  expect(screen.queryByText('По этим условиям никого не нашли')).toBeNull();
   expect(
     screen.getByText('Каталог специалистов временно недоступен.'),
   ).toBeTruthy();
