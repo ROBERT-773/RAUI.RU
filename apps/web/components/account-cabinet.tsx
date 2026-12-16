@@ -1331,11 +1331,15 @@ export default function AccountCabinet({
         {collection}
       </>
     );
+  const agencyPage =
+    user.role === 'agency' && approved(user) && agentSection === 'card'
+      ? 'card'
+      : deskPage;
   let approvedAgencyContent: ReactNode;
   if (user.role === 'agency' && approved(user)) {
     const page = profileOpen
       ? 'contact'
-      : (workspaceView ?? (deskPage === 'contact' ? 'home' : deskPage));
+      : (workspaceView ?? (agencyPage === 'contact' ? 'home' : agencyPage));
     approvedAgencyContent = (
       <>
         {continueListing && !(page === 'home' && onboarding) && (
@@ -1354,6 +1358,7 @@ export default function AccountCabinet({
         {(page === 'home' ||
           page === 'company' ||
           page === 'team' ||
+          page === 'card' ||
           page === 'organizations' ||
           page === 'analytics') && (
           <AgencyPublicProfiles
@@ -1457,7 +1462,7 @@ export default function AccountCabinet({
     );
   }
   if (isWorkspaceRole(user.role) && user.role !== 'agent') {
-    const page = profileOpen ? 'contact' : (workspaceView ?? deskPage);
+    const page = profileOpen ? 'contact' : (workspaceView ?? agencyPage);
     return (
       <RoleWorkspace
         key={user.id}

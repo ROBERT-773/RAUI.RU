@@ -326,6 +326,147 @@ test('profile images follow editor permissions, public visibility, and versioned
   const logo = ((await orgRes.json()) as { imageId: string }).imageId;
   const publicLogo = 'professionals/' + orgId + '/image/' + logo;
   assert.equal((await call(publicLogo)).status, 200);
+  await t.test(
+    'an agency owner can opt into a personal portrait independently of the company logo',
+    async () => {
+      assert.equal(
+        (await call(own, manager, 'PATCH', { ...form, published: true }))
+          .status,
+        400,
+      );
+      const created = await call(own, manager, 'PATCH', {
+        ...form,
+        name: 'Мария Соколова',
+      });
+      assert.equal(created.status, 200);
+      const personal = (await created.json()) as {
+        id: string;
+        published: boolean;
+      };
+      assert.notEqual(personal.id, orgId);
+      assert.equal(personal.published, false);
+      const put = await call(own + '/image', manager, 'PUT', upload);
+      assert.equal(put.status, 200);
+      const portrait = ((await put.json()) as { imageId: string }).imageId;
+      assert.notEqual(portrait, logo);
+      const guest = 'professionals/' + personal.id + '/image/' + portrait;
+      assert.equal((await call(guest)).status, 404);
+      assert.equal(
+        (await call(own + '/image/' + portrait, manager)).status,
+        200,
+      );
+      assert.equal((await call(own + '/image/' + logo, manager)).status, 404);
+      assert.equal(
+        (await call(agency + '/image/' + portrait, manager)).status,
+        404,
+      );
+      // A publication before the account became an agency is not the owner's consent.
+      await db.query(
+        'UPDATE public_professional_profiles SET published_at=now() WHERE id=$1',
+        [personal.id],
+      );
+      assert.equal((await call(guest)).status, 404);
+      const old = await call(own, manager);
+      assert.equal(
+        ((await old.json()) as { profile: { published: boolean } }).profile
+          .published,
+        false,
+      );
+      const saveDraft = await call(own, manager, 'PATCH', {
+        name: 'Мария Соколова',
+        regionCodes: [],
+      });
+      assert.equal(saveDraft.status, 200);
+      assert.equal((await call(guest)).status, 404);
+      assert.equal(
+        (
+          await call(own, manager, 'PATCH', {
+            name: 'Мария Соколова',
+            regionCodes: ['moscow'],
+          })
+        ).status,
+        200,
+      );
+      const publish = () =>
+        call(own + '/publication', manager, 'PATCH', { published: true });
+      await db.query('UPDATE users SET phone_verified_at=NULL WHERE id=$1', [
+        manager.id,
+      ]);
+      assert.equal((await publish()).status, 403);
+      await db.query('UPDATE users SET phone_verified_at=now() WHERE id=$1', [
+        manager.id,
+      ]);
+      assert.equal((await publish()).status, 200);
+      assert.equal((await call(guest)).status, 200);
+      assert.equal((await publish()).status, 200);
+      assert.equal(
+        (
+          await call(own, manager, 'PATCH', {
+            name: 'Мария Соколова',
+            regionCodes: ['moscow'],
+          })
+        ).status,
+        200,
+      );
+      assert.equal((await call(guest)).status, 200);
+      assert.equal(
+        (
+          await db.query(
+            "SELECT id FROM audit_events WHERE entity_type='professional_profile' AND entity_id=$1 AND action='professional.owner.published'",
+            [personal.id],
+          )
+        ).rows.length,
+        1,
+      );
+      const other = await user('agency');
+      await acceptFixtureDocuments(db, other.id);
+      await db.query(
+        "INSERT INTO memberships(organization_id,user_id,role) VALUES($1,$2,'admin')",
+        [org, other.id],
+      );
+      assert.equal((await call(own, other)).status, 403);
+      assert.equal((await call(own, other, 'PATCH', form)).status, 403);
+      assert.equal(
+        (await call(own + '/image', other, 'PUT', upload)).status,
+        403,
+      );
+      await db.query(
+        'UPDATE memberships SET active=false WHERE organization_id=$1 AND user_id=$2',
+        [org, manager.id],
+      );
+      assert.equal((await call(guest)).status, 404);
+      assert.equal((await call(own, manager)).status, 403);
+      assert.equal(
+        (await call(own + '/image/' + portrait, manager)).status,
+        403,
+      );
+      assert.equal((await publish()).status, 403);
+      assert.equal((await call(publicLogo)).status, 200);
+      await db.query(
+        'UPDATE memberships SET active=true WHERE organization_id=$1 AND user_id=$2',
+        [org, manager.id],
+      );
+      assert.equal(
+        (
+          await call(own + '/publication', manager, 'PATCH', {
+            published: false,
+          })
+        ).status,
+        200,
+      );
+      assert.equal((await call(guest)).status, 404);
+      assert.equal((await call(publicLogo)).status, 200);
+      assert.deepEqual(
+        (
+          await db.query(
+            'SELECT u.role,m.role AS membership FROM users u JOIN memberships m ON m.user_id=u.id WHERE u.id=$1 AND m.organization_id=$2',
+            [manager.id, org],
+          )
+        ).rows,
+        [{ role: 'agency', membership: 'owner' }],
+      );
+    },
+  );
   const revoked = t.mock.method(
     storage,
     'put',

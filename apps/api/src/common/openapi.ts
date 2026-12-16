@@ -3800,6 +3800,9 @@ export function enrichOpenApi(document: OpenAPIObject) {
       ) {
         const publication = path.endsWith('/publication');
         const agency = path.includes('/agency/');
+        if (!agency)
+          operation.description =
+            'Personal profile for an agent or the approved active owner of an active agency. Owners publish separately through /publication. No change of account role or company identity.';
         if (method === 'patch') {
           const input = publication
             ? professionalPublicationInput
@@ -3964,7 +3967,8 @@ export function enrichOpenApi(document: OpenAPIObject) {
           };
         if (path.startsWith('/v1/search/professional-profile/'))
           operation.responses['403'] = {
-            description: 'Profile editing permission is required.',
+            description:
+              'Editing requires permission for the specified profile. Personal images belong to an agent or an approved active agency owner.',
           };
         operation.responses['404'] = {
           description: 'Requested profile or image version is unavailable.',

@@ -1,10 +1,43 @@
+import type { Sql } from '../database/database';
+
+// A public agent identity does not grant an agency account any new role.
+// Recheck the membership at publication, media changes and after loss of access.
+const activeOwner = `SELECT 1 FROM organizations owned
+  JOIN memberships ownership ON ownership.organization_id=owned.id
+  WHERE owned.kind='agency' AND owned.active AND ownership.active
+    AND ownership.role='owner' AND ownership.user_id=u.id`;
+
+export async function canManagePersonalCard(
+  sql: Sql,
+  actor: { id: string; role: string },
+) {
+  if (actor.role === 'agent') return true;
+  if (actor.role !== 'agency') return false;
+  const { rows } = await sql.query(
+    `SELECT 1 FROM users u WHERE u.id=$1 AND u.active
+       AND u.role='agency' AND u.registration_approval_state='approved'
+       AND EXISTS (${activeOwner} FOR SHARE OF owned,ownership)`,
+    [actor.id],
+  );
+  return rows.length === 1;
+}
+
+// The immutable event and published_at share one database transaction timestamp.
+// An old publication as a standalone agent must not promote a new agency owner.
+export const ownerPublished = `EXISTS (
+    SELECT 1 FROM audit_events consent
+    WHERE consent.entity_type='professional_profile' AND consent.entity_id=p.id::text
+      AND consent.action='professional.owner.published' AND consent.actor_id=p.agent_id
+      AND consent.created_at=p.published_at
+  )`;
+
 export const visibleProfessionals = `
         FROM public_professional_regions r
         JOIN public_professional_profiles p ON p.id = r.profile_id
         LEFT JOIN users u ON u.id = p.agent_id
         LEFT JOIN organizations o ON o.id = p.agency_id
         WHERE p.published_at <= now()
-          AND ((u.active AND u.role = 'agent'
+          AND ((u.active AND (u.role = 'agent' OR (u.role='agency' AND ${ownerPublished} AND EXISTS (${activeOwner})))
             AND u.registration_approval_state = 'approved'
             AND u.email_verified_at IS NOT NULL AND u.phone_verified_at IS NOT NULL)
             OR (o.active AND o.kind = 'agency'))

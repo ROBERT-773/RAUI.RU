@@ -16,6 +16,7 @@ import OrganizationEmailOutbox from './organization-email-outbox';
 import { ChevronUp, Mail, Phone, UserPlus } from 'lucide-react';
 import { Button } from './ui/button';
 import styles from './agency-members.module.css';
+import OwnerAgentLink from './owner-agent-link';
 
 type Role = 'admin' | 'member';
 type Member = {
@@ -31,6 +32,7 @@ type Member = {
 };
 type Office = { id: string; name: string; address: string };
 type Props = {
+  ownerWorkspace?: boolean;
   agencyId: string;
   userId: string;
   role: string;
@@ -209,6 +211,7 @@ function Directory({
   role,
   offices,
   kind = 'agency',
+  ownerWorkspace = false,
 }: Props) {
   const path = 'v1/organizations/' + agencyId + '/members';
   const id = useId();
@@ -691,6 +694,12 @@ function Directory({
                       {editing === member.user_id && (
                         <tr className={styles.profileRow} role="row">
                           <td role="cell" colSpan={4}>
+                            {ownerWorkspace &&
+                              own &&
+                              member.active &&
+                              member.role === 'owner' &&
+                              role === 'owner' &&
+                              kind === 'agency' && <OwnerAgentLink />}
                             <ProfileForm
                               member={member}
                               offices={offices}

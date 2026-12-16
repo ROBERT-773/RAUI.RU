@@ -26,7 +26,10 @@ import { loadConfig } from '../../config';
 import { Audit } from '../audit/audit';
 import { Database, type Sql } from '../database/database';
 import { Organizations } from '../organizations/organizations';
-import { visibleProfessionals } from './public-profile-visibility';
+import {
+  canManagePersonalCard,
+  visibleProfessionals,
+} from './public-profile-visibility';
 
 const pageInput = z
   .string()
@@ -208,7 +211,11 @@ export class ProfessionalReviews {
       sql,
     );
     if (!profile) throw new NotFoundException();
-    if (profile.agent_id === actor.id && actor.role === 'agent') return;
+    if (
+      profile.agent_id === actor.id &&
+      (await canManagePersonalCard(sql ?? this.db.pool, actor))
+    )
+      return;
     if (profile.agency_id) {
       try {
         const permission = await this.organizations.permission(

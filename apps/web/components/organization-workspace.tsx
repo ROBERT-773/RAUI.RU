@@ -24,7 +24,9 @@ export default function OrganizationWorkspace({
   view,
   onOfficeCount,
   kind = 'agency',
+  ownerWorkspace = false,
 }: {
+  ownerWorkspace?: boolean;
   id: string;
   role: string;
   userId: string;
@@ -242,6 +244,7 @@ export default function OrganizationWorkspace({
           userId={userId}
           role={role}
           offices={data.offices}
+          ownerWorkspace={ownerWorkspace}
           kind={kind}
         />
       )}

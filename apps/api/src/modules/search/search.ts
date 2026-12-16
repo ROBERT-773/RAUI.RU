@@ -96,7 +96,7 @@ import {
   type ProfessionalCard,
   type ProfessionalNameParts,
 } from '../professional/directory';
-import { AuditModule } from '../audit/audit';
+import { Audit, AuditModule } from '../audit/audit';
 import {
   ProfessionalReviewsController,
   ProfessionalReviews,
@@ -107,6 +107,8 @@ import {
 import { effectiveMode, selectedPhones } from '../listings/public-contact-sql';
 import {
   visibleProfessionals,
+  canManagePersonalCard,
+  ownerPublished,
   profileRegistrationMonth,
   publicAffiliatedAgencies,
   professionalListingOwner,
@@ -350,6 +352,7 @@ export class Search {
     readonly organizations: Organizations,
     readonly travelAreas: TravelAreas = new TravelAreas(db),
     readonly geoLayers: GeoLayersProvider = new EmptyGeoLayers(),
+    private readonly audit: Audit = new Audit(db),
   ) {}
   private travelArea(input: SearchInput) {
     if (!input.travelTime) return undefined;
@@ -373,13 +376,16 @@ export class Search {
         true,
       );
       if (permission.kind !== 'agency') throw new ForbiddenException();
-    } else if (actor.role !== 'agent') throw new ForbiddenException();
+    } else if (!(await canManagePersonalCard(this.db.pool, actor))) {
+      throw new ForbiddenException();
+    }
     const ownerColumn = agencyId ? 'agency_id' : 'agent_id';
     return {
       profile: await this.readProfessionalProfile(
         this.db.pool,
         ownerColumn,
         agencyId ?? actor.id,
+        !agencyId && actor.role === 'agency',
       ),
     };
   }
@@ -388,6 +394,7 @@ export class Search {
     sql: Sql,
     ownerColumn: 'agency_id' | 'agent_id',
     id: string,
+    owner: boolean,
   ) {
     const [profile] = await this.db.rows<
       ProfessionalFacts & {
@@ -400,7 +407,7 @@ export class Search {
         imageId: string | null;
       }
     >(
-      `SELECT p.id, p.image_id AS "imageId", p.display_name AS name, p.published_at IS NOT NULL AS published,
+      `SELECT p.id, p.image_id AS "imageId", p.display_name AS name, (p.published_at IS NOT NULL ${owner ? `AND ${ownerPublished}` : ''}) AS published,
               CASE WHEN p.name_first IS NOT NULL
                 THEN jsonb_build_object('lastName',p.name_last,'firstName',p.name_first,'middleName',p.name_middle)
               END AS "nameParts",
@@ -414,11 +421,15 @@ export class Search {
     return profile ?? null;
   }
   async saveProfessional(actor: Actor, body: unknown, agencyId?: string) {
-    if (!agencyId && actor.role !== 'agent') throw new ForbiddenException();
     const ownerColumn = agencyId ? 'agency_id' : 'agent_id';
     const ownerId = agencyId ?? actor.id;
+    const owner = !agencyId && actor.role === 'agency';
     const input = parse(professionalProfileInput, body);
     const { nameParts, experienceYears } = input;
+    if (owner && input.published === true)
+      throw new BadRequestException(
+        'Сначала сохраните личную карточку, затем нажмите «Опубликовать».',
+      );
     if (agencyId && nameParts)
       throw new BadRequestException('Укажите название агентства');
     if (agencyId && experienceYears !== undefined)
@@ -459,7 +470,7 @@ export class Search {
            (${ownerColumn},display_name,published_at,services,specializations,public_inn,about,show_rating,allow_chat,website_url,name_last,name_first,name_middle,experience_years)
          VALUES ($1,$2,CASE WHEN $3::boolean THEN now() END,COALESCE($4::text[],'{}'),COALESCE($5::text[],'{}'),$6,COALESCE($8::text,''),COALESCE($9::boolean,true),COALESCE($10::boolean,true),$11,$13,$14,$15,$17)
          ON CONFLICT (${ownerColumn}) DO UPDATE SET display_name=EXCLUDED.display_name,
-           published_at=CASE WHEN $3::boolean IS NULL THEN p.published_at ELSE EXCLUDED.published_at END,
+           published_at=CASE WHEN $3::boolean IS NULL ${owner ? `AND ${ownerPublished}` : ''} THEN p.published_at ELSE EXCLUDED.published_at END,
            services=COALESCE($4,p.services),
            specializations=COALESCE($5,p.specializations),
            show_rating=COALESCE($9,p.show_rating),allow_chat=COALESCE($10,p.allow_chat),about=COALESCE($8,p.about),public_inn=CASE WHEN $7 THEN EXCLUDED.public_inn ELSE p.public_inn END,
@@ -468,7 +479,7 @@ export class Search {
            name_first=CASE WHEN EXCLUDED.name_last IS NULL AND p.display_name=EXCLUDED.display_name THEN p.name_first ELSE EXCLUDED.name_first END,
            name_middle=CASE WHEN EXCLUDED.name_first IS NULL AND p.display_name=EXCLUDED.display_name THEN p.name_middle ELSE EXCLUDED.name_middle END,
            experience_years=CASE WHEN $18::boolean THEN EXCLUDED.experience_years ELSE p.experience_years END
-         WHERE $3::boolean IS NOT NULL OR p.published_at IS NULL OR $16::boolean
+         WHERE $3::boolean IS NOT NULL OR p.published_at IS NULL OR $16::boolean ${owner ? `OR NOT ${ownerPublished}` : ''}
          RETURNING id`,
         [
           ownerId,
@@ -512,7 +523,7 @@ export class Search {
             : JSON.stringify(input.districts),
         ],
       );
-      return this.readProfessionalProfile(sql, ownerColumn, ownerId);
+      return this.readProfessionalProfile(sql, ownerColumn, ownerId, owner);
     });
   }
   private async assertProfessionalWrite(
@@ -522,13 +533,14 @@ export class Search {
     publish: boolean,
   ) {
     const [user] = await this.db.rows(
-      `SELECT id FROM users WHERE id=$1 AND active AND ($2::boolean OR role='agent')
+      `SELECT id FROM users WHERE id=$1 AND active AND ($2::boolean OR (role=$4 AND role IN ('agent','agency')))
        AND (NOT $3::boolean OR (registration_approval_state='approved'
          AND email_verified_at IS NOT NULL AND phone_verified_at IS NOT NULL)) FOR SHARE`,
-      [actor.id, Boolean(agencyId), publish],
+      [actor.id, Boolean(agencyId), publish, actor.role],
       sql,
     );
-    if (!user) throw new ForbiddenException();
+    if (!user || (!agencyId && !(await canManagePersonalCard(sql, actor))))
+      throw new ForbiddenException();
     if (agencyId) {
       const permission = await this.organizations.permission(
         actor,
@@ -544,15 +556,15 @@ export class Search {
     body: unknown,
     agencyId?: string,
   ) {
-    if (!agencyId && actor.role !== 'agent') throw new ForbiddenException();
     const { published } = parse(professionalPublicationInput, body);
     const ownerColumn = agencyId ? 'agency_id' : 'agent_id';
     const ownerId = agencyId ?? actor.id;
+    const owner = !agencyId && actor.role === 'agency';
     return this.db.transaction(async (sql) => {
       await this.assertProfessionalWrite(sql, actor, agencyId, published);
       const [profile] = await this.db.rows<{ id: string; published: boolean }>(
-        `SELECT id,published_at IS NOT NULL AS published
-         FROM public_professional_profiles WHERE ${ownerColumn}=$1 FOR UPDATE`,
+        `SELECT p.id,(p.published_at IS NOT NULL ${owner ? `AND ${ownerPublished}` : ''}) AS published
+         FROM public_professional_profiles p WHERE ${ownerColumn}=$1 FOR UPDATE OF p`,
         [ownerId],
         sql,
       );
@@ -566,12 +578,24 @@ export class Search {
         if (!region)
           throw new BadRequestException('Select at least one work region');
       }
-      if (profile.published !== published)
+      if (profile.published !== published) {
         await sql.query(
           'UPDATE public_professional_profiles SET published_at=CASE WHEN $2::boolean THEN now() END WHERE id=$1',
           [profile.id, published],
         );
-      return this.readProfessionalProfile(sql, ownerColumn, ownerId);
+        if (owner) {
+          await this.audit.record(
+            sql,
+            actor.id,
+            published
+              ? 'professional.owner.published'
+              : 'professional.owner.withdrawn',
+            'professional_profile',
+            profile.id,
+          );
+        }
+      }
+      return this.readProfessionalProfile(sql, ownerColumn, ownerId, owner);
     });
   }
   async professionals(query: unknown) {

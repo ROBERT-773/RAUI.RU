@@ -11,6 +11,7 @@ import { Building2 } from 'lucide-react';
 import Link from 'next/link';
 import { api } from '../lib/client';
 import AgentPublicProfile from './agent-public-profile';
+import OwnerAgentLink from './owner-agent-link';
 import AgencyMembers from './agency-members';
 import OrganizationWorkspace from './organization-workspace';
 import ProfileProgress from './profile-progress';
@@ -64,7 +65,8 @@ export default function AgencyPublicProfiles({
     phone_verified_at?: string | null;
   };
   kind?: 'developer' | 'agency';
-  view?: 'all' | 'home' | 'company' | 'team' | 'analytics' | 'projects';
+  view?:
+    'all' | 'home' | 'company' | 'team' | 'analytics' | 'projects' | 'card';
   canList?: boolean;
   canCreateDeveloperProject?: boolean;
   showCompanyProfile?: boolean;
@@ -139,7 +141,7 @@ export default function AgencyPublicProfiles({
     };
   }, [accepted, attempt, developerWorkspace, selectionKey, userId, view]);
   useEffect(() => {
-    if (selectedId && !loading && !error && view !== 'all') {
+    if (selectedId && !loading && !error && view !== 'all' && view !== 'card') {
       try {
         sessionStorage.setItem(selectionKey, selectedId);
       } catch {
@@ -220,6 +222,46 @@ export default function AgencyPublicProfiles({
     if (editorReady && selected)
       document.getElementById('agency-profile-editor')?.focus();
   }, [editorReady, selected]);
+  const ownerWorkspace = kind === 'agency' && canCreate;
+  if (view === 'card') {
+    if (loading) return <p role="status">Загружаем карточку…</p>;
+    if (error)
+      return (
+        <section>
+          <p role="alert">{error}</p>
+          <button
+            type="button"
+            onClick={() => {
+              setLoading(true);
+              setError('');
+              setAttempt((current) => current + 1);
+            }}
+          >
+            Попробовать снова
+          </button>
+        </section>
+      );
+    if (
+      !ownerWorkspace ||
+      !agencies.some(
+        (item) => item.kind === 'agency' && item.membership_role === 'owner',
+      )
+    )
+      return (
+        <section>
+          <p>
+            Личная карточка агента доступна владельцу действующего агентства.
+          </p>
+          <Link href="/account?section=company">Моя компания</Link>
+        </section>
+      );
+    return (
+      <section aria-label="Личная карточка агента">
+        <Link href="/account?section=company">← Моя компания</Link>
+        <AgentPublicProfile expanded initialName="" />
+      </section>
+    );
+  }
   const profile = (
     <section
       id="agencies"
@@ -390,6 +432,10 @@ export default function AgencyPublicProfiles({
       )}
       {selected && (
         <>
+          {view === 'company' &&
+            ownerWorkspace &&
+            selected.kind === 'agency' &&
+            selected.membership_role === 'owner' && <OwnerAgentLink />}
           {(view !== 'company' || developerWorkspace) && (
             <label
               className={developerWorkspace ? s.companySelection : undefined}
@@ -512,6 +558,7 @@ export default function AgencyPublicProfiles({
             !(view === 'home' && renderOverview) && (
               <OrganizationWorkspace
                 key={selectedId}
+                ownerWorkspace={ownerWorkspace}
                 id={selectedId}
                 role={selected.membership_role}
                 kind={selected.kind === 'developer' ? 'developer' : 'agency'}

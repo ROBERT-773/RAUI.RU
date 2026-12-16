@@ -159,7 +159,7 @@ function ProfileEditor({
   const [profile, setProfile] = useState<Profile | null>(null);
   const [regions, setRegions] = useState<{ code: string; name: string }[]>([]);
   const [status, setStatus] = useState('Загружаем профиль…');
-  const [savedAt, setSavedAt] = useState<number | null>(null);
+
   const [certificateStatus, setCertificateStatus] = useState('');
   const [ready, setReady] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -170,11 +170,7 @@ function ProfileEditor({
   const profileAction = useRef(false);
   const savedForm = useRef('');
   const savedExperience = useRef<FormDataEntryValue | null>(null);
-  useEffect(() => {
-    if (savedAt === null) return;
-    const timer = window.setTimeout(() => setSavedAt(null), 4200);
-    return () => window.clearTimeout(timer);
-  }, [savedAt]);
+
   const attachForm = useCallback((element: HTMLFormElement | null) => {
     if (element) {
       savedForm.current = formSignature(element);
@@ -395,6 +391,7 @@ function ProfileEditor({
       if (mounted.current) setSaving(false);
     }
   }
+  const needsName = compact && !initialName && !profile;
   const imageEditor =
     ready &&
     (profile ? (
@@ -432,12 +429,20 @@ function ProfileEditor({
           />
         </h3>
         <p>
-          Имя из регистрации уже подставлено. Сохраните его, чтобы выбрать
-          фотографию.
+          {needsName
+            ? 'Укажите имя и сохраните карточку. Затем можно добавить портрет. Логотип агентства останется на месте.'
+            : 'Имя из регистрации уже подставлено. Сохраните его, чтобы выбрать фотографию.'}
         </p>
-        <button type="submit" form={formId} disabled={saving} data-focus-photo>
-          Сохранить имя и добавить фото
-        </button>
+        {!needsName && (
+          <button
+            type="submit"
+            form={formId}
+            disabled={saving}
+            data-focus-photo
+          >
+            Сохранить имя и добавить фото
+          </button>
+        )}
       </div>
     ) : (
       <p>
@@ -523,7 +528,9 @@ function ProfileEditor({
         <form
           ref={attachForm}
           id={formId}
+          className={profileStyles.editor}
           onChange={(event) => {
+            if (status === 'Профиль сохранён.') setStatus('');
             const form = event.currentTarget;
             setUnsaved(formSignature(form) !== savedForm.current);
             if (
@@ -635,7 +642,6 @@ function ProfileEditor({
               setProfile(saved);
               window.dispatchEvent(new Event('raui-profile-saved'));
               setStatus('Профиль сохранён.');
-              setSavedAt(Date.now());
             } catch (error) {
               if (!mounted.current) return;
               if (
@@ -967,11 +973,14 @@ function ProfileEditor({
             <button
               type="submit"
               className={profileStyles.save}
+              data-focus-photo={needsName ? true : undefined}
               disabled={saving}
             >
-              {privateSetup && !profile
-                ? 'Сохранить карточку'
-                : 'Сохранить профиль'}
+              {needsName
+                ? 'Сохранить имя и добавить фото'
+                : privateSetup && !profile
+                  ? 'Сохранить карточку'
+                  : 'Сохранить профиль'}
             </button>
             {!privateSetup && (
               <button
@@ -1012,12 +1021,10 @@ function ProfileEditor({
       <p
         role="status"
         className={
-          status === 'Профиль сохранён.' && savedAt !== null
-            ? profileStyles.saveToast
-            : undefined
+          status === 'Профиль сохранён.' ? profileStyles.saved : undefined
         }
       >
-        {status === 'Профиль сохранён.' && savedAt !== null && (
+        {status === 'Профиль сохранён.' && (
           <CheckCircle2 size={20} aria-hidden="true" />
         )}
         {status}

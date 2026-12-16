@@ -1,11 +1,12 @@
 .profileSummary,
 .reviews {
   min-width: 0;
-  margin-block: 0 14px;
+  margin-block: 12px 14px;
   padding: clamp(10px, 3vw, 16px);
-  border: 1px solid #d5e0e6;
+  border: 1px solid var(--cabinet-line, #d5e0e6);
   border-radius: 12px;
-  background: #fff;
+  background: var(--cabinet-surface, #fff);
+  color: var(--cabinet-ink, #172a33);
 }
 
 .reviews {
@@ -52,12 +53,12 @@
   width: fit-content;
   min-height: 44px;
   margin-block-start: 4px;
-  color: #005672;
+  color: var(--cabinet-link, #005672);
   font-size: 0.875rem;
 }
 .ratingVisibility {
   margin: 0;
-  color: #536977;
+  color: var(--cabinet-muted, #526878);
   font-size: 0.875rem;
 }
 
@@ -74,7 +75,7 @@
   position: absolute;
   inset-inline-start: 0;
   overflow: hidden;
-  color: #945813;
+  color: var(--cabinet-link, #945813);
 }
 
 .list {
@@ -86,7 +87,7 @@
   display: grid;
   gap: 8px;
   min-width: 0;
-  border-block-start: 1px solid #dce4e8;
+  border-block-start: 1px solid var(--cabinet-line, #dce4e8);
   padding-block: 10px;
 }
 .review[hidden] {
@@ -105,7 +106,7 @@
 }
 
 .date {
-  color: #526878;
+  color: var(--cabinet-muted, #526878);
   font-size: 0.875rem;
 }
 
@@ -121,9 +122,9 @@
 .draft {
   min-width: 0;
   padding: 8px 10px;
-  border: 1px solid #dce4e8;
+  border: 1px solid var(--cabinet-line, #dce4e8);
   border-radius: 8px;
-  background: #f5fafc;
+  background: var(--cabinet-raised, #f5fafc);
 }
 
 .reply {
@@ -131,12 +132,13 @@
 }
 
 .case[data-state='pending'] {
-  background: #fff8eb;
+  background: var(--cabinet-raised, #fff8eb);
+  border-inline-start: 3px solid #b88d55;
 }
 
 .case[data-state='removed'] {
   border-inline-start: 3px solid #a34950;
-  background: #fff7f7;
+  background: var(--cabinet-raised, #fff7f7);
 }
 
 .caseDetails:not([hidden]) {
@@ -181,7 +183,7 @@ form.draft button {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  color: #005672;
+  color: var(--cabinet-link, #005672);
   font-weight: 650;
 }
 
@@ -199,10 +201,10 @@ form.draft button {
   box-sizing: border-box;
   width: min(calc(100% - 24px), 29rem);
   padding: 12px;
-  border: 1px solid #d5e0e6;
+  border: 1px solid var(--cabinet-line, #d5e0e6);
   border-radius: 12px;
-  background: #fff;
-  color: #172a33;
+  background: var(--cabinet-surface, #fff);
+  color: var(--cabinet-ink, #172a33);
 }
 
 .appealDialog::backdrop {

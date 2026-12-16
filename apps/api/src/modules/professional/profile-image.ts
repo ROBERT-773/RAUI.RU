@@ -29,7 +29,10 @@ import { Database, type Sql } from '../database/database';
 import { uploadSchema, validateImage } from '../media/media';
 import { ObjectStorage } from '../media/storage';
 import { Organizations } from '../organizations/organizations';
-import { visibleProfessionals } from './public-profile-visibility';
+import {
+  canManagePersonalCard,
+  visibleProfessionals,
+} from './public-profile-visibility';
 import {
   type CertificateDocument,
   prepareProfessionalCertificate,
@@ -73,7 +76,11 @@ export class ProfessionalProfileImages {
       [actor.id, !agencyId],
       sql,
     );
-    if (!user || (!agencyId && user.role !== 'agent'))
+    if (
+      !user ||
+      (!agencyId &&
+        !(await canManagePersonalCard(sql, { id: actor.id, role: user.role })))
+    )
       throw new ForbiddenException();
     if (agencyId) {
       const permission = await this.organizations.permission(

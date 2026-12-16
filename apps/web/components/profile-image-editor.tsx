@@ -1,5 +1,6 @@
 'use client';
 import Image from 'next/image';
+import { ImagePlus } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { api, ApiError } from '../lib/client';
 import { centerAvatarCrop } from '../lib/avatar';
@@ -318,8 +319,9 @@ export default function ProfileImageEditor({
           void change('upload');
         }}
       >
-        <label>
-          Файл изображения
+        <label className={styles.pickImage}>
+          <ImagePlus size={19} aria-hidden="true" />
+          {agency ? 'Выбрать логотип' : 'Выбрать фото'}
           <input
             ref={input}
             type="file"
@@ -329,7 +331,9 @@ export default function ProfileImageEditor({
             onChange={(event) => chooseFile(event.target.files?.[0] ?? null)}
           />
         </label>
-        <p id={hintId}>{fileHint}</p>
+        <p id={hintId} className={styles.fileHint}>
+          {file ? file.name : fileHint}
+        </p>
         {!agency && suggestedPhoto && (
           <button
             type="button"

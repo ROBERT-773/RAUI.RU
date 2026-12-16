@@ -14,6 +14,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { z } from 'zod';
+import { visibleProfessionals } from '../professional/public-profile-visibility';
 import {
   Actor,
   CurrentActor,
@@ -159,7 +160,9 @@ export class Organizations {
       const [stats] = await this.db.rows(
         `SELECT
         (SELECT count(*)::int FROM memberships m WHERE m.organization_id=$1 AND m.active) AS employees,
-        (SELECT count(*)::int FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.organization_id=$1 AND m.active AND u.role='agent') AS agents,
+        (SELECT count(*)::int FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.organization_id=$1 AND m.active AND
+          (u.role='agent' OR (u.role='agency' AND EXISTS (
+              SELECT 1 ${visibleProfessionals} AND p.agent_id=m.user_id)))) AS agents,
         (SELECT count(*)::int FROM listings WHERE organization_id=$1 AND deleted_at IS NULL) AS listings,
         count(*) FILTER (WHERE e.kind='view')::int AS views,
         count(*) FILTER (WHERE e.kind='contact_reveal')::int AS reveals

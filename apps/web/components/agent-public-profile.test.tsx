@@ -44,7 +44,7 @@ function show(agency = false) {
   return result;
 }
 const choose = (file: File) =>
-  fireEvent.change(screen.getByLabelText('Файл изображения'), {
+  fireEvent.change(screen.getByLabelText(/^Выбрать (фото|логотип)$/), {
     target: { files: [file] },
   });
 beforeEach(() => {
@@ -474,7 +474,7 @@ test('saves a new unpublished profile first, then adds, replaces and removes its
   });
   show();
   await screen.findByText('Сохраните профиль, чтобы добавить фото агента.');
-  expect(screen.queryByLabelText('Файл изображения')).toBeNull();
+  expect(screen.queryByLabelText(/^Выбрать (фото|логотип)$/)).toBeNull();
   fireEvent.change(screen.getByRole('textbox', { name: /^Фамилия/ }), {
     target: { value: 'Соколова' },
   });
@@ -608,7 +608,7 @@ test('switching an organization during upload cannot place its logo on another p
     };
   });
   const view = show(true);
-  await screen.findByLabelText('Файл изображения');
+  await screen.findByLabelText(/^Выбрать (фото|логотип)$/);
   choose(png());
   fireEvent.click(screen.getByRole('button', { name: 'Загрузить логотип' }));
   await waitFor(() =>
@@ -620,7 +620,7 @@ test('switching an organization during upload cannot place its logo on another p
   );
   view.rerender(<AgentPublicProfile agencyId="second" />);
   fireEvent.click(screen.getByText('Публичный профиль агентства'));
-  await screen.findByLabelText('Файл изображения');
+  await screen.findByLabelText(/^Выбрать (фото|логотип)$/);
   await act(async () => {
     complete({ imageId: 'old-logo' });
   });

@@ -41,6 +41,44 @@ const employees = [
   },
   { user_id: 'guest', display_name: 'Николай', role: 'member', active: false },
 ];
+test('only the agency owner gets the personal profile link on their own row', async () => {
+  serve();
+  const { rerender } = render(
+    <AgencyMembers
+      agencyId="agency"
+      userId="lead"
+      role="owner"
+      ownerWorkspace
+    />,
+  );
+  const open = await screen.findAllByRole('button', {
+    name: 'Редактировать карточку',
+  });
+  fireEvent.click(open[0]!);
+  const action = screen.getByRole('link', { name: /Я также работаю агентом/ });
+  expect(action.getAttribute('href')).toBe('/account?section=card');
+  fireEvent.click(open[1]!);
+  expect(
+    screen.queryByRole('link', { name: /Я также работаю агентом/ }),
+  ).toBeNull();
+  fireEvent.click(open[0]!);
+  rerender(
+    <AgencyMembers
+      agencyId="agency"
+      userId="lead"
+      role="owner"
+      kind="developer"
+      ownerWorkspace
+    />,
+  );
+  expect(
+    screen.queryByRole('link', { name: /Я также работаю агентом/ }),
+  ).toBeNull();
+  rerender(<AgencyMembers agencyId="agency" userId="lead" role="owner" />);
+  expect(
+    screen.queryByRole('link', { name: /Я также работаю агентом/ }),
+  ).toBeNull();
+});
 function serve() {
   vi.mocked(api).mockImplementation(async (url) =>
     url === path ? employees : { items: [], nextCursor: null },
