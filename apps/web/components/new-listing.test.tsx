@@ -2645,6 +2645,132 @@ test('declining device location keeps the entered address and manual controls', 
   ).toBe(false);
 });
 
+const privateHint = 'Укажите адрес до номера дома, без номера квартиры.';
+const privateAddress = 'Москва, Тверская улица, д. 8, кв. 9876';
+const buildingAddress = 'Москва, 4-й квартал, д. 8/2, корп. 3, стр. 1';
+
+test('private address prevents automatic GET and explicit POST until corrected', async () => {
+  setup();
+  const respond = vi.mocked(api).getMockImplementation()!;
+  vi.mocked(api).mockImplementation(async (path, ...args) => {
+    if (path === 'v1/geo/nominatim') return { status: 'ok', candidates: [] };
+    return respond(path, ...args);
+  });
+  render(<NewListing standalone onCreated={vi.fn()} />);
+  await chooseApartment('Сдать надолго');
+  await screen.findByLabelText('Площадь *');
+  await advanceStep();
+  const address = screen.getByLabelText('Адрес');
+  const search = screen.getByRole('button', { name: 'Найти адрес' });
+  const calls = () =>
+    vi
+      .mocked(api)
+      .mock.calls.filter(
+        ([path]) =>
+          path.startsWith('v1/geo/geocode?') || path === 'v1/geo/nominatim',
+      );
+  fireEvent.change(address, { target: { value: privateAddress } });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 750));
+  });
+  await act(async () => {
+    fireEvent.keyDown(address, { key: 'Enter' });
+  });
+  await advanceStep(search);
+  expect(calls()).toHaveLength(0);
+  expect(address).toHaveProperty('value', privateAddress);
+  expect(document.activeElement).toBe(address);
+  expect(screen.getAllByText(privateHint)).toHaveLength(1);
+  fireEvent.change(address, { target: { value: buildingAddress } });
+  expect(screen.queryByText(privateHint)).toBeNull();
+  await waitFor(() => expect(calls()).toHaveLength(1), { timeout: 3000 });
+  expect(calls()[0]![0]).toContain('v1/geo/geocode?');
+  await act(async () => {
+    fireEvent.keyDown(address, { key: 'Enter' });
+  });
+  expect(calls()[1]?.[0]).toBe('v1/geo/nominatim');
+  expect(calls()[1]?.[2]).toEqual({ q: buildingAddress });
+});
+
+test.each([
+  ['Адрес', 'address', privateAddress],
+  ['Населённый пункт', 'locality', 'Москва, квартира №123'],
+  ['Район', 'district', 'Тверской, комн. 47'],
+] as const)(
+  'private address in %s stays editable and blocks submission with coordinates',
+  async (label, field, value) => {
+    const drafts = setup();
+    const id = '11111111-1111-4111-8111-111111111111';
+    drafts.set(id, {
+      id,
+      version: 1,
+      form: {
+        step: 2,
+        category: 'apartment',
+        deal: 'long_rent',
+        region: 'moscow',
+        organizationId: '',
+        locality: 'Москва',
+        address: buildingAddress,
+        longitude: '37.6',
+        latitude: '55.7',
+        attributes: { area: '40', floor: '4', floors: '9' },
+        title: '',
+        price: '',
+        terms: {},
+        [field]: value,
+      },
+    });
+    render(
+      <NewListing
+        standalone
+        initialDraftId={id}
+        accountUserId="owner-a"
+        onCreated={vi.fn()}
+      />,
+    );
+    const submit = await screen.findByRole('button', {
+      name: 'Перейти к фотографиям',
+    });
+    expect(screen.queryByText(privateHint)).toBeNull();
+    await advanceStep(submit);
+    expect(
+      vi
+        .mocked(api)
+        .mock.calls.some(
+          ([path, method]) => path === 'v1/listings' && method === 'POST',
+        ),
+    ).toBe(false);
+    const target = screen.getByLabelText(label);
+    expect(document.activeElement).toBe(target);
+    expect(target).toHaveProperty('value', value);
+    expect(target.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getAllByText(privateHint)).toHaveLength(1);
+    await advanceStep(screen.getByRole('button', { name: 'Найти адрес' }));
+    expect(
+      vi
+        .mocked(api)
+        .mock.calls.some(
+          ([path]) =>
+            path.startsWith('v1/geo/geocode?') || path === 'v1/geo/nominatim',
+        ),
+    ).toBe(false);
+    await advanceStep(
+      screen.getByRole('button', { name: 'К характеристикам' }),
+    );
+    expect(document.activeElement).toBe(target);
+    await advanceStep(
+      screen.getByRole('button', { name: 'Сохранить в черновики' }),
+    );
+    expect(drafts.get(id)?.form[field]).toBe(value);
+    fireEvent.change(target, {
+      target: { value: field === 'address' ? buildingAddress : 'Москва' },
+    });
+    expect(screen.queryByText(privateHint)).toBeNull();
+    expect(target.getAttribute('aria-invalid')).toBeNull();
+  },
+);
+
 test('selecting a geocoded address fills its locality and coordinates', async () => {
   setup();
   render(<NewListing onCreated={vi.fn()} />);
@@ -2858,6 +2984,143 @@ test('a standalone address fills the region and city and keeps the selected map 
 });
 
 test.each([
+  { change: 'same address', selection: {}, keep: true },
+  { change: 'same address and map point', selection: {}, keep: true },
+  {
+    change: 'different house at the same point',
+    selection: { formatted: 'Москва, Тверская улица, 11' },
+    keep: false,
+  },
+  {
+    change: 'different point for the same address',
+    selection: { longitude: 37.6201 },
+    keep: false,
+  },
+])(
+  'address lookup by Enter in a restored rental draft: $change',
+  async ({ change, selection, keep }) => {
+    const drafts = setup();
+    map.simulateSelection = change === 'same address and map point';
+    const original = map.simulateSelection
+      ? { ...nearbyAddress, latitude: 55.9501, longitude: 37.4948 }
+      : nearbyAddress;
+    const id = '11111111-1111-4111-8111-111111111111';
+    const stations = {
+      metro: 'Тверская',
+      metro_walk_minutes: '9',
+      metro_transit_minutes: '12',
+      additional_metro: 'Пушкинская',
+      additional_metro_walk_minutes: '14',
+      additional_metro_transit_minutes: '8',
+    };
+    drafts.set(id, {
+      id,
+      version: 1,
+      form: {
+        step: 1,
+        category: 'apartment',
+        deal: 'long_rent',
+        region: nearbyAddress.regionCode,
+        organizationId: '',
+        locality: nearbyAddress.locality,
+        address: nearbyAddress.formatted,
+        longitude: String(original.longitude),
+        latitude: String(original.latitude),
+        coordinatesFromSuggestion: true,
+        attributes: { ...stations, area: '40', floors: '9', floor: '4' },
+        houseAutofill: { floors: '9' },
+        title: '',
+        price: '',
+        terms: {},
+      },
+    });
+    const candidate = {
+      ...original,
+      ...selection,
+      houseHints: { floors: 12 },
+    };
+    const respond = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation(async (path, ...args) => {
+      if (path === 'v1/categories/apartment/attributes')
+        return [
+          ...((await respond(path, ...args)) as object[]),
+          ...Object.keys(stations).map((code) => ({
+            code,
+            name: code,
+            kind: code.endsWith('_minutes') ? 'number' : 'string',
+            required: false,
+            options: [],
+          })),
+        ];
+      if (path === 'v1/geo/nominatim')
+        return { status: 'ok', candidates: [candidate] };
+      if (path === 'v1/geo/reverse-geocode')
+        return [{ ...candidate, latitude: candidate.latitude + 0.0001 }];
+      if (path === 'v1/geo/travel-time/stations') return { routes: [] };
+      return respond(path, ...args);
+    });
+    const view = () => (
+      <NewListing
+        standalone
+        initialDraftId={id}
+        accountUserId="owner-a"
+        onCreated={vi.fn()}
+      />
+    );
+    const first = render(view());
+    await screen.findByText('Метро и МЦД');
+    const address = screen.getByLabelText('Адрес');
+    fireEvent.keyDown(address, { key: 'Enter' });
+    fireEvent.click(
+      await screen.findByRole('button', { name: candidate.formatted }),
+    );
+    expect(document.activeElement).toBe(address);
+    if (map.simulateSelection) {
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole('button', { name: 'Подтвердить точку на карте' }),
+        );
+      });
+    }
+    await advanceStep(
+      screen.getByRole('button', { name: 'Сохранить в черновики' }),
+    );
+    const saved = drafts.get(id)!.form;
+    expect(saved).toMatchObject({
+      address: candidate.formatted,
+      longitude: String(candidate.longitude),
+      latitude: String(candidate.latitude),
+      attributes: { area: '40', floor: '4' },
+    });
+    expect(saved.attributes).toEqual({
+      area: '40',
+      floor: '4',
+      floors: keep ? '9' : '12',
+      ...(keep ? stations : {}),
+    });
+    expect(saved.houseAutofill).toEqual({ floors: keep ? '9' : '12' });
+    first.unmount();
+    render(view());
+    await screen.findByDisplayValue(candidate.formatted);
+    await screen.findByLabelText('Площадь *');
+    if (keep) {
+      fireEvent.click(await screen.findByText('Метро и МЦД'));
+      expect(
+        screen.getByRole('button', { name: /Основная.*Тверская/ }),
+      ).toBeTruthy();
+      expect(
+        screen.getByRole('button', { name: /Вторая.*Пушкинская/ }),
+      ).toBeTruthy();
+    } else {
+      await waitFor(() =>
+        expect(screen.queryByText('Проверяем время до станций…')).toBeNull(),
+      );
+      expect(screen.queryByText('Метро и МЦД')).toBeNull();
+    }
+  },
+);
+
+test.each([
   ['Сдать надолго', 'server'],
   ['Сдать надолго', 'offline'],
   ['Продать', 'server'],
@@ -2954,7 +3217,7 @@ test.each([
         name: /Тверская.*Пешком 9 мин.*На транспорте 12 мин/,
       }),
     );
-    fireEvent.click(transport.getByRole('button', { name: 'Дополнительная' }));
+    fireEvent.click(transport.getByRole('button', { name: 'Вторая' }));
     fireEvent.click(
       transport.getByRole('button', { name: /Пушкинская.*Пешком 14 мин/ }),
     );
@@ -2998,7 +3261,7 @@ test.each([
       await screen.findByRole('group', { name: 'Ближайшие станции' }),
     );
     expect(
-      restored.getByRole('button', { name: /Дополнительная.*Пушкинская/ }),
+      restored.getByRole('button', { name: /Вторая.*Пушкинская/ }),
     ).toBeTruthy();
     expect(
       (

@@ -502,6 +502,8 @@ export class Listings {
           'propertyId' in input
             ? await this.properties.access(actor, input.propertyId, sql, true)
             : await this.properties.createWithSql(actor, input.property, sql);
+        if ('propertyId' in input)
+          await this.properties.checkListingAddress(property, sql);
         validateNewBuildSaleContract(
           input.dealType,
           property.category_code,
@@ -1335,6 +1337,7 @@ export class Listings {
     listing: Listing,
     property: Property,
     policy?: { strict: boolean; requireUtilities: boolean },
+    replacement?: ActiveEditFields['address'],
   ) {
     if (policy?.strict) {
       requireManualScenario(listing.deal_type, property.category_code);
@@ -1355,6 +1358,7 @@ export class Listings {
       property,
       sql,
       policy?.strict ? listing.deal_type : undefined,
+      replacement,
     );
   }
   private async validateActiveEdit(
@@ -1366,7 +1370,13 @@ export class Listings {
     const policy = await this.sourcePolicy(sql, proposed);
     const { minimumPhotos } = policy;
     this.validateOfferContent(proposed);
-    await this.completeOffer(sql, proposed, property, policy);
+    await this.completeOffer(
+      sql,
+      proposed,
+      property,
+      policy,
+      revision.fields.address,
+    );
     this.validateOfferPrice(proposed);
     await requirePublicationContact(sql, proposed);
     if (revision.fields.media)

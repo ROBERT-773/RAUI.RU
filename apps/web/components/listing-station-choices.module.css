@@ -1,5 +1,7 @@
 .root {
+  container: station-options / inline-size;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-inline-size: 0;
   gap: 0.6rem;
   margin: 0;
@@ -9,11 +11,29 @@
   margin: 0;
 }
 
+.root > :is(p, .slots, .choices) {
+  grid-column: 1 / -1;
+}
+
 .slots,
 .choices {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
   gap: 0.4rem;
+}
+
+.slots {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@container station-options (max-width: 13.99rem) {
+  .slots {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container station-options (min-width: 29rem) {
+  .slots {
+    grid-template-columns: repeat(auto-fit, minmax(6.75rem, 1fr));
+  }
 }
 
 .choices {
@@ -39,16 +59,38 @@
 
 .slots button[aria-pressed='true'],
 .choices button[aria-pressed='true'] {
-  border-color: currentColor;
+  color: #fff;
+  background: #145db6;
+  border-color: #145db6;
   box-shadow: inset 0 0 0 1px currentColor;
+}
+@media (forced-colors: active) {
+  .root button[aria-pressed='true'] {
+    border-color: Highlight;
+  }
 }
 
 .slots button span,
-.choices button span {
+.choices button > span {
   font-size: 0.85em;
 }
 
+.duration {
+  display: inline-block;
+}
+
+@container station-options (max-width: 11rem) {
+  .slots button,
+  .choices button {
+    padding-inline: 3cqi;
+    font-size: min(1rem, 14cqi);
+  }
+}
+
 .remove {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
   justify-self: start;
   min-block-size: 2.75rem;
 }

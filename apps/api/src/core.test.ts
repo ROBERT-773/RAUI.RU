@@ -2483,6 +2483,150 @@ test('required text must contain content when publishing, while zero and false c
     );
   validateAttributes(definitions, { ...values, details: 'Description' }, true);
 });
+test('flat and room addresses stay public-safe on create, reuse, patch and active edit', async () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  const actor: Actor = {
+    id,
+    role: 'owner',
+    session_id: id,
+    email_verified_at: 'now',
+    phone_verified_at: 'now',
+  };
+  const property = {
+    id,
+    version: 1,
+    category_code: 'apartment',
+    created_by: id,
+    organization_id: null,
+    building_id: null,
+    floor_id: null,
+    address_id: 'existing',
+    attributes: {},
+  };
+  const house = {
+    formatted: 'Квартал 7, дом 8/2, корп. 3',
+    locality: 'Москва',
+    regionCode: 'moscow',
+    longitude: 37.6,
+    latitude: 55.7,
+  };
+  const stored = { ...house, district: 'район, кв. №8' };
+  let confirmed: typeof house = stored;
+  let confirmations = 0;
+  const service = Object.assign(Object.create(Properties.prototype) as object, {
+    access: async () => property,
+    catalog: { definitions: async () => [] },
+    db: {
+      transaction: async (operation: (sql: object) => unknown) => operation({}),
+      rows: async () => [],
+    },
+    geo: {
+      read: async () => stored,
+      create: async () =>
+        assert.fail('Unit must not be written into a public address'),
+      confirmPublishedEditAddress: async () => {
+        confirmations++;
+        return confirmed;
+      },
+    },
+  }) as unknown as Properties;
+  const sql = {} as Pool;
+  const error = /без номера квартиры или комнаты/;
+  for (const address of [
+    { ...house, formatted: 'Лесная, д. 8кв.17' },
+    { ...house, locality: 'Москва, комн. №7' },
+    { ...house, formatted: 'Лесная, 8, кв-17' },
+    { ...house, locality: 'Москва, квартира — 17' },
+    { ...house, district: 'комн. - 8' },
+    stored,
+  ]) {
+    for (const category of [
+      'apartment',
+      'new_build',
+      'secondary',
+      'aparthotel',
+      'room',
+    ]) {
+      await assert.rejects(
+        service.createWithSql(
+          actor,
+          { category, address, attributes: {} },
+          sql,
+        ),
+        error,
+      );
+    }
+    await assert.rejects(
+      service.patch(actor, id, { version: 1, address }),
+      error,
+    );
+    await assert.rejects(
+      service.resolveActiveEditAddress(sql, property, address),
+      error,
+    );
+  }
+  const listings = Object.assign(Object.create(Listings.prototype) as object, {
+    properties: service,
+    idem: {
+      run: async (
+        _actor: Actor,
+        _name: string,
+        _key: unknown,
+        _input: unknown,
+        operation: (sql: Pool) => unknown,
+      ) => operation(sql),
+    },
+  }) as unknown as Listings;
+  await assert.rejects(
+    listings.create(
+      actor,
+      { propertyId: id, dealType: 'long_rent' },
+      undefined,
+    ),
+    error,
+  );
+  await assert.rejects(service.complete(property, sql), error);
+  await assert.rejects(
+    service.resolveActiveEditAddress(sql, property, {
+      ...house,
+      formatted: 'Лесная, дом 9',
+    }),
+    error,
+  );
+  await service.checkListingAddress(property, sql, house);
+  // Reselecting the same house without a district can replace an unsafe
+  // district only after confirmation, without erasing a valid one.
+  await assert.rejects(
+    service.resolveActiveEditAddress(sql, property, house),
+    error,
+  );
+  confirmed = house;
+  assert.deepEqual(
+    await service.resolveActiveEditAddress(sql, property, house),
+    house,
+  );
+  const beforeReselect = confirmations;
+  assert.deepEqual(
+    await service.resolveActiveEditAddress(sql, property, house, house),
+    house,
+  );
+  stored.district = 'Тверской';
+  assert.equal(
+    await service.resolveActiveEditAddress(sql, property, house),
+    undefined,
+  );
+  assert.equal(confirmations, beforeReselect);
+  stored.district = 'район, кв. №8';
+  await service.checkListingAddress(
+    {
+      ...property,
+      category_code: 'commercial',
+      attributes: { commercial_property_type: 'Производство' },
+    },
+    sql,
+  );
+});
+
 test('a seller can change characteristics but cannot move an announced property', async () => {
   const id = '11111111-1111-4111-8111-111111111111';
   const actor: Actor = {

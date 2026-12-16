@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { TrainFront } from 'lucide-react';
 import { ExtraCard } from './listing-field-card';
 import { api } from '../lib/client';
@@ -15,10 +15,10 @@ type Point = { lat: number; lon: number };
 type Route = { walkMinutes: number | null; transitMinutes: number | null };
 type Selection = { name: string; walk: string; transit: string };
 const emptySelection: Selection = { name: '', walk: '', transit: '' };
-const slotLabels = ['Основная', 'Дополнительная', 'Третья', 'Четвёртая'];
+const slotLabels = ['Основная', 'Вторая', 'Третья', 'Четвёртая'];
 const removeLabels = [
   'Убрать основную',
-  'Убрать дополнительную',
+  'Убрать вторую',
   'Убрать третью',
   'Убрать четвёртую',
 ];
@@ -87,8 +87,11 @@ export default function ListingStationChoices({
     if (stations.length)
       return { from: { lat: latitude, lon: longitude }, stations };
   }, [latitude, longitude]);
+  const [attempt, setAttempt] = useState(0);
+  const slotToFocus = useRef<number | null>(null);
   const [result, setResult] = useState<{
     search: NonNullable<typeof search>;
+    failed?: boolean;
     options: (Route & { name: string; fastest: number })[];
   }>();
 
@@ -119,12 +122,12 @@ export default function ListingStationChoices({
         });
       })
       .catch(() => {
-        if (active) setResult({ search, options: [] });
+        if (active) setResult({ search, options: [], failed: true });
       });
     return () => {
       active = false;
     };
-  }, [search]);
+  }, [search, attempt]);
 
   const slots = listingMetroSlots.map((field) => ({
     field,
@@ -142,7 +145,8 @@ export default function ListingStationChoices({
   const options =
     result && result.search === search ? result.options.slice(0, limit) : [];
   const loading = search !== undefined && result?.search !== search;
-  if (!loading && !options.length && !hasSelection) return null;
+  const failed = result?.search === search && result?.failed;
+  if (!loading && !failed && !options.length && !hasSelection) return null;
 
   const byName = new Map(
     slots
@@ -195,7 +199,11 @@ export default function ListingStationChoices({
         return selection.name || next.name ? [selectionPatch(field, next)] : [];
       });
     onChange(Object.assign({}, ...patch));
-    if (currentIndex >= 2 && !following.length) activate(currentIndex - 1);
+    if (!following.length) {
+      const remaining = currentIndex >= 2 ? currentIndex - 1 : currentIndex;
+      slotToFocus.current = remaining;
+      activate(remaining);
+    }
   }
 
   const stationFields = (
@@ -209,6 +217,13 @@ export default function ListingStationChoices({
                 <button
                   key={field}
                   type="button"
+                  ref={(button) => {
+                    // Adding or clearing a station removes the triggering button.
+                    if (button && slotToFocus.current === index) {
+                      slotToFocus.current = null;
+                      button.focus();
+                    }
+                  }}
                   aria-pressed={index === currentIndex}
                   disabled={index === 1 && !slots[0]!.selection.name}
                   onClick={() => activate(index)}
@@ -221,6 +236,21 @@ export default function ListingStationChoices({
         </div>
       )}
       {loading && <p role="status">Проверяем время до станций…</p>}
+      {failed && (
+        <>
+          <p role="alert">Не удалось рассчитать время до станций.</p>
+          <button
+            type="button"
+            className={styles.remove}
+            onClick={() => {
+              setResult(undefined);
+              setAttempt((value) => value + 1);
+            }}
+          >
+            Повторить расчёт
+          </button>
+        </>
+      )}
       {options.length > 0 && (
         <ul className={styles.choices} aria-label="Варианты станций">
           {options.map((option) => {
@@ -235,10 +265,20 @@ export default function ListingStationChoices({
                 >
                   {option.name}
                   {option.walkMinutes !== null && (
-                    <span>Пешком {option.walkMinutes} мин</span>
+                    <span>
+                      Пешком{' '}
+                      <span className={styles.duration}>
+                        {option.walkMinutes} мин
+                      </span>
+                    </span>
                   )}
                   {option.transitMinutes !== null && (
-                    <span>На транспорте {option.transitMinutes} мин</span>
+                    <span>
+                      На транспорте{' '}
+                      <span className={styles.duration}>
+                        {option.transitMinutes} мин
+                      </span>
+                    </span>
                   )}
                 </button>
               </li>
@@ -250,7 +290,10 @@ export default function ListingStationChoices({
         <button
           type="button"
           className={styles.remove}
-          onClick={() => activate(nextIndex)}
+          onClick={() => {
+            slotToFocus.current = nextIndex;
+            activate(nextIndex);
+          }}
         >
           Добавить станцию
         </button>
@@ -266,7 +309,8 @@ export default function ListingStationChoices({
       )}
     </fieldset>
   );
-  if (!collapsible || (loading && !hasSelection)) return stationFields;
+  if (!collapsible || ((loading || failed) && !hasSelection))
+    return stationFields;
   const choices = new Set([
     ...byName.keys(),
     ...options.map(({ name }) => stationNameKey(name)),

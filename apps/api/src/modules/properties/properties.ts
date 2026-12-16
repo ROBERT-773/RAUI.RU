@@ -17,6 +17,7 @@ import { z } from 'zod';
 import {
   commercialListingTypes,
   manualListingDefinition,
+  usesFlatMeasurements,
 } from '@raui/types/product';
 import { requireManualAttributes } from '../../common/manual-listing';
 import {
@@ -47,6 +48,7 @@ import {
   sameHouseAddress,
   type PublishedEditAddress,
 } from '../geo/geo';
+import { hasPrivateUnit } from '../geo/offline-addresses';
 import { isDeepStrictEqual } from 'node:util';
 import { accessibilityAttributeSchemas } from '../../common/accessibility-attributes';
 import { countryAttributeSchemas } from '../../common/country-property-attributes';
@@ -114,6 +116,27 @@ export function canRelocatePublishedProperty(property: Property) {
   return property.building_id === null && property.floor_id === null;
 }
 
+function isFlatOrRoom(category: string) {
+  return usesFlatMeasurements(category) || category === 'room';
+}
+
+function requirePublicHouseAddress(
+  category: string,
+  address: {
+    formatted: string;
+    locality: string;
+    district?: string | null | undefined;
+  },
+) {
+  if (
+    isFlatOrRoom(category) &&
+    hasPrivateUnit(address.formatted, address.locality, address.district)
+  )
+    throw new BadRequestException(
+      'Укажите адрес дома без номера квартиры или комнаты.',
+    );
+}
+
 function requireRelocatablePublishedProperty(property: Property) {
   if (!canRelocatePublishedProperty(property))
     throw new ConflictException(
@@ -149,7 +172,22 @@ export class Properties {
       throw new ForbiddenException();
     return property;
   }
-  async complete(property: Property, sql: Sql, manualDeal?: string) {
+  async checkListingAddress(
+    property: Property,
+    sql: Sql,
+    replacement?: PublishedEditAddress,
+  ) {
+    const address =
+      replacement ?? (await this.geo.read(property.address_id, sql));
+    if (!address) throw new BadRequestException('Address required');
+    requirePublicHouseAddress(property.category_code, address);
+  }
+  async complete(
+    property: Property,
+    sql: Sql,
+    manualDeal?: string,
+    replacement?: PublishedEditAddress,
+  ) {
     const catalog = await this.catalog.definitions(property.category_code, sql);
     const definitions = manualDeal
       ? catalog.map((field) =>
@@ -170,8 +208,7 @@ export class Properties {
         undefined,
         definitions,
       );
-    const address = await this.geo.read(property.address_id, sql);
-    if (!address) throw new BadRequestException('Address required');
+    await this.checkListingAddress(property, sql, replacement);
   }
   async resolveActiveEditAddress(
     sql: Sql,
@@ -179,13 +216,18 @@ export class Properties {
     address: PublishedEditAddress,
     alreadyConfirmed?: PublishedEditAddress,
   ) {
+    requirePublicHouseAddress(property.category_code, address);
     const stored = await this.geo.read(property.address_id, sql);
+    // A provider can omit the district. Keep it only if it is safe to reuse.
+    const keepDistrict =
+      !isFlatOrRoom(property.category_code) ||
+      !hasPrivateUnit(stored?.district);
     const matchesStored = (candidate: PublishedEditAddress) =>
       stored &&
       sameHouseAddress(stored, candidate) &&
       stored.latitude === candidate.latitude &&
       stored.longitude === candidate.longitude &&
-      (candidate.district === undefined ||
+      ((candidate.district === undefined && keepDistrict) ||
         candidate.district === stored.district);
 
     if (matchesStored(address)) return undefined;
@@ -195,6 +237,7 @@ export class Properties {
       alreadyConfirmed && isDeepStrictEqual(address, alreadyConfirmed)
         ? alreadyConfirmed
         : await this.geo.confirmPublishedEditAddress(address);
+    requirePublicHouseAddress(property.category_code, confirmed);
     return matchesStored(confirmed) ? undefined : confirmed;
   }
   createActiveEditAddress(
@@ -228,6 +271,7 @@ export class Properties {
     listingSeller(actor);
     if (input.organizationId)
       await this.orgs.permission(actor, input.organizationId, false, sql);
+    requirePublicHouseAddress(input.category, input.address);
     validateAttributes(
       await this.catalog.definitions(input.category, sql),
       input.attributes,
@@ -320,6 +364,8 @@ export class Properties {
         throw new ConflictException(
           'Pause active listings before changing property',
         );
+      if (input.address)
+        requirePublicHouseAddress(property.category_code, input.address);
       validateAttributes(
         await this.catalog.definitions(property.category_code, sql),
         input.attributes ?? property.attributes,

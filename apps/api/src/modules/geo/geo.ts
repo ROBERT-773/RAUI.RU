@@ -16,6 +16,7 @@ import { TravelAreas, TravelTimeController } from './travel-time';
 import {
   addressDistanceMeters,
   hasNumberedHouse,
+  hasPrivateUnit,
   lookupOfflineAddresses,
   normalizeAddressText,
   reverseOfflineAddresses,
@@ -218,12 +219,14 @@ export class AddressSuggestions {
       }),
       params,
     );
+    if (hasPrivateUnit(query.q, query.address, query.locality)) return [];
     try {
       const matches = await this.provider.lookup(query.q, query);
       const city = (value: string) =>
         value.trim().toLocaleLowerCase('ru').replaceAll('ё', 'е');
       const scoped = matches.filter(
         (match) =>
+          !hasPrivateUnit(match.formatted, match.locality, match.district) &&
           (!query.regionCode ||
             match.regionCode === query.regionCode ||
             (!publicReference && !match.regionCode)) &&
@@ -235,7 +238,10 @@ export class AddressSuggestions {
     } catch {
       /* The public inventory can still provide known house coordinates. */
     }
-    return this.catalogue(query);
+    return (await this.catalogue(query)).filter(
+      (match) =>
+        !hasPrivateUnit(match.formatted, match.locality, match.district),
+    );
   }
 
   async reverse(
@@ -298,6 +304,7 @@ export class AddressSuggestions {
       });
       if (
         !match.success ||
+        hasPrivateUnit(match.data.district) ||
         !hasNumberedHouse(match.data.formatted, match.data.locality)
       )
         continue;
@@ -334,6 +341,7 @@ export class AddressSuggestions {
     return this.db.rows<{
       formatted: string;
       locality: string;
+      district: string | null;
       longitude: number;
       latitude: number;
     }>(

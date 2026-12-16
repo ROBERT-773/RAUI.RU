@@ -127,7 +127,7 @@ test('changing slots preserves other edits, swaps existing values and can clear 
     screen.getByRole('button', { name: /Основная.*Станция 01/ }),
   ).toBeTruthy();
   expect(
-    screen.getByRole('button', { name: /Дополнительная.*Станция 02/ }),
+    screen.getByRole('button', { name: /Вторая.*Станция 02/ }),
   ).toBeTruthy();
   const selected = stations.getByRole('button', { name: /Станция 01/ });
   expect(selected.getAttribute('aria-pressed')).toBe('true');
@@ -148,12 +148,8 @@ test('changing slots preserves other edits, swaps existing values and can clear 
     additional_metro_walk_minutes: '23',
     additional_metro_transit_minutes: '15',
   });
-  fireEvent.click(
-    screen.getByRole('button', { name: /Дополнительная.*Станция 02/ }),
-  );
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Убрать дополнительную' }),
-  );
+  fireEvent.click(screen.getByRole('button', { name: /Вторая.*Станция 02/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Убрать вторую' }));
   expect(onChange).toHaveBeenLastCalledWith({
     additional_metro: '',
     additional_metro_walk_minutes: '',
@@ -232,6 +228,9 @@ test.each([
     const addStation = () =>
       screen.getByRole('button', { name: 'Добавить станцию' });
     fireEvent.click(addStation());
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: 'Третья' }),
+    );
     expect(
       (
         stations.getByRole('button', {
@@ -247,6 +246,9 @@ test.each([
     });
     if (limit === 4) {
       fireEvent.click(addStation());
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: 'Четвёртая' }),
+      );
       fireEvent.click(stations.getByRole('button', { name: /Станция 04/ }));
       expect(saved).toHaveBeenLastCalledWith({
         metro_4: 'Станция 04',
@@ -276,6 +278,32 @@ test('keeps restored manual stations visible when routes cannot be confirmed', a
     screen.getByRole('button', { name: /Основная.*Сохранённая станция/ }),
   ).toBeTruthy();
   expect(screen.queryByRole('list', { name: 'Варианты станций' })).toBeNull();
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+test('повтор после сбоя расчёта не изменяет выбор станции', async () => {
+  request.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({
+    routes: [{ walkMinutes: 7, transitMinutes: null }],
+  });
+  const onChange = vi.fn();
+  render(
+    <ListingStationChoices
+      point={moscow}
+      regionCode="moscow"
+      attributes={{}}
+      onChange={onChange}
+      collapsible
+    />,
+  );
+  const retry = await screen.findByRole('button', { name: 'Повторить расчёт' });
+  expect(screen.getByRole('alert').textContent).toMatch(/до станций/);
+  fireEvent.click(retry);
+  fireEvent.click(await screen.findByText('Метро и МЦД'));
+  expect(
+    await screen.findByRole('button', { name: /Станция 01.*Пешком 7 мин/ }),
+  ).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(request).toHaveBeenCalledTimes(2);
   expect(onChange).not.toHaveBeenCalled();
 });
 

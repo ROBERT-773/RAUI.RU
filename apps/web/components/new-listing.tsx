@@ -75,6 +75,7 @@ import {
 import {
   attributeIssues,
   locationIssues,
+  privateAddressField,
   offerIssues,
   termsIssues,
   usesApartmentSteps,
@@ -166,6 +167,7 @@ function hasOsmAddressCredit(match: AddressSuggestion) {
       match.attributionUrl === osmAddressCredit.attributionUrl)
   );
 }
+const privateAddressHint = 'Укажите адрес до номера дома, без номера квартиры.';
 const steps = ['Сделка', 'Расположение', 'Характеристики', 'Цена и условия'];
 const deals = [
   { code: 'sale', name: 'Продать' },
@@ -461,6 +463,8 @@ export default function NewListing({
   const [address, setAddress] = useState('');
   const [locality, setLocality] = useState('');
   const [district, setDistrict] = useState('');
+  const [addressChecked, setAddressChecked] = useState(false);
+  const privateField = privateAddressField(address, locality, district);
   const [locationRevision, setLocationRevision] = useState(0);
   const [manualAddressScope, setManualAddressScope] = useState(false);
   const [pointLookup, setPointLookup] = useState<'pending' | 'missing'>();
@@ -519,6 +523,7 @@ export default function NewListing({
       [
         'region',
         'locality',
+        'district',
         'longitude',
         'latitude',
         ...metroAttributeCodes,
@@ -1048,13 +1053,31 @@ export default function NewListing({
       });
     }
   }
-  function clearAddressSuggestion() {
+  function clearAddressLookup() {
     setLocationRevision((previous) => previous + 1);
     addressRequest.current++;
     setAddressLookup(undefined);
     setPointLookup(undefined);
+  }
+  function clearAddressSuggestion() {
+    clearAddressLookup();
     clearAddressAutofill();
     setCoordinateSource('manual');
+  }
+  function sameHouse(match: AddressSuggestion) {
+    return (
+      address.trim() === match.formatted.trim() &&
+      (!locality.trim() || locality.trim() === match.locality.trim()) &&
+      (!match.regionCode || region === match.regionCode)
+    );
+  }
+  function samePoint(point: Pick<AddressSuggestion, 'latitude' | 'longitude'>) {
+    return (
+      latitude.trim() !== '' &&
+      longitude.trim() !== '' &&
+      Number(latitude) === point.latitude &&
+      Number(longitude) === point.longitude
+    );
   }
   function setSelectedAddress(
     match: AddressSuggestion,
@@ -1069,12 +1092,9 @@ export default function NewListing({
     setAddress(match.formatted);
     setLocality(match.locality);
     if (standalone) {
-      const sameAddress =
-        address.trim() === match.formatted.trim() &&
-        (!locality.trim() || locality.trim() === match.locality.trim()) &&
-        (!match.regionCode || region === match.regionCode);
       setDistrict(
-        match.district?.trim().slice(0, 100) || (sameAddress ? district : ''),
+        match.district?.trim().slice(0, 100) ||
+          (sameHouse(match) ? district : ''),
       );
     }
     setLongitude(String(point.longitude));
@@ -1087,10 +1107,7 @@ export default function NewListing({
     match: AddressSuggestion,
     point: Pick<AddressSuggestion, 'latitude' | 'longitude'> = match,
   ) {
-    const changed =
-      address !== match.formatted ||
-      longitude !== String(match.longitude) ||
-      latitude !== String(match.latitude);
+    const changed = !sameHouse(match) || !samePoint(point);
     if (changed) clearAddressAutofill();
     const hints: Record<string, string> = {};
     for (const field of visibleDefinitions) {
@@ -1119,11 +1136,14 @@ export default function NewListing({
   async function setMapAddress(
     point: Pick<AddressSuggestion, 'latitude' | 'longitude'>,
   ) {
-    clearAddressSuggestion();
-    if (coordinatesFromSuggestion) {
-      setAddress('');
-      setLocality('');
-      setDistrict('');
+    if (samePoint(point)) clearAddressLookup();
+    else {
+      clearAddressSuggestion();
+      if (coordinatesFromSuggestion) {
+        setAddress('');
+        setLocality('');
+        setDistrict('');
+      }
     }
     setLatitude(String(point.latitude));
     setLongitude(String(point.longitude));
@@ -1167,7 +1187,9 @@ export default function NewListing({
         .join(', ')
     : address.trim();
   const currentLookup =
-    addressLookup?.query === addressQuery ? addressLookup : undefined;
+    !privateField && addressLookup?.query === addressQuery
+      ? addressLookup
+      : undefined;
   const creditedSuggestion =
     currentLookup?.suggestions?.find(hasOsmAddressCredit);
   const mixedAddressSources =
@@ -1182,6 +1204,7 @@ export default function NewListing({
   useEffect(() => {
     if (
       step !== 1 ||
+      privateField ||
       address.trim().length < 4 ||
       addressQuery.length > 300 ||
       currentLookup ||
@@ -1199,6 +1222,7 @@ export default function NewListing({
     step,
     address,
     addressQuery,
+    privateField,
     currentLookup,
     longitude,
     latitude,
@@ -1208,6 +1232,13 @@ export default function NewListing({
     completed,
   ]);
   async function lookupAddress(explicit = false) {
+    if (privateField) {
+      if (explicit) {
+        setAddressChecked(true);
+        focusField(privateField);
+      }
+      return;
+    }
     if (
       currentLookup?.pending ||
       address.trim().length < 3 ||
@@ -1395,7 +1426,13 @@ export default function NewListing({
   );
   if (!definitions)
     objectIssues.category = 'Сначала выберите тип недвижимости.';
-  const addressIssues = locationIssues(address, locality, longitude, latitude);
+  const privateIssue: FieldIssues = privateField
+    ? { [privateField]: privateAddressHint }
+    : {};
+  const addressIssues: FieldIssues = {
+    ...privateIssue,
+    ...locationIssues(address, locality, longitude, latitude),
+  };
   if (!regionName) addressIssues.region = 'Выберите регион.';
   Object.assign(
     addressIssues,
@@ -1438,7 +1475,13 @@ export default function NewListing({
     { ...offerFieldIssues, ...offerTermsIssues },
   ];
   const activeIssues: FieldIssues =
-    attemptedStep === step ? stepIssues[step]! : {};
+    attemptedStep === step
+      ? stepIssues[step]!
+      : step === 1 && addressChecked
+        ? privateIssue
+        : {};
+  const firstIssue = Object.values(activeIssues)[0];
+  const stepError = error || (firstIssue !== privateAddressHint && firstIssue);
   const firstStepHint =
     step === 0 && !locked && !sessionExpired
       ? Object.values(choiceIssues)[0]
@@ -1462,7 +1505,11 @@ export default function NewListing({
   function fieldHint(name: string) {
     return (
       activeIssues[name] && (
-        <small id={hintId + '-' + name} className={styles.help}>
+        <small
+          id={hintId + '-' + name}
+          className={styles.help}
+          role={activeIssues[name] === privateAddressHint ? 'alert' : undefined}
+        >
           {activeIssues[name]}
         </small>
       )
@@ -1708,6 +1755,7 @@ export default function NewListing({
     knownDraftVersion.current = 0;
     setAutoSavePaused(false);
     setAttemptedStep(null);
+    setAddressChecked(false);
     attempt.current = undefined;
     setLocked(false);
     setSessionExpired(false);
@@ -1983,6 +2031,7 @@ export default function NewListing({
     setSessionExpired(false);
     setDraftNotice('');
     setAttemptedStep(null);
+    setAddressChecked(false);
     setActiveDraft(fromBrowser ? null : record);
     setDraftConflict(false);
     pendingDraftId.current = record.id;
@@ -2263,19 +2312,22 @@ export default function NewListing({
   const apartmentRental =
     useCreationLayout && category === 'apartment' && deal === 'long_rent';
   const showDistrict =
-    useCreationLayout && Boolean(district || address.trim().length >= 3);
+    Boolean(district) || (useCreationLayout && address.trim().length >= 3);
   const districtField = showDistrict && (
-    <label className={wizardStyles.district}>
-      Район
-      <input
-        name="district"
-        autoComplete="off"
-        maxLength={100}
-        placeholder="Уточните при необходимости"
-        value={district}
-        onChange={(event) => setDistrict(event.target.value)}
-      />
-    </label>
+    <>
+      <label className={wizardStyles.district}>
+        Район
+        <input
+          {...fieldAttrs('district')}
+          autoComplete="off"
+          maxLength={100}
+          placeholder="Уточните при необходимости"
+          value={district}
+          onChange={(event) => setDistrict(event.target.value)}
+        />
+      </label>
+      {fieldHint('district')}
+    </>
   );
   const manualAnswers = [
     region,
@@ -2601,7 +2653,10 @@ export default function NewListing({
               ...['Сделка и объект', ...steps.slice(1)].map((label, index) => ({
                 key: String(index),
                 label,
-                hint: Object.values(stepIssues[index]!)[0],
+                hint:
+                  index === 1 && privateField
+                    ? 'Проверьте адрес дома'
+                    : Object.values(stepIssues[index]!)[0],
               })),
               {
                 key: 'photos',
@@ -2626,6 +2681,7 @@ export default function NewListing({
               : styles.fields
           }
           ref={wizardFields}
+          data-address-step={(useCreationLayout && step === 1) || undefined}
           data-property-step={propertyStep || undefined}
         >
           <fieldset
@@ -2895,6 +2951,11 @@ export default function NewListing({
                           }
                           onClick={(event) => {
                             setLocationRevision((previous) => previous + 1);
+                            if (addressTransportFields.length) {
+                              applyLocatedAddress(match);
+                              if (event.detail === 0) focusField('address');
+                              return;
+                            }
                             setSelectedAddress(match);
                             const suggested: Record<string, string> = {};
                             for (const field of definitions ?? []) {
@@ -2906,9 +2967,8 @@ export default function NewListing({
                                   'building_year',
                                   'building_type',
                                   'floors',
-                                  ...(!addressTransportFields.length
-                                    ? ['metro', 'metro_walk_minutes']
-                                    : []),
+                                  'metro',
+                                  'metro_walk_minutes',
                                 ].includes(field.code)
                               )
                                 continue;
@@ -2933,7 +2993,6 @@ export default function NewListing({
                               suggested[field.code] = text;
                             }
                             if (
-                              !addressTransportFields.length &&
                               !attributes.metro?.trim() &&
                               !suggested.metro &&
                               definitions?.some(
@@ -2947,9 +3006,10 @@ export default function NewListing({
                               if (nearby) suggested.metro = nearby.name;
                             }
                             const routeRequest = ++latestMetroRoute.current;
-                            const station = !addressTransportFields.length
-                              ? nearestMetro(match.latitude, match.longitude)
-                              : undefined;
+                            const station = nearestMetro(
+                              match.latitude,
+                              match.longitude,
+                            );
                             if (
                               station &&
                               suggested.metro === station.name &&
@@ -3238,9 +3298,7 @@ export default function NewListing({
               }}
             />
           </fieldset>
-          {(error || Object.values(activeIssues)[0]) && (
-            <p role="alert">{error || Object.values(activeIssues)[0]}</p>
-          )}
+          {stepError && <p role="alert">{stepError}</p>}
           {draftNotice && <p role="status">{draftNotice}</p>}
           {sessionExpired && (
             <Link href="/account?action=publish">Войти снова</Link>
@@ -3322,7 +3380,10 @@ export default function NewListing({
       }
       onSubmit={save}
       noValidate
-      onChange={markFormChanged}
+      onChange={() => {
+        if (step === 1) setAddressChecked(true);
+        markFormChanged();
+      }}
     >
       {useCreationLayout ? (
         <>

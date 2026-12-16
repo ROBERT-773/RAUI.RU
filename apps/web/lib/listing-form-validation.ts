@@ -172,6 +172,21 @@ export function attributeIssues(
   };
 }
 
+// Geocoding and publication accept a building address, not a flat or room.
+// NFKC maps № to No and normalizes full-width digits without changing the input.
+const unitNumber =
+  /(?:^|[^\p{L}])(?:кв|кв-ра|квартир[аы]|ком|комн|комнат[аы])\.?(?:\s*[:–—-])?(?:\s*(?:№|#|номер|n(?:o\.?)?))?\s*\d/iu;
+
+export function privateAddressField(
+  address: string,
+  locality: string,
+  district: string,
+) {
+  if (unitNumber.test(address.normalize('NFKC'))) return 'address';
+  if (unitNumber.test(locality.normalize('NFKC'))) return 'locality';
+  if (unitNumber.test(district.normalize('NFKC'))) return 'district';
+}
+
 export function locationIssues(
   address: string,
   locality: string,

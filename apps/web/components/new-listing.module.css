@@ -48,6 +48,14 @@ div.creationFields > fieldset:not([hidden]) {
   border-block-start: 1px solid var(--creation-line, #d7e1d9);
 }
 
+.publication :global(.leaflet-container .leaflet-control-attribution) {
+  color: #152b3a;
+  background: #fff;
+}
+.publication :global(.leaflet-container .leaflet-control-attribution) a {
+  color: #07537b;
+}
+
 .addressField,
 .coordinates {
   grid-column: 1 / -1;
@@ -708,6 +716,40 @@ div.creationFields > fieldset:not([hidden]) {
   }
   .creationFields :is(input, select, textarea) {
     scroll-margin-block-end: 6rem;
+  }
+}
+
+.creationFields[data-address-step] {
+  container: address-form / inline-size;
+}
+
+.creationFields[data-address-step]
+  :is(a[href], :global(.leaflet-container), summary, button):not(
+    .navigation > button
+  ) {
+  scroll-margin-block-end: calc(8rem + env(safe-area-inset-bottom, 0px));
+}
+@container address-form (max-width: 22rem) {
+  .creationFields[data-address-step] .currentLocation {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .creationFields[data-address-step] :is(button, summary, a) {
+    max-inline-size: 100%;
+    min-inline-size: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+@container address-form (max-width: 16rem) {
+  .creationFields[data-address-step] .navigation {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.25rem;
+  }
+  .creationFields[data-address-step] .navigation > button {
+    grid-column: 1;
+    justify-self: stretch;
+    padding: 0.25rem;
+    font-size: min(1rem, 8.5cqi);
   }
 }
 

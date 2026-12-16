@@ -133,7 +133,7 @@ async function selectAdditionalStations(stations: Locator) {
   ] of moreApartmentStations.entries()) {
     await stations
       .getByRole('button', {
-        name: index === 0 ? 'Дополнительная' : 'Добавить станцию',
+        name: index === 0 ? 'Вторая' : 'Добавить станцию',
         exact: true,
       })
       .click(saveTimeout);

@@ -115,7 +115,16 @@ function searchParts(input: string) {
   return { house: undefined, terms: streetTerms(input) };
 }
 
+// An explicit unit is not a house number. Preserve quarters, building suffixes
+// and fractional house numbers such as «квартал 7, дом 8/2, корп. 3».
+export function hasPrivateUnit(...parts: (string | null | undefined)[]) {
+  const marker =
+    /(?:^|[^\p{L}])(?:кв|кв-ра|квартир[аы]|ком|комн|комнат[аы])\.?(?:\s*[:–—-])?(?:\s*(?:№|#|номер|n(?:o\.?)?))?\s*\d/iu;
+  return parts.some((part) => part && marker.test(part.normalize('NFKC')));
+}
+
 export function hasNumberedHouse(formatted: string, locality: string) {
+  if (hasPrivateUnit(formatted, locality)) return false;
   const city = normalize(locality);
   const cityPrefix = /^(?:город|г\.?)\s+/u;
   const address = normalize(formatted)
@@ -132,9 +141,7 @@ export function hasNumberedHouse(formatted: string, locality: string) {
   return Boolean(
     house &&
     terms.some((term) => /\p{L}/u.test(term)) &&
-    !/(?:^|[\s,])(?:кв(?:артира)?|оф(?:ис)?|пом(?:ещение)?)\.?\s*[№#]?\s*\d/u.test(
-      address,
-    ),
+    !/(?:^|[\s,])(?:оф(?:ис)?|пом(?:ещение)?)\.?\s*[№#]?\s*\d/u.test(address),
   );
 }
 
@@ -228,6 +235,7 @@ export function reverseOfflineAddresses(
     const selected = new Map<string, ReturnType<typeof offlineSuggestion>>();
     for (const { row, distance } of candidates) {
       if (distance > radiusMeters) break;
+      if (hasPrivateUnit(row.street, row.house, row.locality)) continue;
       if (!row.locality.trim() || !row.street.trim() || !exactHouse(row.house))
         continue;
       const key = [
@@ -252,6 +260,7 @@ export function lookupOfflineAddresses(
 ) {
   const input = (scope?.address ?? query).trim();
   if (!input || input.length > 300) return [];
+  if (hasPrivateUnit(query, input, scope?.locality)) return [];
   const { house, terms } = searchParts(input);
   if (terms.length > 32 || (!terms.length && !(house && scope?.locality)))
     return [];
@@ -313,6 +322,7 @@ export function lookupOfflineAddresses(
       .all(...values) as unknown as AddressRow[];
     const selected: AddressRow[] = [];
     for (const row of candidates) {
+      if (hasPrivateUnit(row.street, row.house, row.locality)) continue;
       // A mapped building and its own address node can both appear in OSM.
       // Keep separately mapped entrances/houses at materially different coordinates.
       const near = selected.some(
