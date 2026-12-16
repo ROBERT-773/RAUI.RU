@@ -34,6 +34,29 @@ test('the initial narrow map leaves room for both price markers and their focus 
   }
 });
 
+test('keeps keyboard navigation in flow after focus leaves until the map closes', async () => {
+  api.mockResolvedValue({ markers: [], truncated: false });
+  const map = () =>
+    render(<MapPanel definition={{}} onBounds={vi.fn()} onSelect={vi.fn()} />);
+  const first = map();
+  await waitFor(() => expect(api).toHaveBeenCalled());
+  const east = screen.getByRole('button', { name: 'На восток' });
+  const toolbar = east.closest('.map-keyboard-navigation');
+  expect(toolbar?.hasAttribute('data-revealed')).toBe(false);
+  fireEvent.focus(east);
+  fireEvent.blur(east);
+  expect(toolbar?.getAttribute('data-revealed')).toBe('true');
+  first.unmount();
+  map();
+  await waitFor(() => expect(api).toHaveBeenCalledTimes(2));
+  expect(
+    screen
+      .getByRole('button', { name: 'На восток' })
+      .closest('.map-keyboard-navigation')
+      ?.hasAttribute('data-revealed'),
+  ).toBe(false);
+});
+
 test('fits the complete filtered extent before zooming into a selected city', async () => {
   const onBounds = vi.fn();
   api.mockResolvedValue({

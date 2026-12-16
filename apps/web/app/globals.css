@@ -1544,7 +1544,7 @@ label.check-row:has(> input:is(:disabled, [aria-disabled='true'])) {
   min-width: 0;
 }
 
-.map-keyboard-navigation:not(:focus-within) {
+.map-keyboard-navigation:not([data-revealed]):not(:focus-within) {
   position: absolute;
   width: 1px;
   height: 1px;

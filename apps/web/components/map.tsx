@@ -48,6 +48,7 @@ export default function MapPanel({
   onTravelTime?: (filter: TravelTimeFilter) => void;
 }) {
   const panel = useRef<HTMLElement>(null);
+  const [keyboardControlsShown, setKeyboardControlsShown] = useState(false);
   const [infrastructureAvailable, setInfrastructureAvailable] = useState(false);
   const [travelAvailable, setTravelAvailable] = useState(false);
   const [availableScope, setAvailableScope] = useState('');
@@ -225,7 +226,13 @@ export default function MapPanel({
 
   return (
     <section ref={panel} aria-label="Карта результатов">
-      <div className="map-controls map-keyboard-navigation" inert={drawing}>
+      {/* Keep the map still if focus moves on pointerdown, before the click. */}
+      <div
+        className="map-controls map-keyboard-navigation"
+        data-revealed={keyboardControlsShown || undefined}
+        onFocus={() => setKeyboardControlsShown(true)}
+        inert={drawing}
+      >
         <Button
           onClick={() => move(-(bounds[2] - bounds[0]) / 3, 0)}
           aria-label="На запад"
