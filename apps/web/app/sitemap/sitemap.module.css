@@ -1,19 +1,20 @@
 .groups {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
-  gap: 1rem;
+  gap: 1.5rem 1rem;
   margin-block-start: 1rem;
 }
 
 .group {
   padding: 1rem;
-  border: 1px solid #bdd1d8;
+  border: 1px solid var(--raui-line);
   border-radius: 0.75rem;
-  background: #fff;
+  color: var(--raui-ink);
+  background: var(--raui-surface);
 }
 
 .group h2 {
-  margin: 0 0 0.45rem;
+  margin: 0 0 0.625rem;
 }
 
 .group ul {
@@ -22,25 +23,22 @@
   list-style: none;
 }
 
-.group a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 2.4rem;
-  padding-block: 0.2rem;
-}
-
 .group a,
 .xml a {
-  color: #07537b;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--raui-control-target);
+  padding-block: 0.2rem;
+  color: var(--raui-action);
   text-underline-offset: 0.2em;
+}
+
+.group a:is(:hover, :focus-visible),
+.xml a:is(:hover, :focus-visible) {
+  color: var(--raui-focus);
+  text-decoration-thickness: 2px;
 }
 
 .xml {
   margin-block: 1.25rem 0;
-}
-
-@media (pointer: coarse) {
-  .group a {
-    min-height: 2.75rem;
-  }
 }

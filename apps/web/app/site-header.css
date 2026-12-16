@@ -513,6 +513,9 @@
     gap: 1.4rem 1rem;
     padding-block: 1.4rem;
   }
+  .raui-footer-grid nav:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
 }
 @media (max-width: 30rem) {
   .site-default-tools .site-region-trigger {

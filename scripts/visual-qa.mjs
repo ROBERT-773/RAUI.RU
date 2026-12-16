@@ -33,6 +33,7 @@ const pages = {
   services: '/services',
   articles: '/articles',
   support: '/support',
+  sitemap: '/sitemap',
   login: '/account',
   register: '/account?action=register',
   recovery: '/account/forgot-password',
@@ -629,8 +630,13 @@ async function examine(screen, width, height, theme) {
           all('button', banner).some(
             (b) => rect(b).bottom > navTop + 1 || conflicts(b),
           );
-        const controls = all('button,a[href],input:checked+span', main).filter(
-          (e) => rect(e).top < w.innerHeight && rect(e).height > 15,
+        const controls = all(
+          'button,a[href],input:checked+span,h1,h2,h3',
+          main,
+        ).filter(
+          (e) =>
+            (screen === 'sitemap' || rect(e).top < w.innerHeight) &&
+            rect(e).height > 15,
         );
         const rgb = (s) => (s.match(/[\d.]+/g) || []).map(Number);
         const lum = (c) =>
@@ -643,14 +649,22 @@ async function examine(screen, width, height, theme) {
             .reduce((a, b, i) => a + b * [0.2126, 0.7152, 0.0722][i], 0);
         const low = [];
         for (const e of controls) {
-          const css = w.getComputedStyle(e),
-            bg = rgb(css.backgroundColor),
-            fg = rgb(css.color);
+          const css = w.getComputedStyle(e);
+          const fg = rgb(css.color);
+          // A transparent heading takes its background from the enclosing card.
+          let layer = css;
+          let bg = rgb(layer.backgroundColor);
+          let parent = e.parentElement;
+          while (parent && bg[3] === 0 && layer.backgroundImage === 'none') {
+            layer = w.getComputedStyle(parent);
+            bg = rgb(layer.backgroundColor);
+            parent = parent.parentElement;
+          }
           if (
             !e.innerText.trim() ||
             bg[3] === 0 ||
             bg.length < 3 ||
-            css.backgroundImage !== 'none' ||
+            layer.backgroundImage !== 'none' ||
             (bg[3] ?? 1) < 1 ||
             e.matches(':disabled')
           )
@@ -658,7 +672,11 @@ async function examine(screen, width, height, theme) {
           const ratio =
             (Math.max(lum(fg), lum(bg)) + 0.05) /
             (Math.min(lum(fg), lum(bg)) + 0.05);
-          if (ratio < 4.5 && parseFloat(css.fontSize) < 18.66)
+          const large =
+            parseFloat(css.fontSize) >= 24 ||
+            (parseFloat(css.fontSize) >= 18.66 &&
+              Number(css.fontWeight) >= 700);
+          if (ratio < (large && screen !== 'sitemap' ? 3 : 4.5))
             low.push([label(e), Number(ratio.toFixed(2))]);
         }
         const misplaced = (s) =>

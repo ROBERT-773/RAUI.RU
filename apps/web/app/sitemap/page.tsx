@@ -1,5 +1,10 @@
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
 import Breadcrumbs from '../../components/breadcrumbs';
+import {
+  publicPageMeta,
+  PublicPageMarkup,
+} from '../../components/public-page-meta';
 import { catalogHref } from '../../lib/catalog-links';
 import {
   catalogRegionByCode,
@@ -12,12 +17,13 @@ import styles from './sitemap.module.css';
 const title = 'Карта сайта';
 const path = '/sitemap';
 
-export const metadata: Metadata = {
+const info = {
   title: title + ' — РАУИ',
   description:
     'Разделы портала РАУИ: объявления, аренда, карта недвижимости, регионы, агенты и полезные материалы.',
-  alternates: { canonical: site + path },
+  url: site + path,
 };
+export const metadata: Metadata = publicPageMeta(info);
 
 const regionLinks = [
   'moscow',
@@ -76,9 +82,10 @@ const groups = [
   },
 ];
 
-export default function SitemapPage() {
+export default async function SitemapPage() {
   return (
     <main id="content">
+      <PublicPageMarkup info={info} nonce={(await headers()).get('x-nonce')} />
       <Breadcrumbs
         items={[
           { label: 'Главная', href: '/' },
