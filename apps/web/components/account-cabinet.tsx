@@ -754,9 +754,13 @@ export default function AccountCabinet({
                   Задайте условия, нажмите «Найти», затем «Сохранить поиск».
                 </p>
               )}
-              <Link className={savedStyles.action} href="/search">
+              <Link
+                className={savedStyles.action}
+                href="/search"
+                aria-label="Перейти к поиску объявлений"
+              >
                 <Search size={18} aria-hidden="true" />
-                Перейти к поиску объявлений
+                Перейти к поиску
               </Link>
             </div>
           )}
