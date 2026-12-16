@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import {
   cleanup,
@@ -8,7 +9,7 @@ import {
   waitFor,
 } from '@testing-library/react';
 import ProfessionalFeedLinks from './professional-feed-links';
-import { api } from '../lib/client';
+import { api, ApiError } from '../lib/client';
 
 vi.mock('../lib/client', async (original) => ({
   ...(await original<object>()),
@@ -18,6 +19,17 @@ afterEach(() => {
   cleanup();
   vi.resetAllMocks();
 });
+test('a discarded mount does not request the personal source list twice', async () => {
+  vi.mocked(api).mockResolvedValue([]);
+  render(
+    <StrictMode>
+      <ProfessionalFeedLinks />
+    </StrictMode>,
+  );
+  await screen.findByRole('button', { name: 'Добавить источник' });
+  expect(api).toHaveBeenCalledTimes(1);
+});
+
 const base = 'v1/organizations/org-1/feeds';
 const feed = {
   id: 'feed-1',
@@ -35,7 +47,7 @@ const reportPath = base + '/feed-1/runs/run-1';
 test('unverified sellers have a next step before reading private feed data', async () => {
   const verify = vi.fn();
   render(<ProfessionalFeedLinks onVerifyContacts={verify} />);
-  fireEvent.click(screen.getByText('Мои XML-выгрузки'));
+  expect(screen.queryByText('Мои XML-выгрузки')).toBeNull();
   fireEvent.click(
     await screen.findByRole('button', {
       name: 'Подтвердить почту и телефон для импорта',
@@ -45,11 +57,7 @@ test('unverified sellers have a next step before reading private feed data', asy
   expect(api).not.toHaveBeenCalled();
 });
 async function openSection(personal = false) {
-  fireEvent.click(
-    screen.getByText(
-      personal ? 'Мои XML-выгрузки' : 'XML-выгрузки организации',
-    ),
-  );
+  if (!personal) fireEvent.click(screen.getByText('XML-выгрузки организации'));
   return within(await screen.findByRole('region', { name: 'ЦИАН' }));
 }
 test('shows the last completed and next scheduled import in the local time zone', async () => {
@@ -332,3 +340,63 @@ test('retries an uncertain submission with the same key and renders a failed wor
   expect(fresh[3]?.idempotencyKey).not.toBe(calls[1]![3]?.idempotencyKey);
   expect(row.queryByText(/upstream details|key=secret/)).toBeNull();
 });
+
+test('personal import offers setup only after a successful access check and focuses the provider list', async () => {
+  vi.mocked(api)
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce([]);
+  render(<ProfessionalFeedLinks />);
+  const add = () => screen.queryByRole('button', { name: 'Добавить источник' });
+  expect(add()).toBeNull();
+  fireEvent.click(await screen.findByRole('button', { name: 'Повторить' }));
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Добавить источник' }),
+  );
+  expect(document.activeElement).toBe(
+    screen.getByRole('heading', { name: 'Источники объявлений' }),
+  );
+  expect(screen.getAllByRole('textbox')).toHaveLength(4);
+  expect(add()).toBeNull();
+  expect(api).toHaveBeenCalledTimes(2);
+});
+
+test.each([401, 403])(
+  'denied personal list does not expose import controls or retry for %s',
+  async (status) => {
+    vi.mocked(api).mockRejectedValueOnce(new ApiError('internal', status));
+    render(<ProfessionalFeedLinks />);
+    expect((await screen.findByRole('alert')).textContent).toMatch(
+      status === 401 ? /Сеанс завершён/ : /Доступ к источникам закрыт/,
+    );
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(
+      screen.getByRole('link', { name: 'Помощь с XML-выгрузкой' }),
+    ).toBeTruthy();
+  },
+);
+
+test.each(['replace', 'refresh'])(
+  'access revoked on %s hides the whole organization form and its sources',
+  async (action) => {
+    vi.mocked(api)
+      .mockResolvedValueOnce([feed])
+      .mockRejectedValueOnce(new ApiError('internal', 403));
+    render(<ProfessionalFeedLinks organizationId="org-1" />);
+    const row = await openSection();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Авито' }), {
+      target: { value: 'https://demo.example/private.xml' },
+    });
+    fireEvent.click(
+      row.getByRole('button', {
+        name: action === 'refresh' ? 'Обновить отчёты' : 'Проверить ещё раз',
+      }),
+    );
+    expect((await screen.findByRole('alert')).textContent).toMatch(
+      /Доступ к источникам закрыт/,
+    );
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByText(/feeds\.example/)).toBeNull();
+    expect(screen.queryByDisplayValue(/private/)).toBeNull();
+  },
+);

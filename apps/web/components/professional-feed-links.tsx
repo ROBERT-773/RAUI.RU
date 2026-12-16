@@ -1,6 +1,8 @@
 'use client';
 
+import { Plus } from 'lucide-react';
 import Link from 'next/link';
+import styles from './professional-feed-links.module.css';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { api, ApiError } from '../lib/client';
@@ -35,11 +37,13 @@ function SourceRow({
   base,
   provider,
   saved,
+  onDenied,
   reportsOnly = false,
 }: {
   base: string;
   provider: Provider;
   saved: Source | undefined;
+  onDenied: (status: number) => void;
   reportsOnly?: boolean;
 }) {
   const label = sources[provider];
@@ -61,9 +65,7 @@ function SourceRow({
       setSource(links.find((row) => row.provider === provider));
     } catch (failure) {
       if (failure instanceof ApiError && [401, 403].includes(failure.status)) {
-        setSource(undefined);
-        setUrl('');
-        setError('Доступ к источнику закрыт.');
+        onDenied(failure.status);
       } else setError('Не удалось обновить отчёты. Попробуйте ещё раз.');
     } finally {
       submitting.current = false;
@@ -85,7 +87,9 @@ function SourceRow({
         )
           throw new Error();
       } catch {
-        setError('Введите ссылку HTTPS на XML-файл.');
+        setError(
+          'Введите HTTPS-ссылку на XML-файл без логина, пароля и фрагмента после знака #.',
+        );
         return;
       }
     } else if (!source) return;
@@ -105,12 +109,14 @@ function SourceRow({
       setSource({ ...feed, lastRunId: preview.runId });
       setUrl('');
     } catch (e) {
+      if (e instanceof ApiError && [401, 403].includes(e.status)) {
+        onDenied(e.status);
+        return;
+      }
       setError(
         e instanceof ApiError && e.status === 400
           ? e.message
-          : e instanceof ApiError && e.status === 403
-            ? 'Для настройки выгрузки нужны права управления.'
-            : 'Не удалось запустить проверку. Попробуйте ещё раз.',
+          : 'Не удалось запустить проверку. Попробуйте ещё раз.',
       );
     } finally {
       submitting.current = false;
@@ -229,29 +235,47 @@ export function Sources({
   reportsOnly?: boolean;
 }) {
   const [rows, setRows] = useState<Source[]>();
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<number>();
   const [retry, setRetry] = useState(0);
+  const [adding, setAdding] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (adding) heading.current?.focus();
+  }, [adding]);
   useEffect(() => {
     let current = true;
-    api<Source[]>(base + '/links')
-      .then((value) => {
-        if (!Array.isArray(value)) throw new Error();
-        if (current) setRows(value);
-      })
-      .catch(() => {
-        if (current) setError(true);
-      });
+    // Skip a mount that was already discarded before the request started.
+    queueMicrotask(() => {
+      if (!current) return;
+      api<Source[]>(base + '/links')
+        .then((value) => {
+          if (!Array.isArray(value)) throw new Error();
+          if (current) setRows(value);
+        })
+        .catch((failure) => {
+          if (current)
+            setError(failure instanceof ApiError ? failure.status : 500);
+        });
+    });
     return () => {
       current = false;
     };
   }, [base, retry]);
-  if (error)
+  if (error === 401 || error === 403)
+    return (
+      <p role="alert">
+        {error === 401
+          ? 'Сеанс завершён. Войдите в аккаунт снова.'
+          : 'Доступ к источникам закрыт. Проверьте права и подтверждение контактов.'}
+      </p>
+    );
+  if (error !== undefined)
     return (
       <div role="alert">
         Не удалось загрузить источники.{' '}
         <button
           onClick={() => {
-            setError(false);
+            setError(undefined);
             setRetry(retry + 1);
           }}
         >
@@ -262,8 +286,35 @@ export function Sources({
   if (!rows) return <p role="status">Загружаем источники…</p>;
   if (reportsOnly && !rows.length)
     return <p>Подключённых источников пока нет.</p>;
+  const personal = !reportsOnly && base === 'v1/account/feeds';
+  if (personal && !rows.length && !adding)
+    return (
+      <div className={styles.empty}>
+        <h2>Источников пока нет</h2>
+        <p>
+          Укажите ссылку на XML-файл. РАУИ проверит объявления и покажет отчёт.
+        </p>
+        <button
+          type="button"
+          className={styles.add}
+          onClick={() => setAdding(true)}
+        >
+          <Plus size={19} aria-hidden="true" /> Добавить источник
+        </button>
+      </div>
+    );
   return (
     <>
+      {personal && (
+        <div>
+          <h2 ref={heading} tabIndex={-1}>
+            Источники объявлений
+          </h2>
+          <p>
+            Вставьте HTTPS-ссылку в поле нужного сервиса и нажмите «Проверить».
+          </p>
+        </div>
+      )}
       {(reportsOnly
         ? rows.map((row) => row.provider)
         : (Object.keys(sources) as Provider[])
@@ -274,6 +325,7 @@ export function Sources({
           provider={provider}
           reportsOnly={reportsOnly}
           saved={rows.find((row) => row.provider === provider)}
+          onDenied={setError}
         />
       ))}
     </>
@@ -291,27 +343,28 @@ export default function ProfessionalFeedLinks({
     ? 'v1/organizations/' + organizationId + '/feeds'
     : 'v1/account/feeds';
   const [open, setOpen] = useState(false);
+  const content = (
+    <>
+      {onVerifyContacts ? (
+        <button type="button" onClick={onVerifyContacts}>
+          Подтвердить почту и телефон для импорта
+        </button>
+      ) : (
+        <Sources key={base} base={base} />
+      )}
+      <p>
+        <Link href="/support?write=1&topic=xml">Помощь с XML-выгрузкой</Link>
+      </p>
+    </>
+  );
+  if (!organizationId) return <div className={styles.links}>{content}</div>;
   return (
     <details
       className="feed-import"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary>
-        {organizationId ? 'XML-выгрузки организации' : 'Мои XML-выгрузки'}
-      </summary>
-      {open &&
-        (onVerifyContacts ? (
-          <button onClick={onVerifyContacts}>
-            Подтвердить почту и телефон для импорта
-          </button>
-        ) : (
-          <Sources key={base} base={base} />
-        ))}
-      {open && (
-        <p>
-          <Link href="/support?write=1&topic=xml">Помощь с XML-выгрузкой</Link>
-        </p>
-      )}
+      <summary>XML-выгрузки организации</summary>
+      {open && content}
     </details>
   );
 }
