@@ -1,5 +1,6 @@
 'use client';
 import L from 'leaflet';
+import { Eraser, Undo2 } from 'lucide-react';
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import styles from './map-area-tool.module.css';
 
@@ -82,14 +83,16 @@ export default function MapAreaTool({
     const layer = L.layerGroup().addTo(map);
     if (locations.length > 1)
       L.polyline(locations, {
-        color: '#07537b',
+        className: styles.measurement,
+        color: '#204f82',
         weight: 3,
         interactive: false,
       }).addTo(layer);
     for (const location of locations)
       L.circleMarker(location, {
         radius: 4,
-        color: '#07537b',
+        className: styles.measurement,
+        color: '#204f82',
         weight: 2,
         fill: true,
         fillColor: '#fff',
@@ -102,8 +105,15 @@ export default function MapAreaTool({
   }, [locations, map]);
 
   function add(point: L.Point) {
+    const location = map.containerPointToLatLng(point);
+    // Outside the projected world Leaflet would move a marker to its edge.
+    // Reprojection rounds by up to half a pixel per axis.
+    if (map.latLngToContainerPoint(location).distanceTo(point) > 1) {
+      setError('Точка за границей карты. Выберите точку ближе к центру.');
+      return;
+    }
+    setError('');
     if (measuring) {
-      const location = map.containerPointToLatLng(point);
       setLocations((list) =>
         list.at(-1)?.equals(location) ? list : [...list, location],
       );
@@ -115,7 +125,6 @@ export default function MapAreaTool({
         ? current
         : [...current, point];
     });
-    setError('');
   }
   function position(event: PointerEvent<HTMLDivElement>) {
     const box = event.currentTarget.getBoundingClientRect();
@@ -234,8 +243,8 @@ export default function MapAreaTool({
         <p id="map-draw-instructions">
           {measuring
             ? 'Отметьте точки по порядку. '
-            : 'Обведите область или отметьте три точки. '}
-          Стрелки двигают курсор, Enter ставит точку.
+            : 'Обведите зону или задайте 3 точки. '}
+          Стрелки — курсор, Enter — точка.
         </p>
         {measuring && (
           <output aria-live="polite">
@@ -249,20 +258,37 @@ export default function MapAreaTool({
               <button
                 type="button"
                 disabled={!locations.length}
-                onClick={() => setLocations((list) => list.slice(0, -1))}
+                aria-label="Убрать последнюю точку"
+                title="Убрать последнюю точку"
+                onClick={() => {
+                  setError('');
+                  setLocations((list) => list.slice(0, -1));
+                }}
               >
-                Убрать последнюю точку
+                <Undo2 aria-hidden="true" size={18} />
+                <span>Убрать последнюю точку</span>
               </button>
               <button
                 type="button"
                 disabled={!locations.length}
-                onClick={() => setLocations([])}
+                aria-label="Очистить линейку"
+                title="Очистить линейку"
+                onClick={() => {
+                  setError('');
+                  setLocations([]);
+                }}
               >
-                Очистить линейку
+                <Eraser aria-hidden="true" size={18} />
+                <span>Очистить линейку</span>
               </button>
             </>
           ) : (
-            <button type="button" disabled={points.length < 3} onClick={apply}>
+            <button
+              type="button"
+              data-apply
+              disabled={points.length < 3}
+              onClick={apply}
+            >
               Применить область
             </button>
           )}

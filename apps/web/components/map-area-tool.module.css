@@ -18,9 +18,9 @@
 }
 .controls button,
 .editControls button {
-  border: 1px solid #07537b;
-  background: white;
-  color: #07537b;
+  border: 1px solid var(--raui-control-line, #7890ae);
+  background: var(--raui-surface, #fff);
+  color: var(--raui-action, #204f82);
   border-radius: 0.55rem;
   min-height: 44px;
   padding: 0.4rem 0.7rem;
@@ -28,21 +28,28 @@
   box-shadow: 0 1px 5px #163d562b;
 }
 .controls button[aria-pressed='true'],
-.editControls button:first-child:not(:disabled) {
-  background: #07537b;
+.editControls button[data-apply]:enabled {
+  background: var(--public-button, #1953b2);
   color: white;
 }
 .editControls {
-  bottom: 0.7rem;
+  bottom: 1.5rem;
   left: 0.7rem;
   right: 0.7rem;
   width: fit-content;
   max-width: calc(100% - 1.4rem);
   flex-direction: column;
   padding: 0.5rem 0.65rem;
-  background: white;
+  box-sizing: border-box;
+  background: var(--raui-surface, #fff);
+  color: var(--raui-ink, #152b3a);
+  border: 1px solid var(--raui-line, #bbc9dd);
   border-radius: 0.6rem;
   box-shadow: 0 1px 6px #163d563b;
+}
+/* Leave room for both attribution links and the provider mark. */
+.frame:has(.canvas img[src$='/yandex-maps-logo.svg']) .editControls {
+  bottom: 4.25rem;
 }
 .editControls p {
   margin: 0;
@@ -54,7 +61,44 @@
   gap: 0.4rem;
 }
 .editControls button:disabled {
-  opacity: 0.55;
+  opacity: 1;
+  background: var(--raui-canvas, #eff4fc);
+  color: var(--raui-muted, #536477);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+.editControls button svg {
+  display: none;
+}
+.editControls output {
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 32rem) {
+  .editControls {
+    left: 0.5rem;
+    right: 0.5rem;
+    max-width: calc(100% - 1rem);
+    padding: 0.5rem;
+    gap: 0.25rem;
+    font-size: 0.875rem;
+    line-height: 1.35;
+  }
+  .editControls button {
+    display: grid;
+    place-items: center;
+    min-width: 44px;
+    padding: 0.375rem 0.5rem;
+    font-size: inherit;
+  }
+  .editControls button svg {
+    display: block;
+  }
+  .editControls button svg + span {
+    display: none;
+  }
+  .editControls > div {
+    gap: 0.375rem;
+  }
 }
 .canvas {
   position: relative;
@@ -113,14 +157,21 @@
 .fallback button {
   min-height: 44px;
 }
+.canvas .measurement {
+  stroke: var(--raui-action, #204f82);
+}
+.canvas :global(.search-area-polygon) {
+  fill: var(--raui-action, #204f82);
+  stroke: var(--raui-action, #204f82);
+}
 .surface polygon {
-  fill: #07537b22;
-  stroke: #07537b;
+  fill: color-mix(in srgb, var(--raui-action, #204f82) 15%, transparent);
+  stroke: var(--raui-action, #204f82);
   stroke-width: 3;
 }
 .surface circle {
   fill: white;
-  stroke: #07537b;
+  stroke: var(--raui-action, #204f82);
   stroke-width: 3;
 }
 .surface .cursor {
@@ -161,7 +212,8 @@
   bottom: 1rem;
   left: 0.5rem;
   max-width: 70%;
-  background: white;
+  color: var(--raui-ink, #152b3a);
+  background: var(--raui-surface, #fff);
   padding: 0.5rem;
 }
 
@@ -172,7 +224,7 @@
   gap: 2px;
   padding: 3px;
   border-radius: 12px;
-  background: white;
+  background: var(--raui-surface, #fff);
   box-shadow: 0 2px 12px #163c3229;
 }
 .controls > div {
@@ -250,11 +302,13 @@
   overflow: auto;
   padding: 12px;
   border-radius: 12px;
-  background: white;
+  background: var(--raui-surface, #fff);
+  color: var(--raui-ink, #152b3a);
   box-shadow: 0 4px 18px #163c3233;
 }
 .controls > div > p {
-  background: white;
+  background: var(--raui-surface, #fff);
+  color: var(--raui-ink, #152b3a);
   font-size: 0.75rem;
 }
 .toolbar {
@@ -285,8 +339,8 @@
 .toolbar .controls > button,
 .toolbar .controls > div > button:first-child {
   padding: 0.25rem;
-  background: var(--tool-background, #fff);
-  color: var(--tool-color, #155642);
+  background: var(--tool-background, var(--raui-surface, #fff));
+  color: var(--tool-color, var(--raui-action, #204f82));
 }
 .toolbar [data-map-tool='travel'] {
   --tool-background: #e7f2fa;
