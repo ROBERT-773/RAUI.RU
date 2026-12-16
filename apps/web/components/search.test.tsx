@@ -1786,6 +1786,12 @@ test('rejects inverted prices on sorting with one error next to the upper bound'
     true,
   );
   expect(document.activeElement).toBe(max);
+  const panel = max.closest('details')!;
+  panel.open = false;
+  fireEvent.click(screen.getByRole('button', { name: 'Найти' }));
+  expect(panel.open).toBe(true);
+  expect(document.activeElement).toBe(max);
+  expect(replace).not.toHaveBeenCalled();
   fireEvent.change(max, { target: { value: '3100000' } });
   expect(screen.queryByRole('alert')).toBeNull();
   expect(max.hasAttribute('aria-invalid')).toBe(false);

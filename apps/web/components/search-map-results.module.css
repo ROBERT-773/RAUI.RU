@@ -126,6 +126,12 @@
 }
 
 @media (min-width: 720px) {
+  .quickSelect
+    select:has(
+      option:is([value='commercial'], [value='apartments_for_sale']):checked
+    ) {
+    max-width: min(22rem, 52vw);
+  }
   .quickOption[open] {
     flex-basis: 100%;
     min-width: 0;

@@ -143,6 +143,18 @@ function resultCount(page: SearchPage) {
   );
 }
 
+function revealInvalidField(field: HTMLInputElement) {
+  for (
+    let parent = field.parentElement;
+    parent;
+    parent = parent.parentElement
+  ) {
+    if (parent instanceof HTMLDetailsElement) parent.open = true;
+  }
+  field.focus();
+  field.scrollIntoView?.({ block: 'center' });
+}
+
 function reversedRange(form: HTMLFormElement) {
   for (const upper of form.querySelectorAll<HTMLInputElement>(
     'input[data-range-start]',
@@ -1019,15 +1031,7 @@ function SearchView({
           : '«' + label + '» не может быть меньше нижней границы.';
       upper.setCustomValidity(message);
       setRangeError({ field: upper, message });
-      for (
-        let parent = upper.parentElement;
-        parent;
-        parent = parent.parentElement
-      ) {
-        if (parent instanceof HTMLDetailsElement) parent.open = true;
-      }
-      upper.focus();
-      upper.scrollIntoView?.({ block: 'nearest' });
+      revealInvalidField(upper);
       return;
     }
     const draft = readFilterDraft(data, definition, defaultCategory);
@@ -1155,7 +1159,7 @@ function SearchView({
         onInvalid={(event) => {
           if (rangeError?.field === event.target) {
             event.preventDefault();
-            rangeError.field.focus();
+            revealInvalidField(rangeError.field);
           }
         }}
         onSubmit={(event) => {
