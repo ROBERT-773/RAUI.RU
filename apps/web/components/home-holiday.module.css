@@ -1,4 +1,5 @@
 .campaign {
+  container: holiday / inline-size;
   width: min(100% - 2rem, 75rem);
   margin-inline: auto;
   display: grid;
@@ -239,7 +240,7 @@
   }
 }
 
-@media (max-width: 47rem) {
+@container holiday (max-width: 45em) {
   .countdown {
     grid-template-columns: minmax(0, 1fr) max-content max-content;
   }
@@ -249,7 +250,7 @@
   }
 }
 
-@media (max-width: 35rem) {
+@container holiday (max-width: 33em) {
   .offer {
     grid-template-columns: minmax(0, 1fr);
     gap: 0.625rem;
@@ -288,6 +289,26 @@
   .frost,
   .maiden {
     block-size: 3.875rem;
+  }
+}
+
+@container holiday (max-width: 16em) {
+  .animationToggle {
+    padding-inline: 0.25rem;
+  }
+
+  .countdown {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .timer {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .scene,
+  .animationToggle {
+    max-inline-size: 100%;
+    justify-self: center;
   }
 }
 

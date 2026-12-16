@@ -14,6 +14,7 @@
 }
 
 .inner {
+  container: home-footer / inline-size;
   width: 100%;
   max-width: 1390px;
   margin-inline: auto;
@@ -145,7 +146,7 @@
   font-size: 13px;
 }
 
-@media (max-width: 640px) {
+@container home-footer (max-width: 38em) {
   .groups {
     grid-template-columns: minmax(0, 1fr);
   }

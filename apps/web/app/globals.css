@@ -139,6 +139,10 @@ h1 {
 h2 {
   font-size: 1.2rem;
 }
+.home-page,
+body:has(.home-page) footer {
+  overflow-wrap: anywhere;
+}
 .home-page {
   max-width: none;
   padding: 0;
@@ -374,7 +378,7 @@ h2 {
 }
 .home-preview-heading h2 {
   margin: 0;
-  font-size: 1.6rem;
+  font-size: clamp(1rem, 12.5vw, 1.6rem);
 }
 .home-preview .photo-placeholder {
   display: none;

@@ -31,9 +31,8 @@
 }
 
 .heroContent :is(input, select, button, a) {
-  scroll-margin-block-end: calc(
-    var(--public-mobile-tabs-height, 0px) + 0.75rem
-  );
+  /* The document already reserves space for the mobile navigation. */
+  scroll-margin-block-end: 4px;
 }
 @media (max-width: 35rem) {
   .hero {

@@ -1,4 +1,5 @@
 .form {
+  container: home-search / inline-size;
   --home-accent: var(--raui-sapphire, #204f83);
   --home-accent-light: var(--public-raised, #dbeef5);
   --home-focus: var(--public-accent, #204f83);
@@ -120,6 +121,10 @@
   font: inherit;
 }
 
+.queryHint {
+  display: none;
+}
+
 .query input:focus {
   outline: none;
 }
@@ -156,6 +161,64 @@
   }
 }
 
+@container home-search (max-width: 39em) {
+  .controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .query,
+  .category {
+    grid-column: 1 / -1;
+  }
+}
+
+@container home-search (max-width: 16.5em) {
+  .query {
+    flex-direction: column;
+    padding: 5px;
+  }
+
+  .query input {
+    flex: none;
+    min-height: 44px;
+    padding-inline: 5px;
+    border: 1px solid var(--home-rule);
+    border-radius: 0.4rem;
+  }
+
+  .queryHint {
+    display: block;
+    margin-inline: 5px;
+    font-size: 0.875rem;
+    color: var(--home-text);
+  }
+
+  .controls .query input::placeholder {
+    opacity: 0;
+  }
+
+  .query input:focus {
+    outline: 2px solid var(--home-focus);
+    outline-offset: -2px;
+  }
+
+  .form .controls .category {
+    padding-inline: 4px;
+    font-size: 0.875rem;
+  }
+
+  .submit {
+    margin-top: 6px;
+  }
+}
+
+@container home-search (max-width: 11em) {
+  .filters,
+  .map {
+    grid-column: 1 / -1;
+  }
+}
+
 .controls :is(.map, .filters):hover {
   background: var(--home-accent-light);
 }
@@ -175,9 +238,6 @@
   }
   .form :is(input[type='search'], select) {
     font-size: 1rem;
-  }
-  .form :is(input, select, button) {
-    scroll-margin-block-end: calc(4.5rem + env(safe-area-inset-bottom));
   }
 
   .controls {

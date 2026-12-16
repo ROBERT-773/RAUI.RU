@@ -18,6 +18,27 @@ const dealOptions = [
   ['short_rent', 'Посуточно'],
 ] as const;
 
+// WebKit can focus controls underneath the fixed tabs at large text sizes.
+function revealSearchControl(target: HTMLElement) {
+  const tabs = document.querySelector<HTMLElement>(
+    'nav[aria-label="Нижняя навигация"]',
+  );
+  if (!tabs?.offsetHeight) return;
+  window.requestAnimationFrame(() => {
+    if (document.activeElement !== target || !tabs.offsetHeight) return;
+    const field = target.closest('label') ?? target;
+    const rect = field.getBoundingClientRect();
+    const top = window.visualViewport?.offsetTop ?? 0;
+    const bottom = Math.min(
+      tabs.getBoundingClientRect().top,
+      top + (window.visualViewport?.height ?? window.innerHeight),
+    );
+    const shift = Math.min(rect.bottom - bottom + 8, rect.top - top - 4);
+    if (shift > 0)
+      window.scrollBy({ top: Math.ceil(shift), behavior: 'instant' });
+  });
+}
+
 export default function HomePropertySearch({
   regionCode,
   formId,
@@ -43,6 +64,7 @@ export default function HomePropertySearch({
       className={styles.form}
       role="search"
       aria-label="Поиск недвижимости"
+      onFocus={(event) => revealSearchControl(event.target)}
     >
       {selectedRegion && (
         <input name="region" type="hidden" value={selectedRegion} />
@@ -102,7 +124,11 @@ export default function HomePropertySearch({
             ))}
         </select>
         <div className={styles.query}>
+          <label className={styles.queryHint} htmlFor={formId + '-query'}>
+            Адрес, метро или ЖК
+          </label>
           <input
+            id={formId + '-query'}
             name="q"
             type="search"
             aria-label="Город, ЖК, район, метро или адрес"
