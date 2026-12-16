@@ -1,13 +1,7 @@
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { NewSupportTicket, TicketStatus } from './support-ticket';
-import { api } from '../lib/client';
+import { api, ApiError } from '../lib/client';
 
 vi.mock('../lib/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/client')>()),
@@ -70,10 +64,62 @@ test('a personal link retrieves the reply and omits the receipt from the API URL
     receipt,
   });
 });
-test('opens the help message for a missing private link', async () => {
+test.each(['', '#content', '#page-top'])(
+  'explains how to find the receipt on a direct visit %s',
+  async (hash) => {
+    window.history.replaceState(null, '', '/support/status' + hash);
+    render(<TicketStatus />);
+    await screen.findByText(/Чтобы увидеть ответ, откройте личную ссылку/);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(
+      screen.getByRole('link', { name: 'В поддержку' }).getAttribute('href'),
+    ).toBe('/support');
+    expect(api).not.toHaveBeenCalled();
+  },
+);
+test('rejects an incomplete link without a request', async () => {
+  window.history.replaceState(null, '', '/support/status#malformed');
   render(<TicketStatus />);
-  await waitFor(() =>
-    expect(screen.getByRole('alert').textContent).toContain('личную ссылку'),
-  );
+  expect((await screen.findByRole('alert')).textContent).toContain('целиком');
   expect(api).not.toHaveBeenCalled();
+});
+test.each([400, 404])(
+  'returns to support if the receipt is not accepted (%s)',
+  async (status) => {
+    window.history.replaceState(
+      null,
+      '',
+      '/support/status#' + crypto.randomUUID(),
+    );
+    vi.mocked(api).mockRejectedValueOnce(new ApiError('invalid', status));
+    render(<TicketStatus />);
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'Обращение не найдено',
+    );
+    expect(
+      screen.getByRole('link', { name: 'В поддержку' }).getAttribute('href'),
+    ).toBe('/support');
+    expect(screen.queryByRole('button')).toBeNull();
+  },
+);
+test('retries a transient failure and updates a pending reply', async () => {
+  const receipt = crypto.randomUUID();
+  window.history.replaceState(null, '', '/support/status#' + receipt);
+  const ticket = { topic: 'login', message: 'Вопрос о входе', reply: null };
+  vi.mocked(api)
+    .mockRejectedValueOnce(new ApiError('offline', 503))
+    .mockResolvedValueOnce(ticket)
+    .mockResolvedValueOnce({ ...ticket, reply: 'Можно войти по ID' });
+  render(<TicketStatus />);
+  expect((await screen.findByRole('alert')).textContent).toContain(
+    'Не удалось проверить',
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Проверить ответ' }));
+  await screen.findByText(/Обращение получено/);
+  fireEvent.click(screen.getByRole('button', { name: 'Проверить ответ' }));
+  await screen.findByText('Можно войти по ID');
+  expect(screen.queryByRole('button')).toBeNull();
+  expect(vi.mocked(api).mock.calls).toEqual(
+    Array(3).fill(['v1/support/tickets/status', 'POST', { receipt }]),
+  );
 });

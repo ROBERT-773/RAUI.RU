@@ -93,6 +93,10 @@ export async function proxy(request: NextRequest) {
   headers.set('x-nonce', nonce);
   headers.set('content-security-policy', csp);
   const response = NextResponse.next({ request: { headers } });
+  if (path === '/support/status') {
+    // Apply before the first stylesheet or script is requested.
+    response.headers.set('Referrer-Policy', 'no-referrer');
+  }
   if (staff)
     for (const [name, value] of Object.entries(staffHeaders))
       response.headers.set(name, value);

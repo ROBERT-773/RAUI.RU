@@ -33,6 +33,7 @@ describe('visitor statistics data boundary', () => {
     ['/account/reset-password', 'token=private', null],
     ['/account/verify-email', 'token=private', null],
     ['/admin/support', '', null],
+    ['/support/status', '', null],
     ['/api/test', '', null],
   ])('maps %s %s to %s', (path, search, expected) => {
     expect(statisticsPage(path!, new URLSearchParams(search!))).toBe(expected);

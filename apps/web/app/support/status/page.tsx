@@ -8,7 +8,7 @@ export const metadata = {
 };
 export default function Page() {
   return (
-    <main id="content" className={styles.page}>
+    <main id="content" className={styles.page} tabIndex={-1}>
       <PageBreadcrumbs
         title="Моё обращение"
         parents={[{ label: 'Служба поддержки', href: '/support' }]}

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError, OwnListingComplaintError } from '../lib/client';
 import { useListingMark } from './use-listing-mark';
+import styles from '../app/support/support.module.css';
 import {
   isSupportTopic,
   supportTopics,
@@ -282,7 +283,7 @@ export function TicketStatus() {
   const [request, setRequest] = useState(0);
   const [ticket, setTicket] = useState<SupportTicket | null>(null);
   const [status, setStatus] = useState<
-    'loading' | 'ready' | 'missing' | 'error'
+    'loading' | 'ready' | 'intro' | 'missing' | 'error'
   >('loading');
   useEffect(() => {
     let active = true;
@@ -292,7 +293,9 @@ export function TicketStatus() {
       const key = window.location.hash.slice(1);
       setTicket(null);
       if (!supportUuid.test(key)) {
-        setStatus('missing');
+        setStatus(
+          !key || key === 'page-top' || key === 'content' ? 'intro' : 'missing',
+        );
         return;
       }
       setStatus('loading');
@@ -315,21 +318,60 @@ export function TicketStatus() {
           );
       }
     };
+    // The receipt occupies the fragment. Page shortcuts must not replace it.
+    const jump = (event: MouseEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey ||
+        event.altKey ||
+        !(event.target instanceof Element)
+      )
+        return;
+      const link = event.target.closest<HTMLAnchorElement>(
+        'a[href="#page-top"], a[href="#content"]',
+      );
+      if (!link || !supportUuid.test(window.location.hash.slice(1))) return;
+      const target = document.getElementById(link.hash.slice(1));
+      if (!target) return;
+      event.preventDefault();
+      target.scrollIntoView();
+      const focus =
+        target === document.body
+          ? document.querySelector<HTMLElement>('a.skip')
+          : target;
+      focus?.focus({ preventScroll: true });
+    };
     void load();
+    document.addEventListener('click', jump);
     window.addEventListener('hashchange', load);
     return () => {
       active = false;
+      document.removeEventListener('click', jump);
       window.removeEventListener('hashchange', load);
     };
   }, [request]);
   return (
     <section className="panel">
       {status === 'loading' && <p role="status">Проверяем обращение…</p>}
+      {status === 'intro' && (
+        <p role="status">
+          Чтобы увидеть ответ, откройте личную ссылку. Она появилась на экране
+          после отправки обращения.
+        </p>
+      )}
       {status === 'missing' && (
         <p role="alert">
-          Обращение не найдено. Откройте полную личную ссылку, которую вы
-          сохранили после отправки.
+          Обращение не найдено. Проверьте, что скопировали личную ссылку
+          целиком.
         </p>
+      )}
+      {(status === 'intro' || status === 'missing') && (
+        <Link className={styles.write} href="/support">
+          В поддержку
+        </Link>
       )}
       {status === 'error' && (
         <p role="alert">Не удалось проверить ответ. Попробуйте ещё раз.</p>

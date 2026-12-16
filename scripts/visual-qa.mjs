@@ -33,6 +33,7 @@ const pages = {
   services: '/services',
   articles: '/articles',
   support: '/support',
+  ticket: '/support/status',
   sitemap: '/sitemap',
   login: '/account',
   register: '/account?action=register',
@@ -829,6 +830,14 @@ async function examine(screen, width, height, theme) {
         .first()
         .waitFor({ state: 'visible', timeout: 6500 })
         .catch(() => problem(row, 1, 'Проверить открытие формы'));
+    if (screen === 'ticket')
+      await page
+        .getByRole('main')
+        .getByRole('link', { name: 'В поддержку', exact: true })
+        .waitFor({ timeout: 8000 })
+        .catch(() =>
+          problem(row, 1, 'Нет подсказки для входа без личной ссылки'),
+        );
     if (screen === 'map')
       await page
         .locator('.leaflet-container')
