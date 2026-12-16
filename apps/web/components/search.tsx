@@ -215,6 +215,23 @@ function QuickRangeFilter({
   );
 }
 
+// Compare submitted values, independent of lazy controls or DOM order.
+// Empty ranges and the default sort are omitted from some search URLs.
+function filterSnapshot(definition: SearchDefinition) {
+  return JSON.stringify(
+    { ...definition, sort: definition.sort ?? 'relevance' },
+    (_, value) => {
+      if (value === '') return undefined;
+      if (!value || typeof value !== 'object' || Array.isArray(value))
+        return value;
+      const entries = Object.entries(value)
+        .filter(([, item]) => item !== undefined && item !== '')
+        .sort(([a], [b]) => a.localeCompare(b));
+      return entries.length ? Object.fromEntries(entries) : undefined;
+    },
+  );
+}
+
 function readFilterDraft(
   data: FormData,
   definition: SearchDefinition,
@@ -529,22 +546,23 @@ function SearchView({
   }>();
   const filterDraftChanged = filterRevision > 0;
   useEffect(() => {
-    if (
-      !filterPanel.current?.open ||
-      !filterRevision ||
-      advancedCategory !== filterCategory
-    )
-      return;
+    if (!filterRevision || advancedCategory !== filterCategory) return;
     let active = true;
     const timer = window.setTimeout(() => {
       const form = filterForm.current;
-      if (!form?.checkValidity() || reversedRange(form)) return;
+      if (!form || reversedRange(form) || !form.checkValidity()) return;
       const draft = readFilterDraft(
         new FormData(form),
         definition,
         defaultCategory,
       );
       if (!draft) return;
+      if (filterSnapshot(definition) === filterSnapshot(draft)) {
+        setFilterRevision(0);
+        setFilterPreview(undefined);
+        return;
+      }
+      if (!filterPanel.current?.open) return;
       void fetchSearchPage('v1/search', {
         ...draft,
         cursor: undefined,
@@ -858,8 +876,11 @@ function SearchView({
     id: string;
     key: string;
   } | null>(null);
+  const urlDefinition = encodeSearchDefinition(definition);
+  const isSaved = savedSearch?.key === urlDefinition;
+  const saveLabel = isSaved ? 'Убрать из сохранённых' : 'Сохранить поиск';
   async function save() {
-    if (savedSearch?.id && savedSearch.key === urlDefinition) {
+    if (isSaved) {
       await api('v1/account/saved-searches/' + savedSearch.id, 'DELETE');
       setSavedSearch(null);
       setNotice('Поиск удалён из сохранённых.');
@@ -876,7 +897,6 @@ function SearchView({
     if (saved?.id) setSavedSearch({ id: saved.id, key: urlDefinition });
     setNotice('Поиск сохранён в аккаунте.');
   }
-  const urlDefinition = encodeSearchDefinition(definition);
   const filterCount = filterDraftChanged
     ? filterPreview?.revision === filterRevision &&
       filterPreview.searchKey === searchKey
@@ -963,6 +983,71 @@ function SearchView({
     else delete next.geoAreas;
     update(next);
   }
+  function submitFilters(
+    form: HTMLFormElement,
+    sort?: SearchDefinition['sort'],
+  ) {
+    const data = new FormData(form);
+    const submittedChoice = data.get('category');
+    const submittedCategory =
+      submittedChoice === apartmentSaleGroup
+        ? 'apartment'
+        : submittedChoice || defaultCategory;
+    if (
+      data.get('advancedCategory') !== submittedCategory &&
+      hasSavedAttributes
+    ) {
+      setNotice('Дождитесь загрузки фильтров или повторите загрузку.');
+      return;
+    }
+    const upper = reversedRange(form);
+    if (upper) {
+      const group = upper
+        .closest('fieldset')
+        ?.querySelector('legend')?.textContent;
+      const label = [group, upper.labels?.[0]?.textContent?.trim()]
+        .filter(Boolean)
+        .join(', ');
+      const lower = form.elements.namedItem('min');
+      const message =
+        upper.name === 'max' && lower instanceof HTMLInputElement
+          ? 'В поле «' +
+            label +
+            '» укажите сумму от ' +
+            listingNumber.format(lower.valueAsNumber) +
+            ' ₽.'
+          : '«' + label + '» не может быть меньше нижней границы.';
+      upper.setCustomValidity(message);
+      setRangeError({ field: upper, message });
+      for (
+        let parent = upper.parentElement;
+        parent;
+        parent = parent.parentElement
+      ) {
+        if (parent instanceof HTMLDetailsElement) parent.open = true;
+      }
+      upper.focus();
+      upper.scrollIntoView?.({ block: 'nearest' });
+      return;
+    }
+    const draft = readFilterDraft(data, definition, defaultCategory);
+    if (!draft) {
+      setNotice(
+        acceptsGuests
+          ? 'Укажите даты заезда и выезда. Выезд должен быть позже заезда.'
+          : 'Укажите даты доступности. Конец периода должен быть позже начала.',
+      );
+      return;
+    }
+    setNotice('');
+    setFilterPreview(undefined);
+    setFilterRevision(0);
+    update(sort ? { ...draft, sort } : draft);
+  }
+
+  const priceError =
+    rangeError?.field.name === 'max' ? rangeError.message : null;
+  const sameDeal = dealDraft === (definition.dealType ?? '');
   const geography = (
     <div className={resultStyles.geography}>
       {!geoAreas && (
@@ -1067,61 +1152,15 @@ function SearchView({
         ref={filterForm}
         key={definition.regionCode ?? 'all'}
         onChange={changeFilterDraft}
-        onSubmit={(e) => {
-          e.preventDefault();
-          const data = new FormData(e.currentTarget);
-          const submittedChoice = data.get('category');
-          const submittedCategory =
-            submittedChoice === apartmentSaleGroup
-              ? 'apartment'
-              : submittedChoice || defaultCategory;
-          if (
-            data.get('advancedCategory') !== submittedCategory &&
-            hasSavedAttributes
-          ) {
-            setNotice('Дождитесь загрузки фильтров или повторите загрузку.');
-            return;
+        onInvalid={(event) => {
+          if (rangeError?.field === event.target) {
+            event.preventDefault();
+            rangeError.field.focus();
           }
-          const upper = reversedRange(e.currentTarget);
-          if (upper) {
-            const panel = upper.closest('details');
-            if (panel) panel.open = true;
-            const group = upper
-              .closest('fieldset')
-              ?.querySelector('legend')?.textContent;
-            const label = [group, upper.labels?.[0]?.textContent?.trim()]
-              .filter(Boolean)
-              .join(', ');
-            const message =
-              'Проверьте поле «' +
-              label +
-              '». Верхняя граница должна быть равна нижней или больше неё.';
-            upper.setCustomValidity(message);
-            setRangeError({ field: upper, message });
-            for (
-              let parent = upper.parentElement;
-              parent;
-              parent = parent.parentElement
-            ) {
-              if (parent instanceof HTMLDetailsElement) parent.open = true;
-            }
-            upper.focus();
-            upper.reportValidity();
-            return;
-          }
-          const draft = readFilterDraft(data, definition, defaultCategory);
-          if (!draft) {
-            setNotice(
-              acceptsGuests
-                ? 'Укажите даты заезда и выезда. Выезд должен быть позже заезда.'
-                : 'Укажите даты доступности. Конец периода должен быть позже начала.',
-            );
-            return;
-          }
-          setNotice('');
-          setFilterPreview(undefined);
-          setFilterRevision(0);
-          update(draft);
+        }}
+        onSubmit={(event) => {
+          event.preventDefault();
+          submitFilters(event.currentTarget);
         }}
       >
         <label className="search-query">
@@ -1144,18 +1183,14 @@ function SearchView({
         <button
           type="button"
           className={resultStyles.saveSearch}
-          aria-pressed={Boolean(
-            savedSearch?.id && savedSearch.key === urlDefinition,
-          )}
+          aria-pressed={isSaved}
           disabled={isLoading || navigationPending}
           onClick={(event) =>
             run(event, 'Войдите, чтобы сохранить поиск', save)
           }
         >
           <MapIcon name="heart" />
-          {savedSearch?.id && savedSearch.key === urlDefinition
-            ? 'Поиск сохранён'
-            : 'Сохранить поиск'}
+          {saveLabel}
         </button>
         <div
           className={resultStyles.quickFilters}
@@ -1188,6 +1223,7 @@ function SearchView({
                       onChange={(event) => {
                         const nextDeal = event.currentTarget.value;
                         setDealDraft(nextDeal);
+                        setAnnualRent(rangeInputs(undefined));
                         if (
                           categoryDraft === apartmentSaleGroup &&
                           nextDeal !== 'sale'
@@ -1318,7 +1354,7 @@ function SearchView({
             <summary>
               {annualRentScope ? 'Цена помещения, ₽/мес.' : 'Цена'}
             </summary>
-            <div className={resultStyles.quickPanel}>
+            <div className={resultStyles.quickPanel} key={dealDraft}>
               <label>
                 {annualRentScope
                   ? 'Цена помещения от, ₽/мес.'
@@ -1327,7 +1363,7 @@ function SearchView({
                     : 'Цена от'}
                 <input
                   name="min"
-                  defaultValue={definition.price?.min}
+                  defaultValue={sameDeal ? definition.price?.min : undefined}
                   type="number"
                   min="0"
                 />
@@ -1341,11 +1377,24 @@ function SearchView({
                 <input
                   name="max"
                   data-range-start="min"
-                  defaultValue={definition.price?.max}
+                  aria-invalid={priceError ? true : undefined}
+                  aria-describedby={
+                    priceError ? 'price-range-error' : undefined
+                  }
+                  defaultValue={sameDeal ? definition.price?.max : undefined}
                   type="number"
                   min="0"
                 />
               </label>
+              {priceError && (
+                <p
+                  className={resultStyles.rangeError}
+                  role="alert"
+                  id="price-range-error"
+                >
+                  {priceError}
+                </p>
+              )}
               <Button type="submit" className="primary">
                 Применить
               </Button>
@@ -1583,7 +1632,7 @@ function SearchView({
                   run(event, 'Войдите, чтобы сохранить поиск', save)
                 }
               >
-                Сохранить текущий поиск
+                {isSaved ? saveLabel : 'Сохранить текущий поиск'}
               </Button>
               <Button
                 type="submit"
@@ -1597,16 +1646,22 @@ function SearchView({
                   advancedCategory !== filterCategory && hasSavedAttributes
                 }
               >
-                {filterCount
-                  ? approximateFilterCount
-                    ? `Смотреть объявления (≈${listingNumber.format(filterCount.total)})`
-                    : 'Смотреть ' + resultCount(filterCount)
-                  : 'Показать результаты'}
+                {filterCount?.total === 0
+                  ? 'Применить фильтры'
+                  : filterCount
+                    ? approximateFilterCount
+                      ? `Смотреть объявления (≈${listingNumber.format(filterCount.total)})`
+                      : 'Смотреть ' + resultCount(filterCount)
+                    : 'Показать результаты'}
               </Button>
             </div>
           </div>
         </details>
-        {rangeError && <p role="alert">{rangeError.message}</p>}
+        {rangeError && !priceError && (
+          <p className={resultStyles.rangeError} role="alert">
+            {rangeError.message}
+          </p>
+        )}
       </form>
       {mode === 'map' ? (
         <div className={resultStyles.mapFilterStrip}>{appliedFilters}</div>
@@ -1758,14 +1813,17 @@ function SearchView({
               <select
                 aria-label="Сортировка"
                 value={definition.sort ?? 'relevance'}
-                onChange={(event) =>
-                  update({
-                    ...definition,
-                    sort: event.target.value as NonNullable<
-                      SearchDefinition['sort']
-                    >,
-                  })
-                }
+                onChange={(event) => {
+                  const sort = event.target.value as NonNullable<
+                    SearchDefinition['sort']
+                  >;
+                  const form = filterForm.current;
+                  if (filterDraftChanged && form) {
+                    if (form.reportValidity()) submitFilters(form, sort);
+                  } else {
+                    update({ ...definition, sort });
+                  }
+                }}
               >
                 {Object.entries(sortOptions).map(([value, label]) => (
                   <option key={value} value={value}>

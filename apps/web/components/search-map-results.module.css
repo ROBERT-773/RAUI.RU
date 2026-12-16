@@ -12,6 +12,18 @@
   color: var(--raui-ink, #152b3a);
 }
 
+.searchFilters
+  label:global(.check-row)
+  > input:is([type='checkbox'], [type='radio']) {
+  accent-color: var(--raui-action);
+}
+.rangeError {
+  margin: 0;
+  color: var(--public-error, #a51632);
+  font-size: 0.9rem;
+  line-height: 1.35;
+}
+
 .mapFilterStrip {
   block-size: 4.25rem;
   min-width: 0;
@@ -100,19 +112,52 @@
   border-color: var(--raui-action, #155642);
 }
 
+.quickPanel legend {
+  color: var(--raui-ink);
+}
 .quickPanel {
-  position: absolute;
-  z-index: 4;
-  inset-block-start: calc(100% + 0.35rem);
-  inset-inline-start: 0;
   display: grid;
   gap: 0.6rem;
-  width: min(19rem, 85vw);
+  margin-block-start: 0.35rem;
   padding: 0.75rem;
   border: 1px solid var(--raui-line, #d7e1e7);
   border-radius: 0.75rem;
   background: var(--raui-surface, #fff);
-  box-shadow: 0 0.4rem 1rem #152b3a20;
+}
+
+@media (min-width: 720px) {
+  .quickOption[open] {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+  .quickPanel {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+    align-items: end;
+    background: var(--raui-canvas);
+  }
+  .quickPanel > fieldset:global(.search-deal-choices),
+  .quickPanel > label:only-of-type {
+    grid-column: 1 / 3;
+  }
+  .quickPanel > .rangeError {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .quickPanel > button {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  @supports selector(details::details-content) {
+    .quickOption[open],
+    .quickOption[open]::details-content {
+      display: contents;
+    }
+    .quickPanel {
+      order: 1;
+      flex: 1 0 100%;
+      box-sizing: border-box;
+    }
+  }
 }
 
 @media (max-width: 719px) {
@@ -168,11 +213,6 @@
   }
   .quickOption[open] {
     grid-column: 1 / -1;
-  }
-  .quickPanel {
-    position: static;
-    width: auto;
-    margin-block-start: 0.35rem;
   }
 }
 
@@ -274,7 +314,12 @@
     grid-column: 1 / -1;
   }
 
+  /* Let the browser scroll to the focused control without a toolbar over it. */
   .searchFilters:has(input:not([type='checkbox'], [type='radio']):focus)
+    .filterActions,
+  .searchFilters
+    :global(.advanced-filters)
+    > div:has(:focus-visible):not(:has(.filterActions :focus-visible))
     .filterActions {
     position: static;
   }
@@ -673,13 +718,13 @@
   border-radius: 999px;
   background: var(--raui-surface, #fff);
   color: var(--raui-action, #155642);
-  box-shadow: 0 2px 8px #183e2826;
+  box-shadow: 0 2px 8px #152b3a26;
   text-decoration: none;
   font-weight: 600;
 }
 .backToTop:hover,
 .backToTop:focus-visible {
-  background: var(--public-raised, #e2f5e9);
+  background: var(--raui-action-tint);
 }
 
 @media (max-width: 767px) {

@@ -92,7 +92,8 @@ export function appliedFilterButtons(
                   : field;
     const value =
       field === 'regionCode' ? regionName || part.value : part.value;
-    buttons.set(key, { key, label: part.label + ': ' + value, part });
+    const label = field === 'hasPhotos' ? value : part.label + ': ' + value;
+    buttons.set(key, { key, label, part });
   }
   return [...buttons.values()];
 }

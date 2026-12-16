@@ -721,17 +721,14 @@ test('commercial annual rent is shared between quick and expanded filters withou
   expect(
     screen.queryByRole('group', { name: 'Ставка аренды, ₽/м²/год' }),
   ).toBeNull();
-  expect(screen.getByLabelText('Цена за м² от')).toHaveProperty(
-    'value',
-    '1500',
-  );
+  expect(screen.getByLabelText('Цена за м² от')).toHaveProperty('value', '');
   await submitReadySearch();
   expect(routedDefinition().definition).toMatchObject({
     category: 'commercial',
     dealType: 'sale',
-    price: definition.price,
-    pricePerM2: definition.pricePerM2,
   });
+  expect(routedDefinition().definition.price?.min).toBeUndefined();
+  expect(routedDefinition().definition.pricePerM2?.min).toBeUndefined();
   expect(routedDefinition().definition).not.toHaveProperty(
     'commercialRentPricePerM2Year',
   );
@@ -1751,6 +1748,128 @@ test('resets from the filter panel without leaving the selected region or map', 
   expect(url.searchParams.get('filters')).toBe('1');
   expect(definition).toEqual({ regionCode: '77' });
 });
+test('applies the pending price and photo requirement when sorting, keeping zero', async () => {
+  captureSearch();
+  render(<SearchProduct initialFiltersOpen />);
+  const sort = await screen.findByRole('combobox', { name: 'Сортировка' });
+  fireEvent.change(screen.getByLabelText('Цена от'), {
+    target: { value: '0' },
+  });
+  fireEvent.change(screen.getByLabelText('Цена до'), {
+    target: { value: '3900000' },
+  });
+  fireEvent.click(screen.getByLabelText('Только с фото'));
+  fireEvent.change(sort, { target: { value: 'price_asc' } });
+  expect(routedDefinition().definition).toMatchObject({
+    sort: 'price_asc',
+    price: { min: 0, max: 3900000 },
+    hasPhotos: true,
+  });
+  expect(replace).toHaveBeenCalledTimes(1);
+});
+
+test('rejects inverted prices on sorting with one error next to the upper bound', async () => {
+  captureSearch();
+  render(<SearchProduct />);
+  const sort = await screen.findByRole('combobox', { name: 'Сортировка' });
+  const min = screen.getByLabelText('Цена от');
+  const max = screen.getByLabelText('Цена до');
+  fireEvent.change(min, { target: { value: '3100000' } });
+  fireEvent.change(max, { target: { value: '3000000' } });
+  fireEvent.change(sort, { target: { value: 'newest' } });
+  expect(replace).not.toHaveBeenCalled();
+  expect(screen.getAllByRole('alert')).toHaveLength(1);
+  expect(max.getAttribute('aria-describedby')).toBe(
+    screen.getByRole('alert').id,
+  );
+  expect(max.closest('details')?.contains(screen.getByRole('alert'))).toBe(
+    true,
+  );
+  expect(document.activeElement).toBe(max);
+  fireEvent.change(max, { target: { value: '3100000' } });
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(max.hasAttribute('aria-invalid')).toBe(false);
+  fireEvent.change(sort, { target: { value: 'newest' } });
+  expect(routedDefinition().definition).toMatchObject({
+    sort: 'newest',
+    price: { min: 3100000, max: 3100000 },
+  });
+});
+
+test('removing a saved search is explicit in both controls', async () => {
+  const calls: string[] = [];
+  stubFetch('fetch', async (url, init) => {
+    if (url.includes('account/saved-searches'))
+      calls.push(init?.method ?? 'GET');
+    return {
+      ok: true,
+      status: 200,
+      json: async () =>
+        url.includes('account/saved-searches')
+          ? { id: 'sample' }
+          : url.includes('categories/')
+            ? []
+            : { items: [], total: 0, facets: {} },
+    };
+  });
+  render(<SearchProduct initialFiltersOpen />);
+  const expanded = screen.getByRole('button', {
+    name: 'Сохранить текущий поиск',
+  });
+  await vi.waitFor(() => expect(expanded).toHaveProperty('disabled', false));
+  fireEvent.click(expanded);
+  await vi.waitFor(() =>
+    expect(expanded.textContent).toBe('Убрать из сохранённых'),
+  );
+  expect(calls).toEqual(['POST']);
+  expect(
+    screen.getAllByRole('button', { name: 'Убрать из сохранённых' }),
+  ).toHaveLength(2);
+  fireEvent.click(expanded);
+  await vi.waitFor(() =>
+    expect(expanded.textContent).toBe('Сохранить текущий поиск'),
+  );
+  expect(calls).toEqual(['POST', 'DELETE']);
+});
+
+test('enables saving after reverting the last edit and avoids a zero-result invitation', async () => {
+  captureSearch();
+  render(<SearchProduct initialFiltersOpen />);
+  await screen.findByRole('button', { name: 'Применить фильтры' });
+  const save = screen.getByRole('button', { name: 'Сохранить текущий поиск' });
+  const photos = screen.getByLabelText('Только с фото');
+  fireEvent.click(photos);
+  expect(save).toHaveProperty('disabled', true);
+  fireEvent.click(photos);
+  await vi.waitFor(() => expect(save).toHaveProperty('disabled', false), {
+    timeout: 1800,
+  });
+  expect(replace).not.toHaveBeenCalled();
+});
+
+test('a sale price cannot turn into a nightly rent', async () => {
+  captureSearch();
+  render(
+    <SearchProduct
+      initialDefinition={{
+        category: 'apartment',
+        dealType: 'sale',
+        price: { min: 3000000, max: 5000000 },
+        pricePerM2: { min: 170000 },
+      }}
+    />,
+  );
+  fireEvent.click(screen.getByLabelText('Посуточно'));
+  expect(screen.getByLabelText('Цена за сутки от')).toHaveProperty('value', '');
+  expect(screen.getByLabelText('Цена за сутки до')).toHaveProperty('value', '');
+  fireEvent.change(screen.getByLabelText('Цена за сутки до'), {
+    target: { value: '5000' },
+  });
+  await submitReadySearch();
+  expect(routedDefinition().definition.price).toEqual({ max: 5000 });
+  expect(routedDefinition().definition.pricePerM2?.min).toBeUndefined();
+});
+
 test('filter preview uses an API total for the new ranges without applying the draft', async () => {
   const fetch = vi.fn(async (url: string, init?: RequestInit) => ({
     ok: true,

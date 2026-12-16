@@ -606,7 +606,10 @@ export default function AdvancedFilters({
     plotInputs ?? searchAreaInputs(definition, 'land', 'land_area');
   const annualRent =
     annualRentInputs ?? rangeInputs(definition.commercialRentPricePerM2Year);
-  const monthlyRate = definition.pricePerM2;
+  const monthlyRate =
+    (dealDraft ?? '') === (definition.dealType ?? '')
+      ? definition.pricePerM2
+      : undefined;
   const parkingCommunications =
     category === 'parking'
       ? fields.filter(({ code }) => parkingCommunicationCodes.has(code))
@@ -874,7 +877,7 @@ export default function AdvancedFilters({
               monthlyRate?.min !== undefined ||
               monthlyRate?.max !== undefined) && (
               <>
-                <label>
+                <label key={'m2min-' + dealDraft}>
                   {annualRentScope ? 'Ставка от, ₽/м²/мес.' : 'Цена за м² от'}
                   <input
                     name="m2min"
@@ -884,7 +887,7 @@ export default function AdvancedFilters({
                     defaultValue={monthlyRate?.min}
                   />
                 </label>
-                <label>
+                <label key={'m2max-' + dealDraft}>
                   {annualRentScope ? 'Ставка до, ₽/м²/мес.' : 'Цена за м² до'}
                   <input
                     name="m2max"
