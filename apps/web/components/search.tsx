@@ -66,6 +66,7 @@ import {
 } from '../lib/search-filter-capabilities';
 import HomeMetroSearch from './home-metro-search';
 import MapIcon from './map-icon';
+import SearchAddress from './search-address';
 import iconStyles from './listing-icon-actions.module.css';
 import resultStyles from './search-map-results.module.css';
 const MapPanel = dynamic(() => import('./map'), {
@@ -1167,16 +1168,14 @@ function SearchView({
           submitFilters(event.currentTarget);
         }}
       >
-        <label className="search-query">
-          <span className={resultStyles.visuallyHidden}>Поиск</span>
-          <input
-            ref={queryInput}
-            name="q"
-            defaultValue={definition.q}
-            placeholder="Квартира, район, адрес"
-            maxLength={200}
-          />
-        </label>
+        <SearchAddress
+          queryInput={queryInput}
+          definition={{
+            ...definition,
+            locality: rural?.cityName ?? localityDraft,
+          }}
+          onSelect={changeFilterDraft}
+        />
         <Button
           className="primary"
           type="submit"

@@ -439,7 +439,8 @@ async function examine(screen, width, height, theme) {
       p = url.pathname;
     const searchRead =
       q.method() === 'POST' &&
-      p === '/api/v1/search' &&
+      (p === '/api/v1/search' ||
+        (screen === 'map' && p === '/api/v1/search/map')) &&
       !url.search &&
       ['map', 'search', 'sale', 'rent', 'region', 'location'].includes(screen);
     if (

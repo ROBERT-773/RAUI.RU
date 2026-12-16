@@ -17,6 +17,36 @@
   > input:is([type='checkbox'], [type='radio']) {
   accent-color: var(--raui-action);
 }
+.addressList {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  margin: 0;
+  padding: 0.25rem;
+  border: 1px solid var(--raui-line);
+  border-radius: 0.75rem;
+  background: var(--raui-canvas);
+  list-style: none;
+}
+.addressList li {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  box-sizing: border-box;
+  border-radius: 0.5rem;
+  cursor: pointer;
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+  scroll-margin-block-end: calc(1rem + var(--public-mobile-tabs-height, 0px));
+}
+.addressList li:hover {
+  color: var(--raui-action);
+  background: var(--raui-surface);
+}
+.addressList li[aria-selected='true'] {
+  color: white;
+  background: var(--public-button, #1953b2);
+}
 .rangeError {
   margin: 0;
   color: var(--public-error, #a51632);
@@ -175,6 +205,9 @@
   }
   .quickFilters {
     grid-row: 2;
+  }
+  .searchFilters:has(.addressList) > .quickFilters {
+    grid-row: 3;
   }
   .geography {
     grid-column: 1 / -1;
@@ -464,8 +497,8 @@
   cursor: pointer;
 }
 .toolbar .sidebarToggle {
-  background: #e2f2e9;
-  color: #17613d;
+  background: var(--raui-canvas);
+  color: var(--raui-action);
 }
 .toolbar svg {
   flex: none;
@@ -492,14 +525,13 @@
   width: 44px;
   height: 44px;
 }
-.mapColumn :global(.leaflet-control-zoom-in) {
-  border-bottom-color: #9ac5b2;
-  background: #e2f2e9;
-  color: #17613d;
+.mapColumn :global(.leaflet-control-zoom a:not(.leaflet-disabled)) {
+  border-bottom-color: var(--raui-line);
+  background: var(--raui-surface);
+  color: var(--raui-action);
 }
-.mapColumn :global(.leaflet-control-zoom-out) {
-  background: #fbecea;
-  color: #983a2d;
+.mapColumn :global(.leaflet-control-zoom a:not(.leaflet-disabled):hover) {
+  background: var(--raui-canvas);
 }
 .mapColumn :global(.leaflet-control-zoom a:focus-visible) {
   outline: 3px solid var(--raui-focus, #07537b);
@@ -524,7 +556,7 @@
   .toolbar button {
     padding-inline: 5px;
   }
-  .toolbar button span {
+  .toolbar .sidebarToggle span {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -537,6 +569,9 @@
     gap: 0;
     padding: 0;
     border: 0;
+  }
+  .mapColumn :global(.leaflet-map[data-unavailable]) {
+    height: clamp(350px, 62dvh, 500px);
   }
 }
 
@@ -610,6 +645,12 @@
   .searchFilters > :global(details.advanced-filters:not([open])) {
     grid-column: 1 / 4;
     grid-row: 3;
+  }
+
+  .searchFilters:has(.addressList)
+    > :global(details.advanced-filters:not([open])),
+  .searchFilters:has(.addressList) > .saveSearch {
+    grid-row: 4;
   }
 
   .searchFilters > :global(details.advanced-filters:not([open]) > summary),

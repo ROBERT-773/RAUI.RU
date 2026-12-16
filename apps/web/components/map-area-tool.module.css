@@ -60,6 +60,36 @@
   position: relative;
   z-index: 0;
 }
+.canvas[data-unavailable] {
+  background-color: var(--raui-canvas, #eff4fc);
+  background-image: radial-gradient(
+    var(--raui-line, #bbc9dd) 1px,
+    transparent 1px
+  );
+  background-size: 16px 16px;
+}
+.noLayer {
+  position: absolute;
+  inset: 39% auto auto 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  width: min(93%, 22rem);
+  padding: 0.75rem;
+  font-size: 0.9375rem;
+  box-sizing: border-box;
+  text-align: center;
+  background: var(--raui-surface, white);
+  color: var(--raui-ink, #152b3a);
+  border: 1px solid var(--raui-line);
+  border-radius: 0.875rem;
+  font-weight: 600;
+}
+.noLayer span {
+  display: block;
+  margin-top: 0.5rem;
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
 .surface {
   position: absolute;
   inset: 1px;
@@ -106,7 +136,7 @@
   padding: 0;
   border: 0;
   background: transparent;
-  color: #075640;
+  color: #1c55b5;
   cursor: pointer;
 }
 .locate svg {
@@ -118,7 +148,7 @@
   filter: drop-shadow(0 1px 2px #18352e66);
 }
 .locate:hover {
-  color: #087c58;
+  color: #184799;
 }
 .locate:focus-visible {
   outline: 3px solid var(--raui-focus, #07537b);
@@ -178,9 +208,9 @@
       .controls > div > button:first-child,
       .editControls button
     ):enabled:hover {
-    background: #d7eee3;
-    color: #104831;
-    box-shadow: inset 0 0 0 1px #8bc4a7;
+    background: var(--raui-canvas, #eff4fc);
+    color: var(--raui-action, #1c55b5);
+    box-shadow: inset 0 0 0 1px var(--raui-action, #1c55b5);
   }
 }
 :is(
@@ -188,16 +218,16 @@
     .controls > div > button:first-child,
     .editControls button
   ):enabled:is(:active, [aria-pressed='true'], [aria-expanded='true']) {
-  background: #156046;
+  background: var(--public-button, #1953b2);
   color: white;
-  box-shadow: inset 0 -3px 0 #91dabb;
+  box-shadow: inset 0 -3px 0 #9cc9fa;
 }
 :is(
   .controls > button,
   .controls > div > button:first-child,
   .editControls button
 ):focus-visible {
-  outline: 2px solid #096347;
+  outline: 2px solid var(--raui-focus, #1c55b5);
   outline-offset: 1px;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -242,6 +272,8 @@
   pointer-events: auto;
 }
 .toolbar .controls {
+  border: 1px solid var(--raui-line, #bbc9dd);
+  background: var(--raui-surface, #fff);
   position: relative;
   inset: auto;
   max-width: 100%;
@@ -264,13 +296,10 @@
   --tool-background: #f0eafa;
   --tool-color: #633d89;
 }
-.toolbar [data-map-tool='area'] {
-  --tool-background: #e2f2e9;
-  --tool-color: #17613d;
-}
+.toolbar [data-map-tool='area'],
 .toolbar [data-map-tool='ruler'] {
-  --tool-background: #faf0dc;
-  --tool-color: #844d16;
+  --tool-background: var(--raui-surface, #fff);
+  --tool-color: var(--raui-action, #1c55b5);
 }
 @media (max-width: 360px) {
   .toolbar {

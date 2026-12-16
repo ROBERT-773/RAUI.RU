@@ -140,7 +140,7 @@ test('an empty regional search explains the absence of map results', async () =>
       onSelect={vi.fn()}
     />,
   );
-  await screen.findByText('По выбранным условиям на карте нет объявлений.');
+  await screen.findByText('В выбранной области нет подходящих объявлений.');
   expect(onBounds).not.toHaveBeenCalled();
 });
 
@@ -161,7 +161,7 @@ test.each([
         onSelect={vi.fn()}
       />,
     );
-    await screen.findByText('По выбранным условиям на карте нет объявлений.');
+    await screen.findByText('В выбранной области нет подходящих объявлений.');
     expect(screen.getByText('Меток: 0').getAttribute('data-bounds')).toBe(
       expected,
     );
@@ -211,7 +211,7 @@ test('an older regional response cannot move a newly selected region', async () 
       onSelect={vi.fn()}
     />,
   );
-  await screen.findByText('По выбранным условиям на карте нет объявлений.');
+  await screen.findByText('В выбранной области нет подходящих объявлений.');
   await act(async () => {
     resolvePrevious({
       markers: [{}],
@@ -272,7 +272,7 @@ test('panning immediately after applying an area preserves it before URL navigat
       onSelect={vi.fn()}
     />,
   );
-  await screen.findByText('По выбранным условиям на карте нет объявлений.');
+  await screen.findByText('В выбранной области нет подходящих объявлений.');
   fireEvent.click(screen.getByText('Область поиска'));
   fireEvent.change(screen.getByLabelText(/Полигон/), {
     target: { value: '37,55 38,55 38,56 37,55' },

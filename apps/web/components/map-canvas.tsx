@@ -556,6 +556,7 @@ export default function MapCanvas({
         <div
           ref={element}
           className={'leaflet-map ' + styles.canvas}
+          data-unavailable={!tileUrl || undefined}
           style={pickingTravelPoint ? { cursor: 'crosshair' } : undefined}
           inert={drawing}
           aria-label="Карта недвижимости"
@@ -664,24 +665,42 @@ export default function MapCanvas({
             onCancel={finish}
           />
         )}
+        {onShowList &&
+          !tileUrl &&
+          !markers.length &&
+          !drawing &&
+          !pickingTravelPoint &&
+          !polygon &&
+          !travelArea &&
+          !focusedListing && (
+            <div className={styles.noLayer} role="status">
+              Карта временно недоступна.
+              {navigation && <span>Перейдите в «Список» вверху карты.</span>}
+            </div>
+          )}
       </div>
-      {onShowList && (!tileUrl || tileFailed) && (
-        <div className={styles.fallback}>
-          <p role="status">Не удалось загрузить подложку карты.</p>
-          <button
-            type="button"
-            onClick={() => {
-              if (tiles.current) tiles.current.redraw();
-              else window.location.reload();
-            }}
-          >
-            {tileUrl ? 'Повторить загрузку подложки' : 'Обновить страницу'}
-          </button>
-          <button type="button" onClick={onShowList}>
-            Показать объявления списком
-          </button>
-        </div>
-      )}
+      {onShowList &&
+        (tileUrl ? tileFailed : !navigation || markers.length > 0) && (
+          <div className={styles.fallback}>
+            {(tileUrl || markers.length > 0) && (
+              <p role="status">
+                {tileUrl
+                  ? 'Не удалось загрузить карту.'
+                  : 'Карта временно недоступна.'}
+              </p>
+            )}
+            {tileUrl && (
+              <button type="button" onClick={() => tiles.current?.redraw()}>
+                Загрузить карту ещё раз
+              </button>
+            )}
+            {!navigation && (
+              <button type="button" onClick={onShowList}>
+                Показать объявления списком
+              </button>
+            )}
+          </div>
+        )}
     </>
   );
 }

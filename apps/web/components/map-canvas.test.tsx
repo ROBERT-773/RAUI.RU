@@ -491,11 +491,9 @@ test('failed tiles can be retried and the same search can be opened as a list', 
       overlay.fire('tileerror', { tile });
       overlay.fire('load');
     });
-    expect(
-      screen.getByText('Не удалось загрузить подложку карты.'),
-    ).toBeTruthy();
+    expect(screen.getByText('Не удалось загрузить карту.')).toBeTruthy();
     fireEvent.click(
-      screen.getByRole('button', { name: 'Повторить загрузку подложки' }),
+      screen.getByRole('button', { name: 'Загрузить карту ещё раз' }),
     );
     expect(redraw).toHaveBeenCalled();
     fireEvent.click(
@@ -506,9 +504,7 @@ test('failed tiles can be retried and the same search can be opened as a list', 
       overlay.fire('tileload', { tile });
       overlay.fire('load');
     });
-    expect(
-      screen.queryByText('Не удалось загрузить подложку карты.'),
-    ).toBeNull();
+    expect(screen.queryByText('Не удалось загрузить карту.')).toBeNull();
   } finally {
     add.mockRestore();
     redraw.mockRestore();

@@ -334,7 +334,7 @@ export default function MapPanel({
       )}
       {loading && <p role="status">Загрузка карты…</p>}
       {!loading && !requestError && !markers.length && (
-        <p role="status">По выбранным условиям на карте нет объявлений.</p>
+        <p role="status">В выбранной области нет подходящих объявлений.</p>
       )}
       {error && <p role="alert">{error}</p>}
       {requestError && (
