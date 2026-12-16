@@ -1,3 +1,4 @@
+import { Star } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
@@ -13,6 +14,35 @@ const roles: Record<SellerType, string> = {
   developer: 'Застройщик',
   other: 'Автор объявления',
 };
+
+export function ProfileStars({
+  score,
+  className,
+}: {
+  score: number;
+  className: string | undefined;
+}) {
+  return (
+    <span className={className} aria-hidden="true">
+      {[0, 1, 2, 3, 4].map((position) => {
+        const percent = Math.max(
+          0,
+          Math.min(100, Math.round((score - position) * 100)),
+        );
+        return (
+          <span key={position}>
+            <Star size={19} fill="currentColor" />
+            <Star
+              size={19}
+              fill="currentColor"
+              style={{ clipPath: 'inset(0 ' + (100 - percent) + '% 0 0)' }}
+            />
+          </span>
+        );
+      })}
+    </span>
+  );
+}
 
 export function InitialAvatar({ name }: { name: string }) {
   const { initials, background, color } = avatarAppearance(name);
@@ -69,15 +99,17 @@ export function ProfessionalIdentity({
             '/image/' +
             encodeURIComponent(profile.imageId)
           }
-          width={80}
-          height={80}
+          data-agency={heading && profile.kind === 'agency' ? '' : undefined}
+          width={heading ? 152 : 80}
+          height={heading ? 152 : 80}
           alt={profile.kind === 'agency' ? 'Логотип агентства' : 'Фото агента'}
           unoptimized
         />
-      ) : profile.kind === 'agent' ? (
+      ) : profile.kind === 'agent' || (heading && profile.kind === 'agency') ? (
         <InitialAvatar name={profile.name} />
       ) : null}
       <div className={styles.caption}>
+        {heading && showRole && <p>{roles[profile.kind]}</p>}
         {heading ? (
           <h1>{profile.name}</h1>
         ) : (
@@ -85,7 +117,7 @@ export function ProfessionalIdentity({
             {profile.name}
           </Link>
         )}
-        {showRole && <p>{roles[profile.kind]}</p>}
+        {!heading && showRole && <p>{roles[profile.kind]}</p>}
         {experience && <p>{experience}</p>}
         {registration && (
           <p>

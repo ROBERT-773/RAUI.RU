@@ -1331,3 +1331,92 @@ test('a direct deal filter can be cleared even when only one type is available',
   ).toBeTruthy();
   expect(href('Все').searchParams.get('deal')).toBeNull();
 });
+
+test.each([
+  [4.5, 23, 'Рейтинг 4,5 из 5, 23 оценки', 'inset(0 50% 0 0)'],
+  [5, 1, 'Рейтинг 5,0 из 5, 1 оценка', 'inset(0 0% 0 0)'],
+  [4.9, 11, 'Рейтинг 4,9 из 5, 11 оценок', 'inset(0 10% 0 0)'],
+] as const)(
+  'profile cover renders %s with five decorative stars and a separate vote count',
+  async (rating, reviewCount, name, clip) => {
+    backend.mockImplementation(async (path) => {
+      if (path === '/v1/regions') return Response.json({ items: regions });
+      if (path.includes('/reviews?'))
+        return Response.json({
+          rating,
+          reviewCount,
+          writtenReviewCount: 1,
+          items: [],
+        });
+      return Response.json({
+        ...profile,
+        kind: 'agent',
+        about: 'Агент по аренде',
+        officeAddresses: ['Офис № 1'],
+        listingPageCount: 1,
+        listingCountsByRegion: {},
+        listings: [],
+      });
+    });
+    render(
+      await ProfilePage({
+        params: Promise.resolve({ id: profile.id }),
+        searchParams: Promise.resolve({}),
+      }),
+    );
+    const score = screen.getByRole('link', { name });
+    expect(score.getAttribute('href')).toBe('#professional-reviews');
+    const stars = score.querySelector('[aria-hidden="true"]')!;
+    expect(stars.children).toHaveLength(5);
+    expect(
+      (stars.lastElementChild!.lastElementChild as SVGElement).style.clipPath,
+    ).toBe(clip);
+    expect(href('Отзывы (1)').hash).toBe('#professional-reviews');
+    expect(screen.queryByText(profile.publicInn)).toBeNull();
+    expect(screen.getByText('Агент по аренде')).toBeTruthy();
+    expect(screen.getByText('Офис № 1')).toBeTruthy();
+  },
+);
+test.each([true, false])(
+  'agency cover respects showRating=%s for an unrated company and omits unused panels',
+  async (showRating) => {
+    backend.mockImplementation(async (path) => {
+      if (path === '/v1/regions') return Response.json({ items: regions });
+      if (path.includes('/reviews?'))
+        return Response.json({
+          rating: null,
+          reviewCount: 0,
+          writtenReviewCount: 0,
+          items: [],
+        });
+      if (path.includes('/team?'))
+        return Response.json({ items: [], matched: 0, total: 0 });
+      return Response.json({
+        id: profile.id,
+        name: 'Мой офис',
+        kind: 'agency',
+        showRating,
+        regionCodes: [],
+        about: '  ',
+        listingCount: 0,
+        listingPageCount: 1,
+        listingCountsByRegion: {},
+        listings: [],
+      });
+    });
+    render(
+      await ProfilePage({
+        params: Promise.resolve({ id: profile.id }),
+        searchParams: Promise.resolve({}),
+      }),
+    );
+    expect(Boolean(screen.queryByText('Пока без оценок'))).toBe(showRating);
+    expect(screen.queryByRole('link', { name: /^Рейтинг/ })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'О компании' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Регионы работы' })).toBeNull();
+    expect(
+      screen.getByRole('heading', { name: 'Мой офис', level: 1 }),
+    ).toBeTruthy();
+    expect(href('Команда (0)').hash).toBe('#agency-team');
+  },
+);

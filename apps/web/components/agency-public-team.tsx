@@ -1,7 +1,8 @@
 import Link from 'next/link';
+import { UsersRound } from 'lucide-react';
 import AgencyTeamSearch from './agency-team-search';
 import ProfessionalProfileFocus from './professional-profile-focus';
-import { ProfessionalIdentity } from './professional-identity';
+import { ProfessionalIdentity, ProfileStars } from './professional-identity';
 import {
   teamMemberAnchor,
   teamMemberAnchorPrefix,
@@ -53,6 +54,7 @@ export default function AgencyPublicTeam({
         {items.map((member) => (
           <li key={member.id}>
             <ProfessionalIdentity
+              className={s.teamMember}
               profile={member}
               profileLinkId={teamMemberAnchor(member.id)}
               profileHref={
@@ -64,17 +66,24 @@ export default function AgencyPublicTeam({
             />
             {member.rating != null && (
               <p className={s.teamRating}>
-                <span aria-hidden="true">★</span>{' '}
-                {member.rating.toLocaleString('ru-RU', {
-                  maximumFractionDigits: 1,
-                })}{' '}
-                из 5
+                <span className={s.memberScore}>
+                  <ProfileStars
+                    score={member.rating}
+                    className={s.coverStars}
+                  />
+                  <strong>
+                    {member.rating.toLocaleString('ru-RU', {
+                      minimumFractionDigits: 1,
+                      maximumFractionDigits: 1,
+                    })}{' '}
+                    из 5
+                  </strong>
+                </span>
                 {member.writtenReviewCount !== undefined && (
-                  <>
-                    {' '}
-                    · Оценки: {member.reviewCount.toLocaleString('ru-RU')} ·
+                  <span>
+                    Оценки: {member.reviewCount.toLocaleString('ru-RU')} ·
                     Отзывы: {member.writtenReviewCount.toLocaleString('ru-RU')}
-                  </>
+                  </span>
                 )}
               </p>
             )}
@@ -93,6 +102,7 @@ export default function AgencyPublicTeam({
     <section className={s.team} aria-labelledby="agency-team">
       <header className={s.teamHeader}>
         <h2 id="agency-team" tabIndex={-1}>
+          <UsersRound size={20} aria-hidden="true" />
           Команда агентства
         </h2>
         {team && (

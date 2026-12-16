@@ -10,7 +10,19 @@ import {
   profileImage,
   profilePath,
 } from '../public-profile';
-import { ProfessionalFacts } from '../../../components/professional-facts';
+import {
+  ArrowDownRight,
+  ArrowUpRight,
+  BriefcaseBusiness,
+  Building2,
+  FileCheck2,
+  Globe2,
+  House,
+  MapPin,
+  MessageSquareText,
+  UsersRound,
+} from 'lucide-react';
+import { mediaHref } from '../../../lib/listing-external-media';
 import AgencyPublicTeam from '../../../components/agency-public-team';
 import ProfessionalProfileFocus from '../../../components/professional-profile-focus';
 import {
@@ -23,6 +35,8 @@ import {
   pageNumber,
   professionalDeal,
   professionalCertificates,
+  serviceLabels,
+  specializationLabels,
   type PageQuery,
   type ProfessionalDeal,
 } from '../../../lib/professional-directory';
@@ -42,7 +56,10 @@ import {
   type ProfessionalReviews,
   type ProfessionalDirectoryEntry,
 } from '../../../lib/server';
-import { ProfessionalIdentity } from '../../../components/professional-identity';
+import {
+  ProfessionalIdentity,
+  ProfileStars,
+} from '../../../components/professional-identity';
 
 type Props = {
   params: Promise<{ id: string }>;
@@ -177,6 +194,41 @@ function profileSchema(
   };
 }
 
+const ratingPlural = new Intl.PluralRules('ru-RU');
+
+function CoverRating({
+  rating,
+  count,
+}: {
+  rating: number;
+  count: number | undefined;
+}) {
+  const score = Math.round(rating * 10) / 10;
+  const label = score.toLocaleString('ru-RU', {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
+  const form = count ? ratingPlural.select(count) : null;
+  const votes = count
+    ? count.toLocaleString('ru-RU') +
+      ' ' +
+      (form === 'one' ? 'оценка' : form === 'few' ? 'оценки' : 'оценок')
+    : 'из 5';
+  return (
+    <a
+      className={styles.profileRating}
+      href="#professional-reviews"
+      aria-label={'Рейтинг ' + label + ' из 5' + (count ? ', ' + votes : '')}
+    >
+      <strong>{label}</strong>
+      <span>
+        <ProfileStars className={styles.coverStars} score={score} />
+        <span>{votes}</span>
+      </span>
+    </a>
+  );
+}
+
 export default async function Page({ params, searchParams }: Props) {
   const [
     { id },
@@ -290,6 +342,16 @@ export default async function Page({ params, searchParams }: Props) {
   const certificates = professionalCertificates(profile).filter(
     ({ published }) => published,
   );
+  const portfolioCount = (
+    profile.listingPortfolioCount ?? profile.listingCount
+  ).toLocaleString('ru-RU');
+  const agency = profile.kind === 'agency';
+  const website = agency ? mediaHref(profile.websiteUrl) : undefined;
+  const services = profile.services ?? [];
+  const specialties = profile.specializations ?? [];
+  const offices = profile.officeAddresses ?? [];
+  const districts = profile.districts ?? [];
+  const about = profile.about?.trim();
   const showDealFilters =
     Boolean(selectedDeal) || (profile.listingDeals?.length ?? 0) > 1;
   const listingSource = pageParams(currentPage);
@@ -324,44 +386,154 @@ export default async function Page({ params, searchParams }: Props) {
       )}
       <header className={styles.profileHero}>
         <div className={styles.profileOverview}>
-          <ProfessionalIdentity profile={profile} heading />
-          {rating != null && (
-            <p className={styles.profileRating}>
-              <span aria-hidden="true">★</span> Рейтинг{' '}
-              {rating.toLocaleString('ru-RU', { maximumFractionDigits: 1 })} из
-              5
-            </p>
+          <ProfessionalIdentity
+            profile={profile}
+            heading
+            className={styles.featured}
+          />
+          {rating != null && rating > 0 ? (
+            <CoverRating rating={rating} count={ratingCount} />
+          ) : (
+            profile.showRating !== false &&
+            ratingCount === 0 && (
+              <p className={styles.noRating}>Пока без оценок</p>
+            )
           )}
         </div>
         <nav className={styles.profileLinks} aria-label="Разделы профиля">
-          {profile.kind === 'agency' && (
+          {agency && (
             <a href="#agency-team">
-              Команда
-              {team ? ' (' + team.total.toLocaleString('ru-RU') + ')' : ''}
+              <UsersRound aria-hidden="true" size={21} />
+              <span>
+                Команда
+                {team ? ' (' + team.total.toLocaleString('ru-RU') + ')' : ''}
+              </span>
+              <ArrowDownRight aria-hidden="true" size={18} />
             </a>
           )}
           <Link
+            aria-label={'Активные объявления (' + portfolioCount + ')'}
             href={pageHref(1, '', reviewPage, '') + '#professional-listings'}
           >
-            Активные объявления (
-            {(
-              profile.listingPortfolioCount ?? profile.listingCount
-            ).toLocaleString('ru-RU')}
-            )
+            <House aria-hidden="true" size={21} />
+            <span className={styles.listingLabel}>
+              <span className={styles.fullLabel}>Активные </span>объявления (
+              {portfolioCount})
+            </span>
+            <ArrowDownRight aria-hidden="true" size={18} />
           </Link>
           <a href="#professional-reviews">
-            Отзывы
-            {typeof writtenReviewCount === 'number'
-              ? ' (' + writtenReviewCount.toLocaleString('ru-RU') + ')'
-              : ''}
+            <MessageSquareText aria-hidden="true" size={21} />
+            <span>
+              Отзывы
+              {typeof writtenReviewCount === 'number'
+                ? ' (' + writtenReviewCount.toLocaleString('ru-RU') + ')'
+                : ''}
+            </span>
+            <ArrowDownRight aria-hidden="true" size={18} />
           </a>
         </nav>
       </header>
       <div className={styles.profileDetails}>
-        <ProfessionalFacts profile={profile} regions={regions} />
+        {Boolean(about || services.length || specialties.length) && (
+          <section aria-labelledby="professional-about">
+            <h2 id="professional-about">
+              <BriefcaseBusiness aria-hidden="true" size={20} />
+              {agency ? 'О компании' : 'Об агенте'}
+            </h2>
+            {about && <p className={styles.bio}>{about}</p>}
+            {services.length > 0 && (
+              <div>
+                <h3>Услуги</h3>
+                <ul className={styles.services}>
+                  {services.map((service) => (
+                    <li key={service}>{serviceLabels[service]}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {specialties.length > 0 && (
+              <div>
+                <h3>Специализация</h3>
+                <ul className={styles.specialties}>
+                  {specialties.map((specialty) => (
+                    <li key={specialty}>{specializationLabels[specialty]}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </section>
+        )}
+        {Boolean(
+          workRegions.length ||
+          offices.length ||
+          districts.length ||
+          website ||
+          (agency && profile.publicInn),
+        ) && (
+          <section aria-labelledby="professional-work-regions">
+            <h2 id="professional-work-regions">
+              <MapPin aria-hidden="true" size={20} />
+              {workRegions.length ? 'Регионы работы' : 'Место работы'}
+            </h2>
+            {workRegions.length > 0 && (
+              <ul className={styles.workRegions}>
+                {workRegions.map(({ code, name }) => (
+                  <li key={code}>{name}</li>
+                ))}
+              </ul>
+            )}
+            {districts.length > 0 && (
+              <div>
+                <h3>Районы работы</h3>
+                <p>
+                  {districts
+                    .map(({ regionCode, name }) => {
+                      const region = regions.find(
+                        (item) => item.code === regionCode,
+                      );
+                      return region ? name + ' (' + region.name + ')' : name;
+                    })
+                    .join(', ')}
+                </p>
+              </div>
+            )}
+            {offices.length > 0 && (
+              <div>
+                <h3>
+                  {offices.length === 1 ? 'Адрес офиса' : 'Адреса офисов'}
+                </h3>
+                <ul className={styles.officeList}>
+                  {offices.map((address) => (
+                    <li key={address}>{address}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {agency && profile.publicInn && (
+              <div>
+                <h3>ИНН агентства</h3>
+                <p>{profile.publicInn}</p>
+              </div>
+            )}
+            {website && (
+              <a
+                className={styles.website}
+                href={website}
+                rel="noopener noreferrer"
+                target="_blank"
+              >
+                <Globe2 size={17} aria-hidden="true" />
+                {new URL(website).host}
+                <ArrowUpRight size={17} aria-hidden="true" />
+              </a>
+            )}
+          </section>
+        )}
         {Boolean(profile.agencies?.length) && (
           <section aria-labelledby="professional-agencies">
             <h2 id="professional-agencies">
+              <Building2 size={20} aria-hidden="true" />
               {profile.agencies?.length === 1 ? 'Агентство' : 'Агентства'}
             </h2>
             <ul className={styles.professionalAgencies}>
@@ -375,6 +547,7 @@ export default async function Page({ params, searchParams }: Props) {
                     }
                   >
                     {agency.name}
+                    <ArrowUpRight size={18} aria-hidden="true" />
                   </Link>
                 </li>
               ))}
@@ -383,7 +556,10 @@ export default async function Page({ params, searchParams }: Props) {
         )}
         {certificates.length > 0 && (
           <section aria-labelledby="professional-certificates">
-            <h2 id="professional-certificates">Дипломы и сертификаты</h2>
+            <h2 id="professional-certificates">
+              <FileCheck2 size={20} aria-hidden="true" />
+              Дипломы и сертификаты
+            </h2>
             <ul className={styles.certificates}>
               {certificates.map(({ id, title, mediaType }, index) => (
                 <li key={id}>
@@ -409,18 +585,9 @@ export default async function Page({ params, searchParams }: Props) {
                         PDF
                       </span>
                     )}
+                    <ArrowUpRight size={18} aria-hidden="true" />
                   </a>
                 </li>
-              ))}
-            </ul>
-          </section>
-        )}
-        {workRegions.length > 0 && (
-          <section aria-labelledby="professional-work-regions">
-            <h2 id="professional-work-regions">Регионы работы</h2>
-            <ul className={styles.workRegions}>
-              {workRegions.map(({ code, name }) => (
-                <li key={code}>{name}</li>
               ))}
             </ul>
           </section>
@@ -439,7 +606,10 @@ export default async function Page({ params, searchParams }: Props) {
         aria-labelledby="professional-reviews"
         className={styles.reviews}
       >
-        <h2 id="professional-reviews">Рейтинг и отзывы клиентов</h2>
+        <h2 id="professional-reviews">
+          <MessageSquareText size={20} aria-hidden="true" />
+          Рейтинг и отзывы клиентов
+        </h2>
         {typeof rating === 'number' && (
           <p>
             Средняя оценка{' '}
@@ -524,6 +694,7 @@ export default async function Page({ params, searchParams }: Props) {
       </section>
       <section aria-labelledby="professional-listings">
         <h2 id="professional-listings" tabIndex={-1}>
+          <House size={20} aria-hidden="true" />
           Активные объявления
         </h2>
         <ProfessionalProfileFocus
