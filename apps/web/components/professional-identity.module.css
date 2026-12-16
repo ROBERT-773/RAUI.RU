@@ -57,6 +57,7 @@
 }
 .imageEditor {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: start;
   gap: 0.55rem;
   margin-block: 1rem;
@@ -135,4 +136,12 @@
   flex-wrap: wrap;
   gap: 0.65rem;
   margin-top: 0.65rem;
+}
+.imageActions:empty {
+  display: none;
+}
+.imageEditor .selectionNotice {
+  margin-top: 0.55rem;
+  color: var(--cabinet-ink);
+  font-weight: 550;
 }

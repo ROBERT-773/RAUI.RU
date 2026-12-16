@@ -217,9 +217,9 @@
   opacity: 1;
 }
 
-.directory .filters .search input {
+.directory .filters .search input[type='search'] {
   inline-size: 100%;
-  padding-inline-start: 2.15rem;
+  padding-inline-start: 2.4rem;
 }
 
 .directory .filters select {
@@ -309,6 +309,13 @@
   color: var(--team-tone);
   font-size: 0.82rem;
   font-weight: 720;
+}
+
+.avatar img {
+  inline-size: 100%;
+  block-size: 100%;
+  border-radius: inherit;
+  object-fit: cover;
 }
 
 .memberDetails {

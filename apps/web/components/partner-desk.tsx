@@ -1,6 +1,10 @@
 'use client';
 import Link from 'next/link';
-import Image from 'next/image';
+import {
+  PersonalAvatar,
+  PersonalPortraitContext,
+  useDeskPortrait,
+} from './personal-portrait';
 import {
   Building2,
   ChevronRight,
@@ -269,33 +273,13 @@ export default function PartnerDesk({
   }
   const fullAccess = access === 'approved';
   const mobileViewport = useMobileCabinetViewport();
-  const [photo, setPhoto] = useState<{
-    userId: string;
-    imageId: string;
-  } | null>(null);
-  useEffect(() => {
-    if (role !== 'agent' || !userId || access === 'rejected') return;
-    let request = 0;
-    const refresh = () => {
-      const current = ++request;
-      api<{ profile: { imageId?: string | null } | null }>(
-        'v1/search/professional-profile',
-      )
-        .then(({ profile }) => {
-          if (current === request)
-            setPhoto(
-              profile?.imageId ? { userId, imageId: profile.imageId } : null,
-            );
-        })
-        .catch(() => {});
-    };
-    refresh();
-    window.addEventListener('raui-profile-saved', refresh);
-    return () => {
-      request++;
-      window.removeEventListener('raui-profile-saved', refresh);
-    };
-  }, [role, userId, access]);
+  // Read-only inventory and feed drafts must not query agency membership.
+  const portrait = useDeskPortrait(
+    role === 'agency' && page === 'listings' && !canPost ? undefined : userId,
+    role,
+    access,
+    page === 'card',
+  );
   const links =
     access === 'rejected'
       ? (['home', 'contact'] as const)
@@ -406,20 +390,10 @@ export default function PartnerDesk({
       <aside className={s.side}>
         <Link className={s.person} href={deskHref('contact')}>
           <span className={s.avatar} aria-hidden="true">
-            {role === 'agent' && photo && photo.userId === userId ? (
-              <Image
-                unoptimized
-                width={42}
-                height={42}
-                alt=""
-                src={
-                  '/api/v1/search/professional-profile/image/' +
-                  encodeURIComponent(photo.imageId)
-                }
-              />
-            ) : (
-              initials || 'А'
-            )}
+            <PersonalAvatar
+              imageId={portrait.imageId}
+              initials={initials || 'А'}
+            />
           </span>
           <span>
             <strong>{name || 'Профиль'}</strong>
@@ -599,7 +573,9 @@ export default function PartnerDesk({
             </Link>
           )}
         </div>
-        {children}
+        <PersonalPortraitContext.Provider value={portrait}>
+          {children}
+        </PersonalPortraitContext.Provider>
         {role === 'agency' && page === 'home' && (
           <details>
             <summary>Обновления РАУИ · Поиск по карте</summary>

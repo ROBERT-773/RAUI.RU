@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -9,6 +10,8 @@ import {
 } from '@testing-library/react';
 import { api } from '../lib/client';
 import AgencyMembers from './agency-members';
+import AgencyPublicProfiles from './agency-public-profiles';
+import PartnerDesk from './partner-desk';
 
 vi.mock('../lib/client', async (original) => ({
   ...(await original<object>()),
@@ -20,6 +23,16 @@ afterEach(() => {
 });
 
 const path = 'v1/organizations/agency/members';
+const ownProfile = 'v1/search/professional-profile';
+const portrait = location.origin + '/api/' + ownProfile + '/image/portrait';
+const membership = {
+  id: 'agency',
+  name: 'Бюро',
+  kind: 'agency',
+  active: true,
+  membership_role: 'owner',
+  membership_active: true,
+};
 const office = { id: 'office', name: 'Центральный', address: 'Улица Мира, 3' };
 const employees = [
   {
@@ -41,6 +54,129 @@ const employees = [
   },
   { user_id: 'guest', display_name: 'Николай', role: 'member', active: false },
 ];
+function ownerDesk(page: 'card' | 'team', id = 'lead') {
+  return (
+    <PartnerDesk
+      name="Иван"
+      userId={id}
+      role="agency"
+      page={page}
+      heading="Кабинет"
+    >
+      <AgencyPublicProfiles key={id} userId={id} canCreate view={page} />
+    </PartnerDesk>
+  );
+}
+
+function serveDesk(organization = membership) {
+  vi.mocked(api).mockImplementation(async (endpoint, method) => {
+    if (endpoint === 'v1/organizations') return [organization];
+    if (endpoint === path) return employees;
+    if (endpoint.endsWith('/workspace'))
+      return { offices: [office], stats: {} };
+    if (endpoint === ownProfile)
+      return {
+        profile: {
+          id: 'agent',
+          name: 'Иван',
+          imageId: 'portrait',
+          published: false,
+          regionCodes: [],
+        },
+      };
+    if (endpoint === ownProfile + '/image/portrait' && method === 'DELETE')
+      return { imageId: null };
+    return { items: [], reviewCount: 0 };
+  });
+}
+
+test('the owner sees one private portrait in the sidebar and their own team row only', async () => {
+  serveDesk();
+  const { container, rerender } = render(ownerDesk('team'));
+  const row = (await screen.findByText('Руководитель')).closest('tr')!;
+  await waitFor(() => expect(row.querySelector('img')?.src).toBe(portrait));
+  expect(container.querySelector<HTMLImageElement>('aside img')?.src).toBe(
+    portrait,
+  );
+  expect(container.querySelectorAll('tbody img')).toHaveLength(1);
+  for (const route of ['v1/organizations', ownProfile]) {
+    expect(
+      vi.mocked(api).mock.calls.filter(([url]) => url === route),
+    ).toHaveLength(1);
+  }
+  fireEvent.error(row.querySelector('img')!);
+  expect(row.querySelector('img')).toBeNull();
+  expect(within(row).getByText('Р')).toBeTruthy();
+  vi.mocked(api).mockClear();
+  serveDesk({ ...membership, membership_role: 'member' });
+  rerender(ownerDesk('team', 'anna'));
+  expect(container.querySelector('aside img')).toBeNull();
+  await screen.findByText('Анна Орлова');
+  expect(container.querySelector('tbody img')).toBeNull();
+  expect(api).not.toHaveBeenCalledWith(ownProfile);
+});
+
+test('accepting an invitation refreshes membership even while the initial shared lookup is pending', async () => {
+  let release!: () => void;
+  const first = new Promise<never[]>((resolve) => {
+    release = () => resolve([]);
+  });
+  let reads = 0;
+  const inbox = 'v1/me/organization-invitations';
+  vi.mocked(api).mockImplementation(async (endpoint) => {
+    if (endpoint === 'v1/organizations')
+      return ++reads === 1
+        ? first
+        : [{ ...membership, membership_role: 'member' }];
+    if (endpoint === inbox)
+      return {
+        items: [
+          {
+            id: 'invite',
+            organizationId: 'agency',
+            organizationName: 'Бюро',
+            role: 'member',
+          },
+        ],
+      };
+    if (endpoint.endsWith('/workspace'))
+      return { offices: [office], stats: {} };
+    if (endpoint === path) return employees;
+    return { items: [] };
+  });
+  render(ownerDesk('team', 'anna'));
+  const accept = await screen.findByText('Принять');
+  expect(reads).toBe(1);
+  fireEvent.click(accept);
+  await screen.findByText('Анна Орлова');
+  expect(api).toHaveBeenCalledWith(inbox + '/invite/accept', 'POST', {});
+  expect(reads).toBe(2);
+  await act(async () => {
+    release();
+    await first;
+  });
+  expect(screen.getByText('Анна Орлова')).toBeTruthy();
+  expect(api).not.toHaveBeenCalledWith(ownProfile);
+});
+
+test('the card editor supplies the portrait and its removal to the sidebar without a duplicate read', async () => {
+  serveDesk();
+  const { container } = render(ownerDesk('card'));
+  await waitFor(() =>
+    expect(container.querySelector<HTMLImageElement>('aside img')?.src).toBe(
+      portrait,
+    ),
+  );
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Использовать инициалы' }),
+  );
+  await waitFor(() => expect(container.querySelector('aside img')).toBeNull());
+  expect(api).toHaveBeenCalledWith(ownProfile + '/image/portrait', 'DELETE');
+  expect(
+    vi.mocked(api).mock.calls.filter(([url]) => url === ownProfile),
+  ).toHaveLength(1);
+});
+
 test('only the agency owner gets the personal profile link on their own row', async () => {
   serve();
   const { rerender } = render(

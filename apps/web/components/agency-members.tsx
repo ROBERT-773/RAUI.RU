@@ -2,6 +2,7 @@
 
 import {
   Fragment,
+  useContext,
   useEffect,
   useId,
   useRef,
@@ -17,6 +18,7 @@ import { ChevronUp, Mail, Phone, UserPlus } from 'lucide-react';
 import { Button } from './ui/button';
 import styles from './agency-members.module.css';
 import OwnerAgentLink from './owner-agent-link';
+import { PersonalAvatar, PersonalPortraitContext } from './personal-portrait';
 
 type Role = 'admin' | 'member';
 type Member = {
@@ -230,6 +232,7 @@ function Directory({
     (InvitationTarget & { email: string; revision: number }) | null
   >(null);
   const canManage = role === 'owner' || role === 'admin';
+  const portrait = useContext(PersonalPortraitContext);
   const invitationInput = id + '-invitation';
   const inviteTrigger = useRef<HTMLButtonElement>(null);
   const [invitationOpen, setInvitationOpen] = useState<boolean>();
@@ -536,6 +539,13 @@ function Directory({
                 {visible.map((member) => {
                   const name = memberName(member);
                   const own = member.user_id === userId;
+                  const ownAgent =
+                    ownerWorkspace &&
+                    own &&
+                    member.active &&
+                    member.role === 'owner' &&
+                    role === 'owner' &&
+                    kind === 'agency';
                   const canManageMember =
                     canManage &&
                     !own &&
@@ -550,7 +560,16 @@ function Directory({
                         <th role="rowheader" scope="row">
                           <div className={styles.memberIdentity}>
                             <span className={styles.avatar} aria-hidden="true">
-                              {memberInitials(name)}
+                              {ownAgent &&
+                              portrait &&
+                              portrait.userId === userId ? (
+                                <PersonalAvatar
+                                  imageId={portrait.imageId}
+                                  initials={memberInitials(name)}
+                                />
+                              ) : (
+                                memberInitials(name)
+                              )}
                             </span>
                             <div className={styles.memberDetails}>
                               <strong>{name}</strong>
@@ -694,12 +713,7 @@ function Directory({
                       {editing === member.user_id && (
                         <tr className={styles.profileRow} role="row">
                           <td role="cell" colSpan={4}>
-                            {ownerWorkspace &&
-                              own &&
-                              member.active &&
-                              member.role === 'owner' &&
-                              role === 'owner' &&
-                              kind === 'agency' && <OwnerAgentLink />}
+                            {ownAgent && <OwnerAgentLink />}
                             <ProfileForm
                               member={member}
                               offices={offices}

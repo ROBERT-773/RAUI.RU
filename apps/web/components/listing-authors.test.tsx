@@ -37,7 +37,7 @@ test('agency and agent have independent ratings, portfolios and photo links, wit
   render(
     <ListingAuthors profiles={[agency, agent]} callsAllowed messagesAllowed />,
   );
-  const card = screen.getByRole('region', { name: 'Кто разместил объявление' });
+  const card = screen.getByRole('region', { name: 'Автор объявления' });
   const entries = within(card).getAllByRole('listitem');
   expect(entries).toHaveLength(2);
   for (const [index, p] of [agency, agent].entries()) {
@@ -136,4 +136,10 @@ test('summary shows agent first and links to the seller block only if a profile 
   view.rerender(<ListingAuthors profiles={[]} sellerType="owner" />);
   expect(screen.getByText('Собственник')).toBeTruthy();
   expect(screen.queryByRole('link')).toBeNull();
+  view.rerender(<ListingAuthors />);
+  expect(screen.getAllByText('Автор объявления')).toHaveLength(1);
+  expect(
+    screen.getByRole('heading', { name: 'Автор объявления', level: 2 }),
+  ).toBeTruthy();
+  expect(screen.getByText('Публичная карточка недоступна')).toBeTruthy();
 });

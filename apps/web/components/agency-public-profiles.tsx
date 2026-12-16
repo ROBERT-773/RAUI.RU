@@ -12,6 +12,7 @@ import Link from 'next/link';
 import { api } from '../lib/client';
 import AgentPublicProfile from './agent-public-profile';
 import OwnerAgentLink from './owner-agent-link';
+import { useDeskOrganizations } from './personal-portrait';
 import AgencyMembers from './agency-members';
 import OrganizationWorkspace from './organization-workspace';
 import ProfileProgress from './profile-progress';
@@ -23,7 +24,7 @@ import OrganizationInvitations, {
 import ProfessionalFeedLinks from './professional-feed-links';
 import type { DashboardResource } from './use-cabinet-dashboard';
 
-type Organization = {
+export type Organization = {
   id: string;
   name: string;
   kind: string;
@@ -98,9 +99,11 @@ export default function AgencyPublicProfiles({
     developer && sectionName === 'Мои организации'
       ? 'Членство в организациях'
       : sectionName;
+  const loadOrganizations = useDeskOrganizations(userId);
   useEffect(() => {
     let active = true;
-    api<Organization[]>('v1/organizations')
+    // A GET started before accepting an invitation cannot include that change.
+    loadOrganizations(Boolean(accepted) || attempt > 0)
       .then((organizations) => {
         if (!active) return;
         const manageable = organizations.filter(
@@ -139,7 +142,15 @@ export default function AgencyPublicProfiles({
     return () => {
       active = false;
     };
-  }, [accepted, attempt, developerWorkspace, selectionKey, userId, view]);
+  }, [
+    accepted,
+    attempt,
+    developerWorkspace,
+    selectionKey,
+    userId,
+    view,
+    loadOrganizations,
+  ]);
   useEffect(() => {
     if (selectedId && !loading && !error && view !== 'all' && view !== 'card') {
       try {

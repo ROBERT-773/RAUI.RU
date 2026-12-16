@@ -1,7 +1,15 @@
 'use client';
 import Image from 'next/image';
 import { ImagePlus } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import {
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type Ref,
+} from 'react';
 import { api, ApiError } from '../lib/client';
 import { centerAvatarCrop } from '../lib/avatar';
 import { InitialAvatar } from './professional-identity';
@@ -19,7 +27,11 @@ export function readFileBase64(file: File): Promise<string> {
   });
 }
 
+export type PortraitSelection = 'empty' | 'preparing' | 'ready' | 'blocked';
+export type PortraitHandle = { upload: () => Promise<boolean> };
 type Props = {
+  ref?: Ref<PortraitHandle>;
+  onSelection?: (value: PortraitSelection) => void;
   path: string;
   agency: boolean;
   imageId: string | null;
@@ -32,6 +44,8 @@ type Props = {
   onNoProfile: () => void;
 };
 export default function ProfileImageEditor({
+  ref,
+  onSelection,
   path,
   agency,
   imageId,
@@ -44,6 +58,8 @@ export default function ProfileImageEditor({
   onNoProfile,
 }: Props) {
   const [file, setFile] = useState<File | null>(null);
+  const [selectedVersion, setSelectedVersion] = useState(imageId);
+  const staleCrop = !agency && file !== null && selectedVersion !== imageId;
   const [bitmap, setBitmap] = useState<ImageBitmap | null>(null);
   const [zoom, setZoom] = useState(1);
   const [horizontal, setHorizontal] = useState(0.5);
@@ -53,6 +69,7 @@ export default function ProfileImageEditor({
   const [error, setError] = useState('');
   const [needsRefresh, setNeedsRefresh] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [unreadable, setUnreadable] = useState(false);
   const titleId = useId(),
     hintId = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -62,6 +79,24 @@ export default function ProfileImageEditor({
     running = useRef(false);
   const label = agency ? 'Логотип агентства' : 'Фото агента';
   const imagePath = path + '/image';
+  const selection =
+    needsRefresh || unreadable || staleCrop
+      ? 'blocked'
+      : importing || (file && !bitmap)
+        ? 'preparing'
+        : file
+          ? 'ready'
+          : 'empty';
+  useLayoutEffect(() => {
+    if (!agency) onSelection?.(selection);
+  }, [agency, onSelection, selection]);
+  // The profile form holds the same lock as the standalone photo action.
+  useImperativeHandle(ref, () => ({
+    upload: async () => {
+      if (!active.current || selection !== 'ready') return false;
+      return (await change('upload', true)) === true;
+    },
+  }));
   useEffect(() => {
     active.current = true;
     return () => {
@@ -81,12 +116,16 @@ export default function ProfileImageEditor({
         }
         if (decoded.width * decoded.height > 40_000_000) {
           decoded.close();
+          setUnreadable(true);
           setError('Выберите фото размером до 40 мегапикселей.');
           return;
         }
         setBitmap(decoded);
       } catch {
-        if (active) setError('Не удалось открыть фото. Выберите другой файл.');
+        if (active) {
+          setUnreadable(true);
+          setError('Не удалось открыть фото. Выберите другой файл.');
+        }
       }
     })();
     return () => {
@@ -126,11 +165,14 @@ export default function ProfileImageEditor({
   }, [disabled]);
 
   function clearFile() {
+    setUnreadable(false);
     setBitmap(null);
     setFile(null);
     if (input.current) input.current.value = '';
   }
   function chooseFile(next: File | null) {
+    setSelectedVersion(imageId);
+    setUnreadable(false);
     setStatus('');
     setError('');
     setBitmap(null);
@@ -144,6 +186,7 @@ export default function ProfileImageEditor({
         next.size > 10 * 1024 * 1024)
     ) {
       clearFile();
+      if (!agency) setUnreadable(true);
       setError('Выберите непустое изображение. ' + fileHint);
       return;
     }
@@ -181,7 +224,21 @@ export default function ProfileImageEditor({
         onNoProfile();
         return;
       }
-      onImage(value.profile.imageId ?? null);
+      const current = value.profile.imageId ?? null;
+      if (current !== imageId) {
+        clearFile();
+        if (!agency) {
+          setError('');
+          setStatus(
+            'Показана последняя версия фото из профиля. Проверьте её перед заменой.',
+          );
+        }
+      } else if (file && !agency) {
+        setError(
+          'Фото не сохранено. Кадр остался на месте. Повторите загрузку.',
+        );
+      }
+      onImage(current);
       setNeedsRefresh(false);
     } catch (failure) {
       if (!active.current) return;
@@ -193,13 +250,16 @@ export default function ProfileImageEditor({
       setError('Не удалось проверить текущее изображение. Повторите проверку.');
     }
   }
-  async function change(action: 'upload' | 'remove' | 'refresh') {
-    if (disabled || running.current) return;
+  async function change(
+    action: 'upload' | 'remove' | 'refresh',
+    fromProfile = false,
+  ) {
+    if ((!fromProfile && disabled) || running.current) return;
     restoreFocus.current = Boolean(
       input.current?.form?.contains(document.activeElement),
     );
     running.current = true;
-    onBusy(true);
+    if (!fromProfile) onBusy(true);
     setStatus('');
     setError('');
     try {
@@ -209,7 +269,13 @@ export default function ProfileImageEditor({
       }
       let result: { imageId: string | null };
       if (action === 'upload') {
-        if (!file || (!agency && !cropPreview.current)) return;
+        if (
+          !file ||
+          needsRefresh ||
+          staleCrop ||
+          (!agency && !cropPreview.current)
+        )
+          return;
         let base64: string;
         let upload = file;
         try {
@@ -228,8 +294,7 @@ export default function ProfileImageEditor({
           base64 = await readFileBase64(upload);
         } catch {
           if (active.current) {
-            clearFile();
-            setError('Не удалось прочитать файл. Выберите его снова.');
+            setError('Не удалось подготовить изображение. Повторите загрузку.');
           }
           return;
         }
@@ -238,8 +303,9 @@ export default function ProfileImageEditor({
           filename: upload.name,
           mime: upload.type,
           base64,
-          expectedImageId: imageId,
+          expectedImageId: agency ? imageId : selectedVersion,
         });
+        if (!result?.imageId) throw new Error('Missing image ID');
       } else {
         if (!imageId) return;
         result = await api(
@@ -251,13 +317,22 @@ export default function ProfileImageEditor({
       onImage(result.imageId);
       clearFile();
       setStatus(
-        action === 'remove' ? 'Изображение удалено.' : 'Изображение сохранено.',
+        action === 'remove'
+          ? 'Изображение удалено.'
+          : agency
+            ? 'Изображение сохранено.'
+            : 'Фото сохранено.',
       );
+      return true;
     } catch (failure) {
       if (!active.current) return;
       if (failure instanceof ApiError) {
         if (failure.status === 401 || failure.status === 403) {
           onDenied();
+          return;
+        }
+        if (failure.status === 429) {
+          setError(failure.message);
           return;
         }
         if (
@@ -270,7 +345,7 @@ export default function ProfileImageEditor({
           return;
         }
       }
-      clearFile();
+      if (agency || action === 'remove') clearFile();
       setError(
         failure instanceof ApiError && [404, 409].includes(failure.status)
           ? 'Изображение уже изменилось. Проверьте текущую версию перед следующим действием.'
@@ -279,20 +354,20 @@ export default function ProfileImageEditor({
       await refresh();
     } finally {
       running.current = false;
-      if (active.current) onBusy(false);
+      if (!fromProfile && active.current) onBusy(false);
     }
   }
   return (
     <section className={styles.imageEditor} aria-labelledby={titleId}>
       <h3 id={titleId}>{label}</h3>
-      {!imageId && (
+      {!imageId && !file && !unreadable && (
         <p>
           {agency
             ? 'Добавьте логотип, чтобы клиенты узнавали ваше агентство.'
             : 'Добавьте своё фото, чтобы клиенты узнавали вас при встрече.'}
         </p>
       )}
-      {!agency && bitmap ? (
+      {!agency && bitmap && !staleCrop ? (
         <canvas
           ref={cropPreview}
           className={styles.cropPreview}
@@ -321,19 +396,42 @@ export default function ProfileImageEditor({
       >
         <label className={styles.pickImage}>
           <ImagePlus size={19} aria-hidden="true" />
-          {agency ? 'Выбрать логотип' : 'Выбрать фото'}
+          {agency
+            ? 'Выбрать логотип'
+            : imageId || file
+              ? 'Выбрать другое фото'
+              : 'Выбрать фото'}
           <input
             ref={input}
             type="file"
             aria-describedby={hintId}
             accept={allowedTypes.join(',')}
             disabled={disabled || needsRefresh || importing}
-            onChange={(event) => chooseFile(event.target.files?.[0] ?? null)}
+            onChange={(event) => {
+              const next = event.target.files?.[0];
+              if (!next) return;
+              chooseFile(next);
+              // Keep the crop in state and allow picking the same file after a conflict.
+              if (!agency) event.target.value = '';
+            }}
           />
         </label>
         <p id={hintId} className={styles.fileHint}>
           {file ? file.name : fileHint}
         </p>
+        {staleCrop && (
+          <p role="alert">
+            Фото в профиле изменилось. Проверьте текущий портрет и выберите файл
+            заново для замены.
+          </p>
+        )}
+        {!agency && file && !unreadable && !needsRefresh && !staleCrop && (
+          <p role="status" className={styles.selectionNotice}>
+            {bitmap
+              ? 'Фото выбрано. Сохраните его здесь или нажмите «Сохранить профиль».'
+              : 'Готовим фото…'}
+          </p>
+        )}
         {!agency && suggestedPhoto && (
           <button
             type="button"
@@ -343,7 +441,7 @@ export default function ProfileImageEditor({
             {importing ? 'Загружаем фото…' : 'Выбрать фото из соцсети'}
           </button>
         )}
-        {!agency && bitmap && (
+        {!agency && bitmap && !staleCrop && (
           <fieldset className={styles.cropControls}>
             <legend>Кадрирование</legend>
             <label>
@@ -385,19 +483,34 @@ export default function ProfileImageEditor({
           </fieldset>
         )}
         <div className={styles.imageActions}>
-          <button
-            type="submit"
-            disabled={
-              disabled ||
-              !file ||
-              (!agency && !bitmap) ||
-              needsRefresh ||
-              importing
-            }
-          >
-            {imageId ? 'Заменить' : 'Загрузить'} {agency ? 'логотип' : 'фото'}
-          </button>
-          {imageId && (
+          {(agency || (file && !unreadable && !needsRefresh && !staleCrop)) && (
+            <button
+              type="submit"
+              disabled={
+                disabled ||
+                !file ||
+                (!agency && !bitmap) ||
+                needsRefresh ||
+                importing
+              }
+            >
+              {imageId ? 'Заменить' : 'Загрузить'} {agency ? 'логотип' : 'фото'}
+            </button>
+          )}
+          {!agency && (file || unreadable) && !needsRefresh && (
+            <button
+              type="button"
+              disabled={disabled || importing}
+              onClick={() => {
+                clearFile();
+                setError('');
+                input.current?.focus();
+              }}
+            >
+              Отменить выбор
+            </button>
+          )}
+          {imageId && (agency || !file || needsRefresh) && (
             <button
               type="button"
               disabled={disabled || needsRefresh}

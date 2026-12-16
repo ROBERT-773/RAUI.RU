@@ -198,7 +198,7 @@ export async function checkProfessionalImage(
   const controls = editor.getByRole('region', { name: alt, exact: true });
   await expect(controls).toBeVisible();
   const card = visitor.getByRole('region', {
-    name: 'Кто разместил объявление',
+    name: 'Автор объявления',
   });
   const link = card.getByRole('link', { name, exact: true });
   const visitorImage = visitor.getByRole('img', { name: alt, exact: true });
@@ -215,7 +215,14 @@ export async function checkProfessionalImage(
   const upload = async (kind: Sample, replacing: boolean) => {
     await uploadSample(
       editor,
-      controls.getByLabel('Файл изображения', { exact: true }),
+      controls.getByLabel(
+        agencyId
+          ? 'Выбрать логотип'
+          : replacing
+            ? 'Выбрать другое фото'
+            : 'Выбрать фото',
+        { exact: true },
+      ),
       kind,
     );
     if (!agencyId)
@@ -247,9 +254,7 @@ export async function checkProfessionalImage(
         exact: true,
       }),
     ).toBeVisible();
-    await expect(card.getByRole('heading')).toHaveText(
-      'Кто разместил объявление',
-    );
+    await expect(card.getByRole('heading')).toHaveText('Автор объявления');
     await checkPixels(
       card.getByRole('img', { name: alt, exact: true }),
       kind,

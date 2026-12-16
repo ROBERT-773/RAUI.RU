@@ -106,7 +106,7 @@ export function ListingAuthors({
   return (
     <section className={styles.section} aria-labelledby="listing-professionals">
       <div className={styles.heading}>
-        <h2 id="listing-professionals">Кто разместил объявление</h2>
+        <h2 id="listing-professionals">Автор объявления</h2>
         {(callsAllowed || messagesAllowed) && (
           <a className={styles.contact} href="#seller-contact">
             {callsAllowed ? (
@@ -184,7 +184,9 @@ export function ListingAuthors({
       ) : (
         <p className={styles.fallback}>
           <UserRound size={20} aria-hidden="true" />
-          {sellerRoles[sellerType]}
+          {sellerType === 'other'
+            ? 'Публичная карточка недоступна'
+            : sellerRoles[sellerType]}
         </p>
       )}
     </section>

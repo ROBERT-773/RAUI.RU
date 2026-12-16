@@ -12,7 +12,12 @@ import {
 import Link from 'next/link';
 import { CheckCircle2 } from 'lucide-react';
 import { api, ApiError } from '../lib/client';
-import ProfileImageEditor, { readFileBase64 } from './profile-image-editor';
+import ProfileImageEditor, {
+  readFileBase64,
+  type PortraitHandle,
+  type PortraitSelection,
+} from './profile-image-editor';
+import { useSyncPersonalPortrait } from './personal-portrait';
 import ProfessionalCertificates from './professional-certificates';
 import AgencyPublicInventory from './agency-public-inventory';
 import ProfessionalOwnerReviews from './professional-owner-reviews';
@@ -157,8 +162,18 @@ function ProfileEditor({
   const formId = useId();
   const photoRequested = useRef(false);
   const [profile, setProfile] = useState<Profile | null>(null);
+  useSyncPersonalPortrait(agency ? undefined : (profile?.imageId ?? null));
+  const portrait = useRef<PortraitHandle>(null);
+  const [selection, setSelection] = useState<PortraitSelection>('empty');
+  const pendingPhoto = selection !== 'empty';
+  const photoBlocked = selection === 'preparing' || selection === 'blocked';
   const [regions, setRegions] = useState<{ code: string; name: string }[]>([]);
   const [status, setStatus] = useState('Загружаем профиль…');
+  const onSelection = useCallback((next: PortraitSelection) => {
+    setSelection(next);
+    if (next !== 'empty')
+      setStatus((current) => (current === 'Профиль сохранён.' ? '' : current));
+  }, []);
 
   const [certificateStatus, setCertificateStatus] = useState('');
   const [ready, setReady] = useState(false);
@@ -271,7 +286,8 @@ function ProfileEditor({
 
   async function changeVisibility(published: boolean) {
     if (!profile || saving || profileAction.current) return;
-    if (published && (unsaved || !profile.regionCodes.length)) return;
+    if (published && (unsaved || pendingPhoto || !profile.regionCodes.length))
+      return;
     profileAction.current = true;
     setSaving(true);
     setStatus('');
@@ -398,6 +414,8 @@ function ProfileEditor({
       <div id={agency ? 'company-logo' : 'agent-photo'} tabIndex={-1}>
         <ProfileImageEditor
           key={profile.id}
+          ref={portrait}
+          onSelection={onSelection}
           path={path}
           agency={agency}
           name={profile.name}
@@ -406,6 +424,7 @@ function ProfileEditor({
           disabled={saving}
           onBusy={setSaving}
           onImage={(imageId) => {
+            if (!agency) setStatus('');
             window.dispatchEvent(new Event('raui-profile-saved'));
             setProfile((current) =>
               current ? { ...current, imageId } : current,
@@ -413,6 +432,7 @@ function ProfileEditor({
           }}
           onDenied={denyAccess}
           onNoProfile={() => {
+            setSelection('empty');
             setProfile(null);
             setSaving(false);
             setStatus('Профиль больше не доступен. Сохраните его заново.');
@@ -545,7 +565,7 @@ function ProfileEditor({
           }}
           onSubmit={async (event) => {
             event.preventDefault();
-            if (saving || profileAction.current) return;
+            if (saving || photoBlocked || profileAction.current) return;
             const form = event.currentTarget;
             const photoAfterSave =
               (event.nativeEvent as SubmitEvent).submitter?.hasAttribute(
@@ -640,7 +660,26 @@ function ProfileEditor({
               photoRequested.current = photoAfterSave;
               setUnsaved(formSignature(form) !== submittedForm);
               setProfile(saved);
-              window.dispatchEvent(new Event('raui-profile-saved'));
+              if (pendingPhoto) {
+                // PATCH saves the text. Reuse the same version-checked photo PUT
+                // as the crop controls, only after the text has been accepted.
+                const uploaded =
+                  saved.id === profile?.id &&
+                  (saved.imageId ?? null) === (profile.imageId ?? null) &&
+                  (await portrait.current?.upload());
+                if (!mounted.current) return;
+                if (!uploaded) {
+                  setStatus(
+                    (current) =>
+                      current ||
+                      'Текст сохранён. Проверьте фото в разделе «Фото агента».',
+                  );
+                  document.getElementById('agent-photo')?.focus();
+                  return;
+                }
+              } else {
+                window.dispatchEvent(new Event('raui-profile-saved'));
+              }
               setStatus('Профиль сохранён.');
             } catch (error) {
               if (!mounted.current) return;
@@ -954,7 +993,7 @@ function ProfileEditor({
                   ? 'Профиль виден в каталоге'
                   : 'Профиль скрыт в каталоге'}
               </p>
-              {!profile?.published && (unsaved || !profile) && (
+              {!profile?.published && (unsaved || pendingPhoto || !profile) && (
                 <p className={profileStyles.hint}>
                   Сохраните профиль, чтобы опубликовать его.
                 </p>
@@ -962,6 +1001,7 @@ function ProfileEditor({
               {profile &&
                 !profile.published &&
                 !unsaved &&
+                !pendingPhoto &&
                 !profile.regionCodes.length && (
                   <p className={profileStyles.hint}>
                     Выберите и сохраните хотя бы один регион работы.
@@ -974,7 +1014,7 @@ function ProfileEditor({
               type="submit"
               className={profileStyles.save}
               data-focus-photo={needsName ? true : undefined}
-              disabled={saving}
+              disabled={saving || photoBlocked}
             >
               {needsName
                 ? 'Сохранить имя и добавить фото'
@@ -993,7 +1033,10 @@ function ProfileEditor({
                 disabled={
                   saving ||
                   (!profile?.published &&
-                    (!profile || unsaved || !profile.regionCodes.length))
+                    (!profile ||
+                      unsaved ||
+                      pendingPhoto ||
+                      !profile.regionCodes.length))
                 }
                 onClick={() => void changeVisibility(!profile?.published)}
               >
