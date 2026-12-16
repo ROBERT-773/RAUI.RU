@@ -18,7 +18,7 @@
 
 .heading h2 {
   margin: 0;
-  color: #093d54;
+  color: var(--raui-ink);
 }
 
 .heading a {
@@ -40,13 +40,13 @@
 .collection {
   min-width: 0;
   padding-block-start: 0.625rem;
-  border-block-start: 2px solid #b9d1da;
+  border-block-start: 2px solid var(--raui-line);
 }
 
 .collection h3 {
   margin: 0;
   font-size: 0.9375rem;
-  color: #093d54;
+  color: var(--raui-ink);
 }
 
 .shortcuts,
@@ -68,7 +68,7 @@
   display: inline-flex;
   align-items: center;
   min-height: 2rem;
-  color: #0e435a;
+  color: var(--raui-focus);
   font-size: 0.875rem;
   overflow-wrap: anywhere;
   text-decoration: none;
@@ -116,7 +116,7 @@
   padding: 0.25rem 0.625rem;
   border: 1px solid var(--raui-line);
   border-radius: 0.5rem;
-  background: #f5f9fa;
+  background: var(--raui-canvas);
 }
 
 .regions {
