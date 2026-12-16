@@ -335,3 +335,25 @@ form .actions button {
   color: #fff;
   font-size: 0.875rem;
 }
+
+.editorToggle {
+  cursor: pointer;
+  min-height: 44px;
+  padding-block: 10px;
+  font-weight: 600;
+  color: var(--cabinet-ink, #172a33);
+}
+
+.editorToggle::marker {
+  color: var(--cabinet-link, #1657c7);
+}
+
+.recovery {
+  overflow-wrap: anywhere;
+}
+
+.recovery button {
+  max-width: 100%;
+  min-height: 44px;
+  white-space: normal;
+}

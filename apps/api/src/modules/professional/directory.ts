@@ -56,8 +56,11 @@ export function professionalDisplayName(parts: z.infer<typeof namePartsInput>) {
     .join(' ');
 }
 
+export const professionalProfileVersion = z.string().regex(/^[0-9a-f]{64}$/);
+
 const professionalProfileFields = z
   .object({
+    expectedProfileVersion: professionalProfileVersion.nullable().optional(),
     regionCodes: z.array(regionCodeSchema).max(20),
     published: z.boolean().optional(),
     services: z.array(professionalService).max(3).optional(),
@@ -116,7 +119,11 @@ export const professionalProfileInput = z
   }, 'Укажите согласованные части имени общей длиной до 120 символов');
 
 export const professionalPublicationInput = z
-  .object({ published: z.boolean() })
+  .object({
+    published: z.boolean(),
+    expectedProfileVersion: professionalProfileVersion.optional(),
+    expectedImageId: z.uuid().nullable().optional(),
+  })
   .strict();
 
 export interface ProfessionalFacts {

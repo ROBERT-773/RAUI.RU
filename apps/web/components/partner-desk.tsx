@@ -391,6 +391,7 @@ export default function PartnerDesk({
         <Link className={s.person} href={deskHref('contact')}>
           <span className={s.avatar} aria-hidden="true">
             <PersonalAvatar
+              key={portrait.imageId}
               imageId={portrait.imageId}
               initials={initials || 'А'}
             />

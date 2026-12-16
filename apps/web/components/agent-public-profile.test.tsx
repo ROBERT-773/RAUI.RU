@@ -26,8 +26,169 @@ const profile = {
   imageId: null as string | null,
 };
 const regions = { items: [{ code: 'moscow', name: 'Москва' }] };
+
+test('a failed profile read can be retried without saving or reloading the cabinet', async () => {
+  let attempts = 0;
+  request.mockImplementation(async (route) => {
+    if (route === 'v1/regions') return regions;
+    if (++attempts === 1) throw new ApiError('offline', 503);
+    return { profile };
+  });
+  show();
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Повторить загрузку' }),
+  );
+  expect(await screen.findByRole('textbox', { name: 'О себе' })).toBeTruthy();
+  expect(attempts).toBe(2);
+  expect(request.mock.calls.some(([, method]) => method === 'PATCH')).toBe(
+    false,
+  );
+});
+
+test('conflicting writes keep the draft until explicit reload and never repeat the write', async () => {
+  const profileVersion = 'a'.repeat(64);
+  let edited = false;
+  request.mockImplementation(async (route, method) => {
+    if (route === 'v1/regions') return regions;
+    if (method === 'PATCH') {
+      edited = true;
+      throw new ApiError('conflict', 409);
+    }
+    return {
+      profile: {
+        ...profile,
+        profileVersion,
+        about: edited ? 'Сохранённая версия' : '',
+      },
+    };
+  });
+  show();
+  const text = await screen.findByRole<HTMLTextAreaElement>('textbox', {
+    name: 'О себе',
+  });
+  fireEvent.change(text, { target: { value: 'Локальный текст' } });
+  const pending = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(pending);
+  expect(pending.defaultPrevented).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить профиль' }));
+  const refresh = await screen.findByRole('button', {
+    name: 'Загрузить сохранённую версию',
+  });
+  expect(text.value).toBe('Локальный текст');
+  fireEvent.click(refresh);
+  expect(await screen.findByDisplayValue('Сохранённая версия')).toBeTruthy();
+  const pristine = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(pristine);
+  expect(pristine.defaultPrevented).toBe(false);
+  expect(
+    request.mock.calls
+      .filter(([, method]) => method === 'PATCH')
+      .map(([, , data]) => data),
+  ).toEqual([
+    expect.objectContaining({ expectedProfileVersion: profileVersion }),
+  ]);
+});
+
+test('a failed read of the saved portrait can be retried without another upload', async () => {
+  request.mockImplementation(async (route) =>
+    route === 'v1/regions'
+      ? regions
+      : { profile: { ...profile, imageId: 'stored-image' } },
+  );
+  show();
+  const portrait = await screen.findByAltText('Фото агента');
+  fireEvent.error(portrait);
+  expect(screen.queryByAltText('Фото агента')).toBeNull();
+  const calls = request.mock.calls.length;
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Повторить загрузку фото' }),
+  );
+  expect(
+    (await screen.findByAltText('Фото агента')).getAttribute('src'),
+  ).toContain('stored-image');
+  expect(request.mock.calls).toHaveLength(calls + 1);
+  expect(request).toHaveBeenLastCalledWith(personal);
+});
+
+test('retry picks up the latest image only, without synchronizing unrelated fields', async () => {
+  let first = true;
+  request.mockImplementation(async (route) => {
+    if (route === 'v1/regions') return regions;
+    const imageId = first ? 'previous' : 'current';
+    first = false;
+    return { profile: { ...profile, imageId, about: 'Описание с сервера' } };
+  });
+  show();
+  const portrait = await screen.findByAltText('Фото агента');
+  const text = screen.getByRole<HTMLTextAreaElement>('textbox', {
+    name: 'О себе',
+  });
+  fireEvent.change(text, { target: { value: 'Мой черновик' } });
+  fireEvent.error(portrait);
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Повторить загрузку фото' }),
+  );
+  expect(imageSource(await screen.findByAltText('Фото агента'))).toBe(
+    '/api/' + personal + '/image/current',
+  );
+  expect(text.value).toBe('Мой черновик');
+  expect(request.mock.calls.some(([, method]) => method === 'PUT')).toBe(false);
+});
+
+test('a publication recheck must not pair stale form fields with a newer revision', async () => {
+  const profileVersion = 'c'.repeat(64);
+  let changed = false;
+  request.mockImplementation(async (route, method) => {
+    if (route === 'v1/regions') return regions;
+    if (route === personal + '/publication') {
+      changed = true;
+      throw new ApiError('offline', 503);
+    }
+    if (method === 'PATCH') throw new ApiError('conflict', 409);
+    return {
+      profile: {
+        ...profile,
+        about: changed ? 'Другая вкладка' : 'Моя версия',
+        profileVersion: changed ? 'd'.repeat(64) : profileVersion,
+        published: changed,
+        imageId: 'portrait',
+      },
+    };
+  });
+  show();
+  fireEvent.click(await screen.findByRole('button', { name: 'Опубликовать' }));
+  expect(await screen.findByText('Профиль уже опубликован.')).toBeTruthy();
+  expect(request).toHaveBeenCalledWith(
+    personal + '/publication',
+    'PATCH',
+    {
+      published: true,
+      expectedImageId: 'portrait',
+      expectedProfileVersion: profileVersion,
+    },
+    { requireSession: true },
+  );
+  expect(screen.getByDisplayValue('Моя версия')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить профиль' }));
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith(
+      personal,
+      'PATCH',
+      expect.objectContaining({ expectedProfileVersion: profileVersion }),
+    ),
+  );
+  expect(
+    await screen.findByRole('button', { name: 'Загрузить сохранённую версию' }),
+  ).toBeTruthy();
+});
+
 const png = () =>
   new File([new Uint8Array([1, 2, 3])], 'портрет.png', { type: 'image/png' });
+function imageSource(element: HTMLElement) {
+  const image = new URL(element.getAttribute('src') ?? '', location.href);
+  expect(image.origin).toBe(location.origin);
+  return image.pathname + image.search + image.hash;
+}
 function show(agency = false) {
   const result = render(
     agency ? (
@@ -494,7 +655,7 @@ test('saves a new unpublished profile first, then adds, replaces and removes its
     within(editor).getByRole('button', { name: 'Загрузить фото' }),
   );
   const first = await within(editor).findByRole('img', { name: 'Фото агента' });
-  expect(first.getAttribute('src')).toBe('/api/' + personal + '/image/first');
+  expect(imageSource(first)).toBe('/api/' + personal + '/image/first');
   expect(request).toHaveBeenCalledWith(personal + '/image', 'PUT', {
     filename: 'avatar.webp',
     mime: 'image/webp',
@@ -509,7 +670,7 @@ test('saves a new unpublished profile first, then adds, replaces and removes its
     within(editor).getByRole('button', { name: 'Заменить фото' }),
   );
   await waitFor(() =>
-    expect(within(editor).getByRole('img').getAttribute('src')).toBe(
+    expect(imageSource(within(editor).getByRole('img'))).toBe(
       '/api/' + personal + '/image/second',
     ),
   );
@@ -552,7 +713,7 @@ test('on an agency conflict shows the current logo and requires an explicit new 
   fireEvent.click(screen.getByRole('button', { name: 'Заменить логотип' }));
   await screen.findByText(/Изображение уже изменилось/);
   await waitFor(() =>
-    expect(screen.getByRole('img').getAttribute('src')).toBe(
+    expect(imageSource(screen.getByRole('img'))).toBe(
       '/api/' + company + '/image/changed',
     ),
   );
@@ -664,9 +825,9 @@ test('profile save persists a pending crop exactly once, blocks publication and 
       .filter(([, method]) => method === 'PUT' || method === 'PATCH')
       .map(([, method]) => method),
   ).toEqual(['PATCH', 'PUT']);
-  expect(
-    screen.getByRole('img', { name: 'Фото агента' }).getAttribute('src'),
-  ).toBe('/api/' + personal + '/image/private');
+  expect(imageSource(screen.getByRole('img', { name: 'Фото агента' }))).toBe(
+    '/api/' + personal + '/image/private',
+  );
   fireEvent.click(save);
   await screen.findByText('Профиль сохранён.');
   expect(
@@ -677,9 +838,9 @@ test('profile save persists a pending crop exactly once, blocks publication and 
   await screen.findByLabelText('Выбрать другое фото');
   expect(screen.queryByText(/Добавьте своё фото/)).toBeNull();
   expect(screen.queryByRole('button', { name: 'Загрузить фото' })).toBeNull();
-  expect(
-    screen.getByRole('img', { name: 'Фото агента' }).getAttribute('src'),
-  ).toBe('/api/' + personal + '/image/private');
+  expect(imageSource(screen.getByRole('img', { name: 'Фото агента' }))).toBe(
+    '/api/' + personal + '/image/private',
+  );
 });
 
 test('after storage failure the crop remains editable, success waits for upload and the next save uses the original version', async () => {
@@ -709,9 +870,9 @@ test('after storage failure the crop remains editable, success waits for upload 
   fail = false;
   fireEvent.click(save);
   await screen.findByText('Фото сохранено.');
-  expect(
-    screen.getByRole('img', { name: 'Фото агента' }).getAttribute('src'),
-  ).toBe('/api/' + personal + '/image/new');
+  expect(imageSource(screen.getByRole('img', { name: 'Фото агента' }))).toBe(
+    '/api/' + personal + '/image/new',
+  );
   expect(request).toHaveBeenLastCalledWith(
     personal + '/image',
     'PUT',
@@ -737,9 +898,9 @@ test.each(['Сохранить профиль', 'Снять с публикац�
     fireEvent.click(screen.getByRole('button', { name: action }));
     await screen.findByText(/Фото в профиле изменилось/);
     expect(screen.queryByRole('button', { name: 'Заменить фото' })).toBeNull();
-    expect(
-      screen.getByRole('img', { name: 'Фото агента' }).getAttribute('src'),
-    ).toBe('/api/' + personal + '/image/newer');
+    expect(imageSource(screen.getByRole('img', { name: 'Фото агента' }))).toBe(
+      '/api/' + personal + '/image/newer',
+    );
     expect(
       request.mock.calls.filter(([, method]) => method === 'PUT'),
     ).toHaveLength(0);
@@ -763,9 +924,9 @@ test('cancel an invalid selected portrait without deleting the saved photo or sa
   await waitFor(() => expect(save.disabled).toBe(true));
   fireEvent.click(screen.getByRole('button', { name: 'Отменить выбор' }));
   expect(save.disabled).toBe(false);
-  expect(
-    screen.getByRole('img', { name: 'Фото агента' }).getAttribute('src'),
-  ).toBe('/api/' + personal + '/image/old');
+  expect(imageSource(screen.getByRole('img', { name: 'Фото агента' }))).toBe(
+    '/api/' + personal + '/image/old',
+  );
   expect(request.mock.calls.filter(([, method]) => method)).toHaveLength(0);
 });
 
@@ -798,7 +959,7 @@ test('a lost upload response and unavailable refresh keep stale replacement disa
   ).toBe(true);
   fireEvent.click(retry);
   await waitFor(() =>
-    expect(screen.getByRole('img').getAttribute('src')).toBe(
+    expect(imageSource(screen.getByRole('img'))).toBe(
       '/api/' + personal + '/image/after',
     ),
   );

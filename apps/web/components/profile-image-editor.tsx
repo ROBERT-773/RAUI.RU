@@ -35,6 +35,8 @@ type Props = {
   path: string;
   agency: boolean;
   imageId: string | null;
+  imageUnavailable?: boolean;
+  onImageError?: () => void;
   name?: string;
   suggestedPhoto?: boolean;
   disabled: boolean;
@@ -49,6 +51,8 @@ export default function ProfileImageEditor({
   path,
   agency,
   imageId,
+  imageUnavailable,
+  onImageError,
   name = '',
   suggestedPhoto = false,
   disabled,
@@ -230,7 +234,9 @@ export default function ProfileImageEditor({
         if (!agency) {
           setError('');
           setStatus(
-            'Показана последняя версия фото из профиля. Проверьте её перед заменой.',
+            current
+              ? 'Показана последняя версия фото из профиля. Проверьте её перед заменой.'
+              : 'Фото удалено. Теперь в карточке показаны инициалы.',
           );
         }
       } else if (file && !agency) {
@@ -376,8 +382,9 @@ export default function ProfileImageEditor({
           role="img"
           aria-label="Предпросмотр круглого аватара"
         />
-      ) : imageId ? (
+      ) : imageId && !imageUnavailable ? (
         <Image
+          onError={onImageError}
           className={agency ? styles.logo : styles.portrait}
           width={80}
           height={80}
@@ -387,6 +394,22 @@ export default function ProfileImageEditor({
         />
       ) : agency ? null : (
         <InitialAvatar name={name} />
+      )}
+      {imageUnavailable && !file && (
+        <div>
+          <p role="status">
+            {agency
+              ? 'Не удалось показать сохранённый логотип.'
+              : 'Не удалось показать сохранённое фото.'}
+          </p>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => void change('refresh')}
+          >
+            {agency ? 'Повторить загрузку логотипа' : 'Повторить загрузку фото'}
+          </button>
+        </div>
       )}
       <form
         onSubmit={(event) => {
@@ -519,7 +542,7 @@ export default function ProfileImageEditor({
               {agency ? 'Удалить логотип' : 'Использовать инициалы'}
             </button>
           )}
-          {needsRefresh && (
+          {needsRefresh && (!imageUnavailable || file) && (
             <button
               ref={retry}
               type="button"
@@ -532,7 +555,7 @@ export default function ProfileImageEditor({
         </div>
       </form>
       {error && <p role="alert">{error}</p>}
-      {status && <p role="status">{status}</p>}
+      {status && !imageUnavailable && <p role="status">{status}</p>}
     </section>
   );
 }

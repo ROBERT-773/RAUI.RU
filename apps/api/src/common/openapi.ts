@@ -22,6 +22,7 @@ import {
   professionalExperienceYears,
   professionalNameParts,
   professionalProfileInput,
+  professionalProfileVersion,
   professionalPublicationInput,
 } from '../modules/professional/directory';
 import {
@@ -3812,8 +3813,8 @@ export function enrichOpenApi(document: OpenAPIObject) {
           operation.requestBody = {
             required: true,
             description: publication
-              ? 'Sets public visibility on an existing profile. Publishing requires a saved work region.'
-              : 'Saves profile details. Omitted visibility is preserved. New profiles are private by default.',
+              ? 'Sets visibility on an existing profile. Publishing requires a saved work region. Pass expectedProfileVersion to protect concurrent edits and expectedImageId to check the reviewed portrait or logo (null when absent). Withdrawing ignores expectedImageId.'
+              : 'Saves profile details. Omitted visibility is preserved. New profiles are private by default. Pass expectedProfileVersion from the last read, or null to create only. Omit for legacy unconditional saves.',
             content: {
               'application/json': {
                 schema: z.toJSONSchema(input) as SchemaObject,
@@ -3823,6 +3824,11 @@ export function enrichOpenApi(document: OpenAPIObject) {
           operation.responses['400'] = {
             description:
               'Invalid input or no work region for a public profile.',
+          };
+          operation.responses['409'] = {
+            description: publication
+              ? 'A stale version or a changed image on publication returns code professional_profile_changed. Review the current profile before retrying.'
+              : 'A stale expectedProfileVersion returns code professional_profile_changed. Read the current profile before retrying.',
           };
         }
         operation.responses['403'] = {
@@ -3835,6 +3841,7 @@ export function enrichOpenApi(document: OpenAPIObject) {
           };
         const profile = object({
           id: uuid,
+          profileVersion: professionalProfileVersion,
           imageId: uuid.nullable(),
           name: z.string(),
           nameParts: agency ? z.null() : professionalNameParts.nullable(),

@@ -16,11 +16,30 @@
 .profileSummary {
   display: flex;
   align-items: center;
-  gap: 1rem;
+  gap: clamp(10px, 3vw, 18px);
+  background-image: linear-gradient(
+    110deg,
+    color-mix(in srgb, var(--cabinet-link, #1657c7) 7%, transparent),
+    transparent 70%
+  );
+}
+
+.identity {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.visibility {
+  display: inline-block;
+  margin-top: 4px;
+  font-size: 0.875rem;
+  color: var(--cabinet-muted, #526878);
 }
 
 .profilePhoto {
   flex: none;
+  outline: 1px solid var(--cabinet-line, #d5e0e6);
+  outline-offset: 3px;
   border-radius: 50%;
   object-fit: cover;
 }
@@ -212,6 +231,25 @@ form.draft button {
 }
 
 @media (max-width: 420px) {
+  .profileSummary {
+    margin-block: 8px 4px;
+    padding-block: 8px;
+  }
+
+  .profileSummary h2 {
+    line-height: 1.15;
+  }
+
+  .visibility {
+    display: block;
+    margin-top: 2px;
+    line-height: 1.3;
+  }
+
+  .ratingSummary {
+    margin-block-start: 0;
+  }
+
   .reviewHead {
     grid-template-columns: minmax(0, 1fr) auto;
   }

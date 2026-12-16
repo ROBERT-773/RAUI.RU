@@ -41,6 +41,7 @@ type Profile = ProfessionalFields & {
   name: string;
   regionCodes: string[];
   published: boolean;
+  profileVersion?: string;
   imageId?: string | null;
   experienceYears?: number | null;
   nameParts?: {
@@ -98,15 +99,18 @@ export default function AgentPublicProfile({
   suggestedPhoto?: boolean | undefined;
   privateSetup?: boolean;
 }) {
+  const [reload, setReload] = useState(0);
   const path = agencyId
     ? 'v1/search/professional-profile/agency/' + encodeURIComponent(agencyId)
     : 'v1/search/professional-profile';
   return (
     <ProfileEditor
-      key={path}
+      key={path + '-' + reload}
+      onReload={() => setReload((value) => value + 1)}
       path={path}
       agency={Boolean(agencyId)}
       expanded={expanded}
+      reopened={reload > 0}
       privateSetup={privateSetup}
       {...(initialName !== undefined && { initialName })}
       initialFamilyName={initialFamilyName}
@@ -139,7 +143,29 @@ function EditorGroup({
   );
 }
 
+// A read after a lost response may include another session's edits. Never
+// pair that revision with the old, uncontrolled form still on screen.
+function editableContent(p: Profile) {
+  return JSON.stringify([
+    p.name,
+    p.nameParts,
+    p.experienceYears,
+    p.regionCodes,
+    p.districts,
+    p.services,
+    p.specializations,
+    p.showRating,
+    p.allowChat,
+    p.about,
+    p.publicInn,
+    p.websiteUrl,
+    p.imageId ?? null,
+  ]);
+}
+
 function ProfileEditor({
+  onReload,
+  reopened,
   path,
   agency,
   expanded,
@@ -149,6 +175,8 @@ function ProfileEditor({
   suggestedPhoto,
   privateSetup,
 }: {
+  onReload: () => void;
+  reopened: boolean;
   path: string;
   agency: boolean;
   expanded: boolean;
@@ -162,7 +190,6 @@ function ProfileEditor({
   const formId = useId();
   const photoRequested = useRef(false);
   const [profile, setProfile] = useState<Profile | null>(null);
-  useSyncPersonalPortrait(agency ? undefined : (profile?.imageId ?? null));
   const portrait = useRef<PortraitHandle>(null);
   const [selection, setSelection] = useState<PortraitSelection>('empty');
   const pendingPhoto = selection !== 'empty';
@@ -176,6 +203,15 @@ function ProfileEditor({
   }, []);
 
   const [certificateStatus, setCertificateStatus] = useState('');
+  const [recovery, setRecovery] = useState<'load' | 'conflict' | null>(null);
+  const [failedImage, setFailedImage] = useState<string | null>(null);
+  const imageUnavailable = Boolean(
+    profile?.imageId && profile.imageId === failedImage,
+  );
+  useSyncPersonalPortrait(
+    agency ? undefined : imageUnavailable ? null : (profile?.imageId ?? null),
+  );
+  const onImageError = () => setFailedImage(profile?.imageId ?? null);
   const [ready, setReady] = useState(false);
   const [saving, setSaving] = useState(false);
   const [unsaved, setUnsaved] = useState(false);
@@ -237,7 +273,17 @@ function ProfileEditor({
         ?.focus();
     }
   }, [profile]);
+  useEffect(() => {
+    if (!ready || (!unsaved && !pendingPhoto)) return;
+    function warn(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [ready, unsaved, pendingPhoto]);
   function denyAccess() {
+    setRecovery(null);
     setProfile(null);
     setReady(false);
     setSaving(false);
@@ -276,7 +322,10 @@ function ProfileEditor({
         if (!active) return;
         if (error instanceof ApiError && [401, 403].includes(error.status))
           denyAccess();
-        else setStatus('Не удалось загрузить настройки профиля.');
+        else {
+          setRecovery('load');
+          setStatus('Не удалось загрузить настройки профиля.');
+        }
       });
     return () => {
       active = false;
@@ -286,7 +335,13 @@ function ProfileEditor({
 
   async function changeVisibility(published: boolean) {
     if (!profile || saving || profileAction.current) return;
-    if (published && (unsaved || pendingPhoto || !profile.regionCodes.length))
+    if (
+      published &&
+      (unsaved ||
+        pendingPhoto ||
+        imageUnavailable ||
+        !profile.regionCodes.length)
+    )
       return;
     profileAction.current = true;
     setSaving(true);
@@ -297,7 +352,16 @@ function ProfileEditor({
         updated = await api<Profile>(
           path + '/publication',
           'PATCH',
-          { published },
+          {
+            published,
+            ...(published &&
+              profile.profileVersion && {
+                expectedImageId: profile.imageId ?? null,
+              }),
+            ...(profile.profileVersion && {
+              expectedProfileVersion: profile.profileVersion,
+            }),
+          },
           { requireSession: true },
         );
       } catch (failure) {
@@ -314,15 +378,28 @@ function ProfileEditor({
           latest.profile.published !== published
         )
           throw failure;
+        if (editableContent(latest.profile) !== editableContent(profile)) {
+          if (mounted.current) {
+            setProfile({ ...profile, published });
+            setRecovery('conflict');
+            setStatus(
+              published ? 'Профиль уже опубликован.' : 'Публикация снята.',
+            );
+          }
+          return;
+        }
         updated = latest.profile;
       }
       if (!mounted.current) return;
+      setRecovery(null);
       setProfile(updated);
       window.dispatchEvent(new Event('raui-profile-saved'));
       setStatus(published ? 'Профиль опубликован.' : 'Публикация снята.');
     } catch (failure) {
       if (!mounted.current) return;
       if (failure instanceof ApiError && failure.status === 401) denyAccess();
+      else if (failure instanceof ApiError && failure.status === 409)
+        setRecovery('conflict');
       else if (failure instanceof ApiError && failure.status === 403)
         setStatus('Проверьте права на профиль и подтвердите почту и телефон.');
       else
@@ -421,9 +498,12 @@ function ProfileEditor({
           name={profile.name}
           suggestedPhoto={!agency && suggestedPhoto}
           imageId={profile.imageId ?? null}
+          imageUnavailable={imageUnavailable}
+          onImageError={onImageError}
           disabled={saving}
           onBusy={setSaving}
           onImage={(imageId) => {
+            setFailedImage(null);
             if (!agency) setStatus('');
             window.dispatchEvent(new Event('raui-profile-saved'));
             setProfile((current) =>
@@ -474,9 +554,9 @@ function ProfileEditor({
   const editor = (
     <details
       id={agency ? undefined : 'personal-editor'}
-      open={expanded || undefined}
+      open={expanded || reopened || undefined}
     >
-      <summary>
+      <summary className={profileStyles.editorToggle}>
         {agency ? 'Публичный профиль агентства' : 'Публичный профиль агента'}
       </summary>
       {compact && imageEditor}
@@ -641,6 +721,11 @@ function ProfileEditor({
             try {
               const saved = await api<Profile>(path, 'PATCH', {
                 ...identity,
+                ...(profile === null
+                  ? { expectedProfileVersion: null }
+                  : profile.profileVersion
+                    ? { expectedProfileVersion: profile.profileVersion }
+                    : {}),
                 ...(experienceYears !== undefined && { experienceYears }),
                 regionCodes: data.getAll('regions').map(String),
                 showRating: data.has('showRating'),
@@ -659,6 +744,7 @@ function ProfileEditor({
               savedExperience.current = experience;
               photoRequested.current = photoAfterSave;
               setUnsaved(formSignature(form) !== submittedForm);
+              setRecovery(null);
               setProfile(saved);
               if (pendingPhoto) {
                 // PATCH saves the text. Reuse the same version-checked photo PUT
@@ -688,6 +774,8 @@ function ProfileEditor({
                 [401, 403].includes(error.status)
               )
                 denyAccess();
+              else if (error instanceof ApiError && error.status === 409)
+                setRecovery('conflict');
               else setStatus((error as Error).message);
             } finally {
               profileAction.current = false;
@@ -993,6 +1081,13 @@ function ProfileEditor({
                   ? 'Профиль виден в каталоге'
                   : 'Профиль скрыт в каталоге'}
               </p>
+              {!profile?.published && imageUnavailable && !pendingPhoto && (
+                <p className={profileStyles.hint}>
+                  {agency
+                    ? 'Перед публикацией проверьте логотип.'
+                    : 'Перед публикацией проверьте фото.'}
+                </p>
+              )}
               {!profile?.published && (unsaved || pendingPhoto || !profile) && (
                 <p className={profileStyles.hint}>
                   Сохраните профиль, чтобы опубликовать его.
@@ -1036,6 +1131,7 @@ function ProfileEditor({
                     (!profile ||
                       unsaved ||
                       pendingPhoto ||
+                      imageUnavailable ||
                       !profile.regionCodes.length))
                 }
                 onClick={() => void changeVisibility(!profile?.published)}
@@ -1072,10 +1168,31 @@ function ProfileEditor({
         )}
         {status}
       </p>
+      {recovery && (
+        <div className={profileStyles.recovery}>
+          {recovery === 'conflict' && (
+            <p role="alert">
+              Изменения не применены. Возможно, карточку уже обновили.
+              Скопируйте нужный текст перед загрузкой сохранённой версии.
+              Несохранённые правки и выбранное фото будут сброшены.
+            </p>
+          )}
+          <button type="button" disabled={saving} onClick={onReload}>
+            {recovery === 'load'
+              ? 'Повторить загрузку'
+              : 'Загрузить сохранённую версию'}
+          </button>
+        </div>
+      )}
     </details>
   );
   return expanded && !privateSetup ? (
-    <ProfessionalOwnerReviews profile={profile} agency={agency}>
+    <ProfessionalOwnerReviews
+      profile={profile}
+      agency={agency}
+      imageUnavailable={imageUnavailable}
+      onImageError={onImageError}
+    >
       {editor}
     </ProfessionalOwnerReviews>
   ) : (

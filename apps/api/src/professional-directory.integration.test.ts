@@ -1064,6 +1064,7 @@ test('public directory uses the services, specializations, districts and agency 
 
   type EditableProfile = {
     id: string;
+    profileVersion: string;
     name: string;
     nameParts: {
       lastName: string;
@@ -1227,8 +1228,16 @@ test('public directory uses the services, specializations, districts and agency 
 
       const published = await updated(publication, editor.secret, {
         published: true,
+        expectedProfileVersion: stored.profileVersion,
+        expectedImageId: null,
       });
-      assert.deepEqual(published, { ...stored, published: true });
+      assert.match(published.profileVersion, /^[0-9a-f]{64}$/);
+      assert.notEqual(published.profileVersion, stored.profileVersion);
+      assert.deepEqual(published, {
+        ...stored,
+        published: true,
+        profileVersion: published.profileVersion,
+      });
       const firstPublication = await publicationTime(draft.id);
       assert.ok(firstPublication);
       assert.deepEqual(
@@ -1244,6 +1253,7 @@ test('public directory uses the services, specializations, districts and agency 
       >;
       assert.equal(publicProfile.name, draft.name);
       assert.equal('nameParts' in publicProfile, false);
+      assert.equal('profileVersion' in publicProfile, false);
 
       const sameName = await updated(personal, editor.secret, {
         name: draft.name,
@@ -1273,8 +1283,15 @@ test('public directory uses the services, specializations, districts and agency 
       assert.equal(legacyChanged.id, draft.id);
       const hidden = await updated(publication, editor.secret, {
         published: false,
+        expectedProfileVersion: legacyChanged.profileVersion,
       });
-      assert.deepEqual(hidden, { ...legacyChanged, published: false });
+      assert.match(hidden.profileVersion, /^[0-9a-f]{64}$/);
+      assert.notEqual(hidden.profileVersion, legacyChanged.profileVersion);
+      assert.deepEqual(hidden, {
+        ...legacyChanged,
+        published: false,
+        profileVersion: hidden.profileVersion,
+      });
       assert.deepEqual(
         await updated(publication, editor.secret, { published: false }),
         hidden,
@@ -1362,6 +1379,32 @@ test('public directory uses the services, specializations, districts and agency 
       const holding = await db.connect();
       let publishWhileSaving: Promise<Response> | undefined;
       try {
+        // Hold the final image write open until publication waits on this row.
+        await holding.query('BEGIN');
+        const writer = await holding.query<{ pid: number }>(
+          'UPDATE public_professional_profiles SET image_id=$2 WHERE id=$1 RETURNING pg_backend_pid() AS pid',
+          [draft.id, randomUUID()],
+        );
+        publishWhileSaving = save(publication, admin.secret, {
+          published: true,
+          expectedProfileVersion: draft.profileVersion,
+          expectedImageId: null,
+        });
+        await waitForWriteLock(
+          writer.rows[0]!.pid,
+          'public_professional_profiles',
+        );
+        await holding.query('COMMIT');
+        const conflict = await publishWhileSaving;
+        assert.equal(conflict.status, 409);
+        const body = (await conflict.json()) as { code: string };
+        assert.equal(body.code, 'professional_profile_changed');
+        assert.equal(await publicationTime(draft.id), null);
+        await holding.query(
+          'UPDATE public_professional_profiles SET image_id=NULL WHERE id=$1',
+          [draft.id],
+        );
+
         await holding.query('BEGIN');
         await holding.query(
           'SELECT id FROM public_professional_profiles WHERE id=$1 FOR UPDATE',

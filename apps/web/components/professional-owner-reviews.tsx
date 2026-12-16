@@ -366,8 +366,12 @@ function ReviewCard({
 export default function ProfessionalOwnerReviews({
   profile,
   agency,
+  imageUnavailable,
+  onImageError,
   children,
 }: {
+  imageUnavailable?: boolean;
+  onImageError?: () => void;
   profile: {
     id: string;
     imageId?: string | null;
@@ -434,8 +438,9 @@ export default function ProfessionalOwnerReviews({
       {profile && (
         <section className={s.profileSummary} aria-label="Публичная карточка">
           {!agency &&
-            (profile.imageId ? (
+            (profile.imageId && !imageUnavailable ? (
               <Image
+                onError={onImageError}
                 className={s.profilePhoto}
                 src={
                   '/api/v1/search/professional-profile/image/' +
@@ -449,8 +454,11 @@ export default function ProfessionalOwnerReviews({
             ) : (
               <InitialAvatar name={profile.name} />
             ))}
-          <div>
+          <div className={s.identity}>
             <h2>{profile.name}</h2>
+            <span className={s.visibility}>
+              {profile.published ? 'Опубликовано' : 'Не опубликовано'}
+            </span>
             <a className={s.ratingSummary} href={'#' + reviewRegion}>
               {data?.rating != null && (
                 <>

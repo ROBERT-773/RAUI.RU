@@ -328,7 +328,7 @@ test('profile images follow editor permissions, public visibility, and versioned
   assert.equal((await call(publicLogo)).status, 200);
   await t.test(
     'an agency owner can opt into a personal portrait independently of the company logo',
-    async () => {
+    async (t) => {
       assert.equal(
         (await call(own, manager, 'PATCH', { ...form, published: true }))
           .status,
@@ -337,11 +337,13 @@ test('profile images follow editor permissions, public visibility, and versioned
       const created = await call(own, manager, 'PATCH', {
         ...form,
         name: 'Мария Соколова',
+        expectedProfileVersion: null,
       });
       assert.equal(created.status, 200);
       const personal = (await created.json()) as {
         id: string;
         published: boolean;
+        profileVersion: string;
       };
       assert.notEqual(personal.id, orgId);
       assert.equal(personal.published, false);
@@ -359,6 +361,68 @@ test('profile images follow editor permissions, public visibility, and versioned
       assert.equal(
         (await call(agency + '/image/' + portrait, manager)).status,
         404,
+      );
+      await t.test(
+        'stale tabs cannot replace or publish a newer owner draft',
+        async () => {
+          const read = async () => {
+            const response = await call(own, manager);
+            assert.equal(response.status, 200);
+            return (
+              (await response.json()) as {
+                profile: {
+                  profileVersion: string;
+                  about: string;
+                  regionCodes: string[];
+                  imageId: string;
+                  published: boolean;
+                };
+              }
+            ).profile;
+          };
+          const draft = { name: 'Мария Соколова', regionCodes: ['moscow'] };
+          const { profileVersion } = await read();
+          assert.match(profileVersion, /^[0-9a-f]{64}$/);
+          assert.equal(profileVersion, personal.profileVersion);
+          const conflict = async (response: Response) => {
+            assert.equal(response.status, 409);
+            const body = (await response.json()) as { code: string };
+            assert.equal(body.code, 'professional_profile_changed');
+          };
+          await conflict(
+            await call(own, manager, 'PATCH', {
+              ...draft,
+              expectedProfileVersion: null,
+            }),
+          );
+          const edits = [
+            { ...draft, about: 'Аренда' },
+            { ...draft, about: 'Продажа', regionCodes: [] },
+          ];
+          const responses = await Promise.all(
+            edits.map((edit) =>
+              call(own, manager, 'PATCH', {
+                ...edit,
+                expectedProfileVersion: profileVersion,
+              }),
+            ),
+          );
+          const winner = responses.findIndex((response) => response.ok);
+          assert.notEqual(winner, -1);
+          await conflict(responses[1 - winner]!);
+          const saved = await read();
+          assert.notEqual(saved.profileVersion, profileVersion);
+          assert.equal(saved.about, edits[winner]!.about);
+          assert.deepEqual(saved.regionCodes, edits[winner]!.regionCodes);
+          assert.equal(saved.imageId, portrait);
+          await conflict(
+            await call(own + '/publication', manager, 'PATCH', {
+              published: true,
+              expectedProfileVersion: profileVersion,
+            }),
+          );
+          assert.equal((await read()).published, false);
+        },
       );
       // A publication before the account became an agency is not the owner's consent.
       await db.query(
@@ -387,16 +451,29 @@ test('profile images follow editor permissions, public visibility, and versioned
         ).status,
         200,
       );
-      const publish = () =>
-        call(own + '/publication', manager, 'PATCH', { published: true });
+      const publish = (expectedImageId?: string | null) =>
+        call(own + '/publication', manager, 'PATCH', {
+          published: true,
+          expectedImageId,
+        });
       await db.query('UPDATE users SET phone_verified_at=NULL WHERE id=$1', [
         manager.id,
       ]);
-      assert.equal((await publish()).status, 403);
+      assert.equal((await publish(null)).status, 403);
       await db.query('UPDATE users SET phone_verified_at=now() WHERE id=$1', [
         manager.id,
       ]);
-      assert.equal((await publish()).status, 200);
+      await t.test('only the reviewed portrait may be published', async () => {
+        assert.equal((await publish('invalid')).status, 400);
+        for (const unseen of [null, logo]) {
+          const response = await publish(unseen);
+          assert.equal(response.status, 409);
+          const body = (await response.json()) as { code: string };
+          assert.equal(body.code, 'professional_profile_changed');
+          assert.equal((await call(guest)).status, 404);
+        }
+        assert.equal((await publish(portrait)).status, 200);
+      });
       assert.equal((await call(guest)).status, 200);
       assert.equal((await publish()).status, 200);
       assert.equal(
@@ -450,6 +527,7 @@ test('profile images follow editor permissions, public visibility, and versioned
         (
           await call(own + '/publication', manager, 'PATCH', {
             published: false,
+            expectedImageId: null,
           })
         ).status,
         200,

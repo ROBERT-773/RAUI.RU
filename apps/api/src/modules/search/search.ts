@@ -54,6 +54,7 @@ import {
   Module,
   Post,
   BadRequestException,
+  ConflictException,
   NotFoundException,
   ForbiddenException,
   Patch,
@@ -169,6 +170,13 @@ export interface PublicRow {
   source_type: string;
   bonus_bumped_at?: Date | null;
   [key: string]: unknown;
+}
+
+function profileChanged() {
+  return new ConflictException({
+    code: 'professional_profile_changed',
+    message: 'Карточка уже изменилась. Обновите её и сверьте данные.',
+  });
 }
 
 const professionalPageInput = z
@@ -418,7 +426,28 @@ export class Search {
       [id],
       sql,
     );
-    return profile ?? null;
+    if (!profile) return null;
+    // Only the editable form and visibility are versioned here. Images and
+    // certificates have independent writes, and ratings can change at any time.
+    const profileVersion = hash(
+      JSON.stringify([
+        profile.id,
+        profile.name,
+        profile.nameParts,
+        profile.experienceYears,
+        profile.regionCodes,
+        profile.districts,
+        profile.services,
+        profile.specializations,
+        profile.showRating,
+        profile.allowChat,
+        profile.about,
+        profile.publicInn,
+        profile.websiteUrl,
+        profile.published,
+      ]),
+    );
+    return { ...profile, profileVersion };
   }
   async saveProfessional(actor: Actor, body: unknown, agencyId?: string) {
     const ownerColumn = agencyId ? 'agency_id' : 'agent_id';
@@ -461,6 +490,7 @@ export class Search {
         actor,
         agencyId,
         input.published === true,
+        input.expectedProfileVersion,
       );
       // Check visibility on the conflicting row itself, including a concurrent agency creation.
       const {
@@ -531,6 +561,7 @@ export class Search {
     actor: Actor,
     agencyId: string | undefined,
     publish: boolean,
+    expectedVersion: string | null | undefined,
   ) {
     const [user] = await this.db.rows(
       `SELECT id FROM users WHERE id=$1 AND active AND ($2::boolean OR (role=$4 AND role IN ('agent','agency')))
@@ -550,26 +581,61 @@ export class Search {
       );
       if (permission.kind !== 'agency') throw new ForbiddenException();
     }
+    // Serialize even the first save, where there is no profile row to lock yet.
+    // Legacy writes participate in the lock but omit the version precondition.
+    const column = agencyId ? 'agency_id' : 'agent_id';
+    const id = agencyId ?? actor.id;
+    await sql.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
+      'professional-profile:' + column + ':' + id.toLowerCase(),
+    ]);
+    if (expectedVersion === undefined) return;
+    const current = await this.readProfessionalProfile(
+      sql,
+      column,
+      id,
+      !agencyId && actor.role === 'agency',
+    );
+    if ((current?.profileVersion ?? null) !== expectedVersion)
+      throw profileChanged();
   }
   async setProfessionalPublication(
     actor: Actor,
     body: unknown,
     agencyId?: string,
   ) {
-    const { published } = parse(professionalPublicationInput, body);
+    const { published, expectedProfileVersion, expectedImageId } = parse(
+      professionalPublicationInput,
+      body,
+    );
     const ownerColumn = agencyId ? 'agency_id' : 'agent_id';
     const ownerId = agencyId ?? actor.id;
     const owner = !agencyId && actor.role === 'agency';
     return this.db.transaction(async (sql) => {
-      await this.assertProfessionalWrite(sql, actor, agencyId, published);
-      const [profile] = await this.db.rows<{ id: string; published: boolean }>(
-        `SELECT p.id,(p.published_at IS NOT NULL ${owner ? `AND ${ownerPublished}` : ''}) AS published
+      await this.assertProfessionalWrite(
+        sql,
+        actor,
+        agencyId,
+        published,
+        expectedProfileVersion,
+      );
+      const [profile] = await this.db.rows<{
+        id: string;
+        imageId: string | null;
+        published: boolean;
+      }>(
+        `SELECT p.id,p.image_id AS "imageId",(p.published_at IS NOT NULL ${owner ? `AND ${ownerPublished}` : ''}) AS published
          FROM public_professional_profiles p WHERE ${ownerColumn}=$1 FOR UPDATE OF p`,
         [ownerId],
         sql,
       );
       if (!profile) throw new NotFoundException();
       if (published) {
+        // The image writer locks this same row before changing image_id.
+        if (
+          expectedImageId !== undefined &&
+          (expectedImageId?.toLowerCase() ?? null) !== profile.imageId
+        )
+          throw profileChanged();
         const [region] = await this.db.rows(
           'SELECT 1 FROM public_professional_regions WHERE profile_id=$1 LIMIT 1',
           [profile.id],
