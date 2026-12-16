@@ -1,4 +1,9 @@
 @media (max-width: 24rem) {
+  /* At the regional root the only parent is Home, already linked by the logo. */
+  .catalog[data-region-root] > nav[aria-label='Хлебные крошки'] {
+    display: none;
+  }
+
   /* Keep the parent links without repeating the current page heading. */
   .catalog > nav[aria-label='Хлебные крошки'] {
     margin-block-end: 0.75rem;
