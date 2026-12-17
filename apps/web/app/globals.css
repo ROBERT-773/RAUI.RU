@@ -744,6 +744,45 @@ main:has(> .search-filters) > h1 {
   border-radius: 1rem;
   margin: 1rem 0;
 }
+body:has(main > .email-confirmation) {
+  --raui-focus: var(--cabinet-focus);
+  background: var(--cabinet-canvas);
+}
+.panel.email-confirmation {
+  --raui-surface: var(--cabinet-surface);
+  --raui-ink: var(--cabinet-ink);
+  --raui-line: var(--cabinet-line);
+  width: min(100%, 27rem);
+  margin: clamp(0.5rem, 4vh, 3rem) auto;
+  background: var(--cabinet-surface);
+  color: var(--cabinet-ink);
+  border: 1px solid var(--cabinet-line);
+  overflow-wrap: anywhere;
+}
+.email-confirmation .contact-action-row {
+  grid-template-columns: minmax(0, 1fr);
+}
+.email-confirmation input {
+  color: var(--cabinet-ink);
+}
+.email-confirmation > a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--raui-control-target);
+  padding: 0.65rem 1rem;
+  margin-top: 1rem;
+  text-align: center;
+  color: var(--cabinet-link);
+  border-radius: var(--cabinet-radius-control);
+}
+.email-confirmation .primary {
+  background: var(--cabinet-accent);
+  color: #fff;
+}
+.email-confirmation .primary:hover {
+  background: var(--cabinet-action-hover);
+}
 .detail-photo {
   max-width: 100%;
   height: auto;

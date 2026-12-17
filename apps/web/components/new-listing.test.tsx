@@ -876,6 +876,55 @@ test('changing an apartment sale to long rent reopens the same draft without the
   ).toEqual([]);
 });
 
+test('explains a restored deal without a property type and keeps it when leaving is cancelled', async () => {
+  const drafts = setup();
+  const respond = vi.mocked(api).getMockImplementation()!;
+  vi.mocked(api).mockImplementation(async (path, ...args) => {
+    if (path === 'v1/auth/me')
+      return {
+        id: 'owner-a',
+        role: 'owner',
+        email_verified_at: 'now',
+        phone_verified_at: 'now',
+      };
+    if (path === 'v1/account/publication-quota') return { applies: false };
+    return respond(path, ...args);
+  });
+  const notice = /Выбор сделки восстановлен из этого браузера/;
+  const first = render(<OwnerListings creationOnly />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Продать' }));
+  await screen.findByRole('button', { name: 'Квартира' });
+  expect(screen.getByText('Шаг 2 из 8')).toBeTruthy();
+  expect(screen.queryByText(notice)).toBeNull();
+  const [saved] = readLocalListingDrafts('owner-a');
+  expect(saved?.form).toMatchObject({ deal: 'sale', category: '' });
+  first.unmount();
+
+  render(<OwnerListings creationOnly />);
+  const hint = await screen.findByText(notice);
+  expect(hint.getAttribute('role')).toBe('status');
+  expect(hint.textContent).toContain('«Изменить сделку»');
+  await waitFor(() => {
+    const leave = new Event('beforeunload', { cancelable: true });
+    expect(window.dispatchEvent(leave)).toBe(false);
+  });
+  const cancel = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  fireEvent.click(screen.getByRole('link', { name: 'Мои объявления' }));
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(screen.getByText('Шаг 2 из 8')).toBeTruthy();
+  expect(screen.getByText(notice)).toBeTruthy();
+  expect(readLocalListingDrafts('owner-a').map((draft) => draft.id)).toEqual([
+    saved!.id,
+  ]);
+  expect(drafts.size).toBe(0);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Изменить сделку' }));
+  expect(screen.getByText('Шаг 1 из 8')).toBeTruthy();
+  expect(screen.queryByText(notice)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Продать' }));
+  expect(screen.queryByText(notice)).toBeNull();
+});
+
 test('restores a locally saved address for the same account and saves it when the connection returns', async () => {
   const drafts = setup();
   const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);

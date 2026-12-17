@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { Check, LoaderCircle, Mail, MessageSquare } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, ApiError } from '../lib/client';
-import { normalizePhoneInput } from '../lib/phone-input';
+import { editPhoneInput, normalizeSmsPhoneInput } from '../lib/phone-input';
 import {
   readPendingPasswordRecovery,
   writePendingPasswordRecovery,
@@ -125,6 +125,13 @@ export default function RecoveryWizard({
     setChallenge(null);
   }
 
+  function changeDestination(value: string) {
+    discardChallenge();
+    setDestination(value);
+    setRetryAt(0);
+    setError('');
+  }
+
   function failureMessage(failure: unknown, fallback: string) {
     if (!(failure instanceof ApiError)) return fallback;
     if (failure.status === 429) {
@@ -147,9 +154,9 @@ export default function RecoveryWizard({
       return;
     const address =
       method === 'phone'
-        ? normalizePhoneInput(destination)
+        ? normalizeSmsPhoneInput(destination)
         : destination.trim().toLowerCase();
-    if (!address || (method === 'phone' && !/^\+7\d{10}$/.test(address))) {
+    if (!address) {
       setError('Введите 10 цифр после +7.');
       return;
     }
@@ -355,11 +362,8 @@ export default function RecoveryWizard({
                   aria-pressed={method === value}
                   onClick={() => {
                     if (value === method) return;
-                    discardChallenge();
                     setMethod(value);
-                    setDestination('');
-                    setRetryAt(0);
-                    setError('');
+                    changeDestination('');
                   }}
                 >
                   <Icon size={16} aria-hidden="true" /> {label}
@@ -388,11 +392,36 @@ export default function RecoveryWizard({
                     value={destination || (method === 'phone' ? '+7' : '')}
                     required
                     disabled={busy || Boolean(challenge)}
+                    onPaste={(event) => {
+                      if (method !== 'phone' || busy || challenge) return;
+                      const field = event.currentTarget;
+                      const replacingNumber =
+                        field.selectionEnd === field.value.length &&
+                        (field.selectionStart === 0 ||
+                          (field.value.startsWith('+7') &&
+                            field.selectionStart === 2));
+                      if (field.value !== '+7' && !replacingNumber) return;
+                      const pasted = normalizeSmsPhoneInput(
+                        event.clipboardData.getData('text'),
+                      );
+                      if (!pasted) return;
+                      event.preventDefault();
+                      changeDestination(pasted);
+                    }}
                     onChange={(event) => {
-                      discardChallenge();
-                      setDestination(event.target.value);
-                      setRetryAt(0);
-                      setError('');
+                      const value = event.target.value;
+                      // Leave a bare country code intact until all eleven digits arrive.
+                      if (method !== 'phone' || value.startsWith('7')) {
+                        changeDestination(value);
+                        return;
+                      }
+                      // An empty state means the displayed +7 is implicit. After an
+                      // explicit prefix the next 8 belongs to the subscriber.
+                      changeDestination(
+                        value === '+7' && destination.length > 2
+                          ? ''
+                          : editPhoneInput(value, destination === ''),
+                      );
                     }}
                   />
                 </label>
@@ -408,7 +437,7 @@ export default function RecoveryWizard({
                     busy ||
                     remaining > 0 ||
                     !destination ||
-                    (method === 'phone' && !normalizePhoneInput(destination))
+                    (method === 'phone' && !normalizeSmsPhoneInput(destination))
                   }
                 >
                   {action === 'send' && (

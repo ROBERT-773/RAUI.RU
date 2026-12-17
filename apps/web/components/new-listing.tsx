@@ -397,6 +397,7 @@ export default function NewListing({
     category === 'commercial' &&
     attributes.commercial_property_type === commercialLand;
   const [deal, setDeal] = useState('');
+  const [restoredDealOnly, setRestoredDealOnly] = useState(false);
   const [choosingDeal, setChoosingDeal] = useState(false);
   const [choosingRentTerm, setChoosingRentTerm] = useState(false);
   const [choosingCategory, setChoosingCategory] = useState(false);
@@ -1382,6 +1383,7 @@ export default function NewListing({
     void chooseCategory(value);
   }
   function chooseDeal(value: string) {
+    setRestoredDealOnly(false);
     setChoosingDeal(false);
     setChoosingRentTerm(false);
     if (value === deal) return;
@@ -1770,6 +1772,7 @@ export default function NewListing({
     setError('');
     void chooseCategory('');
     setDeal('');
+    setRestoredDealOnly(false);
     setChoosingDeal(false);
     setChoosingRentTerm(false);
     setChoosingCategory(false);
@@ -2049,6 +2052,7 @@ export default function NewListing({
         : saved.attributes,
     );
     setDeal(savedDeal);
+    setRestoredDealOnly(fromBrowser && !saved.category && !!savedDeal);
     setChoosingDeal(false);
     setChoosingRentTerm(false);
     setChoosingCategory(false);
@@ -2535,6 +2539,15 @@ export default function NewListing({
               </button>
             )}
           </div>
+        )}
+      {useCreationLayout &&
+        creationStep === 2 &&
+        restoredDealOnly &&
+        !category && (
+          <p role="status" className={wizardStyles.saveStatus}>
+            Выбор сделки восстановлен из этого браузера. Чтобы вернуться к
+            выбору, нажмите «Изменить сделку».
+          </p>
         )}
       {locallySaved && category ? (
         <p
