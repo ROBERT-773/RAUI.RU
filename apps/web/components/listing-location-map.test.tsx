@@ -41,6 +41,7 @@ test('opens the address map before a point is set and applies clicks and marker 
   expect(onConfirm).not.toHaveBeenCalled();
   const marker = markerAdded.mock.instances[0];
   if (!(marker instanceof L.Marker)) throw new Error('Missing address pin');
+  expect(marker.options.opacity).toBe(0);
   expect(marker.dragging?.enabled()).toBe(true);
 
   act(() => map.fire('click', { latlng: L.latLng(55.76, 37.62) }));

@@ -14,6 +14,7 @@ export type ListingForm = {
   address: string;
   longitude: string;
   latitude: string;
+  addressScope?: 'manual' | 'city-cleared';
   coordinatesFromSuggestion?: boolean;
   addressSource?: 'openstreetmap';
   houseAutofill?: Record<string, string>;

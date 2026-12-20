@@ -94,7 +94,7 @@ export function ListingPointPicker({
       const marker = L.marker(center, {
         draggable: true,
         keyboard: false,
-        opacity: current ? 1 : 0.65,
+        opacity: current ? 1 : 0,
         title: 'Метка объекта',
         icon: L.divIcon({
           className: `${styles.pin} ${styles.pickerPin}`,
@@ -171,7 +171,7 @@ export function ListingPointPicker({
         };
         map.setView(view.center, view.zoom, { animate: false });
       }
-      marker.setLatLng(map.getCenter()).setOpacity(0.65);
+      marker.setLatLng(map.getCenter()).setOpacity(0);
       return;
     }
     const position: [number, number] = [latitude, longitude];
@@ -215,7 +215,9 @@ export function ListingPointPicker({
       />
       {(!tileUrl || failed) && (
         <p role="status">
-          Подложка карты недоступна. Координаты можно ввести под картой.
+          {point
+            ? 'Фон карты недоступен. Выбранная точка сохранена в форме.'
+            : 'Фон карты недоступен. Можно продолжить без точки.'}
         </p>
       )}
     </div>

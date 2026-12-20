@@ -145,6 +145,36 @@ export function hasNumberedHouse(formatted: string, locality: string) {
   );
 }
 
+// Compare the entire street, including ordinal numbers, and the complete
+// house identifier. A prefix hit in the address index is not enough.
+export function sameNumberedHouse(
+  input: string,
+  formatted: string,
+  locality: string,
+) {
+  function key(value: string) {
+    if (
+      !hasNumberedHouse(value, locality) ||
+      /\d[.\s]+\d/u.test(value.normalize('NFKC'))
+    )
+      return;
+    const city = normalize(locality);
+    const line = normalize(value).replace(/^(?:город\s+|г\.\s*|г\s+)/u, '');
+    const street =
+      line.startsWith(city + ',') || line.startsWith(city + ' ')
+        ? line.slice(city.length).replace(/^[,\s]+/u, '')
+        : line;
+    const { house, terms: parsed } = searchParts(street);
+    const terms: string[] = [...parsed];
+    if (!house || terms.length < 1) return;
+    if (/^(улица|переулок|бульвар|шоссе|набережная|проспект)$/u.test(terms[0]!))
+      terms.push(terms.shift()!);
+    return JSON.stringify([terms, house]);
+  }
+  const a = key(input);
+  return a !== undefined && a === key(formatted);
+}
+
 const columns =
   'a.id,a.street,a.street_key,a.house,a.house_key,a.locality,a.region_code,a.longitude,a.latitude,a.levels,a.year,a.metro';
 
@@ -261,7 +291,9 @@ export function lookupOfflineAddresses(
   const input = (scope?.address ?? query).trim();
   if (!input || input.length > 300) return [];
   if (hasPrivateUnit(query, input, scope?.locality)) return [];
-  const { house, terms } = searchParts(input);
+  const { house, terms } = searchParts(
+    input.replace(/^(?:город\s+|г\.\s*)/iu, ''),
+  );
   if (terms.length > 32 || (!terms.length && !(house && scope?.locality)))
     return [];
 

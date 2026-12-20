@@ -624,7 +624,7 @@ export class Listings {
               p.attributes || jsonb_strip_nulls(jsonb_build_object(
                 'floor',f.number,'building_year',EXTRACT(YEAR FROM b.completion_date)
               )) AS attributes,
-              a.formatted,a.locality,a.district,a.region_code,ST_X(a.point) AS longitude,ST_Y(a.point) AS latitude,
+              a.formatted,a.locality,a.district,a.region_code,a.coordinates_unconfirmed,ST_X(a.point) AS longitude,ST_Y(a.point) AS latitude,
               (SELECT row_to_json(facts) FROM (
                 SELECT ${newBuildFactsSelect} FROM listing_new_build_facts new_build WHERE new_build.listing_id=$2
               ) facts) AS new_build_facts
@@ -774,7 +774,7 @@ export class Listings {
                   ORDER BY h.id DESC LIMIT 1
                 )
               END AS unpublished_at,
-              a.locality AS cabinet_locality, ST_Y(a.point) AS cabinet_latitude, ST_X(a.point) AS cabinet_longitude,
+              a.locality AS cabinet_locality, a.coordinates_unconfirmed, ST_Y(a.point) AS cabinet_latitude, ST_X(a.point) AS cabinet_longitude,
               (SELECT COALESCE(jsonb_agg(jsonb_build_object(
                  'name', route.name,
                  'walk_minutes', CASE WHEN jsonb_typeof(route.walk) IN ('number','string') THEN route.walk END,

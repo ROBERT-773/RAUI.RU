@@ -187,29 +187,12 @@ export function privateAddressField(
   if (unitNumber.test(district.normalize('NFKC'))) return 'district';
 }
 
-export function locationIssues(
-  address: string,
-  locality: string,
-  longitude: string,
-  latitude: string,
-) {
+export function locationIssues(address: string, locality: string) {
   const issues: FieldIssues = {};
   if (address.trim().length < 3 || address.trim().length > 500)
     issues.address = 'Введите адрес длиной от 3 до 500 символов.';
   if (!locality.trim() || locality.trim().length > 100)
     issues.locality = 'Укажите населённый пункт (до 100 символов).';
-  if (
-    !longitude.trim() ||
-    !Number.isFinite(Number(longitude)) ||
-    Math.abs(Number(longitude)) > 180
-  )
-    issues.longitude = 'Укажите долготу от −180 до 180.';
-  if (
-    !latitude.trim() ||
-    !Number.isFinite(Number(latitude)) ||
-    Math.abs(Number(latitude)) > 90
-  )
-    issues.latitude = 'Укажите широту от −90 до 90.';
   return issues;
 }
 

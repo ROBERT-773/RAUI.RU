@@ -16,6 +16,7 @@ import { TravelAreas, TravelTimeController } from './travel-time';
 import {
   addressDistanceMeters,
   hasNumberedHouse,
+  sameNumberedHouse,
   hasPrivateUnit,
   lookupOfflineAddresses,
   normalizeAddressText,
@@ -42,6 +43,14 @@ export const addressSchema = z
     latitude: z.number().min(-90).max(90),
   })
   .strict();
+// Only manual listing creation permits an unresolved address. Keep imports,
+// reverse lookup and confirmed edits strict.
+export const listingAddressSchema = addressSchema
+  .partial({ longitude: true, latitude: true })
+  .refine(
+    (a) => (a.longitude == null) === (a.latitude == null),
+    'Нужна точка целиком или адрес без точки',
+  );
 export type AddressInput = z.infer<typeof addressSchema>;
 export const publishedEditAddressSchema = addressSchema
   .extend({ regionCode: regionCodeSchema })
@@ -165,13 +174,54 @@ export class Geo {
   }
   async create(
     sql: Sql,
-    address: AddressInput,
+    address: z.infer<typeof listingAddressSchema>,
     provider: 'manual' | 'geocoder' = 'manual',
   ) {
     if (address.regionCode !== undefined)
       this.regions.assertConfigured(address.regionCode);
+    if (
+      address.longitude == null &&
+      address.latitude == null &&
+      address.formatted.length <= 300 &&
+      address.regionCode &&
+      hasNumberedHouse(address.formatted, address.locality) &&
+      !hasPrivateUnit(address.formatted, address.locality, address.district)
+    ) {
+      try {
+        const scope = {
+          regionCode: address.regionCode,
+          locality: address.locality,
+        };
+        const exact = (
+          await this.geocoder.lookup(address.formatted, {
+            ...scope,
+            address: address.formatted,
+          })
+        ).filter(
+          (match) =>
+            match.regionCode === scope.regionCode &&
+            normalizeAddressText(match.locality) ===
+              normalizeAddressText(scope.locality) &&
+            sameNumberedHouse(
+              address.formatted,
+              match.formatted,
+              match.locality,
+            ),
+        );
+        if (exact.length === 1 && exact[0]) {
+          address = {
+            ...address,
+            latitude: exact[0].latitude,
+            longitude: exact[0].longitude,
+          };
+          provider = 'geocoder';
+        }
+      } catch {
+        /* Optional lookup must never prevent moderation. */
+      }
+    }
     const [row] = await this.db.rows<{ id: string }>(
-      'INSERT INTO addresses(formatted,locality,district,point,region_code,provider) VALUES($1,$2,$3,ST_SetSRID(ST_MakePoint($4,$5),4326),$6,$7) RETURNING id',
+      'INSERT INTO addresses(formatted,locality,district,point,region_code,provider) VALUES($1,$2,$3,CASE WHEN $4::float8 IS NULL OR $5::float8 IS NULL THEN NULL ELSE ST_SetSRID(ST_MakePoint($4,$5),4326) END,$6,$7) RETURNING id',
       [
         address.formatted,
         address.locality,
@@ -191,12 +241,13 @@ export class Geo {
       formatted: string;
       locality: string;
       district: string | null;
-      longitude: number;
-      latitude: number;
+      longitude: number | null;
+      latitude: number | null;
+      coordinatesUnconfirmed: boolean;
       provider: string | null;
       regionCode: string | null;
     }>(
-      'SELECT id,formatted,locality,district,ST_X(point) AS longitude,ST_Y(point) AS latitude,provider,region_code AS "regionCode" FROM addresses WHERE id=$1',
+      'SELECT id,formatted,locality,district,ST_X(point) AS longitude,ST_Y(point) AS latitude,coordinates_unconfirmed AS "coordinatesUnconfirmed",provider,region_code AS "regionCode" FROM addresses WHERE id=$1',
       [id],
       sql,
     );
@@ -234,7 +285,14 @@ export class AddressSuggestions {
             !query.locality ||
             city(match.locality) === city(query.locality)),
       );
-      if (scoped.length) return scoped;
+      if (scoped.length) {
+        if (publicReference || !query.address) return scoped;
+        const typed = query.address;
+        return scoped.map((match) => ({
+          ...match,
+          exactHouse: sameNumberedHouse(typed, match.formatted, match.locality),
+        }));
+      }
     } catch {
       /* The public inventory can still provide known house coordinates. */
     }

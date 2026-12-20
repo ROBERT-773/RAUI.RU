@@ -69,6 +69,7 @@ const listingFormObject = z
     address: text,
     longitude: z.string().max(100),
     latitude: z.string().max(100),
+    addressScope: z.enum(['manual', 'city-cleared']).optional(),
     coordinatesFromSuggestion: z.boolean().optional(),
     addressSource: z.literal('openstreetmap').optional(),
     houseAutofill: z

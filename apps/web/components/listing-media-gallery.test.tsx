@@ -1049,3 +1049,35 @@ test('accepts twenty files together and clears only suggestions supplied by the 
   expect(screen.queryByRole('region', { name: 'Что ещё показать' })).toBeNull();
   expect(screen.getByLabelText('Добавить планировку')).toBeTruthy();
 });
+
+test('the first oversized batch needs confirmation and explains which photos will upload', () => {
+  const onAddPhotos = vi.fn();
+  render(
+    <ListingMediaGallery
+      photoLayout="creation"
+      media={[]}
+      photoCount={0}
+      refreshNeeded={false}
+      editable
+      removalDisabled={false}
+      onRemove={vi.fn()}
+      onAddPhotos={onAddPhotos}
+    />,
+  );
+  const files = Array.from(
+    { length: 22 },
+    (_, i) => new File([String(i)], i + '.jpg', { type: 'image/jpeg' }),
+  );
+  fireEvent.change(screen.getByLabelText('Добавить фотографию'), {
+    target: { files },
+  });
+  expect(screen.getByRole('alert').textContent).toBe(
+    'Лимит — 21 фото. Загрузятся только отмеченные фотографии.',
+  );
+  expect(screen.getByText('Выбрано 21 из 22')).toBeTruthy();
+  expect(onAddPhotos).not.toHaveBeenCalled();
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Добавить выбранные (21)' }),
+  );
+  expect(onAddPhotos).toHaveBeenCalledExactlyOnceWith(files.slice(0, 21));
+});

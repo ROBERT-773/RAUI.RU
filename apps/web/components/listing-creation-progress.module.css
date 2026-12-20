@@ -596,3 +596,18 @@
     scale: 0.98;
   }
 }
+
+.pointHint {
+  line-height: 1.5;
+  scroll-margin-bottom: calc(8rem + env(safe-area-inset-bottom));
+}
+@media (max-width: 767px) {
+  .layout fieldset:has(.pointHint) {
+    padding-bottom: calc(7rem + env(safe-area-inset-bottom));
+  }
+  .layout
+    fieldset:has(.pointHint)
+    :is(input, select, small, summary, [role='alert']) {
+    scroll-margin-block-end: calc(9rem + env(safe-area-inset-bottom));
+  }
+}

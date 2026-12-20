@@ -1973,7 +1973,7 @@ test.each([
 );
 
 test.each([false, true])(
-  'restoring coordinates preserves their manual or suggestion origin (%s)',
+  'restored coordinates stay until the address changes, including manual pins (%s)',
   async (suggested) => {
     setup();
     const initial = render(<NewListing onCreated={vi.fn()} />);
@@ -2006,18 +2006,143 @@ test.each([false, true])(
       await screen.findByRole('button', { name: /Продолжить.*улица 1/ }),
     );
     await screen.findByRole('group', { name: 'Расположение' });
+    const longitude = screen.getByLabelText<HTMLInputElement>('Долгота');
+    const latitude = screen.getByLabelText<HTMLInputElement>('Широта');
+    expect(longitude.value).not.toBe('');
+    expect(latitude.value).not.toBe('');
     fireEvent.change(screen.getByLabelText('Адрес'), {
       target: { value: 'Москва, улица 2' },
     });
-    expect(screen.getByLabelText<HTMLInputElement>('Долгота').value).toBe(
-      suggested ? '' : '37.6',
-    );
-    expect(screen.getByLabelText<HTMLInputElement>('Широта').value).toBe(
-      suggested ? '' : '55.7',
-    );
+    expect(longitude.value).toBe('');
+    expect(latitude.value).toBe('');
   },
 );
 
+test.each([
+  ['Адрес', 'Садовая улица, 9'],
+  ['Населённый пункт', 'Тула'],
+  ['Регион', 'tula'],
+])(
+  'changing %s drops both typed coordinates before saving the draft',
+  async (field, next) => {
+    setup();
+    render(
+      <NewListing
+        onCreated={vi.fn()}
+        regions={[
+          { code: 'moscow', name: 'Москва' },
+          { code: 'tula', name: 'Тульская область' },
+        ]}
+      />,
+    );
+    await chooseApartment();
+    await screen.findByLabelText('Площадь *');
+    await advanceStep();
+    const change = (name: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(name), { target: { value } });
+    change('Регион', 'moscow');
+    change('Населённый пункт', 'Москва');
+    change('Адрес', 'Тверская улица, 19');
+    change('Долгота', '37,6');
+    change('Широта', '55,7');
+    const lon = screen.getByLabelText<HTMLInputElement>('Долгота');
+    const lat = screen.getByLabelText<HTMLInputElement>('Широта');
+    expect([lon.value, lat.value]).toEqual(['37.6', '55.7']);
+    change(field, next);
+    expect([lon.value, lat.value]).toEqual(['', '']);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Сохранить в черновики' }),
+    );
+    await screen.findByText(/Черновик сохранён в кабинете/);
+    const saved = vi
+      .mocked(api)
+      .mock.calls.filter(
+        ([path, method]) =>
+          path.startsWith('v1/account/listing-drafts') &&
+          ['POST', 'PUT'].includes(String(method)),
+      )
+      .at(-1);
+    expect(saved?.[2]).toMatchObject({ form: { longitude: '', latitude: '' } });
+  },
+);
+
+test('pin before the first address survives typing, but not a subsequent move', async () => {
+  setup();
+  map.simulateSelection = true;
+  const respond = vi.mocked(api).getMockImplementation()!;
+  vi.mocked(api).mockImplementation(async (path, ...args) =>
+    path === 'v1/geo/reverse-geocode' ? [] : respond(path, ...args),
+  );
+  render(<NewListing onCreated={vi.fn()} />);
+  await chooseApartment();
+  await screen.findByLabelText('Площадь *');
+  await advanceStep();
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Подтвердить точку на карте' }),
+    );
+  });
+  const lat = screen.getByLabelText<HTMLInputElement>('Широта');
+  for (const [name, value] of [
+    ['Адрес', 'Склад 7'],
+    ['Населённый пункт', 'Москва'],
+  ] as const) {
+    const input = screen.getByLabelText(name);
+    fireEvent.focus(input);
+    for (let i = 1; i <= value.length; i++)
+      fireEvent.change(input, { target: { value: value.slice(0, i) } });
+    fireEvent.change(input, { target: { value: value.slice(0, -1) } });
+    fireEvent.change(input, { target: { value } });
+    fireEvent.blur(input);
+    expect(lat.value).toBe('55.9501');
+  }
+  fireEvent.change(screen.getByLabelText('Адрес'), {
+    target: { value: 'Склад 71' },
+  });
+  expect(lat.value).toBe('');
+});
+
+test('clearing a city keeps an exact suggestion from restoring the old point', async () => {
+  setup();
+  render(<NewListing standalone onCreated={vi.fn()} />);
+  await chooseApartment();
+  await screen.findByLabelText('Площадь *');
+  await advanceStep();
+  const address = screen.getByLabelText('Адрес');
+  const city = screen.getByLabelText<HTMLInputElement>('Населённый пункт');
+  const lat = screen.getByLabelText<HTMLInputElement>('Широта');
+  fireEvent.change(address, { target: { value: 'Москва, улица 1' } });
+  await waitFor(() => expect(lat.value).toBe('55.7'), { timeout: 2500 });
+  fireEvent.change(city, { target: { value: '' } });
+  expect(lat.value).toBe('');
+  await screen.findByRole(
+    'button',
+    { name: 'Москва, улица 1' },
+    { timeout: 2500 },
+  );
+  expect(city.value).toBe('');
+  expect(lat.value).toBe('');
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Сохранить в черновики' }),
+  );
+  await screen.findByText(/Черновик сохранён в кабинете/);
+  const write = vi
+    .mocked(api)
+    .mock.calls.filter(
+      ([path, m]) =>
+        path.startsWith('v1/account/listing-drafts') &&
+        ['POST', 'PUT'].includes(String(m)),
+    )
+    .at(-1);
+  expect(write?.[2]).toMatchObject({
+    form: {
+      locality: '',
+      addressScope: 'city-cleared',
+      longitude: '',
+      latitude: '',
+    },
+  });
+});
 test('an agency without an organization can open its setup section', async () => {
   setup();
   const respond = vi.mocked(api).getMockImplementation()!;
@@ -4706,3 +4831,35 @@ test('external media resumes an incomplete private draft and sends both correcte
     expect.anything(),
   );
 });
+
+test.each([
+  ['', ''],
+  ['37.5', ''],
+  ['181', '91'],
+])(
+  'optional point %s / %s never creates an origin or blocks a listing',
+  async (lon, lat) => {
+    setup();
+    const created = vi.fn();
+    render(<NewListing onCreated={created} />);
+    await fill('sale');
+    fireEvent.change(screen.getByLabelText('Долгота'), {
+      target: { value: lon },
+    });
+    fireEvent.change(screen.getByLabelText('Широта'), {
+      target: { value: lat },
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Перейти к фотографиям' }),
+    );
+    await waitFor(() => expect(created).toHaveBeenCalled());
+    const call = vi
+      .mocked(api)
+      .mock.calls.find(
+        ([path, method]) => path === 'v1/listings' && method === 'POST',
+      );
+    const body = call?.[2] as { property: { address: object } };
+    expect(body.property.address).not.toHaveProperty('longitude');
+    expect(body.property.address).not.toHaveProperty('latitude');
+  },
+);

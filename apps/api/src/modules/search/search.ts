@@ -160,8 +160,8 @@ export interface PublicRow {
   address: string;
   locality: string;
   district: string;
-  longitude: number;
-  latitude: number;
+  longitude: number | null;
+  latitude: number | null;
   attributes: Record<string, unknown>;
   published_at: Date;
   seller_type: string;
@@ -242,7 +242,10 @@ const contactActionFields = `'callsAllowed',(${effectiveMode}<>'messages' AND EX
   'messagesAllowed',(${effectiveMode}<>'calls' AND NOT EXISTS(SELECT 1 FROM public_professional_profiles pref
     WHERE (pref.agent_id=l.seller_id OR pref.agency_id=l.organization_id) AND NOT pref.allow_chat))`;
 
-type MarkerRow = Pick<PublicRow, 'id' | 'price' | 'longitude' | 'latitude'>;
+type MarkerRow = Pick<PublicRow, 'id' | 'price'> & {
+  longitude: number;
+  latitude: number;
+};
 
 const streetType =
   /(?:^|\s)(?:улица|ул\.?|переулок|пер\.?|проспект|пр-кт|пр-т|шоссе|ш\.|бульвар|бул\.|б-р|набережная|наб\.|проезд|пр-д|аллея|площадь|пл\.|тупик|тракт|линия)(?=\s|$)/iu;
@@ -324,7 +327,10 @@ export function documentOf(row: IndexedRow) {
     ...(row.developer_id && { developer_id: row.developer_id }),
     ...(row.complex_id && { complex_id: row.complex_id }),
     source_type: row.source_type,
-    location: { lon: row.longitude, lat: row.latitude },
+    ...(row.longitude != null &&
+      row.latitude != null && {
+        location: { lon: row.longitude, lat: row.latitude },
+      }),
     attributes: Object.entries<unknown>({
       ...publicRoomAttributes(row.attributes, row.category, row.deal_type),
       room_layout: roomLayoutOf(row),
@@ -1473,7 +1479,7 @@ export class Search {
         : rows.filter((row) => roomLayoutOf(row) === roomLayout);
     }
     const markers = 'SELECT id,price,longitude,latitude';
-    const order = from + ' ORDER BY id';
+    const order = from + ' AND point IS NOT NULL ORDER BY id';
     if (roomLayout === undefined)
       return this.db.rows<MarkerRow>(markers + order, values);
     const rows = await this.db.rows<

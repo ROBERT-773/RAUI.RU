@@ -58,7 +58,12 @@ export default function ListingPhotoChoice({
           Отмена
         </button>
       </div>
-      <p role="alert">Лимит — 21 фото. Можно добавить ещё {remaining} фото.</p>
+      <p role="alert">
+        Лимит — 21 фото.{' '}
+        {remaining === 21
+          ? 'Загрузятся только отмеченные фотографии.'
+          : `Можно добавить ещё ${remaining} фото.`}
+      </p>
       <p className={styles.hint}>
         {picked.length > remaining
           ? 'Снимите лишние отметки или освободите место в объявлении.'

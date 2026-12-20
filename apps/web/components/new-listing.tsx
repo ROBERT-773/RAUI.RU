@@ -267,6 +267,10 @@ const defaultRegions = [
   { code: 'moscow_oblast', name: 'Московская область' },
 ];
 
+function draftTimestamp(previous = 0) {
+  return Math.max(Date.now(), previous + 1);
+}
+
 export default function NewListing({
   onCreated,
   children,
@@ -467,7 +471,8 @@ export default function NewListing({
   const [addressChecked, setAddressChecked] = useState(false);
   const privateField = privateAddressField(address, locality, district);
   const [locationRevision, setLocationRevision] = useState(0);
-  const [manualAddressScope, setManualAddressScope] = useState(false);
+  const [addressScope, setAddressScope] =
+    useState<ListingForm['addressScope']>();
   const [pointLookup, setPointLookup] = useState<'pending' | 'missing'>();
   const [addressLookup, setAddressLookup] = useState<{
     query: string;
@@ -477,8 +482,13 @@ export default function NewListing({
   }>();
   const [longitude, setLongitude] = useState('');
   const [latitude, setLatitude] = useState('');
-  const longitudeValue = Number(longitude);
-  const latitudeValue = Number(latitude);
+  const listingPoint =
+    /^[-+]?\d+(?:\.\d+)?$/.test(longitude.trim()) &&
+    /^[-+]?\d+(?:\.\d+)?$/.test(latitude.trim()) &&
+    Math.abs(Number(latitude)) <= 90 &&
+    Math.abs(Number(longitude)) <= 180
+      ? { longitude: Number(longitude), latitude: Number(latitude) }
+      : undefined;
   const [title, setTitle] = useState('');
   const [price, setPrice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -587,10 +597,13 @@ export default function NewListing({
   const [coordinateSource, setCoordinateSource] = useState<
     'manual' | 'suggestion' | 'openstreetmap'
   >('manual');
+  const enteringFirstLocation = useRef<'address' | 'locality' | null>(null);
   const coordinatesFromSuggestion = coordinateSource !== 'manual';
   const latestMetroRoute = useRef(0);
   const routeAttributes = useRef(attributes);
-  routeAttributes.current = attributes;
+  useLayoutEffect(() => {
+    routeAttributes.current = attributes;
+  }, [attributes]);
   const [houseAutofill, setHouseAutofill] = useState<Record<string, string>>(
     {},
   );
@@ -617,7 +630,8 @@ export default function NewListing({
   const [draftListLoading, setDraftListLoading] = useState(true);
   const [draftListFailed, setDraftListFailed] = useState(false);
   const [draftNotice, setDraftNotice] = useState('');
-  const [draftConflict, setDraftConflict] = useState(false);
+  const [conflictId, setConflictId] = useState('');
+  const draftConflict = Boolean(conflictId);
   const draftListRequest = useRef(0);
   const pendingDraftId = useRef('');
   const knownDraftVersion = useRef(0);
@@ -647,6 +661,7 @@ export default function NewListing({
     address,
     longitude,
     latitude,
+    ...(addressScope && { addressScope }),
     ...(coordinatesFromSuggestion ? { coordinatesFromSuggestion: true } : {}),
     ...(coordinateSource === 'openstreetmap' && {
       addressSource: coordinateSource,
@@ -766,7 +781,7 @@ export default function NewListing({
       return true;
     const checkpoint: LocalListingDraft = {
       id: pendingDraftId.current,
-      updatedAt: Math.max(Date.now(), (previous?.updatedAt ?? 0) + 1),
+      updatedAt: draftTimestamp(previous?.updatedAt),
       version: knownDraftVersion.current,
       form,
       ...(replayable && { inFlight: replayable }),
@@ -890,7 +905,7 @@ export default function NewListing({
     if (mounted.current) {
       draftListRequest.current++;
       if (!base) onDraftsChanged?.();
-      setDraftConflict(false);
+      setConflictId('');
       if (!draftFilters)
         setDrafts((previous) => [
           record,
@@ -926,8 +941,8 @@ export default function NewListing({
     ) {
       setLocked(false);
       attempt.current = undefined;
-      setDraftConflict(true);
       rememberForm(latestEditorForm.current ?? formData, undefined, true);
+      setConflictId(pendingDraftId.current);
       setError(
         'Черновик изменился или уже завершён. Проверьте раздел «Черновики». Введённые данные остались в форме.',
       );
@@ -969,7 +984,7 @@ export default function NewListing({
       pendingWrite.current = undefined;
       mediaRecovery.current = null;
       setActiveDraft(null);
-      setDraftConflict(false);
+      setConflictId('');
     }
     let draft = { ...formData, step: nextStep };
     if (!background && !navigator.onLine && rememberForm(draft)) {
@@ -1042,6 +1057,11 @@ export default function NewListing({
       }
     }
   }
+  function markFormChanged() {
+    setTouched(true);
+    setDraftNotice('');
+    setAutoSavePaused(false);
+  }
   function clearAddressAutofill() {
     clearHouseAutofill();
     if (addressTransportFields.length) {
@@ -1055,6 +1075,7 @@ export default function NewListing({
     }
   }
   function clearAddressLookup() {
+    enteringFirstLocation.current = null;
     setLocationRevision((previous) => previous + 1);
     addressRequest.current++;
     setAddressLookup(undefined);
@@ -1084,10 +1105,11 @@ export default function NewListing({
     match: AddressSuggestion,
     point: Pick<AddressSuggestion, 'latitude' | 'longitude'> = match,
   ) {
+    enteringFirstLocation.current = null;
     addressRequest.current++;
     setAddressLookup(undefined);
     setPointLookup(undefined);
-    setManualAddressScope(false);
+    setAddressScope(undefined);
     if (manualLocation.current) manualLocation.current.open = false;
     if (match.regionCode) setRegion(match.regionCode);
     setAddress(match.formatted);
@@ -1138,17 +1160,12 @@ export default function NewListing({
     point: Pick<AddressSuggestion, 'latitude' | 'longitude'>,
   ) {
     if (samePoint(point)) clearAddressLookup();
-    else {
-      clearAddressSuggestion();
-      if (coordinatesFromSuggestion) {
-        setAddress('');
-        setLocality('');
-        setDistrict('');
-      }
-    }
+    else clearAddressSuggestion();
     setLatitude(String(point.latitude));
     setLongitude(String(point.longitude));
     markFormChanged();
+    // A pin refines the user’s landmark. Never replace it with a neighbouring house.
+    if (!coordinatesFromSuggestion && address.trim() && locality.trim()) return;
     setPointLookup('pending');
     const request = ++addressRequest.current;
     try {
@@ -1162,22 +1179,40 @@ export default function NewListing({
       const match = candidates.find(({ regionCode }) =>
         regionOptions.some(({ code }) => code === regionCode),
       );
-      if (match) {
+      if (match && (coordinatesFromSuggestion || !address.trim())) {
         applyLocatedAddress(match, point);
+      } else if (match && !locality.trim()) {
+        setLocality(match.locality);
+        if (match.regionCode) setRegion(match.regionCode);
+        setPointLookup(undefined);
       } else setPointLookup('missing');
     } catch {
       if (mounted.current && request === addressRequest.current)
         setPointLookup('missing');
     }
   }
-  function invalidateAddressLookup() {
+  function finishLocationEntry() {
+    enteringFirstLocation.current = null;
+  }
+  function invalidateAddressLookup(field?: 'address' | 'locality') {
+    // A pin can precede the first street or city. Preserve it only while
+    // typing into that empty field, never when replacing a known location.
+    const previous = field === 'address' ? address : locality;
+    const firstEntry =
+      field &&
+      !coordinatesFromSuggestion &&
+      (longitude || latitude) &&
+      (!previous.trim() || enteringFirstLocation.current === field);
     clearAddressSuggestion();
     setDistrict('');
-    if (!coordinatesFromSuggestion) return;
+    if (firstEntry) {
+      enteringFirstLocation.current = field;
+      return;
+    }
     setLongitude('');
     setLatitude('');
   }
-  const scopedAddressLookup = !standalone || manualAddressScope;
+  const scopedAddressLookup = !standalone || Boolean(addressScope);
   const addressQuery = scopedAddressLookup
     ? [
         regionOptions.find(({ code }) => code === region)?.name,
@@ -1201,37 +1236,6 @@ export default function NewListing({
       ? osmAddressCredit
       : (creditedSuggestion ??
         (coordinateSource === 'openstreetmap' ? osmAddressCredit : undefined));
-  const lookupWhileTyping = useEffectEvent(() => void lookupAddress());
-  useEffect(() => {
-    if (
-      step !== 1 ||
-      privateField ||
-      address.trim().length < 4 ||
-      addressQuery.length > 300 ||
-      currentLookup ||
-      longitude ||
-      latitude ||
-      coordinatesFromSuggestion ||
-      busy ||
-      disabled ||
-      completed
-    )
-      return;
-    const timer = setTimeout(lookupWhileTyping, 650);
-    return () => clearTimeout(timer);
-  }, [
-    step,
-    address,
-    addressQuery,
-    privateField,
-    currentLookup,
-    longitude,
-    latitude,
-    coordinatesFromSuggestion,
-    busy,
-    disabled,
-    completed,
-  ]);
   async function lookupAddress(explicit = false) {
     if (privateField) {
       if (explicit) {
@@ -1294,6 +1298,32 @@ export default function NewListing({
             ? match.regionCode === region
             : regionOptions.some(({ code }) => code === match.regionCode)),
       );
+      const normal = (text: string) =>
+        text
+          .toLocaleLowerCase('ru')
+          .replaceAll('ё', 'е')
+          .replace(/[^а-яa-z0-9]+/gu, ' ')
+          .trim();
+      const exact = suggestions.filter(
+        (m) =>
+          (m.exactHouse ?? normal(m.formatted) === normal(address)) &&
+          (!locality.trim() || normal(m.locality) === normal(locality)) &&
+          ((!scopedAddressLookup && !locality.trim()) ||
+            !region ||
+            region === m.regionCode),
+      );
+      if (
+        (explicit || addressScope !== 'city-cleared') &&
+        (!explicit || exact[0]?.source === 'nominatim') &&
+        !longitude &&
+        !latitude &&
+        exact.length === 1 &&
+        exact[0] &&
+        /\d/.test(address)
+      ) {
+        applyLocatedAddress(exact[0]);
+        return;
+      }
       setAddressLookup({
         query: addressQuery,
         pending: false,
@@ -1316,6 +1346,37 @@ export default function NewListing({
         });
     }
   }
+  const lookupWhileTyping = useEffectEvent(() => void lookupAddress());
+  useEffect(() => {
+    if (
+      step !== 1 ||
+      privateField ||
+      address.trim().length < 4 ||
+      addressQuery.length > 300 ||
+      currentLookup ||
+      longitude ||
+      latitude ||
+      coordinatesFromSuggestion ||
+      busy ||
+      disabled ||
+      completed
+    )
+      return;
+    const timer = setTimeout(lookupWhileTyping, 650);
+    return () => clearTimeout(timer);
+  }, [
+    step,
+    address,
+    addressQuery,
+    privateField,
+    currentLookup,
+    longitude,
+    latitude,
+    coordinatesFromSuggestion,
+    busy,
+    disabled,
+    completed,
+  ]);
   useEffect(() => {
     let active = true;
     mounted.current = true;
@@ -1398,11 +1459,6 @@ export default function NewListing({
     setChoosingApartment(false);
     if (category) void chooseCategory('');
   }
-  function markFormChanged() {
-    setTouched(true);
-    setDraftNotice('');
-    setAutoSavePaused(false);
-  }
   const choiceIssues: FieldIssues = {};
   if (!selectedDeal) choiceIssues.deal = 'Выберите сделку.';
   if (!selectedCategory) choiceIssues.category = 'Выберите тип недвижимости.';
@@ -1433,7 +1489,7 @@ export default function NewListing({
     : {};
   const addressIssues: FieldIssues = {
     ...privateIssue,
-    ...locationIssues(address, locality, longitude, latitude),
+    ...locationIssues(address, locality),
   };
   if (!regionName) addressIssues.region = 'Выберите регион.';
   Object.assign(
@@ -1492,7 +1548,6 @@ export default function NewListing({
   const advanceDisabled =
     busy ||
     (autoSaving && !canAdvanceWhileSaving) ||
-    (step === 1 && pointLookup === 'pending') ||
     (Boolean(category) && !definitions) ||
     disabled ||
     sessionExpired ||
@@ -1607,8 +1662,7 @@ export default function NewListing({
             locality: locality.trim(),
             ...(district.trim() && { district: district.trim() }),
             regionCode: region,
-            longitude: longitudeValue,
-            latitude: latitudeValue,
+            ...(listingPoint ?? {}),
           },
           attributes: cleanListingAttributes(deal, category, values),
         },
@@ -1763,7 +1817,7 @@ export default function NewListing({
     setSessionExpired(false);
     setCompleted(false);
     setActiveDraft(null);
-    setDraftConflict(false);
+    setConflictId('');
     pendingDraftId.current = '';
     setTouched(false);
     setDraftNotice('');
@@ -1783,7 +1837,7 @@ export default function NewListing({
     );
     setAddress('');
     invalidateAddressLookup();
-    setManualAddressScope(false);
+    setAddressScope(undefined);
     setLocality('');
     setLongitude('');
     setLatitude('');
@@ -1849,7 +1903,7 @@ export default function NewListing({
       knownDraftVersion.current = 0;
       pendingWrite.current = undefined;
       setActiveDraft(null);
-      setDraftConflict(false);
+      setConflictId('');
     }
     setOrganizationId(next);
   }
@@ -1858,7 +1912,7 @@ export default function NewListing({
     const copy: LocalListingDraft = {
       id: crypto.randomUUID(),
       version: 0,
-      updatedAt: Date.now(),
+      updatedAt: draftTimestamp(),
       form: draft.form,
       ...(draft.mediaOmitted && { mediaOmitted: true }),
     };
@@ -1907,7 +1961,7 @@ export default function NewListing({
     setLocallySaved(saved);
     setMediaNeedsInput(Boolean(saved.mediaOmitted));
     restoreForm(saved, true);
-    setDraftConflict(Boolean(saved.conflict));
+    setConflictId(saved.conflict ? saved.id : '');
   }
   function resumeDraft(summary: ListingDraftSummary) {
     if (
@@ -2036,7 +2090,7 @@ export default function NewListing({
     setAttemptedStep(null);
     setAddressChecked(false);
     setActiveDraft(fromBrowser ? null : record);
-    setDraftConflict(false);
+    setConflictId('');
     pendingDraftId.current = record.id;
     knownDraftVersion.current = record.version;
     if (!fromBrowser) pendingWrite.current = undefined;
@@ -2063,7 +2117,7 @@ export default function NewListing({
     setAddress(saved.address);
     setLocality(saved.locality);
     setDistrict(saved.district ?? '');
-    setManualAddressScope(false);
+    setAddressScope(saved.addressScope);
     setLongitude(saved.longitude);
     setLatitude(saved.latitude);
     setCoordinateSource(
@@ -2349,7 +2403,9 @@ export default function NewListing({
             value={region}
             onChange={(event) => {
               invalidateAddressLookup();
-              setManualAddressScope(true);
+              setAddressScope(
+                addressScope === 'city-cleared' ? addressScope : 'manual',
+              );
               setRegion(event.target.value);
             }}
           >
@@ -2370,9 +2426,12 @@ export default function NewListing({
             maxLength={100}
             {...fieldAttrs('locality')}
             value={locality}
+            onBlur={finishLocationEntry}
             onChange={(event) => {
-              invalidateAddressLookup();
-              setManualAddressScope(true);
+              invalidateAddressLookup('locality');
+              setAddressScope(
+                event.target.value.trim() ? 'manual' : 'city-cleared',
+              );
               setLocality(event.target.value);
             }}
           />
@@ -2381,29 +2440,20 @@ export default function NewListing({
       </div>
     </>
   );
-  const listingPoint =
-    longitude.trim() &&
-    latitude.trim() &&
-    Math.abs(Number(latitude)) <= 90 &&
-    Math.abs(Number(longitude)) <= 180
-      ? { longitude: Number(longitude), latitude: Number(latitude) }
-      : undefined;
   const coordinateInputs = (
     <>
       <div>
         <label>
-          Долгота
+          Долгота (необязательно)
           <input
-            required
-            type="number"
-            step="any"
-            min={-180}
-            max={180}
+            aria-label="Долгота"
+            type="text"
+            inputMode="decimal"
             {...fieldAttrs('longitude')}
             value={longitude}
             onChange={(event) => {
               clearAddressSuggestion();
-              setLongitude(event.target.value);
+              setLongitude(event.target.value.replace(',', '.'));
             }}
           />
         </label>
@@ -2411,18 +2461,16 @@ export default function NewListing({
       </div>
       <div>
         <label>
-          Широта
+          Широта (необязательно)
           <input
-            required
-            type="number"
-            step="any"
-            min={-90}
-            max={90}
+            aria-label="Широта"
+            type="text"
+            inputMode="decimal"
             {...fieldAttrs('latitude')}
             value={latitude}
             onChange={(event) => {
               clearAddressSuggestion();
-              setLatitude(event.target.value);
+              setLatitude(event.target.value.replace(',', '.'));
             }}
           />
         </label>
@@ -2576,12 +2624,12 @@ export default function NewListing({
           Если вы меняли ссылки на видео или 3D-тур без связи, введите их снова.
         </p>
       )}
-      {draftConflict && pendingDraftId.current && (
+      {conflictId && (
         <p>
           <button
             type="button"
             disabled={disabled || busy || autoSaving}
-            onClick={() => openServerDraft({ id: pendingDraftId.current })}
+            onClick={() => openServerDraft({ id: conflictId })}
           >
             Открыть версию из кабинета
           </button>{' '}
@@ -2889,6 +2937,7 @@ export default function NewListing({
                 regionOptions={regionOptions}
                 onSelect={applyLocatedAddress}
                 onSelectPoint={({ latitude, longitude }) => {
+                  clearAddressSuggestion();
                   setLatitude(String(Number(latitude.toFixed(6))));
                   setLongitude(String(Number(longitude.toFixed(6))));
                   markFormChanged();
@@ -2925,8 +2974,11 @@ export default function NewListing({
                       maxLength={500}
                       {...fieldAttrs('address')}
                       value={address}
+                      onBlur={finishLocationEntry}
                       onChange={(event) => {
-                        invalidateAddressLookup();
+                        invalidateAddressLookup('address');
+                        if (addressScope === 'city-cleared')
+                          setAddressScope('manual');
                         setAddress(event.target.value);
                       }}
                       onKeyDown={(event) => {
@@ -3124,6 +3176,13 @@ export default function NewListing({
                 onConfirm={(point) => void setMapAddress(point)}
               />
             )}
+            <p className={creationStyles.pointHint} role="status">
+              {listingPoint
+                ? 'Точка выбрана. Чтобы уточнить её, переместите метку.'
+                : longitude || latitude
+                  ? 'Координаты не уточнены. Можно продолжить без точки.'
+                  : 'Можно продолжить без точки. Если адрес неточный, нажмите на карту или перетащите метку.'}
+            </p>
             {pointLookup && (
               <p role="status">
                 {pointLookup === 'pending'

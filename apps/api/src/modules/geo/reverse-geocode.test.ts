@@ -10,9 +10,29 @@ import type { Database } from '../database/database';
 import { AddressSuggestions, GeoController } from './geo';
 import {
   hasPrivateUnit,
+  sameNumberedHouse,
   lookupOfflineAddresses,
   reverseOfflineAddresses,
 } from './offline-addresses';
+
+test('match full house aliases without merging different streets or buildings', () => {
+  const match = (q: string) =>
+    sameNumberedHouse(q, 'Москва, Тверская улица, 19', 'Москва');
+  assert.equal(match('Москва, ул. Тверская, д. 19'), true);
+  assert.equal(match('ул Тверская 19'), true);
+  for (const q of [
+    'Москва, 1-я Тверская-Ямская улица, 19',
+    'Москва, Тверская улица, 19с2',
+    'Москва, Тверская улица, 19/2',
+    'Москва, ул. Тверская, д. 1 9',
+    'Москва, ул. Тверская, д. 1.9',
+    'Москва, Тверская улица, 19, кв. 8',
+    'Москва, Тверская улица',
+    'Казань, Тверская улица, 19',
+  ]) {
+    assert.equal(match(q), false, q);
+  }
+});
 
 const origin = { latitude: 55.7558, longitude: 37.6176 };
 const house = {
@@ -205,6 +225,12 @@ test('a prepared OSM address artifact locates only numbered houses within 30 met
     assert.deepEqual(await readFile(indexed), firstArtifact);
     assert.deepEqual(
       lookupOfflineAddresses(indexed, 'Лесная').map((match) => match.formatted),
+      [house.formatted],
+    );
+    assert.deepEqual(
+      lookupOfflineAddresses(indexed, 'г. Москва, ул. Лесная, д. 9').map(
+        (match) => match.formatted,
+      ),
       [house.formatted],
     );
     assert.deepEqual(reverseOfflineAddresses(legacy, origin, 30), []);

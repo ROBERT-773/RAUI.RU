@@ -7,6 +7,7 @@ import MapIcon from './map-icon';
 import styles from './new-listing.module.css';
 
 export interface ListingAddressSuggestion {
+  exactHouse?: boolean;
   source?: 'catalogue' | 'openstreetmap' | 'nominatim';
   attribution?: string;
   attributionUrl?: string;

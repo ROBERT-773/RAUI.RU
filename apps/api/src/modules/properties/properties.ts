@@ -44,7 +44,7 @@ import {
 import {
   Geo,
   GeoModule,
-  addressSchema,
+  listingAddressSchema,
   sameHouseAddress,
   type PublishedEditAddress,
 } from '../geo/geo';
@@ -93,7 +93,7 @@ export const createSchema = z
   .object({
     organizationId: uuid.optional(),
     category: codeSchema,
-    address: addressSchema,
+    address: listingAddressSchema,
     buildingId: uuid.optional(),
     floorId: uuid.optional(),
     unitNumber: z.string().max(50).optional(),
@@ -335,7 +335,7 @@ export class Properties {
         .object({
           version: z.number().int().positive(),
           attributes: propertyAttributesSchema.optional(),
-          address: addressSchema.optional(),
+          address: listingAddressSchema.optional(),
         })
         .strict(),
       body,
