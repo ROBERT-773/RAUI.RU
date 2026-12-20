@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import { acceptFixtureDocuments } from './test-helpers/registration-acceptance';
+import { freshStaffBearer } from './test-helpers/staff-session';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Operations } from './modules/operations/operations';
@@ -10,7 +11,7 @@ import { AppModule } from './app.module';
 import { Database } from './modules/database/database';
 import { configure } from './bootstrap';
 import { migrate } from './modules/database/migrate';
-import { hash } from './common/security';
+import { hash, token } from './common/security';
 import { Search, documentOf } from './modules/search/search';
 import { SearchIndex } from './modules/search/index';
 import { searchSchema, sortSpec } from './modules/search/contracts';
@@ -43,12 +44,14 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
     method = 'POST',
     body?: unknown,
     actor?: string,
+    key?: string,
   ) {
     const response = await fetch(base + '/v1/' + path, {
       method,
       headers: {
         'Content-Type': 'application/json',
         ...(actor ? { Authorization: 'Bearer ' + secrets.get(actor) } : {}),
+        ...(key ? { 'Idempotency-Key': key } : {}),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
@@ -683,6 +686,154 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
       assert.deepEqual(listingIdsOf(selection), expected);
     };
 
+    await t.test(
+      'approved unlocated listings stay in lists but not on maps',
+      async () => {
+        const owner = randomUUID(),
+          reviewer = randomUUID(),
+          address = randomUUID(),
+          property = randomUUID(),
+          source = randomUUID(),
+          listing = randomUUID(),
+          caseId = randomUUID();
+        const formatted = 'Москва, улица Лесная, дом 23';
+        for (const [id, role] of [
+          [owner, 'owner'],
+          [reviewer, 'admin'],
+        ] as const) {
+          await pool.query(
+            `INSERT INTO users(id,email,password_hash,display_name,role,email_verified_at,phone_verified_at,contact_mode)
+             VALUES($1,$2,'fixture-only','Search fixture',$3,now(),now(),'messages')`,
+            [id, id + '@example.test', role],
+          );
+          await acceptFixtureDocuments(pool, id);
+        }
+        secrets.set(reviewer, await freshStaffBearer(pool, reviewer));
+        const ownerToken = token();
+        secrets.set(owner, ownerToken);
+        await pool.query(
+          "INSERT INTO sessions(user_id,token_hash,csrf_hash,expires_at) VALUES($1,$2,$3,now()+interval '1 day')",
+          [owner, hash(ownerToken), hash(token())],
+        );
+        await pool.query(
+          "INSERT INTO addresses(id,formatted,locality,region_code,point) VALUES($1,$2,'Москва','moscow',NULL)",
+          [address, formatted],
+        );
+        await pool.query(
+          "INSERT INTO properties(id,created_by,category_code,address_id,attributes) VALUES($1,$2,'apartment',$3,$4)",
+          [property, owner, address, { area: 55, kitchen_area: 10 }],
+        );
+        await pool.query(
+          "INSERT INTO listing_sources(id,kind) VALUES($1,'direct')",
+          [source],
+        );
+        await pool.query(
+          `INSERT INTO listings(id,property_id,source_id,seller_id,deal_type,title,price,status,description)
+           VALUES($1,$2,$3,$4,'sale','Квартира на Лесной',16000000,'moderation','Светлая квартира рядом с парком')`,
+          [listing, property, source, owner],
+        );
+        await pool.query(
+          `INSERT INTO media(listing_id,uploaded_by,kind,original_key,mime,state)
+           SELECT $1,$2,'photo','search-fixture-' || n || '.jpg','image/jpeg','ready' FROM generate_series(1,5) AS n`,
+          [listing, owner],
+        );
+        await pool.query(
+          'INSERT INTO moderation_cases(id,listing_id,listing_version) VALUES($1,$2,1)',
+          [caseId, listing],
+        );
+
+        const located = [first, second, third].sort();
+        const expectList = async (ids: string[]) => {
+          await syncSearchIndex();
+          const result = await call('search', 'POST', {});
+          assert.equal(result.status, 201);
+          assert.equal(result.data.total, ids.length);
+          assert.deepEqual(listingIdsOf(result), [...ids].sort());
+          return result.data.items as Record<string, unknown>[];
+        };
+        try {
+          await expectList(located);
+          const approved = await call(
+            'admin/moderation/' + caseId + '/decision',
+            'POST',
+            { decision: 'approve', reason: 'Reviewed for publication' },
+            reviewer,
+            randomUUID(),
+          );
+          assert.equal(approved.status, 201);
+          const items = await expectList([...located, listing]);
+          const card = items.find((item) => item.id === listing);
+          assert.ok(card);
+          assert.equal(card.address, formatted);
+          assert.equal(card.longitude, null);
+          assert.equal(card.latitude, null);
+          const indexedDocument = async (id: string) => {
+            const result = await index.request(
+              '/' + index.alias + '/_doc/' + id,
+            );
+            return result._source as Record<string, unknown>;
+          };
+          const document = await indexedDocument(listing);
+          assert.equal(Object.hasOwn(document, 'location'), false);
+
+          const text = await call('search', 'POST', { q: 'Лесная' });
+          assert.equal(text.status, 201);
+          assert.deepEqual(listingIdsOf(text), [listing]);
+          const expectMap = async (ids: string[]) => {
+            // Include both Moscow and (0, 0) to catch a fabricated fallback point.
+            const map = await call('search/map', 'POST', {
+              bounds: [-1, -1, 39, 57],
+            });
+            assert.equal(map.status, 201);
+            assert.equal(map.data.matched, ids.length);
+            assert.deepEqual(
+              (map.data.markers as { listingIds: string[] }[])
+                .flatMap((marker) => marker.listingIds)
+                .sort(),
+              [...ids].sort(),
+            );
+          };
+          await expectMap(located);
+          await pool.query(
+            'UPDATE addresses SET point=ST_SetSRID(ST_MakePoint(37.59,55.78),4326) WHERE id=$1',
+            [address],
+          );
+          await expectList([...located, listing]);
+          await expectMap([...located, listing]);
+          await pool.query('UPDATE addresses SET point=NULL WHERE id=$1', [
+            address,
+          ]);
+          await expectList([...located, listing]);
+          await expectMap(located);
+
+          const removed = await call(
+            'listings/' + listing,
+            'DELETE',
+            { version: 2 },
+            owner,
+            randomUUID(),
+          );
+          assert.equal(removed.status, 200);
+          assert.equal(removed.data.deleted, true);
+          await expectList(located);
+          assert.equal((await indexedDocument(listing)).category, '__deleted');
+
+          // A stale document without a point must also be swept by reconciliation.
+          const orphan = randomUUID();
+          await index.write(orphan, '1', { ...document, id: orphan });
+          await index.request('/' + index.alias + '/_refresh', 'POST');
+          await search.reconcile();
+          await expectList(located);
+          assert.equal((await indexedDocument(orphan)).category, '__deleted');
+        } finally {
+          await pool.query(
+            "UPDATE listings SET status='archived' WHERE id=$1 AND status='published'",
+            [listing],
+          );
+          await syncSearchIndex();
+        }
+      },
+    );
     await t.test(
       'accessibility requires declared true features on the same supported apartment',
       async () => {

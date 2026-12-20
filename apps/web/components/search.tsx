@@ -74,6 +74,12 @@ const MapPanel = dynamic(() => import('./map'), {
   ssr: false,
 });
 
+type LocatedListing = ListingCard & { latitude: number; longitude: number };
+
+function hasPoint(item: ListingCard): item is LocatedListing {
+  return Number.isFinite(item.latitude) && Number.isFinite(item.longitude);
+}
+
 function searchError(cause: unknown) {
   if (cause instanceof TypeError)
     return 'Не удалось загрузить объявления. Проверьте подключение к интернету.';
@@ -613,7 +619,7 @@ function SearchView({
   ]);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [focusedListing, setFocusedListing] =
-    useState<Pick<ListingCard, 'id' | 'title' | 'latitude' | 'longitude'>>();
+    useState<Pick<LocatedListing, 'id' | 'title' | 'latitude' | 'longitude'>>();
   const areaKey = JSON.stringify([definition.bounds, definition.polygon]);
   const [previousArea, setPreviousArea] = useState(areaKey);
   if (areaKey !== previousArea) {
@@ -1762,7 +1768,10 @@ function SearchView({
               highlighted={
                 sidebarHidden || hoveredId === focusedListing?.id
                   ? undefined
-                  : visiblePage?.items.find((item) => item.id === hoveredId)
+                  : visiblePage?.items.find(
+                      (item): item is LocatedListing =>
+                        item.id === hoveredId && hasPoint(item),
+                    )
               }
               focusedListing={focusedListing}
               initialView={returnView}
@@ -1946,48 +1955,50 @@ function SearchView({
                       }
                       actions={
                         <div className={resultStyles.objectActions}>
-                          {Number.isFinite(item.latitude) &&
-                            Number.isFinite(item.longitude) &&
-                            (mode === 'map' ? (
-                              <button
-                                type="button"
-                                className={iconStyles.mapAction}
-                                onClick={() =>
-                                  setFocusedListing({
-                                    id: item.id,
-                                    title: item.title,
-                                    latitude: item.latitude,
-                                    longitude: item.longitude,
-                                  })
-                                }
-                              >
-                                <MapIcon name="pin" />
-                                На карте
-                              </button>
-                            ) : (
-                              <Link
-                                className={iconStyles.mapAction}
-                                prefetch={false}
-                                href={{
-                                  pathname: '/listings/' + item.id,
-                                  query: {
-                                    showMap: '1',
-                                    definition: urlDefinition,
-                                    mode,
-                                    ...(filterPanel.current?.open && {
-                                      filters: '1',
-                                    }),
-                                  },
-                                  hash: 'object-map',
-                                }}
-                                onNavigate={() =>
-                                  rememberResult(item.id, undefined)
-                                }
-                              >
-                                <MapIcon name="pin" />
-                                На карте
-                              </Link>
-                            ))}
+                          {!hasPoint(item) ? (
+                            mode === 'list' && (
+                              <small>Координаты не уточнены</small>
+                            )
+                          ) : mode === 'map' ? (
+                            <button
+                              type="button"
+                              className={iconStyles.mapAction}
+                              onClick={() =>
+                                setFocusedListing({
+                                  id: item.id,
+                                  title: item.title,
+                                  latitude: item.latitude,
+                                  longitude: item.longitude,
+                                })
+                              }
+                            >
+                              <MapIcon name="pin" />
+                              На карте
+                            </button>
+                          ) : (
+                            <Link
+                              className={iconStyles.mapAction}
+                              prefetch={false}
+                              href={{
+                                pathname: '/listings/' + item.id,
+                                query: {
+                                  showMap: '1',
+                                  definition: urlDefinition,
+                                  mode,
+                                  ...(filterPanel.current?.open && {
+                                    filters: '1',
+                                  }),
+                                },
+                                hash: 'object-map',
+                              }}
+                              onNavigate={() =>
+                                rememberResult(item.id, undefined)
+                              }
+                            >
+                              <MapIcon name="pin" />
+                              На карте
+                            </Link>
+                          )}
                           {mode === 'list' && (
                             <div className={resultStyles.rowActions}>
                               <button

@@ -1096,10 +1096,8 @@ export function districtSelection(input: SearchInput) {
 }
 export function indexQuery(input: SearchInput) {
   const { saleType, prepayment, longRentDuration } = selectedDealTerms(input);
-  const filter: unknown[] = [
-    { exists: { field: 'location' } },
-    { range: { published_at: { gt: 'now-720h' } } },
-  ];
+  // Tombstones have no published_at. Only spatial filters require a location.
+  const filter: unknown[] = [{ range: { published_at: { gt: 'now-720h' } } }];
   for (const [key, value] of Object.entries({
     category: input.category,
     deal_type: input.dealType,

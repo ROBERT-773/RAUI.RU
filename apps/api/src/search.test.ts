@@ -1803,6 +1803,28 @@ test('saved-search matching waits for a successful refresh and a newer indexing 
   });
 });
 
+test('ordinary lists accept unlocated offers but spatial queries require a point', () => {
+  const recent = { range: { published_at: { gt: 'now-720h' } } };
+  for (const body of [{}, { q: 'Склад' }]) {
+    const { filter } = indexQuery(searchSchema.parse(body)).bool;
+    // Deletion tombstones do not have a publication date.
+    assert.deepEqual(filter, [recent]);
+  }
+  const bounds = [37.4, 55.6, 37.8, 55.9];
+  const { filter } = indexQuery(searchSchema.parse({ bounds })).bool;
+  assert.deepEqual(filter, [
+    recent,
+    {
+      geo_bounding_box: {
+        location: {
+          top_left: { lon: 37.4, lat: 55.9 },
+          bottom_right: { lon: 37.8, lat: 55.6 },
+        },
+      },
+    },
+  ]);
+});
+
 test('public index projection excludes identities and arbitrary private attributes', () => {
   const listing = {
     id: 'x',
@@ -1836,6 +1858,10 @@ test('public index projection excludes identities and arbitrary private attribut
     seller_id: 'secret',
   } as PublicRow;
   const doc = documentOf(listing);
+  assert.deepEqual(doc.location, { lon: 37, lat: 55 });
+  const unlocated = documentOf({ ...listing, longitude: null, latitude: null });
+  assert.equal(Object.hasOwn(unlocated, 'location'), false);
+  assert.equal(unlocated.published_at, doc.published_at);
   const privateOffer = {
     ...listing,
     deal_type: 'long_rent',

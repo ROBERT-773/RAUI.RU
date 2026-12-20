@@ -101,8 +101,8 @@ export const stationNames = [
 export function stationLines(
   name: string,
   locality?: string,
-  latitude?: number,
-  longitude?: number,
+  latitude?: number | null,
+  longitude?: number | null,
 ) {
   const candidates = stations.filter(
     (item) => stationNameKey(item.name) === stationNameKey(name),

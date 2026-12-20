@@ -395,8 +395,8 @@ export interface ListingCard {
   address: string;
   locality: string;
   district: string;
-  longitude: number;
-  latitude: number;
+  longitude: number | null;
+  latitude: number | null;
   attributes: Record<string, unknown>;
   newBuild?: PublicNewBuildFacts;
   houseOffer?: HouseOffer;

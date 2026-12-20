@@ -1985,7 +1985,8 @@ export class Search {
         'POST',
         {
           size: 500,
-          query: { exists: { field: 'location' } },
+          // Reconcile unlocated listings too, but skip deletion tombstones.
+          query: { exists: { field: 'published_at' } },
           sort: [{ id: 'asc' }],
           _source: false,
           ...(after ? { search_after: after } : {}),

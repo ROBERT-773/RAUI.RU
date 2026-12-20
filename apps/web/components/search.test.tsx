@@ -81,6 +81,50 @@ function captureSearch(fields: unknown[] = []) {
   stubFetch('fetch', fetch);
   return fetch;
 }
+test('list keeps an unlocated offer but only links a located offer to the map', () => {
+  captureSearch();
+  const offer = {
+    id: 'warehouse',
+    title: 'Склад в промзоне',
+    category: 'commercial',
+    deal_type: 'sale',
+    price: 5000000,
+    price_per_m2: null,
+    locality: 'Москва',
+    address: 'Москва, промзона',
+    district: '',
+    latitude: null,
+    longitude: null,
+    attributes: {},
+    media: [],
+  };
+  render(
+    <SearchProduct
+      initialPage={{
+        items: [
+          offer,
+          {
+            ...offer,
+            id: 'office',
+            title: 'Офис',
+            latitude: 55,
+            longitude: 37,
+          },
+        ],
+        total: 2,
+        totalIsEstimate: false,
+        cursor: null,
+        facets: {},
+      }}
+    />,
+  );
+  expect(screen.getByRole('link', { name: offer.title })).toBeTruthy();
+  expect(screen.getByText('Координаты не уточнены')).toBeTruthy();
+  expect(
+    screen.getByRole('link', { name: 'На карте' }).getAttribute('href'),
+  ).toContain('/listings/office?');
+});
+
 function routedDefinition() {
   const target = replace.mock.calls.at(-1)![0] as string;
   const url = new URL(target, window.location.origin);
