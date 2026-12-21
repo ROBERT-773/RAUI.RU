@@ -115,7 +115,6 @@ export const envSchema = z
       .default('raui-listings'),
     OPENSEARCH_TOKEN: z.string().optional(),
     FEED_ALLOWED_HOSTS: z.string().default(''),
-    PRISM_ROLLOUT_ENABLED: z.enum(['true', 'false']).optional(),
     AI_ENABLED: z.enum(['true', 'false']).default('false'),
     AI_GATEWAY_URL: z
       .url()

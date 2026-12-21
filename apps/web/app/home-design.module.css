@@ -19,18 +19,10 @@
   line-height: 1.08;
 }
 
-.homeActions {
-  display: flex;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem;
-  margin-block-start: 0.25rem;
-  min-height: 44px;
-}
-
 .geographyJump {
-  display: inline-flex;
+  display: flex;
+  width: fit-content;
+  margin-block-start: 0.25rem;
   align-items: center;
   min-height: 44px;
   gap: 0.4rem;
@@ -66,7 +58,7 @@
   .heroContent h1 {
     font-size: 1.125rem;
   }
-  .homeActions {
+  .geographyJump {
     margin-block-start: 0;
   }
 }

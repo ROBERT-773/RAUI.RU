@@ -2,7 +2,6 @@ import { OperationsModule } from './modules/operations/operations';
 import { AiModule } from './modules/ai/ai';
 import { TrustWorkerModule } from './modules/trust/worker';
 import { AnalyticsModule } from './modules/analytics/analytics';
-import { PrismModule } from './modules/prism/prism';
 import { NotificationWorkerModule } from './modules/professional/notifications';
 import { SearchModule } from './modules/search/search';
 import { GeoLayersModule } from './modules/geo/layers';
@@ -58,7 +57,6 @@ import { RateGuard, SessionGuard } from './common/security';
     AiModule,
     TrustWorkerModule,
     AnalyticsModule,
-    PrismModule,
   ],
   controllers: [HealthController],
   providers: [

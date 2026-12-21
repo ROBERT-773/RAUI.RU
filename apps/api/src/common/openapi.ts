@@ -208,13 +208,6 @@ import {
 } from '../modules/product/support';
 import { feedbackInput } from '../modules/product/feedback';
 import {
-  prismConfig,
-  prismEvent,
-  prismFeedback,
-  prismReceipt,
-  prismSummary,
-} from '../modules/prism/contracts';
-import {
   messageReportDecision,
   reportMessageInput,
 } from '../modules/product/message-reports';
@@ -654,9 +647,6 @@ const bodyContracts: Record<string, z.ZodType> = {
   'put /v1/search/professional-profile/agency/{id}/image':
     professionalImageInput,
   'post /v1/account/feedback': feedbackInput,
-  'post /v1/prism/events': prismEvent,
-  'post /v1/prism/feedback': prismFeedback,
-  'put /v1/admin/prism': prismConfig,
   'post /v1/support/tickets': ticketInput,
   'post /v1/support/tickets/status': ticketReceipt,
   'post /v1/account/early-participant': claimInput,
@@ -972,9 +962,6 @@ post /v1/analytics/public-events
 post /v1/analytics/first-visit
 post /v1/analytics/apartment-prices
 post /v1/launch-interest
-get /v1/prism/config
-post /v1/prism/events
-post /v1/prism/feedback
 get /v1/search/professionals/{id}/reviews
 get /v1/search/region-counts
 get /v1/search/countryside
@@ -1794,34 +1781,6 @@ export function enrichOpenApi(document: OpenAPIObject) {
         };
         operation.responses['503'] = {
           description: 'Benefits registry temporarily unavailable',
-        };
-      }
-      if (operationId === 'put /v1/admin/prism') {
-        operation.responses['409'] = {
-          description:
-            'Enabling the guide is blocked by the rollout configuration.',
-        };
-      }
-      if (path === '/v1/admin/prism' || path.startsWith('/v1/prism/')) {
-        const submission = method === 'post';
-        const summary = operationId === 'get /v1/admin/prism';
-        operation.responses[submission ? '202' : '200'] = {
-          description: submission
-            ? 'Anonymous receipt. Collection is disabled when accepted is false.'
-            : summary
-              ? 'Administrator only. Anonymous totals for the last 30 days and up to 20 comments.'
-              : 'Current assistant availability.',
-          content: {
-            'application/json': {
-              schema: z.toJSONSchema(
-                submission
-                  ? prismReceipt
-                  : summary
-                    ? prismSummary
-                    : prismConfig,
-              ) as SchemaObject,
-            },
-          },
         };
       }
       if (operationId === 'post /v1/account/feedback') {

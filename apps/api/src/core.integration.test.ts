@@ -3278,6 +3278,19 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
         );
       },
     );
+    await t.test('retired guide routes return 404', async () => {
+      for (const [method, path] of [
+        ['GET', '/prism/config'],
+        ['POST', '/prism/events'],
+        ['POST', '/prism/feedback'],
+        ['GET', '/admin/prism'],
+        ['PUT', '/admin/prism'],
+      ] as const) {
+        const body = method === 'GET' ? undefined : {};
+        const response = await call(path, method, body);
+        assert.equal(response.status, 404, `${method} ${path}`);
+      }
+    });
     await t.test('OpenAPI exposes versioned core operations', async () => {
       const response = await fetch(`${base}/v1/openapi.json`);
       assert.equal(response.status, 200);
@@ -3286,6 +3299,11 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
       };
       assert.ok(schema.paths['/v1/auth/register']);
       assert.ok(schema.paths['/v1/properties']);
+      assert.ok(schema.paths['/v1/support/tickets']);
+      assert.ok(schema.paths['/v1/account/feedback']);
+      for (const path of Object.keys(schema.paths)) {
+        assert.doesNotMatch(path, /^\/v1\/(?:admin\/)?prism(?:\/|$)/i);
+      }
       for (const collection of ['users', 'listings']) {
         const search = schema.paths['/v1/admin/search/' + collection] as {
           post: {
@@ -3480,9 +3498,6 @@ get /v1/listings/{id}/public/contact
 get /v1/commerce/bonus-tariffs
 get /v1/media/{id}/{variant}
 post /v1/launch-interest
-get /v1/prism/config
-post /v1/prism/events
-post /v1/prism/feedback
 post /v1/support/tickets/status
 get /v1/search/sitemap
 get /v1/search/sitemap/partitions

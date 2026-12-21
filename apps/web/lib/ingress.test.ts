@@ -695,6 +695,47 @@ test('launch interest forwards only a same-origin JSON submission without accoun
   expect(new Headers(init?.headers).has('cookie')).toBe(false);
 });
 
+test('retired assistant endpoints stop at the proxy while support remains reachable', async () => {
+  const origin = 'https://raui.ru';
+  vi.stubEnv('API_INTERNAL_URL', 'http://127.0.0.1:3001');
+  vi.stubEnv('WEB_ORIGIN', origin);
+  vi.stubEnv('DEPLOYMENT_ENV', 'local');
+  const routes = await import('../app/api/[...path]/route');
+  const upstream = vi.fn<typeof fetch>(async () => Response.json({}));
+  vi.stubGlobal('fetch', upstream);
+  function call(method: 'GET' | 'POST' | 'PUT', endpoint: string) {
+    const url = new URL('/api/v1/' + endpoint, origin);
+    return routes[method](
+      new NextRequest(url, {
+        method,
+        headers: { origin, cookie: 'raui_session=synthetic' },
+      }),
+      { params: Promise.resolve({ path: url.pathname.split('/').slice(2) }) },
+    );
+  }
+  for (const [method, endpoint] of [
+    ['GET', 'prism/config'],
+    ['GET', 'prism/config?x=1'],
+    ['POST', 'prism/events'],
+    ['POST', 'prism/feedback'],
+    ['GET', 'admin/prism'],
+    ['PUT', 'admin/prism'],
+  ] as const) {
+    expect((await call(method, endpoint)).status, endpoint).toBe(404);
+  }
+  expect(upstream).not.toHaveBeenCalled();
+
+  expect((await call('POST', 'support/tickets')).status).toBe(200);
+  expect((await call('GET', 'admin/support')).status).toBe(200);
+  expect(upstream).toHaveBeenCalledTimes(2);
+  expect(new Headers(upstream.mock.calls[0]?.[1]?.headers).has('cookie')).toBe(
+    false,
+  );
+  expect(new Headers(upstream.mock.calls[1]?.[1]?.headers).get('cookie')).toBe(
+    'raui_session=synthetic',
+  );
+});
+
 test('feedback forwards authenticated submissions and admin reads only', async () => {
   vi.stubEnv('DEPLOYMENT_ENV', 'development');
   vi.stubEnv('API_INTERNAL_URL', 'http://127.0.0.1:3001');

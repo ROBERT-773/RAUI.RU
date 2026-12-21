@@ -15,7 +15,6 @@ if (
 const failedSuites = [];
 for (const testFile of [
   'migration.integration.test.js',
-  'prism.integration.test.js',
   'core.integration.test.js',
   'session-security.integration.test.js',
   'listing-form-drafts.integration.test.js',

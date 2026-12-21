@@ -27,7 +27,6 @@ import { loadConfig } from '../config';
 import { headerNames, normalizeIp, verifyIdentity } from '@raui/config/ingress';
 import { isProduction } from '../config';
 import { LAUNCH_INTEREST_LIMIT } from '../modules/product/launch-interest-contract';
-import { isPrismRoute, PrismLimits } from '../modules/prism/limits';
 import { ServiceUnavailableException } from '@nestjs/common';
 import {
   documentsAcceptedSql,
@@ -233,7 +232,6 @@ export class SessionGuard implements CanActivate {
         req.route?.path === '/health' ||
         req.route?.path === '/health/ready' ||
         req.route?.path === '/v1/launch-interest' ||
-        isPrismRoute(req.route?.path) ||
         (publicSupportRequest(req) && !submitSupport))
     )
       return true;
@@ -463,19 +461,12 @@ export function trustedRequestIp(req: Request) {
 
 @Injectable()
 export class RateGuard implements CanActivate {
-  private readonly prismLimits = new PrismLimits();
   constructor(private readonly db: Database) {}
   async canActivate(context: ExecutionContext) {
     const req = context.switchToHttp().getRequest<Request>();
     const launchInterest =
       req.method === 'POST' && req.route?.path === '/v1/launch-interest';
-    const prismPath: unknown = req.route?.path;
-    if (
-      !req.url.startsWith('/v1/') &&
-      !launchInterest &&
-      !isPrismRoute(prismPath)
-    )
-      return true;
+    if (!req.url.startsWith('/v1/') && !launchInterest) return true;
     const support = publicSupportRequest(req);
     const path = req.url.split('?')[0]!;
     const authRead =
@@ -523,21 +514,6 @@ export class RateGuard implements CanActivate {
       throw new ServiceUnavailableException(
         'Trusted ingress identity required',
       );
-    }
-    if (isPrismRoute(prismPath)) {
-      if (
-        req.method === 'POST' &&
-        req.headers.origin &&
-        req.headers.origin !== cfg.WEB_ORIGIN
-      )
-        throw new ForbiddenException('Origin rejected');
-      const retryAfterSeconds = this.prismLimits.consume(prismPath, client);
-      if (retryAfterSeconds)
-        throw new HttpException(
-          { message: 'Rate limit exceeded', retryAfterSeconds },
-          429,
-        );
-      return true;
     }
     const limit = launchInterest ? LAUNCH_INTEREST_LIMIT : sensitive ? 30 : 300;
     const consume = async (key: string, maximum: number) => {
