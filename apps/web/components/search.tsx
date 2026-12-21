@@ -388,7 +388,27 @@ function readFilterDraft(
   });
 }
 
+// On a curated selection, show the current results first. Mount the full
+// editor on demand, then keep its draft when the visitor collapses it.
+function RegionalFilters({ children }: { children: ReactNode }) {
+  const [state, setState] = useState<'initial' | 'open' | 'closed'>('initial');
+  return (
+    <div>
+      <Button
+        type="button"
+        aria-expanded={state === 'open'}
+        onClick={() => setState(state === 'open' ? 'closed' : 'open')}
+      >
+        {state === 'open' ? 'Свернуть фильтры' : 'Фильтры и сохранение поиска'}
+      </Button>{' '}
+      <a href="#region-guide">Цены и ориентиры</a>
+      {state !== 'initial' && <div hidden={state === 'closed'}>{children}</div>}
+    </div>
+  );
+}
+
 export default function SearchProduct({
+  compactCatalog = false,
   initialDefinition = { limit: 20 },
   selectedRegions = [],
   initialMode = 'list',
@@ -398,6 +418,7 @@ export default function SearchProduct({
   children,
   rural,
 }: {
+  compactCatalog?: boolean;
   initialDefinition?: SearchDefinition;
   selectedRegions?: { code: string; name: string }[];
   initialMode?: 'list' | 'map';
@@ -420,6 +441,7 @@ export default function SearchProduct({
       : definition;
   return (
     <SearchView
+      compactCatalog={compactCatalog}
       key={JSON.stringify([
         viewKey,
         initialMode,
@@ -456,6 +478,7 @@ let lastResult: {
 } | null = null;
 
 function SearchView({
+  compactCatalog,
   initialFiltersOpen,
   filterFocus,
   geographyFocus,
@@ -469,6 +492,7 @@ function SearchView({
   children,
   rural,
 }: {
+  compactCatalog: boolean;
   initialFiltersOpen: boolean;
   scrollToMapRequested: { current: boolean };
   filterFocus: React.RefObject<number | null>;
@@ -1240,11 +1264,8 @@ function SearchView({
       )}
     </div>
   );
-  return (
-    <>
-      {dialog}
-      <h1>{title}</h1>
-      {children}
+  function renderSearchForm() {
+    return (
       <form
         className={`filters search-filters ${resultStyles.searchFilters}`}
         ref={filterForm}
@@ -1846,6 +1867,18 @@ function SearchView({
           </p>
         )}
       </form>
+    );
+  }
+  return (
+    <>
+      {dialog}
+      <h1>{title}</h1>
+      {children}
+      {compactCatalog ? (
+        <RegionalFilters>{renderSearchForm()}</RegionalFilters>
+      ) : (
+        renderSearchForm()
+      )}
       {mode === 'map' ? (
         <div className={resultStyles.mapFilterStrip}>{appliedFilters}</div>
       ) : (

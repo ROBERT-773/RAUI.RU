@@ -1,0 +1,166 @@
+.guide form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.8rem;
+}
+.guide form label {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.25rem;
+}
+.guide form input {
+  width: 100%;
+  min-width: 0;
+  background: var(--raui-surface);
+  color: inherit;
+  padding: 0.7rem;
+  border: 1px solid var(--raui-control-line);
+  border-radius: 0.65rem;
+  min-height: 44px;
+  font-size: 1rem;
+}
+.guide {
+  min-width: 0;
+  max-width: 76rem;
+  margin: 1.5rem auto 3rem;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+  scroll-padding-block: 5rem;
+}
+.guide :is(h2, h3, p, ul) {
+  margin: 0 0 0.7rem;
+}
+.guide h2 {
+  font-size: clamp(1.22rem, 2vw, 1.5rem);
+  line-height: 1.25;
+  text-wrap: balance;
+}
+.guide h3 {
+  font-size: 1.06rem;
+  margin-top: 1rem;
+}
+.guide header,
+.first {
+  padding: clamp(1rem, 2.2vw, 1.65rem);
+  border-radius: 1rem;
+  background: var(--raui-surface);
+  border: 1px solid var(--raui-line);
+}
+.guide header p,
+.guide li:last-child {
+  margin-bottom: 0;
+}
+.guide section,
+.guide nav,
+.first {
+  margin-top: 1.5rem;
+  scroll-margin-top: 6rem;
+}
+.guide a {
+  color: var(--raui-link, var(--raui-focus));
+  text-underline-offset: 3px;
+}
+.columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 clamp(1.25rem, 4vw, 3.5rem);
+}
+.guide ul {
+  padding-left: 1.25rem;
+}
+.guide li {
+  margin-bottom: 0.55rem;
+}
+.refs {
+  display: flex;
+  gap: 0.25rem 1.2rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.refs a,
+.guide summary {
+  padding: 0.64rem 0;
+  cursor: pointer;
+  min-height: 44px;
+}
+.guide summary {
+  font-weight: 600;
+}
+.guide table {
+  table-layout: fixed;
+  border-collapse: collapse;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 1rem;
+}
+.guide caption {
+  text-align: left;
+  margin-bottom: 0.65rem;
+}
+.guide :is(th, td) {
+  border-bottom: 1px solid var(--raui-line);
+  padding: 0.68rem 0.25rem;
+  vertical-align: top;
+  text-align: left;
+}
+.guide :is(td, th:last-child) {
+  width: 40%;
+  text-align: right;
+}
+.guide td {
+  font-weight: 650;
+}
+.guide small,
+.label {
+  display: block;
+  font-size: 0.9rem;
+  font-weight: 400;
+  line-height: 1.4;
+}
+.guide small {
+  margin-top: 0.22rem;
+}
+.insight {
+  border-inline-start: 3px solid var(--raui-focus);
+  padding-inline-start: 0.9rem;
+}
+.first .action {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.72rem 1rem;
+  border-radius: 0.75rem;
+  background: #1751bf;
+  color: white;
+  font-weight: 600;
+  text-decoration: none;
+  min-height: 44px;
+}
+.guide button {
+  padding: 0.6rem 0.8rem;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  border-radius: 0.65rem;
+  border: 1px solid var(--raui-control-line);
+  color: inherit;
+  background: var(--raui-surface);
+  font-size: 1rem;
+}
+.guide button {
+  cursor: pointer;
+  width: auto;
+}
+.guide output {
+  display: block;
+  font-weight: 650;
+  margin-bottom: 1rem;
+}
+@media (max-width: 55rem) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .guide {
+    margin-bottom: calc(6rem + env(safe-area-inset-bottom));
+  }
+}

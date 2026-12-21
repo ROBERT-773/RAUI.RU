@@ -233,6 +233,7 @@ export default function PublicPhotoGallery({
                 height={photo.height}
                 sizes="(max-width: 832px) 100vw, 60vw"
                 loading="eager"
+                fetchPriority="high"
                 unoptimized
                 onLoad={() => setLoadedSrc(src)}
                 onError={fail}
@@ -267,6 +268,7 @@ export default function PublicPhotoGallery({
                   src={item.thumbnail ?? item.src}
                   width={100}
                   height={72}
+                  fetchPriority="low"
                   alt={'Миниатюра — ' + (item.alt ?? 'фото ' + (position + 1))}
                   aria-hidden="true"
                   unoptimized

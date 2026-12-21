@@ -25,7 +25,8 @@ test('карта сайта сохраняет разделы, уникальн�
   const links = sections
     .getAllByRole('link')
     .map((link) => link.getAttribute('href'));
-  expect(links).toHaveLength(19);
+  expect(links).toHaveLength(26);
+  expect(links.filter((link) => link?.startsWith('/goroda/'))).toHaveLength(7);
   expect(new Set(links).size).toBe(links.length);
   expect(links).toEqual(
     expect.arrayContaining([

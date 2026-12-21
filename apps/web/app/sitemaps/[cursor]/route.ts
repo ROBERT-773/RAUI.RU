@@ -17,6 +17,7 @@ import {
 } from '../../../lib/region-catalog';
 import { searchCatalog } from '../../../lib/server';
 import { hasDolgoprudnyRentals } from '../../../lib/city-inventory';
+import { regionalPages } from '../../../lib/regional-pages';
 export const dynamic = 'force-dynamic';
 export async function GET(
   request: Request,
@@ -50,6 +51,7 @@ export async function GET(
           undefined,
           Boolean(sale?.items?.length),
           rent,
+          regionalPages.map((page) => page.path),
         ),
       );
     } catch {

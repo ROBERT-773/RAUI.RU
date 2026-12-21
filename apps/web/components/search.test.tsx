@@ -81,6 +81,40 @@ function captureSearch(fields: unknown[] = []) {
   stubFetch('fetch', fetch);
   return fetch;
 }
+test('regional catalog opens filters on demand and keeps the draft after collapse', () => {
+  captureSearch();
+  render(
+    <SearchProduct
+      compactCatalog
+      initialPage={{
+        items: [],
+        cursor: null,
+        total: 0,
+        totalIsEstimate: false,
+        facets: {},
+      }}
+    />,
+  );
+  const toggle = screen.getByRole('button', {
+    name: 'Фильтры и сохранение поиска',
+  });
+  expect(document.querySelector('form.search-filters')).toBeNull();
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  const input = document.querySelector<HTMLInputElement>(
+    'form.search-filters input[name="min"]',
+  )!;
+  fireEvent.change(input, { target: { value: '32000' } });
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(toggle);
+  expect(
+    document.querySelector<HTMLInputElement>(
+      'form.search-filters input[name="min"]',
+    )?.value,
+  ).toBe('32000');
+  expect(screen.getByRole('button', { name: 'Найти' })).toBeTruthy();
+});
 test('list keeps an unlocated offer but only links a located offer to the map', () => {
   captureSearch();
   const offer = {

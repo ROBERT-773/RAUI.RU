@@ -103,6 +103,72 @@ test('metadata uses only the public cover and a stable canonical with sale facts
   expect(JSON.stringify(meta)).not.toContain('storage.invalid');
 });
 
+test.each([
+  ['commercial', { commercial_property_type: 'Офис' }, 'офис'],
+  ['commercial', { commercial_property_type: 'Склад' }, 'склад'],
+  [
+    'commercial',
+    { commercial_property_type: 'Торговая площадь' },
+    'торговую площадь',
+  ],
+  [
+    'commercial',
+    { commercial_property_type: 'Коммерческая земля' },
+    'коммерческую землю',
+  ],
+  [
+    'commercial',
+    { commercial_property_type: '__proto__' },
+    'коммерческую недвижимость',
+  ],
+  ['parking', { parking_unit_type: 'box' }, 'гаражный бокс'],
+  ['parking', { parking_unit_type: 'parking_space' }, 'машино-место'],
+  ['house', {}, 'часть дома'],
+] as const)(
+  'uses the actual %s subtype in titles and previews (%j)',
+  (category, attributes, noun) => {
+    const { metadata, structured } = listingPresentation({
+      ...listing,
+      title: '',
+      dealType: 'long_rent',
+      ...(category === 'house' && { houseOffer: 'part' as const }),
+      property: {
+        ...listing.property,
+        category_code: category,
+        locality: 'Химки',
+        formatted:
+          'Московская область, городской округ Химки, улица Лесная, дом 7',
+        region_code: 'moscow_oblast',
+        attributes: { ...attributes, area: 35 },
+      },
+    });
+    expect(metadata.title).toContain('Снять ' + noun + ' 35 м², Химки');
+    expect(metadata.openGraph?.title).toBe(metadata.title);
+    expect(metadata.twitter?.title).toBe(metadata.title);
+    expect(structured.name).toBe('Снять ' + noun + ' 35 м²');
+    expect(structured.offers.itemOffered.address).toMatchObject({
+      addressLocality: 'Химки',
+      addressRegion: 'Московская область',
+      streetAddress: 'улица Лесная, дом 7',
+    });
+    expect(structured.url).toBe(canonical);
+  },
+);
+
+test('preserves the building before the city and avoids repeating the locality', () => {
+  const { metadata, structured } = listingPresentation({
+    ...listing,
+    property: {
+      ...listing.property,
+      formatted: 'ул. Лесная, 4, г. Москва, Россия',
+    },
+  });
+  expect(metadata.title).toContain('Москва, ул. Лесная, 4');
+  expect(structured.offers.itemOffered.address.streetAddress).toBe(
+    'ул. Лесная, 4',
+  );
+});
+
 test('known scenes share a single accessible description across preview, gallery and thumbnail', async () => {
   vi.mocked(detail).mockResolvedValue(listing);
   vi.mocked(publicListingManagement).mockResolvedValue(null);
@@ -113,12 +179,14 @@ test('known scenes share a single accessible description across preview, gallery
       searchParams: Promise.resolve({}),
     }),
   );
-  const alt = screen
-    .getByRole('img', { name: /^Кухня, фото 1 из 2/ })
-    .getAttribute('alt');
+  const cover = screen.getByRole('img', { name: /^Кухня, фото 1 из 2/ });
+  const alt = cover.getAttribute('alt');
   expect(meta.openGraph?.images).toMatchObject([{ alt }]);
   expect(meta.twitter?.images).toMatchObject([{ alt }]);
-  expect(screen.getByAltText('Миниатюра — ' + alt)).toBeTruthy();
+  expect(cover.getAttribute('fetchpriority')).toBe('high');
+  expect(
+    screen.getByAltText('Миниатюра — ' + alt).getAttribute('fetchpriority'),
+  ).toBe('low');
 });
 
 test.each(['constructor', '__proto__', '<script>bad</script>', null])(

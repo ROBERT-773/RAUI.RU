@@ -153,14 +153,23 @@ export function regionCatalogSitemap(
   origin = site,
   dolgoprudnyAvailable = false,
   dolgoprudnyRentAvailable = false,
+  guides: readonly string[] = [],
 ) {
   const paths = inventoryCatalogPaths(counts);
   if (dolgoprudnyAvailable) paths.push(dolgoprudnyCatalog.path);
   if (dolgoprudnyRentAvailable) paths.push(dolgoprudnyCatalog.rentPath);
+  const live = new Set(paths);
   return xml(
     'urlset',
-    paths
-      .map((path) => '<url><loc>' + escape(origin + path) + '</loc></url>')
+    [...new Set([...paths, ...guides])]
+      .map(
+        (path) =>
+          '<url><loc>' +
+          escape(origin + path) +
+          '</loc><priority>' +
+          (live.has(path) ? '0.8' : '0.6') +
+          '</priority></url>',
+      )
       .join(''),
   );
 }

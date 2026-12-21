@@ -1,6 +1,10 @@
 import type { Metadata } from 'next';
 import { assumesTenantFee } from '../../../lib/rental-facts';
-import { isLongRentHousing, rentalMoveInAmount } from '@raui/types/product';
+import {
+  commercialListingTypes,
+  isLongRentHousing,
+  rentalMoveInAmount,
+} from '@raui/types/product';
 import { portalPreviewImage } from '../../../components/public-page-meta';
 import { dealLabel, formatListingPrice } from '../../../lib/labels';
 import { commercialLand } from '../../../lib/listing-attribute-fields';
@@ -82,9 +86,29 @@ function images(data: Detail, kind: 'photo' | 'floor_plan') {
   }));
 }
 
-function kindFor(category: string, land: boolean) {
-  if (land) return ['Place', 'участок'] as const;
+const commercialObjects = {
+  Офис: 'офис',
+  Коворкинг: 'коворкинг',
+  Склад: 'склад',
+  'Торговая площадь': 'торговую площадь',
+  'Помещение свободного назначения': 'помещение свободного назначения',
+  Здание: 'здание',
+  Производство: 'производственное помещение',
+  'Коммерческая земля': 'коммерческую землю',
+  'Готовый бизнес': 'готовый бизнес',
+  Общепит: 'помещение под общепит',
+  Гостиница: 'гостиницу',
+  'Стрит-ритейл': 'стрит-ритейл',
+  'Помещение в БЦ': 'помещение в БЦ',
+} satisfies Record<(typeof commercialListingTypes)[number], string>;
+
+function kindFor({
+  property: { category_code: category, attributes },
+  houseOffer,
+}: Detail) {
   switch (category) {
+    case 'land':
+      return ['Place', 'участок'] as const;
     case 'apartment':
     case 'secondary':
     case 'new_build':
@@ -94,13 +118,26 @@ function kindFor(category: string, land: boolean) {
     case 'room':
       return ['Room', 'комнату'] as const;
     case 'house':
-      return ['House', 'дом'] as const;
+      return ['House', houseOffer === 'part' ? 'часть дома' : 'дом'] as const;
     case 'townhouse':
       return ['House', 'таунхаус'] as const;
     case 'parking':
+      if (attributes.parking_unit_type === 'garage')
+        return ['Place', 'гараж'] as const;
+      if (attributes.parking_unit_type === 'box')
+        return ['Place', 'гаражный бокс'] as const;
+      if (attributes.parking_unit_type === 'parking_space')
+        return ['Place', 'машино-место'] as const;
       return ['Place', 'гараж или машино-место'] as const;
-    case 'commercial':
-      return ['Place', 'коммерческую недвижимость'] as const;
+    case 'commercial': {
+      const kind = commercialListingTypes.find(
+        (value) => value === attributes.commercial_property_type,
+      );
+      return [
+        'Place',
+        kind ? commercialObjects[kind] : 'коммерческую недвижимость',
+      ] as const;
+    }
     default:
       return ['Place', 'недвижимость'] as const;
   }
@@ -125,7 +162,7 @@ export function listingPresentation(data: Detail) {
     category === 'land' ||
     (category === 'commercial' &&
       attributes.commercial_property_type === commercialLand);
-  const [type, noun] = kindFor(category, land);
+  const [type, noun] = kindFor(data);
   const apartment = noun === 'квартиру';
   const rooms =
     type === 'Apartment' || type === 'House'
@@ -158,12 +195,26 @@ export function listingPresentation(data: Detail) {
       : data.dealType === 'short_rent'
         ? 'Снять посуточно'
         : 'Снять';
-  const location = [
-    locality && !formatted.includes(locality) ? locality.trim() : '',
-    formatted.trim(),
-  ]
-    .filter(Boolean)
-    .join(', ');
+  const region = catalogRegionByCode(
+    region_code ?? (locality === 'Москва' ? 'moscow' : null),
+  );
+  // Keep the locality visible before long administrative addresses. Preserve
+  // street and building even if the source sends them before the city.
+  const city = locality?.trim();
+  const street = city
+    ? formatted
+        .split(',')
+        .map((part) => part.trim())
+        .filter(
+          (part) =>
+            part &&
+            part !== region?.name &&
+            part !== 'Россия' &&
+            part.replace(/^(?:г\.?|город|городской округ)\s+/iu, '') !== city,
+        )
+        .join(', ')
+    : formatted.trim();
+  const location = [city, street].filter(Boolean).join(', ');
   const offer = [
     action + ' ' + subject,
     area && area.toLocaleString('ru-RU') + ' м²',
@@ -242,13 +293,6 @@ export function listingPresentation(data: Detail) {
     },
     robots: { index: true, follow: true },
   };
-  const region = catalogRegionByCode(
-    region_code ?? (locality === 'Москва' ? 'moscow' : null),
-  );
-  const street =
-    locality && location.startsWith(locality + ',')
-      ? location.slice(locality.length + 1).trim()
-      : location;
   const floor = number(attributes.floor);
   const located =
     Number.isFinite(latitude) &&
@@ -265,8 +309,8 @@ export function listingPresentation(data: Detail) {
       '@type': 'PostalAddress',
       addressCountry: 'RU',
       addressRegion: region?.name,
-      addressLocality: locality || undefined,
-      streetAddress: street && street !== locality ? street : undefined,
+      addressLocality: city || undefined,
+      streetAddress: street || undefined,
     },
     ...(located && { geo: { '@type': 'GeoCoordinates', latitude, longitude } }),
     ...(type !== 'Place' && {

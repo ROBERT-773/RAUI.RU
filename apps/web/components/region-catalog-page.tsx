@@ -26,6 +26,13 @@ import { hasDolgoprudnyRentals } from '../lib/city-inventory';
 import { BackendRateLimitError } from '../lib/backend';
 import { publicPageMeta, PublicPageMarkup } from './public-page-meta';
 import PublicRateLimit from './public-rate-limit';
+import RegionalNotes from './regional-notes';
+import {
+  regionalPage,
+  regionDescription,
+  showFirst,
+} from '../lib/regional-pages';
+import { catalogHref } from '../lib/catalog-links';
 
 export type RegionParams = { params: Promise<{ region: string }> };
 const readCatalog = cache(async (slug: string | null, intent: RegionIntent) => {
@@ -50,9 +57,11 @@ const readCatalog = cache(async (slug: string | null, intent: RegionIntent) => {
   });
   if (!result) throw new Error('Public catalog search unavailable');
   const cityRent = locality && intent === 'long_rent';
+  let filtered = false;
   if (cityRent && !(result instanceof BackendRateLimitError)) {
     const items = result.items.filter(isDolgoprudnyRental);
-    if (items.length !== result.items.length)
+    if (items.length !== result.items.length) {
+      filtered = true;
       result = {
         ...result,
         items,
@@ -60,6 +69,7 @@ const readCatalog = cache(async (slug: string | null, intent: RegionIntent) => {
         cursor: null,
         facets: {},
       };
+    }
   }
   const title = catalogTitle(locality ?? region, intent);
   const path =
@@ -82,18 +92,38 @@ const readCatalog = cache(async (slug: string | null, intent: RegionIntent) => {
           '. Посмотрите адреса и цены, выберите район или откройте предложения на карте.'
         : title +
           '. Выберите регион, вид объекта и цену, чтобы открыть подходящие объявления.';
-  return { region, locality, definition, result, title, path, description };
+  const page = regionalPage(path);
+  const first =
+    !!page &&
+    !filtered &&
+    !(result instanceof BackendRateLimitError) &&
+    showFirst(result);
+  return {
+    region,
+    locality,
+    definition,
+    result,
+    title,
+    path,
+    description: page ? regionDescription(page) : description,
+    page,
+    first,
+  };
 });
 export async function catalogMetadata(
   slug: string | null,
   intent: RegionIntent,
 ): Promise<Metadata> {
-  const { title, description, path, result } = await readCatalog(slug, intent);
+  const { title, description, path, result, first } = await readCatalog(
+    slug,
+    intent,
+  );
   return {
     ...publicPageMeta({ title, description, url: site + path }),
     robots: {
       index:
-        !(result instanceof BackendRateLimitError) && result.items.length > 0,
+        !(result instanceof BackendRateLimitError) &&
+        (result.items.length > 0 || first),
       follow: true,
     },
   };
@@ -105,8 +135,17 @@ export default async function RegionalCatalogPage({
   slug: string | null;
   intent: RegionIntent;
 }) {
-  const { region, locality, definition, result, title, path, description } =
-    await readCatalog(slug, intent);
+  const {
+    region,
+    locality,
+    definition,
+    result,
+    title,
+    path,
+    description,
+    page,
+    first,
+  } = await readCatalog(slug, intent);
   if (result instanceof BackendRateLimitError)
     return (
       <PublicRateLimit
@@ -171,12 +210,29 @@ export default async function RegionalCatalogPage({
         nonce={(await headers()).get('x-nonce')}
       />
       <Breadcrumbs items={crumbs} />
-      <SearchProduct
-        title={title}
-        initialDefinition={definition}
-        selectedRegions={selectedCatalogRegions(definition)}
-        initialPage={result}
-      />
+      {first ? (
+        <>
+          <h1>{title}</h1>
+          <Link prefetch={false} href={catalogHref(definition)}>
+            Изменить параметры поиска
+          </Link>
+        </>
+      ) : (
+        <SearchProduct
+          compactCatalog={!!page}
+          title={title}
+          initialDefinition={definition}
+          selectedRegions={selectedCatalogRegions(definition)}
+          initialPage={result}
+        />
+      )}
+      {page && (
+        <RegionalNotes
+          page={page}
+          first={first}
+          nonce={(await headers()).get('x-nonce')}
+        />
+      )}
       <nav className={styles.related} aria-label="Разделы каталога">
         <h2>Другие разделы</h2>
         {related

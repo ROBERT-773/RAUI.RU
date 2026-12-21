@@ -435,7 +435,7 @@ test.each([
   ['empty', 'wrong-region'],
   ['empty', 'empty'],
 ])(
-  'regions sitemap checks Dolgoprudny sales (%s) and rentals (%s) independently',
+  'curated guides remain in the sitemap with live priority for Dolgoprudny sales (%s) and rentals (%s)',
   async (availability, rentalAvailability) => {
     vi.stubEnv('API_INTERNAL_URL', 'http://127.0.0.1:3001');
     vi.stubEnv('DEPLOYMENT_ENV', 'development');
@@ -494,12 +494,14 @@ test.each([
     expect(response.status).toBe(200);
     const body = await response.text();
     expect(body).toContain('/region/moskovskaya-oblast');
-    expect(body.includes('/kupit-kvartiru/dolgoprudny')).toBe(
-      availability === 'available',
-    );
-    expect(body.includes('/snyat-kvartiru/dolgoprudny')).toBe(
-      rentalAvailability === 'available',
-    );
+    expect(body.match(/\/kupit-kvartiru\/dolgoprudny</g)).toHaveLength(1);
+    expect(body.match(/\/snyat-kvartiru\/dolgoprudny</g)).toHaveLength(1);
+    expect(
+      body.includes('/kupit-kvartiru/dolgoprudny</loc><priority>0.8'),
+    ).toBe(availability === 'available');
+    expect(
+      body.includes('/snyat-kvartiru/dolgoprudny</loc><priority>0.8'),
+    ).toBe(rentalAvailability === 'available');
     const city = {
       regionCode: 'moscow_oblast',
       locality: 'Долгопрудный',

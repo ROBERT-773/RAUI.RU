@@ -17,6 +17,7 @@ import {
 } from '../../lib/region-catalog';
 import { site } from '../../lib/server';
 import styles from './sitemap.module.css';
+import { regionalPages } from '../../lib/regional-pages';
 
 const title = 'Карта сайта';
 const path = '/sitemap';
@@ -86,7 +87,13 @@ const groups = (showCityRent: boolean) => [
   },
   {
     title: 'Города и регионы',
-    links: showCityRent ? [...regionLinks, dolgoprudnyRentLink] : regionLinks,
+    links: [
+      ...regionLinks,
+      ...regionalPages
+        .filter((p) => p.kind === 'index' && p.path.startsWith('/goroda/'))
+        .map((p) => ({ label: p.location, href: p.path })),
+      ...(showCityRent ? [dolgoprudnyRentLink] : []),
+    ],
   },
   {
     title: 'Специалисты',
@@ -140,7 +147,11 @@ export default async function SitemapPage(params: Params = {}) {
       <h1>{title}</h1>
       <nav className={styles.groups} aria-label="Разделы РАУИ">
         {groups(showCityRent).map(({ title, links }) => (
-          <section className={styles.group} key={title}>
+          <section
+            id={title === 'Города и регионы' ? 'cities' : undefined}
+            className={styles.group}
+            key={title}
+          >
             <h2>{title}</h2>
             <ul>
               {links.map(({ label, href }) => (
