@@ -12,8 +12,22 @@ test('home tracking links share the homepage canonical URL', async ({
     await expect(canonical).toHaveAttribute('href', `${origin}/`);
   }
 
-  await page.goto('/hotels');
-  await expect(canonical).toHaveAttribute('href', `${origin}/hotels`);
+  await expect(page.locator('a[href^="/hotels"]')).toHaveCount(0);
+});
+
+test('retired hotel pages, media and sitemap return a real 404', async ({
+  request,
+}) => {
+  for (const path of [
+    '/hotels',
+    '/hotels/cities/kazan',
+    '/hotels/cosmos-arbat',
+    '/hotels/amaks-perm.webp',
+    '/sitemaps/hotels.xml',
+  ]) {
+    const response = await request.get(path, { maxRedirects: 0 });
+    expect(response.status(), path).toBe(404);
+  }
 });
 
 test('public navigation follows the canonical hierarchy with a single H1', async ({

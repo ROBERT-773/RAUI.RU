@@ -12,6 +12,7 @@ test('Страница сервисов сохраняет адрес, прев�
   const url = site + '/services';
   expect(metadata.title).toBeTruthy();
   expect(metadata.description).toContain('карт');
+  expect(metadata.description).not.toMatch(/(?:^|\s)(?:отел[ьяеи]|гостиниц)/i);
   expect(metadata.alternates?.canonical).toBe(url);
   expect(metadata.openGraph).toMatchObject({
     type: 'website',
@@ -39,7 +40,6 @@ test('Страница сервисов сохраняет адрес, прев�
     '/search?mode=map',
     '/services/apartment-prices',
     '/account',
-    '/hotels',
     '/',
   ]);
   expect(container.querySelector('#deals')).toBeTruthy();

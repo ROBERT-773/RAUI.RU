@@ -358,9 +358,9 @@ test.each([
     expect(response.status).toBe(200);
     const body = await response.text();
     expect(body.includes('/sitemaps/countryside.xml')).toBe(includeCountryside);
+    expect(body).not.toContain('/sitemaps/hotels.xml');
     for (const shardName of [
       'articles',
-      'hotels',
       'regions',
       'services',
       'start',

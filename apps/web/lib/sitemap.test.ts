@@ -13,6 +13,16 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+test('retired hotel sitemap returns 404 without a backend lookup', async () => {
+  const fetcher = vi.fn();
+  vi.stubGlobal('fetch', fetcher);
+  const response = await shard(new Request(site + '/sitemaps/hotels.xml'), {
+    params: Promise.resolve({ cursor: 'hotels.xml' }),
+  });
+  expect(response.status).toBe(404);
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
 test('robots allows public pages and media, excluding private routes and search parameters', () => {
   const { rules, sitemap } = robots();
   expect(sitemap).toBe(site + '/sitemap.xml');
@@ -117,6 +127,8 @@ test('the XML index reaches every public section and both cursor scopes exactly 
     });
     urls.push(...(await locations(response)));
   }
+  expect(files).not.toContain('/sitemaps/hotels.xml');
+  expect(urls.some((url) => url.startsWith('/hotels'))).toBe(false);
   expect(new Set(urls).size).toBe(urls.length);
   expect(urls).toEqual(
     expect.arrayContaining([
@@ -134,7 +146,6 @@ test('the XML index reaches every public section and both cursor scopes exactly 
       '/news',
       '/services',
       '/services/apartment-prices',
-      '/hotels',
       ...archiveArticles.map((a) => a.path),
       ...regionGuides.map((a) => a.path),
       ...dealGuides.map(dealGuidePath),

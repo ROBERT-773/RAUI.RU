@@ -12,7 +12,7 @@ import styles from './services.module.css';
 const info = {
   title: 'Сервисы для поиска недвижимости и сделок — РАУИ',
   description:
-    'Найдите недвижимость на карте, сравните цены на квартиры и скачайте документы для сделки. Здесь же можно выбрать отель или открыть свои объявления.',
+    'Найдите недвижимость на карте, сравните цены на квартиры и скачайте документы для сделки. Здесь же можно открыть свои объявления.',
   url: site + '/services',
 };
 export const metadata: Metadata = publicPageMeta(info);
@@ -49,11 +49,6 @@ export default async function Services() {
             </Link>
             <Link href="/account">Личный кабинет</Link>
           </div>
-        </section>
-        <section className={styles.card}>
-          <h2>Отели России</h2>
-          <p>Адреса и контакты гостиниц, фотографии и жильё поблизости.</p>
-          <Link href="/hotels">Посмотреть отели</Link>
         </section>
         <section className={styles.card} id="mobile">
           <h2>Мобильная версия</h2>

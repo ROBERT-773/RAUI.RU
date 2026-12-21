@@ -61,9 +61,11 @@ export default async function ArticlesPage() {
           Как выбрать район, что проверить на просмотре и с чем сравнить цену
           квартиры.
         </p>
-        <nav className={styles.links} aria-label="Регион и поездка">
+        <nav className={styles.links} aria-label="Регионы и цены на квартиры">
           <Link href="/articles/regions">Выбрать регион</Link>
-          <Link href="/hotels">Где остановиться перед просмотром жилья</Link>
+          <Link href="/services/apartment-prices">
+            Узнать ориентир цены квартиры
+          </Link>
         </nav>
       </section>
       <section className={styles.collection} aria-labelledby="deal-documents">

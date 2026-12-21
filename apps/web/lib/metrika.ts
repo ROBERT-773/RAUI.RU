@@ -24,7 +24,6 @@ const publicSections = [
   'moskva',
   'listings',
   'professionals',
-  'hotels',
   'news',
   'articles',
   'services',

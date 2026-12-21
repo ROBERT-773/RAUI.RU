@@ -246,6 +246,9 @@ test('footer groups existing catalog, editorial and support routes', () => {
   expect(within(footer).getAllByRole('navigation')).toHaveLength(3);
   for (const [name, href] of [
     ['Агенты и агентства', '/professionals'],
+    ['Новости недвижимости', '/news'],
+    ['Сервисы', '/services'],
+    ['Мобильная версия сайта', '/services#mobile'],
     ['Документы для сделки', '/articles/sdelka'],
     ['Статус обращения', '/support/status'],
     ['Правила размещения', '/support/placement-rules'],
@@ -253,13 +256,21 @@ test('footer groups existing catalog, editorial and support routes', () => {
     expect(
       within(footer).getByRole('link', { name }).getAttribute('href'),
     ).toBe(href);
+    expect(footer.querySelectorAll(`a[href="${href}"]`)).toHaveLength(1);
   }
 });
 
-test('public navigation labels the news and practical guides by their destinations', () => {
-  expect(catalogNavigation.find(({ href }) => href === '/news')?.label).toBe(
-    'Новости',
-  );
+test('desktop and compact navigation keep seven property sections and guides', () => {
+  expect(catalogNavigation.map(({ label }) => label)).toEqual([
+    'Аренда',
+    'Посуточно',
+    'Продажа',
+    'Новостройки',
+    'Дома',
+    'Участки',
+    'Коммерческая',
+    'Полезное',
+  ]);
   expect(
     catalogNavigation.find(({ href }) => href === '/articles')?.label,
   ).toBe('Полезное');

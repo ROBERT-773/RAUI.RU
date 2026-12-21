@@ -3,7 +3,6 @@ import { backendFetch } from './backend';
 import { site } from './server';
 import { countrysideHref } from './countryside';
 import { archiveArticles, regionGuides } from './editorial';
-import { hotels, hotelCities } from './hotels';
 import {
   dolgoprudnyCatalog,
   inventoryCatalogPaths,
@@ -60,7 +59,6 @@ export function sitemapIndex(
   const names = [
     'pages',
     'articles',
-    'hotels',
     'regions',
     'services',
     ...(hasCountryside ? ['countryside'] : []),
@@ -192,19 +190,6 @@ export function countrysideSitemap(data: { paths: string[] }, origin = site) {
         (k) =>
           '<url><loc>' + escape(origin + countrysideHref(k)) + '</loc></url>',
       )
-      .join(''),
-  );
-}
-export function hotelSitemap(origin = site) {
-  const paths = [
-    '/hotels',
-    ...hotelCities.map((city) => '/hotels/cities/' + city.slug),
-    ...hotels.map((hotel) => hotel.path),
-  ];
-  return xml(
-    'urlset',
-    paths
-      .map((path) => '<url><loc>' + escape(origin + path) + '</loc></url>')
       .join(''),
   );
 }

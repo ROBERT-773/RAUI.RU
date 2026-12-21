@@ -1,4 +1,10 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react';
 import { afterEach, expect, test } from 'vitest';
 import SiteFooter from './site-footer';
 
@@ -34,7 +40,19 @@ test('homepage footer puts its actions first and keeps one sitemap link', () => 
   expect(footer.querySelectorAll('details')).toHaveLength(3);
   expect(footer.querySelectorAll('details[open]')).toHaveLength(0);
   expect(inside.queryByText('Поиск на карте')).toBeNull();
-  expect(inside.queryByText('Новости недвижимости')).toBeNull();
+  fireEvent.click(inside.getByText('Новости и статьи'));
+  expect(
+    inside
+      .getByRole('link', { name: 'Новости недвижимости' })
+      .getAttribute('href'),
+  ).toBe('/news');
+  fireEvent.click(inside.getByText('Поддержка и сервисы'));
+  expect(
+    inside.getByRole('link', { name: 'Сервисы' }).getAttribute('href'),
+  ).toBe('/services');
+  for (const href of ['/news', '/services', '/services#mobile']) {
+    expect(footer.querySelectorAll(`a[href="${href}"]`)).toHaveLength(1);
+  }
   expect(
     inside.getByRole('link', { name: 'info@raui.ru' }).getAttribute('href'),
   ).toBe('mailto:info@raui.ru');

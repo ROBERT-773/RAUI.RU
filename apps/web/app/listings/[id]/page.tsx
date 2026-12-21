@@ -60,7 +60,6 @@ import {
 import RecentlyViewedListings from '../../../components/recently-viewed-listings';
 import { catalogHref } from '../../../lib/catalog-links';
 import Breadcrumbs from '../../../components/breadcrumbs';
-import { nearbyHotels } from '../../../lib/hotels';
 import { dealGuidePath, guideForListing } from '../../../lib/deal-guides';
 import { professionalListingReturn } from '../../../lib/professional-listing-return';
 import { publicListingAttributeEntries } from '../../../lib/listing-attribute-fields';
@@ -272,7 +271,6 @@ export default async function Page({
       houseOfferFieldLabel(data.dealType),
       houseOfferLabels[data.houseOffer],
     ]);
-  const lodging = nearbyHotels(longitude, latitude);
   const locationUrl =
     Number.isFinite(longitude) && Number.isFinite(latitude)
       ? catalogHref({
@@ -480,25 +478,6 @@ export default async function Page({
                   <Link href={locationUrl}>Объявления рядом на карте</Link>
                 </p>
               )}
-            </section>
-          )}
-          {lodging.length > 0 && (
-            <section className="panel">
-              <h2>Где остановиться рядом</h2>
-              <ul>
-                {lodging.map(({ hotel, km }) => (
-                  <li key={hotel.slug}>
-                    <Link href={hotel.path}>{hotel.name}</Link>
-                    {' · '}
-                    {km < 1
-                      ? Math.round(km * 1000) + ' м'
-                      : km.toLocaleString('ru-RU', {
-                          maximumFractionDigits: 1,
-                        }) + ' км'}{' '}
-                    по прямой
-                  </li>
-                ))}
-              </ul>
             </section>
           )}
           {data.dealType === 'sale' &&

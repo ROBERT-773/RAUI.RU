@@ -2,7 +2,6 @@ import {
   editorialSitemap,
   publicPagesSitemap,
   professionalSitemap,
-  hotelSitemap,
   regionCatalogSitemap,
   servicesSitemap,
   countrysideSitemap,
@@ -25,7 +24,6 @@ export async function GET(
   const { cursor } = await context.params;
   if (cursor === 'pages.xml') return sitemapResponse(publicPagesSitemap());
   if (cursor === 'articles.xml') return sitemapResponse(editorialSitemap());
-  if (cursor === 'hotels.xml') return sitemapResponse(hotelSitemap());
   if (cursor === 'services.xml') return sitemapResponse(servicesSitemap());
   if (cursor === 'countryside.xml') {
     try {

@@ -19,7 +19,7 @@ const groups: ReadonlyArray<{
   },
   {
     title: 'Новости и полезное',
-    homeTitle: 'Статьи и советы',
+    homeTitle: 'Новости и статьи',
     links: [
       ['Новости недвижимости', '/news'],
       ['Статьи о недвижимости', '/articles'],
@@ -29,20 +29,25 @@ const groups: ReadonlyArray<{
   },
   {
     title: 'Помощь и сервисы',
-    homeTitle: 'Поддержка и правила',
+    homeTitle: 'Поддержка и сервисы',
     links: [
       ['Служба поддержки', '/support'],
+      ['Сервисы', '/services'],
+      ['Мобильная версия сайта', '/services#mobile'],
       ['Карта сайта', '/sitemap'],
       ['Правила размещения', '/support/placement-rules'],
       ['Пользовательское соглашение', '/terms'],
       ['Политика конфиденциальности', '/privacy'],
       ['Статус обращения', '/support/status'],
-      ['Отели России', '/hotels'],
     ],
   },
 ];
 
-const homeOmittedLinks = new Set(['/search?mode=map', '/news', '/sitemap']);
+const homeOmittedLinks = new Set([
+  '/search?mode=map',
+  '/sitemap',
+  '/services#mobile',
+]);
 
 function FooterContacts({ className }: { className: string | undefined }) {
   return (
