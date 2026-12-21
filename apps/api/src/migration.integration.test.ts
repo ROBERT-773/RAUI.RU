@@ -217,7 +217,7 @@ test('Populated upgrade from the pinned historical commit through current migrat
       const legacyRows: Record<string, string> = {
         listings: "to_jsonb(t)-'deleted_at'",
         search_jobs: "to_jsonb(t)-'enqueued_at'",
-        addresses: "to_jsonb(t)-'region_code'",
+        addresses: "to_jsonb(t)-'region_code'-'coordinates_unconfirmed'",
         listing_sources: "to_jsonb(t)-'personal_feed_owner_id'",
         users:
           "to_jsonb(t)-'public_id'-'registration_approval_state'-'phone_sign_in_enrolled_at'-'contact_mode'-'family_name'-'patronymic'",
@@ -1311,12 +1311,34 @@ test('Populated upgrade from the pinned historical commit through current migrat
       ).rows.slice(0, 11),
       ledger,
     );
-    const legacyRegion = (
-      await pool.query('SELECT region_code FROM addresses WHERE id=$1', [
-        address,
-      ])
-    ).rows[0];
-    assert.equal(legacyRegion.region_code, null);
+    const legacyAddress = await pool.query(
+      'SELECT region_code, coordinates_unconfirmed FROM addresses WHERE id=$1',
+      [address],
+    );
+    assert.deepEqual(legacyAddress.rows, [
+      { region_code: null, coordinates_unconfirmed: false },
+    ]);
+    // Exercise the generated flag separately from the unchanged historical facts.
+    const location = await pool.connect();
+    try {
+      await location.query('BEGIN');
+      const cleared = await location.query(
+        'UPDATE addresses SET point=NULL WHERE id=$1 RETURNING coordinates_unconfirmed',
+        [address],
+      );
+      assert.deepEqual(cleared.rows, [{ coordinates_unconfirmed: true }]);
+      const restored = await location.query(
+        'UPDATE addresses SET point=ST_SetSRID(ST_MakePoint(37.6,55.7),4326) WHERE id=$1 RETURNING coordinates_unconfirmed',
+        [address],
+      );
+      assert.deepEqual(restored.rows, [{ coordinates_unconfirmed: false }]);
+    } finally {
+      try {
+        await location.query('ROLLBACK');
+      } finally {
+        location.release();
+      }
+    }
     assert.equal(
       (
         await pool.query(
