@@ -33,8 +33,14 @@ export const metadata: Metadata = {
     'apple-mobile-web-app-capable': 'yes',
   },
   icons: {
+    icon: {
+      url: '/favicon.ico',
+      type: 'image/x-icon',
+      sizes: '16x16 32x32 48x48 64x64',
+    },
     apple: {
       url: '/pwa/raui-apple-touch.png',
+      type: 'image/png',
       sizes: '180x180',
     },
   },
