@@ -57,6 +57,25 @@ describe('canonical regional catalog', () => {
       `<loc>${origin}/kupit-kvartiru/dolgoprudny</loc>`,
     );
   });
+  test('Dolgoprudny rentals and sales enter the sitemap independently', () => {
+    expect(dolgoprudnyCatalogDefinition(1, 'long_rent')).toEqual({
+      regionCode: 'moscow_oblast',
+      locality: 'Долгопрудный',
+      dealType: 'long_rent',
+      category: 'apartment',
+      limit: 1,
+    });
+    const counts = { totals: { sale: 0, longRent: 1 }, items: [] };
+    const origin = 'https://example.test';
+    const rentOnly = regionCatalogSitemap(counts, origin, false, true);
+    expect(rentOnly).toContain(
+      '<loc>https://example.test/snyat-kvartiru/dolgoprudny</loc>',
+    );
+    expect(rentOnly).not.toContain(dolgoprudnyCatalog.path);
+    expect(regionCatalogSitemap(counts, origin, true)).not.toContain(
+      dolgoprudnyCatalog.rentPath,
+    );
+  });
   test('each guide has three distinct destinations that carry its public region', () => {
     const paths = new Set<string>();
     expect(catalogRegions.map((r) => r.code).sort()).toEqual(

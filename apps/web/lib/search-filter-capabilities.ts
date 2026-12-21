@@ -1,5 +1,6 @@
 import {
   accessibilitySearchCodes,
+  maxRentalMoveInBudget,
   parkingFacilityTypes,
   parkingStatuses,
   parkingUnitTypes,
@@ -237,6 +238,22 @@ export function searchAreaLabels(category: string) {
 }
 
 export type RangeInputs = { min: string; max: string };
+
+export function validMoveInBudget(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isSafeInteger(value) &&
+    value > 0 &&
+    value <= maxRentalMoveInBudget
+  );
+}
+
+export function parseMoveInBudget(text: string) {
+  const amount = text.trim();
+  if (!/^(?:\d+|\d{1,3}(?:[ \u00a0\u202f]\d{3})+)$/u.test(amount)) return;
+  const value = Number(amount.replaceAll(/\s/g, ''));
+  return validMoveInBudget(value) ? value : undefined;
+}
 
 export const officeFloorPresets = {
   first: { label: 'Только первый', range: { min: 1, max: 1 } },

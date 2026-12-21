@@ -700,6 +700,167 @@ test('commercial infrastructure supports alternatives, map URLs, saved searches 
   );
 });
 
+test('move-in budget, monthly rent, commission and owner are independent and survive map and saved search', async () => {
+  const fetch = captureSearch();
+  const view = render(
+    <SearchProduct
+      initialDefinition={{ dealType: 'long_rent', category: 'apartment' }}
+    />,
+  );
+  const quick = within(screen.getByRole('group', { name: 'Быстрые фильтры' }));
+  fireEvent.click(quick.getByText('Цена и заселение', { selector: 'summary' }));
+  const moveIn = quick.getByLabelText('На заселение до, ₽');
+  fireEvent.change(quick.getByLabelText('Цена до'), {
+    target: { value: '60000' },
+  });
+  fireEvent.change(moveIn, { target: { value: '150 000' } });
+  fireEvent.blur(moveIn);
+  expect(moveIn).toHaveProperty('value', (150000).toLocaleString('ru-RU'));
+  expect(quick.getByText(/Если плательщик не указан/)).toBeTruthy();
+  expect(quick.getByText(/Без расчёта жильё не попадёт/)).toBeTruthy();
+  fireEvent.click(quick.getByLabelText('Без комиссии'));
+  expect(quick.getByLabelText('От собственника')).toHaveProperty(
+    'checked',
+    false,
+  );
+  fireEvent.click(quick.getByLabelText('От собственника'));
+  expect(screen.getByLabelText('Кто сдаёт')).toHaveProperty('value', 'owner');
+  await submitReadySearch();
+  const applied = routedDefinition().definition;
+  expect(applied).toMatchObject({
+    dealType: 'long_rent',
+    category: 'apartment',
+    sellerType: 'owner',
+    price: { max: 60000 },
+    moveInMax: 150000,
+    noCommission: true,
+  });
+  expect(applied.attributes?.rent_commission).toBeUndefined();
+  view.rerender(<SearchProduct initialDefinition={applied} />);
+  const save = screen.getByRole('button', { name: 'Сохранить поиск' });
+  await vi.waitFor(() => expect(save).toHaveProperty('disabled', false));
+  fireEvent.click(save);
+  await vi.waitFor(() => {
+    const saved = fetch.mock.calls.find(
+      ([url]) => url === '/api/v1/account/saved-searches',
+    );
+    expect(JSON.parse(String(saved?.[1]?.body)).definition).toEqual(applied);
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Карта' }));
+  expect(routedDefinition().url.searchParams.get('mode')).toBe('map');
+  expect(routedDefinition().definition).toEqual(applied);
+  fireEvent.click(
+    screen.getByRole('button', {
+      name: /Снять фильтр «На заселение: до 150\s000 ₽»/,
+    }),
+  );
+  const remaining = routedDefinition().definition;
+  expect(remaining).not.toHaveProperty('moveInMax');
+  expect(remaining).toMatchObject({
+    sellerType: 'owner',
+    price: { max: 60000 },
+    noCommission: true,
+  });
+  view.rerender(<SearchProduct initialDefinition={remaining} />);
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Снять фильтр «От собственника»' }),
+  );
+  const agentAllowed = routedDefinition().definition;
+  expect(agentAllowed).not.toHaveProperty('sellerType');
+  expect(agentAllowed).toHaveProperty('noCommission', true);
+  view.rerender(<SearchProduct initialDefinition={agentAllowed} />);
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Снять фильтр «Без комиссии»' }),
+  );
+  expect(routedDefinition().definition).not.toHaveProperty('noCommission');
+});
+
+test('mobile rental filters clear stale budgets and synchronize the seller with advanced selection', async () => {
+  captureSearch();
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === '(max-width: 719px)',
+  }));
+  render(
+    <SearchProduct
+      initialDefinition={{
+        dealType: 'long_rent',
+        category: 'room',
+        sellerType: 'owner',
+        moveInMax: 50000,
+        noCommission: true,
+      }}
+    />,
+  );
+  const owner = screen.getByLabelText('От собственника');
+  expect(owner).toHaveProperty('checked', true);
+  fireEvent.change(screen.getByLabelText('Кто сдаёт'), {
+    target: { value: 'agent' },
+  });
+  expect(owner).toHaveProperty('checked', false);
+  expect(screen.getByLabelText('Без комиссии')).toHaveProperty('checked', true);
+  fireEvent.change(screen.getByLabelText('Объект'), {
+    target: { value: 'commercial' },
+  });
+  expect(screen.queryByLabelText('На заселение до, ₽')).toBeNull();
+  expect(screen.queryByLabelText('Без комиссии')).toBeNull();
+  fireEvent.change(screen.getByLabelText('Объект'), {
+    target: { value: 'house' },
+  });
+  expect(screen.getByLabelText('На заселение до, ₽')).toHaveProperty(
+    'value',
+    '',
+  );
+  expect(screen.getByLabelText('Без комиссии')).toHaveProperty(
+    'checked',
+    false,
+  );
+  fireEvent.click(screen.getByLabelText('Без комиссии'));
+  fireEvent.click(screen.getByLabelText('Посуточно'));
+  expect(screen.queryByLabelText('На заселение до, ₽')).toBeNull();
+  expect(screen.queryByLabelText('Без комиссии')).toBeNull();
+  await submitReadySearch();
+  const applied = routedDefinition().definition;
+  expect(applied).toMatchObject({
+    category: 'house',
+    dealType: 'short_rent',
+    sellerType: 'agent',
+  });
+  expect(applied).not.toHaveProperty('moveInMax');
+  expect(applied).not.toHaveProperty('noCommission');
+});
+
+test('invalid move-in limit opens its field, correction applies and reset clears all rental filters', async () => {
+  captureSearch();
+  render(
+    <SearchProduct
+      initialDefinition={{
+        dealType: 'long_rent',
+        price: { max: 50000 },
+        moveInMax: 123000,
+        sellerType: 'owner',
+        noCommission: true,
+      }}
+    />,
+  );
+  const limit = screen.getByLabelText('На заселение до, ₽');
+  fireEvent.change(limit, { target: { value: '0' } });
+  await submitReadySearch();
+  expect(screen.getByText(/Укажите целую сумму/)).toBeTruthy();
+  expect(limit.closest('details')).toHaveProperty('open', true);
+  expect(document.activeElement).toBe(limit);
+  expect(replace).not.toHaveBeenCalled();
+  fireEvent.change(limit, { target: { value: '100 000' } });
+  expect(screen.queryByText(/Укажите целую сумму/)).toBeNull();
+  await submitReadySearch();
+  expect(routedDefinition().definition).toMatchObject({
+    moveInMax: 100000,
+    price: { max: 50000 },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Сбросить фильтры' }));
+  for (const key of ['moveInMax', 'noCommission', 'sellerType', 'price'])
+    expect(routedDefinition().definition).not.toHaveProperty(key);
+});
+
 test('commercial annual rent is shared between quick and expanded filters without replacing price or legacy monthly rates', async () => {
   const fetch = captureSearch();
   const definition: SearchDefinition = {

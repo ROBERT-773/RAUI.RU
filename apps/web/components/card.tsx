@@ -17,6 +17,7 @@ import { supportsAnnualCommercialRent } from '../lib/search-filter-capabilities'
 import { mediaHref } from '../lib/listing-external-media';
 import ListingMetrics from './listing-metrics';
 import ListingPaymentEstimate from './listing-payment-estimate';
+import ListingPublicSummary from './listing-public-summary';
 import ListingStation from './listing-station';
 import { ProfessionalIdentity } from './professional-identity';
 import {
@@ -96,6 +97,10 @@ export function Card({
         | 'longitude'
         | 'overview'
         | 'seller_type'
+        | 'availabilityConfirmedAt'
+        | 'rentalTerms'
+        | 'moveInAmount'
+        | 'noCommission'
         | 'published_at'
         | 'newBuild'
         | 'houseOffer'
@@ -484,6 +489,7 @@ export function Card({
           {listResult && quickActions}
         </div>
         <div className={styles.details}>
+          <ListingPublicSummary listing={listing} />
           {!compactHome && (metrics || deal) && (
             <div className={styles.secondary}>
               {metrics && <ListingMetrics id={listing.id} counts={metrics} />}
@@ -558,19 +564,12 @@ export function Card({
                 ))}
               </div>
             ) : (
-              overview && (
+              overview &&
+              (overview.contactName || overview.organizationName) && (
                 <p>
                   {[overview.contactName, overview.organizationName]
                     .filter(Boolean)
-                    .join(' · ') ||
-                    (
-                      {
-                        owner: 'Собственник',
-                        agent: 'Риелтор',
-                        agency: 'Агентство',
-                        developer: 'Застройщик',
-                      } as Record<string, string>
-                    )[listing.seller_type ?? '']}
+                    .join(' · ')}
                 </p>
               )
             )}

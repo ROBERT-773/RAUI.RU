@@ -92,7 +92,12 @@ export function appliedFilterButtons(
                   : field;
     const value =
       field === 'regionCode' ? regionName || 'название недоступно' : part.value;
-    const label = field === 'hasPhotos' ? value : part.label + ': ' + value;
+    const label =
+      field === 'hasPhotos' || field === 'noCommission'
+        ? value
+        : field === 'sellerType' && definition.sellerType === 'owner'
+          ? 'От собственника'
+          : part.label + ': ' + value;
     buttons.set(key, { key, label, part });
   }
   return [...buttons.values()];

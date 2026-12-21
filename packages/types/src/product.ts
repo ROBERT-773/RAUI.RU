@@ -1,6 +1,8 @@
-import type {
-  RentalCommissionPayer,
-  rentalPrepayments,
+import {
+  isLongRentHousing,
+  listingCategories,
+  type RentalCommissionPayer,
+  type rentalPrepayments,
 } from '@raui/types/listing-schema';
 export * from '@raui/types/listing-schema';
 
@@ -138,6 +140,107 @@ export interface PublicRentalTerms {
   longRentDuration?: LongRentDuration;
   guestCapacity?: number;
   minimumNights?: number;
+}
+
+export const maxRentalMoveInBudget = 999_999_999_999_999;
+export const rentalBudgetCategories = listingCategories.filter((category) =>
+  isLongRentHousing('long_rent', category),
+);
+
+export function supportsRentalBudgetSearch(
+  dealType?: string,
+  category?: string,
+  categoryGroup?: string,
+) {
+  return (
+    dealType === 'long_rent' &&
+    !categoryGroup &&
+    (!category || isLongRentHousing(dealType, category))
+  );
+}
+
+/** Missing commission is not evidence that the tenant pays nothing. */
+export function rentalNoCommission(terms?: PublicRentalTerms | null) {
+  if (!terms) return undefined;
+  const { commissionFixed, commission, commissionPayer } = terms;
+  if (commissionFixed !== undefined) {
+    if (!Number.isFinite(commissionFixed) || commissionFixed <= 0)
+      return undefined;
+    return commissionPayer === 'owner';
+  }
+  if (
+    commission === undefined ||
+    !Number.isFinite(commission) ||
+    commission < 0 ||
+    commission > 100
+  )
+    return undefined;
+  return commission === 0 || commissionPayer === 'owner';
+}
+
+// Use the decimal representation of the input so half a kopeck always
+// rounds up. Multiplication in binary first would lose cases such as 32768.70 × 15%.
+function roundedProduct(value: number, multiplier: bigint, divisor = 1n) {
+  const [digits, power = '0'] = value.toString().split('e');
+  const [whole, fraction = ''] = digits!.split('.');
+  const shift = Number(power) - fraction.length;
+  const numerator =
+    BigInt(whole! + fraction) * multiplier * 10n ** BigInt(Math.max(0, shift));
+  const denominator = divisor * 10n ** BigInt(Math.max(0, -shift));
+  return (numerator + denominator / 2n) / denominator;
+}
+
+/** Prepayment covers the first month. Open-ended terms cannot be priced exactly. */
+export function rentalMoveInBreakdown(
+  monthlyRent: string | number,
+  terms?: PublicRentalTerms | null,
+) {
+  const months =
+    terms?.prepayment === '1 месяц'
+      ? 1
+      : terms?.prepayment === '2 месяца'
+        ? 2
+        : terms?.prepayment === '3 месяца'
+          ? 3
+          : 0;
+  if (months === 0 || !terms) return null;
+  const rent = Number(monthlyRent);
+  const { deposit, commission, commissionFixed } = terms;
+  if (
+    !Number.isFinite(rent) ||
+    rent <= 0 ||
+    deposit === undefined ||
+    !Number.isFinite(deposit) ||
+    deposit < 0
+  )
+    return null;
+  const noCommission = rentalNoCommission(terms);
+  if (noCommission === undefined) return null;
+  const monthly = roundedProduct(rent, 100n);
+  const prepaid = monthly * BigInt(months);
+  const security = roundedProduct(deposit, 100n);
+  const fee = noCommission
+    ? 0n
+    : commissionFixed !== undefined
+      ? roundedProduct(commissionFixed, 100n)
+      : roundedProduct(commission!, monthly, 100n);
+  // At 2^46 roubles neighbouring representable amounts are more than
+  // one kopeck apart. Never present that approximation as an exact total.
+  const total = prepaid + security + fee;
+  if (monthly === 0n || total >= 2n ** 46n * 100n) return null;
+  return {
+    prepaid: Number(prepaid) / 100,
+    deposit: Number(security) / 100,
+    fee: Number(fee) / 100,
+    total: Number(total) / 100,
+  };
+}
+
+export function rentalMoveInAmount(
+  monthlyRent: string | number,
+  terms?: PublicRentalTerms | null,
+) {
+  return rentalMoveInBreakdown(monthlyRent, terms)?.total ?? null;
 }
 
 export type SaleType = 'direct' | 'alternative';
@@ -309,6 +412,8 @@ export interface SearchDefinition {
   hasPhotos?: boolean | undefined;
   saleType?: SaleType | undefined;
   prepayment?: PublicRentalTerms['prepayment'] | undefined;
+  moveInMax?: number | undefined;
+  noCommission?: boolean | undefined;
   longRentDuration?: LongRentDuration | undefined;
   houseOffer?: HouseOffer | undefined;
   commercialLeaseTypes?: CommercialLeaseType[] | undefined;
@@ -366,6 +471,11 @@ export interface ListingMetrics {
 export interface ListingCard {
   published_at?: string;
   seller_type?: string;
+  region_code?: string | null;
+  availabilityConfirmedAt?: string;
+  rentalTerms?: PublicRentalTerms;
+  moveInAmount?: number;
+  noCommission?: boolean;
   overview?: {
     metrics?: ListingMetrics;
     previousPrice?: number;

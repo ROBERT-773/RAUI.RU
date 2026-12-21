@@ -41,6 +41,35 @@ test.each([
     { dealType: 'long_rent', price: { max: 50000 } },
   ],
   [
+    {
+      deal: 'long_rent',
+      budget: '60000',
+      moveInMax: '150000',
+      noCommission: '1',
+      sellerType: 'owner',
+    },
+    {
+      dealType: 'long_rent',
+      price: { max: 60000 },
+      moveInMax: 150000,
+      noCommission: true,
+      sellerType: 'owner',
+    },
+  ],
+  [
+    {
+      deal: 'sale',
+      moveInMax: '150000',
+      noCommission: 'true',
+      sellerType: 'owner',
+    },
+    { dealType: 'sale', sellerType: 'owner' },
+  ],
+  [
+    { deal: 'long_rent', moveInMax: '1e5', noCommission: '0' },
+    { dealType: 'long_rent' },
+  ],
+  [
     { deal: 'short_rent', city: 'moscow' },
     { dealType: 'short_rent', locality: 'Москва' },
   ],

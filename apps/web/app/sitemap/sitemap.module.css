@@ -42,3 +42,35 @@
 .xml {
   margin-block: 1.25rem 0;
 }
+
+.listings {
+  margin-block-start: 1.5rem;
+  scroll-margin-block-start: 6rem;
+}
+
+.listings ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.listings li {
+  border-block-start: 1px solid var(--raui-line);
+}
+
+.listings a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  max-width: 100%;
+  padding-block: 0.5rem;
+  color: var(--raui-link, var(--raui-focus));
+  overflow-wrap: anywhere;
+  text-underline-offset: 0.2em;
+  scroll-margin-block-end: calc(4.75rem + env(safe-area-inset-bottom));
+}
+
+.listings > a {
+  margin-inline-end: 1rem;
+  font-weight: 650;
+}

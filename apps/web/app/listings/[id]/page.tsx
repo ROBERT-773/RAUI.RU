@@ -1,5 +1,12 @@
 import ListingMetrics from '../../../components/listing-metrics';
-import { cleanListingTerms } from '@raui/types/product';
+import {
+  cleanListingTerms,
+  isLongRentHousing,
+  rentalNoCommission,
+} from '@raui/types/product';
+import { Availability, rub } from '../../../components/listing-public-summary';
+import ConfirmAvailability from '../../../components/confirm-availability';
+import MoveInCalculator from '../../../components/move-in-calculator';
 import ListingFavorite from '../../../components/listing-favorite';
 import ListingStation from '../../../components/listing-station';
 import BonusHighlightBadge from '../../../components/bonus-highlight-badge';
@@ -39,6 +46,7 @@ import {
 import {
   commercialRate,
   rentalFacts,
+  assumesTenantFee,
   rentalMoveInAmount,
 } from '../../../lib/rental-facts';
 import { displayPartnerCommission } from '../../../lib/partner-commission';
@@ -138,13 +146,16 @@ export default async function Page({
     data.dealType,
     data.property.category_code,
   );
-  const moveInAmount =
-    data.dealType === 'long_rent' &&
-    !['land', 'commercial', 'parking'].includes(data.property.category_code)
-      ? rentalMoveInAmount(data.price, data.rentalTerms)
-      : null;
+  const housingRent = isLongRentHousing(
+    data.dealType,
+    data.property.category_code,
+  );
+  const moveInAmount = housingRent
+    ? rentalMoveInAmount(data.price, data.rentalTerms)
+    : null;
   const rentCommission = facts.find(({ label }) => label === 'Комиссия');
   const noCommission =
+    (housingRent && rentalNoCommission(data.rentalTerms) === true) ||
     rentCommission?.value === 'Без комиссии' ||
     (data.dealType === 'sale' && data.clientCommission?.amount === 0);
   const sale =
@@ -305,10 +316,20 @@ export default async function Page({
                 { label: catalogTitle(region, intent), href: catalog },
               ]
             : [{ label: 'Поиск недвижимости', href: '/search' }]),
-          ...(intent === 'sale' &&
+          ...((intent === 'sale' ||
+            (intent === 'long_rent' &&
+              data.property.category_code === 'apartment')) &&
           region_code === dolgoprudnyCatalog.regionCode &&
           locality === dolgoprudnyCatalog.locality
-            ? [{ label: locality, href: dolgoprudnyCatalog.path }]
+            ? [
+                {
+                  label: locality,
+                  href:
+                    intent === 'long_rent'
+                      ? dolgoprudnyCatalog.rentPath
+                      : dolgoprudnyCatalog.path,
+                },
+              ]
             : []),
           { label: headline, href: '/listings/' + id },
         ]}
@@ -351,8 +372,31 @@ export default async function Page({
                 {formatListingPrice(data.price, data.dealType)}
               </p>
               {noCommission && (
-                <p className={styles.confirmedTerm}>Без комиссии</p>
+                <p className={styles.confirmedTerm}>
+                  {housingRent && data.rentalTerms?.commissionPayer === 'owner'
+                    ? 'Без комиссии для арендатора'
+                    : 'Без комиссии'}
+                </p>
               )}
+              {housingRent && (
+                <p>
+                  {moveInAmount === null ? (
+                    'Сумма при заселении требует уточнения'
+                  ) : (
+                    <>
+                      <strong>При заселении {rub(moveInAmount)}</strong>
+                      {data.rentalTerms?.utilitiesIncluded !== true &&
+                        ' без ЖКУ'}
+                      {assumesTenantFee(data.rentalTerms) &&
+                        ' · Уточните, кто платит комиссию'}
+                    </>
+                  )}
+                </p>
+              )}
+              <Availability
+                seller={data.sellerType}
+                confirmed={data.availabilityConfirmedAt}
+              />
             </div>
             <ListingSecondaryActions
               key={id}
@@ -392,6 +436,13 @@ export default async function Page({
                 </Link>
                 <ListingPrintButton />
               </div>
+              {management === 'owner' && data.version !== undefined && (
+                <ConfirmAvailability
+                  key={id + ':' + data.version}
+                  id={id}
+                  version={data.version}
+                />
+              )}
               {transitDetails}
             </>
           )}
@@ -518,6 +569,13 @@ export default async function Page({
                 )}
               </section>
             )}
+          {housingRent && (
+            <MoveInCalculator
+              key={id + ':' + data.version}
+              rent={data.price}
+              terms={data.rentalTerms}
+            />
+          )}
           {facts.length > 0 && (
             <section className={styles.section}>
               <h2>Условия аренды</h2>

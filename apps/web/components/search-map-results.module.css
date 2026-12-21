@@ -132,6 +132,7 @@
 }
 
 .quickFilters .quickOption summary,
+.quickFilters .quickCheck,
 .quickFilters .geography button {
   box-sizing: border-box;
   display: inline-flex;
@@ -145,6 +146,16 @@
   color: var(--raui-ink, #152b3a);
   font: inherit;
   cursor: pointer;
+}
+
+.quickFilters .quickCheck:has(input:checked) {
+  background: var(--raui-surface);
+  border-color: var(--raui-action, #155642);
+}
+.quickFilters .quickCheck input[type='checkbox'] {
+  margin: 0;
+  flex-shrink: 0;
+  accent-color: var(--raui-action, #155642);
 }
 
 .quickOption summary::after {
@@ -165,6 +176,26 @@
   border: 1px solid var(--raui-line, #d7e1e7);
   border-radius: 0.75rem;
   background: var(--raui-surface, #fff);
+}
+
+.budgetPanel strong,
+.budgetPanel .rangeError,
+.budgetHint {
+  grid-column: 1 / -1;
+}
+.budgetHint {
+  margin: 0;
+  flex-basis: 100%;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: var(--raui-ink);
+}
+.quickPanel.budgetPanel {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.budgetPanel .moveInLimit,
+.budgetPanel > button {
+  grid-column: 1 / -1;
 }
 
 @media (min-width: 720px) {
@@ -194,6 +225,20 @@
   .quickPanel > button {
     grid-column: 3;
     grid-row: 1;
+  }
+  .quickPanel.budgetPanel {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr) auto;
+  }
+  .budgetPanel .moveInLimit {
+    grid-column: 3;
+    grid-row: 2;
+  }
+  .budgetPanel > button {
+    grid-column: 4;
+    grid-row: 2;
+  }
+  .budgetPanel.quickPanel > .rangeError {
+    grid-row: auto;
   }
   @supports selector(details::details-content) {
     .quickOption[open],
@@ -231,6 +276,7 @@
     grid-row: auto;
   }
   .quickFilters .quickOption summary,
+  .quickFilters .quickCheck,
   .quickFilters .geography button,
   .quickFilters .quickSelect select {
     width: 100%;

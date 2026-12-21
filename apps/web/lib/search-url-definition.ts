@@ -3,6 +3,7 @@ import {
   supportsAccessibilitySearch,
   supportsCommercialLeaseType,
   supportsHouseOffer,
+  supportsRentalBudgetSearch,
   type SearchDefinition,
 } from '@raui/types/product';
 import { readCommercialLeaseTypes, readHouseOffer } from './labels';
@@ -25,6 +26,7 @@ import {
   supportsCountrySearchAttribute,
   supportsParkingSearchAttribute,
   supportsRoomSearchAttribute,
+  validMoveInBudget,
 } from './search-filter-capabilities';
 import { normalizeNewBuildFilters } from './new-build-facts';
 import { readSearchGeoAreas } from './search-geo-definition';
@@ -101,7 +103,29 @@ export function normalizeSearchDefinition(
   }
 
   const { attributes: filters, category, dealType } = normalized;
+  const residentialRent = supportsRentalBudgetSearch(
+    dealType,
+    category,
+    normalized.categoryGroup,
+  );
+  if (
+    normalized.moveInMax !== undefined &&
+    (!residentialRent || !validMoveInBudget(normalized.moveInMax))
+  ) {
+    normalized = { ...normalized };
+    delete normalized.moveInMax;
+  }
+  if (
+    normalized.noCommission !== undefined &&
+    (!residentialRent || normalized.noCommission !== true)
+  ) {
+    normalized = { ...normalized };
+    delete normalized.noCommission;
+  }
   const incompatible = [
+    ...(normalized.noCommission && filters?.rent_commission !== undefined
+      ? ['rent_commission']
+      : []),
     ...accessibilitySearchCodes.filter(
       (code) =>
         filters?.[code] !== true ||

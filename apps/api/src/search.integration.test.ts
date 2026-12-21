@@ -977,7 +977,7 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
       },
     );
     await t.test(
-      'long-rent duration uses the advertised term across search surfaces',
+      'long-rent duration and move-in budget match across search surfaces',
       async () => {
         const options = ['year_or_longer', 'several_months', null] as const;
         const listingIds: string[] = [];
@@ -1012,6 +1012,16 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
                 {
                   prepayment: '1 месяц',
                   ...(duration ? { longRentDuration: duration } : {}),
+                  ...(duration === 'year_or_longer' && {
+                    deposit: 5000,
+                    commissionFixed: 10000,
+                    commissionPayer: 'owner',
+                  }),
+                  ...(duration === 'several_months' && {
+                    deposit: 0,
+                    commission: 50,
+                    commissionPayer: 'tenant',
+                  }),
                 },
                 first,
               ],
@@ -1025,6 +1035,49 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
           const preferMonths = { ...scope, longRentDuration: 'several_months' };
           await expectResults(preferYear, [year]);
           await expectResults(preferMonths, [months]);
+          const budget = {
+            ...scope,
+            sellerType: 'owner',
+            moveInMax: 50000,
+            noCommission: true,
+          };
+          await expectResults(budget, [year]);
+          await expectResults({ ...scope, moveInMax: 49999 }, []);
+          await expectResults({ ...scope, moveInMax: 67500 }, [year, months]);
+          await expectResults({ ...scope, noCommission: true }, [year]);
+          await pool.query(
+            'UPDATE listings SET availability_confirmed_at=now() WHERE id=$1',
+            [year],
+          );
+          await syncSearchIndex();
+          // Rebuilding existing documents must produce the same costs as incremental sync.
+          await search.reindex();
+          await syncSearchIndex();
+          const indexed = await index.request(
+            '/' + index.alias + '/_doc/' + year,
+          );
+          const source = indexed._source as Record<string, unknown>;
+          assert.equal(source.move_in_amount, 50000);
+          assert.equal(source.no_commission, true);
+          assert.equal(source.seller_type, 'owner');
+          assert.equal('rental_payment' in source, false);
+          await expectResults(budget, [year]);
+          const page = await call('search', 'POST', budget);
+          assert.equal(page.data.total, 1);
+          const card = (page.data.items as Record<string, unknown>[])[0]!;
+          assert.equal(card.moveInAmount, 50000);
+          assert.equal(card.noCommission, true);
+          assert.equal(card.seller_type, 'owner');
+          assert.equal(
+            source.availability_confirmed_at,
+            card.availabilityConfirmedAt,
+          );
+          assert.match(
+            String(card.availabilityConfirmedAt),
+            /^\d{4}-\d{2}-\d{2}T/,
+          );
+          assert.equal('rental_payment' in card, false);
+          assert.equal('terms' in card, false);
           const detail = await call('listings/' + year + '/public', 'GET');
           assert.equal(detail.status, 200);
           assert.equal(
@@ -1036,7 +1089,10 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
           const saved = await call(
             'account/saved-searches',
             'POST',
-            { name: 'Аренда от года', definition: preferYear },
+            {
+              name: 'Аренда от года',
+              definition: { ...preferYear, ...budget },
+            },
             buyer,
           );
           assert.equal(saved.status, 201);
@@ -1045,11 +1101,12 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
             searchSchema.parse(saved.data.definition).longRentDuration,
             'year_or_longer',
           );
+          const restored = searchSchema.parse(saved.data.definition);
+          assert.equal(restored.moveInMax, 50000);
+          assert.equal(restored.noCommission, true);
+          assert.equal(restored.sellerType, 'owner');
           assert.deepEqual(
-            await search.savedSearchMatches(
-              searchSchema.parse(preferYear),
-              listingIds,
-            ),
+            await search.savedSearchMatches(restored, listingIds),
             { matched: [year], waiting: [] },
           );
           assert.equal(
@@ -1060,12 +1117,39 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
 
           // Verify that an outdated search index cannot retain the previous term.
           await pool.query(
-            'UPDATE listings SET terms=terms || \'{"longRentDuration":"several_months"}\'::jsonb WHERE id=$1',
+            'UPDATE listings SET terms=terms || \'{"longRentDuration":"several_months","commissionPayer":"tenant"}\'::jsonb WHERE id=$1',
             [year],
           );
           await expectResults(preferYear, []);
+          await expectResults(budget, []);
+          assert.deepEqual(
+            await search.savedSearchMatches(
+              searchSchema.parse(budget),
+              listingIds,
+            ),
+            { matched: [], waiting: [] },
+          );
           await syncSearchIndex();
           await expectResults(preferMonths, [year, months]);
+          await expectResults({ ...scope, moveInMax: 60000 }, [year]);
+          const revised = await call('search', 'POST', {
+            ...scope,
+            moveInMax: 60000,
+          });
+          assert.equal(
+            'availabilityConfirmedAt' in (revised.data.items as object[])[0]!,
+            false,
+          );
+          // Half a kopeck rounds up. No match one kopeck over the budget.
+          await pool.query(
+            `UPDATE listings SET price=32768.70,
+             terms=(terms - 'commissionFixed') || '{"deposit":0,"prepayment":"1 месяц","commissionPayer":"tenant","commission":15}'::jsonb
+             WHERE id=$1`,
+            [year],
+          );
+          await syncSearchIndex();
+          await expectResults({ ...scope, moveInMax: 37684 }, []);
+          await expectResults({ ...scope, moveInMax: 37685 }, [year]);
         } finally {
           if (savedId)
             await call(
@@ -2857,6 +2941,127 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
       },
     );
     await t.test(
+      'recent rentals and the showcase use the same confirmed public terms without exposing private fields',
+      async () => {
+        const property = randomUUID();
+        const id = randomUUID();
+        const photo = randomUUID();
+        await pool.query(
+          `INSERT INTO properties(id,created_by,category_code,address_id,attributes)
+           SELECT $1,p.created_by,p.category_code,p.address_id,p.attributes
+           FROM properties p JOIN listings l ON l.property_id=p.id WHERE l.id=$2`,
+          [property, first],
+        );
+        await pool.query(
+          `INSERT INTO listings(id,property_id,source_id,seller_id,deal_type,price,title,description,
+                      status,published_at,availability_confirmed_at,terms)
+           SELECT $1,$2,source_id,seller_id,'long_rent',50000,'Квартира','Свободна для аренды',
+                  'published',now()-interval '1 hour',now(),$3 FROM listings WHERE id=$4`,
+          [
+            id,
+            property,
+            {
+              prepayment: '2 месяца',
+              deposit: 25000,
+              commission: 50,
+              commissionPayer: 'owner',
+              rentalPartnerBonusPercent: 10,
+              privateNote: 'hidden-fixture',
+            },
+            first,
+          ],
+        );
+        try {
+          await pool.query(
+            `INSERT INTO media (id,listing_id,uploaded_by,kind,original_key,mime,state,variants)
+             VALUES ($1,$2,$3,'photo',$4,'image/webp','ready',$5)`,
+            [
+              photo,
+              id,
+              seller,
+              'original/' + photo,
+              {
+                small: {
+                  width: 100,
+                  height: 80,
+                  mime: 'image/webp',
+                  key: 'preview/' + photo,
+                },
+              },
+            ],
+          );
+          await pool.query(
+            `INSERT INTO bonus_promotion_activations(user_id,listing_id,kind,cost,started_at,ends_at,region_code)
+             VALUES ($1,$2,'showcase',300,now(),now()+interval '7 days','moscow')`,
+            [seller, id],
+          );
+          const feed = async () => {
+            const response = await call(
+              'search/recent?regionCode=moscow',
+              'GET',
+            );
+            assert.equal(response.status, 200);
+            const find = (key: string) =>
+              (
+                response.data[key] as Record<string, unknown>[] | undefined
+              )?.find((item) => item.id === id);
+            return [find('items'), find('showcase')] as const;
+          };
+          const detail = await call('listings/' + id + '/public', 'GET');
+          assert.equal(detail.status, 200);
+          assert.equal(typeof detail.data.availabilityConfirmedAt, 'string');
+          for (const card of await feed()) {
+            assert.ok(card);
+            assert.equal(card.seller_type, 'owner');
+            assert.equal(card.moveInAmount, 125000);
+            assert.equal(card.noCommission, true);
+            assert.equal(
+              card.availabilityConfirmedAt,
+              detail.data.availabilityConfirmedAt,
+            );
+            assert.deepEqual(card.rentalTerms, detail.data.rentalTerms);
+            assert.doesNotMatch(
+              JSON.stringify(card),
+              /rental_payment|rentalPartnerBonusPercent|privateNote|hidden-fixture|availability_confirmed_at/,
+            );
+          }
+          // A legacy offer with only a deposit has neither a known fee nor a confirmed date.
+          await pool.query(
+            `UPDATE listings SET terms='{"deposit":0}'::jsonb WHERE id=$1`,
+            [id],
+          );
+          for (const card of await feed()) {
+            assert.ok(card);
+            assert.deepEqual(card.rentalTerms, { deposit: 0 });
+            for (const field of [
+              'moveInAmount',
+              'noCommission',
+              'availabilityConfirmedAt',
+            ])
+              assert.equal(field in card, false);
+          }
+          await pool.query(
+            "UPDATE listings SET published_at=now()-interval '15 days' WHERE id=$1",
+            [id],
+          );
+          const [recent, showcase] = await feed();
+          assert.equal(recent, undefined);
+          assert.equal(showcase?.id, id);
+        } finally {
+          await pool.query(
+            'DELETE FROM bonus_promotion_activations WHERE listing_id=$1',
+            [id],
+          );
+          await pool.query('DELETE FROM media WHERE id=$1', [photo]);
+          await pool.query(
+            "UPDATE listings SET status='archived' WHERE id=$1",
+            [id],
+          );
+          await syncSearchIndex();
+        }
+      },
+    );
+    await t.test(
       'search page database work stays batched as result count grows',
       async () => {
         const db = app.get(Database);
@@ -3207,9 +3412,25 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
           organization,
           first,
         ]);
-        while (await search.sync()) {
-          /* Drain. */
-        }
+        const sellerResults = async (sellerType: string) =>
+          call('search/selection', 'POST', {
+            ids: [first],
+            definition: { sellerType },
+          });
+        // A publisher with the personal owner role is acting for an agency.
+        assert.deepEqual(listingIdsOf(await sellerResults('owner')), []);
+        await syncSearchIndex();
+        assert.deepEqual(listingIdsOf(await sellerResults('owner')), []);
+        const agency = await sellerResults('agency');
+        assert.deepEqual(listingIdsOf(agency), [first]);
+        assert.equal(
+          (agency.data.items as { seller_type: string }[])[0]!.seller_type,
+          'agency',
+        );
+        assert.equal(
+          (await call('listings/' + first + '/public', 'GET')).data.sellerType,
+          'agency',
+        );
         await pool.query(
           'UPDATE memberships SET active=false WHERE organization_id=$1',
           [organization],
@@ -3363,6 +3584,20 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
         assert.equal(firstResponse.status, 200);
         const initial = (await firstResponse.json()) as { id: string }[];
         assert.equal(initial.length, 49999, 'Reserve one URL for the homepage');
+        const shortPage = await fetch(base + '/v1/search/sitemap?limit=21');
+        assert.equal(shortPage.status, 200);
+        assert.deepEqual(await shortPage.json(), initial.slice(0, 21));
+        const after = await fetch(
+          base + '/v1/search/sitemap?limit=21&after=' + initial[19]!.id,
+        );
+        assert.equal(after.status, 200);
+        assert.deepEqual(await after.json(), initial.slice(20, 41));
+        for (const bad of ['0', '-1', '1.5', '50000', '1&limit=2']) {
+          assert.equal(
+            (await fetch(base + '/v1/search/sitemap?limit=' + bad)).status,
+            400,
+          );
+        }
         const response = await fetch(base + '/v1/search/sitemap/partitions');
         assert.equal(response.status, 200);
         const partitions = (await response.json()) as {

@@ -3571,6 +3571,7 @@ post /v1/organizations
 post /v1/properties
 post /v1/listings
 post /v1/listings/{id}/renew
+post /v1/listings/{id}/confirm-availability
 patch /v1/listings/{id}/price
 patch /v1/listings/{id}/active-edit
 delete /v1/listings/{id}

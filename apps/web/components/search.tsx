@@ -1,6 +1,10 @@
 'use client';
 import { Button } from '@raui/ui';
-import { supportsAccessibilitySearch } from '@raui/types/product';
+import {
+  maxRentalMoveInBudget,
+  supportsAccessibilitySearch,
+  supportsRentalBudgetSearch,
+} from '@raui/types/product';
 import { useAnimate } from 'motion/react-mini';
 import {
   useCallback,
@@ -56,6 +60,7 @@ import {
   annualCommercialRentLabel,
   isCountryHouse,
   isSaleOnlySearchAttribute,
+  parseMoveInBudget,
   searchAreaInputs,
   searchAreaLabels,
   rangeInputs,
@@ -110,6 +115,15 @@ async function fetchSearchPage(
 }
 
 const listingNumber = new Intl.NumberFormat('ru-RU');
+function budgetInputs(definition?: SearchDefinition) {
+  return {
+    amount: definition?.moveInMax
+      ? listingNumber.format(definition.moveInMax)
+      : '',
+    noCommission: definition?.noCommission === true,
+  };
+}
+
 const listingPlural = new Intl.PluralRules('ru-RU');
 const mobileFilterViewport = '(max-width: 719px)';
 function listenForFilterLayout(onChange: () => void) {
@@ -312,6 +326,15 @@ function readFilterDraft(
     ? undefined
     : String(data.get('locality') ?? '').trim() || undefined;
   const next = { ...definition };
+  delete next.moveInMax;
+  delete next.noCommission;
+  const amount = String(data.get('moveInMax') ?? '').trim();
+  if (amount) {
+    const limit = parseMoveInBudget(amount);
+    if (limit === undefined) return;
+    next.moveInMax = limit;
+  }
+  if (data.has('noCommission')) next.noCommission = true;
   if (supportsProjectFilters(dealType, filterCategory)) {
     const developerId = data.get('developerId');
     const complexId = data.get('complexId');
@@ -642,6 +665,14 @@ function SearchView({
   const [regionAttempt, setRegionAttempt] = useState(0);
   const [localityDraft, setLocalityDraft] = useState(definition.locality ?? '');
   const [dealDraft, setDealDraft] = useState(definition.dealType ?? '');
+  const [sellerDraft, setSellerDraft] = useState<string>(
+    definition.sellerType ?? '',
+  );
+  const [budget, setBudget] = useState(() => budgetInputs(definition));
+  const budgetScope = supportsRentalBudgetSearch(
+    dealDraft,
+    categoryDraft || undefined,
+  );
   const [annualRent, setAnnualRent] = useState(() =>
     rangeInputs(definition.commercialRentPricePerM2Year),
   );
@@ -957,6 +988,8 @@ function SearchView({
     filterForm.current?.reset();
     setCategoryDraft(next.categoryGroup ?? next.category ?? '');
     setDealDraft(next.dealType ?? '');
+    setSellerDraft(next.sellerType ?? '');
+    setBudget(budgetInputs(next));
     setAnnualRent(rangeInputs(next.commercialRentPricePerM2Year));
     setAreaDraft({
       land: searchAreaInputs(next, 'land'),
@@ -1029,6 +1062,21 @@ function SearchView({
       setNotice('Дождитесь загрузки фильтров или повторите загрузку.');
       return;
     }
+    const moveIn = form.elements.namedItem('moveInMax');
+    if (
+      moveIn instanceof HTMLInputElement &&
+      moveIn.value.trim() &&
+      parseMoveInBudget(moveIn.value) === undefined
+    ) {
+      const message =
+        'Укажите целую сумму от 1 до ' +
+        listingNumber.format(maxRentalMoveInBudget) +
+        ' ₽.';
+      moveIn.setCustomValidity(message);
+      setRangeError({ field: moveIn, message });
+      revealInvalidField(moveIn);
+      return;
+    }
     const upper = reversedRange(form);
     if (upper) {
       const group = upper
@@ -1068,6 +1116,8 @@ function SearchView({
 
   const priceError =
     rangeError?.field.name === 'max' ? rangeError.message : null;
+  const budgetError =
+    rangeError?.field.name === 'moveInMax' ? rangeError.message : null;
   const sameDeal = dealDraft === (definition.dealType ?? '');
   const geography = (
     <div className={resultStyles.geography}>
@@ -1269,6 +1319,7 @@ function SearchView({
                       onChange={(event) => {
                         const nextDeal = event.currentTarget.value;
                         setDealDraft(nextDeal);
+                        setBudget(budgetInputs());
                         setAnnualRent(rangeInputs(undefined));
                         if (
                           categoryDraft === apartmentSaleGroup &&
@@ -1291,7 +1342,12 @@ function SearchView({
             <select
               name="category"
               value={categoryDraft}
-              onChange={(event) => setCategoryDraft(event.currentTarget.value)}
+              onChange={(event) => {
+                const next = event.currentTarget.value;
+                setCategoryDraft(next);
+                if (!supportsRentalBudgetSearch(dealDraft, next || undefined))
+                  setBudget(budgetInputs());
+              }}
             >
               {rural ? (
                 <>
@@ -1396,9 +1452,21 @@ function SearchView({
             name="quick-search-filter"
           >
             <summary>
-              {annualRentScope ? 'Цена помещения, ₽/мес.' : 'Цена'}
+              {annualRentScope
+                ? 'Цена помещения, ₽/мес.'
+                : budgetScope
+                  ? 'Цена и заселение'
+                  : 'Цена'}
             </summary>
-            <div className={resultStyles.quickPanel} key={dealDraft}>
+            <div
+              className={
+                budgetScope
+                  ? resultStyles.quickPanel + ' ' + resultStyles.budgetPanel
+                  : resultStyles.quickPanel
+              }
+              key={dealDraft}
+            >
+              {budgetScope && <strong>Аренда за месяц, ₽</strong>}
               <label>
                 {annualRentScope
                   ? 'Цена помещения от, ₽/мес.'
@@ -1439,6 +1507,57 @@ function SearchView({
                   {priceError}
                 </p>
               )}
+              {budgetScope && (
+                <>
+                  <label className={resultStyles.moveInLimit}>
+                    На заселение до, ₽
+                    <input
+                      name="moveInMax"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      placeholder="Например, 150 000"
+                      value={budget.amount}
+                      aria-invalid={budgetError ? true : undefined}
+                      aria-describedby={
+                        budgetError
+                          ? 'move-in-hint move-in-error'
+                          : 'move-in-hint'
+                      }
+                      onChange={(event) =>
+                        setBudget({
+                          ...budget,
+                          amount: event.currentTarget.value,
+                        })
+                      }
+                      onBlur={(event) => {
+                        const value = parseMoveInBudget(
+                          event.currentTarget.value,
+                        );
+                        if (value !== undefined)
+                          setBudget((current) => ({
+                            ...current,
+                            amount: listingNumber.format(value),
+                          }));
+                      }}
+                    />
+                  </label>
+                  {budgetError && (
+                    <p
+                      className={resultStyles.rangeError}
+                      id="move-in-error"
+                      role="alert"
+                    >
+                      {budgetError}
+                    </p>
+                  )}
+                  <p id="move-in-hint" className={resultStyles.budgetHint}>
+                    В лимит входят предоплата с первым месяцем, залог и комиссия
+                    жильца. Если плательщик не указан, считаем, что платит
+                    жилец. Без расчёта жильё не попадёт в подборку.
+                  </p>
+                </>
+              )}
               <Button type="submit" className="primary">
                 Применить
               </Button>
@@ -1452,7 +1571,42 @@ function SearchView({
               onChange={changeAnnualRent}
             />
           )}
+          <label className={'check-row ' + resultStyles.quickCheck}>
+            <input
+              type="checkbox"
+              checked={sellerDraft === 'owner'}
+              onChange={(event) =>
+                setSellerDraft(event.currentTarget.checked ? 'owner' : '')
+              }
+            />
+            <span>От собственника</span>
+          </label>
+          {budgetScope && (
+            <label className={'check-row ' + resultStyles.quickCheck}>
+              <input
+                name="noCommission"
+                type="checkbox"
+                checked={budget.noCommission}
+                aria-describedby={
+                  budget.noCommission ? 'commission-hint' : undefined
+                }
+                onChange={(event) =>
+                  setBudget({
+                    ...budget,
+                    noCommission: event.currentTarget.checked,
+                  })
+                }
+              />
+              <span>Без комиссии</span>
+            </label>
+          )}
           {!mobileFilters && geography}
+          {budgetScope && budget.noCommission && (
+            <p id="commission-hint" className={resultStyles.budgetHint}>
+              Только жильё без комиссии для жильца. Если условия комиссии не
+              указаны, объявление не попадёт в подборку.
+            </p>
+          )}
         </div>
         <details
           className="advanced-filters"
@@ -1604,6 +1758,8 @@ function SearchView({
               category={filterCategory}
               definition={definition}
               dealDraft={dealDraft}
+              sellerControl={{ value: sellerDraft, onChange: setSellerDraft }}
+              noCommission={budgetScope && budget.noCommission}
               areaInputs={area}
               onAreaChange={(end, value) => changeArea(areaScope, end, value)}
               plotInputs={areaDraft.plot}
@@ -1684,7 +1840,7 @@ function SearchView({
             </div>
           </div>
         </details>
-        {rangeError && !priceError && (
+        {rangeError && !priceError && !budgetError && (
           <p className={resultStyles.rangeError} role="alert">
             {rangeError.message}
           </p>

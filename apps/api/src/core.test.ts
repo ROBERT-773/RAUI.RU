@@ -2254,7 +2254,20 @@ test('OpenAPI enrichment preserves path metadata and query parameters on repeate
   }
   const sitemapParameters =
     document.paths['/v1/search/sitemap']!.get!.parameters!;
-  assert.equal(sitemapParameters.length, 3);
+  assert.equal(sitemapParameters.length, 4);
+  assert.deepEqual(
+    sitemapParameters.find(
+      (parameter) => 'name' in parameter && parameter.name === 'limit',
+    ),
+    {
+      in: 'query',
+      name: 'limit',
+      required: false,
+      description:
+        'Maximum results for an HTML catalog page. XML partitions keep the default size.',
+      schema: { type: 'integer', minimum: 1, maximum: 49999, default: 49999 },
+    },
+  );
   assert.ok(
     sitemapParameters.some(
       (parameter) => 'name' in parameter && parameter.name === 'scope',

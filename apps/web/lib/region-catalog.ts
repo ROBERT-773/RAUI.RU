@@ -1,5 +1,5 @@
 import 'server-only';
-import type { SearchDefinition } from '@raui/types/product';
+import type { ListingCard, SearchDefinition } from '@raui/types/product';
 import names from '../content/region-catalog-names.json';
 import { regionGuides } from './editorial';
 import { moscowDefinition, moscowPath } from './moscow-search';
@@ -13,6 +13,7 @@ export const dolgoprudnyCatalog = {
   locality: 'Долгопрудный',
   location: 'в Долгопрудном',
   path: '/kupit-kvartiru/dolgoprudny',
+  rentPath: '/snyat-kvartiru/dolgoprudny',
 } as const;
 const locations: Record<string, { slug: string; location: string }> = names;
 export const catalogRegions = regionGuides.map((guide) => {
@@ -96,16 +97,36 @@ export function catalogDefinition(
     limit: 20,
   };
 }
-export function dolgoprudnyCatalogDefinition(limit = 20): SearchDefinition {
+export function dolgoprudnyCatalogDefinition(
+  limit = 20,
+  dealType: 'sale' | 'long_rent' = 'sale',
+): SearchDefinition {
   const { regionCode, locality } = dolgoprudnyCatalog;
   return {
     regionCode,
     locality,
-    dealType: 'sale',
-    categoryGroup: apartmentSaleGroup,
+    dealType,
+    ...(dealType === 'sale'
+      ? { categoryGroup: apartmentSaleGroup }
+      : { category: 'apartment' }),
     limit,
   };
 }
+
+export function isDolgoprudnyRental(item: ListingCard) {
+  return (
+    item?.deal_type === 'long_rent' &&
+    item.category === 'apartment' &&
+    item.locality === dolgoprudnyCatalog.locality &&
+    item.region_code === dolgoprudnyCatalog.regionCode
+  );
+}
+
+export const dolgoprudnyRentLink = {
+  href: dolgoprudnyCatalog.rentPath,
+  label: catalogTitle(dolgoprudnyCatalog, 'long_rent'),
+};
+
 export type CatalogCounts = {
   items: {
     code: string;

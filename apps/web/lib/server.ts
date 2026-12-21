@@ -236,6 +236,11 @@ export async function recentListings(regionCode?: string) {
           | 'price'
           | 'deal_type'
           | 'category'
+          | 'seller_type'
+          | 'availabilityConfirmedAt'
+          | 'rentalTerms'
+          | 'moveInAmount'
+          | 'noCommission'
           | 'locality'
           | 'latitude'
           | 'longitude'
@@ -274,12 +279,14 @@ export async function publicPromotionTariffs() {
 export async function searchCatalog(
   definition: SearchDefinition,
   reportRateLimit = false,
+  signal?: AbortSignal,
 ): Promise<SearchPage | null> {
   try {
     const response = await backendFetch('/v1/search', await headers(), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(definition),
+      ...(signal && { signal }),
     });
     if (reportRateLimit && response.status === 429)
       throw new BackendRateLimitError(response);
@@ -309,6 +316,8 @@ export interface Detail {
   rentalTerms?: PublicRentalTerms;
   professionals?: ListingProfessional[];
   sellerType?: SellerType;
+  version?: number;
+  availabilityConfirmedAt?: string;
   property: {
     category_code: string;
     region_code?: string | null;

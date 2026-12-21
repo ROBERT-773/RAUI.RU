@@ -26,6 +26,25 @@ afterEach(() => {
 
 const id = '00000000-0000-4000-8000-000000000001';
 const canonical = 'https://raui.example/listings/' + id;
+test('rent snippets use exact tenant costs and role only with sufficient data', () => {
+  const data = {
+    ...listing,
+    dealType: 'long_rent' as const,
+    price: '50000',
+    sellerType: 'agent' as const,
+    property: { ...listing.property, category_code: 'apartment' },
+  };
+  const unknown = listingPresentation(data).metadata;
+  expect(unknown.description).toContain('уточните у автора');
+  const exact = listingPresentation({
+    ...data,
+    rentalTerms: { deposit: 50000, prepayment: '1 месяц', commission: 25 },
+  }).metadata;
+  expect(exact.description).toContain('При заселении 112 500 ₽ без ЖКУ. Агент');
+  expect(exact.description).toContain('Уточните, кто платит комиссию');
+  expect(exact.openGraph?.description).toEqual(exact.description);
+  expect(exact.description!.length).toBeLessThanOrEqual(160);
+});
 const large = {
   width: 1280,
   height: 800,

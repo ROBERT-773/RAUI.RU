@@ -35,6 +35,9 @@ export const listingMapping = {
       commercial_lease_type: { type: 'keyword' },
       prepayment: { type: 'keyword' },
       long_rent_duration: { type: 'keyword' },
+      move_in_amount: { type: 'double' },
+      no_commission: { type: 'boolean' },
+      availability_confirmed_at: { type: 'date' },
       new_build_completion_status: { type: 'keyword' },
       new_build_completion_year: { type: 'integer' },
       new_build_finish: { type: 'keyword' },
@@ -113,6 +116,10 @@ export class SearchIndex {
           prepayment: listingMapping.mappings.properties.prepayment,
           long_rent_duration:
             listingMapping.mappings.properties.long_rent_duration,
+          move_in_amount: listingMapping.mappings.properties.move_in_amount,
+          no_commission: listingMapping.mappings.properties.no_commission,
+          availability_confirmed_at:
+            listingMapping.mappings.properties.availability_confirmed_at,
           new_build_completion_status:
             listingMapping.mappings.properties.new_build_completion_status,
           new_build_completion_year:

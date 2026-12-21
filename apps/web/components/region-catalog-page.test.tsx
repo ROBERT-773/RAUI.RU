@@ -14,13 +14,16 @@ vi.mock('./search', () => ({
   default: function Search({
     title,
     children,
+    initialPage,
   }: {
     title: string;
     children: ReactNode;
+    initialPage: { items: { id?: string }[] };
   }) {
     return (
       <>
         <h1>{title}</h1>
+        <output>{initialPage.items.map(({ id }) => id).join(',')}</output>
         {children}
       </>
     );
@@ -49,10 +52,15 @@ test.each([
   [null, 'sale', '/kupit'],
   [null, 'long_rent', '/snyat'],
   ['dolgoprudny', 'sale', '/kupit-kvartiru/dolgoprudny'],
+  ['dolgoprudny', 'long_rent', '/snyat-kvartiru/dolgoprudny'],
 ] as const)(
   'keeps the catalog canonical URL, Open Graph and structured data aligned for %s %s',
   async (slug, intent, path) => {
-    searchCatalog.mockResolvedValue({ items: [{}] });
+    searchCatalog.mockResolvedValue({
+      items: [
+        slug === 'dolgoprudny' && intent === 'long_rent' ? cityRental : {},
+      ],
+    });
     const meta = await catalogMetadata(slug, intent);
     const url = 'https://raui.ru' + path;
     expect(meta.alternates?.canonical).toBe(url);
@@ -109,6 +117,95 @@ test.each([
     );
   },
 );
+
+const cityRental = {
+  id: 'city-lease',
+  region_code: 'moscow_oblast',
+  locality: 'Долгопрудный',
+  category: 'apartment',
+  deal_type: 'long_rent',
+};
+
+describe('Dolgoprudny long-term rental apartments', () => {
+  beforeEach(() => {
+    searchCatalog.mockReset();
+  });
+
+  const city = { slug: 'dolgoprudny', intent: 'long_rent' } as const;
+  const region = { slug: 'moskovskaya-oblast', intent: 'long_rent' } as const;
+  const path = '/snyat-kvartiru/dolgoprudny';
+  const other = [
+    { ...cityRental, id: 'sale', deal_type: 'sale' },
+    { ...cityRental, id: 'daily', deal_type: 'short_rent' },
+    { ...cityRental, id: 'room', category: 'room' },
+    { ...cityRental, id: 'another-city', locality: 'Химки' },
+    { ...cityRental, id: 'another-region', region_code: 'moscow' },
+  ];
+
+  test('only shows rental apartments from the exact city, region and deal, including the parent links', async () => {
+    searchCatalog.mockResolvedValue({ items: [...other, cityRental] });
+    const meta = await catalogMetadata(city.slug, city.intent);
+    expect(searchCatalog).toHaveBeenCalledWith(
+      {
+        regionCode: 'moscow_oblast',
+        locality: 'Долгопрудный',
+        category: 'apartment',
+        dealType: 'long_rent',
+        limit: 20,
+      },
+      true,
+    );
+    expect(meta).toMatchObject({
+      title: 'Снять квартиру в Долгопрудном',
+      description: expect.stringContaining('на длительный срок'),
+      alternates: { canonical: 'https://raui.ru' + path },
+      robots: { index: true, follow: true },
+    });
+    const html = renderToStaticMarkup(await RegionalCatalogPage(city));
+    expect(html).toContain('<h1>Снять квартиру в Долгопрудном</h1>');
+    expect(html).toContain('<output>city-lease</output>');
+    expect(html).toContain('href="/snyat-kvartiru/moskovskaya-oblast"');
+    expect(html).toContain('href="/region/moskovskaya-oblast"');
+    for (const slug of [null, region.slug]) {
+      const landing = renderToStaticMarkup(
+        await RegionalCatalogPage({ ...region, slug }),
+      );
+      expect(landing).toContain('href="' + path + '"');
+    }
+  });
+
+  test('empty or unrelated inventory stays out of the menu and index', async () => {
+    for (const items of [[], other]) {
+      searchCatalog.mockResolvedValue({ items });
+      expect((await catalogMetadata(city.slug, city.intent)).robots).toEqual({
+        index: false,
+        follow: true,
+      });
+      expect(
+        renderToStaticMarkup(await RegionalCatalogPage(region)),
+      ).not.toContain(path);
+    }
+  });
+
+  test('links a match beyond the first page and tolerates an unavailable inventory probe', async () => {
+    for (const available of [true, false]) {
+      searchCatalog
+        .mockResolvedValueOnce({ items: other, cursor: 'next' })
+        .mockResolvedValueOnce(available ? { items: [cityRental] } : null);
+      const html = renderToStaticMarkup(await RegionalCatalogPage(region));
+      expect(html.includes('href="' + path + '"')).toBe(available);
+      expect(searchCatalog).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          limit: 1,
+          locality: 'Долгопрудный',
+          dealType: 'long_rent',
+        }),
+        false,
+        expect.any(AbortSignal),
+      );
+    }
+  });
+});
 
 describe('Dolgoprudny apartments for sale', () => {
   beforeEach(() => {

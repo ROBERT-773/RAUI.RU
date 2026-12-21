@@ -15,11 +15,14 @@ import {
   catalogDefinition,
   dolgoprudnyCatalog,
   dolgoprudnyCatalogDefinition,
+  dolgoprudnyRentLink,
+  isDolgoprudnyRental,
   nationalCatalogPath,
   regionalCatalogPath,
   type RegionIntent,
 } from '../lib/region-catalog';
 import { searchCatalog, site } from '../lib/server';
+import { hasDolgoprudnyRentals } from '../lib/city-inventory';
 import { BackendRateLimitError } from '../lib/backend';
 import { publicPageMeta, PublicPageMarkup } from './public-page-meta';
 import PublicRateLimit from './public-rate-limit';
@@ -27,7 +30,7 @@ import PublicRateLimit from './public-rate-limit';
 export type RegionParams = { params: Promise<{ region: string }> };
 const readCatalog = cache(async (slug: string | null, intent: RegionIntent) => {
   const locality =
-    intent === 'sale' && slug === dolgoprudnyCatalog.slug
+    intent !== 'all' && slug === dolgoprudnyCatalog.slug
       ? dolgoprudnyCatalog
       : null;
   const region =
@@ -37,35 +40,48 @@ const readCatalog = cache(async (slug: string | null, intent: RegionIntent) => {
           ? catalogRegionByCode(locality.regionCode)
           : catalogRegionBySlug(slug)) ?? notFound());
   if (!region && intent === 'all') notFound();
-  const definition = locality
-    ? dolgoprudnyCatalogDefinition()
-    : catalogDefinition(region, intent);
-  const result = await searchCatalog(definition, true).catch(
-    (error: unknown) => {
-      if (error instanceof BackendRateLimitError) return error;
-      throw error;
-    },
-  );
+  const definition =
+    locality && intent !== 'all'
+      ? dolgoprudnyCatalogDefinition(20, intent)
+      : catalogDefinition(region, intent);
+  let result = await searchCatalog(definition, true).catch((error: unknown) => {
+    if (error instanceof BackendRateLimitError) return error;
+    throw error;
+  });
   if (!result) throw new Error('Public catalog search unavailable');
+  const cityRent = locality && intent === 'long_rent';
+  if (cityRent && !(result instanceof BackendRateLimitError)) {
+    const items = result.items.filter(isDolgoprudnyRental);
+    if (items.length !== result.items.length)
+      result = {
+        ...result,
+        items,
+        total: items.length,
+        cursor: null,
+        facets: {},
+      };
+  }
   const title = catalogTitle(locality ?? region, intent);
   const path =
-    locality?.path ??
+    (cityRent ? dolgoprudnyCatalog.rentPath : locality?.path) ??
     (region
       ? regionalCatalogPath(region, intent)
       : nationalCatalogPath(intent === 'long_rent' ? 'long_rent' : 'sale'));
-  const description = locality
-    ? 'Квартиры в продаже в Долгопрудном. Сравните цены, площадь и адреса объявлений. Посмотрите подходящие квартиры на карте.'
-    : region
-      ? {
-          all: 'Объявления о продаже и аренде недвижимости',
-          sale: 'Квартиры в продаже',
-          long_rent: 'Квартиры для долгосрочной аренды',
-        }[intent] +
-        ' ' +
-        region.location +
-        '. Посмотрите адреса и цены, выберите район или откройте предложения на карте.'
-      : title +
-        '. Выберите регион, вид объекта и цену, чтобы открыть подходящие объявления.';
+  const description = cityRent
+    ? 'Снять квартиру в Долгопрудном на длительный срок. Сравните цены за месяц, площадь и расположение на карте, узнайте условия аренды и свяжитесь с автором объявления.'
+    : locality
+      ? 'Квартиры в продаже в Долгопрудном. Сравните цены, площадь и адреса объявлений. Посмотрите подходящие квартиры на карте.'
+      : region
+        ? {
+            all: 'Объявления о продаже и аренде недвижимости',
+            sale: 'Квартиры в продаже',
+            long_rent: 'Квартиры для долгосрочной аренды',
+          }[intent] +
+          ' ' +
+          region.location +
+          '. Посмотрите адреса и цены, выберите район или откройте предложения на карте.'
+        : title +
+          '. Выберите регион, вид объекта и цену, чтобы открыть подходящие объявления.';
   return { region, locality, definition, result, title, path, description };
 });
 export async function catalogMetadata(
@@ -103,8 +119,8 @@ export default async function RegionalCatalogPage({
     crumbs.push({ label: region.name, href: regionalCatalogPath(region) });
   if (locality && region)
     crumbs.push({
-      label: catalogTitle(region, 'sale'),
-      href: regionalCatalogPath(region, 'sale'),
+      label: catalogTitle(region, intent),
+      href: regionalCatalogPath(region, intent),
     });
   crumbs.push({ label: title, href: path });
   const related = region
@@ -112,11 +128,11 @@ export default async function RegionalCatalogPage({
         { href: regionalCatalogPath(region), label: 'Все объекты региона' },
         {
           href: regionalCatalogPath(region, 'sale'),
-          label: locality ? 'Квартиры по всей области' : 'Купить квартиру',
+          label: locality ? 'Купить квартиру в области' : 'Купить квартиру',
         },
         {
           href: regionalCatalogPath(region, 'long_rent'),
-          label: 'Снять надолго',
+          label: locality ? 'Снять квартиру в области' : 'Снять надолго',
         },
       ]
     : [
@@ -137,6 +153,13 @@ export default async function RegionalCatalogPage({
       href: dolgoprudnyCatalog.path,
       label: 'Купить квартиру в Долгопрудном',
     });
+  if (
+    !locality &&
+    intent !== 'sale' &&
+    (!region || region.code === dolgoprudnyCatalog.regionCode) &&
+    (await hasDolgoprudnyRentals(result))
+  )
+    related.push(dolgoprudnyRentLink);
   return (
     <main
       id="content"

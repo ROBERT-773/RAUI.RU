@@ -29,6 +29,7 @@ export interface Listing {
   version: number;
   description: string;
   published_at?: Date | null;
+  availability_confirmed_at?: Date | null;
   terms?: Record<string, unknown>;
 }
 // One authoritative predicate for public data and neutral visibility snapshots.

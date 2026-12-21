@@ -177,6 +177,7 @@ test('a verified relocation is private until approval and an attached property k
       '/admin/moderation/' + revision.moderationCaseId;
     const snapshot = (id = listing) =>
       request<{
+        availabilityConfirmedAt?: string;
         property: {
           id: string;
           formatted: string;
@@ -349,6 +350,56 @@ test('a verified relocation is private until approval and an attached property k
       { provider: 'openstreetmap', provider_reference: 'legacy-fixture' },
     );
     await request(path, 'PATCH', 409, owner.bearer, body);
+
+    // The sibling now has its own property. Moving it in place must reset
+    // the confirmation even though its price, terms and property ID are unchanged.
+    await pool.query(
+      `INSERT INTO media(listing_id,uploaded_by,kind,original_key,mime,state,variants)
+       SELECT $1,$2,'photo','fixtures/sibling/'||i,'image/png','ready','{"small":{"key":"fixture","mime":"image/png","width":800,"height":600}}'
+       FROM generate_series(1,5) i`,
+      [sibling, owner.id],
+    );
+    const siblingPath = '/listings/' + sibling;
+    await request(
+      siblingPath + '/confirm-availability',
+      'POST',
+      201,
+      owner.bearer,
+      { version: 1 },
+    );
+    const confirmed = (await snapshot(sibling)).availabilityConfirmedAt;
+    assert.ok(confirmed);
+    providerAvailable = true;
+    const change = await request<{ revision: Revision }>(
+      siblingPath + '/active-edit',
+      'PATCH',
+      200,
+      owner.bearer,
+      body,
+    );
+    assert.equal((await snapshot(sibling)).availabilityConfirmedAt, confirmed);
+    await request(
+      decisionPath(change.revision) + '/decision',
+      'POST',
+      201,
+      reviewer.bearer,
+      {
+        decision: 'approve',
+        reason: 'Проверка подтверждения после переезда.',
+      },
+    );
+    const moved = await snapshot(sibling);
+    assert.equal(moved.property.id, property);
+    assert.equal(moved.property.formatted, canonical.formatted);
+    assert.equal(moved.availabilityConfirmedAt, undefined);
+    await search.sync();
+    const updatedDoc = await index.request(
+      '/' + index.alias + '/_doc/' + sibling,
+    );
+    assert.ok(
+      (updatedDoc._source as { availability_confirmed_at?: string })
+        .availability_confirmed_at == null,
+    );
 
     const org = (
       await pool.query<{ id: string }>(

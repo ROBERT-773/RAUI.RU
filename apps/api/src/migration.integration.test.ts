@@ -215,7 +215,7 @@ test('Populated upgrade from the pinned historical commit through current migrat
         )
       ).rows;
       const legacyRows: Record<string, string> = {
-        listings: "to_jsonb(t)-'deleted_at'",
+        listings: "to_jsonb(t)-'deleted_at'-'availability_confirmed_at'",
         search_jobs: "to_jsonb(t)-'enqueued_at'",
         addresses: "to_jsonb(t)-'region_code'-'coordinates_unconfirmed'",
         listing_sources: "to_jsonb(t)-'personal_feed_owner_id'",
@@ -339,6 +339,13 @@ test('Populated upgrade from the pinned historical commit through current migrat
     ).rows[0];
     const attributesAt053 = await attributes();
     await migrate(pool);
+    const legacyConfirmation = await pool.query(
+      'SELECT availability_confirmed_at FROM listings WHERE id=$1',
+      [listing],
+    );
+    assert.deepEqual(legacyConfirmation.rows, [
+      { availability_confirmed_at: null },
+    ]);
     assert.deepEqual(
       (
         await pool.query(

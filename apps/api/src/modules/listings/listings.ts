@@ -688,6 +688,11 @@ export class Listings {
       dealType: listing.deal_type,
       description: listing.description,
       sellerType: listing.seller_type,
+      version: listing.version,
+      ...(listing.availability_confirmed_at && {
+        availabilityConfirmedAt:
+          listing.availability_confirmed_at.toISOString(),
+      }),
       metrics: counts?.metrics,
       ...(counts?.bonusHighlightUntil && {
         bonusHighlightUntil: counts.bonusHighlightUntil,
@@ -1672,7 +1677,7 @@ export class Listings {
     if (!decision && !priceChanged && !revision.fields.media) return listing;
     const [updated] = await this.db.rows<Listing & { updated_at: Date }>(
       `UPDATE listings SET property_id=$2,title=$3,description=$4,price=$5,deal_type=$6,terms=$7,
-        version=version+1,updated_at=statement_timestamp()
+        availability_confirmed_at=NULL,version=version+1,updated_at=statement_timestamp()
        WHERE id=$1 AND status='published' AND version=$8 RETURNING *`,
       [
         listing.id,
@@ -2022,6 +2027,65 @@ export class Listings {
         return { id, deleted: true };
       },
       (sql) => this.access.get(actor, id, sql, false, true),
+    );
+  }
+  async confirmAvailability(
+    actor: Actor,
+    id: string,
+    body: unknown,
+    key: unknown,
+  ) {
+    listingSeller(actor);
+    const input = parse(
+      z.object({ version: z.number().int().positive() }).strict(),
+      body,
+    );
+    const authorize = async (sql: Sql) => {
+      const listing = await this.access.get(actor, id, sql, true);
+      if (listing.seller_id !== actor.id) throw new ForbiddenException();
+      return listing;
+    };
+    return this.idem.run(
+      actor,
+      `listing.availability:${id}`,
+      key,
+      input,
+      async (sql) => {
+        const listing = await authorize(sql);
+        if (
+          listing.version !== input.version ||
+          !(await this.access.visible(id, sql))
+        )
+          throw new ConflictException(
+            'Проверьте текущую версию и статус объявления.',
+          );
+        // A confirmation must not renew publication or invalidate pending edits.
+        const [saved] = await this.db.rows<{ availability_confirmed_at: Date }>(
+          `UPDATE listings SET availability_confirmed_at = statement_timestamp()
+         WHERE id = $1 AND seller_id = $2 AND status='published'
+           AND listing_publication_expires_at(published_at)>statement_timestamp()
+         RETURNING availability_confirmed_at`,
+          [id, actor.id],
+          sql,
+        );
+        if (!saved) throw new ConflictException('Срок публикации истёк.');
+        const result = {
+          availabilityConfirmedAt:
+            saved.availability_confirmed_at.toISOString(),
+        };
+        await this.audit.history(
+          sql,
+          actor.id,
+          id,
+          'listing.availability.confirmed',
+          {
+            availabilityConfirmedAt: listing.availability_confirmed_at ?? null,
+          },
+          result,
+        );
+        return result;
+      },
+      authorize,
     );
   }
   async renew(
@@ -2517,6 +2581,14 @@ export class ListingController {
     @Headers('idempotency-key') key: unknown,
   ) {
     return this.listings.remove(actor, parse(uuid, id), body, key);
+  }
+  @Post(':id/confirm-availability') async confirmAvailability(
+    @CurrentActor() actor: Actor,
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @Headers('idempotency-key') key: unknown,
+  ) {
+    return this.listings.confirmAvailability(actor, parse(uuid, id), body, key);
   }
   @Post(':id/renew') async renew(
     @Req() req: Request,

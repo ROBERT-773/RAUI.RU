@@ -447,10 +447,46 @@ test('bonus bump date extends both new and existing search index mappings', asyn
       assert.equal(path, '/listings/_mapping');
       assert.equal(method, 'PUT');
       assert.deepEqual(body.properties.bonus_bumped_at, { type: 'date' });
+      assert.deepEqual(body.properties.availability_confirmed_at, {
+        type: 'date',
+      });
+      assert.deepEqual(body.properties.move_in_amount, { type: 'double' });
+      assert.deepEqual(body.properties.no_commission, { type: 'boolean' });
       updated = true;
     },
   });
   assert.ok(updated);
+});
+
+test('public sitemap keeps its default XML size and accepts bounded HTML batches after an exclusive UUID', async () => {
+  const calls: { sql: string; values: unknown[] }[] = [];
+  const search = new Search(
+    {
+      rows: async (sql: string, values: unknown[]) => {
+        calls.push({ sql, values });
+        return [];
+      },
+    } as unknown as ConstructorParameters<typeof Search>[0],
+    {} as ConstructorParameters<typeof Search>[1],
+    {} as ConstructorParameters<typeof Search>[2],
+    {} as ConstructorParameters<typeof Search>[3],
+    {} as ConstructorParameters<typeof Search>[4],
+  );
+  const after = '2a8337c2-3020-44e3-9840-1074effde476';
+  await search.sitemap();
+  await search.sitemap({ after, limit: '21' });
+  await search.sitemap({ scope: 'professionals' });
+  for (const limit of ['0', '-1', '1.2', '01', '2e1', '50000', '', ['1', '2']])
+    await assert.rejects(() => search.sitemap({ limit }));
+  assert.deepEqual(
+    calls.map(({ values }) => values),
+    [
+      [null, 49999],
+      [after, 21],
+      [null, 49999],
+    ],
+  );
+  assert.match(calls[1]!.sql, /id>\$1\) ORDER BY id LIMIT \$2/);
 });
 
 test('live metro selection shares one station array across paired station and time predicates', async () => {
@@ -495,6 +531,242 @@ test('live metro selection shares one station array across paired station and ti
     'metro_4_walk_minutes',
     12,
   ]);
+});
+
+test('move-in and commission constraints apply before pagination and survive saved searches', () => {
+  const scope = { dealType: 'long_rent', sellerType: 'owner' };
+  for (const schema of [searchSchema, searchWithoutCursorSchema]) {
+    for (const category of [
+      'apartment',
+      'room',
+      'aparthotel',
+      'house',
+      'townhouse',
+      undefined,
+    ]) {
+      const parsed = schema.parse({
+        ...scope,
+        category,
+        moveInMax: 1,
+        noCommission: true,
+      });
+      const filters = indexQuery(parsed).bool.filter;
+      assert.ok(
+        filters.some(
+          (item) => JSON.stringify(item) === '{"term":{"seller_type":"owner"}}',
+        ),
+      );
+      assert.ok(
+        filters.some(
+          (item) => JSON.stringify(item) === '{"term":{"no_commission":true}}',
+        ),
+      );
+      assert.ok(
+        filters.some(
+          (item) =>
+            JSON.stringify(item) === '{"range":{"move_in_amount":{"lte":1}}}',
+        ),
+      );
+      if (!category)
+        assert.ok(
+          filters.some((item) =>
+            JSON.stringify(item).includes('"terms":{"category"'),
+          ),
+        );
+    }
+    for (const filter of [{ noCommission: true }, { moveInMax: 90000 }]) {
+      for (const dealType of ['sale', 'short_rent', undefined])
+        assert.equal(schema.safeParse({ ...filter, dealType }).success, false);
+      for (const category of [
+        'land',
+        'parking',
+        'commercial',
+        'secondary',
+        'new_build',
+      ])
+        assert.equal(
+          schema.safeParse({ ...scope, ...filter, category }).success,
+          false,
+        );
+    }
+    for (const moveInMax of [0, -1, 1.5, '50000', null, 1_000_000_000_000_000])
+      assert.equal(schema.safeParse({ ...scope, moveInMax }).success, false);
+    assert.equal(
+      schema.safeParse({ ...scope, noCommission: 'true' }).success,
+      false,
+    );
+    assert.deepEqual(
+      indexQuery(schema.parse({ noCommission: false })),
+      indexQuery(schema.parse({})),
+    );
+    assert.equal(
+      schema.parse({ dealType: 'sale', sellerType: 'owner' }).sellerType,
+      'owner',
+    );
+  }
+});
+
+test('search indexes only exact move-in costs and explicit confirmation, never private terms', async () => {
+  const row: PublicRow = {
+    id: 'rental',
+    title: 'Аренда',
+    description: '',
+    address: '',
+    locality: '',
+    district: '',
+    category: 'room',
+    deal_type: 'long_rent',
+    price: 50000,
+    price_per_m2: null,
+    attributes: {},
+    seller_type: 'owner',
+    source_type: 'direct',
+    longitude: 37,
+    latitude: 55,
+    published_at: new Date(),
+  };
+  const rental_payment = {
+    prepayment: '1 месяц',
+    deposit: 0,
+    commission: 0,
+    rentalPartnerBonusPercent: 10,
+  };
+  const index = (terms: Record<string, unknown>) =>
+    documentOf({ ...row, rental_payment: terms });
+  assert.equal(index(rental_payment).move_in_amount, 50000);
+  assert.equal(index(rental_payment).no_commission, true);
+  assert.equal(index({ commission: 0 }).move_in_amount, undefined);
+  assert.equal(index({ commission: 0 }).no_commission, true);
+  for (const commission of [undefined, null, '0', -10, 125]) {
+    const document = index({ ...rental_payment, commission });
+    assert.equal(document.move_in_amount, undefined);
+    assert.equal(document.no_commission, undefined);
+  }
+  for (const prepayment of [
+    'Без предоплаты',
+    '3 месяца и более',
+    '4 месяца и более',
+    undefined,
+  ])
+    assert.equal(
+      index({ ...rental_payment, prepayment }).move_in_amount,
+      undefined,
+    );
+  assert.equal(
+    index({
+      ...rental_payment,
+      prepayment: '2 месяца',
+      commission: 25,
+      deposit: 500,
+    }).move_in_amount,
+    113000,
+  );
+  assert.equal(
+    index({ prepayment: '3 месяца', commissionFixed: 123.45, deposit: 100 })
+      .move_in_amount,
+    150223.45,
+  );
+  const fee = {
+    prepayment: '1 месяц',
+    deposit: 100,
+    commissionFixed: 200,
+    commissionPayer: 'owner',
+  };
+  assert.equal(index(fee).no_commission, true);
+  assert.equal(index(fee).move_in_amount, 50100);
+  assert.equal(
+    index({ ...fee, commissionPayer: 'tenant' }).no_commission,
+    false,
+  );
+  assert.equal(
+    index({ ...fee, commissionPayer: 'tenant' }).move_in_amount,
+    50300,
+  );
+  assert.equal(index(fee).availability_confirmed_at, undefined);
+  assert.equal(
+    documentOf({ ...row, rental_payment, category: 'commercial' })
+      .no_commission,
+    undefined,
+  );
+  assert.equal(
+    documentOf({ ...row, rental_payment, deal_type: 'short_rent' })
+      .move_in_amount,
+    undefined,
+  );
+  const confirmed = new Date('2026-01-10T00:00:00Z');
+  const asset = {
+    rental_payment,
+    availability_confirmed_at: confirmed,
+    organization_kind: 'agency',
+  };
+  const doc = documentOf({ ...row, ...asset });
+  assert.equal(doc.availability_confirmed_at, confirmed);
+  assert.equal(doc.seller_type, 'agency');
+  const search = new Search(
+    {
+      rows: async () => [
+        { ...asset, listing_id: row.id, photo_ids: [], paidPlacement: null },
+      ],
+    } as unknown as ConstructorParameters<typeof Search>[0],
+    {} as ConstructorParameters<typeof Search>[1],
+    {
+      attach: async (rows: unknown[]) => rows,
+    } as unknown as ConstructorParameters<typeof Search>[2],
+    {} as ConstructorParameters<typeof Search>[3],
+    {} as ConstructorParameters<typeof Search>[4],
+  );
+  const [card] = await search.cards([row]);
+  assert.equal(card?.seller_type, 'agency');
+  assert.equal(card?.availabilityConfirmedAt, confirmed.toISOString());
+  assert.equal(card?.moveInAmount, 50000);
+  assert.equal(card?.noCommission, true);
+  assert.deepEqual(card?.rentalTerms, {
+    prepayment: '1 месяц',
+    deposit: 0,
+    commission: 0,
+  });
+  assert.doesNotMatch(
+    JSON.stringify([card, doc]),
+    /rentalPartnerBonusPercent|rental_payment|organization_kind/,
+  );
+});
+
+test('public seller labels omit internal roles in recent cards, showcase and search', async () => {
+  const row = {
+    id: 'private-role',
+    seller_type: 'admin',
+    attributes: {},
+    address: '',
+    locality: '',
+    category: 'room',
+    deal_type: 'sale',
+  } as PublicRow;
+  const db = {
+    rows: async (sql: string) =>
+      sql.includes('candidate.listing_id')
+        ? [{ listing_id: row.id, photo_ids: ['cover'], paidPlacement: null }]
+        : [row],
+  };
+  const search = new Search(
+    db as unknown as ConstructorParameters<typeof Search>[0],
+    {} as ConstructorParameters<typeof Search>[1],
+    {
+      attach: async (rows: unknown[]) => rows,
+    } as unknown as ConstructorParameters<typeof Search>[2],
+    {} as ConstructorParameters<typeof Search>[3],
+    {} as ConstructorParameters<typeof Search>[4],
+  );
+  const feed = await search.recentWithPhotos();
+  assert.equal(feed.items[0]?.seller_type, 'other');
+  assert.equal(feed.showcase?.[0]?.seller_type, 'other');
+  assert.equal((await search.cards([row]))[0]?.seller_type, 'other');
+  assert.doesNotMatch(JSON.stringify(feed), /admin/);
+  assert.equal(documentOf(row).seller_type, 'admin');
+  assert.ok(
+    indexQuery(searchSchema.parse({ sellerType: 'admin' })).bool.filter.some(
+      (item) => JSON.stringify(item) === '{"term":{"seller_type":"admin"}}',
+    ),
+  );
 });
 
 test('long rental duration applies separately from prepayment in the index and live SQL', async () => {

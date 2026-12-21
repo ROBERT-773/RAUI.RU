@@ -7,6 +7,7 @@ import {
   within,
 } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
 import Home, { metadata } from './page';
 import SearchPage from './search/page';
 
@@ -20,6 +21,9 @@ vi.mock('next/headers', () => ({
   headers: async () => new Headers({ 'x-nonce': 'homepage-test' }),
 }));
 
+const { searchCatalog } = vi.hoisted(() => ({
+  searchCatalog: vi.fn().mockResolvedValue(null),
+}));
 vi.mock('../lib/server', () => ({
   site: 'https://raui.ru',
   publicProfessionals: async (_region: string | undefined, kind: string) => ({
@@ -28,6 +32,7 @@ vi.mock('../lib/server', () => ({
   }),
   publicRegions: async () => [],
   recentListings: async () => ({ items: [] }),
+  searchCatalog,
   publicRegistrationCount: async () => null,
 }));
 
@@ -105,7 +110,7 @@ test('homepage exposes the public sections and live service destinations', async
   render(await Home({ searchParams: Promise.resolve({}) }));
   expect(
     screen.getByRole('heading', {
-      name: 'Найдите идеальную недвижимость',
+      name: 'Купить или снять недвижимость',
       level: 1,
     }),
   ).toBeTruthy();
@@ -122,7 +127,11 @@ test('homepage exposes the public sections and live service destinations', async
     'Недвижимость по городам и регионам',
   ]);
   const recent = screen.getByRole('region', { name: 'Свежие объявления' });
-  expect(within(recent).getByText('Свежих объявлений пока нет.')).toBeTruthy();
+  expect(
+    within(recent).getByText(
+      'В выбранном регионе пока нет новых объявлений с фото.',
+    ),
+  ).toBeTruthy();
   expect(within(recent).getAllByRole('link')).toHaveLength(1);
   expect(
     within(recent)
@@ -146,6 +155,88 @@ test('homepage exposes the public sections and live service destinations', async
       .getByRole('link', { name: /Узнать цену квартиры/ })
       .getAttribute('href'),
   ).toBe('/services/apartment-prices');
+});
+
+test('SSR includes clean direct national links without regional photos and identifies the rental terms before calling', async () => {
+  const id = '09afde52-2343-4323-badc-5da958f291e2';
+  const listing = {
+    id,
+    title: 'Двухкомнатная квартира',
+    locality: 'Долгопрудный',
+    region_code: 'moscow_oblast',
+    deal_type: 'long_rent',
+    seller_type: 'owner',
+    moveInAmount: 90000,
+    availabilityConfirmedAt: '2026-12-20T12:00:00Z',
+    price: 45000,
+    category: 'apartment',
+  };
+  searchCatalog.mockResolvedValueOnce({
+    items: [listing, listing, { ...listing, id: '../../bad' }],
+  });
+  const html = renderToStaticMarkup(
+    await Home({ searchParams: Promise.resolve({}) }),
+  );
+  const phrase =
+    'Знайте до звонка, сколько платить, кто сдаёт и свободен ли объект';
+  expect(html).toContain(phrase);
+  expect(metadata.description).toContain(phrase);
+  expect(metadata.openGraph?.description).toBe(metadata.description);
+  expect(searchCatalog).toHaveBeenLastCalledWith(
+    { sort: 'newest', limit: 12 },
+    false,
+    expect.any(AbortSignal),
+  );
+  expect(html).toContain('href="/snyat-kvartiru/dolgoprudny"');
+  expect(html).toContain('href="/kupit"');
+  expect(html).toContain('href="/snyat"');
+  expect(html.match(/href="\/listings\/[^"]+"/g)).toEqual([
+    'href="/listings/' + id + '"',
+  ]);
+  expect(html.replace(/\s/g, ' ')).toContain('45 000 ₽ / мес.');
+  expect(html).toContain('Двухкомнатная квартира');
+  expect(html).toContain('href="/sitemap#listings"');
+  expect(html).toContain('Собственник');
+  expect(html).toContain('2026-12-20T12:00:00Z');
+  expect(html.replace(/\s/g, ' ')).toContain('90 000 ₽');
+});
+
+test.each([null, { items: [] }, { items: [null] }, { items: 'invalid' }])(
+  'SSR keeps the search and avoids empty national sections when the optional feed is %j',
+  async (result) => {
+    searchCatalog.mockResolvedValueOnce(result);
+    const html = renderToStaticMarkup(
+      await Home({ searchParams: Promise.resolve({}) }),
+    );
+    expect(html).toContain('action="/search"');
+    expect(html).not.toContain('home-catalog-title');
+    expect(html).toContain('href="/sitemap#listings"');
+    expect(html).not.toContain('/snyat-kvartiru/dolgoprudny');
+    expect(html).not.toContain('href="/listings/');
+  },
+);
+
+test('national previews are bounded and each has a distinct direct link and a lazy cover', async () => {
+  const items = Array.from({ length: 12 }, (_, i) => ({
+    id: String(i + 1).padStart(8, '0') + '-1234-4567-badc-000000000000',
+    title: 'Квартира',
+    locality: 'Химки',
+    category: 'apartment',
+    deal_type: 'sale',
+    price: 8000000,
+    media: [{ id: '11111111-1234-4567-badc-000000000000' }],
+  }));
+  searchCatalog.mockResolvedValueOnce({ items });
+  const html = renderToStaticMarkup(
+    await Home({ searchParams: Promise.resolve({}) }),
+  );
+  expect(html.match(/href="\/listings\/[^"]+"/g)).toEqual(
+    items.slice(0, 6).map(({ id }) => 'href="/listings/' + id + '"'),
+  );
+  expect(html).toContain(
+    '/api/v1/media/11111111-1234-4567-badc-000000000000/small',
+  );
+  expect(html).not.toContain('/snyat-kvartiru/dolgoprudny');
 });
 
 test('map and filters submit the same homepage search values', async () => {

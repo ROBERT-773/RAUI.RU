@@ -3,6 +3,7 @@ import {
   supportsCommercialLeaseType,
   supportsHouseOffer,
   supportsNewBuildSearch,
+  supportsRentalBudgetSearch,
   type NewBuildSaleContract,
   type CommercialLeaseType,
   type CommercialInfrastructureCode,
@@ -50,6 +51,7 @@ import {
   supportsCountrySearchAttribute,
   supportsParkingSearchAttribute,
   supportsRoomSearchAttribute,
+  validMoveInBudget,
 } from './search-filter-capabilities';
 import {
   newBuildCompletion,
@@ -305,6 +307,20 @@ export function describeSearchFilters(
     if (text) add(field, label, `${text} ${unit}`);
   }
   const attributes = { ...definition.attributes };
+  if (
+    supportsRentalBudgetSearch(
+      definition.dealType,
+      definition.category,
+      definition.categoryGroup,
+    )
+  ) {
+    if (validMoveInBudget(definition.moveInMax))
+      add('moveInMax', 'На заселение', `до ${number(definition.moveInMax)} ₽`);
+    if (definition.noCommission === true) {
+      add('noCommission', 'Условия', 'Без комиссии');
+      delete attributes.rent_commission;
+    }
+  }
   const acceptsGuests = supportsGuestTerms(definition.category);
   if (!acceptsGuests)
     for (const code of guestSearchAttributes) delete attributes[code];
@@ -436,7 +452,7 @@ export function describeSearchFilters(
   }
   add(
     'sellerType',
-    'Продавец',
+    definition.dealType === 'long_rent' ? 'Кто сдаёт' : 'Продавец',
     definition.sellerType && sellers[definition.sellerType],
   );
   add(

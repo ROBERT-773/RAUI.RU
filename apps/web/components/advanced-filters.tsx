@@ -525,6 +525,8 @@ export function advancedDefinition(
   };
 }
 export default function AdvancedFilters({
+  sellerControl,
+  noCommission,
   fixedDistrict,
   category,
   definition,
@@ -544,6 +546,8 @@ export default function AdvancedFilters({
   annualRentInputs,
   onAnnualRentChange,
 }: {
+  sellerControl?: { value: string; onChange: (value: string) => void };
+  noCommission?: boolean;
   fixedDistrict?: string | undefined;
   category: string;
   definition: SearchDefinition;
@@ -954,10 +958,16 @@ export default function AdvancedFilters({
               </label>
             )}
             <label>
-              Продавец
+              {dealDraft === 'long_rent' ? 'Кто сдаёт' : 'Продавец'}
               <select
                 name="sellerType"
-                defaultValue={definition.sellerType ?? ''}
+                {...(sellerControl
+                  ? {
+                      value: sellerControl.value,
+                      onChange: (event) =>
+                        sellerControl.onChange(event.currentTarget.value),
+                    }
+                  : { defaultValue: definition.sellerType ?? '' })}
               >
                 <option value="">Любой</option>
                 <option value="owner">Собственник</option>
@@ -1066,6 +1076,7 @@ export default function AdvancedFilters({
                   (dealDraft === 'short_rent' && code === 'rent_deposit'),
               ),
             ].map((f) => {
+              if (f.code === 'rent_commission' && noCommission) return null;
               if (f.code === 'metro' && definition.metroStations?.length)
                 return null;
               const v = sameCategory

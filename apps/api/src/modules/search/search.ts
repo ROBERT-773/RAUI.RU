@@ -5,10 +5,14 @@ import {
   bonusShowcaseSlots,
 } from '../commerce/bonus-signals';
 import { readRoomDetails } from '../catalog/catalog';
+import { publicRentalTerms } from '../listings/listings';
 import { nearbyPredicate, publicOfferSource } from './nearby';
 import {
   isCommercialInfrastructureCode,
+  isLongRentHousing,
   longRentDurationCategories,
+  rentalMoveInAmount,
+  rentalNoCommission,
   supportsHouseOffer,
   type SearchMapResult,
   type TravelArea,
@@ -190,7 +194,12 @@ const professionalNameSearch = z
   .max(120)
   .refine((value) => !value.includes('\0'))
   .default('');
-interface IndexedRow extends PublicRow, NewBuildFactsRow {
+interface RentalPaymentRow {
+  rental_payment?: Record<string, unknown> | null;
+}
+interface IndexedRow extends PublicRow, NewBuildFactsRow, RentalPaymentRow {
+  availability_confirmed_at?: Date | null;
+  organization_kind?: string | null;
   sale_type?: string | null;
   house_offer?: string | null;
   commercial_lease_type?: string | null;
@@ -209,6 +218,58 @@ const countrysideSale =
 const smallSearchPhoto = 'public_search_photo(m.kind,m.state,m.variants)';
 const hasPublicSearchPhoto = (listingId: string) =>
   `EXISTS(SELECT 1 FROM media m WHERE m.listing_id=${listingId} AND ${smallSearchPhoto})`;
+// Keep private seller terms (including partner rewards) out of the search pipeline.
+const rentalPaymentSelect = (alias: 'l' | 'terms') =>
+  `CASE WHEN ${alias}.deal_type='long_rent' THEN jsonb_strip_nulls(jsonb_build_object(
+    'deposit',${alias}.terms->'deposit',
+    'prepayment',${alias}.terms->'prepayment',
+    'commission',${alias}.terms->'commission',
+    'commissionFixed',${alias}.terms->'commissionFixed',
+    'commissionPayer',${alias}.terms->'commissionPayer',
+    'utilitiesIncluded',${alias}.terms->'utilitiesIncluded',
+    'utilitiesByMeter',${alias}.terms->'utilitiesByMeter',
+    'utilitiesFullBill',${alias}.terms->'utilitiesFullBill',
+    'vacantFrom',${alias}.terms->'vacantFrom'
+  )) END`;
+
+type RentalOffer = Pick<PublicRow, 'category' | 'deal_type' | 'price'>;
+// Match the public detail page. Keep the internal role for legacy search filters only.
+function publicSellerType(role: string) {
+  return ['owner', 'agent', 'agency', 'developer'].includes(role)
+    ? role
+    : 'other';
+}
+function rentalBudgetOf(row: RentalOffer, payment: RentalPaymentRow) {
+  if (
+    !isLongRentHousing(row.deal_type, row.category) ||
+    !payment.rental_payment
+  )
+    return {};
+  const rentalTerms = publicRentalTerms(
+    'long_rent',
+    payment.rental_payment,
+    row.category,
+  );
+  const moveInAmount = rentalMoveInAmount(row.price, rentalTerms);
+  const noCommission = rentalNoCommission(rentalTerms);
+  return {
+    ...(Object.keys(rentalTerms).length && { rentalTerms }),
+    ...(moveInAmount !== null && { moveInAmount }),
+    ...(noCommission !== undefined && { noCommission }),
+  };
+}
+
+function matchesRentalBudget(
+  row: RentalOffer & RentalPaymentRow,
+  input: SearchInput,
+) {
+  const { moveInAmount, noCommission } = rentalBudgetOf(row, row);
+  return (
+    (input.moveInMax === undefined ||
+      (moveInAmount !== undefined && moveInAmount <= input.moveInMax)) &&
+    (!input.noCommission || noCommission === true)
+  );
+}
 const indexedListings = (
   includeFilters = false,
 ) => `SELECT visible.*, project.developer_id, project.complex_id,
@@ -225,6 +286,9 @@ const indexedListings = (
       terms.terms->>'commercialLeaseType' AS commercial_lease_type,
       CASE WHEN visible.deal_type='long_rent' THEN terms.terms->>'prepayment' END AS prepayment,
       CASE WHEN visible.deal_type='long_rent' THEN terms.terms->>'longRentDuration' END AS long_rent_duration,
+      ${rentalPaymentSelect('terms')} AS rental_payment,
+      terms.availability_confirmed_at,
+      org.kind AS organization_kind,
       ${newBuildFactsSelect},
       ${hasPublicSearchPhoto('visible.id')} AS has_photos`
         : ''
@@ -234,6 +298,7 @@ const indexedListings = (
   ${
     includeFilters
       ? `JOIN listings terms ON terms.id=visible.id
+    LEFT JOIN organizations org ON org.id=terms.organization_id
     LEFT JOIN listing_new_build_facts new_build ON new_build.listing_id=visible.id`
       : ''
   }`;
@@ -282,6 +347,7 @@ function roomLayoutOf(row: Pick<PublicRow, 'attributes' | 'category'>) {
 }
 
 export function documentOf(row: IndexedRow) {
+  const { moveInAmount, noCommission } = rentalBudgetOf(row, row);
   const newBuild = newBuildFactsOf(row);
   const commercialLeaseType = readCommercialLeaseType(
     row.commercial_lease_type,
@@ -304,6 +370,11 @@ export function documentOf(row: IndexedRow) {
     ...(commercialLeaseType && { commercial_lease_type: commercialLeaseType }),
     ...(row.prepayment && { prepayment: row.prepayment }),
     ...(duration && { long_rent_duration: duration }),
+    ...(moveInAmount !== undefined && { move_in_amount: moveInAmount }),
+    ...(noCommission !== undefined && { no_commission: noCommission }),
+    ...(row.availability_confirmed_at && {
+      availability_confirmed_at: row.availability_confirmed_at,
+    }),
     ...(newBuild?.completionStatus && {
       new_build_completion_status: newBuild.completionStatus,
     }),
@@ -323,7 +394,7 @@ export function documentOf(row: IndexedRow) {
     district: row.district,
     published_at: row.published_at,
     ...(row.bonus_bumped_at && { bonus_bumped_at: row.bonus_bumped_at }),
-    seller_type: row.seller_type,
+    seller_type: row.organization_kind ?? row.seller_type,
     ...(row.developer_id && { developer_id: row.developer_id }),
     ...(row.complex_id && { complex_id: row.complex_id }),
     source_type: row.source_type,
@@ -1104,9 +1175,16 @@ export class Search {
   async recentWithPhotos(region?: unknown) {
     const regionCode = parse(regionCodeSchema.optional(), region);
     if (regionCode) this.regions.assertConfigured(regionCode);
-    const [items, showcaseRows] = await Promise.all([
-      this.db.rows(
+    const [recentRows, showcaseRows] = await Promise.all([
+      this.db.rows<
+        RentalOffer &
+          RentalPaymentRow & {
+            seller_type: string;
+            availability_confirmed_at: Date | null;
+          } & Record<string, unknown>
+      >(
         `SELECT published.id,published.title,published.price,published.deal_type,published.address,published.locality,published.category,published.attributes,published.longitude,published.latitude,
+              flags.seller_type,flags.availability_confirmed_at,flags.rental_payment,
               flags.contact AS contact,
               flags.overview AS overview,
               ${listingMetrics('published.id')} AS metrics,
@@ -1119,8 +1197,12 @@ export class Search {
        FROM public_search_listings published
        JOIN LATERAL (
          SELECT jsonb_build_object(${contactActionFields}) AS contact,
+                COALESCE(org.kind,u.role) AS seller_type,
+                l.availability_confirmed_at,
+                ${rentalPaymentSelect('l')} AS rental_payment,
                 jsonb_strip_nulls(jsonb_build_object('complexName', complex.name)) AS overview
          FROM listings l JOIN users u ON u.id=l.seller_id
+         LEFT JOIN organizations org ON org.id=l.organization_id
          JOIN properties prop ON prop.id=l.property_id
          LEFT JOIN buildings building ON building.id=prop.building_id
          LEFT JOIN residential_complexes complex ON complex.id=building.complex_id
@@ -1164,6 +1246,16 @@ export class Search {
         [regionCode ?? null, bonusShowcaseSlots],
       ),
     ]);
+    const items = recentRows.map(
+      ({ rental_payment, availability_confirmed_at, ...row }) => ({
+        ...row,
+        seller_type: publicSellerType(row.seller_type),
+        ...(availability_confirmed_at && {
+          availabilityConfirmedAt: availability_confirmed_at.toISOString(),
+        }),
+        ...rentalBudgetOf(row, { rental_payment: rental_payment ?? null }),
+      }),
+    );
     const showcase = (await this.cards(showcaseRows)).filter(
       ({ media }) => media.length > 0,
     );
@@ -1271,10 +1363,16 @@ export class Search {
       region_code: input.regionCode,
       locality: input.locality,
       district: input.districts ? undefined : input.district,
-      seller_type: input.sellerType,
       source_type: input.sourceType,
     }))
       if (value !== undefined) clauses.push(key + '=' + param(value));
+    // The legacy view exposes the user's role; an organization listing
+    // belongs to the organization even when its publisher has an owner role.
+    if (input.sellerType !== undefined)
+      clauses.push(
+        `EXISTS(SELECT 1 FROM listings l LEFT JOIN organizations org ON org.id=l.organization_id
+          WHERE l.id=v.id AND COALESCE(org.kind,v.seller_type)=${param(input.sellerType)})`,
+      );
     if (input.categoryGroup === 'apartments_for_sale')
       clauses.push(
         'category=ANY(' + param(apartmentsForSaleCategories) + '::text[])',
@@ -1471,27 +1569,58 @@ export class Search {
       clauses.push(...ruralSql(ruralNode(input.ruralPath)!, param));
     const from =
       ' FROM public_search_listings v WHERE ' + clauses.join(' AND ');
-    // The index stores a derived layout, so re-check it from the current room data.
+    // OpenSearch filters before pagination. Re-check derived costs and layout
+    // against the live listing while a changed document awaits indexing.
+    const checkBudget =
+      input.moveInMax !== undefined || input.noCommission === true;
+    const payment = checkBudget
+      ? `,(SELECT ${rentalPaymentSelect('l')} FROM listings l WHERE l.id=v.id) AS rental_payment`
+      : '';
     if (projection !== 'marker') {
-      const rows = await this.db.rows<PublicRow>('SELECT *' + from, values);
+      const rows = await this.db.rows<PublicRow & RentalPaymentRow>(
+        'SELECT *' + payment + from,
+        values,
+      );
+      if (checkBudget)
+        return rows
+          .filter(
+            (row) =>
+              matchesRentalBudget(row, input) &&
+              (roomLayout === undefined || roomLayoutOf(row) === roomLayout),
+          )
+          .map((row) => {
+            const result = { ...row };
+            delete result.rental_payment;
+            return result;
+          });
       return roomLayout === undefined
         ? rows
         : rows.filter((row) => roomLayoutOf(row) === roomLayout);
     }
     const markers = 'SELECT id,price,longitude,latitude';
     const order = from + ' AND point IS NOT NULL ORDER BY id';
-    if (roomLayout === undefined)
+    if (roomLayout === undefined && !checkBudget)
       return this.db.rows<MarkerRow>(markers + order, values);
     const rows = await this.db.rows<
-      MarkerRow & Pick<PublicRow, 'attributes' | 'category'>
+      MarkerRow &
+        Pick<PublicRow, 'attributes' | 'category' | 'deal_type'> &
+        RentalPaymentRow
     >(
       markers +
-        ",category,jsonb_build_object('rooms',attributes->'rooms','room_details',attributes->'room_details') AS attributes" +
+        ',category' +
+        (checkBudget ? ',deal_type' + payment : '') +
+        (roomLayout === undefined
+          ? ''
+          : ",jsonb_build_object('rooms',attributes->'rooms','room_details',attributes->'room_details') AS attributes") +
         order,
       values,
     );
     return rows
-      .filter((row) => roomLayoutOf(row) === roomLayout)
+      .filter(
+        (row) =>
+          (!checkBudget || matchesRentalBudget(row, input)) &&
+          (roomLayout === undefined || roomLayoutOf(row) === roomLayout),
+      )
       .map(({ id, price, longitude, latitude }) => ({
         id,
         price,
@@ -1552,18 +1681,24 @@ export class Search {
     // Organic ordering is resolved before paid placement metadata is attached.
     const assets = rows.length
       ? await this.db.rows<
-          NewBuildFactsRow & {
-            listing_id: string;
-            photo_ids: string[];
-            house_offer: string | null;
-            commercial_lease_type: string | null;
-            overview: Record<string, unknown>;
-            paidPlacement: PaidPlacementSignal | null;
-            bonusHighlightUntil: Date | null;
-          }
+          NewBuildFactsRow &
+            RentalPaymentRow & {
+              listing_id: string;
+              availability_confirmed_at: Date | null;
+              organization_kind: string | null;
+              photo_ids: string[];
+              house_offer: string | null;
+              commercial_lease_type: string | null;
+              overview: Record<string, unknown>;
+              paidPlacement: PaidPlacementSignal | null;
+              bonusHighlightUntil: Date | null;
+            }
         >(
           `SELECT candidate.listing_id, ${newBuildFactsSelect}, l.terms->>'houseOffer' AS house_offer,
                   l.terms->>'commercialLeaseType' AS commercial_lease_type,
+                  ${rentalPaymentSelect('l')} AS rental_payment,
+                  l.availability_confirmed_at,
+                  org.kind AS organization_kind,
                   jsonb_strip_nulls(jsonb_build_object(
                     'metrics',${listingMetrics('l.id')},'excerpt',left(visible.description,300),'complexName',complex.name,
                     'organizationName',org.name,'contactName',l.terms->>'contactName',
@@ -1634,6 +1769,14 @@ export class Search {
       return [
         {
           ...row,
+          seller_type: publicSellerType(
+            asset.organization_kind ?? row.seller_type,
+          ),
+          ...(asset.availability_confirmed_at && {
+            availabilityConfirmedAt:
+              asset.availability_confirmed_at.toISOString(),
+          }),
+          ...rentalBudgetOf(row, asset),
           ...(newBuild && { newBuild }),
           ...(supportsHouseOffer(row.deal_type, row.category) &&
             (houseOffer === 'whole' || houseOffer === 'part') && {
@@ -1858,13 +2001,24 @@ export class Search {
   }
   async sitemap(query: unknown = {}) {
     const input = parse(
-      z.object({ after: uuid.optional(), scope: sitemapScope }).strict(),
+      z
+        .object({
+          after: uuid.optional(),
+          scope: sitemapScope,
+          limit: z
+            .string()
+            .regex(/^[1-9][0-9]{0,4}$/)
+            .transform(Number)
+            .pipe(z.number().max(49999))
+            .default(49999),
+        })
+        .strict(),
       query,
     );
     return this.db.rows(
       `SELECT id,published_at FROM (${sitemapSources[input.scope]}) eligible
-       WHERE ($1::uuid IS NULL OR id>$1) ORDER BY id LIMIT 49999`,
-      [input.after ?? null],
+       WHERE ($1::uuid IS NULL OR id>$1) ORDER BY id LIMIT $2`,
+      [input.after ?? null, input.limit],
     );
   }
   async sitemapPartitions(query: unknown = {}) {

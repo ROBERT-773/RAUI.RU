@@ -102,34 +102,13 @@ export function supportsGuestTerms(category?: string) {
   return !category || !['parking', 'land', 'commercial'].includes(category);
 }
 
-export function rentalMoveInAmount(
-  monthlyRent: string,
-  terms?: PublicRentalTerms | null,
-) {
-  const months =
-    terms?.prepayment === '1 месяц'
-      ? 1
-      : terms?.prepayment === '2 месяца'
-        ? 2
-        : terms?.prepayment === '3 месяца'
-          ? 3
-          : 0;
-  if (months === 0 || !terms) return null;
+export { rentalMoveInAmount } from '@raui/types/product';
 
-  const rent = Number(monthlyRent);
-  const { deposit, commission, commissionFixed } = terms;
-  if (!Number.isFinite(rent) || rent <= 0 || deposit === undefined) return null;
-
-  const fee =
-    terms.commissionPayer === 'owner'
-      ? 0
-      : (commissionFixed ??
-        (commission === undefined
-          ? undefined
-          : Math.round(rent * commission) / 100));
-  if (fee === undefined) return null;
-
-  return Math.round((rent * months + deposit + fee) * 100) / 100;
+export function assumesTenantFee(terms?: PublicRentalTerms) {
+  return (
+    !terms?.commissionPayer &&
+    (terms?.commissionFixed ?? terms?.commission ?? 0) > 0
+  );
 }
 
 export function formatVacantFrom(value: unknown) {

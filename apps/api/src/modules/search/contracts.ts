@@ -42,6 +42,8 @@ import {
   apartmentAccessibilityCategories,
   houseOffers,
   longRentDurationCategories,
+  maxRentalMoveInBudget,
+  rentalBudgetCategories,
   rentalPrepayments,
   roomAttributeCodes,
   supportsAccessibilitySearch,
@@ -49,6 +51,7 @@ import {
   supportsHouseOffer,
   supportsLongRentDuration,
   supportsNewBuildSearch,
+  supportsRentalBudgetSearch,
 } from '@raui/types/product';
 const range = z
   .object({
@@ -404,6 +407,21 @@ const searchObject = z
     prepayment: prepayment
       .optional()
       .describe('Active when dealType is long_rent.'),
+    moveInMax: z
+      .number()
+      .int()
+      .positive()
+      .max(maxRentalMoveInBudget)
+      .optional()
+      .describe(
+        'Maximum rubles at move-in for long-term housing. Includes exact prepaid rent, deposit and tenant commission. Incomplete costs are excluded.',
+      ),
+    noCommission: z
+      .boolean()
+      .optional()
+      .describe(
+        'True requires an explicit zero fee or owner-paid commission for long-term housing. False and omission do not filter.',
+      ),
     longRentDuration: longRentDurationSchema
       .optional()
       .describe(
@@ -536,6 +554,19 @@ function allowsCategoryGroup({
     (dealType === 'sale' && category === undefined)
   );
 }
+function rentalBudgetScope(input: z.infer<typeof searchObject>) {
+  return supportsRentalBudgetSearch(
+    input.dealType,
+    input.category,
+    input.categoryGroup,
+  );
+}
+function allowsMoveInMax(input: z.infer<typeof searchObject>) {
+  return input.moveInMax === undefined || rentalBudgetScope(input);
+}
+function allowsNoCommission(input: z.infer<typeof searchObject>) {
+  return input.noCommission !== true || rentalBudgetScope(input);
+}
 function allowsLongRentDuration({
   longRentDuration,
   dealType,
@@ -651,6 +682,14 @@ function allowsCommercialOfficeFilters({
 const categoryGroupIssue = {
   path: ['categoryGroup'],
   message: 'Category group requires a sale search without an exact category',
+};
+const moveInMaxIssue = {
+  path: ['moveInMax'],
+  message: 'Move-in budget requires a long-term residential rental search',
+};
+const noCommissionIssue = {
+  path: ['noCommission'],
+  message: 'Commission filter requires a long-term residential rental search',
 };
 const longRentDurationIssue = {
   path: ['longRentDuration'],
@@ -878,6 +917,28 @@ const searchOpenApi = {
     },
     {
       anyOf: [
+        {
+          not: {
+            anyOf: [
+              { required: ['moveInMax'] },
+              {
+                required: ['noCommission'],
+                properties: { noCommission: { enum: [true] } },
+              },
+            ],
+          },
+        },
+        {
+          required: ['dealType'],
+          properties: {
+            dealType: { enum: ['long_rent'] },
+            category: { enum: [...rentalBudgetCategories] },
+          },
+        },
+      ],
+    },
+    {
+      anyOf: [
         { not: { required: ['longRentDuration'] } },
         {
           required: ['dealType'],
@@ -944,6 +1005,8 @@ const searchOpenApi = {
   ],
 };
 export const searchSchema = searchObject
+  .refine(allowsMoveInMax, moveInMaxIssue)
+  .refine(allowsNoCommission, noCommissionIssue)
   .refine(allowsCommercialLeaseTypes, commercialLeaseTypeIssue)
   .refine(allowsGeoAreas, geoAreasIssue)
   .refine(allowsCategoryGroup, categoryGroupIssue)
@@ -961,6 +1024,8 @@ export const searchSchema = searchObject
   .meta(searchOpenApi);
 export const searchWithoutCursorSchema = searchObject
   .omit({ cursor: true })
+  .refine(allowsMoveInMax, moveInMaxIssue)
+  .refine(allowsNoCommission, noCommissionIssue)
   .refine(allowsCommercialLeaseTypes, commercialLeaseTypeIssue)
   .refine(allowsGeoAreas, geoAreasIssue)
   .refine(allowsCategoryGroup, categoryGroupIssue)
@@ -1105,6 +1170,7 @@ export function indexQuery(input: SearchInput) {
     house_offer: input.houseOffer,
     prepayment,
     long_rent_duration: longRentDuration,
+    no_commission: input.noCommission === true ? true : undefined,
     has_photos: input.hasPhotos === true ? true : undefined,
     region_code: input.regionCode,
     locality: input.locality,
@@ -1115,6 +1181,13 @@ export function indexQuery(input: SearchInput) {
     source_type: input.sourceType,
   }))
     if (value !== undefined) filter.push({ term: { [key]: value } });
+  if (input.moveInMax !== undefined)
+    filter.push({ range: { move_in_amount: { lte: input.moveInMax } } });
+  if (
+    !input.category &&
+    (input.moveInMax !== undefined || input.noCommission === true)
+  )
+    filter.push({ terms: { category: rentalBudgetCategories } });
   if (input.categoryGroup === 'apartments_for_sale')
     filter.push({ terms: { category: apartmentsForSaleCategories } });
   if (input.commercialLeaseTypes)

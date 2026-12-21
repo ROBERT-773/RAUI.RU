@@ -137,18 +137,19 @@ test.each([
   });
 });
 
-test.each(['/moskva/snyat-kvartiru', '/snyat-kvartiru/tatarstan'])(
-  'keeps the long-term apartment filter when leaving %s',
-  (path) => {
-    const url = new URL(regionHref(khimki, path), 'https://example.test');
-    expect(Object.fromEntries(url.searchParams)).toEqual({
-      region: khimki.code,
-      locality: khimki.locality,
-      deal: 'long_rent',
-      category: 'apartment',
-    });
-  },
-);
+test.each([
+  '/moskva/snyat-kvartiru',
+  '/snyat-kvartiru/tatarstan',
+  '/snyat-kvartiru/dolgoprudny',
+])('keeps the long-term apartment filter when leaving %s', (path) => {
+  const url = new URL(regionHref(khimki, path), 'https://example.test');
+  expect(Object.fromEntries(url.searchParams)).toEqual({
+    region: khimki.code,
+    locality: khimki.locality,
+    deal: 'long_rent',
+    category: 'apartment',
+  });
+});
 
 test('choosing the same city keeps the district, metro and map scope across URL reloads', () => {
   const current: SearchDefinition = {
@@ -247,6 +248,9 @@ test('a simple search keeps its deal, price and user query while removing previo
     deal: 'long_rent',
     category: 'apartment',
     budget: '90000',
+    moveInMax: '150000',
+    noCommission: '1',
+    sellerType: 'owner',
     longRentDuration: 'year_or_longer',
     q: 'парк & река',
     filters: '1',

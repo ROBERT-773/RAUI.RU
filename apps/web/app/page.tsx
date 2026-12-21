@@ -1,5 +1,8 @@
 import { cookies, headers } from 'next/headers';
 import HomeRecentListings from '../components/home-recent-listings';
+import HomeCatalogListings, {
+  selectHomeOffers,
+} from '../components/home-catalog-listings';
 import type { SearchDefinition } from '@raui/types/product';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -13,18 +16,26 @@ import styles from './home-design.module.css';
 import { jsonLd } from '../lib/security';
 import { portalOperator } from '../lib/site-operator';
 import { specializationLabels } from '../lib/professional-directory';
-import { preferredCatalogRegion } from '../lib/region-catalog';
+import {
+  dolgoprudnyRentLink,
+  preferredCatalogRegion,
+} from '../lib/region-catalog';
+import { hasDolgoprudnyRentals } from '../lib/city-inventory';
 import {
   publicProfessionals,
   publicRegistrationCount,
   publicRegions,
   recentListings,
+  searchCatalog,
   site,
 } from '../lib/server';
 
-const title = 'Купить и снять недвижимость в России — РАУИ';
+const title = 'Купить или снять недвижимость в России — РАУИ';
+const positioning =
+  'Знайте до звонка, сколько платить, кто сдаёт и свободен ли объект';
 const description =
-  'Квартиры, дома и участки по городам России. Поиск по карте и метро, продажа, аренда и памятка о том, как разместить объявление.';
+  positioning +
+  '. Продажа, долгосрочная и посуточная аренда недвижимости в России. Выбирайте по цене, району и карте.';
 export const metadata: Metadata = {
   title,
   description,
@@ -239,14 +250,23 @@ export default async function Home({
   const [preferences, incoming] = await Promise.all([cookies(), headers()]);
   const region = preferredCatalogRegion(preferences);
   const regionCode = region?.code;
-  const [regions, listings, agents, agencies, registrations] =
+  const catalogDeadline = AbortSignal.timeout(1500);
+  const [regions, listings, agents, agencies, registrations, catalog] =
     await Promise.all([
       publicRegions(),
       recentListings(regionCode),
       homeProfessionals(regionCode, 'agent'),
       homeProfessionals(regionCode, 'agency'),
       publicRegistrationCount(),
+      // The regional photo feed excludes listings older than 14 days.
+      // Keep this optional national selection independent and time-bounded.
+      searchCatalog({ sort: 'newest', limit: 12 }, false, catalogDeadline),
     ]);
+  const offers = selectHomeOffers(
+    Array.isArray(catalog?.items) ? catalog.items : [],
+    [...(listings?.items ?? []), ...(listings?.showcase ?? [])],
+  );
+  const showCityRent = await hasDolgoprudnyRentals(catalog, catalogDeadline);
   function regionalSearch(filters: SearchDefinition, mode?: 'map') {
     return {
       pathname: '/search',
@@ -263,7 +283,8 @@ export default async function Home({
       <div id="home-statistics-choice-slot" />
       <section className={styles.hero} aria-labelledby="home-title">
         <div className={styles.heroContent}>
-          <h1 id="home-title">Найдите идеальную недвижимость</h1>
+          <h1 id="home-title">Купить или снять недвижимость</h1>
+          <p className={styles.positioning}>{positioning}</p>
           <HomePropertySearch formId={searchFormId} regionCode={regionCode} />
           <a className={styles.geographyJump} href="#home-geography-title">
             Города и регионы <span aria-hidden="true">↓</span>
@@ -275,6 +296,7 @@ export default async function Home({
         initialRegion={regionCode ?? ''}
         initialListings={listings}
       />
+      <HomeCatalogListings offers={offers} />
       {registrations !== null && registrations > 0 && (
         <p className={styles.community}>
           <strong>
@@ -560,6 +582,22 @@ export default async function Home({
           ))}
         </div>
         <div className={styles.quickTools}>
+          {!offers.length && (
+            <Link href="/sitemap#listings" prefetch={false}>
+              Все объявления
+            </Link>
+          )}
+          <Link href="/kupit" prefetch={false}>
+            Продажа в России
+          </Link>
+          <Link href="/snyat" prefetch={false}>
+            Аренда в России
+          </Link>
+          {showCityRent && (
+            <Link href={dolgoprudnyRentLink.href} prefetch={false}>
+              {dolgoprudnyRentLink.label}
+            </Link>
+          )}
           <Link href={regionalSearch({}, 'map')} prefetch={false}>
             Поиск на карте
           </Link>

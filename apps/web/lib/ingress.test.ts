@@ -426,36 +426,60 @@ test('sitemap drops empty professional shards and keeps eligible listing and reg
   expect(oldShard.status).toBe(404);
 });
 
-test.each(['available', 'empty', 'unavailable'])(
-  'regions sitemap checks the matching Dolgoprudny inventory when %s',
-  async (availability) => {
+test.each([
+  ['available', 'available'],
+  ['empty', 'available'],
+  ['available', 'empty'],
+  ['available', 'unavailable'],
+  ['unavailable', 'available'],
+  ['empty', 'wrong-region'],
+  ['empty', 'empty'],
+])(
+  'regions sitemap checks Dolgoprudny sales (%s) and rentals (%s) independently',
+  async (availability, rentalAvailability) => {
     vi.stubEnv('API_INTERNAL_URL', 'http://127.0.0.1:3001');
     vi.stubEnv('DEPLOYMENT_ENV', 'development');
+    const definitions: unknown[] = [];
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string, options: RequestInit) => {
         const target = new URL(url);
         if (target.pathname === '/v1/search/region-counts')
           return Response.json({
-            totals: { sale: 1, longRent: 0 },
+            totals: { sale: 1, longRent: 1 },
             items: [
               {
                 code: 'moscow_oblast',
-                count: 1,
+                count: 2,
                 apartmentsForSale: 1,
-                apartmentsForRent: 0,
+                apartmentsForRent: 1,
               },
             ],
           });
         expect(target.pathname).toBe('/v1/search');
         expect(options.method).toBe('POST');
-        expect(JSON.parse(String(options.body))).toEqual({
-          regionCode: 'moscow_oblast',
-          locality: 'Долгопрудный',
-          dealType: 'sale',
-          categoryGroup: 'apartments_for_sale',
-          limit: 1,
-        });
+        const definition = JSON.parse(String(options.body));
+        definitions.push(definition);
+        if (definition.dealType === 'long_rent') {
+          if (rentalAvailability === 'unavailable')
+            return new Response(null, { status: 503 });
+          return Response.json({
+            items:
+              rentalAvailability === 'empty'
+                ? []
+                : [
+                    {
+                      region_code:
+                        rentalAvailability === 'wrong-region'
+                          ? 'moscow'
+                          : 'moscow_oblast',
+                      locality: 'Долгопрудный',
+                      deal_type: 'long_rent',
+                      category: 'apartment',
+                    },
+                  ],
+          });
+        }
         return availability === 'unavailable'
           ? new Response(null, { status: 503 })
           : Response.json({
@@ -472,6 +496,21 @@ test.each(['available', 'empty', 'unavailable'])(
     expect(body).toContain('/region/moskovskaya-oblast');
     expect(body.includes('/kupit-kvartiru/dolgoprudny')).toBe(
       availability === 'available',
+    );
+    expect(body.includes('/snyat-kvartiru/dolgoprudny')).toBe(
+      rentalAvailability === 'available',
+    );
+    const city = {
+      regionCode: 'moscow_oblast',
+      locality: 'Долгопрудный',
+      limit: 1,
+    };
+    expect(definitions).toHaveLength(2);
+    expect(definitions).toEqual(
+      expect.arrayContaining([
+        { ...city, dealType: 'sale', categoryGroup: 'apartments_for_sale' },
+        { ...city, dealType: 'long_rent', category: 'apartment' },
+      ]),
     );
   },
 );

@@ -118,7 +118,7 @@ export default function HomeRecentListings({
         ) : (
           empty && (
             <div className={styles.empty}>
-              <p>Свежих объявлений пока нет.</p>
+              <p>В выбранном регионе пока нет новых объявлений с фото.</p>
               <Link href="/search?region=all" prefetch={false}>
                 Посмотреть все объявления
               </Link>

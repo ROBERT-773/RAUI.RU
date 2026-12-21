@@ -874,6 +874,7 @@ const bodyContracts: Record<string, z.ZodType> = {
   'post /v1/listings': createListingSchema,
   'patch /v1/listings/{id}': patchListingSchema,
   'post /v1/listings/{id}/renew': object({ version }),
+  'post /v1/listings/{id}/confirm-availability': object({ version }),
   'patch /v1/listings/{id}/price': object({ version, price: fields.price }),
   'patch /v1/listings/{id}/active-edit': activeListingEditSchema,
   'delete /v1/listings/{id}/active-edit': activeEditReference,
@@ -1036,6 +1037,7 @@ post /v1/organizations
 post /v1/properties
 post /v1/listings
 post /v1/listings/{id}/renew
+post /v1/listings/{id}/confirm-availability
 patch /v1/listings/{id}/price
 patch /v1/listings/{id}/active-edit
 delete /v1/listings/{id}
@@ -2132,6 +2134,25 @@ export function enrichOpenApi(document: OpenAPIObject) {
           },
         };
       }
+      if (operationId === 'post /v1/listings/{id}/confirm-availability') {
+        operation.summary =
+          'Confirm availability as the author without republishing the listing';
+        operation.responses['201'] = {
+          description: 'Availability confirmed by author',
+          content: {
+            'application/json': {
+              schema: z.toJSONSchema(
+                object({
+                  availabilityConfirmedAt: z.iso.datetime(),
+                }),
+              ) as SchemaObject,
+            },
+          },
+        };
+        operation.responses['409'] = {
+          description: 'Stale version or inactive listing',
+        };
+      }
       if (operationId === 'post /v1/listings/{id}/renew') {
         operation.summary = 'Refresh an active listing for 30 days from now';
         operation.responses['409'] = {
@@ -2458,6 +2479,11 @@ export function enrichOpenApi(document: OpenAPIObject) {
                     },
                   },
                   contact: z.toJSONSchema(publicContact) as SchemaObject,
+                  availabilityConfirmedAt: {
+                    type: 'string',
+                    format: 'date-time',
+                  },
+                  version: { type: 'integer', minimum: 1 },
                   sellerType: {
                     type: 'string',
                     enum: ['owner', 'agent', 'agency', 'developer', 'other'],
@@ -4581,6 +4607,35 @@ export function enrichOpenApi(document: OpenAPIObject) {
                         ) as SchemaObject,
                         houseOffer: { type: 'string', enum: ['whole', 'part'] },
                         commercialLeaseType: commercialLeaseTypeOpenApi,
+                        seller_type: { type: 'string' },
+                        availabilityConfirmedAt: {
+                          type: 'string',
+                          format: 'date-time',
+                          description:
+                            'Explicit confirmation by the advertiser. Omitted if not confirmed.',
+                        },
+                        rentalTerms: {
+                          type: 'object',
+                          additionalProperties: false,
+                          properties: {
+                            deposit: {
+                              type: 'number',
+                              minimum: 0,
+                              maximum: 999999999,
+                            },
+                            ...rentalPaymentProperties,
+                          },
+                        },
+                        moveInAmount: {
+                          type: 'number',
+                          description:
+                            'Rubles due at move-in including exact prepaid rent, deposit and tenant commission. Omitted if incomplete.',
+                        },
+                        noCommission: {
+                          type: 'boolean',
+                          description:
+                            'Whether the tenant pays no commission. Omitted if unknown.',
+                        },
                         photoCount: { type: 'integer', minimum: 0 },
                         bonusHighlightUntil: {
                           type: 'string',
@@ -5088,7 +5143,7 @@ export function enrichOpenApi(document: OpenAPIObject) {
               !(
                 'in' in parameter &&
                 parameter.in === 'query' &&
-                parameter.name === 'after'
+                (parameter.name === 'after' || parameter.name === 'limit')
               ),
           ),
           {
@@ -5098,6 +5153,19 @@ export function enrichOpenApi(document: OpenAPIObject) {
             description:
               'Exclusive UUID cursor from the selected scope. Each page contains at most 49,999 eligible records.',
             schema: { type: 'string', format: 'uuid' },
+          },
+          {
+            in: 'query',
+            name: 'limit',
+            required: false,
+            description:
+              'Maximum results for an HTML catalog page. XML partitions keep the default size.',
+            schema: {
+              type: 'integer',
+              minimum: 1,
+              maximum: 49999,
+              default: 49999,
+            },
           },
         ];
         operation.responses['200'] = {

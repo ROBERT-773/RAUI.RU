@@ -16,6 +16,7 @@ import {
   type CatalogCounts,
 } from '../../../lib/region-catalog';
 import { searchCatalog } from '../../../lib/server';
+import { hasDolgoprudnyRentals } from '../../../lib/city-inventory';
 export const dynamic = 'force-dynamic';
 export async function GET(
   request: Request,
@@ -38,15 +39,17 @@ export async function GET(
   }
   if (cursor === 'regions.xml') {
     try {
-      const [counts, locality] = await Promise.all([
+      const [counts, sale, rent] = await Promise.all([
         sitemapData('/v1/search/region-counts', request.headers),
         searchCatalog(dolgoprudnyCatalogDefinition(1)),
+        hasDolgoprudnyRentals(),
       ]);
       return sitemapResponse(
         regionCatalogSitemap(
           counts as CatalogCounts,
           undefined,
-          Boolean(locality?.items?.length),
+          Boolean(sale?.items?.length),
+          rent,
         ),
       );
     } catch {

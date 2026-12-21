@@ -6,6 +6,68 @@ import {
 import catalogue from './metro-stations.json';
 import type { SearchDefinition } from '@raui/types/product';
 
+test('round trips housing move-in filters independently from price and seller', () => {
+  for (const category of [
+    undefined,
+    'apartment',
+    'room',
+    'aparthotel',
+    'house',
+    'townhouse',
+  ]) {
+    const definition: SearchDefinition = {
+      dealType: 'long_rent',
+      category,
+      price: { max: 59000 },
+      moveInMax: 115000,
+      noCommission: true,
+      sellerType: 'agent',
+    };
+    expect(decodeSearchDefinition(encodeSearchDefinition(definition))).toEqual(
+      definition,
+    );
+  }
+  const original: SearchDefinition = {
+    dealType: 'long_rent',
+    noCommission: true,
+    attributes: { rent_commission: { min: 10 }, rent_deposit: { max: 15000 } },
+  };
+  expect(
+    decodeSearchDefinition(encodeSearchDefinition(original))?.attributes,
+  ).toEqual({ rent_deposit: { max: 15000 } });
+  expect(original.attributes?.rent_commission).toEqual({ min: 10 });
+});
+
+test('drops only unsupported or malformed move-in filters on incoming links', () => {
+  for (const scope of [
+    {},
+    { dealType: 'sale' },
+    { dealType: 'short_rent' },
+    ...['commercial', 'land', 'parking'].map((category) => ({
+      dealType: 'long_rent',
+      category,
+    })),
+  ]) {
+    const base = { ...scope, sellerType: 'owner', price: { max: 50000 } };
+    expect(
+      decodeSearchDefinition(
+        JSON.stringify({ ...base, moveInMax: 100000, noCommission: true }),
+      ),
+    ).toEqual(base);
+  }
+  for (const moveInMax of [-1, 0, 0.1, 1e15, '50000', null, true]) {
+    expect(
+      decodeSearchDefinition(
+        JSON.stringify({
+          dealType: 'long_rent',
+          moveInMax,
+          noCommission: 'true',
+        }),
+      ),
+    ).toEqual({ dealType: 'long_rent' });
+  }
+});
+
 test('commercial URLs preserve annual and monthly ranges and remove only the annual rate outside long rent', () => {
   const definition: SearchDefinition = {
     category: 'commercial',

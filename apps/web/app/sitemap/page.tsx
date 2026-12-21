@@ -1,13 +1,17 @@
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
+import { notFound } from 'next/navigation';
 import Breadcrumbs from '../../components/breadcrumbs';
 import {
   publicPageMeta,
   PublicPageMarkup,
 } from '../../components/public-page-meta';
 import { catalogHref } from '../../lib/catalog-links';
+import { hasDolgoprudnyRentals } from '../../lib/city-inventory';
+import { sitemapListings } from '../../lib/sitemap-listings';
 import {
   catalogRegionByCode,
+  dolgoprudnyRentLink,
   nationalCatalogPath,
   regionalCatalogPath,
 } from '../../lib/region-catalog';
@@ -23,7 +27,36 @@ const info = {
     'Разделы портала РАУИ: объявления, аренда, карта недвижимости, регионы, агенты и полезные материалы.',
   url: site + path,
 };
-export const metadata: Metadata = publicPageMeta(info);
+type Params = { searchParams?: Promise<{ after?: string | string[] }> };
+
+// Match the API's z.uuid() for after, including the nil and max UUIDs.
+const sitemapCursor =
+  /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$/i;
+
+async function pageCursor({ searchParams }: Params) {
+  const after = (await searchParams)?.after;
+  if (after === undefined) return undefined;
+  if (typeof after !== 'string' || !sitemapCursor.test(after)) notFound();
+  return after.toLowerCase();
+}
+
+function pageInfo(after?: string) {
+  return after
+    ? {
+        ...info,
+        title: 'Все объявления — РАУИ',
+        url: info.url + '?after=' + after,
+      }
+    : info;
+}
+
+export async function generateMetadata(params: Params): Promise<Metadata> {
+  const after = await pageCursor(params);
+  return {
+    ...publicPageMeta(pageInfo(after)),
+    ...(after && { robots: { index: false, follow: true } }),
+  };
+}
 
 const regionLinks = [
   'moscow',
@@ -37,7 +70,7 @@ const regionLinks = [
     : [];
 });
 
-const groups = [
+const groups = (showCityRent: boolean) => [
   {
     title: 'Недвижимость',
     links: [
@@ -51,7 +84,10 @@ const groups = [
       { label: 'Поиск на карте', href: '/search?mode=map' },
     ],
   },
-  { title: 'Города и регионы', links: regionLinks },
+  {
+    title: 'Города и регионы',
+    links: showCityRent ? [...regionLinks, dolgoprudnyRentLink] : regionLinks,
+  },
   {
     title: 'Специалисты',
     links: [
@@ -82,10 +118,19 @@ const groups = [
   },
 ];
 
-export default async function SitemapPage() {
+export default async function SitemapPage(params: Params = {}) {
+  const after = await pageCursor(params);
+  const incoming = await headers();
+  const [showCityRent, listings] = await Promise.all([
+    hasDolgoprudnyRentals(),
+    sitemapListings(incoming, after),
+  ]);
   return (
     <main id="content">
-      <PublicPageMarkup info={info} nonce={(await headers()).get('x-nonce')} />
+      <PublicPageMarkup
+        info={pageInfo(after)}
+        nonce={incoming.get('x-nonce')}
+      />
       <Breadcrumbs
         items={[
           { label: 'Главная', href: '/' },
@@ -94,7 +139,7 @@ export default async function SitemapPage() {
       />
       <h1>{title}</h1>
       <nav className={styles.groups} aria-label="Разделы РАУИ">
-        {groups.map(({ title, links }) => (
+        {groups(showCityRent).map(({ title, links }) => (
           <section className={styles.group} key={title}>
             <h2>{title}</h2>
             <ul>
@@ -107,6 +152,39 @@ export default async function SitemapPage() {
           </section>
         ))}
       </nav>
+      <section
+        id="listings"
+        className={styles.listings}
+        aria-labelledby="sitemap-listings"
+      >
+        <h2 id="sitemap-listings">Все объявления</h2>
+        {!listings ? (
+          <p>
+            Не удалось загрузить список.{' '}
+            <a href="/search?region=all">Открыть поиск</a>
+          </p>
+        ) : listings.links.length ? (
+          <ul>
+            {listings.links.map(({ label, href }) => (
+              <li key={href}>
+                <a href={href}>{label}</a>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p>
+            {after
+              ? 'Больше объявлений нет.'
+              : 'Опубликованных объявлений пока нет.'}
+          </p>
+        )}
+        {after && <a href="/sitemap#listings">К началу списка</a>}
+        {listings?.next && (
+          <a href={listings.next} rel="next">
+            Следующие объявления →
+          </a>
+        )}
+      </section>
       <p className={styles.xml}>
         <a href="/sitemap.xml">XML-карта для поисковых роботов</a>
       </p>

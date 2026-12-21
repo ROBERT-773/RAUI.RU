@@ -1,6 +1,20 @@
 import { expect, test } from 'vitest';
 import { savedSearchSummary } from './saved-search-summary';
 
+test('lists monthly rent, move-in budget, tenant commission and seller separately', () => {
+  const summary = savedSearchSummary({
+    dealType: 'long_rent',
+    price: { max: 60000 },
+    moveInMax: 140000,
+    noCommission: true,
+    sellerType: 'agent',
+  });
+  expect(summary).toMatch(/Цена: до 60\s000 ₽ \/ мес\./);
+  expect(summary).toMatch(/На заселение: до 140\s000 ₽/);
+  expect(summary).toContain('Без комиссии');
+  expect(summary).toContain('Кто сдаёт: Агент');
+});
+
 test('summarizes localized active filters without altering the saved definition', () => {
   const definition = {
     category: 'apartment',

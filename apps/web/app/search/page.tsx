@@ -16,6 +16,7 @@ import {
   normalizeSearchDefinition,
 } from '../../lib/search-url-definition';
 import { apartmentSaleGroup } from '../../lib/search-category';
+import { parseMoveInBudget } from '../../lib/search-filter-capabilities';
 import { readLongRentDuration } from '../../lib/rental-facts';
 import { searchCategories } from '../../lib/labels';
 import Link from 'next/link';
@@ -48,6 +49,9 @@ export default async function Page({
     locality?: string;
     region?: string;
     budget?: string;
+    moveInMax?: string;
+    noCommission?: string;
+    sellerType?: string;
   }>;
 }) {
   const {
@@ -64,6 +68,9 @@ export default async function Page({
     locality,
     region,
     budget,
+    moveInMax,
+    noCommission,
+    sellerType,
   } = await searchParams;
   let initial: import('@raui/types/product').SearchDefinition = { limit: 20 };
   if (deal === 'sale' || deal === 'long_rent' || deal === 'short_rent')
@@ -109,6 +116,13 @@ export default async function Page({
   if (typeof q === 'string' && q.trim()) initial.q = q.trim().slice(0, 200);
   if (typeof budget === 'string' && /^[1-9][0-9]{0,13}$/.test(budget))
     initial.price = { max: Number(budget) };
+  if (typeof moveInMax === 'string') {
+    const amount = parseMoveInBudget(moveInMax);
+    if (amount !== undefined) initial.moveInMax = amount;
+  }
+  if (noCommission === '1' || noCommission === 'true')
+    initial.noCommission = true;
+  if (sellerType === 'owner') initial.sellerType = sellerType;
   if (typeof definition === 'string') {
     const decoded = decodeSearchDefinition(definition);
     if (decoded)

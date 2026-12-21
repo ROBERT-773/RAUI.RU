@@ -119,6 +119,75 @@ test('publication lifetime, renewal and seller cabinet counts', async (t) => {
     ) => request('/listings/' + id + '/renew', owner, { version }, key);
 
     await t.test(
+      'only the author confirms a live offer without renewal or editorial side effects',
+      async () => {
+        const owner = await account();
+        const stranger = await account();
+        const id = await offer(owner, 'published', '2 days');
+        const route = '/listings/' + id;
+        const view = () =>
+          ok<{ version: number; availabilityConfirmedAt?: string }>(
+            request(route + '/public'),
+          );
+        const confirm = (user?: Account, version = 1, key?: string) =>
+          request(route + '/confirm-availability', user, { version }, key);
+        const saved = async () =>
+          (
+            await pool.query(
+              'SELECT published_at,updated_at,status,version FROM listings WHERE id=$1',
+              [id],
+            )
+          ).rows[0];
+        const before = await saved();
+        assert.equal((await view()).availabilityConfirmedAt, undefined);
+        const key = randomUUID();
+        assert.equal((await confirm(undefined, 1, key)).status, 401);
+        assert.equal((await confirm(owner)).status, 400);
+        assert.equal((await confirm(stranger, 1, key)).status, 403);
+        assert.equal((await confirm(owner, 2, randomUUID())).status, 409);
+        assert.equal(
+          (
+            await request(
+              route + '/confirm-availability',
+              owner,
+              { version: 1, availabilityConfirmedAt: '2030-01-01' },
+              randomUUID(),
+            )
+          ).status,
+          400,
+        );
+        const receipt = await ok<{ availabilityConfirmedAt: string }>(
+          confirm(owner, 1, key),
+        );
+        assert.ok(Number.isFinite(Date.parse(receipt.availabilityConfirmedAt)));
+        assert.deepEqual(await ok(confirm(owner, 1, key)), receipt);
+        assert.equal(
+          (await view()).availabilityConfirmedAt,
+          receipt.availabilityConfirmedAt,
+        );
+        assert.deepEqual(await saved(), before);
+        await pool.query('UPDATE listings SET price=price+100 WHERE id=$1', [
+          id,
+        ]);
+        assert.equal((await view()).availabilityConfirmedAt, undefined);
+        await ok(confirm(owner, 1, randomUUID()));
+        await pool.query("UPDATE listings SET status='paused' WHERE id=$1", [
+          id,
+        ]);
+        assert.equal((await confirm(owner, 1, randomUUID())).status, 409);
+        assert.equal(
+          (
+            await pool.query(
+              'SELECT availability_confirmed_at FROM listings WHERE id=$1',
+              [id],
+            )
+          ).rows[0].availability_confirmed_at,
+          null,
+        );
+      },
+    );
+
+    await t.test(
       'the deadline immediately hides public offers, frees owner capacity and preserves the record through archiving',
       async () => {
         const owner = await account();

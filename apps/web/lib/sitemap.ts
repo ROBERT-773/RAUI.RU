@@ -152,9 +152,11 @@ export function regionCatalogSitemap(
   counts: CatalogCounts,
   origin = site,
   dolgoprudnyAvailable = false,
+  dolgoprudnyRentAvailable = false,
 ) {
   const paths = inventoryCatalogPaths(counts);
   if (dolgoprudnyAvailable) paths.push(dolgoprudnyCatalog.path);
+  if (dolgoprudnyRentAvailable) paths.push(dolgoprudnyCatalog.rentPath);
   return xml(
     'urlset',
     paths

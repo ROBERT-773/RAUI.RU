@@ -1,4 +1,6 @@
 import type { Metadata } from 'next';
+import { assumesTenantFee } from '../../../lib/rental-facts';
+import { isLongRentHousing, rentalMoveInAmount } from '@raui/types/product';
 import { portalPreviewImage } from '../../../components/public-page-meta';
 import { dealLabel, formatListingPrice } from '../../../lib/labels';
 import { commercialLand } from '../../../lib/listing-attribute-fields';
@@ -173,12 +175,36 @@ export function listingPresentation(data: Detail) {
     .filter(Boolean)
     .join(' — ');
   const headline = data.title.trim() || offer;
+  const housingRent = isLongRentHousing(data.dealType, category);
+  const moveIn = housingRent
+    ? rentalMoveInAmount(data.price, data.rentalTerms)
+    : null;
+  const source =
+    data.sellerType &&
+    {
+      owner: 'Собственник',
+      agent: 'Агент',
+      agency: 'Агентство',
+      developer: 'Застройщик',
+      other: '',
+    }[data.sellerType];
   const description = text(
     [
-      [dealLabel(data.dealType), text(headline, 62)]
+      [dealLabel(data.dealType), text(headline, housingRent ? 36 : 62)]
         .filter(Boolean)
         .join(' — '),
       cost.replace(/\.$/, ''),
+      housingRent &&
+        (moveIn === null
+          ? 'Сумму при заселении уточните у автора'
+          : 'При заселении ' +
+            moveIn.toLocaleString('ru-RU', { maximumFractionDigits: 2 }) +
+            ' ₽' +
+            (data.rentalTerms?.utilitiesIncluded === true ? '' : ' без ЖКУ')),
+      housingRent && source,
+      moveIn !== null &&
+        assumesTenantFee(data.rentalTerms) &&
+        'Уточните, кто платит комиссию',
       text(location, 65),
       data.description,
     ]
