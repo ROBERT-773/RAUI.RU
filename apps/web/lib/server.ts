@@ -290,7 +290,9 @@ export async function searchCatalog(
     });
     if (reportRateLimit && response.status === 429)
       throw new BackendRateLimitError(response);
-    return response.ok ? ((await response.json()) as SearchPage) : null;
+    if (!response.ok) return null;
+    const page = (await response.json()) as SearchPage | null;
+    return page && Array.isArray(page.items) ? page : null;
   } catch (error) {
     if (error instanceof BackendRateLimitError) throw error;
     return null;

@@ -22,6 +22,9 @@ import { searchCategories } from '../../lib/labels';
 import Link from 'next/link';
 import { countrysideHref, readCountryside } from '../../lib/countryside';
 import SearchProduct from '../../components/search';
+import CatalogUnavailable from '../../components/catalog-unavailable';
+import PublicRateLimit from '../../components/public-rate-limit';
+import { BackendRateLimitError } from '../../lib/backend';
 const info = {
   url: site + '/search',
   title: 'Поиск недвижимости — RAUI.RU',
@@ -152,6 +155,15 @@ export default async function Page({
     typeof initial.ruralPath === 'string'
       ? await readCountryside(initial.ruralPath)
       : null;
+  if (typeof initial.ruralPath === 'string' && !rural)
+    return <CatalogUnavailable title="Поиск недвижимости" />;
+  if (rural instanceof BackendRateLimitError)
+    return (
+      <PublicRateLimit
+        title="Поиск недвижимости"
+        retryAfterSeconds={rural.retryAfterSeconds}
+      />
+    );
   return (
     <main id="content">
       <PublicPageMarkup

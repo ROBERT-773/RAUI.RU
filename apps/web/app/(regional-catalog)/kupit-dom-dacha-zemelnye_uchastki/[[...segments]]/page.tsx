@@ -8,6 +8,9 @@ import {
 import Link from 'next/link';
 import Breadcrumbs from '../../../../components/breadcrumbs';
 import SearchProduct from '../../../../components/search';
+import CatalogUnavailable from '../../../../components/catalog-unavailable';
+import PublicRateLimit from '../../../../components/public-rate-limit';
+import { BackendRateLimitError } from '../../../../lib/backend';
 import {
   countrysideDefinition,
   countrysideHref,
@@ -24,9 +27,14 @@ import styles from './rural.module.css';
 type Props = { params: Promise<{ segments?: string[] }> };
 const load = cache(async (key: string) => {
   const node = await readCountryside(key);
+  if (!node || node instanceof BackendRateLimitError) return node;
   const definition = countrysideDefinition(node);
-  const results = await searchCatalog(definition);
-  if (!results) throw Error('Countryside listings unavailable');
+  const results = await searchCatalog(definition, true).catch(
+    (error: unknown) => {
+      if (error instanceof BackendRateLimitError) return error;
+      throw error;
+    },
+  );
   const info = {
     title: node.title,
     url: site + countrysideHref(node.key),
@@ -40,14 +48,43 @@ async function pathFor(params: Props['params']) {
   return '/' + ((await params).segments ?? []).join('/');
 }
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const { info, results } = await load(await pathFor(params));
+  const catalog = await load(await pathFor(params));
+  if (!catalog || catalog instanceof BackendRateLimitError)
+    return {
+      title: 'Загородная недвижимость',
+      robots: { index: false, follow: true },
+    };
+  const { info, results } = catalog;
   return {
     ...publicPageMeta(info),
-    robots: { index: results.items.length > 0, follow: true },
+    robots: {
+      index:
+        !!results &&
+        !(results instanceof BackendRateLimitError) &&
+        results.items.length > 0,
+      follow: true,
+    },
   };
 }
 export default async function Page({ params }: Props) {
-  const { node, definition, results, info } = await load(await pathFor(params));
+  const catalog = await load(await pathFor(params));
+  if (!catalog) return <CatalogUnavailable title="Загородная недвижимость" />;
+  if (catalog instanceof BackendRateLimitError)
+    return (
+      <PublicRateLimit
+        title="Загородная недвижимость"
+        retryAfterSeconds={catalog.retryAfterSeconds}
+      />
+    );
+  const { node, definition, results, info } = catalog;
+  if (!results) return <CatalogUnavailable title={node.title} />;
+  if (results instanceof BackendRateLimitError)
+    return (
+      <PublicRateLimit
+        title={node.title}
+        retryAfterSeconds={results.retryAfterSeconds}
+      />
+    );
   const region = catalogRegionByCode(node.regionCode);
   const parent = node.breadcrumbs.at(-2);
   return (

@@ -2,7 +2,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { test, vi, expect } from 'vitest';
 import CityPage, { generateMetadata } from '../app/goroda/[...segments]/page';
-import RegionalCatalogPage from './region-catalog-page';
+import RegionalCatalogPage, { catalogMetadata } from './region-catalog-page';
 import {
   regionalPages,
   regionalSearch,
@@ -12,6 +12,10 @@ import { regionCatalogSitemap } from '../lib/sitemap';
 import { BackendRateLimitError } from '../lib/backend';
 
 const { searchCatalog } = vi.hoisted(() => ({ searchCatalog: vi.fn() }));
+vi.mock('next/navigation', async (original) => ({
+  ...(await original<typeof import('next/navigation')>()),
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
 vi.mock('next/headers', () => ({
   headers: async () => new Headers({ 'x-nonce': 'local' }),
 }));
@@ -124,7 +128,25 @@ test('unknown, partial and unavailable results never invite', async () => {
     expect(showFirst(userPage)).toBe(false);
   const route = props('kazan', 'snyat-ofis');
   searchCatalog.mockResolvedValue(null);
-  await expect(CityPage(route)).rejects.toThrow();
+  const city = renderToStaticMarkup(await CityPage(route));
+  expect(city).toContain('Поиск временно недоступен');
+  expect(city).toContain('>Повторить</button>');
+  expect(city).not.toContain(marker);
+  expect(city).not.toContain('application/ld+json');
+  expect((await generateMetadata(route)).robots.index).toBe(false);
+  for (const slug of [null, 'dolgoprudny', 'moskovskaya-oblast']) {
+    const intent = 'long_rent';
+    const html = renderToStaticMarkup(
+      await RegionalCatalogPage({ slug, intent }),
+    );
+    expect(html).toContain('Поиск временно недоступен');
+    expect(html).not.toContain(marker);
+    expect(html).not.toContain('<output>');
+    expect((await catalogMetadata(slug, intent)).robots).toEqual({
+      index: false,
+      follow: true,
+    });
+  }
   searchCatalog.mockRejectedValue(
     new BackendRateLimitError(new Response(null, { status: 429 })),
   );

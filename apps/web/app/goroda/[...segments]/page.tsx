@@ -16,6 +16,7 @@ import RegionalNotes from '../../../components/regional-notes';
 import Breadcrumbs from '../../../components/breadcrumbs';
 import SearchProduct from '../../../components/search';
 import PublicRateLimit from '../../../components/public-rate-limit';
+import CatalogUnavailable from '../../../components/catalog-unavailable';
 import {
   publicPageMeta,
   PublicPageMarkup,
@@ -38,7 +39,6 @@ const read = cache(async (path: string) => {
       throw error;
     },
   );
-  if (!result) throw new Error('Public city search unavailable');
   const info = {
     title: page.name,
     description: regionDescription(page),
@@ -50,11 +50,15 @@ export async function generateMetadata({ params }: Props) {
   const { info, result } = await read(await pathFor(params));
   return {
     ...publicPageMeta(info),
-    robots: { index: !(result instanceof BackendRateLimitError), follow: true },
+    robots: {
+      index: !!result && !(result instanceof BackendRateLimitError),
+      follow: true,
+    },
   };
 }
 export default async function CityPage({ params }: Props) {
   const { page, definition, result, info } = await read(await pathFor(params));
+  if (!result) return <CatalogUnavailable title={page.name} />;
   if (result instanceof BackendRateLimitError)
     return (
       <PublicRateLimit

@@ -26,6 +26,7 @@ import { hasDolgoprudnyRentals } from '../lib/city-inventory';
 import { BackendRateLimitError } from '../lib/backend';
 import { publicPageMeta, PublicPageMarkup } from './public-page-meta';
 import PublicRateLimit from './public-rate-limit';
+import CatalogUnavailable from './catalog-unavailable';
 import RegionalNotes from './regional-notes';
 import {
   regionalPage,
@@ -55,10 +56,9 @@ const readCatalog = cache(async (slug: string | null, intent: RegionIntent) => {
     if (error instanceof BackendRateLimitError) return error;
     throw error;
   });
-  if (!result) throw new Error('Public catalog search unavailable');
   const cityRent = locality && intent === 'long_rent';
   let filtered = false;
-  if (cityRent && !(result instanceof BackendRateLimitError)) {
+  if (cityRent && result && !(result instanceof BackendRateLimitError)) {
     const items = result.items.filter(isDolgoprudnyRental);
     if (items.length !== result.items.length) {
       filtered = true;
@@ -96,6 +96,7 @@ const readCatalog = cache(async (slug: string | null, intent: RegionIntent) => {
   const first =
     !!page &&
     !filtered &&
+    !!result &&
     !(result instanceof BackendRateLimitError) &&
     showFirst(result);
   return {
@@ -122,6 +123,7 @@ export async function catalogMetadata(
     ...publicPageMeta({ title, description, url: site + path }),
     robots: {
       index:
+        !!result &&
         !(result instanceof BackendRateLimitError) &&
         (result.items.length > 0 || first),
       follow: true,
@@ -146,6 +148,7 @@ export default async function RegionalCatalogPage({
     page,
     first,
   } = await readCatalog(slug, intent);
+  if (!result) return <CatalogUnavailable title={title} />;
   if (result instanceof BackendRateLimitError)
     return (
       <PublicRateLimit
