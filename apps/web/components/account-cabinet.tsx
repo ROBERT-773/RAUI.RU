@@ -22,7 +22,8 @@ import {
   SocialProfileLink,
   type SocialProfile,
 } from './social-sign-in-options';
-import { attributeLabels } from '../lib/labels';
+import { ListingComparison } from './listing-comparison';
+import comparisonStyles from './listing-comparison.module.css';
 import {
   accountTabs,
   parseAccountTab,
@@ -648,7 +649,7 @@ export default function AccountCabinet({
             </>
           )}
           {items.length > 0 && (
-            <div className="cards">
+            <div className={`cards ${comparisonStyles.collections}`}>
               {items.map((item) => (
                 <Card
                   key={item.id}
@@ -713,34 +714,7 @@ export default function AccountCabinet({
             </div>
           )}
           {tab === 'compare' && items.length > 0 && (
-            <div style={{ overflowX: 'auto' }}>
-              <table>
-                <caption>Сравнение объектов</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Параметр</th>
-                    {items.map((i) => (
-                      <th scope="col" key={i.id}>
-                        {i.title}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {['area', 'rooms', 'floor', 'floors'].map((key) => (
-                    <tr key={key}>
-                      <th scope="row">{attributeLabels[key] ?? key}</th>
-                      {items.map((i) => (
-                        <td key={i.id}>
-                          {String(i.attributes[key] ?? '').trim() ||
-                            'Не указано'}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ListingComparison items={items} />
           )}
         </>
       )}

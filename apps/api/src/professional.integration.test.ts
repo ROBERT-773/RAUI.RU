@@ -11,6 +11,7 @@ import { configure } from './bootstrap';
 import { migrate } from './modules/database/migrate';
 import { assertAppliedMigrations } from './test-helpers/migration-ledger';
 import { Database } from './modules/database/database';
+import { RealtorClientWork } from './modules/product/realtor-clients';
 import { Organizations } from './modules/organizations/organizations';
 import { Actor, hash, token } from './common/security';
 import { staffBearerHash } from './test-helpers/staff-session';
@@ -568,6 +569,26 @@ test('Phase 4B real PostgreSQL and HTTP acceptance', async (t) => {
             await db.rows<{ count: string }>('SELECT count(*) FROM properties')
           )[0]!.count,
           '1',
+        );
+      },
+    );
+    await t.test(
+      'The client picker exposes listing prices only to the owning professional',
+      async () => {
+        const clients = app.get(RealtorClientWork);
+        const own = await clients.listings(actors[0]!, {});
+        const item = own.items.find((choice) => choice.id === listingId);
+        assert.ok(item);
+        assert.equal(Number(item.price), row.price);
+        for (const other of [actors[1]!, actors[4]!]) {
+          const otherChoices = await clients.listings(other, {});
+          assert.ok(
+            !otherChoices.items.some((choice) => choice.id === listingId),
+          );
+        }
+        await assert.rejects(
+          clients.listings(actors[3]!, {}),
+          ForbiddenException,
         );
       },
     );

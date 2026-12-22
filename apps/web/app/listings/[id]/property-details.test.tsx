@@ -1,8 +1,68 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, test } from 'vitest';
-import { PropertyFacts } from './property-details';
+import { PropertyDescription, PropertyFacts } from './property-details';
 
 afterEach(cleanup);
+
+test('one continuous description precedes the disclosure, ending its preview at a sentence', () => {
+  const preview = 'Дом рядом с парком. '.repeat(12).trim();
+  const text =
+    preview +
+    '\nОтличный вариант для семьи с детьми, ' +
+    'рядом школа и детский сад '.repeat(9).trim();
+  const { container } = render(<PropertyDescription text={text} />);
+  const paragraph = container.querySelector('p')!;
+  const details = container.querySelector('details')!;
+  expect(paragraph.firstChild?.textContent).toBe(preview);
+  expect(paragraph.textContent).toBe(text);
+  expect(paragraph.nextElementSibling).toBe(details);
+  expect(container.querySelectorAll('p')).toHaveLength(1);
+  expect(
+    screen
+      .getByText('Читать далее')
+      .closest('summary')
+      ?.getAttribute('aria-controls'),
+  ).toBe(paragraph.querySelector('span')?.id);
+  screen.getByText('Читать далее').click();
+  expect(details.open).toBe(true);
+  expect(paragraph.textContent).toBe(text);
+  screen.getByText('Свернуть описание').click();
+  expect(details.open).toBe(false);
+});
+
+test('a description without punctuation stops between words, never inside a long word', () => {
+  const text = 'квартира '.repeat(50).trim();
+  const { container, rerender } = render(<PropertyDescription text={text} />);
+  const partial = container.querySelector('p')?.firstChild?.textContent;
+  expect(partial).toMatch(/квартира$/u);
+  expect(text.at(partial!.length)).toBe(' ');
+  rerender(<PropertyDescription text={'я'.repeat(400)} />);
+  expect(container.querySelector('details')).toBeNull();
+  rerender(<PropertyDescription text="Короткое описание." />);
+  expect(container.querySelector('details')).toBeNull();
+});
+
+test('decimal numbers and areas use Russian formatting, years stay intact', () => {
+  const { container } = render(
+    <PropertyFacts
+      items={[
+        ['rooms', 2],
+        ['area', 59.3],
+        ['floor', 4],
+        ['kitchen_area', '9.85'],
+        ['living_area', 31.4],
+        ['building_year', 2017],
+      ]}
+    />,
+  );
+  for (const value of ['59,3', '9,85', '31,4', '2017'])
+    expect(screen.getByText(value)).toBeTruthy();
+  const details = container.querySelector('details')!;
+  screen.getByText('Все характеристики').click();
+  expect(details.open).toBe(true);
+  screen.getByText('Свернуть характеристики').click();
+  expect(details.open).toBe(false);
+});
 
 test('country house details show the intended use and separate amenity values', () => {
   render(
@@ -94,7 +154,7 @@ test('a room card shows the three explicit facts and keeps the total area separa
   ).toBe('60');
   expect(
     screen.getByText('Площадь комнаты, м²').nextElementSibling?.textContent,
-  ).toBe('14.5');
+  ).toBe('14,5');
   expect(screen.queryByText('Комнаты')).toBeNull();
   expect(screen.queryByText('16 м²', { exact: false })).toBeNull();
 });

@@ -167,6 +167,34 @@ function hasOsmAddressCredit(match: AddressSuggestion) {
       match.attributionUrl === osmAddressCredit.attributionUrl)
   );
 }
+// Group only for display. Ambiguous responses must never auto-select a house.
+function addressChoices(matches: AddressSuggestion[]) {
+  const key = (value: string) =>
+    value.trim().toLocaleLowerCase('ru').replace(/\s+/gu, ' ');
+  const unique = new Map<string, AddressSuggestion>();
+  const counts = new Map<string, number>();
+  for (const match of matches) {
+    const label = key(match.formatted);
+    const id = JSON.stringify([
+      label,
+      match.regionCode,
+      key(match.locality),
+      key(match.district ?? ''),
+      match.latitude,
+      match.longitude,
+    ]);
+    const previous = unique.get(id);
+    if (!previous) counts.set(label, (counts.get(label) ?? 0) + 1);
+    if (!previous || (!previous.houseHints && match.houseHints))
+      unique.set(id, match);
+  }
+  return Array.from(unique, ([id, match]) => ({
+    id,
+    match,
+    ambiguous: counts.get(key(match.formatted)) !== 1,
+  }));
+}
+
 const privateAddressHint = 'Укажите адрес до номера дома, без номера квартиры.';
 const steps = ['Сделка', 'Расположение', 'Характеристики', 'Цена и условия'];
 const deals = [
@@ -3022,135 +3050,156 @@ export default function NewListing({
                       standalone ? wizardStyles.addressSuggestions : undefined
                     }
                   >
-                    {currentLookup.suggestions.map((match, index) => (
-                      <li key={index}>
-                        <button
-                          type="button"
-                          aria-describedby={
-                            hasOsmAddressCredit(match)
-                              ? hintId + '-address-credit'
-                              : undefined
-                          }
-                          onClick={(event) => {
-                            setLocationRevision((previous) => previous + 1);
-                            if (addressTransportFields.length) {
-                              applyLocatedAddress(match);
-                              if (event.detail === 0) focusField('address');
-                              return;
+                    {addressChoices(currentLookup.suggestions).map(
+                      ({ id, match, ambiguous }) => (
+                        <li key={id}>
+                          <button
+                            type="button"
+                            aria-describedby={
+                              hasOsmAddressCredit(match)
+                                ? hintId + '-address-credit'
+                                : undefined
                             }
-                            setSelectedAddress(match);
-                            const suggested: Record<string, string> = {};
-                            for (const field of definitions ?? []) {
-                              const value = match.houseHints?.[field.code];
+                            onClick={(event) => {
+                              setLocationRevision((previous) => previous + 1);
+                              if (addressTransportFields.length) {
+                                applyLocatedAddress(match);
+                                if (event.detail === 0) focusField('address');
+                                return;
+                              }
+                              setSelectedAddress(match);
+                              const suggested: Record<string, string> = {};
+                              for (const field of definitions ?? []) {
+                                const value = match.houseHints?.[field.code];
+                                if (
+                                  value == null ||
+                                  attributes[field.code]?.trim() ||
+                                  ![
+                                    'building_year',
+                                    'building_type',
+                                    'floors',
+                                    'metro',
+                                    'metro_walk_minutes',
+                                  ].includes(field.code)
+                                )
+                                  continue;
+                                const text = String(value).trim();
+                                if (
+                                  !text ||
+                                  text.length > 150 ||
+                                  (field.kind === 'number' &&
+                                    !Number.isFinite(Number(text))) ||
+                                  (field.kind === 'enum' &&
+                                    !field.options.includes(text))
+                                )
+                                  continue;
+                                if (
+                                  field.code === 'metro_walk_minutes' &&
+                                  (!match.houseHints?.metro ||
+                                    (attributes.metro?.trim() &&
+                                      attributes.metro.trim() !==
+                                        String(match.houseHints.metro).trim()))
+                                )
+                                  continue;
+                                suggested[field.code] = text;
+                              }
                               if (
-                                value == null ||
-                                attributes[field.code]?.trim() ||
-                                ![
-                                  'building_year',
-                                  'building_type',
-                                  'floors',
-                                  'metro',
-                                  'metro_walk_minutes',
-                                ].includes(field.code)
-                              )
-                                continue;
-                              const text = String(value).trim();
-                              if (
-                                !text ||
-                                text.length > 150 ||
-                                (field.kind === 'number' &&
-                                  !Number.isFinite(Number(text))) ||
-                                (field.kind === 'enum' &&
-                                  !field.options.includes(text))
-                              )
-                                continue;
-                              if (
-                                field.code === 'metro_walk_minutes' &&
-                                (!match.houseHints?.metro ||
-                                  (attributes.metro?.trim() &&
-                                    attributes.metro.trim() !==
-                                      String(match.houseHints.metro).trim()))
-                              )
-                                continue;
-                              suggested[field.code] = text;
-                            }
-                            if (
-                              !attributes.metro?.trim() &&
-                              !suggested.metro &&
-                              definitions?.some(
-                                (field) => field.code === 'metro',
-                              )
-                            ) {
-                              const nearby = nearestMetro(
+                                !attributes.metro?.trim() &&
+                                !suggested.metro &&
+                                definitions?.some(
+                                  (field) => field.code === 'metro',
+                                )
+                              ) {
+                                const nearby = nearestMetro(
+                                  match.latitude,
+                                  match.longitude,
+                                );
+                                if (nearby) suggested.metro = nearby.name;
+                              }
+                              const routeRequest = ++latestMetroRoute.current;
+                              const station = nearestMetro(
                                 match.latitude,
                                 match.longitude,
                               );
-                              if (nearby) suggested.metro = nearby.name;
-                            }
-                            const routeRequest = ++latestMetroRoute.current;
-                            const station = nearestMetro(
-                              match.latitude,
-                              match.longitude,
-                            );
-                            if (
-                              station &&
-                              suggested.metro === station.name &&
-                              !suggested.metro_walk_minutes &&
-                              !attributes.metro_walk_minutes
-                            ) {
-                              void api<{ minutes: number }>(
-                                'v1/geo/travel-time/walk-to-station',
-                                'POST',
-                                {
-                                  from: {
-                                    lat: match.latitude,
-                                    lon: match.longitude,
+                              if (
+                                station &&
+                                suggested.metro === station.name &&
+                                !suggested.metro_walk_minutes &&
+                                !attributes.metro_walk_minutes
+                              ) {
+                                void api<{ minutes: number }>(
+                                  'v1/geo/travel-time/walk-to-station',
+                                  'POST',
+                                  {
+                                    from: {
+                                      lat: match.latitude,
+                                      lon: match.longitude,
+                                    },
+                                    to: { lat: station.lat, lon: station.lng },
                                   },
-                                  to: { lat: station.lat, lon: station.lng },
-                                },
-                              )
-                                .then(({ minutes }) => {
-                                  if (
-                                    !mounted.current ||
-                                    routeRequest !== latestMetroRoute.current ||
-                                    routeAttributes.current.metro !==
-                                      station.name ||
-                                    routeAttributes.current
-                                      .metro_walk_minutes ||
-                                    !Number.isSafeInteger(minutes) ||
-                                    minutes < 1
-                                  )
-                                    return;
-                                  setAttributes((previous) => ({
-                                    ...previous,
-                                    metro_walk_minutes: String(minutes),
-                                  }));
-                                  setHouseAutofill((previous) => ({
-                                    ...previous,
-                                    metro_walk_minutes: String(minutes),
-                                  }));
-                                })
-                                .catch(() => {});
-                            }
-                            setHouseAutofill(suggested);
-                            setAttributes((previous) => ({
-                              ...previous,
-                              ...suggested,
-                            }));
-                            markFormChanged();
-                            if (event.detail === 0) focusField('address');
-                          }}
-                        >
-                          {match.formatted}
-                        </button>
-                        {match.source === 'catalogue' && (
-                          <small> Из опубликованных объявлений РАУИ</small>
-                        )}
-                        {mixedAddressSources && hasOsmAddressCredit(match) && (
-                          <small> OpenStreetMap</small>
-                        )}
-                      </li>
-                    ))}
+                                )
+                                  .then(({ minutes }) => {
+                                    if (
+                                      !mounted.current ||
+                                      routeRequest !==
+                                        latestMetroRoute.current ||
+                                      routeAttributes.current.metro !==
+                                        station.name ||
+                                      routeAttributes.current
+                                        .metro_walk_minutes ||
+                                      !Number.isSafeInteger(minutes) ||
+                                      minutes < 1
+                                    )
+                                      return;
+                                    setAttributes((previous) => ({
+                                      ...previous,
+                                      metro_walk_minutes: String(minutes),
+                                    }));
+                                    setHouseAutofill((previous) => ({
+                                      ...previous,
+                                      metro_walk_minutes: String(minutes),
+                                    }));
+                                  })
+                                  .catch(() => {});
+                              }
+                              setHouseAutofill(suggested);
+                              setAttributes((previous) => ({
+                                ...previous,
+                                ...suggested,
+                              }));
+                              markFormChanged();
+                              if (event.detail === 0) focusField('address');
+                            }}
+                          >
+                            {match.formatted}
+                            {ambiguous && (
+                              <small>
+                                {' · '}
+                                {[
+                                  regionOptions.find(
+                                    ({ code }) => code === match.regionCode,
+                                  )?.name,
+                                  match.formatted.includes(match.locality)
+                                    ? null
+                                    : match.locality,
+                                  match.district,
+                                  `Широта ${String(match.latitude).replace('.', ',')}°, долгота ${String(match.longitude).replace('.', ',')}°`,
+                                ]
+                                  .filter(Boolean)
+                                  .join(', ')}
+                              </small>
+                            )}
+                          </button>
+                          {match.source === 'catalogue' && (
+                            <small> Из опубликованных объявлений РАУИ</small>
+                          )}
+                          {mixedAddressSources &&
+                            hasOsmAddressCredit(match) && (
+                              <small> OpenStreetMap</small>
+                            )}
+                        </li>
+                      ),
+                    )}
                   </ul>
                 )}
                 {addressCredit && (

@@ -205,6 +205,11 @@ export function ProfessionalReviewForm({
             );
           }}
         >
+          <p className={styles.rules}>
+            Для отправки нужно войти в аккаунт. Оценить профиль можно один раз.
+            Публикация возможна только после одобрения модератором. Рейтинг
+            может быть скрыт.
+          </p>
           <fieldset
             className={styles.score}
             aria-describedby={recipient ? recipientId : undefined}

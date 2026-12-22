@@ -357,9 +357,21 @@ export default async function Page({ params, searchParams }: Props) {
   const certificates = professionalCertificates(profile).filter(
     ({ published }) => published,
   );
-  const portfolioCount = (
-    profile.listingPortfolioCount ?? profile.listingCount
-  ).toLocaleString('ru-RU');
+  const portfolioSize = profile.listingPortfolioCount ?? profile.listingCount;
+  const portfolioCount = portfolioSize.toLocaleString('ru-RU');
+  // A listing may be outside the professional's declared service area.
+  const listingRegions = regions.filter(
+    ({ code }) =>
+      profile.regionCodes.includes(code) ||
+      (profile.listingCountsByRegion[code] ?? 0) > 0 ||
+      code === selected?.code,
+  );
+  const otherCount =
+    profile.listingCount -
+    listingRegions.reduce(
+      (sum, { code }) => sum + (profile.listingCountsByRegion[code] ?? 0),
+      0,
+    );
   const agency = profile.kind === 'agency';
   const website = agency ? mediaHref(profile.websiteUrl) : undefined;
   const services = profile.services ?? [];
@@ -448,6 +460,19 @@ export default async function Page({ params, searchParams }: Props) {
             <ArrowDownRight aria-hidden="true" size={18} />
           </Link>
         </nav>
+        {!agency && (
+          <p className={styles.contactHint}>
+            <strong>Как связаться с агентом</strong>{' '}
+            {portfolioSize > 0 ? (
+              <>
+                <Link href={listingsHref(1, '', '')}>Выберите объявление</Link>.
+                Агент указывает способы связи отдельно для каждого объекта.
+              </>
+            ) : (
+              'Способы связи указаны в объявлениях. У агента пока нет активных объявлений.'
+            )}
+          </p>
+        )}
       </header>
       <div className={styles.profileDetails}>
         {Boolean(about || services.length || specialties.length) && (
@@ -737,7 +762,7 @@ export default async function Page({ params, searchParams }: Props) {
             )}
           </nav>
         )}
-        {workRegions.length > 0 && (
+        {(listingRegions.length > 0 || otherCount > 0) && (
           <nav
             className={`toolbar ${styles.profileRegions}`}
             aria-label="Фильтр объявлений по региону"
@@ -748,7 +773,7 @@ export default async function Page({ params, searchParams }: Props) {
             >
               Все регионы ({profile.listingCount.toLocaleString('ru-RU')})
             </Link>
-            {workRegions.map(({ code, name }) => (
+            {listingRegions.map(({ code, name }) => (
               <Link
                 key={code}
                 href={listingsHref(1, code)}
@@ -761,6 +786,12 @@ export default async function Page({ params, searchParams }: Props) {
                 )
               </Link>
             ))}
+            {otherCount > 0 && (
+              <span>
+                Другие регионы ({otherCount.toLocaleString('ru-RU')}) — в списке
+                «Все регионы»
+              </span>
+            )}
           </nav>
         )}
         {profile.listings.length > 0 ? (

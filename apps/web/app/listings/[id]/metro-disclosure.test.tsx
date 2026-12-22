@@ -171,7 +171,7 @@ test('a room sale shows explicit room and total areas while omitting a historica
   ).toBe('48');
   expect(
     screen.getByText('Площадь комнаты, м²').nextElementSibling?.textContent,
-  ).toBe('16.5');
+  ).toBe('16,5');
   expect(
     screen.getByText('Комнат в квартире').nextElementSibling?.textContent,
   ).toBe('3');

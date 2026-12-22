@@ -116,6 +116,29 @@
   overflow-wrap: anywhere;
 }
 
+.header .close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  color: var(--cabinet-ink);
+  background: var(--cabinet-raised);
+  border: 1px solid var(--cabinet-line);
+  border-radius: var(--cabinet-radius-control);
+}
+
+.header .close:is(:hover, :focus-visible) {
+  background: var(--cabinet-tint);
+  border-color: var(--cabinet-focus);
+}
+
+.header .close:focus-visible {
+  outline: 2px solid var(--cabinet-focus);
+  outline-offset: 2px;
+}
+
 .heading h2 {
   margin: 0.45rem 0 0;
   font-size: clamp(1.375rem, 1.7vw, 1.625rem);

@@ -153,6 +153,7 @@ export default function TravelTimeTool({
         onClick={() => (open ? cancel() : setOpen(true))}
       >
         <MapIcon name="clock" />
+        <span>В пути</span>
       </button>
       {open && (
         <div className={styles.fields}>

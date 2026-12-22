@@ -13,6 +13,7 @@ import {
 import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, ApiError } from '../lib/client';
+import { dealLabel, formatListingPrice } from '../lib/labels';
 import { Drawer } from './ui/drawer';
 import s from './partner-clients.module.css';
 
@@ -41,7 +42,13 @@ type Work = {
   thread_id: string | null;
 };
 type Profile = { id: string; name: string };
-type Choice = { id: string; title: string; address: string; deal_type: string };
+type Choice = {
+  id: string;
+  title: string;
+  address: string;
+  deal_type: string;
+  price?: number | string | null;
+};
 type Page<T> = { items: T[]; cursor: string | null };
 
 function usePage<T extends { id: string }>(path: string) {
@@ -222,23 +229,40 @@ function AddClientObject({
               />
             </label>
           )}
-          <label>
-            Свой объект
-            <select
-              required
-              value={listing}
-              onChange={(e) => setListing(e.target.value)}
-            >
-              <option value="">Выберите объект</option>
-              {choices.rows.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {[item.address, item.title, deal(item.deal_type)]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </option>
-              ))}
-            </select>
-          </label>
+          {choices.rows.length > 0 && (
+            <fieldset>
+              <legend>Свой объект</legend>
+              <div className={s.choices}>
+                {choices.rows.map((item) => (
+                  <label key={item.id}>
+                    <input
+                      type="radio"
+                      name="client-listing"
+                      required
+                      value={item.id}
+                      checked={listing === item.id}
+                      onChange={() => setListing(item.id)}
+                    />
+                    <span>
+                      <strong>
+                        {dealLabel(item.deal_type)} ·{' '}
+                        {item.price != null &&
+                        Number.isFinite(Number(item.price)) &&
+                        Number(item.price) > 0
+                          ? formatListingPrice(item.price, item.deal_type)
+                          : 'Цена не указана'}
+                      </strong>
+                      {item.address || item.title}
+                      {item.address && item.address !== item.title && (
+                        <small>{item.title}</small>
+                      )}
+                      <small>ID {item.id}</small>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
           {choices.state === 'loading' && (
             <p role="status" className={s.muted}>
               Загружаем объекты…

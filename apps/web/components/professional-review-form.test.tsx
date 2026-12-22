@@ -40,6 +40,18 @@ function reopenReview() {
   fireEvent.click(screen.getByRole('button', { name: 'Оставить отзыв' }));
 }
 
+test('the form explains sign-in, one rating and moderation before submission', () => {
+  render(<ProfessionalReviewForm profileId="one" />);
+  fireEvent.click(screen.getByRole('button', { name: 'Оставить отзыв' }));
+  const form = screen.getByRole('radio', { name: '1 из 5' }).closest('form')!;
+  expect(
+    within(form).getByText(
+      /войти в аккаунт.+один раз.+после одобрения модератором.+Рейтинг может быть скрыт/u,
+    ),
+  ).toBeTruthy();
+  expect(send).not.toHaveBeenCalled();
+});
+
 test('collapsing a review keeps its fields until a successful submission', async () => {
   writeReview();
   const author = ' Анна ';

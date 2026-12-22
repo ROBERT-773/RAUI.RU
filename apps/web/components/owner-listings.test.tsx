@@ -131,6 +131,33 @@ async function advanceToPrice() {
   expect(screen.getByText('Шаг 7 из 8')).toBeTruthy();
 }
 
+test.each([0, 4, 5])(
+  'returning to photos after proceeding with %i ready photos',
+  async (count) => {
+    setup('draft', false, count);
+    render(<OwnerListings creationOnly initialListingId={listing.id} />);
+    await screen.findByRole('heading', { name: 'Фото и видео' });
+    if (count < 5)
+      expect(
+        screen.getByText(
+          new RegExp(`Готово ${count} из 5, осталось ${5 - count}`),
+        ),
+      ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Далее к описанию' }));
+    await screen.findByRole('heading', { name: 'Описание', level: 1 });
+    const back = within(
+      screen.getByRole('navigation', { name: 'Шаги подачи' }),
+    ).getByRole('button', { name: /Фото и видео/ });
+    expect(back.hasAttribute('data-complete')).toBe(count >= 5);
+    expect(
+      Boolean(screen.queryByText(`Фото для модерации · ${count} из 5`)),
+    ).toBe(count < 5);
+    expect(back.textContent?.includes('Не готово')).toBe(count < 5);
+    fireEvent.click(back);
+    await screen.findByRole('heading', { name: 'Фото и видео' });
+  },
+);
+
 async function openRowActions(title = listing.title) {
   const name = 'Действия: ' + title;
   return showActions(await screen.findByRole('button', { name }), name);

@@ -56,6 +56,7 @@ type ListingChoice = {
   title: string;
   address: string;
   deal_type: string;
+  price: number | string | null;
 };
 
 function professional(actor: Actor) {
@@ -109,7 +110,7 @@ export class RealtorClientWork {
     const q = parse(page, query);
     const items = await this.db.rows<ListingChoice>(
       `
-      SELECT l.id,l.title,a.formatted AS address,l.deal_type
+      SELECT l.id,l.title,a.formatted AS address,l.deal_type,l.price
       FROM listings l JOIN properties p ON p.id=l.property_id JOIN addresses a ON a.id=p.address_id
       WHERE ${ownClientListing} AND ($2::uuid IS NULL OR l.id>$2)
         AND ($3::text IS NULL OR strpos(lower(l.title),lower($3))>0 OR strpos(lower(a.formatted),lower($3))>0)

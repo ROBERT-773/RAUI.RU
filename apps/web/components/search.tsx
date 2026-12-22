@@ -40,7 +40,7 @@ import { catalogHref } from '../lib/catalog-links';
 import { type ResultMapView, searchAreaDefinition } from '../lib/map-bounds';
 import { ApiError, api, track } from '../lib/client';
 import { createRegionDirectory } from '../lib/search-region-directory';
-import { describeSearchFilters } from '../lib/saved-search-summary';
+import { replaceRegion, type RegionChoice } from '../lib/region-route';
 import AdvancedFilters, {
   advancedDefinition,
   guestPolicyFilters,
@@ -53,6 +53,7 @@ import { Card } from './card';
 import LocationInput from './location-input';
 import AppliedSearchFilters, {
   appliedFilterButtons,
+  removeFilter,
 } from './applied-search-filters';
 import SearchGeoAreas from './search-geo-areas';
 import { readSearchGeoAreas } from '../lib/search-geo-definition';
@@ -407,6 +408,8 @@ function RegionalFilters({ children }: { children: ReactNode }) {
   );
 }
 
+type FilterUndo = { before: SearchDefinition; target: string };
+
 export default function SearchProduct({
   compactCatalog = false,
   initialDefinition = { limit: 20 },
@@ -433,7 +436,12 @@ export default function SearchProduct({
   const filterFocus = useRef<number | null>(null);
   const geographyFocus = useRef(false);
   const [regionDirectory] = useState(createRegionDirectory);
-  const definition = normalizeSearchDefinition(initialDefinition);
+  // The keyed view remounts after URL changes. Keep one undo in this search only.
+  const [undo, setUndo] = useState<FilterUndo>();
+  const definition = useMemo(
+    () => normalizeSearchDefinition(initialDefinition),
+    [initialDefinition],
+  );
   // A camera or polygon update changes the results while the same Leaflet map stays mounted.
   const viewKey =
     initialMode === 'map'
@@ -452,6 +460,8 @@ export default function SearchProduct({
       selectedRegions={selectedRegions}
       scrollToMapRequested={scrollToMapRequested}
       filterFocus={filterFocus}
+      undo={undo}
+      setUndo={setUndo}
       geographyFocus={geographyFocus}
       definition={definition}
       mode={initialMode}
@@ -479,6 +489,8 @@ let lastResult: {
 
 function SearchView({
   compactCatalog,
+  undo,
+  setUndo,
   initialFiltersOpen,
   filterFocus,
   geographyFocus,
@@ -493,6 +505,8 @@ function SearchView({
   rural,
 }: {
   compactCatalog: boolean;
+  undo: FilterUndo | undefined;
+  setUndo: (value: FilterUndo | undefined) => void;
   initialFiltersOpen: boolean;
   scrollToMapRequested: { current: boolean };
   filterFocus: React.RefObject<number | null>;
@@ -765,8 +779,13 @@ function SearchView({
       active = false;
     };
   }, [definition, initialPage, requestRevision]);
-  function update(d: SearchDefinition, nextMode = mode) {
+  function update(d: SearchDefinition, nextMode = mode, rememberReset = false) {
     const next = normalizeSearchDefinition({ ...d, cursor: undefined });
+    setUndo(
+      rememberReset && filterSnapshot(next) !== filterSnapshot(definition)
+        ? { before: definition, target: filterSnapshot(next) }
+        : undefined,
+    );
     const query = new URLSearchParams({
       definition: encodeSearchDefinition(next),
       mode: nextMode,
@@ -988,7 +1007,15 @@ function SearchView({
     filterCount &&
     filterCount.total > 0 &&
     filterCount.totalIsEstimate !== false;
+  const retainedRooms = Object.fromEntries(
+    Object.entries(definition.attributes ?? {}).filter(([key]) =>
+      ['rooms', 'rooms_for_rent', 'rooms_in_apartment'].includes(key),
+    ),
+  );
   const broaderSearch: SearchDefinition = {
+    // Cities and addresses can be entered as free text as well as a locality.
+    q: definition.q,
+    ...(Object.keys(retainedRooms).length && { attributes: retainedRooms }),
     regionCode: definition.regionCode,
     geoAreas: definition.geoAreas,
     locality: definition.locality,
@@ -1002,12 +1029,6 @@ function SearchView({
     ...(definition.bounds !== undefined && { bounds: definition.bounds }),
     ...(rural?.areaName && { district: definition.district }),
   };
-  const canBroadenSearch =
-    !selection &&
-    visiblePage?.items.length === 0 &&
-    describeSearchFilters(definition).some(
-      ({ field }) => !Object.hasOwn(broaderSearch, field),
-    );
   function resetFilters(next: SearchDefinition) {
     filterForm.current?.reset();
     setCategoryDraft(next.categoryGroup ?? next.category ?? '');
@@ -1026,7 +1047,7 @@ function SearchView({
     if (rangeError) rangeError.field.setCustomValidity('');
     setRangeError(null);
     setNotice('');
-    update(next);
+    update(next, mode, true);
   }
 
   function changeFilterDraft() {
@@ -1046,13 +1067,30 @@ function SearchView({
     rural,
     regionLabels,
   );
+  function removedBy(next: SearchDefinition) {
+    const retained = new Set(
+      appliedFilterButtons(next, selectedRegionName, rural, regionLabels).map(
+        ({ key }) => key,
+      ),
+    );
+    return filterButtons.filter(({ key }) => !retained.has(key));
+  }
+  // Explicit panel reset can also leave a category. Keep it when it defines
+  // the meaning of a room filter or is fixed by the countryside catalogue.
+  const panelReset =
+    broaderSearch.attributes || rural
+      ? broaderSearch
+      : { ...broaderSearch, category: undefined, categoryGroup: undefined };
+  const panelRemoved = removedBy(panelReset);
+  const removed = removedBy(broaderSearch);
+  const canBroadenSearch = !selection && removed.length > 0;
   const appliedFilters = (
     <AppliedSearchFilters
       definition={definition}
       buttons={filterButtons}
       mapMode={mode === 'map'}
       allowClear={!rural}
-      onChange={update}
+      onChange={(next) => update(next, mode, true)}
       focusIndexRef={filterFocus}
       queryInput={queryInput}
     />
@@ -1072,6 +1110,7 @@ function SearchView({
   function submitFilters(
     form: HTMLFormElement,
     sort?: SearchDefinition['sort'],
+    city?: RegionChoice,
   ) {
     const data = new FormData(form);
     const submittedChoice = data.get('category');
@@ -1135,7 +1174,10 @@ function SearchView({
     setNotice('');
     setFilterPreview(undefined);
     setFilterRevision(0);
-    update(sort ? { ...draft, sort } : draft);
+    if (city) {
+      delete draft.q;
+      update(replaceRegion(draft, city));
+    } else update(sort ? { ...draft, sort } : draft);
   }
 
   const priceError =
@@ -1189,13 +1231,18 @@ function SearchView({
                   {selectedRegionName || 'Выбранный регион'}
                 </option>
               )}
-            {regions.map((region) => (
-              <option key={region.code} value={region.code}>
-                {region.name}
-                {regionalCounts[region.code] !== undefined &&
-                  ` (${regionalCounts[region.code]!.toLocaleString('ru-RU')})`}
-              </option>
-            ))}
+            {regions
+              .filter(
+                ({ code }) =>
+                  code === definition.regionCode || regionalCounts[code] !== 0,
+              )
+              .map((region) => (
+                <option key={region.code} value={region.code}>
+                  {region.name}
+                  {regionalCounts[region.code] !== undefined &&
+                    ` (${regionalCounts[region.code]!.toLocaleString('ru-RU')})`}
+                </option>
+              ))}
           </select>
         </label>
       )}
@@ -1288,7 +1335,13 @@ function SearchView({
             ...definition,
             locality: rural?.cityName ?? localityDraft,
           }}
-          onSelect={changeFilterDraft}
+          regions={rural || geoAreas ? undefined : regions}
+          onSelect={(city) => {
+            changeFilterDraft();
+            const form = filterForm.current;
+            if (city && form?.reportValidity())
+              submitFilters(form, undefined, city);
+          }}
         />
         <Button
           className="primary"
@@ -1417,6 +1470,33 @@ function SearchView({
                     : 'Комнаты'}
                 </summary>
                 <div className={resultStyles.quickPanel}>
+                  <div
+                    className={resultStyles.roomPresets}
+                    role="group"
+                    aria-label="Быстрый выбор комнат"
+                  >
+                    {[1, 2, 3, 4].map((rooms) => (
+                      <button
+                        key={rooms}
+                        type="submit"
+                        onClick={(event) => {
+                          const fields = event.currentTarget.form?.elements;
+                          const min = fields?.namedItem('roomsMin');
+                          const max = fields?.namedItem('roomsMax');
+                          if (
+                            min instanceof HTMLInputElement &&
+                            max instanceof HTMLInputElement
+                          ) {
+                            min.value = String(rooms);
+                            max.value = rooms === 4 ? '' : String(rooms);
+                            changeFilterDraft();
+                          }
+                        }}
+                      >
+                        {rooms === 4 ? '4+' : rooms}
+                      </button>
+                    ))}
+                  </div>
                   <label>
                     Комнат от
                     <input
@@ -1680,7 +1760,7 @@ function SearchView({
             {filterButtons.length > 0 && (
               <span aria-label={`Применено фильтров: ${filterButtons.length}`}>
                 {' '}
-                ({filterButtons.length})
+                · всего выбрано ({filterButtons.length})
               </span>
             )}
           </summary>
@@ -1804,25 +1884,26 @@ function SearchView({
               onMetroSelect={changeFilterDraft}
               onProjectSelect={changeFilterDraft}
             />
+            {(panelRemoved.length > 0 || filterDraftChanged) && (
+              <p className={resultStyles.resetSummary} id="reset-summary">
+                {panelRemoved.length > 0 && (
+                  <>
+                    При сбросе снимутся условия:{' '}
+                    {panelRemoved.map(({ label }) => label).join(' · ')}.{' '}
+                  </>
+                )}
+                {filterDraftChanged && 'Неприменённые изменения сбросятся.'}
+              </p>
+            )}
             <div className={resultStyles.filterActions}>
               <Button
                 type="button"
-                onClick={() =>
-                  resetFilters({
-                    ...(definition.dealType && {
-                      dealType: definition.dealType,
-                    }),
-                    ...(definition.regionCode && {
-                      regionCode: definition.regionCode,
-                    }),
-                    ...(geoAreas && { geoAreas }),
-                    ...(rural && {
-                      ruralPath: definition.ruralPath,
-                      category: rural.category ?? undefined,
-                      dealType: 'sale',
-                    }),
-                  })
+                aria-describedby={
+                  panelRemoved.length || filterDraftChanged
+                    ? 'reset-summary'
+                    : undefined
                 }
+                onClick={() => resetFilters(panelReset)}
               >
                 Сбросить фильтры
               </Button>
@@ -1878,6 +1959,14 @@ function SearchView({
         <RegionalFilters>{renderSearchForm()}</RegionalFilters>
       ) : (
         renderSearchForm()
+      )}
+      {undo && undo.target === filterSnapshot(definition) && (
+        <div className={resultStyles.undo} role="status">
+          Фильтры изменены
+          <Button type="button" onClick={() => update(undo.before)}>
+            Отменить сброс
+          </Button>
+        </div>
       )}
       {mode === 'map' ? (
         <div className={resultStyles.mapFilterStrip}>{appliedFilters}</div>
@@ -2095,17 +2184,34 @@ function SearchView({
                         delete attributes.rental_available_from;
                         delete attributes.rental_available_until;
                         delete attributes.rental_minimum_nights;
-                        update({ ...definition, attributes });
+                        update({ ...definition, attributes }, mode, true);
                       }}
                     >
                       Искать без дат
                     </Button>
                   </div>
                 ) : canBroadenSearch ? (
-                  <div>
+                  <div className={resultStyles.emptyRefinements}>
                     <p>Объявления не найдены.</p>
+                    <p id="refinement-summary">
+                      Снимутся условия:{' '}
+                      {removed.map(({ label }) => label).join(' · ')}
+                    </p>
+                    {removed.length > 1 &&
+                      removed.map(({ key, part, label }) => (
+                        <Button
+                          key={key}
+                          type="button"
+                          onClick={() =>
+                            resetFilters(removeFilter(definition, part))
+                          }
+                        >
+                          Снять только «{label}»
+                        </Button>
+                      ))}
                     <Button
                       type="button"
+                      aria-describedby="refinement-summary"
                       onClick={() => resetFilters(broaderSearch)}
                     >
                       Убрать уточняющие фильтры
@@ -2188,6 +2294,23 @@ function SearchView({
                               На карте
                             </Link>
                           )}
+                          {mode === 'map' &&
+                            (item.overview?.callsAllowed ||
+                              item.overview?.messagesAllowed) && (
+                              <Link
+                                className={resultStyles.contact}
+                                prefetch={false}
+                                target="_blank"
+                                rel="noopener"
+                                href={{
+                                  pathname: '/listings/' + item.id,
+                                  query: { definition: urlDefinition, mode },
+                                  hash: 'seller-contact',
+                                }}
+                              >
+                                Связаться
+                              </Link>
+                            )}
                           {mode === 'list' && (
                             <div className={resultStyles.rowActions}>
                               <button

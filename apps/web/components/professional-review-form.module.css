@@ -3,6 +3,12 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
+.rules {
+  margin: 0;
+  color: var(--raui-ink);
+  line-height: 1.5;
+}
+
 .score {
   min-width: 0;
   margin: 0;

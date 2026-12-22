@@ -42,6 +42,17 @@ const roomPrimaryKeys = [
   'kitchen_area',
 ];
 
+function displayFact(key: string, value: unknown) {
+  const area =
+    key === 'area' || key.endsWith('_area') || key === 'Площадь комнат, м²';
+  if (
+    (typeof value === 'number' && (area || !Number.isInteger(value))) ||
+    (typeof value === 'string' && area && /^\d+(?:\.\d+)?$/u.test(value))
+  )
+    return Number(value).toLocaleString('ru-RU', { maximumFractionDigits: 10 });
+  return listingAttributeValue(key, value);
+}
+
 function Facts({
   items,
   land,
@@ -63,7 +74,7 @@ function Facts({
             )}
           </dt>
           <dd>
-            {listingAttributeValue(key, value)}
+            {displayFact(key, value)}
             {(key === 'land_area' || (land && key === 'area')) &&
               Number.isFinite(Number(value)) &&
               Number(value) > 0 &&
@@ -190,7 +201,10 @@ export function PropertyFacts({
             ))}
           {!expanded && ordered.length > 5 && (
             <details className={styles.disclosure}>
-              <summary>Все характеристики</summary>
+              <summary>
+                <span className={styles.whenClosed}>Все характеристики</span>
+                <span className={styles.whenOpen}>Свернуть характеристики</span>
+              </summary>
               <Facts items={ordered.slice(5)} land={land} room={room} />
             </details>
           )}
@@ -216,24 +230,39 @@ export function PropertyFacts({
   );
 }
 
+function previewEnd(value: string) {
+  if (value.length <= 360) return value.length;
+  const start = value.slice(0, 361);
+  const sentences = Array.from(start.matchAll(/[.!?…][»”")]*?(?=\s)/gu));
+  const last = sentences.at(-1);
+  if (last) return last.index + last[0].length;
+  const boundary = start.search(/\s\S*$/u);
+  // Keep an unusually long first word intact, including any surrogate pairs.
+  const next = boundary < 0 ? value.search(/\s/u) : boundary;
+  return next < 0 ? value.length : next;
+}
+
 export function PropertyDescription({ text }: { text: string }) {
   const value = text.trim();
   if (!value) return null;
-  const boundary =
-    value.length > 360 ? value.slice(220, 360).search(/\s/u) : -1;
-  const cut =
-    value.length <= 360 ? value.length : boundary < 0 ? 360 : 220 + boundary;
+  const cut = previewEnd(value);
   return (
     <section className={`${styles.section} ${styles.descriptionSection}`}>
       <h2>Описание</h2>
-      <p className={styles.description}>{value.slice(0, cut)}</p>
+      <p className={styles.description}>
+        {value.slice(0, cut)}
+        {cut < value.length && (
+          <span className={styles.remainder} id="description-remainder">
+            {value.slice(cut)}
+          </span>
+        )}
+      </p>
       {cut < value.length && (
         <details className={styles.disclosure}>
-          <summary>
+          <summary aria-controls="description-remainder">
             <span className={styles.whenClosed}>Читать далее</span>
             <span className={styles.whenOpen}>Свернуть описание</span>
           </summary>
-          <p className={styles.description}>{value.slice(cut).trimStart()}</p>
         </details>
       )}
     </section>

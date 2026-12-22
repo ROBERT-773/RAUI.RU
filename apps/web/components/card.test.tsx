@@ -44,6 +44,17 @@ test('area stays with its unit without rewriting the listing name or accessible 
   );
 });
 
+test('the title uses the same localized area in the visible card, accessible name and tooltip', () => {
+  const offer = { ...listing, title: 'Дом 2.1, квартира 59.3 м²' };
+  render(<Card listing={offer} />);
+  const title = 'Дом 2.1, квартира 59,3 м²';
+  const link = screen.getByRole('link', { name: title });
+  expect(within(link).getByTitle(title).textContent).toBe(
+    'Дом 2.1, квартира 59,3\u00a0м²',
+  );
+  expect(offer.title).toBe('Дом 2.1, квартира 59.3 м²');
+});
+
 test('the public result card does not render private brokerage terms', () => {
   const offer = {
     ...listing,

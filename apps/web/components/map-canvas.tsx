@@ -108,6 +108,7 @@ export default function MapCanvas({
     null,
   );
   const [tileFailed, setTileFailed] = useState(false);
+  const [loadingTiles, setLoadingTiles] = useState(false);
   const [readyMap, setReadyMap] = useState<L.Map | null>(null);
   const [tool, setTool] = useState<'area' | 'ruler'>('area');
   const [locationError, setLocationError] = useState('');
@@ -221,6 +222,7 @@ export default function MapCanvas({
         maxZoom: 19,
       });
       tiles.current = overlay;
+      overlay.on('loading', () => setLoadingTiles(true));
       overlay.on('tileerror', (event) => {
         failed.add(event.tile);
         setTileFailed(true);
@@ -231,7 +233,10 @@ export default function MapCanvas({
       overlay.on('tileunload', (event) => {
         failed.delete(event.tile);
       });
-      overlay.on('load', () => setTileFailed(failed.size > 0));
+      overlay.on('load', () => {
+        setTileFailed(failed.size > 0);
+        setLoadingTiles(false);
+      });
       overlay.addTo(instance);
     }
     const attribution = yandexTileUrl
@@ -559,6 +564,11 @@ export default function MapCanvas({
           inert={drawing}
           aria-label="Карта недвижимости"
         />
+        {tileUrl && loadingTiles && !tileFailed && (
+          <div className={styles.tileProgress} role="status">
+            Загружаем подложку карты…
+          </div>
+        )}
         {onPolygon && !drawing && !pickingTravelPoint && (
           <button
             type="button"
@@ -580,6 +590,7 @@ export default function MapCanvas({
             }}
           >
             <MapIcon name="locate" />
+            <span>Я здесь</span>
           </button>
         )}
         {(locating || locationError) && (
@@ -631,6 +642,7 @@ export default function MapCanvas({
                       onClick={() => startTool('area')}
                     >
                       <MapIcon name="area" />
+                      <span>Область</span>
                     </button>
                     <button
                       type="button"
@@ -643,6 +655,7 @@ export default function MapCanvas({
                       onClick={() => startTool('ruler')}
                     >
                       <MapIcon name="ruler" />
+                      <span>Линейка</span>
                     </button>
                     {!drawing && polygon && (
                       <button type="button" onClick={() => apply()}>

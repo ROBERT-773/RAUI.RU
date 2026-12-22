@@ -501,12 +501,14 @@ type CreationStage = keyof typeof creationStages;
 
 function ListingFinishLayout({
   step,
+  photosReady,
   category,
   onSelect,
   facts,
   children,
 }: {
   step: number | undefined;
+  photosReady: boolean;
   category?: string | undefined;
   onSelect?: ((key: string) => void) | undefined;
   facts: string[];
@@ -519,6 +521,7 @@ function ListingFinishLayout({
     <div className={creationStyles.layout}>
       <ListingCreationProgress
         step={step}
+        photosReady={photosReady}
         category={category}
         {...(onSelect && {
           onStepSelect: (number: number) => {
@@ -3057,6 +3060,11 @@ function OwnerListingsWorkspace({
   }
   const creationStep = creationOnly && !readOnly && (editable || previewOpen);
   const editorStep = stagedCreation ? creationStages[creationStage].step : 6;
+  const photoStatus = !photoProblem
+    ? undefined
+    : readyPhotos < 5 && !mediaRefreshNeeded
+      ? `Фото для модерации · ${readyPhotos} из 5`
+      : 'Фото ещё не готовы к модерации';
   const previewStep = 8;
   const finishStep = creationStep
     ? previewOpen
@@ -3680,6 +3688,14 @@ function OwnerListingsWorkspace({
     >
       {editable && (
         <div className={finishStyles.photoHelp}>
+          {readyPhotos < 5 && !mediaRefreshNeeded && (
+            <p role="status">
+              Для модерации нужно минимум 5 фото. Готово {readyPhotos} из 5,
+              осталось {5 - readyPhotos}.
+              {stagedCreation &&
+                ' Можно перейти к описанию и добавить фото позже.'}
+            </p>
+          )}
           {photoCount === 0 && (
             <p>
               Добавьте от 5 до 21 фото. JPEG, PNG, WebP или HEIC/HEIF, до 10 МБ
@@ -3976,7 +3992,7 @@ function OwnerListingsWorkspace({
             <ArrowLeft size={17} aria-hidden="true" />
             Мои объявления
           </Link>
-          <ListingCreationMeter step={editorStep} />
+          <ListingCreationMeter step={editorStep} photoStatus={photoStatus} />
           <button
             type={dirty ? 'submit' : 'button'}
             form={dirty ? formId + '-offer' : undefined}
@@ -4077,6 +4093,7 @@ function OwnerListingsWorkspace({
       ) : (
         <ListingFinishLayout
           step={finishStep}
+          photosReady={!photoProblem}
           category={category}
           facts={[
             dealLabel(deal) ?? 'Вид сделки не указан',
@@ -4551,7 +4568,10 @@ function OwnerListingsWorkspace({
                   {creationStep && (
                     <>
                       {!priceStage && (
-                        <ListingCreationMeter step={editorStep} />
+                        <ListingCreationMeter
+                          step={editorStep}
+                          photoStatus={photoStatus}
+                        />
                       )}
                       <h1
                         className={creationStyles.heading}
@@ -5283,7 +5303,12 @@ function OwnerListingsWorkspace({
               }
               aria-labelledby="listing-preview-title"
             >
-              {creationStep && <ListingCreationMeter step={previewStep} />}
+              {creationStep && (
+                <ListingCreationMeter
+                  step={previewStep}
+                  photoStatus={photoStatus}
+                />
+              )}
               <PreviewHeading
                 id="listing-preview-title"
                 tabIndex={-1}

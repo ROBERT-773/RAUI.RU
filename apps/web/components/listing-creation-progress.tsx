@@ -33,6 +33,7 @@ export function ListingCreationProgress({
   deal,
   property,
   category,
+  photosReady = false,
   completedThrough = step - 1,
 }: {
   step: number;
@@ -40,6 +41,7 @@ export function ListingCreationProgress({
   deal?: string | undefined;
   property?: string | undefined;
   category?: string | undefined;
+  photosReady?: boolean;
   completedThrough?: number;
 }) {
   return (
@@ -50,7 +52,9 @@ export function ListingCreationProgress({
           {steps.map((label, index) => {
             const number = index + 1;
             const current = number === step ? 'step' : undefined;
-            const complete = number <= completedThrough;
+            const visited = number <= completedThrough;
+            const pendingPhotos = number === 5 && visited && !photosReady;
+            const complete = visited && !pendingPhotos;
             const content = (
               <>
                 <span className={styles.stepNumber} aria-hidden="true">
@@ -58,16 +62,17 @@ export function ListingCreationProgress({
                 </span>
                 <span>
                   {number === 4 ? propertyStepTitle(category) : label}
+                  {pendingPhotos && <small> · Не готово</small>}
                 </span>
               </>
             );
             return (
               <li key={label}>
-                {complete && onStepSelect ? (
+                {visited && onStepSelect ? (
                   <button
                     className={styles.step}
                     type="button"
-                    data-complete
+                    data-complete={complete || undefined}
                     onClick={() => onStepSelect(number)}
                   >
                     {content}
@@ -97,7 +102,14 @@ export function ListingCreationProgress({
   );
 }
 
-export function ListingCreationMeter({ step }: { step: number }) {
+export function ListingCreationMeter({
+  step,
+  photoStatus,
+}: {
+  step: number;
+  photoStatus?: string | undefined;
+}) {
+  const pending = step > 5 && photoStatus;
   return (
     <div className={styles.meter}>
       <p className={styles.counter}>
@@ -105,9 +117,14 @@ export function ListingCreationMeter({ step }: { step: number }) {
       </p>
       <div className={styles.track} aria-hidden="true">
         {steps.map((label, index) => (
-          <span key={label} data-on={index < step || undefined} />
+          <span
+            key={label}
+            data-on={index < step || undefined}
+            data-pending={index === 4 && pending ? true : undefined}
+          />
         ))}
       </div>
+      {pending && <span className={styles.pending}>{pending}</span>}
     </div>
   );
 }

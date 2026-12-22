@@ -1423,6 +1423,74 @@ test('listing type, region and pagination keep each other and the originating di
   ).toEqual({ ...location, profile: profile.id });
 });
 
+test.each([true, false])(
+  'profile counts include listings outside the service area (region known: %s)',
+  async (known) => {
+    backend.mockImplementation(async (path) => {
+      if (path === '/v1/regions')
+        return Response.json({
+          items: [
+            { code: 'moscow', name: 'Москва' },
+            { code: 'moscow_oblast', name: 'Московская область' },
+            { code: 'khakassia', name: 'Республика Хакасия' },
+          ],
+        });
+      if (path.includes('/reviews?'))
+        return Response.json({
+          items: [],
+          reviewCount: 0,
+          writtenReviewCount: 0,
+          rating: null,
+        });
+      return Response.json({
+        ...profile,
+        kind: 'agent',
+        regionCodes: ['moscow', 'moscow_oblast'],
+        listingCount: 10,
+        listingPageCount: 1,
+        listingCountsByRegion: {
+          moscow: 1,
+          moscow_oblast: 8,
+          ...(known ? { khakassia: 1 } : {}),
+        },
+        listings: [
+          {
+            id: '42',
+            title: 'Дом у реки',
+            price: 4200000,
+            deal_type: 'sale',
+            attributes: {},
+            media: [],
+            address: 'пгт Белый Яр',
+          },
+        ],
+      });
+    });
+    render(
+      await ProfilePage({
+        params: Promise.resolve({ id: profile.id }),
+        searchParams: Promise.resolve({}),
+      }),
+    );
+    expect(href('Выберите объявление').hash).toBe('#professional-listings');
+    expect(href('Все регионы (10)').hash).toBe('#professional-listings');
+    expect(href('Москва (1)').searchParams.get('region')).toBe('moscow');
+    expect(href('Московская область (8)').searchParams.get('region')).toBe(
+      'moscow_oblast',
+    );
+    expect(
+      screen.getByRole('region', { name: 'Регионы работы' }).textContent,
+    ).not.toContain('Хакасия');
+    expect(screen.getByText('пгт Белый Яр')).toBeTruthy();
+    if (known) {
+      expect(href('Республика Хакасия (1)').searchParams.get('region')).toBe(
+        'khakassia',
+      );
+      expect(screen.queryByText(/Другие регионы/u)).toBeNull();
+    } else expect(screen.getByText(/Другие регионы \(1\)/u)).toBeTruthy();
+  },
+);
+
 test('a direct deal filter can be cleared even when only one type is available', async () => {
   backend.mockImplementation(async (path) => {
     if (path === '/v1/regions') return Response.json({ items: regions });

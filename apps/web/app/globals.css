@@ -425,9 +425,9 @@ body:has(.home-page) footer {
   max-height: 12.5rem;
   object-fit: cover;
 }
-@media (max-width: 420px) {
+@media (max-width: 480px) {
   .home-preview .cards {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 .listing-wizard {

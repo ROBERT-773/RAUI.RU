@@ -147,6 +147,7 @@ export default function MapInfrastructure({
         onClick={() => setOpen(!open)}
       >
         <MapIcon name="layers" />
+        <span>Рядом</span>
       </button>
       {open && (
         <fieldset id={id} className={styles.choices}>

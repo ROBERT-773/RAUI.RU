@@ -103,7 +103,7 @@ test.each(['owner', 'manager'] as const)(
     expect(sheet.getByText(/15\s000.*мес/)).toBeTruthy();
     expect(sheet.getByText('Номер объявления ' + listing.id)).toBeTruthy();
     expect(sheet.getByText(/Окна в спальне выходят на парк\.$/)).toBeTruthy();
-    expect(sheet.getByText('2.8')).toBeTruthy();
+    expect(sheet.getByText('2,8')).toBeTruthy();
     expect(sheet.getByText('2005')).toBeTruthy();
     expect(sheet.getByText('Лифт с проёмом от 90 см')).toBeTruthy();
     expect(article.querySelector('img')?.getAttribute('src')).toBe(

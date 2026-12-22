@@ -25,6 +25,11 @@
 .inList .groups strong {
   font-size: 0.9rem;
 }
+.groups small {
+  font-size: 0.8125rem;
+  color: inherit;
+  white-space: nowrap;
+}
 .summary {
   max-width: 42rem;
 }

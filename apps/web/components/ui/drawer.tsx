@@ -1,6 +1,7 @@
 'use client';
 
 import * as DrawerPrimitive from '@radix-ui/react-dialog';
+import { X } from 'lucide-react';
 import {
   AnimatePresence,
   motion,
@@ -25,6 +26,7 @@ type DrawerProps = {
   footer?: ReactNode;
   busy?: boolean;
   appearance?: 'navy';
+  closeLabel?: string;
   initialFocus?: RefObject<HTMLElement | null>;
   returnFocus?: RefObject<HTMLElement | null>;
 };
@@ -56,6 +58,7 @@ export function Drawer({
   footer,
   busy = false,
   appearance,
+  closeLabel,
   initialFocus,
   returnFocus,
 }: DrawerProps) {
@@ -156,6 +159,16 @@ export function Drawer({
                       </DrawerPrimitive.Description>
                     )}
                   </div>
+                  {closeLabel && (
+                    <DrawerPrimitive.Close
+                      className={styles.close}
+                      type="button"
+                      aria-label={closeLabel}
+                      disabled={busy}
+                    >
+                      <X size={22} aria-hidden="true" />
+                    </DrawerPrimitive.Close>
+                  )}
                 </div>
                 <div className={styles.body} data-raui-scroll>
                   {children}

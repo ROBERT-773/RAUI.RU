@@ -40,7 +40,17 @@
   padding-left: 0.65rem;
 }
 .list th.deal {
-  width: 4.5rem;
+  width: 7rem;
+}
+.viewport .list td.deal,
+.preview > [data-status] {
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: none;
+}
+.viewport .list .deal small,
+.preview > [data-status] {
+  font-size: 0.8125rem;
 }
 .list th.area {
   width: 5.6rem;
@@ -103,7 +113,7 @@
   position: relative;
   display: grid;
   flex: none;
-  width: clamp(100px, 11.4cqw, 120px);
+  width: 8.5rem;
   gap: 0.55rem;
   justify-items: center;
 }
@@ -180,7 +190,7 @@
   flex-wrap: wrap;
   gap: 0.06rem 0.38rem;
   color: var(--cabinet-muted);
-  font-size: 0.715rem;
+  font-size: 0.8125rem;
   line-height: 1.45;
 }
 .dates small,
@@ -294,15 +304,12 @@
     transform: scale(0.94);
   }
 }
-@container (min-width:54rem) and (max-width:61rem) {
+@container (min-width:54rem) and (max-width:67rem) {
   .viewport .list :is(th, td) {
     padding-inline: 0.225rem;
   }
   .viewport .list .object {
     padding-left: 0.75rem;
-  }
-  .list th.deal {
-    width: 4.1rem;
   }
   .list th.area {
     width: 5.1rem;

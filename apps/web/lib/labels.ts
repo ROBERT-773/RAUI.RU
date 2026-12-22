@@ -306,6 +306,10 @@ export function listingAttributeValue(code: string, value: unknown): string {
   return attributeValue(value);
 }
 
+export function localizedListingTitle(title: string) {
+  return title.replace(/(\d)\.(\d+)(?=\s*м²)/gu, '$1,$2');
+}
+
 export const pricePeriod = (dealType: string) => {
   if (dealType === 'long_rent') return ' / мес.';
   if (dealType === 'short_rent') return ' / сутки';

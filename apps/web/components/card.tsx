@@ -10,6 +10,7 @@ import {
   commercialLeaseTypeLabels,
   dealLabel,
   houseOfferLabels,
+  localizedListingTitle,
   pricePeriod,
 } from '../lib/labels';
 import { displayNewBuildFacts } from '../lib/new-build-facts';
@@ -134,6 +135,7 @@ export function Card({
     : null;
   const [now] = useState(Date.now);
   const deal = dealLabel(listing.deal_type);
+  const title = localizedListingTitle(listing.title);
   const price = numericValue(listing.price);
   const formattedPrice =
     price !== null && price > 0
@@ -309,8 +311,8 @@ export function Card({
             className={styles.link}
             aria-label={
               compactHome && formattedPrice
-                ? formattedPrice + ' ' + listing.title
-                : listing.title
+                ? formattedPrice + ' ' + title
+                : title
             }
             id={
               professionalFrom
@@ -366,7 +368,7 @@ export function Card({
                 <Image
                   src={'/api' + current.url}
                   alt={listingImageAlt(
-                    listing.title,
+                    title,
                     listing.address,
                     index,
                     listing.photoCount ?? listing.media.length,
@@ -389,8 +391,8 @@ export function Card({
                 {formattedPrice}
               </span>
             )}
-            <span className={styles.title} title={listing.title}>
-              {keepAreaTogether(listing.title)}
+            <span className={styles.title} title={title}>
+              {keepAreaTogether(title)}
             </span>
           </Link>
         </Heading>

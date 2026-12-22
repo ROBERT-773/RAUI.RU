@@ -551,10 +551,15 @@ test('failed tiles can be retried and the same search can be opened as a list', 
     const overlay = add.mock.contexts[0] as L.TileLayer;
     const tile = document.createElement('img');
     act(() => {
+      overlay.fire('loading');
+    });
+    expect(screen.getByText('Загружаем подложку карты…')).toBeTruthy();
+    act(() => {
       overlay.fire('tileerror', { tile });
       overlay.fire('load');
     });
     expect(screen.getByText('Не удалось загрузить карту.')).toBeTruthy();
+    expect(screen.queryByText('Загружаем подложку карты…')).toBeNull();
     fireEvent.click(
       screen.getByRole('button', { name: 'Загрузить карту ещё раз' }),
     );

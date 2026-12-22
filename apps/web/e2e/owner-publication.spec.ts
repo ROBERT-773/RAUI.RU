@@ -150,6 +150,10 @@ async function selectAdditionalStations(stations: Locator) {
 }
 
 async function selectTverskaya(form: Locator) {
+  const metro = form
+    .locator('details:not([open]) > summary')
+    .filter({ hasText: 'Метро и МЦД' });
+  await metro.click(saveTimeout);
   const stations = form.getByRole('group', {
     name: 'Ближайшие станции',
     exact: true,
@@ -971,13 +975,34 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
     await expect(
       draft.getByText('Статус: Черновик', { exact: true }),
     ).toBeVisible();
-    await expect(action('Перейти к предпросмотру')).toBeHidden();
+    await expect(action('Предпросмотр')).toBeHidden();
     await expect(action('Отправить на модерацию')).toHaveCount(0);
+    const photoProgress = page
+      .locator('nav[aria-label="Шаги подачи"] button')
+      .filter({ hasText: 'Фото и видео' });
+    const missingPhotos = draft.getByText(
+      'Для модерации нужно минимум 5 фото. Готово 0 из 5, осталось 5.',
+    );
+    await expect(missingPhotos).toBeVisible();
+    await action('Далее к описанию').click();
+    await expect(stage('Описание')).toBeFocused(saveTimeout);
+    await expect(photoProgress).toContainText('Не готово');
+    await expect(photoProgress).not.toHaveAttribute('data-complete');
+    const photoMeter = draft.getByText('Фото для модерации · 0 из 5', {
+      exact: true,
+    });
+    await expect(photoMeter).toBeVisible();
+    await action('Назад к фото').click();
+    await expect(missingPhotos).toBeVisible();
     await uploadDraftPhotos(page, draft, listingId, {
       previewAvailableOnStep: false,
     });
+    await expect(missingPhotos).toHaveCount(0);
     await action('Далее к описанию').click();
     await expect(stage('Описание')).toBeFocused(saveTimeout);
+    await expect(photoProgress).toHaveAttribute('data-complete', 'true');
+    await expect(photoProgress).not.toContainText('Не готово');
+    await expect(photoMeter).toHaveCount(0);
     const savedDescription =
       'Тестовое объявление для проверки публикации и поиска.';
     await draft.getByLabel('Название', { exact: true }).fill(title);
@@ -1016,13 +1041,13 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
     await draft
       .getByRole('combobox', { name: 'Коммунальные платежи', exact: true })
       .selectOption({ label: 'Оплачиваются отдельно' });
-    await expect(action('Перейти к предпросмотру')).toBeEnabled();
+    await expect(action('Предпросмотр')).toBeEnabled();
     const [priceSaved] = await Promise.all([
       page.waitForResponse(
         (value) => endpoint(value, 'PATCH', path),
         saveTimeout,
       ),
-      action('Сохранить изменения').click(saveTimeout),
+      action('Сохранить').click(saveTimeout),
     ]);
     expect(priceSaved.status(), await priceSaved.text()).toBe(200);
     const persisted = await priceSaved.json();
@@ -1114,7 +1139,9 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
     await expect(
       rentalTerms.getByText('Без НДС', { exact: true }),
     ).toBeVisible();
-    await expect(rentalTerms.getByText(/925,93 ₽\/м² в месяц/)).toBeVisible();
+    await expect(
+      rentalTerms.getByText('925,93 ₽/м² в месяц', { exact: true }),
+    ).toBeVisible();
     const searchDefinition = {
       category: 'commercial',
       dealType: 'long_rent',
@@ -1776,8 +1803,12 @@ async function fillApartmentDetails(
   ).toBeVisible(saveTimeout);
   await form.getByLabel('Площадь, м² *', { exact: true }).fill('48');
   await form.getByLabel(/Площадь кухни, м²/).fill('9');
+  const twoRooms = form
+    .getByRole('group', { name: 'Быстрый выбор количества комнат' })
+    .getByRole('button', { name: '2', exact: true });
+  await twoRooms.click();
+  await expect(twoRooms).toHaveAttribute('aria-pressed', 'true');
   for (const [code, value] of Object.entries({
-    rooms: '2',
     floor: '5',
     floors: '12',
   }))
@@ -1966,7 +1997,7 @@ async function prepareApartmentSalePreview(
   await editor
     .getByRole('combobox', { name: 'Тип продажи', exact: true })
     .selectOption(saleType, saveTimeout);
-  await expect(action('Перейти к предпросмотру')).toBeEnabled();
+  await expect(action('Предпросмотр')).toBeEnabled();
   await expect(
     editor.getByRole('heading', { level: 2, name: title, exact: true }),
   ).toBeVisible();
@@ -1982,7 +2013,7 @@ async function prepareApartmentSalePreview(
       (response) => endpoint(response, 'PATCH', listingPath),
       saveTimeout,
     ),
-    action('Сохранить изменения').click(saveTimeout),
+    action('Сохранить').click(saveTimeout),
   ]);
   expect(priceSaved.status(), await priceSaved.text()).toBe(200);
   const persisted = await priceSaved.json();
@@ -2871,7 +2902,11 @@ test('gallery overflow preselects free slots and sends the HEIC original for con
       expect(touchTarget?.width).toBeGreaterThanOrEqual(44);
       expect(touchTarget?.height).toBeGreaterThanOrEqual(44);
       await makeCover.tap();
-    } else await makeCover.click();
+    } else {
+      // Desktop controls are interactive only when the photo itself is hovered.
+      await editor.locator('li[data-pos="1"]').hover();
+      await makeCover.click();
+    }
     await expect.poll(async () => (await photos())[0]?.id).toBe(secondPhoto.id);
     const savedCover = new URL(
       '/api/v1/media/' + secondPhoto.id + '/small',
@@ -3171,7 +3206,10 @@ test('phone photo controls persist turns and replace the deleted cover', async (
   const tap = async (control: Locator) => {
     await expect(control).toBeEnabled({ timeout: 15000 });
     if (info.project.use.hasTouch) await control.tap();
-    else await control.click();
+    else {
+      await gallery.locator('li[data-pos="0"]').hover();
+      await control.click();
+    }
   };
   const files = async () => {
     const response = await page.request.get(mediaPath);
@@ -3492,10 +3530,11 @@ test('checks the same submission after losing the final response', async ({
       response.request().postDataJSON().form?.attributes?.floor === '11',
     saveTimeout,
   );
-  await form
-    .getByRole('group', { name: 'Быстрый выбор количества комнат' })
-    .getByRole('button', { name: '2', exact: true })
-    .click();
+  await expect(
+    form
+      .getByRole('group', { name: 'Быстрый выбор количества комнат' })
+      .getByRole('button', { name: '2', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
   await form.locator('input[name="living_area"]').fill('28');
   await form.getByLabel(/Площадь кухни, м²/).fill('9,5');
   const layout = form

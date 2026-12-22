@@ -2595,6 +2595,37 @@ const nearbyAddress = {
   longitude: 37.6114,
 };
 
+test('merges only identical address points and lets the user choose a distinct building', async () => {
+  setup();
+  const respond = vi.mocked(api).getMockImplementation()!;
+  const other = { ...nearbyAddress, latitude: 55.7609 };
+  vi.mocked(api).mockImplementation(async (path, ...args) =>
+    path === 'v1/geo/nominatim'
+      ? {
+          status: 'ok',
+          candidates: [nearbyAddress, { ...nearbyAddress }, other],
+        }
+      : respond(path, ...args),
+  );
+  render(<NewListing standalone onCreated={vi.fn()} />);
+  await chooseApartment();
+  await screen.findByLabelText('Площадь *');
+  await advanceStep();
+  fireEvent.change(screen.getByLabelText('Адрес'), {
+    target: { value: nearbyAddress.formatted },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Найти адрес' }));
+  const choices = within(
+    await screen.findByRole('list', { name: 'Найденные адреса' }),
+  );
+  expect(choices.getAllByRole('button')).toHaveLength(2);
+  expect(choices.getByRole('button', { name: /Широта 55,7608/ })).toBeTruthy();
+  fireEvent.click(choices.getByRole('button', { name: /Широта 55,7609/ }));
+  expect(screen.getByLabelText<HTMLInputElement>('Широта').value).toBe(
+    '55.7609',
+  );
+});
+
 test('locating the device fills an empty address with the nearest known house', async () => {
   setup();
   const respond = vi.mocked(api).getMockImplementation()!;

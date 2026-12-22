@@ -1,0 +1,102 @@
+.collections > :global(.card) {
+  --raui-ink: var(--cabinet-ink);
+  --raui-muted: var(--cabinet-muted);
+  --raui-action: var(--cabinet-link);
+  --raui-canvas: var(--cabinet-canvas);
+  --raui-surface: var(--cabinet-surface);
+  --raui-line: var(--cabinet-line);
+  --raui-focus: var(--cabinet-focus);
+  --public-image-control: #153a5b;
+  color: var(--cabinet-ink);
+  background: var(--cabinet-surface);
+  border-color: var(--cabinet-line);
+}
+
+.collections > :global(.card):is(:hover, :focus-within) {
+  border-color: var(--cabinet-link);
+  box-shadow: var(--cabinet-shadow);
+}
+
+.collections :global(.deal-type),
+.comparison small {
+  color: var(--cabinet-muted);
+}
+
+.comparison {
+  min-width: 0;
+  max-width: 100%;
+  margin-top: 1rem;
+  color: var(--cabinet-ink);
+}
+
+.comparison label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: fit-content;
+  min-height: 44px;
+  cursor: pointer;
+}
+.comparison input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+.scroll {
+  overflow-x: auto;
+  border: 1px solid var(--cabinet-line);
+  border-radius: var(--cabinet-radius-control);
+  background: var(--cabinet-surface);
+}
+
+.scroll:focus-visible,
+.comparison input:focus-visible {
+  outline: 2px solid var(--cabinet-focus);
+  outline-offset: 2px;
+}
+
+.scroll table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.scroll :is(th, td, caption) {
+  padding: 0.75rem;
+  text-align: left;
+  vertical-align: top;
+  line-height: 1.45;
+}
+.scroll caption {
+  font-weight: 700;
+}
+.scroll :is(th, td) {
+  border-top: 1px solid var(--cabinet-line);
+  min-width: 11rem;
+}
+.scroll th {
+  background: var(--cabinet-raised);
+  overflow-wrap: anywhere;
+}
+.scroll small {
+  display: block;
+  font-weight: 400;
+  margin-top: 0.25rem;
+}
+.scroll th:first-child {
+  position: sticky;
+  left: 0;
+  min-width: 7rem;
+  width: 25%;
+}
+.scroll td {
+  word-break: normal;
+  overflow-wrap: normal;
+}
+@media (max-width: 480px) {
+  .scroll :is(th, td) {
+    padding: 0.5rem;
+    font-size: 0.875rem;
+  }
+}

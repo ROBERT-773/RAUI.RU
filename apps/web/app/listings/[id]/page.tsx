@@ -384,7 +384,10 @@ export default async function Page({
                     'Сумма при заселении требует уточнения'
                   ) : (
                     <>
-                      <strong>При заселении {rub(moveInAmount)}</strong>
+                      <strong>
+                        При заселении{' '}
+                        {rub(moveInAmount).replace(' ₽', '\u00a0₽')}
+                      </strong>
                       {data.rentalTerms?.utilitiesIncluded !== true &&
                         ' без ЖКУ'}
                       {assumesTenantFee(data.rentalTerms) &&
@@ -553,7 +556,9 @@ export default async function Page({
                     {data.clientCommission.amount === 0
                       ? 'без комиссии'
                       : data.clientCommission.amount.toLocaleString('ru-RU') +
-                        (data.clientCommission.type === 'fixed' ? ' ₽' : ' %')}
+                        (data.clientCommission.type === 'fixed'
+                          ? '\u00a0₽'
+                          : '\u00a0%')}
                     .
                   </p>
                 )}
@@ -587,18 +592,17 @@ export default async function Page({
                         ? 'Сумма при заселении'
                         : 'Сумма при заселении без коммунальных платежей'}
                     </dt>
-                    <dd>
-                      {moveInAmount.toLocaleString('ru-RU', {
-                        maximumFractionDigits: 2,
-                      })}{' '}
-                      ₽
-                    </dd>
+                    <dd>{rub(moveInAmount).replace(' ₽', '\u00a0₽')}</dd>
                   </div>
                 )}
                 {facts.map(({ label, value }) => (
                   <div key={label}>
                     <dt>{label}</dt>
-                    <dd>{value}</dd>
+                    <dd>
+                      {typeof value === 'string'
+                        ? value.replace(' ₽', '\u00a0₽')
+                        : value}
+                    </dd>
                   </div>
                 ))}
               </dl>

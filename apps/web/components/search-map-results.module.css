@@ -168,6 +168,65 @@
 .quickPanel legend {
   color: var(--raui-ink);
 }
+.roomPresets {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.375rem;
+}
+.roomPresets button,
+.emptyRefinements button,
+.undo button,
+.contact {
+  min-height: 44px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0.5rem;
+  border: 1px solid var(--raui-line);
+  border-radius: 0.625rem;
+  color: var(--raui-action);
+  background: var(--raui-surface);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.contact {
+  display: inline-flex;
+  box-sizing: border-box;
+  align-items: center;
+  text-decoration: none;
+  font-weight: 600;
+}
+:is(.roomPresets button, .emptyRefinements button, .undo button, .contact):is(
+  :hover,
+  :focus-visible
+) {
+  border-color: var(--raui-action);
+  background: var(--raui-action-tint);
+}
+:is(
+  .roomPresets button,
+  .emptyRefinements button,
+  .undo button,
+  .contact
+):focus-visible {
+  outline: 2px solid var(--raui-focus);
+  outline-offset: 1px;
+}
+.undo,
+.emptyRefinements {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-block: 0.5rem;
+}
+.emptyRefinements p,
+.resetSummary {
+  flex: 1 0 100%;
+  margin: 0;
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+}
 .quickPanel {
   display: grid;
   gap: 0.6rem;
@@ -225,6 +284,9 @@
   .quickPanel > button {
     grid-column: 3;
     grid-row: 1;
+  }
+  .quickPanel:has(.roomPresets) > button {
+    grid-row: 2;
   }
   .quickPanel.budgetPanel {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr) auto;
@@ -373,6 +435,11 @@
 }
 
 .filterActions {
+  position: sticky;
+  inset-block-end: var(--public-mobile-tabs-height, 0px);
+  z-index: 5;
+  background: var(--raui-surface, #fff);
+  padding-block-end: 0.5rem;
   display: flex;
   grid-column: 1 / -1;
   flex-wrap: wrap;
@@ -389,15 +456,16 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+.searchFilters
+  :global(.advanced-filters)
+  :is(input, select, summary, textarea) {
+  scroll-margin-block-end: calc(9rem + var(--public-mobile-tabs-height, 0px));
+}
 
 @media (max-width: 700px) {
   .filterActions {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    position: sticky;
-    inset-block-end: var(--public-mobile-tabs-height, 0px);
-    z-index: 5;
-    background: var(--raui-surface, #fff);
     padding-block: 0.5rem;
   }
 
@@ -615,11 +683,7 @@
     padding-inline: 5px;
   }
   .toolbar .sidebarToggle span {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
+    font-size: 0.8125rem;
   }
 }
 @media (max-width: 360px) {
@@ -792,6 +856,22 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   align-content: start;
+}
+:is(.results, .listCards) :global(.card) h2 a > span[title] {
+  display: block;
+  block-size: auto;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 480px) {
+  .results :global(.cards),
+  .listCards:global(.cards) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  :is(.results, .listCards) :global(.card) h2 a > span[title] {
+    font-size: 1rem;
+    line-height: 1.35;
+  }
 }
 
 .pages {

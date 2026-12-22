@@ -1967,7 +1967,7 @@ test('clears saved mortgage and market filters when applying a rental', async ()
     attributes: {},
   });
 });
-test('resets from the filter panel without leaving the selected region or map', () => {
+test('resets from the filter panel without losing location, category, rooms or map', () => {
   captureSearch();
   render(
     <SearchProduct
@@ -1985,7 +1985,11 @@ test('resets from the filter panel without leaving the selected region or map', 
   const { url, definition } = routedDefinition();
   expect(url.searchParams.get('mode')).toBe('map');
   expect(url.searchParams.get('filters')).toBe('1');
-  expect(definition).toEqual({ regionCode: '77' });
+  expect(definition).toEqual({
+    regionCode: '77',
+    category: 'apartment',
+    attributes: { rooms: { min: 2 } },
+  });
 });
 test.each(['sale', 'long_rent', 'short_rent'] as const)(
   'reset in the filter panel keeps the applied deal and region but clears the price for %s',
@@ -3064,9 +3068,99 @@ test.each(['list', 'map'] as const)(
     const { url, definition } = routedDefinition();
     expect(url.searchParams.get('mode')).toBe(initialMode);
     expect(url.searchParams.has('filters')).toBe(false);
-    expect(definition).toEqual({ ...base, ...(bounds && { bounds }) });
+    expect(definition).toEqual({
+      ...base,
+      ...(bounds && { bounds }),
+      q: 'тихий двор',
+      attributes: { rooms: { min: 2 } },
+    });
   },
 );
+test('Mytyshchi can drop just the area and undo a full refinement reset', async () => {
+  captureSearch();
+  const rooms = { min: 2, max: 2 };
+  const base = { q: 'Мытищи', category: 'apartment' };
+  const original = {
+    ...base,
+    price: { min: 5000000 },
+    attributes: { rooms, area: { min: 1000 } },
+  };
+  const view = render(<SearchProduct initialDefinition={original} />);
+  const single = await screen.findByRole('button', {
+    name: /Снять только «Площадь/,
+  });
+  const reset = screen.getByRole('button', {
+    name: 'Убрать уточняющие фильтры',
+  });
+  const description = document.getElementById(
+    reset.getAttribute('aria-describedby')!,
+  )!.textContent;
+  expect(description).toContain('Площадь');
+  expect(description).toContain('Цена');
+  expect(description).not.toMatch(/Комнат|Мытищи/);
+  fireEvent.click(single);
+  expect(routedDefinition().definition).toEqual({
+    ...base,
+    price: original.price,
+    attributes: { rooms },
+  });
+  view.rerender(
+    <SearchProduct initialDefinition={routedDefinition().definition} />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Отменить сброс' }));
+  expect(routedDefinition().definition).toEqual(original);
+  view.rerender(<SearchProduct initialDefinition={original} />);
+  fireEvent.click(
+    await screen.findByRole('button', {
+      name: 'Убрать уточняющие фильтры',
+    }),
+  );
+  const reduced = routedDefinition().definition;
+  expect(reduced).toEqual({ ...base, attributes: { rooms } });
+  view.rerender(<SearchProduct initialDefinition={reduced} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Отменить сброс' }));
+  expect(routedDefinition().definition).toEqual(original);
+  view.rerender(<SearchProduct initialDefinition={original} />);
+  expect(screen.queryByRole('button', { name: 'Отменить сброс' })).toBeNull();
+});
+
+test.each([1, 2, 3, 4])(
+  'a room shortcut for %i keeps the location',
+  async (roomCount) => {
+    captureSearch();
+    render(
+      <SearchProduct
+        initialDefinition={{
+          regionCode: 'moscow_oblast',
+          locality: 'Мытищи',
+          category: 'apartment',
+          attributes: { rooms: { max: 1 } },
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByText('Комнаты', { selector: 'summary' }));
+    const choices = within(
+      screen.getByRole('group', { name: 'Быстрый выбор комнат' }),
+    );
+    const button = choices.getByRole('button', {
+      name: roomCount === 4 ? '4+' : String(roomCount),
+    });
+    await vi.waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Найти' }).hasAttribute('disabled'),
+      ).toBe(false),
+    );
+    fireEvent.click(button);
+    expect(routedDefinition().definition).toMatchObject({
+      regionCode: 'moscow_oblast',
+      locality: 'Мытищи',
+    });
+    expect(routedDefinition().definition.attributes?.rooms).toEqual(
+      roomCount === 4 ? { min: 4 } : { min: roomCount, max: roomCount },
+    );
+  },
+);
+
 test('a network failure explains how to retry without losing the search filters', async () => {
   const attempts: unknown[] = [];
   const definition = { dealType: 'sale', price: { max: 4000000 } } as const;
@@ -3190,7 +3284,7 @@ test('API error is actionable and retry reissues the request', async () => {
   );
 });
 
-test('regional options distinguish zero published listings from missing counts', async () => {
+test('regional options hide confirmed zeroes except the selected region, keeping unknown counts', async () => {
   stubFetch('fetch', async (url) => ({
     ok: true,
     json: async () =>
@@ -3211,14 +3305,18 @@ test('regional options distinguish zero published listings from missing counts',
             }
           : { items: [], total: 0, cursor: null, facets: {} },
   }));
-  render(<SearchProduct />);
+  const view = render(<SearchProduct />);
   expect(
     await screen.findByRole('option', { name: 'Москва (19)' }),
   ).toBeTruthy();
   expect(
-    screen.getByRole('option', { name: 'Омская область (0)' }),
-  ).toBeTruthy();
+    screen.queryByRole('option', { name: 'Омская область (0)' }),
+  ).toBeNull();
   expect(screen.getByRole('option', { name: 'Томская область' })).toBeTruthy();
+  view.rerender(<SearchProduct initialDefinition={{ regionCode: 'omsk' }} />);
+  expect(
+    await screen.findByRole('option', { name: 'Омская область (0)' }),
+  ).toBeTruthy();
 });
 
 test('catalogue region change clears geographic criteria and survives submit and save', async () => {

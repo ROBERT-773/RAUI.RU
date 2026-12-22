@@ -134,6 +134,18 @@
   font-size: 0.8125rem;
   font-weight: 400;
 }
+.tileProgress {
+  position: absolute;
+  inset-block-end: 2rem;
+  inset-inline-start: 0.5rem;
+  max-inline-size: calc(100% - 4.5rem);
+  background: var(--raui-surface, #fff);
+  color: var(--raui-ink, #152b3a);
+  padding: 0.375rem 0.625rem;
+  border-radius: 0.5rem;
+  pointer-events: none;
+  font-size: 0.875rem;
+}
 .surface {
   position: absolute;
   inset: 1px;
@@ -373,6 +385,23 @@
   right: 10px;
   display: grid;
   place-items: center;
+  width: auto;
+  height: auto;
+  min-height: 44px;
+  padding: 0.25rem;
+}
+.locate span,
+.toolbar [data-map-tool] span {
+  font:
+    600 0.75rem / 1.25 system-ui,
+    sans-serif;
+  white-space: nowrap;
+}
+.locate span {
+  padding: 0.1rem 0.25rem;
+  border-radius: 0.25rem;
+  background: var(--raui-surface, #fff);
+  color: var(--raui-ink, #152b3a);
 }
 .canvas {
   margin: 0;

@@ -6,7 +6,11 @@ import {
   rentalMoveInAmount,
 } from '@raui/types/product';
 import { portalPreviewImage } from '../../../components/public-page-meta';
-import { dealLabel, formatListingPrice } from '../../../lib/labels';
+import {
+  dealLabel,
+  formatListingPrice,
+  localizedListingTitle,
+} from '../../../lib/labels';
 import { commercialLand } from '../../../lib/listing-attribute-fields';
 import { listingImageAlt } from '../../../lib/listing-image-alt';
 import type { PhotoScene } from '../../../lib/listing-photo-order';
@@ -72,7 +76,7 @@ function images(data: Detail, kind: 'photo' | 'floor_plan') {
   return usable.map(({ scene, ...item }, index) => ({
     ...item,
     alt: listingImageAlt(
-      data.title,
+      localizedListingTitle(data.title),
       data.property.formatted,
       index,
       usable.length,
@@ -225,7 +229,7 @@ export function listingPresentation(data: Detail) {
   const title = [[offer, where].filter(Boolean).join(', '), cost, 'РАУИ']
     .filter(Boolean)
     .join(' — ');
-  const headline = data.title.trim() || offer;
+  const headline = localizedListingTitle(data.title.trim()) || offer;
   const housingRent = isLongRentHousing(data.dealType, category);
   const moveIn = housingRent
     ? rentalMoveInAmount(data.price, data.rentalTerms)

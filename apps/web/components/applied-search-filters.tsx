@@ -103,7 +103,10 @@ export function appliedFilterButtons(
   return [...buttons.values()];
 }
 
-function removeFilter(definition: SearchDefinition, part: SearchFilterPart) {
+export function removeFilter(
+  definition: SearchDefinition,
+  part: SearchFilterPart,
+) {
   const next = { ...definition };
   if (part.field === 'bounds' || part.field === 'polygon') {
     delete next.bounds;

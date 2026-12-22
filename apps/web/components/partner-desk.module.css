@@ -110,7 +110,12 @@
   border: 1px solid var(--cabinet-line);
   border-radius: var(--cabinet-radius-control);
   background: var(--cabinet-tint);
-  color: var(--cabinet-navy);
+  color: var(--cabinet-ink);
+}
+.dashboardDesk .stats span,
+.statGrid dt {
+  color: var(--cabinet-ink);
+  font-weight: 550;
 }
 :global(main):has(.desk) {
   max-width: 1390px;
@@ -932,7 +937,8 @@ input.innField {
 }
 .statGrid > div {
   padding: 0.8rem 1rem;
-  background: #eaf1f4;
+  background: var(--cabinet-tint);
+  color: var(--cabinet-ink);
   border-radius: 12px;
 }
 .statGrid dt {

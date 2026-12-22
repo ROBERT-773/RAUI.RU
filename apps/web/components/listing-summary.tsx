@@ -93,6 +93,7 @@ export default function ListingSummary({
               <strong>
                 {count == null ? 'Нет данных' : number.format(count)}
               </strong>
+              {key === 'drafts' && <small>на сервере</small>}
             </>
           );
           return onFilter ? (
@@ -101,6 +102,9 @@ export default function ListingSummary({
               key={key}
               disabled={disabled}
               aria-label={label}
+              aria-description={
+                key === 'drafts' ? 'Только черновики на сервере' : undefined
+              }
               aria-pressed={
                 new URLSearchParams(filters).get('status') === status
               }
@@ -118,6 +122,9 @@ export default function ListingSummary({
               key={key}
               href={'/account/listings?' + filter}
               aria-label={label}
+              aria-description={
+                key === 'drafts' ? 'Только черновики на сервере' : undefined
+              }
             >
               {content}
             </Link>

@@ -79,6 +79,14 @@ const listing: Detail = {
   ],
 };
 
+test('the visible heading formats square metres without altering addresses', () => {
+  const { headline } = listingPresentation({
+    ...listing,
+    title: 'Квартира 59.3 м², дом 2.1',
+  });
+  expect(headline).toBe('Квартира 59,3 м², дом 2.1');
+});
+
 test('metadata uses only the public cover and a stable canonical with sale facts and price', async () => {
   vi.mocked(detail).mockResolvedValue(listing);
   const meta = await generateMetadata({ params: Promise.resolve({ id }) });

@@ -124,6 +124,7 @@ export function InventoryListingFilters({
         onOpenChange={setOpen}
         appearance="navy"
         title="Фильтры объявлений"
+        closeLabel="Закрыть фильтры"
         returnFocus={trigger}
       >
         <div className={filterStyles.sheetForm}>

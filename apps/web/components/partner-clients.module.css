@@ -83,10 +83,7 @@
   transform: translateY(-50%);
 }
 
-.clients
-  :is(.searchInput input, .add label input, .add label select):not(
-    [type='hidden']
-  ) {
+.clients :is(.searchInput input, .add label input):not([type='radio']) {
   width: 100%;
   min-width: 0;
   min-height: 44px;
@@ -295,6 +292,55 @@ button.sheetOption:focus-visible {
 
 .add fieldset > button {
   justify-self: start;
+}
+
+.choices {
+  display: grid;
+  gap: 0.5rem;
+  max-height: 22rem;
+  overflow-y: auto;
+  padding: 0.25rem;
+}
+
+.choices > label {
+  grid-template-columns: auto minmax(0, 1fr);
+  padding: 0.75rem;
+  border: 1px solid var(--clients-line);
+  border-radius: var(--clients-control);
+  background: var(--clients-surface);
+  font-size: 0.9375rem;
+  font-weight: 450;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.choices > label:is(:hover, :focus-within, :has(:checked)) {
+  border-color: var(--clients-link);
+  background: var(--clients-tint);
+}
+
+.choices input[type='radio'] {
+  margin: 0.125rem 0.25rem 0 0;
+  width: 1.125rem;
+  min-height: 0;
+  height: 1.125rem;
+  accent-color: var(--clients-accent);
+}
+
+.choices :is(strong, small) {
+  display: block;
+}
+
+.choices small {
+  color: var(--clients-muted);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.choices strong {
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .tableShell {

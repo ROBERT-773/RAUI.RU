@@ -40,7 +40,10 @@ async function advance(ms = 270) {
   });
 }
 
-function setup(definition: SearchDefinition = {}) {
+function setup(
+  definition: SearchDefinition = {},
+  regions?: { code: string; name: string }[],
+) {
   const queryInput = createRef<HTMLInputElement>();
   const onSelect = vi.fn();
   const onSubmit = vi.fn();
@@ -53,6 +56,7 @@ function setup(definition: SearchDefinition = {}) {
     >
       <SearchAddress
         definition={definition}
+        regions={regions}
         queryInput={queryInput}
         onSelect={onSelect}
       />
@@ -76,6 +80,29 @@ function request(index = 0) {
   expect(path.split('?')[0]).toBe('v1/geo/catalogue-addresses');
   return new URLSearchParams(path.split('?')[1]);
 }
+
+test('an exact city match precedes a street and selects a structured locality', async () => {
+  lookup.mockResolvedValue([address('Москва, Мытищинский проезд')]);
+  const { type, key, onSelect, input } = setup({}, [
+    { code: 'moscow_oblast', name: 'Московская область' },
+    { code: 'moscow', name: 'Москва' },
+  ]);
+  type('мытищи');
+  await advance();
+  await act(async () => {
+    await vi.dynamicImportSettled();
+  });
+  expect(screen.getAllByRole('option').map((item) => item.textContent)).toEqual(
+    ['Мытищи · город, Московская область', 'Москва, Мытищинский проезд'],
+  );
+  key('ArrowDown');
+  key('Enter');
+  expect(input.value).toBe('Мытищи');
+  expect(onSelect).toHaveBeenCalledWith({
+    code: 'moscow_oblast',
+    locality: 'Мытищи',
+  });
+});
 
 test('debounces typing and scopes public suggestions to the selected city and region', async () => {
   const { type } = setup({

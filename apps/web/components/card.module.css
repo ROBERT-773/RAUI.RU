@@ -452,3 +452,12 @@
     display: none;
   }
 }
+
+@media (max-width: 480px) {
+  :global(.home-preview) .homeCompact .title {
+    display: block;
+    overflow: visible;
+    font-size: 1rem;
+    line-height: 1.35;
+  }
+}
