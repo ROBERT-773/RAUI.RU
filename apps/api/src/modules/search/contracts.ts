@@ -6,6 +6,7 @@ import {
   geoAreaIndexFilter,
   geoAreasSchema,
   legacyGeographyKeys,
+  localityAlternatives,
 } from './geography';
 import { regionCodeSchema } from '../geo/regions';
 import { uuid } from '../../common/security';
@@ -1163,6 +1164,7 @@ export function indexQuery(input: SearchInput) {
   const { saleType, prepayment, longRentDuration } = selectedDealTerms(input);
   // Tombstones have no published_at. Only spatial filters require a location.
   const filter: unknown[] = [{ range: { published_at: { gt: 'now-720h' } } }];
+  const localityNames = localityAlternatives(input);
   for (const [key, value] of Object.entries({
     category: input.category,
     deal_type: input.dealType,
@@ -1173,7 +1175,7 @@ export function indexQuery(input: SearchInput) {
     no_commission: input.noCommission === true ? true : undefined,
     has_photos: input.hasPhotos === true ? true : undefined,
     region_code: input.regionCode,
-    locality: input.locality,
+    locality: localityNames ? undefined : input.locality,
     district: input.districts ? undefined : input.district,
     seller_type: input.sellerType,
     developer_id: input.developerId,
@@ -1181,6 +1183,7 @@ export function indexQuery(input: SearchInput) {
     source_type: input.sourceType,
   }))
     if (value !== undefined) filter.push({ term: { [key]: value } });
+  if (localityNames) filter.push({ terms: { locality: localityNames } });
   if (input.moveInMax !== undefined)
     filter.push({ range: { move_in_amount: { lte: input.moveInMax } } });
   if (

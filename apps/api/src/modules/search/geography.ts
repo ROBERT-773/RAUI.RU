@@ -7,6 +7,48 @@ import {
 } from '@raui/types/product';
 import { regionCodeSchema, type RegionCatalogue } from '../geo/regions';
 
+// An unqualified town name in a single region can be stored with its
+// settlement type. Query exact values, never a substring or a wildcard.
+// Fully qualified names, district pairs and unscoped requests stay exact.
+const townPrefixes = [
+  'пгт ',
+  'ПГТ ',
+  'пгт. ',
+  'п.г.т. ',
+  'посёлок городского типа ',
+  'поселок городского типа ',
+];
+export function localityAlternatives({
+  locality,
+  regionCode,
+  district,
+  districts,
+}: {
+  locality?: string | undefined;
+  regionCode?: string | undefined;
+  district?: string | undefined;
+  districts?: readonly string[] | undefined;
+}): string[] | undefined {
+  if (!regionCode || !locality || district || districts?.length) return;
+  const name = locality.trim().replace(/\s+/gu, ' ');
+  if (
+    !name ||
+    townPrefixes.some((prefix) => name.toLowerCase().startsWith(prefix))
+  )
+    return;
+  const title = name
+    .toLocaleLowerCase('ru')
+    .replace(/(^|[ -])[а-яё]/gu, (value) => value.toLocaleUpperCase('ru'));
+  return [
+    ...new Set([
+      locality,
+      name,
+      title,
+      ...townPrefixes.flatMap((prefix) => [prefix + name, prefix + title]),
+    ]),
+  ];
+}
+
 const districtText = z
   .string()
   .trim()

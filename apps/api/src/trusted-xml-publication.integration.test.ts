@@ -16,6 +16,8 @@ import { migrate } from './modules/database/migrate';
 import { Listings } from './modules/listings/listings';
 import { readLastPublicPriceSnapshot } from './modules/listings/public-price-history';
 import { ObjectStorage } from './modules/media/storage';
+import { watermarkDirectory } from './modules/media/listing-watermark';
+import { Search } from './modules/search/search';
 import { Organizations } from './modules/organizations/organizations';
 import { FeedFetcher } from './modules/professional/feed-fetch';
 import { FeedPhotos } from './modules/professional/feed-photos';
@@ -92,8 +94,9 @@ test(
     let xml = cian(9_500_000),
       bytes = await image('#334477');
     const planBytes = await image('#aaccff');
-    const photoObjectCount = 3; // Original, shared WebP and AVIF.
-    const planObjectCount = 5;
+    // These 64×48 PNGs keep their original and one WebP shared by all sizes.
+    const photoObjectCount = 2;
+    const planObjectCount = 2;
     const partnerLinks = new Map<string, string>(
       Object.entries(partnerFeeds).map(([provider, body]) => [
         `https://delivery.example.test/${provider}.xml`,
@@ -132,8 +135,10 @@ test(
       trusted = module.get(TrustedFeedSources),
       listings = module.get(Listings),
       storage = module.get(ObjectStorage);
+    let phoneSuffix = 11;
     async function account(
       role: 'admin' | 'agent' | 'agency' | 'developer',
+      phone = '+790000000' + ++phoneSuffix,
     ): Promise<Actor> {
       const id = randomUUID(),
         session = randomUUID();
@@ -145,6 +150,21 @@ test(
         "INSERT INTO sessions(id,user_id,token_hash,csrf_hash,expires_at) VALUES($1,$2,$3,$4,now()+interval '1 day')",
         [session, id, hash(randomUUID()), hash(randomUUID())],
       );
+      if (role !== 'admin') {
+        // The primary phone is created by the users trigger, including for
+        // the new manager who can take over an existing agency source.
+        await db.pool.query(
+          "UPDATE users SET contact_mode='both',phone=$2 WHERE id=$1",
+          [id, phone],
+        );
+        assert.deepEqual(
+          await db.rows(
+            'SELECT phone,slot,verified_at IS NOT NULL AS verified FROM seller_contact_phones WHERE user_id=$1',
+            [id],
+          ),
+          [{ phone, slot: 0, verified: true }],
+        );
+      }
       return {
         id,
         role,
@@ -153,6 +173,34 @@ test(
         email_verified_at: new Date().toISOString(),
         phone_verified_at: new Date().toISOString(),
       };
+    }
+    async function verifySmallMedia(id: string, kind: string) {
+      const [stored] = await db.rows<{
+        original_key: string;
+        content_sha256: string;
+        variants: Record<string, unknown>;
+      }>(
+        "SELECT original_key,content_sha256,variants FROM media WHERE id=$1 AND kind=$2 AND state='ready'",
+        [id, kind],
+      );
+      assert.ok(stored);
+      assert.equal(stored.original_key, `originals/${id}.png`);
+      assert.equal(
+        hash(await storage.get(stored.original_key)),
+        stored.content_sha256,
+      );
+      const key = `processed/${id}/${kind === 'photo' ? watermarkDirectory + '/' : ''}small.webp`;
+      const webp = { key, width: 64, height: 48, mime: 'image/webp' };
+      assert.deepEqual(stored.variants, {
+        thumb: webp,
+        small: webp,
+        large: webp,
+      });
+      const metadata = await sharp(await storage.get(key)).metadata();
+      assert.deepEqual(
+        [metadata.format, metadata.width, metadata.height],
+        ['webp', 64, 48],
+      );
     }
     async function storedKeys() {
       const root = resolve(process.env.LOCAL_PRIVATE_DIR!, 'objects');
@@ -174,17 +222,9 @@ test(
       } finally {
         await migrationPool.end();
       }
-      const agent = await account('agent'),
-        admin = await account('admin');
       const verifiedPhone = '+79000000011';
-      await db.pool.query(
-        "UPDATE users SET contact_mode='both',phone=$2 WHERE id=$1",
-        [agent.id, verifiedPhone],
-      );
-      await db.pool.query(
-        'INSERT INTO seller_contact_phones(user_id,phone,slot,verified_at) VALUES($1,$2,0,now())',
-        [agent.id, verifiedPhone],
-      );
+      const agent = await account('agent', verifiedPhone),
+        admin = await account('admin');
       const { feed, preview } = await feeds.createFromLink(
         agent,
         null,
@@ -260,6 +300,7 @@ test(
           [id],
         );
         assert.ok(row && photo);
+        await verifySmallMedia(photo.id, 'photo');
         const card = await listings.published(id);
         assert.equal(card.sellerType, 'agent');
         assert.deepEqual(card.contact, {
@@ -539,6 +580,7 @@ test(
                 kinds[provider],
               );
               for (const asset of card.media) {
+                await verifySmallMedia(asset.id, asset.kind);
                 const thumbnail = await fetch(
                   new URL(asset.variants.thumb.url, base),
                 );
@@ -552,17 +594,27 @@ test(
                   'webp',
                 );
               }
-              if (provider === 'yandex') {
-                const recent = await fetch(`${base}/v1/search/recent`);
-                assert.equal(recent.status, 200);
-                const { items } = (await recent.json()) as {
-                  items: { id: string; media: { id: string }[] }[];
-                };
-                assert.equal(
-                  items.find((item) => item.id === id)?.media[0]?.id,
-                  card.media[0]!.id,
-                );
-              }
+              // The home-page recent list excludes XML. The public catalogue
+              // still has to preserve the cover and order, excluding plans.
+              const recent = await fetch(`${base}/v1/search/recent`);
+              assert.equal(recent.status, 200);
+              const { items } = (await recent.json()) as {
+                items: { id: string }[];
+              };
+              assert.equal(
+                items.some((item) => item.id === id),
+                false,
+              );
+              const search = module.get(Search);
+              const cards = await search.cards(await search.publicRows([id]));
+              assert.equal(cards.length, 1);
+              assert.equal(cards[0]!.id, id);
+              assert.deepEqual(
+                cards[0]!.media.map((item) => item.id),
+                card.media
+                  .filter((item) => item.kind === 'photo')
+                  .map((item) => item.id),
+              );
               return { id, media: card.media.map((x) => x.id) };
             }
             const writesBeforeCreate = puts.mock.callCount();

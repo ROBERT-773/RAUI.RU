@@ -1,6 +1,8 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { copyFile, mkdir, mkdtemp, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { Test } from '@nestjs/testing';
 import { Pool } from 'pg';
@@ -8,7 +10,11 @@ import sharp from 'sharp';
 import { AppModule } from './app.module';
 import { configure } from './bootstrap';
 import { hash, token } from './common/security';
+import { Database } from './modules/database/database';
 import { migrate } from './modules/database/migrate';
+import { ObjectStorage } from './modules/media/storage';
+import { publicCertificateRows } from './modules/professional/public-certificate-visibility';
+import { publicProfessionalRating } from './modules/professional/reviews';
 import { acceptFixtureDocuments } from './test-helpers/registration-acceptance';
 
 type PublicProfile = {
@@ -16,9 +22,10 @@ type PublicProfile = {
   certificates: string[];
   rating: number | null;
   reviewCount: number;
+  writtenReviewCount: number;
 };
 
-test('rollback API preserves private certificates and ratings on both schema versions', async (t) => {
+test('legacy certificate reader and current API preserve privacy across actual profile migrations', async (t) => {
   const uri = new URL(process.env.TEST_DATABASE_URL ?? '');
   assert.ok(['127.0.0.1', 'localhost'].includes(uri.hostname));
   assert.match(uri.pathname, /^\/raui_test_[a-z\d_]+$/);
@@ -28,7 +35,15 @@ test('rollback API preserves private certificates and ratings on both schema ver
   );
   const db = new Pool({ connectionString: uri.toString() });
   t.after(() => db.end());
-  await migrate(db);
+  assert.equal(process.env.STORAGE_DRIVER, 'local');
+  assert.ok(process.env.LOCAL_PRIVATE_DIR);
+  await mkdir(process.env.LOCAL_PRIVATE_DIR, { recursive: true });
+  const legacy = await mkdtemp(join(process.env.LOCAL_PRIVATE_DIR, 'legacy-'));
+  for (const file of await readdir('migrations')) {
+    if (/^\d+_.+\.sql$/.test(file) && file < '106_')
+      await copyFile(join('migrations', file), join(legacy, file));
+  }
+  await migrate(db, legacy);
 
   const owner = randomUUID();
   const writer = randomUUID();
@@ -81,6 +96,47 @@ test('rollback API preserves private certificates and ratings on both schema ver
     [review, profile, writer, owner],
   );
 
+  // The legacy reader supports both schemas. Today's HTTP API requires the
+  // complete schema and must not run before the real upgrade has finished.
+  const adapter = new Database();
+  t.after(() => adapter.onModuleDestroy());
+  const inline = (id: string | null = null) =>
+    publicCertificateRows<{ id: string; image: Buffer }>(
+      adapter,
+      (predicate) =>
+        `SELECT cert.id,cert.image FROM professional_certificates cert
+         WHERE cert.profile_id=$1 AND ($2::uuid IS NULL OR cert.id=$2) AND ${predicate}
+         ORDER BY cert.id`,
+      [profile, id],
+    );
+  await t.test(
+    'pre-106 schema exposes inline images and written ratings',
+    async () => {
+      assert.equal(
+        (await db.query('SELECT max(name) AS name FROM schema_migrations'))
+          .rows[0].name,
+        '105_professional_profile_name.sql',
+      );
+      assert.deepEqual(
+        (await inline()).map((row) => row.id),
+        [legacyPublic, legacyHidden].sort(),
+      );
+      assert.deepEqual(await inline(legacyHidden), [
+        { id: legacyHidden, image },
+      ]);
+      assert.deepEqual(
+        (
+          await db.query(
+            `SELECT summary.* FROM public_professional_profiles p
+         CROSS JOIN LATERAL (${publicProfessionalRating('p')}) summary WHERE p.id=$1`,
+            [profile],
+          )
+        ).rows,
+        [{ rating: 4, reviewCount: 1, writtenReviewCount: 1 }],
+      );
+    },
+  );
+  await migrate(db);
   const module = await Test.createTestingModule({
     imports: [AppModule],
   }).compile();
@@ -132,24 +188,20 @@ test('rollback API preserves private certificates and ratings on both schema ver
   }
   await expectInlineCertificate(legacyHidden);
 
-  // The statements model only the later schema differences this API must read.
-  await db.query(`ALTER TABLE professional_reviews
-    DROP CONSTRAINT professional_reviews_body_check,
-    ADD CONSTRAINT professional_reviews_body_check CHECK (
-      body = '' OR char_length(btrim(body)) BETWEEN 1 AND 2000
-    );
-    ALTER TABLE professional_certificates
-      ALTER COLUMN image DROP NOT NULL,
-      ADD COLUMN published boolean NOT NULL DEFAULT true,
-      ADD COLUMN object_key text;
-    ALTER TABLE professional_certificates ALTER COLUMN published SET DEFAULT false;`);
   await db.query(
     'UPDATE professional_certificates SET published=false WHERE id=$1',
     [legacyHidden],
   );
-  await db.query(
-    'INSERT INTO professional_certificates(id,profile_id,published,object_key) VALUES($1,$2,true,$3)',
-    [storageOnly, profile, 'profile-certificates/' + storageOnly + '.pdf'],
+  const key = 'profile-certificates/' + storageOnly + '.webp';
+  await module.get(ObjectStorage).put(key, image, 'image/webp');
+  assert.deepEqual(
+    (
+      await db.query(
+        'INSERT INTO professional_certificates(id,profile_id,object_key) VALUES($1,$2,$3) RETURNING published',
+        [storageOnly, profile, key],
+      )
+    ).rows,
+    [{ published: false }],
   );
   await db.query(
     `INSERT INTO professional_reviews(profile_id,author_id,author_name,rating,body,state,decided_at,decided_by)
@@ -164,6 +216,7 @@ test('rollback API preserves private certificates and ratings on both schema ver
     assert.deepEqual(result.certificates, [legacyPublic]);
     assert.equal(result.rating, null);
     assert.equal(result.reviewCount, 1);
+    assert.equal(result.writtenReviewCount, 1);
   }
   await expectInlineCertificate(legacyPublic);
   for (const id of [legacyHidden, storageOnly])
@@ -172,6 +225,7 @@ test('rollback API preserves private certificates and ratings on both schema ver
     items: { id: string; text: string }[];
     rating: number | null;
     reviewCount: number;
+    writtenReviewCount: number;
     hasMore: boolean;
   };
   const reviews = await get<PublicReviews>(reviewPage(1));
@@ -192,6 +246,25 @@ test('rollback API preserves private certificates and ratings on both schema ver
   assert.equal(own.rating, 3);
   assert.equal(own.reviewCount, 2);
   await db.query(
+    'UPDATE professional_certificates SET published=true WHERE id=$1',
+    [storageOnly],
+  );
+  await t.test(
+    'post-107 legacy reader cannot reveal private or object-only documents',
+    async () => {
+      assert.deepEqual(await inline(), [{ id: legacyPublic, image }]);
+      for (const id of [legacyHidden, storageOnly])
+        assert.deepEqual(await inline(id), []);
+    },
+  );
+  await expectInlineCertificate(storageOnly);
+  assert.equal((await fetch(base + certificate(legacyHidden))).status, 404);
+  for (const result of await publicProfiles())
+    assert.deepEqual(
+      result.certificates.sort(),
+      [legacyPublic, storageOnly].sort(),
+    );
+  await db.query(
     'UPDATE public_professional_profiles SET show_rating=true WHERE id=$1',
     [profile],
   );
@@ -201,6 +274,7 @@ test('rollback API preserves private certificates and ratings on both schema ver
   ];
   for (const result of publicAndReviews) {
     assert.equal(result.rating, 3);
-    assert.equal(result.reviewCount, 1);
+    assert.equal(result.reviewCount, 2);
+    assert.equal(result.writtenReviewCount, 1);
   }
 });

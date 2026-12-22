@@ -3,7 +3,7 @@ import { PageBreadcrumbs } from '../components/breadcrumbs';
 
 export default function NotFound() {
   return (
-    <main id="content">
+    <main id="content" className="not-found-page">
       <PageBreadcrumbs title="Страница не найдена" />
       <h1>Страница не найдена</h1>
       <p>Проверьте адрес или найдите нужный раздел на карте сайта.</p>

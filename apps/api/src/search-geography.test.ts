@@ -205,6 +205,49 @@ test('live results and markers use the same region and locality-district predica
   }
 });
 
+test('scoped locality uses the same exact settlement names in the index and in live SQL', async () => {
+  const calls: { sql: string; args: unknown[] }[] = [];
+  const search = searchWith(async (sql, args) => {
+    calls.push({ sql, args: args ?? [] });
+    return [];
+  });
+  const id = '8e58279d-20cb-4558-9419-4018d2581920';
+  const scope = { regionCode: 'khanty_mansi' };
+  for (const locality of ['Белый Яр', 'белый яр']) {
+    const input = searchSchema.parse({ ...scope, locality });
+    const filters = indexQuery(input).bool.filter;
+    assert.deepEqual(filters[1], { term: { region_code: scope.regionCode } });
+    const {
+      terms: { locality: names },
+    } = filters[2] as { terms: { locality: string[] } };
+    assert.ok(names.includes('Белый Яр') && names.includes('пгт Белый Яр'));
+    assert.ok(!names.includes('пгт Белый Яр Верхний'));
+    assert.equal(new Set(names).size, names.length);
+    await search.eligible([id], input, 'marker');
+    const call = calls.at(-1)!;
+    assert.match(call.sql, /locality=ANY\(\$\d+::text\[\]\)/);
+    assert.ok(call.args.includes(scope.regionCode));
+    assert.deepEqual(call.args[2], names);
+  }
+  for (const definition of [
+    { locality: 'Белый Яр' },
+    { ...scope, locality: 'пгт Белый Яр' },
+    { ...scope, locality: 'Белый Яр', district: 'Центральный' },
+  ]) {
+    const input = searchSchema.parse(definition);
+    const filters = indexQuery(input).bool.filter;
+    assert.ok(
+      filters.some(
+        (row) =>
+          JSON.stringify(row) ===
+          JSON.stringify({ term: { locality: definition.locality } }),
+      ),
+    );
+    await search.eligible([id], input);
+    assert.ok(calls.at(-1)!.args.includes(definition.locality));
+  }
+});
+
 test('district lookup preserves precise names and validates its region', async () => {
   const rows = [
     { regionCode: 'moscow', ...firstDistrict },

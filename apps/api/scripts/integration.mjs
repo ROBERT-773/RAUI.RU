@@ -41,6 +41,8 @@ for (const testFile of [
   'professional.integration.test.js',
   'professional-directory.integration.test.js',
   'professional-profile-image.integration.test.js',
+  'professional-privacy-rollback.integration.test.js',
+  'trusted-xml-publication.integration.test.js',
   'subscription-daily.integration.test.js',
   'subscription-visibility.integration.test.js',
   'ai-trust.integration.test.js',

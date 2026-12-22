@@ -399,7 +399,13 @@ test('a published listing can change only its price from the open editor', async
   ).toBe(false);
 });
 
-test('quick price edit and renewal use the current version and the correct listing', async () => {
+test('quick price edit and renewal use the current version and the correct listing', async ({
+  onTestFinished,
+}) => {
+  const errors = vi.spyOn(console, 'error');
+  onTestFinished(() => {
+    errors.mockRestore();
+  });
   setup('published');
   const fallback = vi.mocked(api).getMockImplementation()!;
   const day = 86_400_000;
@@ -521,6 +527,9 @@ test('quick price edit and renewal use the current version and the correct listi
   expect(dates).toHaveLength(2);
   for (const date of dates)
     expect(date.parentElement?.textContent).toContain('30 дней до снятия');
+  expect(
+    errors.mock.calls.filter(([message]) => /same key/i.test(String(message))),
+  ).toEqual([]);
 });
 
 test('removal and permanent deletion are distinct confirmed actions and update status counters', async () => {

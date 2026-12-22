@@ -1,5 +1,5 @@
 @media screen and (prefers-color-scheme: dark) {
-  body:has(> .site-header) {
+  body:has(> .site-header, .not-found-page) {
     color-scheme: dark;
     --raui-canvas: var(--cabinet-canvas, #111923);
     --raui-surface: var(--cabinet-surface, #192532);

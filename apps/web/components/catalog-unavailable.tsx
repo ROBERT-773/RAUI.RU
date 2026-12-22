@@ -4,10 +4,18 @@ import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import { PageBreadcrumbs } from './breadcrumbs';
 
-export default function CatalogUnavailable({ title }: { title: string }) {
+export default function CatalogUnavailable({
+  title,
+  listing = false,
+}: {
+  title: string;
+  listing?: boolean;
+}) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [retried, setRetried] = useState(false);
+
+  const item = listing ? 'объявление' : 'объявления';
 
   function retry() {
     if (pending) return;
@@ -25,10 +33,12 @@ export default function CatalogUnavailable({ title }: { title: string }) {
       <h1>{title}</h1>
       <p role="status">
         {pending
-          ? 'Загружаем объявления…'
+          ? `Загружаем ${item}…`
           : retried
-            ? 'Снова не удалось загрузить объявления. Попробуйте чуть позже.'
-            : 'Поиск временно недоступен. Попробуйте загрузить объявления ещё раз.'}
+            ? `Снова не удалось загрузить ${item}. Попробуйте чуть позже.`
+            : listing
+              ? 'Объявление временно недоступно. Попробуйте загрузить его ещё раз.'
+              : 'Поиск временно недоступен. Попробуйте загрузить объявления ещё раз.'}
       </p>
       <button
         type="button"

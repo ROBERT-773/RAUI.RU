@@ -337,18 +337,33 @@ export interface Detail {
     variants: Record<string, { url: string; width: number; height: number }>;
   }[];
 }
-export const detail = cache(async (id: string): Promise<Detail | null> => {
-  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
-  const response = await backendFetch(
-    '/v1/listings/' + id + '/public',
-    await headers(),
-    {
-      cache: 'no-store',
-      signal: AbortSignal.timeout(10000),
-    },
-  );
-  if (response.status === 404) return null;
-  if (response.status === 429) throw new BackendRateLimitError(response);
-  if (!response.ok) throw new Error('Listing unavailable');
-  return (await response.json()) as Detail;
-});
+export const detail = cache(
+  async (id: string): Promise<Detail | null | 'unavailable'> => {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+    const incoming = await headers();
+    const signal = AbortSignal.timeout(10000);
+    try {
+      const response = await backendFetch(
+        '/v1/listings/' + id + '/public',
+        incoming,
+        { cache: 'no-store', signal },
+      );
+      if (response.status === 404) return null;
+      if (response.status === 429) throw new BackendRateLimitError(response);
+      if (response.status >= 500) return 'unavailable';
+      if (!response.ok) throw new Error('Listing unavailable');
+      const listing = (await response.json()) as Detail | null;
+      return listing ?? 'unavailable';
+    } catch (error) {
+      // Fetch can also fail while reading a response body.
+      if (
+        signal.aborted ||
+        error instanceof TypeError ||
+        error instanceof SyntaxError ||
+        (error instanceof DOMException && error.name === 'TimeoutError')
+      )
+        return 'unavailable';
+      throw error;
+    }
+  },
+);

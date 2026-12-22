@@ -2162,38 +2162,125 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
         }
       },
     );
+    async function addGeographicListing(
+      ids: string[],
+      region: string,
+      locality: string,
+      district: string,
+      longitude: number,
+    ) {
+      const address = randomUUID();
+      const property = randomUUID();
+      const listing = randomUUID();
+      await pool.query(
+        `INSERT INTO addresses(id,region_code,district,locality,formatted,point)
+             VALUES($1,$2,$3,$4,$4 || ', ' || $3 || ', Садовая улица, 4',ST_SetSRID(ST_MakePoint($5,55.55),4326))`,
+        [address, region, district, locality, longitude],
+      );
+      await pool.query(
+        `INSERT INTO properties(id,created_by,category_code,address_id,attributes)
+             VALUES($1,$2,'secondary',$3,'{"area":50}')`,
+        [property, seller, address],
+      );
+      await pool.query(
+        `INSERT INTO listings(id,property_id,source_id,seller_id,deal_type,price,title,status,published_at)
+             SELECT $1,$2,source_id,seller_id,'sale',5100000,'Проверка района','published',now() FROM listings WHERE id=$3`,
+        [listing, property, first],
+      );
+      ids.push(listing);
+      return { listing, address };
+    }
+    await t.test(
+      'scoped locality accepts the settlement name with or without its type',
+      async () => {
+        const ids: string[] = [];
+        const regionCode = 'khanty_mansi';
+        const full = 'пгт Белый Яр';
+        try {
+          // Use the same synthetic map window for all three candidates. The
+          // region and locality filters alone must separate these records.
+          const target = await addGeographicListing(
+            ids,
+            regionCode,
+            full,
+            'Северный',
+            37.51,
+          );
+          const other = await addGeographicListing(
+            ids,
+            'khakassia',
+            'Белый Яр',
+            'Северный',
+            37.52,
+          );
+          await addGeographicListing(
+            ids,
+            regionCode,
+            'пгт Белый Яр Верхний',
+            'Южный',
+            37.53,
+          );
+          await syncSearchIndex();
+          for (const locality of ['Белый Яр', full]) {
+            const definition = { regionCode, locality };
+            await expectSearchSurfaces(definition, ids, [target.listing]);
+            const saved = await search.savedSearchMatches(
+              searchSchema.parse(definition),
+              ids,
+            );
+            assert.deepEqual([...saved.matched], [target.listing]);
+            assert.deepEqual(saved.waiting, []);
+          }
+          await expectSearchSurfaces(
+            { regionCode: 'khakassia', locality: 'Белый Яр' },
+            ids,
+            [other.listing],
+          );
+          const choices = async (region: string, q: string) => {
+            const response = await call(
+              'search/locations?' +
+                new URLSearchParams({ kind: 'city', regionCode: region, q }),
+              'GET',
+            );
+            assert.equal(response.status, 200);
+            return response.data.items;
+          };
+          for (const q of ['белый яр', full]) {
+            assert.deepEqual(await choices(regionCode, q), [
+              full,
+              'пгт Белый Яр Верхний',
+            ]);
+          }
+          assert.deepEqual(await choices('khakassia', 'Белый Яр'), [
+            'Белый Яр',
+          ]);
+          // Text search can also match a street or a longer name. Remove the
+          // prefix neighbour before checking the single matching local offer.
+          await pool.query(
+            "UPDATE listings SET status='archived' WHERE id=$1",
+            [ids[2]],
+          );
+          await syncSearchIndex();
+          await expectSearchSurfaces({ regionCode, q: 'Белый Яр' }, ids, [
+            target.listing,
+          ]);
+        } finally {
+          if (ids.length) {
+            await pool.query(
+              "UPDATE listings SET status='archived' WHERE id=ANY($1::uuid[])",
+              [ids],
+            );
+            await syncSearchIndex();
+          }
+        }
+      },
+    );
     await t.test(
       'grouped geography keeps districts paired to their locality and region',
       async () => {
         const ids: string[] = [];
         let savedId: string | undefined;
-        async function addListing(
-          region: string,
-          locality: string,
-          district: string,
-          longitude: number,
-        ) {
-          const address = randomUUID();
-          const property = randomUUID();
-          const listing = randomUUID();
-          await pool.query(
-            `INSERT INTO addresses(id,region_code,district,locality,formatted,point)
-             VALUES($1,$2,$3,$4,$4 || ', ' || $3 || ', Садовая улица, 4',ST_SetSRID(ST_MakePoint($5,55.55),4326))`,
-            [address, region, district, locality, longitude],
-          );
-          await pool.query(
-            `INSERT INTO properties(id,created_by,category_code,address_id,attributes)
-             VALUES($1,$2,'secondary',$3,'{"area":50}')`,
-            [property, seller, address],
-          );
-          await pool.query(
-            `INSERT INTO listings(id,property_id,source_id,seller_id,deal_type,price,title,status,published_at)
-             SELECT $1,$2,source_id,seller_id,'sale',5100000,'Проверка района','published',now() FROM listings WHERE id=$3`,
-            [listing, property, first],
-          );
-          ids.push(listing);
-          return { listing, address };
-        }
+        const addListing = addGeographicListing.bind(null, ids);
         try {
           const moscow = await addListing(
             'moscow',

@@ -31,6 +31,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { publicListingManagement, detail, site } from '../../../lib/server';
 import { BackendRateLimitError } from '../../../lib/backend';
+import CatalogUnavailable from '../../../components/catalog-unavailable';
 import PublicRateLimit from '../../../components/public-rate-limit';
 import styles from './listing-summary.module.css';
 import {
@@ -84,7 +85,7 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { id } = await params;
   const data = await readListing(id);
-  if (data instanceof BackendRateLimitError)
+  if (data === 'unavailable' || data instanceof BackendRateLimitError)
     return {
       title: 'Объявление — RAUI.RU',
       robots: { index: false, follow: true },
@@ -109,6 +110,8 @@ export default async function Page({
 }) {
   const { id } = await params,
     data = await readListing(id);
+  if (data === 'unavailable')
+    return <CatalogUnavailable title="Объявление" listing />;
   if (data instanceof BackendRateLimitError)
     return (
       <PublicRateLimit

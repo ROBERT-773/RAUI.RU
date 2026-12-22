@@ -71,6 +71,7 @@ import {
   assertSearchRegions,
   districtLookupItem,
   geoAreaSql,
+  localityAlternatives,
   locationLookupQuery,
 } from './geography';
 import {
@@ -1288,6 +1289,22 @@ export class Search {
         }),
       };
     }
+    if (input.kind === 'city' && input.regionCode && input.q) {
+      this.regions.assertConfigured(input.regionCode);
+      const names = localityAlternatives({
+        regionCode: input.regionCode,
+        locality: input.q,
+      }) ?? [input.q];
+      const rows = await this.db.rows<{ name: string }>(
+        `SELECT DISTINCT locality AS name FROM public_search_listings
+         WHERE region_code=$1 AND ($2::text IS NULL OR lower(locality)=lower($2))
+           AND EXISTS (SELECT 1 FROM unnest($3::text[]) AS q(prefix)
+              WHERE strpos(professional_directory_text(locality),professional_directory_text(q.prefix))=1)
+         ORDER BY name LIMIT 12`,
+        [input.regionCode, input.locality || null, names],
+      );
+      return { items: rows.map(({ name }) => name) };
+    }
     const column = input.kind === 'city' ? 'locality' : "attributes->>'metro'";
     const rows = await this.db.rows<{ name: string }>(
       `SELECT DISTINCT ${column} AS name FROM public_search_listings
@@ -1353,6 +1370,7 @@ export class Search {
     if (roomLayout !== undefined && typeof roomLayout !== 'string') return [];
     const values: unknown[] = [ids];
     const clauses = ['id=ANY($1::uuid[])'];
+    const localityNames = localityAlternatives(input);
     const param = (v: unknown) => {
       values.push(v);
       return '$' + values.length;
@@ -1361,11 +1379,13 @@ export class Search {
       category: input.category,
       deal_type: input.dealType,
       region_code: input.regionCode,
-      locality: input.locality,
+      locality: localityNames ? undefined : input.locality,
       district: input.districts ? undefined : input.district,
       source_type: input.sourceType,
     }))
       if (value !== undefined) clauses.push(key + '=' + param(value));
+    if (localityNames)
+      clauses.push('locality=ANY(' + param(localityNames) + '::text[])');
     // The legacy view exposes the user's role; an organization listing
     // belongs to the organization even when its publisher has an owner role.
     if (input.sellerType !== undefined)

@@ -73,6 +73,28 @@ async function openDisclosure(page: Page, name: string) {
     await summary.click();
   return summary.locator('..');
 }
+async function openSearchFromHome(page: Page) {
+  const link = page.getByRole('link', { name: 'Все объявления', exact: true });
+  await expect(link).toHaveAttribute('href', '/sitemap#listings');
+  await link.click();
+  await expect(page).toHaveURL('/sitemap#listings');
+  await expect(
+    page.locator('section#listings').getByRole('heading', {
+      name: 'Все объявления',
+      exact: true,
+    }),
+  ).toBeVisible();
+  const search = page
+    .getByRole('navigation', { name: 'Разделы РАУИ', exact: true })
+    .getByRole('link', { name: 'Все объявления', exact: true });
+  await expect(search).toHaveAttribute('href', '/search');
+  const results = page.waitForResponse((response) =>
+    endpoint(response, 'POST', '/api/v1/search'),
+  );
+  await search.click();
+  await expect(page).toHaveURL((url) => url.pathname === '/search');
+  expect((await results).status()).toBe(201);
+}
 function personalTab(menu: Locator, name: string) {
   return menu
     .getByRole('button', { name, exact: true })
@@ -220,7 +242,7 @@ test('bounded and maximum-only room/area ranges survive submit and intentional e
   }
   await openDisclosure(page, 'Комнаты');
   await page.getByLabel('Комнат от', { exact: true }).fill('0');
-  await openDisclosure(page, 'Ещё фильтры');
+  await openDisclosure(page, 'Ещё фильтры · всего выбрано (2)');
   await page.getByLabel('Площадь до, м²', { exact: true }).fill('');
   const changed = page.waitForResponse(
     (response) =>
@@ -306,8 +328,7 @@ async function savedArticle(page: Page, id: string): Promise<Locator | null> {
 test('search → filter → detail → favorite and comparison', async ({ page }) => {
   await login(page);
   await page.goto('/');
-  await page.getByRole('link', { name: 'Все объявления', exact: true }).click();
-  await expect(page).toHaveURL(/\/search(?:[?#]|$)/);
+  await openSearchFromHome(page);
   await page.goto(fixtureSearch);
   await expect(
     page.getByRole('heading', { name: 'Квартира 2 комнаты' }),
@@ -893,12 +914,7 @@ test('HTML uses fresh CSP nonces and protected browser headers', async ({
   expect(second?.headers()['content-security-policy']).not.toContain(
     "'nonce-" + nonce + "'",
   );
-  const results = page.waitForResponse((response) =>
-    endpoint(response, 'POST', '/api/v1/search'),
-  );
-  await page.getByRole('link', { name: 'Все объявления', exact: true }).click();
-  await expect(page).toHaveURL((url) => url.pathname === '/search');
-  expect((await results).status()).toBe(201);
+  await openSearchFromHome(page);
 });
 
 test('Cookie session survives a fresh tab without CSRF storage and permits search and logout', async ({

@@ -3898,7 +3898,7 @@ function OwnerListingsWorkspace({
     <>
       {showListingActivity && (
         <ListingActivity
-          key={listing.id}
+          key={'activity:' + listing.id}
           listingId={listing.id}
           summary={
             <CardActivity
@@ -3913,7 +3913,7 @@ function OwnerListingsWorkspace({
         />
       )}
       <ListingPublicationActions
-        key={listing.id}
+        key={'publication:' + listing.id}
         refreshAction={refreshAction}
         listingId={listing.id}
         status={listing.status}

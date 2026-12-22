@@ -6,6 +6,15 @@ import { metroSuggestions } from '../lib/metro-catalog';
 
 const recent = new Map<string, { items: string[]; expires: number }>();
 
+// Some native pickers match from the start of the label. Lead with the
+// town's name but keep the exact spelling returned by the region lookup.
+function townLabel(value: string) {
+  const match = /^(пгт\.?|п\.г\.т\.|пос[её]лок городского типа)\s+(.+)$/iu.exec(
+    value,
+  );
+  return match ? match[2] + ' (' + match[1] + ')' : undefined;
+}
+
 export default function LocationInput({
   kind,
   name,
@@ -114,7 +123,11 @@ export default function LocationInput({
       {kind === 'city' && (
         <datalist id={id}>
           {items.map((item) => (
-            <option key={item} value={item} />
+            <option
+              key={item}
+              value={item}
+              label={region ? townLabel(item) : undefined}
+            />
           ))}
         </datalist>
       )}
