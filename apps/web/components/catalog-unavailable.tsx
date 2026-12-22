@@ -11,6 +11,8 @@ export default function CatalogUnavailable({ title }: { title: string }) {
 
   function retry() {
     if (pending) return;
+    // A short error page can anchor the viewport to the footer when results expand.
+    if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: 'instant' });
     startTransition(() => {
       setRetried(true);
       router.refresh();
