@@ -18,6 +18,7 @@ type Profile = {
   publicInn?: string | null;
   rating?: number | null;
   reviewCount?: number;
+  writtenReviewCount?: number;
 };
 type Contacts = {
   email_verified_at?: string | null;
@@ -208,16 +209,26 @@ export default function ProfileProgress({
             {profile?.rating != null && profile.reviewCount ? (
               <p>
                 {profile.rating.toLocaleString('ru-RU')} из 5 ·{' '}
+                {profile.writtenReviewCount !== undefined && (
+                  <>Оценки: {profile.reviewCount.toLocaleString('ru-RU')} · </>
+                )}
                 {profile.published && profile.id ? (
                   <a
                     href={
                       '/professionals/' + profile.id + '#professional-reviews'
                     }
                   >
-                    Отзывы ({profile.reviewCount})
+                    Отзывы (
+                    {(
+                      profile.writtenReviewCount ?? profile.reviewCount
+                    ).toLocaleString('ru-RU')}
+                    )
                   </a>
                 ) : (
-                  'Отзывов: ' + profile.reviewCount
+                  'Отзывов: ' +
+                  (
+                    profile.writtenReviewCount ?? profile.reviewCount
+                  ).toLocaleString('ru-RU')
                 )}
               </p>
             ) : (

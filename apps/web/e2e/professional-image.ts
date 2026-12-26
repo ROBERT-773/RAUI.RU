@@ -106,11 +106,23 @@ export async function checkProfessionalImage(
     agencyId ? 'Публичный профиль агентства' : 'Публичный профиль агента',
     { exact: true },
   );
-  const nameField = editor.getByLabel('Публичное имя');
+  const nameField = editor.getByRole('textbox', {
+    name: agencyId ? 'Название агентства' : 'Имя',
+    exact: true,
+  });
   await expect(nameField).toHaveCount(1);
   if (!(await nameField.isVisible())) await profileToggle.click();
   await expect(nameField).toBeVisible();
-  await nameField.fill(name);
+  if (agencyId) await nameField.fill(name);
+  else {
+    await editor
+      .getByRole('textbox', { name: 'Фамилия', exact: true })
+      .fill('Агент');
+    await nameField.fill(listingId);
+    await editor
+      .getByRole('textbox', { name: 'Отчество (при наличии)', exact: true })
+      .fill('');
+  }
   const moscow = editor
     .getByRole('group', { name: 'Регионы работы', exact: true })
     .getByRole('checkbox', { name: 'Москва', exact: true });
@@ -121,20 +133,49 @@ export async function checkProfessionalImage(
       .press('Enter');
   await expect(moscow).toBeVisible();
   await moscow.check();
+  await expect(
+    editor.getByRole('button', { name: 'Опубликовать', exact: true }),
+  ).toBeDisabled();
+  const [savedProfile] = await Promise.all([
+    editor.waitForResponse(
+      (r) =>
+        new URL(r.url()).pathname === ownerPath &&
+        r.request().method() === 'PATCH',
+      mutationTimeout,
+    ),
+    editor
+      .getByRole('button', { name: 'Сохранить профиль', exact: true })
+      .click(mutationTimeout),
+  ]);
+  expect(savedProfile.status(), 'Save profile metadata').toBe(200);
+  expect(savedProfile.request().postDataJSON()).not.toHaveProperty('published');
+  expect(await savedProfile.json()).toMatchObject({ name, published: false });
+  await expect(
+    editor.getByText('Профиль скрыт в каталоге', { exact: true }),
+  ).toBeVisible();
   const publish = async (visible: boolean) => {
-    await editor.getByLabel('Показывать в каталоге').setChecked(visible);
-    const [saved] = await Promise.all([
+    const [response] = await Promise.all([
       editor.waitForResponse(
         (r) =>
-          new URL(r.url()).pathname === ownerPath &&
+          new URL(r.url()).pathname === ownerPath + '/publication' &&
           r.request().method() === 'PATCH',
         mutationTimeout,
       ),
       editor
-        .getByRole('button', { name: 'Сохранить профиль', exact: true })
+        .getByRole('button', {
+          name: visible ? 'Опубликовать' : 'Снять с публикации',
+          exact: true,
+        })
         .click(mutationTimeout),
     ]);
-    expect(saved.status(), 'Save public profile').toBe(200);
+    expect(response.status(), 'Update public profile visibility').toBe(200);
+    expect(response.request().postDataJSON()).toEqual({ published: visible });
+    await expect(
+      editor.getByText(
+        visible ? 'Профиль виден в каталоге' : 'Профиль скрыт в каталоге',
+        { exact: true },
+      ),
+    ).toBeVisible();
   };
   await publish(true);
   const controls = editor.getByRole('region', { name: alt, exact: true });
